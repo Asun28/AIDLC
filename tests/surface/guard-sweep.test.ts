@@ -29,7 +29,7 @@ const GUARDS = [
 const FRAGMENT =
   '- T0-GUARD-SWEEP: before the first review the implementer loosens each guard its change adds, one at a time, and sees a test fail. Both copies of `implementer.md` add the sweep to step 2 and to the report, and both copies of the tdd skill gain a `## Guards` section: a guard the change adds (a bound or comparison, a regex class, quantifier or anchor, an early return, a filter, sort or dedupe) is tested at the seam of the acceptance item it serves, each guard is loosened in turn and its test file run until a test fails, then restored, and a loosened form no input can detect is recorded as `equivalent:`. Of the 40 most recently reviewed cards before this change, 6 of 33 blocking R3 decisions held only untested-guard findings.';
 
-const STEP2_LINE2 = '   a diff over about 200 lines not mandated by the card means stop and ask.';
+const STEP2_LINE2 = '   a diff over about 150 lines not mandated by the card means stop and ask.';
 const REPORT_LAST = '  checks gained/lost, next hypothesis.';
 
 /** The index of the one line of `lines` equal to `line`; fails when it stands other than once. */

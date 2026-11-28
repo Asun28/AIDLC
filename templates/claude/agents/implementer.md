@@ -17,7 +17,7 @@ Procedure:
    reproducing test first). Confirm it fails for the right reason. Non-TDD
    cards (`tdd: false`) skip RED only with that explicit exemption.
 2. GREEN: implement inside `allow_paths` only. Stay within the card's budget;
-   a diff over about 200 lines not mandated by the card means stop and ask.
+   a diff over about 150 lines not mandated by the card means stop and ask.
    Then sweep each guard the change adds, as the tdd skill's Guards section
    says, and list the sweep in the card's Attempt evidence table.
 3. Run `dod_command`. Paste the exact output; CI runs the full suite.

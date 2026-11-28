@@ -61,6 +61,13 @@ npm run typecheck && npm run check:tree && node --test tests/surface/guard-sweep
 
 | Item | Proof | Result |
 |---|---|---|
+| 1 | `node --test tests/surface/guard-sweep.test.ts` | RED at 1cc38fd8: `T0-GUARD-SWEEP acceptance 1` failed at `onlyIndex`, the new line stood 0 times in `.claude/agents/implementer.md` (expected 1). Green after both copies of `implementer.md` say about 150 lines. |
+| 2 | `git grep -n "about 200 lines" -- .claude templates`; `git grep -c "about 150 lines"` over the four files | The first prints nothing (exit 1). The second prints 1 for each of the four files of R1 and R2. |
+| 3 | `npm run check:tree`; `node --test tests/surface/templates.test.ts` | `check:tree` 87/87 pass, so the mirror test holds each pair of copies equal. Both copies of `card-loop.md` are 6,492 bytes, and the templates test passes. |
+| 4 | `node --test tests/surface/changelog-fragments.test.ts` | Passes. The fragment is one ASCII line with one line feed. It states the limit of about 150 lines, the four files and that T0-CARD-SIZE-150 changes the `[CARD-SIZE]` budget limit. |
+| 5 | `npm run typecheck` | Exit 0 in the DoD run. |
+
+Guard sweep: the change adds no guard. It changes one figure in four text files and the anchor constant of one test.
 
 ## PR summary
 
@@ -71,7 +78,7 @@ The stop-and-ask diff limit in `implementer.md` and `card-loop.md`, both copies 
 The owner's instruction of 2026-11-28.
 
 ### How / Behaviour
-Text only. An implementer, here and in a repository that runs `aidlc init` after this change, stops and asks at about 150 lines the card does not mandate.
+Text only. An implementer stops and asks at about 150 lines that the card does not mandate. This also applies in a repository that runs `aidlc init` after this change.
 
 ### System impact
 None at runtime. No source file changes.
@@ -83,7 +90,7 @@ No change.
 The anchor constant of `tests/surface/guard-sweep.test.ts` follows the new line. The mirror test and the byte cap test cover the copies.
 
 ### Risk
-Low. A card whose mandated diff is over 150 lines is unaffected, because the rule counts only lines the card does not mandate.
+Low. The rule counts only the lines that the card does not mandate. A card with a larger mandated diff is not affected.
 
 ### Ownership
 `.claude/agents/`, `.claude/skills/aidlc-loop/` and their `templates/` copies.
