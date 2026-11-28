@@ -29,6 +29,7 @@ acceptance:
   - 4. The OPERATIONS.md and changelog text are as R4 states (reviewer-verified against the diff). [R4]
 depends_on: [T1-R3-PANEL]
 budget: 160
+size_exception: "approved by Claude and Codex on accepting R5 of T0-CARD-SIZE-150; preserves this pre-existing budget during the limit change"
 tdd: true
 sweep: "Main at ff925160. review-policy.ts: findingLocation :249, findingClass :281, findingIdentity :299 (hashes the cited lines, so one defect at two lines gets two identities: Fable 5.2, panel of 2026-11-19). ReviewFinding src/core/types.ts:510-560."
 forbid:

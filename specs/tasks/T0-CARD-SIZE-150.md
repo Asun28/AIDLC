@@ -129,6 +129,15 @@ npm run typecheck && npm run check:tree && node --test tests/surface/card.test.t
 
 | Item | Proof | Result |
 |---|---|---|
+| 1 | `tests/surface/card.test.ts`, test `a todo card that changes src/ with budget 151 ...`; RED at 812b488b on main sources (budget 151 gave no finding) | pass |
+| 2 | `tests/surface/card.test.ts`, test `merged, superseded or a non-blank size_exception makes it a warning ...`; RED at 812b488b | pass |
+| 3 | `tests/surface/card.test.ts`, test `this repository loads with no blocking [CARD-SIZE] ...`, unchanged; RED with the constant at 150 alone, listing the 11 cards of R5 | pass |
+| 4 | `tests/surface/card.test.ts`, test `docs/OPERATIONS.md, the CHANGELOG Unreleased section and both card templates carry the rule`; `tests/surface/edge-scope.test.ts` unchanged | pass |
+| 5 | `tests/surface/budget-doc.test.ts` with `LINE` at the first line of text C | pass |
+| 6 | `tests/surface/card.test.ts`, test `renderCard output re-parses with zero blocking findings`, fixture budget 120 | pass |
+| 7 | `npm run check:tree` (mirror test); `git grep "budgets about <= 150 net"` finds one line in each `planner.md` copy | pass |
+| 8 | `tests/surface/changelog-fragments.test.ts`; `changelog.d/T0-CARD-SIZE-150.md` states the facts of R7 | pass |
+| 9 | `npm run typecheck` | pass |
 
 ## PR summary
 
