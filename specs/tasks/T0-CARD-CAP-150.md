@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-CAP-150
 title: "The stop-and-ask diff limit of a card goes from about 200 lines to about 150"
-status: todo
+status: merged
 branch: T0-CARD-CAP-150
 worktree: D:\wt\AIDLC\T0-CARD-CAP-150
 allow_paths:
