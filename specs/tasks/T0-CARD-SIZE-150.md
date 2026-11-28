@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-SIZE-150
 title: "The budget limit of a card that changes src/ goes from 250 lines to 150, in the constant and in the texts that state a card's size"
-status: todo
+status: merged
 branch: T0-CARD-SIZE-150
 worktree: D:\wt\AIDLC\T0-CARD-SIZE-150
 allow_paths:
