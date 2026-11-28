@@ -29,10 +29,11 @@ export interface ParsedCard {
 }
 
 /**
- * The largest budget a card that changes `src/` may declare without a `size_exception` (card T0-CARD-SIZE). On the
- * records of 2026-11-10, such cards stopped on R3 review in 10 to 15 percent of runs at or below it and 44 to 60 above.
+ * The largest budget a card that changes `src/` may declare without a `size_exception` (card T0-CARD-SIZE; 250 until
+ * card T0-CARD-SIZE-150). On the records of 2026-11-28, such cards passed their first R3 decision in 51 of 73 runs at a
+ * budget of 150 or less, in 50 of 108 from 151 to 250 and in 62 of 178 above.
  */
-export const MAX_CODE_CARD_BUDGET = 250;
+export const MAX_CODE_CARD_BUDGET = 150;
 
 /**
  * The `size_exception` value of its own line, decoded as a YAML scalar, so a comment, an empty block scalar or an escaped

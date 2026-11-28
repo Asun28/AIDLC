@@ -19,7 +19,7 @@ Produce `plans/<slug>.md` content with:
   checks (typecheck), never the full suite: CI runs the full suite on
   every candidate.
 - For T1/T2: the task split table `| Card | Priority | Output | depends_on |
-  Parallel window | Freeze point |` with a DAG, budgets about <= 400 net
+  Parallel window | Freeze point |` with a DAG, budgets about <= 150 net
   lines per card, allow_paths <= 3-5 per card, non-overlapping allow_paths
   inside one parallel window, contraction steps last.
 

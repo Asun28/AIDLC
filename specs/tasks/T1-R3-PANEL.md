@@ -34,6 +34,7 @@ acceptance:
   - 6. The docs and changelog text are as R5 states (reviewer-verified against the diff). [R5]
 depends_on: [T1-PANEL-ARMS-REPORT]
 budget: 250
+size_exception: "approved by Claude and Codex on accepting R5 of T0-CARD-SIZE-150; preserves this pre-existing budget during the limit change"
 tdd: true
 sweep: "Main at ff925160. Formal dispatch src/loop/card-runner.ts:2140-2160 (runReviewPanel with perspectives []), reviewer resolution per ledger (Fallback reviewer, docs/OPERATIONS.md), findings recording :2580 and :2920. runReviewPanel src/review/pre-review.ts:1316-1372, RunReviewPanelOptions :1280-1293, aggregateVerdicts :1216 (quota hold outranks block today). Config: FormalReviewConfig src/config.ts:99-105, fallback and baseSync name checks :171-181. ReviewFinding.perspective src/core/types.ts:522."
 forbid:

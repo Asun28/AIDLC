@@ -30,6 +30,7 @@ acceptance:
   - 6. Every other test in the DoD passes with no line changed, and fault-points.test.ts passes (the change removes writes from `CardRunner.next` and adds none).
 depends_on: []
 budget: 250
+size_exception: "approved by Claude and Codex on accepting R5 of T0-CARD-SIZE-150; preserves this pre-existing budget during the limit change"
 tdd: true
 sweep: "Main at ff925160. The foreign live lease reaches a write in two places in `CardRunner.next` - the selection of `assess` (`ownershipCurrent` false at src/loop/card-runner.ts:790, then the `reusableReceipt` save at :795 when a receipt is kept, the `CARD_STATE` append at :865 and the STOP save at :959) and the `held` claim of `prepare` (:1065-1068). The ownership STOP of an expired lease at :1070-1073 and the worktree-mismatch stop at :1088-1094 are not foreign-live cases and stay. `takeover` refuses a live foreign lease before any write and is unchanged. tests/scenarios/two-windows.test.ts:320-330 asserts the persisted foreign stop (the behaviour this card reverses, ruled by the owner in session add441b9 on 2026-11-19); tests/scenarios/ownership-wait.test.ts:20-34 builds its fixture through it. tests/scenarios/two-windows.test.ts:398 and :862 and the other ownership tests set the stop directly or exercise the holder's path; the DoD run confirms."
 forbid:
