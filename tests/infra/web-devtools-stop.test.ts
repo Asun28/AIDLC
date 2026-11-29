@@ -43,6 +43,8 @@ interface Setup {
   survivors?: number[];
   /** Changes the listing of call `n` (from 1). */
   listing?: (n: number, rows: ProcessRow[]) => ProcessRow[] | string;
+  /** Clock milliseconds listing `n` takes. */
+  listingMs?: (n: number) => number;
   /** Real milliseconds each runner call takes. */
   callMs?: number;
 }
@@ -104,6 +106,7 @@ function fixture(setup: Setup = {}) {
     limits: { lockPollMs: 5 },
     listProcesses: async () => {
       counts.listings++;
+      t += setup.listingMs?.(counts.listings) ?? 0;
       const rows = [...procs].map(([pid, p]): ProcessRow => ({ pid, ppid: p.ppid, startMs: p.startMs, cpuMs: 0, command: TOOL_TEXT }));
       return setup.listing ? setup.listing(counts.listings, rows) : rows;
     },
@@ -286,10 +289,37 @@ test('a listing that fails on the confirmation after the kill is daemon-unreacha
   assert.deepEqual([out.cls, f.kills(), last, f.bytes()], ['daemon-unreachable', [DAEMON], 152, before]);
 });
 
-test('a listing row outside its form (a start time that is not a number) is a failed listing: daemon-unreachable, nothing ended [R31]', async () => {
-  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING, listing: (_n, rows) => rows.map((r) => ({ ...r, startMs: Number.NaN })) });
+/** A listing whose rows each have one field replaced by its text, outside the row form. */
+const asText = (field: 'pid' | 'ppid' | 'startMs') => (_n: number, rows: ProcessRow[]) => rows.map((r) => ({ ...r, [field]: String(r[field]) }) as unknown as ProcessRow);
+
+test('a listing row whose start time is text, not a number, is a failed listing: daemon-unreachable, nothing ended [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING, listing: asText('startMs') });
   const out = await failure(stopSession(f.deps, ID));
   assert.deepEqual([out.cls, f.killed, existsSync(f.file)], ['daemon-unreachable', [], true]);
+});
+
+test('a listing row whose pid is text, not a number, is a failed listing: daemon-unreachable and the record stays [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING, listing: asText('pid') });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, existsSync(f.file)], ['daemon-unreachable', true]);
+});
+
+test('a listing row whose parent pid is text, not a number, is a failed listing: daemon-unreachable and the record stays [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)], [BROWSER, live(DAEMON, BROWSER_START)]], status: NOT_RUNNING, stopEnds: [DAEMON], listing: asText('ppid') });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, existsSync(f.file)], ['daemon-unreachable', true]);
+});
+
+test('a daemon alive in the first listing whose row later has no start time is not ended: daemon-unreachable, the record stays [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING, listing: (n, rows) => (n === 1 ? rows : rows.map((r) => ({ ...r, startMs: null }))) });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, existsSync(f.file)], ['daemon-unreachable', [], true]);
+});
+
+test('the wait checks its bound after each listing too: a listing that takes the whole bound is followed by the kill, not a sleep', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING, listingMs: (n) => (n === 2 ? 15_000 : 0) });
+  await stopSession(f.deps, ID);
+  assert.deepEqual([f.killed, f.counts.sleeps], [[{ pid: DAEMON, at: NOW + 15_000 }], 0]);
 });
 
 test('a listing that names one pid twice is a failed listing: daemon-unreachable, nothing ended [R31]', async () => {
@@ -374,10 +404,16 @@ test('the current process, pid 1 and pid 0 are never ended, even as descendants 
   assert.deepEqual(f.killed, []);
 });
 
-test('a status that names the current process never puts it in the stop set', async () => {
+test('a status that names the current process never puts it in the stop set: daemon-unreachable, nothing ended', async () => {
   const f = fixture({ record: { daemon: null }, procs: [[process.pid, live(1, LATER_START)]], status: running(process.pid, LATER_DATE) });
-  await stopSession(f.deps, ID).catch(() => undefined);
-  assert.deepEqual(f.killed, []);
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed], ['daemon-unreachable', []]);
+});
+
+test('a record whose daemon pid is the current process never puts it in the stop set: daemon-unreachable, nothing ended', async () => {
+  const f = fixture({ record: { daemon: { pid: process.pid, startMs: DAEMON_START, startDate: DAEMON_DATE } }, procs: [[process.pid, live(1, DAEMON_START)]], status: NOT_RUNNING });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed], ['daemon-unreachable', []]);
 });
 
 test('a process that is not the daemon or its descendant is not ended', async () => {
@@ -388,8 +424,8 @@ test('a process that is not the daemon or its descendant is not ended', async ()
 
 test('a cycle in the parent links of a listing ends the walk: each pid of the cycle is ended once', async () => {
   const f = fixture({ procs: [[DAEMON, live(RENDERER, DAEMON_START)], [BROWSER, live(DAEMON, BROWSER_START)], [RENDERER, live(BROWSER, BROWSER_START)]], status: running(DAEMON, DAEMON_DATE) });
-  await stopSession(f.deps, ID);
-  assert.deepEqual(f.kills(), [DAEMON, BROWSER, RENDERER]);
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([f.kills(), result.browserPids], [[DAEMON, BROWSER, RENDERER], [BROWSER, RENDERER]]);
 });
 
 test('a listing of 100000 rows, a chain of descendants of the daemon, is read and the stop ends inside a second', async () => {
@@ -414,11 +450,18 @@ test('a session with no record is refused and nothing is run', async () => {
   assert.deepEqual([out.cls, f.verbs, f.counts.listings], ['refused', [], 0]);
 });
 
-test('a record that does not parse is internal, nothing is run and its bytes stay', async () => {
+test('a record that does not parse is internal, nothing is run, its bytes stay and the detail holds none of its text', async () => {
   const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]] });
-  writeFileSync(f.file, '{"sessionId": 7}');
-  const out = await failure(stopSession(f.deps, ID));
-  assert.deepEqual([out.cls, f.verbs, f.killed, f.bytes()], ['internal', [], [], '{"sessionId": 7}']);
+  writeFileSync(f.file, TOOL_TEXT);
+  const out = await failure(stopLocked(f.deps, { ...f.record }));
+  assert.deepEqual([out.cls, out.detail.includes('tool-text'), f.verbs, f.killed, f.bytes()], ['internal', false, [], [], TOOL_TEXT]);
+});
+
+test('a record whose session id is not its file name is internal, nothing is run and its bytes stay', async () => {
+  const f = fixture({ record: { sessionId: OTHER_ID }, procs: [[DAEMON, live(1, DAEMON_START)]] });
+  const before = f.bytes();
+  const out = await failure(stopLocked(f.deps, { ...f.record, sessionId: ID }));
+  assert.deepEqual([out.cls, f.verbs, f.killed, f.bytes()], ['internal', [], [], before]);
 });
 
 test('acceptance 12: two concurrent stopSession calls of one session do not overlap, and the second finds no record [R20]', async () => {

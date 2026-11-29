@@ -1,15 +1,19 @@
 /**
  * A DevTools session of `aidlc web devtools` (spec web-platform-tools, R14 R15): the ownership record, the fixed launch
- * settings and `startSession`, which writes the record before the launch and adds the daemon pid after it. The session
- * lock, the cleanup of a failed start and the default URL patterns belong to later cards.
+ * settings and `startSession`, which writes the record before the launch and adds the daemon pid after it; `stopSession` and
+ * `stopLocked` (R20 R31) end the session's processes by pid. The cleanup of a failed start and the default URL patterns
+ * belong to later cards.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, realpathSync, statSync } from 'node:fs';
+import { mkdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import { killProcessTree, runSync } from '../probes/exec.ts';
+import { listProcesses, type ProcessRow } from '../probes/processes.ts';
 import { listJsonFiles, readJson, updateJson } from '../state/store.ts';
 import { parseStatus, verifyLaunch } from './web-devtools-checks.ts';
-import { runBin, versionLine, WebError, type WebDeps, type WebSelection } from './web.ts';
+import { recordLock, runBin, versionLine, WebError, type WebDeps, type WebSelection } from './web.ts';
 
 /** The form of `crypto.randomUUID()`, the only session ids the adapter creates or names a file with. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -204,4 +208,164 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
     return { ...cur, daemon };
   }));
   return done!;
+}
+
+/** Bounds of a stop in milliseconds (plan web-platform-tools, Defaults) and the poll of its wait. */
+export const STOP_LIMITS = { stopMs: 15_000, waitMs: 15_000, lockWaitMs: 180_000, pollMs: 100 };
+
+/** The deps of a stop: the process listing, the kill by pid and the sleep of the wait are injectable. */
+export interface StopDeps extends WebDeps {
+  listProcesses?: () => Promise<ProcessRow[] | string>;
+  kill?: (pid: number) => void;
+  sleep?: (ms: number) => Promise<void>;
+}
+/** What a stop needs, as a value: a record or the identity a caller holds in memory. */
+export type StopIdentity = Pick<DevtoolsSession, 'sessionId' | 'version' | 'binFile' | 'workspace' | 'captureDir' | 'allowedUrlPatterns' | 'userName' | 'uid' | 'browsers'> & {
+  daemon: { pid: number; startMs: number } | null;
+};
+/** The daemon pids (recorded, then reported), the browser pids (recorded, and the descendants of a live daemon), the pids killed. */
+export interface StopResult { daemonPids: number[]; browserPids: number[]; killedPids: number[]; daemonEnded: boolean }
+
+interface Known { pid: number; startMs: number | null }
+const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+
+/** The rows by pid; undefined for a listing that failed, a row outside its form, or a pid listed twice. */
+async function listing(deps: StopDeps): Promise<Map<number, ProcessRow> | undefined> {
+  let rows: ProcessRow[] | string;
+  try {
+    rows = await (deps.listProcesses ?? (() => listProcesses(deps.runner, process.platform, deps.env, deps.now())))();
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(rows)) return undefined;
+  const byPid = new Map<number, ProcessRow>();
+  for (const r of rows) {
+    if (!isCount(r?.pid) || !isCount(r.ppid) || !(r.startMs === null || Number.isFinite(r.startMs)) || byPid.has(r.pid)) return undefined;
+    byPid.set(r.pid, r);
+  }
+  return byPid;
+}
+
+/** `alive`: the pid with a start inside the tolerance; `gone`: no row, or a start more than the tolerance later; else `unknown`. */
+function seen(rows: Map<number, ProcessRow>, k: Known): 'alive' | 'gone' | 'unknown' {
+  const row = rows.get(k.pid);
+  if (!row) return 'gone';
+  if (row.startMs === null || k.startMs === null) return 'unknown';
+  const later = row.startMs - k.startMs;
+  return Math.abs(later) <= START_TOLERANCE_MS ? 'alive' : later > START_TOLERANCE_MS ? 'gone' : 'unknown';
+}
+
+/**
+ * Stops a session for a caller that holds its lock (R20, R31). The pid set: the daemon of the identity and of the record,
+ * the daemon `status` reports when `verifyLaunch` matches it to the identity's settings, the browsers of both, each kept
+ * only when the first listing shows its pid with a start inside the tolerance, and the descendants of each live daemon in
+ * that listing. Runs `stop`, waits up to `STOP_LIMITS.waitMs` for the set to end, kills by pid what remains and lists again.
+ * The current process, pid 0 and pid 1 are never in the set. Anything not confirmed throws `daemon-unreachable` after the
+ * kill, with the record kept; else the record, when there is one, is removed.
+ */
+export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promise<StopResult> {
+  const id = identity.sessionId;
+  const file = sessionRecordPath(deps.stateRoot, id);
+  let record: DevtoolsSession | undefined;
+  try {
+    record = readSession(deps, id);
+  } catch {
+    throw new WebError('internal', 'the session record could not be read or does not parse; it is kept', { fileSystem: true });
+  }
+  if (record && record.sessionId !== id) throw new WebError('internal', 'the session record names another session; it is kept');
+  const never = new Set([process.pid, 0, 1]);
+  let unsure = false;
+  const daemons: Known[] = [identity.daemon, record?.daemon].flatMap((d) => (d ? [{ pid: d.pid, startMs: d.startMs }] : []));
+  const browsers: Known[] = [...identity.browsers, ...(record?.browsers ?? [])];
+  const opts = { cwd: deps.cacheRoot };
+  try {
+    const st = await runBin(deps, identity.binFile, ['status', '--sessionId', id], { ...opts, timeoutMs: DEVTOOLS_LIMITS.statusMs });
+    // Exit code and signal first; only then standard output, never standard error.
+    const status = st.exitCode === 0 && st.signal === null ? parseStatus(st.stdout) : undefined;
+    const launched = { sessionId: id, workspaces: [identity.workspace, identity.captureDir], allowedUrlPatterns: identity.allowedUrlPatterns, userName: identity.userName, uid: identity.uid };
+    const reported = status?.running === true ? Date.parse(status.startDate) : NaN;
+    if (status?.running === true && verifyLaunch(status, launched).match && Number.isFinite(reported) && new Date(reported).toISOString() === status.startDate) {
+      daemons.push({ pid: status.pid, startMs: reported });
+    } else if (status?.running !== false) unsure = true;
+  } catch {
+    unsure = true;
+  }
+  const set = new Map<number, Known>();
+  const browserPids = new Set(browsers.map((b) => b.pid));
+  const first = await listing(deps);
+  if (!first) unsure = true;
+  else {
+    for (const k of [...daemons, ...browsers]) {
+      const state = never.has(k.pid) ? 'unknown' : seen(first, k);
+      if (state === 'unknown') unsure = true;
+      else if (state === 'alive') set.set(k.pid, k);
+    }
+    const children = new Map<number, number[]>();
+    for (const r of first.values()) (children.get(r.ppid) ?? children.set(r.ppid, []).get(r.ppid)!).push(r.pid);
+    // Breadth-first from each live daemon; a pid is visited once, and the walk never grows past the listing, so a cycle ends it.
+    const tree = [...set.keys()].filter((pid) => daemons.some((d) => d.pid === pid));
+    const visited = new Set(tree);
+    for (let i = 0; i < tree.length && tree.length <= first.size; i++) {
+      for (const child of children.get(tree[i]!) ?? []) {
+        if (visited.has(child) || never.has(child)) continue;
+        visited.add(child);
+        tree.push(child);
+        browserPids.add(child);
+        const startMs = first.get(child)!.startMs;
+        if (startMs === null) unsure = true;
+        else set.set(child, { pid: child, startMs });
+      }
+    }
+  }
+  const daemonEnded = !daemons.some((d) => set.has(d.pid));
+  try {
+    await runBin(deps, identity.binFile, ['stop', '--sessionId', id], { ...opts, timeoutMs: STOP_LIMITS.stopMs });
+  } catch {
+    /* a failed stop command is followed by the kill: the pid confirmation decides the outcome */
+  }
+  let alive = [...set.values()];
+  const deadline = deps.now() + STOP_LIMITS.waitMs;
+  while (alive.length > 0 && deps.now() < deadline) {
+    const rows = await listing(deps);
+    if (!rows) unsure = true;
+    else {
+      alive = alive.filter((k) => {
+        const state = seen(rows, k);
+        if (state === 'unknown') unsure = true;
+        return state === 'alive';
+      });
+    }
+    if (alive.length === 0 || deps.now() >= deadline) break;
+    await (deps.sleep ?? delay)(STOP_LIMITS.pollMs);
+  }
+  const kill = deps.kill ?? ((pid: number) => killProcessTree(pid, process.platform, runSync, (p, s) => process.kill(p, s), deps.env));
+  for (const k of alive) {
+    try {
+      kill(k.pid);
+    } catch {
+      /* the listing below confirms */
+    }
+  }
+  if (alive.length > 0) {
+    const rows = await listing(deps);
+    if (!rows || alive.some((k) => seen(rows, k) !== 'gone')) unsure = true;
+  }
+  const sorted = (xs: Iterable<number>) => [...new Set(xs)].sort((a, b) => a - b);
+  const result = { daemonPids: [...new Set(daemons.map((d) => d.pid))], browserPids: sorted(browserPids), killedPids: sorted(alive.map((k) => k.pid)), daemonEnded };
+  const named = (xs: number[]) => xs.join(' ') || 'none';
+  if (unsure) {
+    throw new WebError('daemon-unreachable', `the stop could not confirm by pid and start time that the processes of the session ended (daemon ${named(result.daemonPids)}, browser ${named(result.browserPids)}, killed ${named(result.killedPids)}); the record is kept`);
+  }
+  if (record) internal(() => updateJson(file, DevtoolsSession, (cur) => (cur ? { ...cur } : cur), { within: () => unlinkSync(file) }));
+  return result;
+}
+
+/** Stops a session under its lock (`<id>.op.json`, wait `STOP_LIMITS.lockWaitMs`); a session with no record is `refused`. */
+export async function stopSession(deps: StopDeps, sessionId: string): Promise<StopResult> {
+  const file = sessionRecordPath(deps.stateRoot, sessionId);
+  return recordLock(deps, path.join(path.dirname(file), `${sessionId}.op.json`), STOP_LIMITS.lockWaitMs, async () => {
+    const record = readSession(deps, sessionId);
+    if (!record) throw new WebError('refused', 'no record of the session exists');
+    return stopLocked(deps, record);
+  });
 }
