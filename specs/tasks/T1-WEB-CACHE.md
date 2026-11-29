@@ -70,25 +70,25 @@ npm run typecheck && npm run check:tree && node --test tests/infra/web-cache.tes
 ## PR summary
 
 ### What
-Adds `src/delivery/web.ts`, the first file of the `aidlc web` adapter. It holds the failure classes, the lock and the verified cache install.
+Adds `src/delivery/web.ts`, the first file of the `aidlc web` adapter. It holds the failure classes, the record lock and the verified cache install.
 
 ### Why / Intent
 Later cards run guidance and DevTools bins from a shared cache. They need an install that is complete before it runs.
 
 ### How / Behaviour
-`ensureInstall` reads the npm registry, takes a holder-record lock and runs `npm install --prefix . --ignore-scripts` in a staging directory. It checks the version and bin, writes a marker and publishes by one rename.
+`ensureInstall` reads the npm registry, takes a holder-record lock and runs `npm install --prefix . --ignore-scripts` in a staging directory. It checks the version and the bin file, writes a marker and publishes by one rename.
 
 ### System impact
 No command uses the module yet. The CLI wiring, version selection and the bin runner come in later cards.
 
 ### Security
-Every npm argument is a constant, a bin-table package or a three-number version. The cache path reaches npm only as its working directory.
+Every npm argument is a constant, a bin-table package or a three-number version. The cache path reaches npm only as its working directory. A registry host that is not plain dot-separated labels is refused before any file-system call.
 
 ### Tests and review
-`tests/infra/web-cache.test.ts` covers the thirteen acceptance items and each added guard. It uses a recording runner, an injected clock and probe, and temporary roots.
+`tests/infra/web-cache.test.ts` covers the thirteen acceptance items, the eight R3 findings and each added guard. It uses a recording runner, an injected clock and probe, and temporary roots.
 
 ### Risk
-Low: the module is new and nothing calls it yet. A live lock holder is never replaced, so a stuck holder ends a waiter with `timeout`.
+The install does not read authentication lines of a project `.npmrc`, so a private registry that needs a token fails. A live lock holder is never replaced, so a stuck holder ends a waiter with `timeout`.
 
 ### Ownership
 The T1-WEB cards of goal web-platform-tools own this module and extend it.
@@ -98,13 +98,15 @@ The T1-WEB cards of goal web-platform-tools own this module and extend it.
 
 ## Attempt evidence
 
-RED: commit 51c82df1, test `acceptance 1: ensureInstall reads the registry, runs one npm install with fixed argv in a staging cwd and leaves a marked version directory [R5] [R6]` failed with ERR_MODULE_NOT_FOUND for `src/delivery/web.ts`.
+Attempt 1 RED: commit 51c82df1, test `acceptance 1: ensureInstall reads the registry, runs one npm install with fixed argv in a staging cwd and leaves a marked version directory [R5] [R6]` failed with ERR_MODULE_NOT_FOUND for `src/delivery/web.ts`.
+
+Attempt 2 RED (R3 decision 1, findings F1 to F8): commit f01cf4a8 holds the regression tests alone. On candidate f971792d, 24 of 60 tests failed: the F6, F2 (`https://../`, `%2e%2e`, `.`, `file:`, trailing dot, empty label, underscore, port, IPv4 with port), F3, F4, F5 and F7 (probe, malformed record, lock directory, plain body error) and F8 tests, and `acceptance 8`, whose `completeInstalls` call now passes the registry URL.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `acceptance 1: ensureInstall reads the registry, ...` | pass |
 | 2 | `acceptance 2: a registry of another host ...` | pass |
-| 3 | `acceptance 3: a holder whose process is alive is never replaced ...` | pass |
+| 3 | `acceptance 3: a holder whose process is alive is never replaced ...`; `F1: an alive holder ends the waiter with timeout once the injected bound has passed ...` | pass |
 | 4 | `acceptance 4: a holder whose process has ended ...`; `acceptance 4: a holder whose pid now belongs to another process ...` | pass |
 | 5 | `acceptance 5: a release with another nonce ...` | pass |
 | 6 | `acceptance 6: a version directory without the marker ...` | pass |
@@ -116,9 +118,54 @@ RED: commit 51c82df1, test `acceptance 1: ensureInstall reads the registry, runs
 | 12 | `acceptance 12: WEB_FAILURE_CLASSES holds the eleven classes ...` | pass |
 | 13 | `npm run check:tree` inside the DoD | pass |
 
+### Input forms and failure paths of the repair
+
+Values `npm config get registry` can print, each through `registryDir`, the one function `ensureInstall` and `completeInstalls` share:
+
+| Value | Outcome | Test |
+|---|---|---|
+| `https://registry.npmjs.org/` | `<root>/registry.npmjs.org` | `acceptance 1: ...` |
+| `https://registry.npmjs.org:443/` (default port) | `<root>/registry.npmjs.org` | `F2: a registry with the default port of its scheme ...` |
+| `http://localhost:4873/` | `<root>/localhost_4873` | `F2: a registry with a port gets the directory <host>_<port>`; `F3: completeInstalls lists the versions of a registry with a port ...` |
+| `https://reg.example.test/npm/private/` | `<root>/reg.example.test` (the path does not name the directory) | `F2: a registry URL with a path ...` |
+| `https://NPM.Example.TEST/` | `<root>/npm.example.test` (the URL parser lower-cases the host) | `F2: an upper-case registry host ...` |
+| `http://127.0.0.1:4873/` | `<root>/127.0.0.1_4873` | `F2: an IPv4 registry host with a port ...` |
+| `https://../`, `https://%2e%2e/` | refused, `install-failed`, no file-system change | `F2: registry https://../ ...`; `F2: registry https://%2e%2e/ ...`; `F3: completeInstalls refuses registry https://../ ...` |
+| `https://./` | refused | `F2: registry https://./ ...` |
+| empty line | refused | `F2: an empty registry line ...` |
+| text that is not a URL (`undefined`) | refused | `acceptance 2 guard: a registry setting that is not a URL ...` |
+| `file:///c:/registry` | refused | `F2: a file: registry URL ...` |
+| `ftp://npm.example.test/` | refused | `F2 guard: a registry URL of another scheme with a plain host ...` |
+| `https://npm.example.test./` (trailing dot) | refused | `F2: a registry host with a trailing dot ...` |
+| `https://npm..test/` (empty label) | refused | `F2: a registry host with an empty label ...` |
+| `https://npm_x.test/` (underscore) | refused | `F2: a registry host with an underscore ...` |
+| `http://[::1]:4873/` (bracketed IPv6) | refused | `F2: a bracketed IPv6 registry host ...` |
+
+Failure paths and the class each leaves with:
+
+| Path | Class | Test |
+|---|---|---|
+| `recordLock`: probe rejects | `internal` | `F7: a probe that rejects ...` |
+| `recordLock`: holder record malformed (StoreError) | `internal` | `F7: a malformed holder record ...` |
+| `recordLock`: lock directory cannot be created (mkdir ENOTDIR or EEXIST) | `internal` | `F7: a lock directory that cannot be created ...` |
+| `recordLock`: body throws a plain error | `internal`, record released | `F7: a body that throws a plain error ...` |
+| `recordLock`: body throws a `WebError` | the same object | `F7: a WebError of the body ...` |
+| `recordLock`: bound passed after the probe, before the write | `timeout`, body not run | `F6: a holder whose process ends while the waiter probes past the bound ...` |
+| `recordLock`: record released during the wait after the bound | `timeout`, body not run | `F6: a holder that releases the record during the wait after the bound ...` |
+| `recordLock`: release fails | swallowed; the result stands | unchanged from attempt 1 (Design: try/catch) |
+| `ensureInstall`: cache root or package directory cannot be created | `install-failed` | `F7: a cache root that is a file ...` |
+| `ensureInstall`: staging mkdir, npm, verify, marker write, target removal or rename throws | `install-failed` (a `WebError` from npm keeps its class) | `acceptance 11: a rename that throws ...`; `acceptance 9: ...` |
+| `ensureInstall`: bin missing (realpath ENOENT) | `install-failed` | `acceptance 1 guard: an install without the bin file ...` |
+| `ensureInstall`: bin is `.` or a subdirectory | `install-failed` | `F5: a bin of "." ...`; `F5: a bin that names an existing subdirectory ...` |
+| `ensureInstall`: bin reached through a link that leaves the package | `install-failed` | `F5: a bin reached through a link ...` |
+| `completeInstalls`: package directory cannot be listed (READ_FAILED) | `install-failed` | `F8: a package directory that cannot be listed ...` |
+| install registry | `npm_config_registry` in the child environment only, other spellings dropped, argv unchanged | `F4: the install receives the registry ...`; `F4: another spelling of npm_config_registry ...` |
+
+Stated limit (F4): the staging directory has no project `.npmrc`, so authentication lines of a project `.npmrc` do not reach the install. The adapter copies and parses no `.npmrc` and no token; the coordinator files the follow-up issue.
+
 ### Guard sweep
 
-Each guard of `src/delivery/web.ts` was loosened in turn and `tests/infra/web-cache.test.ts` was run, then the guard was restored.
+Each guard of `src/delivery/web.ts` was loosened in turn and `tests/infra/web-cache.test.ts` was run, then the guard was restored. Attempt 1 guards:
 
 | Guard | Loosened form | Failing test |
 |---|---|---|
@@ -134,7 +181,6 @@ Each guard of `src/delivery/web.ts` was loosened in turn and `tests/infra/web-ca
 | probe `startMs` known | equivalent: `undefined - n` is NaN and `NaN > 2000` is false, so no input tells them apart | none |
 | replace only the holder read | always replace | `acceptance 3 guard: a live holder that took the record after it was read ...` |
 | lock taken only on own nonce | always taken | same test |
-| wait deadline `>=` | `>` | equivalent: one more poll before the same `timeout`; no observable difference at the interface |
 | release only on own nonce | always remove | `acceptance 5: ...` |
 | release removes the record | never removes | `acceptance 4: a holder whose process has ended ...` |
 | rejection `ENOENT` is `npm-missing` | always `internal` | `acceptance 10: a runner rejection with code ENOENT ...` |
@@ -142,11 +188,40 @@ Each guard of `src/delivery/web.ts` was loosened in turn and `tests/infra/web-ca
 | spawn-error text for `npm-missing` | any null exit code | `acceptance 10 guard: a receipt ended by a signal without a spawn error ...` |
 | exit code other than 0 | check removed | same test |
 | staged version check | removed | `acceptance 1 guard: an install that put another version ...` |
-| bin inside the package | check removed | `acceptance 1 guard: a bin path outside the package directory ...` |
-| bin file exists | check removed | `acceptance 1 guard: an install without the bin file ...` |
-| bin named in the bin table (`!file`) | removed | equivalent: the empty path resolves against the process cwd, which is never inside a staging package directory, so the inside check refuses it |
 | target completed during the install | reuse removed | `acceptance 6 guard: a complete target that appeared during the install ...` |
 | incomplete target removed before the rename | removed | `acceptance 6: ...`; `acceptance 7: ...` |
-| registry URL parse | refusal removed | `acceptance 2 guard: a registry setting that is not a URL ...` |
 | sort newest first | oldest first | `acceptance 8: ...` |
 | staging removal in `finally` | removed | `acceptance 9: ...`; `acceptance 11: a rename that throws ...` |
+
+Repair guards (attempt 2):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| deadline before each acquisition | removed | both `F6: ...` tests |
+| deadline before acquisition `>=` | `>` | `F6: a holder that releases the record during the wait after the bound ...` |
+| deadline after a missed acquisition | removed | `acceptance 3` and `F1` never end: the run hung and was stopped by pid after 180 s |
+| lock, record and probe failures as `internal` | rethrown raw | `F7: a probe that rejects ...`; `F7: a malformed holder record ...`; `F7: a lock directory that cannot be created ...` |
+| body failure as `internal` | rethrown raw | `F7: a body that throws a plain error ...` |
+| a `WebError` passes unchanged | always rewrapped | `F7: a WebError of the body ...` and 19 others |
+| scheme http or https | check removed | `F2 guard: a registry URL of another scheme with a plain host ...` |
+| host labels | check removed | `F2: ... trailing dot`; `... empty label`; `... underscore` |
+| label anchors and end characters | `/^[a-z0-9.-]*$/` | `F2: ... trailing dot`; `... empty label` |
+| label character set | underscore allowed | `F2: a registry host with an underscore ...` |
+| URL that does not parse is refused | parse error rethrown | `acceptance 2 guard: a registry setting that is not a URL ...`; `F2: an empty registry line ...` |
+| `<host>_<port>` for a non-default port | host alone | `F2: a registry with a port ...`; `F2: an IPv4 registry host with a port ...`; `F3: ... with a port ...` |
+| containment of the registry directory | removed | equivalent: a host of accepted labels, with an optional `_<digits>` suffix, is one path segment other than `.` and `..`, so the join never leaves the root |
+| `inside`: not the root itself | removed | equivalent: the registry segment is never empty, and a bin that is the package directory fails `isFile` |
+| `inside`: no parent step | removed | `acceptance 1 guard: a bin path outside the package directory ...`; `F5: a bin reached through a link ...` |
+| `inside`: not absolute | removed | no portable test: `path.relative` gives an absolute path only across two Windows volumes, which a temporary root cannot set up |
+| listing failure as `install-failed` | rethrown raw | `F8: a package directory that cannot be listed ...` |
+| other spellings of `npm_config_registry` dropped | kept | `F4: another spelling of npm_config_registry ...` |
+| `npm_config_registry` set | not set | both `F4: ...` tests |
+| install environment passed | deps environment | both `F4: ...` tests |
+| bin is a regular file | check removed | `F5: a bin that names an existing subdirectory ...` |
+| bin real path inside the package | check removed | `acceptance 1 guard: a bin path outside the package directory ...`; `F5: a bin reached through a link ...` |
+| links followed for the bin | not followed | `F5: a bin reached through a link ...` |
+| bin named in the bin table (`typeof bin === 'string'`) | removed | equivalent: `path.resolve` of an absent name throws, which leaves as `install-failed` like the refusal |
+| body file-system failures as `install-failed` | rethrown raw (then `internal`) | `acceptance 11: a rename that throws ...` |
+| package directory creation as `install-failed` | rethrown raw | `F7: a cache root that is a file ...` |
+
+Removed in the repair: the `existsSync` before `realpathSync` of the bin (a missing bin now fails in `realpathSync`, same class) and the outer catch of `ensureInstall` (the body and the directory creation convert their own failures).

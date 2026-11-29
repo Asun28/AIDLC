@@ -4,7 +4,7 @@
  * the bin table or a version of three dot-separated numbers; the cache path reaches npm only as its working directory.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -56,6 +56,37 @@ type Holder = z.infer<typeof Holder>;
 
 const limit = (deps: WebDeps, name: keyof WebLimits): number => deps.limits?.[name] ?? LIMITS[name];
 
+/** A failure as it leaves an exported function: a `WebError` unchanged, anything else as a `WebError` of class `cls`. */
+const asWebError = (err: unknown, cls: WebFailureClass): WebError => (err instanceof WebError ? err : new WebError(cls, err instanceof Error ? err.message : String(err)));
+
+/** Whether `p` resolves to a path strictly inside `root`. */
+function inside(root: string, p: string): boolean {
+  const rel = path.relative(path.resolve(root), path.resolve(p));
+  return rel !== '' && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel);
+}
+
+/** One label of a registry host name: lower-case letters, digits and dashes, starting and ending with a letter or digit. */
+const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
+
+/**
+ * The cache directory of a registry URL, `<cacheRoot>/<host>` or `<cacheRoot>/<host>_<port>` for a port other than the
+ * scheme's default, and the URL as the install receives it. Only an http or https URL whose host name is dot-separated
+ * labels is accepted; anything else is refused with class `install-failed` before any file-system call.
+ */
+function registryDir(cacheRoot: string, registry: string): { dir: string; url: string } {
+  let url: URL | undefined;
+  try {
+    url = new URL(registry);
+  } catch {
+    /* refused below */
+  }
+  const refused = () => new WebError('install-failed', `npm registry ${JSON.stringify(registry)} is not an http or https URL with a plain host name`);
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname.split('.').every((l) => LABEL.test(l))) throw refused();
+  const dir = path.join(cacheRoot, url.port ? `${url.hostname}_${url.port}` : url.hostname);
+  if (!inside(cacheRoot, dir)) throw refused();
+  return { dir, url: url.href };
+}
+
 /** Whether a holder may be replaced: its process has ended, or its pid now belongs to another process. */
 async function replaceable(deps: WebDeps, holder: Holder): Promise<boolean> {
   const seen = await deps.probe(holder.pid);
@@ -67,22 +98,33 @@ async function replaceable(deps: WebDeps, holder: Holder): Promise<boolean> {
  * Runs `body` while this process holds the record `file` ({pid, pidStart, nonce}, written through `updateJson`). A live
  * holder is never replaced, whatever its age; a waiter polls up to `waitMs` and then ends with class `timeout`. The release
  * removes the record only while it still holds this holder's nonce, and a release failure never replaces the result.
+ * The injected clock decides the bound: it is read after every probe and before every acquisition. Every failure leaves as
+ * a `WebError`: one of the body unchanged, any other failure of the lock, the record, the probe or the body as `internal`.
  */
 export async function recordLock<T>(deps: WebDeps, file: string, waitMs: number, body: () => Promise<T>): Promise<T> {
-  const mine: Holder = { pid: process.pid, pidStart: (await deps.probe(process.pid)).startMs ?? null, nonce: randomBytes(8).toString('hex') };
-  const deadline = deps.now() + waitMs;
-  mkdirSync(path.dirname(file), { recursive: true });
-  for (;;) {
-    const seen = readJson(file, Holder);
-    if (seen === undefined || (await replaceable(deps, seen))) {
-      const taken = updateJson(file, Holder, (current) => (current?.nonce === seen?.nonce ? mine : current));
-      if (taken?.nonce === mine.nonce) break;
+  let mine: Holder;
+  try {
+    mine = { pid: process.pid, pidStart: (await deps.probe(process.pid)).startMs ?? null, nonce: randomBytes(8).toString('hex') };
+    const deadline = deps.now() + waitMs;
+    const timeout = (seen: Holder | undefined) => new WebError('timeout', `${file} is held by pid ${seen?.pid ?? 'unknown'} after ${waitMs} ms`);
+    mkdirSync(path.dirname(file), { recursive: true });
+    for (;;) {
+      const seen = readJson(file, Holder);
+      if (seen === undefined || (await replaceable(deps, seen))) {
+        if (deps.now() >= deadline) throw timeout(seen);
+        const taken = updateJson(file, Holder, (current) => (current?.nonce === seen?.nonce ? mine : current));
+        if (taken?.nonce === mine.nonce) break;
+      }
+      if (deps.now() >= deadline) throw timeout(seen);
+      await delay(limit(deps, 'lockPollMs'));
     }
-    if (deps.now() >= deadline) throw new WebError('timeout', `${file} is held by pid ${seen?.pid ?? 'unknown'} after ${waitMs} ms`);
-    await delay(limit(deps, 'lockPollMs'));
+  } catch (err) {
+    throw asWebError(err, 'internal');
   }
   try {
     return await body();
+  } catch (err) {
+    throw asWebError(err, 'internal');
   } finally {
     try {
       // A changed record makes updateJson call `within`, which removes the record under its lock in place of the write.
@@ -102,11 +144,17 @@ function complete(dir: string, pkg: string, version: string): boolean {
   }
 }
 
-/** The versions of `pkg` with a complete install under the registry host `host`, newest first. */
-export function completeInstalls(deps: Pick<WebDeps, 'cacheRoot'>, host: string, pkg: WebPackage): string[] {
-  const dir = path.join(deps.cacheRoot, host, pkg);
+/** The versions of `pkg` with a complete install from the registry URL `registry`, newest first; a failure is `install-failed`. */
+export function completeInstalls(deps: Pick<WebDeps, 'cacheRoot'>, registry: string, pkg: WebPackage): string[] {
+  const dir = path.join(registryDir(deps.cacheRoot, registry).dir, pkg);
   const key = (v: string) => v.split('.').map(Number);
-  return readDirNames(dir)
+  let names: string[];
+  try {
+    names = readDirNames(dir);
+  } catch (err) {
+    throw asWebError(err, 'install-failed');
+  }
+  return names
     .filter((v) => complete(path.join(dir, v), pkg, v))
     .sort((a, b) => {
       const [x, y] = [key(a), key(b)];
@@ -116,10 +164,10 @@ export function completeInstalls(deps: Pick<WebDeps, 'cacheRoot'>, host: string,
 }
 
 /** Runs npm and maps a failed receipt or a rejection to its class. */
-async function npm(deps: WebDeps, args: string[], cwd: string | undefined, timeoutMs: number): Promise<ExecReceipt> {
+async function npm(deps: WebDeps, args: string[], cwd: string | undefined, timeoutMs: number, env: NodeJS.ProcessEnv = deps.env): Promise<ExecReceipt> {
   let r: ExecReceipt;
   try {
-    r = await deps.runner('npm', args, { cwd, env: deps.env, timeoutMs });
+    r = await deps.runner('npm', args, { cwd, env, timeoutMs });
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     throw new WebError(code === 'ENOENT' ? 'npm-missing' : 'internal', `npm ${args[0]}: ${(err as Error).message}`);
@@ -130,15 +178,14 @@ async function npm(deps: WebDeps, args: string[], cwd: string | undefined, timeo
   return r;
 }
 
-/** Checks the staged package version and its bin file, which must lie inside the package directory. */
+/** Checks the staged package version and its bin, a regular file inside the package directory after links are followed. */
 function verify(staging: string, pkg: WebPackage, version: string): void {
   const pkgDir = path.join(staging, 'node_modules', pkg);
   const manifest = JSON.parse(readFileSync(path.join(pkgDir, 'package.json'), 'utf8')) as { version?: unknown; bin?: Record<string, unknown> };
   if (manifest.version !== version) throw new WebError('install-failed', `npm installed ${pkg}@${String(manifest.version)}, not ${version}`);
   const bin = manifest.bin?.[BINS[pkg]];
-  const file = typeof bin === 'string' ? path.resolve(pkgDir, bin) : '';
-  const rel = path.relative(pkgDir, file);
-  if (!file || rel.startsWith('..') || path.isAbsolute(rel) || !existsSync(file)) throw new WebError('install-failed', `${pkg}@${version} has no bin ${BINS[pkg]} inside its package`);
+  const file = typeof bin === 'string' ? realpathSync(path.resolve(pkgDir, bin)) : undefined;
+  if (!file || !inside(realpathSync(pkgDir), file) || !statSync(file).isFile()) throw new WebError('install-failed', `${pkg}@${version} has no bin file ${BINS[pkg]} inside its package`);
 }
 
 /**
@@ -147,39 +194,38 @@ function verify(staging: string, pkg: WebPackage, version: string): void {
  */
 export async function ensureInstall(deps: WebDeps, pkg: WebPackage, version: string): Promise<string> {
   if (!Object.hasOwn(BINS, pkg) || !VERSION.test(version)) throw new WebError('refused', `${String(pkg)}@${version} is not an installable package version`);
-  const registry = (await npm(deps, ['config', 'get', 'registry'], undefined, limit(deps, 'registryMs'))).stdout.trim();
-  let host: string;
-  try {
-    host = new URL(registry).hostname;
-  } catch {
-    throw new WebError('install-failed', `npm config get registry printed no URL: ${registry}`);
-  }
-  const base = path.join(deps.cacheRoot, host, pkg);
+  const registry = registryDir(deps.cacheRoot, (await npm(deps, ['config', 'get', 'registry'], undefined, limit(deps, 'registryMs'))).stdout.trim());
+  const base = path.join(registry.dir, pkg);
   const target = path.join(base, version);
   if (complete(target, pkg, version)) return target;
   try {
-    return await recordLock(deps, path.join(base, 'install.json'), limit(deps, 'installLockWaitMs'), async () => {
-      if (complete(target, pkg, version)) return target;
-      const staging = path.join(base, `.staging-${randomBytes(6).toString('hex')}`);
-      try {
-        mkdirSync(staging, { recursive: true });
-        await npm(deps, ['install', '--prefix', '.', '--ignore-scripts', `${pkg}@${version}`], staging, limit(deps, 'installMs'));
-        verify(staging, pkg, version);
-        writeFileSync(path.join(staging, MARKER), JSON.stringify({ package: pkg, version, installedAt: new Date(deps.now()).toISOString() }));
-        if (complete(target, pkg, version)) return target;
-        rmSync(target, { recursive: true, force: true });
-        renameSync(staging, target);
-        return target;
-      } finally {
-        try {
-          rmSync(staging, { recursive: true, force: true });
-        } catch {
-          /* the outcome is set; a staging directory left behind is never run */
-        }
-      }
-    });
+    mkdirSync(base, { recursive: true });
   } catch (err) {
-    if (err instanceof WebError) throw err;
-    throw new WebError('install-failed', `${pkg}@${version} in ${base}: ${(err as Error).message}`);
+    throw asWebError(err, 'install-failed');
   }
+  // The install fetches from the registry its directory is named for: the URL goes in the child's environment, never in argv.
+  const env = Object.fromEntries(Object.entries(deps.env).filter(([k]) => k.toLowerCase() !== 'npm_config_registry'));
+  env.npm_config_registry = registry.url;
+  return recordLock(deps, path.join(base, 'install.json'), limit(deps, 'installLockWaitMs'), async () => {
+    if (complete(target, pkg, version)) return target;
+    const staging = path.join(base, `.staging-${randomBytes(6).toString('hex')}`);
+    try {
+      mkdirSync(staging, { recursive: true });
+      await npm(deps, ['install', '--prefix', '.', '--ignore-scripts', `${pkg}@${version}`], staging, limit(deps, 'installMs'), env);
+      verify(staging, pkg, version);
+      writeFileSync(path.join(staging, MARKER), JSON.stringify({ package: pkg, version, installedAt: new Date(deps.now()).toISOString() }));
+      if (complete(target, pkg, version)) return target;
+      rmSync(target, { recursive: true, force: true });
+      renameSync(staging, target);
+      return target;
+    } catch (err) {
+      throw asWebError(err, 'install-failed');
+    } finally {
+      try {
+        rmSync(staging, { recursive: true, force: true });
+      } catch {
+        /* the outcome is set; a staging directory left behind is never run */
+      }
+    }
+  });
 }

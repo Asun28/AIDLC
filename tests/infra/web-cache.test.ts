@@ -532,3 +532,5 @@ test('F8: a package directory that cannot be listed gives install-failed from co
   writeFileSync(path.join(root, NPMJS, PKG), '');
   assert.throws(() => completeInstalls(deps, NPMJS_URL, PKG), (err) => err instanceof WebError && err.failureClass === 'install-failed');
 });
+
+test('F2 guard: a registry URL of another scheme with a plain host is refused with install-failed and no file-system change [R6]', () => refusedRegistry('ftp://npm.example.test/'));
