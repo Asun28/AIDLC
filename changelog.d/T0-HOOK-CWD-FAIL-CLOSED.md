@@ -1,0 +1,1 @@
+- T0-HOOK-CWD-FAIL-CLOSED (issue 660): `aidlc hook <name>` and `aidlc hook auto` exit 2 with the block line on a `PreToolUse` event when the read of the process directory throws, where they exited 1 and Claude Code ran the tool call; every other event keeps its result, exit 1 with `aidlc: <message>`.

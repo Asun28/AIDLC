@@ -1734,7 +1734,17 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .description('Claude Code hook entry (reads the event JSON from stdin); `auto` runs every guard for the event in this one process')
     .action(async (name: string) => {
       const event = readStdinJson(await readStdin());
-      const cwd = g().cwd ?? event.cwd ?? process.cwd();
+      let cwd: string;
+      try {
+        cwd = g().cwd ?? event.cwd ?? process.cwd();
+      } catch (err) {
+        // process.cwd() throws when the process directory is gone (card T0-HOOK-CWD-FAIL-CLOSED). On PreToolUse the call is
+        // blocked with exit 2, since exit 1 lets the tool call run; every other event keeps the `aidlc: <message>` exit 1 of bin/aidlc.js.
+        if (event.hook_event_name !== 'PreToolUse') throw err;
+        const message = (err instanceof Error ? err.message : String(err)).split(/\r\n|\r|\n/).join(' | ');
+        process.stderr.write(`[aidlc hook] the hook could not decide; the tool call is blocked: ${message}\n`);
+        process.exit(2);
+      }
       // A per-guard entry renews the session's card leases as the dispatcher does (card T0-CARD-LEASE-HEARTBEAT-2); `auto` renews inside dispatchHook.
       if (name !== 'auto' && (event.hook_event_name === 'PreToolUse' || event.hook_event_name === 'UserPromptSubmit')) renewSessionCardLeases(event, cwd, process.env);
       const result = name === 'auto' ? dispatchHook(event, { cwd }) : runHook(name as HookName, event, { cwd });
