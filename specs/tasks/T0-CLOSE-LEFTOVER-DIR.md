@@ -59,3 +59,53 @@ Issue 615. `card close --cleanup` removes a directory git left at the card's wor
 npm run typecheck && npm run check:tree && node --test tests/scenarios/card-close-cleanup.test.ts tests/scenarios/worktree-reclaim.test.ts tests/scenarios/fault-points.test.ts tests/infra/cli-inprocess.test.ts tests/scenarios/card-terminal-goal.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+### What
+The cleanup step of `card close` now removes a directory that git left at the card's worktree path. It does so when the directory is empty or holds only the `node_modules` link.
+
+### Why / Intent
+Issue 615. Git can drop the worktree registration and keep the directory, with exit 0 or exit 255. Main then refused every retry, or recorded the step while the directory stayed.
+
+### How / Behaviour
+`reclaimWorktree` checks the path when git lists no worktree of the branch, and again after its own `git worktree remove`. It removes the `node_modules` link with `unlink`, then the empty directory with `rmdir`. A file, a link, a listed worktree or other content at the path keeps the refusal of main.
+
+### System impact
+Only the cleanup step of `card close` on a real ship path changes. The sweep `aidlc worktree reclaim` and the dry-run path stay as on main.
+
+### Security
+The step never follows the link, so the link target stays intact. No removal is recursive and no removal is forced.
+
+### Tests and review
+Ten new tests in `tests/scenarios/card-close-cleanup.test.ts` cover the removal, six refusals and the second check. Two existing fixtures get one file each, so their steps still fail. Each added guard was loosened alone and a test failed.
+
+### Risk
+Low. The change runs only after the merge, at the end of closure. A refusal leaves the path unchanged and the flag false, as on main.
+
+### Ownership
+The loop owns `src/loop/card-runner.ts` and `src/loop/worktree-reclaim.ts`. Card T0-CLOSE-LEFTOVER-DIR records the change.
+
+### Docs
+`docs/OPERATIONS.md` gains one sentence in the closure steps paragraph. `changelog.d/T0-CLOSE-LEFTOVER-DIR.md` records the change.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/card-close-cleanup.test.ts`, tests `acceptance 1(a)` and `acceptance 1(b)`. RED at 22ebd36b (main code): each threw `cleanup: <path> exists and git lists no worktree of branch T0-CLOSING there` | pass after the fix |
+| 2 | Same file, the six tests `acceptance 2(c)` to `acceptance 2(h)`, each its own test; all six pass on main (RED run at 22ebd36b) and on the candidate | pass |
+| 3 | Same file, tests `acceptance 3(a)` and `3(b)`. RED at 22ebd36b: (a) `existsSync` of the path was true (the directory stayed); (b) `Missing expected exception` (main recorded true) | pass after the fix |
+| 4 | Same file, acceptance 11 and acceptance 14 of T0-CLOSE-CLEANUP-2: one added `writeFileSync` of `left.txt` after each `mkdirSync`; no assertion changed. Other changed existing lines: the `node:fs` import (`lstatSync`) and the `closingRunner` parameter list (`runSync: SyncRunner = passThrough`) | pass |
+| 5 | DoD arms `worktree-reclaim`, `fault-points`, `cli-inprocess`, `card-terminal-goal` unchanged; `git diff origin/main...HEAD --stat -- tests/` lists only `tests/scenarios/card-close-cleanup.test.ts` | pass |
+| 6 | Guard sweep below; the diff holds no `rmSync` and no `--force` | pass |
+| 7 | `docs/OPERATIONS.md` sentence after `records the step.`; `changelog.d/T0-CLOSE-LEFTOVER-DIR.md`; pins at lines 708 to 711 and 731 to 735 pass; `tests/surface/changelog-fragments.test.ts` | reviewer-verified; pass |
+| 8 | `npm run typecheck`, `npm run check:tree` (DoD arms 1 and 2) | pass |
+
+Guard sweep, each change alone, `tests/scenarios/card-close-cleanup.test.ts` run, then restored:
+- Other entries ignored once the `node_modules` link is found: fails `acceptance 2(e)` and `3(b)`.
+- Link test dropped (`lstatSync(link).isSymbolicLink()`): fails `acceptance 2(d)`.
+- Name test dropped (`names[0] !== 'node_modules'`): fails `acceptance 2(h)` (`Missing expected exception`).
+- Worktree-list test dropped (`this.git.worktrees(...).some(...)`): fails `acceptance 2(g)` (`Missing expected exception`).
+- Path-is-no-link test dropped (`!lstatSync(expected).isDirectory()`, which reads a link and a file as no directory): fails `acceptance 2(f)` (`Missing expected exception`).
+- Call after `git worktree remove` dropped: fails `acceptance 3(a)` and `3(b)`.
+
+Linux run (card hygiene): not run in this attempt; the WSL distribution of this machine has no Node. CI runs the file on Linux.

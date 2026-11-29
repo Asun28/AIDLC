@@ -27,7 +27,7 @@ import { LeaseStore, FencedError, resourceKeys, type ClaimResult } from '../coor
 import { OperationLedger } from '../coordination/reconcile.ts';
 import { ReviewQueue } from '../coordination/review-queue.ts';
 import { EvidenceStore } from '../audit/manifest.ts';
-import { retireWorktree, sameDirectory } from './worktree-reclaim.ts';
+import { removeLeftover, retireWorktree, sameDirectory } from './worktree-reclaim.ts';
 import { GitProbe, oneLine } from '../probes/git.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
@@ -4166,20 +4166,25 @@ export class CardRunner {
   /**
    * The cleanup step of a closing card: the files directly under `.review/` go to their own directory of the evidence
    * tree, outside the manifest, then git removes the worktree. Nothing at the expected path means an earlier call
-   * finished the step, so a retry after a crash succeeds; a path there that git does not list for the branch is left for
-   * the operator, not recorded as clean.
+   * finished the step, so a retry after a crash succeeds. A directory there that git does not list, empty or holding only
+   * the `node_modules` link, is removed, before or after this call's own removal (card T0-CLOSE-LEFTOVER-DIR); any other
+   * path there is left for the operator, not recorded as clean.
    */
   private reclaimWorktree(goal: Goal, card: Card): void {
     if (this.config.shipPath === 'dry-run') return;
     const expected = path.join(resolveWorktreeRoot(this.config, this.repo.mainRoot), card.id);
     const found = this.git.findWorktree(this.repo.mainRoot, card.id, expected);
     if (found.mismatch) throw new Error(found.mismatch);
-    if (!found.entry) {
-      if (existsSync(expected)) throw new Error(`${expected} exists and git lists no worktree of branch ${card.id} there`);
-      return;
-    }
+    const leftover = (): void => {
+      if (!existsSync(expected)) return;
+      // `lstat` reads a link as no directory, so a file or a link at the path is refused like a worktree git lists there.
+      const held = !lstatSync(expected).isDirectory() || this.git.worktrees(this.repo.mainRoot).some((e) => sameDirectory(e.path, expected));
+      if (held || !removeLeftover(expected)) throw new Error(`${expected} exists and git lists no worktree of branch ${card.id} there`);
+    };
+    if (!found.entry) return leftover();
     if (!sameDirectory(found.entry.path, expected)) throw new Error(`worktree for ${card.id} is at ${found.entry.path}, expected ${expected}`);
     retireWorktree(this.git, this.repo.mainRoot, found.entry.path, path.join(this.paths.evidence, goal.id, 'review', card.id));
+    leftover();
   }
 
   /** The metadata step: `status: merged` in the card file of the main checkout, which the session commits. */
