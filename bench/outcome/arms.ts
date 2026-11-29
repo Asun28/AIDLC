@@ -22,7 +22,7 @@ export interface Interval { level: number; low: number; high: number; seed: numb
 export interface Measures {
   rounds: { missCases: number; cleanCases: number; hitsAfterRound: number[]; addedByRounds2And3: number; addedByRound3: number; blockedGroups: number; medianSummedMs: number | null; medianRound1Ms: number | null; wallTimeRatio: number | null; falseBlocksAfterRound1: number; falseBlocksAfterLast: number };
   order: { hits: number; gainOverRound1: number; falseBlocks: number; falseBlockChange: number };
-  r2: { reviewedReplay: number; reviewedClean: number; totalBugCases: number; totalClean: number; bugCases: number; hits: number; recall: number | null; recallInterval: Interval | null; falseBlocks: number; noVerdict: number; billedCny: number; billedUsd: number; abortedCny: number; spentCny: number; rate: number; cnyPerReview: number | null; usdPerReview: number | null; settledReviews: number; cnyPerReviewPerReviewReadings: number | null; perReviewSettledReviews: number };
+  r2: { reviewedReplay: number; reviewedClean: number; totalBugCases: number; totalClean: number; bugCases: number; cleanCases: number; hits: number; recall: number | null; recallInterval: Interval | null; falseBlocks: number; noVerdict: number; billedCny: number; billedUsd: number; abortedCny: number; spentCny: number; rate: number; cnyPerReview: number | null; usdPerReview: number | null; settledReviews: number; cnyPerReviewPerReviewReadings: number | null; perReviewSettledReviews: number };
   p2: { hits: number; p2Hits: number; share: number | null };
   codexReviews: { rounds: number; order: number; total: number };
 }
@@ -136,7 +136,10 @@ export function armsMeasures(reports: Record<string, Report>, cases: RunCase[], 
   const kindOf = (c: CaseResult): string | undefined => caseOf.get(c.id)?.kind;
   const r2Bug = r2Cases.filter((c) => kindOf(c) === 'bug'), r2Clean = r2Cases.filter((c) => kindOf(c) === 'clean');
   const bugGroups = groups(r2Bug).map((g) => ({ hits: count(g, 'hit'), cases: g.length }));
-  const r2 = { reviewedReplay: bugGroups.length, reviewedClean: groups(r2Clean).length, totalBugCases: cases.filter((c) => c.kind === 'bug').length, totalClean: cases.filter((c) => c.kind === 'clean').length, bugCases: r2Bug.length, hits: count(r2Bug, 'hit'), recall: r2Bug.length ? count(r2Bug, 'hit') / r2Bug.length : null, recallInterval: bootstrapRecall(bugGroups), falseBlocks: count(r2Clean, 'false-block'), noVerdict: count(r2Cases, 'no-verdict'), ...spendMeasures(spend) };
+  // A reviewed clean candidate is one triple, whatever number of clean cases it holds: a block of it is one false block,
+  // and the coverage of every clean case of the run counts its cases.
+  const cleanGroups = groups(r2Clean);
+  const r2 = { reviewedReplay: bugGroups.length, reviewedClean: cleanGroups.length, totalBugCases: cases.filter((c) => c.kind === 'bug').length, totalClean: cases.filter((c) => c.kind === 'clean').length, bugCases: r2Bug.length, cleanCases: r2Clean.length, hits: count(r2Bug, 'hit'), recall: r2Bug.length ? count(r2Bug, 'hit') / r2Bug.length : null, recallInterval: bootstrapRecall(bugGroups), falseBlocks: cleanGroups.filter((g) => count(g, 'false-block') > 0).length, noVerdict: count(r2Cases, 'no-verdict'), ...spendMeasures(spend) };
 
   const hits = rMiss.filter((c) => c.outcome === 'hit'), p2Hits = hits.filter((c) => c.matched?.severity === 'P2').length;
   const codex = { rounds: rGroups.reduce((s, g) => s + roundsOf(g).length, 0), order: groups(oMiss).length + groups(oClean).length };
@@ -147,7 +150,7 @@ export function armsMeasures(reports: Record<string, Report>, cases: RunCase[], 
 export function keepVerdicts(m: Measures): Keep {
   const [v, R] = [(ok: boolean): Verdict => (ok ? 'keep' : 'drop'), RULES];
   const rounds = v(m.rounds.addedByRounds2And3 >= R.roundsMinAdded && m.rounds.wallTimeRatio !== null && m.rounds.wallTimeRatio <= R.roundsMaxWallTimeRatio);
-  const r = m.r2, full = r.bugCases === r.totalBugCases && r.reviewedClean === r.totalClean;
+  const r = m.r2, full = r.bugCases === r.totalBugCases && r.cleanCases === r.totalClean;
   const cheap = r.usdPerReview !== null && r.usdPerReview <= R.r2MaxUsdPerReview, costly = r.usdPerReview !== null && r.usdPerReview > R.r2MaxUsdPerReview && r.settledReviews >= R.r2MinSettledReviews;
   const best = r.totalBugCases ? (r.hits + r.totalBugCases - r.bugCases) / r.totalBugCases : 0;
   const r2 = full && r.recall !== null && r.recall >= R.r2MinRecall && r.falseBlocks <= R.r2MaxFalseBlocks && cheap ? 'keep' : costly || r.falseBlocks >= R.r2DropFalseBlocks || best < R.r2MinRecall ? 'drop' : 'not determined';

@@ -65,6 +65,7 @@ The probe stopped at its spending floor before every candidate was reviewed (`/s
 | Recall interval, upper bound | 13.6% | `/measures/r2/recallInterval/high` |
 | Bootstrap seed | 20261116 | `/measures/r2/recallInterval/seed` |
 | Bootstrap draws over candidates | 2000 | `/measures/r2/recallInterval/draws` |
+| Clean cases of the reviewed clean candidates | 15 | `/measures/r2/cleanCases` |
 | False blocks over the reviewed clean candidates | 1 | `/measures/r2/falseBlocks` |
 | Cases with no verdict | 4 | `/measures/r2/noVerdict` |
 | Bug cases of the run | 124 | `/measures/r2/totalBugCases` |

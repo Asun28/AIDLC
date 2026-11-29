@@ -4569,6 +4569,7 @@
       "totalBugCases": 124,
       "totalClean": 15,
       "bugCases": 25,
+      "cleanCases": 15,
       "hits": 1,
       "recall": 0.04,
       "recallInterval": {
