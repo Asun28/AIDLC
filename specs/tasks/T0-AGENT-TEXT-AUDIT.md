@@ -1,7 +1,7 @@
 ---
 id: T0-AGENT-TEXT-AUDIT
 title: "The reviewer agent description says when the agent runs R3, and the verify skill states the CLOSE fault point without its history"
-status: todo
+status: merged
 branch: T0-AGENT-TEXT-AUDIT
 worktree: D:\wt\AIDLC\T0-AGENT-TEXT-AUDIT
 allow_paths:
