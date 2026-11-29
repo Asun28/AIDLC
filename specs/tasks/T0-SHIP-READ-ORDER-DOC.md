@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-READ-ORDER-DOC
 title: "docs/ARCHITECTURE.md and docs/OPERATIONS.md state that classifyShipOutput reads a [SHIP-GH-UNAVAILABLE] line before the [SHIP-EFFECT-UNKNOWN] line"
-status: todo
+status: merged
 branch: T0-SHIP-READ-ORDER-DOC
 worktree: D:\wt\AIDLC\T0-SHIP-READ-ORDER-DOC
 allow_paths:
