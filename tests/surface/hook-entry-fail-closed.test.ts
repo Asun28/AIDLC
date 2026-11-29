@@ -77,6 +77,22 @@ test('acceptance 2: bin/aidlc-hook.js and aidlc hook auto exit 2 on that event i
   });
 });
 
+test('acceptance 2 (R3 F1): bin/aidlc-hook.js exits 2 on a PreToolUse event whose repository lookup settlement throws [R1]', () => {
+  withDir((dir) => {
+    let message = '';
+    try {
+      path.resolve({} as unknown as string);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    assert.notEqual(message, '', 'path.resolve({}) did not throw');
+    const r = runEntry(['aidlc-hook.js'], dir, path.join(dir, 'state'), '{"hook_event_name":"PreToolUse","tool_name":"Read","session_id":"hook-entry","cwd":{}}');
+    assert.equal(r.status, 2, r.stderr);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, blockLine(message) + '\n');
+  });
+});
+
 test('acceptance 3: a config load that throws on a PreToolUse Bash event blocks, line breaks joined by " | " [R1]', () => {
   withDir((cwd) => {
     const event: HookEvent = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd };
