@@ -1,7 +1,7 @@
 ---
 id: T0-FRONTMATTER-LAZY-YAML
 title: "splitFrontMatter runs the strict YAML parse only when a caller reads its result"
-status: todo
+status: merged
 branch: T0-FRONTMATTER-LAZY-YAML
 worktree: D:\wt\AIDLC\T0-FRONTMATTER-LAZY-YAML
 allow_paths:
