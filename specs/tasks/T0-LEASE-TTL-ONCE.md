@@ -1,7 +1,7 @@
 ---
 id: T0-LEASE-TTL-ONCE
 title: "The default lease TTL is defined once in core/types.ts and the hook heartbeat reads it there"
-status: todo
+status: merged
 branch: T0-LEASE-TTL-ONCE
 worktree: D:\wt\AIDLC\T0-LEASE-TTL-ONCE
 allow_paths:
