@@ -31,20 +31,21 @@ const caseFileText = (t: string): string => JSON.stringify({ kind: 'not read', i
 const fxCaseFiles = (): Record<string, string> => Object.fromEntries(FX_CASES.map((c) => [`${c.kind}:${c.id}`, caseFileText(c.card.slice('specs/tasks/'.length, -'.md'.length))]));
 const fxReplay = (): C => ({ run: { cases: [{ id: 'a1', outcome: 'miss' }, { id: 'a2', outcome: 'hit' }, { id: 'b1', outcome: 'hit' }, { id: 'b2', outcome: 'hit' }, { id: 'c1', outcome: 'miss' }], totals: { recall: 0.6 } }, trials: 'not read' });
 const REASON = '[P1] 9 error handling @ f.ts:1: a defect';
-const MATCHED = { reason: REASON, file: 'f.ts', line: 1, severity: 'P1' };
+/** A fresh object on every call: a row of acceptance 2 changes the fixture it gets and no other. */
+const matched = (): C => ({ reason: REASON, file: 'f.ts', line: 1, severity: 'P1' });
 /** A case result with the fields the bench always writes. */
 const full = (c: C): C => ({ confirmed: true, runStatus: 'success', cited: c['matched'] ? [REASON] : [], verdictRef: 'v.json', logRef: 'l.log', ...c });
 const report = (stage: string, options: C, cases: C[]): C => { const cs = cases.map(full); return { stage, reviewer: stage === 'pre' ? 'ds' : 'x', rules: 'newest', options, policyHash: 'h', leftCheckouts: [], cases: cs, totals: { hits: 0 }, trialResults: [{ cases: cs }], summary: { text: 'not read' }, roundTotals: [0] }; };
 const r = (outcome: string, durationMs: number, cited = 0): C => ({ outcome, durationMs, cited });
-const PRE_OPTIONS = { rounds: 1, order: 'verdict-first', preCommand: ['ds', '--x'] };
-const ORDER_OPTIONS = { rounds: 1, order: 'analysis-first', preCommand: null };
-const pre = (ids: string[], kind: string, outcome: string): C => report('pre', PRE_OPTIONS, ids.map((id) => ({ id, kind, outcome, durationMs: 5 })));
+const preOptions = (): C => ({ rounds: 1, order: 'verdict-first', preCommand: ['ds', '--x'] });
+const orderOptions = (): C => ({ rounds: 1, order: 'analysis-first', preCommand: null });
+const pre = (ids: string[], kind: string, outcome: string): C => report('pre', preOptions(), ids.map((id) => ({ id, kind, outcome, durationMs: 5 })));
 // Balances, cap and floor of the fixture are figures that stand nowhere else in it.
 const BALANCES = ['7310.55', '7309.95', '7308.95', '7307.95', '7307.45', '6111.11', '5222.22'];
 function fixtureFiles(): Record<string, C> {
   return {
     'rounds-miss.json': report('formal', { rounds: 3 }, [
-      { id: 'a1', kind: 'bug', outcome: 'hit', durationMs: 30, matched: MATCHED, rounds: [r('miss', 10, 1), r('hit', 20, 1)] },
+      { id: 'a1', kind: 'bug', outcome: 'hit', durationMs: 30, matched: matched(), rounds: [r('miss', 10, 1), r('hit', 20, 1)] },
       { id: 'a2', kind: 'bug', outcome: 'miss', durationMs: 30, rounds: [r('miss', 10, 1), r('miss', 20, 1)] },
       { id: 'c1', kind: 'bug', outcome: 'miss', durationMs: 7, rounds: [r('miss', 7, 0)] },
     ]),
@@ -52,8 +53,8 @@ function fixtureFiles(): Record<string, C> {
       { id: 'k1', kind: 'clean', outcome: 'false-block', durationMs: 10, rounds: [r('false-block', 10, 1)] },
       { id: 'k2', kind: 'clean', outcome: 'pass', durationMs: 4, rounds: [r('pass', 4, 0)] },
     ]),
-    'order-miss.json': report('formal', ORDER_OPTIONS, [{ id: 'a1', kind: 'bug', outcome: 'hit', durationMs: 9, matched: MATCHED }, { id: 'a2', kind: 'bug', outcome: 'miss', durationMs: 9 }, { id: 'c1', kind: 'bug', outcome: 'miss', durationMs: 9 }]),
-    'order-clean.json': report('formal', ORDER_OPTIONS, [{ id: 'k1', kind: 'clean', outcome: 'pass', durationMs: 9 }, { id: 'k2', kind: 'clean', outcome: 'pass', durationMs: 9 }]),
+    'order-miss.json': report('formal', orderOptions(), [{ id: 'a1', kind: 'bug', outcome: 'hit', durationMs: 9, matched: matched() }, { id: 'a2', kind: 'bug', outcome: 'miss', durationMs: 9 }, { id: 'c1', kind: 'bug', outcome: 'miss', durationMs: 9 }]),
+    'order-clean.json': report('formal', orderOptions(), [{ id: 'k1', kind: 'clean', outcome: 'pass', durationMs: 9 }, { id: 'k2', kind: 'clean', outcome: 'pass', durationMs: 9 }]),
     // The run order of the fixture: the batch-0 triple B, the clean triples K2 and K1, the bug triples C and A.
     'r2-batch-0.json': pre(['b1', 'b2'], 'bug', 'miss'),
     'r2-c01.json': pre(['k2'], 'clean', 'pass'),
