@@ -118,3 +118,55 @@ npm run typecheck && npm run check:tree && node --test tests/surface/outcome-arm
 ```
 - Expected exit code: 0
 - Assertion: the seven new tests pass, the existing tests pass unchanged, and the committed arms.json is checked from its own content.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/outcome-arms.test.ts`, test `T1-ARMS-REPORT-2 acceptance 1`; RED at 4aab5247, where the file fails with `ERR_MODULE_NOT_FOUND` for `bench/outcome/arms.ts` | pass |
+| 2 | Same file, test `acceptance 2`: 59 rows for the faults (a) to (k) of R4, each refused with a message that names the fault and nothing written | pass |
+| 3 | Same file, test `acceptance 3`; each refusal branch of `assembleArms` names one case of R4 (reviewer-verified) | pass |
+| 4 | Same file, test `acceptance 4`: the rule edges, and the committed `arms.json` with 139 cases, a miss subset of 64, a run order of 72 and 29 R2 reports | pass |
+| 5 | Same file, test `acceptance 5`; the balance check below | pass |
+| 6 | Same file, test `acceptance 6` | pass |
+| 7 | Same file, test `acceptance 7`; `bench/outcome/deepseek-r2.json` has the sha256 of `_local/arms/deepseek-r2.json` | pass |
+| 8 | The test opens only `ARMS`, `PRE` and `DOC`, and writes its fixtures under `tmpDir` (reviewer-verified) | pass |
+| 9 | Method and the eight limits of `docs/reliability/arms.md`, section Review arms of `bench/outcome/README.md`, `changelog.d/T1-ARMS-REPORT-2.md`; the balance check below (reviewer-verified) | pass |
+| 10 | DoD: typecheck clean, `npm run check:tree` 87 of 87, the four test files 21 of 21, no line of an existing test changed; `npm run check` in the worktree after the merge of origin/main: 4441 tests, 4407 pass, 0 fail, 34 skipped | pass |
+
+Measures and verdicts against 3c570324, read by a script that prints no balance: 51 leaves under `/measures` and `/keep` are equal. One differs in its last float digits, as expected: `/measures/r2/cnyPerReviewPerReviewReadings` is 1.4433333333333327 at 3c570324 and 1.4433333333333334 here, since it is now computed from an amount rounded to 0.01 CNY. 3c570324 kept the two aborted runs under `/measures/r2/aborted`; here they are `/spend/batches/1` and `/spend/batches/2` with the same amounts, and `/measures/r2/abortedCny` is equal. No verdict differs.
+
+Balance check: a scan of every commit message of the branch and of every blob that one of its commits adds or changes (the merge compared with its main side) found no balance, cap or floor figure of `_local/arms/spend.json` that a text search can tell from other numbers. `arms.json` holds no key that names a reading, and `arms.md` no balance row.
+
+`arms.json` is the output of `node bench/outcome/arms.ts assemble --commit ef3e0ac370e6df4ab0441d65a62033aa60f2d0ef --dir _local/arms`. The command, run again on 2026-11-29 after the merge of origin/main, gives the same bytes.
+
+The test change after RED (2a4898fe): the RED fixtures shared one `matched` object and one options object for each arm, so a row of acceptance 2 that changed one of them changed every later fixture. Each use now builds a fresh object; no assertion changed.
+
+## PR summary
+
+### What
+`bench/outcome/arms.ts` writes `bench/outcome/arms.json` from the saved reports of the arms run of 2026-11-16. `docs/reliability/arms.md` reports each arm against the owner's keep rules. The verdicts are: rounds drop, round 3 drop, field order drop, R2 not determined, P2 non-blocking drop.
+
+### Why / Intent
+The owner's keep rules decide which review change the second goal of review-recall switches on. The report of the arms run was not on main. The owner decided on 2026-11-25 to publish it with the spend of each batch and no balance.
+
+### How / Behaviour
+`arms.ts assemble` reads the reports under `_local/arms/` and only the case files of the cases of the run. It refuses each fault that R4 names and then writes nothing. It writes each spend as the difference of two balance readings.
+
+### System impact
+Nothing under `src/` changes, and the loop runs as before. The change adds a bench script, its data file, a report, a README section and a changelog fragment.
+
+### Security
+The new files and the commit messages hold no account balance, cap or floor. A scan of every commit of the branch found none.
+
+### Tests and review
+`tests/surface/outcome-arms.test.ts` adds seven tests, which failed on main before the code existed. They cover the refusals, the measures, the keep rule edges, the spend keys and each table value of `arms.md`.
+
+### Risk
+Low: a person runs the script by hand, and no gate reads its output. The tests compute the committed measures and verdicts again from `arms.json` alone.
+
+### Ownership
+`bench/outcome/` and `docs/reliability/`, for goal review-recall.
+
+### Docs
+`bench/outcome/README.md` gains the section Review arms. `changelog.d/T1-ARMS-REPORT-2.md` carries the entry of goal review-recall.
