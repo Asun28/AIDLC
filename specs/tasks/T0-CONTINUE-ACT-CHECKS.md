@@ -1,0 +1,45 @@
+---
+id: T0-CONTINUE-ACT-CHECKS
+title: "Two functions in core/continuation.ts hold the blank-field and decision-range checks of a continuation act"
+status: todo
+branch: T0-CONTINUE-ACT-CHECKS
+worktree: D:\wt\AIDLC\T0-CONTINUE-ACT-CHECKS
+allow_paths:
+  - src/core/continuation.ts
+  - src/loop/controller.ts
+  - tests/surface/continue-act-checks.test.ts
+  - specs/tasks/T0-CONTINUE-ACT-CHECKS.md
+dod_command: npm run typecheck && npm run check:tree && node --test tests/surface/continue-act-checks.test.ts tests/core/continuation.test.ts tests/scenarios/card-continue-goal.test.ts tests/scenarios/card-continue-ci.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. `src/core/continuation.ts` shall export `requireActText(act: Pick<ContinuationAct, 'by' | 'reason'>): { by: string; reason: string }`, which trims both fields, throws `by is blank: name who continues the run` when `by` is blank and then `reason is blank: say why the run goes on` when `reason` is blank, and returns the trimmed values.
+  - R2. `src/core/continuation.ts` shall export `requireDecisionRange(decisions: number): void`, which throws `decisions <n> is not a whole number from 1 to <MAX_R3_DECISIONS>` when `decisions` is not a whole number from 1 to `MAX_R3_DECISIONS`.
+  - R3. `continueReviewStop`, `continueCiStop` and `GoalController.continueCard` (`src/loop/controller.ts`) shall call `requireActText` in place of their own blank checks, and `continueReviewStop` and `continueCard` shall call `requireDecisionRange` in place of their own range checks (`continueCard` only when `act.decisions` is given, `continueReviewStop` on `act.decisions ?? 1`).
+  - R4. The change shall leave every other rule as it is: the checks before the blank checks in each function, the order of the errors, `refuseCiDecisions` and where it is called, the trimmed `by` and `reason` each function records, and the controller comment on why the act is refused there.
+acceptance:
+  - 1. `tests/surface/continue-act-checks.test.ts`, new file, reads every `.ts` file under `src/` as text and asserts that each of the three messages `by is blank: name who continues the run`, `reason is blank: say why the run goes on` and `is not a whole number from 1 to` occurs in exactly one file, `src/core/continuation.ts`, and once in it. Three separate tests, one per message; each is RED on main on its own count assertion (2 or 3 occurrences across `src/core/continuation.ts` and `src/loop/controller.ts`), recorded before the file imports the new functions. [R1] [R2] [R3] [dod arm 3]
+  - 2. Same file, added after that RED: `requireActText` returns the trimmed fields; it throws the `by` message for `{ by: ' ', reason: ' ' }` (the `by` check first) and the `reason` message for `{ by: 'x', reason: '\t' }`. `requireDecisionRange` accepts 1 and `MAX_R3_DECISIONS`, and throws for 0, `MAX_R3_DECISIONS + 1` and 1.5. In the same file, tests with competing invalid inputs check the order at each call site: in `continueReviewStop` the review prerequisites, then the blank fields, then the decision range; in `continueCiStop` `refuseCiDecisions` before the blank fields; in `GoalController.continueCard` the goal refusal, then the blank fields, then the range, then the read of the card run (with `makeFixture` from `tests/scenarios/_harness.ts`). [R1] [R2] [R4] [dod arm 3]
+  - 3. `tests/core/continuation.test.ts`, `tests/scenarios/card-continue-goal.test.ts` and `tests/scenarios/card-continue-ci.test.ts` pass unchanged; `git diff origin/main --stat -- tests/` lists only the new file. [R3] [R4] [dod arm 3]
+  - 4. Guard sweep in the attempt evidence, each change made, the named test file run directly and its assertion failure recorded, then restored before the full DoD: the controller's own `by` check put back fails item 1; the `by` and `reason` checks of `requireActText` swapped fails item 2; the range check of `requireDecisionRange` loosened to `decisions <= MAX_R3_DECISIONS` fails item 2. [R1] [R2] [R3] [dod arm 3]
+  - 5. The typecheck is clean and `npm run check:tree` passes (`core/` imports only `./types.ts` and `./effort.ts` here; `loop/` may import `core/`). [dod arm 1] [dod arm 2]
+depends_on: []
+budget: 150
+tdd: true
+sweep: "Issue 580, audit index 532, main at 6123d841. The checks: `src/loop/controller.ts:1193-1195` (blank `by`, blank `reason`, range only when `decisions` is given), with the comment at `:1192`; `src/core/continuation.ts:27-32` in `continueReviewStop` (trim, blank checks, `decisions ?? 1`, range) and `:55-58` in `continueCiStop` (after `refuseCiDecisions` at `:54`). `src/loop/controller.ts:30` already imports `refuseCiDecisions` from `../core/continuation.ts`. `grep -rn 'is blank: name who continues\\|reason is blank: say why the run goes on' src` finds six lines, three `by` checks and three `reason` checks; the other `reason is blank` messages (`src/core/review-policy.ts:672`, `src/loop/card-runner.ts:787`) have other text and stay. `tests/scenarios/card-continue-ci.test.ts:122` and `:202` cover the CI refusal and the controller path that calls no runner, which R4 keeps. Tests match the messages by regular expression (`tests/core/continuation.test.ts:52`, `:90`, `tests/scenarios/card-continue-goal.test.ts:179`, `:185`). The other session's card T0-VALIDATE-ONE-CARD changes `src/loop/controller.ts` in the card projection narration, a different hunk; the second card to ship syncs its base and reruns its DoD. No behaviour changes, so there is no changelog fragment."
+forbid: [network, changing an error message, changing the order of the checks, changing refuseCiDecisions]
+non_goals:
+  - "the other blank-reason messages of review rulings and card amendments"
+  - "moving the continuation act refusal out of the controller"
+---
+
+# T0-CONTINUE-ACT-CHECKS
+
+## Deliverable
+Issue 580: `requireActText` and `requireDecisionRange` in `src/core/continuation.ts`, called at the three places that check a continuation act today, and a test that keeps each message in one place.
+
+## Acceptance
+```powershell
+npm run typecheck && npm run check:tree && node --test tests/surface/continue-act-checks.test.ts tests/core/continuation.test.ts tests/scenarios/card-continue-goal.test.ts tests/scenarios/card-continue-ci.test.ts
+```
+- Expected exit code: 0
