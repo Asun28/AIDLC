@@ -28,8 +28,8 @@ interface Setup {
 }
 
 /** The `status` output of a running 1.14.0 daemon of `sessionId`, as measured. */
-const running = (sessionId: string, version = '1.14.0'): Partial<ExecReceipt> => ({
-  stdout: `chrome-devtools-mcp daemon is running.\npid=${DAEMON_PID} socket=C:\\Temp\\chrome-devtools-mcp-${sessionId}-tester\\server.sock start-date=2026-11-30T10:00:01.000Z version=${version}\nargs=["--viaCli","--headless"]\n`,
+const running = (sessionId: string, version = '1.14.0', pid: number = DAEMON_PID, startDate = '2026-11-30T10:00:01.000Z'): Partial<ExecReceipt> => ({
+  stdout: `chrome-devtools-mcp daemon is running.\npid=${pid} socket=C:\\Temp\\chrome-devtools-mcp-${sessionId}-tester\\server.sock start-date=${startDate} version=${version}\nargs=["--viaCli","--headless"]\n`,
 });
 
 function receipt(args: string[], partial: Partial<ExecReceipt>): ExecReceipt {
@@ -92,12 +92,6 @@ test('acceptance 2: after startSession the record holds the daemon pid and start
   const returned = await startSession(f.deps, f.options);
   const stored = readSession(f.deps, idOf(f.calls));
   assert.deepEqual([stored?.daemon, stored?.browsers, stored], [{ pid: DAEMON_PID, startMs: DAEMON_START, startDate: '2026-11-30T10:00:01.000Z' }, [], returned]);
-});
-
-test('a probe without a start time records the daemon start time as null and keeps the start-date of status', async () => {
-  const f = fixture({ probe: async () => ({ alive: true }) });
-  const s = await startSession(f.deps, f.options);
-  assert.deepEqual(s.daemon, { pid: DAEMON_PID, startMs: null, startDate: '2026-11-30T10:00:01.000Z' });
 });
 
 // --- R15: the fixed launch settings ---
@@ -265,12 +259,6 @@ test('a status that says the daemon is not running ends with daemon-unreachable 
   assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon], ['daemon-unreachable', null]);
 });
 
-test('a status running line on standard error is read too', async () => {
-  const f = fixture({ status: (id) => ({ stdout: '', stderr: running(id).stdout }) });
-  const s = await startSession(f.deps, f.options);
-  assert.equal(s.daemon?.pid, DAEMON_PID);
-});
-
 test('a daemon pid the probe reports as ended gives daemon-unreachable and the record keeps no pid', async () => {
   const f = fixture({ probe: async () => ({ alive: false }) });
   const r = await failure(startSession(f.deps, f.options));
@@ -296,9 +284,10 @@ test('acceptance 8: a start output that holds the Chrome-missing phrase ends wit
   assert.deepEqual([r.cls, r.detail.includes(TOOL_TEXT), r.detail.includes('Could not find'), f.calls.length], ['chrome-missing', false, false, 1]);
 });
 
-test('the Chrome-missing phrase on standard output of a start that exits 0 is chrome-missing too', async () => {
+test('a start that exits 0 is not read for the Chrome-missing phrase: the class is decided by the exit code first', async () => {
   const f = fixture({ start: { stdout: 'Could not find Google Chrome executable' } });
-  assert.equal((await failure(startSession(f.deps, f.options))).cls, 'chrome-missing');
+  const s = await startSession(f.deps, f.options);
+  assert.deepEqual([s.daemon?.pid, f.calls.length], [DAEMON_PID, 2]);
 });
 
 test('a start that exits 3 is tool-failed with the exit code and without its output; the record is kept and status is not run', async () => {
@@ -499,3 +488,110 @@ test('a caller without a uid gives a record without one', async () => {
   const s = await startSession(f.deps, rest);
   assert.equal('uid' in s, false);
 });
+
+// --- Repair of R3 decision 1: F1 (a failed status receipt) and F2 (a reused pid) ---
+
+/**
+ * Runs a start that fails after the launch and returns its class, its detail and whether the first record kept its bytes:
+ * the bytes are read when the runner receives the status call, and again after the failure.
+ */
+async function failsAfterLaunch(setup: Setup): Promise<{ cls: string; detail: string; kept: boolean }> {
+  let before = '';
+  let file = '';
+  const f = fixture({ ...setup, onCall: (verb, id) => { if (verb === 'status') before = readFileSync((file = sessionRecordPath(f.deps.stateRoot, id)), 'utf8'); } });
+  const r = await failure(startSession(f.deps, f.options));
+  const kept = before !== '' && readFileSync(file, 'utf8') === before && readSession(f.deps, idOf(f.calls))?.daemon === null;
+  return { ...r, kept };
+}
+const unreachable = { cls: 'daemon-unreachable', kept: true, tool: false };
+const shape = (r: { cls: string; detail: string; kept: boolean }) => ({ cls: r.cls, kept: r.kept, tool: r.detail.includes(TOOL_TEXT) });
+/** Running output that also carries the canary, so a detail that copied the output would hold it. */
+const runningWithText = (id: string): Partial<ExecReceipt> => ({ ...running(id), stderr: TOOL_TEXT });
+
+test('F1: a status that exits 3 after printing running output is daemon-unreachable, adds no pid and keeps the first record', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => ({ ...runningWithText(id), exitCode: 3 }) })), unreachable);
+});
+
+test('F1: a status that exits 0 with a signal recorded is daemon-unreachable and keeps the first record', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => ({ ...runningWithText(id), signal: 'SIGTERM' }) })), unreachable);
+});
+
+test('F1: a status ended by a signal is daemon-unreachable and keeps the first record', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => ({ ...runningWithText(id), exitCode: null, signal: 'SIGKILL' }) })), unreachable);
+});
+
+test('F1: a status that exits 0 with a not-running line is daemon-unreachable and keeps the first record', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ status: () => ({ stdout: 'chrome-devtools-mcp daemon is not running.\n', stderr: TOOL_TEXT }) })), unreachable);
+});
+
+test('F1: a status that exits 0 with its lines on standard error only is daemon-unreachable: standard output is read', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => ({ stdout: '', stderr: `${running(id).stdout}${TOOL_TEXT}` }) })), unreachable);
+});
+
+test('F1: a start that exits 0 with a signal recorded is tool-failed and status is not run', async () => {
+  const f = fixture({ start: { signal: 'SIGTERM', stderr: TOOL_TEXT } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, r.detail.includes(TOOL_TEXT), f.calls.length, readSession(f.deps, idOf(f.calls))?.daemon], ['tool-failed', false, 1, null]);
+});
+
+test('F1: a start that exits 1 without the Chrome-missing phrase is tool-failed with the exit code', async () => {
+  const f = fixture({ start: { exitCode: 1, stderr: TOOL_TEXT } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, r.detail.includes('exited 1'), r.detail.includes(TOOL_TEXT), f.calls.length], ['tool-failed', true, false, 1]);
+});
+
+test('F2: a reused pid (the probe start 60 s after the reported start) is daemon-unreachable and nothing of it is recorded', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: DAEMON_START + 60_000 }) })), unreachable);
+});
+
+for (const delta of [2000, -2000]) {
+  test(`F2: a probe start ${delta} ms from the reported start is the daemon and is recorded with the probe time`, async () => {
+    const f = fixture({ probe: async () => ({ alive: true, startMs: DAEMON_START + delta }) });
+    const s = await startSession(f.deps, f.options);
+    assert.deepEqual(s.daemon, { pid: DAEMON_PID, startMs: DAEMON_START + delta, startDate: '2026-11-30T10:00:01.000Z' });
+  });
+}
+for (const delta of [2001, -2001]) {
+  test(`F2: a probe start ${delta} ms from the reported start is another process: daemon-unreachable, first record kept`, async () => {
+    assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: DAEMON_START + delta }) })), unreachable);
+  });
+}
+
+test('F2: a probe that gives no start time proves nothing: daemon-unreachable, first record kept', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true }) })), unreachable);
+});
+
+test('F2: a probe that reports the pid as ended is daemon-unreachable, first record kept', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false }) })), unreachable);
+});
+
+test('F2: a probe that throws is daemon-unreachable, first record kept, its message not copied', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => { throw new Error(TOOL_TEXT); } })), unreachable);
+});
+
+for (const [form, date] of [['a word', 'yesterday'], ['an impossible date', '2026-13-45T10:00:01.000Z'], ['a time without a zone', '2026-11-30T10:00:01.000'], ['a number', '1796032801000']] as const) {
+  test(`F2: a reported start-date that is ${form} is daemon-unreachable, first record kept`, async () => {
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => running(id, '1.14.0', DAEMON_PID, date) })), unreachable);
+  });
+}
+
+for (const [form, ms] of [['later than now by 2001 ms', NOW + 2001], ['earlier than the session start by 2001 ms', NOW - 2001]] as const) {
+  test(`F2: a reported start ${form} cannot be the daemon this call launched: daemon-unreachable, first record kept`, async () => {
+    const date = new Date(ms).toISOString();
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => running(id, '1.14.0', DAEMON_PID, date), probe: async () => ({ alive: true, startMs: ms }) })), unreachable);
+  });
+}
+for (const [form, ms] of [['later than now by 2000 ms', NOW + 2000], ['earlier than the session start by 2000 ms', NOW - 2000]] as const) {
+  test(`F2: a reported start ${form} is inside the tolerance and is recorded`, async () => {
+    const date = new Date(ms).toISOString();
+    const f = fixture({ status: (id) => running(id, '1.14.0', DAEMON_PID, date), probe: async () => ({ alive: true, startMs: ms }) });
+    const s = await startSession(f.deps, f.options);
+    assert.deepEqual(s.daemon, { pid: DAEMON_PID, startMs: ms, startDate: date });
+  });
+}
+
+for (const [form, pid] of [['the current process', process.pid], ['pid 1', 1], ['pid 0', 0]] as const) {
+  test(`F2: a reported pid that is ${form} cannot be the launched daemon: daemon-unreachable, first record kept`, async () => {
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => running(id, '1.14.0', pid) })), unreachable);
+  });
+}
