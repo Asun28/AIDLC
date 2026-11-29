@@ -142,6 +142,11 @@ describe('T0-SHIP-AUTH-EXIT-CODE R3 decision 1 F1: a receipt that holds the [SHI
   test('with a scaffold saga report that names a leg-bound leg', () => {
     assertGhUnavailable(classifyShipOutput(receipt([LINE, 'DoD 未通过', '[SAGA-FAIL] DoD'])));
   });
+
+  test('a sentinel a terminal does not print (inside an OSC string) is still pr-failed and has no failureText member', () => {
+    const r = classifyShipOutput(receipt(['\u001b]0;[SHIP-GH-UNAVAILABLE] hidden\u0007', ...TAIL]));
+    assert.deepEqual({ outcome: r.outcome, detail: r.detail, hasFailureText: Object.hasOwn(r, 'failureText') }, { outcome: 'pr-failed', detail: 'sentinel \\[SHIP-GH-UNAVAILABLE\\]', hasFailureText: false });
+  });
 });
 
 describe('T0-SHIP-AUTH-EXIT-CODE R3: the same receipts without the [SHIP-GH-UNAVAILABLE] line classify as on main', () => {

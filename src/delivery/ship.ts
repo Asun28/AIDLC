@@ -69,6 +69,9 @@ export interface ShipPath {
   readMergeToken(cardId: string): { tip?: string; mergedPr?: number; merged?: string; utc?: string } | undefined;
 }
 
+/** The failed account lookup of the github ship, read as `pr-failed` before every other rule (card T0-SHIP-AUTH-EXIT-CODE). */
+const GH_UNAVAILABLE = /\[SHIP-GH-UNAVAILABLE\]/;
+
 const SENTINEL_MAP: Array<[RegExp, ShipOutcomeClass]> = [
   [/\[SHIP-MERGE-FAIL\]/, 'merge-failed'],
   // The base sync before any remote effect (github-ship.ts): a conflict carries git's own diagnostic lines, which the
@@ -89,8 +92,6 @@ const SENTINEL_MAP: Array<[RegExp, ShipOutcomeClass]> = [
   [/\[SHIP-PUSH-FAIL\]/, 'push-failed'],
   [/\[CARD-BUDGET-OVER\]|\[CARD-BUDGET-UNDECIDABLE\]|\[R3-DIFF-TOO-LARGE\]/, 'budget-over'],
   [/\[SHIP-SCOPE-BLOCK\]|\[SHIP-SCOPE-ALLOW-EMPTY\]|\[SHIP-SCOPE-CARD-ABSENT\]|\[SHIP-SCOPE-BASEREF-UNREADABLE\]/, 'scope-blocked'],
-  // Above the auth rule, so gh's own text on a failed account lookup (`gh auth login` included) keeps this class (card T0-SHIP-AUTH-EXIT-CODE).
-  [/\[SHIP-GH-UNAVAILABLE\]/, 'pr-failed'],
   [/\[SHIP-AUTH\]|gh auth login|无法确认 GitHub 账号|非个人账号|GitHub 当前账号/, 'auth-failed'],
   [/\[SHIP-COMMIT-FAIL\]|\[SHIP-LOCAL-MERGE-FAIL\]/, 'merge-failed'],
   [/缺少 RED 证据|RED 证据无效|\[TD85-RESUME\]/, 'red-missing'],
@@ -266,8 +267,16 @@ export function classifyShipOutput(receipt: ExecReceipt): ShipResult {
   const sentinels = [...new Set([...text.matchAll(/\[[A-Z0-9-]+\]/g)].map((m) => m[0]))];
   const resume = text.match(/\[SAGA-RESUME\]\s*(.+)/)?.[1]?.trim();
   const pr = text.match(/(?:PR|pull request)\s*#(\d+)/i)?.[1];
+  // A failed account lookup of the github ship (card T0-SHIP-AUTH-EXIT-CODE) decides before every other rule, whatever the
+  // exit code, a timeout, gh's own words (`gh auth login` included) or another sentinel beside it. The path prints it before
+  // any other step, so no other sentinel or effect can be beside it there.
+  if (GH_UNAVAILABLE.test(text)) {
+    const quoted = failureText(text, GH_UNAVAILABLE);
+    return { outcome: 'pr-failed', receipt, sentinels, resumeCommand: resume, prNumber: pr ? Number(pr) : undefined, detail: `sentinel ${GH_UNAVAILABLE.source}`, ...(quoted !== undefined ? { failureText: quoted } : {}) };
+  }
   // A push, PR create or merge that timed out or ended without an exit code may have taken effect (card T0-SHIP-TIMEOUT): that
-  // line decides before every other rule, whatever the exit code, a whole-receipt timeout or another sentinel beside it.
+  // line decides before every other rule but the account-lookup rule above, whatever the exit code, a whole-receipt timeout or
+  // another sentinel beside it.
   const unknown = text.split(/\r?\n/).find((l) => l.includes('[SHIP-EFFECT-UNKNOWN]'));
   if (unknown !== undefined) return { outcome: 'effect-unknown', receipt, sentinels, resumeCommand: resume, prNumber: pr ? Number(pr) : undefined, detail: unknown };
   // The merge contract is the adapter's [SAGA-DONE] sentinel beside no failure marker, never a word of the output (card
