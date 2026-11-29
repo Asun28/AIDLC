@@ -225,7 +225,7 @@ test('renderCard output re-parses with zero blocking findings', () => {
     requirements: ['R1. The system shall reject malformed input.'],
     dependsOn: ['T1-FOO'],
     planRef: 'docs/plans/PLAN.md#new',
-    budget: 200,
+    budget: 120,
     nonGoals: ['no UI'],
     tdd: false,
     freeze: true,
@@ -238,7 +238,7 @@ test('renderCard output re-parses with zero blocking findings', () => {
   assert.deepEqual(blocks(r.findings), [], JSON.stringify(r.findings));
   assert.equal(r.card.id, 'T2-NEW');
   assert.equal(r.card.branch, 'T2-NEW');
-  assert.equal(r.card.budget, 200);
+  assert.equal(r.card.budget, 120);
   assert.equal(r.card.tdd, false);
   assert.equal(r.card.freeze, true);
   assert.deepEqual(r.card.depends_on, ['T1-FOO']);
@@ -386,14 +386,14 @@ describe('[CARD-SIZE] (T0-CARD-SIZE)', () => {
   const card = (budget: string | undefined, overrides: Partial<Record<string, string>> = {}, extra = '') =>
     parseCardText(templateCard({ allow_paths: '\n  - src/foo.ts\n  - tests/foo.test.ts', ...overrides }, [budget === undefined ? '' : `budget: ${budget}`, extra].filter(Boolean).join('\n')), 'T1-FOO.md');
 
-  test('a todo card that changes src/ with budget 251 gets one blocking finding naming the budget, the limit and the remedy; 250, no budget and a card without src/ get none [R1] [R2]', () => {
-    const over = card('251');
+  test('a todo card that changes src/ with budget 151 gets one blocking finding naming the budget, the limit and the remedy; 150, no budget and a card without src/ get none [R1] [R2]', () => {
+    const over = card('151');
     assert.ok(!('error' in over));
     assert.equal(sized(over).length, 1);
     const [finding] = sized(over);
     assert.equal(finding!.severity, 'block');
-    for (const part of ['251', '250', 'split', 'size_exception']) assert.ok(finding!.message.includes(part), `message names ${part}: ${finding!.message}`);
-    assert.deepEqual(sized(card('250')), [], 'budget 250');
+    for (const part of ['151', '150', 'split', 'size_exception']) assert.ok(finding!.message.includes(part), `message names ${part}: ${finding!.message}`);
+    assert.deepEqual(sized(card('150')), [], 'budget 150');
     assert.deepEqual(sized(card(undefined)), [], 'no budget');
     assert.deepEqual(sized(card('900', { allow_paths: '\n  - docs/foo.md\n  - tests/foo.test.ts' })), [], 'no src/ path');
     const rendered = parseCardText(renderCard({ id: 'T1-FOO', title: 'foo', allowPaths: ['src/foo.ts'], dodCommand: 'node --test tests/foo.test.ts', acceptance: ['1. foo holds. [dod arm 1]'], worktreeRoot: 'C:\\wt', deliverable: 'foo' }), 'T1-FOO.md');
@@ -404,25 +404,25 @@ describe('[CARD-SIZE] (T0-CARD-SIZE)', () => {
 
   test('merged, superseded or a non-blank size_exception makes it a warning; a blank size_exception keeps the block; src\\ and ./src/ paths count [R1] [R2] [R3]', () => {
     const severities = (r: ReturnType<typeof parseCardText>) => sized(r).map((f) => f.severity);
-    assert.deepEqual(severities(card('251', { status: 'merged' })), ['warn'], 'merged');
-    assert.deepEqual(severities(card('251', {}, 'superseded_by: T1-BAR')), ['warn'], 'superseded');
-    const excepted = card('251', {}, 'size_exception: "approved"');
+    assert.deepEqual(severities(card('151', { status: 'merged' })), ['warn'], 'merged');
+    assert.deepEqual(severities(card('151', {}, 'superseded_by: T1-BAR')), ['warn'], 'superseded');
+    const excepted = card('151', {}, 'size_exception: "approved"');
     assert.ok(!('error' in excepted));
     assert.equal(excepted.card.size_exception, 'approved');
     assert.deepEqual(severities(excepted), ['warn'], 'size_exception');
-    assert.deepEqual(severities(card('251', {}, 'size_exception: ""')), ['block'], 'empty size_exception');
-    assert.deepEqual(severities(card('251', {}, 'size_exception: "   "')), ['block'], 'blank size_exception');
+    assert.deepEqual(severities(card('151', {}, 'size_exception: ""')), ['block'], 'empty size_exception');
+    assert.deepEqual(severities(card('151', {}, 'size_exception: "   "')), ['block'], 'blank size_exception');
     // R3 decision 1, F1 (blank-size-exception-bypass): the YAML value decides, not the raw line text.
-    assert.deepEqual(severities(card('251', {}, 'size_exception: # approval pending')), ['block'], 'a comment only');
-    assert.deepEqual(severities(card('251', {}, 'size_exception: |')), ['block'], 'an empty literal block scalar');
-    assert.deepEqual(severities(card('251', {}, 'size_exception: "\\t"')), ['block'], 'an escaped tab');
-    assert.deepEqual(severities(card('251', {}, 'size_exception: 42')), ['block'], 'a number is not a reason');
+    assert.deepEqual(severities(card('151', {}, 'size_exception: # approval pending')), ['block'], 'a comment only');
+    assert.deepEqual(severities(card('151', {}, 'size_exception: |')), ['block'], 'an empty literal block scalar');
+    assert.deepEqual(severities(card('151', {}, 'size_exception: "\\t"')), ['block'], 'an escaped tab');
+    assert.deepEqual(severities(card('151', {}, 'size_exception: 42')), ['block'], 'a number is not a reason');
     // R3 decision 2, F2 (size-exception-conversion-throws): a node that is not a scalar is none, and reading it never throws.
-    assert.deepEqual(severities(card('251', {}, 'size_exception: *approval')), ['block'], 'an alias');
-    assert.deepEqual(severities(card('251', {}, 'size_exception: [*approval]')), ['block'], 'a flow sequence holding an alias');
-    assert.deepEqual(severities(card('251', {}, 'size_exception: {a: b}')), ['block'], 'a flow mapping');
-    assert.deepEqual(severities(card('251', { allow_paths: '\n  - src\\foo.ts' })), ['block'], 'src\\foo.ts');
-    assert.deepEqual(severities(card('251', { allow_paths: '\n  - ./src/foo.ts' })), ['block'], './src/foo.ts');
+    assert.deepEqual(severities(card('151', {}, 'size_exception: *approval')), ['block'], 'an alias');
+    assert.deepEqual(severities(card('151', {}, 'size_exception: [*approval]')), ['block'], 'a flow sequence holding an alias');
+    assert.deepEqual(severities(card('151', {}, 'size_exception: {a: b}')), ['block'], 'a flow mapping');
+    assert.deepEqual(severities(card('151', { allow_paths: '\n  - src\\foo.ts' })), ['block'], 'src\\foo.ts');
+    assert.deepEqual(severities(card('151', { allow_paths: '\n  - ./src/foo.ts' })), ['block'], './src/foo.ts');
   });
 
   test('this repository loads with no blocking [CARD-SIZE], and the two dropped cards are superseded [R4]', () => {
@@ -436,13 +436,13 @@ describe('[CARD-SIZE] (T0-CARD-SIZE)', () => {
 
   test('docs/OPERATIONS.md, the CHANGELOG Unreleased section and both card templates carry the rule [R5]', () => {
     const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
-    const paragraph = 'Card size (card T0-CARD-SIZE). `aidlc cards validate` reports `[CARD-SIZE]` for a card whose `allow_paths` holds an entry under `src/` (backslashes read as slashes, a leading `./` removed) and whose `budget` is above 250 (`MAX_CODE_CARD_BUDGET` in `src/artifacts/card.ts`): blocking on a card that is neither `merged` nor superseded and has no non-blank `size_exception`, a warning otherwise. `size_exception` is a front-matter line that records who approved the larger card and why, read from its own line as a YAML scalar (quote it): a value that does not parse alone or is not a non-blank string, such as a bare comment, an empty block scalar or a number, is no exception. Split the card instead where you can; the draft cards that `aidlc cards project` renders get `budget: 250` when none is given. On the records of 2026-11-10, code cards with a budget of 250 or less stopped on R3 review in 10 to 15 percent of runs and those above 250 in 44 to 60 percent. A card with no `src/` entry or no `budget` is not checked, and the ship paths read `budget` as before.';
+    const paragraph = 'Card size (card T0-CARD-SIZE). `aidlc cards validate` reports `[CARD-SIZE]` for a card whose `allow_paths` holds an entry under `src/` (backslashes read as slashes, a leading `./` removed) and whose `budget` is above 150 (`MAX_CODE_CARD_BUDGET` in `src/artifacts/card.ts`): blocking on a card that is neither `merged` nor superseded and has no non-blank `size_exception`, a warning otherwise. `size_exception` is a front-matter line that records who approved the larger card and why, read from its own line as a YAML scalar (quote it): a value that does not parse alone or is not a non-blank string, such as a bare comment, an empty block scalar or a number, is no exception. Split the card instead where you can; the draft cards that `aidlc cards project` renders get `budget: 150` when none is given. The limit was 250 until card T0-CARD-SIZE-150. On the records of 2026-11-28, code cards with a budget of 150 or less passed their first R3 decision in 51 of 73 runs, those with 151 to 250 in 50 of 108 and those above 250 in 62 of 178. A card with no `src/` entry or no `budget` is not checked, and the ship paths read `budget` as before.';
     assert.ok(read('docs/OPERATIONS.md').split('\n').includes(paragraph), `docs/OPERATIONS.md holds: ${paragraph}`);
     const changelog = read('CHANGELOG.md');
     const unreleased = changelogSince010(changelog);
     const entry = '- T0-CARD-SIZE: `aidlc cards validate` reports `[CARD-SIZE]` for a card that changes a `src/` path with a `budget` above 250, blocking unless the card is merged, superseded or carries a non-blank `size_exception`, where it is a warning; on the records of 2026-11-10, code cards above that budget stopped on R3 review in 44 to 60 percent of runs against 10 to 15 percent at or below it. T1-BOUND-TELEMETRY-6 and T1-RUN-DRIVER-3 are marked superseded by T1-BOUND-STATS and T1-BOARD-WATCH, and T1-BOARD-WATCH, T0-CARD-TERMINAL-GOAL-2 and T0-CARD-LEASE-HEARTBEAT carry a `size_exception`.';
     assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
-    const line = '# size_exception: "<who approved, why>"   # [CARD-SIZE] blocks a card that changes src/ with a budget over 250 unless this records the approval; split the card instead where you can';
+    const line = '# size_exception: "<who approved, why>"   # [CARD-SIZE] blocks a card that changes src/ with a budget over 150 unless this records the approval; split the card instead where you can';
     for (const rel of ['specs/tasks/_TEMPLATE.md', 'templates/cards/_TEMPLATE.md']) {
       const lines = read(rel).split('\n');
       const at = lines.findIndex((l) => l.startsWith('# budget: '));

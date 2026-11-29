@@ -19,10 +19,11 @@ test('T1-SWEEP-DEAD-CODE acceptance 1: the library exports neither MAX_LIFECYCLE
   assert.equal(lib.MAX_INTEGRATION_REPAIR_CYCLES, 1);
 });
 
-test('T1-SWEEP-DEAD-CODE acceptance 3: the README Limits table states the lifecycle repair bound as unenforced [R1]', () => {
+test('T1-SWEEP-DEAD-CODE acceptance 3: the README Limits table states the lifecycle repair bound as unenforced [R1] [T0-README-PLAIN R4]', () => {
   const readme = read('README.md');
   assert.ok(readme.includes('| Integration repair cycles | 1 | `src/core/arc.ts`, `src/loop/controller.ts` |\n'));
-  assert.ok(readme.includes('| Lifecycle repair cycles | 1, stated in the release-health stop directive; not enforced in code | `src/loop/controller.ts` |\n'));
+  // T0-README-PLAIN: the release-health stop names no number (src/loop/controller.ts), so the row cites the plan.
+  assert.ok(readme.includes('| Lifecycle repair cycles | 1, specified by the plan; not enforced in code | `docs/plans/PLAN-aidlc-loop.md` |\n'));
   assert.ok(!readme.includes('Integration / lifecycle'));
 });
 
@@ -122,4 +123,12 @@ test('T1-SWEEP2-TEST-ONLY acceptance 4: the rows of the uncalled pure checks say
     entry,
     '- T1-SWEEP2-TEST-ONLY: removed the library exports that only tests called. `fitsBeforeDeadline`, `isGlobalStop`, `gateChecks` and `evalFromIncident` are gone with their tests; the `gateChecks` assertions now read the decoded check names through `classifyCiFailure`, which reads the CI gate lines in the loop. `countedFailures`, `ensureStatePaths`, `renderSpec` and `renderPlan` moved into the tests under the same names (`tests/scenarios/_harness.ts`, `tests/infra/helpers.ts`, `tests/surface/_artifacts.ts`). `ClaudeApiOptions` drops `showThinking`, which no caller set, so the Claude API provider always requests thinking display `omitted`. The traceability rows MA3, LC9, R25-R27, Q5 and LC4 now say that `reviewerIndependent`, `binaryRollbackCompatible`, `findingMarker`, `routeAmendment` and `unattendedMutationAllowed` exist as pure functions the loop does not call, instead of calling them implemented.',
   );
+});
+
+test('T0-STALE-DOCS-REMOVE acceptance 1: the dated project snapshot and the v3 plan archive are gone, and nothing live names them [R1] [R2]', () => {
+  for (const rel of ['docs/PROJECT-STATE.md', 'docs/plans/PLAN-aidlc-loop-v3-archive.md']) assert.equal(existsSync(path.join(root, rel)), false, rel);
+  assert.equal(read('README.md').includes('PROJECT-STATE'), false, 'README.md names no PROJECT-STATE.md');
+  const plan = read('docs/plans/PLAN-aidlc-loop.md');
+  assert.ok(plan.includes('the historical v4 archive'), 'the plan names the historical v4 archive');
+  assert.equal(plan.includes('v4/v3'), false, 'the plan names no v3 archive');
 });

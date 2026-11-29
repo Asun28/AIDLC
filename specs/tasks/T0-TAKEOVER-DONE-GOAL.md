@@ -27,6 +27,7 @@ acceptance:
   - 6. The doc and changelog fragment state R1, R2 and R4 (reviewer-verified against the diff). [R5]
 depends_on: []
 budget: 200
+size_exception: "approved by Claude and Codex on accepting R5 of T0-CARD-SIZE-150; preserves this pre-existing budget during the limit change"
 tdd: true
 diagnosis:
   root_cause: "`goal takeover` (src/cli/main.ts:470) checks only that the lease expired and the goal's operations are reconciled; it never reads the goal record before `leases.takeover` and the `GOAL_TAKEOVER` append. `card takeover` (src/cli/main.ts:798) resolves the goal with `cardGoalId`, which applies no state guard (T0-CARD-TERMINAL-GOAL-2 R4 left it unguarded on purpose so it stays a recovery command on a stopped goal), and `CardRunner.takeover` reads no goal state either. A DONE goal has no work left to own, so both write ownership events after `GOAL_DONE` (goal g-20261118102948-c1d226, seq 62 and 64)."

@@ -12,6 +12,9 @@
  *  - protect-paths     (PreToolUse Edit|Write|Bash|PowerShell): frozen paths cannot be edited in place.
  *  - protect-tests     (PreToolUse Edit|Write): test files are locked while a fix task is active.
  *  - secrets-guard     (PreToolUse Write|Edit|Bash|PowerShell): credential-looking content never enters a diff.
+ *  - stdin-script      (PreToolUse Bash|PowerShell): python, node and pwsh never read their program from standard input.
+ *  - protect-git       (PreToolUse Bash|PowerShell): a git command that cannot be taken back (force push, reset --hard,
+ *                      clean -f, checkout of paths, --no-verify) is refused in every spelling `./protect-git.ts` reads.
  *  - verify-before-done(Stop): an active card of this session without a fresh DoD receipt is not done (not said
  *                      while Claude Code reports running background work), and a goal whose lease this session
  *                      holds commits its planning artifacts first; nothing is said while Claude Code is already
@@ -31,13 +34,16 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { droppedCards } from '../core/amendments.ts';
 import { requireAuthority } from '../core/authorization.ts';
-import { AuthorizationRecord, nowIso, type ActorIdentity, type Goal, type Lease } from '../core/types.ts';
+import { AuthorizationRecord, nowIso, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
+import { amendedDigest } from '../core/contract.ts';
 import { canonical, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { StoreError, atomicWriteText } from '../state/store.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
 import { CONFIG_FILE, ProjectConfig, loadProjectConfig } from '../config.ts';
 import { GitProbe } from '../probes/git.ts';
 import * as lazy from './lazy.ts';
+import { stdinScript } from './stdin-script.ts';
+import { protectGit } from './protect-git.ts';
 
 export interface HookEvent {
   hook_event_name?: string;
@@ -639,6 +645,28 @@ function leaseReadCode(err: unknown): string {
   return err instanceof StoreError && LEASE_READ_CODES.has(err.code) ? err.code : 'UNREADABLE';
 }
 
+type ReceiptFreshness = 'none' | 'fresh' | 'stale' | 'unknown';
+
+/**
+ * Whether a run's DoD receipt still describes its worktree (card T0-STOP-JOURNAL): `fresh` when the candidate digest of the
+ * worktree now, as the card runner computes it at a successful attempt (`GitProbe.candidate`, then `amendedDigest` once per
+ * amendment that invalidated review), equals the run's candidate digest; `stale` when it differs; `unknown` when the run has
+ * no candidate or worktree, the directory is gone, or git does not answer. An edit to a file already modified at the attempt
+ * keeps the `git status` entries, and so the digest, as they were.
+ */
+function receiptFreshness(run: CardRun): ReceiptFreshness {
+  if (!run.dodReceipt) return 'none';
+  if (!run.candidate || !run.worktree || !existsSync(run.worktree)) return 'unknown';
+  let digest: string;
+  try {
+    digest = new GitProbe().candidate(run.worktree).digest;
+  } catch {
+    return 'unknown';
+  }
+  const amended = run.amendments.filter((a) => a.invalidated.includes('review')).length;
+  return digest === run.candidate.digest || amendedDigest(digest, amended) === run.candidate.digest ? 'fresh' : 'stale';
+}
+
 export function verifyBeforeDone(cwd: string, env: NodeJS.ProcessEnv, session?: string, event: HookEvent = {}): HookResult {
   // Claude Code is already continuing the turn for a stop hook: another reminder adds a model turn and no information,
   // so a turn end gives at most one (card T1-EFF-HOOK-QUIET-2). Nothing is kept between Stops.
@@ -679,18 +707,38 @@ export function verifyBeforeDone(cwd: string, env: NodeJS.ProcessEnv, session?: 
     // check alone, and a failure of the planning check ends that reminder alone; neither hides the other.
     try {
       const pending: string[] = [];
+      const stops: Array<{ goalId: string; runs: Array<{ cardId: string; state: string; receipt: ReceiptFreshness }> }> = [];
       for (const goal of active) {
         // A card a revision removed or superseded keeps its run as evidence; it is no longer the goal's work to verify,
         // unless the projection lists it again. Its lease is not read.
         const dropped = droppedCards(goal);
+        const runs: Array<{ cardId: string; state: string; receipt: ReceiptFreshness }> = [];
         for (const run of store.listCardRuns(goal.id)) {
           if (dropped.has(run.cardId)) continue;
-          if (['BUILD', 'SHIP', 'REVIEW_FIX'].includes(run.state) && !run.dodReceipt && ownedHere(run.cardId)) pending.push(`${run.cardId} (${run.state})`);
+          if (!['BUILD', 'SHIP', 'REVIEW_FIX'].includes(run.state) || !ownedHere(run.cardId)) continue;
+          const receipt = receiptFreshness(run);
+          runs.push({ cardId: run.cardId, state: run.state, receipt });
+          if (receipt === 'none') pending.push(`${run.cardId} (${run.state})`);
+          else if (receipt === 'stale') pending.push(`${run.cardId} (${run.state}, DoD receipt of an earlier candidate)`);
         }
+        if (runs.length) stops.push({ goalId: goal.id, runs });
       }
-      if (pending.length && !waiting) {
+      const reminded = pending.length > 0 && !waiting;
+      if (reminded) {
         const note = unreadable.length ? ` Card lease records could not be read, so these runs are listed for every session: ${unreadable.join('; ')}.` : '';
         contexts.push(`[aidlc] Verification is part of done: ${pending.join(', ')} have no fresh DoD receipt. Run the card's dod_command and paste the output before reporting the task complete. If a test fails, fix the code, not the test.${note}`);
+      }
+      // How the session ended, per goal with listed runs (card T0-STOP-JOURNAL, issue 499): the measurement a blocking Stop
+      // would rest on. A failed append is dropped; the guard's answer does not depend on it.
+      for (const { goalId, runs } of stops) {
+        try {
+          if (acting === undefined) acting = lazy.journal().resolveSessionId(env, cwd).session;
+          // The event is the acting session's, which the hook event names; the process default session may be another one.
+          const actor = { ...lazy.journal().currentActor(env), session: acting };
+          lazy.journal().Journal.forGoal(paths.journal, goalId).append({ type: 'SESSION_STOPPED', goalId, actor, data: { session: acting, waiting, reminded, runs } });
+        } catch (err) {
+          lazy.rethrowLoadError(err);
+        }
       }
     } catch (err) {
       lazy.rethrowLoadError(err);
@@ -798,7 +846,7 @@ export function readStdinJson(text: string): HookEvent {
 }
 
 /** The guards `aidlc hook <name>` runs by name; `auto` is the CLI's own name for `dispatchHook`. */
-export const HOOK_NAMES = ['production-gate', 'protect-paths', 'protect-tests', 'secrets-guard', 'verify-before-done', 'route-new-work'] as const;
+export const HOOK_NAMES = ['production-gate', 'protect-paths', 'protect-tests', 'secrets-guard', 'stdin-script', 'protect-git', 'verify-before-done', 'route-new-work'] as const;
 export type HookName = (typeof HOOK_NAMES)[number];
 
 /**
@@ -820,15 +868,31 @@ export function runHook(name: HookName, event: HookEvent, options: { cwd?: strin
   // A config that cannot be used is never replaced by the defaults; the Stop output does not name it, since Stop context
   // starts another model turn at every turn end, while a prompt names it once per user turn.
   const error = isHookConfigError(config) ? config : undefined;
+  try {
+    return decideGuard(name, event, cwd, env, config, error, options.classic);
+  } catch (err) {
+    // A guard that throws on PreToolUse blocks the call (card T0-HOOK-FAIL-CLOSED): the hook entry would exit 0 and
+    // `aidlc hook` 1, and Claude Code runs the tool on both. On any other event the throw reaches the entry as before.
+    if (event.hook_event_name !== 'PreToolUse') throw err;
+    const message = (err instanceof Error ? err.message : String(err)).split(/\r\n|\r|\n/).join(' | ');
+    return { exitCode: 2, stderr: `[aidlc hook] ${name} could not decide; the tool call is blocked: ${message}` };
+  }
+}
+
+function decideGuard(name: HookName, event: HookEvent, cwd: string, env: NodeJS.ProcessEnv, config: LoadedHookConfig, error: HookConfigError | undefined, classic?: boolean): HookResult {
   switch (name) {
     case 'production-gate':
-      return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : productionGate(event, env, config, cwd, options.classic);
+      return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : productionGate(event, env, config, cwd, classic);
     case 'protect-paths':
-      return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : protectPaths(event, config, options.classic);
+      return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : protectPaths(event, config, classic);
     case 'protect-tests':
       return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : protectTests(event, cwd, env, config);
     case 'secrets-guard':
       return secretsGuard(event);
+    case 'stdin-script':
+      return stdinScript(event);
+    case 'protect-git':
+      return protectGit(event);
     case 'verify-before-done':
       return verifyBeforeDone(cwd, env, hookSession(event, env), event);
     case 'route-new-work':

@@ -1,7 +1,7 @@
 ---
 id: T1-CONTEXT-PACK-POSIX
 title: readOpenedSource reads a context source on a platform other than Windows and Linux by opening it without following a final link, requiring that the validated path still resolves to itself and that the opened descriptor and the path name one device and inode
-status: todo
+status: merged
 branch: T1-CONTEXT-PACK-POSIX
 worktree: D:\wt\AIDLC\T1-CONTEXT-PACK-POSIX
 plan_ref: plans/install-portability.md#7-task-split-dependencies-and-parallel-windows
@@ -17,7 +17,7 @@ requirements:
   - R1. WHEN `process.platform` is neither `win32` nor `linux`, `readOpenedSource` (src/loop/context-pack.ts:45) shall open `resolved` with the flags of the Linux branch (:59), throw `Opened context source path changed` unless `realpathSync.native(resolved)` equals `resolved` and the `dev` and `ino` of `fstatSync(fd, { bigint: true })` equal those of `lstatSync(resolved, { bigint: true })`, and otherwise return `readFileSync(fd, 'utf8')`.
   - R2. The new branch shall close the descriptor on every path, in a `finally` as the Linux branch does (:63), and let an error thrown by the open, by `realpathSync.native`, by `fstatSync`, by `lstatSync` or by the read propagate unchanged, as the Linux branch propagates the error of its `realpathSync` (tests/scenarios/context-pack.test.ts:159-174).
   - R3. The `win32` branch (:46-57) and the `linux` branch (:59-63) shall keep every line; the throw of :58 is the one statement the new branch replaces.
-  - R4. docs/OPERATIONS.md shall carry the sentence of acceptance detail 2 in the paragraph of :57, directly before its last sentence.
+  - R4. docs/OPERATIONS.md shall carry the sentence of acceptance detail 2 in the paragraph that begins `Before reading, the opened file`, at the place that detail names, and the sentence of that paragraph that begins `Missing handle-path support` shall lose the words `other operating systems,` (with the space after them) and no other word, so that it reads `Missing handle-path support, or a Windows helper failure refuse loading rather than falling back to an unchecked path read.`
   - R5. The new changelog.d/T1-CONTEXT-PACK-POSIX.md shall hold the entry of acceptance detail 3 followed by one line feed.
 acceptance:
   - 1. `tests/scenarios/context-pack.test.ts`, new test "T1-CONTEXT-PACK-POSIX acceptance 1: on a platform other than win32 and linux the plan file and docs/LESSONS.md are read". With `process.platform` set to `darwin` as :161-172 sets it, `loadContextPack` returns the plan text and the matching lesson line. Fails on main by assertion (`Opened context source verification requires Windows or Linux`). [R1] [dod arm 2]
@@ -26,7 +26,7 @@ acceptance:
   - 4. Same file, new test "T1-CONTEXT-PACK-POSIX acceptance 4: an error of the path check propagates unchanged and the descriptor is closed". Under platform `darwin`, `fs.lstatSync` replaced to throw an error object for the resolved plan path; `loadContextPack` throws that same object and the descriptor was closed. Fails on main by assertion. [R2] [dod arm 2]
   - 5. Same file, new test "T1-CONTEXT-PACK-POSIX acceptance 5: a final component replaced by a link after resolution is not read", skipped on a `win32` host (Node defines no `O_NOFOLLOW` there, and creating a file link needs a privilege). Under platform `darwin` on a POSIX host, the mocked `fs.realpathSync.native` replaces `plans/plan.md` by a link to an outside file after the first resolution; `loadContextPack` throws an error whose `code` is `ELOOP`, the error of the open, and the swap happened. Fails on main by assertion on a POSIX host (main throws an error with no `code`). [R1] [R2] [dod arm 2]
   - 6. The twelve tests of tests/scenarios/context-pack.test.ts that exist on main (:11 to :245) and tests/core/context-pack.test.ts pass with no line changed. They pass on main and with this card. [R3] [dod arm 2]
-  - 7. The sentence of acceptance detail 2 stands in docs/OPERATIONS.md, and changelog.d/T1-CONTEXT-PACK-POSIX.md holds the entry of acceptance detail 3 followed by one line feed (reviewer-verified against the diff); tests/surface/changelog-fragments.test.ts passes with the new file. [R4] [R5] [dod arm 2]
+  - 7. The sentence of acceptance detail 2 stands in docs/OPERATIONS.md, the words `other operating systems` are gone from its paragraph, and changelog.d/T1-CONTEXT-PACK-POSIX.md holds the entry of acceptance detail 3 followed by one line feed (reviewer-verified against the diff); tests/surface/changelog-fragments.test.ts passes with the new file. [R4] [R5] [dod arm 2]
 depends_on: [T1-CHANGELOG-FRAGMENTS]
 budget: 130
 tdd: true
@@ -82,3 +82,50 @@ It goes directly before `This prevents a concurrent directory-link swap from red
 changelog.d/T1-CONTEXT-PACK-POSIX.md (new), this one line and one line feed:
 
 "- T1-CONTEXT-PACK-POSIX: the context pack of a `run-card` directive loads on macOS and every other platform that is neither Windows nor Linux. Before, `readOpenedSource` threw `Opened context source verification requires Windows or Linux` there. On those platforms the reader opens the validated file without following a final link, refuses with `Opened context source path changed` when the validated path no longer resolves to itself or when the device and inode of the opened descriptor differ from those of the path, and reads the descriptor. The Windows and Linux readers are unchanged."
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/scenarios/context-pack.test.ts, acceptance 1 | RED at c621811f, passes |
+| 2 | Same file, acceptance 2 (plan file and lessons file) | RED at c621811f, passes |
+| 3 | Same file, acceptance 3 (inode row, device row) | RED at c621811f, passes |
+| 4 | Same file, acceptance 4 | RED at c621811f, passes |
+| 5 | Same file, acceptance 5, on WSL Ubuntu with Node 22.23.1; skipped on Windows | passes |
+| 6 | The tests of the file on main and tests/core/context-pack.test.ts, no line changed | pass on Windows and WSL |
+| 7 | git diff origin/main of docs/OPERATIONS.md and the fragment; tests/surface/changelog-fragments.test.ts | read; passes |
+
+Acceptance 5 was run on Linux with the change and not on main there.
+
+Revert table: second resolution dropped (2 red); inode comparison dropped (3 red); device comparison dropped (3 red); close moved out of the `finally` (3 and 4 red); the old throw kept (1 to 4 red). The read by path has no test, as the card says.
+
+Full suite on Windows: 4257 tests, 4224 pass, 0 fail, 33 skipped.
+
+## PR summary
+
+### What
+The context pack loads on macOS and other platforms that are neither Windows nor Linux.
+
+### Why / Intent
+The reader refused those platforms, so `aidlc next` could not build a `run-card` directive there.
+
+### How / Behaviour
+The reader opens the file without following a final link. It refuses when the path, device or inode changes. It then reads the open descriptor.
+
+### System impact
+The Windows and Linux readers do not change.
+
+### Security
+A swapped parent directory or final link is refused before a read. A hard link inside the repository is read, as on Linux.
+
+### Tests and review
+Five new tests cover the branch. Four run on Windows, and one needs a POSIX host and passed on Linux.
+
+### Risk
+Low. No macOS host ran these tests, since the tests set the platform name.
+
+### Ownership
+The owner approved one change of the card text on 2026-11-25, before the run started.
+
+### Docs
+One OPERATIONS sentence is new, and one sentence no longer says that other systems refuse loading.
