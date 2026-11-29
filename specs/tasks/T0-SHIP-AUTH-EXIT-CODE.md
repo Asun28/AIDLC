@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-AUTH-EXIT-CODE
 title: "The github ship reads only exit code 4 of gh api user as not logged in; any other failed account lookup ends as [SHIP-GH-UNAVAILABLE] with the text gh printed"
-status: todo
+status: merged
 branch: T0-SHIP-AUTH-EXIT-CODE
 worktree: D:\wt\AIDLC\T0-SHIP-AUTH-EXIT-CODE
 allow_paths:
