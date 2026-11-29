@@ -174,25 +174,24 @@ function complete(dir: string, pkg: string, version: string): boolean {
 }
 
 /**
- * The version rule of a selection and of the cache listing: three groups of ASCII digits with no leading zero (SemVer 2.0.0,
- * item 2; npm publishes no other form) and at most 255 characters, because the version names a cache directory and a file
- * name holds at most 255 (NTFS, ext4); node-semver's own limit is 256 (`MAX_LENGTH`). No group has a digit limit.
+ * Newest first, with no precision lost: a name of the `VERSION` form by the value of each group (leading zeros dropped, then
+ * the longer group is larger, then the characters decide), equal values by the plain string order of the whole name; every
+ * other name after those, in plain string order.
  */
-const VERSION_MAX = 255;
-const STRICT_VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
-const isVersion = (v: string): boolean => v.length <= VERSION_MAX && STRICT_VERSION.test(v);
-
-/** Newest first, each group compared as a whole number of any length: the longer group is larger, then the characters decide. */
 function newerFirst(a: string, b: string): number {
-  const [x, y] = [a.split('.'), b.split('.')];
-  for (let i = 0; i < 3; i++) {
-    if (x[i]!.length !== y[i]!.length) return y[i]!.length - x[i]!.length;
-    if (x[i] !== y[i]) return x[i]! < y[i]! ? 1 : -1;
+  const [va, vb] = [VERSION.test(a), VERSION.test(b)];
+  if (va !== vb) return va ? -1 : 1;
+  if (va) {
+    const [x, y] = [a, b].map((v) => v.split('.').map((g) => g.replace(/^0+(?=\d)/, ''))) as [string[], string[]];
+    for (let i = 0; i < 3; i++) {
+      if (x[i]!.length !== y[i]!.length) return y[i]!.length - x[i]!.length;
+      if (x[i] !== y[i]) return x[i]! < y[i]! ? 1 : -1;
+    }
   }
-  return 0;
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** The versions of `pkg` (the version rule above) with a complete install from the registry URL `registry`, newest first; a failure is `install-failed`. */
+/** The versions of `pkg` with a complete install from the registry URL `registry`, newest first; a failure is `install-failed`. */
 export function completeInstalls(deps: Pick<WebDeps, 'cacheRoot'>, registry: string, pkg: WebPackage): string[] {
   const dir = path.join(registryDir(deps.cacheRoot, registry).dir, pkg);
   let names: string[];
@@ -201,7 +200,7 @@ export function completeInstalls(deps: Pick<WebDeps, 'cacheRoot'>, registry: str
   } catch (err) {
     throw asWebError(err, 'install-failed');
   }
-  return names.filter((v) => isVersion(v) && complete(path.join(dir, v), pkg, v)).sort(newerFirst);
+  return names.filter((v) => complete(path.join(dir, v), pkg, v)).sort(newerFirst);
 }
 
 /** A copy of `env` whose one npm_config_registry, under that exact name, is `url`. */
@@ -369,9 +368,9 @@ export function versionLine(s: WebSelection): string {
 const FRESH_MS = 60 * 60_000;
 
 const IsoTime = z.string().refine((s) => ISO_TIME.test(s) && Number.isFinite(Date.parse(s)) && new Date(Date.parse(s)).toISOString() === s);
-const Freshness = z.record(z.string(), z.strictObject({ version: z.string().refine(isVersion), checkedAt: IsoTime }));
+const Freshness = z.record(z.string(), z.strictObject({ version: z.string().regex(VERSION), checkedAt: IsoTime }));
 /** One pin; `at` is the time of the last successful check the selection reports, `null` for a cached one without any. */
-const PinEntry = z.strictObject({ version: z.string().refine(isVersion), selectedAs: z.enum(['fresh', 'cached']), at: IsoTime.nullable() }).refine((p) => p.selectedAs === 'cached' || p.at !== null);
+const PinEntry = z.strictObject({ version: z.string().regex(VERSION), selectedAs: z.enum(['fresh', 'cached']), at: IsoTime.nullable() }).refine((p) => p.selectedAs === 'cached' || p.at !== null);
 type PinEntry = z.infer<typeof PinEntry>;
 const PinRecord = z.strictObject({ session: z.string(), pins: z.record(z.string(), PinEntry) });
 
@@ -507,17 +506,19 @@ async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
       failed = checkFailure(err, 'npm view');
     }
     if (!failed) {
-      // One line end, `\n` or `\r\n`, may follow the value; nothing else may.
+      // One line end, `\n` or `\r\n`, may follow the value; nothing else may. `VERSION` then needs the whole rest: in
+      // JavaScript `$` without the `m` flag matches only at the end of the text, and `\d` is the ASCII digits 0 to 9.
       const version = stdout.endsWith('\r\n') ? stdout.slice(0, -2) : stdout.endsWith('\n') ? stdout.slice(0, -1) : stdout;
-      if (!isVersion(version)) throw new WebError('refused', `the latest dist-tag of ${pkg} is not three dot-separated numbers`);
-      const checkedAt = new Date(now).toISOString();
+      if (!VERSION.test(version)) throw new WebError('refused', `the latest dist-tag of ${pkg} is not three dot-separated numbers`);
+      // The check time is the time of the validated answer, read after both npm calls.
+      const checkedAt = new Date(clock()).toISOString();
       await writeRecord(deps, freshFile, Freshness, (current) => ({ ...current, [pkg]: { version, checkedAt } }), 'freshness record');
       return pin({ version, selectedAs: 'fresh', at: checkedAt });
     }
     let newest: string | undefined;
     try {
-      // completeInstalls lists only the version rule, newest first.
-      newest = completeInstalls(deps, registry.url, pkg)[0];
+      // completeInstalls lists every complete install, those of the VERSION form first and newest first; only that form is selected.
+      newest = completeInstalls(deps, registry.url, pkg).find((v) => VERSION.test(v));
     } catch {
       throw new WebError('internal', 'the cache directory of the package cannot be listed', { fileSystem: true });
     }

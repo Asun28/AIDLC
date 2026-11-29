@@ -2,7 +2,8 @@
 // and falls back once to the newest complete install (R7).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { scriptedRunner, type ExecReceipt, type Runner } from '../../src/probes/exec.ts';
@@ -519,6 +520,39 @@ test('R7 F9: the fallback takes a complete install with a leading zero by the va
   assert.deepEqual(read(f.pinFile()), { session: 's1', pins: { [PKG]: { version: '02.0.0', selectedAs: 'cached', at: null } } });
 });
 
+test('R7 F9: the fallback drops leading zeros before it compares: 10.0.0 over 009.0.0', async () => {
+  const f = fixture({ view: { exitCode: 1 } });
+  for (const v of ['009.0.0', '10.0.0']) seedComplete(f.cacheRoot, v);
+  assert.equal((await selectVersion(f.deps(), PKG)).version, '10.0.0');
+});
+
+test('R7: a cache whose only complete install is not of the form digits.digits.digits gives no fallback', async () => {
+  const f = fixture({ view: { exitCode: 1 } });
+  seedComplete(f.cacheRoot, 'latest');
+  assert.equal((await failure(selectVersion(f.deps(), PKG))).failureClass, 'registry-unreachable');
+});
+
+test('F9 F11: completeInstalls gives the same order whatever order the file system lists the names in', () => {
+  const f = fixture();
+  for (const v of ['1.2.3', '01.2.3', '1.02.3', 'latest', '1.10.0']) seedComplete(f.cacheRoot, v);
+  const dir = path.join(f.cacheRoot, NPMJS, PKG);
+  const mod = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const real = mod.readdirSync!;
+  mod.readdirSync = (...args: unknown[]) => {
+    const names = real(...args);
+    return args[0] === dir && Array.isArray(names) ? [...names].reverse() : names;
+  };
+  syncBuiltinESMExports();
+  let listed: string[];
+  try {
+    listed = completeInstalls(f.deps(), NPMJS_URL, PKG);
+  } finally {
+    mod.readdirSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(listed, ['1.10.0', '01.2.3', '1.02.3', '1.2.3', 'latest']);
+});
+
 test('R7 F9: two complete installs of equal value (01.2.3 and 1.2.3) are ordered by the plain string order of the whole version, so the fallback takes 01.2.3', async () => {
   const f = fixture({ view: { exitCode: 1 } });
   for (const v of ['1.2.3', '01.2.3', '1.02.3']) seedComplete(f.cacheRoot, v);
@@ -611,6 +645,13 @@ for (const [form, checkedAt] of Object.entries(BAD_TIMES)) {
     assert.equal(readFileSync(f.freshnessFile, 'utf8'), text);
   });
 }
+
+test('records: a freshness record whose version is not of the form digits.digits.digits is corrupt: internal, not overwritten and no check', async () => {
+  const f = fixture();
+  const text = writeRecord(f.freshnessFile, { [PKG]: { version: 'v1.2.3', checkedAt: T0_ISO } });
+  const err = await failure(selectVersion(f.deps(), PKG));
+  assert.deepEqual([err.failureClass, readFileSync(f.freshnessFile, 'utf8'), f.views().length], ['internal', text, 0]);
+});
 
 test('records: a freshness record that cannot be read (a directory) ends with internal', async () => {
   const f = fixture();
@@ -775,28 +816,37 @@ test('F1 F5: a session with a pin takes no selection lock: it is answered while 
 });
 
 /**
- * Holds the store lock of `file` as another writer would, and releases it during the wait that follows the check. The clock
- * read `at` after the check, while the lock is held, is the test before the sleep (2 for the freshness write; 4 for the pin
- * write, after the two reads of the freshness write): it is still inside the bound, and the sleep then crosses it.
+ * Holds the store lock of `file` as another writer would, and releases it during the wait that follows the first refused
+ * acquisition: the clock read right after that refusal (the test before the sleep) is still inside the bound, and the sleep
+ * then crosses it. The refusal is seen as an exclusive create of the lock path while the lock exists, so no count of clock
+ * reads is assumed.
  */
-function overshoot(f: ReturnType<typeof fixture>, file: string, at: number): WebDeps {
+async function overshoot<T>(f: ReturnType<typeof fixture>, file: string, run: (deps: WebDeps) => Promise<T>): Promise<T> {
   const lock = `${file}.lock`;
   writeRecord(lock, 'pid=424302 at=2026-11-29T00:00:00.000Z nonce=writer');
-  let armed = false;
-  let n = 0;
-  f.hooks.onView = () => void (armed = true);
+  let refused = false;
   const deps = f.deps();
   const now = deps.now;
   deps.now = () => {
     const t = now();
-    if (armed && existsSync(lock) && ++n === at) {
-      f.advance(6000);
-      unlinkSync(lock);
-      return t + 4999;
-    }
-    return t;
+    if (!refused || !existsSync(lock)) return t;
+    f.advance(6000);
+    unlinkSync(lock);
+    return t + 4999;
   };
-  return deps;
+  const mod = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const real = mod.openSync!;
+  mod.openSync = (...args: unknown[]) => {
+    if (args[0] === lock && args[1] === 'wx' && existsSync(lock)) refused = true;
+    return real(...args);
+  };
+  syncBuiltinESMExports();
+  try {
+    return await run(deps);
+  } finally {
+    mod.openSync = real;
+    syncBuiltinESMExports();
+  }
 }
 
 test('F3 F7: a store lock on the freshness record released after a sleep that crosses recordWaitMs ends with timeout and leaves the bytes of both records', async () => {
@@ -804,14 +854,14 @@ test('F3 F7: a store lock on the freshness record released after a sleep that cr
   const fresh = writeRecord(f.freshnessFile, { [PKG]: { version: '1.0.0', checkedAt: T0_ISO } });
   const pin = writeRecord(f.pinFile(), { session: 's1', pins: { [OTHER]: { version: '1.0.0', selectedAs: 'fresh', at: T0_ISO } } });
   f.set(T0 + 61 * MIN);
-  const err = await failure(selectVersion(overshoot(f, f.freshnessFile, 2), PKG));
+  const err = await failure(overshoot(f, f.freshnessFile, (deps) => selectVersion(deps, PKG)));
   assert.deepEqual([err.failureClass, readFileSync(f.freshnessFile, 'utf8'), readFileSync(f.pinFile(), 'utf8')], ['timeout', fresh, pin]);
 });
 
 test('F3 F7: a store lock on the pin record released after a sleep that crosses recordWaitMs ends with timeout and leaves the bytes of the pin record', async () => {
   const f = fixture();
   const pin = writeRecord(f.pinFile(), { session: 's1', pins: { [OTHER]: { version: '1.0.0', selectedAs: 'fresh', at: T0_ISO } } });
-  const err = await failure(selectVersion(overshoot(f, f.pinFile(), 4), PKG));
+  const err = await failure(overshoot(f, f.pinFile(), (deps) => selectVersion(deps, PKG)));
   assert.deepEqual([err.failureClass, readFileSync(f.pinFile(), 'utf8')], ['timeout', pin]);
 });
 
