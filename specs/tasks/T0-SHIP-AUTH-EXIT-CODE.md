@@ -58,3 +58,48 @@ Issue 618. The first call of a github ship, `gh api user`, stops the card for `a
 npm run typecheck && npm run check:tree && node --test tests/infra/github-ship-account.test.ts tests/infra/github-ship.test.ts tests/infra/github-ship-merge-refused.test.ts tests/infra/gh.test.ts tests/infra/exec-sync-tree.test.ts tests/infra/ship.test.ts tests/infra/pr-summary.test.ts tests/scenarios/ship-failure-text.test.ts tests/scenarios/ship-effect-unknown.test.ts tests/scenarios/journal-owed.test.ts tests/scenarios/review-rule-ship.test.ts tests/scenarios/card-state-stored.test.ts tests/scenarios/ship-throw.test.ts tests/scenarios/review-release.test.ts tests/scenarios/review-resolve.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+The GitHub ship reads only exit code 4 of `gh api user -q .login` as not logged in. Every other failed account lookup ends with `[SHIP-GH-UNAVAILABLE]` and the text gh printed.
+
+### Why / Intent
+Issue 618. A 5xx, a DNS failure or a timeout stopped the card as `auth`. The next action `gh auth login` did not fix those failures.
+
+### How / Behaviour
+`GhProbe.account` reads one lookup and returns the login or the reason for none. Exit 4 keeps the `[SHIP-AUTH]` line. A timeout, a missing exit code, a blank login at exit 0 or another exit code gives `[SHIP-GH-UNAVAILABLE] gh api user <reason>`.
+
+### System impact
+`classifyShipOutput` reads the new line as `pr-failed`, above the auth rule. The runner stops such a ship as `tool` and quotes the line. `GhProbe.login` returns the same values as before.
+
+### Security
+The tests script every gh answer and use no token. A rejected token now gives a `tool` stop whose text shows `HTTP 401`.
+
+### Tests and review
+`tests/infra/github-ship-account.test.ts` gives each answer its own test. One value in `tests/infra/github-ship.test.ts` changes from exit 1 to exit 4. A guard sweep shows each guard has a test that fails.
+
+### Risk
+Low. A ship that stopped as `auth` on a failed lookup now stops as `tool`. The ship still makes no later call.
+
+### Ownership
+Card T0-SHIP-AUTH-EXIT-CODE, goal g-20261129074901-270f74.
+
+### Docs
+`docs/OPERATIONS.md`, Ship gates, has a new paragraph. `changelog.d/T0-SHIP-AUTH-EXIT-CODE.md` records the change.
+
+## Attempt evidence
+
+RED receipt: `48fd2b6096a7f30e2740eb4098b3e720b062ad1e:tests/infra/github-ship-account.test.ts`. On main each of the six acceptance 1 tests failed on its own at its first assertion, actual `[SHIP-AUTH] gh auth login required (无法确认 GitHub 账号)`; the two acceptance 2 tests passed (8 tests, 2 pass, 6 fail).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/infra/github-ship-account.test.ts`, six tests of acceptance 1 (502, 401, `run gh auth login [x] 5%`, timeout, exit null, blank login): first line, `pr-failed`, detail, `failureText`, no `[SHIP-AUTH]`, one call with cwd, 60000 ms, env tokens empty, no killTree | pass on candidate; each fails on main (RED commit 48fd2b60) |
+| 2 | same file, acceptance 2: exit 4 gives the literal `[SHIP-AUTH]` line, `auth-failed`, one call; `GhProbe.login` gives `alice`, `''`, undefined for exit 4, 1, null | pass on main and on candidate |
+| 3 | `tests/infra/github-ship.test.ts:166` scripts exit 4; the only change of the file (1 line). With exit 1 kept on the candidate: `not ok 6 - auth failure is auth-failed, never a silent local merge`, expected `auth-failed`, actual `pr-failed` | pass with 4, fail with 1 |
+| 4 | the ten named files pass unchanged in the DoD; `git diff origin/main...HEAD --stat -- tests/` lists the new file and `tests/infra/github-ship.test.ts` with 2 +-, one changed line | pass |
+| 5 | guard sweep, each change alone, `tests/infra/github-ship-account.test.ts` run, then restored: exit 4 widened to `r.exitCode !== 0` fails tests 1 to 5 (502 row: actual `[SHIP-AUTH] ...`); `SENTINEL_MAP` entry below the auth rule fails test 3 (actual `auth-failed`); `timedOut` reason dropped fails test 4 (actual `... ended without an exit code`); `exitCode` null reason dropped fails test 5 (actual `... exit null:`); blank login at exit 0 read as `[SHIP-AUTH]` (`login !== undefined`) fails test 6 (actual `[SHIP-AUTH] ...`). The `exit 0 with no login` branch dropped gives `exit 0: `, which test 6 also refuses | each loosened form fails its row |
+| 6 | `docs/OPERATIONS.md` Ship gates paragraph directly above `Every subprocess call of the GitHub ship path has a timeout`, checked point by point against R5 (card name, R1, R2 and its four reasons, `tool` with `failure text:` against `auth`, HTTP 401 exits 1 with remedy `gh auth login`); `changelog.d/T0-SHIP-AUTH-EXIT-CODE.md` one line; ship-throw, review-release, review-resolve and changelog-fragments pass in the DoD | pass |
+| 7 | `npm run typecheck` clean; `npm run check:tree` 102 tests, 102 pass | pass |
+
+DoD (working tree before the final commit): exit 0; check:tree 102 pass, 0 fail; node --test of 16 files 390 tests, 388 pass, 0 fail, 2 skipped.

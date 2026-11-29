@@ -89,6 +89,8 @@ const SENTINEL_MAP: Array<[RegExp, ShipOutcomeClass]> = [
   [/\[SHIP-PUSH-FAIL\]/, 'push-failed'],
   [/\[CARD-BUDGET-OVER\]|\[CARD-BUDGET-UNDECIDABLE\]|\[R3-DIFF-TOO-LARGE\]/, 'budget-over'],
   [/\[SHIP-SCOPE-BLOCK\]|\[SHIP-SCOPE-ALLOW-EMPTY\]|\[SHIP-SCOPE-CARD-ABSENT\]|\[SHIP-SCOPE-BASEREF-UNREADABLE\]/, 'scope-blocked'],
+  // Above the auth rule, so gh's own text on a failed account lookup (`gh auth login` included) keeps this class (card T0-SHIP-AUTH-EXIT-CODE).
+  [/\[SHIP-GH-UNAVAILABLE\]/, 'pr-failed'],
   [/\[SHIP-AUTH\]|gh auth login|无法确认 GitHub 账号|非个人账号|GitHub 当前账号/, 'auth-failed'],
   [/\[SHIP-COMMIT-FAIL\]|\[SHIP-LOCAL-MERGE-FAIL\]/, 'merge-failed'],
   [/缺少 RED 证据|RED 证据无效|\[TD85-RESUME\]/, 'red-missing'],
