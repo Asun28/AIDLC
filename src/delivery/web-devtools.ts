@@ -19,8 +19,14 @@ const CONTROL = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]');
 const CHROME_MISSING = 'Could not find Google Chrome executable';
 /** Bounds in milliseconds (plan web-platform-tools, Defaults). */
 export const DEVTOOLS_LIMITS = { startMs: 30_000, statusMs: 15_000 };
+/** Two start times of one process differ by at most this (plan web-platform-tools, Process identity). */
+const START_TOLERANCE_MS = 2000;
 
-/** The ownership record `<state>/web/devtools/<session id>.json`; `daemon` is null until the launch is confirmed. */
+/**
+ * The ownership record `<state>/web/devtools/<session id>.json`; `daemon` is null until the launch is confirmed. `startedAt` is
+ * the clock read before the record is written, so before the launch. `daemon.startMs` is the start time the process probe
+ * gave for the pid, the form a later listing is compared with; `daemon.startDate` is the `start-date=` that `status` reported.
+ */
 export const DevtoolsSession = z.object({
   sessionId: z.string().regex(UUID),
   package: z.literal('chrome-devtools-mcp'),
@@ -34,7 +40,7 @@ export const DevtoolsSession = z.object({
   userName: z.string().min(1).refine((n) => !/[\\/]/.test(n)),
   uid: z.number().int().min(-1).optional(),
   startedAt: z.string(),
-  daemon: z.object({ pid: z.number().int().positive(), startMs: z.number().nullable(), startDate: z.string() }).nullable(),
+  daemon: z.object({ pid: z.number().int().positive(), startMs: z.number(), startDate: z.string() }).nullable(),
   browsers: z.array(z.object({ pid: z.number().int().positive(), startMs: z.number().nullable() })),
 });
 export type DevtoolsSession = z.infer<typeof DevtoolsSession>;
@@ -119,8 +125,11 @@ function checkInputs(o: StartOptions): string {
 /**
  * Starts a DevTools daemon for `options.workspace` (R14, R15): checks the inputs and the record, creates the capture directory
  * under the cache root, writes the ownership record without a pid, runs `start` with `launchArgs`, reads `status` with `parseStatus`,
- * probes the reported pid and adds it to the record. Every failure is a `WebError`; one after the record is written keeps
- * the record as it stands, and no detail holds the tool's output.
+ * probes the reported pid and adds it to the record. A receipt is decided by its exit code and signal first: only a `start`
+ * that exited 0 with no signal goes on, and only a `status` that did has its standard output read. The pid is recorded only
+ * when the reported start lies between the session start and now, and the probe finds it alive with a start time, both
+ * within `START_TOLERANCE_MS`. Every failure is a `WebError`; one after the record is written keeps the record as it stands,
+ * and no detail holds the tool's output.
  */
 export async function startSession(deps: WebDeps, options: StartOptions): Promise<DevtoolsSession> {
   const workspace = checkInputs(options);
@@ -131,9 +140,10 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
   if (within(internal(() => realpathSync(workspace)), root)) throw refused(outside);
   const captureDir = captureDirPath(root, sessionId);
   const { selection: s, binFile, allowedUrlPatterns, userName, uid } = options;
+  const sessionStart = deps.now();
   const parsed = DevtoolsSession.safeParse({
     sessionId, package: s.package, version: s.version, selectedAs: s.selectedAs, checkedAt: s.checkedAt, binFile, workspace, captureDir,
-    allowedUrlPatterns: [...allowedUrlPatterns], userName, ...(uid === undefined ? {} : { uid }), startedAt: new Date(deps.now()).toISOString(), daemon: null, browsers: [],
+    allowedUrlPatterns: [...allowedUrlPatterns], userName, ...(uid === undefined ? {} : { uid }), startedAt: new Date(sessionStart).toISOString(), daemon: null, browsers: [],
   });
   if (!parsed.success) throw refused(`the session record is outside its form at ${parsed.error.issues.map((i) => i.path.join('.')).join(', ')}`);
   const record = parsed.data;
@@ -148,14 +158,24 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
 
   const opts = { cwd: root };
   const started = await runBin(deps, binFile, ['start', ...launchArgs(record)], { ...opts, timeoutMs: options.startTimeoutMs ?? DEVTOOLS_LIMITS.startMs });
-  if (`${started.stdout}\n${started.stderr}`.includes(CHROME_MISSING)) throw new WebError('chrome-missing', 'the start call found no Google Chrome executable');
-  if (started.exitCode !== 0) throw new WebError('tool-failed', `the start call exited ${started.exitCode ?? `on signal ${started.signal ?? 'unknown'}`}`);
+  const ended = (r: { exitCode: number | null; signal: string | null }) => `exited ${r.exitCode ?? 'with no code'}${r.signal === null ? '' : ` on signal ${r.signal}`}`;
+  if (started.exitCode !== 0 || started.signal !== null) {
+    if (`${started.stdout}\n${started.stderr}`.includes(CHROME_MISSING)) throw new WebError('chrome-missing', 'the start call found no Google Chrome executable');
+    throw new WebError('tool-failed', `the start call ${ended(started)}`);
+  }
   const st = await runBin(deps, binFile, ['status', '--sessionId', sessionId], { ...opts, timeoutMs: options.statusTimeoutMs ?? DEVTOOLS_LIMITS.statusMs });
-  const status = parseStatus(`${st.stdout}\n${st.stderr}`);
   const unreachable = (why: string) => new WebError('daemon-unreachable', `the daemon of the session ${why}; the record is kept for a stop`);
+  if (st.exitCode !== 0 || st.signal !== null) throw unreachable(`gave a status call that ${ended(st)}`);
+  // The tool prints the status lines on standard output and its notices on standard error (measured, 1.14.0).
+  const status = parseStatus(st.stdout);
   if (status.running !== true) throw unreachable(status.running === false ? 'is not running' : 'gave a status that could not be read');
   // The session keeps the version it launched with; a daemon that reports another one is not the one launched.
   if (status.version !== record.version) throw unreachable('reports another version than the one launched');
+  // An identity is a pid with a start time: neither this process nor init is a daemon this call launched.
+  if (status.pid === process.pid || status.pid === 1) throw unreachable('reports a pid that cannot be the daemon launched');
+  const reported = Date.parse(status.startDate);
+  if (!Number.isFinite(reported) || new Date(reported).toISOString() !== status.startDate) throw unreachable('reports a start-date that is not an ISO time');
+  if (reported < sessionStart - START_TOLERANCE_MS || reported > deps.now() + START_TOLERANCE_MS) throw unreachable('reports a start outside this launch');
   let seen: Awaited<ReturnType<WebDeps['probe']>>;
   try {
     seen = await deps.probe(status.pid);
@@ -163,7 +183,8 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
     throw unreachable('pid could not be probed');
   }
   if (!seen.alive) throw unreachable('pid is not a live process');
-  const daemon = { pid: status.pid, startMs: seen.startMs ?? null, startDate: status.startDate };
+  if (seen.startMs === undefined || Math.abs(seen.startMs - reported) > START_TOLERANCE_MS) throw unreachable('pid belongs to a process whose start is unknown or differs from the reported one');
+  const daemon = { pid: status.pid, startMs: seen.startMs, startDate: status.startDate };
   const done = internal(() => updateJson(file, DevtoolsSession, (cur) => {
     if (cur?.sessionId !== sessionId || cur.daemon !== null) throw new WebError('internal', 'the session record is gone or changed after the launch');
     return { ...cur, daemon };

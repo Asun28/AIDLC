@@ -72,7 +72,7 @@ New module `src/delivery/web-devtools.ts` adds `startSession`, the `DevtoolsSess
 Spec R14 and R15 need an ownership record on disk before any daemon starts. A launch that nothing names could then never be stopped.
 
 ### How / Behaviour
-`startSession` checks its inputs, creates `<cache>/captures/<id>/` and writes the record without a pid. It then runs `start` with the fixed settings, reads `status` with `parseStatus`, probes the pid and adds it.
+`startSession` checks its inputs, creates `<cache>/captures/<id>/` and writes the record without a pid. It runs `start`, then `status`, and decides each receipt by exit code and signal first. It records the pid only when the probe confirms the reported start time within 2000 ms.
 
 ### System impact
 No caller uses the module yet; later DevTools cards wrap it in the session lock and the guard. No configuration key, dependency or CLI command changes.
@@ -81,7 +81,7 @@ No caller uses the module yet; later DevTools cards wrap it in the session lock 
 Every argv value is its own entry. The workspace must be an existing absolute directory without control characters, so it never starts with a dash. Patterns with a leading dash, white space or control characters are refused, and no error detail copies tool output.
 
 ### Tests and review
-`tests/infra/web-devtools-start.test.ts` holds 78 tests with a recording runner and an injected probe. No real tool, browser or network runs. R3 review follows through the configured gate.
+`tests/infra/web-devtools-start.test.ts` holds 106 tests with a recording runner and an injected probe. No real tool, browser or network runs. R3 decision 1 blocked on two findings; attempt 2 repairs both with regression tests.
 
 ### Risk
 A failure after the launch leaves a daemon running until a stop; the record stays for that stop. The guard card closes this gap.
@@ -113,11 +113,13 @@ Decisions on points the card leaves open (the reading under which less runs):
 - Workspace: refused unless absolute, so a leading dash cannot reach the tool; a relative path is refused, not resolved. Refused too: a control character or line break, a path that does not exist, a file. `.` and `..` segments are resolved. A space or percent sign passes unchanged as one argv entry.
 - Patterns: refused when empty, dash-led, or holding white space or a control character; an empty list is refused. The closed form is T1-WEB-DEVTOOLS-ALLOW-URL.
 - Version: a daemon that reports a version other than the launched one is `daemon-unreachable`; the record keeps the launched version and no pid.
-- `status` is read from standard output and standard error joined, only through `parseStatus`; its exit code is not read.
+- Withdrawn in attempt 2 (R3 F1 refuted it): attempt 1 read `status` from both streams joined and ignored its exit code. Now each receipt is decided by exit code and signal first. `status` with any exit code other than 0 or any signal is `daemon-unreachable` before its output is read. Only its standard output goes to `parseStatus`, because 1.14.0 prints the three status lines there and its notices on standard error (measured).
+- `start` with exit code other than 0 or a signal is `chrome-missing` when either stream holds the fixed phrase, else `tool-failed` with the exit code. A `start` that exits 0 with no signal is not read for the phrase.
 - `start` and `status` run with the cache root as working directory, so a daemon never holds the worktree open.
-- A probe that throws is `daemon-unreachable` (plan, Process identity: a failed listing proves nothing).
+- Identity (attempt 2, R3 F2): `start-date=` must be an ISO time that round-trips through `toISOString` (the measured form). The reported start must lie between the session start minus 2000 ms and the clock read after `status` plus 2000 ms; a later or earlier start cannot be the daemon this call launched. The pid must not be this process or 1; pid 0 never parses. The probe must find the pid alive with a start time within 2000 ms of the reported one. A probe that throws, gives no start time or reports the pid ended is `daemon-unreachable`, and nothing of that process is written.
 - Bounds come from `startTimeoutMs` and `statusTimeoutMs` in the options, defaults 30000 and 15000 (`DEVTOOLS_LIMITS`); `WebLimits` lives in `web.ts`, which this card does not change.
-- The record holds `daemon: null` and `browsers: []` from the first write; after the launch `daemon` is `{pid, startMs, startDate}`, `startMs` from the probe (null when it gives none), `startDate` from `status`.
+- The record holds `daemon: null` and `browsers: []` from the first write. After a confirmed launch `daemon` is `{pid, startMs, startDate}`. `startMs` is the probe's start time, never null, because later cards compare a process listing with it. `startDate` is the `start-date=` text of `status`.
+- Clocks: `startedAt` is one `now()` read before the record write, so before the launch; the same reading is the lower bound. The upper bound is a `now()` read after `status` returns. The daemon times come from the tool (`startDate`) and the probe (`startMs`), not from the clock.
 - The capture directory is the real path under the real cache root.
 
 Input forms and failure paths:
@@ -134,9 +136,18 @@ Input forms and failure paths:
 | user name empty or with a separator; uid -2 or 1.5 | refused | <form> is refused before any record or process |
 | session id not a lower-case UUID (path helpers; generated) | refused; internal | a session id ... is refused as a file name; a generated session id outside the UUID form ... |
 | cache root inside, equal to, or linked into the worktree; captures linked outside the cache root | refused | a cache root inside / that is / linked into the worktree ...; a captures directory linked outside ... |
-| status not running, no pid line, pid not alive, probe throws, other version | daemon-unreachable, record kept without pid | acceptance 7 and the four tests after it |
-| start with the Chrome phrase (exit 1, or exit 0 on stdout) | chrome-missing, phrase not copied | acceptance 8; the Chrome-missing phrase on standard output ... |
-| start exit 3; start on a signal | tool-failed with the exit code, no output | a start that exits 3 ...; a start that ends on a signal ... |
+| status not running, no pid line, other version | daemon-unreachable, record kept without pid | acceptance 7; a status that says the daemon is not running ...; a daemon that reports a version other than ... |
+| start exit 1 with the Chrome phrase on stderr or stdout | chrome-missing, phrase not copied | acceptance 8; a start that exits 1 with the Chrome-missing phrase on standard output ... |
+| start exit 0 with the Chrome phrase | not read: the start goes on | a start that exits 0 is not read for the Chrome-missing phrase ... |
+| start exit 3; exit 1 without the phrase; on a signal; exit 0 with a signal | tool-failed with the exit code, no output, no status call | a start that exits 3 ...; F1: a start that exits 1 without ...; a start that ends on a signal ...; F1: a start that exits 0 with a signal recorded ... |
+| status exit 3 with running output; exit 0 with a signal; ended by a signal; exit 0 not running; exit 0 with the lines on stderr only | daemon-unreachable, first record byte-equal, no output copied | the five `F1: a status ...` tests |
+| reused pid (probe 60 s later); probe 2001 ms later or earlier | daemon-unreachable, first record byte-equal | F2: a reused pid ...; F2: a probe start 2001 / -2001 ms ... |
+| probe 2000 ms later or earlier | recorded with the probe's time | F2: a probe start 2000 / -2000 ms ... |
+| probe gives no start time; reports ended (with or without a start time); throws | daemon-unreachable, first record byte-equal | the four `F2: a probe ...` tests; a probe that throws ... |
+| start-date a word, an impossible date, no zone, a number, no milliseconds | daemon-unreachable, first record byte-equal | F2: a reported start-date that is ... (5 tests) |
+| reported start 2001 ms after now or before the session start; 2000 ms | refused; recorded | F2: a reported start later than now / earlier than the session start ... (4 tests) |
+| reported pid of this process, 1, 0 | daemon-unreachable, first record byte-equal | F2: a reported pid that is ... (3 tests) |
+| a stored daemon without a probe start time | readSession internal | F2: a record whose daemon has no probe start time ... |
 | start or status past its bound | timeout, record kept | a start past its bound ...; a status past its bound ... |
 | record write fails before the launch | internal, no runner call | acceptance 9 |
 | record exists for the id | internal, nothing run, record unchanged | a session id whose record exists already ... |
@@ -166,14 +177,29 @@ Guard sweep (each guard loosened alone, `node --test tests/infra/web-devtools-st
 | `within` `..` case | removed | 45 tests |
 | captures inside the cache root | removed | a captures directory linked outside ... |
 | record exists for the id | removed | a session id whose record exists already ... |
-| Chrome phrase; on stdout | never matches; stderr only | acceptance 8; the Chrome-missing phrase on standard output ... |
+| Chrome phrase; on stdout | never matches; stderr only | acceptance 8; a start that exits 1 with the Chrome-missing phrase on standard output ... |
 | start exit code | removed | a start that exits 3 ...; a start that ends on a signal ... |
-| status on stderr | stdout only | a status running line on standard error is read too |
 | version equal | removed | a daemon that reports a version other than ... |
-| probe throws | treated as alive | a probe that throws ... |
-| alive | removed | a daemon pid the probe reports as ended ... |
+| probe throws | try removed | a probe that throws ...; F2: a probe that throws ... (the attempt 1 mutant, treated as alive, is now refused by the start-time check) |
+| alive | removed | F2: a probe that reports the pid as ended with a matching start time ... |
 | record gone at the update | only a set daemon refused | a record removed before the update ... |
 | daemon already set at the update | removed | a record that already names a daemon ... |
 | bounds 30000, 15000 | 30001, 15001 | the bounds reach the runner ... |
 | list filter `<uuid>.json` | any `.json` | listSessions lists only <uuid>.json records ... |
 | running is true | `running === false` only | equivalent: the loosened form does not typecheck (`version` exists only on the running variant), and at run time the version check refuses an unknown status with the same class |
+
+### Attempt 2 (R3 decision 1: F1, F2)
+
+RED: commit 85935698. On candidate ce537fc6, 18 tests failed, among them `F1: a status that exits 3 after printing running output is daemon-unreachable, adds no pid and keeps the first record` and `F2: a reused pid (the probe start 60 s after the reported start) is daemon-unreachable and nothing of it is recorded`. Each failed with "the call did not throw", or with a start that should have proceeded being refused.
+
+Tests of attempt 1 corrected with the findings as evidence: `a status running line on standard error is read too` and `a probe without a start time records the daemon start time as null ...` are removed; F1 and F2 refute them, and the F1 stderr-only and F2 no-start-time tests replace them. `the Chrome-missing phrase on standard output of a start that exits 0 is chrome-missing too` became `a start that exits 0 is not read for the Chrome-missing phrase ...`. The plan names a failure whose output holds the phrase, and classes are decided by exit code first. The fixture daemon in `a record that already names a daemon ...` now has `startMs: 1` to match the schema. `DAEMON_PID` avoids the pid of the test process. Added after RED for guards the sweep found uncovered: the start-date without milliseconds, the stored daemon without a probe start time, the Chrome phrase on stdout of an exit 1, and the ended pid with a matching start time.
+
+Code removed before code was added: the join of the two `status` streams and the read of the Chrome phrase on a start that exited 0.
+
+| Finding | Fix | Tests | Mutant of each guard |
+| --- | --- | --- | --- |
+| F1 failed-status-accepted | `start` and `status` receipts are decided by exit code and signal before any output is read; `status` stdout only goes to `parseStatus` | the five `F1: a status ...` tests, `F1: a start that exits 0 with a signal ...`, `F1: a start that exits 1 without ...`, `a start that exits 0 is not read ...` | exit code check removed: status exit 3 test fails; signal check removed: status signal test and start signal test fail; joined streams: stderr-only test fails; phrase read before the exit check: start exit 0 test fails |
+| F2 reused-pid-recorded-as-owned | start-date must round-trip as an ISO time and lie within the launch window; pid not this process or 1; probe must be alive with a start time within 2000 ms; the record keeps the probe's time | the `F2:` tests (reused pid, plus or minus 2000 and 2001 ms, no start time, ended, throws, five date forms, four window bounds, three pids, stored null start) | round trip removed: no-milliseconds test fails; finite check removed: word, impossible date and number tests fail; each window bound removed or made inclusive: its 2001 or 2000 test fails; probe start check removed: no-start-time test fails; compare removed: reused pid and 2001 tests fail; compare inclusive or tolerance 1999: 2000 tests fail; tolerance 2001: 2001 tests fail; schema nullable: stored-null test fails; record the reported time: 2000 tests fail; each pid check removed: its pid test fails |
+
+Repair guard sweep: 22 mutants of the new guards, each run alone with a 120 s bound. None hung, and each made at least one test fail (column above). The attempt 1 sweep was run again on the new source. The `running is true` guard stays `equivalent:`, for the reason given in its row.
+

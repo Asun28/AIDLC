@@ -11,7 +11,8 @@ import { tmpDir } from './helpers.ts';
 const BIN = path.join('C:', 'cache', 'node_modules', 'chrome-devtools-mcp', 'build', 'src', 'bin', 'chrome-devtools.js');
 const CHECKED = '2026-11-30T08:00:00.000Z';
 const NOW = Date.parse('2026-11-30T10:00:00.000Z');
-const DAEMON_PID = 4321;
+/** Never the pid of the test process, which the adapter refuses as a daemon. */
+const DAEMON_PID = process.pid === 4321 ? 4323 : 4321;
 const DAEMON_START = Date.parse('2026-11-30T10:00:01.000Z');
 const PATTERNS = ['*://localhost:*/*', '*://127.0.0.1:*/*'];
 const SELECTION: WebSelection = { package: 'chrome-devtools-mcp', version: '1.14.0', selectedAs: 'fresh', checkedAt: CHECKED };
@@ -351,7 +352,7 @@ test('a record removed before the update after the launch is internal and is not
 });
 
 test('a record that already names a daemon at the update after the launch is internal and keeps that daemon', async () => {
-  const other = { pid: 9, startMs: null, startDate: 'x' };
+  const other = { pid: 9, startMs: 1, startDate: 'x' };
   const f = fixture({ onCall: (verb, id) => {
     if (verb !== 'status') return;
     const file = sessionRecordPath(f.deps.stateRoot, id);
@@ -569,7 +570,7 @@ test('F2: a probe that throws is daemon-unreachable, first record kept, its mess
   assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => { throw new Error(TOOL_TEXT); } })), unreachable);
 });
 
-for (const [form, date] of [['a word', 'yesterday'], ['an impossible date', '2026-13-45T10:00:01.000Z'], ['a time without a zone', '2026-11-30T10:00:01.000'], ['a number', '1796032801000']] as const) {
+for (const [form, date] of [['a word', 'yesterday'], ['an impossible date', '2026-13-45T10:00:01.000Z'], ['a time without a zone', '2026-11-30T10:00:01.000'], ['a number', '1796032801000'], ['a time without milliseconds', '2026-11-30T10:00:01Z']] as const) {
   test(`F2: a reported start-date that is ${form} is daemon-unreachable, first record kept`, async () => {
     assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => running(id, '1.14.0', DAEMON_PID, date) })), unreachable);
   });
@@ -595,3 +596,21 @@ for (const [form, pid] of [['the current process', process.pid], ['pid 1', 1], [
     assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => running(id, '1.14.0', pid) })), unreachable);
   });
 }
+
+test('F2: a record whose daemon has no probe start time does not parse: readSession is internal', async () => {
+  const f = fixture();
+  const s = await startSession(f.deps, f.options);
+  const file = sessionRecordPath(f.deps.stateRoot, s.sessionId);
+  writeFileSync(file, JSON.stringify({ ...s, daemon: { ...s.daemon, startMs: null } }));
+  assert.throws(() => readSession(f.deps, s.sessionId), (e: unknown) => e instanceof WebError && e.failureClass === 'internal');
+});
+
+test('a start that exits 1 with the Chrome-missing phrase on standard output is chrome-missing', async () => {
+  const f = fixture({ start: { exitCode: 1, stdout: `Could not find Google Chrome executable ${TOOL_TEXT}` } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, r.detail.includes(TOOL_TEXT)], ['chrome-missing', false]);
+});
+
+test('F2: a probe that reports the pid as ended with a matching start time is daemon-unreachable, first record kept', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false, startMs: DAEMON_START }) })), unreachable);
+});
