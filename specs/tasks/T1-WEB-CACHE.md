@@ -76,19 +76,19 @@ Adds `src/delivery/web.ts`, the first file of the `aidlc web` adapter. It holds 
 Later cards run guidance and DevTools bins from a shared cache. They need an install that is complete before it runs.
 
 ### How / Behaviour
-`ensureInstall` reads the npm registry, takes a holder-record lock and runs `npm install --prefix . --ignore-scripts` in a staging directory. It checks the version and the bin file, writes a marker and publishes by one rename.
+`ensureInstall` reads the npm registry at the cache root, takes a holder-record lock and runs `npm install --prefix . --ignore-scripts` in a staging directory. It checks the version and the bin file, writes a marker and publishes by one rename.
 
 ### System impact
 No command uses the module yet. The CLI wiring, version selection and the bin runner come in later cards.
 
 ### Security
-Every npm argument is a constant, a bin-table package or a three-number version. The cache path reaches npm only as its working directory. A registry host that is not plain dot-separated labels is refused before any file-system call.
+Every npm argument is a constant, a bin-table package or a three-number version. The cache path reaches npm only as its working directory. A repository's `.npmrc` never selects the registry or the credentials of a tool install; the user-level npm configuration does, because the cache is shared by repositories and the tool runs with the rights of the session. A registry URL with a user name or password, or a host that is not plain labels, is refused. No error quotes the registry value or npm output.
 
 ### Tests and review
-`tests/infra/web-cache.test.ts` covers the thirteen acceptance items, the eight R3 findings and each added guard. It uses a recording runner, an injected clock and probe, and temporary roots.
+`tests/infra/web-cache.test.ts` covers the thirteen acceptance items, the findings of two R3 decisions and each added guard. It uses a recording runner, an injected clock and probe, and temporary roots.
 
 ### Risk
-The install does not read authentication lines of a project `.npmrc`, so a private registry that needs a token fails. A live lock holder is never replaced, so a stuck holder ends a waiter with `timeout`.
+A private or mirror registry must be set in the user-level npm configuration, with its credentials. A live lock holder is never replaced, so a stuck holder ends a waiter with `timeout`.
 
 ### Ownership
 The T1-WEB cards of goal web-platform-tools own this module and extend it.
@@ -101,6 +101,10 @@ The T1-WEB cards of goal web-platform-tools own this module and extend it.
 Attempt 1 RED: commit 51c82df1, test `acceptance 1: ensureInstall reads the registry, runs one npm install with fixed argv in a staging cwd and leaves a marked version directory [R5] [R6]` failed with ERR_MODULE_NOT_FOUND for `src/delivery/web.ts`.
 
 Attempt 2 RED (R3 decision 1, findings F1 to F8): commit f01cf4a8 holds the regression tests alone. On candidate f971792d, 24 of 60 tests failed: the F6, F2 (`https://../`, `%2e%2e`, `.`, `file:`, trailing dot, empty label, underscore, port, IPv4 with port), F3, F4, F5 and F7 (probe, malformed record, lock directory, plain body error) and F8 tests, and `acceptance 8`, whose `completeInstalls` call now passes the registry URL.
+
+Attempt 3 RED (R3 decision 2, findings F1, F4, F6, F9, F10): commit 57dcc27b holds the new and changed tests alone. On candidate e306c6ca, 46 of 75 tests failed. The fixture now answers `npm config get registry` by working directory (the user registry at the cache root, `https://project-registry.example.test/` elsewhere), so every test that installs failed because the old code read the registry in the project directory. The new F4, F6 (record-update lock), F9 and F10 (`ensureInstall` EACCES, probe failure) tests failed too.
+
+Changed assertions in attempt 3: the fixture answers the registry call by working directory instead of with one value, and a live-holder probe throws after ten calls (F1: a removed deadline check now fails within the run instead of hanging). No assertion of an earlier F4 test said the opposite of the new rule; the earlier F4 tests stand. After the RED commit, `F4: a cache root that does not exist yet ...` gained the assertion that the cache root exists when the registry call runs, because the guard sweep showed the fake runner does not need it.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -160,8 +164,21 @@ Failure paths and the class each leaves with:
 | `ensureInstall`: bin reached through a link that leaves the package | `install-failed` | `F5: a bin reached through a link ...` |
 | `completeInstalls`: package directory cannot be listed (READ_FAILED) | `install-failed` | `F8: a package directory that cannot be listed ...` |
 | install registry | `npm_config_registry` in the child environment only, other spellings dropped, argv unchanged | `F4: the install receives the registry ...`; `F4: another spelling of npm_config_registry ...` |
+| registry call | runs at the cache root, created first; a project registry reaches no path, environment or call | `F4: the registry call runs at the cache root ...`; `F4: a cache root that does not exist yet ...` |
+| `https://user:<canary>@registry.example.test/` | refused, `install-failed`, detail names neither | `F9: a registry URL with a user name and password ...` |
+| `https://someone@registry.example.test/` | refused, `install-failed` | `F9: a registry URL with a user name alone ...` |
+| `https://user:<canary>@[::1]/` | refused; the canary reaches no error | `F9: a credential-bearing IPv6 registry URL ...` |
+| malformed value holding the canary | refused with fixed text | `F9: a malformed registry value that holds a credential ...` |
+| npm exits 1 with the canary in stderr | `install-failed`, detail is the exit code only | `F9: an npm failure whose stderr holds a credential ...` |
+| spawn failure with the canary in stderr | `npm-missing`, fixed detail | `F9: a spawn failure whose stderr holds a credential ...` |
+| runner rejection with the canary in its message | `internal`, detail is the error code only | `F9: a runner rejection whose message holds a credential ...` |
+| record-update lock held past the bound, then released | `timeout`, no record written, body not run | `F6: a record-update lock held past the bound and then released ...` |
+| EACCES on the lock directory | `install-failed` through `ensureInstall`, `internal` through `recordLock` | `F10: EACCES on the lock directory through ensureInstall ...`; `F10: ... through recordLock alone ...` |
+| EACCES on the lock record's lock file | `install-failed` through `ensureInstall` | `F10: EACCES on the lock record through ensureInstall ...` |
+| probe failure of the install lock | `internal` through `ensureInstall` (not a file-system failure) | `F10: a probe failure of the install lock stays internal ...` |
+| `timeout` of the install lock | `timeout` through `ensureInstall` | `acceptance 3: ...` |
 
-Stated limit (F4): the staging directory has no project `.npmrc`, so authentication lines of a project `.npmrc` do not reach the install. The adapter copies and parses no `.npmrc` and no token; the coordinator files the follow-up issue.
+F4, what was removed: the registry call no longer runs in the caller's project directory. Both npm calls now run under the cache root and read the same user-level and global npm configuration; no `.npmrc` of a repository is read, copied, parsed or passed. F10: `WebError.fileSystem` marks a failure of a file-system call, so `ensureInstall` maps it to `install-failed` without reading the message.
 
 ### Guard sweep
 
@@ -197,9 +214,7 @@ Repair guards (attempt 2):
 
 | Guard | Loosened form | Failing test |
 |---|---|---|
-| deadline before each acquisition | removed | both `F6: ...` tests |
-| deadline before acquisition `>=` | `>` | `F6: a holder that releases the record during the wait after the bound ...` |
-| deadline after a missed acquisition | removed | `acceptance 3` and `F1` never end: the run hung and was stopped by pid after 180 s |
+| deadline before acquisition outside the record update (attempt 2) | removed in attempt 3: the check inside the record update replaces it | see attempt 3 |
 | lock, record and probe failures as `internal` | rethrown raw | `F7: a probe that rejects ...`; `F7: a malformed holder record ...`; `F7: a lock directory that cannot be created ...` |
 | body failure as `internal` | rethrown raw | `F7: a body that throws a plain error ...` |
 | a `WebError` passes unchanged | always rewrapped | `F7: a WebError of the body ...` and 19 others |
@@ -225,3 +240,25 @@ Repair guards (attempt 2):
 | package directory creation as `install-failed` | rethrown raw | `F7: a cache root that is a file ...` |
 
 Removed in the repair: the `existsSync` before `realpathSync` of the bin (a missing bin now fails in `realpathSync`, same class) and the outer catch of `ensureInstall` (the body and the directory creation convert their own failures).
+
+Attempt 3 guards. Every loosened run ended within 3.3 s; none hung, since a live-holder probe throws after ten calls and the sweep ran with `--test-timeout=30000`.
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| deadline inside the record update | removed | all three `F6: ...` tests |
+| deadline inside the record update `>=` | `>` | `F6: a holder that releases the record during the wait after the bound ...` |
+| deadline after a missed acquisition | removed | `acceptance 3: ...`; `F1: ...`; `acceptance 3 guard: ...` (two); `F6: ... releases the record ...` |
+| deadline after a missed acquisition `>=` | `>` | equivalent: one more probe, then the same `timeout` within the probe limit |
+| the injected bound (not the default 330000 ms) | default bound | `acceptance 3: ...`; `F1: ...`; all three `F6: ...` tests |
+| take only the holder read | check removed | `acceptance 3 guard: a live holder that took the record after it was read ...` |
+| lock file-system failures marked `fileSystem` | not marked | `F10: EACCES on the lock directory through ensureInstall ...`; `F10: EACCES on the lock record ...` |
+| install boundary maps file-system failures | no mapping | same two tests |
+| install boundary maps only file-system failures | every `WebError` mapped | `acceptance 10`, `acceptance 11`, `acceptance 3`, `F1`, `F9: a spawn failure ...`, `F10: a probe failure ...` |
+| user name or password refused | check removed | `F9: a registry URL with a user name and password ...`; `F9: ... user name alone ...` |
+| user name alone refused | password only | `F9: a registry URL with a user name alone ...` |
+| refusal quotes no value | value quoted | `F9: a credential-bearing IPv6 registry URL ...`; `F9: a malformed registry value ...` |
+| npm exit detail without stderr | stderr appended | `F9: an npm failure whose stderr holds a credential ...` |
+| spawn detail without stderr | stderr appended | `F9: a spawn failure whose stderr holds a credential ...` |
+| rejection detail without its message | message appended | `F9: a runner rejection whose message holds a credential ...` |
+| registry call at the cache root | caller's directory | every installing test, and the three `F4: ...` tests |
+| cache root created before the registry call | removed | `F4: a cache root that does not exist yet ...` |

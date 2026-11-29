@@ -17,10 +17,13 @@ export type WebFailureClass = (typeof WEB_FAILURE_CLASSES)[number];
 
 export class WebError extends Error {
   readonly failureClass: WebFailureClass;
-  constructor(failureClass: WebFailureClass, detail: string) {
+  /** The failure came from a file-system call (a cache directory, the lock record or its lock). */
+  readonly fileSystem: boolean;
+  constructor(failureClass: WebFailureClass, detail: string, options: { fileSystem?: boolean } = {}) {
     super(detail);
     this.name = 'WebError';
     this.failureClass = failureClass;
+    this.fileSystem = options.fileSystem ?? false;
   }
 }
 
@@ -80,8 +83,10 @@ function registryDir(cacheRoot: string, registry: string): { dir: string; url: s
   } catch {
     /* refused below */
   }
-  const refused = () => new WebError('install-failed', `npm registry ${JSON.stringify(registry)} is not an http or https URL with a plain host name`);
+  // No refusal quotes the value: it can hold a user name and password.
+  const refused = () => new WebError('install-failed', 'the registry value of the npm configuration is not a plain http or https URL');
   if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname.split('.').every((l) => LABEL.test(l))) throw refused();
+  if (url.username || url.password) throw new WebError('install-failed', 'the registry URL of the npm configuration holds a user name or password');
   const dir = path.join(cacheRoot, url.port ? `${url.hostname}_${url.port}` : url.hostname);
   if (!inside(cacheRoot, dir)) throw refused();
   return { dir, url: url.href };
@@ -98,8 +103,9 @@ async function replaceable(deps: WebDeps, holder: Holder): Promise<boolean> {
  * Runs `body` while this process holds the record `file` ({pid, pidStart, nonce}, written through `updateJson`). A live
  * holder is never replaced, whatever its age; a waiter polls up to `waitMs` and then ends with class `timeout`. The release
  * removes the record only while it still holds this holder's nonce, and a release failure never replaces the result.
- * The injected clock decides the bound: it is read after every probe and before every acquisition. Every failure leaves as
- * a `WebError`: one of the body unchanged, any other failure of the lock, the record, the probe or the body as `internal`.
+ * The injected clock decides the bound: it is read inside the record update, right before this caller would become the
+ * holder, and after every missed acquisition. Every failure leaves as a `WebError`: one of the body unchanged, any other
+ * failure of the lock, the record, the probe or the body as `internal`, a file-system one marked `fileSystem`.
  */
 export async function recordLock<T>(deps: WebDeps, file: string, waitMs: number, body: () => Promise<T>): Promise<T> {
   let mine: Holder;
@@ -107,12 +113,24 @@ export async function recordLock<T>(deps: WebDeps, file: string, waitMs: number,
     mine = { pid: process.pid, pidStart: (await deps.probe(process.pid)).startMs ?? null, nonce: randomBytes(8).toString('hex') };
     const deadline = deps.now() + waitMs;
     const timeout = (seen: Holder | undefined) => new WebError('timeout', `${file} is held by pid ${seen?.pid ?? 'unknown'} after ${waitMs} ms`);
-    mkdirSync(path.dirname(file), { recursive: true });
+    const fsOp = <R>(op: () => R): R => {
+      try {
+        return op();
+      } catch (err) {
+        throw err instanceof WebError ? err : new WebError('internal', err instanceof Error ? err.message : String(err), { fileSystem: true });
+      }
+    };
+    fsOp(() => mkdirSync(path.dirname(file), { recursive: true }));
     for (;;) {
-      const seen = readJson(file, Holder);
+      const seen = fsOp(() => readJson(file, Holder));
       if (seen === undefined || (await replaceable(deps, seen))) {
-        if (deps.now() >= deadline) throw timeout(seen);
-        const taken = updateJson(file, Holder, (current) => (current?.nonce === seen?.nonce ? mine : current));
+        // The deadline is read under the record-update lock, after any wait for it, and a late caller writes nothing.
+        const take = (current: Holder | undefined): Holder | undefined => {
+          if (current?.nonce !== seen?.nonce) return current;
+          if (deps.now() >= deadline) throw timeout(seen);
+          return mine;
+        };
+        const taken = fsOp(() => updateJson(file, Holder, take));
         if (taken?.nonce === mine.nonce) break;
       }
       if (deps.now() >= deadline) throw timeout(seen);
@@ -170,11 +188,12 @@ async function npm(deps: WebDeps, args: string[], cwd: string | undefined, timeo
     r = await deps.runner('npm', args, { cwd, env, timeoutMs });
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    throw new WebError(code === 'ENOENT' ? 'npm-missing' : 'internal', `npm ${args[0]}: ${(err as Error).message}`);
+    throw new WebError(code === 'ENOENT' ? 'npm-missing' : 'internal', `npm ${args[0]} could not be run (${typeof code === 'string' ? code : 'no error code'})`);
   }
+  // npm's own output is never quoted: it can print a registry URL with a user name and password.
   if (r.timedOut) throw new WebError('timeout', `npm ${args[0]} passed its bound of ${timeoutMs} ms`);
-  if (r.exitCode === null && r.stderr.includes('[spawn error]')) throw new WebError('npm-missing', `npm could not be started: ${r.stderr.trim()}`);
-  if (r.exitCode !== 0) throw new WebError('install-failed', `npm ${args[0]} exited ${r.exitCode}: ${r.stderr.trim()}`);
+  if (r.exitCode === null && r.stderr.includes('[spawn error]')) throw new WebError('npm-missing', 'npm could not be started');
+  if (r.exitCode !== 0) throw new WebError('install-failed', `npm ${args[0]} exited ${r.exitCode ?? `on signal ${r.signal ?? 'unknown'}`}`);
   return r;
 }
 
@@ -194,19 +213,26 @@ function verify(staging: string, pkg: WebPackage, version: string): void {
  */
 export async function ensureInstall(deps: WebDeps, pkg: WebPackage, version: string): Promise<string> {
   if (!Object.hasOwn(BINS, pkg) || !VERSION.test(version)) throw new WebError('refused', `${String(pkg)}@${version} is not an installable package version`);
-  const registry = registryDir(deps.cacheRoot, (await npm(deps, ['config', 'get', 'registry'], undefined, limit(deps, 'registryMs'))).stdout.trim());
+  try {
+    mkdirSync(deps.cacheRoot, { recursive: true });
+  } catch (err) {
+    throw new WebError('install-failed', err instanceof Error ? err.message : String(err), { fileSystem: true });
+  }
+  // The registry is read at the cache root, where the install runs too: a repository's .npmrc selects neither.
+  const registry = registryDir(deps.cacheRoot, (await npm(deps, ['config', 'get', 'registry'], deps.cacheRoot, limit(deps, 'registryMs'))).stdout.trim());
   const base = path.join(registry.dir, pkg);
   const target = path.join(base, version);
   if (complete(target, pkg, version)) return target;
-  try {
-    mkdirSync(base, { recursive: true });
-  } catch (err) {
-    throw asWebError(err, 'install-failed');
-  }
   // The install fetches from the registry its directory is named for: the URL goes in the child's environment, never in argv.
   const env = Object.fromEntries(Object.entries(deps.env).filter(([k]) => k.toLowerCase() !== 'npm_config_registry'));
   env.npm_config_registry = registry.url;
-  return recordLock(deps, path.join(base, 'install.json'), limit(deps, 'installLockWaitMs'), async () => {
+  return recordLock(deps, path.join(base, 'install.json'), limit(deps, 'installLockWaitMs'), install).catch((err: unknown) => {
+    // A file-system failure of the lock directory or record is a failure of the cache here; every other class stays.
+    if (err instanceof WebError && err.fileSystem) throw new WebError('install-failed', err.message, { fileSystem: true });
+    throw err;
+  });
+
+  async function install(): Promise<string> {
     if (complete(target, pkg, version)) return target;
     const staging = path.join(base, `.staging-${randomBytes(6).toString('hex')}`);
     try {
@@ -227,5 +253,5 @@ export async function ensureInstall(deps: WebDeps, pkg: WebPackage, version: str
         /* the outcome is set; a staging directory left behind is never run */
       }
     }
-  });
+  }
 }

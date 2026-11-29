@@ -592,8 +592,15 @@ test('F4: the registry call runs at the cache root, and a project registry reach
 test('F4: a cache root that does not exist yet is created before the registry call runs in it [R6]', async () => {
   const { root, calls, deps } = fixture();
   deps.cacheRoot = path.join(root, 'new', 'cache');
+  let existed = false;
+  const runner = deps.runner;
+  deps.runner = async (command, args, options) => {
+    if (args[0] === 'config') existed = existsSync(options?.cwd ?? '');
+    return runner(command, args, options);
+  };
   await ensureInstall(deps, PKG, '1.0.2');
   assert.equal(calls[0]!.cwd, deps.cacheRoot);
+  assert.equal(existed, true);
 });
 
 test('F9: a registry URL with a user name and password is refused and neither reaches the error or the cache [R6]', async () => {
