@@ -526,3 +526,28 @@ Output:
 ℹ skipped 39
 ℹ todo 0
 ```
+
+### E9. DoD (items 1 to 6, 8, 10 and 11)
+The `dod_command` ran at 282f3c9b, whose source, test, docs and changelog files are those of bb8f7025dc9ef9ff258adedf565e19c5f16babd7; the commit after it changes only this card file. It exited 0 and the typecheck printed no error. The grep prints the count lines of its two test arms, `check:tree` first; the second arm holds the 76 tests of `tests/scenarios/worktree-reclaim.test.ts` (1 skipped, as on main) and the tests of `card-close-cleanup`, `cli-inprocess` and `changelog-fragments`.
+
+Command, run at 282f3c9b13e69cbfec7a7c59323574deb5397139 (exit code 0):
+
+```
+(npm run typecheck && npm run check:tree && node --test tests/scenarios/worktree-reclaim.test.ts tests/scenarios/card-close-cleanup.test.ts tests/infra/cli-inprocess.test.ts tests/surface/changelog-fragments.test.ts) > dod.log 2>&1; echo "dod exit=$?"
+grep -E '^# (tests|pass|fail|cancelled|skipped) ' dod.log
+```
+
+Output:
+
+```
+# tests 102
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# tests 144
+# pass 141
+# fail 0
+# cancelled 0
+# skipped 3
+```
