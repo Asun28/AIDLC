@@ -55,7 +55,7 @@ for (const form of ['-U', '--W=http://x', '-xu=http://x', '-hu', '-e5', '-pageId
 // A one-dash argument that is not a negative number of yargs-parser (`/^-([0-9]+(\.[0-9]+)?|\.[0-9]+)$/`) is a short group.
 for (const [form, alias] of [
   ['-1u=http://x', 'u'], ['-_w=/tmp', 'w'], ['-?e=/tmp/chrome', 'e'], ['-5u', 'u'], ['-u5', 'u'], ['-1e5', 'e'], ['-1e=x', 'e'], ['-0x1e', 'e'],
-  ['-=u', 'u'], ['-u.x=1', 'u'], ['-x.u', 'u'], ['-5.u', 'u'], ['-1.5e', 'e'], ['-/w', 'w'], ['-x/u', 'u'], ['-W', 'w'], ['-.e', 'e'],
+  ['-=u', 'u'], ['-u.x=1', 'u'], ['-x.u', 'u'], ['-5.u', 'u'], ['-1.5e', 'e'], ['-/w', 'w'], ['-x/u', 'u'], ['-W', 'w'], ['-.e', 'e'], ['-xU', 'u'], ['-1W=x', 'w'],
 ] as const) test(`the short group ${form} is refused for its alias ${alias} [R16]`, () => refused('click', [form], ` ${alias}`, ['http://x', '/tmp']));
 for (const [form, name] of [['--u.x=1', 'u'], ['--u=', 'u'], ['--no-u', 'u'], ['--U', 'u'], ['-headless=', 'headless']] as const) {
   test(`the written form ${form} is refused for ${name} [R16]`, () => refused('click', [form], ` ${name}`));

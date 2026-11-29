@@ -70,7 +70,7 @@ Adds `src/delivery/web-devtools-checks.ts` with three pure functions: `refuseToo
 A DevTools tool call must never change the session or its launch settings. The daemon's own report must show those settings.
 
 ### How / Behaviour
-`refuseToolArgs` refuses a lifecycle tool, `--` and any launch option or alias in any written form. `parseStatus` reads the three `status` lines, and `verifyLaunch` compares them with the session id and the fixed settings. The socket must carry the exact name the tool builds from the session id, user name and uid.
+`refuseToolArgs` refuses a lifecycle tool, `--` and any launch option or alias in any written form. A one-dash argument is a short-flag group, refused when any character before its `=` is an alias. `parseStatus` reads the three `status` lines, and `verifyLaunch` compares them with the session id and the fixed settings. The socket must carry the exact name the tool builds from the session id, user name and uid.
 
 ### System impact
 No command uses the module yet. The start and run cards of DevTools call it.
@@ -79,7 +79,7 @@ No command uses the module yet. The start and run cards of DevTools call it.
 A refusal or mismatch names only a tool, an option or a field, never a value or status text. Output it cannot parse is a mismatch, never a match.
 
 ### Tests and review
-`tests/infra/web-devtools-checks.test.ts` has 242 generated tests: the ten acceptance items, the input forms of the brief and each guard. Formal review is R3 by Codex.
+`tests/infra/web-devtools-checks.test.ts` has 272 generated tests: the ten acceptance items, the input forms of the brief and each guard. Formal review is R3 by Codex.
 
 ### Risk
 The option list is that of 1.14.0 and goes stale when a release adds an option. The status read-back still catches such a launch. Callers must pass the user name and uid of `os.userInfo()`.
@@ -95,6 +95,17 @@ The T1-WEB cards of goal web-platform-tools own this module.
 RED: commit 47b0b8ac, `acceptance 1: the lifecycle tool start is refused [R16]` failed with ERR_MODULE_NOT_FOUND (the module did not exist).
 
 Attempt 2 (candidate 67aefdc8 withdrawn: a Windows user name with a dash could never match). RED: commit b2c5ec05, 20 tests failed on behaviour, among them `verifyLaunch matches the socket of a user name with one dash, mary-ann [R18]`. Two tests of attempt 1 that expected a mismatch for an expected session id that is a prefix of the reported one now expect `refused`: the expected id must have the UUID shape, so it is refused before any comparison; both results are never a match.
+
+Attempt 3 (R3 decision 1, finding F1, short-group alias bypass). RED: commit 7e5d409e, 14 tests failed on candidate 382deb9d, among them `the short group -1u=http://x is refused for its alias u [R16]`. The repair removed the letter-run scan and put a scan of every character before the first `=` in its place, so no second copy of the number rule exists. `-1W=x` and `-xU` were added after RED for the letter-case guard; `-1W=x` fails on 382deb9d, `-xU` passes there.
+
+| Form | Result | Test |
+| --- | --- | --- |
+| `-1u=http://x`, `-_w=/tmp`, `-?e=/tmp/chrome`, `-5u`, `-u5`, `-1e5`, `-1e=x`, `-0x1e`, `-=u`, `-u.x=1`, `-x.u`, `-5.u`, `-1.5e`, `-/w`, `-x/u`, `-W`, `-.e`, `-xU`, `-1W=x` | refused, the detail names the alias | the short group <form> is refused for its alias <alias> |
+| `--u.x=1`, `--u=`, `--no-u`, `--U`, `-headless=` | refused | the written form <form> is refused for <name> |
+| `--headless.x=1`, camel and kebab case, leading and trailing space | refused | the written form "<form>" of a launch option is refused |
+| unicode minus before `u`, en dash before `w=x`, `-` with full-width `u`, `http://x/?u=1`, `-.5`, `-a=u` | pass | <form> passes: the parser reads no launch alias in it |
+| `-5`, `-0.5`, `-`, empty | pass | acceptance 5: the value ... passes |
+| `--` | refused | -- is refused |
 
 | Item | Proof | Result |
 | --- | --- | --- |
@@ -112,7 +123,9 @@ Attempt 2 (candidate 67aefdc8 withdrawn: a Windows user name with a dash could n
 Decisions where the card is silent (the reading under which less passes):
 - A tool name must be a plain name `[A-Za-z0-9][A-Za-z0-9_-]*`; empty, spaced, path or dash-led names are refused without quoting. Lifecycle names are compared in any case. `status_report` passes.
 - An argument is checked after leading white space is removed; the name is also cut at `.` (yargs dot notation) and loses all white space. `no` without a dash also negates.
-- One dash before letters is a group of short flags: any letter `u`, `w` or `e` in it is refused (`-xu=v`, `-pageId`). `-5`, `-0.5`, `-` and an empty argument pass.
+- Every argument with exactly one ASCII dash before another character is a group of short flags. It is refused when any character before its first `=` that follows a character is `u`, `w` or `e` in either letter case. This follows the token rule of yargs-parser 21.1.1 (`lib/yargs-parser.js`, the short-group loop after line 274): it sets a key for each such character, including the last one and one after a digit or punctuation (`-1u=v`, `-/w`, `-=u`).
+- Negative numbers: yargs-parser 21.1.1 reads a one-dash argument as a value only when it matches `negative`, `/^-([0-9]+(\.[0-9]+)?|\.[0-9]+)$/` (line 83): no exponent and no hex. Such a value holds only digits and a dot, so the scan passes it with no rule of its own (`-5`, `-0.5`, `-.5`). `-1e5` and `-0x1e` are short groups for the parser, which sets `e` from them, so both are refused; `-1e=x` is refused too.
+- A unicode minus or en dash before a letter, and a full-width letter after a dash, are not launch aliases for the parser; they pass. `-`, an empty argument and a value after `=` (`-a=u`) pass. `--` stays refused.
 - `--` is refused: after it the tool reads values whose use the check cannot see, so nothing can pass behind it.
 - `verifyLaunch`: `--viaCli` is required as measured; each fixed flag exactly once; `--headless=true` and `=false` are mismatches; any other entry is a mismatch. Paths and patterns are compared exactly, with no case or slash normalisation, because the tool reports the path it was given.
 - The socket is compared with the exact name the tool builds (1.14.0 `daemon/utils.js`): its file is `server.sock` and its directory name is exactly one of `chrome-devtools-mcp-<id>-<userName>`, `chrome-devtools-mcp-<id>-<uid>` (only when `uid` is 0 or more) or `chrome-devtools-mcp-<id>`. The user name is compared as given, letter case included, because the tool and the caller both read `os.userInfo().username` unchanged; `Admin` checked as `admin` is a mismatch.
@@ -121,7 +134,7 @@ Decisions where the card is silent (the reading under which less passes):
 - Callers' contract (T1-WEB-DEVTOOLS-START, T1-WEB-DEVTOOLS-RUN): `LaunchSettings` is `{ sessionId: string; workspaces: readonly string[]; allowedUrlPatterns: readonly string[]; userName: string; uid?: number }`, with `userName: os.userInfo().username` and `uid: os.userInfo().uid` (Node gives -1 on Windows, which means no uid).
 - `LAUNCH_OPTIONS` is the one exported list; its code comment says it goes stale with a new release.
 
-Input forms covered (tests of the same names in the file): upper case, kebab case, `no-`, `=value`, one and three dashes, trailing space, leading space and tab, dot notation, a value holding an option name, `-5`, `-0.5`, `-`, empty, `--`, 200000-character arguments and status line; CRLF, CR, blank lines, notice and warning lines, missing or duplicate lines, non-JSON, non-array, non-string entry, bad pid, missing or empty fields, socket with spaces; prefix and dash-continued session ids, case and slash workspace differences; user names `mary-ann`, `a-b-c`, `7` and `abc-def` (each matches only for that user), another user's socket, session `<id>-7` of the same user, `Admin` against `admin`, the three POSIX forms with the right and a wrong id, the `/tmp` uid form with no uid, uid -1 or another uid; expected ids that are a prefix, upper case, non-hex, padded or longer than a UUID.
+Input forms covered (tests of the same names in the file): upper case, kebab case, `no-`, `=value`, one and three dashes, trailing space, leading space and tab, dot notation, a value holding an option name, `-5`, `-0.5`, `-`, empty, `--`, 200000-character arguments and status line; CRLF, CR, blank lines, notice and warning lines, missing or duplicate lines, non-JSON, non-array, non-string entry, bad pid, missing or empty fields, socket with spaces; prefix and dash-continued session ids, case and slash workspace differences; user names `mary-ann`, `a-b-c`, `7` and `abc-def` (each matches only for that user), another user's socket, session `<id>-7` of the same user, `Admin` against `admin`, the three POSIX forms with the right and a wrong id, the `/tmp` uid form with no uid, uid -1 or another uid; expected ids that are a prefix, upper case, non-hex, padded or longer than a UUID; one-dash short groups with an alias after a digit, punctuation, a dot or an `=` in first place, and the values listed in the attempt 3 table.
 
 Guard sweep (each guard loosened, `node --test tests/infra/web-devtools-checks.test.ts`, restored):
 
@@ -131,8 +144,11 @@ Guard sweep (each guard loosened, `node --test tests/infra/web-devtools-checks.t
 | remove white space and dashes | remove dashes only | the written form "--headless " of a launch option is refused |
 | name lower case | removed | acceptance 2: --categoryInput is refused |
 | `no` negation | removed | acceptance 3: the written form --no-headless is refused |
-| short flag group | removed | the short alias inside -xu=http://x is refused |
-| every letter of the group | first letter only | the short alias inside -xu=http://x is refused |
+| one-dash group gate `^-[^-]` | removed, or a letter after the dash | a unicode minus before u passes ..., the short group -1u=http://x is refused ... |
+| every character of the group | first character only | the short alias inside -xu=http://x is refused |
+| cut at the first `=` from the second character | from the first, or no cut | the short group -=u is refused ..., a value after an equals sign that holds u passes ... |
+| group letter case | removed | the short group -xU is refused for its alias u |
+| no number rule of its own | an exponent form read as a number | the short group -1e5 is refused for its alias e |
 | lifecycle lower case | removed | a lifecycle tool name written with upper case is refused |
 | tool regex end anchor | removed | a tool name that is a slash is refused |
 | tool regex first class | `[A-Za-z0-9_-]*` | a tool name that is empty is refused |

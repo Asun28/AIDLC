@@ -34,8 +34,14 @@ function optionOf(arg: string): string | undefined {
   const name = body.split(/[=.]/, 1)[0]!.replace(/[\s-]/g, '').toLowerCase();
   const found = NAMES.get(name) ?? (name.startsWith('no') ? NAMES.get(name.slice(2)) : undefined);
   if (found) return found;
-  // One dash before letters is a group of short flags (`-xu=v` sets `u`), so each letter is compared with the aliases.
-  if (/^-[^-]/.test(arg)) return /^[a-z]*/i.exec(body)![0].toLowerCase().split('').map((c) => NAMES.get(c)).find((n) => n !== undefined);
+  // Every other one-dash argument is a group of short flags: the parser sets a key for each character before the first `=`
+  // that follows a character (`-1u=v` and `-/w` set `u` and `w`), so each of them is compared with the aliases in any case.
+  // The one-dash values of yargs-parser 21.1.1 (`negative`, `/^-([0-9]+(\.[0-9]+)?|\.[0-9]+)$/`, lib/yargs-parser.js:83)
+  // hold only digits and a dot, so they pass this scan; `-1e5` is no such value, and the parser sets `e` from it.
+  if (/^-[^-]/.test(arg)) {
+    const eq = body.indexOf('=', 1);
+    return [...(eq < 0 ? body : body.slice(0, eq)).toLowerCase()].map((c) => NAMES.get(c)).find((n) => n !== undefined);
+  }
   return undefined;
 }
 
