@@ -50,12 +50,12 @@ export interface CardGoalState {
  *
  * `ruling` is `aidlc review rule`, the one exception (card T1-REVIEW-RULE-GOAL-2): it runs on a goal in STOP with stop reason
  * `review`, where it records the owner's ruling, and on no other stopped, terminal or DONE goal. `'continue'` is the
- * continuation of a stopped card (card T1-CONTINUE-AUDIT): it runs on a goal in STOP with stop reason `review` or `ci`.
+ * continuation of a stopped card (card T1-CONTINUE-AUDIT): it runs on a goal in STOP with stop reason `review`, `ci` or `auth` (card T0-CONTINUE-AUTH-STOP).
  */
 export function terminalGoalRefusal(goal: CardGoalState, ruling: boolean | 'continue' = false): string | undefined {
   if (!goal.terminal && goal.state !== 'STOP' && goal.state !== 'DONE') return undefined;
   if (ruling === true && goal.state === 'STOP' && goal.stop?.reason === 'review') return undefined;
-  if (ruling === 'continue' && goal.state === 'STOP' && (goal.stop?.reason === 'review' || goal.stop?.reason === 'ci')) return undefined;
+  if (ruling === 'continue' && goal.state === 'STOP' && (goal.stop?.reason === 'review' || goal.stop?.reason === 'ci' || goal.stop?.reason === 'auth')) return undefined;
   const reason = goal.stop ? ` (stop reason: ${goal.stop.reason})` : '';
   const forTime = goal.stop?.reason === 'time' || (goal.state === 'STOP' && !goal.terminal);
   const readmit = forTime ? `aidlc goal extend ${goal.id} --until <iso> --by <who> --reason "..."` : `aidlc goal resume ${goal.id} --reason "..."`;

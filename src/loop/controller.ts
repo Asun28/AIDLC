@@ -1176,7 +1176,7 @@ export class GoalController {
 
   /**
    * The continuation of a card (card T1-CONTINUE-GOAL-2) through `runner` (`CardRunner.continueStop`) on the existing run, on a goal
-   * that admits card work or is in STOP for `review` or `ci` (`terminalGoalRefusal` with `continue`). A refused goal, a blank `by`
+   * that admits card work or is in STOP for `review`, `ci` or `auth` (`terminalGoalRefusal` with `continue`). A refused goal, a blank `by`
    * or `reason` and a `decisions` outside 1 to 4 are refused before the card run is read, on every path; they and a throw of the
    * runner before its write leave every record as it was. When the goal is in STOP for the reason of the lifted stop, it is
    * re-admitted as `ruleFinding` re-admits it, with one `GOAL_STATE` from STOP to CARDS whose `continuation` names the card and

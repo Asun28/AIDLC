@@ -107,8 +107,8 @@ export function verifyAudit(input: VerifierInput): AuditReport {
   // a terminal disposition: the resume takeover (it links from an earlier generation and moves to a later one) and the
   // extension of a time stop (GOAL_STATE from STOP to CARDS in the generation of a GOAL_STOPPED for time). The same event ends
   // a stop for review only when it carries `ruling` with the card id and `by`, as the lifting `aidlc review rule` writes it
-  // (card T1-REVIEW-RULE-GOAL-2); without it the event re-admits nothing after a stop for review. It ends a stop for review
-  // or ci when it carries `continuation` with the card id and `by` (card T1-CONTINUE-AUDIT). A lease takeover
+  // (card T1-REVIEW-RULE-GOAL-2); without it the event re-admits nothing after a stop for review. It ends a stop for review,
+  // ci or auth when it carries `continuation` with the card id and `by` (cards T1-CONTINUE-AUDIT, T0-CONTINUE-AUTH-STOP). A lease takeover
   // re-admits nothing, and work of a generation below the highest one a resume moved to is a late wakeup of a stopped
   // generation. The chain check guarantees the events are in sequence order. A recovered attempt (`completed: true`, card
   // T0-JOURNAL-FAULT-EVENTS) counts at `startedAt`, the write that committed it, against the last disposition of its generation.
@@ -122,7 +122,7 @@ export function verifyAudit(input: VerifierInput): AuditReport {
     const record = data[key] as { cardId?: unknown; by?: unknown } | null | undefined;
     return typeof record === 'object' && record !== null && typeof record.cardId === 'string' && typeof record.by === 'string';
   };
-  const ends = (reason: unknown, data: Record<string, unknown>): boolean => reason === 'time' || (reason === 'review' && carries(data, 'ruling')) || ((reason === 'review' || reason === 'ci') && carries(data, 'continuation'));
+  const ends = (reason: unknown, data: Record<string, unknown>): boolean => reason === 'time' || (reason === 'review' && carries(data, 'ruling')) || ((reason === 'review' || reason === 'ci' || reason === 'auth') && carries(data, 'continuation'));
   for (const e of events) {
     if (e.type === 'GOAL_DONE' || e.type === 'GOAL_STOPPED') {
       terminal = e;

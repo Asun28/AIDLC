@@ -749,14 +749,14 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     });
   card
     .command('continue <cardId>')
-    .description("record the owner's continuation of a run stopped for review or ci: a review stop is lifted with further R3 decisions, a ci stop returns the run to BUILD with the failure counted as a failed attempt, and a goal stopped for that stop is re-admitted (cards T1-CONTINUE-COMMAND, T1-CONTINUE-CI)")
+    .description("record the owner's continuation of a run stopped for review, ci or auth: a review stop is lifted with further R3 decisions, a ci stop returns the run to BUILD with the failure counted as a failed attempt, an auth stop (after gh auth login) is lifted with every receipt and the candidate kept, and a goal stopped for that stop is re-admitted (cards T1-CONTINUE-COMMAND, T1-CONTINUE-CI, T0-CONTINUE-AUTH-STOP)")
     .requiredOption('--by <who>', 'who continues the run, as recorded')
     .requiredOption('--reason <text>', 'why the run goes on')
     .option('--decisions <n>', 'the further R3 decisions admitted, 1 to 4 (default 1); a review stop only')
     .option('--goal <id>')
     .action((cardId: string, o: { by: string; reason: string; decisions?: string; goal?: string }) => {
       const c = ctx(g());
-      // The existing run only, never created; the command runs on a goal stopped for review or ci too. Every write is the controller's.
+      // The existing run only, never created; the command runs on a goal stopped for review, ci or auth too. Every write is the controller's.
       const goalRec = checkedGoal(c, cardId, o.goal, 'continue');
       const act = { by: o.by, reason: o.reason, ...(o.decisions === undefined ? {} : { decisions: Number(o.decisions) }) };
       const { run, goal: goalNow, continued, readmitted } = c.controller.continueCard(runnerFor(c), goalRec.id, cardOf(c, cardId).card, act);
