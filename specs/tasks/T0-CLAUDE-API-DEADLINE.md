@@ -78,7 +78,7 @@ Issue 631: a response that stopped after its headers kept `finalMessage()` pendi
 This change adds no input, secret or network path. The tests use a placeholder key and a test `fetch`, with no network.
 
 ### Tests and review
-The new file `tests/surface/claude-api-deadline.test.ts` has 22 tests on a mock clock. The card evidence gives the guard sweep and ten green runs.
+The new file `tests/surface/claude-api-deadline.test.ts` has 22 tests. They use no network and no real timer. The card evidence gives the guard sweep and ten green runs.
 
 ### Risk
 Low. A call that ends before its deadline returns the same result as before. After a deadline result, the SDK wait between two attempts continues, but the SDK starts no further attempt.
@@ -91,20 +91,22 @@ Card T0-CLAUDE-API-DEADLINE, goal g-20261129101957-29cfbf. The change stays in `
 
 ## Attempt evidence
 
-Commits: RED `500575f2` (test file alone), feat `d0762a30` (provider, docs, changelog), test `dbd84fbd` (one row added by the guard sweep, G11). All runs below: Node v22.23.1, `@anthropic-ai/sdk` 0.124.0, mock clock for `setTimeout`, no network.
+Commits: RED `500575f2` (test file alone), feat `d0762a30` (provider, docs, changelog), test `dbd84fbd` (one row added by the guard sweep, G11), docs `4a1b36f0` (changelog and OPERATIONS wording). All runs below: Node v22.23.1, `@anthropic-ai/sdk` 0.124.0, mock clock for `setTimeout`, no network.
+
+Size: `git diff origin/main...HEAD --numstat` gives 277 changed lines (insertions plus deletions) outside the card file, against the budget of 150: 246 in `tests/surface/claude-api-deadline.test.ts`, the test file that acceptance 1 to 5 ask for, 26 in `src/providers/claude-api.ts` and 5 in the docs and the changelog.
 
 RED on `500575f2` (main's provider): `node --test tests/surface/claude-api-deadline.test.ts` exit 1, 21 tests, 3 pass (the three rows of item 4), 18 fail, each with `ERR_ASSERTION`. Rows 1(a) to 1(d) and both rows of item 2 fail at `the call has resolved` (pending at 4999 ms passed; 1(c) saw its second `fetch` at 2000 ms). The eight rows of item 3 fail at `stream is called 0 times` (expected 0, actual 1). The three rows of item 5 fail at `the signal of the second argument of stream is not aborted` (actual `undefined`). The row added in `dbd84fbd` fails on main's provider at `pending at 4999 ms`.
 
 | Item | Proof | Result |
 | --- | --- | --- |
-| 1 | `acceptance 1(a: ...)`, `1(b: ...)`, `1(c: ...)`, `1(d: ...)` and `acceptance 1: a messages client whose finalMessage rejects at once ...` in `tests/surface/claude-api-deadline.test.ts` | pass on `dbd84fbd`; RED on main |
+| 1 | `acceptance 1(a: ...)`, `1(b: ...)`, `1(c: ...)`, `1(d: ...)` and `acceptance 1: a messages client whose finalMessage rejects at once ...` in `tests/surface/claude-api-deadline.test.ts` | pass on `4a1b36f0`; RED on main |
 | 2 | `acceptance 2: with no timeoutMs ...`, `acceptance 2: with timeoutMs 1 ...` | pass; RED on main |
 | 3 | `acceptance 3: timeoutMs <v> is refused before any request` for -1, 0, 1.5, NaN, 2147483648, Infinity, '300', null | 8 pass; RED on main |
 | 4 | `acceptance 4: timeoutMs 1 / 2147483647 / an explicit undefined gives one stream call ...` | 3 pass, also on main |
 | 5 | `acceptance 5: after a call that ended with an answer / whose stream call threw / whose finalMessage rejected ...` | 3 pass; RED on main |
 | 6 | DoD arm 3 runs `providers.test.ts`, `removed-surface.test.ts` and `roles.test.ts` unchanged; `git diff origin/main...HEAD --stat -- tests/` lists only `tests/surface/claude-api-deadline.test.ts` | pass |
 | 7 | Guard sweep below, each change alone on `src/providers/claude-api.ts`, the file restored after each | each guard fails a named test |
-| 8 | `docs/ARCHITECTURE.md:28` (one clause in the `claude-api.ts` list), `docs/OPERATIONS.md` (one new paragraph after `For a call that passes the pre-launch checks`), `changelog.d/T0-CLAUDE-API-DEADLINE.md`; `changelog-fragments.test.ts` in the DoD; the 87 test files that read either document: 2124 tests, 2111 pass, 0 fail, 13 skipped | pass; text for reviewer check |
+| 8 | `docs/ARCHITECTURE.md:28` (one clause in the `claude-api.ts` list), `docs/OPERATIONS.md` (one new paragraph after `For a call that passes the pre-launch checks`), `changelog.d/T0-CLAUDE-API-DEADLINE.md`; `changelog-fragments.test.ts` in the DoD; the 87 test files that read either document: 2124 tests, 2111 pass, 0 fail, 13 skipped, on `4a1b36f0` | pass; text for reviewer check |
 | 9 | DoD arms 1 and 2: `npm run typecheck` clean, `npm run check:tree` 102 tests, 102 pass | pass |
 
 Kept-behaviour rows for the non_goals:
@@ -132,6 +134,6 @@ Guard sweep (the new test file run after each change):
 
 After the sweep `git status --porcelain` was empty.
 
-Ten runs: `node --test tests/surface/claude-api-deadline.test.ts` ten times on `dbd84fbd`: 10 of 10 green. Node v22.23.1, `@anthropic-ai/sdk` 0.124.0.
+Ten runs: `node --test tests/surface/claude-api-deadline.test.ts` ten times on `4a1b36f0`: 10 of 10 green. Node v22.23.1, `@anthropic-ai/sdk` 0.124.0.
 
-DoD on `dbd84fbd` (the card commit adds only these sections): exit 0; `npm run typecheck` clean; `check:tree` tests 102, pass 102, fail 0; arm 3 tests 96, pass 96, fail 0, skipped 0.
+DoD on `4a1b36f0` (the card commits add only the card text): exit 0; `npm run typecheck` clean; `check:tree` tests 102, pass 102, fail 0; arm 3 tests 96, pass 96, fail 0, skipped 0.
