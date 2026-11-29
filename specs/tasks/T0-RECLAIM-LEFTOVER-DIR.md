@@ -1,7 +1,7 @@
 ---
 id: T0-RECLAIM-LEFTOVER-DIR
 title: "The worktree sweep removes the directory git left after a removal that exited 0 when it is empty or holds only the node_modules link, and reports any other path still there as failed"
-status: todo
+status: merged
 branch: T0-RECLAIM-LEFTOVER-DIR
 worktree: D:\wt\AIDLC\T0-RECLAIM-LEFTOVER-DIR
 allow_paths:
