@@ -1,7 +1,7 @@
 ---
 id: T0-BUILD-FIXTURE-LIB
 title: "The fixtures of build-atomic.test.ts compile against lib ES2022, without the DOM declarations"
-status: todo
+status: merged
 branch: T0-BUILD-FIXTURE-LIB
 worktree: D:\wt\AIDLC\T0-BUILD-FIXTURE-LIB
 allow_paths:
