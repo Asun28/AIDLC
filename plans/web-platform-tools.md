@@ -89,8 +89,11 @@ record and reports `daemon-unreachable`.
 - A dist-tag that is not three dot-separated numbers is `refused`: no fallback, no record.
 - Allowed URL patterns of a session: `*://localhost:*/*` and `*://127.0.0.1:*/*`, plus the
   `--allow-url` patterns of `start` in a closed form; `*://[::1]:*/*` is not a valid pattern for
-  the tool (measured). The start probes `https://aidlc-probe.invalid/` and needs the answer
-  "is blocked by blocklist/allowlist rules".
+  the tool (measured). The start probes with a request the page makes to `http://127.0.0.2:59999/`,
+  a loopback address outside the patterns, and needs `net::ERR_INTERNET_DISCONNECTED`, the error
+  of a request the browser blocked; a browser that does not enforce the patterns gives
+  `net::ERR_CONNECTION_REFUSED` (both measured). The probe starts the browser, so the start also
+  records the browser pids. `--allow-url` patterns are checked before any npm call.
 - No idle bound for a session in v1: the coordinator and Codex both recommend none, since a
   bound checked at the next command gives none when no command follows.
 - "web platform" is browser evidence, since "web" is; "platform" alone is not. A bare "site" is
@@ -206,8 +209,8 @@ same single exception and one more card for the URL limit, on 2026-11-30
 - Process leaks: the daemon is detached (`client.js:94-97`) and 1.14.0 has no idle timeout, so R20,
   R21 and R31 are the only control and a session nobody stops stays; stop also ends the browser
   pids the record holds, since an orphaned browser is reparented on Linux. A daemon the tool
-  restarts itself after the launch check has a pid no record names: the read-back takes it from
-  `status` before the stop. A tool call such a daemon served has already run.
+  restarts itself after the launch check has a pid no record names: every stop, the cleanup of
+  a failed or timed-out call included, reads `status` for the current daemon of the session. A tool call such a daemon served has already run.
 - Arc deadline: 12 h from 2026-11-29T09:10Z. The owner's two answers of 2026-11-30 came about nine
   hours after the questions were put, so the cards start with under two hours left; the run needs
   one recorded extension (`aidlc goal extend`), which is the owner's to grant.

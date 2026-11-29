@@ -20,11 +20,12 @@ acceptance:
   - 1. `tests/surface/web-devtools-cli.test.ts`, new file: `status` with one record whose daemon pid is alive and one whose pid has ended prints two lines of the form `<session id> <version> pid <n> live|ended started <ISO time>`, no version line, and makes no npm call. RED on main: the handler is missing. [R22]
   - 2. `status` with no record prints one line that says so and exits with code 0. [R22]
   - 3. The `start` handler selects the version, installs it, starts the session with each `--allow-url` pattern, and prints the version line and `session <id>`. [R22]
-  - 4. The `run` handler passes `1 --url http://localhost:3000/` after the tool name `navigate_page` to `runTool` as three unchanged arguments, and prints the version line built from the version, selection state and check time of the ownership record, with no npm call, and then the tool output. [R22]
-  - 5. The `stop` handler prints that version line from the record, read before the stop, and then `stopped <id> daemon <pid> browser <pids|none> killed <pids|none>`, with the registry unreachable. [R22]
-  - 6. An interrupt signal during `start` and during `run` reaches the `onInterrupt` of the session functions (one test each, through the injected signal source). [R22]
-  - 7. Through `runCliInProcess`: `web devtools run <id> start` exits 1 with `web: refused:` on standard error and no line that starts `aidlc:`. [R22]
-  - 8. The attempt evidence holds the output of `npm run build && npm run bench -- --check`, inside the ceilings of `bench/baseline.json` (reviewer-verified). [R22]
+  - 4. `start --allow-url` with a refused pattern (`*`) exits 1 with `web: refused:`, makes no runner call (no registry check, no install) and writes nothing under the state root or the cache root. [R22]
+  - 5. The `run` handler passes `1 --url http://localhost:3000/` after the tool name `navigate_page` to `runTool` as three unchanged arguments, and prints the version line built from the version, selection state and check time of the ownership record, with no npm call, and then the tool output. [R22]
+  - 6. The `stop` handler prints that version line from the record, read before the stop, and then `stopped <id> daemon <pid> browser <pids|none> killed <pids|none>`, with the registry unreachable. [R22]
+  - 7. An interrupt signal during `start` and during `run` reaches the `onInterrupt` of the session functions (one test each, through the injected signal source). [R22]
+  - 8. Through `runCliInProcess`: `web devtools run <id> start` exits 1 with `web: refused:` on standard error and no line that starts `aidlc:`. [R22]
+  - 9. The attempt evidence holds the output of `npm run build && npm run bench -- --check`, inside the ceilings of `bench/baseline.json` (reviewer-verified). [R22]
 depends_on: [T1-WEB-DEVTOOLS-RUN, T1-WEB-GUIDANCE-CMD]
 budget: 140
 tdd: true
@@ -37,7 +38,7 @@ non_goals:
   - "new behaviour in the session functions"
   - "a `stop --all` form"
   - "the web-devtools skill (T1-WEB-SKILL-DEVTOOLS)"
-hygiene: "Main at c56da31c. Plus the cards before it. The `web` group, the dynamic import and `webAction` come from T1-WEB-GUIDANCE-CMD; `bench/baseline.json:81-92` and the CI bench check apply as there. Spec R10 asks the version line of every command that runs a package bin: `start`, `run` and `stop` print it, `run` and `stop` from the record so they need no registry (Codex finding 9), and `status` runs no bin and prints none. Arguments after the tool name must reach `runTool` unparsed: commander passes unknown options through only when the command allows it (`allowUnknownOption` with `passThroughOptions`, or a `--` separator); the test of item 4 proves the form chosen. try/catch: each action runs in `webAction`, which prints `failureLine` of any error and sets exit code 1. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
+hygiene: "Main at c56da31c. Plus the cards before it. The `web` group, the dynamic import and `webAction` come from T1-WEB-GUIDANCE-CMD; `bench/baseline.json:81-92` and the CI bench check apply as there. Spec R10 asks the version line of every command that runs a package bin: `start`, `run` and `stop` print it, `run` and `stop` from the record so they need no registry (Codex finding 9), and `status` runs no bin and prints none. Arguments after the tool name must reach `runTool` unparsed: commander passes unknown options through only when the command allows it (`allowUnknownOption` with `passThroughOptions`, or a `--` separator); the test of item 4 proves the form chosen. try/catch: each action runs in `webAction`, which prints `failureLine` of any error and sets exit code 1. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run. Second pass of that review on 2026-11-30 (6 more must findings on the DevTools cards, all applied) before this card started."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 
@@ -47,7 +48,7 @@ doc_sync: none in this card; through T1-WEB-DOCS
 The four `aidlc web devtools` commands on top of `selectVersion`, `ensureInstall`, `startSession`, `runTool` and `stopSession`, and `listSessions` for `status`.
 
 ## Design
-- `start [--allow-url <pattern>]...`: `selectVersion`, `ensureInstall`, `startSession` with the worktree root as the workspace and the patterns; prints the version line and `session <id>`.
+- `start [--allow-url <pattern>]...`: `checkAllowUrlPatterns` on the patterns first, before any process or record; then `selectVersion`, `ensureInstall`, `startSession` with the worktree root as the workspace and the patterns; prints the version line and `session <id>`.
 - `run <session> <tool> [args...]`: `runTool`; prints the version line from the record and the tool output.
 - `status`: one line per record of `<state>/web/devtools/`, `<session id> <version> pid <n> live|ended started <ISO time>`, from the record and the process listing only.
 - `stop <session>`: reads the record for the version line, then `stopSession`; prints `stopped <id> daemon <pid> browser <pids|none> killed <pids|none>`.

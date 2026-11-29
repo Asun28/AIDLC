@@ -219,5 +219,32 @@ The goal therefore has sixteen cards, with the one size exception on `T1-WEB-DEV
 Measured afterwards on the coordinator machine: a session with the two loopback patterns blocks
 a navigation to another host and does not block loopback; `*://[::1]:*/*` is refused by the tool.
 
+## Second pass of the card review and the deadline extension (2026-11-30)
+Codex read the sixteen cards again (round 5, read-only, effort high) while the first two cards,
+which its first pass had left without a must finding, were being built. Its answer: CHANGES. Seven
+of its nine findings are resolved; six more must findings, all on DevTools cards that had not
+started. The coordinator accepted all six:
+1. The probe of R34 did not fail closed: the message of a blocked `navigate_page` comes from a
+   check the tool makes before the browser is asked. The probe is now a request the page itself
+   makes to `http://127.0.0.2:59999/`, a loopback address outside the patterns. Measured on
+   Chrome 158: `net::ERR_INTERNET_DISCONNECTED` with the patterns, `net::ERR_CONNECTION_REFUSED`
+   without them.
+2. Every stop, the cleanup of a failed or timed-out call included, reads `status` for the
+   current daemon of the session, because the tool can have replaced the launched one.
+3. The short aliases of launch options are refused in every written form.
+4. `--allow-url` patterns are checked before any npm call.
+5. The probe starts the browser, so the start records the browser pids before it completes.
+6. `T1-WEB-DEVTOOLS-ALLOW-URL` may change the two points of the START test file that its
+   defaults and its probe call affect.
+
+Deadline. The arc deadline was 2026-11-29T21:10:16Z. Planning, the card reviews and two waits for
+the owner (the second about nine hours, overnight) used ten and a half of the twelve hours, and
+no card had started. The coordinator asked the owner for an extension in the session and, as the
+owner's delegation of 2026-11-24 asks, put the question to Codex before stating a view. Codex
+answered: one extension to 2026-11-30T09:10:16Z, a small decision under the one-extension example
+of that delegation. The coordinator recommends the same. The extension was recorded with
+`aidlc goal extend` at 2026-11-29T19:38Z, `--by` naming the session under that delegation. The
+owner can shorten or withdraw it.
+
 ## Open questions
 (none; settled by the owner decisions above)

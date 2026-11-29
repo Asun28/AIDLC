@@ -22,6 +22,7 @@ acceptance:
   - 4. A `startSession` whose launch passes its bound leaves no live pid of the session and no record and ends with class `timeout`. [R21]
   - 5. When the stop of the guard itself cannot confirm (a pid stays alive), the command ends with the original failure, its detail also names the pids that stay, and the record stays. [R21]
   - 6. A `startSession` that fails before the launch began (the first record write throws) runs no stop. [R21]
+  - 7. A guarded action that fails after the tool replaced the daemon (`status` names another pid than the identity holds) leaves no live pid of either daemon and no record. [R21]
 depends_on: [T1-WEB-DEVTOOLS-STOP]
 budget: 120
 tdd: true
@@ -34,7 +35,7 @@ non_goals:
   - "the guard around a tool call (T1-WEB-DEVTOOLS-RUN applies `guardSession` to its whole locked section)"
   - "signal handlers in the CLI (T1-WEB-DEVTOOLS-CLI passes `onInterrupt`)"
   - "an idle bound"
-hygiene: "Main at c56da31c. Plus the cards before it. The guard keeps the session identity (session id, version, bin file, workspace, capture directory) in memory from the moment the launch begins, so the stop works when the record could not be written or completed (Codex finding 2). `startSession` holds the session lock for its whole run, and the guard calls `stopLocked`. try/catch: the guard catches every error of its action, runs the stop, and rethrows the original error; a failure of that stop is added to the detail of the original error and never replaces its class. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
+hygiene: "Main at c56da31c. Plus the cards before it. The guard keeps the session identity (session id, version, bin file, workspace, capture directory) in memory from the moment the launch begins, so the stop works when the record could not be written or completed (Codex finding 2). `startSession` holds the session lock for its whole run, and the guard calls `stopLocked`. try/catch: the guard catches every error of its action, runs the stop, and rethrows the original error; a failure of that stop is added to the detail of the original error and never replaces its class. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run. Second pass of that review on 2026-11-30 (6 more must findings on the DevTools cards, all applied) before this card started."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 
@@ -44,7 +45,7 @@ doc_sync: none in this card; through T1-WEB-DOCS
 `guardSession(deps, identity, action)` in `src/delivery/web-devtools.ts`, and `startSession` run inside it under the session lock.
 
 ## Design
-- `guardSession` runs the action; on an error, a bound that passed or the injected `onInterrupt`, it runs `stopLocked` for the identity and rethrows the original error. The stop reads the record when one exists and uses the identity in memory otherwise.
+- `guardSession` runs the action; on an error, a bound that passed or the injected `onInterrupt`, it runs `stopLocked` for the identity and rethrows the original error. The stop reads the record when one exists and uses the identity in memory otherwise, and in both cases reads `status` for the current daemon of the session, so a daemon the tool started in place of the launched one is ended too.
 - `startSession` takes the session lock before its first write, enters the guard when the launch begins and leaves it after the record holds the pid.
 
 ## Acceptance
