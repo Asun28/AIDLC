@@ -1,0 +1,429 @@
+// Card T1-WEB-DEVTOOLS-STOP: stopSession ends the daemon and its browser by pid under the session lock and keeps the record when it cannot confirm (R20, R31).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { ExecReceipt, Runner } from '../../src/probes/exec.ts';
+import type { ProcessRow } from '../../src/probes/processes.ts';
+import { WebError } from '../../src/delivery/web.ts';
+import { sessionRecordPath, stopLocked, stopSession, type DevtoolsSession, type StopDeps, type StopIdentity } from '../../src/delivery/web-devtools.ts';
+import { tmpDir } from './helpers.ts';
+
+const ID = '3b2a1c0d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+const OTHER_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+const NOW = Date.parse('2026-11-30T10:00:00.000Z');
+/** Made-up pids, none of them the test process. */
+const BASE = process.pid >= 700_000 && process.pid < 900_000 ? 300_000 : 700_000;
+const [DAEMON, BROWSER, RENDERER, REPLACEMENT, CHILD] = [BASE + 1, BASE + 2, BASE + 3, BASE + 4, BASE + 5];
+const DAEMON_DATE = '2026-11-30T09:00:01.000Z';
+const DAEMON_START = Date.parse(DAEMON_DATE);
+const LATER_DATE = '2026-11-30T09:30:00.000Z';
+const LATER_START = Date.parse(LATER_DATE);
+const BROWSER_START = Date.parse('2026-11-30T09:05:00.000Z');
+const WS = '/work/tree';
+const CAP = `/cache/captures/${ID}`;
+const PATTERNS = ['*://localhost:*/*', '*://127.0.0.1:*/*'];
+/** Made-up tool text: no error detail may hold it. */
+const TOOL_TEXT = 'tool-text-canary-7c41';
+/** A wait that polls more often than this throws, so a wait that never ends fails the test instead of hanging it. */
+const MAX_POLLS = 400;
+
+interface Proc { ppid: number; startMs: number | null }
+interface Setup {
+  /** Fields over the default record; null writes no record. */
+  record?: Partial<DevtoolsSession> | null;
+  procs?: Array<[number, Proc]>;
+  status?: Partial<ExecReceipt>;
+  /** The pids the tool's `stop` ends. */
+  stopEnds?: number[];
+  stop?: Partial<ExecReceipt>;
+  /** The pids a kill does not end. */
+  survivors?: number[];
+  /** Changes the listing of call `n` (from 1). */
+  listing?: (n: number, rows: ProcessRow[]) => ProcessRow[] | string;
+  /** Real milliseconds each runner call takes. */
+  callMs?: number;
+}
+
+const measured = ['--viaCli', '--headless', '--isolated', ...PATTERNS.map((p) => `--allowed-url-pattern=${p}`), '--no-performance-crux', '--no-usage-statistics', `--filesystem-root=${WS}`, `--filesystem-root=${CAP}`];
+/** The `status` output of a running 1.14.0 daemon of the session, as measured; each field can be replaced. */
+const running = (pid: number, startDate: string, d: { socket?: string; args?: string[] } = {}): Partial<ExecReceipt> => ({
+  stdout: `chrome-devtools-mcp daemon is running.\npid=${pid} socket=${d.socket ?? `C:\\Temp\\chrome-devtools-mcp-${ID}-tester\\server.sock`} start-date=${startDate} version=1.14.0\nargs=${JSON.stringify(d.args ?? measured)}\n`,
+});
+const NOT_RUNNING: Partial<ExecReceipt> = { stdout: 'chrome-devtools-mcp daemon is not running.\n' };
+
+function receipt(command: string, args: string[], partial: Partial<ExecReceipt>): ExecReceipt {
+  const at = new Date(NOW).toISOString();
+  return { command, args, cwd: '', exitCode: 0, signal: null, timedOut: false, stdout: '', stderr: '', startedAt: at, finishedAt: at, durationMs: 0, outputSha256: '', ...partial };
+}
+
+function fixture(setup: Setup = {}) {
+  let t = NOW;
+  const stateRoot = tmpDir('stop-state-');
+  const cacheRoot = tmpDir('stop-cache-');
+  const binFile = path.join(cacheRoot, 'chrome-devtools.js');
+  const procs = new Map<number, Proc>(setup.procs ?? []);
+  const verbs: string[] = [];
+  const argvs: string[][] = [];
+  const bounds: Array<number | undefined> = [];
+  const killed: Array<{ pid: number; at: number }> = [];
+  const log: string[] = [];
+  const counts = { npm: 0, sleeps: 0, listings: 0, active: 0, maxActive: 0 };
+  const runner: Runner = async (command, args, options = {}) => {
+    counts.active++;
+    counts.maxActive = Math.max(counts.maxActive, counts.active);
+    try {
+      if (setup.callMs) await delay(setup.callMs);
+      if (command !== process.execPath) {
+        counts.npm++;
+        return receipt(command, args, { exitCode: 1, stderr: 'npm: the registry is unreachable' });
+      }
+      const verb = args[1]!;
+      verbs.push(verb);
+      argvs.push(args);
+      bounds.push(options.timeoutMs);
+      log.push(`${verb}:${t}`);
+      if (verb === 'stop') {
+        for (const pid of setup.stopEnds ?? []) procs.delete(pid);
+        return receipt(command, args, setup.stop ?? {});
+      }
+      return receipt(command, args, setup.status ?? NOT_RUNNING);
+    } finally {
+      counts.active--;
+    }
+  };
+  const deps: StopDeps = {
+    runner,
+    now: () => t,
+    probe: async () => ({ alive: true, startMs: NOW }),
+    cacheRoot,
+    stateRoot,
+    env: { PATH: 'x' },
+    limits: { lockPollMs: 5 },
+    listProcesses: async () => {
+      counts.listings++;
+      const rows = [...procs].map(([pid, p]): ProcessRow => ({ pid, ppid: p.ppid, startMs: p.startMs, cpuMs: 0, command: TOOL_TEXT }));
+      return setup.listing ? setup.listing(counts.listings, rows) : rows;
+    },
+    kill: (pid) => {
+      killed.push({ pid, at: t });
+      if (!(setup.survivors ?? []).includes(pid)) procs.delete(pid);
+    },
+    sleep: async (ms) => {
+      if (++counts.sleeps > MAX_POLLS) throw new Error('the fixture stopped a wait that did not end');
+      t += ms;
+    },
+  };
+  const file = sessionRecordPath(stateRoot, ID);
+  const record: DevtoolsSession = {
+    sessionId: ID, package: 'chrome-devtools-mcp', version: '1.14.0', selectedAs: 'cached', checkedAt: null, binFile, workspace: WS, captureDir: CAP,
+    allowedUrlPatterns: PATTERNS, userName: 'tester', uid: -1, startedAt: '2026-11-30T09:00:00.000Z',
+    daemon: { pid: DAEMON, startMs: DAEMON_START, startDate: DAEMON_DATE }, browsers: [], ...(setup.record ?? {}),
+  };
+  if (setup.record !== null) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(record));
+  }
+  const bytes = () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
+  return { deps, file, record, procs, verbs, argvs, bounds, killed, log, counts, bytes, binFile, kills: () => killed.map((k) => k.pid).sort((a, b) => a - b) };
+}
+
+/** The class and detail a promise ends with. */
+async function failure(promise: Promise<unknown>): Promise<{ cls: string; detail: string }> {
+  try {
+    await promise;
+  } catch (err) {
+    assert.ok(err instanceof WebError, `not a WebError: ${String(err)}`);
+    return { cls: err.failureClass, detail: err.message };
+  }
+  assert.fail('the call did not throw');
+}
+
+const live = (ppid: number, startMs: number | null): Proc => ({ ppid, startMs });
+
+// --- R20: the stop ends the session's processes and removes the record ---
+
+test('acceptance 1: with every npm call failing, stopSession makes no npm call, stops the daemon, removes the record and returns the pids [R20]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), stopEnds: [DAEMON] });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([f.counts.npm, f.verbs, f.procs.has(DAEMON), existsSync(f.file), result], [0, ['status', 'stop'], false, false, { daemonPids: [DAEMON], browserPids: [], killedPids: [], daemonEnded: false }]);
+});
+
+test('acceptance 2: a browser pid alive after the wait bound is ended by pid at the bound and confirmed ended [R20]', async () => {
+  const f = fixture({
+    record: { browsers: [{ pid: BROWSER, startMs: BROWSER_START }] },
+    procs: [[DAEMON, live(1, DAEMON_START)], [BROWSER, live(1, BROWSER_START)]],
+    status: running(DAEMON, DAEMON_DATE), stopEnds: [DAEMON],
+  });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([f.killed, f.procs.has(BROWSER), existsSync(f.file), result.killedPids, result.browserPids], [[{ pid: BROWSER, at: NOW + 15_000 }], false, false, [BROWSER], [BROWSER]]);
+});
+
+test('acceptance 3: a record without a pid whose status names a running daemon: that daemon and its descendants three levels deep are ended and the record removed [R20]', async () => {
+  const f = fixture({
+    record: { daemon: null },
+    procs: [[DAEMON, live(1, DAEMON_START)], [BROWSER, live(DAEMON, BROWSER_START)], [RENDERER, live(BROWSER, BROWSER_START)]],
+    status: running(DAEMON, DAEMON_DATE), stop: { exitCode: 1, stderr: TOOL_TEXT },
+  });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([f.kills(), [...f.procs.keys()], existsSync(f.file), result.daemonPids, result.browserPids], [[DAEMON, BROWSER, RENDERER], [], false, [DAEMON], [BROWSER, RENDERER]]);
+});
+
+test('acceptance 4: a record whose daemon has ended while status says no daemon runs is removed, and the result says the daemon had ended [R20]', async () => {
+  const f = fixture({ procs: [], status: NOT_RUNNING });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([existsSync(f.file), f.killed, result], [false, [], { daemonPids: [DAEMON], browserPids: [], killedPids: [], daemonEnded: true }]);
+});
+
+test('acceptance 5: a record whose daemon ended while status names a replacement of the session: the replacement and its descendants are ended and confirmed, the record removed [R20]', async () => {
+  const f = fixture({ procs: [[REPLACEMENT, live(1, LATER_START)], [CHILD, live(REPLACEMENT, LATER_START)]], status: running(REPLACEMENT, LATER_DATE) });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([f.kills(), f.procs.size, existsSync(f.file), result.daemonPids, result.daemonEnded], [[REPLACEMENT, CHILD].sort((a, b) => a - b), 0, false, [DAEMON, REPLACEMENT], false]);
+});
+
+test('the stop and status calls are the bin with the verb and --sessionId <id>, each bound at 15000 ms [R20]', async () => {
+  const f = fixture({ procs: [], status: NOT_RUNNING });
+  await stopSession(f.deps, ID);
+  assert.deepEqual([f.argvs, f.bounds], [[[f.binFile, 'status', '--sessionId', ID], [f.binFile, 'stop', '--sessionId', ID]], [15_000, 15_000]]);
+});
+
+test('a stop command that fails is followed by the kill, and the pid confirmation decides the outcome [R20]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), stop: { exitCode: null, signal: 'SIGKILL' } });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.killedPids, existsSync(f.file)], [[DAEMON], false]);
+});
+
+test('the wait checks its bound before each poll: a daemon that stays alive is killed at 15000 ms after 150 polls, and the wait ends there', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE) });
+  await stopSession(f.deps, ID);
+  assert.deepEqual([f.killed, f.counts.sleeps], [[{ pid: DAEMON, at: NOW + 15_000 }], 150]);
+});
+
+test('a set that ends before the bound is not waited for further and nothing is killed', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), stopEnds: [DAEMON] });
+  await stopSession(f.deps, ID);
+  assert.deepEqual([f.killed, f.counts.sleeps, f.counts.listings], [[], 0, 2]);
+});
+
+test('stopLocked with an identity and no record ends the identified daemon and writes no file [R20]', async () => {
+  const f = fixture({ record: null, procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE) });
+  const identity: StopIdentity = { ...f.record, daemon: { pid: DAEMON, startMs: DAEMON_START } };
+  const result = await stopLocked(f.deps, identity);
+  assert.deepEqual([result.killedPids, existsSync(f.file), existsSync(path.dirname(f.file))], [[DAEMON], false, false]);
+});
+
+test('stopLocked reads the record as an addition: a browser only the record names is ended too [R20]', async () => {
+  const f = fixture({ record: { browsers: [{ pid: BROWSER, startMs: BROWSER_START }] }, procs: [[BROWSER, live(1, BROWSER_START)]], status: NOT_RUNNING });
+  const result = await stopLocked(f.deps, { ...f.record, daemon: null, browsers: [] });
+  assert.deepEqual([result.killedPids, existsSync(f.file)], [[BROWSER], false]);
+});
+
+// --- R31: process identity ---
+
+test('acceptance 7: two listings of one live process whose start times differ by 1000 ms are one process: it is ended and confirmed [R31]', async () => {
+  const f = fixture({
+    procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING,
+    listing: (n, rows) => (n === 1 ? rows : rows.map((r) => ({ ...r, startMs: r.startMs === null ? null : r.startMs + 1000 }))),
+  });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.killedPids, f.procs.size, existsSync(f.file)], [[DAEMON], 0, false]);
+});
+
+test('a listing start exactly 2000 ms after the recorded one is the same process and is ended [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START + 2000)]], status: NOT_RUNNING });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.killedPids, existsSync(f.file)], [[DAEMON], false]);
+});
+
+test('acceptance 8: a pid of the record that now belongs to a process started 2001 ms later counts as ended and is not ended by the adapter [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START + 2001)]], status: NOT_RUNNING });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([f.killed, f.procs.has(DAEMON), existsSync(f.file), result.daemonEnded], [[], true, false, true]);
+});
+
+test('a pid of the record now held by a process started 2001 ms earlier is not ended and the stop keeps the record as daemon-unreachable [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START - 2001)]], status: NOT_RUNNING });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, f.bytes()], ['daemon-unreachable', [], before]);
+});
+
+test('acceptance 9: a pid whose listing row has no start time is not ended, the stop is daemon-unreachable and the record stays [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, null)]], status: running(DAEMON, DAEMON_DATE) });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, f.bytes()], ['daemon-unreachable', [], before]);
+});
+
+test('a descendant whose row has no start time is not ended and the stop is daemon-unreachable [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)], [BROWSER, live(DAEMON, null)]], status: running(DAEMON, DAEMON_DATE) });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.kills(), f.bytes()], ['daemon-unreachable', [DAEMON], before]);
+});
+
+test('acceptance 10: a process listing that fails ends nothing, is daemon-unreachable and keeps the record [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), listing: () => 'unknown: the process listing failed (exit 1)' });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, f.bytes(), f.verbs], ['daemon-unreachable', [], before, ['status', 'stop']]);
+});
+
+test('a listing that fails only on its second call: the identified daemon is still ended, then daemon-unreachable and the record stays [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), listing: (n, rows) => (n === 2 ? 'unknown: the process listing timed out after 10000 ms' : rows) });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.kills(), f.procs.size, f.bytes()], ['daemon-unreachable', [DAEMON], 0, before]);
+});
+
+test('a listing that fails on the confirmation after the kill is daemon-unreachable and the record stays [R31]', async () => {
+  let last = 0;
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), listing: (n, rows) => (n > 151 ? (last = n, 'unknown: the process listing could not be read') : rows) });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.kills(), last, f.bytes()], ['daemon-unreachable', [DAEMON], 152, before]);
+});
+
+test('a listing row outside its form (a start time that is not a number) is a failed listing: daemon-unreachable, nothing ended [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING, listing: (_n, rows) => rows.map((r) => ({ ...r, startMs: Number.NaN })) });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, existsSync(f.file)], ['daemon-unreachable', [], true]);
+});
+
+test('a listing that names one pid twice is a failed listing: daemon-unreachable, nothing ended [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING, listing: (_n, rows) => [...rows, ...rows] });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, existsSync(f.file)], ['daemon-unreachable', [], true]);
+});
+
+test('acceptance 11: a pid that stays alive after the kill is daemon-unreachable, the detail names the pid and the record stays [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), survivors: [DAEMON] });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, out.detail.includes(String(DAEMON)), f.kills(), f.bytes()], ['daemon-unreachable', true, [DAEMON], before]);
+});
+
+// --- R20 with R31: what the status call may put in the stop set ---
+
+test('acceptance 6: a status that exits 1 is not read: the record daemon is ended, the daemon it names is not, daemon-unreachable, the record stays [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)], [REPLACEMENT, live(1, LATER_START)]], status: { ...running(REPLACEMENT, LATER_DATE), exitCode: 1 } });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.kills(), f.bytes()], ['daemon-unreachable', [DAEMON], before]);
+});
+
+test('acceptance 6: a status that cannot be parsed: the record daemon is ended, daemon-unreachable with no tool text, the record stays [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: { stdout: `${TOOL_TEXT}\n`, stderr: TOOL_TEXT } });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, out.detail.includes(TOOL_TEXT), f.kills(), f.bytes()], ['daemon-unreachable', false, [DAEMON], before]);
+});
+
+test('a status with exit code 0 and a signal is not read: the daemon it names is not ended and the stop is daemon-unreachable [R31]', async () => {
+  const f = fixture({ procs: [[REPLACEMENT, live(1, LATER_START)]], status: { ...running(REPLACEMENT, LATER_DATE), signal: 'SIGTERM' } });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, existsSync(f.file)], ['daemon-unreachable', [], true]);
+});
+
+test('a status that passes its bound is daemon-unreachable and the daemon its output names is not ended [R31]', async () => {
+  const f = fixture({ procs: [[REPLACEMENT, live(1, LATER_START)]], status: { ...running(REPLACEMENT, LATER_DATE), timedOut: true, exitCode: null } });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, existsSync(f.file)], ['daemon-unreachable', [], true]);
+});
+
+test('a status whose running lines are on standard error only is not read from there: daemon-unreachable, nothing ended [R31]', async () => {
+  const f = fixture({ procs: [[REPLACEMENT, live(1, LATER_START)]], status: { stdout: '', stderr: running(REPLACEMENT, LATER_DATE).stdout! } });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, existsSync(f.file)], ['daemon-unreachable', [], true]);
+});
+
+test("a status naming another session's socket never puts that daemon in the stop set: daemon-unreachable, the record stays [R31]", async () => {
+  const f = fixture({ procs: [[REPLACEMENT, live(1, LATER_START)]], status: running(REPLACEMENT, LATER_DATE, { socket: `C:\\Temp\\chrome-devtools-mcp-${OTHER_ID}-tester\\server.sock` }) });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, existsSync(f.file)], ['daemon-unreachable', [], true]);
+});
+
+test('a status naming a daemon with launch arguments other than the record settings never puts it in the stop set [R31]', async () => {
+  const f = fixture({ procs: [[REPLACEMENT, live(1, LATER_START)]], status: running(REPLACEMENT, LATER_DATE, { args: ['--viaCli'] }) });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, existsSync(f.file)], ['daemon-unreachable', [], true]);
+});
+
+test('a status whose start-date is not an ISO time is daemon-unreachable and its pid is not ended [R31]', async () => {
+  const f = fixture({ procs: [[REPLACEMENT, live(1, LATER_START)]], status: running(REPLACEMENT, '2026-11-30T09:30:00Z') });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, existsSync(f.file)], ['daemon-unreachable', [], true]);
+});
+
+test('a status daemon whose listing start differs from its start-date by more than 2000 ms is not ended [R31]', async () => {
+  const f = fixture({ procs: [[REPLACEMENT, live(1, LATER_START + 2001)]], status: running(REPLACEMENT, LATER_DATE), stopEnds: [] });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([f.killed, result.daemonEnded], [[], true]);
+});
+
+// --- never end what is not in the stop set ---
+
+test('the current process, pid 1 and pid 0 are never ended, even as descendants of the daemon', async () => {
+  const f = fixture({
+    procs: [[DAEMON, live(1, DAEMON_START)], [process.pid, live(DAEMON, DAEMON_START)], [1, live(DAEMON, 0)], [0, live(DAEMON, 0)]],
+    status: running(DAEMON, DAEMON_DATE), stopEnds: [DAEMON],
+  });
+  await stopSession(f.deps, ID);
+  assert.deepEqual(f.killed, []);
+});
+
+test('a status that names the current process never puts it in the stop set', async () => {
+  const f = fixture({ record: { daemon: null }, procs: [[process.pid, live(1, LATER_START)]], status: running(process.pid, LATER_DATE) });
+  await stopSession(f.deps, ID).catch(() => undefined);
+  assert.deepEqual(f.killed, []);
+});
+
+test('a process that is not the daemon or its descendant is not ended', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)], [CHILD, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE) });
+  await stopSession(f.deps, ID);
+  assert.deepEqual([f.kills(), f.procs.has(CHILD)], [[DAEMON], true]);
+});
+
+test('a cycle in the parent links of a listing ends the walk: each pid of the cycle is ended once', async () => {
+  const f = fixture({ procs: [[DAEMON, live(RENDERER, DAEMON_START)], [BROWSER, live(DAEMON, BROWSER_START)], [RENDERER, live(BROWSER, BROWSER_START)]], status: running(DAEMON, DAEMON_DATE) });
+  await stopSession(f.deps, ID);
+  assert.deepEqual(f.kills(), [DAEMON, BROWSER, RENDERER]);
+});
+
+test('a listing of 100000 rows, a chain of descendants of the daemon, is read and the stop ends inside a second', async () => {
+  const chain: Array<[number, Proc]> = Array.from({ length: 100_000 }, (_v, i) => [BASE + 10 + i, live(i === 0 ? DAEMON : BASE + 9 + i, BROWSER_START)]);
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)], ...chain], status: running(DAEMON, DAEMON_DATE), stopEnds: [DAEMON, ...chain.map(([pid]) => pid)] });
+  const started = performance.now();
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.browserPids.length, existsSync(f.file), performance.now() - started < 1000], [100_000, false, true]);
+});
+
+// --- inputs and the lock ---
+
+test('a session id that is not a lower-case UUID is refused before any call', async () => {
+  const f = fixture();
+  const out = await failure(stopSession(f.deps, ID.toUpperCase()));
+  assert.deepEqual([out.cls, f.verbs, f.counts.listings], ['refused', [], 0]);
+});
+
+test('a session with no record is refused and nothing is run', async () => {
+  const f = fixture({ record: null });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.verbs, f.counts.listings], ['refused', [], 0]);
+});
+
+test('a record that does not parse is internal, nothing is run and its bytes stay', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]] });
+  writeFileSync(f.file, '{"sessionId": 7}');
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.verbs, f.killed, f.bytes()], ['internal', [], [], '{"sessionId": 7}']);
+});
+
+test('acceptance 12: two concurrent stopSession calls of one session do not overlap, and the second finds no record [R20]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), stopEnds: [DAEMON], callMs: 20 });
+  const [a, b] = await Promise.allSettled([stopSession(f.deps, ID), stopSession(f.deps, ID)]);
+  const second = b.status === 'rejected' && b.reason instanceof WebError ? b.reason.failureClass : 'resolved';
+  assert.deepEqual([a.status, second, f.verbs, f.counts.maxActive], ['fulfilled', 'refused', ['status', 'stop'], 1]);
+});
