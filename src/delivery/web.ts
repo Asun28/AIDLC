@@ -364,7 +364,7 @@ export function versionLine(s: WebSelection): string {
   return `[web] ${s.package} ${s.version} ${s.selectedAs === 'fresh' ? 'fresh' : 'cached (freshness unverified)'}; last registry check ${s.checkedAt ?? 'none'}`;
 }
 
-/** A freshness record answers while its check is at least 0 and less than 60 minutes old (intent, Proposed outcome 2). */
+/** A freshness record answers while it is younger than 60 minutes (spec R2; intent, Proposed outcome 2). */
 const FRESH_MS = 60 * 60_000;
 
 const IsoTime = z.string().refine((s) => ISO_TIME.test(s) && Number.isFinite(Date.parse(s)) && new Date(Date.parse(s)).toISOString() === s);
@@ -421,7 +421,7 @@ const checkFailure = (err: unknown, call: string): WebError =>
 
 /**
  * The version of `pkg` a command of this session runs (spec R1 R2 R3 R4 R7). In order: the session's pin; else a freshness
- * record less than 60 minutes old by the injected clock (a check time in the future is not fresh), which is pinned; else one
+ * record younger than 60 minutes by the injected clock (a check time later than the clock included), which is pinned; else one
  * `npm view <pkg> dist-tags.latest --prefer-online` at the cache root with the registry npm names there in the child's
  * environment, whose value is recorded and pinned. A value other than three groups of digits and one line end is `refused`
  * with no record and no fallback. A check that could not run or failed selects the newest complete install from that
@@ -478,8 +478,9 @@ async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
 
   async function check(now: number): Promise<WebSelection> {
     const last = readRecord(freshFile, Freshness, 'freshness record')?.[pkg];
-    const age = last ? now - Date.parse(last.checkedAt) : -1;
-    if (last && age >= 0 && age < FRESH_MS) return pin({ version: last.version, selectedAs: 'fresh', at: last.checkedAt });
+    // R2: "WHILE the record of the last successful check of a package is younger than 60 minutes". A checkedAt later than
+    // the clock is younger, so it answers too, until the clock passes checkedAt plus 60 minutes.
+    if (last && now - Date.parse(last.checkedAt) < FRESH_MS) return pin({ version: last.version, selectedAs: 'fresh', at: last.checkedAt });
 
     try {
       mkdirSync(deps.cacheRoot, { recursive: true });

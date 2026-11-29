@@ -89,7 +89,7 @@ The dist-tag value must have the form `<digits>.<digits>.<digits>` in ASCII digi
 `tests/infra/web-version.test.ts` covers the fourteen acceptance items, each input form and each failure path. A guard sweep loosened each added guard and saw a test fail.
 
 ### Risk
-Low. The function is new and unused until the command cards wire it. `completeInstalls` lists the same installs as before, now ordered without precision loss. A version too long for a directory name ends as `install-failed` at the install. This card does not change that.
+Low. The function is new and unused until the command cards wire it. `completeInstalls` lists the same installs as before, now ordered without precision loss. A version too long for a directory name ends as `install-failed` at the install. This card does not change that. When npm cannot resolve the registry, no fallback runs, since the cache directory is named for the registry.
 
 ### Ownership
 The `aidlc web` adapter in `src/delivery/web.ts`.
@@ -110,9 +110,9 @@ Attempt 1 RED: commit c1130dff holds `tests/infra/web-version.test.ts` alone. Th
 | 5 | `acceptance 5: a check that fails with npm exit 1 leaves the bytes of freshness.json unchanged [R3]` | pass |
 | 6 | `R1 value: a dist-tag value with acceptance 6: 1.2, with a complete install in the cache, ends with refused, takes no fallback and writes no record [R1]` | pass |
 | 7 | `R1 value: a dist-tag value with acceptance 7: v1.2.3, with a complete install in the cache, ends with refused, takes no fallback and writes no record [R1]` | pass |
-| 8 | `acceptance 8: with the registry unreachable and one complete install, the selection is that version, cached, with no freshness record and a cached pin [R7]` | pass |
+| 8 | `acceptance 8: with the registry unreachable and one complete install, the selection is that version, cached, with no freshness record and a cached pin [R7]`. Items 8 to 11: R7's "the registry check" is the dist-tag call `npm view <package> dist-tags.latest --prefer-online`. The call before it, `npm config get registry`, names the registry and so the cache directory; when it fails (or its value is refused) no fallback runs and the call ends with that failure's class, because `completeInstalls` needs the registry to name a directory and an install from a directory of another registry would be worse. | pass |
 | 9 | `acceptance 9: with the registry unreachable and an empty cache the call ends with registry-unreachable [R7]` | pass |
-| 10 | `acceptance 10: with npm not startable (a spawn-failure receipt) and an empty cache the call ends with npm-missing [R7]` | pass |
+| 10 | `acceptance 10: with npm not startable (a spawn-failure receipt) and an empty cache the call ends with npm-missing [R7]` (the first npm call, `npm config get registry`, cannot start) and `acceptance 10: with npm resolving the registry but not startable for the dist-tag call ...` (the second call cannot start; added in attempt 4) | pass |
 | 11 | `acceptance 11: with the registry unreachable and complete installs of 1.9.0 and 1.10.0 the fallback selects 1.10.0 [R7]` | pass |
 | 12 | `acceptance 12: a pin file that does not parse ends with internal and is not overwritten [R4]`, and the JSON-outside-its-schema form | pass |
 | 13 | the four `acceptance 13:` tests (cache root, project registry in no argv, environment, path, record or error, another host, another spelling) | pass |
@@ -126,7 +126,7 @@ Attempt 1 RED: commit c1130dff holds `tests/infra/web-version.test.ts` alone. Th
 
 ### Decisions on points the card leaves open
 
-- Exactly 60 minutes old is not fresh (R2 says younger than 60 minutes); a `checkedAt` in the future is not fresh, so a clock moved back starts a check.
+- Exactly 60 minutes old is not fresh (R2 says younger than 60 minutes). A `checkedAt` later than the clock is younger than 60 minutes, so it is fresh until the clock passes `checkedAt` plus 60 minutes (attempt 4; attempts 1 to 3 treated it as stale, a rule the words do not contain).
 - The value accepted from `npm view`: the form of the merged `VERSION` check, then at most one `\n` or `\r\n` (second repair). Everything else is `refused`.
 - The registry resolution (`npm config get registry` at the cache root) failing ends the call with no fallback: the cache directory is named for the registry, so with no registry no directory is read. npm not startable is `npm-missing`, past the bound `timeout`, another exit `registry-unreachable`, a value refused by `registryDir` (user name, password, not plain http or https) `refused`.
 - A cached selection reports the `checkedAt` of a stale freshness record when one exists, else `null`; it is pinned as `cached` and a later call of the session returns that pin with no npm call.
@@ -143,7 +143,7 @@ Attempt 1 RED: commit c1130dff holds `tests/infra/web-version.test.ts` alone. Th
 | `1.2`, `v1.2.3`, `1.2.3-rc.1`, `1.2.3+x`, `1. 2.3`, leading or trailing space, two lines, two line ends, empty, a line end alone, Arabic-Indic digits, full-width digits, four groups, `1..3`, `1.2.3a`, `1.2.3\r`, a line feed before the value, 200000 characters ending in a letter | `refused`, no record, no fallback with a populated cache | `R1 value: a dist-tag value with ...` (19) |
 | refused value in the detail | not quoted | `R1 value: a refused value is not quoted in the detail` |
 | refused value with a stale record | record bytes unchanged, refused again, no pin | `R1 value: a refused value leaves a stale freshness record unchanged ...` |
-| 59 min 59.999 s, exactly 60 min, 60 min 1 ms, future `checkedAt` | fresh, check, check, check | `R2 bound: ...` (4) |
+| 59 min 59.999 s, exactly 60 min, 60 min 1 ms; `checkedAt` 30 min and one day ahead of the clock; one day ahead once the clock is 60 min past it | fresh, check, check; fresh, fresh, no npm call; check | `R2 bound: ...` (6) |
 | npm exit 1, spawn-failure receipt, ENOENT rejection, timed-out receipt | fallback, else `registry-unreachable`, `npm-missing`, `npm-missing`, `timeout` | `acceptance 9`, `acceptance 10`, `R7: ...` |
 | fallback ordering and filtering | 1.10.0 over 1.9.0, 2.0.0 over 1.99.99, 1.2.10 over 1.2.9; four-group, leading-zero, non-numeric names, other package, other registry skipped | `acceptance 11`, `R7: the fallback ...` (6) |
 | `npm config get registry` exit 1; credential URL; not a URL | `registry-unreachable`, `refused`, `refused`; no fallback; credential not quoted | `registry: ...` (3) |
@@ -166,7 +166,7 @@ Attempt 1 RED: commit c1130dff holds `tests/infra/web-version.test.ts` alone. Th
 | G3 fallback takes three-group names only | filter removed | `R7: the fallback skips complete installs named with four groups or a leading zero ...` |
 | G4 numeric order | string order | `acceptance 11: ...`, `R7: the fallback compares the third number ...` |
 | G4b third number | removed in the repair: the fallback takes the first entry of `completeInstalls`, whose order is N10 and N11 | see N11 |
-| G5a future `checkedAt` | `age >= 0` removed | `R2 bound: a check time in the future ...` |
+| G5a future `checkedAt` | removed in attempt 4 (R2 words); see the attempt 4 sweep | see below |
 | G5b exactly 60 min | `<` to `<=` | `R2 bound: a freshness record exactly 60 min ...` |
 | G5c 59 min 59.999 s | bound minus 1 ms | `R2 bound: a freshness record 59 min 59.999 s ...` |
 | G6 clock is a whole number | removed | `records: a clock reading that is not a number ...`, `... a fraction of a millisecond ...` |
@@ -269,7 +269,7 @@ Times and the clock read each uses:
 
 Word-by-word reading against the card:
 - R1: a check runs only with no pin, with fixed arguments and `--prefer-online`; the value accepted is the digits form and nothing else; the line end npm prints after the value is not part of the value. The successful check is recorded at the time of the validated answer and pinned. Exactly the words.
-- R2: a record younger than 60 minutes answers with no registry check (and no npm call at all). One place does less than the words: a `checkedAt` in the future (a clock moved back) is not treated as younger; otherwise such a record would answer for ever. Exactly 60 minutes is not younger.
+- R2: a record younger than 60 minutes answers with no registry check (and no npm call at all); a `checkedAt` later than the clock is younger and answers too (attempt 4). Exactly 60 minutes is not younger. Exactly the words.
 - R3: a failed check (exit other than 0, not started, past the bound) writes nothing to the record. Exactly the words.
 - R4: a pin answers every later call of the session, whatever the record or the cache holds. Exactly the words.
 - R7: after a failed check with no pin, the newest complete install of the digits form is selected once (pinned), reported `cached` and no freshness record is written. One place does less than the words: when `npm config get registry` fails or its value is refused, no fallback runs, because the cache directory is named for the registry and no directory can be chosen; the call ends with that failure's class. A dist-tag value outside the form is `refused` with no fallback, as acceptance 6 and 7 say.
@@ -295,4 +295,27 @@ Guard sweep of this repair (each loosened alone, `node --test tests/infra/web-ve
 | V11, V12 one `\r\n` or `\n` stripped | CRLF kept; all line ends stripped | `... carriage return and line feed is accepted ...`; `... two line ends ...`, `... a carriage return alone at the end ...` |
 | V13 record schema form | any string | `records: a freshness record whose version is not of the form digits.digits.digits is corrupt ...` |
 | N1, N7 (rechecked) | as in attempt 2 | `F1 F5:` 5 tests; both `F3 F7:` tests |
+
+### Attempt 4: R2 as written
+
+The coordinator withdrew cd2d0dfd through `aidlc card withdraw` for the first place the reading of attempt 3 named. RED: commit 047dbd0e holds the test changes alone. On cd2d0dfd these fail: `R2 bound: a check time 30 minutes ahead of the clock is fresh: its version is selected and pinned with no npm call` and `R2 bound: a check time one day ahead of the clock is fresh: ...`.
+
+Fix: the freshness test is `now - checkedAt < 60 min`; the rule `age >= 0`, which treated a `checkedAt` later than the clock as stale, is removed. The code comment quotes R2: "WHILE the record of the last successful check of a package is younger than 60 minutes". Such a record stops answering when the clock passes `checkedAt` plus 60 minutes, like every other record.
+
+Tests changed or added:
+- Changed: `R2 bound: a check time in the future (the clock moved back) is not fresh and starts one check` became `R2 bound: a check time 30 minutes ahead of the clock is fresh: its version is selected and pinned with no npm call` and the same for one day ahead. Reason: the words of R2; a record later than the clock is younger than 60 minutes.
+- Added: `R2 bound: a check time one day ahead of the clock stops being fresh once the clock is 60 minutes past it, and one check starts`.
+- Added: `acceptance 10: with npm resolving the registry but not startable for the dist-tag call (a spawn-failure receipt) and an empty cache the call ends with npm-missing [R7]` (the second npm call; the existing acceptance 10 test covers the first).
+- Unchanged and passing: `R2 bound: a freshness record 59 min 59.999 s is fresh and starts no check`, `... exactly 60 min is not fresh and starts one check`, `... 60 min 1 ms ...`.
+
+R7 when the registry cannot be resolved: behaviour unchanged (no fallback, the class of that failure); the reason is in the PR summary under Risk and in the evidence row of items 8 to 11.
+
+Guard sweep of the changed guard (`node --test tests/infra/web-version.test.ts`; every loosened form fails, none hangs):
+
+| Loosened form | Failing test |
+|---|---|
+| the old rule put back (`age >= 0`) | both `R2 bound: a check time ... ahead of the clock is fresh ...` tests |
+| `<=` 60 min | `R2 bound: a freshness record exactly 60 min ...` and 2 more |
+| 60 min minus 1 ms | `R2 bound: a freshness record 59 min 59.999 s ...` |
+| no upper bound | `acceptance 3` and 9 more |
 
