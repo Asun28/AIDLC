@@ -219,8 +219,8 @@ export function spendDifferences(s: ParsedSpend): Spend {
 /** R3 to R10: refuse in the cases (a) to (k) of R4, writing nothing; else write arms.json. */
 export function assembleArms(input: AssembleInput, write: (text: string) => void): { refusal: string } | undefined {
   const refuse = (refusal: string) => ({ refusal });
-  // (a) A commit is named by its sha, so a value shaped as an option never reaches git.
-  if (input.commit === undefined || !/^[0-9a-f]{7,40}$/i.test(input.commit) || !input.hasCommit(input.commit)) return refuse(`--commit ${input.commit ?? '(missing)'} is not a commit of this repository`);
+  // (a) A commit is named by its sha, so a value shaped as an option never reaches git; git decides which abbreviation names a commit.
+  if (input.commit === undefined || !/^[0-9a-f]+$/i.test(input.commit) || !input.hasCommit(input.commit)) return refuse(`--commit ${input.commit ?? '(missing)'} is not a commit of this repository`);
   // (b) The input files.
   const r2Names = existsSync(input.dir) ? readdirSync(input.dir).filter((n) => /^r2-c\d\d\.json$/.test(n)).sort() : [];
   const reportNames = [...Object.keys(FORMAL_ARMS), 'r2-batch-0.json', ...r2Names], names = [...reportNames, 'deepseek-r2.json', 'spend.json'];
@@ -293,6 +293,9 @@ export function assembleArms(input: AssembleInput, write: (text: string) => void
     if (!at) return refuse(`${name} is at no position of the run order`);
     if (!sameIds(ids(name), cases.filter((c) => keyOf(c) === at.key).map((c) => c.id))) return refuse(`${name} does not hold exactly the cases of ${at.key}, the triple at position ${position} of the run order`);
   }
+  // Taken in order, the reports are a prefix of the run order: the k-th probe report is r2-c<k>.json, so no triple is skipped.
+  const gap = r2Names.findIndex((name, i) => Number(name.slice(4, 6)) !== i + 1);
+  if (gap >= 0) return refuse(`${r2Names[gap]} does not hold exactly the cases of ${order[gap + 1]!.key}, the triple at position ${gap + 1} of the run order (r2-c${String(gap + 1).padStart(2, '0')}.json is missing)`);
   // (j), (k) The probe of spend.json is the probe of the reports, its end readings are settled and no spend is negative.
   const reviewNames = spendDoc.data.probe.reviews.map((r) => `${r.name}.json`);
   if (new Set(reviewNames).size !== reviewNames.length || !sameIds(reviewNames, r2Names)) return refuse(`spend.json: the probe reviews ${reviewNames.join(', ') || '(none)'} are not the R2 reports ${r2Names.join(', ') || '(none)'}`);
