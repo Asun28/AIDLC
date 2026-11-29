@@ -1,7 +1,7 @@
 ---
 id: T0-FIX-TASK-PATH
 title: "One function in state/paths.ts gives the fix-task marker path to the CLI and the protect-tests hook"
-status: todo
+status: merged
 branch: T0-FIX-TASK-PATH
 worktree: D:\wt\AIDLC\T0-FIX-TASK-PATH
 allow_paths:
