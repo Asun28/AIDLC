@@ -311,6 +311,12 @@ test('a killed pid listed for the whole confirmation bound is daemon-unreachable
   assert.deepEqual([out.cls, f.now(), f.counts.listings, f.bytes()], ['daemon-unreachable', NOW + 20_000, 201, before]);
 });
 
+test('the confirmation checks its bound after each listing too: a listing that takes the whole bound ends it with no further sleep [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), survivors: [DAEMON], listingMs: (n) => (n === 152 ? 5000 : 0) });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.counts.sleeps, f.counts.listings, f.now()], ['daemon-unreachable', 150, 152, NOW + 20_000]);
+});
+
 test('a confirmation listing that fails once and then shows the killed pid gone is confirmed and the record removed', async () => {
   const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), listing: (n, rows) => (n === 152 ? 'unknown: the process listing timed out after 10000 ms' : rows) });
   const result = await stopSession(f.deps, ID);

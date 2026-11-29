@@ -210,8 +210,11 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
   return done!;
 }
 
-/** Bounds of a stop in milliseconds (plan web-platform-tools, Defaults) and the poll of its wait. */
-export const STOP_LIMITS = { stopMs: 15_000, waitMs: 15_000, lockWaitMs: 180_000, pollMs: 100 };
+/**
+ * Bounds of a stop in milliseconds (plan web-platform-tools, Defaults), the poll of its waits, and the bound of the
+ * confirmation after a kill: a killed process can stay listed until its parent reaps it.
+ */
+export const STOP_LIMITS = { stopMs: 15_000, waitMs: 15_000, confirmMs: 5000, lockWaitMs: 180_000, pollMs: 100 };
 
 /** The deps of a stop: the process listing, the kill by pid and the sleep of the wait are injectable. */
 export interface StopDeps extends WebDeps {
@@ -259,8 +262,8 @@ function seen(rows: Map<number, ProcessRow>, k: Known): 'alive' | 'gone' | 'unkn
  * Stops a session for a caller that holds its lock (R20, R31). The pid set: the daemon of the identity and of the record,
  * the daemon `status` reports when `verifyLaunch` matches it to the identity's settings, the browsers of both, each kept
  * only when the first listing shows its pid with a start inside the tolerance, and the descendants of each live daemon in
- * that listing. Runs `stop`, waits up to `STOP_LIMITS.waitMs` for the set to end, kills by pid what remains and lists again.
- * The current process, pid 0 and pid 1 are never in the set. Anything not confirmed throws `daemon-unreachable` after the
+ * that listing. Runs `stop`, waits up to `STOP_LIMITS.waitMs` for the set to end, kills by pid what remains and lists
+ * until it has ended or `STOP_LIMITS.confirmMs` passes. The current process, pid 0 and pid 1 are never in the set. Anything not confirmed throws `daemon-unreachable` after the
  * kill, with the record kept; else the record, when there is one, is removed.
  */
 export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promise<StopResult> {
@@ -346,10 +349,16 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
       /* the listing below confirms */
     }
   }
-  if (alive.length > 0) {
+  // Only the pids of the set are looked up; a failed listing or a row without a start proves nothing, so the poll goes on.
+  let confirmed = alive.length === 0;
+  const until = deps.now() + STOP_LIMITS.confirmMs;
+  while (!confirmed && deps.now() < until) {
     const rows = await listing(deps);
-    if (!rows || alive.some((k) => seen(rows, k) !== 'gone')) unsure = true;
+    confirmed = rows !== undefined && alive.every((k) => seen(rows, k) === 'gone');
+    if (confirmed || deps.now() >= until) break;
+    await (deps.sleep ?? delay)(STOP_LIMITS.pollMs);
   }
+  if (!confirmed) unsure = true;
   const sorted = (xs: Iterable<number>) => [...new Set(xs)].sort((a, b) => a - b);
   const result = { daemonPids: [...new Set(daemons.map((d) => d.pid))], browserPids: sorted(browserPids), killedPids: sorted(alive.map((k) => k.pid)), daemonEnded };
   const named = (xs: number[]) => xs.join(' ') || 'none';

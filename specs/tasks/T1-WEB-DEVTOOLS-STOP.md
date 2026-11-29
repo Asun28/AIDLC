@@ -71,7 +71,7 @@ Adds `stopSession` and `stopLocked` to `src/delivery/web-devtools.ts`. They end 
 R20 and R31 of spec web-platform-tools. A stop must work offline and must never end a process it cannot identify.
 
 ### How / Behaviour
-The stop reads `status`, lists processes and runs the tool's `stop`. It waits 15000 ms, kills what remains and lists again. Anything unconfirmed gives `daemon-unreachable` and keeps the record.
+The stop reads `status`, lists processes and runs the tool's `stop`. It waits 15000 ms, kills what remains and lists every 100 ms for 5000 ms until those pids are gone. Anything unconfirmed gives `daemon-unreachable` and keeps the record.
 
 ### System impact
 One adapter module gains two exports and their types. No command reaches a user before T1-WEB-DEVTOOLS-CLI.
@@ -80,10 +80,10 @@ One adapter module gains two exports and their types. No command reaches a user 
 A process is ended only with a matching pid and start time, or as a live daemon's descendant. The current process, pid 0 and pid 1 are never ended.
 
 ### Tests and review
-`tests/infra/web-devtools-stop.test.ts` holds 47 tests with an injected runner, listing, kill and clock. Formal review is R3 only.
+`tests/infra/web-devtools-stop.test.ts` holds 54 tests with an injected runner, listing, kill and clock. Formal review is R3 only.
 
 ### Risk
-On Linux a killed process can still be listed until its parent reaps it. The stop then keeps the record, and a second stop finishes.
+A killed process that stays listed past 5000 ms ends the stop as `daemon-unreachable`. The record stays, and a second stop finishes.
 
 ### Ownership
 The web-platform-tools goal owns this module. T1-WEB-DEVTOOLS-GUARD and T1-WEB-DEVTOOLS-RUN call `stopLocked`.
@@ -92,12 +92,12 @@ The web-platform-tools goal owns this module. T1-WEB-DEVTOOLS-GUARD and T1-WEB-D
 A changelog fragment records the change. OPERATIONS and ARCHITECTURE follow in T1-WEB-DOCS.
 
 ## Attempt evidence
-RED: commit a73fc7e3, `acceptance 1: with every npm call failing, stopSession makes no npm call, stops the daemon, removes the record and returns the pids [R20]` failed on the missing export (`does not provide an export named 'stopLocked'`; `stopSession` is missing too).
+RED (attempt 2): commit 4067387f; on 1a7ab49b five tests fail: the whole-bound failed listing, the third-listing, the whole-bound live pid, the listing that fails once, and the row without a start time. RED (attempt 1): commit a73fc7e3, `acceptance 1: with every npm call failing, stopSession makes no npm call, stops the daemon, removes the record and returns the pids [R20]` failed on the missing export (`does not provide an export named 'stopLocked'`; `stopSession` is missing too).
 
 | Item | Test (in `tests/infra/web-devtools-stop.test.ts`) |
 |---|---|
 | 1 | `acceptance 1: with every npm call failing, ...` (npm call count 0, verbs `status`, `stop`) |
-| 2 | `acceptance 2: a browser pid alive after the wait bound is ended by pid at the bound and confirmed ended` |
+| 2 | `acceptance 2: a browser pid alive after the wait bound is ended by pid at the bound and confirmed ended`; the confirmation polls: `a killed pid still listed in the first confirmation listing and gone in the third is confirmed ...` |
 | 3 | `acceptance 3: a record without a pid whose status names a running daemon: ... three levels deep ...` |
 | 4 | `acceptance 4: a record whose daemon has ended while status says no daemon runs ...` |
 | 5 | `acceptance 5: a record whose daemon ended while status names a replacement ...` |
@@ -106,7 +106,7 @@ RED: commit a73fc7e3, `acceptance 1: with every npm call failing, stopSession ma
 | 8 | `acceptance 8: a pid of the record that now belongs to a process started 2001 ms later ...` |
 | 9 | `acceptance 9: a pid whose listing row has no start time is not ended ...` |
 | 10 | `acceptance 10: a process listing that fails ends nothing ...` |
-| 11 | `acceptance 11: a pid that stays alive after the kill ...` |
+| 11 | `acceptance 11: a pid that stays alive after the kill ...`, `a killed pid listed for the whole confirmation bound is daemon-unreachable at exactly the bound ...` |
 | 12 | `acceptance 12: two concurrent stopSession calls of one session do not overlap ...` |
 
 ### Values from outside (rule 2)
@@ -126,10 +126,10 @@ RED: commit a73fc7e3, `acceptance 1: with every npm call failing, stopSession ma
 | start-date | ISO round trip | `daemon-unreachable` | `a status whose start-date is not an ISO time ...` |
 | version | not read (no card rule) | none | none |
 | stop receipt | ignored by design; confirmation decides | none | `a stop command that fails is followed by the kill ...` |
-| listing `unknown:` string | not an array | `daemon-unreachable`, record kept | items 10, `... only on its second call`, `... on the confirmation ...` |
+| listing `unknown:` string | not an array; during the confirmation it proves nothing and the poll goes on | `daemon-unreachable`, record kept | items 10, `... only on its second call`, `a listing that fails for the whole confirmation bound ...`, `a confirmation listing that fails once ...` (confirmed) |
 | row pid, ppid | non-negative safe integers | failed listing | `a listing row whose pid is text ...`, `... parent pid is text ...` |
 | row startMs | null or finite number | failed listing | `a listing row whose start time is text ...` |
-| null startMs | `unknown`, never ended | `daemon-unreachable` | item 9, `a descendant whose row has no start time ...`, `a daemon alive in the first listing whose row later has no start time ...` |
+| null startMs | `unknown`, never ended | `daemon-unreachable` | item 9, `a descendant whose row has no start time ...`, `a daemon alive in the first listing whose row later has no start time ...`, `a confirmation row without a start time proves nothing ...` (the poll goes on) |
 | a pid twice | failed listing | `daemon-unreachable` | `a listing that names one pid twice ...` |
 
 ### Tests that claim an observed event (rule 5)
@@ -140,17 +140,26 @@ RED: commit a73fc7e3, `acceptance 1: with every npm call failing, stopSession ma
 | `the wait checks its bound after each listing too ...` | 0 sleeps | no check after the listing (G9b): 1 sleep, fails |
 | item 12 | most concurrent runner calls is 1; verbs `status`, `stop` once | no lock (G15): 2 concurrent, fails |
 | items 6, 9, 10, 11 and the listing failures | record bytes before equal bytes after | no throw on unsure (G11): record removed, fails |
-| item 11 | kill recorded and detail names the pid | no confirmation (G10a): succeeds, fails |
+| item 11 | kill recorded and detail names the pid | gone check removed (G10a): succeeds, fails |
+| `a killed pid still listed in the first confirmation listing and gone in the third ...` | 154 listings; the record exists at each of the three confirmation listings, removed after | poll removed (G10c): one listing, `daemon-unreachable`, fails |
+| `a killed pid listed for the whole confirmation bound ...` | clock at NOW + 20000, 201 listings, bytes unchanged | bound removed (G10d): the fixture's poll limit throws, class `internal`, fails without a hang |
+| `a listing that fails for the whole confirmation bound ...` | last listing 201, clock at NOW + 20000, bytes unchanged | failed listing confirms (G10b): record removed, fails |
+| `a confirmation listing that fails once ...` | 153 listings, record removed | poll removed (G10c): `daemon-unreachable`, fails |
+| `a confirmation row without a start time proves nothing ...` | 153 listings, record removed | unknown row confirms (G10f): 152 listings, fails |
+| `a killed pid that the confirmation finds held by another process ...` | 152 listings, record removed | a later start read as unknown (G3e): polls to the bound, `daemon-unreachable`, fails |
+| `the confirmation makes no listing when nothing was killed ...` | 2 listings, 0 sleeps | skip removed (G10g): 3 listings, fails |
+| `the confirmation checks its bound after each listing too ...` | 150 sleeps, 152 listings | check before the sleep removed (G10e): 151 sleeps, fails |
 | item 7 | kill recorded at a 1000 ms jitter | tolerance below 1000: no kill, fails |
 | `a listing of 100000 rows ...` | real elapsed time under 1000 ms | a quadratic child map: expected over a second |
 
 ### Word-by-word reading (rule 1)
-- R20 "without a registry check": no npm call (item 1). "confirm by pid": a final listing after any kill. "end by pid what remains after the bound": kills run only after the 15000 ms wait. "print the pids": printing is T1-WEB-DEVTOOLS-CLI (non-goal); the result returns them.
+- R20 "without a registry check": no npm call (item 1). "confirm by pid": after any kill the stop lists every 100 ms until the killed pids are gone or 5000 ms pass. R20 and R31 do not say how many listings a confirmation takes, so a poll to a bound meets the Design words "list again and confirm" in a form that a not yet reaped process cannot defeat. "end by pid what remains after the bound": kills run only after the 15000 ms wait. "print the pids": printing is T1-WEB-DEVTOOLS-CLI (non-goal); the result returns them.
 - R31: a failed listing and an unconfirmed pid both keep the record and give `daemon-unreachable`.
 - Design "descendants of each": read as the descendants of each live daemon; recorded browsers are ended with their tree by `killProcessTree`.
 - Design "with the version of the record": `runBin` takes the bin file; no version selection runs.
 - Design "return the daemon pid": returned as `daemonPids`, because item 5 has two (the record's and the replacement).
 - Points the card leaves open, read so that less is ended and less written: a status daemon `verifyLaunch` rejects keeps the record; a pid now held by a process started more than 2000 ms earlier is unknown; a record naming another session is `internal`; a session with no record is `refused`; a malformed listing row fails the listing.
+- Attempt 2 reading: the confirmation adds no kill and no write; a stop that ends with every killed pid gone is the only one that removes the record, as before. No acceptance item now gets less or more than its words.
 
 ### Guard sweep
 | Guard | Loosened form | Test that failed |
@@ -171,9 +180,16 @@ RED: commit a73fc7e3, `acceptance 1: with every npm call failing, stopSession ma
 | descendant null start | removed | `a descendant whose row has no start time ...` |
 | wait bound; check after listing; the wait itself | removed | listed in rule 5 |
 | unknown during wait; failed listing during wait | removed | `... row later has no start time ...`; `... only on its second call ...` |
-| confirmation; confirmation listing failure | removed | item 11; `... on the confirmation after the kill ...` |
-| throw on unsure | removed | 22 tests |
+| confirmation gone check | removed | `... gone in the third ...` |
+| failed confirmation listing | read as confirmed | `a listing that fails for the whole confirmation bound ...` |
+| confirmation poll | one listing only | `a listing that fails for the whole confirmation bound ...`, `... gone in the third ...` |
+| confirmation bound | removed | `a listing that fails for the whole confirmation bound ...` (fixture poll limit, no hang) |
+| confirmation check before the sleep | removed | `the confirmation checks its bound after each listing too ...` |
+| unknown row in the confirmation | read as gone | `a confirmation row without a start time proves nothing ...` |
+| no confirmation when nothing was killed | always list | `a set that ends before the bound ...` |
+| unconfirmed reported | removed | `a listing that fails for the whole confirmation bound ...` |
+| throw on unsure | removed | 23 tests |
 | record names another session | removed | `a record whose session id is not its file name ...` |
-| remove the record | removed | 12 tests |
+| remove the record | removed | 17 tests |
 | no record refused | stop without a record | `a session with no record is refused ...` |
 | session lock | removed | item 12 |
