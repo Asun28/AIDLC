@@ -27,7 +27,7 @@ import { parseIntent } from '../artifacts/intent.ts';
 import { lessonsPath, readLessons, type LessonsContext } from '../artifacts/lessons.ts';
 import { makeStop } from '../core/stop.ts';
 import { terminalGoalRefusal } from '../core/card-goal.ts';
-import { refuseCiDecisions, type ContinuationAct } from '../core/continuation.ts';
+import { refuseCiDecisions, requireActText, requireDecisionRange, type ContinuationAct } from '../core/continuation.ts';
 import { findingsOfCandidate } from '../core/review-policy.ts';
 import { approvalPacket, requireAuthority } from '../core/authorization.ts';
 import { resolveRoleProfile, assessTaskEffort } from '../core/roles.ts';
@@ -41,7 +41,6 @@ import {
   GoalRequest,
   IsoTimestamp,
   MAX_INTEGRATION_REPAIR_CYCLES,
-  MAX_R3_DECISIONS,
   MAX_PLANNING_INVOCATIONS,
   ReleaseAttempt,
   StopReason,
@@ -1190,9 +1189,8 @@ export class GoalController {
     const refusal = terminalGoalRefusal(goal, 'continue');
     if (refusal) throw new Error(refusal);
     // The act is refused here, with the runner's causes, on every path: the rerun below calls no runner.
-    if (!act.by.trim()) throw new Error('by is blank: name who continues the run');
-    if (!act.reason.trim()) throw new Error('reason is blank: say why the run goes on');
-    if (act.decisions !== undefined && !(Number.isInteger(act.decisions) && act.decisions >= 1 && act.decisions <= MAX_R3_DECISIONS)) throw new Error(`decisions ${act.decisions} is not a whole number from 1 to ${MAX_R3_DECISIONS}`);
+    requireActText(act);
+    if (act.decisions !== undefined) requireDecisionRange(act.decisions);
     const reason = goal.state === 'STOP' ? goal.stop?.reason : undefined;
     const before = this.store.getCardRun(goal.id, card.id);
     const last = reason && before && before.state !== 'STOP' ? before.continuations.at(-1) : undefined;
