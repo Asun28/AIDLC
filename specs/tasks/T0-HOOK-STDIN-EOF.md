@@ -70,7 +70,7 @@ The three hook entries share `readStdin`: `bin/aidlc-hook.js`, `aidlc hook auto`
 A `PreToolUse` event that arrives late or in parts now reaches the guards. Before, such an event let the tool call run without a check.
 
 ### Tests and review
-New file `tests/surface/hook-stdin-eof.test.ts` spawns each entry in a temporary git repository. A preload prints a line when the stdin reader is attached. The test counts the 3 s delay from that line. The existing hook tests pass unchanged.
+New file `tests/surface/hook-stdin-eof.test.ts` spawns each entry in a temporary git repository. A preload prints a line when the stdin reader is attached. The test counts the 3 s delay from that line. Each entry and each delivery form has its own test, so one failure hides no other. The existing hook tests pass unchanged.
 
 ### Risk
 A hook whose stdin never ends now waits until Claude Code ends it at its own timeout. Issue 622 owns that failure policy. Claude Code closes stdin after each event.
@@ -85,11 +85,26 @@ Card T0-HOOK-STDIN-EOF, goal g-20261129065022-7f0027.
 
 Attempt 1. RED commit aa73d485 on fork point 4d52b8f3: items 1, 2 (auto) and 3 (late first byte) failed with exit 0 where 2 was expected; the whole event and the split `Stop` event passed on main.
 
+Attempt 2 (R3 decision 1, F1, class missing-entry-red). The tests that checked several entries in one body are now one test per entry: acceptance 2 (2 tests) and both acceptance 3 entry forms (3 tests each). The repaired file was run against the base: `git checkout 4d52b8f3 -- src/hooks/entry.ts`, `node --test --test-name-pattern "acceptance [123]"` (bounded by `timeout 250`), then `git checkout HEAD -- src/hooks/entry.ts`. Result on the base: 10 tests, 6 fail, 4 pass. Each of the 6 fails with `0 !== 2`. The acceptance 4 tests are left out of the base run because on the base `readStdin` takes no stream and waits on the test process's own stdin.
+
+| Entry | Test | Base 4d52b8f3 | Candidate |
+|---|---|---|---|
+| `bin/aidlc-hook.js` | acceptance 1: split event | fail, exit 0 (`0 !== 2`) | pass |
+| `aidlc hook auto` | acceptance 2: split event | fail, exit 0 (`0 !== 2`) | pass |
+| `aidlc hook protect-git` | acceptance 2: split event | fail, exit 0 (`0 !== 2`) | pass |
+| `bin/aidlc-hook.js` | acceptance 3: first byte 3 s late | fail, exit 0 (`0 !== 2`) | pass |
+| `aidlc hook auto` | acceptance 3: first byte 3 s late | fail, exit 0 (`0 !== 2`) | pass |
+| `aidlc hook protect-git` | acceptance 3: first byte 3 s late | fail, exit 0 (`0 !== 2`) | pass |
+| each of the three | acceptance 3: event written whole | pass (exit 2, as on main) | pass |
+| `bin/aidlc-hook.js` | acceptance 3: split `Stop` event | pass (exit 0, no output) | pass |
+
+The repair hunks change only the test file. Input forms and failure paths they handle, each with its test: split event, one test per entry (acceptance 1, acceptance 2 x2); first byte late, one test per entry (acceptance 3 x3); event written whole, one test per entry (acceptance 3 x3); each test makes its own fixture, so no test depends on the state of another; early exit or `EPIPE` stops the writes only and the exit code is still asserted, and the child is killed in `finally` (`runEntry`, used by all 10 child tests).
+
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `hook-stdin-eof.test.ts` "acceptance 1: bin/aidlc-hook.js blocks a PreToolUse event written in two parts 3 s apart" | RED on 4d52b8f3 (`0 !== 2`); pass on the candidate |
-| 2 | same file, "acceptance 2: aidlc hook auto and aidlc hook protect-git block the same split event" | RED on 4d52b8f3 at `aidlc hook auto` (`0 !== 2`), the loop stops at the first entry; pass on the candidate for both |
-| 3 | same file, "acceptance 3" tests: late first byte (each entry), event written whole (each entry), split `Stop` event exits 0 with no output | late first byte RED on 4d52b8f3 (`0 !== 2`); all three pass on the candidate. Delay counted from the preload line `[test preload] stdin reader attached`; an `EPIPE` or early exit only stops writes; the child is killed in `finally` when it has not ended |
+| 2 | same file, "acceptance 2: hook auto blocks the same split event" and "acceptance 2: hook protect-git blocks the same split event", one test each | each RED on 4d52b8f3 (`0 !== 2`, attempt 2 base run); each passes on the candidate |
+| 3 | same file, "acceptance 3" tests: first byte 3 s late (one test per entry), event written whole (one test per entry), split `Stop` event exits 0 with no output | first byte late RED on 4d52b8f3 for each entry (`0 !== 2`); all 7 pass on the candidate. Delay counted from the preload line `[test preload] stdin reader attached`; an `EPIPE` or early exit only stops writes; the child is killed in `finally` when it has not ended |
 | 4 | same file, "acceptance 4" tests: error after one chunk gives the chunk, error before any chunk gives `''`, terminal gives `{}` | pass. `readStdin` takes a stream parameter that defaults to `process.stdin` |
 | 5 | DoD runs `hook-entry-fail-closed`, `hook-fail-closed`, `hook-load-fail-closed`, `hook-name`, `hooks`, `cli-inprocess` unchanged; `npm run bench -- --check` | pass; bench: `bench: every count within its ceiling (6 journeys)`, exit 0 |
 | 6 | `docs/OPERATIONS.md` Hooks paragraph "A guard that throws (card T0-HOOK-FAIL-CLOSED)": names the three entries, "read the event to the end of stdin with no time limit (card T0-HOOK-STDIN-EOF)" and "Stdin that does not parse as JSON is still read as `{}`"; `changelog.d/T0-HOOK-STDIN-EOF.md`, checked by `changelog-fragments.test.ts` | pass (reviewer to verify against the diff) |

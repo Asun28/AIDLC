@@ -116,32 +116,33 @@ test('acceptance 1: bin/aidlc-hook.js blocks a PreToolUse event written in two p
   assertProtectGitBlock(r, 'aidlc-hook.js');
 });
 
-test('acceptance 2: aidlc hook auto and aidlc hook protect-git block the same split event [R1]', async () => {
-  const fx = fixture();
-  for (const args of ENTRIES.slice(1)) {
+// One test per entry, so a failure through one entry never hides the result of another (R3 decision 1, F1).
+for (const args of ENTRIES.slice(1)) {
+  test(`acceptance 2: ${args.slice(1).join(' ')} blocks the same split event [R1]`, async () => {
+    const fx = fixture();
     const r = await runEntry(args, fx, inTwoParts(bashEvent(fx.repo)));
     assertProtectGitBlock(r, args.join(' '));
-  }
-});
+  });
+}
 
-test('acceptance 3: an event whose first byte arrives 3 s after the reader is attached blocks through each entry [R1]', async () => {
-  const fx = fixture();
-  for (const args of ENTRIES) {
+for (const args of ENTRIES) {
+  test(`acceptance 3: an event whose first byte arrives 3 s after the reader is attached blocks through ${args.join(' ')} [R1]`, async () => {
+    const fx = fixture();
     const r = await runEntry(args, fx, async (write) => {
       await sleep(DELAY_MS);
       write(bashEvent(fx.repo), true);
     });
     assertProtectGitBlock(r, args.join(' '));
-  }
-});
+  });
+}
 
-test('acceptance 3: the event written whole blocks through each entry [R3]', async () => {
-  const fx = fixture();
-  for (const args of ENTRIES) {
+for (const args of ENTRIES) {
+  test(`acceptance 3: the event written whole blocks through ${args.join(' ')} [R3]`, async () => {
+    const fx = fixture();
     const r = await runEntry(args, fx, async (write) => write(bashEvent(fx.repo), true));
     assertProtectGitBlock(r, args.join(' '));
-  }
-});
+  });
+}
 
 test('acceptance 3: a Stop event written in two parts 3 s apart exits 0 with no output [R3]', async () => {
   const fx = fixture();
