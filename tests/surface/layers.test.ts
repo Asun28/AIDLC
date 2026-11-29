@@ -203,6 +203,7 @@ describe('layers of src/ (T0-LAYER-ORDER-TEST)', () => {
 describe('layer contract guards (T0-LAYER-CONTRACT-GUARDS)', () => {
   test('a relative specifier ending in .js gives one finding [R1]', () => {
     assert.deepEqual(extensionFindings([['src/x.ts', './a.js']]), ['src/x.ts: ./a.js']);
+    assert.deepEqual(extensionFindings([['src/x.ts', './a.mts']]), ['src/x.ts: ./a.mts'], 'only .ts passes');
   });
 
   test('a relative specifier with no extension gives one finding [R1]', () => {
