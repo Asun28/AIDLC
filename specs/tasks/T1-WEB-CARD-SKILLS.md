@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-CARD-SKILLS
 title: "buildSkills adds web-guidance and web-devtools for a goal routed with them or a card with browser paths, and the runGoal request and card-loop.md BUILD say to read each named skill file"
-status: todo
+status: merged
 branch: T1-WEB-CARD-SKILLS
 worktree: D:\wt\AIDLC\T1-WEB-CARD-SKILLS
 plan_ref: plans/web-platform-tools.md#order-of-work
