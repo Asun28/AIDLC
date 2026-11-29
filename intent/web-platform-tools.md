@@ -188,5 +188,36 @@ Read from the `start --help` output and the sources of `chrome-devtools-mcp` 1.1
   cards were registered before the live DevTools capture; the two open points above are put
   before `T1-WEB-DEVTOOLS-START` is dispatched and enter by an amendment of an unstarted card.
 
+## Card review by Codex and owner decisions of 2026-11-30
+The owner asked on 2026-11-29: "go with aidlc for logging cards so a review can check them".
+The thirteen cards were registered with the goal, and Codex gpt-6-astra read them in a read-only
+sandbox before any run (round 4, effort high). Its answer: CHANGES, with nine must findings and
+two advisory ones. The coordinator accepted all eleven:
+1. The read-back of R18 compares the forms 1.14.0 reports and checks the session apart from the
+   arguments.
+2. The ownership record is written before the launch, and cleanup works from the identity in
+   memory, through the last write.
+3. Process identity uses a tolerance, and a listing that fails or a row without a start time
+   proves nothing.
+4. Run and stop share the session lock; a live holder is never replaced; release is by nonce.
+5. A daemon the tool restarted is found through `status` and stopped with its descendants.
+6. Every launch option and alias of the tool is refused before any process.
+7. A malformed dist-tag is `refused`, with no fallback and no record.
+8. Every failure of an `aidlc web` command is one `web:` line; a class `internal` is added.
+9. `run` and `stop` print the version line from the ownership record; `status` prints none.
+10. Pinned tests join two DoD commands. 11. One document line reference is corrected.
+Its answers on the two open points: no idle bound in v1 (the coordinator agrees, so none is
+added), and add `--allowedUrlPattern`, which it does not call a small decision.
+
+The coordinator put two questions to the owner on 2026-11-29 at about 10:20Z; the answers came
+at about 19:10Z the same day, which is 2026-11-30 in the time zone of the owner:
+- Card count after the review, which adds about 170 lines to the DevTools part: "15 cards, 1
+  exception (Recommended)", against 13 cards with three exceptions and a split into two goals.
+- `--allowedUrlPattern`: "Yes, add it (Recommended)", described to the owner as one more card.
+  This replaces the advisory-only rule of owner decision 4; the skill rule stays.
+The goal therefore has sixteen cards, with the one size exception on `T1-WEB-DEVTOOLS-RUN`.
+Measured afterwards on the coordinator machine: a session with the two loopback patterns blocks
+a navigation to another host and does not block loopback; `*://[::1]:*/*` is refused by the tool.
+
 ## Open questions
 (none; settled by the owner decisions above)

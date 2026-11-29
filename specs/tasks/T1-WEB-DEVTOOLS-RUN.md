@@ -1,6 +1,6 @@
 ---
 id: T1-WEB-DEVTOOLS-RUN
-title: "runTool refuses lifecycle and launch arguments, holds the session lock, launches a missing daemon with the fixed settings and the recorded version before the call, and stops a daemon that reports other launch arguments"
+title: "runTool holds the session lock, launches a missing daemon with the settings and version of the record before the call, and stops the session and any replacement daemon when the read-back does not match"
 status: todo
 branch: T1-WEB-DEVTOOLS-RUN
 worktree: D:\wt\AIDLC\T1-WEB-DEVTOOLS-RUN
@@ -10,26 +10,28 @@ allow_paths:
   - tests/infra/web-devtools-run.test.ts
   - changelog.d/T1-WEB-DEVTOOLS-RUN.md
   - specs/tasks/T1-WEB-DEVTOOLS-RUN.md
-dod_command: npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-run.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-start.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-run.test.ts tests/infra/web-devtools-allow-url.test.ts tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-checks.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
-  - R16. WHEN `aidlc web devtools run <session> <tool> [args]` receives a lifecycle command as the tool, or an argument that names the session, a configuration file or a launch setting, the command shall refuse it with class `refused` before it starts any process.
   - R17. WHEN `aidlc web devtools run` finds that the daemon of its session is not running, the adapter shall launch it again with the fixed launch settings and the version of the ownership record before it calls the tool.
-  - R18. IF the daemon that served a tool call reports launch arguments other than the fixed launch settings, THEN the adapter shall stop that daemon, print no tool output and exit with class `daemon-unreachable`.
-  - R19. The adapter shall run the operations of one DevTools session one at a time under a lock of that session.
+  - R18. IF the daemon that served a tool call reports another session or launch arguments other than the fixed launch settings, THEN the adapter shall stop that daemon and every process it started, print no tool output and exit with class `daemon-unreachable`.
+  - R19. The adapter shall run the operations of one DevTools session, stop and cleanup included, one at a time under a lock of that session that only its holder releases and that no other operation takes while the holder is alive.
 acceptance:
-  - 1. `tests/infra/web-devtools-run.test.ts`, new file: 13 generated tests at module scope, one per refused form (the tools `start`, `stop`, `status`; the arguments `--sessionId`, `--config`, `--usageStatistics`, `--no-usage-statistics`, `--performanceCrux`, `--workspace`, `--filesystemRoot`, `--headless`, `--isolated`, `--allowUnrestrictedPaths`): class `refused` and no runner call. RED on main: the export `runTool` is missing. [R16]
-  - 2. A refused argument written as `--workspace=/` and one written as `--no-headless` are refused the same way (one test each). [R16]
-  - 3. With the daemon pid of the record ended, `runTool` launches the daemon with the settings of `LAUNCH_SETTINGS` and the version of the record before the tool call, and makes no registry call. [R17]
-  - 4. When the `status` after the call reports arguments in which a fixed launch setting is missing or has another value, the session is stopped, the result holds no tool output and the class is `daemon-unreachable`. [R18]
-  - 5. An `args=` line that cannot be parsed is treated as the mismatch of item 4. [R18]
+  - 1. `tests/infra/web-devtools-run.test.ts`, new file: a call with the tool `stop` and one with the argument `--workspace=/` end with class `refused` and no runner call (one test each; the full list is proven by T1-WEB-DEVTOOLS-CHECKS). RED on main: the export `runTool` is missing. [R17]
+  - 2. With the daemon pid of the record ended, `runTool` launches the daemon with `launchArgs` of the record and the version of the record before the tool call, writes the new pid to the record and makes no registry call. [R17]
+  - 3. When the `status` after the call reports the one-entry array `--viaCli` under another pid than the record holds (the daemon died after the launch check and the tool restarted it): that daemon and its descendants are ended, the pids of the record are confirmed ended, the record is removed, the result holds no tool output and the class is `daemon-unreachable`. [R18]
+  - 4. When the `status` after the call reports a `socket=` value without the session id, the outcome is that of item 3. [R18]
+  - 5. When the `status` after the call fails or cannot be parsed, the outcome is that of item 3. [R18]
   - 6. Two concurrent `runTool` calls of one session: the runner calls of the second start after those of the first end. [R19]
-  - 7. A `runTool` whose tool call outlives its bound ends with class `timeout` and leaves no live pid of the session and no record. [R19]
-  - 8. A valid call returns the tool output unchanged, and the record holds the browser pids found after the call. [R17]
-depends_on: [T1-WEB-DEVTOOLS-STOP]
+  - 7. A `runTool` and a `stopSession` of one session started together do not overlap: the runner calls of one start after those of the other end, and the run that comes second ends with class `refused` because the session has no record. [R19]
+  - 8. A `runTool` whose tool call passes its bound ends with class `timeout` and leaves no live pid of the session and no record. [R19]
+  - 9. An interrupt through the injected `onInterrupt` during the tool call leaves no live pid of the session and no record. [R19]
+  - 10. A record write that fails after the call leaves no live pid of the session. [R19]
+  - 11. A valid call returns the tool output unchanged, and the record holds the browser pids found after the call. [R17]
+depends_on: [T1-WEB-DEVTOOLS-ALLOW-URL, T1-WEB-DEVTOOLS-CHECKS]
 budget: 185
-size_exception: "approved by the owner (asun28) in the session on 2026-11-29, who chose 13 cards with 1 exception: R16 to R19 are one safety unit, since the upstream CLI starts a missing daemon with default arguments on any tool call, and a run command that ships without any one of the four rules can start the daemon with usage statistics and CrUX on and without the workspace limits"
+size_exception: "approved by the owner (asun28) in the session on 2026-11-29, who chose 13 cards with 1 exception, and kept on 2026-11-30 with 15 cards and 1 exception: the lock, the launch before the call and the read-back with its cleanup are one safety unit, since the upstream CLI starts a missing daemon with default arguments on any tool call, and a run that ships without one of them can leave a daemon with CrUX on and without the workspace and URL limits"
 tdd: true
 forbid:
   - "network"
@@ -37,10 +39,10 @@ forbid:
   - "a configuration key"
   - "a change to the DoD or to the R2 R3 or SHIP gates or to REVIEW.md"
 non_goals:
+  - "the refusal list and the comparison rules themselves (T1-WEB-DEVTOOLS-CHECKS)"
   - "the CLI commands (T1-WEB-DEVTOOLS-CLI)"
-  - "a navigation check on the arguments of a tool"
-  - "`--allowedUrlPattern` (open point of the intent, Corrections)"
-hygiene: "Main at 126f485c plus the cards before it. Upstream 1.14.0, read as data: `chrome-devtools.js:142-144` starts a missing daemon with default arguments on a tool call, which is why the adapter launches first (R17), holds the lock across the check and the call (R19) and reads the arguments back afterwards (R18); `:58` strict mode already refuses unknown flags; `:93-102` the `status` lines. `tests/infra/update-json.test.ts:221-233`: the session lock is the holder record of `recordLock`, no second scheme. Before this card is dispatched the coordinator captures the `args=` line of a real 1.14.0 session started with the fixed settings and adds it to this card by amendment if its form differs from a JSON array of flag strings. try/catch: a failed parse of the reported arguments counts as a mismatch, so the session stops (fail closed); the guard rethrows the original error; the lock release swallows a release failure. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`."
+  - "a check of the address in a tool argument (the browser enforces the allowed patterns)"
+hygiene: "Main at c56da31c. Plus the cards before it. Upstream 1.14.0, read as data: `chrome-devtools.js:142-144` starts a missing daemon with default arguments on a tool call, which is why the adapter launches first (R17), holds the lock from the liveness check to the last record write (R19) and reads the session and the arguments back afterwards (R18). A daemon the tool restarted has a new pid that no record names, so the read-back takes its pid from `status` and its descendants from the process listing before the stop (Codex finding 5). Such a daemon still has usage statistics off, because the adapter sets the variable in the environment of every child and the daemon inherits it; CrUX, the workspaces and the allowed patterns are at their defaults, and a tool call it served has already run, which the adapter reports and cannot undo. Measured on 2026-11-29 and 2026-11-30 on the coordinator machine (Windows 11, Chrome 158, `chrome-devtools-mcp` 1.14.0): `start` with the fixed settings exits 0 in about 2 s and prints its notices on standard error; `status` then prints `chrome-devtools-mcp daemon is running.`, a line `pid=<n> socket=<path that holds the session id> start-date=<ISO time> version=1.14.0`, and a line `args=[--viaCli, --headless, --isolated, --allowed-url-pattern=*://localhost:*/*, --allowed-url-pattern=*://127.0.0.1:*/*, --no-performance-crux, --no-usage-statistics, --filesystem-root=<worktree>, --filesystem-root=<capture directory>]` written as a JSON array of strings: `--workspace <dir>` is reported as `--filesystem-root=<dir>`, `--allowedUrlPattern <p>` as `--allowed-url-pattern=<p>`, and the session id is not in the array (the daemon gets it through its environment, `daemon/client.js:97`). No browser process exists until the first tool call; after it seven chrome.exe processes are descendants of the daemon pid. `stop` ended the daemon and all seven within 2 s; `status` then prints `chrome-devtools-mcp daemon is not running.` A daemon the upstream CLI starts itself on a tool call reports the one-entry array `--viaCli`. `tests/infra/update-json.test.ts:221-233`: the session lock is the holder record of `recordLock`, no second scheme. try/catch: the whole locked section runs inside `guardSession`, which rethrows the original error after its stop; a mismatch is a `WebError` and takes the same path; the lock release swallows only its own failure. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 
@@ -50,12 +52,12 @@ doc_sync: none in this card; through T1-WEB-DOCS
 `runTool(deps, sessionId, tool, args)` in `src/delivery/web-devtools.ts`: the only way a tool call reaches the DevTools CLI.
 
 ## Design
-- Refused before any process: the tool names `start`, `stop` and `status`, and any argument whose flag name is a session, configuration or launch control. The name is compared after removing the leading dashes, a leading `no-`, everything from `=`, every dash, and case: `sessionid`, `config`, `watchconfig`, `usagestatistics`, `performancecrux`, `workspace`, `filesystemroot`, `headless`, `isolated`, `allowunrestrictedpaths`.
-- Then: take the session lock (`recordLock` on `<state>/web/devtools/<session id>.op.json`, wait 180000 ms); read the ownership record; when the daemon pid has ended, launch with `LAUNCH_SETTINGS` and the version of the record and write the new pid to the record; call the tool through `runBin` inside `guardSession`, bound 150000 ms; read `status` and compare each fixed launch setting by name and value, in any order; write the browser pids to the record; release the lock.
-- A mismatch or an `args=` line that cannot be parsed: `stopSession`, no tool output, class `daemon-unreachable`.
+- Before any process and before the lock: `refuseToolArgs(tool, args)`.
+- Then, under the session lock (`recordLock` on `<state>/web/devtools/<session id>.op.json`, wait 180000 ms) and inside `guardSession` from the first step to the last: read the ownership record (none: class `refused`); when the daemon pid has ended, launch with `launchArgs(record)` and the version of the record and write the new pid; call the tool through `runBin`, bound 150000 ms; read `status` and run `verifyLaunch` with the session id and settings of the record; write the browser pids (the descendants of the daemon pid) to the record.
+- A mismatch, a `status` that fails, or output that cannot be parsed: take the pid `status` reports, when it reports one, and its descendants into the stop set beside the pids of the record; `stopLocked`; no tool output; class `daemon-unreachable` with the reason.
 
 ## Acceptance
 ```powershell
-npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-run.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-start.test.ts tests/surface/changelog-fragments.test.ts
+npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-run.test.ts tests/infra/web-devtools-allow-url.test.ts tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-checks.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0

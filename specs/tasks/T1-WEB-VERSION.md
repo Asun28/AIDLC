@@ -24,12 +24,14 @@ acceptance:
   - 2. A second session inside 60 minutes of that check starts no registry check and gets the recorded version. [R2]
   - 3. A session without a pin, 61 minutes after the check, starts one check. [R2]
   - 4. A session with a pin gets its pinned version after the freshness record moved to a newer version, with no check. [R4]
-  - 5. A check that fails leaves the bytes of `freshness.json` unchanged. [R3]
-  - 6. A dist-tag value `1.2` is refused and writes neither record. [R1]
-  - 7. A dist-tag value `v1.2.3` is refused and writes neither record. [R1]
+  - 5. A check that fails (npm exit 1) leaves the bytes of `freshness.json` unchanged. [R3]
+  - 6. A dist-tag value `1.2`, with a complete install in the cache, ends with class `refused`, selects nothing from the cache and writes neither record. [R1]
+  - 7. A dist-tag value `v1.2.3`, with a complete install in the cache, ends the same way. [R1]
   - 8. With the registry unreachable and one complete install in the cache, the selection is that version with state `cached`, no freshness record is written, and the pin holds `cached`. [R7]
   - 9. With the registry unreachable and an empty cache, the call ends with a `WebError` of class `registry-unreachable`. [R7]
-  - 10. With the registry unreachable and complete installs of 1.9.0 and 1.10.0, the fallback selects 1.10.0. [R7]
+  - 10. With npm not startable (a receipt of the spawn-failure shape) and an empty cache, the call ends with class `npm-missing`. [R7]
+  - 11. With the registry unreachable and complete installs of 1.9.0 and 1.10.0, the fallback selects 1.10.0. [R7]
+  - 12. A pin file that does not parse with its schema ends with class `internal` and is not overwritten. [R4]
 depends_on: [T1-WEB-RUN-BIN]
 budget: 150
 tdd: true
@@ -43,7 +45,7 @@ non_goals:
   - "another dist-tag"
   - "a release-age delay (owner decision 1)"
   - "pruning old pin files"
-hygiene: "Main at 126f485c plus T1-WEB-CACHE and T1-WEB-RUN-BIN. Session identity: `src/state/journal.ts:33-51` (`AIDLC_SESSION`, else `CLAUDE_CODE_SESSION_ID`, else the default); `src/state/paths.ts:205` (`shortKey`) names the pin file; `src/state/store.ts:89,183` read and write. The 60 minutes come from the intent (Proposed outcome 2). try/catch: a failed check is caught and routed to the fallback; the fallback fails closed with `registry-unreachable`; an error while a freshness or pin record is written is rethrown. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`."
+hygiene: "Main at c56da31c. Plus T1-WEB-CACHE and T1-WEB-RUN-BIN. Session identity: `src/state/journal.ts:33-51` (`AIDLC_SESSION`, else `CLAUDE_CODE_SESSION_ID`, else the default); `src/state/paths.ts:205` (`shortKey`) names the pin file; `src/state/store.ts:89,183` read and write. The production runner resolves a receipt for a command that could not be started and does not reject (`src/probes/exec.ts:198-212` for the synchronous form, `createRun` at `:290-392` for the async one): `exitCode` null, `timedOut` false and `[spawn error] <message>` at the end of its stderr; a run that passed its bound has `timedOut` true. The 60 minutes come from the intent (Proposed outcome 2). try/catch: a check that could not run or exited other than 0 is caught and routed to the fallback; a malformed value is `refused` and takes no fallback (Codex finding 7); the fallback fails closed with the class of the failed check; an error while a record is read or written leaves as class `internal`. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 
@@ -53,9 +55,9 @@ doc_sync: none in this card; through T1-WEB-DOCS
 `selectVersion(deps, packageName)` in `src/delivery/web.ts`: the version a command runs, with `fresh` or `cached` and the time of the last successful check, and the two records behind it, each parsed with its zod schema.
 
 ## Design
-- Order: the pin of the session; else a freshness record younger than 60 minutes, which is pinned; else one registry check (`npm view <package> dist-tags.latest --prefer-online`, bound 30000 ms), whose value is recorded and pinned; else, when the check failed, the newest complete install (`completeInstalls`), pinned as `cached`, with no freshness write; else `registry-unreachable`.
-- A value that is not three dot-separated numbers counts as a failed check.
-- Records: `<state>/web/freshness.json` holds, per package, `{ version, checkedAt }`; `<state>/web/pins/<shortKey(session)>.json` holds `{ session, pins: { <package>: { version, selectedAs, at } } }`. Both are written through `updateJson`.
+- Order: the pin of the session; else a freshness record younger than 60 minutes, which is pinned; else one registry check (`npm view <package> dist-tags.latest --prefer-online`, bound 30000 ms), whose value is recorded and pinned; else, when the check could not run or failed, the newest complete install (`completeInstalls`), pinned as `cached`, with no freshness write; else the class of the failed check (`npm-missing` when npm could not be started, `timeout` past the bound, otherwise `registry-unreachable`).
+- A check that answers with a value that is not three dot-separated numbers ends with class `refused`: no fallback, no record written.
+- Records: `<state>/web/freshness.json` holds, per package, `{ version, checkedAt }`; `<state>/web/pins/<shortKey(session)>.json` holds `{ session, pins: { <package>: { version, selectedAs, at } } }`. Both are written through `updateJson` and parsed with their schemas; a record that does not parse is class `internal`.
 
 ## Acceptance
 ```powershell

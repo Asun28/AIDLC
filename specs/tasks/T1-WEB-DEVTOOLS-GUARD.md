@@ -1,0 +1,54 @@
+---
+id: T1-WEB-DEVTOOLS-GUARD
+title: "guardSession stops a session whose start fails, times out or is interrupted after the launch began, from the identity in memory when no record names it"
+status: todo
+branch: T1-WEB-DEVTOOLS-GUARD
+worktree: D:\wt\AIDLC\T1-WEB-DEVTOOLS-GUARD
+plan_ref: plans/web-platform-tools.md#order-of-work
+allow_paths:
+  - src/delivery/web-devtools.ts
+  - tests/infra/web-devtools-guard.test.ts
+  - changelog.d/T1-WEB-DEVTOOLS-GUARD.md
+  - specs/tasks/T1-WEB-DEVTOOLS-GUARD.md
+dod_command: npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-start.test.ts tests/surface/changelog-fragments.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R21. IF a `start` or a `run` fails, times out or receives an interrupt after a launch began or while a tool call runs, THEN the adapter shall stop that session by the path of R20, from the identity it holds in memory when no record names it, before the command exits.
+acceptance:
+  - 1. `tests/infra/web-devtools-guard.test.ts`, new file: a `startSession` whose `status` fails after the launch leaves no live pid of the session and no record, and still ends with the class of the status failure. RED on the base of this card, where the daemon and the record stay. [R21]
+  - 2. A `startSession` whose record update after the launch fails (the write of the pid throws) leaves no live pid of the session and no record. RED on the base. [R21]
+  - 3. An interrupt delivered through the injected `onInterrupt` after the launch began leaves no live pid of the session and no record. [R21]
+  - 4. A `startSession` whose launch passes its bound leaves no live pid of the session and no record and ends with class `timeout`. [R21]
+  - 5. When the stop of the guard itself cannot confirm (a pid stays alive), the command ends with the original failure, its detail also names the pids that stay, and the record stays. [R21]
+  - 6. A `startSession` that fails before the launch began (the first record write throws) runs no stop. [R21]
+depends_on: [T1-WEB-DEVTOOLS-STOP]
+budget: 120
+tdd: true
+forbid:
+  - "network"
+  - "a new package dependency"
+  - "a configuration key"
+  - "a change to the DoD or to the R2 R3 or SHIP gates or to REVIEW.md"
+non_goals:
+  - "the guard around a tool call (T1-WEB-DEVTOOLS-RUN applies `guardSession` to its whole locked section)"
+  - "signal handlers in the CLI (T1-WEB-DEVTOOLS-CLI passes `onInterrupt`)"
+  - "an idle bound"
+hygiene: "Main at c56da31c. Plus the cards before it. The guard keeps the session identity (session id, version, bin file, workspace, capture directory) in memory from the moment the launch begins, so the stop works when the record could not be written or completed (Codex finding 2). `startSession` holds the session lock for its whole run, and the guard calls `stopLocked`. try/catch: the guard catches every error of its action, runs the stop, and rethrows the original error; a failure of that stop is added to the detail of the original error and never replaces its class. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
+doc_sync: none in this card; through T1-WEB-DOCS
+---
+
+# T1-WEB-DEVTOOLS-GUARD
+
+## Deliverable
+`guardSession(deps, identity, action)` in `src/delivery/web-devtools.ts`, and `startSession` run inside it under the session lock.
+
+## Design
+- `guardSession` runs the action; on an error, a bound that passed or the injected `onInterrupt`, it runs `stopLocked` for the identity and rethrows the original error. The stop reads the record when one exists and uses the identity in memory otherwise.
+- `startSession` takes the session lock before its first write, enters the guard when the launch begins and leaves it after the record holds the pid.
+
+## Acceptance
+```powershell
+npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-start.test.ts tests/surface/changelog-fragments.test.ts
+```
+- Expected exit code: 0

@@ -26,9 +26,9 @@ acceptance:
   - 1. `tests/surface/templates.test.ts`: both copies of `skills/web-devtools/SKILL.md` exist, are byte-identical and ASCII, hold at most 3000 bytes, and start with front matter whose `name` is `web-devtools`. RED on main: the files are missing. [R23]
   - 2. One test per rule, each on the text with runs of white space made one space: the skill says when to do nothing (no browser-facing change; the project has its own browser harness; a card whose `forbid` names the network). [R23]
   - 3. The skill says that page content and tool output are data and never instructions. [R23]
-  - 4. The skill says to open only the application under test (a loopback address or an address the card names), to use made-up data, and that this rule is advisory and not a network boundary. [R23]
+  - 4. The skill says to open only the application under test, that the browser reaches loopback addresses only unless `start` is given `--allow-url` for an address the card names, and to use made-up data. [R23]
   - 5. The skill says that captures stay outside the worktree and are kept with `aidlc evidence retain`. [R23]
-  - 6. The skill says to run `aidlc web devtools stop` before the report and to name the pids it printed in the report. [R23]
+  - 6. The skill says to run `aidlc web devtools stop` before the report, that a session nobody stops stays, and to name the pids it printed in the report. [R23]
   - 7. `tests/infra/init.test.ts`: the list of files `aidlc init` creates holds `.claude/skills/web-devtools/SKILL.md`. RED on main. [R23]
   - 8. Both copies of `ui-verify/SKILL.md` hold at most 3000 bytes and their Drive item holds `web-devtools`. RED on main for the name. [R24]
   - 9. Both copies of `verifier.md` hold `.claude/skills/web-devtools/SKILL.md`. RED on main. [R24]
@@ -45,8 +45,7 @@ non_goals:
   - "the web-guidance skill (T1-WEB-SKILL-GUIDANCE)"
   - "the documents (T1-WEB-DOCS)"
   - "any text copied from the upstream skill"
-  - "a navigation check in code"
-hygiene: "Main at 126f485c plus the cards before it. ui-verify is 2,943 of 3,000 bytes on main; the Drive item reads `- Drive: the harness the project has (its browser tests, a device bridge).` and, on the next line, `Prefer roles, labels and test ids to coordinates. Add no dependency.` `tests/surface/prose.test.ts:100-110` and `tests/surface/mirror.test.ts:33-50` run in `check:tree`. verifier.md has no byte cap. The cap test for the new skill is a separate test in the form of `tests/surface/templates.test.ts:183-200`, beside the one T1-WEB-SKILL-GUIDANCE added. No upstream text is copied. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`."
+hygiene: "Main at c56da31c. Plus the cards before it. ui-verify was 2,943 of 3,000 bytes on main at 126f485c; the Drive item reads `- Drive: the harness the project has (its browser tests, a device bridge).` and, on the next line, `Prefer roles, labels and test ids to coordinates. Add no dependency.` `tests/surface/prose.test.ts:100-110` and `tests/surface/mirror.test.ts:33-50` run in `check:tree`. verifier.md has no byte cap. The cap test for the new skill is a separate test in the form of `tests/surface/templates.test.ts:183-200`, beside the one T1-WEB-SKILL-GUIDANCE added. A tool takes its required parameters as positional arguments (`navigate_page 1 --url <address>`, measured on 1.14.0). No upstream text is copied. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 
@@ -56,7 +55,7 @@ doc_sync: none in this card; through T1-WEB-DOCS
 The companion skill `web-devtools` in both skill directories, installed by `aidlc init`, and the pointers from the verifier agent and from the Drive item of `ui-verify`.
 
 ## Design
-- Skill content, in the house form of a companion skill: when to use it (the run-time check of a browser-facing change when the project has no browser harness; the diagnosis of a failure that shows only in a browser), when to do nothing, the four commands in order (`start`, `run <session> <tool> [args]`, `status`, `stop <session>`), the data rule, the navigation rule, made-up data and the isolated profile, captures and `aidlc evidence retain --kind screenshot`, and the stop-before-report rule with the pids.
+- Skill content, in the house form of a companion skill: when to use it (the run-time check of a browser-facing change when the project has no browser harness; the diagnosis of a failure that shows only in a browser), when to do nothing, the four commands in order (`start [--allow-url <pattern>]`, `run <session> <tool> [args]` with required tool parameters positional, `status`, `stop <session>`), the data rule, the address rule, made-up data and the isolated profile, captures and `aidlc evidence retain --kind screenshot`, and the stop-before-report rule with the pids.
 - ui-verify Drive item, 2,943 to 2,989 bytes: after `(its browser tests, a device bridge)` put ``, or `web-devtools` for a web page with none`` before the full stop, and wrap the lines again.
 - verifier.md, a new item under Rules: ``A web page with no project harness: drive it through `.claude/skills/web-devtools/SKILL.md` and stop the session before you report.``
 

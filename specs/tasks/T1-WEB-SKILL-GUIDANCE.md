@@ -14,7 +14,7 @@ allow_paths:
   - tests/infra/init.test.ts
   - changelog.d/T1-WEB-SKILL-GUIDANCE.md
   - specs/tasks/T1-WEB-SKILL-GUIDANCE.md
-dod_command: npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/guard-sweep.test.ts tests/surface/loop-evidence-docs.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/guard-sweep.test.ts tests/surface/loop-evidence-docs.test.ts tests/infra/stray-processes.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
@@ -28,11 +28,11 @@ acceptance:
   - 5. The skill names `aidlc web guidance search`, `aidlc web guidance retrieve` and `--card`, and says to read a saved retrieval file in full. [R23]
   - 6. The skill says that at the plan stage the coordinator looks up guidance and hands the text to the planner as data. [R23]
   - 7. `tests/infra/init.test.ts`: the list of files `aidlc init` creates holds `.claude/skills/web-guidance/SKILL.md`. RED on main. [R23]
-  - 8. Both copies of `implementer.md` hold `.claude/skills/web-guidance/SKILL.md`, and the guard-sweep and loop-evidence pins on that file pass. RED on main for the path. [R24] [dod arm 3]
+  - 8. Both copies of `implementer.md` hold `.claude/skills/web-guidance/SKILL.md`, and the guard-sweep, loop-evidence and stray-processes pins on that file pass. RED on main for the path. [R24] [dod arm 3]
 depends_on: [T1-WEB-GUIDANCE-CMD]
 budget: 125
 tdd: true
-sweep: "git grep -n implementer.md -- tests on main at 126f485c: tests/surface/guard-sweep.test.ts:52, tests/surface/loop-evidence-docs.test.ts:68, tests/infra/stray-processes.test.ts:645-651, tests/surface/templates.test.ts:152. The pointer goes after line 13 of implementer.md, which none of them pins. The four skill and agent entries are two files, each with its byte-identical copy."
+sweep: "git grep -n implementer.md -- tests on main at 126f485c: tests/surface/guard-sweep.test.ts:52, tests/surface/loop-evidence-docs.test.ts:68, tests/infra/stray-processes.test.ts:645-651, tests/surface/templates.test.ts:152; all four are in the DoD. The pointer goes after line 13 of implementer.md, which none of them pins. The four skill and agent entries are two files, each with its byte-identical copy."
 forbid:
   - "network"
   - "a new package dependency"
@@ -42,7 +42,7 @@ non_goals:
   - "the web-devtools skill and the verifier and ui-verify pointers (T1-WEB-SKILL-DEVTOOLS)"
   - "the Setup sentence of docs/OPERATIONS.md (T1-WEB-DOCS)"
   - "any text copied from the upstream skill"
-hygiene: "Main at 126f485c plus the guidance cards. `tests/surface/templates.test.ts:136-161`: `COMPANION_CAPS` asks each of its files for the `mattpocock/skills` notice, which this skill does not carry, so the cap is a separate test in the form of `:183-200` (ui-verify). `tests/surface/prose.test.ts:14,100-110` checks agent and skill text for its phrases, and `tests/surface/mirror.test.ts:33-50` the copies; both run in `check:tree`. `tests/infra/init.test.ts:29` is the list of created files. implementer.md has no byte cap. Run `tests/infra/stray-processes.test.ts` once before the attempt: it reads implementer.md at 645-651. No upstream text is copied (intent, Proposed outcome 1). Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`."
+hygiene: "Main at c56da31c. Plus the guidance cards. Line numbers below are of main at 126f485c. `tests/surface/templates.test.ts:136-161`: `COMPANION_CAPS` asks each of its files for the `mattpocock/skills` notice, which this skill does not carry, so the cap is a separate test in the form of `:183-200` (ui-verify). `tests/surface/prose.test.ts:14,100-110` checks agent and skill text for its phrases, and `tests/surface/mirror.test.ts:33-50` the copies; both run in `check:tree`. `tests/infra/init.test.ts:29` is the list of created files. implementer.md has no byte cap. No upstream text is copied (intent, Proposed outcome 1). Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 
@@ -57,6 +57,6 @@ The companion skill `web-guidance` in `templates/claude/skills/` and `.claude/sk
 
 ## Acceptance
 ```powershell
-npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/guard-sweep.test.ts tests/surface/loop-evidence-docs.test.ts tests/surface/changelog-fragments.test.ts
+npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/guard-sweep.test.ts tests/surface/loop-evidence-docs.test.ts tests/infra/stray-processes.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0

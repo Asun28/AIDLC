@@ -1,6 +1,6 @@
 ---
 id: T1-WEB-DEVTOOLS-STOP
-title: "stopSession ends the daemon and its browser by pid without a registry check, and a start that fails, times out or is interrupted after the launch stops its session"
+title: "stopSession ends the daemon and its browser by pid under the session lock without a registry check, and keeps the record when it cannot confirm that they ended"
 status: todo
 branch: T1-WEB-DEVTOOLS-STOP
 worktree: D:\wt\AIDLC\T1-WEB-DEVTOOLS-STOP
@@ -15,18 +15,20 @@ dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
   - R20. WHEN `aidlc web devtools stop <session>` runs, the adapter shall stop the daemon of the session without a registry check, confirm by pid that the daemon and the browser it started have ended, end by pid what remains after the bound, remove the ownership record and print the pids.
-  - R21. IF a `start` or a `run` fails, times out or receives an interrupt after it launched a daemon or while a tool call runs, THEN the adapter shall stop that session by the path of R20 before the command exits.
+  - R31. IF the adapter cannot list the processes or cannot confirm by pid and start time that a process of a session has ended, THEN the stop shall keep the ownership record and exit with class `daemon-unreachable`.
 acceptance:
   - 1. `tests/infra/web-devtools-stop.test.ts`, new file, with a runner in which every npm call fails: `stopSession` makes no npm call, the daemon is stopped, the record is removed and the pids are returned. RED on main: the export `stopSession` is missing. [R20]
   - 2. A browser pid that is alive after the wait bound is ended by pid and confirmed ended. [R20]
-  - 3. A pid of the record that now belongs to a process with another start time counts as ended and is not ended by the adapter. [R20]
-  - 4. A session whose record exists and whose daemon pid has ended: the record is removed and the result says the daemon had ended. [R20]
-  - 5. A confirmation that fails (a pid stays alive after the kill) ends with class `daemon-unreachable` and keeps the record. [R20]
-  - 6. A `startSession` whose `status` fails after the launch leaves no live pid of the session and no record. RED on the base of this card, where the daemon stays. [R21]
-  - 7. An interrupt delivered through the injected `onInterrupt` during `startSession` leaves no live pid of the session and no record. [R21]
-  - 8. A `startSession` that times out after the launch leaves no live pid of the session and no record. [R21]
+  - 3. A record without a pid (a start that never completed) whose `status` names a running daemon: that daemon and its descendants are ended and the record removed. [R20]
+  - 4. A session whose record exists and whose daemon has ended: the record is removed and the result says the daemon had ended. [R20]
+  - 5. Two listings of one live process whose start times differ by 1000 ms, as a `ps` listing on Linux gives, are one process: it is ended and confirmed. [R31]
+  - 6. A pid of the record that now belongs to a process started more than the tolerance later counts as ended and is not ended by the adapter. [R31]
+  - 7. A pid whose listing row has no start time is not ended by the adapter, the stop ends with class `daemon-unreachable` and the record stays. [R31]
+  - 8. A process listing that fails (the probe answers `unknown: ...`) ends with class `daemon-unreachable` and keeps the record. [R31]
+  - 9. A pid that stays alive after the kill ends with class `daemon-unreachable` and keeps the record. [R31]
+  - 10. Two concurrent `stopSession` calls of one session: the runner calls of the second start after those of the first end, and the second finds no record. [R20]
 depends_on: [T1-WEB-DEVTOOLS-START]
-budget: 145
+budget: 150
 tdd: true
 forbid:
   - "network"
@@ -34,22 +36,24 @@ forbid:
   - "a configuration key"
   - "a change to the DoD or to the R2 R3 or SHIP gates or to REVIEW.md"
 non_goals:
-  - "running a tool and its timeout path (T1-WEB-DEVTOOLS-RUN applies `guardSession` to a tool call)"
+  - "the cleanup of a start or a run that fails (T1-WEB-DEVTOOLS-GUARD)"
+  - "running a tool (T1-WEB-DEVTOOLS-RUN)"
   - "the printed lines of the CLI (T1-WEB-DEVTOOLS-CLI)"
-  - "an idle bound (open point of the intent, Corrections)"
-hygiene: "Main at 126f485c plus the cards before it. `src/probes/processes.ts:23-31,131` (`listProcesses`) gives pid, parent pid and start time; `src/probes/exec.ts:252` is `killProcessTree`. Upstream `client.js:159-205` (`stopDaemon`) ends only the daemon and waits 10000 ms for it; the browser is a child of the daemon while the daemon lives and is reparented on Linux when it does not, so the record keeps the browser pids. try/catch: a failure of the `stop` command of the tool is swallowed and followed by the kill, since the pid confirmation decides the outcome; a failed confirmation throws `daemon-unreachable` and keeps the record; the guard always rethrows the original error after its stop. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`."
+  - "an idle bound"
+hygiene: "Main at c56da31c. Plus the cards before it. `src/probes/processes.ts`: `listProcesses` (`:131`) gives `ProcessRow` (`:23-31`: pid, ppid, `startMs` or null) or a string `unknown: <reason>`, and never rejects; on POSIX `startMs` is the listing time minus the elapsed time `ps` prints in whole seconds (`:119`), so two listings of one process differ by up to a second: identity is the pid with a start time inside a tolerance of 2000 ms, and a row without a start time proves nothing (Codex finding 3). `src/probes/exec.ts:252` is `killProcessTree`. Upstream `client.js:159-205` (`stopDaemon`) ends only the daemon and waits 10000 ms for it; the browser is a descendant of the daemon while the daemon lives and is reparented on Linux when it does not, so the record keeps the browser pids. Measured on 2026-11-29 and 2026-11-30 on the coordinator machine (Windows 11, Chrome 158, `chrome-devtools-mcp` 1.14.0): `start` with the fixed settings exits 0 in about 2 s and prints its notices on standard error; `status` then prints `chrome-devtools-mcp daemon is running.`, a line `pid=<n> socket=<path that holds the session id> start-date=<ISO time> version=1.14.0`, and a line `args=[--viaCli, --headless, --isolated, --allowed-url-pattern=*://localhost:*/*, --allowed-url-pattern=*://127.0.0.1:*/*, --no-performance-crux, --no-usage-statistics, --filesystem-root=<worktree>, --filesystem-root=<capture directory>]` written as a JSON array of strings: `--workspace <dir>` is reported as `--filesystem-root=<dir>`, `--allowedUrlPattern <p>` as `--allowed-url-pattern=<p>`, and the session id is not in the array (the daemon gets it through its environment, `daemon/client.js:97`). No browser process exists until the first tool call; after it seven chrome.exe processes are descendants of the daemon pid. `stop` ended the daemon and all seven within 2 s; `status` then prints `chrome-devtools-mcp daemon is not running.` A daemon the upstream CLI starts itself on a tool call reports the one-entry array `--viaCli`. try/catch: a failure of the `stop` command of the tool is swallowed and followed by the kill, since the pid confirmation decides the outcome; a confirmation that fails throws `daemon-unreachable` and keeps the record; the lock release swallows only its own failure. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 
 # T1-WEB-DEVTOOLS-STOP
 
 ## Deliverable
-`stopSession(deps, sessionId)` and `guardSession(deps, sessionId, action)` in `src/delivery/web-devtools.ts`, and `startSession` wrapped in the guard.
+`stopSession(deps, sessionId)` in `src/delivery/web-devtools.ts`, and `stopLocked`, the same steps for a caller that already holds the session lock.
 
 ## Design
-- The pid set is the descendants of the daemon pid in the process listing plus the browser pids of the record, each matched by pid and start time.
-- Steps: `stop --sessionId <id>` through `runBin` with the version of the record (the install is in the cache; no `selectVersion` call), bound 15000 ms; wait up to 15000 ms for the set to end; `killProcessTree` on what remains; confirm by pid and start time; remove the record and the lock holder file; return the daemon pid, the browser pids and the pids that were killed.
-- `guardSession` runs the action; on an error, a timeout or the injected `onInterrupt` it runs `stopSession` for the session and rethrows the original error.
+- `stopSession` takes the session lock (`recordLock` on `<state>/web/devtools/<session id>.op.json`, wait 180000 ms) and calls `stopLocked`; T1-WEB-DEVTOOLS-GUARD and T1-WEB-DEVTOOLS-RUN call `stopLocked` while they hold the lock.
+- Pid set: the daemon pid of the record, or the pid `status` reports when the record has none; the descendants of that pid in the process listing; the browser pids of the record. Each is identified by pid and start time inside the tolerance.
+- Steps: `stop --sessionId <id>` through `runBin` with the version of the record (the install is in the cache; no `selectVersion` call), bound 15000 ms; wait up to 15000 ms for the set to end; `killProcessTree` on what remains and is identified; list again and confirm; remove the record; return the daemon pid, the browser pids and the pids that were killed.
+- Not confirmed (a failed listing, a row without a start time, a pid alive after the kill): class `daemon-unreachable`, the record stays, and the detail names the pids.
 
 ## Acceptance
 ```powershell

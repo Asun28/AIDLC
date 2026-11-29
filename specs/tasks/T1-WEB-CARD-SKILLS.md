@@ -13,7 +13,7 @@ allow_paths:
   - tests/scenarios/web-card-skills.test.ts
   - changelog.d/T1-WEB-CARD-SKILLS.md
   - specs/tasks/T1-WEB-CARD-SKILLS.md
-dod_command: npm run typecheck && npm run check:tree && node --test tests/scenarios/web-card-skills.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/run-driver.test.ts tests/surface/templates.test.ts tests/scenarios/build-red-narration.test.ts tests/surface/coordinator-effort.test.ts tests/scenarios/dod-receipt-required.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && npm run check:tree && node --test tests/scenarios/web-card-skills.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/run-driver.test.ts tests/surface/templates.test.ts tests/scenarios/build-red-narration.test.ts tests/surface/coordinator-effort.test.ts tests/scenarios/dod-receipt-required.test.ts tests/scenarios/card-close-cleanup.test.ts tests/surface/command-lines.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
@@ -31,7 +31,7 @@ acceptance:
   - 9. One generated test per extension (`.html .htm .css .scss .sass .less .jsx .tsx .vue .svelte .astro`) and per directory segment (`public static www web frontend client`) of the exported `webSkillsFor`, 17 tests at module scope, each RED on main where the export is missing; a file named `web.ts` under `src/delivery/` and a path `tests/surface/web-guidance.test.ts` give no names. [R28]
   - 10. The prompt of the first provider call of `runGoal` holds the sentence ``Read `.claude/skills/<name>/SKILL.md` for each name in `skills`.`` after the directive JSON. RED on main. [R29]
   - 11. Both copies of `card-loop.md` are identical, ASCII and at most 6500 bytes, and their BUILD section, with runs of white space made one space, holds that sentence. RED on main. [R29]
-  - 12. The `skills` assertions of `tests/scenarios/t0-flow.test.ts` (lines 77, 315, 459, 715, 759, 783, 801, 820, 842, 864, 908 and 1077 on main) pass with no change to that file. [R28] [dod arm 3]
+  - 12. The `skills` assertions of `tests/scenarios/t0-flow.test.ts` (lines 77, 315, 459, 715, 759, 783, 801, 820, 842, 864, 908 and 1077 on main at 126f485c) pass with no change to that file. [R28] [dod arm 3]
 depends_on: []
 budget: 150
 tdd: true
@@ -47,7 +47,7 @@ non_goals:
   - "a card `skills:` field"
   - "any gate on the two names"
   - "the documents (T1-WEB-DOCS)"
-hygiene: "Main at 126f485c. `src/loop/card-runner.ts:1589-1593` is `buildSkills`. `src/loop/run-driver.ts:78-86` builds the request; `tests/scenarios/run-driver.test.ts:280,408,437` cut the JSON from the first opening brace of the prompt to its last closing brace, so the sentence holds no brace. card-loop.md is 6,492 of 6,500 bytes on main and other sessions change it: measure again at PREPARE. Text pins on card-loop.md: `tests/scenarios/build-red-narration.test.ts:71`, `tests/surface/coordinator-effort.test.ts:44-45`, `tests/scenarios/dod-receipt-required.test.ts:436-457`, `tests/surface/templates.test.ts:43-45,227,546-556`, `tests/scenarios/card-close-cleanup.test.ts:716,740,796`, `tests/surface/command-lines.test.ts:93`. Fixture cards use `src/<id>.ts` (`tests/scenarios/_harness.ts:119`). No try/catch is added. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`."
+hygiene: "Main at c56da31c. Line numbers below are of main at 126f485c. `src/loop/card-runner.ts:1589-1593` is `buildSkills`. `src/loop/run-driver.ts:78-86` builds the request; `tests/scenarios/run-driver.test.ts:280,408,437` cut the JSON from the first opening brace of the prompt to its last closing brace, so the sentence holds no brace. card-loop.md was 6,492 of 6,500 bytes and other sessions change it: measure again at PREPARE. Text pins on card-loop.md, all in the DoD: `tests/scenarios/build-red-narration.test.ts:71`, `tests/surface/coordinator-effort.test.ts:44-45`, `tests/scenarios/dod-receipt-required.test.ts:436-457`, `tests/surface/templates.test.ts:43-45,227,546-556`, `tests/scenarios/card-close-cleanup.test.ts:716,740,796`, `tests/surface/command-lines.test.ts:93`. Fixture cards use `src/<id>.ts` (`tests/scenarios/_harness.ts:119`). No try/catch is added. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
 doc_sync: none in this card; docs/OPERATIONS.md and docs/ARCHITECTURE.md through T1-WEB-DOCS
 ---
 
@@ -63,6 +63,6 @@ Every card directive that carries `skills` gains `web-guidance` and `web-devtool
 
 ## Acceptance
 ```powershell
-npm run typecheck && npm run check:tree && node --test tests/scenarios/web-card-skills.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/run-driver.test.ts tests/surface/templates.test.ts tests/scenarios/build-red-narration.test.ts tests/surface/coordinator-effort.test.ts tests/scenarios/dod-receipt-required.test.ts tests/surface/changelog-fragments.test.ts
+npm run typecheck && npm run check:tree && node --test tests/scenarios/web-card-skills.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/run-driver.test.ts tests/surface/templates.test.ts tests/scenarios/build-red-narration.test.ts tests/surface/coordinator-effort.test.ts tests/scenarios/dod-receipt-required.test.ts tests/scenarios/card-close-cleanup.test.ts tests/surface/command-lines.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0

@@ -1,6 +1,6 @@
 ---
 id: T1-WEB-GUIDANCE-CMD
-title: "aidlc web guidance search and retrieve: a closed input check before any process, the version line, the saved-file path line and the network skip of --card"
+title: "aidlc web guidance search and retrieve: a closed input check before any process, the version line, the saved-file path line, the network skip of --card, and every failure as one web line"
 status: todo
 branch: T1-WEB-GUIDANCE-CMD
 worktree: D:\wt\AIDLC\T1-WEB-GUIDANCE-CMD
@@ -26,9 +26,10 @@ acceptance:
   - 5. `--card <id>` on a card whose `forbid` holds `network` makes no runner call, prints the skip line and exits with code 0. [R13]
   - 6. `--card` with an id no card has is refused with class `refused`. [R13]
   - 7. A tool exit other than 0 whose output holds `No guide found for use case` has class `guide-not-found`; one whose output holds `[!CAUTION]` has class `feature-gate`; any other has class `tool-failed` (one test each). [R11]
-  - 8. Through `runCliInProcess`: `web guidance search a&b` exits 1 with `web: refused:` on standard error, and the `--card` case in a temporary repository prints the skip line. [R11] [R13]
-  - 9. With the registry unreachable: exit 1 and `web: registry-unreachable:` on an empty cache; `cached (freshness unverified)` on the first line of standard output with one complete install. [R11]
-  - 10. The attempt evidence holds the output of `npm run build && npm run bench -- --check`, inside the ceilings of `bench/baseline.json` (reviewer-verified). [R11]
+  - 8. An error that is not a `WebError`, thrown inside the action (an injected file-system failure), prints `web: internal: ...` on standard error with exit code 1, and no line that starts `aidlc:`. [R11]
+  - 9. Through `runCliInProcess`: `web guidance search a&b` exits 1 with `web: refused:` on standard error, and the `--card` case in a temporary repository prints the skip line. [R11] [R13]
+  - 10. With the registry unreachable: exit 1 and `web: registry-unreachable:` on an empty cache; `cached (freshness unverified)` on the first line of standard output with one complete install. [R11]
+  - 11. The attempt evidence holds the output of `npm run build && npm run bench -- --check`, inside the ceilings of `bench/baseline.json` (reviewer-verified). [R11]
 depends_on: [T1-WEB-VERSION]
 budget: 150
 tdd: true
@@ -41,19 +42,20 @@ non_goals:
   - "the `list`, `legacy-scan`, `install` and opt-in commands of the tool"
   - "caching search results"
   - "the DevTools commands"
-hygiene: "Main at 126f485c plus the three cards before it. `src/cli/main.ts:77-87` builds the context, `:1097` is the `review` group to model the `web` group on, `:31` imports `loadCardRegistry`; `Card.forbid` is `src/core/types.ts:187`; `runCliInProcess` is `tests/infra/cli-inprocess.ts:123`. `bench/baseline.json:81-92` holds the `cli.start` ceilings with 2 percent slack on dependency bytes, and CI runs `npm run bench -- --check`: the action loads the adapter with `await import`. Upstream `modern-web-guidance` 1.0.2, read as data: `modern-web.mjs:1073-1075` prints `Output (<n> KB, <m> lines) saved to <path> to prevent CLI stdout truncation.` and a second line that starts `Read <path> in full`; `:394` throws `No guide found for use case: <id>`; `:373-389` build a gate message that starts `> [!CAUTION]`; `:398` reads `.mwgrc` from the working directory. Every `id` of the package files matches `[a-z0-9-]+`. try/catch: the action catches only `WebError` (prints `failureLine`, exit code 1); any other error is rethrown. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`."
+hygiene: "Main at c56da31c. Plus the three cards before it. Line numbers below are of main at 126f485c. `src/cli/main.ts:77-87` builds the context, `:1097` is the `review` group to model the `web` group on, `:31` imports `loadCardRegistry`; the last catch of `main` prints `aidlc: <message>` for an error nobody caught, which spec R9 does not allow here (Codex finding 8); `Card.forbid` is `src/core/types.ts:187`; `runCliInProcess` is `tests/infra/cli-inprocess.ts:123`. `bench/baseline.json:81-92` holds the `cli.start` ceilings with 2 percent slack on dependency bytes, and CI runs `npm run bench -- --check`: the action loads the adapter with `await import`. Upstream `modern-web-guidance` 1.0.2, read as data: `modern-web.mjs:1073-1075` prints `Output (<n> KB, <m> lines) saved to <path> to prevent CLI stdout truncation.` and a second line that starts `Read <path> in full`; `:394` throws `No guide found for use case: <id>`; `:373-389` build a gate message that starts `> [!CAUTION]`; `:398` reads `.mwgrc` from the working directory. Every `id` of the package files matches `[a-z0-9-]+`. try/catch: the action catches every error, prints `failureLine` of it and sets exit code 1; none reaches the outer handler. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 
 # T1-WEB-GUIDANCE-CMD
 
 ## Deliverable
-The `web` command group of the CLI with `guidance search <query>` and `guidance retrieve <ids>`, each with `--card <id>`, on top of `selectVersion`, `ensureInstall` and `runBin`.
+The `web` command group of the CLI with `guidance search <query>` and `guidance retrieve <ids>`, each with `--card <id>`, on top of `selectVersion`, `ensureInstall` and `runBin`, and `webAction`, the wrapper every `aidlc web` action runs in.
 
 ## Design
 - Query: first character a letter or a digit, then letters, digits, spaces and the characters `. , : _ + ( ) / -`, at most 200 characters. Id list: ids of `[a-z0-9-]+` separated by commas, at most 500 characters. A value outside is `refused` before any process starts and before any record is read or written.
 - The tool runs with the worktree root as `cwd`, so its `.mwgrc` applies, bound 60000 ms.
-- Standard output: the version line, then the tool output unchanged, then `[web] saved retrieval: <path>` when the tool reported a saved file. A failure prints `failureLine` on standard error and sets exit code 1.
+- Standard output: the version line, then the tool output unchanged, then `[web] saved retrieval: <path>` when the tool reported a saved file.
+- `webAction(fn)`: runs the action and, for any error, prints `failureLine(error)` on standard error and sets exit code 1. T1-WEB-DEVTOOLS-CLI uses the same wrapper.
 - Skip line: `[web] skipped guidance <search|retrieve> for card <id>: its forbid names the network`, for a `forbid` entry that holds the word `network` in any case; exit code 0.
 - The action loads the adapter with `await import('../delivery/web.ts')`.
 

@@ -20,15 +20,17 @@ requirements:
 acceptance:
   - 1. `tests/infra/web-cache.test.ts`, new file, with a recording runner and an empty temporary cache root: `ensureInstall` runs `npm config get registry` and then npm once with the argv `install --prefix . --ignore-scripts <package>@<version>`; the `cwd` of that install is a staging directory under `<root>/<registry host>/<package>/`, no argv entry of either call holds the cache root, and afterwards the version directory holds the marker `aidlc-complete.json`. RED on main: the module `src/delivery/web.ts` does not exist. [R5] [R6]
   - 2. A registry URL of another host (`https://npm.example.test/`) puts the install under a directory named for that host. [R6]
-  - 3. With a holder record of a live pid whose `until` is in the future, a second `ensureInstall` ends with a `WebError` of class `timeout` at the injected lock bound and makes no install call. [R5]
-  - 4. With the same record and a pid the injected probe reports as ended, the holder is replaced and the install runs. [R5]
-  - 5. A version directory without the marker is not listed by `completeInstalls`, is not returned by `ensureInstall` as it is, and is replaced by the next install. [R6]
-  - 6. A version directory whose `node_modules/<package>/package.json` holds another version is treated as the directory of item 5. [R6]
-  - 7. A complete version directory is reused with no install call, and `completeInstalls` lists 1.10.0 before 1.9.0. [R6]
-  - 8. An npm install that exits 1 gives class `install-failed` and leaves no version directory and no staging directory. [R5]
-  - 9. A runner failure with code `ENOENT` on npm gives class `npm-missing`. [R5]
-  - 10. `WEB_FAILURE_CLASSES` holds exactly the ten class names of spec R9, in its order. [R5]
-  - 11. `npm run check:tree` passes: `docs/ARCHITECTURE.md` names `web.ts` in the paragraph of `src/delivery/`, and the layer and update-json checks hold. [R5] [dod arm 2]
+  - 3. With a holder record whose pid the injected probe reports as alive, a second `ensureInstall` ends with a `WebError` of class `timeout` at the injected lock bound and makes no install call, however long ago the holder was written. [R5]
+  - 4. With a holder record whose pid the probe reports as ended, the holder is replaced and the install runs. [R5]
+  - 5. A release with another nonce than the holder record holds leaves the record unchanged. [R5]
+  - 6. A version directory without the marker is not listed by `completeInstalls`, is not returned by `ensureInstall` as it is, and is replaced by the next install. [R6]
+  - 7. A version directory whose `node_modules/<package>/package.json` holds another version is treated as the directory of item 6. [R6]
+  - 8. A complete version directory is reused with no install call, and `completeInstalls` lists 1.10.0 before 1.9.0. [R6]
+  - 9. An npm install that exits 1 gives class `install-failed` and leaves no version directory and no staging directory. [R5]
+  - 10. A receipt of the production shape for a command that could not be started (`exitCode` null, `timedOut` false, `[spawn error] spawn npm ENOENT` in its stderr) gives class `npm-missing`, and so does a runner rejection with code `ENOENT` (one test each). [R5]
+  - 11. A receipt with `timedOut` true gives class `timeout`, and a rename that throws gives class `install-failed` with no version directory left (one test each). [R5]
+  - 12. `WEB_FAILURE_CLASSES` holds exactly the eleven class names of spec R9, in its order. [R5]
+  - 13. `npm run check:tree` passes: `docs/ARCHITECTURE.md` names `web.ts` in the paragraph of `src/delivery/`, and the layer and update-json checks hold. [R5] [dod arm 2]
 depends_on: []
 budget: 150
 tdd: true
@@ -42,21 +44,21 @@ non_goals:
   - "running a bin (T1-WEB-RUN-BIN)"
   - "pruning the cache or stale staging directories"
   - "a doctor probe and any CLI command"
-hygiene: "Main at 126f485c. `src/probes/exec.ts:418-426`: npm runs through cmd.exe on win32 and `quoteForShell` does not escape a percent sign, so every npm argument is a constant, a name of the bin table or a version that matched three dot-separated numbers, and the cache path goes only as cwd. `src/state/store.ts:183` (`updateJson`, a synchronous change, 2 s default wait) and `:273` (`processAlive`). `tests/infra/update-json.test.ts:221-233` refuses `wx`, `sleepSync` and `Atomics.wait` outside store.ts. `scriptedRunner` is synchronous (`exec.ts:395-408`); wrap it for the async runner. `docs/ARCHITECTURE.md:22` (the probes paragraph) is pinned at its end by `tests/infra/stray-processes.test.ts:662`, so the sentence goes in the `src/delivery/` paragraph at line 24, which no test pins. `tests/surface/test-temp.test.ts:84` refuses `mkdtemp` outside `tests/infra/helpers.ts`; use `tmpDir`. `tests/surface/layers.test.ts:12`: delivery may import probes, state, coordination and core. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`."
+hygiene: "Main at c56da31c. `src/probes/exec.ts:418-426`: npm runs through cmd.exe on win32 and `quoteForShell` does not escape a percent sign, so every npm argument is a constant, a name of the bin table or a version that matched three dot-separated numbers, and the cache path goes only as cwd. The production runner resolves a receipt for a command that could not be started and does not reject (`src/probes/exec.ts:198-212` for the synchronous form, `createRun` at `:290-392` for the async one): `exitCode` null, `timedOut` false and `[spawn error] <message>` at the end of its stderr; a run that passed its bound has `timedOut` true. `src/state/store.ts:183` (`updateJson`, a synchronous change, 2 s default wait) and `:273` (`processAlive`). `tests/infra/update-json.test.ts:221-233` refuses `wx`, `sleepSync` and `Atomics.wait` outside store.ts. `scriptedRunner` is synchronous (`exec.ts:395-408`); wrap it for the async runner. The probes paragraph of `docs/ARCHITECTURE.md` is pinned at its end by `tests/infra/stray-processes.test.ts:662`, so the sentence goes in the `src/delivery/` paragraph, which no test pins. `tests/surface/test-temp.test.ts:84` refuses `mkdtemp` outside `tests/infra/helpers.ts`; use `tmpDir`. `tests/surface/layers.test.ts:12`: delivery may import probes, state, coordination and core. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run."
 doc_sync: docs/ARCHITECTURE.md
 ---
 
 # T1-WEB-CACHE
 
 ## Deliverable
-The first file of the adapter: `src/delivery/web.ts` with `WebError`, `WEB_FAILURE_CLASSES` (the ten classes of spec R9), the injectable `WebDeps` (runner, clock, process probe, cache root, state root, environment), a holder-record lock `recordLock` built on `updateJson`, `ensureInstall` and `completeInstalls`.
+The first file of the adapter: `src/delivery/web.ts` with `WebError`, `WEB_FAILURE_CLASSES` (the eleven classes of spec R9), the injectable `WebDeps` (runner, clock, process probe, cache root, state root, environment), a holder-record lock `recordLock` built on `updateJson`, `ensureInstall` and `completeInstalls`.
 
 ## Design
 - Bin table: `modern-web-guidance` has the bin `modern-web-guidance`, `chrome-devtools-mcp` the bin `chrome-devtools`. No other package is installed.
 - Install: a new staging directory `<root>/<host>/<package>/.staging-<random>`; `npm install --prefix . --ignore-scripts <package>@<x.y.z>` with that directory as `cwd`; then check that `node_modules/<package>/package.json` holds the version and that its `bin[<bin name>]` file exists inside the package directory; write the marker `aidlc-complete.json`; publish with one `renameSync` to `<root>/<host>/<package>/<version>`. A complete target that already exists is reused and the staging directory removed; an incomplete target is removed before the rename.
-- Lock: the holder record `{pid, nonce, until}` at `<root>/<host>/<package>/install.json`, written through `updateJson`; a waiter polls with an async timer up to the injected bound (plan, Defaults: 330000 ms wait, 100 ms poll, 300000 ms install); a holder whose pid has ended or whose `until` has passed is replaced.
-- Classes: npm exit other than 0 is `install-failed`; a spawn failure with `ENOENT` is `npm-missing`; an npm that outlives its bound is `timeout`.
-- try/catch: an npm failure is rethrown as `WebError`. The removal of the staging directory in `finally` swallows only its own removal error, after the outcome is set. The lock release in `finally` swallows a release failure (the holder expires at `until`) and never replaces the result.
+- Lock (`recordLock`, used here for the install and later for a DevTools session): the holder record `{pid, pidStart, nonce}` at `<root>/<host>/<package>/install.json`, written through `updateJson`. A waiter polls with an async timer up to the injected bound (plan, Defaults: 330000 ms wait, 100 ms poll, 300000 ms install) and then ends with class `timeout`. A holder is replaced only when the probe reports its pid as ended or as another process; a holder whose process is alive is never replaced, whatever its age. Only the holder releases: the release removes the record when its nonce matches and does nothing otherwise.
+- Classes: an npm exit other than 0 is `install-failed`; npm that could not be started (a receipt of the spawn-failure shape, or a rejection with `ENOENT`) is `npm-missing`; `timedOut` is `timeout`; a failure of the file system in the cache (create, write, rename, remove) is `install-failed`.
+- try/catch: every failure leaves as a `WebError`. The removal of the staging directory in `finally` swallows only its own removal error, after the outcome is set. The lock release in `finally` swallows a release failure and never replaces the result.
 - ARCHITECTURE.md: one sentence in the `src/delivery/` paragraph that names `web.ts` and what it owns.
 
 ## Acceptance
