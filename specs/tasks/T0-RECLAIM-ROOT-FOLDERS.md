@@ -72,7 +72,7 @@ The worktree sweep now gives a row to each directory under the worktree root whe
 Issue 661. Closed cards left 16 directories under the worktree root of this repository. Main ignored them, because the sweep read only the `git worktree list` output.
 
 ### How / Behaviour
-`sweepWorktrees` lists the root and uses `lstat` to keep only real directories that git lists no worktree at. A directory of a merged card that is empty or holds only the `node_modules` link goes, with the row `removed`. Every other directory stays, with a `skipped` row and its reason.
+`sweepWorktrees` lists the root and uses `lstat` to keep only real directories that git lists no worktree at. A directory of a merged card that is empty or holds only the `node_modules` link goes, with the row `removed`. Every other directory stays, with a `skipped` row and its reason. A read of one entry that throws gives that entry a `failed` row, and the sweep goes on.
 
 ### System impact
 `aidlc worktree reclaim`, `card close --cleanup`, `card close --all` and `goal cancel` get the new rows. `--dry-run` gives the row `would remove` and removes nothing. `src/cli/main.ts` and `src/loop/card-runner.ts` do not change.
@@ -81,7 +81,7 @@ Issue 661. Closed cards left 16 directories under the worktree root of this repo
 The sweep removes the link itself and never follows it, so the link target stays intact. No removal is recursive and no removal is forced.
 
 ### Tests and review
-Twenty new tests in `tests/scenarios/worktree-reclaim.test.ts` cover removals, refusals, links, an absent root, a broken goal record and a removal error. Each added guard was loosened alone and a test failed. The file passes on Windows and on Linux (Ubuntu 24.04 in WSL).
+Thirty new tests in `tests/scenarios/worktree-reclaim.test.ts` cover removals, refusals, links, an absent root, a broken goal record and read errors. Ten of them cover R3 decision 1, a read of one entry that throws. Each added guard was loosened alone, and a test failed for each guard but one equivalent form. The file passes on Windows and on Linux (Ubuntu 24.04 in WSL).
 
 ### Risk
 Low to medium. The sweep now deletes directories that git does not list. It deletes only an empty directory, or one that holds only the `node_modules` link, of a card with status `merged`.
@@ -93,7 +93,7 @@ The loop owns `src/loop/worktree-reclaim.ts`. Card T0-RECLAIM-ROOT-FOLDERS recor
 `docs/OPERATIONS.md` gains one sentence in the worktree sweep paragraph. `changelog.d/T0-RECLAIM-ROOT-FOLDERS.md` records the change.
 
 ## Attempt evidence
-Commits: 3e41dd6861542ebd06154a4c6cb192b5138ce6a0 (RED tests alone), bb8f7025dc9ef9ff258adedf565e19c5f16babd7 (source, docs, changelog; the source and test files of the candidate) and the card-file commits after it, which change only this card file. Every diff below is taken at bb8f7025dc9ef9ff258adedf565e19c5f16babd7; the card file is in none of them, so each output stays true at the candidate.
+Attempt 1: 3e41dd6861542ebd06154a4c6cb192b5138ce6a0 (RED tests alone), bb8f7025 (source, docs, changelog), 282f3c9b and 7254a0d0 (card file only). R3 decision 1 blocked candidate 7254a0d0 on finding F1 (class discovery-error-aborts-sweep). Attempt 2: ac665674bb82cafbb3f6fa6d4d61f83d3d68db3b (the RED tests of R3 decision 1 alone, on the source of 7254a0d0), 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40 (the repair; the source, test, docs and changelog files of the candidate) and the card-file commits after it, which change only this card file. Every diff below is taken at 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40; the card file is in none of the diffs of a single file, so each output stays true at the candidate.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -103,12 +103,29 @@ Commits: 3e41dd6861542ebd06154a4c6cb192b5138ce6a0 (RED tests alone), bb8f7025dc9
 | 4 | Test `acceptance 4` (line 972); passes on the base (block E1) and on the candidate (block E9) | pass |
 | 5 | Test `acceptance 5` (line 984); RED on the base with the actual value `[]` (block E1); G12 of block E4 shows the rule | pass (block E9) |
 | 6 | Test `acceptance 6` (line 998); RED on the base at the length assertion, `0 !== 2` (block E1); G13 of block E4 shows the rule | pass (block E9) |
-| 7 | Block E2: two hunks and no removed line. `@@ -4,0 +5,2 @@` adds the two import lines `import fs from 'node:fs';` and `import { syncBuiltinESMExports } from 'node:module';`; `@@ -898,0 +901,121 @@` adds the new tests after the last line of the file. No existing line changed, a whitespace change included, because the diff has no `-` line | reviewer-verified; pass |
+| 7 | Block E2: two hunks and no removed line. `@@ -4,0 +5,2 @@` adds the two import lines `import fs from 'node:fs';` and `import { syncBuiltinESMExports } from 'node:module';`; `@@ -898,0 +901,187 @@` adds the new tests after the last line of the file, the ten tests of R3 decision 1 included. No existing line changed, a whitespace change included, because the diff has no `-` line | reviewer-verified; pass |
 | 8 | Block E3 lists only the test file under `tests/`; block E9 holds the DoD counts, in which the 56 tests of the base pass, among them the nine of acceptance 3 and acceptance 10 of T0-WORKTREE-RECLAIM-2, and `card-close-cleanup` and `cli-inprocess` pass | pass |
-| 9 | Block E4 (guard sweep, each change alone, then restored); block E5 (no `rmSync`, `recursive` or `--force` in the source diff) | pass; reviewer-verified |
-| 10 | Block E6: one hunk, `@@ -867 +867 @@`, that replaces the one line of the paragraph. The added sentence starts `The sweep (card T0-RECLAIM-ROOT-FOLDERS)` and stands directly before the sentence that ends `reports the rows and changes nothing.`. It states (a) the row for each directory directly under the root, itself no link, at which git lists no worktree, also when no worktree is linked; (b) the removal of the directory of a `merged` card that is empty or holds only a `node_modules` symbolic link or junction, the link itself and never its target, row `removed`, or `would remove` and nothing removed under `--dry-run`; (c) the three reasons of R3 and that the directory stays as it is; (d) no row for a link or a file under the root. `changelog.d/T0-RECLAIM-ROOT-FOLDERS.md` is one line in the README form and states R1, R2 and the three reasons of R3. The pins of `T0-WORKTREE-RECLAIM-2 acceptance 12` (line 764) pass (block E9) | reviewer-verified; pass |
+| 9 | Block E4 (guard sweep at 2f5667ef, each change alone, then restored); block E5 (no `rmSync`, `recursive` or `--force` in the source diff) | pass; reviewer-verified |
+| 10 | Block E6: one hunk, `@@ -867 +867 @@`, that replaces the one line of the paragraph; attempt 2 did not change it. The added sentence starts `The sweep (card T0-RECLAIM-ROOT-FOLDERS)` and stands directly before the sentence that ends `reports the rows and changes nothing.`. It states (a) the row for each directory directly under the root, itself no link, at which git lists no worktree, also when no worktree is linked; (b) the removal of the directory of a `merged` card that is empty or holds only a `node_modules` symbolic link or junction, the link itself and never its target, row `removed`, or `would remove` and nothing removed under `--dry-run`; (c) the three reasons of R3 and that the directory stays as it is; (d) no row for a link or a file under the root. `changelog.d/T0-RECLAIM-ROOT-FOLDERS.md` is one line in the README form and states R1, R2 and the three reasons of R3. The pins of `T0-WORKTREE-RECLAIM-2 acceptance 12` (line 764) pass (block E9) | reviewer-verified; pass |
 | 11 | `npm run typecheck` and `npm run check:tree`: block E9 | pass |
-| hygiene | Linux run: block E7. Full check: block E8. The two `-U0` diffs (blocks E2 and E6) were read before the first R3. Non-goal input forms: rows 2(g) and 2(h), and the test of main `T0-WORKTREE-RECLAIM-2 acceptance 8: a sweep that throws leaves the whole stdout and the exit code of goal cancel`, which passes (blocks E8 and E9). Every new test builds its root under `fx.tmp` | pass |
+| R3 decision 1 | Ten tests `R3 decision 1: <read>, without/with dryRun` (generated at line 1062, assertion at line 1080); six RED on 7254a0d0, where the sweep throws and returns no row: block E1b. The class table below lists each read | pass (block E9) |
+| hygiene | Linux run at 2f5667ef: block E7. Full check at 2f5667ef: block E8. The two `-U0` diffs (blocks E2 and E6) were read before this R3. Non-goal input forms: rows 2(g) and 2(h), and the test of main `T0-WORKTREE-RECLAIM-2 acceptance 8: a sweep that throws leaves the whole stdout and the exit code of goal cancel`, which passes (blocks E8 and E9). Every new test builds its root under `fx.tmp`; the throws are injected by replacing the `node:fs` function for one path, no ACL is changed | pass |
+
+### R3 decision 1: the reads before and in the handling of one entry
+At 7254a0d0 the discovery read each entry with `lstat` in a filter before any row loop, so one throw ended the sweep with no row. The repair moves that read, and the check against the paths git lists, into the per-entry `try` of the directory rows (`src/loop/worktree-reclaim.ts:174-176`), which already held the other reads; no new handler was added. Each read, in the order the sweep makes it:
+
+| Read | On a throw at 2f5667ef | Test |
+|---|---|---|
+| The listing of the root, `readdirSync(root)` (line 145) | The sweep throws before any row, as any read for all rows does (the worktree list, the goal records with a linked worktree). The root is not an entry of R1; R5 covers an absent root only, and no requirement covers a root that exists and cannot be listed. Reported to the lead, not decided here | none: no requirement |
+| The check against the paths git lists (line 175) | It reads nothing at the path first: a listed path whose text equals the entry is left out by text, then `sameDirectory` compares real paths and returns false on its own error. A listed worktree whose `lstat` and real path throw gets no directory row, and its worktree row is the one the base gives | `the lstat and the real path of the linked worktree throw EACCES`, both modes; RED on 7254a0d0 |
+| The `lstat` of each entry, which tells a directory from a link or a file (line 176) | That entry's `failed` row, reason the error's message; the sibling and the linked worktree keep their rows | `the lstat of the directory throws EACCES`, both modes; RED on 7254a0d0 |
+| The registry lookup for the name, `cards.get` | A `Map` lookup, which cannot throw for one entry. The registry is loaded once for all rows before them, as on the base for worktrees, and a card file that does not parse is no card, so the row is `no card file for <name>` | none: no input makes it throw for one entry |
+| The listing of each directory, `readdirSync(dir)` in `removeLeftover` | That entry's `failed` row (inside the `try` already at 7254a0d0) | `the listing of the directory throws EACCES`, both modes; passes on 7254a0d0 |
+| The read that tells the `node_modules` link from a directory, `lstat` of `<dir>/node_modules` | That entry's `failed` row (inside the `try` already) | `the lstat of its node_modules entry throws EACCES`, both modes; passes on 7254a0d0 |
+| `unlink` and `rmdir` | That entry's `failed` row | `acceptance 6` |
+| A thrown value that is no `Error` | That entry's `failed` row with the value as text; at 7254a0d0 `oneLine(undefined)` threw a `TypeError` out of the catch and the sweep returned no row. An `Error` keeps the reason it had, its message through `oneLine`, as for a failed worktree row | `the listing of the directory throws a value that is no Error`, both modes; RED on 7254a0d0 |
+
+What the repair could newly break, read again: the rows keep their order (the worktree rows first, then one row per entry in the order of the root listing; each R3 decision 1 test asserts the first row is the worktree's); the reason of a `failed` row is the error's message through `oneLine`, unchanged for an `Error`; a non-Error value is now its text. The early return now counts the entries of the root, not the directories: with no linked worktree and only links or files under the root the registry is loaded and the result is `[]`, as G15 shows.
 
 ### E1. RED run on the base source (items 1 to 6)
 The test file of 3e41dd68 ran on the source of the base (origin/main at 0edba1c0) just before that commit; exit code 1. The TAP output is 1082 lines; the grep prints every result line of this card's tests, the actual-value line of each failed assertion and the count lines. Every RED test failed at its row assertion: 17 with the actual value `[]` (no row) and acceptance 6 with `0 !== 2` (no row). Acceptance 3 and 4 pass.
@@ -168,24 +185,60 @@ not ok 76 - T0-RECLAIM-ROOT-FOLDERS acceptance 6: an error while one directory i
 # skipped 1
 ```
 
-### E2. Existing lines of the test file (item 7)
-Command, run at bb8f7025dc9ef9ff258adedf565e19c5f16babd7:
+### E1b. RED run of R3 decision 1 on the source of 7254a0d0
+The test file of ac665674 ran on the source of 7254a0d0 just before that commit; exit code 1. The TAP output is 618 lines; the grep prints the result line of each R3 decision 1 test, the error line of each failure and the count lines. The four RED reads throw out of the sweep, so the test fails on the thrown error and no row is returned: `EACCES` from the `lstat` of the directory or of the listed worktree, and `Cannot read properties of undefined (reading 'trim')` for the value that is no Error. The listing of the directory and the `lstat` of its `node_modules` pass, because those reads were inside the `try` already.
+
+Command, run at the source of 7254a0d0 with the test file of ac665674bb82cafbb3f6fa6d4d61f83d3d68db3b:
 
 ```
-git diff origin/main...bb8f7025 -U0 -- tests/scenarios/worktree-reclaim.test.ts
+node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts > red2.log 2>&1
+grep -E "^# (tests|pass|fail|cancelled|skipped) |^(not )?ok [0-9]+ - T0-RECLAIM-ROOT-FOLDERS R3|^  error: " red2.log
+```
+
+Output:
+
+```
+not ok 77 - T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of the directory throws EACCES, without dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+  error: "EACCES: permission denied, lstat 'C:\\Users\\Admin\\AppData\\Local\\Temp\\aidlc-scn-KnNPEW\\wt\\T0-DENIED'"
+not ok 78 - T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of the directory throws EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+  error: "EACCES: permission denied, lstat 'C:\\Users\\Admin\\AppData\\Local\\Temp\\aidlc-scn-48mcRa\\wt\\T0-DENIED'"
+ok 79 - T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws EACCES, without dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+ok 80 - T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+ok 81 - T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of its node_modules entry throws EACCES, without dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+ok 82 - T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of its node_modules entry throws EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+not ok 83 - T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws a value that is no Error, without dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+  error: "Cannot read properties of undefined (reading 'trim')"
+not ok 84 - T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws a value that is no Error, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+  error: "Cannot read properties of undefined (reading 'trim')"
+not ok 85 - T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, without dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+  error: "EACCES: permission denied, lstat 'C:\\Users\\Admin\\AppData\\Local\\Temp\\aidlc-scn-moKve6\\wt\\T0-FINISHED'"
+not ok 86 - T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+  error: "EACCES: permission denied, lstat 'C:\\Users\\Admin\\AppData\\Local\\Temp\\aidlc-scn-PVfs6W\\wt\\T0-FINISHED'"
+# tests 86
+# pass 79
+# fail 6
+# cancelled 0
+# skipped 1
+```
+
+### E2. Existing lines of the test file (item 7)
+Command, run at 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40:
+
+```
+git diff origin/main...2f5667ef -U0 -- tests/scenarios/worktree-reclaim.test.ts
 ```
 
 Output:
 
 ```
 diff --git a/tests/scenarios/worktree-reclaim.test.ts b/tests/scenarios/worktree-reclaim.test.ts
-index 44c6b508..2a6b75df 100644
+index 44c6b508..cb3fde48 100644
 --- a/tests/scenarios/worktree-reclaim.test.ts
 +++ b/tests/scenarios/worktree-reclaim.test.ts
 @@ -4,0 +5,2 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 +import fs from 'node:fs';
 +import { syncBuiltinESMExports } from 'node:module';
-@@ -898,0 +901,121 @@ test('T0-RECLAIM-LEFTOVER-DIR acceptance 3: a removal that exits 255 is a failed
+@@ -898,0 +901,187 @@ test('T0-RECLAIM-LEFTOVER-DIR acceptance 3: a removal that exits 255 is a failed
 +
 +// T0-RECLAIM-ROOT-FOLDERS (issue 661): the sweep also gives a row to each directory directly under the worktree root at which
 +// git lists no worktree, and removes the one of a merged card when it is empty or holds only the `node_modules` link.
@@ -307,28 +360,94 @@ index 44c6b508..2a6b75df 100644
 +    fx.cleanup();
 +  }
 +});
++
++// T0-RECLAIM-ROOT-FOLDERS R3 decision 1: a read of one entry under the root that throws is that entry's row, and the sweep goes on.
++
++const DENIED = 'T0-DENIED';
++
++/** Runs `body` while each of `sites` throws `thrown` for the path `at` and passes every other call to the real function. */
++function throwingAt(at: string, thrown: unknown, sites: Array<[Record<string, unknown>, string]>, body: () => void): void {
++  const real = sites.map(([owner, key]) => owner[key] as (...a: unknown[]) => unknown);
++  try {
++    sites.forEach(([owner, key], i) => {
++      owner[key] = (p: unknown, ...rest: unknown[]) => {
++        if (String(p) === at) throw thrown;
++        return real[i]!(p, ...rest);
++      };
++    });
++    syncBuiltinESMExports();
++    body();
++  } finally {
++    sites.forEach(([owner, key], i) => (owner[key] = real[i]));
++    syncBuiltinESMExports();
++  }
++}
++
++const fsSite = (key: string): [Record<string, unknown>, string] => [fs as unknown as Record<string, unknown>, key];
++const eacces = (call: string, at: string) => Object.assign(new Error(`EACCES: permission denied, ${call} '${at}'`), { code: 'EACCES' });
++
++/** The read that throws: the path it throws at, the sites, the value thrown, and the reason of the denied directory's failed row (none: the read is of the worktree, and the directory goes). */
++const deniedReads: Array<[string, (child: string, wt: string) => { at: string; sites: Array<[Record<string, unknown>, string]>; thrown: unknown; reason?: string }]> = [
++  ['the lstat of the directory throws EACCES', (child) => ({ at: child, sites: [fsSite('lstatSync')], thrown: eacces('lstat', child), reason: `EACCES: permission denied, lstat '${child}'` })],
++  ['the listing of the directory throws EACCES', (child) => ({ at: child, sites: [fsSite('readdirSync')], thrown: eacces('scandir', child), reason: `EACCES: permission denied, scandir '${child}'` })],
++  ['the lstat of its node_modules entry throws EACCES', (child) => {
++    const at = path.join(child, 'node_modules');
++    return { at, sites: [fsSite('lstatSync')], thrown: eacces('lstat', at), reason: `EACCES: permission denied, lstat '${at}'` };
++  }],
++  ['the listing of the directory throws a value that is no Error', (child) => ({ at: child, sites: [fsSite('readdirSync')], thrown: 'EACCES as a string', reason: 'EACCES as a string' })],
++  ['the lstat and the real path of the linked worktree throw EACCES', (_child, wt) => ({ at: wt, sites: [fsSite('lstatSync'), [fs.realpathSync as unknown as Record<string, unknown>, 'native']], thrown: eacces('lstat', wt) })],
++];
++
++for (const [name, arrange] of deniedReads) {
++  for (const dryRun of [false, true]) {
++    test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 1: ${name}, ${dryRun ? 'with' : 'without'} dryRun: the sibling and the linked worktree keep their rows [R7] [R4]`, () => {
++      const fx = makeFixture();
++      try {
++        const goalId = ended(fx, CARD, 'cancelled');
++        for (const id of [DENIED, NEXT]) writeCard(fx, { id, title: 'closed', status: 'merged' });
++        repository(fx);
++        const wt = linked(fx);
++        const [child, sibling] = [path.join(rootOf(fx), DENIED), path.join(rootOf(fx), NEXT)];
++        mkdirSync(child);
++        link(linkTarget(fx), path.join(child, 'node_modules'));
++        mkdirSync(sibling);
++        const { at, sites, thrown, reason } = arrange(child, wt);
++        let rows: ReclaimRow[] = [];
++        throwingAt(at, thrown, sites, () => (rows = sweepWorktrees(deps(fx), { dryRun })));
++        const worktreeRow: ReclaimRow = reason === undefined ? { cardId: CARD, path: wt, action: 'skipped', reason: `not a card worktree at ${rootOf(fx)}` } : { cardId: CARD, path: wt, action: dryRun ? 'would remove' : 'removed', reason: `goal ${goalId} was cancelled` };
++        const goes = { action: dryRun ? 'would remove' as const : 'removed' as const, reason: MERGED };
++        const expected: ReclaimRow[] = [worktreeRow, { cardId: DENIED, path: child, ...(reason === undefined ? goes : { action: 'failed' as const, reason }) }, { cardId: NEXT, path: sibling, ...goes }];
++        const byPath = (list: ReclaimRow[]) => [...list].sort((a, b) => a.path.localeCompare(b.path));
++        assert.deepEqual(byPath(rows), byPath(expected));
++        assert.equal(rows[0]?.cardId, CARD, 'the worktree rows come first, as on the base');
++      } finally {
++        fx.cleanup();
++      }
++    });
++  }
++}
 ```
 
 ### E3. Files changed (item 8)
-Command, run at bb8f7025dc9ef9ff258adedf565e19c5f16babd7:
+Command, run at 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40:
 
 ```
-git diff origin/main...bb8f7025 --stat -- tests/
+git diff origin/main...2f5667ef --stat -- tests/
 ```
 
 Output:
 
 ```
- tests/scenarios/worktree-reclaim.test.ts | 123 +++++++++++++++++++++++++++++++
- 1 file changed, 123 insertions(+)
+ tests/scenarios/worktree-reclaim.test.ts | 189 +++++++++++++++++++++++++++++++
+ 1 file changed, 189 insertions(+)
 ```
 
-All files, for the line counts (the card file is not in this commit):
+All files, for the line counts (this card file is in it with its attempt-1 content):
 
-Command, run at bb8f7025dc9ef9ff258adedf565e19c5f16babd7:
+Command, run at 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40:
 
 ```
-git diff origin/main...bb8f7025 --stat
+git diff origin/main...2f5667ef --stat
 ```
 
 Output:
@@ -336,129 +455,154 @@ Output:
 ```
  changelog.d/T0-RECLAIM-ROOT-FOLDERS.md   |   1 +
  docs/OPERATIONS.md                       |   2 +-
- src/loop/worktree-reclaim.ts             |  39 +++++++---
- tests/scenarios/worktree-reclaim.test.ts | 123 +++++++++++++++++++++++++++++++
- 4 files changed, 154 insertions(+), 11 deletions(-)
+ specs/tasks/T0-RECLAIM-ROOT-FOLDERS.md   | 488 +++++++++++++++++++++++++++++++
+ src/loop/worktree-reclaim.ts             |  42 ++-
+ tests/scenarios/worktree-reclaim.test.ts | 189 ++++++++++++
+ 5 files changed, 711 insertions(+), 11 deletions(-)
 ```
 
-### E4. Guard sweep (item 9)
-The script loosens each guard alone in `src/loop/worktree-reclaim.ts`, runs `node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts`, prints the failing test names cut to 110 characters, and restores the file from a copy; `git status --short` at the end shows only this card file, which was being edited then, so the source is restored. In the first run the G4 text occurred twice in the file and the script applied no change (`MUTATION NOT APPLIED`); the second run applies G4 to the new code only. Item 9 maps: G1 and G2 fail item 3; G3 fails the nine tests of acceptance 3 of T0-WORKTREE-RECLAIM-2; G4 fails 2(f); G5 fails 2(g) and 2(h); G6 fails 2(c), 2(d) and 2(e); G7 to G10 fail the dryRun tests of 1(a) and 1(b); G11 fails item 4; G12 fails item 5; G13 fails item 6. G14 narrows the early return to the base form and fails the new tests. G15, the early return dropped, is `equivalent:` with no directory and no linked worktree both `rows` and `leftovers` are empty, so the sweep returns `[]` either way; the only difference is that the card registry is loaded and the default lease and operation stores are built, and none of these writes a file or changes a row.
+### E4. Guard sweep (item 9 and R3 decision 1)
+The script loosens each guard alone in `src/loop/worktree-reclaim.ts`, runs `node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts`, prints the failing test names cut to 120 characters, and restores the file from a copy; `git status --short` at the end shows only this card file, which was being edited then, so the source is restored. Item 9 maps: G1 and G2 fail item 3; G3 fails the nine tests of acceptance 3 of T0-WORKTREE-RECLAIM-2 and six R3 decision 1 tests; G4 fails 2(f); G5 fails 2(g) and 2(h); G6 fails 2(c), 2(d) and 2(e); G7 to G10 fail the dryRun tests of 1(a) and 1(b); G11 fails item 4; G12 fails item 5; G13 fails item 6 and the eight R3 decision 1 tests of a read of the directory. G14 narrows the early return to linked worktrees and fails the new tests. G15, the early return dropped, is `equivalent:` with no entry under the root and no linked worktree both `rows` and `leftovers` are empty, so the sweep returns `[]` either way; the only difference is that the card registry is loaded and the default lease and operation stores are built, and none of these writes a file or changes a row. The guards of the repair: G16 (`lstat` before the listed check) and G17 (the text comparison dropped) fail the listed-worktree tests of R3 decision 1; G18 (a thrown value read as an `Error`) fails the non-Error tests; G19 (the `lstat` of each entry back before the rows, as on 7254a0d0) fails the `lstat` tests.
 
-Command, run at bb8f7025dc9ef9ff258adedf565e19c5f16babd7:
+Command, run at 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40:
 
 ```
-bash guard-sweep.sh > guard-sweep.out 2>&1; cat guard-sweep.out
+bash guard-sweep3.sh > guard-sweep3.out 2>&1; cat guard-sweep3.out
 ```
 
 Output:
 
 ```
-at bb8f7025dc9ef9ff258adedf565e19c5f16babd7
+at 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40
 G1 a link or a file under the root taken as a directory (lstat test dropped)
-  exit=1 # pass 74 # fail 1 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 3: a link and a file under the root, each named as a merged card, get no ro
+  exit=1 # pass 84 # fail 1 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 3: a link and a file under the root, each named as a merged card, get no row and stay
 G2 a link under the root followed (lstat of the real path)
-  exit=1 # pass 74 # fail 1 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 3: a link and a file under the root, each named as a merged card, get no ro
+  exit=1 # pass 84 # fail 1 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 3: a link and a file under the root, each named as a merged card, get no row and stay
 G3 a path git lists not left out
-  exit=1 # pass 66 # fail 9 
+  exit=1 # pass 70 # fail 15 
     FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: a goal that is not terminal is skipped and stays [R1] [R2]
     FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: an older goal that is not terminal is skipped and stays [R1] [R2]
-    FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: a live goal that projects the card and holds no run of it yet is skipped a
-    FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: a live goal that holds a run of a card it no longer projects is skipped an
+    FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: a live goal that projects the card and holds no run of it yet is skipped and stays [
+    FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: a live goal that holds a run of a card it no longer projects is skipped and stays [R
     FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: a card stopped for a ruling is skipped and stays [R1] [R2]
-    FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: a newer goal that stopped for a ruling before its run, after an older canc
+    FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: a newer goal that stopped for a ruling before its run, after an older cancel is skip
     FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: no card file is skipped and stays [R1] [R2]
     FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: no run is skipped and stays [R1] [R2]
     FAIL: T0-WORKTREE-RECLAIM-2 acceptance 3: a detached worktree is not a card worktree, and stays [R1] [R2]
-G4 a directory with no card taken as merged: MUTATION NOT APPLIED
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of the directory throws EACCES, with dryRun: the sibling and the linked
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws EACCES, with dryRun: the sibling and the link
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of its node_modules entry throws EACCES, with dryRun: the sibling and t
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws a value that is no Error, with dryRun: the si
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, without dryRun: 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, with dryRun: the
+G4 a directory with no card taken as merged
+  exit=1 # pass 83 # fail 2 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(f) an empty directory whose name is the id of no card, without dryRun: a skipped ro
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(f) an empty directory whose name is the id of no card, with dryRun: a skipped row, 
 G5 the status test dropped
-  exit=1 # pass 71 # fail 4 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(g) an empty directory of a card with status todo, without dryRun: a skipp
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(g) an empty directory of a card with status todo, with dryRun: a skipped 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(h) an empty directory of a card with status todo and a superseded_by line
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(h) an empty directory of a card with status todo and a superseded_by line
+  exit=1 # pass 81 # fail 4 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(g) an empty directory of a card with status todo, without dryRun: a skipped row, an
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(g) an empty directory of a card with status todo, with dryRun: a skipped row, and i
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(h) an empty directory of a card with status todo and a superseded_by line, without 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(h) an empty directory of a card with status todo and a superseded_by line, with dry
 G6 the content test dropped
-  exit=1 # pass 69 # fail 6 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(c) a directory of a merged card with the node_modules link beside a file,
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(c) a directory of a merged card with the node_modules link beside a file,
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(d) a directory of a merged card whose node_modules is a real directory ho
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(d) a directory of a merged card whose node_modules is a real directory ho
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(e) a directory of a merged card whose one entry is a link named dist, wit
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(e) a directory of a merged card whose one entry is a link named dist, wit
+  exit=1 # pass 79 # fail 6 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(c) a directory of a merged card with the node_modules link beside a file, without d
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(c) a directory of a merged card with the node_modules link beside a file, with dryR
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(d) a directory of a merged card whose node_modules is a real directory holding a fi
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(d) a directory of a merged card whose node_modules is a real directory holding a fi
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(e) a directory of a merged card whose one entry is a link named dist, without dryRu
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(e) a directory of a merged card whose one entry is a link named dist, with dryRun: 
 G7 dryRun ignored by the removal (argument dropped)
-  exit=1 # pass 73 # fail 2 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(a) an empty directory of a merged card, with dryRun: a would remove row, 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link,
+  exit=1 # pass 83 # fail 2 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(a) an empty directory of a merged card, with dryRun: a would remove row, and it sta
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link, with dryR
 G8 removeLeftover: dryRun ignored by the unlink
-  exit=1 # pass 74 # fail 1 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link,
+  exit=1 # pass 84 # fail 1 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link, with dryR
 G9 removeLeftover: dryRun ignored by the rmdir
-  exit=1 # pass 73 # fail 2 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(a) an empty directory of a merged card, with dryRun: a would remove row, 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link,
+  exit=1 # pass 82 # fail 3 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(a) an empty directory of a merged card, with dryRun: a would remove row, and it sta
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link, with dryR
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, with dryRun: the
 G10 the would remove action dropped
-  exit=1 # pass 73 # fail 2 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(a) an empty directory of a merged card, with dryRun: a would remove row, 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link,
+  exit=1 # pass 78 # fail 7 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(a) an empty directory of a merged card, with dryRun: a would remove row, and it sta
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link, with dryR
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of the directory throws EACCES, with dryRun: the sibling and the linked
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws EACCES, with dryRun: the sibling and the link
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of its node_modules entry throws EACCES, with dryRun: the sibling and t
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws a value that is no Error, with dryRun: the si
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, with dryRun: the
 G11 an absent root listed
-  exit=1 # pass 74 # fail 1 
+  exit=1 # pass 84 # fail 1 
     FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 4: a worktree root that does not exist gives no row and is not created [R5]
 G12 the goal records read with no linked worktree
-  exit=1 # pass 74 # fail 1 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 5: with no linked worktree a goal record that cannot be read changes no dir
+  exit=1 # pass 84 # fail 1 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 5: with no linked worktree a goal record that cannot be read changes no directory row
 G13 the catch of one directory made to throw again
-  exit=1 # pass 74 # fail 1 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 6: an error while one directory is removed is its failed row, and the other
+  exit=1 # pass 76 # fail 9 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 6: an error while one directory is removed is its failed row, and the other directory
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of the directory throws EACCES, without dryRun: the sibling and the lin
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of the directory throws EACCES, with dryRun: the sibling and the linked
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws EACCES, without dryRun: the sibling and the l
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws EACCES, with dryRun: the sibling and the link
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of its node_modules entry throws EACCES, without dryRun: the sibling an
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of its node_modules entry throws EACCES, with dryRun: the sibling and t
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws a value that is no Error, without dryRun: the
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws a value that is no Error, with dryRun: the si
 G14 the early return narrowed back to linked worktrees only
-  exit=1 # pass 57 # fail 18 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(a) an empty directory of a merged card, without dryRun: a removed row, an
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(a) an empty directory of a merged card, with dryRun: a would remove row, 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link,
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link,
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(c) a directory of a merged card with the node_modules link beside a file,
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(c) a directory of a merged card with the node_modules link beside a file,
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(d) a directory of a merged card whose node_modules is a real directory ho
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(d) a directory of a merged card whose node_modules is a real directory ho
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(e) a directory of a merged card whose one entry is a link named dist, wit
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(e) a directory of a merged card whose one entry is a link named dist, wit
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(f) an empty directory whose name is the id of no card, without dryRun: a 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(f) an empty directory whose name is the id of no card, with dryRun: a ski
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(g) an empty directory of a card with status todo, without dryRun: a skipp
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(g) an empty directory of a card with status todo, with dryRun: a skipped 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(h) an empty directory of a card with status todo and a superseded_by line
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(h) an empty directory of a card with status todo and a superseded_by line
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 5: with no linked worktree a goal record that cannot be read changes no dir
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 6: an error while one directory is removed is its failed row, and the other
+  exit=1 # pass 67 # fail 18 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(a) an empty directory of a merged card, without dryRun: a removed row, and the link
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(a) an empty directory of a merged card, with dryRun: a would remove row, and it sta
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link, without d
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 1(b) a directory of a merged card whose one entry is the node_modules link, with dryR
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(c) a directory of a merged card with the node_modules link beside a file, without d
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(c) a directory of a merged card with the node_modules link beside a file, with dryR
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(d) a directory of a merged card whose node_modules is a real directory holding a fi
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(d) a directory of a merged card whose node_modules is a real directory holding a fi
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(e) a directory of a merged card whose one entry is a link named dist, without dryRu
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(e) a directory of a merged card whose one entry is a link named dist, with dryRun: 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(f) an empty directory whose name is the id of no card, without dryRun: a skipped ro
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(f) an empty directory whose name is the id of no card, with dryRun: a skipped row, 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(g) an empty directory of a card with status todo, without dryRun: a skipped row, an
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(g) an empty directory of a card with status todo, with dryRun: a skipped row, and i
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(h) an empty directory of a card with status todo and a superseded_by line, without 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(h) an empty directory of a card with status todo and a superseded_by line, with dry
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 5: with no linked worktree a goal record that cannot be read changes no directory row
+    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 6: an error while one directory is removed is its failed row, and the other directory
 G15 the early return dropped
-  exit=0 # pass 75 # fail 0 
- M specs/tasks/T0-RECLAIM-ROOT-FOLDERS.md
-```
-
-Command, run at bb8f7025dc9ef9ff258adedf565e19c5f16babd7:
-
-```
-bash guard-sweep-g4.sh > guard-sweep-g4.out 2>&1; cat guard-sweep-g4.out
-```
-
-Output:
-
-```
-at bb8f7025dc9ef9ff258adedf565e19c5f16babd7
-G4 a directory with no card taken as merged
-  exit=1 # pass 73 # fail 2 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(f) an empty directory whose name is the id of no card, without dryRun: a 
-    FAIL: T0-RECLAIM-ROOT-FOLDERS acceptance 2(f) an empty directory whose name is the id of no card, with dryRun: a ski
+  exit=0 # pass 85 # fail 0 
+G16 (repair) the lstat read before the listed check
+  exit=1 # pass 83 # fail 2 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, without dryRun: 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, with dryRun: the
+G17 (repair) the text comparison of a listed path dropped
+  exit=1 # pass 83 # fail 2 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, without dryRun: 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, with dryRun: the
+G18 (repair) a thrown value that is no Error read as an Error
+  exit=1 # pass 83 # fail 2 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws a value that is no Error, without dryRun: the
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the listing of the directory throws a value that is no Error, with dryRun: the si
+G19 (repair) the lstat of each entry moved back before the rows, as on 7254a0d0
+  exit=1 # pass 81 # fail 4 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of the directory throws EACCES, without dryRun: the sibling and the lin
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat of the directory throws EACCES, with dryRun: the sibling and the linked
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, without dryRun: 
+    FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, with dryRun: the
  M specs/tasks/T0-RECLAIM-ROOT-FOLDERS.md
 ```
 
 ### E5. No recursive or forced removal (item 9)
 The grep exited 1: no line of the source diff matches.
 
-Command, run at bb8f7025dc9ef9ff258adedf565e19c5f16babd7:
+Command, run at 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40:
 
 ```
-git diff origin/main...bb8f7025 -- src | grep -n -E 'rmSync|recursive|--force'; echo "grep exit=$?"
+git diff origin/main...2f5667ef -- src | grep -n -E 'rmSync|recursive|--force'; echo "grep exit=$?"
 ```
 
 Output:
@@ -468,10 +612,10 @@ grep exit=1
 ```
 
 ### E6. The docs paragraph (item 10)
-Command, run at bb8f7025dc9ef9ff258adedf565e19c5f16babd7:
+Command, run at 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40:
 
 ```
-git diff origin/main...bb8f7025 -U0 -- docs/OPERATIONS.md
+git diff origin/main...2f5667ef -U0 -- docs/OPERATIONS.md
 ```
 
 Output:
@@ -487,9 +631,9 @@ index b61ebbdd..15420a28 100644
 ```
 
 ### E7. Linux run (card hygiene)
-Ubuntu 24.04.2 LTS in WSL, Node 24.3.0, git 2.43.0, fixtures in the Linux `/tmp`. These are not the versions CI runs: CI uses its own Linux image, Node version and git version. The script runs `~/.nvm/versions/node/v24.3.0/bin/node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts` in `/mnt/d/wt/AIDLC/T0-RECLAIM-ROOT-FOLDERS` and prints the versions, the exit code, the count lines and the number of this card's tests that pass: 76 tests, 76 pass, 0 fail, 0 skipped. The commit comes from `git rev-parse HEAD` on the Windows side in the same shell call, because `git rev-parse` fails inside WSL on this worktree. The working tree then differed from bb8f7025 only in this card file.
+Ubuntu 24.04.2 LTS in WSL, Node 24.3.0, git 2.43.0, fixtures in the Linux `/tmp`. These are not the versions CI runs: CI uses its own Linux image, Node version and git version. The script runs `~/.nvm/versions/node/v24.3.0/bin/node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts` in `/mnt/d/wt/AIDLC/T0-RECLAIM-ROOT-FOLDERS` and prints the versions, the exit code, the count lines and the number of this card's tests that pass. The commit comes from `git rev-parse HEAD` on the Windows side in the same shell call, because `git rev-parse` fails inside WSL on this worktree. The working tree then differed from 2f5667ef only in this card file.
 
-Command, run at bb8f7025dc9ef9ff258adedf565e19c5f16babd7:
+Command, run at 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40:
 
 ```
 git rev-parse HEAD && MSYS_NO_PATHCONV=1 wsl -e bash /mnt/c/Users/Admin/AppData/Local/Temp/claude/ba6303180ca8049b/305c8439-9d28-4f54-a681-aa785991826a/scratchpad/T0-RECLAIM-ROOT-FOLDERS/wsl-run-661.sh; echo wsl-exit=$?
@@ -498,56 +642,31 @@ git rev-parse HEAD && MSYS_NO_PATHCONV=1 wsl -e bash /mnt/c/Users/Admin/AppData/
 Output:
 
 ```
-bb8f7025dc9ef9ff258adedf565e19c5f16babd7
+2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40
 node v24.3.0, git version 2.43.0, tmp /tmp, PRETTY_NAME="Ubuntu 24.04.2 LTS"
 exit=0
-# tests 76 # pass 76 # fail 0 # cancelled 0 # skipped 0 
-T0-RECLAIM-ROOT-FOLDERS ok: 20
+# tests 86 # pass 86 # fail 0 # cancelled 0 # skipped 0 
+T0-RECLAIM-ROOT-FOLDERS ok: 30
 wsl-exit=0
 ```
 
 ### E8. Full check (card hygiene)
-The output of `npm run check` is 5567 lines (sha256 f193f4033d7882458d851c98e94c8b9626922a22006ec2cbc0afcf80fc6d9eb6); the command exited 0, and the grep prints its count lines. Windows 11, Node v22.23.1, git 2.56.1.windows.1.
+The output of `npm run check` is 5577 lines (sha256 9363ce29466a35a82ce30860c60054793c1bbba2cb66aaa587141b9d90d41410); the command exited 0, and the grep prints its count lines. Windows 11, Node v22.23.1, git 2.56.1.windows.1.
 
-Command, run at bb8f7025dc9ef9ff258adedf565e19c5f16babd7, the card file not yet committed (exit code 0):
+Command, run at 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40, the card file not yet committed (exit code 0):
 
 ```
-npm run check > check.log 2>&1; echo "check exit=$?"
-grep -E '^ℹ (tests|pass|fail|cancelled|skipped|todo) ' check.log
+npm run check > check2.log 2>&1; echo "check exit=$?"
+grep -E '^ℹ (tests|pass|fail|cancelled|skipped|todo) ' check2.log
 ```
 
 Output:
 
 ```
-ℹ tests 4784
-ℹ pass 4745
+ℹ tests 4794
+ℹ pass 4755
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 39
 ℹ todo 0
-```
-
-### E9. DoD (items 1 to 6, 8, 10 and 11)
-The `dod_command` ran at 282f3c9b, whose source, test, docs and changelog files are those of bb8f7025dc9ef9ff258adedf565e19c5f16babd7; the commit after it changes only this card file. It exited 0 and the typecheck printed no error. The grep prints the count lines of its two test arms, `check:tree` first; the second arm holds the 76 tests of `tests/scenarios/worktree-reclaim.test.ts` (1 skipped, as on main) and the tests of `card-close-cleanup`, `cli-inprocess` and `changelog-fragments`.
-
-Command, run at 282f3c9b13e69cbfec7a7c59323574deb5397139 (exit code 0):
-
-```
-(npm run typecheck && npm run check:tree && node --test tests/scenarios/worktree-reclaim.test.ts tests/scenarios/card-close-cleanup.test.ts tests/infra/cli-inprocess.test.ts tests/surface/changelog-fragments.test.ts) > dod.log 2>&1; echo "dod exit=$?"
-grep -E '^# (tests|pass|fail|cancelled|skipped) ' dod.log
-```
-
-Output:
-
-```
-# tests 102
-# pass 102
-# fail 0
-# cancelled 0
-# skipped 0
-# tests 144
-# pass 141
-# fail 0
-# cancelled 0
-# skipped 3
 ```
