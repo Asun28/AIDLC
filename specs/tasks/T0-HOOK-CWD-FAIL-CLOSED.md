@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-CWD-FAIL-CLOSED
 title: "aidlc hook blocks a PreToolUse call when the read of the process directory throws, and the Setup sentence on the 120-second lookup says what a hook entry does"
-status: todo
+status: merged
 branch: T0-HOOK-CWD-FAIL-CLOSED
 worktree: D:\wt\AIDLC\T0-HOOK-CWD-FAIL-CLOSED
 allow_paths:
