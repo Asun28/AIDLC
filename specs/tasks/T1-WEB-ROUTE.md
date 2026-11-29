@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-ROUTE
 title: "The router adds web-guidance and web-devtools on browser evidence in the request text, never for the word platform alone, and the plan directive of such a goal says to look up guidance before the planner is dispatched"
-status: todo
+status: merged
 branch: T1-WEB-ROUTE
 worktree: D:\wt\AIDLC\T1-WEB-ROUTE
 plan_ref: plans/web-platform-tools.md#order-of-work
