@@ -1,0 +1,1 @@
+- T0-REVIEW-GIT-BOUNDS: the two git reads of the review diff collector and the `git diff` and `git ls-tree` reads of the mutant run pass `timeoutMs: 60_000` and `killTree: true`, and a read that times out throws an error that names the git command, so no reviewer is dispatched and no mutant DoD runs after it.

@@ -1,0 +1,1 @@
+- T0-GIT-PROBE-NO-LOCKS: The git probes run git with `GIT_OPTIONAL_LOCKS=0`, so a `git status` from a hook or a command no longer takes git's optional index lock, which refused a `git add -A` of a ship running beside it (issue 616).

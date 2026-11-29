@@ -42,6 +42,7 @@ import { ReviewQueue } from '../coordination/review-queue.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
 import { LeaseStore, resourceKeys, type ReconcileReport } from '../coordination/lease.ts';
 import { loadDeliveryOps, lookupOperation, resolveRoles } from '../delivery/ops.ts';
+import { taskPs1Args } from '../delivery/ship.ts';
 import { summarizeReviews, formatReviewStats } from '../review/stats.ts';
 import { BoundsReadError, asciiJson, formatBounds, readBoundRecords, summarizeBounds } from '../state/bounds.ts';
 import { compareBenchReports, exportBenchCases, formatBenchExport, formatBenchReport, runReviewBench } from '../review/bench.ts';
@@ -960,9 +961,10 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         const c = ctx(g());
         if (phase === 'ship' && process.env['AIDLC_RUN_NO_SHIP'] === '1') fail('shipping requires a separate operator invocation outside aidlc run');
         if (c.config.shipPath !== 'scaffold') fail(`ship path is ${c.config.shipPath}; task.ps1 phases apply to the scaffold path only`);
-        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(c.root, 'scripts', 'task.ps1'), '-TaskId', cardId, '-Phase', phase];
+        const args = taskPs1Args(path.join(c.root, 'scripts', 'task.ps1'), cardId, phase);
         if (o.base ?? c.config.base) args.push('-Base', o.base ?? c.config.base);
         if (o.local || c.config.mode === 'local') args.push('-Local');
+        // Not the ship path adapter: the operator sees the output of task.ps1 as it is printed (stdio inherit).
         const r = spawnSync('pwsh', args, { cwd: c.root, stdio: 'inherit', windowsHide: true });
         process.exit(r.status ?? 1);
       });
@@ -976,11 +978,14 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const c = ctx(g());
       const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir));
       const validation = validateRegistry(registry, c.config.tierPaths);
-      const entries = [...validation.entries()].filter(([id]) => !o.card || id === o.card);
-      const blocking = entries.flatMap(([id, fs]) => fs.filter((f) => f.severity === 'block').map((f) => `${id}: ${f.sentinel} ${f.message}`));
+      const entries = [...validation.entries()].filter(([id]) => o.card === undefined || id === o.card);
+      // An id no card has (an empty one too) is a refusal of its own, not an empty PASS (card T0-VALIDATE-ONE-CARD).
+      const notFound = o.card !== undefined && !validation.has(o.card);
+      const missing = notFound ? [`BLOCK ${o.card} [CARD-NOT-FOUND] no card has this id`] : [];
+      const blocking = [...(notFound ? [`${o.card}: [CARD-NOT-FOUND] no card has this id`] : []), ...entries.flatMap(([id, fs]) => fs.filter((f) => f.severity === 'block').map((f) => `${id}: ${f.sentinel} ${f.message}`))];
       const errors = registry.errors.map((e) => `${path.basename(e.file)}: ${e.error} ${e.findings.map((f) => f.sentinel).join(' ')}`);
       const ok = blocking.length === 0 && errors.length === 0;
-      out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries) }, () => [...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
+      out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries) }, () => [...missing, ...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
       if (!ok) process.exitCode = 1;
     });
   cards

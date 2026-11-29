@@ -36,6 +36,8 @@ const REFUSAL_ENTRIES = 5;
 const DIFF = ['-c', 'core.quotePath=false', 'diff', '--text', '--unified=0', '--inter-hunk-context=0', '--find-renames', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff', '--no-textconv'];
 /** Before every git command: `git status` writes no index and starts no fsmonitor program. */
 const GIT_READ_ONLY = ['--no-optional-locks', '-c', 'core.fsmonitor=false'];
+/** The bound of the diff and tree reads: a git that does not exit is ended with its process tree (card T0-REVIEW-GIT-BOUNDS). */
+const GIT_READ_BOUND = { timeoutMs: 60_000, killTree: true } as const;
 
 export const mutantsReportPath = (worktree: string, card: string): string => path.join(worktree, '.review', `${card}.mutants.json`);
 export const mutantsMarkerPath = (worktree: string, card: string): string => path.join(worktree, '.review', `${card}.mutants.pending.json`);
@@ -123,7 +125,8 @@ function markerOf(worktree: string, card: string): string {
 }
 
 function diffOf(runner: SyncRunner, worktree: string, range: string): string {
-  const diff = runner('git', [...DIFF, range], { cwd: worktree });
+  const diff = runner('git', [...DIFF, range], { cwd: worktree, ...GIT_READ_BOUND });
+  if (diff.timedOut) throw new Error(`git diff ${range} timed out after ${GIT_READ_BOUND.timeoutMs} ms in ${worktree}: no mutant DoD is run`);
   if (diff.exitCode !== 0) throw new Error(`git diff ${range} failed in ${worktree}: ${diff.stderr.trim() || `exit ${diff.exitCode}`}`);
   return diff.stdout;
 }
@@ -134,7 +137,8 @@ function diffOf(runner: SyncRunner, worktree: string, range: string): string {
  * of a regular file start with 100, a symlink is 120000 and a submodule 160000.
  */
 function regularFiles(runner: SyncRunner, worktree: string, candidate: string): Set<string> {
-  const tree = runner('git', ['ls-tree', '-r', '-z', candidate, '--', 'src'], { cwd: worktree });
+  const tree = runner('git', ['ls-tree', '-r', '-z', candidate, '--', 'src'], { cwd: worktree, ...GIT_READ_BOUND });
+  if (tree.timedOut) throw new Error(`git ls-tree ${candidate} timed out after ${GIT_READ_BOUND.timeoutMs} ms in ${worktree}: no mutant DoD is run`);
   if (tree.exitCode !== 0) throw new Error(`git ls-tree ${candidate} failed in ${worktree}: ${tree.stderr.trim() || `exit ${tree.exitCode}`}`);
   return new Set(nulList(tree.stdout).filter((entry) => entry.startsWith('100')).map((entry) => entry.slice(entry.indexOf('\t') + 1)));
 }

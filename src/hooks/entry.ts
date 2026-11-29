@@ -103,15 +103,19 @@ function dispatch(event: HookEvent, options: DispatchOptions): HookResult {
   return advisory ?? { exitCode: 0 };
 }
 
-/** Read the whole hook event from stdin; an interactive terminal or a stalled pipe yields `{}`. */
-export function readStdin(timeoutMs = 2000): Promise<string> {
+/**
+ * The whole hook event, read to the end of `stream` with no time limit (card T0-HOOK-STDIN-EOF): a timer that cut a
+ * `PreToolUse` event short made it unparsable, so no guard ran and the tool call went ahead. A read error gives what
+ * arrived before it; an interactive terminal gives `{}` at once. Claude Code closes stdin after the event.
+ */
+export function readStdin(stream: NodeJS.ReadableStream & { isTTY?: boolean } = process.stdin): Promise<string> {
   return new Promise<string>((resolve) => {
-    if (process.stdin.isTTY) return resolve('{}');
+    if (stream.isTTY) return resolve('{}');
     const chunks: Buffer[] = [];
-    process.stdin.on('data', (d: Buffer) => chunks.push(d));
-    process.stdin.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    process.stdin.on('error', () => resolve('{}'));
-    setTimeout(() => resolve(Buffer.concat(chunks).toString('utf8') || '{}'), timeoutMs).unref();
+    const done = () => resolve(Buffer.concat(chunks).toString('utf8'));
+    stream.on('data', (d: Buffer) => chunks.push(d));
+    stream.on('end', done);
+    stream.on('error', done);
   });
 }
 

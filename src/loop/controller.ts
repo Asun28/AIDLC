@@ -331,7 +331,7 @@ export class GoalController {
     const { lessons, checkLessons } = this.cardWriterLessons();
     if (light && goal.cards.length) {
       // Existing card: plan is the card's plan_ref; go straight to projection validation.
-      return Directive.parse({ kind: 'project-cards', ...base, planRef: goal.planRef ?? 'existing card plan_ref', cardsDir: this.config.cardsDir, outputs: goal.cards, lessons, narration: `T0 route with resolved card ${goal.cards.join(',')}: validate the card (aidlc cards validate) and report cards-projected.${checkLessons}` });
+      return Directive.parse({ kind: 'project-cards', ...base, planRef: goal.planRef ?? 'existing card plan_ref', cardsDir: this.config.cardsDir, outputs: goal.cards, lessons, narration: `T0 route with resolved card ${goal.cards.join(',')}: validate the card (${goal.cards.map((id) => `aidlc cards validate --card ${id}`).join('; ')}) and report cards-projected.${checkLessons}` });
     }
     const allowance = MAX_PLANNING_INVOCATIONS - goal.counters.planningInvocations;
     if (allowance <= 0 && !goal.planRef) {
