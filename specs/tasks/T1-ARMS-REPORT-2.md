@@ -126,7 +126,7 @@ npm run typecheck && npm run check:tree && node --test tests/surface/outcome-arm
 | 1 | `tests/surface/outcome-arms.test.ts`, test `T1-ARMS-REPORT-2 acceptance 1`; RED at 4aab5247, where the file fails with `ERR_MODULE_NOT_FOUND` for `bench/outcome/arms.ts` | pass |
 | 2 | Same file, test `acceptance 2`: 61 rows for the faults (a) to (k) of R4, each refused with a message that names the fault and nothing written | pass |
 | 3 | Same file, test `acceptance 3`, with batch 0 alone and with a six-character `--commit` abbreviation that reaches the repository check, each of which assembles; each refusal branch of `assembleArms` names one case of R4 (reviewer-verified) | pass |
-| 4 | Same file, test `acceptance 4`: the rule edges, and the committed `arms.json` with 139 cases, a miss subset of 64, a run order of 72 and 29 R2 reports | pass |
+| 4 | Same file, test `acceptance 4`: the rule edges, three clean cases on one reviewed clean triple, and the committed `arms.json` with 139 cases, a miss subset of 64, a run order of 72 and 29 R2 reports | pass |
 | 5 | Same file, test `acceptance 5`; the balance check below | pass |
 | 6 | Same file, test `acceptance 6` | pass |
 | 7 | Same file, test `acceptance 7`; `bench/outcome/deepseek-r2.json` has the sha256 of `_local/arms/deepseek-r2.json` | pass |
@@ -134,7 +134,7 @@ npm run typecheck && npm run check:tree && node --test tests/surface/outcome-arm
 | 9 | Method and the eight limits of `docs/reliability/arms.md`, section Review arms of `bench/outcome/README.md`, `changelog.d/T1-ARMS-REPORT-2.md`; the balance check below (reviewer-verified) | pass |
 | 10 | DoD: typecheck clean, `npm run check:tree` 87 of 87, the four test files 21 of 21, no line of an existing test changed; `npm run check` in the worktree after the merge of origin/main: 4441 tests, 4407 pass, 0 fail, 34 skipped | pass |
 
-Measures and verdicts against 3c570324, read by a script that prints no balance: 51 leaves under `/measures` and `/keep` are equal. One differs in its last float digits, as expected: `/measures/r2/cnyPerReviewPerReviewReadings` is 1.4433333333333327 at 3c570324 and 1.4433333333333334 here, since it is now computed from an amount rounded to 0.01 CNY. 3c570324 kept the two aborted runs under `/measures/r2/aborted`; here they are `/spend/batches/1` and `/spend/batches/2` with the same amounts, and `/measures/r2/abortedCny` is equal. No verdict differs.
+Measures and verdicts against 3c570324, read by a script that prints no balance: 51 leaves under `/measures` and `/keep` are equal. One differs in its last float digits, as expected: `/measures/r2/cnyPerReviewPerReviewReadings` is 1.4433333333333327 at 3c570324 and 1.4433333333333334 here, since it is now computed from an amount rounded to 0.01 CNY. 3c570324 kept the two aborted runs under `/measures/r2/aborted`; here they are `/spend/batches/1` and `/spend/batches/2` with the same amounts, and `/measures/r2/abortedCny` is equal. One leaf is new: `/measures/r2/cleanCases`, 15, which the R2 keep rule reads since the repair of R3 decision 3. No verdict differs.
 
 Balance check: a scan of every commit message of the branch and of every blob that one of its commits adds or changes (the merge compared with its main side) found no balance, cap or floor figure of `_local/arms/spend.json` that a text search can tell from other numbers. `arms.json` holds no key that names a reading, and `arms.md` no balance row.
 
@@ -159,6 +159,17 @@ Repair of R3 decision 1 (RED 8210166f, fix 222077e4). The input forms and failur
 
 On the real inputs: `assemble --commit ef3e0a` resolves through git and assembles, and a copy of `_local/arms/` without `r2-c01.json` and its probe review is refused with `r2-c02.json does not hold exactly the cases of ... the triple at position 1 of the run order (r2-c01.json is missing)`, exit 1, nothing written. The full commit run still gives the committed `arms.json` byte for byte.
 
+Repair of R3 decision 3, the second pass before the ship (RED 68f0106e, fix 3ac6a333). R9 counts the R2 false blocks over the reviewed clean candidates and R10 asks that every clean case of the run be reviewed; the candidate counted clean cases for the first and clean triples for the second. The input forms of the two repair hunks, each with its test:
+
+| Hunk | Input form | Behaviour | Test |
+|---|---|---|---|
+| F4, R2 false blocks | one clean case on each clean triple (the run) | one false block for each blocked triple; `/measures/r2/falseBlocks` stays 1 | acceptance 4, the committed `arms.json` |
+| F4 | three clean cases on one clean triple, all `false-block` | one reviewed clean candidate, three clean cases, one false block | acceptance 4, `three blocked clean cases on one triple` |
+| F3, R2 coverage | every clean case of the run reviewed, three of them on one triple | `cleanCases` equals `totalClean`, and R2 is `keep` when every other rule holds | acceptance 4, `every clean case of the run reviewed on one triple is full coverage` |
+| F3 | one clean case of the run not reviewed | `not determined` | acceptance 4, row `one clean case unreviewed` |
+
+The false blocks of the rounds and field-order arms stay counted over the clean cases, as R9 states them ("on the clean cases"). The new measure has its row in `arms.md`, and every other measure and verdict of `arms.json` is unchanged.
+
 ## PR summary
 
 ### What
@@ -177,7 +188,7 @@ Nothing under `src/` changes, and the loop runs as before. The change adds a ben
 The new files and the commit messages hold no account balance, cap or floor. A scan of every commit of the branch found none.
 
 ### Tests and review
-`tests/surface/outcome-arms.test.ts` adds seven tests, which failed on main before the code existed. They cover the refusals, the measures, the keep rule edges, the spend keys and each table value of `arms.md`. R3 decision 1 found two defects; each now has a regression test.
+`tests/surface/outcome-arms.test.ts` adds seven tests, which failed on main before the code existed. They cover the refusals, the measures, the keep rule edges, the spend keys and each table value of `arms.md`. R3 found four defects in two decisions, and each now has a regression test.
 
 ### Risk
 Low: a person runs the script by hand, and no gate reads its output. The tests compute the committed measures and verdicts again from `arms.json` alone.
