@@ -247,8 +247,10 @@ test('acceptance 4: card continue --decisions 1 on the rerun after an auth conti
   fault.record = s.goalFile;
   try { assert.throws(() => s.continueCard(), /EIO: injected/); } finally { fault.record = undefined; }
   assert.deepEqual([s.persisted().state, s.g().state, s.g().stop?.reason], ['BUILD', 'STOP', 'auth']);
+  // The failed act appended its GOAL_STATE before the goal write threw: the refused rerun appends none.
+  const readmissions = withContinuation(s.events('GOAL_STATE')).length;
   refused(s, /decisions 1 is given: a continuation of an auth stop lifts the stop, not R3 decisions/, () => s.continueCli('--decisions', '1'));
-  assert.equal(withContinuation(s.events('GOAL_STATE')).length, 0);
+  assert.equal(withContinuation(s.events('GOAL_STATE')).length, readmissions);
 }));
 
 test('acceptance 5: the nextAction of the auth stop names gh auth login, aidlc card continue and never downgrade to local mode silently [R5]', () => scenario((s) => {
