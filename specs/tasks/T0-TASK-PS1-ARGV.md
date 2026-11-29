@@ -1,7 +1,7 @@
 ---
 id: T0-TASK-PS1-ARGV
 title: "One function in delivery/ship.ts builds the task.ps1 argv for the scaffold adapter and the card phase commands"
-status: todo
+status: merged
 branch: T0-TASK-PS1-ARGV
 worktree: D:\wt\AIDLC\T0-TASK-PS1-ARGV
 allow_paths:

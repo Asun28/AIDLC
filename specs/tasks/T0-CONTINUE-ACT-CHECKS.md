@@ -1,7 +1,7 @@
 ---
 id: T0-CONTINUE-ACT-CHECKS
 title: "Two functions in core/continuation.ts hold the blank-field and decision-range checks of a continuation act"
-status: todo
+status: merged
 branch: T0-CONTINUE-ACT-CHECKS
 worktree: D:\wt\AIDLC\T0-CONTINUE-ACT-CHECKS
 allow_paths:
