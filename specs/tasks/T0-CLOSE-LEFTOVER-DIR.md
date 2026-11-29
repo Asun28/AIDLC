@@ -1,7 +1,7 @@
 ---
 id: T0-CLOSE-LEFTOVER-DIR
 title: "The cleanup step of card close removes the directory git left of a removed worktree when it is empty or holds only the node_modules link"
-status: todo
+status: merged
 branch: T0-CLOSE-LEFTOVER-DIR
 worktree: D:\wt\AIDLC\T0-CLOSE-LEFTOVER-DIR
 allow_paths:
