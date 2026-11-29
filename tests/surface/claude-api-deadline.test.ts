@@ -117,6 +117,17 @@ for (const s of STATES) {
   });
 }
 
+test('T0-CLAUDE-API-DEADLINE acceptance 1: a messages client whose finalMessage rejects at once when the signal aborts still gives the timeout result at 5000 ms [R1]', async () => {
+  const apiError = Anthropic.APIError.generate(500, { type: 'error', error: { type: 'api_error', message: 'aborted' } }, 'aborted', new Headers());
+  const stream = (_params: unknown, options: { signal: AbortSignal }) => ({
+    finalMessage: () => new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(apiError))),
+  });
+  await clocked({ messages: { stream } } as unknown as ClaudeMessagesClient, { ...REQUEST, timeoutMs: 5000 }, async (at) => {
+    assert.equal(await at(4999), undefined, 'pending at 4999 ms');
+    assertErrorResult(await at(5000), 'timeout after 5000 ms');
+  });
+});
+
 test('T0-CLAUDE-API-DEADLINE acceptance 2: with no timeoutMs the call is pending at 1799999 ms and an error result at 1800000 ms [R1]', async () => {
   const t = transport(['stall']);
   await clocked(t.client, REQUEST, async (at) => {
