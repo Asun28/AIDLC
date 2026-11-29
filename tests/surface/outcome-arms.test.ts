@@ -74,17 +74,17 @@ function fixtureFiles(): Record<string, C> {
 }
 type Files = Record<string, C | string | undefined>;
 interface Setup { files: Files; caseFiles: Record<string, string | undefined>; replay: C | string | undefined; commit: string | undefined; hasCommit: boolean }
-interface Outcome { refusal?: string; written: string[]; opened: string[] }
+interface Outcome { refusal?: string; written: string[]; opened: string[]; asked: string[] }
 function runAssemble(edit: (s: Setup) => void = () => {}): Outcome {
   const setup: Setup = { files: fixtureFiles(), caseFiles: fxCaseFiles(), replay: fxReplay(), commit: 'abc1234', hasCommit: true };
   edit(setup);
   const dir = tmpDir('arms-');
   dirs.push(dir);
   for (const [name, body] of Object.entries(setup.files)) if (body !== undefined) writeFileSync(path.join(dir, name), typeof body === 'string' ? body : JSON.stringify(body, null, 2));
-  const [written, opened] = [[] as string[], [] as string[]];
+  const [written, opened, asked] = [[] as string[], [] as string[], [] as string[]];
   const replay = setup.replay === undefined || typeof setup.replay === 'string' ? setup.replay : JSON.stringify(setup.replay);
-  const result = assembleArms({ dir, commit: setup.commit, hasCommit: () => setup.hasCommit, replay, caseFile: (kind, id) => { opened.push(`${kind}:${id}`); return setup.caseFiles[`${kind}:${id}`]; }, batch0: FX_BATCH0 }, (text) => written.push(text));
-  return { refusal: result?.refusal, written, opened };
+  const result = assembleArms({ dir, commit: setup.commit, hasCommit: (sha) => { asked.push(sha); return setup.hasCommit; }, replay, caseFile: (kind, id) => { opened.push(`${kind}:${id}`); return setup.caseFiles[`${kind}:${id}`]; }, batch0: FX_BATCH0 }, (text) => written.push(text));
+  return { refusal: result?.refusal, written, opened, asked };
 }
 const doc = (o: Outcome): Arms => { assert.equal(o.refusal, undefined, 'the run assembles'); assert.equal(o.written.length, 1, 'one file written'); return JSON.parse(o.written[0]!) as Arms; };
 const rep = (s: Setup, name: string): C => s.files[name] as C;
@@ -158,6 +158,14 @@ test('T1-ARMS-REPORT-2 acceptance 2: assemble refuses each fault of R4 and write
     ['(i) a batch 0 of another triple', (s) => void (s.files['r2-batch-0.json'] = pre(['c1'], 'bug', 'miss')), /r2-batch-0\.json does not hold exactly the cases of cB bB/],
     ['(i) a report number skipped', (s) => { s.files['r2-c03.json'] = s.files['r2-c02.json']; s.files['r2-c02.json'] = undefined; (probe(s)['reviews'] as C[])[1]!['name'] = 'r2-c03'; }, /r2-c03\.json does not hold exactly the cases of cC bC/],
     ['(i) a report past the end of the run order', (s) => { s.files['r2-c09.json'] = pre(['c1'], 'bug', 'miss'); (probe(s)['reviews'] as C[]).push({ name: 'r2-c09', balanceAfter: { cny: 7307.5, settled: false } }); }, /r2-c09\.json is at no position of the run order/],
+    // R3 decision 1 F1: a report removed with its probe review leaves the later reports at their own positions, so only the gap shows it.
+    ['(i) the first probe report removed with its probe review', (s) => { s.files['r2-c01.json'] = undefined; (probe(s)['reviews'] as C[]).shift(); }, /r2-c02\.json does not hold exactly the cases of cK2 bK2 .*\(r2-c01\.json is missing\)/],
+    ['(i) an interior probe report removed with its probe review', (s) => {
+      s.files['r2-c03.json'] = pre(['c1'], 'bug', 'miss');
+      (probe(s)['reviews'] as C[]).push({ name: 'r2-c03', balanceAfter: { cny: 7307.5, settled: false } });
+      s.files['r2-c02.json'] = undefined;
+      probe(s)['reviews'] = (probe(s)['reviews'] as C[]).filter((review) => review['name'] !== 'r2-c02');
+    }, /r2-c03\.json does not hold exactly the cases of cK1 bK1 .*\(r2-c02\.json is missing\)/],
     ['(j) a probe review with no report', (s) => void ((probe(s)['reviews'] as C[])[1]!['name'] = 'r2-c09'), /spend\.json: the probe reviews .* are not the R2 reports/],
     ['(j) a report with no probe review', (s) => void (probe(s)['reviews'] as C[]).pop(), /spend\.json: the probe reviews .* are not the R2 reports/],
     ['(j) a probe review named twice', (s) => void ((probe(s)['reviews'] as C[])[1]!['name'] = 'r2-c01'), /spend\.json: the probe reviews .* are not the R2 reports/],
@@ -203,6 +211,11 @@ test('T1-ARMS-REPORT-2 acceptance 3: assemble takes the fixture run, reads only 
   const more = runAssemble((s) => { s.caseFiles['bug:z9'] = caseFileText('Z'); s.caseFiles['clean:k9'] = caseFileText('K9'); });
   assert.deepEqual(doc(more).cases, base.cases, 'a case file outside the run is no case of the run');
   assert.deepEqual([...more.opened].sort(), FX_CASES.map((c) => `${c.kind}:${c.id}`).sort(), 'only the case files of the run are opened, each once');
+
+  // R3 decision 1 F2: git, not a length rule, decides which abbreviation names a commit (R4 a).
+  const short = runAssemble((s) => void (s.commit = '73331b'));
+  assert.deepEqual(short.asked, ['73331b'], 'a six-character abbreviation reaches the repository check');
+  assert.equal(doc(short).commit, '73331b', 'an abbreviation that the repository resolves assembles');
 });
 
 function measures(over: { rounds?: Partial<Measures['rounds']>; order?: Partial<Measures['order']>; r2?: Partial<Measures['r2']>; p2?: Partial<Measures['p2']> }): Measures {
