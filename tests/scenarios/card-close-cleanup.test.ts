@@ -418,7 +418,7 @@ test('T0-CLOSE-CLEANUP-2 acceptance 14: a failed step lowers its flag when the j
     assert.equal(runner.markClosure(fx.goal(goalId), card, run, { cleanup: true }).closure.cleanup, true);
     mkdirSync(path.join(worktreeRootOf(fx), CARD));
     writeFileSync(path.join(worktreeRootOf(fx), CARD, 'left.txt'), 'left\n');
-    const append =t.mock.method(Journal.prototype, 'append', () => {
+    const append = t.mock.method(Journal.prototype, 'append', () => {
       throw new Error('EIO: injected');
     });
     assert.throws(() => runner.markClosure(fx.goal(goalId), card, stored(fx, goalId), { cleanup: true, docSync: true }), /cleanup: [\s\S]*journal: EIO: injected/);
