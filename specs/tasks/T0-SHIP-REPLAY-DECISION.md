@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-REPLAY-DECISION
 title: "A replayed ship result decides a standing block with the core review rule, so one block after two decisions stops for review"
-status: todo
+status: merged
 branch: T0-SHIP-REPLAY-DECISION
 worktree: D:\wt\AIDLC\T0-SHIP-REPLAY-DECISION
 allow_paths:
