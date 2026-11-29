@@ -7,6 +7,9 @@
  *   prefill, so the request sends none of them; text is read from `text` blocks only, since a
  *   response may begin with thinking blocks.
  * - Streaming with `finalMessage()` so long planning/review outputs never hit HTTP timeouts.
+ * - Each call has one deadline, `request.timeoutMs` or else 30 minutes, over the SDK's attempts, the waits between them
+ *   and the streamed body: at the deadline the request is aborted and the call resolves as an `error` result. A
+ *   `timeoutMs` that is not an integer from 1 to 2147483647 is refused before any request.
  * - The SDK error status decides a quota hold (429 and 529, `detectQuotaHold`), reported as `quota` with the
  *   provider's retry-after so the caller WAITs (MS4) instead of treating it as a reasoning failure.
  * - `stop_reason: "refusal"` is surfaced as `refusal`, never as an empty success.
@@ -26,6 +29,11 @@ export interface ClaudeApiOptions {
 }
 
 type AnthropicModule = typeof import('@anthropic-ai/sdk');
+/** The deadline of a call whose request sets no `timeoutMs`. */
+const DEFAULT_DEADLINE_MS = 30 * 60 * 1000;
+/** The largest delay `setTimeout` accepts. */
+const MAX_DEADLINE_MS = 2147483647;
+const EXPIRED = Symbol('expired');
 /** The part of the SDK client the provider calls. */
 export type ClaudeMessagesClient = Pick<InstanceType<AnthropicModule['default']>, 'messages'>;
 
@@ -69,9 +77,20 @@ export class ClaudeApiProvider implements ModelProvider {
     const model = request.model ?? this.opts.defaultModel ?? 'claude-opus-5-5';
     const invocationId = newInvocationId('claude-api');
     const { sdk, client } = await this.load();
+    const failed = (error: string): CompletionResult => ({ invocationId, provider: this.name, model, text: '', outcome: 'error', error, durationMs: Date.now() - started });
+    const deadlineMs = request.timeoutMs === undefined ? DEFAULT_DEADLINE_MS : request.timeoutMs;
+    if (!Number.isInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > MAX_DEADLINE_MS) return failed('timeoutMs is not an integer from 1 to 2147483647');
     const system = request.jsonSchema
       ? `${request.system}\n\nRespond with a single JSON document that satisfies this JSON schema and nothing else:\n${JSON.stringify(request.jsonSchema)}`
       : request.system;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<typeof EXPIRED>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(EXPIRED);
+        controller.abort();
+      }, deadlineMs);
+    });
     try {
       const stream = client.messages.stream({
         model,
@@ -80,8 +99,9 @@ export class ClaudeApiProvider implements ModelProvider {
         thinking: { type: 'adaptive', display: 'omitted' },
         output_config: { effort: request.effort },
         messages: [{ role: 'user', content: request.prompt }],
-      });
-      const message = await stream.finalMessage();
+      }, { signal: controller.signal });
+      const message = await Promise.race([stream.finalMessage(), expired]);
+      if (message === EXPIRED) return failed(`timeout after ${deadlineMs} ms`);
       const text = message.content
         .filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text')
         .map((b) => b.text)
@@ -115,6 +135,8 @@ export class ClaudeApiProvider implements ModelProvider {
         return { invocationId, provider: this.name, model, text: '', outcome: quota.hold ? 'quota' : 'error', error: `${err.status ?? 'api'}: ${err.message}`, retryAfterMs: quota.retryAfterMs, durationMs };
       }
       return { invocationId, provider: this.name, model, text: '', outcome: 'error', error: (err as Error).message, durationMs };
+    } finally {
+      clearTimeout(timer);
     }
   }
 }
