@@ -1,7 +1,7 @@
 ---
 id: T0-PLANNING-LIMIT-CONSTANTS
 title: "The arc admission default, the board counters and the bounds report read the planning and integration-repair limits from their constants"
-status: todo
+status: merged
 branch: T0-PLANNING-LIMIT-CONSTANTS
 worktree: D:\wt\AIDLC\T0-PLANNING-LIMIT-CONSTANTS
 allow_paths:
