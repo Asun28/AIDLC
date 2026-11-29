@@ -319,3 +319,37 @@ Guard sweep of the changed guard (`node --test tests/infra/web-version.test.ts`;
 | 60 min minus 1 ms | `R2 bound: a freshness record 59 min 59.999 s ...` |
 | no upper bound | `acceptance 3` and 9 more |
 
+### Repair of R3 decision 3 (attempt 5): tests that observe their event
+
+F12 held. RED evidence on abafa5db with the retry after `LOCKED` removed (the first refusal becomes a failure): the old test `concurrency: a record-update lock freed after a few polls lets the selection write both records` passed (`ok`), so it never saw contention; its trigger, the fourth clock read, came before any acquisition once later repairs added clock reads. The test changes are commit 9da6b705, on their own; no production code changed, because the audit found no defect in it.
+
+| Finding | Fix | Tests |
+|---|---|---|
+| F12 lock-released-before-contention (web-version.test.ts:738) | The old test is replaced by two tests on the helper `contended`, which sees each refused acquisition as an exclusive create of the lock path while the lock exists (`openSync` watched, no count of clock reads) and releases the other writer's lock right after the second refusal; it records the records present at the last refusal and the injected clock at the first refusal and at the rename that writes the record. Asserted in order: at least two refusals; at the last refusal the freshness record and the pin did not exist (for the pin test the freshness record exists, because it is written first); the selection succeeded and both records exist; the write came less than `recordWaitMs` after the first refusal. | `F12: a store lock on the freshness record freed after two refused acquisitions, inside recordWaitMs, lets the selection write both records`; `F12: a store lock on the pin record freed after two refused acquisitions, inside recordWaitMs, lets the selection write the pin` |
+
+The two mutant results for the repaired tests (`node --test --test-name-pattern F12 tests/infra/web-version.test.ts`):
+- Retry after `LOCKED` removed (production): both F12 tests `not ok`, ended by themselves in 502 ms (with them the whole-wait `LOCKED` test and both `F3 F7:` tests also fail).
+- The other writer releases nothing (fixture: release after infinitely many refusals): the targeted F12 test `not ok` each time (freshness 551 ms, pin 547 ms), ended by itself with `timeout` at the injected bound.
+
+Audit of every test of the file that claims an event (each mutant run with `--test-name-pattern` on the tests named; every run ended by itself):
+
+| Test | Event | Observation in the test | Mutant | Result |
+|---|---|---|---|---|
+| `concurrency: a record-update lock held by another writer for the whole wait ends with timeout ...` | contention for the whole wait | refusal count at least 2 and the clock at least 4000 ms past the first refusal (`contended`, no release) | M1 retry after `LOCKED` removed | fail, 502 ms |
+| both `F12:` tests | contention, then release inside the bound | as in the F12 row | M1; M2 no release | fail, 502 ms; fail, 551 and 547 ms |
+| `concurrency: two sessions that select at the same time ...` | two selections overlap | the answer waits until a waiter is seen (`waiters()`: a deps instance that probed this process a second time, which `recordLock` does only on a holder record) and asserts it was seen | M3 no selection lock | fail, ended (19 s for the four tests: each wait is bounded at 300 steps) |
+| `F1 F5: two sessions started together ...`, `F1 F5: three sessions ...`, `F1 F5: two calls of one session ...` | the second (and third) caller waits while the first answer is pending | as above, one or two waiters; the old `delay(30)` is gone | M3 | fail, ended |
+| `F1 F5: a selection of the other package is not blocked ...` | the other package selected while this one holds its lock | the first selection had not settled when the other resolved, and the runner calls were `[PKG, OTHER]` | M4 one lock for both packages | fail, 7.9 s |
+| `F1 F5: a selection lock held by a live process for the whole wait ...` | a live holder for the whole wait | the holder pid was probed and the injected clock passed 5000 ms; no runner call | M7 a live holder is replaced | fail, 1.3 s |
+| `F1 F5: a selection lock whose holder process has ended is replaced ...` | an ended holder | the holder pid was probed once, then one check ran and the lock is gone | M8 an ended holder is never replaced | fail, 9.9 s (ends at the clock read limit) |
+| `F1 F5: a clock reading that is not a number while a live process holds the selection lock ...` | no wait begins | one clock read, the holder never probed, the lock bytes unchanged | M6 no clock check before the wait | fail, 4.5 s |
+| `F1 F5: a session with a pin takes no selection lock ...` | answered while a live holder holds the lock | the lock bytes unchanged, the holder never probed, no clock read, no runner call | M5 a pin also takes the lock | fail, 8.8 s |
+| both `F3 F7:` tests | a store lock released after a sleep that crosses the bound | exactly one refusal; the test before the sleep 4999 ms after it, the sleep ending 6000 ms after it (the helper now releases once only: before, it also removed the selection's own lock at the next read, which the new assertions exposed) | M9 no deadline inside the update; M1 | fail, 2.3 s; fail |
+| `F10: with the clock moving during both npm calls ...`, `F10: a session 59 min 59 s ...` | the clock moves inside each npm call | the moves seen in the hooks: config 10:00:00 to 10:00:15, view 10:00:15 to 10:00:40; the second test also asserts 2 runner calls in all | M10 check time before the npm calls | fail, 1.7 s |
+| `F10: a session 60 min after the validated answer makes one check` | as above, then the bound | the same moves | M15 the bound includes exactly 60 min | fail, 1.6 s |
+| `F10: a fallback after a slow failed check ...` | as above, in a failed check | each call moved the clock 15000 and 25000 ms | M14 the fallback reports the time of the failed check | fail, 1.3 s |
+| `R1 value: a dist-tag of 255, 256, 2000 and 200000 characters ...` | a long value reaches the code | the length sent and the length selected are both the given length | M11 the value cut at 255 characters | 256, 2000, 200000 fail; 255 passes (the bound itself), 1.7 s |
+| `R4: a pin file of another session written at the key of this session during the check ...` | a write during the check | the hook's text is set and the check ran once | M12 no session check in the write | fail, 1.3 s |
+| `R4: a pin this session wrote for the package during the check stands ...` | a write during the check | a flag set in the hook and one check | M13 the first pin does not stand | fail, 1.4 s |
+
+Tests that say "no npm call", "no record", "unchanged" or "not overwritten": each now asserts the runner calls or the bytes, not only the returned value. Added in this attempt: the call count and the absent pin for `records: a freshness record whose checkedAt is ...` (6) and for `records: a clock that is not a time ...`; the call count for `acceptance 12: a pin file that is JSON outside its schema ...`; the call count and the absent records for `registry: a registry value that is not a URL ...`; the absent records for `R7: a cache whose only complete install is not of the form ...` and `R7: the fallback takes only installs of its own package`. The others already asserted them.
