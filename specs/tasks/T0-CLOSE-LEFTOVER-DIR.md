@@ -77,7 +77,7 @@ Only the cleanup step of `card close` on a real ship path changes. The sweep `ai
 The step never follows the link, so the link target stays intact. No removal is recursive and no removal is forced.
 
 ### Tests and review
-Ten new tests in `tests/scenarios/card-close-cleanup.test.ts` cover the removal, six refusals and the second check. Two existing fixtures get one file each, so their steps still fail. Each added guard was loosened alone and a test failed.
+Ten new tests in `tests/scenarios/card-close-cleanup.test.ts` cover the removal, six refusals and the second check. Two existing fixtures get one file each, so their steps still fail. Each added guard was loosened alone and a test failed. The file passes on Windows and on Linux (Ubuntu 24.04 in WSL).
 
 ### Risk
 Low. The change runs only after the merge, at the end of closure. A refusal leaves the path unchanged and the flag false, as on main.
@@ -94,7 +94,7 @@ The loop owns `src/loop/card-runner.ts` and `src/loop/worktree-reclaim.ts`. Card
 | 1 | `tests/scenarios/card-close-cleanup.test.ts`, tests `acceptance 1(a)` and `acceptance 1(b)`. RED at 22ebd36b (main code): each threw `cleanup: <path> exists and git lists no worktree of branch T0-CLOSING there` | pass after the fix |
 | 2 | Same file, the six tests `acceptance 2(c)` to `acceptance 2(h)`, each its own test; all six pass on main (RED run at 22ebd36b) and on the candidate | pass |
 | 3 | Same file, tests `acceptance 3(a)` and `3(b)`. RED at 22ebd36b: (a) `existsSync` of the path was true (the directory stayed); (b) `Missing expected exception` (main recorded true) | pass after the fix |
-| 4 | Same file, acceptance 11 and acceptance 14 of T0-CLOSE-CLEANUP-2: one added `writeFileSync` of `left.txt` after each `mkdirSync`; no assertion changed. Other changed existing lines: the `node:fs` import (`lstatSync`) and the `closingRunner` parameter list (`runSync: SyncRunner = passThrough`) | pass |
+| 4 | Same file, acceptance 11 and acceptance 14 of T0-CLOSE-CLEANUP-2: one added `writeFileSync` of `left.txt` after each `mkdirSync`; no assertion changed. Other changed existing lines: the `node:fs` import (`lstatSync`) and the `closingRunner` parameter list (`runSync: SyncRunner = passThrough`). Repair of R3 decision 1, F1: commit c153278a restores the acceptance 14 line `const append = t.mock.method(...` byte for byte. Check at c153278a: `git diff origin/main...HEAD -U0 -- tests/scenarios/card-close-cleanup.test.ts` shows two removed lines, the `node:fs` import (`@@ -4 +4 @@`) and the `closingRunner` parameter list (`@@ -72 +72 @@`); the other three hunks, `@@ -358,0 +359 @@`, `@@ -418,0 +420 @@` and `@@ -803,0 +806,187 @@`, are additions only | pass |
 | 5 | DoD arms `worktree-reclaim`, `fault-points`, `cli-inprocess`, `card-terminal-goal` unchanged; `git diff origin/main...HEAD --stat -- tests/` lists only `tests/scenarios/card-close-cleanup.test.ts` | pass |
 | 6 | Guard sweep below; the diff holds no `rmSync` and no `--force` | pass |
 | 7 | `docs/OPERATIONS.md` sentence after `records the step.`; `changelog.d/T0-CLOSE-LEFTOVER-DIR.md`; pins at lines 708 to 711 and 731 to 735 pass; `tests/surface/changelog-fragments.test.ts` | reviewer-verified; pass |
@@ -108,4 +108,6 @@ Guard sweep, each change alone, `tests/scenarios/card-close-cleanup.test.ts` run
 - Path-is-no-link test dropped (`!lstatSync(expected).isDirectory()`, which reads a link and a file as no directory): fails `acceptance 2(f)` (`Missing expected exception`).
 - Call after `git worktree remove` dropped: fails `acceptance 3(a)` and `3(b)`.
 
-Linux run (card hygiene): not run in this attempt; the WSL distribution of this machine has no Node. CI runs the file on Linux.
+Linux run (card hygiene), repair of R3 decision 1, F2: `node --test tests/scenarios/card-close-cleanup.test.ts` on Ubuntu 24.04.2 LTS (WSL), Node 24.3.0, git 2.43.0, fixtures in the Linux `/tmp`, at worktree HEAD c153278aab36812e7e1ee4904f6c121ebada9c10 (the source and test files of the candidate; the later card-file commit changes no tested file). Exit 0: 51 tests, 51 pass, 0 fail, 0 skipped; the ten T0-CLOSE-LEFTOVER-DIR tests pass. The script's own `git rev-parse` inside WSL failed, because the worktree's `.git` file holds a Windows path, so the HEAD comes from the Windows side at run time. These versions differ from CI: CI runs its own Linux image, Node version and git version, not these. The lead's run on bfa83a4a before R3 also gave 51 of 51.
+
+Repair attempt 2: commit c153278a changes only the test file (F1); the commit after it changes only this card file.
