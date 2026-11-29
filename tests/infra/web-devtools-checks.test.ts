@@ -74,7 +74,7 @@ const ARGS_LINE = String.raw`args=["--viaCli","--headless","--isolated","--allow
 const GENUINE = `${RUNNING}\n${PID_LINE}\n${ARGS_LINE}\n`;
 const WS = String.raw`D:\wt\demo`;
 const CAP = String.raw`D:\wt\demo\captures`;
-const EXPECTED = { sessionId: SESSION, workspaces: [WS, CAP], allowedUrlPatterns: ['*://localhost:*/*', '*://127.0.0.1:*/*'] };
+const EXPECTED = { sessionId: SESSION, workspaces: [WS, CAP], allowedUrlPatterns: ['*://localhost:*/*', '*://127.0.0.1:*/*'], userName: 'Admin', uid: 1000 };
 const ARGS = ['--viaCli', '--headless', '--isolated', '--allowed-url-pattern=*://localhost:*/*', '--allowed-url-pattern=*://127.0.0.1:*/*', '--no-performance-crux', '--no-usage-statistics', `--filesystem-root=${WS}`, `--filesystem-root=${CAP}`];
 const withArgs = (args: unknown) => `${RUNNING}\n${PID_LINE}\nargs=${JSON.stringify(args)}\n`;
 const withSocket = (socket: string) => `${RUNNING}\npid=2564 socket=${socket} start-date=2026-11-29T19:17:55.741Z version=1.14.0\n${ARGS_LINE}\n`;
@@ -157,11 +157,14 @@ test('a mismatch reason quotes no text of the status output', () => {
   const r = mismatch(withArgs([...ARGS, '--filesystem-root=D:\\hidden-dir', '--hidden-flag']), 'workspace');
   assert.ok(!r.match && !r.reason.includes('hidden'));
 });
-test('verifyLaunch reports the session id that is a prefix of the reported one as a mismatch [R18]', () => void mismatch(GENUINE, 'session', { ...EXPECTED, sessionId: SESSION.slice(0, -1) }));
-test('verifyLaunch reports a session id one dash group short of the reported one as a mismatch [R18]', () => void mismatch(GENUINE, 'session', { ...EXPECTED, sessionId: SESSION.slice(0, 23) }));
 for (const [what, expected] of [
   ['an empty session id', { ...EXPECTED, sessionId: '' }], ['an empty workspace list', { ...EXPECTED, workspaces: [] }], ['an empty pattern list', { ...EXPECTED, allowedUrlPatterns: [] }],
   ['an empty workspace', { ...EXPECTED, workspaces: [WS, ''] }], ['an empty pattern', { ...EXPECTED, allowedUrlPatterns: [''] }],
+  ['a session id that is a prefix of the reported one', { ...EXPECTED, sessionId: SESSION.slice(0, -1) }], ['a session id one dash group short of the reported one', { ...EXPECTED, sessionId: SESSION.slice(0, 23) }],
+  ['a session id with a suffix after the UUID', { ...EXPECTED, sessionId: `${SESSION}-7` }], ['a session id in upper case', { ...EXPECTED, sessionId: SESSION.toUpperCase() }],
+  ['a session id with a non-hex letter', { ...EXPECTED, sessionId: SESSION.replace('3', 'g') }], ['a session id with a leading space', { ...EXPECTED, sessionId: ` ${SESSION.slice(1)}` }],
+  ['an empty user name', { ...EXPECTED, userName: '' }], ['a user name with a slash', { ...EXPECTED, userName: 'a/b' }], ['a user name with a backslash', { ...EXPECTED, userName: 'a\\b' }],
+  ['a uid that is not an integer', { ...EXPECTED, uid: 1.5 }], ['a uid below -1', { ...EXPECTED, uid: -2 }],
 ] as const) {
   test(`verifyLaunch refuses ${what} in the expected settings, never a match [R18]`, () => {
     assert.throws(() => verifyLaunch(parseStatus(GENUINE), expected), (err: unknown) => err instanceof WebError && err.failureClass === 'refused');
@@ -171,3 +174,33 @@ test('verifyLaunch reports an unparsed status as a mismatch', () => {
   const s: DaemonStatus = { running: 'unknown', problem: 'x' };
   assert.equal(verifyLaunch(s, EXPECTED).match, false);
 });
+
+// The socket name the tool builds (1.14.0 `daemon/utils.js`), from the session id and the caller's user name and uid.
+const OTHER = '9a1c0f3e-0b2d-4c5e-8f70-112233445566';
+const pipe = (dir: string) => String.raw`\\.\pipe\chrome-devtools-mcp-` + `${dir}\\server.sock`;
+const forUser = (userName: string, uid?: number) => ({ ...EXPECTED, userName, uid });
+for (const [what, socket, expected] of [
+  ['a user name with one dash, mary-ann', pipe(`${SESSION}-mary-ann`), forUser('mary-ann')],
+  ['a user name with several dashes, a-b-c', pipe(`${SESSION}-a-b-c`), forUser('a-b-c')],
+  ['a user name that looks like an id suffix, 7', pipe(`${SESSION}-7`), forUser('7')],
+  ['a user name that looks like an id suffix, abc-def', pipe(`${SESSION}-abc-def`), forUser('abc-def')],
+  ['the genuine Windows socket for user Admin with no uid (-1)', SOCKET, forUser('Admin', -1)],
+  ['the POSIX runtime-directory form', `/run/user/1000/chrome-devtools-mcp-${SESSION}/server.sock`, forUser('alice', 1000)],
+  ['the POSIX /tmp form with the uid', `/tmp/chrome-devtools-mcp-${SESSION}-1000/server.sock`, forUser('alice', 1000)],
+  ['the POSIX os tmpdir form', `/var/folders/xy/T/chrome-devtools-mcp-${SESSION}/server.sock`, forUser('alice', 501)],
+] as const) test(`verifyLaunch matches the socket of ${what} [R18]`, () => assert.deepEqual(check(withSocket(socket), expected), { match: true }));
+for (const [what, socket, expected] of [
+  ['user 7 checked as user alice', pipe(`${SESSION}-7`), forUser('alice')],
+  ['user abc-def checked as user abc', pipe(`${SESSION}-abc-def`), forUser('abc')],
+  ['user abc-def checked as user def', pipe(`${SESSION}-abc-def`), forUser('def')],
+  ['another user, bob, checked as alice', pipe(`${SESSION}-bob`), forUser('alice')],
+  ['session <id>-7 of user alice checked as session <id> of user alice', pipe(`${SESSION}-7-alice`), forUser('alice')],
+  ['user Admin checked as admin (letter case is compared as given)', SOCKET, forUser('admin')],
+  ['the /tmp uid form with no uid (-1)', `/tmp/chrome-devtools-mcp-${SESSION}-1000/server.sock`, forUser('alice', -1)],
+  ['the /tmp uid form with no uid given', `/tmp/chrome-devtools-mcp-${SESSION}-1000/server.sock`, forUser('alice')],
+  ['the /tmp form with another uid', `/tmp/chrome-devtools-mcp-${SESSION}-1001/server.sock`, forUser('alice', 1000)],
+  ['a uid of -1 written into the name', `/tmp/chrome-devtools-mcp-${SESSION}--1/server.sock`, forUser('alice', -1)],
+  ['the POSIX runtime-directory form with a wrong id', `/run/user/1000/chrome-devtools-mcp-${OTHER}/server.sock`, forUser('alice', 1000)],
+  ['the POSIX /tmp form with a wrong id', `/tmp/chrome-devtools-mcp-${OTHER}-1000/server.sock`, forUser('alice', 1000)],
+  ['the POSIX os tmpdir form with a wrong id', `/var/folders/xy/T/chrome-devtools-mcp-${OTHER}/server.sock`, forUser('alice', 501)],
+] as const) test(`verifyLaunch reports the socket of ${what} as a mismatch [R18]`, () => void mismatch(withSocket(socket), 'session', expected));
