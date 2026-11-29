@@ -1,7 +1,7 @@
 ---
 id: T0-CLAUDE-API-DEADLINE
 title: "The claude-api provider ends each call at one deadline, the request's timeoutMs or 30 minutes, over the retries and the streamed body"
-status: todo
+status: merged
 branch: T0-CLAUDE-API-DEADLINE
 worktree: D:\wt\AIDLC\T0-CLAUDE-API-DEADLINE
 allow_paths:
