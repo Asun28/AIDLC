@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-STDIN-EOF
 title: "The hook entries read the event to the end of stdin, so a PreToolUse event that arrives slowly is still decided"
-status: todo
+status: merged
 branch: T0-HOOK-STDIN-EOF
 worktree: D:\wt\AIDLC\T0-HOOK-STDIN-EOF
 allow_paths:
