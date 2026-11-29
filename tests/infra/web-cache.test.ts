@@ -50,7 +50,7 @@ function fixture(setup: Setup = {}) {
     calls.push({ command, args, cwd: options.cwd });
     if (setup.reject) throw setup.reject;
     if (args[0] === 'install' && options.cwd && (setup.install?.exitCode ?? 0) === 0) {
-      const [pkg, version] = args[3]!.split('@') as [string, string];
+      const [pkg, version] = args[4]!.split('@') as [string, string];
       writePackage(options.cwd, pkg, version, pkg === PKG ? PKG : 'chrome-devtools', setup.installed);
       setup.onInstall?.(options.cwd);
     }
@@ -268,4 +268,55 @@ test('acceptance 6 guard: a complete target that appeared during the install is 
   const dir = await ensureInstall(deps, PKG, '1.0.2');
   assert.ok(existsSync(path.join(dir, 'first.txt')));
   assert.deepEqual(readdirSync(path.join(root, NPMJS, PKG)).filter((n) => n.startsWith('.staging-')), []);
+});
+
+test('acceptance 3 guard: a live holder without a recorded start time is not replaced [R5]', async () => {
+  const { root, installs, deps } = fixture({ alive: { 424246: OWN_START + 60_000 } });
+  holder(root, NPMJS, { pid: 424246, pidStart: null, nonce: 'no-start' });
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'timeout');
+  assert.equal(installs().length, 0);
+});
+
+test('acceptance 3 guard: a live holder that took the record after it was read is not replaced [R5]', async () => {
+  const { root, installs, deps } = fixture({ alive: { 424248: OWN_START } });
+  const file = holder(root, NPMJS, { pid: 424247, pidStart: OWN_START, nonce: 'ended' });
+  const probe = deps.probe;
+  deps.probe = async (pid) => {
+    if (pid === 424247) writeFileSync(file, JSON.stringify({ pid: 424248, pidStart: OWN_START, nonce: 'took-over' }));
+    return probe(pid);
+  };
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'timeout');
+  assert.equal(installs().length, 0);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).nonce, 'took-over');
+});
+
+test('acceptance 6 guard: an install another process completed while this one waited for the lock is reused with no install call [R6]', async () => {
+  const { root, installs, deps } = fixture();
+  holder(root, NPMJS, { pid: 424249, pidStart: OWN_START, nonce: 'finishing' });
+  const probe = deps.probe;
+  deps.probe = async (pid) => {
+    if (pid === 424249) seedComplete(root, NPMJS, '1.0.2');
+    return probe(pid);
+  };
+  assert.equal(await ensureInstall(deps, PKG, '1.0.2'), path.join(root, NPMJS, PKG, '1.0.2'));
+  assert.equal(installs().length, 0);
+});
+
+test('acceptance 10 guard: a receipt ended by a signal without a spawn error gives install-failed, not npm-missing [R5]', async () => {
+  const { deps } = fixture({ install: { exitCode: null, signal: 'SIGKILL', stderr: '' } });
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'install-failed');
+});
+
+test('acceptance 2 guard: a registry setting that is not a URL gives install-failed and no install [R6]', async () => {
+  const { installs, deps } = fixture({ registry: 'undefined' });
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'install-failed');
+  assert.equal(installs().length, 0);
+});
+
+test('acceptance 8 guard: a complete version directory is reused while a live process holds the install lock [R6]', async () => {
+  const { root, installs, deps } = fixture({ alive: { 424250: OWN_START } });
+  holder(root, NPMJS, { pid: 424250, pidStart: OWN_START, nonce: 'installing-another' });
+  const dir = seedComplete(root, NPMJS, '1.0.2');
+  assert.equal(await ensureInstall(deps, PKG, '1.0.2'), dir);
+  assert.equal(installs().length, 0);
 });

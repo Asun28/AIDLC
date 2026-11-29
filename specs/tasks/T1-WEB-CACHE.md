@@ -66,3 +66,87 @@ The first file of the adapter: `src/delivery/web.ts` with `WebError`, `WEB_FAILU
 npm run typecheck && npm run check:tree && node --test tests/infra/web-cache.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+Adds `src/delivery/web.ts`, the first file of the `aidlc web` adapter. It holds the failure classes, the lock and the verified cache install.
+
+### Why / Intent
+Later cards run guidance and DevTools bins from a shared cache. They need an install that is complete before it runs.
+
+### How / Behaviour
+`ensureInstall` reads the npm registry, takes a holder-record lock and runs `npm install --prefix . --ignore-scripts` in a staging directory. It checks the version and bin, writes a marker and publishes by one rename.
+
+### System impact
+No command uses the module yet. The CLI wiring, version selection and the bin runner come in later cards.
+
+### Security
+Every npm argument is a constant, a bin-table package or a three-number version. The cache path reaches npm only as its working directory.
+
+### Tests and review
+`tests/infra/web-cache.test.ts` covers the thirteen acceptance items and each added guard. It uses a recording runner, an injected clock and probe, and temporary roots.
+
+### Risk
+Low: the module is new and nothing calls it yet. A live lock holder is never replaced, so a stuck holder ends a waiter with `timeout`.
+
+### Ownership
+The T1-WEB cards of goal web-platform-tools own this module and extend it.
+
+### Docs
+`docs/ARCHITECTURE.md` names `web.ts` in the `src/delivery/` paragraph. The changelog fragment is `changelog.d/T1-WEB-CACHE.md`.
+
+## Attempt evidence
+
+RED: commit 51c82df1, test `acceptance 1: ensureInstall reads the registry, runs one npm install with fixed argv in a staging cwd and leaves a marked version directory [R5] [R6]` failed with ERR_MODULE_NOT_FOUND for `src/delivery/web.ts`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `acceptance 1: ensureInstall reads the registry, ...` | pass |
+| 2 | `acceptance 2: a registry of another host ...` | pass |
+| 3 | `acceptance 3: a holder whose process is alive is never replaced ...` | pass |
+| 4 | `acceptance 4: a holder whose process has ended ...`; `acceptance 4: a holder whose pid now belongs to another process ...` | pass |
+| 5 | `acceptance 5: a release with another nonce ...` | pass |
+| 6 | `acceptance 6: a version directory without the marker ...` | pass |
+| 7 | `acceptance 7: a version directory whose package.json holds another version ...` | pass |
+| 8 | `acceptance 8: a complete version directory is reused ...` | pass |
+| 9 | `acceptance 9: an npm install that exits 1 ...` | pass |
+| 10 | `acceptance 10: a receipt of a command that could not be started ...`; `acceptance 10: a runner rejection with code ENOENT ...` | pass |
+| 11 | `acceptance 11: a receipt with timedOut true ...`; `acceptance 11: a rename that throws ...` | pass |
+| 12 | `acceptance 12: WEB_FAILURE_CLASSES holds the eleven classes ...` | pass |
+| 13 | `npm run check:tree` inside the DoD | pass |
+
+### Guard sweep
+
+Each guard of `src/delivery/web.ts` was loosened in turn and `tests/infra/web-cache.test.ts` was run, then the guard was restored.
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| package in the bin table | check removed | `acceptance 1 guard: a package outside the bin table is refused ...` |
+| version of three numbers | check removed | `acceptance 1 guard: a version that is not three dot-separated numbers is refused ...` |
+| marker in `complete` | check removed | `acceptance 6: a version directory without the marker ...` |
+| version in `complete` | any version accepted | `acceptance 7: ...` |
+| reuse before the lock | removed | `acceptance 8 guard: ... reused while a live process holds the install lock` |
+| reuse under the lock | removed | `acceptance 6 guard: an install another process completed while this one waited ...` |
+| holder ended is replaceable | returns false | `acceptance 4: a holder whose process has ended ...` |
+| start tolerance 2000 ms | `> 0` | `acceptance 3: a holder whose process is alive ...` |
+| holder `pidStart` known | check removed | `acceptance 3 guard: a live holder without a recorded start time ...` |
+| probe `startMs` known | equivalent: `undefined - n` is NaN and `NaN > 2000` is false, so no input tells them apart | none |
+| replace only the holder read | always replace | `acceptance 3 guard: a live holder that took the record after it was read ...` |
+| lock taken only on own nonce | always taken | same test |
+| wait deadline `>=` | `>` | equivalent: one more poll before the same `timeout`; no observable difference at the interface |
+| release only on own nonce | always remove | `acceptance 5: ...` |
+| release removes the record | never removes | `acceptance 4: a holder whose process has ended ...` |
+| rejection `ENOENT` is `npm-missing` | always `internal` | `acceptance 10: a runner rejection with code ENOENT ...` |
+| `timedOut` is `timeout` | check removed | `acceptance 11: a receipt with timedOut true ...` |
+| spawn-error text for `npm-missing` | any null exit code | `acceptance 10 guard: a receipt ended by a signal without a spawn error ...` |
+| exit code other than 0 | check removed | same test |
+| staged version check | removed | `acceptance 1 guard: an install that put another version ...` |
+| bin inside the package | check removed | `acceptance 1 guard: a bin path outside the package directory ...` |
+| bin file exists | check removed | `acceptance 1 guard: an install without the bin file ...` |
+| bin named in the bin table (`!file`) | removed | equivalent: the empty path resolves against the process cwd, which is never inside a staging package directory, so the inside check refuses it |
+| target completed during the install | reuse removed | `acceptance 6 guard: a complete target that appeared during the install ...` |
+| incomplete target removed before the rename | removed | `acceptance 6: ...`; `acceptance 7: ...` |
+| registry URL parse | refusal removed | `acceptance 2 guard: a registry setting that is not a URL ...` |
+| sort newest first | oldest first | `acceptance 8: ...` |
+| staging removal in `finally` | removed | `acceptance 9: ...`; `acceptance 11: a rename that throws ...` |
