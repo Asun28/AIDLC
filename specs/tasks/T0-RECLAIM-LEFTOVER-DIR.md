@@ -56,3 +56,64 @@ Issue 657. `aidlc worktree reclaim`, and the sweep that `card close --cleanup`, 
 npm run typecheck && npm run check:tree && node --test tests/scenarios/worktree-reclaim.test.ts tests/scenarios/card-close-cleanup.test.ts tests/infra/cli-inprocess.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+### What
+The worktree sweep now checks the worktree path after a `git worktree remove` that exits 0. It removes a directory git left there when that directory is empty or holds only the `node_modules` link.
+
+### Why / Intent
+Issue 657. Git can exit 0, drop the worktree registration and keep the directory. Main then reported the row `removed` while the directory stayed.
+
+### How / Behaviour
+After the removal, `sweepWorktrees` reads the path with `lstat`. A directory that is no link, has no listed worktree and passes `removeLeftover` goes, and the row is `removed`. Any other path stays, and the row is `failed` with a reason that names the path.
+
+### System impact
+`aidlc worktree reclaim`, `card close --cleanup`, `card close --all` and `goal cancel` run the sweep and get the new rows. `removeLeftover`, `src/cli/main.ts` and `src/loop/card-runner.ts` stay as on main.
+
+### Security
+The sweep removes the link itself and never follows it, so the link target stays intact. No removal is recursive and no removal is forced.
+
+### Tests and review
+Eleven new tests in `tests/scenarios/worktree-reclaim.test.ts` cover two removals, eight refusals and a removal that exits 255. Each added guard was loosened alone and a test failed. The file passes on Windows and on Linux (Ubuntu 24.04 in WSL).
+
+### Risk
+Low. The new step runs only after a removal that exited 0. A refusal changes nothing on disk and gives a `failed` row, which makes the command exit nonzero.
+
+### Ownership
+The loop owns `src/loop/worktree-reclaim.ts`. Card T0-RECLAIM-LEFTOVER-DIR records the change.
+
+### Docs
+`docs/OPERATIONS.md` gains one sentence in the worktree sweep paragraph. `changelog.d/T0-RECLAIM-LEFTOVER-DIR.md` records the change.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/worktree-reclaim.test.ts`, tests `acceptance 1(a)` and `acceptance 1(b)`, each its own test. RED at bbd78def (main source): each failed at the `lstat` assertion (line 866), `lstat` found the directory; the row was `removed` | pass after the fix |
+| 2 | Same file, the eight tests `acceptance 2(c)` to `acceptance 2(j)`, each its own test. RED at bbd78def: each failed at the row assertion (line 870) with `action: 'removed'` and `reason: 'goal <id> was cancelled'` in place of the `failed` row of R2 | pass after the fix |
+| 3 | Same file, test `acceptance 3: a removal that exits 255 ...`; passes at bbd78def (main source) and on the candidate | pass |
+| 4 | `git diff origin/main...HEAD -U0 -- tests/scenarios/worktree-reclaim.test.ts`, output below: one changed line, the `node:fs` import (`@@ -4 +4 @@`), and one hunk of added lines after line 771 (`@@ -771,0 +772,127 @@`) | pass |
+| 5 | The 45 tests of main in the test file, `tests/scenarios/card-close-cleanup.test.ts` and `tests/infra/cli-inprocess.test.ts` pass in the DoD; `git diff origin/main...HEAD --stat -- tests/` lists only `tests/scenarios/worktree-reclaim.test.ts` (128 insertions, 1 deletion) | pass |
+| 6 | Guard sweep below; `git diff origin/main...HEAD -- src` holds no `rmSync`, no `recursive` and no `--force` | pass |
+| 7 | `docs/OPERATIONS.md` sentence directly after `a person removes or keeps those files.`: (a) the directory git left after a `git worktree remove` that exited 0, itself no link, no worktree listed there, empty or holding only a `node_modules` symbolic link or junction; (b) the link is removed without following it, the target stays, the row is `removed`; (c) any other path stays as it is and gives a `failed` row whose reason names the path. `git diff origin/main...HEAD -U0 -- docs/OPERATIONS.md` is one hunk, `@@ -863 +863 @@`. `changelog.d/T0-RECLAIM-LEFTOVER-DIR.md` is one line in the README form; `tests/surface/changelog-fragments.test.ts` passes. The pins at lines 764 to 767 pass (acceptance 12 of T0-WORKTREE-RECLAIM-2) | reviewer-verified; pass |
+| 8 | `npm run typecheck`, `npm run check:tree` (DoD arms 1 and 2) | pass |
+
+Output of `git diff origin/main...HEAD -U0 -- tests/scenarios/worktree-reclaim.test.ts`, the added lines after the hunk header left out:
+```
+@@ -4 +4 @@ import { spawn, spawnSync } from 'node:child_process';
+-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
++import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+@@ -771,0 +772,127 @@ test('T0-WORKTREE-RECLAIM-2 acceptance 12: the guide, the architecture note and
+```
+
+Guard sweep, each change alone in `src/loop/worktree-reclaim.ts`, `tests/scenarios/worktree-reclaim.test.ts` run, then the file restored (byte compare against the green copy):
+- G1, the call after the removal dropped: fails 1(a), 1(b), 2(c), 2(d), 2(e), 2(f), 2(g), 2(h), 2(i), 2(j).
+- G2, the test that the path is a directory and no link dropped: fails 2(g), 2(h), 2(i).
+- G3, `lstat` replaced by `existsSync`, which follows a link: fails 2(i).
+- G4, the worktree-list test dropped: fails 2(j).
+- G5, `removeLeftover` ignores other entries once `node_modules` is there: fails 2(e).
+- G6, `removeLeftover` link test dropped: fails 2(d).
+- G7, `removeLeftover` name test dropped: fails 2(f).
+
+Linux run (card hygiene): `node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts` on Ubuntu 24.04.2 LTS (WSL), Node 24.3.0, git 2.43.0, fixtures in the Linux `/tmp`, at commit d0b338d62bec2fce07e4e289241c78f2f86e9197 (taken from the Windows side, because `git rev-parse` fails inside WSL on this worktree; the source and test files of the candidate, the later commit changes only this card file). Exit 0: 56 tests, 56 pass, 0 fail, 0 skipped, 0 cancelled; the eleven T0-RECLAIM-LEFTOVER-DIR tests pass. These are not the versions CI runs: CI uses its own Linux image, Node version and git version. On Windows the file gives 56 tests, 55 pass, 0 fail, 1 skipped (the `.review` link test, EPERM, as on main).
+
+Full run (card hygiene): `npm run check` on Windows at d0b338d6, exit 0: 4632 tests, 4598 pass, 0 fail, 34 skipped.
