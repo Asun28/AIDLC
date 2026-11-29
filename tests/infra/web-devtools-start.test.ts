@@ -285,10 +285,9 @@ test('acceptance 8: a start output that holds the Chrome-missing phrase ends wit
   assert.deepEqual([r.cls, r.detail.includes(TOOL_TEXT), r.detail.includes('Could not find'), f.calls.length], ['chrome-missing', false, false, 1]);
 });
 
-test('a start that exits 0 is not read for the Chrome-missing phrase: the class is decided by the exit code first', async () => {
+test('the Chrome-missing phrase on standard output of a start that exits 0 is chrome-missing too', async () => {
   const f = fixture({ start: { stdout: 'Could not find Google Chrome executable' } });
-  const s = await startSession(f.deps, f.options);
-  assert.deepEqual([s.daemon?.pid, f.calls.length], [DAEMON_PID, 2]);
+  assert.equal((await failure(startSession(f.deps, f.options))).cls, 'chrome-missing');
 });
 
 test('a start that exits 3 is tool-failed with the exit code and without its output; the record is kept and status is not run', async () => {
@@ -613,4 +612,54 @@ test('a start that exits 1 with the Chrome-missing phrase on standard output is 
 
 test('F2: a probe that reports the pid as ended with a matching start time is daemon-unreachable, first record kept', async () => {
   assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false, startMs: DAEMON_START }) })), unreachable);
+});
+
+// --- Attempt 3: acceptance 8 by its words, the phrase in a start output whatever the exit code ---
+
+/** A start that ends before status: its class, whether its detail copied tool text, the calls made and the record's bytes kept. */
+async function startEnds(start: Partial<ExecReceipt>): Promise<{ cls: string; tool: boolean; calls: number; kept: boolean }> {
+  let before = '';
+  let file = '';
+  const f = fixture({ start, onCall: (verb, id) => { if (verb === 'start') before = readFileSync((file = sessionRecordPath(f.deps.stateRoot, id)), 'utf8'); } });
+  const r = await failure(startSession(f.deps, f.options));
+  return { cls: r.cls, tool: r.detail.includes(TOOL_TEXT), calls: f.calls.length, kept: before !== '' && readFileSync(file, 'utf8') === before };
+}
+const PHRASE = 'Could not find Google Chrome executable';
+const missing = { cls: 'chrome-missing', tool: false, calls: 1, kept: true };
+const failed = { cls: 'tool-failed', tool: false, calls: 1, kept: true };
+
+for (const [exit, stream] of [[0, 'stderr'], [0, 'stdout'], [1, 'stderr'], [1, 'stdout']] as const) {
+  test(`acceptance 8: a start that exits ${exit} with the phrase on ${stream} is chrome-missing, record kept, no status call [R14]`, async () => {
+    assert.deepEqual(await startEnds({ exitCode: exit, [stream]: `Error: ${PHRASE} for channel 'stable' ${TOOL_TEXT}` }), missing);
+  });
+}
+
+test('a start that ends on a signal with the phrase is chrome-missing', async () => {
+  assert.deepEqual(await startEnds({ exitCode: null, signal: 'SIGTERM', stderr: `${PHRASE} ${TOOL_TEXT}` }), missing);
+});
+
+test('a start that exits 1 without the phrase is tool-failed, record kept, no status call', async () => {
+  assert.deepEqual(await startEnds({ exitCode: 1, stderr: TOOL_TEXT }), failed);
+});
+
+for (const [form, text] of [['in lower case', PHRASE.toLowerCase()], ['in upper case', PHRASE.toUpperCase()], ['with two spaces inside', 'Could not find  Google Chrome executable'], ['with a line break inside', 'Could not find Google\nChrome executable']] as const) {
+  test(`the phrase ${form} is not the phrase: a start that exits 1 with it is tool-failed`, async () => {
+    assert.deepEqual(await startEnds({ exitCode: 1, stderr: `${text} ${TOOL_TEXT}` }), failed);
+  });
+}
+
+test('a phrase split across standard output and standard error is not the phrase: a start that exits 1 is tool-failed', async () => {
+  assert.deepEqual(await startEnds({ exitCode: 1, stdout: 'Could not find Google', stderr: 'Chrome executable' }), failed);
+});
+
+test('a start that exits 0 with the phrase in another letter case goes on to status', async () => {
+  const f = fixture({ start: { stderr: PHRASE.toLowerCase() } });
+  const s = await startSession(f.deps, f.options);
+  assert.deepEqual([s.daemon?.pid, f.calls.length], [DAEMON_PID, 2]);
+});
+
+test('the phrase in a status that exits 0 and parses as running is not acceptance 8: the start goes on and records the pid', async () => {
+  const f = fixture({ status: (id) => ({ stdout: `${running(id).stdout}${PHRASE}\n`, stderr: PHRASE }) });
+  const s = await startSession(f.deps, f.options);
+  assert.equal(s.daemon?.pid, DAEMON_PID);
 });
