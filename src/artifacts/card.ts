@@ -132,7 +132,7 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
     freeze: parseBool(scalar(fm, 'freeze')) ?? false,
     migration_phase: scalar(fm, 'migration_phase') || undefined,
     resources: parseList(fm, 'resources') ?? [],
-  };
+  } satisfies Record<Exclude<keyof Card, 'diagnosis'>, unknown>;
   if (rawCard.forbid && rawCard.forbid.length === 0) rawCard.forbid = undefined;
   if (rawCard.non_goals && rawCard.non_goals.length === 0) rawCard.non_goals = undefined;
   if (rawCard.tier && !['S', '1', '0'].includes(rawCard.tier)) {
