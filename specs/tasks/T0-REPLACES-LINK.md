@@ -41,3 +41,55 @@ The check of R1 and R2 in `validateRegistry`, its tests, the OPERATIONS.md parag
 npm run typecheck && npm run check:tree && node --test tests/surface/card-replaces-link.test.ts tests/surface/card.test.ts tests/surface/changelog-fragments.test.ts && node bin/aidlc.js cards validate
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+`aidlc cards validate` now reports `[CARD-REPLACES-UNLINKED]`, blocking, on a card whose title says `(replaces <id>` while card `<id>` has no `superseded_by` naming it.
+
+### Why / Intent
+A replaced card needs `superseded_by` so that the board, worktree reclaim and review stats treat it as replaced. Three replaced cards had no link until 4bd673a6 and still read as todo work. Nothing checked the link when the replacing card was added.
+
+### How / Behaviour
+`validateRegistry` reads `(replaces <id>` from the title of each card outside the archive, of any status. The id is the longest text there that matches `CARD_ID_REGEX`. When the registry holds that card and its `superseded_by` is absent or names another card, the replacing card gets one blocking finding. The message names both cards, the value found and the line to add. Each step of a chain is checked against its own predecessor.
+
+### System impact
+One check in `src/artifacts/card.ts`. On main the 45 titles that hold `(replaces <id>` all name a linked card, so `cards validate` still exits 0. CI runs `cards validate`, so the next unlinked replacement fails there.
+
+### Security
+No security impact. The check reads card files only.
+
+### Tests and review
+`tests/surface/card-replaces-link.test.ts` holds four tests that were RED at 47a1deb2: absent link, wrong link, archived replaced card and merged replacing card. One control test covers the cases with no finding, and one test checks the registry of this checkout. A guard sweep loosened six guards, and each made a test fail.
+
+### Risk
+Low. A title that says `(replaces <id>` of a card it does not replace now blocks until the link or the title is fixed.
+
+### Ownership
+Card T0-REPLACES-LINK, goal g-20261129072443-0073f4.
+
+### Docs
+`docs/OPERATIONS.md` Setup gains the paragraph Replaced cards. `changelog.d/T0-REPLACES-LINK.md` records the change.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+## Attempt evidence
+
+| Item | Proof | Result |
+| --- | --- | --- |
+| 1 | tests 1a to 1d of `card-replaces-link.test.ts`, RED at 47a1deb2, each on its first assertion (T1-B findings: expected 1, actual 0) | pass |
+| 2 | test `acceptance 2`: no finding in five registries (linked, chain, archived replacing card, longest id, titles naming no registered card); GREEN at 47a1deb2 and after | pass |
+| 3 | test `acceptance 3` reads the registry of the worktree; `node bin/aidlc.js cards validate` in the DoD prints `"ok": true` | pass |
+| 4 | the Replaced cards paragraph in `docs/OPERATIONS.md` Setup, between Card size and Edge scope (reviewer-verified); `changelog.d/T0-REPLACES-LINK.md` passes `changelog-fragments.test.ts` | pass |
+| 5 | `npm run typecheck` and `npm run check:tree` in the DoD; `tests/surface/card.test.ts` unchanged and passing | pass |
+
+Guard sweep (each guard loosened in `src/artifacts/card.ts`, the test file run, then the file restored; its hash matched after):
+
+| Guard | Loosened form | Failing test |
+| --- | --- | --- |
+| G1 `superseded_by` compared with the replacing id | absence only | acceptance 1b |
+| G2 replaced card looked up among archived cards too | active cards only | acceptance 1c |
+| G3 check inside `if (!isArchived)` | archived replacing cards checked too | acceptance 2, row archived T1-B |
+| G4 `(` of `(replaces ` | dropped | acceptance 2, row T1-E `the card that replaces T1-A x` |
+| G5 longest id | shortest (lazy quantifiers) | acceptance 2, row chain T1-A, T1-A-2, T1-B |
+| G6 case of `(replaces ` | flag `i` | acceptance 2, row T1-F `(Replaces T1-A) x`, added after the first sweep found no failing test |

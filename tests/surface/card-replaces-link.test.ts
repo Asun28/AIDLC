@@ -89,6 +89,7 @@ test('acceptance 2: no finding for a linked card, a linked chain, an archived re
       { id: 'T1-C', title: '(replaces T1-MISSING) x' },
       { id: 'T1-D', title: '(replaces t1-a) x' },
       { id: 'T1-E', title: 'the card that replaces T1-A x' },
+      { id: 'T1-F', title: '(Replaces T1-A) x' },
     ]],
   ];
   for (const [name, specs] of cases) {

@@ -245,7 +245,10 @@ export function loadCardRegistry(dir: string, archiveDir?: string, options: Card
   return { dir, archiveDir, cards, errors };
 }
 
-/** Cross-card checks: dangling references, duplicate ids, parallel overlap. */
+/** `(replaces <id>` in a card title; the id is the longest text there that matches CARD_ID_REGEX (card T0-REPLACES-LINK). */
+const REPLACES_IN_TITLE = new RegExp(`\\(replaces (${CARD_ID_REGEX.source.replace(/^\^|\$$/g, '')})`, 'g');
+
+/** Cross-card checks: dangling references, duplicate ids, replacement links, parallel overlap. */
 export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: string[]; tier0?: string[]; frozen?: string[] } = {}): Map<string, CardFinding[]> {
   const out = new Map<string, CardFinding[]>();
   const ids = new Set(registry.cards.map((c) => c.card.id));
@@ -261,6 +264,12 @@ export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: st
       if (twins.length) findings.push({ sentinel: '[CARD-ID-DUPLICATE]', severity: 'block', message: `id ${parsed.card.id} is also the id of ${twins.map((t) => t.file ?? 'another card').join(', ')}` });
       for (const dep of parsed.card.depends_on) if (!ids.has(dep)) findings.push({ sentinel: '[CARD-REF-DANGLING]', severity: 'block', message: `depends_on ${dep} does not resolve` });
       for (const p of parsed.card.parallelizable_with) if (!ids.has(p)) findings.push({ sentinel: '[CARD-REF-DANGLING]', severity: 'block', message: `parallelizable_with ${p} does not resolve` });
+      // The card a title says this card replaces must name it in superseded_by, the link the board, worktree reclaim and
+      // review stats follow; without it the replaced card still reads as work to do.
+      for (const [, id] of parsed.card.title.matchAll(REPLACES_IN_TITLE)) {
+        const replaced = registry.cards.find((c) => c.card.id === id)?.card;
+        if (replaced && replaced.superseded_by !== parsed.card.id) findings.push({ sentinel: '[CARD-REPLACES-UNLINKED]', severity: 'block', message: `the title of ${parsed.card.id} says it replaces ${id}, but ${id} has ${replaced.superseded_by ? `superseded_by ${replaced.superseded_by}` : 'no superseded_by'}; add the line \`superseded_by: ${parsed.card.id}\` to ${id}` });
+      }
       const computed = computeTier(parsed.card.allow_paths, tierPaths);
       if (parsed.card.tier && rank(parsed.card.tier) < rank(computed)) findings.push({ sentinel: '[CARD-TIER-LOWER]', severity: 'block', message: `declared tier ${parsed.card.tier} is below computed ${computed}` });
       findings.push({ sentinel: '[CARD-TIER]', severity: 'warn', message: `id=${parsed.card.id} tier=${parsed.card.tier ?? computed} reason=${parsed.card.tier ? 'declared' : 'computed from allow_paths'}` });
