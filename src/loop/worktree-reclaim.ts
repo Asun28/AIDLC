@@ -28,6 +28,22 @@ export function sameDirectory(a: string, b: string): boolean {
   }
 }
 
+/**
+ * Whether git lists a worktree at `dir` (card T0-RECLAIM-ROOT-FOLDERS): the resolved texts decide first, letter case folded
+ * as `GitProbe.findWorktree` folds it. A fold that matches is checked by real path, because on a case-sensitive file system
+ * it can join two directories, and stays a match when that read throws; texts that differ match only by real path, as a
+ * root reached through a link does.
+ */
+function listedAt(listedPath: string, dir: string): boolean {
+  const [a, b] = [path.resolve(listedPath), path.resolve(dir)];
+  if (a.toLowerCase() !== b.toLowerCase()) return sameDirectory(a, b);
+  try {
+    return realpathSync.native(a) === realpathSync.native(b);
+  } catch {
+    return true;
+  }
+}
+
 /** The files directly under `.review/` go to `kept` under their own names, outside the manifest, then git removes the worktree. */
 export function retireWorktree(git: GitProbe, mainRoot: string, worktree: string, kept: string): void {
   const reviewDir = path.join(worktree, '.review');
@@ -171,8 +187,8 @@ export function sweepWorktrees(deps: ReclaimDeps, options: { dryRun?: boolean } 
     const cardId = path.basename(dir);
     const row = (action: ReclaimRow['action'], reason: string): ReclaimRow[] => [{ cardId, path: dir, action, reason }];
     try {
-      // A path git lists gets no row, checked first by its text so that no read of the path decides it; a link or a file neither.
-      if (listed.some((e) => path.resolve(e.path) === dir || sameDirectory(e.path, dir))) return [];
+      // A path git lists gets no row (R4), and a link or a file neither.
+      if (listed.some((e) => listedAt(e.path, dir))) return [];
       if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
       const card = cards.get(cardId);
       if (!card) return row('skipped', `no card file for ${cardId}`);
