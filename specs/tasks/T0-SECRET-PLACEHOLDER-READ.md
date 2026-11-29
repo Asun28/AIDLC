@@ -54,3 +54,78 @@ Issue 649. Every entry of the `secrets-guard` pattern list reads on after a plac
 npm run typecheck && npm run check:tree && node --test tests/surface/secret-token-patterns.test.ts tests/surface/hooks.test.ts tests/surface/stdin-script.test.ts tests/surface/protect-git.test.ts tests/surface/ps-guard-wire.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+Every entry of the `secrets-guard` pattern list now reads on after a placeholder match. The `ghp_` form and the `github_pat_` form are two list entries.
+
+### Why / Intent
+Issue 649 reports that a token which starts inside a placeholder match was allowed. Only the two newer entries read on after such a match.
+
+### How / Behaviour
+After a match that holds a placeholder word, the entry searches again from just after the last placeholder word. A decision changes only from allow to deny. A text that holds tokens of several entries can get the reason of an earlier entry.
+
+### System impact
+The change is in `secretsGuard` in `src/hooks/index.ts`. The hook dispatcher, `bin/aidlc-hook.js` and `aidlc hook` call it through `decideGuard`.
+
+### Security
+The guard denies more tokens than before. No text that main denies is allowed: a comparison over 32800 texts found none.
+
+### Tests and review
+The test file gains 86 tests and replaces one test with two; it now holds 100. RED at 161fd2ef on 14 tests. Five guard changes were swept; four failed tests and one is equivalent.
+
+### Risk
+Low. Text that holds a real token after a placeholder is now refused, which is the intent. The scan of one million characters takes under 30 ms.
+
+### Ownership
+Card T0-SECRET-PLACEHOLDER-READ, issue 649, left by card T0-SECRET-TOKEN-PATTERNS.
+
+### Docs
+One paragraph of `docs/OPERATIONS.md` (Hooks section) changes in three statements. A changelog fragment records the change.
+
+## Attempt evidence
+
+Attempt 1, Windows 11, Node 22.23.1, git 2.56.1.windows.1. RED commit 161fd2ef, GREEN commit a969e842, base origin/main 38d5a9c8 (its `src/` equals 9085a64b).
+
+| Item | Proof | Result |
+| --- | --- | --- |
+| 1 | 44 `T0-SECRET-PLACEHOLDER-READ acceptance 1` tests, one per head and token pair, each through the four positions of `assertDenied`. At 161fd2ef on main sources the six pairs named `allowed on main` failed (expected `deny`, got no output) and the other 38 passed | pass |
+| 2 | six `acceptance 2` tests, (a) to (f). At 161fd2ef (a) to (e) failed on `deny` (allowed) and (f) failed with actual `AWS access key id`, expected `Anthropic API key` | pass |
+| 3 | `acceptance 3 (a)` test, 7 `acceptance 3 (b)` tests (4 heads alone, the Anthropic text with `xxxx`, AKIA with `EXAMPLE`, the `${` assignment), 9 `acceptance 3 (c)` tests, 11 `acceptance 3 (d)` tests; all 28 passed at 161fd2ef on main sources too | pass |
+| 4 | 8 `acceptance 4` tests, 200000 characters within 1 s, then one million within 5 s; passed on main sources too. On the candidate each test took 7 to 25 ms for both steps; the existing `sk-proj-` one-million test is unchanged | pass |
+| 5 | two `acceptance 5` tests at the place of the old test, each failed at 161fd2ef on `deny`. The `-U0` diff below removes lines 115 to 117 only and keeps line 118 (`});`) as the close of the second new test; `git diff origin/main...HEAD --stat -- tests/` lists this test file alone (162 insertions, 3 deletions) | pass |
+| 6 | guard sweep table below | pass |
+| 7 | `git diff origin/main...HEAD -U0 -- docs/OPERATIONS.md` shows one hunk, `@@ -413 +413 @@`, the paragraph `Which GitHub and OpenAI token forms`; `changelog.d/T0-SECRET-PLACEHOLDER-READ.md` holds one line, checked by `tests/surface/changelog-fragments.test.ts` | pass |
+| 8 | `npm run typecheck` exit 0 at a969e842; `npm run check:tree` runs in the DoD of the attempt record | pass |
+
+The other DoD test files (`hooks`, `stdin-script`, `protect-git`, `ps-guard-wire`, `changelog-fragments`) are unchanged and at a969e842 gave 72 tests, 68 passed, 0 failed, 4 skipped (platform skips of T0-HOOK-CONFIG-CLOSED-3 on Windows). The card test file gave 100 tests, 100 passed.
+
+`git diff origin/main...HEAD -U0 -- tests/surface/secret-token-patterns.test.ts`, removed lines and hunk headers:
+
+```
+@@ -115,3 +115,6 @@ test('acceptance 3: a new-form placeholder does not hide a new-form token that s
+-test('acceptance 3: the entries main has keep its placeholder reading: a token inside one of their placeholder matches is allowed, as on main [R3]', () => {
+-  assertAllowed('sk-' + 'ant-xxxx-' + 'sk-' + 'ant-' + alnum(24));
+-  assertAllowed('xo' + 'xb-xxxx-' + 'xo' + 'xp-' + alnum(12));
+@@ -144,0 +148,156 @@ test('acceptance 3: a text with an AWS key id and then an sk-proj- key is denied
+```
+
+Guard sweep (each change made alone on the candidate `src/hooks/index.ts` by a script outside the worktree, the test file run with a 240 s bound, the candidate copied back and compared byte for byte):
+
+| Guard change | Run | Failing tests |
+| --- | --- | --- |
+| reading of R1 removed (the plain `continue` of main) | whole file | 12 of 100: `acceptance 1` for five RED pairs (all but the `github_pat_` head with the `ghp_` token), both `acceptance 5` tests, `acceptance 2` (a), (b), (e), (f), and the existing test `a new-form placeholder does not hide a new-form token that starts inside it` |
+| main's one GitHub entry in place of the two | whole file | 2 of 100: `acceptance 2 (d)`, `acceptance 3 (a)` |
+| first placeholder word in place of the last (`Math.min` of `indexOf`) | `--test-name-pattern "acceptance 4: repeated"` | 3 of 8: Anthropic (4206 ms), `github_pat_` (3540 ms), Slack (5922 ms) at 200000 characters |
+| read from the match start plus one | `--test-name-pattern "acceptance 4: repeated"` | 3 of 8: Anthropic (2721 ms), `github_pat_` (1954 ms), Slack (3410 ms) at 200000 characters |
+| `+ 1` after the word start changed to `+ 0` | whole file | none, 100 of 100 passed. equivalent: no pattern of the list starts with a placeholder word (`example`, `placeholder`, `xxxx`, `<your`, `${` against `sk`, `rk`, `AKIA`, `ghp_`, `github_pat_`, `gh`, `-----BEGIN`, `xox` and the inline keywords), so a search from the word start finds the same next match as a search one character later, and the word starts after the match start, so the search still moves on |
+
+Hygiene runs:
+
+| Run | Commit and tools | Result |
+| --- | --- | --- |
+| main versus candidate: a script outside the worktree imports `secretsGuard` from an extract of `src/` of origin/main 38d5a9c8 and from the worktree; ordered pairs and triples of the 20 segments joined by nothing and by single spaces, and four-segment texts joined by nothing whose first is a `ghp_` head, in the Bash `command` position | worktree at a969e842, Windows 11, Node 22.23.1 | 32800 texts, 26446 denied on main, 0 of them allowed on the candidate, 962 newly denied, 174 ms for both guards |
+| the card test file on Linux | a969e842 read from the Windows worktree under WSL Ubuntu 24.04.2 (kernel 6.6.87.2), Node 24.3.0 at `~/.nvm/versions/node/v24.3.0/bin/node`, git 2.43.0; these are not the CI versions | 100 tests, 100 passed, exit 0, 1280 ms |
+
+Budget: the diff is 11 added and 10 removed lines in `src/hooks/index.ts`, 1 line each in the docs and the changelog; the 162 added test lines are the tests the acceptance items ask for.
