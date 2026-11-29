@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-ENTRY-FAIL-CLOSED
 title: "A throw outside a guard during a PreToolUse event blocks the tool call, in both hook entries"
-status: todo
+status: merged
 branch: T0-HOOK-ENTRY-FAIL-CLOSED
 worktree: D:\wt\AIDLC\T0-HOOK-ENTRY-FAIL-CLOSED
 allow_paths:
