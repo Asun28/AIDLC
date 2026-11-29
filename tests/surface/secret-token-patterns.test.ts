@@ -301,3 +301,45 @@ for (const [entry, unit] of UNITS_649) {
     }
   });
 }
+
+// R3 decision 1, finding F1: the scan resumes at an index into the original text. U+0130 is the one code point whose
+// lower case has another length (two UTF-16 units); the inline-assignment value class is the only class that takes it.
+
+const DOTTED_I = 'İ';
+const ASTRAL = '\u{1F600}';
+const INLINE_TOKEN = 'to' + 'ken=' + QUOTE + alnum(14) + QUOTE;
+
+test('T0-SECRET-PLACEHOLDER-READ F1 (a): an assignment after a placeholder assignment whose value holds U+0130 before xxxx is denied [R1] [R3]', () => {
+  assertDenied(KW_PASS + '=' + QUOTE + DOTTED_I.repeat(40) + 'xxxx' + QUOTE + ' ' + INLINE_TOKEN, INLINE_REASON);
+});
+
+test('T0-SECRET-PLACEHOLDER-READ F1 (b): an assignment inside a placeholder value, after U+0130 and xxxx, is denied [R1]', () => {
+  assertDenied(KW_PASS + '=' + QUOTE + DOTTED_I.repeat(40) + 'xxxx' + INLINE_TOKEN, INLINE_REASON);
+});
+
+test('T0-SECRET-PLACEHOLDER-READ F1 (c): an assignment inside a placeholder value, after xxxx and U+0130, is denied [R1]', () => {
+  assertDenied(KW_PASS + '=' + QUOTE + 'xxxx' + DOTTED_I.repeat(40) + INLINE_TOKEN, INLINE_REASON);
+});
+
+test('T0-SECRET-PLACEHOLDER-READ F1 (d): an assignment inside a placeholder value, after an astral character and xxxx, is denied [R1]', () => {
+  assertDenied(KW_PASS + '=' + QUOTE + ASTRAL.repeat(20) + 'xxxx' + INLINE_TOKEN, INLINE_REASON);
+});
+
+test('T0-SECRET-PLACEHOLDER-READ F1 (e): an assignment inside a placeholder value whose word is in mixed case is denied [R1]', () => {
+  assertDenied(KW_PASS + '=' + QUOTE + 'XxXxXxXx' + INLINE_TOKEN, INLINE_REASON);
+});
+
+test('T0-SECRET-PLACEHOLDER-READ F1 (f): a quoted value of U+0130 characters with no placeholder word is denied [R3]', () => {
+  assertDenied(KW_PASS + '=' + QUOTE + DOTTED_I.repeat(12) + QUOTE, INLINE_REASON);
+});
+
+test('T0-SECRET-PLACEHOLDER-READ F1 (g): repeated placeholder assignments with U+0130 of 200000 and then one million characters are allowed within 1 and 5 seconds [R4]', () => {
+  const unit = KW_PASS + '=' + QUOTE + DOTTED_I.repeat(12) + 'xxxx' + KW_PASS + '=';
+  for (const [size, limit] of [[200_000, 1_000], [1_000_000, 5_000]] as const) {
+    const text = unit.repeat(Math.ceil(size / unit.length));
+    const started = performance.now();
+    assert.deepEqual(secretsGuard({ tool_name: 'Write', tool_input: { file_path: 'a.txt', content: text } }), { exitCode: 0 });
+    const took = performance.now() - started;
+    assert.ok(took < limit, `${size} characters took ${Math.round(took)} ms`);
+  }
+});
