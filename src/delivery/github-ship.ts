@@ -56,6 +56,9 @@ const CI_LOG_WIDTH = 240;
 /** Reads of GitHub's merge state after a refused merge, and the fixed wait between them (T0-SHIP-MERGE-REFUSED). */
 const MERGE_STATE_READS = 5;
 const MERGE_STATE_WAIT_MS = 3000;
+/** Waits for a merge state GitHub reports MERGEABLE with BLOCKED after a refused merge, and the wait before each further read (T0-SHIP-MERGE-BLOCKED-WAIT). */
+const MERGE_BLOCKED_WAITS = 12;
+const MERGE_BLOCKED_WAIT_MS = 15_000;
 /** The bounds of the ship's direct calls (card T0-SHIP-TIMEOUT): a git call's of `GitProbe`, the push the longest git bound, a gh call's of `GhProbe`. */
 const GIT_MS = 60_000;
 const PUSH_MS = 300_000;
@@ -468,17 +471,29 @@ export class GitHubShipPath implements ShipPath {
       sleep(poll);
     }
     log.push('[CI-GATE-PASS]');
-    const merge = this.runner('gh', ['pr', 'merge', String(prNumber), '--repo', this.options.repository, '--squash', '--match-head-commit', head], { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
-    const unknownMerge = effectUnknown(`gh pr merge ${prNumber} --squash`, merge, GH_MS, prNumber);
-    if (unknownMerge) return fail('[SHIP-EFFECT-UNKNOWN]', unknownMerge, prNumber);
-    if (merge.exitCode !== 0) {
+    const mergeArgs = ['pr', 'merge', String(prNumber), '--repo', this.options.repository, '--squash', '--match-head-commit', head];
+    const tryMerge = (): ExecReceipt => this.runner('gh', mergeArgs, { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
+    let merge = tryMerge();
+    let retried = false;
+    for (;;) {
+      const unknownMerge = effectUnknown(`gh pr merge ${prNumber} --squash`, merge, GH_MS, prNumber);
+      if (unknownMerge) return fail('[SHIP-EFFECT-UNKNOWN]', unknownMerge, prNumber);
+      if (merge.exitCode === 0) break;
       // A refusal after the checks (T0-SHIP-MERGE-REFUSED, issue #85): the base may have moved since the sync. GitHub's
       // merge state is read back; a conflict (CONFLICTING or DIRTY), or an UNKNOWN GitHub has not settled by the last read,
       // runs the same base sync on a fresh fetch, so the ship ends where a sync conflict ends (a CHANGELOG merge or the
-      // merge-conflict repair, each a new candidate) and never pushes or merges again here. Any other state keeps the
-      // refusal as it is, naming the state.
-      const settled = this.mergeStateAfterRefusal(prNumber, wt, sleep);
-      const named = `PR #${prNumber} ${settled.text}`;
+      // merge-conflict repair, each a new candidate) and never pushes again here. GitHub can also report the PR as blocked
+      // for some seconds after its last required check completes (T0-SHIP-MERGE-BLOCKED-WAIT, issue #651): a state that
+      // reads MERGEABLE with CLEAN, at once or after the waits for BLOCKED, tries the merge once more, and a refusal of
+      // that second merge is read back with no wait and no third merge. Any other state keeps the refusal, naming the state.
+      const settled = this.mergeStateAfterRefusal(prNumber, wt, sleep, !retried);
+      const named = `PR #${prNumber} ${settled.text}${retried ? ', merge retried once' : ''}`;
+      if (settled.retry) {
+        log.push(encodeUntrusted(flat(`merge refused: ${named}; merge retried`)));
+        merge = tryMerge();
+        retried = true;
+        continue;
+      }
       if (settled.sync) {
         log.push(encodeUntrusted(flat(`merge refused: ${named}; base sync again`)));
         const again = this.baseSync(req.mode, base, wt, head, log);
@@ -536,21 +551,37 @@ export class GitHubShipPath implements ShipPath {
    * is read again up to MERGE_STATE_READS times, MERGE_STATE_WAIT_MS apart through the injected sleep. `sync` is true for
    * a conflict (CONFLICTING, or DIRTY whatever `mergeable` says) and for an UNKNOWN still unsettled at the last read, where
    * the base sync is the local test of what GitHub has not decided; never for MERGEABLE (a required check, review or rule,
-   * or BEHIND) or an unreadable state. `text` names the state for the ship output; `fail` encodes it once.
+   * or BEHIND) or an unreadable state. `text` names the state for the ship output, with the number of reads when there
+   * was more than one; `fail` encodes it once.
+   *
+   * After the first refusal of a ship (`first`, T0-SHIP-MERGE-BLOCKED-WAIT) MERGEABLE with BLOCKED is read again after
+   * MERGE_BLOCKED_WAIT_MS, up to MERGE_BLOCKED_WAITS waits, and `retry` is true for MERGEABLE with CLEAN: the caller tries
+   * the merge once more. After the refusal of that second merge neither applies. The two bounds count their own reads.
    */
-  private mergeStateAfterRefusal(prNumber: number, wt: string, sleep: (ms: number) => void): { sync: boolean; text: string } {
+  private mergeStateAfterRefusal(prNumber: number, wt: string, sleep: (ms: number) => void, first: boolean): { sync: boolean; retry: boolean; text: string } {
+    let blockedWaits = 0;
+    let unknownReads = 0;
     for (let read = 1; ; read += 1) {
+      const counted = (text: string): string => (read > 1 ? `${text} after ${read} reads` : text);
       let state: ReturnType<GhProbe['prMergeState']>;
       try {
         state = this.gh.prMergeState(this.options.repository, prNumber, wt);
       } catch (err) {
-        return { sync: false, text: `mergeable unreadable (${(err as Error).message})` };
+        return { sync: false, retry: false, text: counted(`mergeable unreadable (${(err as Error).message})`) };
       }
-      if (!state.mergeable) return { sync: false, text: 'mergeable unreadable (no value GitHub defines)' };
-      const text = `mergeable ${state.mergeable}${state.mergeStateStatus ? ` (mergeStateStatus ${state.mergeStateStatus})` : ''}`;
-      if (state.mergeable === 'CONFLICTING' || state.mergeStateStatus === 'DIRTY') return { sync: true, text };
-      if (state.mergeable === 'MERGEABLE') return { sync: false, text };
-      if (read >= MERGE_STATE_READS) return { sync: true, text: `${text} after ${read} reads` };
+      if (!state.mergeable) return { sync: false, retry: false, text: counted('mergeable unreadable (no value GitHub defines)') };
+      const text = counted(`mergeable ${state.mergeable}${state.mergeStateStatus ? ` (mergeStateStatus ${state.mergeStateStatus})` : ''}`);
+      if (state.mergeable === 'CONFLICTING' || state.mergeStateStatus === 'DIRTY') return { sync: true, retry: false, text };
+      if (state.mergeable === 'MERGEABLE') {
+        if (first && state.mergeStateStatus === 'BLOCKED' && blockedWaits < MERGE_BLOCKED_WAITS) {
+          blockedWaits += 1;
+          sleep(MERGE_BLOCKED_WAIT_MS);
+          continue;
+        }
+        return { sync: false, retry: first && state.mergeStateStatus === 'CLEAN', text };
+      }
+      unknownReads += 1;
+      if (unknownReads >= MERGE_STATE_READS) return { sync: true, retry: false, text };
       sleep(MERGE_STATE_WAIT_MS);
     }
   }

@@ -7,7 +7,7 @@ import { GhProbe, GhProbeError } from '../../src/probes/gh.ts';
 import { scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
 import { hasConflictDiagnostic } from '../../src/loop/card-runner.ts';
 import { tmpDir } from './helpers.ts';
-import { changelogSince010 } from './changelog.ts';
+import { changelogSince010, fragmentEntry } from './changelog.ts';
 
 // Card T0-SHIP-MERGE-REFUSED (issue #85): a `gh pr merge` refusal after the base moved goes through the base sync again.
 const HEAD = 'a'.repeat(40);
@@ -348,10 +348,20 @@ test('T0-SHIP-MERGE-REFUSED: docs/OPERATIONS.md and the CHANGELOG Unreleased sec
   for (const sentence of [
     'A merge GitHub refuses after the checks passed (card T0-SHIP-MERGE-REFUSED) is read back with `gh pr view --json mergeable,mergeStateStatus`: `UNKNOWN` is re-read up to five times three seconds apart, `CONFLICTING` or `DIRTY` runs the base sync again on a fresh fetch, and so does an `UNKNOWN` still unsettled at the fifth read, as the local test of what GitHub has not decided.',
     'The sync ends the ship as it does before a push: a CHANGELOG merge (`[SHIP-BASE-SYNC-MERGED]`) or a conflict for the merge-conflicts skill, each a new candidate reviewed from scratch, or `[SHIP-BASE-SYNC-FAIL]`; nothing is pushed and the merge is not retried in that ship.',
-    'A refusal GitHub reports `MERGEABLE` (a required check, review or rule, or a branch behind a base that requires it up to date) or an unreadable state starts no sync and keeps `[SHIP-MERGE-FAIL]`, now naming the state, as does a sync that finds the base merging cleanly.',
+    // Card T0-SHIP-MERGE-BLOCKED-WAIT R6: these two sentences stand where the third sentence of T0-SHIP-MERGE-REFUSED stood.
+    'A refusal GitHub reports `MERGEABLE` with `BLOCKED` (card T0-SHIP-MERGE-BLOCKED-WAIT, issue #651) is read again after 15 seconds, up to 12 times, because GitHub can report a pull request as blocked for some seconds after its last required check completes; a read of `MERGEABLE` with `CLEAN`, at once or after those waits, tries the merge once more for the same head, and a merge that then succeeds ends the ship as merged.',
+    'A state still `BLOCKED` after the twelfth wait, a second refusal that is not a conflict, any other `MERGEABLE` state (a review or rule, or a branch behind a base that requires it up to date) and an unreadable state start no sync and keep `[SHIP-MERGE-FAIL]`, naming the state, as does a sync that finds the base merging cleanly.',
   ]) assert.ok(ops.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
   const changelog = read('CHANGELOG.md');
   const unreleased = changelogSince010(changelog);
   const entry = '- Merge refusal, card T0-SHIP-MERGE-REFUSED: when GitHub refuses the merge of a PR whose base moved after the ship\'s base sync, the GitHub ship path reads the merge state and runs the base sync again, so the conflict becomes a CHANGELOG merge or a merge-conflict repair on a new candidate instead of a `tool` stop; a refusal for another reason keeps `[SHIP-MERGE-FAIL]` and names the state (issue #85).';
   assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
+});
+
+test('T0-SHIP-MERGE-BLOCKED-WAIT acceptance 9: the changelog fragment holds the entry [R7]', () => {
+  const root = path.resolve(import.meta.dirname, '..', '..');
+  assert.equal(
+    fragmentEntry(root, 'T0-SHIP-MERGE-BLOCKED-WAIT'),
+    '- T0-SHIP-MERGE-BLOCKED-WAIT: when GitHub refuses a merge and reports the pull request `MERGEABLE` with `BLOCKED`, the GitHub ship path reads the merge state again every 15 seconds, up to 12 times, and tries the merge once more when it reads `CLEAN`, so a merge refused in the seconds after the last required check completes no longer stops the card for `tool`; a state still `BLOCKED` at the bound and a refused second merge keep `[SHIP-MERGE-FAIL]` (issue #651).',
+  );
 });
