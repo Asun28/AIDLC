@@ -1,5 +1,5 @@
 /**
- * The `aidlc web` adapter (spec web-platform-tools, R5 R6 R9): its failure classes, its injectable dependencies, a holder
+ * The `aidlc web` adapter (spec web-platform-tools, R5 R6 R8 R9 R10): its failure classes, its injectable dependencies, a holder
  * record lock and the verified install of a tool package in the OS cache. Every npm argument is a constant, a package of
  * the bin table or a version of three dot-separated numbers; the cache path reaches npm only as its working directory.
  */
@@ -263,4 +263,86 @@ export async function ensureInstall(deps: WebDeps, pkg: WebPackage, version: str
       }
     }
   }
+}
+
+/** The variables of spec R8, each set to `1` in the environment of a bin's child only. */
+const PRIVACY = ['DISABLE_TELEMETRY', 'CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS', 'CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS', 'CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY'];
+/** The largest delay a Node timer keeps; a bound outside 1 to this is refused, because the runner treats 0 as no bound. */
+const MAX_BOUND_MS = 2_147_483_647;
+/** An error code as the system gives it; any other value is not quoted. */
+const ERRNO = /^E[A-Z0-9_]{1,30}$/;
+
+/**
+ * Runs `node <binFile> ...args` through the runner: `process.execPath`, an argv array, no shell, the bound `timeoutMs`
+ * and a copy of the deps environment in which each R8 variable is `1` under its exact name (every other letter case of
+ * it removed). Returns the receipt of a bin that ran, whatever its exit code. Throws `timeout` past the bound and
+ * `tool-failed` for a bin that could not be started; no detail quotes the tool's output or a rejection's message.
+ */
+export async function runBin(deps: Pick<WebDeps, 'runner' | 'env'>, binFile: string, args: readonly string[], options: { cwd?: string; timeoutMs: number }): Promise<ExecReceipt> {
+  const { cwd, timeoutMs } = options;
+  try {
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_BOUND_MS) throw new WebError('internal', `runBin needs a bound of 1 to ${MAX_BOUND_MS} ms`);
+    const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(deps.env).filter(([k]) => !PRIVACY.includes(k.toUpperCase())));
+    for (const name of PRIVACY) env[name] = '1';
+    let r: ExecReceipt;
+    try {
+      r = await deps.runner(process.execPath, [binFile, ...args], { shell: false, cwd, timeoutMs, env });
+    } catch (err) {
+      if (err instanceof WebError) throw err;
+      const code: unknown = (err as { code?: unknown } | null | undefined)?.code;
+      throw new WebError('tool-failed', `the bin could not be started (${typeof code === 'string' && ERRNO.test(code) ? code : 'no error code'})`);
+    }
+    if (r.timedOut) throw new WebError('timeout', `the bin passed its bound of ${timeoutMs} ms`);
+    if (r.exitCode === null && r.stderr.includes('[spawn error]')) {
+      const code = / (E[A-Z0-9_]{1,30})\s*$/.exec(r.stderr)?.[1];
+      throw new WebError('tool-failed', `the bin could not be started (${code ?? 'no error code'})`);
+    }
+    return r;
+  } catch (err) {
+    throw err instanceof WebError ? err : new WebError('internal', `runBin failed unexpectedly (${err instanceof Error ? err.name : typeof err})`);
+  }
+}
+
+/** The longest detail `failureLine` prints, in code points; a longer one is cut there and ends with `...`. */
+const DETAIL_MAX = 300;
+/** C0 and C1 control characters and the Unicode line and paragraph separators. */
+const CONTROL = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]', 'g');
+
+/**
+ * The one line spec R9 prints for any failure: `web: <class>: <detail>`. A `WebError` gives its class and message; any
+ * other error has the class `internal`: an `Error` gives its message, a string itself, any other value a fixed text naming
+ * its type. Nothing else of the error (stack, cause, code) is read. Every control character becomes a space.
+ */
+export function failureLine(error: unknown): string {
+  const cls = error instanceof WebError && (WEB_FAILURE_CLASSES as readonly string[]).includes(error.failureClass) ? error.failureClass : 'internal';
+  let text = '';
+  try {
+    if (error instanceof Error) text = typeof error.message === 'string' ? error.message : '';
+    else text = typeof error === 'string' ? error : `a thrown ${error === null ? 'null' : typeof error} value`;
+  } catch {
+    /* a message getter that throws gives no detail */
+  }
+  const chars = Array.from(text.replace(CONTROL, ' '));
+  const detail = chars.length > DETAIL_MAX ? `${chars.slice(0, DETAIL_MAX).join('')}...` : chars.join('');
+  return `web: ${cls}: ${detail.trim() === '' ? 'no detail' : detail}`;
+}
+
+/** The version a command runs: `fresh` after a registry check, `cached` from the cache, and the time of the last check. */
+export interface WebSelection {
+  package: WebPackage;
+  version: string;
+  selectedAs: 'fresh' | 'cached';
+  checkedAt: string | null;
+}
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * The line spec R10 prints before a tool's output. It assumes a package of the bin table, a version of three numbers, a
+ * `toISOString` time and, for `fresh`, a check time; anything else is refused with class `internal` and is not quoted.
+ */
+export function versionLine(s: WebSelection): string {
+  const known = Object.hasOwn(BINS, s.package) && VERSION.test(s.version) && (s.checkedAt === null || ISO_TIME.test(s.checkedAt));
+  if (!known || !(s.selectedAs === 'cached' || (s.selectedAs === 'fresh' && s.checkedAt !== null))) throw new WebError('internal', 'versionLine was given a selection outside its form');
+  return `[web] ${s.package} ${s.version} ${s.selectedAs === 'fresh' ? 'fresh' : 'cached (freshness unverified)'}; last registry check ${s.checkedAt ?? 'none'}`;
 }
