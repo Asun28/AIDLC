@@ -141,9 +141,9 @@ export function sweepWorktrees(deps: ReclaimDeps, options: { dryRun?: boolean } 
   const listed = git.worktrees(repo.mainRoot);
   const linked = listed.filter((e) => !e.bare && !sameDirectory(e.path, repo.mainRoot));
   const root = resolveWorktreeRoot(config, repo.mainRoot);
-  // The directories directly under the root, each itself no link, at which git lists no worktree (card T0-RECLAIM-ROOT-FOLDERS).
-  const folders = (existsSync(root) ? readdirSync(root) : []).map((name) => path.join(root, name)).filter((dir) => lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() && !listed.some((e) => sameDirectory(e.path, dir)));
-  if (linked.length === 0 && folders.length === 0) return [];
+  // The entries directly under the root (card T0-RECLAIM-ROOT-FOLDERS); each one is read inside its own row below.
+  const entries = existsSync(root) ? readdirSync(root).map((name) => path.join(root, name)) : [];
+  if (linked.length === 0 && entries.length === 0) return [];
   const full = { ...deps, git, leases: deps.leases ?? new LeaseStore(paths.leases), ops: deps.ops ?? new OperationLedger(paths.operations), now: deps.now ?? (() => new Date().toISOString()) };
   const cards = new Map(loadCardRegistry(path.join(repo.mainRoot, config.cardsDir), path.join(repo.mainRoot, config.archiveDir)).cards.map((p) => [p.card.id, p.card]));
   // With no linked worktree no goal decides a row, so a goal record that cannot be read changes none.
@@ -167,17 +167,20 @@ export function sweepWorktrees(deps: ReclaimDeps, options: { dryRun?: boolean } 
     }
   });
   // A directory goes only when its card is merged and it is empty or holds only the node_modules link; the link is not followed.
-  const leftovers = folders.map((dir) => {
+  const leftovers = entries.flatMap((dir): ReclaimRow[] => {
     const cardId = path.basename(dir);
-    const row = (action: ReclaimRow['action'], reason: string): ReclaimRow => ({ cardId, path: dir, action, reason });
+    const row = (action: ReclaimRow['action'], reason: string): ReclaimRow[] => [{ cardId, path: dir, action, reason }];
     try {
+      // A path git lists gets no row, checked first by its text so that no read of the path decides it; a link or a file neither.
+      if (listed.some((e) => path.resolve(e.path) === dir || sameDirectory(e.path, dir))) return [];
+      if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
       const card = cards.get(cardId);
       if (!card) return row('skipped', `no card file for ${cardId}`);
       if (card.status !== 'merged') return row('skipped', `card ${cardId} is ${card.status}, not merged`);
       if (!removeLeftover(dir, options.dryRun)) return row('skipped', 'not empty and not only a node_modules link');
       return row(options.dryRun ? 'would remove' : 'removed', 'merged, no worktree listed');
     } catch (err) {
-      return row('failed', oneLine((err as Error).message));
+      return row('failed', oneLine(err instanceof Error ? err.message : String(err)));
     }
   });
   return [...rows, ...leftovers];
