@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { armsMeasures, assembleArms, BATCH0, keepVerdicts, missTriples, r2RunOrder, spendMeasures, type Measures, type Report, type RunCase, type Spend } from '../../bench/outcome/arms.ts';
+import { armsMeasures, assembleArms, BATCH0, keepVerdicts, missTriples, r2RunOrder, spendMeasures, type CaseResult, type Measures, type Report, type RunCase, type Spend } from '../../bench/outcome/arms.ts';
 import { cleanup, tmpDir } from '../infra/helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -226,7 +226,7 @@ function measures(over: { rounds?: Partial<Measures['rounds']>; order?: Partial<
   const m = doc(runAssemble()).measures;
   return { ...m, rounds: { ...m.rounds, ...over.rounds }, order: { ...m.order, ...over.order }, r2: { ...m.r2, ...over.r2 }, p2: { ...m.p2, ...over.p2 } };
 }
-const FULL = { totalBugCases: 124, bugCases: 124, totalClean: 15, reviewedClean: 15, hits: 25, recall: 25 / 124, falseBlocks: 2, usdPerReview: 0.3, settledReviews: 3 };
+const FULL = { totalBugCases: 124, bugCases: 124, totalClean: 15, reviewedClean: 15, cleanCases: 15, hits: 25, recall: 25 / 124, falseBlocks: 2, usdPerReview: 0.3, settledReviews: 3 };
 const batch = (exit: number | null, aborted: boolean, spentCny: number) => ({ report: 'x', exit, aborted, spentCny });
 
 test('T1-ARMS-REPORT-2 acceptance 4: the measures and keep verdicts follow R9 and R10, on the fixture and on the committed arms.json', () => {
@@ -238,6 +238,7 @@ test('T1-ARMS-REPORT-2 acceptance 4: the measures and keep verdicts follow R9 an
   assert.deepEqual([fx.rounds.falseBlocksAfterRound1, fx.rounds.falseBlocksAfterLast], [1, 1]);
   assert.deepEqual(fx.order, { hits: 1, gainOverRound1: 1, falseBlocks: 0, falseBlockChange: -1 });
   assert.deepEqual([fx.r2.reviewedReplay, fx.r2.reviewedClean, fx.r2.bugCases, fx.r2.hits, fx.r2.recall, fx.r2.falseBlocks, fx.r2.noVerdict, fx.r2.totalBugCases, fx.r2.totalClean], [1, 2, 2, 0, 0, 0, 0, 5, 2], 'fixture: batch 0 (B, two cases) and two clean candidates');
+  assert.equal(fx.r2.cleanCases, 2, 'fixture: the clean cases of the two reviewed clean candidates');
   assert.deepEqual([fx.r2.billedCny, fx.r2.abortedCny, fx.r2.spentCny, fx.r2.cnyPerReview, fx.r2.settledReviews, fx.r2.cnyPerReviewPerReviewReadings, fx.r2.perReviewSettledReviews, fx.r2.rate], [3.1, 0, 3.1, 1.25, 2, 1, 1, 6.669], 'fixture: 0.6 for batch 0 and 2.5 for the probe of 2 reviews; 1 over the 1 settled per-review reading');
   assert.equal(fx.r2.usdPerReview, 1.25 / 6.669);
   assert.deepEqual(fx.p2, { hits: 1, p2Hits: 0, share: 0 });
@@ -250,6 +251,19 @@ test('T1-ARMS-REPORT-2 acceptance 4: the measures and keep verdicts follow R9 an
   assert.deepEqual([sp.cnyPerReview, sp.settledReviews, sp.cnyPerReviewPerReviewReadings, sp.perReviewSettledReviews], [1.5, 4, null, 0], 'no settled per-review reading: its mean is null; the probe spans its 4 reviews');
   const none = spendMeasures({ currency: 'CNY', batches: [], probe: probeOf(0, 0, { reviews: 0, spentCny: 0 }) });
   assert.deepEqual([none.cnyPerReview, none.usdPerReview, none.settledReviews], [null, null, 0], 'a probe of no review has no cost per review');
+
+  // R3 decision 3 F3 and F4: clean cases that share one triple are one reviewed clean candidate. Blocked, it is one false
+  // block; reviewed, all its cases count toward the coverage of every clean case of the run.
+  const shared: RunCase[] = [runCase('a1', 'bug', 'A'), runCase('k1', 'clean', 'K'), runCase('k2', 'clean', 'K'), runCase('k3', 'clean', 'K')];
+  const r2Report = (cases: CaseResult[]): Report => ({ stage: 'pre', reviewer: 'ds', rules: 'newest', options: preOptions(), policyHash: 'h', cases });
+  const oneReview: Spend = { currency: 'CNY', batches: [], probe: { reviews: ['r2-c01'], spentCny: 1, settledReadings: { reviews: 1, spentCny: 1 }, stop: 'floor' } };
+  const sharedRun = (outcome: string): Measures => armsMeasures({ 'r2-batch-0.json': r2Report([{ id: 'a1', kind: 'bug', outcome: 'hit' }]), 'r2-c01.json': r2Report(['k1', 'k2', 'k3'].map((id) => ({ id, kind: 'clean', outcome }))) }, shared, oneReview);
+  const blocked = sharedRun('false-block');
+  assert.deepEqual([blocked.r2.reviewedClean, blocked.r2.cleanCases, blocked.r2.falseBlocks], [1, 3, 1], 'three blocked clean cases on one triple: one candidate, three cases, one false block');
+  const passed = sharedRun('pass');
+  assert.deepEqual([passed.r2.reviewedClean, passed.r2.cleanCases, passed.r2.totalClean, passed.r2.recall, passed.r2.falseBlocks], [1, 3, 3, 1, 0]);
+  assert.ok(passed.r2.usdPerReview !== null && passed.r2.usdPerReview <= 0.3, 'one review at 1 CNY is under the cost rule of 0.30 USD');
+  assert.equal(keepVerdicts(passed).r2, 'keep', 'every clean case of the run reviewed on one triple is full coverage');
 
   const k = (over: Parameters<typeof measures>[0]) => keepVerdicts(measures(over));
   const roundsOk = { addedByRounds2And3: 6, addedByRound3: 2, wallTimeRatio: 2 };
@@ -266,7 +280,7 @@ test('T1-ARMS-REPORT-2 acceptance 4: the measures and keep verdicts follow R9 an
   assert.equal(k({ p2: { share: 0.16 } }).p2NonBlocking, 'drop', 'P2 share 0.16');
   assert.equal(k({ p2: { share: null } }).p2NonBlocking, 'drop', 'no hit, no share');
   assert.equal(k({ r2: FULL }).r2, 'keep', 'full coverage, recall 25/124, 2 false blocks, 0.30 USD');
-  assert.equal(k({ r2: { ...FULL, reviewedClean: 14 } }).r2, 'not determined', 'one clean case unreviewed');
+  assert.equal(k({ r2: { ...FULL, reviewedClean: 14, cleanCases: 14 } }).r2, 'not determined', 'one clean case unreviewed');
   assert.equal(k({ r2: { ...FULL, bugCases: 30, hits: 10, recall: 1 / 3, usdPerReview: 0.31, settledReviews: 3 } }).r2, 'drop', 'cost above 0.30 after three settled reviews');
   assert.equal(k({ r2: { ...FULL, bugCases: 30, hits: 10, recall: 1 / 3, usdPerReview: 0.31, settledReviews: 2 } }).r2, 'not determined', 'cost above 0.30 after two settled reviews');
   assert.equal(k({ r2: { ...FULL, bugCases: 30, hits: 10, recall: 1 / 3, usdPerReview: 0.3, settledReviews: 3 } }).r2, 'not determined', 'a partial sample at 0.30 USD');
