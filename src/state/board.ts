@@ -3,7 +3,7 @@
  * per-card status/dependencies/wave/worktree/PR/counters/blocker. It is never the only store
  * of clocks, approvals or history.
  */
-import type { Card, CardRun, Goal, Lease } from '../core/types.ts';
+import { MAX_INTEGRATION_REPAIR_CYCLES, MAX_PLANNING_INVOCATIONS, type Card, type CardRun, type Goal, type Lease } from '../core/types.ts';
 import { effectiveGoalDeadline } from '../core/deadlines.ts';
 import { selectArc, type CardOutcome } from '../core/arc.ts';
 import { formatStop } from '../core/stop.ts';
@@ -60,7 +60,7 @@ export function renderBoard(goal: Goal, cards: Card[], runs: CardRun[], now: str
   lines.push(`- **Route**: size=${goal.routing.size} kind=${goal.routing.kind} target=${goal.target} modules=${goal.routing.modules.join('+')}`);
   lines.push(`- **Deadline**: ${effectiveGoalDeadline(goal.deadlines)} (created ${goal.deadlines.createdAt})`);
   lines.push(`- **Stages**: ${Object.entries(goal.stages).map(([k, v]) => `${k}=${v}`).join(' ')}`);
-  lines.push(`- **Counters**: planning=${goal.counters.planningInvocations}/2 integration-repair=${goal.counters.integrationRepairCycles}/1`);
+  lines.push(`- **Counters**: planning=${goal.counters.planningInvocations}/${MAX_PLANNING_INVOCATIONS} integration-repair=${goal.counters.integrationRepairCycles}/${MAX_INTEGRATION_REPAIR_CYCLES}`);
   lines.push(`- **Arc**: verdict=${arc.verdict} workers=${arc.workers} wave=${arc.wave.join(',') || '-'} ready=${arc.ready.join(',') || '-'}`);
   if (goal.stop) lines.push(`- **STOP**: ${formatStop(goal.stop)}`);
   lines.push(`- **Rendered**: ${now} (view only; clocks, approvals and history live in .aidlc/)`);

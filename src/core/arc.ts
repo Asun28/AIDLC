@@ -7,7 +7,7 @@
  * disjointness alone does not isolate shared ports, databases or builds. A child STOP blocks
  * its dependents; an empty ready set with required gaps is WAIT or STOP, never DONE.
  */
-import { MAX_WORKERS_DEFAULT, type Card, type CardId } from './types.ts';
+import { MAX_INTEGRATION_REPAIR_CYCLES, MAX_WORKERS_DEFAULT, type Card, type CardId } from './types.ts';
 
 export type CardOutcome = 'closed' | 'running' | 'stopped' | 'waiting' | 'todo';
 
@@ -188,7 +188,7 @@ export function selectArc(input: ArcInput): ArcSelection {
 }
 
 /** Integration repair cycle accounting (one bounded coherent repair per arc). */
-export function canOpenIntegrationRepair(cyclesUsed: number, max = 1): { allowed: boolean; detail: string } {
+export function canOpenIntegrationRepair(cyclesUsed: number, max = MAX_INTEGRATION_REPAIR_CYCLES): { allowed: boolean; detail: string } {
   if (cyclesUsed >= max) return { allowed: false, detail: `integration repair cycle already used (${cyclesUsed}/${max}); STOP/arc-verify` };
   return { allowed: true, detail: 'one bounded in-scope repair cycle may create coherent repair cards' };
 }
