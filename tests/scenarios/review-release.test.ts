@@ -184,6 +184,9 @@ test('acceptance 2: a before that throws is rethrown, writes nothing and leaves 
   });
 });
 
+/** A second writer on the fixture's queue directory that waits 30 ms for the lock, so each refusal it meets takes 30 ms, not 2 s. */
+const contender = (fx: Fixture): ReviewQueue => new ReviewQueue(fx.paths.reviewQueue, { timeoutMs: 30 });
+
 /** Runs each attempt while a release holds its section: each must refuse with LOCKED, writing nothing. */
 function refusedInSection(fx: Fixture, key: string, attempts: Record<string, () => unknown>): void {
   const reached: string[] = [];
@@ -203,7 +206,7 @@ function refusedInSection(fx: Fixture, key: string, attempts: Record<string, () 
 
 /** Runs `mutate` with a second writer racing the first read of a request; returns what the second writer met. */
 function racingFirstRead(fx: Fixture, mutate: (queue: ReviewQueue) => unknown): unknown[] {
-  const plain = fx.queue;
+  const plain = contender(fx);
   const outcomes: unknown[] = [];
   class Racing extends ReviewQueue {
     raced = false;
@@ -227,12 +230,13 @@ function racingFirstRead(fx: Fixture, mutate: (queue: ReviewQueue) => unknown): 
 test('acceptance 3: while a release holds its section, enqueue, admit, cancel and a second release refuse with LOCKED [R1] [R2]', () => {
   withFixture((fx) => {
     const request = running(fx, ownerOf(deadPid()));
+    const waiting = contender(fx);
     refusedInSection(fx, request.key, {
-      'enqueue of a joining goal': () => fx.queue.enqueue(input('g-join:T1-JOIN')),
-      'enqueue of a new request': () => fx.queue.enqueue(input('g-new:T1-NEW', 'new')),
-      admit: () => fx.queue.admit(POOL, ownerOf(process.pid), AT),
-      cancel: () => fx.queue.cancel(request.key, 'cancelled meanwhile', AT),
-      'second release': () => fx.queue.release(request.key, 'second', { now: AT }),
+      'enqueue of a joining goal': () => waiting.enqueue(input('g-join:T1-JOIN')),
+      'enqueue of a new request': () => waiting.enqueue(input('g-new:T1-NEW', 'new')),
+      admit: () => waiting.admit(POOL, ownerOf(process.pid), AT),
+      cancel: () => waiting.cancel(request.key, 'cancelled meanwhile', AT),
+      'second release': () => waiting.release(request.key, 'second', { now: AT }),
     });
     assert.deepEqual(fx.queue.get(request.key)?.requesters, [`g-held:${CARD}`]);
   });
@@ -241,13 +245,14 @@ test('acceptance 3: while a release holds its section, enqueue, admit, cancel an
 test('acceptance 3: every other mutation of the pool takes the same section [R1]', () => {
   withFixture((fx) => {
     const request = running(fx, ownerOf(deadPid()));
+    const waiting = contender(fx);
     refusedInSection(fx, request.key, {
-      requeue: () => fx.queue.requeue(request.key, AT),
-      complete: () => fx.queue.complete(request.key, 'verdict', AT),
-      markLost: () => fx.queue.markLost(request.key, 'lost'),
-      resolveLost: () => fx.queue.resolveLost(request.key, { found: false }, AT),
-      hold: () => fx.queue.hold(request.key, FAR, 'quota', AT),
-      setPoolLimit: () => fx.queue.setPoolLimit(POOL, 2, 'two seats'),
+      requeue: () => waiting.requeue(request.key, AT),
+      complete: () => waiting.complete(request.key, 'verdict', AT),
+      markLost: () => waiting.markLost(request.key, 'lost'),
+      resolveLost: () => waiting.resolveLost(request.key, { found: false }, AT),
+      hold: () => waiting.hold(request.key, FAR, 'quota', AT),
+      setPoolLimit: () => waiting.setPoolLimit(POOL, 2, 'two seats'),
     });
   });
 });
@@ -261,7 +266,8 @@ test('acceptance 3: the queue has no public method that takes a whole pool recor
 test('acceptance 3: updatePool takes the same section [R1]', () => {
   withFixture((fx) => {
     const request = running(fx, ownerOf(deadPid()));
-    refusedInSection(fx, request.key, { updatePool: () => fx.queue.updatePool(POOL, (current) => ({ ...current, maxConcurrent: 2 })) });
+    const waiting = contender(fx);
+    refusedInSection(fx, request.key, { updatePool: () => waiting.updatePool(POOL, (current) => ({ ...current, maxConcurrent: 2 })) });
   });
 });
 
@@ -298,7 +304,7 @@ test('acceptance 3: a change of updatePool that throws writes nothing, and it ca
 test('acceptance 3: updatePool and setPoolLimit make their read of the record inside the section [R1]', () => {
   for (const [name, write] of [['updatePool', (q: ReviewQueue) => q.updatePool(POOL, (current) => ({ ...current, usageKnown: true }))], ['setPoolLimit', (q: ReviewQueue) => q.setPoolLimit(POOL, 2, 'two seats')]] as const) {
     withFixture((fx) => {
-      const plain = fx.queue;
+      const plain = contender(fx);
       const outcomes: unknown[] = [];
       // A second process tries to enqueue at the moment of the read: inside the section it refuses, so the read cannot go stale.
       class Racing extends ReviewQueue {
@@ -338,7 +344,8 @@ test('acceptance 3: a read of the pool takes no section [R1]', () => {
 test('acceptance 3: an enqueue joining a request of another pool takes the section of that request, not the pool it names [R1]', () => {
   withFixture((fx) => {
     const request = running(fx, ownerOf(deadPid()));
-    refusedInSection(fx, request.key, { 'enqueue naming another pool': () => fx.queue.enqueue(input('g-join:T1-JOIN', 'held', 'other')) });
+    const waiting = contender(fx);
+    refusedInSection(fx, request.key, { 'enqueue naming another pool': () => waiting.enqueue(input('g-join:T1-JOIN', 'held', 'other')) });
   });
 });
 
@@ -360,18 +367,19 @@ test('acceptance 3: while a release holds its section, every mutation of another
     const lost = inOtherPool(fx, 'lost', 'lost');
     const queued = inOtherPool(fx, 'queued');
     const live = inOtherPool(fx, 'live', 'running');
+    const waiting = contender(fx);
     refusedInSection(fx, request.key, {
-      enqueue: () => fx.queue.enqueue(input('g-new:T1-NEW', 'new', 'other')),
-      admit: () => fx.queue.admit('other', ownerOf(process.pid), AT),
-      cancel: () => fx.queue.cancel(queued, 'cancelled meanwhile', AT),
-      complete: () => fx.queue.complete(live, 'verdict', AT),
-      requeue: () => fx.queue.requeue(completed, AT),
-      markLost: () => fx.queue.markLost(live, 'lost'),
-      resolveLost: () => fx.queue.resolveLost(lost, { found: false }, AT),
-      hold: () => fx.queue.hold(live, FAR, 'quota', AT),
-      setPoolLimit: () => fx.queue.setPoolLimit('other', 2, 'two seats'),
-      updatePool: () => fx.queue.updatePool('other', (current) => ({ ...current, maxConcurrent: 2 })),
-      release: () => fx.queue.release(live, 'second', { now: AT }),
+      enqueue: () => waiting.enqueue(input('g-new:T1-NEW', 'new', 'other')),
+      admit: () => waiting.admit('other', ownerOf(process.pid), AT),
+      cancel: () => waiting.cancel(queued, 'cancelled meanwhile', AT),
+      complete: () => waiting.complete(live, 'verdict', AT),
+      requeue: () => waiting.requeue(completed, AT),
+      markLost: () => waiting.markLost(live, 'lost'),
+      resolveLost: () => waiting.resolveLost(lost, { found: false }, AT),
+      hold: () => waiting.hold(live, FAR, 'quota', AT),
+      setPoolLimit: () => waiting.setPoolLimit('other', 2, 'two seats'),
+      updatePool: () => waiting.updatePool('other', (current) => ({ ...current, maxConcurrent: 2 })),
+      release: () => waiting.release(live, 'second', { now: AT }),
     });
   });
 });

@@ -50,9 +50,12 @@ const LOCK_RECORD = '_queue.json';
 
 export class ReviewQueue {
   readonly dir: string;
+  private readonly lock: { timeoutMs?: number };
 
-  constructor(dir: string) {
+  /** `lock.timeoutMs` is the wait of each section for the queue's lock; left out, it is the default of `updateJson`. */
+  constructor(dir: string, lock: { timeoutMs?: number } = {}) {
     this.dir = dir;
+    this.lock = lock;
   }
 
   private poolFile(pool: string): string {
@@ -64,15 +67,16 @@ export class ReviewQueue {
   }
 
   /**
-   * One section of the queue's lock around `body`, which refuses with `LOCKED` after the default wait of `updateJson`. The
-   * change returns the record it received, so the lock itself writes nothing and every write is `body`'s.
+   * One section of the queue's lock around `body`, which refuses with `LOCKED` after the queue's wait (the constructor's
+   * `timeoutMs`, else the default of `updateJson`). The change returns the record it received, so the lock itself writes
+   * nothing and every write is `body`'s.
    */
   private section<T>(body: () => T): T {
     let result: T;
     updateJson(path.join(this.dir, LOCK_RECORD), z.unknown(), (current) => {
       result = body();
       return current;
-    });
+    }, this.lock);
     return result!;
   }
 
