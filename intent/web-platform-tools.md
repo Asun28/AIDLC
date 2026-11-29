@@ -252,5 +252,16 @@ of that delegation. The coordinator recommends the same. The extension was recor
 `aidlc goal extend` at 2026-11-29T19:38Z, `--by` naming the session under that delegation. The
 owner can shorten or withdraw it.
 
+## Registry rule settled in the review of T1-WEB-CACHE (2026-11-30)
+R3 blocked the first candidate of `T1-WEB-CACHE` because the registry was read in the project
+directory while the install ran in a staging directory, and blocked the second because the
+credentials of a project `.npmrc` still did not reach the install. The coordinator then removed
+the difference at its source: every npm call of the adapter runs under the cache root, so the
+user-level npm configuration alone decides the registry and its credentials, and a repository's
+`.npmrc` is never read. R3 passed that candidate. The coordinator told the owner in the session
+that the other choice exists (copy the repository's `.npmrc` into the staging directory) and that
+a mirror or private registry now needs one user-level setting per machine. The rule is in the
+plan (Defaults) and the spec (Flagged concerns), and `T1-WEB-VERSION` carries it.
+
 ## Open questions
 (none; settled by the owner decisions above)
