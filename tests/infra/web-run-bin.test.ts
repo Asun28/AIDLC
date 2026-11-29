@@ -164,7 +164,12 @@ test('acceptance 6: a receipt of a bin that could not be started gives class too
 });
 
 test('spawn failure: a spawn-error receipt with no error code at its end gives tool-failed with no tool text', async () => {
-  const { deps } = recorder({ exitCode: null, timedOut: false, stderr: `[spawn error] ${CANARY}` });
+  const { deps } = recorder({ exitCode: null, timedOut: false, stderr: `[spawn error] EBADTEXT ${CANARY}` });
+  assert.deepEqual(await failure(runBin(deps, BIN, [], { timeoutMs: 1000 })), { cls: 'tool-failed', detail: 'the bin could not be started (no error code)' });
+});
+
+test('spawn failure: a spawn-error receipt ending in a code-shaped word of more than 31 characters gives no error code', async () => {
+  const { deps } = recorder({ exitCode: null, timedOut: false, stderr: `[spawn error] spawn x E${'A'.repeat(40)}` });
   assert.deepEqual(await failure(runBin(deps, BIN, [], { timeoutMs: 1000 })), { cls: 'tool-failed', detail: 'the bin could not be started (no error code)' });
 });
 
@@ -173,11 +178,19 @@ test('spawn failure: a bin killed by a signal with no spawn error is a receipt, 
   assert.equal((await runBin(deps, BIN, [], { timeoutMs: 1000 })).signal, 'SIGKILL');
 });
 
+test('spawn failure: a bin that ran, exited 1 and printed [spawn error] itself is a receipt, not a failure', async () => {
+  const { deps } = recorder({ exitCode: 1, stderr: '[spawn error] spawn x ENOENT' });
+  assert.equal((await runBin(deps, BIN, [], { timeoutMs: 1000 })).exitCode, 1);
+});
+
 const REJECTIONS: Record<string, [unknown, string]> = {
   ENOENT: [Object.assign(new Error(CANARY), { code: 'ENOENT' }), '(ENOENT)'],
   EACCES: [Object.assign(new Error(CANARY), { code: 'EACCES' }), '(EACCES)'],
   'another code': [Object.assign(new Error(CANARY), { code: 'EPERM' }), '(EPERM)'],
   'a code outside the errno form': [Object.assign(new Error('x'), { code: CANARY }), '(no error code)'],
+  'a code with text before an error code': [Object.assign(new Error('x'), { code: `${CANARY} EPERM` }), '(no error code)'],
+  'a code with text after an error code': [Object.assign(new Error('x'), { code: `EPERM ${CANARY}` }), '(no error code)'],
+  'a code-shaped value of more than 31 characters': [Object.assign(new Error('x'), { code: `E${'A'.repeat(40)}` }), '(no error code)'],
   'a thrown string': [CANARY, '(no error code)'],
   'undefined': [undefined, '(no error code)'],
   'null': [null, '(no error code)'],
