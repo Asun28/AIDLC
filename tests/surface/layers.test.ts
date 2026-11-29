@@ -81,6 +81,25 @@ function check(sources: string[], imports: [string, string][], order: string[] =
   return findings(sources, imports.map(([from, spec]) => edgeOf(from, spec)).filter((e): e is Edge => e !== undefined), order);
 }
 
+/** The findings of the `.ts` extension rule over imports as [file, specifier]: each relative specifier without `.ts`. */
+function extensionFindings(_imports: [string, string][]): string[] {
+  return [];
+}
+
+/** The ranked and the unranked lists of a copy of the docs/ARCHITECTURE.md sentence that starts with LISTS_START. */
+function layerLists(_text: string): { ranked: string[]; unranked: string[] } {
+  return { ranked: ORDER, unranked: UNRANKED };
+}
+
+const LISTS_START = 'The ranked order of the directories of `src/`';
+const hasLayersPhrase = (text: string): boolean => text.replace(/\s+/g, ' ').includes('Layers sentence of');
+const docsLists = (): string => {
+  const doc = readFileSync(path.join(root, 'docs', 'ARCHITECTURE.md'), 'utf8');
+  const start = doc.indexOf(LISTS_START);
+  assert.ok(start >= 0, 'docs/ARCHITECTURE.md holds the sentence');
+  return doc.slice(start, doc.indexOf('\n\n', start));
+};
+
 function sourceFiles(dir: string, rel: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? sourceFiles(path.join(dir, e.name), `${rel}/${e.name}`) : e.name.endsWith('.ts') ? [`${rel}/${e.name}`] : []);
@@ -174,5 +193,51 @@ describe('layers of src/ (T0-LAYER-ORDER-TEST)', () => {
       importsOf(readFileSync(path.join(root, f), 'utf8'), f).map((spec): [string, string] => [f, spec]));
     assert.deepEqual(check(files, imports), []);
     assert.ok(check(files, imports, [...ORDER].reverse()).some((f) => f.startsWith('order')), 'reversed order');
+  });
+});
+
+describe('layer contract guards (T0-LAYER-CONTRACT-GUARDS)', () => {
+  test('a relative specifier ending in .js gives one finding [R1]', () => {
+    assert.deepEqual(extensionFindings([['src/x.ts', './a.js']]), ['src/x.ts: ./a.js']);
+  });
+
+  test('a relative specifier with no extension gives one finding [R1]', () => {
+    assert.deepEqual(extensionFindings([['tests/y.ts', '../b']]), ['tests/y.ts: ../b']);
+  });
+
+  test('a .ts relative specifier, a built-in and a package give no finding, and the four trees give none [R1]', () => {
+    assert.deepEqual(extensionFindings([['src/x.ts', './c.ts'], ['src/x.ts', 'node:fs'], ['src/x.ts', 'typescript']]), []);
+    const files = ['src', 'tests', 'bench', 'scripts'].flatMap((d) => sourceFiles(path.join(root, d), d));
+    assert.ok(['src/index.ts', 'tests/surface/layers.test.ts', 'bench/run.ts', 'scripts/build.ts'].every((f) => files.includes(f)), 'the listing walks the four trees');
+    const imports = files.flatMap((f) => importsOf(readFileSync(path.join(root, f), 'utf8'), f).map((spec): [string, string] => [f, spec]));
+    assert.deepEqual(extensionFindings(imports), []);
+  });
+
+  test('the docs sentence with two ranked directories swapped differs from ORDER [R2]', () => {
+    const swapped = docsLists().replace('`core/`, `scaffold/`', '`scaffold/`, `core/`');
+    assert.notDeepEqual(layerLists(swapped).ranked, ORDER);
+  });
+
+  test('the docs sentence with one unranked unit removed differs from UNRANKED [R2]', () => {
+    const removed = docsLists().replace('`evals/`, ', '');
+    assert.notDeepEqual(layerLists(removed).unranked, UNRANKED);
+  });
+
+  test('the docs sentence as it stands gives ORDER and UNRANKED [R2]', () => {
+    assert.deepEqual(layerLists(docsLists()), { ranked: ORDER, unranked: UNRANKED });
+  });
+
+  test('the absence check finds the phrase wrapped across a line break', () => {
+    assert.equal(hasLayersPhrase('the order of the Layers\n  sentence of CLAUDE.md'), true);
+  });
+
+  test('the docs sentence no longer names the Layers sentence of CLAUDE.md [R3]', () => {
+    assert.equal(hasLayersPhrase(docsLists()), false);
+  });
+
+  test('the comment above ORDER no longer names the Layers sentence of CLAUDE.md [R3]', () => {
+    const own = readFileSync(import.meta.filename, 'utf8');
+    const at = own.indexOf('\nconst ORDER = ');
+    assert.equal(hasLayersPhrase(own.slice(own.lastIndexOf('/**', at), at)), false);
   });
 });
