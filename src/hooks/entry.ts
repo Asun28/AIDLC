@@ -25,7 +25,7 @@
  * Every guard runs as the session of the event (`hookSession` in `./index.ts`): the Stop guard asks
  * only about the cards this session owns.
  */
-import { isBlock, loadHookConfig, readStdinJson, renewSessionCardLeases, runHook, type HookEvent, type HookName, type HookResult } from './index.ts';
+import { isBlock, loadHookConfig, readStdinJson, renewSessionCardLeases, runHook, type HookEvent, type HookName, type HookResult, type LoadedHookConfig } from './index.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
 import { settleRepoIdentity } from '../state/paths.ts';
 
@@ -61,13 +61,13 @@ export function hookNamesFor(event: HookEvent): HookName[] {
  * or `UserPromptSubmit` event, whichever guards apply, first renews the expiring card leases of its session (card
  * T0-CARD-LEASE-HEARTBEAT, `renewSessionCardLeases`), which never changes the result.
  */
-export function dispatchHook(event: HookEvent, options: { cwd?: string; env?: NodeJS.ProcessEnv; now?: string; openLeases?: (dir: string) => LeaseStore } = {}): HookResult {
+export function dispatchHook(event: HookEvent, options: { cwd?: string; env?: NodeJS.ProcessEnv; now?: string; openLeases?: (dir: string) => LeaseStore; loadConfig?: (cwd: string) => LoadedHookConfig } = {}): HookResult {
   const cwd = options.cwd ?? event.cwd ?? process.cwd();
   const env = options.env ?? process.env;
   if (event.hook_event_name === 'PreToolUse' || event.hook_event_name === 'UserPromptSubmit') renewSessionCardLeases(event, cwd, env, options.now, options.openLeases);
   const names = hookNamesFor(event);
   if (!names.length) return { exitCode: 0 };
-  const config = loadHookConfig(cwd);
+  const config = (options.loadConfig ?? loadHookConfig)(cwd);
   let advisory: HookResult | undefined;
   for (const name of names) {
     if (SECOND_PASS_ONLY.has(name)) continue;
