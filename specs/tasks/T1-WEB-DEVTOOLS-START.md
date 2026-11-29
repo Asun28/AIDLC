@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-DEVTOOLS-START
 title: "startSession writes the ownership record before the launch, launches the DevTools daemon with the fixed launch settings and adds the daemon pid to the record"
-status: todo
+status: merged
 branch: T1-WEB-DEVTOOLS-START
 worktree: D:\wt\AIDLC\T1-WEB-DEVTOOLS-START
 plan_ref: plans/web-platform-tools.md#order-of-work
