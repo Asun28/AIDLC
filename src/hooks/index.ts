@@ -520,15 +520,28 @@ export function fixTaskMarker(cwd: string, env: NodeJS.ProcessEnv): string | und
   return undefined;
 }
 
-const SECRET_PATTERNS: Array<[RegExp, string]> = [
+/** An entry: the pattern, its name in the reason, and whether a token that starts inside a placeholder match is read. */
+const SECRET_PATTERNS: Array<[RegExp, string, boolean?]> = [
   [/(?:sk|rk)-ant-[A-Za-z0-9_-]{20,}/, 'Anthropic API key'],
-  [/sk-[A-Za-z0-9]{32,}|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{32,}/, 'OpenAI-style secret key'],
+  [/sk-[A-Za-z0-9]{32,}/, 'OpenAI-style secret key'],
+  // The newer token forms are entries of their own, after the older entry of the same name, so a placeholder match of a
+  // newer form cannot take in a token the older entry finds.
+  [/sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{32,}/, 'OpenAI-style secret key', true],
   [/AKIA[0-9A-Z]{16}/, 'AWS access key id'],
-  [/gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}/, 'GitHub token'],
+  [/ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}/, 'GitHub token'],
+  [/gh[ousr]_[A-Za-z0-9]{36}/, 'GitHub token', true],
   [/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, 'private key'],
   [/xox[baprs]-[A-Za-z0-9-]{10,}/, 'Slack token'],
   [/(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*['"][^'"\s]{12,}['"]/i, 'inline credential assignment'],
 ];
+
+const PLACEHOLDER_WORDS = ['example', 'placeholder', 'xxxx', '<your', '${'];
+
+/** Where the last placeholder word of a match starts. */
+function lastPlaceholderStart(match: string): number {
+  const lower = match.toLowerCase();
+  return Math.max(...PLACEHOLDER_WORDS.map((w) => lower.lastIndexOf(w)));
+}
 
 export function secretsGuard(event: HookEvent): HookResult {
   const texts: string[] = [];
@@ -549,10 +562,15 @@ export function secretsGuard(event: HookEvent): HookResult {
     return deny('PreToolUse', `Writing to ${JSON.stringify(file)} is blocked: secret-bearing files are never edited by the agent. Use .env.example placeholders.`);
   }
   for (const t of texts) {
-    for (const [re, name] of SECRET_PATTERNS) {
+    for (const [re, name, readInside] of SECRET_PATTERNS) {
       // Every match is read: a placeholder that matches first does not excuse a credential that matches after it.
-      for (const m of t.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`))) {
-        if (/example|placeholder|xxxx|<your|\$\{/i.test(m[0])) continue;
+      const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+      for (let m = g.exec(t); m; m = g.exec(t)) {
+        if (/example|placeholder|xxxx|<your|\$\{/i.test(m[0])) {
+          // A newer form reads on from just after the last placeholder word, so a token that starts inside the match is read too.
+          if (readInside) g.lastIndex = m.index + lastPlaceholderStart(m[0]) + 1;
+          continue;
+        }
         return deny('PreToolUse', `Blocked: content looks like a ${name}. Credentials never enter a diff; use environment variables or a placeholder.`);
       }
     }

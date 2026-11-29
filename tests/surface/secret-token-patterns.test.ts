@@ -112,6 +112,19 @@ test('acceptance 3: a new-form placeholder does not hide a new-form token that s
   for (const p of GITHUB_PREFIXES) assertDenied(p + 'xxxx' + alnum(30) + 'gh' + 'u_' + alnum(36), GITHUB_REASON);
 });
 
+test('acceptance 3: the entries main has keep its placeholder reading: a token inside one of their placeholder matches is allowed, as on main [R3]', () => {
+  assertAllowed('sk-' + 'ant-xxxx-' + 'sk-' + 'ant-' + alnum(24));
+  assertAllowed('xo' + 'xb-xxxx-' + 'xo' + 'xp-' + alnum(12));
+});
+
+test('acceptance 3: a text of one million characters of repeated new-form placeholders is decided within 5 seconds [R2] [R3]', () => {
+  // Real time bounds the scan: reading a placeholder match again from each start it holds takes minutes on this text.
+  const text = ('sk-' + 'proj-xxxx-').repeat(77_000);
+  const started = performance.now();
+  assert.deepEqual(secretsGuard({ tool_name: 'Write', tool_input: { file_path: 'a.txt', content: text } }), { exitCode: 0 });
+  assert.ok(performance.now() - started < 5_000, `took ${Math.round(performance.now() - started)} ms`);
+});
+
 test('acceptance 3: a key of a form main denies, alone or after a new-form key, is denied with the reason of its pattern [R2] [R3]', () => {
   assertDenied('sk-' + alnum(32), OPENAI_REASON);
   assertDenied('gh' + 'p_' + alnum(36), GITHUB_REASON);
