@@ -14,6 +14,20 @@ export interface ContinuationAct {
   decisions?: number;
 }
 
+/** The trimmed `by` and `reason` of a continuation act; throws when `by`, then when `reason`, is blank. */
+export function requireActText(act: Pick<ContinuationAct, 'by' | 'reason'>): { by: string; reason: string } {
+  const by = act.by.trim();
+  const reason = act.reason.trim();
+  if (!by) throw new Error('by is blank: name who continues the run');
+  if (!reason) throw new Error('reason is blank: say why the run goes on');
+  return { by, reason };
+}
+
+/** Throws when `decisions` is outside the whole numbers 1 to `MAX_R3_DECISIONS`. */
+export function requireDecisionRange(decisions: number): void {
+  if (!Number.isInteger(decisions) || decisions < 1 || decisions > MAX_R3_DECISIONS) throw new Error(`decisions ${decisions} is not a whole number from 1 to ${MAX_R3_DECISIONS}`);
+}
+
 /**
  * The entry and the ledger of a continuation of a review stop: each invocation with an unlifted `stopReview` gets `stopLifted`, and
  * `admits` is `substantiveDecisions` plus `decisions`. No counter moves. Throws, changing nothing, when a condition does not hold.
@@ -24,12 +38,9 @@ export function continueReviewStop(run: Pick<CardRun, 'state' | 'stop' | 'review
   if (stop.reason !== 'review') throw new Error(`the stop reason ${stop.reason} is not review: this continuation lifts a stop for review`);
   if (!commandReviewer) throw new Error('the formal reviewer is not a command: it runs inside the ship script, where no admission reads a continuation');
   if (run.review.noVerdictRetriesUsed > MAX_NO_VERDICT_RETRIES) throw new Error('the review stopped on a missing verdict, not on a decision: a continuation admits decisions, not retries');
-  const by = act.by.trim();
-  const reason = act.reason.trim();
-  if (!by) throw new Error('by is blank: name who continues the run');
-  if (!reason) throw new Error('reason is blank: say why the run goes on');
+  const { by, reason } = requireActText(act);
   const decisions = act.decisions ?? 1;
-  if (!Number.isInteger(decisions) || decisions < 1 || decisions > MAX_R3_DECISIONS) throw new Error(`decisions ${decisions} is not a whole number from 1 to ${MAX_R3_DECISIONS}`);
+  requireDecisionRange(decisions);
   const lifted = { at: act.at, by };
   return {
     continuation: { at: act.at, by, reason, stop: { reason: stop.reason, detail: stop.detail, at: stop.at }, decisions, admits: run.review.substantiveDecisions + decisions },
@@ -52,10 +63,7 @@ export function continueCiStop(run: Pick<CardRun, 'state' | 'stop' | 'effort'>, 
   if (run.state !== 'STOP' || !stop) throw new Error(`the card run is in ${run.state}, not in STOP: a continuation lifts a stop`);
   if (stop.reason !== 'ci') throw new Error(`the stop reason ${stop.reason} is not ci: this continuation lifts a stop for ci`);
   refuseCiDecisions(act);
-  const by = act.by.trim();
-  const reason = act.reason.trim();
-  if (!by) throw new Error('by is blank: name who continues the run');
-  if (!reason) throw new Error('reason is blank: say why the run goes on');
+  const { by, reason } = requireActText(act);
   if (!run.effort) throw new Error('the card run has no effort episode: a continuation of a ci stop counts the failure on the effort ladder');
   const step = afterShipFailure(run.effort, `continuation by ${by}: ${reason}`, { harderProblem: true, limitsPermit });
   if (step.action.action === 'stop') throw new Error(`the effort ladder admits no repair attempt: ${step.action.reason}: ${step.action.detail}`);
