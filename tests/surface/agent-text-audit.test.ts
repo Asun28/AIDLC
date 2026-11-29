@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fragmentEntry } from '../infra/changelog.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const read = (file: string) => readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
@@ -15,6 +16,9 @@ const DESCRIPTION =
 const SKILL = '.claude/skills/verify-card-run-writes/SKILL.md';
 const CLOSE_FAULT_POINT =
   "(ship to CLOSE; its `CARD_STATE` BUILD to CLOSE is owed in the CLOSE write and appended after it, through the runner's write wrappers `updateRun` and `saveRun`, so that append is a fault point after the write)";
+
+const ENTRY =
+  'the reviewer agent description, in both copies, now says the agent runs the formal R3 review only where formalReview.command is empty and that aidlc review r3 runs R3 where it is set.';
 
 /** The Coverage section of the verify skill, from its heading up to the next `## ` heading, with each run of white space made one space. */
 function coverage(): string {
@@ -44,4 +48,8 @@ test('T0-AGENT-TEXT-AUDIT acceptance 3 - the Coverage section does not name the 
 
 test('T0-AGENT-TEXT-AUDIT acceptance 3 - the Coverage section does not compare the fault point with an earlier place', () => {
   assert.equal(coverage().includes('instead of before'), false, coverage());
+});
+
+test('T0-AGENT-TEXT-AUDIT acceptance 4 - the changelog fragment holds the entry for the reviewer description', () => {
+  assert.equal(fragmentEntry(ROOT, 'T0-AGENT-TEXT-AUDIT'), `- T0-AGENT-TEXT-AUDIT: ${ENTRY}`);
 });

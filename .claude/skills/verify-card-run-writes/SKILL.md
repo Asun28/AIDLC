@@ -25,10 +25,10 @@ Harm: a card the journal reports in one state while the run record holds another
 
 The commands driven are `card attempt` (a success at BUILD), `review pre`
 (an R2 pass), `review r3` (an R3 pass), `card next` at SHIP after the R3
-pass (ship to CLOSE; since card T0-CARD-STATE-STORED its `CARD_STATE`
-BUILD to CLOSE is owed in the CLOSE write and appended after it, through
-the runner's write wrappers `updateRun` and `saveRun`, so that append is
-a fault point after the write instead of before the ship's intent),
+pass (ship to CLOSE; its `CARD_STATE` BUILD to CLOSE is owed in the CLOSE
+write and appended after it, through the runner's write wrappers
+`updateRun` and `saveRun`, so that append is a fault point after the
+write),
 `card next` at SHIP past the card deadline
 (STOP/time) and `card close --followups` at CLOSE: a card-run write of
 `followupPending`, the issue submission, a NOTE append and a card-run

@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Independent read-only code reviewer applying REVIEW.md to one candidate diff. Use for the formal R3 review of a card or PR; never for the agent that wrote the code.
+description: Independent read-only code reviewer applying REVIEW.md to one candidate diff. Use for the formal R3 review of a card or PR only where formalReview.command is empty; where it is set, aidlc review r3 runs R3 and this agent reviews nothing. Never for the agent that wrote the code.
 tools: Read, Grep, Glob
 model: opus
 effort: medium
