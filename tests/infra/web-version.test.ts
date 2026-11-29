@@ -276,10 +276,23 @@ for (const [form, age, checks] of BOUNDS) {
   });
 }
 
-test('R2 bound: a check time in the future (the clock moved back) is not fresh and starts one check', async () => {
+// R2: a record whose checkedAt is later than the clock is younger than 60 minutes, so it answers until the clock passes
+// checkedAt plus 60 minutes, like every other record.
+for (const [form, ahead, iso] of [['30 minutes', 30 * MIN, '2026-11-29T10:30:00.000Z'], ['one day', 24 * 60 * MIN, '2026-11-30T10:00:00.000Z']] as const) {
+  test(`R2 bound: a check time ${form} ahead of the clock is fresh: its version is selected and pinned with no npm call`, async () => {
+    const f = fixture();
+    writeRecord(f.freshnessFile, { [PKG]: { version: '1.0.0', checkedAt: iso } });
+    assert.equal(Date.parse(iso) - T0, ahead);
+    assert.deepEqual([await selectVersion(f.deps(), PKG), f.calls.length], [sel('1.0.0', 'fresh', iso), 0]);
+    assert.deepEqual(read(f.pinFile()), { session: 's1', pins: { [PKG]: { version: '1.0.0', selectedAs: 'fresh', at: iso } } });
+  });
+}
+
+test('R2 bound: a check time one day ahead of the clock stops being fresh once the clock is 60 minutes past it, and one check starts', async () => {
   const f = fixture();
-  writeRecord(f.freshnessFile, { [PKG]: { version: '1.0.0', checkedAt: '2026-11-29T11:00:00.000Z' } });
-  assert.deepEqual(await selectVersion(f.deps(), PKG), sel('1.2.3', 'fresh', T0_ISO));
+  writeRecord(f.freshnessFile, { [PKG]: { version: '1.0.0', checkedAt: '2026-11-30T10:00:00.000Z' } });
+  f.set(Date.parse('2026-11-30T11:00:00.000Z'));
+  assert.equal((await selectVersion(f.deps(), PKG)).version, '1.2.3');
   assert.equal(f.views().length, 1);
 });
 
@@ -463,6 +476,12 @@ test('acceptance 9: with the registry unreachable and an empty cache the call en
 test('acceptance 10: with npm not startable (a spawn-failure receipt) and an empty cache the call ends with npm-missing [R7]', async () => {
   const f = fixture({ view: { exitCode: null, stderr: '\n[spawn error] spawn npm ENOENT' }, config: { exitCode: null, stderr: '\n[spawn error] spawn npm ENOENT' } });
   assert.equal((await failure(selectVersion(f.deps(), PKG))).failureClass, 'npm-missing');
+});
+
+test('acceptance 10: with npm resolving the registry but not startable for the dist-tag call (a spawn-failure receipt) and an empty cache the call ends with npm-missing [R7]', async () => {
+  const f = fixture({ view: { exitCode: null, stderr: '\n[spawn error] spawn npm ENOENT' } });
+  const err = await failure(selectVersion(f.deps(), PKG));
+  assert.deepEqual([err.failureClass, f.views().length, existsSync(path.join(f.stateRoot, 'web'))], ['npm-missing', 1, false]);
 });
 
 test('R7: a runner rejection with ENOENT ends with npm-missing', async () => {
