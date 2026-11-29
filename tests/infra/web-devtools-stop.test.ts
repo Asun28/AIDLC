@@ -130,7 +130,7 @@ function fixture(setup: Setup = {}) {
     writeFileSync(file, JSON.stringify(record));
   }
   const bytes = () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
-  return { deps, file, record, procs, verbs, argvs, bounds, killed, log, counts, bytes, binFile, kills: () => killed.map((k) => k.pid).sort((a, b) => a - b) };
+  return { now: () => t, deps, file, record, procs, verbs, argvs, bounds, killed, log, counts, bytes, binFile, kills: () => killed.map((k) => k.pid).sort((a, b) => a - b) };
 }
 
 /** The class and detail a promise ends with. */
@@ -281,12 +281,64 @@ test('a listing that fails only on its second call: the identified daemon is sti
   assert.deepEqual([out.cls, f.kills(), f.procs.size, f.bytes()], ['daemon-unreachable', [DAEMON], 0, before]);
 });
 
-test('a listing that fails on the confirmation after the kill is daemon-unreachable and the record stays [R31]', async () => {
+// The kill comes at NOW + 15000 after listings 1 to 151; the confirmation lists from 152 on, every 100 ms, for 5000 ms.
+
+test('a listing that fails for the whole confirmation bound is daemon-unreachable at the bound and the record stays [R31]', async () => {
   let last = 0;
   const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), listing: (n, rows) => (n > 151 ? (last = n, 'unknown: the process listing could not be read') : rows) });
   const before = f.bytes();
   const out = await failure(stopSession(f.deps, ID));
-  assert.deepEqual([out.cls, f.kills(), last, f.bytes()], ['daemon-unreachable', [DAEMON], 152, before]);
+  assert.deepEqual([out.cls, f.kills(), last, f.now(), f.bytes()], ['daemon-unreachable', [DAEMON], 201, NOW + 20_000, before]);
+});
+
+test('a killed pid still listed in the first confirmation listing and gone in the third is confirmed, and the record is removed after the third', async () => {
+  const seenRecord: boolean[] = [];
+  const f = fixture({
+    procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), survivors: [DAEMON],
+    listing: (n, rows) => {
+      if (n > 151) seenRecord.push(existsSync(f.file));
+      return n >= 154 ? rows.filter((r) => r.pid !== DAEMON) : rows;
+    },
+  });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.killedPids, f.counts.listings, seenRecord, existsSync(f.file)], [[DAEMON], 154, [true, true, true], false]);
+});
+
+test('a killed pid listed for the whole confirmation bound is daemon-unreachable at exactly the bound, the record bytes unchanged [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), survivors: [DAEMON] });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.now(), f.counts.listings, f.bytes()], ['daemon-unreachable', NOW + 20_000, 201, before]);
+});
+
+test('a confirmation listing that fails once and then shows the killed pid gone is confirmed and the record removed', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), listing: (n, rows) => (n === 152 ? 'unknown: the process listing timed out after 10000 ms' : rows) });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.killedPids, f.counts.listings, existsSync(f.file)], [[DAEMON], 153, false]);
+});
+
+test('a confirmation row without a start time proves nothing: the next listing that shows the pid gone confirms the stop', async () => {
+  const f = fixture({
+    procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), survivors: [DAEMON],
+    listing: (n, rows) => (n === 152 ? rows.map((r) => ({ ...r, startMs: null })) : n > 152 ? [] : rows),
+  });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.killedPids, f.counts.listings, existsSync(f.file)], [[DAEMON], 153, false]);
+});
+
+test('a killed pid that the confirmation finds held by another process (a start 5000 ms later) counts as ended', async () => {
+  const f = fixture({
+    procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), survivors: [DAEMON],
+    listing: (n, rows) => (n > 151 ? rows.map((r) => ({ ...r, startMs: DAEMON_START + 5000 })) : rows),
+  });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.killedPids, f.counts.listings, existsSync(f.file)], [[DAEMON], 152, false]);
+});
+
+test('the confirmation makes no listing when nothing was killed: the wait listing that showed the set ended is the confirmation', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)], [BROWSER, live(DAEMON, BROWSER_START)]], status: running(DAEMON, DAEMON_DATE), stopEnds: [DAEMON, BROWSER] });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.killedPids, f.counts.listings, f.counts.sleeps, existsSync(f.file)], [[], 2, 0, false]);
 });
 
 /** A listing whose rows each have one field replaced by its text, outside the row form. */
