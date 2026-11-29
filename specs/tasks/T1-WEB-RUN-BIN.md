@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-RUN-BIN
 title: "runBin starts a package bin with process.execPath, an argv array, no shell, a bound and the four privacy variables in the child only, with failureLine, versionLine and one place that turns any error into a class"
-status: todo
+status: merged
 branch: T1-WEB-RUN-BIN
 worktree: D:\wt\AIDLC\T1-WEB-RUN-BIN
 plan_ref: plans/web-platform-tools.md#order-of-work
