@@ -212,6 +212,39 @@ test('acceptance 9: a file named web.ts under src/delivery/ and tests/surface/we
   assert.deepEqual(webSkillsFor()(plainGoal, cardWith('bin/www')), [], 'a file name equal to a segment name is not a directory segment');
 });
 
+// R3 decision 1, F1: an entry is read the way pathAllowed (src/review/pre-review.ts) reads it: a backslash is a slash, a leading ./ is dropped.
+const entryForms: Array<[string, string, string[]]> = [
+  ['a directory segment under backslashes', 'web\\app.ts', WEB],
+  ['a browser extension under backslashes', 'src\\ui\\page.tsx', WEB],
+  ['a leading .\\ before a directory segment', '.\\web\\app.ts', WEB],
+  ['a mixed path', 'public\\css/site.css', WEB],
+  ['a mixed path with a directory segment and no browser extension', 'public\\js/app.ts', WEB],
+  ['a leading ./ before a directory segment', './web/app.ts', WEB],
+  ['a file name equal to a segment name under backslashes', 'bin\\www', []],
+  ['web.ts under backslashes', 'src\\delivery\\web.ts', []],
+  ['an upper-case browser extension', 'site/INDEX.HTML', WEB],
+  ['a directory entry with a trailing slash', 'web/', WEB],
+  ['a directory glob', 'web/**', WEB],
+  ['an extension glob', '**/*.css', WEB],
+  ['an empty entry', '', []],
+];
+for (const [form, entry, expected] of entryForms) {
+  test(`R3 F1: webSkillsFor reads ${form} (${JSON.stringify(entry)}) as ${expected.length ? 'browser evidence' : 'no browser evidence'}`, () => {
+    assert.deepEqual(webSkillsFor()(plainGoal, cardWith(entry)), expected);
+  });
+}
+
+test('R3 F1: the BUILD directive of a card whose allow_paths holds web\\app.ts carries both names', () => {
+  const fx = makeFixture();
+  try {
+    const { build } = firstBuild(fx, 'T1-WEBBACKSLASH', ['web\\app.ts']);
+    assert.equal(build.directive.kind, 'build');
+    assert.deepEqual(skillsOf(build.directive), ['tdd', ...WEB]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test('acceptance 10: the prompt of the first provider call of runGoal holds the skills sentence after the directive JSON', async () => {
   const fx = makeFixture();
   try {
