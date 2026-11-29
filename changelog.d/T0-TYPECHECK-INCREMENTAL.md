@@ -1,0 +1,1 @@
+- T0-TYPECHECK-INCREMENTAL: `tsconfig.test.json` sets `incremental` and `tsBuildInfoFile`, so `npm run typecheck` writes `tsconfig.test.tsbuildinfo` in the checkout root (ignored by git, not packed) and a run that finds the build info of an earlier run checks only what changed; a first run and a CI run start without it and are not faster.
