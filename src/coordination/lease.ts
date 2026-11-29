@@ -12,12 +12,12 @@
  */
 import { readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
-import { ActorIdentity, Lease, addMs, nowIso } from '../core/types.ts';
+import { ActorIdentity, DEFAULT_LEASE_TTL_MS, Lease, addMs, nowIso } from '../core/types.ts';
 import { readDirNames, readJson, updateJson } from '../state/store.ts';
 import { currentActor } from '../state/journal.ts';
 import { shortKey } from '../state/paths.ts';
 
-export const DEFAULT_LEASE_TTL_MS = 10 * 60 * 1000;
+export { DEFAULT_LEASE_TTL_MS };
 
 export type ClaimResult =
   | { status: 'acquired'; lease: Lease }

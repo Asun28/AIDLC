@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { DEFAULT_LEASE_TTL_MS as coreTtl } from '../../src/core/types.ts';
+import { DEFAULT_LEASE_TTL_MS as leaseTtl } from '../../src/coordination/lease.ts';
+import { DEFAULT_LEASE_TTL_MS as libTtl } from '../../src/index.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 
@@ -32,5 +35,9 @@ describe('the default lease TTL is defined once (card T0-LEASE-TTL-ONCE)', () =>
 
   test('src/hooks/index.ts declares no TTL_MS variable [R3]', () => {
     assert.deepEqual(ttlDeclarations('src/hooks/index.ts'), []);
+  });
+
+  test('DEFAULT_LEASE_TTL_MS is 600000 from src/core/types.ts, src/coordination/lease.ts and src/index.ts [R1] [R2]', () => {
+    assert.deepEqual({ core: coreTtl, lease: leaseTtl, lib: libTtl }, { core: 600000, lease: 600000, lib: 600000 });
   });
 });

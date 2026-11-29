@@ -34,7 +34,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { droppedCards } from '../core/amendments.ts';
 import { requireAuthority } from '../core/authorization.ts';
-import { AuthorizationRecord, nowIso, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
+import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, nowIso, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
 import { amendedDigest } from '../core/contract.ts';
 import { canonical, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { StoreError, atomicWriteText } from '../state/store.ts';
@@ -570,8 +570,6 @@ export function hookSession(event: HookEvent, env: NodeJS.ProcessEnv): string | 
   return typeof event.session_id === 'string' && event.session_id ? event.session_id : undefined;
 }
 
-/** `DEFAULT_LEASE_TTL_MS` of `../coordination/lease.ts`, repeated so an event with no lease to renew loads no lease module. */
-const LEASE_TTL_MS = 10 * 60 * 1000;
 /** How long a heartbeat waits for a lease lock another process holds before it skips that lease. */
 const HEARTBEAT_LOCK_MS = 50;
 /** A session scans the lease files at most once per UTC window of this length: a scan of a few hundred files costs about as much as loading zod. */
@@ -619,7 +617,7 @@ export function renewSessionCardLeases(event: HookEvent, cwd: string, env: NodeJ
         const raw = JSON.parse(readFileSync(path.join(dir, name), 'utf8')) as Partial<Lease> | null;
         if (!raw || typeof raw.resourceKey !== 'string' || !raw.resourceKey.startsWith('card:') || raw.released === true) continue;
         if (raw.owner?.session !== session || raw.owner.host !== host || !Number.isInteger(raw.generation)) continue;
-        if (Date.parse(String(raw.expiresAt)) - nowMs < LEASE_TTL_MS / 2) due.push({ resourceKey: raw.resourceKey, generation: raw.generation!, owner: raw.owner });
+        if (Date.parse(String(raw.expiresAt)) - nowMs < DEFAULT_LEASE_TTL_MS / 2) due.push({ resourceKey: raw.resourceKey, generation: raw.generation!, owner: raw.owner });
       } catch {
         /* unreadable: skipped */
       }
@@ -628,7 +626,7 @@ export function renewSessionCardLeases(event: HookEvent, cwd: string, env: NodeJ
     const leases = openLeases ? openLeases(dir) : new (lazy.lease().LeaseStore)(dir, { timeoutMs: HEARTBEAT_LOCK_MS });
     for (const lease of due) {
       try {
-        leases.heartbeat(lease.resourceKey, lease.generation, { actor: lease.owner, now, ttlMs: LEASE_TTL_MS });
+        leases.heartbeat(lease.resourceKey, lease.generation, { actor: lease.owner, now, ttlMs: DEFAULT_LEASE_TTL_MS });
       } catch {
         /* malformed, released, fenced or locked: skipped */
       }
