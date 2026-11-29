@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actorA, actorB, candidateShaFor, goalForCards, makeFixture, T0, writeCard, type Fixture } from './_harness.ts';
@@ -893,6 +895,127 @@ test('T0-RECLAIM-LEFTOVER-DIR acceptance 3: a removal that exits 255 is a failed
     assert.deepEqual(record(dir), { at: dir, link: false, entries: [{ at: path.join(dir, 'node_modules'), link: true }] });
     assert.equal(readFileSync(path.join(target, 'kept.txt'), 'utf8'), 'kept\n');
   } finally {
+    fx.cleanup();
+  }
+});
+
+// T0-RECLAIM-ROOT-FOLDERS (issue 661): the sweep also gives a row to each directory directly under the worktree root at which
+// git lists no worktree, and removes the one of a merged card when it is empty or holds only the `node_modules` link.
+
+const MERGED = 'merged, no worktree listed';
+const HELD = 'not empty and not only a node_modules link';
+
+/** A directory under the root: the test name, the directory's name, its card (none, a status, or todo and superseded), what it holds, and the reason of a skipped row (none: it goes). */
+const rootRows: Array<[string, string, 'merged' | 'todo' | 'superseded' | undefined, (fx: Fixture, dir: string) => void, string | undefined]> = [
+  ['1(a) an empty directory of a merged card', CARD, 'merged', () => undefined, undefined],
+  ['1(b) a directory of a merged card whose one entry is the node_modules link', CARD, 'merged', (fx, dir) => link(linkTarget(fx), path.join(dir, 'node_modules')), undefined],
+  ['2(c) a directory of a merged card with the node_modules link beside a file', CARD, 'merged', (fx, dir) => {
+    link(linkTarget(fx), path.join(dir, 'node_modules'));
+    writeFileSync(path.join(dir, 'left.txt'), 'left\n');
+  }, HELD],
+  ['2(d) a directory of a merged card whose node_modules is a real directory holding a file', CARD, 'merged', (_fx, dir) => {
+    mkdirSync(path.join(dir, 'node_modules'));
+    writeFileSync(path.join(dir, 'node_modules', 'left.txt'), 'left\n');
+  }, HELD],
+  ['2(e) a directory of a merged card whose one entry is a link named dist', CARD, 'merged', (fx, dir) => link(linkTarget(fx), path.join(dir, 'dist')), HELD],
+  ['2(f) an empty directory whose name is the id of no card', 'T0-NO-CARD', undefined, () => undefined, 'no card file for T0-NO-CARD'],
+  ['2(g) an empty directory of a card with status todo', CARD, 'todo', () => undefined, `card ${CARD} is todo, not merged`],
+  ['2(h) an empty directory of a card with status todo and a superseded_by line', CARD, 'superseded', () => undefined, `card ${CARD} is todo, not merged`],
+];
+
+for (const [name, id, card, fill, skip] of rootRows) {
+  for (const dryRun of [false, true]) {
+    test(`T0-RECLAIM-ROOT-FOLDERS acceptance ${name}, ${dryRun ? 'with' : 'without'} dryRun: ${skip ? 'a skipped row, and it stays [R3]' : dryRun ? 'a would remove row, and it stays [R2]' : 'a removed row, and the link target stays [R2]'} [R1]`, () => {
+      const fx = makeFixture();
+      try {
+        repository(fx, []);
+        if (card) writeCard(fx, { id, title: 'closed', status: card === 'merged' ? 'merged' : 'todo' });
+        if (card === 'superseded') supersede(fx);
+        const dir = path.join(rootOf(fx), id);
+        mkdirSync(dir);
+        fill(fx, dir);
+        const target = linkTarget(fx);
+        const before = [dir, target].map(record);
+        const action = skip ? 'skipped' : dryRun ? 'would remove' : 'removed';
+        assert.deepEqual(sweepWorktrees(deps(fx), { dryRun }), [{ cardId: id, path: dir, action, reason: skip ?? MERGED }]);
+        if (action === 'removed') {
+          assert.equal(lstatSync(dir, { throwIfNoEntry: false }), undefined);
+          assert.deepEqual(record(target), before[1]);
+        } else assert.deepEqual([dir, target].map(record), before);
+      } finally {
+        fx.cleanup();
+      }
+    });
+  }
+}
+
+test('T0-RECLAIM-ROOT-FOLDERS acceptance 3: a link and a file under the root, each named as a merged card, get no row and stay [R4]', () => {
+  const fx = makeFixture();
+  try {
+    repository(fx, []);
+    for (const id of [CARD, NEXT]) writeCard(fx, { id, title: 'closed', status: 'merged' });
+    const inner = path.join(fx.tmp, 'inner');
+    mkdirSync(inner);
+    const target = linkTarget(fx);
+    link(target, path.join(inner, 'node_modules'));
+    link(inner, path.join(rootOf(fx), CARD));
+    writeFileSync(path.join(rootOf(fx), NEXT), 'a file\n');
+    const kept = [rootOf(fx), inner, target];
+    const before = kept.map(record);
+    assert.deepEqual(sweepWorktrees(deps(fx)), []);
+    assert.deepEqual(kept.map(record), before);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-RECLAIM-ROOT-FOLDERS acceptance 4: a worktree root that does not exist gives no row and is not created [R5]', () => {
+  const fx = makeFixture();
+  try {
+    repository(fx, []);
+    const absent = path.join(fx.tmp, 'no-root');
+    assert.deepEqual(sweepWorktrees(deps(fx, [], { config: { ...fx.config, shipPath: 'github', worktreeRoot: absent } })), []);
+    assert.equal(existsSync(absent), false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-RECLAIM-ROOT-FOLDERS acceptance 5: with no linked worktree a goal record that cannot be read changes no directory row [R6]', () => {
+  const fx = makeFixture();
+  try {
+    repository(fx, []);
+    writeCard(fx, { id: CARD, title: 'closed', status: 'merged' });
+    writeFileSync(path.join(fx.paths.goals, 'g-broken.json'), '{');
+    const dir = path.join(rootOf(fx), CARD);
+    mkdirSync(dir);
+    assert.deepEqual(sweepWorktrees(deps(fx)), [{ cardId: CARD, path: dir, action: 'removed', reason: MERGED }]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-RECLAIM-ROOT-FOLDERS acceptance 6: an error while one directory is removed is its failed row, and the other directory goes [R7]', () => {
+  const fx = makeFixture();
+  const real = fs.rmdirSync;
+  try {
+    repository(fx, []);
+    for (const id of [CARD, NEXT]) writeCard(fx, { id, title: 'closed', status: 'merged' });
+    const [busy, free] = [path.join(rootOf(fx), CARD), path.join(rootOf(fx), NEXT)];
+    mkdirSync(busy);
+    mkdirSync(free);
+    (fs as unknown as Record<string, unknown>)['rmdirSync'] = ((dir: fs.PathLike, ...rest: unknown[]) => {
+      if (String(dir) === busy) throw new Error('EBUSY: resource busy or locked');
+      return (real as unknown as (...a: unknown[]) => unknown)(dir, ...rest);
+    }) as typeof fs.rmdirSync;
+    syncBuiltinESMExports();
+    const rows = sweepWorktrees(deps(fx));
+    assert.equal(rows.length, 2);
+    assert.deepEqual(only(rows, CARD), { cardId: CARD, path: busy, action: 'failed', reason: 'EBUSY: resource busy or locked' });
+    assert.deepEqual(only(rows, NEXT), { cardId: NEXT, path: free, action: 'removed', reason: MERGED });
+  } finally {
+    (fs as unknown as Record<string, unknown>)['rmdirSync'] = real;
+    syncBuiltinESMExports();
     fx.cleanup();
   }
 });
