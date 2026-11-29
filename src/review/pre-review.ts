@@ -993,6 +993,9 @@ export interface CandidateDiff {
   bytes: number;
 }
 
+/** The bound of each git read of the collector: a git that does not exit is ended with its process tree (card T0-REVIEW-GIT-BOUNDS). */
+const GIT_READ_BOUND = { timeoutMs: 60_000, killTree: true } as const;
+
 /** The options of the review diff after `--text` and the range, shared by the collector and the command a repository-reading reviewer is given. */
 const REVIEW_DIFF_OPTIONS: readonly string[] = ['--no-color', '--no-ext-diff', '--no-textconv', '--irreversible-delete'];
 
@@ -1013,13 +1016,15 @@ export function collectCandidateDiff(runner: SyncRunner, cwd: string, baseRef: s
   const range = `${baseRef}...${head}`;
   // NUL-separated names: git never quotes or escapes them, so non-ASCII paths compare exactly. --no-renames: a renamed file is
   // listed by its source and its destination, so the scope gate and the effort path rule see both sides of the move.
-  const names = runner('git', ['diff', '--name-only', '-z', range, '--no-renames'], { cwd });
+  const names = runner('git', ['diff', '--name-only', '-z', range, '--no-renames'], { cwd, ...GIT_READ_BOUND });
+  if (names.timedOut) throw new Error(`git diff --name-only ${range} timed out after ${GIT_READ_BOUND.timeoutMs} ms in ${cwd}: no review is dispatched`);
   if (names.exitCode !== 0) throw new Error(`git diff --name-only ${range} failed in ${cwd}: ${names.stderr.trim() || `exit ${names.exitCode}`}`);
   // --text: a file that is binary on the base (a stray NUL byte) still shows its hunks to the reviewer. --no-color,
   // --no-ext-diff and --no-textconv: the reviewer and the effort count read a plain unified diff under any user git configuration.
   // --irreversible-delete: a deleted file is its header only, so removed content counts toward neither the cap nor the effort
   // count, and `changedPaths` still names it (card T0-REVIEW-DIFF-DELETE, issue 517).
-  const full = runner('git', ['diff', '--text', range, ...REVIEW_DIFF_OPTIONS], { cwd });
+  const full = runner('git', ['diff', '--text', range, ...REVIEW_DIFF_OPTIONS], { cwd, ...GIT_READ_BOUND });
+  if (full.timedOut) throw new Error(`git diff ${range} timed out after ${GIT_READ_BOUND.timeoutMs} ms in ${cwd}: no review is dispatched`);
   if (full.exitCode !== 0) throw new Error(`git diff ${range} failed in ${cwd}: ${full.stderr.trim() || `exit ${full.exitCode}`}`);
   const changedPaths = nulList(names.stdout);
   const bytes = Buffer.byteLength(full.stdout, 'utf8');
