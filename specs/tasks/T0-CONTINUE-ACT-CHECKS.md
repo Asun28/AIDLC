@@ -62,7 +62,7 @@ No behaviour change. The messages, the order of the errors and `refuseCiDecision
 No security impact. The checks refuse the same acts as before.
 
 ### Tests and review
-New file `tests/surface/continue-act-checks.test.ts` with nine tests. RED at 18104317 on the three count assertions. The guard sweep below shows each mutation fails a test.
+New file `tests/surface/continue-act-checks.test.ts` with nine tests. RED at 18104317 on the three count assertions. After R3 decision 1, the order tests cover each prerequisite before the blank checks. The guard sweep below shows each mutation fails a test.
 
 ### Risk
 Low. Card T0-VALIDATE-ONE-CARD changes another hunk of `src/loop/controller.ts`. The second card to ship syncs its base and runs its DoD again.
@@ -82,6 +82,7 @@ No docs change. No changelog fragment, because the behaviour does not change.
 | 3 | `tests/core/continuation.test.ts`, `tests/scenarios/card-continue-goal.test.ts` and `tests/scenarios/card-continue-ci.test.ts` unchanged and green in the DoD; `git diff 59bd8d92 --stat -- tests/` lists only the new file | pass |
 | 4 | guard sweep below; `git diff --stat` after each restore showed only the card change | pass |
 | 5 | `npm run typecheck` and `npm run check:tree` in the DoD | pass |
+| 2 (repair, R3 decision 1) | The order tests now cover each prerequisite before the blank checks. `continueReviewStop`: state BUILD, stop reason ci, reviewer not a command, `noVerdictRetriesUsed` 2; each with a blank `by` and `reason` and decisions 0, and with a blank `reason` and decisions 5. `continueCiStop`: state BUILD and stop reason review, each with blank fields with and without decisions; then `refuseCiDecisions` before blank fields. The prerequisite error wins in each case | pass |
 
 Guard sweep (each change made, `tests/surface/continue-act-checks.test.ts` run directly, restored from a backup copy):
 
@@ -90,3 +91,5 @@ Guard sweep (each change made, `tests/surface/continue-act-checks.test.ts` run d
 | one `by` check, in `requireActText` | the controller's own `by` check put back before `requireActText(act)` | item 1 `by` message: actual adds `'src/loop/controller.ts': 1` |
 | `by` checked before `reason` | the two checks of `requireActText` swapped | item 2 `requireActText throws the by message...`: input `'Error: reason is blank: say why the run goes on'` did not match the `by` regex; the three order tests also fail |
 | range 1 to `MAX_R3_DECISIONS`, whole numbers | `if (!(decisions <= MAX_R3_DECISIONS))` | item 2 `requireDecisionRange accepts 1 and MAX_R3_DECISIONS...`: `Missing expected exception.`; the `continueReviewStop` and `continueCard` order tests also fail |
+| no-verdict check before the blank checks in `continueReviewStop` | the check moved below `requireActText(act)` | item 2 `continueReviewStop checks the review prerequisites...`: input `'Error: by is blank: name who continues the run'` did not match `/^Error: the review stopped on a missing verdict/` |
+| stop-reason check before the blank checks in `continueCiStop` | the check moved below `requireActText(act)` | item 2 `continueCiStop checks the state, the stop reason and refuseCiDecisions...`: input `'Error: by is blank: name who continues the run'` did not match `/^Error: the stop reason review is not ci/` |

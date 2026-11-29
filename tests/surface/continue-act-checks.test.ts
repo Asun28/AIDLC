@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { continueCiStop, continueReviewStop, requireActText, requireDecisionRange } from '../../src/core/continuation.ts';
-import { MAX_R3_DECISIONS } from '../../src/core/types.ts';
+import { MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS } from '../../src/core/types.ts';
 import { cardRun } from '../core/_fixtures.ts';
 import { goalForCards, makeFixture, writeCard } from '../scenarios/_harness.ts';
 
@@ -38,15 +38,26 @@ describe('the order of the checks at each call site (card T0-CONTINUE-ACT-CHECKS
   const blankReason = { at: AT, by: 'owner', reason: '\t', decisions: 0 };
 
   test('acceptance 2: continueReviewStop checks the review prerequisites, then the blank fields, then the decision range [R4]', () => {
-    assert.throws(() => continueReviewStop({ ...review, state: 'BUILD' }, blankBoth, true), /the card run is in BUILD, not in STOP/);
-    assert.throws(() => continueReviewStop(review, blankBoth, false), /the formal reviewer is not a command/);
+    const prerequisites: Array<[typeof review, boolean, RegExp]> = [
+      [{ ...review, state: 'BUILD' }, true, /^Error: the card run is in BUILD, not in STOP/],
+      [{ ...review, stop: stop('ci') } as typeof review, true, /^Error: the stop reason ci is not review/],
+      [review, false, /^Error: the formal reviewer is not a command/],
+      [{ ...review, review: { ...review.review, noVerdictRetriesUsed: MAX_NO_VERDICT_RETRIES + 1 } }, true, /^Error: the review stopped on a missing verdict/],
+    ];
+    for (const [run, command, cause] of prerequisites) {
+      for (const act of [blankBoth, { ...blankReason, decisions: MAX_R3_DECISIONS + 1 }]) assert.throws(() => continueReviewStop(run, act, command), cause);
+    }
     assert.throws(() => continueReviewStop(review, blankBoth, true), /^Error: by is blank: name who continues the run$/);
     assert.throws(() => continueReviewStop(review, blankReason, true), /^Error: reason is blank: say why the run goes on$/);
     assert.throws(() => continueReviewStop(review, { ...blankReason, reason: 'r' }, true), /^Error: decisions 0 is not a whole number from 1 to 4$/);
   });
 
-  test('acceptance 2: continueCiStop refuses given decisions before it checks the blank fields [R4]', () => {
-    assert.throws(() => continueCiStop(ci, { ...blankBoth, decisions: 2 }, true), /decisions 2 is given: a continuation of a ci stop admits a repair attempt/);
+  test('acceptance 2: continueCiStop checks the state, the stop reason and refuseCiDecisions before the blank fields [R4]', () => {
+    for (const act of [{ at: AT, by: ' ', reason: ' ' }, { ...blankBoth, decisions: 2 }]) {
+      assert.throws(() => continueCiStop({ ...ci, state: 'BUILD' }, act, true), /^Error: the card run is in BUILD, not in STOP/);
+      assert.throws(() => continueCiStop({ ...ci, stop: stop('review') } as typeof ci, act, true), /^Error: the stop reason review is not ci/);
+    }
+    assert.throws(() => continueCiStop(ci, { ...blankBoth, decisions: 2 }, true), /^Error: decisions 2 is given: a continuation of a ci stop admits a repair attempt/);
     assert.throws(() => continueCiStop(ci, { at: AT, by: ' ', reason: ' ' }, true), /^Error: by is blank: name who continues the run$/);
     assert.throws(() => continueCiStop(ci, { at: AT, by: 'owner', reason: ' ' }, true), /^Error: reason is blank: say why the run goes on$/);
   });
