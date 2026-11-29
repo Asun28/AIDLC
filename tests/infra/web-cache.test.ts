@@ -11,6 +11,10 @@ const OWN_START = Date.parse('2026-11-29T00:00:00.000Z');
 const NPMJS = 'registry.npmjs.org';
 const NPMJS_URL = `https://${NPMJS}/`;
 const PKG = 'modern-web-guidance';
+/** The registry a repository's `.npmrc` would set; npm prints it only in a project directory, never at the cache root. */
+const PROJECT_REGISTRY = 'https://project-registry.example.test/';
+/** More probes of a live holder than any bound of these tests allows: a missing deadline check fails at once, never hangs. */
+const MAX_PROBES = 10;
 
 interface Call { command: string; args: string[]; cwd: string | undefined; env: NodeJS.ProcessEnv | undefined }
 interface Installed { version?: string; binName?: string; binPath?: string; writeBin?: boolean }
@@ -46,7 +50,7 @@ function fixture(setup: Setup = {}) {
   const root = tmpDir('aidlc-web-cache-');
   const calls: Call[] = [];
   const scripted = scriptedRunner({
-    'npm config get registry': { stdout: `${setup.registry ?? `https://${NPMJS}/`}\n` },
+    'npm config get registry': {},
     'npm install': setup.install ?? {},
   });
   const runner: Runner = async (command, args, options = {}) => {
@@ -57,10 +61,13 @@ function fixture(setup: Setup = {}) {
       writePackage(options.cwd, pkg, version, pkg === PKG ? PKG : 'chrome-devtools', setup.installed);
       setup.onInstall?.(options.cwd);
     }
-    return scripted(command, args, options);
+    const receipt = scripted(command, args, options);
+    if (args[0] === 'config') receipt.stdout = `${options.cwd === deps.cacheRoot ? (setup.registry ?? `https://${NPMJS}/`) : PROJECT_REGISTRY}\n`;
+    return receipt;
   };
   let clock = OWN_START;
   const alive: Record<number, number | undefined> = { [process.pid]: OWN_START, ...setup.alive };
+  const probes: Record<number, number> = {};
   const deps: WebDeps = {
     runner,
     now: () => {
@@ -68,7 +75,10 @@ function fixture(setup: Setup = {}) {
       setup.onTick?.(clock);
       return clock;
     },
-    probe: async (pid) => (pid in alive ? { alive: true, startMs: alive[pid] } : { alive: false }),
+    probe: async (pid) => {
+      if (pid !== process.pid && (probes[pid] = (probes[pid] ?? 0) + 1) > MAX_PROBES) throw new Error(`pid ${pid} probed more than ${MAX_PROBES} times`);
+      return pid in alive ? { alive: true, startMs: alive[pid] } : { alive: false };
+    },
     cacheRoot: root,
     stateRoot: tmpDir('aidlc-web-state-'),
     env: { PATH: 'x' },
@@ -534,3 +544,151 @@ test('F8: a package directory that cannot be listed gives install-failed from co
 });
 
 test('F2 guard: a registry URL of another scheme with a plain host is refused with install-failed and no file-system change [R6]', () => refusedRegistry('ftp://npm.example.test/'));
+
+// Repair of the R3 block, decision 2 (findings F1, F4, F6 raised again, F9 and F10).
+
+/** Runs `body` with `fs[name]` replaced by `fake`, which receives the real function; the real one is restored after. */
+async function withFs<T>(name: 'mkdirSync' | 'openSync', fake: (real: (...args: unknown[]) => unknown, ...args: unknown[]) => unknown, body: () => Promise<T>): Promise<T> {
+  const mod = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const real = mod[name]!;
+  mod[name] = (...args: unknown[]) => fake(real, ...args);
+  syncBuiltinESMExports();
+  try {
+    return await body();
+  } finally {
+    mod[name] = real;
+    syncBuiltinESMExports();
+  }
+}
+
+const eacces = (): Error => Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+const failOn = (target: string) => (real: (...args: unknown[]) => unknown, ...args: unknown[]): unknown => {
+  if (args[0] === target) throw eacces();
+  return real(...args);
+};
+
+/** A synthetic password: a canary that no error text, path or cache file may contain. */
+const CANARY = 'synthetic-secret';
+
+/** Asserts that an error and every name and file under `root` hold neither the canary nor a user name. */
+function noCredential(err: WebError, root: string): void {
+  const text = `${err.message}\n${String(err)}\n${err.stack ?? ''}`;
+  assert.equal(text.includes(CANARY), false, text);
+  assert.equal(text.includes('user:'), false, text);
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? [e.name, ...files(path.join(dir, e.name))] : [e.name, readFileSync(path.join(dir, e.name), 'utf8')]));
+  assert.equal(files(root).some((s) => s.includes(CANARY) || s.includes('user:')), false);
+}
+
+test('F4: the registry call runs at the cache root, and a project registry reaches no path, environment or call [R5] [R6]', async () => {
+  const { root, calls, deps } = fixture({ registry: 'https://user-registry.example.test/' });
+  const dir = await ensureInstall(deps, PKG, '1.0.2');
+  assert.equal(calls[0]!.cwd, root);
+  assert.equal(dir, path.join(root, 'user-registry.example.test', PKG, '1.0.2'));
+  assert.equal(calls[1]!.env?.npm_config_registry, 'https://user-registry.example.test/');
+  assert.equal(JSON.stringify(calls).includes('project-registry'), false);
+  assert.equal(readdirSync(root).includes('project-registry.example.test'), false);
+});
+
+test('F4: a cache root that does not exist yet is created before the registry call runs in it [R6]', async () => {
+  const { root, calls, deps } = fixture();
+  deps.cacheRoot = path.join(root, 'new', 'cache');
+  await ensureInstall(deps, PKG, '1.0.2');
+  assert.equal(calls[0]!.cwd, deps.cacheRoot);
+});
+
+test('F9: a registry URL with a user name and password is refused and neither reaches the error or the cache [R6]', async () => {
+  const { root, installs, deps } = fixture({ registry: `https://user:${CANARY}@registry.example.test/` });
+  const err = await failure(ensureInstall(deps, PKG, '1.0.2'));
+  assert.equal(err.failureClass, 'install-failed');
+  assert.equal(installs().length, 0);
+  noCredential(err, root);
+});
+
+test('F9: a registry URL with a user name alone is refused with install-failed [R6]', async () => {
+  const { installs, deps } = fixture({ registry: 'https://someone@registry.example.test/' });
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'install-failed');
+  assert.equal(installs().length, 0);
+});
+
+test('F9: a credential-bearing IPv6 registry URL is refused and the credential reaches no error [R6]', async () => {
+  const { root, deps } = fixture({ registry: `https://user:${CANARY}@[::1]/` });
+  noCredential(await failure(ensureInstall(deps, PKG, '1.0.2')), root);
+});
+
+test('F9: a malformed registry value that holds a credential is refused and the credential reaches no error [R6]', async () => {
+  const { root, deps } = fixture({ registry: `user:${CANARY} not a url` });
+  noCredential(await failure(ensureInstall(deps, PKG, '1.0.2')), root);
+});
+
+test('F9: an npm failure whose stderr holds a credential gives install-failed and the credential reaches no error [R5]', async () => {
+  const { root, deps } = fixture({ install: { exitCode: 1, stderr: `npm ERR! 401 https://user:${CANARY}@registry.example.test/` } });
+  const err = await failure(ensureInstall(deps, PKG, '1.0.2'));
+  assert.equal(err.failureClass, 'install-failed');
+  noCredential(err, root);
+});
+
+test('F9: a spawn failure whose stderr holds a credential gives npm-missing and the credential reaches no error [R5]', async () => {
+  const { root, deps } = fixture({ install: { exitCode: null, stderr: `user:${CANARY}\n[spawn error] spawn npm ENOENT` } });
+  const err = await failure(ensureInstall(deps, PKG, '1.0.2'));
+  assert.equal(err.failureClass, 'npm-missing');
+  noCredential(err, root);
+});
+
+test('F9: a runner rejection whose message holds a credential gives internal and the credential reaches no error [R5]', async () => {
+  const { root, deps } = fixture({ reject: Object.assign(new Error(`spawn failed for user:${CANARY}`), { code: 'E2BIG' }) });
+  const err = await failure(ensureInstall(deps, PKG, '1.0.2'));
+  assert.equal(err.failureClass, 'internal');
+  noCredential(err, root);
+});
+
+test('F6: a record-update lock held past the bound and then released ends the waiter with timeout, not as holder [R5]', async () => {
+  const { root, deps, advance } = fixture();
+  const file = path.join(root, 'lock.json');
+  const lock = `${file}.lock`;
+  writeFileSync(lock, 'pid=424255 at=2026-11-29T00:00:00.000Z nonce=other');
+  let attempts = 0;
+  let ran = false;
+  const err = await withFs(
+    'openSync',
+    (real, ...args) => {
+      if (args[0] === lock && args[1] === 'wx' && ++attempts <= 3) {
+        advance(2000);
+        if (attempts === 3) unlinkSync(lock);
+      }
+      return real(...args);
+    },
+    () => failure(recordLock(deps, file, 5000, async () => void (ran = true))),
+  );
+  assert.equal(err.failureClass, 'timeout');
+  assert.equal(ran, false);
+  assert.equal(existsSync(file), false);
+});
+
+test('F10: EACCES on the lock directory through ensureInstall gives install-failed [R5]', async () => {
+  const { root, deps } = fixture();
+  const err = await withFs('mkdirSync', failOn(path.join(root, NPMJS, PKG)), () => failure(ensureInstall(deps, PKG, '1.0.2')));
+  assert.equal(err.failureClass, 'install-failed');
+});
+
+test('F10: EACCES on the lock directory through recordLock alone gives internal [R5]', async () => {
+  const { root, deps } = fixture();
+  const base = path.join(root, NPMJS, PKG);
+  const err = await withFs('mkdirSync', failOn(base), () => failure(recordLock(deps, path.join(base, 'install.json'), 5000, async () => 1)));
+  assert.equal(err.failureClass, 'internal');
+});
+
+test('F10: EACCES on the lock record through ensureInstall gives install-failed [R5]', async () => {
+  const { root, deps } = fixture();
+  const err = await withFs('openSync', failOn(path.join(root, NPMJS, PKG, 'install.json.lock')), () => failure(ensureInstall(deps, PKG, '1.0.2')));
+  assert.equal(err.failureClass, 'install-failed');
+});
+
+test('F10: a probe failure of the install lock stays internal through ensureInstall [R5]', async () => {
+  const { root, deps } = fixture();
+  holder(root, NPMJS, { pid: 424257, pidStart: OWN_START, nonce: 'held' });
+  deps.probe = async (pid) => {
+    if (pid === 424257) throw new Error('process listing failed');
+    return { alive: true, startMs: OWN_START };
+  };
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'internal');
+});
