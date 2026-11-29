@@ -2,13 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import path from 'node:path';
 import type { ExecOptions, ExecReceipt, Runner } from '../../src/probes/exec.ts';
 import { WebError, type WebDeps, type WebSelection } from '../../src/delivery/web.ts';
 import { captureDirPath, launchArgs, listSessions, readSession, sessionRecordPath, startSession, type DevtoolsSession, type StartOptions } from '../../src/delivery/web-devtools.ts';
 import { tmpDir } from './helpers.ts';
 
-const BIN = path.join('C:', 'cache', 'node_modules', 'chrome-devtools-mcp', 'build', 'src', 'bin', 'chrome-devtools.js');
+/** Where an install puts the bin, relative to the cache root. */
+const BIN_PARTS = ['registry.npmjs.org', 'chrome-devtools-mcp', '1.14.0', 'node_modules', 'chrome-devtools-mcp', 'build', 'src', 'bin', 'chrome-devtools.js'];
 const CHECKED = '2026-11-30T08:00:00.000Z';
 const NOW = Date.parse('2026-11-30T10:00:00.000Z');
 /** Never the pid of the test process, which the adapter refuses as a daemon. */
@@ -22,15 +24,22 @@ const TOOL_TEXT = 'tool-text-canary-58e1';
 interface Call { args: string[]; options: ExecOptions }
 interface Setup {
   start?: Partial<ExecReceipt>;
-  status?: (sessionId: string) => Partial<ExecReceipt>;
+  status?: (sessionId: string, startArgs: string[]) => Partial<ExecReceipt>;
   probe?: WebDeps['probe'];
   /** Runs when the runner receives the `start` or the `status` call, before it answers. */
   onCall?: (verb: string, sessionId: string) => void;
 }
 
-/** The `status` output of a running 1.14.0 daemon of `sessionId`, as measured. */
-const running = (sessionId: string, version = '1.14.0', pid: number = DAEMON_PID, startDate = '2026-11-30T10:00:01.000Z'): Partial<ExecReceipt> => ({
-  stdout: `chrome-devtools-mcp daemon is running.\npid=${pid} socket=C:\\Temp\\chrome-devtools-mcp-${sessionId}-tester\\server.sock start-date=${startDate} version=${version}\nargs=["--viaCli","--headless"]\n`,
+/** The args array 1.14.0 reports for a daemon launched with `startArgs` (measured order and forms; the session id is not in it). */
+function measuredArgs(startArgs: readonly string[]): string[] {
+  const values = (option: string) => startArgs.flatMap((a, i) => (a === option ? [startArgs[i + 1]!] : []));
+  return ['--viaCli', '--headless', '--isolated', ...values('--allowedUrlPattern').map((p) => `--allowed-url-pattern=${p}`), '--no-performance-crux', '--no-usage-statistics',
+    ...values('--workspace').map((w) => `--filesystem-root=${w}`)];
+}
+interface Daemon { version?: string; pid?: number; startDate?: string; socket?: string; args?: string[] }
+/** The `status` output of a running 1.14.0 daemon of `sessionId` launched with `startArgs`, as measured on Windows; each field can be replaced. */
+const running = (sessionId: string, startArgs: readonly string[], d: Daemon = {}): Partial<ExecReceipt> => ({
+  stdout: `chrome-devtools-mcp daemon is running.\npid=${d.pid ?? DAEMON_PID} socket=${d.socket ?? `C:\\Temp\\chrome-devtools-mcp-${sessionId}-tester\\server.sock`} start-date=${d.startDate ?? '2026-11-30T10:00:01.000Z'} version=${d.version ?? '1.14.0'}\nargs=${JSON.stringify(d.args ?? measuredArgs(startArgs))}\n`,
 });
 
 function receipt(args: string[], partial: Partial<ExecReceipt>): ExecReceipt {
@@ -40,12 +49,16 @@ function receipt(args: string[], partial: Partial<ExecReceipt>): ExecReceipt {
 
 function fixture(setup: Setup = {}) {
   const calls: Call[] = [];
+  let startArgs: string[] = [];
   const runner: Runner = async (_command, args, options = {}) => {
     calls.push({ args, options });
     const [verb, , sessionId] = [args[1]!, args[2], args[3]!];
     setup.onCall?.(verb, sessionId);
-    if (verb === 'start') return receipt(args, setup.start ?? {});
-    return receipt(args, (setup.status ?? running)(sessionId));
+    if (verb === 'start') {
+      startArgs = args.slice(2);
+      return receipt(args, setup.start ?? {});
+    }
+    return receipt(args, (setup.status ?? running)(sessionId, startArgs));
   };
   const deps: WebDeps = {
     runner,
@@ -56,8 +69,17 @@ function fixture(setup: Setup = {}) {
     env: { PATH: 'x' },
   };
   const workspace = tmpDir('start-ws-');
-  const options: StartOptions = { selection: SELECTION, binFile: BIN, workspace, allowedUrlPatterns: PATTERNS, userName: 'tester', uid: -1 };
-  return { calls, deps, workspace, options };
+  const options: StartOptions = { selection: SELECTION, binFile: '', workspace, allowedUrlPatterns: PATTERNS, userName: 'tester', uid: -1 };
+  const f = { calls, deps, workspace, options };
+  placeBin(f);
+  return f;
+}
+
+/** Writes the bin file under the cache root of `f`, as an install does, and gives it to the options. */
+function placeBin(f: { deps: WebDeps; options: StartOptions }): void {
+  f.options.binFile = path.join(f.deps.cacheRoot, ...BIN_PARTS);
+  mkdirSync(path.dirname(f.options.binFile), { recursive: true });
+  writeFileSync(f.options.binFile, '');
 }
 
 /** The class and detail a promise ends with. */
@@ -82,7 +104,7 @@ test('acceptance 1: when the start call begins, the record exists with every fie
   await startSession(f.deps, f.options);
   const id = idOf(f.calls);
   assert.deepEqual(seen, {
-    sessionId: id, package: 'chrome-devtools-mcp', version: '1.14.0', selectedAs: 'fresh', checkedAt: CHECKED, binFile: BIN,
+    sessionId: id, package: 'chrome-devtools-mcp', version: '1.14.0', selectedAs: 'fresh', checkedAt: CHECKED, binFile: f.options.binFile,
     workspace: f.workspace, captureDir: path.join(f.deps.cacheRoot, 'captures', id), allowedUrlPatterns: PATTERNS,
     userName: 'tester', uid: -1, startedAt: '2026-11-30T10:00:00.000Z', daemon: null, browsers: [],
   });
@@ -124,7 +146,7 @@ test('the start argv is exactly the bin, start and the fixed settings in order, 
   await startSession(f.deps, f.options);
   const id = idOf(f.calls);
   assert.deepEqual(f.calls[0]!.args, [
-    BIN, 'start', '--sessionId', id, '--no-usage-statistics', '--no-performance-crux', '--headless', '--isolated',
+    f.options.binFile, 'start', '--sessionId', id, '--no-usage-statistics', '--no-performance-crux', '--headless', '--isolated',
     '--workspace', f.workspace, '--workspace', path.join(f.deps.cacheRoot, 'captures', id), '--allowedUrlPattern', PATTERNS[0], '--allowedUrlPattern', PATTERNS[1],
   ]);
 });
@@ -132,7 +154,7 @@ test('the start argv is exactly the bin, start and the fixed settings in order, 
 test('the status argv is exactly the bin, status and --sessionId with the id as its own entry', async () => {
   const f = fixture();
   await startSession(f.deps, f.options);
-  assert.deepEqual(f.calls.map((c) => c.args), [f.calls[0]!.args, [BIN, 'status', '--sessionId', idOf(f.calls)]]);
+  assert.deepEqual(f.calls.map((c) => c.args), [f.calls[0]!.args, [f.options.binFile, 'status', '--sessionId', idOf(f.calls)]]);
 });
 
 test('launchArgs of a record is the start argv after the bin and start [R15]', async () => {
@@ -194,6 +216,7 @@ test('a cache root inside the worktree is refused before any process or record',
 test('a cache root that is the worktree is refused before any process or record', async () => {
   const f = fixture();
   f.deps.cacheRoot = f.workspace;
+  placeBin(f);
   const r = await failure(startSession(f.deps, f.options));
   assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(path.join(f.workspace, 'captures'))], ['refused', 0, 0, false]);
 });
@@ -208,6 +231,7 @@ test('a cache root linked into the worktree is refused before any process or rec
     if ((err as NodeJS.ErrnoException).code === 'EPERM') return t.skip('no privilege to create a link');
     throw err;
   }
+  placeBin(f);
   const r = await failure(startSession(f.deps, f.options));
   assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(path.join(f.workspace, 'cache', 'captures'))], ['refused', 0, 0, false]);
 });
@@ -273,7 +297,7 @@ test('a probe that throws gives daemon-unreachable and the record keeps no pid',
 });
 
 test('a daemon that reports a version other than the one launched gives daemon-unreachable; the record keeps the launched version', async () => {
-  const f = fixture({ status: (id) => running(id, '1.15.0') });
+  const f = fixture({ status: (id, a) => running(id, a, { version: '1.15.0' }) });
   const r = await failure(startSession(f.deps, f.options));
   const s = readSession(f.deps, idOf(f.calls));
   assert.deepEqual([r.cls, s?.version, s?.daemon], ['daemon-unreachable', '1.14.0', null]);
@@ -506,18 +530,18 @@ async function failsAfterLaunch(setup: Setup): Promise<{ cls: string; detail: st
 const unreachable = { cls: 'daemon-unreachable', kept: true, tool: false };
 const shape = (r: { cls: string; detail: string; kept: boolean }) => ({ cls: r.cls, kept: r.kept, tool: r.detail.includes(TOOL_TEXT) });
 /** Running output that also carries the canary, so a detail that copied the output would hold it. */
-const runningWithText = (id: string): Partial<ExecReceipt> => ({ ...running(id), stderr: TOOL_TEXT });
+const runningWithText = (id: string, a: string[]): Partial<ExecReceipt> => ({ ...running(id, a), stderr: TOOL_TEXT });
 
 test('F1: a status that exits 3 after printing running output is daemon-unreachable, adds no pid and keeps the first record', async () => {
-  assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => ({ ...runningWithText(id), exitCode: 3 }) })), unreachable);
+  assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => ({ ...runningWithText(id, a), exitCode: 3 }) })), unreachable);
 });
 
 test('F1: a status that exits 0 with a signal recorded is daemon-unreachable and keeps the first record', async () => {
-  assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => ({ ...runningWithText(id), signal: 'SIGTERM' }) })), unreachable);
+  assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => ({ ...runningWithText(id, a), signal: 'SIGTERM' }) })), unreachable);
 });
 
 test('F1: a status ended by a signal is daemon-unreachable and keeps the first record', async () => {
-  assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => ({ ...runningWithText(id), exitCode: null, signal: 'SIGKILL' }) })), unreachable);
+  assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => ({ ...runningWithText(id, a), exitCode: null, signal: 'SIGKILL' }) })), unreachable);
 });
 
 test('F1: a status that exits 0 with a not-running line is daemon-unreachable and keeps the first record', async () => {
@@ -525,7 +549,7 @@ test('F1: a status that exits 0 with a not-running line is daemon-unreachable an
 });
 
 test('F1: a status that exits 0 with its lines on standard error only is daemon-unreachable: standard output is read', async () => {
-  assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => ({ stdout: '', stderr: `${running(id).stdout}${TOOL_TEXT}` }) })), unreachable);
+  assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => ({ stdout: '', stderr: `${running(id, a).stdout}${TOOL_TEXT}` }) })), unreachable);
 });
 
 test('F1: a start that exits 0 with a signal recorded is tool-failed and status is not run', async () => {
@@ -571,20 +595,20 @@ test('F2: a probe that throws is daemon-unreachable, first record kept, its mess
 
 for (const [form, date] of [['a word', 'yesterday'], ['an impossible date', '2026-13-45T10:00:01.000Z'], ['a time without a zone', '2026-11-30T10:00:01.000'], ['a number', '1796032801000'], ['a time without milliseconds', '2026-11-30T10:00:01Z']] as const) {
   test(`F2: a reported start-date that is ${form} is daemon-unreachable, first record kept`, async () => {
-    assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => running(id, '1.14.0', DAEMON_PID, date) })), unreachable);
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { startDate: date }) })), unreachable);
   });
 }
 
 for (const [form, ms] of [['later than now by 2001 ms', NOW + 2001], ['earlier than the session start by 2001 ms', NOW - 2001]] as const) {
   test(`F2: a reported start ${form} cannot be the daemon this call launched: daemon-unreachable, first record kept`, async () => {
     const date = new Date(ms).toISOString();
-    assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => running(id, '1.14.0', DAEMON_PID, date), probe: async () => ({ alive: true, startMs: ms }) })), unreachable);
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { startDate: date }), probe: async () => ({ alive: true, startMs: ms }) })), unreachable);
   });
 }
 for (const [form, ms] of [['later than now by 2000 ms', NOW + 2000], ['earlier than the session start by 2000 ms', NOW - 2000]] as const) {
   test(`F2: a reported start ${form} is inside the tolerance and is recorded`, async () => {
     const date = new Date(ms).toISOString();
-    const f = fixture({ status: (id) => running(id, '1.14.0', DAEMON_PID, date), probe: async () => ({ alive: true, startMs: ms }) });
+    const f = fixture({ status: (id, a) => running(id, a, { startDate: date }), probe: async () => ({ alive: true, startMs: ms }) });
     const s = await startSession(f.deps, f.options);
     assert.deepEqual(s.daemon, { pid: DAEMON_PID, startMs: ms, startDate: date });
   });
@@ -592,7 +616,7 @@ for (const [form, ms] of [['later than now by 2000 ms', NOW + 2000], ['earlier t
 
 for (const [form, pid] of [['the current process', process.pid], ['pid 1', 1], ['pid 0', 0]] as const) {
   test(`F2: a reported pid that is ${form} cannot be the launched daemon: daemon-unreachable, first record kept`, async () => {
-    assert.deepEqual(shape(await failsAfterLaunch({ status: (id) => running(id, '1.14.0', pid) })), unreachable);
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { pid }) })), unreachable);
   });
 }
 
@@ -659,7 +683,7 @@ test('a start that exits 0 with the phrase in another letter case goes on to sta
 });
 
 test('the phrase in a status that exits 0 and parses as running is not acceptance 8: the start goes on and records the pid', async () => {
-  const f = fixture({ status: (id) => ({ stdout: `${running(id).stdout}${PHRASE}\n`, stderr: PHRASE }) });
+  const f = fixture({ status: (id, a) => ({ stdout: `${running(id, a).stdout}${PHRASE}\n`, stderr: PHRASE }) });
   const s = await startSession(f.deps, f.options);
   assert.equal(s.daemon?.pid, DAEMON_PID);
 });
@@ -671,3 +695,89 @@ test('acceptance 6: a worktree that is the captures directory of the cache root 
   const r = await failure(startSession(f.deps, { ...f.options, workspace: ws }));
   assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, readdirSync(ws).length], ['refused', 0, 0, 0]);
 });
+
+// --- Attempt 4, R3 F3: everything status says must agree with this launch (verifyLaunch), and the other outside values ---
+
+const OTHER_ID = '0b7c3c1e-5a3d-4c2b-9f00-1a2b3c4d5e6f';
+/** The measured args array of `a` with `change` applied. */
+const argsWith = (a: string[], change: (args: string[]) => string[]) => change(measuredArgs(a));
+
+for (const [form, socket] of [
+  ['of another session id (everything else matching)', () => `C:\\Temp\\chrome-devtools-mcp-${OTHER_ID}-tester\\server.sock`],
+  ['of this session id and another user name', (id: string) => `C:\\Temp\\chrome-devtools-mcp-${id}-someone\\server.sock`],
+  ['with this session id only in a parent directory', (id: string) => `C:\\Temp\\chrome-devtools-mcp-${id}-tester\\sub\\server.sock`],
+  ['whose file is not server.sock', (id: string) => `C:\\Temp\\chrome-devtools-mcp-${id}-tester\\client.sock`],
+] as const) {
+  test(`F3: a status socket ${form} is daemon-unreachable, adds no pid and keeps the first record`, async () => {
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { socket: socket(id) }) })), unreachable);
+  });
+}
+
+const ARGS_FORMS: Array<[string, (args: string[]) => string[]]> = [
+  ['of a daemon the tool started itself (only --viaCli)', () => ['--viaCli']],
+  ...['--viaCli', '--headless', '--isolated', '--no-performance-crux', '--no-usage-statistics'].map((flag): [string, (args: string[]) => string[]] => [`without ${flag}`, (args) => args.filter((x) => x !== flag)]),
+  ['with a third --filesystem-root=', (args) => [...args, '--filesystem-root=C:\\other']],
+  ['with one of the two --filesystem-root= missing', (args) => args.filter((x, i) => !(x.startsWith('--filesystem-root=') && i === args.length - 1))],
+  ['with a workspace that differs only in letter case', (args) => args.map((x) => (x.startsWith('--filesystem-root=') ? `--filesystem-root=${x.slice(18).toUpperCase()}` : x))],
+  ['with an --allowed-url-pattern= missing', (args) => args.filter((x) => x !== `--allowed-url-pattern=${PATTERNS[1]}`)],
+  ['with an extra --allowed-url-pattern=', (args) => [...args, '--allowed-url-pattern=*://example.test:*/*']],
+];
+for (const [form, change] of ARGS_FORMS) {
+  test(`F3: a status args array ${form} is daemon-unreachable, adds no pid and keeps the first record`, async () => {
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { args: argsWith(a, change) }) })), unreachable);
+  });
+}
+
+test('F3: the measured Windows status form of this session and user is recorded', async () => {
+  const f = fixture();
+  const s = await startSession(f.deps, f.options);
+  assert.deepEqual(s.daemon, { pid: DAEMON_PID, startMs: DAEMON_START, startDate: '2026-11-30T10:00:01.000Z' });
+});
+
+for (const [form, socket] of [
+  ['the bare form', (id: string) => `/tmp/chrome-devtools-mcp-${id}/server.sock`],
+  ['the user-name form', (id: string) => `/tmp/chrome-devtools-mcp-${id}-tester/server.sock`],
+  ['the uid form', (id: string) => `/run/user/1000/chrome-devtools-mcp-${id}-1000/server.sock`],
+] as const) {
+  test(`F3: a POSIX socket in ${form} for a caller with uid 1000 is recorded`, async () => {
+    const f = fixture({ status: (id, a) => running(id, a, { socket: socket(id) }) });
+    const s = await startSession(f.deps, { ...f.options, uid: 1000 });
+    assert.equal(s.daemon?.pid, DAEMON_PID);
+  });
+}
+
+test('F3: a workspace given with forward slashes is passed resolved, and the daemon that echoes the start argv is recorded', async () => {
+  const f = fixture();
+  const s = await startSession(f.deps, { ...f.options, workspace: f.workspace.split(path.sep).join('/') });
+  assert.deepEqual([f.calls[0]!.args[9], s.workspace, s.daemon?.pid], [f.workspace, f.workspace, DAEMON_PID]);
+});
+
+test('F3: a workspace with . and .. segments is the same string in the start argv, the record and the status check', async () => {
+  const f = fixture();
+  const s = await startSession(f.deps, { ...f.options, workspace: `${f.workspace}${path.sep}x${path.sep}..${path.sep}.` });
+  assert.deepEqual([f.calls[0]!.args[9], f.calls[0]!.args[11], s.workspace, s.captureDir, s.daemon?.pid], [f.workspace, s.captureDir, f.workspace, s.captureDir, DAEMON_PID]);
+});
+
+test('F3: a user name as os.userInfo gives it is accepted when the socket names it', async () => {
+  const name = userInfo().username;
+  const f = fixture({ status: (id, a) => running(id, a, { socket: `C:\\Temp\\chrome-devtools-mcp-${id}-${name}\\server.sock` }) });
+  const s = await startSession(f.deps, { ...f.options, userName: name });
+  assert.equal(s.daemon?.pid, DAEMON_PID);
+});
+
+test('F3: a probe start time that is not a number is daemon-unreachable, first record kept', async () => {
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: Number.NaN }) })), unreachable);
+});
+
+for (const [form, bin] of [
+  ['missing', (f: { deps: WebDeps }) => path.join(f.deps.cacheRoot, 'missing.js')],
+  ['a directory', (f: { deps: WebDeps }) => f.deps.cacheRoot],
+  ['outside the cache root', () => { const d = tmpDir('start-bin-'); writeFileSync(path.join(d, 'cli.js'), ''); return path.join(d, 'cli.js'); }],
+  ['relative', () => path.join('node_modules', 'chrome-devtools-mcp', 'cli.js')],
+] as const) {
+  test(`a bin file that is ${form} is refused before any record or process`, async () => {
+    const f = fixture();
+    const r = await failure(startSession(f.deps, { ...f.options, binFile: bin(f) }));
+    assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(path.join(f.deps.cacheRoot, 'captures'))], ['refused', 0, 0, false]);
+  });
+}
