@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { ConfigError, loadProjectConfig, resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
-import { canonical, resolveRepoIdentity, resolveStatePaths, type RepoIdentity, type StatePaths } from '../state/paths.ts';
+import { canonical, fixTaskMarkerPath, resolveRepoIdentity, resolveStatePaths, type RepoIdentity, type StatePaths } from '../state/paths.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { readErrorCode, workingTreeReport } from '../state/claims.ts';
 import { PLAIN_ID, readWatch, renderWatch, watchRegistry, type WatchReads } from '../state/board.ts';
@@ -941,7 +941,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--clear')
     .action((cardId: string | undefined, o: { clear?: boolean }) => {
       const c = ctx(g());
-      const file = path.join(c.paths.root, 'fix-task');
+      const file = fixTaskMarkerPath(c.paths.root);
       // A marker file that exists is active, empty or not (fixTaskMarker), so a clear deletes it.
       if (o.clear) rmSync(file, { force: true });
       else {
