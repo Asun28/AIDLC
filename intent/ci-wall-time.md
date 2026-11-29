@@ -42,6 +42,21 @@ four shards (PR 349). The owner asked in the session why the Ubuntu check was ge
   second. More Windows shards alone would also change little: the Ubuntu check ended at 445 to
   459 s on 4 of the 5 sharded pull-request runs, so the p50 would move by a few seconds.
 
+Measured again on 2026-11-29 with main at 71e98577, by the audit of that date (index issue 600);
+the intent itself is unchanged and still a draft:
+
+- On the pull-request run of PR 591 the `npm test` step took 448 s in
+  `check (ubuntu-latest, 22)` and 468 s in `build-test`, and the four Windows shards took 345,
+  366, 430 and 454 s. The suite has about 290 test files against 205 on 17 Nov.
+- Over the last 120 merged pull requests the time from creation to merge was 9.0 minutes at
+  p50 (p25 8.1, p75 10.6), against a merged card run of 54 minutes at p50.
+- On commit 0da4e351 (the pull request of T0-CARD-PHASE-DOC, 23 Nov) the `ci` workflow passed
+  and `build-test` failed on `T1-OUTCOME-INGEST acceptance 10`, the race of issue 435: a flake
+  that only the second Ubuntu run of the suite met.
+- The summed duration of the top-level tests on Ubuntu is 1,188 s. Issues 604 to 608 name
+  about 194 s of it that can go with every assertion kept and no workflow change (lock
+  refusals that wait a fixed 2 s, fixture compiles against the default library, CLI children).
+
 ## Proposed outcome
 1. The required checks of a pull-request run finish in at most 6 minutes at p50 over ten
    pull-request runs, against 449 s on the three runs of goal loop-throughput, whichever host
