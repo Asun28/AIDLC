@@ -333,7 +333,9 @@ export class GitHubShipPath implements ShipPath {
     const commitFailure = (label: string, r: ExecReceipt): string => unfinished(label, r, GIT_MS) ?? `${label} exit ${r.exitCode}: ${r.stderr}`;
     if (!existsSync(wt)) return fail('[SHIP-SCOPE-CARD-ABSENT]', `worktree ${wt} missing`);
     // auth guard
-    const login = this.gh.login(wt);
+    // Only exit code 4 of the lookup is not logged in; any other answer without a login is gh unavailable (card T0-SHIP-AUTH-EXIT-CODE).
+    const { login, unavailable } = this.gh.account(wt);
+    if (unavailable !== undefined) return fail('[SHIP-GH-UNAVAILABLE]', unavailable);
     if (!login) return fail('[SHIP-AUTH]', 'gh auth login required (无法确认 GitHub 账号)');
     log.push(`账号校验通过：个人账号 ${login} ✓`);
     // commit: a staged-diff read that did not exit 0 or 1 is no answer, and nothing is committed on it

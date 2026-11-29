@@ -247,8 +247,20 @@ export class GhProbe {
   }
 
   login(cwd?: string): string | undefined {
+    return this.account(cwd).login;
+  }
+
+  /**
+   * One `gh api user -q .login` call: `login` as `GhProbe.login` returns it, and `unavailable`, the reason, for a call
+   * that gave no login without exit code 4, the code gh gives a command that requires authentication (card
+   * T0-SHIP-AUTH-EXIT-CODE). Exit 4 sets neither field.
+   */
+  account(cwd?: string): { login?: string; unavailable?: string } {
     const r = this.runner('gh', ['api', 'user', '-q', '.login'], { cwd, timeoutMs: 60_000, env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
-    return r.exitCode === 0 ? r.stdout.trim() : undefined;
+    const login = r.exitCode === 0 ? r.stdout.trim() : undefined;
+    if (login || r.exitCode === 4) return { login };
+    const unavailable = r.timedOut ? 'timed out after 60000 ms' : r.exitCode === null ? 'ended without an exit code' : r.exitCode === 0 ? 'exit 0 with no login' : `exit ${r.exitCode}: ${r.stderr}`;
+    return { login, unavailable: `gh api user ${unavailable}` };
   }
 }
 
