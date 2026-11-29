@@ -1,0 +1,1 @@
+- T0-SECRET-TOKEN-PATTERNS: `secrets-guard` also denies GitHub tokens that start with `gho_`, `ghu_`, `ghs_` or `ghr_` and OpenAI keys that start with `sk-proj-`, `sk-svcacct-` or `sk-admin-` (issue 624); every other text gets the decision it got before.

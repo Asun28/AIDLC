@@ -79,6 +79,11 @@ test('acceptance 3: the word ghost_ and an Anthropic placeholder line are allowe
   assertAllowed('ANTHROPIC_API_KEY=sk-ant-xxxxxxxxxxxxxxxxxxxxxxxxxexample');
 });
 
+test('acceptance 3: a near form that is none of the new prefixes is allowed, as on main [R3]', () => {
+  for (const near of ['gh' + 'a_', 'gh' + 'z_', 'gh' + 'o', 'gh' + 'o-']) assertAllowed(near + alnum(36));
+  for (const near of ['sk-' + 'live-', 'sk-' + 'proj_', 'sk-' + 'projx-', 'sk-' + 'admin']) assertAllowed(near + withMarks(40));
+});
+
 test('acceptance 3: a new-form token that holds example or xxxx is a placeholder; one after a placeholder without one is denied [R1] [R2] [R3]', () => {
   for (const p of GITHUB_PREFIXES) {
     assertAllowed(p + 'xxxx' + alnum(32));

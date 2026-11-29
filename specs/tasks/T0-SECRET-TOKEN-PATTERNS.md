@@ -50,3 +50,59 @@ Issue 624. Two patterns of `secrets-guard` widened. The guard denies a write or 
 npm run typecheck && npm run check:tree && node --test tests/surface/secret-token-patterns.test.ts tests/surface/hooks.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+Two patterns of `secrets-guard` in `src/hooks/index.ts` now match more token forms. The GitHub pattern adds `gho_`, `ghu_`, `ghs_` and `ghr_`. The OpenAI-style pattern adds `sk-proj-`, `sk-svcacct-` and `sk-admin-`.
+
+### Why / Intent
+Issue 624: the guard allowed a `gho_` token, which `gh auth token` prints after a browser login. It also allowed current OpenAI project keys, because the hyphen of `sk-proj-` ended the old match.
+
+### How / Behaviour
+The GitHub pattern uses the class `gh[pousr]_` with 36 characters of `A-Za-z0-9`. The OpenAI-style pattern adds an alternative: one of the three prefixes, then 32 or more characters of `A-Za-z0-9_-`. Names, list order, the placeholder exemption and the secret-file rule do not change.
+
+### System impact
+Only the PreToolUse decision of `secrets-guard` changes, and only for a text with a new-form token. `npm run bench -- --check` passes.
+
+### Security
+The guard now denies more credential forms before they enter a diff or a command. Each test value is built from parts, so no file holds a token-shaped literal.
+
+### Tests and review
+The new file `tests/surface/secret-token-patterns.test.ts` covers acceptance 1 to 3 in four input positions. `tests/surface/hooks.test.ts` passes unchanged. A guard sweep loosened each new regex part, and a test failed each time.
+
+### Risk
+Low. A text that held a new-form token was allowed and is now denied. Near forms such as `ghost_`, `gha_` and `sk-live-` are still allowed.
+
+### Ownership
+Card T0-SECRET-TOKEN-PATTERNS, goal g-20261129070432-df9395.
+
+### Docs
+`docs/OPERATIONS.md`, Hooks, has a new paragraph after the guard table that names each token prefix. The `secrets-guard` row keeps its text. `changelog.d/T0-SECRET-TOKEN-PATTERNS.md` holds the changelog line.
+
+## Attempt evidence
+Build attempt 1, fork point 6123d841. RED receipt `27228240:tests/surface/secret-token-patterns.test.ts` (at RED: 5 of 7 tests failed; new-form tokens allowed, and the AWS-then-`sk-proj-` text got the AWS reason).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `acceptance 1: a gho_, ghu_, ghs_ or ghr_ token ...` in `tests/surface/secret-token-patterns.test.ts` (content, new_string, command, MultiEdit edits) | pass (failed at RED) |
+| 2 | `acceptance 2: an sk-proj-, sk-svcacct- or sk-admin- key ...` (40 characters with `_` and `-`, four positions) | pass (failed at RED) |
+| 3 | the five `acceptance 3:` tests: 36/35 and 32/31 bounds; `ghost_` and the Anthropic placeholder line allowed; `example`/`xxxx` tokens allowed and a token after the placeholder denied; `.env` write denied; AWS id then `sk-proj-` key gets the OpenAI reason; near forms (`gha_`, `ghz_`, `gho`, `gho-`, `sk-live-`, `sk-proj_`, `sk-projx-`, `sk-admin`) allowed, as at 6123d841 | pass, 8 of 8 tests in the file |
+| 4 | `tests/surface/hooks.test.ts`, no line changed against 6123d841 (`git diff --quiet 6123d841 -- tests/surface/hooks.test.ts`) | pass, 47 of 47 |
+| 4 | `npm run bench -- --check` | `bench: every count within its ceiling (6 journeys)`, exit 0 |
+| 5 | `docs/OPERATIONS.md` Hooks: new paragraph after the table names `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `sk-proj-`, `sk-svcacct-`, `sk-admin-` and the card id; `secrets-guard` row unchanged; `changelog.d/T0-SECRET-TOKEN-PATTERNS.md` one line, `tests/surface/changelog-fragments.test.ts` | pass, 4 of 4 |
+| 6 | `npm run typecheck`; `npm run check:tree` | exit 0 (in the DoD) |
+
+Guard sweep (each loosened form applied to `src/hooks/index.ts`, test file run, source restored):
+
+| Guard | Loosened form | Test that failed |
+|---|---|---|
+| `gh[pousr]` class | `gh[a-z]` | acceptance 3 near forms |
+| `gh[pousr]` class | `gh[pusr]` (drop `o`) | acceptance 1, acceptance 3 bounds and placeholder |
+| `_` after the GitHub prefix | `_?` and `[_-]` | acceptance 3 near forms |
+| GitHub `{36}` | `{35}` | acceptance 3 bounds |
+| `(?:proj\|svcacct\|admin)` | `[a-z]+` and `proj\w*` | acceptance 3 near forms |
+| `(?:proj\|svcacct\|admin)` | drop `svcacct` | acceptance 2, acceptance 3 bounds |
+| `-` after the OpenAI prefix | `-?` and `[-_]` | acceptance 3 near forms (and bounds for `-?`) |
+| OpenAI new-form `{32,}` | `{31,}` | acceptance 3 bounds |
+| class `[A-Za-z0-9_-]` | `\S` | acceptance 3 bounds (a `;` after a 31-character key) |

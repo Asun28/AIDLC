@@ -522,9 +522,9 @@ export function fixTaskMarker(cwd: string, env: NodeJS.ProcessEnv): string | und
 
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/(?:sk|rk)-ant-[A-Za-z0-9_-]{20,}/, 'Anthropic API key'],
-  [/sk-[A-Za-z0-9]{32,}/, 'OpenAI-style secret key'],
+  [/sk-[A-Za-z0-9]{32,}|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{32,}/, 'OpenAI-style secret key'],
   [/AKIA[0-9A-Z]{16}/, 'AWS access key id'],
-  [/ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}/, 'GitHub token'],
+  [/gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}/, 'GitHub token'],
   [/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, 'private key'],
   [/xox[baprs]-[A-Za-z0-9-]{10,}/, 'Slack token'],
   [/(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*['"][^'"\s]{12,}['"]/i, 'inline credential assignment'],
