@@ -186,7 +186,7 @@ not ok 76 - T0-RECLAIM-ROOT-FOLDERS acceptance 6: an error while one directory i
 ```
 
 ### E1b. RED run of R3 decision 1 on the source of 7254a0d0
-The test file of ac665674 ran on the source of 7254a0d0 just before that commit; exit code 1. The TAP output is 618 lines; the grep prints the result line of each R3 decision 1 test, the error line of each failure and the count lines. The four RED reads throw out of the sweep, so the test fails on the thrown error and no row is returned: `EACCES` from the `lstat` of the directory or of the listed worktree, and `Cannot read properties of undefined (reading 'trim')` for the value that is no Error. The listing of the directory and the `lstat` of its `node_modules` pass, because those reads were inside the `try` already.
+The test file of ac665674 ran on the source of 7254a0d0 just before that commit; exit code 1. The TAP output is 618 lines; the grep prints the result line of each R3 decision 1 test, the error line of each failure and the count lines. The three RED cases, six tests, throw out of the sweep, so the test fails on the thrown error and no row is returned: `EACCES` from the `lstat` of the directory or of the listed worktree, and `Cannot read properties of undefined (reading 'trim')` for the value that is no Error. The listing of the directory and the `lstat` of its `node_modules` pass, because those reads were inside the `try` already.
 
 Command, run at the source of 7254a0d0 with the test file of ac665674bb82cafbb3f6fa6d4d61f83d3d68db3b:
 
