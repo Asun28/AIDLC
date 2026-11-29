@@ -98,6 +98,26 @@ test('acceptance 3: a new-form token that holds example or xxxx is a placeholder
   assertDenied(`${placeholder} ${OPENAI_PREFIXES[0]}${withMarks(40)}`, OPENAI_REASON);
 });
 
+test('acceptance 3: a new-form placeholder does not hide a token of the form main denies that starts inside it [R3]', () => {
+  // The placeholder run is followed by text the new form's class also takes, so a match of the new form ends past the start of the other token.
+  for (const p of OPENAI_PREFIXES) assertDenied(p + 'xxxx-' + 'sk-' + alnum(32), OPENAI_REASON);
+  for (const p of GITHUB_PREFIXES) {
+    assertDenied(p + 'xxxx' + alnum(30) + 'gh' + 'p_' + alnum(36), GITHUB_REASON);
+    assertDenied(p + 'xxxx' + alnum(26) + 'github' + '_pat_' + alnum(22), GITHUB_REASON);
+  }
+});
+
+test('acceptance 3: a new-form placeholder does not hide a new-form token that starts inside it [R1] [R2] [R3]', () => {
+  for (const p of OPENAI_PREFIXES) assertDenied(p + 'xxxx-' + OPENAI_PREFIXES[2] + withMarks(40), OPENAI_REASON);
+  for (const p of GITHUB_PREFIXES) assertDenied(p + 'xxxx' + alnum(30) + 'gh' + 'u_' + alnum(36), GITHUB_REASON);
+});
+
+test('acceptance 3: a key of a form main denies, alone or after a new-form key, is denied with the reason of its pattern [R2] [R3]', () => {
+  assertDenied('sk-' + alnum(32), OPENAI_REASON);
+  assertDenied('gh' + 'p_' + alnum(36), GITHUB_REASON);
+  for (const p of OPENAI_PREFIXES) assertDenied(`${p}${withMarks(40)} sk-${alnum(32)}`, OPENAI_REASON);
+});
+
 test('acceptance 3: a write to a .env file is denied by the secret-file rule whatever its text [R3]', () => {
   for (const content of ['PORT=3000\n', `KEY=${OPENAI_PREFIXES[0]}${withMarks(40)}\n`]) {
     const r = secretsGuard({ tool_name: 'Write', tool_input: { file_path: 'app/.env', content } });
