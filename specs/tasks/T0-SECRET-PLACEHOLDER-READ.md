@@ -1,7 +1,7 @@
 ---
 id: T0-SECRET-PLACEHOLDER-READ
 title: "secrets-guard reads a token that starts inside a placeholder match, in every entry of its pattern list"
-status: todo
+status: merged
 branch: T0-SECRET-PLACEHOLDER-READ
 worktree: D:\wt\AIDLC\T0-SECRET-PLACEHOLDER-READ
 allow_paths:
