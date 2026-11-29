@@ -137,10 +137,10 @@ index bbbde270..fa4a3021 100644
 A script compared each removed line with its added line. In `docs/ARCHITECTURE.md` the lines differ only from character 234 to the common suffix of 1479 characters, inside the first sentence of the item. In `docs/OPERATIONS.md` they differ only from character 1301 to the common suffix of 1384 characters, inside the `classifyShipOutput` sentence. Nothing else differs.
 
 ```
- docs/ARCHITECTURE.md                   |  2 +-
- docs/OPERATIONS.md                     |  2 +-
- specs/tasks/T0-SHIP-READ-ORDER-DOC.md  | 99 ++++++++++
- 3 files changed, 99 insertions(+), 2 deletions(-)
+ docs/ARCHITECTURE.md                  |  2 +-
+ docs/OPERATIONS.md                    |  2 +-
+ specs/tasks/T0-SHIP-READ-ORDER-DOC.md | 98 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 100 insertions(+), 2 deletions(-)
 ```
 
 ### npm run check (step 5)
