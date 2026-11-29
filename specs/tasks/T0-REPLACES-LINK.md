@@ -1,7 +1,7 @@
 ---
 id: T0-REPLACES-LINK
 title: "aidlc cards validate blocks a card whose title says it replaces another card while that card's superseded_by does not name it"
-status: todo
+status: merged
 branch: T0-REPLACES-LINK
 worktree: D:\wt\AIDLC\T0-REPLACES-LINK
 allow_paths:
