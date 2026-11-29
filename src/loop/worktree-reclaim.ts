@@ -60,6 +60,18 @@ export function removeLeftover(dir: string): boolean {
   return true;
 }
 
+/**
+ * Whether `dir` is still there after a `git worktree remove` of the sweep that exited 0 (card T0-RECLAIM-LEFTOVER-DIR): a
+ * directory git left, itself no link and no listed worktree, goes by `removeLeftover`; any other path stays as it is.
+ */
+function keptAfterRemoval(git: GitProbe, mainRoot: string, dir: string): boolean {
+  // `lstat` finds a link whose target is gone and reads a link as no directory, so a file or a link at the path stays.
+  const at = lstatSync(dir, { throwIfNoEntry: false });
+  if (!at) return false;
+  const held = !at.isDirectory() || git.worktrees(mainRoot).some((e) => sameDirectory(e.path, dir));
+  return held || !removeLeftover(dir);
+}
+
 export interface ReclaimDeps {
   paths: StatePaths;
   repo: RepoIdentity;
@@ -144,6 +156,7 @@ export function sweepWorktrees(deps: ReclaimDeps, options: { dryRun?: boolean } 
       if ('skip' in decision) return row('skipped', decision.skip);
       if (options.dryRun) return row('would remove', decision.finished);
       retireWorktree(git, repo.mainRoot, entry.path, path.join(paths.evidence, decision.goalId, 'review', cardId));
+      if (keptAfterRemoval(git, repo.mainRoot, entry.path)) return row('failed', `git worktree remove exited 0 and ${entry.path} is still there; the sweep left it as it is`);
       return row('removed', decision.finished);
     } catch (err) {
       return row('failed', oneLine((err as Error).message));
