@@ -126,7 +126,9 @@ export async function main(): Promise<void> {
     if (hookNamesFor(event).length || event.hook_event_name === 'PreToolUse' || event.hook_event_name === 'UserPromptSubmit') {
       try {
         await settleRepoIdentity(event.cwd ?? process.cwd());
-      } catch {
+      } catch (err) {
+        // Only a malformed cwd throws here (the lookup itself never rejects); on PreToolUse it is blocked below (card T0-HOOK-ENTRY-FAIL-CLOSED).
+        if (event.hook_event_name === 'PreToolUse') throw err;
         /* nothing cached: the guards ask git when they need the root */
       }
     }
