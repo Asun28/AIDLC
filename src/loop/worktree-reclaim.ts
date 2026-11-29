@@ -3,7 +3,7 @@
  * sweep over every linked worktree (card T0-WORKTREE-RECLAIM-2). The sweep writes no record. The goals, runs, leases,
  * operations and git decide what may go, and every branch stays, so `git worktree add` undoes a removal.
  */
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { loadCardRegistry } from '../artifacts/card.ts';
 import { resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
@@ -41,6 +41,23 @@ export function retireWorktree(git: GitProbe, mainRoot: string, worktree: string
     }
   }
   git.removeWorktree(mainRoot, worktree);
+}
+
+/**
+ * The directory git can leave at a removed worktree's path (card T0-CLOSE-LEFTOVER-DIR): when one listing shows no entry or
+ * only a `node_modules` link, the link itself goes, never what it points to, then the empty directory. Any other content
+ * returns false and nothing is removed.
+ */
+export function removeLeftover(dir: string): boolean {
+  const names = readdirSync(dir);
+  if (names.length > 1) return false;
+  if (names.length === 1) {
+    const link = path.join(dir, names[0]!);
+    if (names[0] !== 'node_modules' || !lstatSync(link).isSymbolicLink()) return false;
+    unlinkSync(link);
+  }
+  rmdirSync(dir);
+  return true;
 }
 
 export interface ReclaimDeps {

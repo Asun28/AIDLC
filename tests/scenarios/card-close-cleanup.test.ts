@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixture, writeCard, goalForCards, candidateShaFor, T0, type Fixture } from './_harness.ts';
@@ -69,7 +69,7 @@ function worktree(fx: Fixture): string {
 }
 
 /** The closing runner, on a real ship path unless the test says otherwise, recording each command. */
-function closingRunner(fx: Fixture, calls: string[][], shipPath: 'github' | 'dry-run' = 'github'): CardRunner {
+function closingRunner(fx: Fixture, calls: string[][], shipPath: 'github' | 'dry-run' = 'github', runSync: SyncRunner = passThrough): CardRunner {
   const runner: SyncRunner = (command, args, options) => {
     calls.push([command, ...args]);
     return runSync(command, args, options);
@@ -356,6 +356,7 @@ test('T0-CLOSE-CLEANUP-2 acceptance 11: a step that succeeded earlier and fails 
     assert.equal(marked.closure.cleanup, true);
     rmSync(path.join(fx.cardsDir, `${CARD}.md`));
     mkdirSync(path.join(worktreeRootOf(fx), CARD));
+    writeFileSync(path.join(worktreeRootOf(fx), CARD, 'left.txt'), 'left\n');
     assert.throws(() => runner.markClosure(fx.goal(goalId), card, stored(fx, goalId), { metadata: true, cleanup: true }), /cleanup: [\s\S]*metadata: /);
     assert.equal(stored(fx, goalId).closure.metadata, false);
     assert.equal(stored(fx, goalId).closure.cleanup, false);
@@ -416,6 +417,7 @@ test('T0-CLOSE-CLEANUP-2 acceptance 14: a failed step lowers its flag when the j
     const runner = closingRunner(fx, []);
     assert.equal(runner.markClosure(fx.goal(goalId), card, run, { cleanup: true }).closure.cleanup, true);
     mkdirSync(path.join(worktreeRootOf(fx), CARD));
+    writeFileSync(path.join(worktreeRootOf(fx), CARD, 'left.txt'), 'left\n');
     const append = t.mock.method(Journal.prototype, 'append', () => {
       throw new Error('EIO: injected');
     });
@@ -800,4 +802,191 @@ test('T0-AUDIT-BINDING: the close narration and both card-loop copies name --can
     assert.ok(text.length <= 6500, `${text.length} bytes`);
   }
   assert.ok(copies[0]!.equals(copies[1]!), 'the copies are byte-identical');
+});
+
+// T0-CLOSE-LEFTOVER-DIR (issue 615): the cleanup step removes the directory git left at the expected path when it is empty
+// or holds only the `node_modules` link, and never follows the link; any other content keeps the refusal.
+
+/** The runner `closingRunner` uses unless a test passes its own: every call goes to `runSync`. */
+function passThrough(command: string, args: string[], options?: Parameters<SyncRunner>[2]) {
+  return runSync(command, args, options);
+}
+
+/** A directory under `fx.tmp` holding one file, which the links of these tests point to. */
+function linkTarget(fx: Fixture): string {
+  const target = path.join(fx.tmp, 'target');
+  mkdirSync(target, { recursive: true });
+  writeFileSync(path.join(target, 'kept.txt'), 'kept\n');
+  return target;
+}
+
+/** A link named `name` in `dir` to `target`: a junction on Windows, a symbolic link elsewhere; a creation error fails the test. */
+function link(target: string, dir: string, name = 'node_modules'): void {
+  symlinkSync(target, path.join(dir, name), 'junction');
+}
+
+interface Held {
+  name: string;
+  link: boolean;
+  bytes?: string;
+  entries?: Held[];
+}
+
+/** The entries under `dir` by name, which are links by `lstat`, the bytes of each file; a link is not followed. */
+function record(dir: string): Held[] {
+  return readdirSync(dir)
+    .sort()
+    .map((name) => {
+      const at = path.join(dir, name);
+      const s = lstatSync(at);
+      return { name, link: s.isSymbolicLink(), ...(s.isFile() ? { bytes: readFileSync(at, 'hex') } : {}), ...(s.isDirectory() ? { entries: record(at) } : {}) };
+    });
+}
+
+/** Each path: whether it is a link by `lstat`, and its entries. */
+function state(...dirs: string[]) {
+  return dirs.map((dir) => ({ dir, link: lstatSync(dir).isSymbolicLink(), entries: record(dir) }));
+}
+
+/** The expected path of the card's worktree, made as a directory. */
+function leftover(fx: Fixture): string {
+  const dir = path.join(worktreeRootOf(fx), CARD);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+test('T0-CLOSE-LEFTOVER-DIR acceptance 1(a): an empty directory at the expected path is removed and the step recorded [R1]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run } = atClose(fx);
+    repository(fx);
+    const dir = leftover(fx);
+    assert.equal(closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true }).closure.cleanup, true);
+    assert.equal(existsSync(dir), false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-CLOSE-LEFTOVER-DIR acceptance 1(b): a directory holding only the node_modules link is removed and the link target stays [R1]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run } = atClose(fx);
+    repository(fx);
+    const dir = leftover(fx);
+    const target = linkTarget(fx);
+    link(target, dir);
+    assert.equal(closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true }).closure.cleanup, true);
+    assert.equal(existsSync(dir), false);
+    assert.equal(readFileSync(path.join(target, 'kept.txt'), 'utf8'), 'kept\n');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+const refused: Array<[string, (fx: Fixture) => string[]]> = [
+  ['(c) a file in the directory', (fx) => {
+    const dir = leftover(fx);
+    writeFileSync(path.join(dir, 'left.txt'), 'left\n');
+    return [dir];
+  }],
+  ['(d) a node_modules that is a real directory holding a file', (fx) => {
+    const dir = leftover(fx);
+    mkdirSync(path.join(dir, 'node_modules'));
+    writeFileSync(path.join(dir, 'node_modules', 'left.txt'), 'left\n');
+    return [dir];
+  }],
+  ['(e) the node_modules link beside a file', (fx) => {
+    const dir = leftover(fx);
+    const target = linkTarget(fx);
+    link(target, dir);
+    writeFileSync(path.join(dir, 'left.txt'), 'left\n');
+    return [dir, target];
+  }],
+  ['(f) the expected path itself a link to a directory whose one entry is a node_modules link', (fx) => {
+    const target = linkTarget(fx);
+    const inner = path.join(fx.tmp, 'inner');
+    mkdirSync(inner);
+    link(target, inner);
+    link(inner, worktreeRootOf(fx), CARD);
+    return [path.join(worktreeRootOf(fx), CARD), inner, target];
+  }],
+  ['(g) a detached worktree at the path whose directory is emptied, so git still lists it', (fx) => {
+    const dir = path.join(worktreeRootOf(fx), CARD);
+    git(fx.tmp, ['worktree', 'add', '-q', '--detach', dir, 'main']);
+    for (const name of readdirSync(dir)) rmSync(path.join(dir, name), { recursive: true, force: true });
+    assert.ok(listed(fx).split(/\r?\n/).some((line) => line.startsWith('worktree ') && path.resolve(line.slice(9)).toLowerCase() === dir.toLowerCase()), 'git lists the worktree');
+    return [dir];
+  }],
+  ['(h) one link named dist', (fx) => {
+    const dir = leftover(fx);
+    const target = linkTarget(fx);
+    link(target, dir, 'dist');
+    return [dir, target];
+  }],
+];
+
+for (const [name, arrange] of refused) {
+  test(`T0-CLOSE-LEFTOVER-DIR acceptance 2${name}: is refused, the flag stays false and nothing changes [R2]`, () => {
+    const fx = makeFixture();
+    try {
+      const { goalId, card, run } = atClose(fx);
+      repository(fx);
+      const dirs = arrange(fx);
+      const before = state(...dirs);
+      assert.throws(() => closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true }), /git lists no worktree/);
+      assert.equal(stored(fx, goalId).closure.cleanup, false);
+      assert.deepEqual(state(...dirs), before);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+/** A runner that passes every call to `runSync` and, after a `git worktree remove` that exits 0, puts the directory back. */
+function puttingBack(dir: string, putBack: (dir: string) => void): SyncRunner {
+  return (command, args, options) => {
+    const r = runSync(command, args, options);
+    if (command === 'git' && args[0] === 'worktree' && args[1] === 'remove' && r.exitCode === 0) {
+      mkdirSync(dir, { recursive: true });
+      putBack(dir);
+    }
+    return r;
+  };
+}
+
+test('T0-CLOSE-LEFTOVER-DIR acceptance 3(a): a directory git leaves holding only the link is removed in the same call [R3]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run } = atClose(fx);
+    repository(fx);
+    const dir = worktree(fx);
+    const target = linkTarget(fx);
+    const marked = closingRunner(fx, [], 'github', puttingBack(dir, (d) => link(target, d))).markClosure(fx.goal(goalId), card, run, { cleanup: true });
+    assert.equal(marked.closure.cleanup, true);
+    assert.equal(existsSync(dir), false);
+    assert.equal(readFileSync(path.join(target, 'kept.txt'), 'utf8'), 'kept\n');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-CLOSE-LEFTOVER-DIR acceptance 3(b): a directory git leaves holding the link and a file is refused, and both stay [R3] [R2]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run } = atClose(fx);
+    repository(fx);
+    const dir = worktree(fx);
+    const target = linkTarget(fx);
+    const runner = closingRunner(fx, [], 'github', puttingBack(dir, (d) => {
+      link(target, d);
+      writeFileSync(path.join(d, 'left.txt'), 'left\n');
+    }));
+    assert.throws(() => runner.markClosure(fx.goal(goalId), card, run, { cleanup: true }), new RegExp(`exists and git lists no worktree of branch ${CARD} there`));
+    assert.equal(stored(fx, goalId).closure.cleanup, false);
+    assert.deepEqual(record(dir).map((e) => [e.name, e.link]), [['left.txt', false], ['node_modules', true]]);
+    assert.equal(readFileSync(path.join(target, 'kept.txt'), 'utf8'), 'kept\n');
+  } finally {
+    fx.cleanup();
+  }
 });
