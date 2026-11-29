@@ -63,8 +63,12 @@ export class GitProbe {
     this.runner = runner;
   }
 
+  /**
+   * GIT_OPTIONAL_LOCKS=0: a read such as `git status` does not write refreshed stat data back to the index, so it takes no
+   * `index.lock` that a `git add` beside it would be refused on (issue 616). A lock a command needs is taken as before.
+   */
   private git(cwd: string, args: string[]): ExecReceipt {
-    return this.runner('git', args, { cwd, timeoutMs: 60_000 });
+    return this.runner('git', args, { cwd, timeoutMs: 60_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
   }
 
   private must(cwd: string, args: string[]): string {
