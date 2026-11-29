@@ -7,7 +7,8 @@ import ts from 'typescript';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 
-/** The ranked directories of src/, inner to outer: the order of the Layers sentence of CLAUDE.md. */
+/** The ranked directories of src/, inner to outer. The test compares this list and UNRANKED with the docs/ARCHITECTURE.md
+ * sentence that starts `The ranked order of the directories of src/` and the sentence after it. */
 const ORDER = ['core', 'scaffold', 'probes', 'state', 'coordination', 'delivery', 'review', 'loop', 'hooks', 'cli'];
 
 interface Edge { from: string; to: string; builtin: boolean }
@@ -82,13 +83,16 @@ function check(sources: string[], imports: [string, string][], order: string[] =
 }
 
 /** The findings of the `.ts` extension rule over imports as [file, specifier]: each relative specifier without `.ts`. */
-function extensionFindings(_imports: [string, string][]): string[] {
-  return [];
+function extensionFindings(imports: [string, string][]): string[] {
+  return imports.filter(([, spec]) => (spec.startsWith('./') || spec.startsWith('../')) && !spec.endsWith('.ts')).map(([file, spec]) => `${file}: ${spec}`);
 }
 
-/** The ranked and the unranked lists of a copy of the docs/ARCHITECTURE.md sentence that starts with LISTS_START. */
-function layerLists(_text: string): { ranked: string[]; unranked: string[] } {
-  return { ranked: ORDER, unranked: UNRANKED };
+/** The ranked and the unranked lists of a copy of the docs/ARCHITECTURE.md sentence that starts with LISTS_START: the
+ * code spans after the colon of that sentence, and the code spans of the next sentence, each without a trailing `/`. */
+function layerLists(text: string): { ranked: string[]; unranked: string[] } {
+  const [first = '', second = ''] = text.split(/\.\s+/);
+  const spans = (s: string): string[] => [...s.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.replace(/\/$/, ''));
+  return { ranked: spans(first.slice(first.indexOf(':') + 1)), unranked: spans(second) };
 }
 
 const LISTS_START = 'The ranked order of the directories of `src/`';
