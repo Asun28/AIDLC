@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actorA, actorB, candidateShaFor, goalForCards, makeFixture, T0, writeCard, type Fixture } from './_harness.ts';
@@ -768,4 +768,131 @@ test('T0-WORKTREE-RECLAIM-2 acceptance 12: the guide, the architecture note and 
   const unreleased = changelogSince010(readFileSync(path.resolve('CHANGELOG.md'), 'utf8'));
   assert.match(unreleased ?? '', /T0-WORKTREE-RECLAIM-2/);
   assert.deepEqual(readdirSync(path.resolve('tests/scenarios')).filter((f) => f === 'worktree-reclaim.test.ts'), ['worktree-reclaim.test.ts']);
+});
+
+// T0-RECLAIM-LEFTOVER-DIR (issue 657): after a `git worktree remove` that exits 0 the sweep removes the directory git left
+// when it is empty or holds only the `node_modules` link, and never follows the link; any other path still there is a failed row.
+
+/** A runner that passes every call to `runSync` and, after a `git worktree remove` that exits 0, calls `after`. */
+function afterRemoval(after: () => void, exitCode = 0, stderr = ''): SyncRunner {
+  return (command, args, options) => {
+    const r = runSync(command, args, options);
+    if (command !== 'git' || args[0] !== 'worktree' || args[1] !== 'remove' || r.exitCode !== 0) return r;
+    after();
+    return { ...r, exitCode, stderr };
+  };
+}
+
+/** A directory under `fx.tmp` holding one file, which the links of these tests point to. */
+function linkTarget(fx: Fixture): string {
+  const target = path.join(fx.tmp, 'target');
+  mkdirSync(target, { recursive: true });
+  writeFileSync(path.join(target, 'kept.txt'), 'kept\n');
+  return target;
+}
+
+/** A link at `at` to `target`: a junction on Windows, a symbolic link elsewhere; a creation error fails the test. */
+function link(target: string, at: string): void {
+  symlinkSync(target, at, 'junction');
+}
+
+/** What is at `at`: whether it is a link by `lstat`, the bytes of a file, the entries of a directory; a link is not followed. */
+function record(at: string): unknown {
+  const s = lstatSync(at);
+  return { at, link: s.isSymbolicLink(), ...(s.isFile() ? { bytes: readFileSync(at, 'hex') } : {}), ...(s.isDirectory() ? { entries: readdirSync(at).sort().map((name) => record(path.join(at, name))) } : {}) };
+}
+
+/** What the runner puts at the worktree path after the removal, whether the sweep then removes it, and the other paths recorded. */
+const leftRows: Array<[string, boolean, (fx: Fixture, dir: string) => string[]]> = [
+  ['1(a) an empty directory', true, (_fx, dir) => (mkdirSync(dir), [])],
+  ['1(b) a directory holding only the node_modules link', true, (fx, dir) => {
+    mkdirSync(dir);
+    link(linkTarget(fx), path.join(dir, 'node_modules'));
+    return [path.join(fx.tmp, 'target')];
+  }],
+  ['2(c) a file in the directory', false, (_fx, dir) => {
+    mkdirSync(dir);
+    writeFileSync(path.join(dir, 'left.txt'), 'left\n');
+    return [];
+  }],
+  ['2(d) a node_modules that is a real directory holding a file', false, (_fx, dir) => {
+    mkdirSync(path.join(dir, 'node_modules'), { recursive: true });
+    writeFileSync(path.join(dir, 'node_modules', 'left.txt'), 'left\n');
+    return [];
+  }],
+  ['2(e) the node_modules link beside a file', false, (fx, dir) => {
+    mkdirSync(dir);
+    link(linkTarget(fx), path.join(dir, 'node_modules'));
+    writeFileSync(path.join(dir, 'left.txt'), 'left\n');
+    return [path.join(fx.tmp, 'target')];
+  }],
+  ['2(f) one link named dist', false, (fx, dir) => {
+    mkdirSync(dir);
+    link(linkTarget(fx), path.join(dir, 'dist'));
+    return [path.join(fx.tmp, 'target')];
+  }],
+  ['2(g) the path itself a link to a directory whose one entry is a node_modules link', false, (fx, dir) => {
+    const inner = path.join(fx.tmp, 'inner');
+    mkdirSync(inner);
+    link(linkTarget(fx), path.join(inner, 'node_modules'));
+    link(inner, dir);
+    return [inner, path.join(fx.tmp, 'target')];
+  }],
+  ['2(h) the path a file', false, (_fx, dir) => (writeFileSync(dir, 'left\n'), [])],
+  ['2(i) the path a link whose target does not exist', false, (fx, dir) => (link(path.join(fx.tmp, 'missing'), dir), [])],
+  ['2(j) a detached worktree added at the path and emptied, so git lists it', false, (fx, dir) => {
+    git(fx.tmp, ['worktree', 'add', '-q', '--detach', dir, 'main']);
+    for (const name of readdirSync(dir)) rmSync(path.join(dir, name), { recursive: true, force: true });
+    return [];
+  }],
+];
+
+for (const [name, goes, put] of leftRows) {
+  test(`T0-RECLAIM-LEFTOVER-DIR acceptance ${name} after the removal: ${goes ? 'is removed and the row is removed [R1]' : 'is a failed row and nothing changes [R2]'}`, () => {
+    const fx = makeFixture();
+    try {
+      const goalId = ended(fx, CARD, 'cancelled');
+      repository(fx);
+      const dir = linked(fx);
+      let others: string[] = [];
+      let before: unknown[] = [];
+      const runner = afterRemoval(() => {
+        others = put(fx, dir);
+        before = [dir, ...others].map(record);
+      });
+      const row = only(sweepWorktrees(deps(fx, [], { git: new GitProbe(runner) })));
+      assert.equal(before.length > 0, true, 'the runner put the content there');
+      if (goes) {
+        assert.equal(lstatSync(dir, { throwIfNoEntry: false }), undefined);
+        assert.deepEqual(row, { cardId: CARD, path: dir, action: 'removed', reason: `goal ${goalId} was cancelled` });
+        assert.deepEqual(others.map(record), before.slice(1));
+      } else {
+        assert.deepEqual(row, { cardId: CARD, path: dir, action: 'failed', reason: `git worktree remove exited 0 and ${dir} is still there; the sweep left it as it is` });
+        assert.deepEqual([dir, ...others].map(record), before);
+      }
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+test('T0-RECLAIM-LEFTOVER-DIR acceptance 3: a removal that exits 255 is a failed row with the text git printed, and the directory it left stays [R1]', () => {
+  const fx = makeFixture();
+  try {
+    ended(fx, CARD, 'cancelled');
+    repository(fx);
+    const dir = linked(fx);
+    const target = linkTarget(fx);
+    const put = () => {
+      mkdirSync(dir);
+      link(target, path.join(dir, 'node_modules'));
+    };
+    const stderr = `error: failed to delete '${dir}': Permission denied`;
+    const row = only(sweepWorktrees(deps(fx, [], { git: new GitProbe(afterRemoval(put, 255, stderr)) })));
+    assert.deepEqual(row, { cardId: CARD, path: dir, action: 'failed', reason: `git worktree remove ${dir} failed (exit 255): ${stderr}` });
+    assert.deepEqual(record(dir), { at: dir, link: false, entries: [{ at: path.join(dir, 'node_modules'), link: true }] });
+    assert.equal(readFileSync(path.join(target, 'kept.txt'), 'utf8'), 'kept\n');
+  } finally {
+    fx.cleanup();
+  }
 });
