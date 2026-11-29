@@ -237,6 +237,12 @@ started. The coordinator accepted all six:
 6. `T1-WEB-DEVTOOLS-ALLOW-URL` may change the two points of the START test file that its
    defaults and its probe call affect.
 
+Third pass (round 6, on the six changed cards): five of the six resolved, and one must finding
+left, which the coordinator accepted: the probe address is chosen outside every allowed pattern
+of the session, since a caller may allow `127.0.0.2` itself. The coordinator added a second
+request to an allowed address, against the case Codex named in which a browser fails every
+request as offline. The coordinator ran no fourth pass: the change is the wording Codex gave.
+
 Deadline. The arc deadline was 2026-11-29T21:10:16Z. Planning, the card reviews and two waits for
 the owner (the second about nine hours, overnight) used ten and a half of the twelve hours, and
 no card had started. The coordinator asked the owner for an extension in the session and, as the

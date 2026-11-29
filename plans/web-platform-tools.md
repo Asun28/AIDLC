@@ -89,10 +89,12 @@ record and reports `daemon-unreachable`.
 - A dist-tag that is not three dot-separated numbers is `refused`: no fallback, no record.
 - Allowed URL patterns of a session: `*://localhost:*/*` and `*://127.0.0.1:*/*`, plus the
   `--allow-url` patterns of `start` in a closed form; `*://[::1]:*/*` is not a valid pattern for
-  the tool (measured). The start probes with a request the page makes to `http://127.0.0.2:59999/`,
-  a loopback address outside the patterns, and needs `net::ERR_INTERNET_DISCONNECTED`, the error
-  of a request the browser blocked; a browser that does not enforce the patterns gives
-  `net::ERR_CONNECTION_REFUSED` (both measured). The probe starts the browser, so the start also
+  the tool (measured). The start probes with a request the page makes to the first of
+  `127.0.0.2`, `127.0.0.3` and so on that no allowed pattern of the session names, on port 59999,
+  and needs `net::ERR_INTERNET_DISCONNECTED`, the error of a request the browser blocked; a
+  browser that does not enforce the patterns gives `net::ERR_CONNECTION_REFUSED` (both measured
+  for `127.0.0.2`). A second request, to the allowed `127.0.0.1:59999`, must not give the blocked
+  error, which shows that the patterns are what blocks. The probe starts the browser, so the start also
   records the browser pids. `--allow-url` patterns are checked before any npm call.
 - No idle bound for a session in v1: the coordinator and Codex both recommend none, since a
   bound checked at the next command gives none when no command follows.
