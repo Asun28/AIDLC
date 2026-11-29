@@ -77,19 +77,19 @@ Adds `selectVersion` to `src/delivery/web.ts`. It returns the version of a tool 
 Spec R1 to R4 and R7 need one selection per session. The registry is asked at most once in 60 minutes.
 
 ### How / Behaviour
-The session pin answers first, then a freshness record under 60 minutes old. Otherwise one `npm view` dist-tag check runs at the cache root. A failed check selects the newest complete install as `cached`.
+The session pin answers first, with no lock. Otherwise the caller takes a lock per package and reads both records again. A fresh record answers; else one `npm view` check runs at the cache root. A failed check selects the newest complete install as `cached`.
 
 ### System impact
-Two new records live under `<state>/web/`: `freshness.json` and one pin file per session. No command calls the function yet.
+Two new records live under `<state>/web/`: `freshness.json` and one pin file per session. A lock record per package lives under `<state>/web-locks/`. No command calls the function yet.
 
 ### Security
-The dist-tag value must be three groups of digits, else it is `refused`. No detail quotes npm output, a registry value or a record. The registry reaches only the child environment of the check.
+The dist-tag value must follow the version rule: ASCII digit groups, no leading zero, at most 255 characters. Anything else is `refused`. No detail quotes npm output, a registry value or a record. The registry reaches only the child environment of the check.
 
 ### Tests and review
 `tests/infra/web-version.test.ts` covers the fourteen acceptance items, each input form and each failure path. A guard sweep loosened each added guard and saw a test fail.
 
 ### Risk
-Low. The function is new and unused until the command cards wire it. `ensureInstall` now shares the registry environment helper.
+Low. The function is new and unused until the command cards wire it. `ensureInstall` shares the registry environment helper, and `completeInstalls` now lists only the version rule, compared without a Number.
 
 ### Ownership
 The `aidlc web` adapter in `src/delivery/web.ts`.
@@ -120,14 +120,14 @@ Attempt 1 RED: commit c1130dff holds `tests/infra/web-version.test.ts` alone. Th
 
 ### Exported names and records
 
-- `selectVersion(deps: WebDeps, pkg: WebPackage): Promise<WebSelection>`; `WebLimits` gains `recordWaitMs` (default 5000 ms), an internal bound, not a configuration key.
-- `<state>/web/freshness.json`: `Record<package, { version, checkedAt }>`, strict entries; `version` is three groups of 1 to 9 ASCII digits with no leading zero; `checkedAt` is a `toISOString` time that round-trips.
+- `selectVersion(deps: WebDeps, pkg: WebPackage): Promise<WebSelection>`; `WebLimits` gains `recordWaitMs` (default 5000 ms) and `selectWaitMs` (default 75000 ms: two npm calls of 30000 ms and the record writes), internal bounds, not configuration keys.
+- `<state>/web/freshness.json`: `Record<package, { version, checkedAt }>`, strict entries; `version` follows the version rule (repair section below); `checkedAt` is a `toISOString` time that round-trips.
 - `<state>/web/pins/<shortKey(session)>.json`: `{ session, pins: Record<package, { version, selectedAs: 'fresh' | 'cached', at }> }`, strict; `at` is the time of the last successful check the selection reports (`null` only for `cached`). Both records are written through `updateJson`.
 
 ### Decisions on points the card leaves open
 
 - Exactly 60 minutes old is not fresh (R2 says younger than 60 minutes); a `checkedAt` in the future is not fresh, so a clock moved back starts a check.
-- The value accepted from `npm view`: three groups of 1 to 9 ASCII digits, no leading zero, then at most one `\n` or `\r\n`. Everything else is `refused`.
+- The value accepted from `npm view`: the version rule (repair section below), then at most one `\n` or `\r\n`. Everything else is `refused`.
 - The registry resolution (`npm config get registry` at the cache root) failing ends the call with no fallback: the cache directory is named for the registry, so with no registry no directory is read. npm not startable is `npm-missing`, past the bound `timeout`, another exit `registry-unreachable`, a value refused by `registryDir` (user name, password, not plain http or https) `refused`.
 - A cached selection reports the `checkedAt` of a stale freshness record when one exists, else `null`; it is pinned as `cached` and a later call of the session returns that pin with no npm call.
 - Session identity is `resolveSessionId` of the journal with the state directory set to `deps.stateRoot`; it never fails (its last fallback is `s-<pid>`), so no unresolved identity reaches the selection. A pin file at this session's key that names another session (shortKey folds letter case and `\` to `/`) is `internal` and is not changed.
@@ -139,8 +139,8 @@ Attempt 1 RED: commit c1130dff holds `tests/infra/web-version.test.ts` alone. Th
 
 | Form or path | Result | Test |
 |---|---|---|
-| `1.2.3`, `1.2.3\n`, `1.2.3\r\n`, `0.0.0`, nine digits in a group | accepted | `R1 value: a dist-tag ... is accepted as ...` (5) |
-| `1.2`, `v1.2.3`, `01.2.3`, `1.2.3-rc.1`, `1.2.3+x`, `1. 2.3`, leading or trailing space, two lines, two line ends, empty, a line end alone, ten digits, Arabic-Indic digits, full-width digits, 200000 characters, four groups | `refused`, no record, no fallback with a populated cache | `R1 value: a dist-tag value with ...` (17) |
+| `1.2.3`, `1.2.3\n`, `1.2.3\r\n`, `0.0.0`, nine, ten and twenty digits in a group, 255 characters | accepted | `R1 value: a dist-tag ... is accepted as ...` (8) |
+| `1.2`, `v1.2.3`, `01.2.3`, `1.2.3-rc.1`, `1.2.3+x`, `1. 2.3`, leading or trailing space, two lines, two line ends, empty, a line end alone, 256 characters, a leading zero in the last group, Arabic-Indic digits, full-width digits, 200000 characters, four groups | `refused`, no record, no fallback with a populated cache | `R1 value: a dist-tag value with ...` (18) |
 | refused value in the detail | not quoted | `R1 value: a refused value is not quoted in the detail` |
 | refused value with a stale record | record bytes unchanged, refused again, no pin | `R1 value: a refused value leaves a stale freshness record unchanged ...` |
 | 59 min 59.999 s, exactly 60 min, 60 min 1 ms, future `checkedAt` | fresh, check, check, check | `R2 bound: ...` (4) |
@@ -160,12 +160,12 @@ Attempt 1 RED: commit c1130dff holds `tests/infra/web-version.test.ts` alone. Th
 | G2b dist-tag end anchor | `$` removed | `... a prerelease 1.2.3-rc.1 ...` and 8 more |
 | G2c one line end | `?` to `*` | `... two line ends ...` |
 | G2d no leading zero | `0\|[1-9]` to `[0-9]` | `... leading zeros 01.2.3 ...` |
-| G2e at most nine digits | `{0,8}` to `*` | `... ten digits in a group ...`, `... output of 200000 characters ...` |
+| G2e at most nine digits | removed in the repair (F2, F6); the length bound N8 replaces it | see N8 |
 | G2f ASCII digits | class widened to Arabic-Indic and full-width digits | `... digits that are not ASCII ...`, `... full-width digits ...` |
 | G2g `\r\n` accepted | `\r?` removed | `R1 value: a dist-tag with a carriage return and line feed is accepted as 1.2.3` |
 | G3 fallback takes three-group names only | filter removed | `R7: the fallback skips complete installs named with four groups or a leading zero ...` |
 | G4 numeric order | string order | `acceptance 11: ...`, `R7: the fallback compares the third number ...` |
-| G4b third number | third number dropped | equivalent: `completeInstalls` already orders by all three numbers and the stable sort keeps that order on a tie of the first two; no input found where that order is wrong |
+| G4b third number | removed in the repair: the fallback takes the first entry of `completeInstalls`, whose order is N10 and N11 | see N11 |
 | G5a future `checkedAt` | `age >= 0` removed | `R2 bound: a check time in the future ...` |
 | G5b exactly 60 min | `<` to `<=` | `R2 bound: a freshness record exactly 60 min ...` |
 | G5c 59 min 59.999 s | bound minus 1 ms | `R2 bound: a freshness record 59 min 59.999 s ...` |
@@ -191,3 +191,49 @@ Attempt 1 RED: commit c1130dff holds `tests/infra/web-version.test.ts` alone. Th
 | G20 registry read at the cache root | no cwd | `acceptance 13: ...` and 16 more |
 | G21 check bound 30000 ms | install bound | `R7: a check past its bound with a complete install falls back ...` |
 | G22 parse failure not a file-system failure | `MALFORMED_JSON` dropped | `records: a record that does not parse is not marked as a file-system failure ...` |
+
+### Repair of R3 decision 1 (attempt 2)
+
+RED: commit b5a0fbbe holds the test changes alone. On 7a1b3af2 these fail: the three accepted forms of ten digits, twenty digits and 255 characters; `F1 F5: two sessions started together ...`; `F1 F5: three sessions started together ...`; `F1 F5: a selection lock held by a live process ...`; `F1 F5: a selection lock whose holder process has ended ...`; both `F3 F7:` tests; and the four `F2 F6:` tests. The typecheck of that commit fails on the new limit `selectWaitMs`. After the RED commit the lock path of the fixture moved from `<state>/web/locks` to `<state>/web-locks` (so the earlier tests that no `web` directory is written still hold), the overshoot helper took the clock read at which it releases, and two tests were added for guards the sweep found uncaught (N2, N6). No assertion was weakened; the acceptance 13 assertion on `process.env` is replaced by an equality with the captured value (F4, F8).
+
+F4 and F8 on the old test (7a1b3af2, `acceptance 13: the check runs ...`): unset `# pass 1 # fail 0`; `https://registry.npmjs.org/` `# pass 0 # fail 1`; `https://other.example.test/` `# pass 1 # fail 0`. The repaired file, the same three ways: `# pass 111 # fail 0` each. A read of the whole test file found no other assertion on `process.env`, the current directory, the user name, the platform or the temp directory; the clock is the fixture's, and the real-time waits are bounded (`until`, 2000 steps; the clock read limits).
+
+| Finding | Fix | Tests |
+|---|---|---|
+| F1, F5 unsynchronized-version-check (web.ts:451) | Every selection that has no pin runs under `recordLock` on `<state>/web-locks/<package>.json`, one lock per package, bound `selectWaitMs`; under the lock the pin and the freshness record are read again, then the check, the freshness write, the fallback and the pin write run. A pin answers with no lock: the store writes whole files by rename, and a pin once written is never changed or removed, so an unlocked read sees either no pin or the final one and never leads to a check. A fresh record is read only under the lock. | `F1 F5:` two sessions with delayed different answers (one view, both 1.2.3, record 1.2.3); three sessions; two calls of one session whose check fails (one view, both cached); the other package not blocked; a live holder (`timeout` at the injected bound, no view, no record, lock unchanged); an ended holder replaced; a NaN clock with a live holder (`internal` at once); a pin answered while the lock is held |
+| F2, F6 unsupported-version-digit-limit (web.ts:357) | The nine-digit limit is removed. One version rule for the check, both records and `completeInstalls`; groups compared by length then characters, no Number. `completeInstalls` of the merged file parsed groups with `Number` (precision lost past 2^53): the same defect at another site, fixed there and tested. `ensureInstall` keeps its own check (`VERSION`), which parses no number. | `R1 value:` ten digits (`1.2.2026113010`), twenty digits, 255 accepted, 256 refused; `F2 F6:` fallback with ten- and twenty-digit groups; `completeInstalls` with twenty-digit groups; the listing filter; a fresh record of a ten-digit version; `acceptance 11` and `R7: the fallback compares ...` still order 1.10.0 over 1.9.0 and 1.2.10 over 1.2.9 |
+| F3, F7 record-write-after-deadline (web.ts:398) | `writeRecord` reads the bound again inside the `updateJson` change, right before the record changes, and throws `timeout` with nothing written. | `F3 F7:` store lock on the freshness record released after a sleep that crosses `recordWaitMs` (`timeout`, bytes of both records unchanged); the same on the pin record (bytes of the pin record unchanged) |
+| F4, F8 ambient-registry-test-assumption (web-version.test.ts:127) | The test captures `process.env` before the call and asserts it is equal after; no constant is compared with the developer's environment. | `acceptance 13: the check runs at the cache root ...`, run with the variable unset, set to the public registry and set to another URL |
+
+Version rule: three groups of ASCII digits separated by dots, no leading zero (SemVer 2.0.0, item 2; npm publishes no other form, and `01.2.3` is refused in the check, the records and the listing alike), at most 255 characters (the longest file name NTFS and ext4 hold, since the version names a cache directory; node-semver refuses more than 256, `MAX_LENGTH`).
+
+Waits and writes of `src/delivery/web.ts` with their deadline checks:
+
+| Site | Bound | Check |
+|---|---|---|
+| `writeRecord` loop (`for (;;)` with `await delay`) | `recordWaitMs` | after a `LOCKED`, before the sleep (`!(now < deadline)`), and inside the change (`inTime`) before the record changes |
+| `writeRecord` freshness write (`updateJson` through `inTime`) | `recordWaitMs` | `inTime` |
+| `writeRecord` pin write, fresh and cached (`updateJson` through `inTime`) | `recordWaitMs` | `inTime`; also inside the selection lock |
+| `recordLock` of the selection (merged in T1-WEB-CACHE) | `selectWaitMs` | inside the holder update (`take`) and after every missed acquisition; the clock is checked for a whole number before the wait |
+| `recordLock` release (`updateJson` with `within`) | none: it removes only this holder's own record | unchanged |
+
+Input forms and failure paths of the repair hunks: a pin present while a live holder holds the lock (answered, no lock); no pin (lock, re-read); a holder alive for the whole wait (`timeout`, nothing written); a holder ended (replaced); a NaN clock before the wait (`internal`); a second caller of the same session after a cached fallback (pin, no check); a second session after a fresh check (fresh record, no check); a store lock freed after the bound (`timeout`, nothing written); the version forms above; install names with a leading zero, four groups or no number (not listed). Each has its test in the tables above.
+
+Guard sweep of the repair (each loosened alone, `node --test tests/infra/web-version.test.ts tests/infra/web-cache.test.ts`; every loosened form fails a test, none hangs):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| N1 selection lock | body run with no lock | `F1 F5: two sessions started together ...` and 4 more |
+| N2 pin read again under the lock | not read | `F1 F5: two calls of one session started together, whose check fails ...` |
+| N4 a pin answers without the lock | always lock | `F1 F5: a session with a pin takes no selection lock ...` (ends at the clock read limit) |
+| N5 one lock per package | one lock for all | `F1 F5: a selection of the other package is not blocked ...` and 2 more |
+| N6 clock checked before the wait | removed | `F1 F5: a clock reading that is not a number while a live process holds the selection lock ...` |
+| N7 deadline inside the update | removed | both `F3 F7:` tests |
+| N7b deadline after `LOCKED` | never reached | `concurrency: a record-update lock held ...` (17 s, ends at the clock read limit) |
+| N8 at most 255 characters | 256; 254; removed | `... 256 characters ...`; `... 255 characters ... accepted`; `... 256 ...` and `... 200000 characters ...` |
+| N9 start and end anchors, no leading zero, ASCII digits | each removed or widened | `... v1.2.3 ...`; `... 1.2.3-rc.1 ...`; `... 01.2.3 ...` and `... 1.2.03 ...`; `... not ASCII ...` and `... full-width ...` |
+| N10 a longer group is larger; then the characters | each removed | `acceptance 11` and 4 more; `F2 F6: the fallback ...` and 2 more |
+| N11 three groups compared | two | `F2 F6: the fallback ...`, `F2 F6: completeInstalls orders twenty-digit groups ...` |
+| N12 the listing keeps the version rule | filter removed | `R7: the fallback skips complete installs named with four groups or a leading zero ...` and 2 more |
+| N13 one `\r\n` or `\n` stripped | CRLF not stripped; LF not stripped; all line ends stripped | `... carriage return and line feed is accepted ...`; 33 tests; `... two line ends ...` |
+| G5b, G9a, G14 (rechecked) | as in attempt 1 | `R2 bound: ... exactly 60 min ...`; `concurrency: ...` and `F3 F7:`; 34 tests |

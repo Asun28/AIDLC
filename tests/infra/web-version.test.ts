@@ -80,7 +80,7 @@ function fixture(setup: Setup = {}) {
   const views = () => calls.filter((c) => c.args[0] === 'view');
   const freshnessFile = path.join(stateRoot, 'web', 'freshness.json');
   const pinFile = (session = 's1') => path.join(stateRoot, 'web', 'pins', `${shortKey(session)}.json`);
-  return { root, cacheRoot, stateRoot, calls, views, deps, set, advance, time, freshnessFile, pinFile, hooks, lockFile: (pkg: WebPackage = PKG) => path.join(stateRoot, 'web', 'locks', `${pkg}.json`) };
+  return { root, cacheRoot, stateRoot, calls, views, deps, set, advance, time, freshnessFile, pinFile, hooks, lockFile: (pkg: WebPackage = PKG) => path.join(stateRoot, 'web-locks', `${pkg}.json`) };
 }
 
 /** A complete install as T1-WEB-CACHE publishes it. */
@@ -688,6 +688,17 @@ test('F1 F5: three sessions started together run exactly one npm view and all ge
   assert.deepEqual([f.views().length, ...all.map((s) => s.version)], [1, '1.2.3', '1.2.3', '1.2.3']);
 });
 
+test('F1 F5: two calls of one session started together, whose check fails, run exactly one npm view and both get the cached pin [R4] [R7]', async () => {
+  const f = fixture();
+  seedComplete(f.cacheRoot, '1.0.2');
+  f.hooks.view = async () => {
+    await delay(30);
+    return { exitCode: 1 };
+  };
+  const [a, b] = await Promise.all([selectVersion(f.deps('s1'), PKG), selectVersion(f.deps('s1'), PKG)]);
+  assert.deepEqual([f.views().length, a, b], [1, sel('1.0.2', 'cached', null), sel('1.0.2', 'cached', null)]);
+});
+
 test('F1 F5: a selection of the other package is not blocked by the lock of a selection in progress (one lock per package)', async () => {
   const f = fixture();
   let open = (): void => undefined;
@@ -717,6 +728,19 @@ test('F1 F5: a selection lock whose holder process has ended is replaced, one ch
   assert.deepEqual([f.views().length, existsSync(f.lockFile())], [1, false]);
 });
 
+test('F1 F5: a clock reading that is not a number while a live process holds the selection lock ends with internal at once, not a wait', async () => {
+  const f = fixture({ alive: { 424304: T0 } });
+  writeRecord(f.lockFile(), { pid: 424304, pidStart: T0, nonce: 'held' });
+  const deps = f.deps();
+  let reads = 0;
+  deps.now = () => {
+    if (++reads > 200) throw new Error('the clock was read more than 200 times');
+    return Number.NaN;
+  };
+  const err = await failure(selectVersion(deps, PKG));
+  assert.deepEqual([err.failureClass, err.message, f.calls.length], ['internal', 'the clock gave no time', 0]);
+});
+
 test('F1 F5: a session with a pin takes no selection lock: it is answered while a live process holds the lock', async () => {
   const f = fixture({ alive: { 424303: T0 } });
   writeRecord(f.lockFile(), { pid: 424303, pidStart: T0, nonce: 'held' });
@@ -725,10 +749,11 @@ test('F1 F5: a session with a pin takes no selection lock: it is answered while 
 });
 
 /**
- * Holds the store lock of `file` as another writer would, and releases it during the wait that follows the check: the second
- * clock read after the check (the test before the sleep) is still inside the bound, and the sleep then crosses it.
+ * Holds the store lock of `file` as another writer would, and releases it during the wait that follows the check. The clock
+ * read `at` after the check, while the lock is held, is the test before the sleep (2 for the freshness write; 4 for the pin
+ * write, after the two reads of the freshness write): it is still inside the bound, and the sleep then crosses it.
  */
-function overshoot(f: ReturnType<typeof fixture>, file: string): WebDeps {
+function overshoot(f: ReturnType<typeof fixture>, file: string, at: number): WebDeps {
   const lock = `${file}.lock`;
   writeRecord(lock, 'pid=424302 at=2026-11-29T00:00:00.000Z nonce=writer');
   let armed = false;
@@ -738,7 +763,7 @@ function overshoot(f: ReturnType<typeof fixture>, file: string): WebDeps {
   const now = deps.now;
   deps.now = () => {
     const t = now();
-    if (armed && existsSync(lock) && ++n === 2) {
+    if (armed && existsSync(lock) && ++n === at) {
       f.advance(6000);
       unlinkSync(lock);
       return t + 4999;
@@ -753,14 +778,14 @@ test('F3 F7: a store lock on the freshness record released after a sleep that cr
   const fresh = writeRecord(f.freshnessFile, { [PKG]: { version: '1.0.0', checkedAt: T0_ISO } });
   const pin = writeRecord(f.pinFile(), { session: 's1', pins: { [OTHER]: { version: '1.0.0', selectedAs: 'fresh', at: T0_ISO } } });
   f.set(T0 + 61 * MIN);
-  const err = await failure(selectVersion(overshoot(f, f.freshnessFile), PKG));
+  const err = await failure(selectVersion(overshoot(f, f.freshnessFile, 2), PKG));
   assert.deepEqual([err.failureClass, readFileSync(f.freshnessFile, 'utf8'), readFileSync(f.pinFile(), 'utf8')], ['timeout', fresh, pin]);
 });
 
 test('F3 F7: a store lock on the pin record released after a sleep that crosses recordWaitMs ends with timeout and leaves the bytes of the pin record', async () => {
   const f = fixture();
   const pin = writeRecord(f.pinFile(), { session: 's1', pins: { [OTHER]: { version: '1.0.0', selectedAs: 'fresh', at: T0_ISO } } });
-  const err = await failure(selectVersion(overshoot(f, f.pinFile()), PKG));
+  const err = await failure(selectVersion(overshoot(f, f.pinFile(), 4), PKG));
   assert.deepEqual([err.failureClass, readFileSync(f.pinFile(), 'utf8')], ['timeout', pin]);
 });
 
