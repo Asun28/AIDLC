@@ -571,19 +571,32 @@ export function webCacheRoot(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, 
  * The production deps of an `aidlc web` command: the runner `run`, the clock `Date.now`, the cache root of `webCacheRoot`,
  * and a probe that reads one process listing: a pid it lists is alive with its start time, one it lacks has ended, and a
  * listing that cannot be read leaves the pid alive, so a holder is never replaced on an unknown.
+ * On win32 the start time is the creation date. Elsewhere `ps` gives the elapsed time in whole seconds when it ran, somewhere
+ * inside the listing: the start is the clock read after the listing minus that time, which errs by less than the listing's
+ * duration plus 1000 ms. A listing longer than `LISTING_TRUST_MS`, or a clock that went back, gives no start time.
  */
-export function webDeps(stateRoot: string, options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; home?: string; runner?: Runner } = {}): WebDeps {
+export function webDeps(stateRoot: string, options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; home?: string; runner?: Runner; now?: () => number } = {}): WebDeps {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const runner = options.runner ?? run;
+  const now = options.now ?? Date.now;
   const probe: ProcessProbe = async (pid) => {
-    const rows = await listProcesses(runner, platform, env, Date.now());
+    const before = now();
+    // With a time of 0, a POSIX row's startMs is minus its elapsed time; the time after the listing is added below.
+    const rows = await listProcesses(runner, platform, env, 0);
+    const took = now() - before;
     if (typeof rows === 'string') return { alive: true };
     const row = rows.find((r) => r.pid === pid);
-    return row ? (row.startMs === null ? { alive: true } : { alive: true, startMs: row.startMs }) : { alive: false };
+    if (!row) return { alive: false };
+    if (row.startMs === null) return { alive: true };
+    if (platform === 'win32') return { alive: true, startMs: row.startMs };
+    return took >= 0 && took <= LISTING_TRUST_MS ? { alive: true, startMs: before + took + row.startMs } : { alive: true };
   };
-  return { runner, now: Date.now, probe, cacheRoot: webCacheRoot(platform, env, options.home ?? os.homedir()), stateRoot, env };
+  return { runner, now, probe, cacheRoot: webCacheRoot(platform, env, options.home ?? os.homedir()), stateRoot, env };
 }
+
+/** The longest POSIX listing whose start times are used: their error stays under 1500 ms, inside the 2000 ms of `recordLock`. */
+const LISTING_TRUST_MS = 500;
 
 /** Where an action prints, and how it sets the exit code. */
 export interface WebIo {

@@ -659,3 +659,45 @@ test('finding 2: an ended holder is still replaced and the body runs', async () 
   await recordLock({ ...posixDeps(slowListing([100])), limits: { lockPollMs: 1 } }, file, 10_000, async () => void (ran = true));
   assert.equal(ran, true);
 });
+
+for (const argv of [['web'], ['web', 'guidance']]) {
+  test(`finding 3: ${argv.join(' ')} with no subcommand is one web: refused line with exit 1 and no help text [R11]`, async () => {
+    const r = await cliNoProcess(argv);
+    assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr, starts: r.starts }, { status: 1, stdout: '', stderr: 'web: refused: a subcommand is missing; see aidlc web --help\n', starts: [] });
+  });
+}
+
+test('finding 3: web guidance search --help still prints the help on standard output with exit 0', async () => {
+  const r = await cliNoProcess(['web', 'guidance', 'search', '--help']);
+  assert.deepEqual({ status: r.status, usage: r.stdout.startsWith('Usage: aidlc web guidance search'), stderr: r.stderr }, { status: 0, usage: true, stderr: '' });
+});
+
+test('finding 3: an error of another command that escapes main keeps the aidlc line of bin/aidlc.js', async () => {
+  const r = plainRepository();
+  writeFileSync(path.join(r.repo, 'aidlc.config.json'), '{ not json');
+  const out = await runCliInProcess(['board'], { cwd: r.repo, env: r.env });
+  assert.deepEqual({ status: out.status, aidlc: out.stderr.startsWith('aidlc: '), web: out.stderr.includes('web:') }, { status: 1, aidlc: true, web: false }, out.stderr);
+});
+
+test('finding 3: a configuration that does not parse fails a valid web call as one web: internal line [R9]', async () => {
+  const r = plainRepository();
+  writeFileSync(path.join(r.repo, 'aidlc.config.json'), '{ not json');
+  // A valid call builds the context, which may start git; the configuration error is what ends it, before any record or cache.
+  const result = await runCliInProcess(['web', 'guidance', 'search', 'grid'], { cwd: r.repo, env: r.env });
+  assert.deepEqual({ status: result.status, internal: /^web: internal: [^\n]*\n$/.test(result.stderr), state: readdirSync(r.stateDir), cache: readdirSync(r.cacheBase) }, { status: 1, internal: true, state: [], cache: [] }, result.stderr);
+});
+
+test('finding 1: the card of a directory is read from its repository; with no repository there is none', async () => {
+  const main = (await import('../../src/cli/main.ts')) as unknown as { repositoryCard?: (dir: string, id: string, exists?: (p: string) => boolean) => { forbid?: string[] } | undefined };
+  const { repo } = plainRepository();
+  const found = main.repositoryCard?.(path.join(repo, 'sub'), SKIP_CARD)?.forbid ?? [];
+  assert.deepEqual([found.length === 1 && found[0]!.includes('Network access'), main.repositoryCard?.(repo, SKIP_CARD, () => false)], [true, undefined]);
+});
+
+test('finding 1: --card reads the card of the -C directory, not of the process directory [R13]', async () => {
+  const other = plainRepository();
+  const target = plainRepository();
+  fs.unlinkSync(path.join(other.repo, ProjectConfig.parse({}).cardsDir, `${SKIP_CARD}.md`));
+  const { result, starts } = await withStartsRecorded(() => runCliInProcess(['-C', target.repo, 'web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], { cwd: other.repo, env: other.env }));
+  assert.deepEqual({ status: result.status, stdout: result.stdout, starts }, { status: 0, stdout: `[web] skipped guidance search for card ${SKIP_CARD}: its forbid names the network\n`, starts: [] }, result.stderr);
+});
