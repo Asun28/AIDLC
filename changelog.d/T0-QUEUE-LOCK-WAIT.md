@@ -1,0 +1,1 @@
+- T0-QUEUE-LOCK-WAIT: `ReviewQueue` takes an optional second argument `{ timeoutMs }`, the wait of each section for the queue's lock, as `LeaseStore` does; no command passes it, so every command still waits the 2,000 ms default.
