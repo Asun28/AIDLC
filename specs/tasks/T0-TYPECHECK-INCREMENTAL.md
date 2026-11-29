@@ -1,7 +1,7 @@
 ---
 id: T0-TYPECHECK-INCREMENTAL
 title: "npm run typecheck keeps build info, so a repeated run checks only what changed"
-status: todo
+status: merged
 branch: T0-TYPECHECK-INCREMENTAL
 worktree: D:\wt\AIDLC\T0-TYPECHECK-INCREMENTAL
 allow_paths:
