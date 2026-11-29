@@ -1,9 +1,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveHookCommand } from '../../src/scaffold/init.ts';
+import { cleanup, tmpDir } from '../infra/helpers.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -73,5 +74,51 @@ describe('mirror (templates/claude == .claude)', () => {
     const section = readFileSync(path.join(root, 'templates', 'CLAUDE.aidlc.md'), 'utf8').trim();
     const claude = readFileSync(path.join(root, 'CLAUDE.md'), 'utf8');
     assert.ok(claude.endsWith(section + '\n'), 'CLAUDE.md must end with templates/CLAUDE.aidlc.md verbatim (aidlc init appends it)');
+  });
+});
+
+/** Each path `aidlc init` writes that differs on purpose from the repository file at the same path, with its reason. */
+type Exceptions = Readonly<Record<string, string>>;
+
+/**
+ * Card T0-TEMPLATE-MIRROR-ALL [R1] [R3]: one finding for each created path (posix separators) whose file under `outDir`
+ * differs from the file at the same path under `repoRoot`, or has no file there, unless the path is in `exceptions`.
+ */
+function mirrorFindings(outDir: string, repoRoot: string, created: readonly string[], exceptions: Exceptions): string[] {
+  void outDir; void repoRoot; void created; void exceptions;
+  return [];
+}
+
+describe('mirror (aidlc init output == repository) (T0-TEMPLATE-MIRROR-ALL)', () => {
+  /** A fixture with an init output directory and a repository root under one temporary directory, removed after the test. */
+  const fixture = (t: { after: (fn: () => void) => void }, out: Record<string, string>, repo: Record<string, string>): { outDir: string; repoRoot: string } => {
+    const dir = tmpDir('aidlc-mirror-');
+    t.after(() => cleanup(dir));
+    const put = (base: string, files: Record<string, string>) => {
+      for (const [rel, text] of Object.entries(files)) {
+        mkdirSync(path.dirname(path.join(base, rel)), { recursive: true });
+        writeFileSync(path.join(base, rel), text);
+      }
+    };
+    const outDir = path.join(dir, 'out');
+    const repoRoot = path.join(dir, 'repo');
+    put(outDir, out);
+    put(repoRoot, repo);
+    return { outDir, repoRoot };
+  };
+
+  test('a created file whose bytes differ from its repository copy gives one finding naming its path [R1] [R3]', (t) => {
+    const { outDir, repoRoot } = fixture(t, { 'docs/a.md': 'one\n', 'same.md': 'x' }, { 'docs/a.md': 'one\r\n', 'same.md': 'x' });
+    assert.deepEqual(mirrorFindings(outDir, repoRoot, ['docs/a.md', 'same.md'], {}), ['docs/a.md: differs from the repository copy']);
+  });
+
+  test('a created file with no repository copy gives one finding naming its path [R1] [R3]', (t) => {
+    const { outDir, repoRoot } = fixture(t, { 'intent/x.md': 'x', 'same.md': 'x' }, { 'same.md': 'x' });
+    assert.deepEqual(mirrorFindings(outDir, repoRoot, ['intent/x.md', 'same.md'], {}), ['intent/x.md: no repository copy']);
+  });
+
+  test('a differing file whose path is in the exception table gives no finding [R1] [R3]', (t) => {
+    const { outDir, repoRoot } = fixture(t, { 'CLAUDE.md': 'init\n' }, { 'CLAUDE.md': 'repository\n' });
+    assert.deepEqual(mirrorFindings(outDir, repoRoot, ['CLAUDE.md'], { 'CLAUDE.md': 'reason' }), []);
   });
 });
