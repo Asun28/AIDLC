@@ -41,17 +41,20 @@ function fixture(setup: Setup = {}) {
   const cacheRoot = path.join(root, 'cache');
   const stateRoot = path.join(root, 'state');
   const calls: Call[] = [];
+  /** Runs while the check runs, as another writer would. */
+  const hooks: { onView?: () => void } = {};
   const scripted = scriptedRunner({ 'npm config get registry': setup.config ?? {}, 'npm view': setup.view ?? { stdout: '1.2.3\n' } });
   const runner: Runner = async (command, args, options = {}) => {
     calls.push({ command, args, cwd: options.cwd, env: options.env, timeoutMs: options.timeoutMs });
     if (setup.reject) throw setup.reject;
+    if (args[0] === 'view') hooks.onView?.();
     const receipt = scripted(command, args, options);
     if (args[0] === 'config' && setup.config?.stdout === undefined) receipt.stdout = `${options.cwd === cacheRoot ? (setup.registry ?? NPMJS_URL) : PROJECT_REGISTRY}\n`;
     return receipt;
   };
   let clock = T0;
   let reads = 0;
-  const deps = (session: string | undefined = 's1'): WebDeps => ({
+  const deps = (session: string | null = 's1'): WebDeps => ({
     runner,
     now: () => {
       if (++reads > MAX_READS) throw new Error(`the clock was read more than ${MAX_READS} times`);
@@ -61,14 +64,14 @@ function fixture(setup: Setup = {}) {
     probe: async () => ({ alive: false }),
     cacheRoot,
     stateRoot,
-    env: session === undefined ? { PATH: 'x' } : { PATH: 'x', AIDLC_SESSION: session },
+    env: session === null ? { PATH: 'x' } : { PATH: 'x', AIDLC_SESSION: session },
     limits: { lockPollMs: 1, recordWaitMs: 5000 },
   });
   const set = (ms: number) => void (clock = ms);
   const views = () => calls.filter((c) => c.args[0] === 'view');
   const freshnessFile = path.join(stateRoot, 'web', 'freshness.json');
   const pinFile = (session = 's1') => path.join(stateRoot, 'web', 'pins', `${shortKey(session)}.json`);
-  return { root, cacheRoot, stateRoot, calls, views, deps, set, freshnessFile, pinFile };
+  return { root, cacheRoot, stateRoot, calls, views, deps, set, freshnessFile, pinFile, hooks };
 }
 
 /** A complete install as T1-WEB-CACHE publishes it. */
@@ -345,17 +348,51 @@ test('R4: a pin file at the key of this session that holds another session ends 
   assert.deepEqual([err.failureClass, readFileSync(f.pinFile('s1'), 'utf8')], ['internal', text]);
 });
 
+test('R4: a pin of another session for the package at the key of this session is not used: internal, unchanged and no npm call', async () => {
+  const f = fixture();
+  const text = writeRecord(f.pinFile('s1'), { session: 's1', pins: { [PKG]: { version: '1.0.2', selectedAs: 'fresh', at: T0_ISO } } });
+  const err = await failure(selectVersion(f.deps('S1'), PKG));
+  assert.deepEqual([err.failureClass, readFileSync(f.pinFile('s1'), 'utf8'), f.calls.length], ['internal', text, 0]);
+});
+
+test('R4: a pin file of another session written at the key of this session during the check ends with internal and is not changed', async () => {
+  const f = fixture();
+  let text = '';
+  f.hooks.onView = () => void (text = writeRecord(f.pinFile('s1'), { session: 's1', pins: {} }));
+  const err = await failure(selectVersion(f.deps('S1'), PKG));
+  assert.deepEqual([err.failureClass, readFileSync(f.pinFile('s1'), 'utf8')], ['internal', text]);
+});
+
+test('R4: a pin this session wrote for the package during the check stands, and the call returns it', async () => {
+  const f = fixture();
+  f.hooks.onView = () => void writeRecord(f.pinFile(), { session: 's1', pins: { [PKG]: { version: '1.0.9', selectedAs: 'fresh', at: T0_ISO } } });
+  assert.deepEqual(await selectVersion(f.deps(), PKG), sel('1.0.9', 'fresh', T0_ISO));
+  assert.equal((read(f.pinFile()) as { pins: Record<string, { version: string }> }).pins[PKG]!.version, '1.0.9');
+});
+
+const BAD_PINS: Record<string, unknown> = {
+  'a fresh pin with no check time': { session: 's1', pins: { [PKG]: { version: '1.0.2', selectedAs: 'fresh', at: null } } },
+  'a key outside its schema': { session: 's1', pins: {}, extra: 1 },
+};
+for (const [form, record] of Object.entries(BAD_PINS)) {
+  test(`R4: a pin file with ${form} ends with internal and is not overwritten`, async () => {
+    const f = fixture();
+    const text = writeRecord(f.pinFile(), record);
+    assert.deepEqual([(await failure(selectVersion(f.deps(), PKG))).failureClass, readFileSync(f.pinFile(), 'utf8')], ['internal', text]);
+  });
+}
+
 test('R4: with no session variable the default session of the state directory holds the pin across calls', async () => {
   const f = fixture();
-  await selectVersion(f.deps(undefined), PKG);
+  await selectVersion(f.deps(null), PKG);
   f.set(T0 + 61 * MIN);
-  await selectVersion(f.deps(undefined), PKG);
+  await selectVersion(f.deps(null), PKG);
   assert.equal(f.views().length, 1);
 });
 
 test('R4: CLAUDE_CODE_SESSION_ID names the session when AIDLC_SESSION is not set', async () => {
   const f = fixture();
-  const deps = f.deps(undefined);
+  const deps = f.deps(null);
   deps.env = { ...deps.env, CLAUDE_CODE_SESSION_ID: 'claude-1' };
   await selectVersion(deps, PKG);
   assert.equal(existsSync(f.pinFile('claude-1')), true);
@@ -435,6 +472,19 @@ test('R7: the fallback compares each of the three numbers: 2.0.0 over 1.99.99 an
   assert.equal((await selectVersion(f.deps(), PKG)).version, '2.0.0');
 });
 
+test('R7: the fallback compares the third number: 1.2.10 over 1.2.9', async () => {
+  const f = fixture({ view: { exitCode: 1 } });
+  seedComplete(f.cacheRoot, '1.2.9');
+  seedComplete(f.cacheRoot, '1.2.10');
+  assert.equal((await selectVersion(f.deps(), PKG)).version, '1.2.10');
+});
+
+test('R7: the fallback skips complete installs named with four groups or a leading zero, though their numbers are higher', async () => {
+  const f = fixture({ view: { exitCode: 1 } });
+  for (const v of ['1.0.2', '2.0.0.1', '02.0.0']) seedComplete(f.cacheRoot, v);
+  assert.equal((await selectVersion(f.deps(), PKG)).version, '1.0.2');
+});
+
 test('R7: the fallback skips an install directory not of the form of three numbers', async () => {
   const f = fixture({ view: { exitCode: 1 } });
   seedComplete(f.cacheRoot, '1.0.2');
@@ -505,7 +555,14 @@ test('records: a freshness record that does not parse ends with internal, is not
   assert.deepEqual([err.failureClass, readFileSync(f.freshnessFile, 'utf8'), f.calls.length], ['internal', text, 0]);
 });
 
-const BAD_TIMES: Record<string, string> = { 'not a time': 'yesterday', 'a month 13': '2026-13-29T10:00:00.000Z', 'a time with no milliseconds': '2026-11-29T10:00:00Z' };
+const BAD_TIMES: Record<string, string> = {
+  'not a time': 'yesterday',
+  'a month 13': '2026-13-29T10:00:00.000Z',
+  'a time with no milliseconds': '2026-11-29T10:00:00Z',
+  'a 30 February (a day the calendar moves on)': '2026-02-30T10:00:00.000Z',
+  'the hour 24': '2026-11-29T24:00:00.000Z',
+  'a six-digit year': '+010000-01-01T00:00:00.000Z',
+};
 for (const [form, checkedAt] of Object.entries(BAD_TIMES)) {
   test(`records: a freshness record whose checkedAt is ${form} is corrupt: internal and not overwritten`, async () => {
     const f = fixture();
@@ -534,6 +591,23 @@ test('records: a clock that is not a time ends with internal and writes no recor
   deps.now = () => Number.NaN;
   assert.equal((await failure(selectVersion(deps, PKG))).failureClass, 'internal');
   assert.equal(existsSync(f.freshnessFile), false);
+});
+
+for (const [form, value] of Object.entries({ 'not a number': Number.NaN, 'a fraction of a millisecond': T0 + 0.5 })) {
+  test(`records: a clock reading that is ${form} ends with internal before any npm call`, async () => {
+    const f = fixture();
+    const deps = f.deps();
+    deps.now = () => value;
+    assert.deepEqual([(await failure(selectVersion(deps, PKG))).failureClass, f.calls.length], ['internal', 0]);
+  });
+}
+
+test('records: a record that does not parse is not marked as a file-system failure, a record that cannot be read is', async () => {
+  const f = fixture();
+  writeRecord(f.pinFile(), '{not json');
+  const g = fixture();
+  mkdirSync(g.freshnessFile, { recursive: true });
+  assert.deepEqual([(await failure(selectVersion(f.deps(), PKG))).fileSystem, (await failure(selectVersion(g.deps(), PKG))).fileSystem], [false, true]);
 });
 
 // --- concurrency ---
