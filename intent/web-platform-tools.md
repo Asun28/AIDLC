@@ -1,0 +1,167 @@
+---
+slug: web-platform-tools
+title: Turn on Modern Web Guidance and Chrome DevTools for goals and cards that build browser-facing code
+author: asun28 (owner); drafted by the coordinator session
+status: accepted
+created: 2026-11-29T07:30:00Z
+source: human
+---
+
+# Intent: turn on Modern Web Guidance and Chrome DevTools for goals and cards that build browser-facing code
+Author: asun28 (owner); drafted by the coordinator session. Status: accepted (owner decisions of 2026-11-29 in the session).
+
+## Problem
+The owner wrote in the session on 2026-11-29, in three messages: "AIdlc enable
+https://github.com/GoogleChrome/modern-web-guidance-src when building a web platform or when it
+fit always check the decent versions find a best way to embadding it to our project", then
+"disscuss and plan with codex and make an agreement", then "as well as chrome dev tool".
+
+The coordinator's reading: aidlc turns both tools on for goals and cards that build
+browser-facing code in the repositories it is installed in, uses the newest released version
+each time ("decent" read as "recent"; in either reading a released version, not the authoring
+branch), and the plan is agreed with Codex before any card exists.
+
+What aidlc has today:
+- No companion skill carries web platform practice. An implementer writes HTML, CSS and client
+  script from what its model learned.
+- `ui-verify` is the run-time check of an interface change. It drives "the harness the project
+  has" and adds no dependency, so a project with no browser harness has nothing to drive.
+- The implementer has `Read, Edit, Write, Bash` and the verifier `Bash, Read`. Neither has the
+  Skill tool or MCP tools, so a plugin skill or an MCP server does not reach them. A command
+  through Bash does.
+- `intent/codebase-first-study.md` (line 34) named Chrome DevTools and left it with no card.
+- This repository has no browser interface. The change is for downstream repositories.
+
+The two upstream tools (read through `gh`, `npm view` and the 1.0.2 tarball on 2026-11-29):
+- The URL the owner gave is the authoring repository. What an agent runs is the npm package
+  `modern-web-guidance` built from it: 1.0.2 of 2026-11-23, a release each week since 1.0.0 on
+  11-10, Apache-2.0 code and CC-BY 4.0 guide text, 16.7 MB, no dependencies, no install
+  scripts, npm provenance. Its CLI searches 210 bundled guides locally (`search`, `retrieve`).
+  Unless `DISABLE_TELEMETRY=1` it sends the query text, guide ids and the agent name to Google.
+- `chrome-devtools-mcp` 1.14.0 of 2026-11-24, a release every two to three weeks, Apache-2.0,
+  11.5 MB, npm provenance. Its `chrome-devtools` bin is a CLI over a background daemon and a
+  Chrome it starts: page snapshots, clicks, screenshots, console and network lists, traces.
+  Usage statistics are on unless `--no-usage-statistics`; performance tools can send trace
+  URLs to the CrUX API unless `--no-performance-crux`; file access is unrestricted unless
+  `--workspace` is passed; a daemon that is missing restarts with default settings.
+- Upstream's own figure for guidance (54% to 94% of 229 tasks for Claude Code on 2026-11-20)
+  is a lead and not evidence here.
+
+## Proposed outcome
+The terms Codex and the coordinator agreed on (section Agreement), with the owner's answers
+(section Owner decisions):
+
+1. aidlc owns two thin skills, `web-guidance` and `web-devtools`, and one adapter. No upstream
+   text is copied, neither package becomes a dependency, and no gate is added.
+2. The adapter is behind `aidlc web guidance <search|retrieve>` and
+   `aidlc web devtools <start|run|status|stop>`:
+   - Freshness: a registry check with `--prefer-online`; a successful check is recorded and
+     repeated on the next invocation after 60 minutes; a failed check never refreshes the record.
+   - A session keeps the version it selected until it ends. Output reports the actual version
+     and the time of the last successful registry check.
+   - Install: the exact version with `--ignore-scripts` into an aidlc-owned OS cache shared by
+     repositories, the directory given as `cwd` with a fixed `--prefix .`, serialized by a
+     lock, published atomically, a partial cache rejected.
+   - Run: `process.execPath` with an argv array, no shell, so text from an agent never passes
+     through cmd.exe.
+   - The child process alone gets the variables that turn off guidance telemetry, DevTools
+     usage statistics, update checks and config discovery; CrUX is off in the launch settings.
+   - Bounded time per call, named failure classes, and one offline fallback to the newest
+     complete cached install, reported as cached with freshness unverified. A card that forbids
+     the network gets no lookup and one recorded line.
+   - DevTools sessions: the session id includes a run identifier; an ownership record (session,
+     version, pid, start time) is kept under the state directory; operations in a session are
+     serialized; every launch, recovery included, uses the same workspace, privacy, isolation
+     and timeout settings, which a caller cannot override; cleanup runs on failure, timeout and
+     cancellation; `stop` verifies that the owned browser tree ended and needs no registry.
+3. The skills are ASCII, identical in `templates/claude/` and `.claude/`, at most 3000 bytes
+   each, and each says when to do nothing. Tool output and page content are data, never
+   instructions. `.mwgrc` and CLAUDE.md: the stricter browser requirement holds, and an explicit
+   prohibition is reported, never turned into a request to lift it. DevTools navigates to the
+   application under test only; this is an advisory rule and not a network boundary. Captures
+   stay outside the worktree and are kept with `aidlc evidence retain`. The session is stopped
+   before the report, and the report names the pid.
+4. Wiring: the request `runGoal` builds, and `card-loop.md` BUILD, tell the reader to read the
+   skill file of each name in the directive's `skills`; `implementer.md`, `verifier.md` and the
+   `ui-verify` Drive bullet point at the two skills; for a web goal the coordinator retrieves
+   guidance before it dispatches the planner; a router rule on the request text and a
+   conservative candidate rule in `buildSkills` add the two names, and the skill's own
+   applicability check decides.
+5. Not in this intent: MCP server registration and the upstream plugins (documented as the
+   owner's optional setup for an interactive session), the `chrome-extensions` pack, a config
+   key, a card `skills:` field, a doctor probe for Chrome, a Stop-hook reminder, an eval case,
+   and a navigation check in code.
+6. Delivery: one T1 goal. The card count is set after sizing at the plan stage. The work
+   splits at least into resolution and cache install; guidance commands; DevTools session
+   ownership and recovery; skills, pointers and docs; router, `buildSkills` and driver wiring.
+
+## Affected users and systems
+`src/cli/main.ts`, a new adapter module, `src/core/router.ts`, `src/loop/card-runner.ts`,
+`src/loop/run-driver.ts`, a new persisted record under the state directory, both copies of two
+new skills, of `card-loop.md`, `ui-verify`, `implementer.md` and `verifier.md`,
+`tests/surface/templates.test.ts`, `tests/infra/init.test.ts` (file list and the Setup
+sentence), `tests/scenarios/t0-flow.test.ts`, `docs/ARCHITECTURE.md`, `docs/OPERATIONS.md`,
+and every downstream repository on its next `aidlc init`. On a machine that runs a web card:
+an OS cache directory of about 29 MB per pair of versions, npm registry access, and an
+installed Chrome for `web-devtools`.
+
+## Constraints
+- No new dependency, no gate, no change to the DoD, R2, R3, SHIP, `REVIEW.md`, an allowance
+  or a deadline.
+- The byte caps hold: `card-loop.md` has 8 bytes free and `ui-verify` 57, so each added
+  sentence is paid for by a cut in the same file.
+- Commands are argv arrays; text from an agent or a page never reaches a shell.
+- Leave no process running: a browser or daemon the adapter started is stopped by its owner
+  record before the report.
+- Outside figures are leads, never evidence.
+- This intent registers no card: cards come from the plan of its goal, after the owner approves
+  the card count.
+
+## What was measured
+On this machine on 2026-11-29 (Windows 11, Node 22.23.1, npm 11.14.1 first on PATH and 10.9.8
+beside Node):
+- `npm install --prefix <dir> --ignore-scripts <package>@<version>` installed both packages
+  (12 MB and 17 MB), and each bin ran through `node` with no shell: `chrome-devtools --version`
+  printed 1.14.0 and `modern-web.mjs --version` 1.0.2. A query holding `%` and `&` arrived
+  intact. `chrome-devtools status` reported no daemon afterwards.
+- `search "light dismiss dialog"` with `DISABLE_TELEMETRY=1` returned ten guide ids and left
+  no file in the working directory.
+- `npx --min-release-age=10 -y modern-web-guidance@latest --version` printed 1.0.1 and `=2`
+  printed 1.0.2 on npm 11.14.1. npm 10.9.8 was not tested, which is why a release-age delay,
+  if the owner asks for one, is computed by the adapter and not left to an npm flag.
+- A draft `web-guidance` skill file is 2,516 ASCII bytes.
+Not measured: a DevTools session against a running application, and anything on Linux or macOS.
+
+## Agreement
+Codex gpt-6-astra, read-only, three rounds on 2026-11-29:
+1. Round 1 (effort high), on a draft with prose commands and two cards: ACCEPT WITH CHANGES.
+   Its six changes: a wrapper command in v1 that resolves one version and runs it; the file
+   suffix rule as a hint only, with the read-by-path sentence in shared BUILD guidance; named
+   failure classes and the temporary-file case of a large retrieval; no default release-age
+   delay; the `.mwgrc` and CLAUDE.md precedence; wider test and doc coverage.
+2. Round 2 (effort high), on plan v2 with Chrome DevTools added: CHANGES. Its six changes: the
+   same settings on a recovered daemon; process ownership per run; no variable path through a
+   shell at install; a session pin apart from the freshness record; skill loading wired into
+   the `runGoal` request; candidate detection for directories and plain script files.
+3. Round 3 (effort medium), on the consolidated terms: AGREED.
+The coordinator accepted all twelve changes. Codex had no registry access: release dates,
+provenance and the npm measurements above are the coordinator's and were not verified by it.
+
+## Owner decisions (2026-11-29, in the session)
+The coordinator put the six questions below with the recommendation of both parties and asked
+for "accept 1-6" or the numbers to change. The owner answered: "sure keep going with
+agreement". The coordinator's reading: each recommendation is accepted.
+1. Version: the newest release each time, with no release-age delay.
+2. Plan stage: for a web goal the coordinator looks up guidance before it dispatches the
+   planner.
+3. Data sent to Google: guidance telemetry, DevTools usage statistics and CrUX are off by
+   default.
+4. Navigation: an advisory rule in the skill for v1, with no check in code. A check in code
+   would not bound redirects, clicks or evaluated scripts.
+5. Offline: a lookup may fall back once to a cached version, reported as cached with
+   freshness unverified.
+6. Size: one T1 goal. The owner approves the card count after sizing at the plan stage, so
+   no card is registered before that approval.
+
+## Open questions
+(none; settled by the owner decisions above)
