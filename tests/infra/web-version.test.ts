@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { scriptedRunner, type ExecReceipt, type Runner } from '../../src/probes/exec.ts';
-import { selectVersion, WebError, type WebDeps, type WebPackage, type WebSelection } from '../../src/delivery/web.ts';
+import { completeInstalls, selectVersion, WebError, type WebDeps, type WebPackage, type WebSelection } from '../../src/delivery/web.ts';
 import { shortKey } from '../../src/state/paths.ts';
 import { tmpDir } from './helpers.ts';
 
@@ -34,6 +35,8 @@ interface Setup {
   reject?: NodeJS.ErrnoException;
   /** Milliseconds the clock moves at each read. */
   tick?: number;
+  /** Pids the probe reports alive, with their start times; this process is always alive, started at T0. */
+  alive?: Record<number, number>;
 }
 
 function fixture(setup: Setup = {}) {
@@ -42,13 +45,14 @@ function fixture(setup: Setup = {}) {
   const stateRoot = path.join(root, 'state');
   const calls: Call[] = [];
   /** Runs while the check runs, as another writer would. */
-  const hooks: { onView?: () => void } = {};
+  const hooks: { onView?: () => void; view?: (pkg: string) => Promise<Partial<ExecReceipt>> } = {};
   const scripted = scriptedRunner({ 'npm config get registry': setup.config ?? {}, 'npm view': setup.view ?? { stdout: '1.2.3\n' } });
   const runner: Runner = async (command, args, options = {}) => {
     calls.push({ command, args, cwd: options.cwd, env: options.env, timeoutMs: options.timeoutMs });
     if (setup.reject) throw setup.reject;
     if (args[0] === 'view') hooks.onView?.();
     const receipt = scripted(command, args, options);
+    if (args[0] === 'view' && hooks.view) Object.assign(receipt, await hooks.view(args[1]!));
     if (args[0] === 'config' && setup.config?.stdout === undefined) receipt.stdout = `${options.cwd === cacheRoot ? (setup.registry ?? NPMJS_URL) : PROJECT_REGISTRY}\n`;
     return receipt;
   };
@@ -61,17 +65,22 @@ function fixture(setup: Setup = {}) {
       clock += setup.tick ?? 0;
       return clock;
     },
-    probe: async () => ({ alive: false }),
+    probe: async (pid) => {
+      const alive: Record<number, number> = { [process.pid]: T0, ...setup.alive };
+      return pid in alive ? { alive: true, startMs: alive[pid] } : { alive: false };
+    },
     cacheRoot,
     stateRoot,
     env: session === null ? { PATH: 'x' } : { PATH: 'x', AIDLC_SESSION: session },
-    limits: { lockPollMs: 1, recordWaitMs: 5000 },
+    limits: { lockPollMs: 1, recordWaitMs: 5000, selectWaitMs: 5000 },
   });
   const set = (ms: number) => void (clock = ms);
+  const advance = (ms: number) => void (clock += ms);
+  const time = () => clock;
   const views = () => calls.filter((c) => c.args[0] === 'view');
   const freshnessFile = path.join(stateRoot, 'web', 'freshness.json');
   const pinFile = (session = 's1') => path.join(stateRoot, 'web', 'pins', `${shortKey(session)}.json`);
-  return { root, cacheRoot, stateRoot, calls, views, deps, set, freshnessFile, pinFile, hooks };
+  return { root, cacheRoot, stateRoot, calls, views, deps, set, advance, time, freshnessFile, pinFile, hooks, lockFile: (pkg: WebPackage = PKG) => path.join(stateRoot, 'web', 'locks', `${pkg}.json`) };
 }
 
 /** A complete install as T1-WEB-CACHE publishes it. */
@@ -122,9 +131,10 @@ test('acceptance 13: the check runs at the cache root with npm_config_registry i
   const f = fixture();
   const deps = f.deps();
   const before = JSON.stringify(deps.env);
+  const processBefore = JSON.stringify(process.env);
   await selectVersion(deps, PKG);
   const view = f.views()[0]!;
-  assert.deepEqual([view.cwd, view.env?.npm_config_registry, JSON.stringify(deps.env), process.env.npm_config_registry === NPMJS_URL], [f.cacheRoot, NPMJS_URL, before, false]);
+  assert.deepEqual([view.cwd, view.env?.npm_config_registry, JSON.stringify(deps.env), JSON.stringify(process.env)], [f.cacheRoot, NPMJS_URL, before, processBefore]);
   assert.equal([JSON.stringify(f.calls), ...tree(f.root)].some((s) => s.includes('project-registry')), false);
 });
 
@@ -164,6 +174,9 @@ const ACCEPTED: Record<string, [string, string]> = {
   'with a carriage return and line feed': ['1.2.3\r\n', '1.2.3'],
   'of zeros': ['0.0.0', '0.0.0'],
   'with nine digits in a group': ['1.2.123456789', '1.2.123456789'],
+  'with ten digits in a group (F2)': ['1.2.2026113010\n', '1.2.2026113010'],
+  'with twenty digits in a group': ['1.2.12345678901234567890\n', '1.2.12345678901234567890'],
+  'of 255 characters, the longest a file name holds': [`1.2.${'9'.repeat(251)}\n`, `1.2.${'9'.repeat(251)}`],
 };
 for (const [form, [stdout, version]] of Object.entries(ACCEPTED)) {
   test(`R1 value: a dist-tag ${form} is accepted as ${version}`, async () => {
@@ -185,7 +198,8 @@ const REFUSED: Record<string, string> = {
   'two line ends': '1.2.3\n\n',
   'an empty output': '',
   'a line end alone': '\n',
-  'ten digits in a group': '1.2.1234567890\n',
+  '256 characters, one more than a file name holds': `1.2.${'9'.repeat(252)}\n`,
+  'a leading zero in the last group': '1.2.03\n',
   'digits that are not ASCII': '١.٢.٣\n',
   'full-width digits': '１.２.３\n',
   'output of 200000 characters': `1.2.${'3'.repeat(199_996)}\n`,
@@ -640,4 +654,136 @@ test('concurrency: a record-update lock freed after a few polls lets the selecti
   };
   assert.equal((await selectVersion(deps, PKG)).version, '1.2.3');
   assert.deepEqual([reads > 4, existsSync(f.freshnessFile), existsSync(f.pinFile())], [true, true, true]);
+});
+
+// Repair of the R3 block, decision 1 (findings F1 to F8).
+
+/** Waits real time in steps of 1 ms until `done`, at most 2000 steps, so a mutant fails instead of hanging. */
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 2000 && !done(); i++) await delay(1);
+  assert.ok(done(), 'the condition did not hold within 2000 steps');
+}
+
+test('F1 F5: two sessions started together, the first answer delayed and the answers different, run exactly one npm view and both get the recorded version [R1] [R2]', async () => {
+  const f = fixture();
+  let n = 0;
+  f.hooks.view = async () => {
+    const mine = ++n;
+    if (mine === 1) await delay(30);
+    return { stdout: mine === 1 ? '1.2.3\n' : '1.2.4\n' };
+  };
+  const [a, b] = await Promise.all([selectVersion(f.deps('s1'), PKG), selectVersion(f.deps('s2'), PKG)]);
+  assert.deepEqual([f.views().length, a.version, b.version, read(f.freshnessFile)], [1, '1.2.3', '1.2.3', { [PKG]: { version: '1.2.3', checkedAt: T0_ISO } }]);
+});
+
+test('F1 F5: three sessions started together run exactly one npm view and all get its version [R1] [R2]', async () => {
+  const f = fixture();
+  let n = 0;
+  f.hooks.view = async () => {
+    const mine = ++n;
+    if (mine === 1) await delay(30);
+    return { stdout: `1.2.${2 + mine}\n` };
+  };
+  const all = await Promise.all(['s1', 's2', 's3'].map((s) => selectVersion(f.deps(s), PKG)));
+  assert.deepEqual([f.views().length, ...all.map((s) => s.version)], [1, '1.2.3', '1.2.3', '1.2.3']);
+});
+
+test('F1 F5: a selection of the other package is not blocked by the lock of a selection in progress (one lock per package)', async () => {
+  const f = fixture();
+  let open = (): void => undefined;
+  const held = new Promise<void>((resolve) => (open = resolve));
+  f.hooks.view = async (pkg) => {
+    if (pkg === PKG) await held;
+    return { stdout: '1.2.3\n' };
+  };
+  const first = selectVersion(f.deps('s1'), PKG);
+  await until(() => f.views().length === 1);
+  const other = await selectVersion(f.deps('s2'), OTHER);
+  open();
+  assert.deepEqual([other.version, (await first).version], ['1.2.3', '1.2.3']);
+});
+
+test('F1 F5: a selection lock held by a live process for the whole wait ends with timeout at the injected bound, with no npm view and no record', async () => {
+  const f = fixture({ tick: 1000, alive: { 424300: T0 } });
+  const text = writeRecord(f.lockFile(), { pid: 424300, pidStart: T0, nonce: 'held' });
+  const err = await failure(selectVersion(f.deps(), PKG));
+  assert.deepEqual([err.failureClass, f.views().length, existsSync(f.freshnessFile), existsSync(f.pinFile()), readFileSync(f.lockFile(), 'utf8')], ['timeout', 0, false, false, text]);
+});
+
+test('F1 F5: a selection lock whose holder process has ended is replaced, one check runs and the lock is released', async () => {
+  const f = fixture();
+  writeRecord(f.lockFile(), { pid: 424301, pidStart: T0, nonce: 'ended' });
+  assert.equal((await selectVersion(f.deps(), PKG)).version, '1.2.3');
+  assert.deepEqual([f.views().length, existsSync(f.lockFile())], [1, false]);
+});
+
+test('F1 F5: a session with a pin takes no selection lock: it is answered while a live process holds the lock', async () => {
+  const f = fixture({ alive: { 424303: T0 } });
+  writeRecord(f.lockFile(), { pid: 424303, pidStart: T0, nonce: 'held' });
+  writeRecord(f.pinFile(), { session: 's1', pins: { [PKG]: { version: '1.0.2', selectedAs: 'fresh', at: T0_ISO } } });
+  assert.equal((await selectVersion(f.deps(), PKG)).version, '1.0.2');
+});
+
+/**
+ * Holds the store lock of `file` as another writer would, and releases it during the wait that follows the check: the second
+ * clock read after the check (the test before the sleep) is still inside the bound, and the sleep then crosses it.
+ */
+function overshoot(f: ReturnType<typeof fixture>, file: string): WebDeps {
+  const lock = `${file}.lock`;
+  writeRecord(lock, 'pid=424302 at=2026-11-29T00:00:00.000Z nonce=writer');
+  let armed = false;
+  let n = 0;
+  f.hooks.onView = () => void (armed = true);
+  const deps = f.deps();
+  const now = deps.now;
+  deps.now = () => {
+    const t = now();
+    if (armed && existsSync(lock) && ++n === 2) {
+      f.advance(6000);
+      unlinkSync(lock);
+      return t + 4999;
+    }
+    return t;
+  };
+  return deps;
+}
+
+test('F3 F7: a store lock on the freshness record released after a sleep that crosses recordWaitMs ends with timeout and leaves the bytes of both records', async () => {
+  const f = fixture();
+  const fresh = writeRecord(f.freshnessFile, { [PKG]: { version: '1.0.0', checkedAt: T0_ISO } });
+  const pin = writeRecord(f.pinFile(), { session: 's1', pins: { [OTHER]: { version: '1.0.0', selectedAs: 'fresh', at: T0_ISO } } });
+  f.set(T0 + 61 * MIN);
+  const err = await failure(selectVersion(overshoot(f, f.freshnessFile), PKG));
+  assert.deepEqual([err.failureClass, readFileSync(f.freshnessFile, 'utf8'), readFileSync(f.pinFile(), 'utf8')], ['timeout', fresh, pin]);
+});
+
+test('F3 F7: a store lock on the pin record released after a sleep that crosses recordWaitMs ends with timeout and leaves the bytes of the pin record', async () => {
+  const f = fixture();
+  const pin = writeRecord(f.pinFile(), { session: 's1', pins: { [OTHER]: { version: '1.0.0', selectedAs: 'fresh', at: T0_ISO } } });
+  const err = await failure(selectVersion(overshoot(f, f.pinFile()), PKG));
+  assert.deepEqual([err.failureClass, readFileSync(f.pinFile(), 'utf8')], ['timeout', pin]);
+});
+
+test('F2 F6: the fallback among complete installs with ten-digit and twenty-digit groups selects the numerically newest [R7]', async () => {
+  const f = fixture({ view: { exitCode: 1 } });
+  for (const v of ['1.2.9999999999', '1.2.10000000000000000001', '1.2.10000000000000000000', '1.2.2026113010']) seedComplete(f.cacheRoot, v);
+  assert.equal((await selectVersion(f.deps(), PKG)).version, '1.2.10000000000000000001');
+});
+
+test('F2 F6: completeInstalls orders twenty-digit groups that one Number cannot tell apart', () => {
+  const f = fixture();
+  for (const v of ['1.2.10000000000000000000', '1.2.10000000000000000001', '1.2.3']) seedComplete(f.cacheRoot, v);
+  assert.deepEqual(completeInstalls(f.deps(), NPMJS_URL, PKG), ['1.2.10000000000000000001', '1.2.10000000000000000000', '1.2.3']);
+});
+
+test('F2 F6: completeInstalls lists no install named with a leading zero, four groups or no number', () => {
+  const f = fixture();
+  for (const v of ['1.0.0', '01.2.3', '1.2.3.4', 'latest']) seedComplete(f.cacheRoot, v);
+  assert.deepEqual(completeInstalls(f.deps(), NPMJS_URL, PKG), ['1.0.0']);
+});
+
+test('F2 F6: a freshness record of a ten-digit version is fresh and selected with no check', async () => {
+  const f = fixture();
+  writeRecord(f.freshnessFile, { [PKG]: { version: '1.2.2026113010', checkedAt: T0_ISO } });
+  assert.deepEqual([(await selectVersion(f.deps(), PKG)).version, f.calls.length], ['1.2.2026113010', 0]);
 });
