@@ -163,7 +163,7 @@ describe('GitHubShipPath', () => {
   test('auth failure is auth-failed, never a silent local merge', () => {
     const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
     dirs.push(f.root);
-    const ship = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner: runnerWith({ 'gh api user -q .login': { exitCode: 1, stderr: 'not logged in' } }), sleep: () => {} });
+    const ship = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner: runnerWith({ 'gh api user -q .login': { exitCode: 4, stderr: 'not logged in' } }), sleep: () => {} });
     assert.equal(ship.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' }).outcome, 'auth-failed');
   });
 
