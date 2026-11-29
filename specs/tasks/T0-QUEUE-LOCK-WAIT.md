@@ -1,7 +1,7 @@
 ---
 id: T0-QUEUE-LOCK-WAIT
 title: "ReviewQueue takes the lock wait LeaseStore takes, and the refusals of review-release.test.ts wait 30 ms"
-status: todo
+status: merged
 branch: T0-QUEUE-LOCK-WAIT
 worktree: D:\wt\AIDLC\T0-QUEUE-LOCK-WAIT
 allow_paths:
