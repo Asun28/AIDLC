@@ -263,5 +263,22 @@ that the other choice exists (copy the repository's `.npmrc` into the staging di
 a mirror or private registry now needs one user-level setting per machine. The rule is in the
 plan (Defaults) and the spec (Flagged concerns), and `T1-WEB-VERSION` carries it.
 
+## Acts recorded during the run under the delegation of 2026-11-24 (2026-11-30)
+- Continuation of `T1-WEB-VERSION`. Its formal review used four decisions (three blocks, then a
+  pass on candidate 8e716145). The ship then failed in CI on Linux only (PR 678): a test made the
+  pins path a file, and reading below a file gives `ENOENT` on Windows and `ENOTDIR` on Linux, so
+  the code stopped at different points. The repair (candidate ab7f4f6d, 13 lines of code) needed
+  a review beyond the allowance, and `aidlc card next` stopped the card for review. The
+  coordinator told the owner in the session and put the question to a new Codex session before
+  stating a view. Codex answered A, one further R3 decision, and called it small; the coordinator
+  recommends the same. Recorded with `aidlc card continue T1-WEB-VERSION --decisions 1` at
+  2026-11-29T22:52Z, `--by` naming the session under that delegation. Both parties: a block on
+  that decision returns the card to the owner, with no further continuation.
+- Withdrawals. Four times the coordinator withdrew a candidate that R3 had not yet decided, with
+  `aidlc card withdraw`, for a defect the author or the coordinator found first: once each on
+  `T1-WEB-CACHE`, `T1-WEB-DEVTOOLS-CHECKS`, `T1-WEB-VERSION` and `T1-WEB-DEVTOOLS-START`. A
+  withdrawal is the author's own act and needs no delegation; each counts as a failed attempt on
+  the effort ladder of its card and spends no review decision.
+
 ## Open questions
 (none; settled by the owner decisions above)
