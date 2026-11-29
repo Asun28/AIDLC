@@ -61,9 +61,42 @@ for (const [form, name] of [['--u.x=1', 'u'], ['--u=', 'u'], ['--no-u', 'u'], ['
   test(`the written form ${form} is refused for ${name} [R16]`, () => refused('click', [form], ` ${name}`));
 }
 for (const [form, value] of [
-  ['a unicode minus before u', '−u'], ['an en dash before w', '–w=x'], ['a full-width u after a dash', '-ｕ'], ['a value after a real option that holds u', 'http://x/?u=1'],
-  ['the value -.5', '-.5'], ['a value after an equals sign that holds u', '-a=u'],
+  ['a unicode minus before u', '−u'], ['an en dash before w', '–w=x'], ['a value after a real option that holds u', 'http://x/?u=1'],
+  ['the value -.5', '-.5'],
 ] as const) test(`${form} passes: the parser reads no launch alias in it [R16]`, () => passes('fill', ['--value', value]));
+// Attempt 4 changed these two from a pass to `refused`: a one-dash argument other than `-` or a number is refused by shape.
+for (const [form, value] of [['a full-width u after a dash', '-ｕ'], ['a value after an equals sign that holds u', '-a=u']] as const) {
+  test(`${form} is refused: a one-dash group is not one of the three accepted shapes [R16]`, () => refused('fill', ['--value', value], 'option'));
+}
+
+// Attempt 4, F2: the accepted shapes of a dash-led argument are `-`, a negative number of yargs-parser and `--<name>[=<value>]`.
+const SEPARATORS = [['LF', '\n'], ['CR', '\r'], ['CRLF', '\r\n'], ['U+2028', ' '], ['U+2029', ' '], ['a vertical tab', '\v'], ['a form feed', '\f'], ['NUL', '\0'], ['a tab', '\t']] as const;
+const OTHER_UUID = '9a1c0f3e-0b2d-4c5e-8f70-112233445566';
+for (const [sep, ch] of SEPARATORS.filter(([s]) => ['LF', 'CR', 'U+2028', 'U+2029'].includes(s))) {
+  for (const [what, form, name] of [
+    ['a session override', `--sessionId${ch}ignored`, 'sessionId'], ['a launch option', `--headless${ch}ignored`, 'headless'],
+    ['a configuration file', `--config${ch}ignored`, 'config'], ['a negation', `--no-headless${ch}ignored`, 'headless'],
+  ] as const) test(`F2: ${what} with ${sep} inside the option name is refused [R16]`, () => refused('click', [form, OTHER_UUID], name, [OTHER_UUID]));
+}
+for (const [sep, ch] of SEPARATORS) {
+  for (const [position, form] of [['before', `--${ch}headless`], ['inside', `--hea${ch}dless`], ['after', `--headless${ch}x`]] as const) {
+    test(`F2: ${sep} ${position} the option name is refused [R16]`, () => refused('click', [form], 'option'));
+    test(`F2: ${sep} ${position} the option name, with =value, is refused [R16]`, () => refused('click', [`${form}=v`], 'option'));
+  }
+}
+for (const form of ['--1a', '--a--b', '--a-', '--a_b', '--a.b', '--é', '--a b', '--=x', '---', '---headless', '-a', '-xy=1', '-5.', '-1e5', '-5\n', '-0x10', '--5', '-\n5']) {
+  test(`the dash-led argument ${JSON.stringify(form)} is outside the accepted shapes and refused [R16]`, () => refused('fill', [form], 'option'));
+}
+for (const form of ['--a', '--a1-b2', '--a=', '--a=x\ny', '--a=--headless', '--a==', '--Z9= ']) {
+  test(`the dash-led argument ${JSON.stringify(form)} has the shape --<name>[=<value>] and passes [R16]`, () => passes('fill', [form]));
+}
+for (const [what, value] of [['a line break then --headless', 'x\n--headless'], ['a unicode dash then headless', '‐headless'], ['a line break only', '\n'], ['text then a space and --sessionId', 'a --sessionId x']] as const) {
+  test(`a value that does not start with a dash passes whatever it holds: ${what} [R16]`, () => passes('fill', ['--value', value]));
+}
+for (const [what, value] of [['a space then --headless', ' --headless'], ['a line break then --headless', '\n--headless'], ['U+2028 then -u', ' -u']] as const) {
+  test(`a value with leading white space before a dash is refused as before: ${what} [R16]`, () => refused('fill', ['--value', value], 'option'));
+}
+test('a tool name with a line break after a lifecycle name is refused [R16]', () => refused('start\n', [], 'tool'));
 for (const value of ['-5', '-0.5', '-', '']) test(`acceptance 5: the value ${JSON.stringify(value)} passes [R16]`, () => passes('fill', ['--value', value]));
 for (const [tool, args] of [
   ['select_page', ['--pageId', '1']], ['navigate_page', ['--url', 'http://localhost:3000/']], ['take_screenshot', ['--filePath', 'shot.png']], ['list_console_messages', ['--types', 'error']], ['emulate', ['--viewport', '390x844x3']],
@@ -217,3 +250,14 @@ for (const [what, socket, expected] of [
   ['the POSIX /tmp form with a wrong id', `/tmp/chrome-devtools-mcp-${OTHER}-1000/server.sock`, forUser('alice', 1000)],
   ['the POSIX os tmpdir form with a wrong id', `/var/folders/xy/T/chrome-devtools-mcp-${OTHER}/server.sock`, forUser('alice', 501)],
 ] as const) test(`verifyLaunch reports the socket of ${what} as a mismatch [R18]`, () => void mismatch(withSocket(socket), 'session', expected));
+
+// Attempt 4: every value from the status output is compared whole, so no entry is read in two ways.
+for (const [what, entry] of [['a line break', '--headless\n'], ['a trailing space', '--headless '], ['another letter case', '--Headless'], ['U+2028', '--headless ']] as const) {
+  test(`an args= entry --headless with ${what} is not --headless: a mismatch [R18]`, () => void mismatch(withArgs([...without('--headless'), entry]), '--headless'));
+}
+test('a --filesystem-root= entry with a line break after the workspace is a mismatch [R18]', () => void mismatch(withArgs([...without(`--filesystem-root=${WS}`), `--filesystem-root=${WS}\n`]), 'workspace'));
+test('a socket= value with U+2028 inside the session directory is a mismatch [R18]', () => void mismatch(withSocket(SOCKET.replace('-Admin', ' -Admin')), 'session'));
+test('a socket= value broken by a line feed leaves the pid= line without its fields: unparsed [R18]', () => void mismatch(withSocket(SOCKET.replace('-Admin', '\n-Admin')), 'status output'));
+test('a notice line that holds pid= after other text is not a pid= line [R18]', () => assert.equal(parseStatus(`notice: pid=1 socket=/x/server.sock start-date=a version=b\n${GENUINE}`).running, true));
+test('a second pid= line makes the output unparsed [R18]', () => void mismatch(`${GENUINE}pid=1 socket=/x/server.sock start-date=a version=b\n`, 'status output'));
+test('the running line joined to the pid= line by U+2028 is unparsed [R18]', () => void mismatch(GENUINE.replace('running.\n', 'running. '), 'status output'));
