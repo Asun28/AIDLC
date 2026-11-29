@@ -726,11 +726,37 @@ test('records: a freshness record that cannot be read (a directory) ends with in
   assert.equal((await failure(selectVersion(f.deps(), PKG))).failureClass, 'internal');
 });
 
-test('records: a pins directory that cannot be created (a file) ends with internal after a check, and the freshness record is written', async () => {
+// A file where a record directory is expected, or a directory where a record file is expected, ends the call as `internal`
+// before any npm call and before any record is written, on every platform: no assertion depends on the error code.
+
+test('records: a pins path that is a file ends with internal before any npm call, and no record is written', async () => {
   const f = fixture();
-  writeRecord(path.join(f.stateRoot, 'web', 'pins'), '');
+  const pins = path.join(f.stateRoot, 'web', 'pins');
+  writeRecord(pins, 'x');
   const err = await failure(selectVersion(f.deps(), PKG));
-  assert.deepEqual([err.failureClass, existsSync(f.freshnessFile)], ['internal', true]);
+  assert.deepEqual([err.failureClass, f.calls.length, existsSync(f.freshnessFile), readFileSync(pins, 'utf8')], ['internal', 0, false, 'x']);
+});
+
+test('records: a web path that is a file (the parent of the freshness record and of the pins) ends with internal before any npm call, and nothing is written', async () => {
+  const f = fixture();
+  const web = path.join(f.stateRoot, 'web');
+  writeRecord(web, 'x');
+  const err = await failure(selectVersion(f.deps(), PKG));
+  assert.deepEqual([err.failureClass, f.calls.length, readFileSync(web, 'utf8')], ['internal', 0, 'x']);
+});
+
+test('records: a pin path that is a directory ends with internal before any npm call, and nothing is written', async () => {
+  const f = fixture();
+  mkdirSync(f.pinFile(), { recursive: true });
+  const err = await failure(selectVersion(f.deps(), PKG));
+  assert.deepEqual([err.failureClass, f.calls.length, existsSync(f.freshnessFile), readdirSync(f.pinFile())], ['internal', 0, false, []]);
+});
+
+test('records: a freshness path that is a directory ends with internal before any npm call, and nothing is written', async () => {
+  const f = fixture();
+  mkdirSync(f.freshnessFile, { recursive: true });
+  const err = await failure(selectVersion(f.deps(), PKG));
+  assert.deepEqual([err.failureClass, f.calls.length, existsSync(f.pinFile()), readdirSync(f.freshnessFile)], ['internal', 0, false, []]);
 });
 
 test('records: a clock that is not a time ends with internal and writes no record', async () => {
