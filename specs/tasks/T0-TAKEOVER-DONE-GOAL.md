@@ -2,6 +2,7 @@
 id: T0-TAKEOVER-DONE-GOAL
 title: "aidlc goal takeover and aidlc card takeover on a goal that is DONE take no lease, append no journal event, report the DONE state and exit 0 (issue 379)"
 status: todo
+superseded_by: T0-TAKEOVER-DONE-GOAL-2
 allow_paths:
   - src/core/card-goal.ts
   - src/cli/main.ts

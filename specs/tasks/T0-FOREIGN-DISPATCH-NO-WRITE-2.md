@@ -2,6 +2,7 @@
 id: T0-FOREIGN-DISPATCH-NO-WRITE-2
 title: (replaces T0-FOREIGN-DISPATCH-NO-WRITE and carries its candidate) aidlc card next from a session that is not the holder of a live card lease writes nothing to the run record or the journal and returns a stop that names the holder, where it saved an ownership STOP onto the holder's run (issue 378)
 status: todo
+superseded_by: T0-FOREIGN-DISPATCH-NO-WRITE-3
 branch: T0-FOREIGN-DISPATCH-NO-WRITE-2
 allow_paths:
   - src/loop/card-runner.ts
