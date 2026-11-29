@@ -142,7 +142,7 @@ function fixture(name: string, source: string, options: Record<string, unknown> 
   const project = path.join(dir, name);
   mkdirSync(project);
   writeFileSync(path.join(project, 'a.ts'), source);
-  const compilerOptions = Object.fromEntries(Object.entries({ target: 'ES2022', strict: true, outDir: 'out', types: [], ...options }).filter(([, v]) => v !== null));
+  const compilerOptions = Object.fromEntries(Object.entries({ target: 'ES2022', lib: ['ES2022'], strict: true, outDir: 'out', types: [], ...options }).filter(([, v]) => v !== null));
   writeFileSync(path.join(project, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: ['a.ts'] }));
   return project;
 }
@@ -258,7 +258,7 @@ function entriesFixture(name: string): string {
     mkdirSync(path.dirname(path.join(project, rel)), { recursive: true });
     writeFileSync(path.join(project, rel), `export const ${path.basename(rel, '.ts')} = 1;\n`);
   }
-  writeFileSync(path.join(project, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', strict: true, rootDir: '.', outDir: 'out', types: [] }, files: ['hooks/entry.ts', 'cli/main.ts', 'core/a.ts'] }));
+  writeFileSync(path.join(project, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', lib: ['ES2022'], strict: true, rootDir: '.', outDir: 'out', types: [] }, files: ['hooks/entry.ts', 'cli/main.ts', 'core/a.ts'] }));
   return project;
 }
 
