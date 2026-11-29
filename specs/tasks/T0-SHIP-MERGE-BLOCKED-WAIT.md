@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-MERGE-BLOCKED-WAIT
 title: "A merge GitHub refuses as BLOCKED is read again for three minutes and tried once more when the state reads CLEAN"
-status: todo
+status: merged
 branch: T0-SHIP-MERGE-BLOCKED-WAIT
 worktree: D:\wt\AIDLC\T0-SHIP-MERGE-BLOCKED-WAIT
 allow_paths:
