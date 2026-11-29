@@ -862,14 +862,15 @@ export function runHook(name: HookName, event: HookEvent, options: { cwd?: strin
   if (!(HOOK_NAMES as readonly string[]).includes(name)) return unknownHookName(name);
   const cwd = options.cwd ?? event.cwd ?? process.cwd();
   const env = options.env ?? process.env;
-  const config = options.config ?? loadHookConfig(cwd);
-  // A config that cannot be used is never replaced by the defaults; the Stop output does not name it, since Stop context
-  // starts another model turn at every turn end, while a prompt names it once per user turn.
-  const error = isHookConfigError(config) ? config : undefined;
   try {
+    // The load is inside the try, so a throw of it on PreToolUse blocks as a guard's throw does (card T0-HOOK-NAME-FAIL-CLOSED).
+    const config = options.config ?? loadHookConfig(cwd);
+    // A config that cannot be used is never replaced by the defaults; the Stop output does not name it, since Stop context
+    // starts another model turn at every turn end, while a prompt names it once per user turn.
+    const error = isHookConfigError(config) ? config : undefined;
     return decideGuard(name, event, cwd, env, config, error, options.classic);
   } catch (err) {
-    // A guard that throws on PreToolUse blocks the call (card T0-HOOK-FAIL-CLOSED): the hook entry would exit 0 and
+    // A guard or config load that throws on PreToolUse blocks the call (card T0-HOOK-FAIL-CLOSED): the hook entry would exit 0 and
     // `aidlc hook` 1, and Claude Code runs the tool on both. On any other event the throw reaches the entry as before.
     if (event.hook_event_name !== 'PreToolUse') throw err;
     const message = (err instanceof Error ? err.message : String(err)).split(/\r\n|\r|\n/).join(' | ');
