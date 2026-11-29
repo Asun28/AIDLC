@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { GitHubShipPath } from '../../src/delivery/github-ship.ts';
+import { classifyShipOutput } from '../../src/delivery/ship.ts';
 import { GhProbe } from '../../src/probes/gh.ts';
 import { scriptedRunner, type ExecOptions, type ExecReceipt } from '../../src/probes/exec.ts';
 import { tmpDir } from './helpers.ts';
@@ -93,5 +94,73 @@ describe('T0-SHIP-AUTH-EXIT-CODE acceptance 2: exit 4 stays the auth stop of mai
     assert.equal(login({ exitCode: 4, stderr: 'To get started with GitHub CLI, please run gh auth login' }), undefined);
     assert.equal(login({ exitCode: 1, stderr: 'gh: Server Error (HTTP 502)' }), undefined);
     assert.equal(login({ exitCode: null }), undefined);
+  });
+});
+
+/** A ship receipt with these output lines; exit code 1 unless the test sets another answer. */
+function receipt(lines: string[], answer: Partial<ExecReceipt> = {}): ExecReceipt {
+  return { command: 'github-ship', args: [], cwd: '.', exitCode: 1, signal: null, timedOut: false, stdout: lines.join('\n'), stderr: '', startedAt: '2026-11-29T08:00:00.000Z', finishedAt: '2026-11-29T08:00:01.000Z', durationMs: 1000, outputSha256: '', ...answer };
+}
+
+const LINE = '[SHIP-GH-UNAVAILABLE] gh api user exit 1: gh: Server Error (HTTP 502)';
+const QUOTED = '%5BSHIP-GH-UNAVAILABLE%5D gh api user exit 1: gh: Server Error (HTTP 502)';
+const TAIL = ['[SAGA-FAIL]', '[SAGA-RESUME] aidlc card next T1-A'];
+
+function assertGhUnavailable(r: ReturnType<typeof classifyShipOutput>): void {
+  assert.deepEqual({ outcome: r.outcome, detail: r.detail, failureText: r.failureText }, { outcome: 'pr-failed', detail: 'sentinel \\[SHIP-GH-UNAVAILABLE\\]', failureText: QUOTED });
+}
+
+describe('T0-SHIP-AUTH-EXIT-CODE R3 decision 1 F1: a receipt that holds the [SHIP-GH-UNAVAILABLE] line is pr-failed before every other rule', () => {
+  test('with exit code 0 and no [SAGA-FAIL] (the exit-0 merge contract)', () => {
+    assertGhUnavailable(classifyShipOutput(receipt([LINE], { exitCode: 0 })));
+  });
+
+  test('with exit code 0 and [SAGA-DONE] beside it', () => {
+    assertGhUnavailable(classifyShipOutput(receipt([LINE, '[SAGA-DONE]'], { exitCode: 0 })));
+  });
+
+  test('with timedOut true (the whole-receipt timeout)', () => {
+    assertGhUnavailable(classifyShipOutput(receipt([LINE, ...TAIL], { exitCode: 1, timedOut: true })));
+  });
+
+  test('with a [SHIP-PUSH-FAIL] line after it (a sentinel entry above it)', () => {
+    assertGhUnavailable(classifyShipOutput(receipt([LINE, '[SHIP-PUSH-FAIL] git push exit 1', ...TAIL])));
+  });
+
+  test('with a [SHIP-PR-NUMBER-FAIL] line after it (an entry of the same class with another detail)', () => {
+    assertGhUnavailable(classifyShipOutput(receipt([LINE, '[SHIP-PR-NUMBER-FAIL] no number', ...TAIL])));
+  });
+
+  test('with a [SHIP-MERGE-FAIL] line after it (the first entry of the sentinel map)', () => {
+    assertGhUnavailable(classifyShipOutput(receipt([LINE, '[SHIP-MERGE-FAIL] gh pr merge exit 1', ...TAIL])));
+  });
+
+  test('with a [SHIP-EFFECT-UNKNOWN] line after it', () => {
+    assertGhUnavailable(classifyShipOutput(receipt([LINE, '[SHIP-EFFECT-UNKNOWN] git push timed out after 300000 ms; it may have taken effect', ...TAIL])));
+  });
+
+  test('with a scaffold saga report that names a leg-bound leg', () => {
+    assertGhUnavailable(classifyShipOutput(receipt([LINE, 'DoD 未通过', '[SAGA-FAIL] DoD'])));
+  });
+});
+
+describe('T0-SHIP-AUTH-EXIT-CODE R3: the same receipts without the [SHIP-GH-UNAVAILABLE] line classify as on main', () => {
+  test('each earlier rule keeps its class', () => {
+    const outcome = (lines: string[], answer: Partial<ExecReceipt> = {}): string => classifyShipOutput(receipt(lines, answer)).outcome;
+    assert.deepEqual(
+      [
+        outcome([], { exitCode: 0 }),
+        outcome(['[SAGA-DONE]'], { exitCode: 0 }),
+        outcome(TAIL, { exitCode: 1, timedOut: true }),
+        outcome(['[SHIP-PUSH-FAIL] git push exit 1', ...TAIL]),
+        outcome(['[SHIP-PR-NUMBER-FAIL] no number', ...TAIL]),
+        outcome(['[SHIP-MERGE-FAIL] gh pr merge exit 1', ...TAIL]),
+        outcome(['[SHIP-EFFECT-UNKNOWN] git push timed out after 300000 ms; it may have taken effect', ...TAIL]),
+        outcome(['DoD 未通过', '[SAGA-FAIL] DoD']),
+        outcome(['[SHIP-AUTH] gh auth login required (无法确认 GitHub 账号)', ...TAIL]),
+        outcome(['run gh auth login', ...TAIL]),
+      ],
+      ['merge-unconfirmed', 'merged', 'unclassified', 'push-failed', 'pr-failed', 'merge-failed', 'effect-unknown', 'dod-failed', 'auth-failed', 'auth-failed'],
+    );
   });
 });
