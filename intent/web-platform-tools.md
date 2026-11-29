@@ -163,5 +163,30 @@ agreement". The coordinator's reading: each recommendation is accepted.
 6. Size: one T1 goal. The owner approves the card count after sizing at the plan stage, so
    no card is registered before that approval.
 
+## Owner approval of the card count (2026-11-29, in the session)
+The planner sized the work at 13 cards: 12 at a budget of 150 or less and `T1-WEB-DEVTOOLS-RUN` at
+about 185 with a size exception, because its four rules (R16 to R19 of the spec) keep a `run` from
+starting the daemon with default settings only when they ship together. The alternatives put to the
+owner were 14 cards with no exception and 7 cards with five exceptions. The owner chose "13 cards,
+1 exception".
+
+## Corrections after the agreement (2026-11-29)
+Read from the `start --help` output and the sources of `chrome-devtools-mcp` 1.14.0 as installed:
+- The release has no `--idleTimeout` flag. Terms 2 (launch settings) and the round 2 brief named
+  one; the spec (R15) drops it. A session a caller never stops stays until
+  `aidlc web devtools stop`. Open point for the owner and Codex: a bound the adapter enforces at
+  its next command.
+- The release has `--allowedUrlPattern` and `--blockedUrlPattern`, which block navigations and
+  subresource requests in the browser (`--allowedUrlPattern` needs Chrome 149 or newer). Owner
+  decision 4 was taken on the statement that a check in code would not bound redirects, clicks
+  or evaluated scripts; that statement holds for a check in aidlc and not for this flag. The
+  cards keep the advisory rule as decided. Open point for the owner and Codex: pass
+  `--allowedUrlPattern` for loopback and card-named addresses as a launch setting.
+- A tool call on a missing daemon starts it with default arguments (`chrome-devtools.js` 142-144),
+  as round 2 said; the session id flag is `--sessionId`, hidden in the help.
+- The owner asked in the session, while the cards were being written: "log cards first". The
+  cards were registered before the live DevTools capture; the two open points above are put
+  before `T1-WEB-DEVTOOLS-START` is dispatched and enter by an amendment of an unstarted card.
+
 ## Open questions
 (none; settled by the owner decisions above)
