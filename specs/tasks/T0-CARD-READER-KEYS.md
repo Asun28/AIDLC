@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-READER-KEYS
 title: "The typecheck ties the keys the card reader sets to the keys of the Card schema"
-status: todo
+status: merged
 branch: T0-CARD-READER-KEYS
 worktree: D:\wt\AIDLC\T0-CARD-READER-KEYS
 allow_paths:
