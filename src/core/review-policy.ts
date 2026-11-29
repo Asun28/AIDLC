@@ -175,6 +175,14 @@ export function recordReviewOutcome(
   return { ledger: next, decision };
 }
 
+/**
+ * The decision a ship-path reviewer's standing invocation gives again when the same artifact is replayed: the rule of a fresh
+ * recording applied to the stored ledger, with nothing recorded (card T0-SHIP-REPLAY-DECISION).
+ */
+export function decideStanding(ledger: ReviewLedger, classified: ClassifiedVerdict): LedgerDecision {
+  return decideFromLedger(ledger, classified);
+}
+
 const ORDINALS = ['first', 'second', 'third', 'fourth'];
 const ordinal = (n: number): string => ORDINALS[n - 1] ?? `${n}th`;
 
