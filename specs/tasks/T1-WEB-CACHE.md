@@ -262,3 +262,29 @@ Attempt 3 guards. Every loosened run ended within 3.3 s; none hung, since a live
 | rejection detail without its message | message appended | `F9: a runner rejection whose message holds a credential ...` |
 | registry call at the cache root | caller's directory | every installing test, and the three `F4: ...` tests |
 | cache root created before the registry call | removed | `F4: a cache root that does not exist yet ...` |
+
+### Contention on the record-update lock (open point after R3 decision 2)
+
+RED: commit 49129d9d holds the tests alone. On candidate 52ca3588, three failed: `LOCKED: a record-update lock held for the whole wait ends recordLock with timeout ...`, `LOCKED: ... ends ensureInstall with timeout and no install` (both ended `internal` or `install-failed` from the store's LOCKED) and `LOCKED: a record-update lock freed after two polls ...` (the LOCKED left as `internal`). After the RED commit, the sweep added the real-time bound of the two-poll test and the test `LOCKED guard: a store error with another code inside the record update ...`.
+
+Rule: while `recordLock` waits to become the holder, a `StoreError` with the code `LOCKED` from `updateJson`, and only that code, is a missed acquisition; the waiter polls again and ends with `timeout` at the injected bound. Every other store or file-system error keeps its class (`internal` through `recordLock`, `install-failed` through `ensureInstall`).
+
+Store wait: `recordLock` passes `timeoutMs` equal to the poll interval to `updateJson`, so one poll waits for the store lock about one poll interval (production 100 ms, tests 1 ms) and never the store's default 2000 ms. A writer holds the store lock only for one read and at most one write, which takes milliseconds, so 100 ms takes in normal contention within the same poll, and a longer hold costs one more poll under the injected clock.
+
+| Path | Class | Test |
+|---|---|---|
+| store lock held for the whole wait, through `recordLock` | `timeout` at the injected bound, body not run | `LOCKED: a record-update lock held for the whole wait ends recordLock ...` |
+| store lock held for the whole wait, through `ensureInstall` | `timeout`, no install | `LOCKED: ... ends ensureInstall with timeout and no install` |
+| store lock freed after two polls, before the bound | holder, body run once, under 1500 ms of real time | `LOCKED: a record-update lock freed after two polls ...` |
+| another store code inside the record update (MALFORMED_JSON) | `internal`, at once, even when a retry would succeed | `LOCKED guard: a store error with another code ...` |
+| a holder record that cannot be read (READ_FAILED) | `internal` | `LOCKED: a store error with another code during acquisition ...` |
+| EACCES on the store lock | `internal` through `recordLock`, `install-failed` through `ensureInstall` | `LOCKED: EACCES on the record-update lock ...`; `F10: EACCES on the lock record through ensureInstall ...` |
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| LOCKED is a missed acquisition | rethrown | the three `LOCKED:` contention tests and `F6: a record-update lock held past the bound ...` (run 3.3 s) |
+| only the code LOCKED | any `StoreError` | `LOCKED guard: a store error with another code ...` (run 3.7 s) |
+| only a `StoreError` | any error | `LOCKED: EACCES on the record-update lock ...`; `F10: EACCES on the lock record ...`; `LOCKED guard: ...` (run 2.9 s) |
+| store wait of one poll interval | store default 2000 ms | `LOCKED: a record-update lock freed after two polls ...` by its real-time bound (run 27.5 s; no test hung) |
+
+Release path: the release calls `updateJson` with the store's default wait of 2000 ms and swallows any failure, `LOCKED` included, so the result of the body stands. After a `LOCKED` the holder record stays, naming this live process, and no other caller replaces it while the process runs; waiters end with `timeout`. No retry is added: a waiter holds the store lock for one read and at most one write, and with this change at most one poll interval, so a 2000 ms wait already covers every live writer. A `LOCKED` after 2000 ms means a store lock left by a writer that crashed; the store never removes such a lock, so a retry would fail the same way, and every writer of that record stops until the operator removes it, as the store's `LOCKED` message says.

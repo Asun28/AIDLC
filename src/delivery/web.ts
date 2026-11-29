@@ -9,7 +9,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { ExecReceipt, Runner } from '../probes/exec.ts';
-import { readDirNames, readJson, updateJson } from '../state/store.ts';
+import { readDirNames, readJson, StoreError, updateJson } from '../state/store.ts';
 
 /** The classes of spec R9, in its order; `internal` is a failure no other class names. */
 export const WEB_FAILURE_CLASSES = ['registry-unreachable', 'npm-missing', 'install-failed', 'guide-not-found', 'feature-gate', 'tool-failed', 'chrome-missing', 'daemon-unreachable', 'timeout', 'refused', 'internal'] as const;
@@ -130,7 +130,16 @@ export async function recordLock<T>(deps: WebDeps, file: string, waitMs: number,
           if (deps.now() >= deadline) throw timeout(seen);
           return mine;
         };
-        const taken = fsOp(() => updateJson(file, Holder, take));
+        // The store waits for its own lock at most one poll interval; a LOCKED (another writer holds the record-update
+        // lock) is a missed acquisition, polled again under the injected clock. Any other store error keeps its class.
+        const taken = fsOp(() => {
+          try {
+            return updateJson(file, Holder, take, { timeoutMs: limit(deps, 'lockPollMs') });
+          } catch (err) {
+            if (err instanceof StoreError && err.code === 'LOCKED') return undefined;
+            throw err;
+          }
+        });
         if (taken?.nonce === mine.nonce) break;
       }
       if (deps.now() >= deadline) throw timeout(seen);

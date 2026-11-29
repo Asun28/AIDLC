@@ -745,9 +745,13 @@ test('LOCKED: a record-update lock freed after two polls, before the bound, make
   const file = path.join(root, 'lock.json');
   lock = holdStoreLock(file);
   let runs = 0;
+  const started = performance.now();
   assert.equal(await recordLock(deps, file, 5000, async () => ++runs), 1);
+  const waitedMs = performance.now() - started;
   assert.equal(runs, 1);
   assert.ok(reads > 3, 'the waiter polled while the store lock was held');
+  // Real time: each poll waits for the store lock about one poll interval, never the store's default 2000 ms.
+  assert.ok(waitedMs < 1500, `two polls took ${waitedMs} ms of real time`);
 });
 
 test('LOCKED: a store error with another code during acquisition keeps class internal through recordLock [R5]', async () => {
@@ -762,4 +766,30 @@ test('LOCKED: EACCES on the record-update lock during acquisition keeps class in
   const file = path.join(root, 'lock.json');
   const err = await withFs('openSync', failOn(`${file}.lock`), () => failure(recordLock(deps, file, 5000, async () => 1)));
   assert.equal(err.failureClass, 'internal');
+});
+
+test('LOCKED guard: a store error with another code inside the record update keeps class internal, even when it would clear on a retry [R5]', async () => {
+  let file = '';
+  let broken = false;
+  const valid = JSON.stringify({ pid: 424259, pidStart: OWN_START, nonce: 'ended' });
+  const { root, deps } = fixture({
+    onTick: (ms) => {
+      clockLimit(ms);
+      if (broken) writeFileSync(file, valid);
+    },
+  });
+  file = path.join(root, 'lock.json');
+  writeFileSync(file, valid);
+  const probe = deps.probe;
+  deps.probe = async (pid) => {
+    if (pid === 424259 && !broken) {
+      broken = true;
+      writeFileSync(file, '{not json');
+    }
+    return probe(pid);
+  };
+  let ran = false;
+  const err = await failure(recordLock(deps, file, 5000, async () => void (ran = true)));
+  assert.equal(err.failureClass, 'internal');
+  assert.equal(ran, false);
 });
