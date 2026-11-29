@@ -111,6 +111,10 @@ test('R3 decision 1 F1b: a title that repeats (replaces T1-A) gives T1-B one fin
   assertOneOnReplacer(unlinked([{ id: 'T1-A' }, { id: 'T1-B', title: '(replaces T1-A) (replaces T1-A) x' }]));
 });
 
+test('R3 decision 1 F1c: a (replaces that no card id follows does not hide the (replaces T1-A) after it [R1]', () => {
+  assertOneOnReplacer(unlinked([{ id: 'T1-A' }, { id: 'T1-B', title: '(replaces the old flow) (replaces T1-A) x' }]));
+});
+
 test('acceptance 3: the card registry of this checkout has no [CARD-REPLACES-UNLINKED] finding [R1] [R2]', () => {
   const registry = loadCardRegistry(path.join(ROOT, 'specs', 'tasks'), path.join(ROOT, 'specs', 'archive', 'tasks'));
   assert.deepEqual(registry.errors.map((e) => e.file), []);

@@ -45,13 +45,13 @@ npm run typecheck && npm run check:tree && node --test tests/surface/card-replac
 ## PR summary
 
 ### What
-`aidlc cards validate` now reports `[CARD-REPLACES-UNLINKED]`, blocking, on a card whose title says `(replaces <id>` while card `<id>` has no `superseded_by` naming it.
+`aidlc cards validate` now reports `[CARD-REPLACES-UNLINKED]`, blocking, for a missing replacement link. A card whose title says `(replaces <id>` gets it while card `<id>` has no `superseded_by` naming it.
 
 ### Why / Intent
 A replaced card needs `superseded_by` so that the board, worktree reclaim and review stats treat it as replaced. Three replaced cards had no link until 4bd673a6 and still read as todo work. Nothing checked the link when the replacing card was added.
 
 ### How / Behaviour
-`validateRegistry` reads `(replaces <id>` from the title of each card outside the archive, of any status. The id is the longest text there that matches `CARD_ID_REGEX`. When the registry holds that card and its `superseded_by` is absent or names another card, the replacing card gets one blocking finding. The message names both cards, the value found and the line to add. Each step of a chain is checked against its own predecessor.
+`validateRegistry` reads `(replaces <id>` from the title of each card outside the archive, of any status. The id is the longest text there that matches `CARD_ID_REGEX`. Only the first such reference of a title is read. The registry can hold that card with no `superseded_by`, or with one that names another card. Then the replacing card gets one blocking finding. The message names both cards, the value found and the line to add. Each step of a chain is checked against its own predecessor.
 
 ### System impact
 One check in `src/artifacts/card.ts`. On main the 45 titles that hold `(replaces <id>` all name a linked card, so `cards validate` still exits 0. CI runs `cards validate`, so the next unlinked replacement fails there.
@@ -60,10 +60,10 @@ One check in `src/artifacts/card.ts`. On main the 45 titles that hold `(replaces
 No security impact. The check reads card files only.
 
 ### Tests and review
-`tests/surface/card-replaces-link.test.ts` holds four tests that were RED at 47a1deb2: absent link, wrong link, archived replaced card and merged replacing card. One control test covers the cases with no finding, and one test checks the registry of this checkout. A guard sweep loosened six guards, and each made a test fail.
+`tests/surface/card-replaces-link.test.ts` holds four tests that were RED at 47a1deb2: absent link, wrong link, archived replaced card and merged replacing card. One control test covers the cases with no finding, and one test checks the registry of this checkout. R3 decision 1 found that a second reference was read and that a repeated one gave two findings. The repair reads only the first reference, with tests F1a to F1c. A guard sweep loosened eight guards, and each made a test fail.
 
 ### Risk
-Low. A title that says `(replaces <id>` of a card it does not replace now blocks until the link or the title is fixed.
+Low. A title can say `(replaces <id>` for a card that it does not replace. The replacing card then blocks until someone fixes the link or the title.
 
 ### Ownership
 Card T0-REPLACES-LINK, goal g-20261129072443-0073f4.
@@ -93,3 +93,16 @@ Guard sweep (each guard loosened in `src/artifacts/card.ts`, the test file run, 
 | G4 `(` of `(replaces ` | dropped | acceptance 2, row T1-E `the card that replaces T1-A x` |
 | G5 longest id | shortest (lazy quantifiers) | acceptance 2, row chain T1-A, T1-A-2, T1-B |
 | G6 case of `(replaces ` | flag `i` | acceptance 2, row T1-F `(Replaces T1-A) x`, added after the first sweep found no failing test |
+| G7 first reference read (repair of R3 decision 1 F1) | the last reference read (`.*` before `\(replaces `) | R3 decision 1 F1a |
+| G8 one reference read (repair of R3 decision 1 F1) | every reference read, as at cfeb5f59 | R3 decision 1 F1a and F1b |
+
+Repair of R3 decision 1 F1 (RED at 46de168e on cfeb5f59, F1a and F1b; fixed by reading the title with one non-global `exec`). Input forms of the repair hunk, each with its test:
+
+| Title of T1-B | Expected | Test |
+| --- | --- | --- |
+| no `(replaces ` followed by a card id: `the candidate it replaces`, `(replaces t1-a) x`, `the card that replaces T1-A x`, `(Replaces T1-A) x` | no finding | acceptance 2 |
+| one reference, linked or unlinked | none, or one finding | acceptance 2; acceptance 1a to 1d |
+| `(replaces T1-A) (replaces T1-C) x`, T1-A linked, T1-C unlinked | no finding: the second reference is not read | F1a |
+| `(replaces T1-MISSING) (replaces T1-C) x`, T1-C unlinked | no finding: the first reference names no registered card | F1a |
+| `(replaces T1-A) (replaces T1-A) x`, T1-A unlinked | exactly one finding | F1b |
+| `(replaces the old flow) (replaces T1-A) x`, T1-A unlinked | one finding: no card id follows the first `(replaces ` | F1c |
