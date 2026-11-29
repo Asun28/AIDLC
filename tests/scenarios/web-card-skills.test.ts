@@ -209,6 +209,7 @@ for (const segment of ['public', 'static', 'www', 'web', 'frontend', 'client']) 
 test('acceptance 9: a file named web.ts under src/delivery/ and tests/surface/web-guidance.test.ts give no names', () => {
   assert.deepEqual(webSkillsFor()(plainGoal, cardWith('src/delivery/web.ts')), []);
   assert.deepEqual(webSkillsFor()(plainGoal, cardWith('tests/surface/web-guidance.test.ts')), []);
+  assert.deepEqual(webSkillsFor()(plainGoal, cardWith('bin/www')), [], 'a file name equal to a segment name is not a directory segment');
 });
 
 test('acceptance 10: the prompt of the first provider call of runGoal holds the skills sentence after the directive JSON', async () => {

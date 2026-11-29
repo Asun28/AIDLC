@@ -66,3 +66,62 @@ Every card directive that carries `skills` gains `web-guidance` and `web-devtool
 npm run typecheck && npm run check:tree && node --test tests/scenarios/web-card-skills.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/run-driver.test.ts tests/surface/templates.test.ts tests/scenarios/build-red-narration.test.ts tests/surface/coordinator-effort.test.ts tests/scenarios/dod-receipt-required.test.ts tests/scenarios/card-close-cleanup.test.ts tests/surface/command-lines.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+Card directives now name the `web-guidance` and `web-devtools` skills for browser work. The run prompt and card-loop.md BUILD say to read each named skill file.
+
+### Why / Intent
+Requirements R28 and R29 of the web platform tools plan. A worker on browser paths gets the web skills without a manual step.
+
+### How / Behaviour
+A new export `webSkillsFor` returns both names for a goal routed with `web-guidance`, or for a browser path. `buildSkills` appends them after `tdd` and `diagnose`, so every BUILD, repair, resume and merge-conflict directive carries them.
+
+### System impact
+Only the `skills` list of card directives and two text lines change. PREPARE keeps an empty skills list.
+
+### Security
+No new input, command, network call or secret. The function reads only the card paths and the goal routing.
+
+### Tests and review
+The new file `tests/scenarios/web-card-skills.test.ts` holds 28 tests over the twelve acceptance items. The existing `t0-flow` skills assertions pass with no change.
+
+### Risk
+Low. A card path that only looks like a browser path gets two extra skill names, which costs a skill read.
+
+### Ownership
+The loop code in `src/loop/card-runner.ts` and `src/loop/run-driver.ts`, and both copies of card-loop.md.
+
+### Docs
+card-loop.md BUILD now says to read each named skill file. It drops two rules that `tdd/SKILL.md` and CLAUDE.aidlc.md already state. OPERATIONS and ARCHITECTURE follow in T1-WEB-DOCS.
+
+## Attempt evidence
+
+RED commit 83fce30d: `tests/scenarios/web-card-skills.test.ts` alone, 27 of 28 tests failed on main (acceptance 8 is the unchanged baseline and passed). card-loop.md: 6,492 bytes on this base, the same as at 126f485c, so the Design cut applies as written; 6,483 bytes after.
+
+| Item | Proof | Result |
+| --- | --- | --- |
+| 1 | web-card-skills.test.ts "acceptance 1" | pass (RED before) |
+| 2 | web-card-skills.test.ts "acceptance 2" (narration "Pre-review block still pending") | pass (RED before) |
+| 3 | web-card-skills.test.ts "acceptance 3" | pass (RED before) |
+| 4 | web-card-skills.test.ts "acceptance 4" | pass (RED before) |
+| 5 | web-card-skills.test.ts "acceptance 5" (red-missing repair) | pass (RED before) |
+| 6 | web-card-skills.test.ts "acceptance 6" (second next on a pending conflict) | pass (RED before) |
+| 7 | web-card-skills.test.ts "acceptance 7" | pass (RED before) |
+| 8 | web-card-skills.test.ts "acceptance 8" | pass |
+| 9 | web-card-skills.test.ts, 17 generated "acceptance 9" tests and the no-names test | pass (RED before) |
+| 10 | web-card-skills.test.ts "acceptance 10" | pass (RED before) |
+| 11 | web-card-skills.test.ts "acceptance 11"; templates.test.ts | pass (RED before) |
+| 12 | tests/scenarios/t0-flow.test.ts, unchanged, in the DoD | pass |
+
+Guard sweep (each guard loosened in turn, `node --test tests/scenarios/web-card-skills.test.ts`, then restored):
+
+| Guard | Loosened form | Test that failed |
+| --- | --- | --- |
+| routing holds `web-guidance` | never true | acceptance 7 |
+| routing holds `web-guidance` | always true | acceptance 8; acceptance 9 no-names |
+| extension in the browser set | check removed | acceptance 9, the 11 extension tests |
+| directory segment in the browser set | check removed | acceptances 1 to 6; the 6 segment tests |
+| file name excluded from segments (`pop`) | last segment kept | acceptance 9 no-names (`bin/www`) |
+| no duplicate (`filter` in `buildSkills`) | filter removed | equivalent: the base list is `tdd` or `tdd, diagnose`, never a web name, so no input reaches the filter |
