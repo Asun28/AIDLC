@@ -1,0 +1,7 @@
+{
+  "command": ["deepseek.cmd", "--model", "deepseek-v4-pro", "--think", "--effort", "high"],
+  "reviewer": "deepseek-v4-pro",
+  "answerMarker": "=== answer ===",
+  "timeoutMs": 1200000,
+  "maxDiffBytes": 800000
+}
