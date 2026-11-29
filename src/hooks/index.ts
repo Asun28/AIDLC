@@ -36,7 +36,7 @@ import { droppedCards } from '../core/amendments.ts';
 import { requireAuthority } from '../core/authorization.ts';
 import { AuthorizationRecord, nowIso, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
 import { amendedDigest } from '../core/contract.ts';
-import { canonical, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
+import { canonical, fixTaskMarkerPath, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { StoreError, atomicWriteText } from '../state/store.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
 import { CONFIG_FILE, ProjectConfig, loadProjectConfig } from '../config.ts';
@@ -512,7 +512,7 @@ export function fixTaskMarker(cwd: string, env: NodeJS.ProcessEnv): string | und
   if (env['AIDLC_FIX_TASK']) return env['AIDLC_FIX_TASK'];
   try {
     const paths = resolveStatePaths(cwd, env);
-    const f = path.join(paths.root, 'fix-task');
+    const f = fixTaskMarkerPath(paths.root);
     if (existsSync(f)) return readFileSync(f, 'utf8').trim() || 'fix-task';
   } catch {
     /* no state */

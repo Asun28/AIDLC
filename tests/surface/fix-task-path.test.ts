@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { fixTaskMarkerPath } from '../../src/state/paths.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 
@@ -42,5 +43,9 @@ describe('fix-task marker path', () => {
   test('the finder reports a path.join of the fix-task segment in a built source (positive control)', () => {
     assert.equal(joinsFixTask("import path from 'node:path';\nconst f = path.join(x, 'fix-task');\n", 'control.ts'), true);
     assert.equal(joinsFixTask("const f = 'fix-task';\n", 'control.ts'), false);
+  });
+
+  test('fixTaskMarkerPath puts the marker file fix-task in the state root [R1]', () => {
+    assert.equal(fixTaskMarkerPath(path.join('repo', '.aidlc')), path.join('repo', '.aidlc', 'fix-task'));
   });
 });

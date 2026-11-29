@@ -213,6 +213,11 @@ export function resolveStatePaths(cwd: string = process.cwd(), env: NodeJS.Proce
   return statePathsFromRoot(root);
 }
 
+/** The fix-task marker file in a state root: `aidlc card fix-task` writes it and the protect-tests hook reads it. */
+export function fixTaskMarkerPath(root: string): string {
+  return path.join(root, 'fix-task');
+}
+
 export function statePathsFromRoot(root: string): StatePaths {
   return {
     root,
