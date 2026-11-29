@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-GIT-BOUNDS
 title: "The four git reads of the review diff collector and the mutant run ask for a 60 s timeout with process-tree cleanup"
-status: todo
+status: merged
 branch: T0-REVIEW-GIT-BOUNDS
 worktree: D:\wt\AIDLC\T0-REVIEW-GIT-BOUNDS
 allow_paths:
