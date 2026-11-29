@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LAUNCH_OPTIONS, parseStatus, refuseToolArgs, verifyLaunch, type DaemonStatus } from '../../src/delivery/web-devtools-checks.ts';
+import { LAUNCH_OPTIONS, parseStatus, refuseToolArgs, verifyLaunch, type DaemonStatus, type LaunchSettings } from '../../src/delivery/web-devtools-checks.ts';
 import { WebError } from '../../src/delivery/web.ts';
 
 /** The launch option names of 1.14.0 as the card's Design lists them, read independently of the module. */
@@ -74,7 +74,7 @@ const ARGS_LINE = String.raw`args=["--viaCli","--headless","--isolated","--allow
 const GENUINE = `${RUNNING}\n${PID_LINE}\n${ARGS_LINE}\n`;
 const WS = String.raw`D:\wt\demo`;
 const CAP = String.raw`D:\wt\demo\captures`;
-const EXPECTED = { sessionId: SESSION, workspaces: [WS, CAP], allowedUrlPatterns: ['*://localhost:*/*', '*://127.0.0.1:*/*'], userName: 'Admin', uid: 1000 };
+const EXPECTED: LaunchSettings = { sessionId: SESSION, workspaces: [WS, CAP], allowedUrlPatterns: ['*://localhost:*/*', '*://127.0.0.1:*/*'], userName: 'Admin', uid: 1000 };
 const ARGS = ['--viaCli', '--headless', '--isolated', '--allowed-url-pattern=*://localhost:*/*', '--allowed-url-pattern=*://127.0.0.1:*/*', '--no-performance-crux', '--no-usage-statistics', `--filesystem-root=${WS}`, `--filesystem-root=${CAP}`];
 const withArgs = (args: unknown) => `${RUNNING}\n${PID_LINE}\nargs=${JSON.stringify(args)}\n`;
 const withSocket = (socket: string) => `${RUNNING}\npid=2564 socket=${socket} start-date=2026-11-29T19:17:55.741Z version=1.14.0\n${ARGS_LINE}\n`;
@@ -163,6 +163,7 @@ for (const [what, expected] of [
   ['a session id that is a prefix of the reported one', { ...EXPECTED, sessionId: SESSION.slice(0, -1) }], ['a session id one dash group short of the reported one', { ...EXPECTED, sessionId: SESSION.slice(0, 23) }],
   ['a session id with a suffix after the UUID', { ...EXPECTED, sessionId: `${SESSION}-7` }], ['a session id in upper case', { ...EXPECTED, sessionId: SESSION.toUpperCase() }],
   ['a session id with a non-hex letter', { ...EXPECTED, sessionId: SESSION.replace('3', 'g') }], ['a session id with a leading space', { ...EXPECTED, sessionId: ` ${SESSION.slice(1)}` }],
+  ['a session id with a prefix before the UUID', { ...EXPECTED, sessionId: `7-${SESSION}` }],
   ['an empty user name', { ...EXPECTED, userName: '' }], ['a user name with a slash', { ...EXPECTED, userName: 'a/b' }], ['a user name with a backslash', { ...EXPECTED, userName: 'a\\b' }],
   ['a uid that is not an integer', { ...EXPECTED, uid: 1.5 }], ['a uid below -1', { ...EXPECTED, uid: -2 }],
 ] as const) {

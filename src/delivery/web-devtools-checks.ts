@@ -99,33 +99,50 @@ export function parseStatus(text: string): DaemonStatus {
   return { running: true, pid, socket, startDate, version, args };
 }
 
-export interface LaunchSettings { sessionId: string; workspaces: readonly string[]; allowedUrlPatterns: readonly string[] }
+/**
+ * What the daemon was launched with and who launched it. `userName` and `uid` are `os.userInfo().username` and
+ * `os.userInfo().uid` of the caller, which the tool uses to name its socket; a `uid` of -1 (Windows) or none means no uid.
+ */
+export interface LaunchSettings {
+  sessionId: string;
+  workspaces: readonly string[];
+  allowedUrlPatterns: readonly string[];
+  userName: string;
+  uid?: number;
+}
 export type LaunchCheck = { match: true } | { match: false; reason: string };
 
 const FLAGS = ['--viaCli', '--headless', '--isolated', '--no-performance-crux', '--no-usage-statistics'];
 const ROOT = '--filesystem-root=';
 const PATTERN = '--allowed-url-pattern=';
-const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
+/** The form of `crypto.randomUUID()`, the only session ids the adapter creates. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const sameList =(a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
 
 /**
- * Whether a daemon's status matches the session and its fixed launch settings: running; the directory of its `server.sock`
- * is `chrome-devtools-mcp-<session id>`, optionally followed by `-<user>` with no dash; each of the five flags exactly once;
- * the `--filesystem-root=` and `--allowed-url-pattern=` entries exactly the expected ones, compared as given with no path
- * normalisation (the tool reports the path it was given); and no other entry. Empty expected settings are refused.
+ * Whether a daemon's status matches the session and its fixed launch settings: running; its socket file is `server.sock`
+ * in a directory named exactly as the tool builds it (1.14.0 `daemon/utils.js`): `chrome-devtools-mcp-<session id>`
+ * followed by `-<user name>`, by `-<uid>`, or by nothing, the user name compared as given, letter case included; each of
+ * the five flags exactly once; the `--filesystem-root=` and `--allowed-url-pattern=` entries exactly the expected ones,
+ * compared as given with no path normalisation (the tool reports the path it was given); and no other entry. Expected
+ * settings that are empty, a session id that is not a lower-case `randomUUID` (so no session id of the adapter ends where
+ * another begins), a user name with a path separator or a uid that is not an integer from -1 up are refused.
  */
 export function verifyLaunch(status: DaemonStatus, expected: LaunchSettings): LaunchCheck {
-  const { sessionId, workspaces, allowedUrlPatterns } = expected;
-  if (sessionId === '' || workspaces.length === 0 || allowedUrlPatterns.length === 0 || [...workspaces, ...allowedUrlPatterns].includes('')) {
-    throw refused('the expected launch settings hold an empty session id, workspace list, pattern list or entry');
+  const { sessionId, workspaces, allowedUrlPatterns, userName, uid } = expected;
+  if (workspaces.length === 0 || allowedUrlPatterns.length === 0 || [...workspaces, ...allowedUrlPatterns].includes('')) {
+    throw refused('the expected launch settings hold an empty workspace list, pattern list or entry');
   }
+  if (!UUID.test(sessionId)) throw refused('the expected session id is not a lower-case UUID');
+  if (userName === '' || /[\\/]/.test(userName)) throw refused('the expected user name is empty or holds a path separator');
+  if (uid !== undefined && !(Number.isSafeInteger(uid) && uid >= -1)) throw refused('the expected uid is not an integer from -1 up');
   const no = (reason: string): LaunchCheck => ({ match: false, reason });
   if (status.running === false) return no('the daemon is not running');
   if (status.running !== true) return no(`the status output could not be read: ${status.problem}`);
   const parts = status.socket.split(/[\\/]/);
-  const dir = parts.at(-2) ?? '';
-  const prefix = `chrome-devtools-mcp-${sessionId}`;
-  const rest = dir.startsWith(prefix) ? dir.slice(prefix.length) : undefined;
-  if (parts.at(-1) !== 'server.sock' || (rest !== '' && !/^-[^-]+$/.test(rest ?? ''))) return no('the socket= value does not name the session');
+  const base = `chrome-devtools-mcp-${sessionId}`;
+  const names = [base, `${base}-${userName}`, ...(uid !== undefined && uid >= 0 ? [`${base}-${uid}`] : [])];
+  if (parts.at(-1) !== 'server.sock' || !names.includes(parts.at(-2) ?? '')) return no('the socket= value does not name the session and user');
   for (const flag of FLAGS) {
     const n = status.args.filter((a) => a === flag).length;
     if (n !== 1) return no(`the argument array holds ${flag} ${n} times, not once`);

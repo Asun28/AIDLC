@@ -70,7 +70,7 @@ Adds `src/delivery/web-devtools-checks.ts` with three pure functions: `refuseToo
 A DevTools tool call must never change the session or its launch settings. The daemon's own report must show those settings.
 
 ### How / Behaviour
-`refuseToolArgs` refuses a lifecycle tool, `--` and any launch option or alias in any written form. `parseStatus` reads the three `status` lines, and `verifyLaunch` compares them with the session id and the fixed settings.
+`refuseToolArgs` refuses a lifecycle tool, `--` and any launch option or alias in any written form. `parseStatus` reads the three `status` lines, and `verifyLaunch` compares them with the session id and the fixed settings. The socket must carry the exact name the tool builds from the session id, user name and uid.
 
 ### System impact
 No command uses the module yet. The start and run cards of DevTools call it.
@@ -79,10 +79,10 @@ No command uses the module yet. The start and run cards of DevTools call it.
 A refusal or mismatch names only a tool, an option or a field, never a value or status text. Output it cannot parse is a mismatch, never a match.
 
 ### Tests and review
-`tests/infra/web-devtools-checks.test.ts` has 211 generated tests: the ten acceptance items, the input forms of the brief and each guard. Formal review is R3 by Codex.
+`tests/infra/web-devtools-checks.test.ts` has 242 generated tests: the ten acceptance items, the input forms of the brief and each guard. Formal review is R3 by Codex.
 
 ### Risk
-The option list is that of 1.14.0 and goes stale when a release adds an option. The status read-back still catches such a launch.
+The option list is that of 1.14.0 and goes stale when a release adds an option. The status read-back still catches such a launch. Callers must pass the user name and uid of `os.userInfo()`.
 
 ### Ownership
 The T1-WEB cards of goal web-platform-tools own this module.
@@ -93,6 +93,8 @@ The T1-WEB cards of goal web-platform-tools own this module.
 ## Attempt evidence
 
 RED: commit 47b0b8ac, `acceptance 1: the lifecycle tool start is refused [R16]` failed with ERR_MODULE_NOT_FOUND (the module did not exist).
+
+Attempt 2 (candidate 67aefdc8 withdrawn: a Windows user name with a dash could never match). RED: commit b2c5ec05, 20 tests failed on behaviour, among them `verifyLaunch matches the socket of a user name with one dash, mary-ann [R18]`. Two tests of attempt 1 that expected a mismatch for an expected session id that is a prefix of the reported one now expect `refused`: the expected id must have the UUID shape, so it is refused before any comparison; both results are never a match.
 
 | Item | Proof | Result |
 | --- | --- | --- |
@@ -113,11 +115,13 @@ Decisions where the card is silent (the reading under which less passes):
 - One dash before letters is a group of short flags: any letter `u`, `w` or `e` in it is refused (`-xu=v`, `-pageId`). `-5`, `-0.5`, `-` and an empty argument pass.
 - `--` is refused: after it the tool reads values whose use the check cannot see, so nothing can pass behind it.
 - `verifyLaunch`: `--viaCli` is required as measured; each fixed flag exactly once; `--headless=true` and `=false` are mismatches; any other entry is a mismatch. Paths and patterns are compared exactly, with no case or slash normalisation, because the tool reports the path it was given.
-- The socket's last segment must be `server.sock` and its directory `chrome-devtools-mcp-<id>` or `chrome-devtools-mcp-<id>-<user>` with no dash in `<user>`. A user name with a dash therefore gives a mismatch (fail closed).
-- An empty session id, an empty workspace or pattern list, or an empty entry throws `refused`.
+- The socket is compared with the exact name the tool builds (1.14.0 `daemon/utils.js`): its file is `server.sock` and its directory name is exactly one of `chrome-devtools-mcp-<id>-<userName>`, `chrome-devtools-mcp-<id>-<uid>` (only when `uid` is 0 or more) or `chrome-devtools-mcp-<id>`. The user name is compared as given, letter case included, because the tool and the caller both read `os.userInfo().username` unchanged; `Admin` checked as `admin` is a mismatch.
+- One pair of names is ambiguous: session `<id>` with user `7-alice` and session `<id>-7` with user `alice` build the same name. This is acceptable because the adapter creates only `randomUUID` ids, 36 characters of a fixed shape, and `verifyLaunch` refuses an expected id of any other shape (lower-case hex `8-4-4-4-12`). Two ids of that shape can never be prefixes of each other, so the first 36 characters after `chrome-devtools-mcp-` fix the session.
+- `refused` is thrown for an expected session id that is not that shape (empty included), an empty workspace or pattern list or entry, an empty user name or one with `/` or `\`, and a uid that is not an integer from -1 up.
+- Callers' contract (T1-WEB-DEVTOOLS-START, T1-WEB-DEVTOOLS-RUN): `LaunchSettings` is `{ sessionId: string; workspaces: readonly string[]; allowedUrlPatterns: readonly string[]; userName: string; uid?: number }`, with `userName: os.userInfo().username` and `uid: os.userInfo().uid` (Node gives -1 on Windows, which means no uid).
 - `LAUNCH_OPTIONS` is the one exported list; its code comment says it goes stale with a new release.
 
-Input forms covered (tests of the same names in the file): upper case, kebab case, `no-`, `=value`, one and three dashes, trailing space, leading space and tab, dot notation, a value holding an option name, `-5`, `-0.5`, `-`, empty, `--`, 200000-character arguments and status line; CRLF, CR, blank lines, notice and warning lines, missing or duplicate lines, non-JSON, non-array, non-string entry, bad pid, missing or empty fields, socket with spaces; prefix and dash-continued session ids, case and slash workspace differences.
+Input forms covered (tests of the same names in the file): upper case, kebab case, `no-`, `=value`, one and three dashes, trailing space, leading space and tab, dot notation, a value holding an option name, `-5`, `-0.5`, `-`, empty, `--`, 200000-character arguments and status line; CRLF, CR, blank lines, notice and warning lines, missing or duplicate lines, non-JSON, non-array, non-string entry, bad pid, missing or empty fields, socket with spaces; prefix and dash-continued session ids, case and slash workspace differences; user names `mary-ann`, `a-b-c`, `7` and `abc-def` (each matches only for that user), another user's socket, session `<id>-7` of the same user, `Admin` against `admin`, the three POSIX forms with the right and a wrong id, the `/tmp` uid form with no uid, uid -1 or another uid; expected ids that are a prefix, upper case, non-hex, padded or longer than a UUID.
 
 Guard sweep (each guard loosened, `node --test tests/infra/web-devtools-checks.test.ts`, restored):
 
@@ -148,10 +152,18 @@ Guard sweep (each guard loosened, `node --test tests/infra/web-devtools-checks.t
 | version non-empty | may be empty | ... an empty version= ... |
 | args is an array | removed | ... JSON that is not an array ... |
 | entries are strings | removed | ... an array with a number ... |
-| empty session id, workspace list, pattern list, entry | each removed | verifyLaunch refuses an empty ... (one test each) |
+| empty workspace list, pattern list, entry | each removed | verifyLaunch refuses an empty ... (one test each) |
+| session id UUID check | removed | verifyLaunch refuses an empty session id ... |
+| UUID lower-case hex | case-insensitive, or `[0-9a-z]` | ... a session id in upper case ..., ... with a non-hex letter ... |
+| UUID start and end anchors | each removed | ... a prefix before the UUID ..., ... a suffix after the UUID ... |
+| user name not empty | removed | verifyLaunch refuses an empty user name ... |
+| user name without `/` and `\` | one of the two only | ... a user name with a backslash ..., ... with a slash ... |
+| uid integer, from -1 up | each removed | ... a uid that is not an integer ..., ... a uid below -1 ... |
+| uid form only for uid 0 or more | any uid | verifyLaunch reports the socket of a uid of -1 written into the name as a mismatch |
+| each of the three name forms | each removed | acceptance 8 (user form), the POSIX /tmp socket (uid form), the POSIX runtime-directory socket (bare form) |
+| exact directory name | starts with a name | verifyLaunch reports a socket that holds a longer id starting with the session id as a mismatch |
+| user name letter case | case-insensitive | ... user Admin checked as admin ... |
 | socket file `server.sock` | removed | verifyLaunch reports a socket whose file is not server.sock as a mismatch |
-| socket directory is the last one | any segment | ... the id only in a parent directory ... |
-| user part without a dash, anchored | any text, or no end anchor | ... a dash-continued id starting with the session id ... |
 | flag count exactly 1 | at least 1, or at most 1 | ... a duplicate --headless ... and acceptance 9: the one-entry array --viaCli ... |
 | list length | removed | acceptance 9: one --filesystem-root= entry missing ... |
 | list sort | removed | acceptance 8: verifyLaunch accepts the arguments in any order |
