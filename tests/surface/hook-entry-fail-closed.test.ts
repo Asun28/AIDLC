@@ -86,6 +86,7 @@ test('acceptance 3: a config load that throws on a PreToolUse Bash event blocks,
     const env = { AIDLC_STATE_DIR: path.join(cwd, 'state') };
     assert.deepEqual(dispatchHook(event, { cwd, env, loadConfig: loadConfig('no config') }), { exitCode: 2, stderr: blockLine('no config') });
     assert.deepEqual(dispatchHook(event, { cwd, env, loadConfig: loadConfig('a\nb') }), { exitCode: 2, stderr: blockLine('a | b') });
+    assert.deepEqual(dispatchHook(event, { cwd, env, loadConfig: loadConfig('a\r\nb\rc') }), { exitCode: 2, stderr: blockLine('a | b | c') });
   });
 });
 
