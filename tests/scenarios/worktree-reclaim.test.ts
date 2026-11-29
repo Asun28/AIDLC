@@ -1019,3 +1019,69 @@ test('T0-RECLAIM-ROOT-FOLDERS acceptance 6: an error while one directory is remo
     fx.cleanup();
   }
 });
+
+// T0-RECLAIM-ROOT-FOLDERS R3 decision 1: a read of one entry under the root that throws is that entry's row, and the sweep goes on.
+
+const DENIED = 'T0-DENIED';
+
+/** Runs `body` while each of `sites` throws `thrown` for the path `at` and passes every other call to the real function. */
+function throwingAt(at: string, thrown: unknown, sites: Array<[Record<string, unknown>, string]>, body: () => void): void {
+  const real = sites.map(([owner, key]) => owner[key] as (...a: unknown[]) => unknown);
+  try {
+    sites.forEach(([owner, key], i) => {
+      owner[key] = (p: unknown, ...rest: unknown[]) => {
+        if (String(p) === at) throw thrown;
+        return real[i]!(p, ...rest);
+      };
+    });
+    syncBuiltinESMExports();
+    body();
+  } finally {
+    sites.forEach(([owner, key], i) => (owner[key] = real[i]));
+    syncBuiltinESMExports();
+  }
+}
+
+const fsSite = (key: string): [Record<string, unknown>, string] => [fs as unknown as Record<string, unknown>, key];
+const eacces = (call: string, at: string) => Object.assign(new Error(`EACCES: permission denied, ${call} '${at}'`), { code: 'EACCES' });
+
+/** The read that throws: the path it throws at, the sites, the value thrown, and the reason of the denied directory's failed row (none: the read is of the worktree, and the directory goes). */
+const deniedReads: Array<[string, (child: string, wt: string) => { at: string; sites: Array<[Record<string, unknown>, string]>; thrown: unknown; reason?: string }]> = [
+  ['the lstat of the directory throws EACCES', (child) => ({ at: child, sites: [fsSite('lstatSync')], thrown: eacces('lstat', child), reason: `EACCES: permission denied, lstat '${child}'` })],
+  ['the listing of the directory throws EACCES', (child) => ({ at: child, sites: [fsSite('readdirSync')], thrown: eacces('scandir', child), reason: `EACCES: permission denied, scandir '${child}'` })],
+  ['the lstat of its node_modules entry throws EACCES', (child) => {
+    const at = path.join(child, 'node_modules');
+    return { at, sites: [fsSite('lstatSync')], thrown: eacces('lstat', at), reason: `EACCES: permission denied, lstat '${at}'` };
+  }],
+  ['the listing of the directory throws a value that is no Error', (child) => ({ at: child, sites: [fsSite('readdirSync')], thrown: 'EACCES as a string', reason: 'EACCES as a string' })],
+  ['the lstat and the real path of the linked worktree throw EACCES', (_child, wt) => ({ at: wt, sites: [fsSite('lstatSync'), [fs.realpathSync as unknown as Record<string, unknown>, 'native']], thrown: eacces('lstat', wt) })],
+];
+
+for (const [name, arrange] of deniedReads) {
+  for (const dryRun of [false, true]) {
+    test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 1: ${name}, ${dryRun ? 'with' : 'without'} dryRun: the sibling and the linked worktree keep their rows [R7] [R4]`, () => {
+      const fx = makeFixture();
+      try {
+        const goalId = ended(fx, CARD, 'cancelled');
+        for (const id of [DENIED, NEXT]) writeCard(fx, { id, title: 'closed', status: 'merged' });
+        repository(fx);
+        const wt = linked(fx);
+        const [child, sibling] = [path.join(rootOf(fx), DENIED), path.join(rootOf(fx), NEXT)];
+        mkdirSync(child);
+        link(linkTarget(fx), path.join(child, 'node_modules'));
+        mkdirSync(sibling);
+        const { at, sites, thrown, reason } = arrange(child, wt);
+        let rows: ReclaimRow[] = [];
+        throwingAt(at, thrown, sites, () => (rows = sweepWorktrees(deps(fx), { dryRun })));
+        const worktreeRow: ReclaimRow = reason === undefined ? { cardId: CARD, path: wt, action: 'skipped', reason: `not a card worktree at ${rootOf(fx)}` } : { cardId: CARD, path: wt, action: dryRun ? 'would remove' : 'removed', reason: `goal ${goalId} was cancelled` };
+        const goes = { action: dryRun ? 'would remove' as const : 'removed' as const, reason: MERGED };
+        const expected: ReclaimRow[] = [worktreeRow, { cardId: DENIED, path: child, ...(reason === undefined ? goes : { action: 'failed' as const, reason }) }, { cardId: NEXT, path: sibling, ...goes }];
+        const byPath = (list: ReclaimRow[]) => [...list].sort((a, b) => a.path.localeCompare(b.path));
+        assert.deepEqual(byPath(rows), byPath(expected));
+        assert.equal(rows[0]?.cardId, CARD, 'the worktree rows come first, as on the base');
+      } finally {
+        fx.cleanup();
+      }
+    });
+  }
+}
