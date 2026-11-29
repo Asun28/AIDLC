@@ -91,7 +91,7 @@ Docs commit bfcd93ce on base a00557c2 (`origin/main`), Node v22.23.1. `tdd: fals
 | 5 | DoD arm 3 (`node --test` on the five named files), unchanged test files | exit 0; tests 188, pass 186, fail 0, skipped 2 |
 | 6 | DoD arm 1 (`npm run typecheck`) and arm 2 (`npm run check:tree`) | typecheck exit 0; check:tree tests 102, pass 102, fail 0 |
 
-### Point-by-point check (step 2)
+### Point-by-point check
 
 | Point | Words of the new sentence | Code line (`src/delivery/ship.ts`) |
 |---|---|---|
@@ -113,7 +113,7 @@ Docs commit bfcd93ce on base a00557c2 (`origin/main`), Node v22.23.1. `tdd: fals
 | R3 whole-receipt timeout kept | "a whole-receipt timeout" | 280-281 test no `timedOut`; 293 comes later |
 | R3 another sentinel beside the line kept | "or another sentinel beside the line" | 280 finds the line in the whole text, whatever else it holds |
 
-### Diff (step 4)
+### Diff
 
 The OPERATIONS line is 813 on this base, not 809, because main moved since 9085a64b.
 
@@ -143,6 +143,6 @@ A script compared each removed line with its added line. In `docs/ARCHITECTURE.m
  3 files changed, 100 insertions(+), 2 deletions(-)
 ```
 
-### npm run check (step 5)
+### npm run check
 
 On commit bfcd93ce, Node v22.23.1: exit 0; tests 4658, suites 344, pass 4619, fail 0, cancelled 0, skipped 39, todo 0.
