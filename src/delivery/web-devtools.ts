@@ -1,0 +1,172 @@
+/**
+ * A DevTools session of `aidlc web devtools` (spec web-platform-tools, R14 R15): the ownership record, the fixed launch
+ * settings and `startSession`, which writes the record before the launch and adds the daemon pid after it. The session
+ * lock, the cleanup of a failed start and the default URL patterns belong to later cards.
+ */
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, realpathSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { listJsonFiles, readJson, updateJson } from '../state/store.ts';
+import { parseStatus } from './web-devtools-checks.ts';
+import { runBin, versionLine, WebError, type WebDeps, type WebSelection } from './web.ts';
+
+/** The form of `crypto.randomUUID()`, the only session ids the adapter creates or names a file with. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** C0 and C1 control characters and the Unicode line and paragraph separators. */
+const CONTROL = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]');
+/** The fixed phrase of 1.14.0 for a missing browser; it is matched, never copied. */
+const CHROME_MISSING = 'Could not find Google Chrome executable';
+/** Bounds in milliseconds (plan web-platform-tools, Defaults). */
+export const DEVTOOLS_LIMITS = { startMs: 30_000, statusMs: 15_000 };
+
+/** The ownership record `<state>/web/devtools/<session id>.json`; `daemon` is null until the launch is confirmed. */
+export const DevtoolsSession = z.object({
+  sessionId: z.string().regex(UUID),
+  package: z.literal('chrome-devtools-mcp'),
+  version: z.string(),
+  selectedAs: z.enum(['fresh', 'cached']),
+  checkedAt: z.string().nullable(),
+  binFile: z.string().min(1),
+  workspace: z.string().min(1),
+  captureDir: z.string().min(1),
+  allowedUrlPatterns: z.array(z.string()).min(1),
+  userName: z.string().min(1).refine((n) => !/[\\/]/.test(n)),
+  uid: z.number().int().min(-1).optional(),
+  startedAt: z.string(),
+  daemon: z.object({ pid: z.number().int().positive(), startMs: z.number().nullable(), startDate: z.string() }).nullable(),
+  browsers: z.array(z.object({ pid: z.number().int().positive(), startMs: z.number().nullable() })),
+});
+export type DevtoolsSession = z.infer<typeof DevtoolsSession>;
+
+export interface StartOptions {
+  selection: WebSelection;
+  /** The bin file of the selected install. */
+  binFile: string;
+  /** The worktree: an absolute path of an existing directory. */
+  workspace: string;
+  allowedUrlPatterns: readonly string[];
+  /** `os.userInfo().username` and `.uid` of the caller (the tool names its socket with them). */
+  userName: string;
+  uid?: number;
+  startTimeoutMs?: number;
+  statusTimeoutMs?: number;
+  /** Tests only; `randomUUID` otherwise. */
+  newSessionId?: () => string;
+}
+
+const refused = (detail: string) => new WebError('refused', detail);
+
+function checkId(id: string, cls: 'refused' | 'internal'): string {
+  if (!UUID.test(id)) throw new WebError(cls, 'the session id is not a lower-case UUID');
+  return id;
+}
+export const sessionRecordPath = (stateRoot: string, id: string): string => path.join(stateRoot, 'web', 'devtools', `${checkId(id, 'refused')}.json`);
+export const captureDirPath = (cacheRoot: string, id: string): string => path.join(cacheRoot, 'captures', checkId(id, 'refused'));
+
+/** Whether `p` is `root` or lies inside it. */
+const within = (root: string, p: string): boolean => {
+  const rel = path.relative(root, p);
+  return rel === '' || (rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel));
+};
+
+/** A store or file-system failure as class `internal`, never with tool text (the store names only our own files). */
+function internal<T>(op: () => T): T {
+  try {
+    return op();
+  } catch (err) {
+    throw err instanceof WebError ? err : new WebError('internal', err instanceof Error ? err.message : String(err), { fileSystem: true });
+  }
+}
+
+/** The record of one session, undefined when there is none; a record that does not parse is `internal`. */
+export const readSession = (deps: Pick<WebDeps, 'stateRoot'>, id: string): DevtoolsSession | undefined =>
+  internal(() => readJson(sessionRecordPath(deps.stateRoot, id), DevtoolsSession));
+
+/** Every session record, by file name; `<id>.op.json` and other names are skipped. */
+export const listSessions = (deps: Pick<WebDeps, 'stateRoot'>): DevtoolsSession[] =>
+  internal(() => listJsonFiles(path.join(deps.stateRoot, 'web', 'devtools')))
+    .filter((f) => UUID.test(path.basename(f, '.json')))
+    .flatMap((f) => readSession(deps, path.basename(f, '.json')) ?? []);
+
+/** The one definition of the fixed launch settings (R15), each option and each value its own argv entry. */
+export const launchArgs = (r: Pick<DevtoolsSession, 'sessionId' | 'workspace' | 'captureDir' | 'allowedUrlPatterns'>): string[] => [
+  '--sessionId', r.sessionId, '--no-usage-statistics', '--no-performance-crux', '--headless', '--isolated',
+  '--workspace', r.workspace, '--workspace', r.captureDir, ...r.allowedUrlPatterns.flatMap((p) => ['--allowedUrlPattern', p]),
+];
+
+/** Checks the caller values the record schema does not, before any write; the workspace is an existing absolute directory, given in resolved form. */
+function checkInputs(o: StartOptions): string {
+  versionLine(o.selection);
+  // An absolute path never starts with a dash, so the tool cannot read the workspace as an option.
+  if (CONTROL.test(o.workspace)) throw refused('the workspace holds a control character');
+  if (!path.isAbsolute(o.workspace)) throw refused('the workspace is not an absolute path');
+  const workspace = path.resolve(o.workspace);
+  let dir = false;
+  try {
+    dir = statSync(workspace).isDirectory();
+  } catch {
+    /* refused below */
+  }
+  if (!dir) throw refused('the workspace is not an existing directory');
+  // A pattern is the value after --allowedUrlPattern: a leading dash would be read as an option.
+  if (o.allowedUrlPatterns.some((p) => !/^[^\s-]\S*$/.test(p) || CONTROL.test(p))) {
+    throw refused('an allowed URL pattern starts with a dash or holds white space or a control character');
+  }
+  return workspace;
+}
+
+/**
+ * Starts a DevTools daemon for `options.workspace` (R14, R15): checks the inputs and the record, creates the capture directory
+ * under the cache root, writes the ownership record without a pid, runs `start` with `launchArgs`, reads `status` with `parseStatus`,
+ * probes the reported pid and adds it to the record. Every failure is a `WebError`; one after the record is written keeps
+ * the record as it stands, and no detail holds the tool's output.
+ */
+export async function startSession(deps: WebDeps, options: StartOptions): Promise<DevtoolsSession> {
+  const workspace = checkInputs(options);
+  const sessionId = checkId((options.newSessionId ?? randomUUID)(), 'internal');
+  const outside = 'the cache root or its captures directory lies inside the workspace or resolves outside the cache root';
+  if (within(workspace, path.resolve(deps.cacheRoot))) throw refused(outside);
+  const root = internal(() => (mkdirSync(deps.cacheRoot, { recursive: true }), realpathSync(deps.cacheRoot)));
+  if (within(internal(() => realpathSync(workspace)), root)) throw refused(outside);
+  const captureDir = captureDirPath(root, sessionId);
+  const { selection: s, binFile, allowedUrlPatterns, userName, uid } = options;
+  const parsed = DevtoolsSession.safeParse({
+    sessionId, package: s.package, version: s.version, selectedAs: s.selectedAs, checkedAt: s.checkedAt, binFile, workspace, captureDir,
+    allowedUrlPatterns: [...allowedUrlPatterns], userName, ...(uid === undefined ? {} : { uid }), startedAt: new Date(deps.now()).toISOString(), daemon: null, browsers: [],
+  });
+  if (!parsed.success) throw refused(`the session record is outside its form at ${parsed.error.issues.map((i) => i.path.join('.')).join(', ')}`);
+  const record = parsed.data;
+  internal(() => mkdirSync(path.dirname(captureDir), { recursive: true }));
+  if (!within(root, internal(() => realpathSync(path.dirname(captureDir))))) throw refused(outside);
+  internal(() => mkdirSync(captureDir));
+  const file = sessionRecordPath(deps.stateRoot, sessionId);
+  internal(() => updateJson(file, DevtoolsSession, (cur) => {
+    if (cur) throw new WebError('internal', 'a record of the new session id exists already');
+    return record;
+  }));
+
+  const opts = { cwd: root };
+  const started = await runBin(deps, binFile, ['start', ...launchArgs(record)], { ...opts, timeoutMs: options.startTimeoutMs ?? DEVTOOLS_LIMITS.startMs });
+  if (`${started.stdout}\n${started.stderr}`.includes(CHROME_MISSING)) throw new WebError('chrome-missing', 'the start call found no Google Chrome executable');
+  if (started.exitCode !== 0) throw new WebError('tool-failed', `the start call exited ${started.exitCode ?? `on signal ${started.signal ?? 'unknown'}`}`);
+  const st = await runBin(deps, binFile, ['status', '--sessionId', sessionId], { ...opts, timeoutMs: options.statusTimeoutMs ?? DEVTOOLS_LIMITS.statusMs });
+  const status = parseStatus(`${st.stdout}\n${st.stderr}`);
+  const unreachable = (why: string) => new WebError('daemon-unreachable', `the daemon of the session ${why}; the record is kept for a stop`);
+  if (status.running !== true) throw unreachable(status.running === false ? 'is not running' : 'gave a status that could not be read');
+  // The session keeps the version it launched with; a daemon that reports another one is not the one launched.
+  if (status.version !== record.version) throw unreachable('reports another version than the one launched');
+  let seen: Awaited<ReturnType<WebDeps['probe']>>;
+  try {
+    seen = await deps.probe(status.pid);
+  } catch {
+    throw unreachable('pid could not be probed');
+  }
+  if (!seen.alive) throw unreachable('pid is not a live process');
+  const daemon = { pid: status.pid, startMs: seen.startMs ?? null, startDate: status.startDate };
+  const done = internal(() => updateJson(file, DevtoolsSession, (cur) => {
+    if (cur?.sessionId !== sessionId || cur.daemon !== null) throw new WebError('internal', 'the session record is gone or changed after the launch');
+    return { ...cur, daemon };
+  }));
+  return done!;
+}

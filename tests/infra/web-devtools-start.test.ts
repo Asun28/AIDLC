@@ -1,7 +1,7 @@
 // Card T1-WEB-DEVTOOLS-START: startSession writes the ownership record, launches the daemon with the fixed settings (R14, R15).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ExecOptions, ExecReceipt, Runner } from '../../src/probes/exec.ts';
 import { WebError, type WebDeps, type WebSelection } from '../../src/delivery/web.ts';
@@ -193,6 +193,27 @@ test('a cache root inside the worktree is refused before any process or record',
   const f = fixture();
   f.deps.cacheRoot = path.join(f.workspace, 'cache');
   const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(f.deps.cacheRoot)], ['refused', 0, 0, false]);
+});
+
+test('a cache root that is the worktree is refused before any process or record', async () => {
+  const f = fixture();
+  f.deps.cacheRoot = f.workspace;
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(path.join(f.workspace, 'captures'))], ['refused', 0, 0, false]);
+});
+
+test('a cache root linked into the worktree is refused before any process or record', async (t) => {
+  const f = fixture();
+  mkdirSync(path.join(f.workspace, 'cache'));
+  f.deps.cacheRoot = path.join(tmpDir('start-link-'), 'cache');
+  try {
+    symlinkSync(path.join(f.workspace, 'cache'), f.deps.cacheRoot, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EPERM') return t.skip('no privilege to create a link');
+    throw err;
+  }
+  const r = await failure(startSession(f.deps, f.options));
   assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length], ['refused', 0, 0]);
 });
 
@@ -340,6 +361,27 @@ test('a record removed before the update after the launch is internal and is not
   assert.deepEqual([r.cls, existsSync(file)], ['internal', false]);
 });
 
+test('a record that already names a daemon at the update after the launch is internal and keeps that daemon', async () => {
+  const other = { pid: 9, startMs: null, startDate: 'x' };
+  const f = fixture({ onCall: (verb, id) => {
+    if (verb !== 'status') return;
+    const file = sessionRecordPath(f.deps.stateRoot, id);
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), daemon: other }));
+  } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon], ['internal', other]);
+});
+
+test('a session id whose record exists already is internal, starts nothing and leaves that record', async () => {
+  const f = fixture();
+  const id = '0b7c3c1e-5a3d-4c2b-9f00-1a2b3c4d5e6f';
+  const first = await startSession(f.deps, { ...f.options, newSessionId: () => id });
+  const before = readFileSync(sessionRecordPath(f.deps.stateRoot, id), 'utf8');
+  rmSync(first.captureDir, { recursive: true });
+  const r = await failure(startSession(f.deps, { ...f.options, newSessionId: () => id }));
+  assert.deepEqual([r.cls, f.calls.length, readFileSync(sessionRecordPath(f.deps.stateRoot, id), 'utf8')], ['internal', 2, before]);
+});
+
 test('readSession of a record that does not parse is internal', async () => {
   const f = fixture();
   const id = '0b7c3c1e-5a3d-4c2b-9f00-1a2b3c4d5e6f';
@@ -385,7 +427,7 @@ for (const [form, suffix] of [['a line feed', 'a\nb'], ['a carriage return', 'a\
   test(`an absolute workspace with ${form} is refused and not quoted`, async () => {
     const f = fixture();
     const r = await failure(startSession(f.deps, { ...f.options, workspace: path.join(f.workspace, suffix) }));
-    assert.deepEqual([r.cls, f.calls.length, r.detail.includes(suffix)], ['refused', 0, false]);
+    assert.deepEqual([r.cls, f.calls.length, r.detail.includes(suffix), r.detail.includes('control character')], ['refused', 0, false, true]);
   });
 }
 
@@ -421,14 +463,14 @@ for (const [form, patterns] of [
   test(`${form} is refused before any record or process`, async () => {
     const f = fixture();
     const r = await failure(startSession(f.deps, { ...f.options, allowedUrlPatterns: patterns }));
-    assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length], ['refused', 0, 0]);
+    assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(path.join(f.deps.cacheRoot, 'captures'))], ['refused', 0, 0, false]);
   });
 }
 
 test('a selection of another package is refused before any record or process', async () => {
   const f = fixture();
   const r = await failure(startSession(f.deps, { ...f.options, selection: { ...SELECTION, package: 'modern-web-guidance' } }));
-  assert.deepEqual([r.cls, f.calls.length], ['refused', 0]);
+  assert.deepEqual([r.cls, f.calls.length, existsSync(path.join(f.deps.cacheRoot, 'captures'))], ['refused', 0, false]);
 });
 
 test('a selection outside its form is internal before any record or process', async () => {
@@ -447,7 +489,7 @@ for (const [form, user] of [['an empty user name', { userName: '' }], ['a user n
   test(`${form} is refused before any record or process`, async () => {
     const f = fixture();
     const r = await failure(startSession(f.deps, { ...f.options, ...user }));
-    assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length], ['refused', 0, 0]);
+    assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(path.join(f.deps.cacheRoot, 'captures'))], ['refused', 0, 0, false]);
   });
 }
 

@@ -1,0 +1,1 @@
+- T1-WEB-DEVTOOLS-START: `src/delivery/web-devtools.ts` adds `startSession`, which writes the DevTools ownership record before the launch, starts the daemon with the fixed launch settings of `launchArgs` and adds the daemon pid after `status` confirms it.
