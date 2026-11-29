@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-DEVTOOLS-CHECKS
 title: "The two pure checks of a DevTools session: refuseToolArgs for lifecycle commands and launch options, and verifyLaunch for the status output of a daemon"
-status: todo
+status: merged
 branch: T1-WEB-DEVTOOLS-CHECKS
 worktree: D:\wt\AIDLC\T1-WEB-DEVTOOLS-CHECKS
 plan_ref: plans/web-platform-tools.md#order-of-work
