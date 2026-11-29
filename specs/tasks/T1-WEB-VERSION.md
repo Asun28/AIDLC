@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-VERSION
 title: "selectVersion reads the npm latest dist-tag with --prefer-online at most once in 60 minutes, pins the version for the session, and falls back once to the newest complete install"
-status: todo
+status: merged
 branch: T1-WEB-VERSION
 worktree: D:\wt\AIDLC\T1-WEB-VERSION
 plan_ref: plans/web-platform-tools.md#order-of-work
