@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { scriptedRunner, type ExecReceipt, type Runner } from '../../src/probes/exec.ts';
@@ -9,9 +9,10 @@ import { tmpDir } from './helpers.ts';
 
 const OWN_START = Date.parse('2026-11-29T00:00:00.000Z');
 const NPMJS = 'registry.npmjs.org';
+const NPMJS_URL = `https://${NPMJS}/`;
 const PKG = 'modern-web-guidance';
 
-interface Call { command: string; args: string[]; cwd: string | undefined }
+interface Call { command: string; args: string[]; cwd: string | undefined; env: NodeJS.ProcessEnv | undefined }
 interface Installed { version?: string; binName?: string; binPath?: string; writeBin?: boolean }
 interface Setup {
   registry?: string;
@@ -20,6 +21,8 @@ interface Setup {
   onInstall?: (cwd: string) => void;
   reject?: NodeJS.ErrnoException;
   alive?: Record<number, number | undefined>;
+  /** Called with each new clock reading. */
+  onTick?: (ms: number) => void;
 }
 
 /** The files npm leaves in `cwd` for `<pkg>@<version>`: package.json and its bin file. */
@@ -47,7 +50,7 @@ function fixture(setup: Setup = {}) {
     'npm install': setup.install ?? {},
   });
   const runner: Runner = async (command, args, options = {}) => {
-    calls.push({ command, args, cwd: options.cwd });
+    calls.push({ command, args, cwd: options.cwd, env: options.env });
     if (setup.reject) throw setup.reject;
     if (args[0] === 'install' && options.cwd && (setup.install?.exitCode ?? 0) === 0) {
       const [pkg, version] = args[4]!.split('@') as [string, string];
@@ -60,7 +63,11 @@ function fixture(setup: Setup = {}) {
   const alive: Record<number, number | undefined> = { [process.pid]: OWN_START, ...setup.alive };
   const deps: WebDeps = {
     runner,
-    now: () => (clock += 1000),
+    now: () => {
+      clock += 1000;
+      setup.onTick?.(clock);
+      return clock;
+    },
     probe: async (pid) => (pid in alive ? { alive: true, startMs: alive[pid] } : { alive: false }),
     cacheRoot: root,
     stateRoot: tmpDir('aidlc-web-state-'),
@@ -68,7 +75,9 @@ function fixture(setup: Setup = {}) {
     limits: { lockPollMs: 1, installLockWaitMs: 5000 },
   };
   const installs = () => calls.filter((c) => c.args[0] === 'install');
-  return { root, calls, installs, deps };
+  const elapsed = () => clock - OWN_START;
+  const advance = (ms: number) => void (clock += ms);
+  return { root, calls, installs, deps, elapsed, advance };
 }
 
 async function failure(promise: Promise<unknown>): Promise<WebError> {
@@ -151,7 +160,7 @@ test('acceptance 6: a version directory without the marker is not listed, not re
   const dir = seedComplete(root, NPMJS, '1.0.2');
   fs.rmSync(path.join(dir, 'aidlc-complete.json'));
   writeFileSync(path.join(dir, 'left-by-crash.txt'), '');
-  assert.deepEqual(completeInstalls(deps, NPMJS, PKG), []);
+  assert.deepEqual(completeInstalls(deps, NPMJS_URL, PKG), []);
   assert.equal(await ensureInstall(deps, PKG, '1.0.2'), dir);
   assert.equal(installs().length, 1);
   assert.equal(existsSync(path.join(dir, 'left-by-crash.txt')), false);
@@ -162,7 +171,7 @@ test('acceptance 7: a version directory whose package.json holds another version
   const { root, installs, deps } = fixture();
   const dir = seedComplete(root, NPMJS, '1.0.2');
   writeFileSync(path.join(dir, 'node_modules', PKG, 'package.json'), JSON.stringify({ name: PKG, version: '1.0.1', bin: { [PKG]: 'bin/cli.js' } }));
-  assert.deepEqual(completeInstalls(deps, NPMJS, PKG), []);
+  assert.deepEqual(completeInstalls(deps, NPMJS_URL, PKG), []);
   await ensureInstall(deps, PKG, '1.0.2');
   assert.equal(installs().length, 1);
   assert.equal(JSON.parse(readFileSync(path.join(dir, 'node_modules', PKG, 'package.json'), 'utf8')).version, '1.0.2');
@@ -172,7 +181,7 @@ test('acceptance 8: a complete version directory is reused with no install call,
   const { root, installs, deps } = fixture();
   seedComplete(root, NPMJS, '1.9.0');
   const dir = seedComplete(root, NPMJS, '1.10.0');
-  assert.deepEqual(completeInstalls(deps, NPMJS, PKG), ['1.10.0', '1.9.0']);
+  assert.deepEqual(completeInstalls(deps, NPMJS_URL, PKG), ['1.10.0', '1.9.0']);
   assert.equal(await ensureInstall(deps, PKG, '1.10.0'), dir);
   assert.equal(installs().length, 0);
 });
@@ -319,4 +328,207 @@ test('acceptance 8 guard: a complete version directory is reused while a live pr
   const dir = seedComplete(root, NPMJS, '1.0.2');
   assert.equal(await ensureInstall(deps, PKG, '1.0.2'), dir);
   assert.equal(installs().length, 0);
+});
+
+// Repair of the R3 block, decision 1 (findings F1 to F8).
+
+test('F1: an alive holder ends the waiter with timeout once the injected bound has passed, after a bounded number of polls [R5]', async () => {
+  const { root, deps, elapsed } = fixture({ alive: { 424251: OWN_START } });
+  holder(root, NPMJS, { pid: 424251, pidStart: OWN_START, nonce: 'held' });
+  let polls = 0;
+  const probe = deps.probe;
+  deps.probe = async (pid) => {
+    if (pid === 424251) polls += 1;
+    return probe(pid);
+  };
+  const err = await failure(ensureInstall(deps, PKG, '1.0.2'));
+  assert.equal(err.failureClass, 'timeout');
+  assert.ok(elapsed() >= 5000 && elapsed() <= 10_000, `timeout after ${elapsed()} ms of injected time`);
+  assert.ok(polls >= 1 && polls <= 6, `${polls} polls`);
+});
+
+test('F6: a holder whose process ends while the waiter probes past the bound gives timeout and the body never runs [R5]', async () => {
+  const { root, deps, advance, elapsed } = fixture();
+  const file = holder(root, NPMJS, { pid: 424252, pidStart: OWN_START, nonce: 'held' });
+  deps.probe = async (pid) => {
+    if (pid === process.pid) return { alive: true, startMs: OWN_START };
+    advance(3000);
+    return elapsed() >= 7000 ? { alive: false } : { alive: true, startMs: OWN_START };
+  };
+  let ran = false;
+  const err = await failure(recordLock(deps, file, 5000, async () => void (ran = true)));
+  assert.equal(err.failureClass, 'timeout');
+  assert.equal(ran, false);
+});
+
+test('F6: a holder that releases the record during the wait after the bound gives timeout and the body never runs [R5]', async () => {
+  let file = '';
+  const { root, deps } = fixture({
+    alive: { 424253: OWN_START },
+    onTick: (ms) => {
+      if (ms - OWN_START >= 5000 && existsSync(file)) unlinkSync(file);
+    },
+  });
+  file = holder(root, NPMJS, { pid: 424253, pidStart: OWN_START, nonce: 'held' });
+  let ran = false;
+  const err = await failure(recordLock(deps, file, 5000, async () => void (ran = true)));
+  assert.equal(err.failureClass, 'timeout');
+  assert.equal(ran, false);
+});
+
+/** Asserts that a registry value is refused with install-failed, no install call and no file-system change. */
+async function refusedRegistry(registry: string): Promise<void> {
+  const parent = tmpDir('aidlc-web-parent-');
+  const { installs, deps } = fixture({ registry });
+  deps.cacheRoot = path.join(parent, 'cache');
+  mkdirSync(deps.cacheRoot);
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'install-failed');
+  assert.equal(installs().length, 0);
+  assert.deepEqual(readdirSync(parent), ['cache']);
+  assert.deepEqual(readdirSync(deps.cacheRoot), []);
+}
+
+test('F2: registry https://../ is refused with install-failed and no file-system change [R6]', () => refusedRegistry('https://../'));
+test('F2: registry https://%2e%2e/ is refused with install-failed and no file-system change [R6]', () => refusedRegistry('https://%2e%2e/'));
+test('F2: registry https://./ is refused with install-failed and no file-system change [R6]', () => refusedRegistry('https://./'));
+test('F2: an empty registry line is refused with install-failed and no file-system change [R6]', () => refusedRegistry(''));
+test('F2: a file: registry URL is refused with install-failed and no file-system change [R6]', () => refusedRegistry('file:///c:/registry'));
+test('F2: a registry host with a trailing dot is refused with install-failed and no file-system change [R6]', () => refusedRegistry('https://npm.example.test./'));
+test('F2: a registry host with an empty label is refused with install-failed and no file-system change [R6]', () => refusedRegistry('https://npm..test/'));
+test('F2: a registry host with an underscore is refused with install-failed and no file-system change [R6]', () => refusedRegistry('https://npm_x.test/'));
+test('F2: a bracketed IPv6 registry host is refused with install-failed and no file-system change [R6]', () => refusedRegistry('http://[::1]:4873/'));
+
+test('F2: a registry with a port gets the directory <host>_<port> [R6]', async () => {
+  const { root, deps } = fixture({ registry: 'http://localhost:4873/' });
+  assert.equal(await ensureInstall(deps, PKG, '1.0.2'), path.join(root, 'localhost_4873', PKG, '1.0.2'));
+});
+
+test('F2: a registry with the default port of its scheme gets the directory of the host alone [R6]', async () => {
+  const { root, deps } = fixture({ registry: 'https://registry.npmjs.org:443/' });
+  assert.equal(await ensureInstall(deps, PKG, '1.0.2'), path.join(root, NPMJS, PKG, '1.0.2'));
+});
+
+test('F2: a registry URL with a path gets the directory of its host [R6]', async () => {
+  const { root, deps } = fixture({ registry: 'https://reg.example.test/npm/private/' });
+  assert.equal(await ensureInstall(deps, PKG, '1.0.2'), path.join(root, 'reg.example.test', PKG, '1.0.2'));
+});
+
+test('F2: an upper-case registry host gets the directory of its lower-case form [R6]', async () => {
+  const { root, deps } = fixture({ registry: 'https://NPM.Example.TEST/' });
+  assert.equal(await ensureInstall(deps, PKG, '1.0.2'), path.join(root, 'npm.example.test', PKG, '1.0.2'));
+});
+
+test('F2: an IPv4 registry host with a port gets the directory <address>_<port> [R6]', async () => {
+  const { root, deps } = fixture({ registry: 'http://127.0.0.1:4873/' });
+  assert.equal(await ensureInstall(deps, PKG, '1.0.2'), path.join(root, '127.0.0.1_4873', PKG, '1.0.2'));
+});
+
+test('F3: completeInstalls refuses registry https://../ with install-failed and lists nothing outside the cache root [R6]', () => {
+  const { root, deps } = fixture();
+  deps.cacheRoot = path.join(root, 'cache');
+  mkdirSync(deps.cacheRoot);
+  seedComplete(root, '', '1.0.2');
+  assert.throws(() => completeInstalls(deps, 'https://../', PKG), (err) => err instanceof WebError && err.failureClass === 'install-failed');
+});
+
+test('F3: completeInstalls lists the versions of a registry with a port under <host>_<port> [R6]', () => {
+  const { root, deps } = fixture();
+  seedComplete(root, 'localhost_4873', '1.0.2');
+  assert.deepEqual(completeInstalls(deps, 'http://localhost:4873/', PKG), ['1.0.2']);
+});
+
+test('F4: the install receives the registry the directory is named for in its environment, with the argv unchanged [R5] [R6]', async () => {
+  const { installs, deps } = fixture({ registry: 'https://npm.example.test/' });
+  await ensureInstall(deps, PKG, '1.0.2');
+  const call = installs()[0]!;
+  assert.deepEqual(call.args, ['install', '--prefix', '.', '--ignore-scripts', `${PKG}@1.0.2`]);
+  assert.equal(call.env?.npm_config_registry, 'https://npm.example.test/');
+});
+
+test('F4: another spelling of npm_config_registry in the deps environment is not passed, and neither environment changes [R5]', async () => {
+  const { installs, deps } = fixture({ registry: 'https://npm.example.test/' });
+  deps.env = { PATH: 'x', NPM_CONFIG_REGISTRY: 'https://other.example.test/' };
+  const before = process.env.npm_config_registry;
+  await ensureInstall(deps, PKG, '1.0.2');
+  const env = installs()[0]!.env!;
+  assert.deepEqual(Object.keys(env).filter((k) => k.toLowerCase() === 'npm_config_registry'), ['npm_config_registry']);
+  assert.deepEqual(deps.env, { PATH: 'x', NPM_CONFIG_REGISTRY: 'https://other.example.test/' });
+  assert.equal(process.env.npm_config_registry, before);
+});
+
+test('F5: a bin of "." (the package directory) gives install-failed [R5]', async () => {
+  const { deps } = fixture({ installed: { binPath: '.' } });
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'install-failed');
+});
+
+test('F5: a bin that names an existing subdirectory gives install-failed [R5]', async () => {
+  const { deps } = fixture({ installed: { binPath: 'bin' } });
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'install-failed');
+});
+
+test('F5: a bin reached through a link that leaves the package directory gives install-failed [R5]', async () => {
+  const outside = tmpDir('aidlc-web-outside-');
+  writeFileSync(path.join(outside, 'cli.js'), '');
+  const { deps } = fixture({ installed: { binPath: 'out/cli.js' }, onInstall: (cwd) => symlinkSync(outside, path.join(cwd, 'node_modules', PKG, 'out'), 'junction') });
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'install-failed');
+});
+
+test('F7: a probe that rejects leaves recordLock as a WebError of class internal [R5]', async () => {
+  const { root, deps } = fixture();
+  const file = holder(root, NPMJS, { pid: 424254, pidStart: OWN_START, nonce: 'held' });
+  deps.probe = async (pid) => {
+    if (pid === 424254) throw new Error('process listing failed');
+    return { alive: true, startMs: OWN_START };
+  };
+  assert.equal((await failure(recordLock(deps, file, 5000, async () => 1))).failureClass, 'internal');
+});
+
+test('F7: a malformed holder record leaves recordLock as a WebError of class internal [R5]', async () => {
+  const { root, deps } = fixture();
+  const file = path.join(root, 'lock.json');
+  writeFileSync(file, '{not json');
+  assert.equal((await failure(recordLock(deps, file, 5000, async () => 1))).failureClass, 'internal');
+});
+
+test('F7: a lock directory that cannot be created leaves recordLock as a WebError of class internal [R5]', async () => {
+  const { root, deps } = fixture();
+  writeFileSync(path.join(root, 'a-file'), '');
+  assert.equal((await failure(recordLock(deps, path.join(root, 'a-file', 'lock.json'), 5000, async () => 1))).failureClass, 'internal');
+});
+
+test('F7: a body that throws a plain error leaves recordLock as a WebError of class internal and the record is released [R5]', async () => {
+  const { root, deps } = fixture();
+  const file = path.join(root, 'lock.json');
+  const err = await failure(
+    recordLock(deps, file, 5000, async () => {
+      throw new Error('boom');
+    }),
+  );
+  assert.equal(err.failureClass, 'internal');
+  assert.equal(existsSync(file), false);
+});
+
+test('F7: a WebError of the body leaves recordLock unchanged [R5]', async () => {
+  const { root, deps } = fixture();
+  const thrown = new WebError('refused', 'no');
+  const err = await failure(
+    recordLock(deps, path.join(root, 'lock.json'), 5000, async () => {
+      throw thrown;
+    }),
+  );
+  assert.equal(err, thrown);
+});
+
+test('F7: a cache root that is a file gives install-failed from ensureInstall [R5]', async () => {
+  const { root, deps } = fixture();
+  deps.cacheRoot = path.join(root, 'a-file');
+  writeFileSync(deps.cacheRoot, '');
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'install-failed');
+});
+
+test('F8: a package directory that cannot be listed gives install-failed from completeInstalls [R6]', () => {
+  const { root, deps } = fixture();
+  mkdirSync(path.join(root, NPMJS));
+  writeFileSync(path.join(root, NPMJS, PKG), '');
+  assert.throws(() => completeInstalls(deps, NPMJS_URL, PKG), (err) => err instanceof WebError && err.failureClass === 'install-failed');
 });
