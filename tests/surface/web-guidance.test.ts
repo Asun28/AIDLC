@@ -1,0 +1,448 @@
+// Card T1-WEB-GUIDANCE-CMD: `aidlc web guidance search|retrieve` refuses a value outside its closed form before any process
+// (R11), prints a saved retrieval's path on a line of its own (R12) and skips the lookup for a card that forbids the network (R13).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs, { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import path from 'node:path';
+import { scriptedRunner, type ExecReceipt, type Runner } from '../../src/probes/exec.ts';
+import { guidance, webAction, webCacheRoot, webDeps, WebError, type GuidanceCall, type GuidanceEnv, type WebDeps } from '../../src/delivery/web.ts';
+import { renderCard } from '../../src/artifacts/card.ts';
+import { ProjectConfig } from '../../src/config.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
+import { tmpDir } from '../infra/helpers.ts';
+
+const PKG = 'modern-web-guidance';
+const NPMJS_URL = 'https://registry.npmjs.org/';
+const T0 = Date.parse('2026-11-29T10:00:00.000Z');
+const FRESH_LINE = '[web] modern-web-guidance 1.0.2 fresh; last registry check 2026-11-29T10:00:00.000Z';
+const CACHED_LINE = '[web] modern-web-guidance 1.0.2 cached (freshness unverified); last registry check none';
+/** A made-up marker: no `web:` line may hold the tool's own output. */
+const TOOL_MARK = 'tool-text-4b7e';
+/** An absolute path on every platform's path module. */
+const SAVED_PATH = '/var/tmp/mwg-out/guides.md';
+const SKIP_CARD = 'T1-WEB-SKIPME';
+const OPEN_CARD = 'T1-WEB-OPEN';
+
+interface Setup {
+  tool?: Partial<ExecReceipt>;
+  view?: Partial<ExecReceipt>;
+  /** Seed one complete install of 1.0.2; default true. */
+  seed?: boolean;
+  cards?: Record<string, { forbid?: unknown }>;
+  card?: GuidanceEnv['card'];
+}
+
+/** A complete install of 1.0.2 with its bin file, as T1-WEB-CACHE publishes it. */
+function seedInstall(cacheRoot: string): string {
+  const pkgDir = path.join(cacheRoot, 'registry.npmjs.org', PKG, '1.0.2', 'node_modules', PKG);
+  mkdirSync(path.join(pkgDir, 'bin'), { recursive: true });
+  writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: PKG, version: '1.0.2', bin: { [PKG]: 'bin/mwg.js' } }));
+  writeFileSync(path.join(pkgDir, 'bin', 'mwg.js'), '');
+  writeFileSync(path.join(cacheRoot, 'registry.npmjs.org', PKG, '1.0.2', 'aidlc-complete.json'), '{}');
+  return realpathSync(path.join(pkgDir, 'bin', 'mwg.js'));
+}
+
+function fixture(setup: Setup = {}) {
+  const root = tmpDir('aidlc-web-guidance-');
+  const cacheRoot = path.join(root, 'cache');
+  const stateRoot = path.join(root, 'state');
+  const bin = setup.seed === false ? undefined : seedInstall(cacheRoot);
+  const calls: Array<{ command: string; args: string[]; cwd: string | undefined; timeoutMs: number | undefined }> = [];
+  const scripted = scriptedRunner({ 'npm config get registry': { stdout: `${NPMJS_URL}\n` }, 'npm view': setup.view ?? { stdout: '1.0.2\n' }, [process.execPath]: setup.tool ?? {} });
+  const runner: Runner = async (command, args, options = {}) => {
+    calls.push({ command, args, cwd: options.cwd, timeoutMs: options.timeoutMs });
+    return scripted(command, args, options);
+  };
+  const deps = (): WebDeps => ({
+    runner,
+    now: () => T0,
+    probe: async (pid) => (pid === process.pid ? { alive: true, startMs: T0 } : { alive: false }),
+    cacheRoot,
+    stateRoot,
+    env: { PATH: 'x', AIDLC_SESSION: 's1' },
+    limits: { lockPollMs: 1, guidanceMs: 4321 },
+  });
+  const cards = setup.cards ?? { [SKIP_CARD]: { forbid: ['Network access'] }, [OPEN_CARD]: { forbid: ['a new package dependency'] } };
+  const env: GuidanceEnv = { deps, card: setup.card ?? ((id) => cards[id]) };
+  const toolCalls = () => calls.filter((c) => c.command === process.execPath);
+  return { root, cacheRoot, stateRoot, bin, calls, toolCalls, env };
+}
+
+/** Runs one guidance call inside `webAction` and collects what it prints and the exit code it sets (none is 0). */
+async function go(call: Omit<GuidanceCall, 'cwd'> & { cwd?: string }, f: ReturnType<typeof fixture>): Promise<{ stdout: string; stderr: string; code: number }> {
+  const out: string[] = [];
+  const err: string[] = [];
+  let code = 0;
+  await webAction(() => guidance({ cwd: f.root, ...call }, f.env), { stdout: (t) => void out.push(t), stderr: (t) => void err.push(t), exitCode: (c) => void (code = c) });
+  return { stdout: out.join(''), stderr: err.join(''), code };
+}
+
+/** The class of a one-line failure, after checking it is one `web:` line with exit code 1 and nothing on stdout. */
+function failed(r: { stdout: string; stderr: string; code: number }): string {
+  assert.equal(r.code, 1);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /^web: [a-z-]+: [^\n]*\n$/);
+  return /^web: ([a-z-]+):/.exec(r.stderr)![1]!;
+}
+
+async function refusedWithNothing(call: Omit<GuidanceCall, 'cwd'>): Promise<void> {
+  const f = fixture({ seed: false });
+  const r = await go(call, f);
+  assert.deepEqual({ cls: failed(r), runnerCalls: f.calls.length, state: existsSync(f.stateRoot), cache: existsSync(f.cacheRoot) }, { cls: 'refused', runnerCalls: 0, state: false, cache: false });
+}
+
+// --- R11: the closed forms ---
+
+const FORMS: Array<[string, string, string]> = [
+  ['a percent sign', 'grid%20layout', 'css-grid%20'],
+  ['an ampersand', 'grid&layout', 'css-grid&view'],
+  ['a double quote', 'grid "layout"', 'css-grid"'],
+  ['a line feed', 'grid\nlayout', 'css-grid\nview'],
+  ['a leading dash', '-grid', '-css-grid'],
+];
+for (const [form, query, ids] of FORMS) {
+  test(`acceptance 1: search refuses a query with ${form} before any process or record [R11]`, () => refusedWithNothing({ command: 'search', value: query }));
+  test(`acceptance 1: retrieve refuses an id list with ${form} before any process or record [R11]`, () => refusedWithNothing({ command: 'retrieve', value: ids }));
+}
+
+const TERMINATORS: Array<[string, string]> = [['CR', '\r'], ['CRLF', '\r\n'], ['U+2028', '\u2028'], ['U+2029', '\u2029'], ['a vertical tab', '\v'], ['a form feed', '\f'], ['NUL', '\0'], ['a tab', '\t']];
+for (const [name, t] of TERMINATORS) {
+  for (const at of ['inside', 'at the end'] as const) {
+    const [q, i] = at === 'inside' ? [`grid${t}layout`, `css-grid${t},view`] : [`grid layout${t}`, `css-grid${t}`];
+    test(`closed form: search refuses ${name} ${at} of the query [R11]`, () => refusedWithNothing({ command: 'search', value: q }));
+    test(`closed form: retrieve refuses ${name} ${at} of the id list [R11]`, () => refusedWithNothing({ command: 'retrieve', value: i }));
+  }
+}
+
+for (const query of ['', ' grid', '.grid', '(grid)', 'grid!', 'grid*', "grid's", 'grid;ls', 'grid\\layout', 'grid=1', 'grid\u00a0layout']) {
+  test(`closed form: search refuses the query ${JSON.stringify(query)} [R11]`, () => refusedWithNothing({ command: 'search', value: query }));
+}
+for (const ids of ['', 'CSS-grid', 'css_grid', 'css-grid,', ',css-grid', 'css-grid,,view', 'css-grid, view', 'css grid', 'css-grid,vi.ew', 'caf\u00e9']) {
+  test(`closed form: retrieve refuses the id list ${JSON.stringify(ids)} [R11]`, () => refusedWithNothing({ command: 'retrieve', value: ids }));
+}
+
+test('acceptance 2: a query of 201 characters is refused before any process or record [R11]', () => refusedWithNothing({ command: 'search', value: `g${'x'.repeat(200)}` }));
+test('acceptance 2: an id list of 501 characters is refused before any process or record [R11]', () => refusedWithNothing({ command: 'retrieve', value: `${'a'.repeat(250)},${'b'.repeat(250)}` }));
+
+/** The argv the tool received for an accepted value: the bin file, the command, and the value as one entry. */
+async function accepted(command: 'search' | 'retrieve', value: string): Promise<string[]> {
+  const f = fixture();
+  const r = await go({ command, value }, f);
+  assert.equal(r.code, 0, r.stderr);
+  return f.toolCalls()[0]!.args;
+}
+
+test('closed form: a query of 200 characters runs the tool with that query [R11]', async () => {
+  const query = `g${'x'.repeat(199)}`;
+  assert.deepEqual((await accepted('search', query)).slice(1), ['search', query]);
+});
+
+test('closed form: an id list of 500 characters runs the tool with that list [R11]', async () => {
+  const ids = `${'a'.repeat(249)},${'b'.repeat(250)}`;
+  assert.deepEqual((await accepted('retrieve', ids)).slice(1), ['retrieve', ids]);
+});
+
+test('closed form: the length of a query counts characters, so 200 letters outside the BMP run [R11]', async () => {
+  const query = '\u{1D400}'.repeat(200);
+  assert.deepEqual((await accepted('search', query)).slice(1), ['search', query]);
+});
+
+test('closed form: every character of the query set, letters of any script and digits run unchanged [R11]', async () => {
+  const query = '9 Az.,:_+()/-caf\u00e9 \u0436 \u0663';
+  assert.deepEqual((await accepted('search', query)).slice(1), ['search', query]);
+});
+
+test('closed form: ids of lower-case letters, digits and dashes separated by commas run unchanged [R11]', async () => {
+  assert.deepEqual((await accepted('retrieve', 'css-grid,view-transitions-2,a--')).slice(1), ['retrieve', 'css-grid,view-transitions-2,a--']);
+});
+
+test('closed form: a query holding " --help" after a space reaches the tool as one argv entry [R11]', async () => {
+  const f = fixture();
+  await go({ command: 'search', value: 'grid --help' }, f);
+  assert.deepEqual(f.toolCalls()[0]!.args, [f.bin, 'search', 'grid --help']);
+});
+
+test('closed form: only a leading dash of the id list is refused; an id after a comma may start with a dash [R11]', async () => {
+  assert.deepEqual((await accepted('retrieve', 'css-grid,-view')).slice(1), ['retrieve', 'css-grid,-view']);
+});
+
+// --- R10 R11: a valid call ---
+
+test('acceptance 3: a valid search prints the version line first and then the tool output byte for byte [R11]', async () => {
+  const stdout = `css-grid  CSS grid layout\r\n  view-transitions \u00e9 ${TOOL_MARK}\n\n  trailing  `;
+  const r = await go({ command: 'search', value: 'grid layout' }, fixture({ tool: { stdout } }));
+  assert.deepEqual(r, { stdout: `${FRESH_LINE}\n${stdout}`, stderr: '', code: 0 });
+});
+
+test('success: the standard error of a tool that exited 0 is not printed', async () => {
+  const r = await go({ command: 'search', value: 'grid' }, fixture({ tool: { stdout: 'css-grid\n', stderr: `warning ${TOOL_MARK}\n` } }));
+  assert.deepEqual(r, { stdout: `${FRESH_LINE}\ncss-grid\n`, stderr: '', code: 0 });
+});
+
+test('success: the tool runs with the worktree root as cwd, the injected guidance bound and the bin of the selected install', async () => {
+  const f = fixture();
+  await go({ command: 'search', value: 'grid', cwd: path.join(f.root, 'worktree') }, f);
+  const c = f.toolCalls()[0]!;
+  assert.deepEqual({ cwd: c.cwd, timeoutMs: c.timeoutMs, bin: c.args[0] }, { cwd: path.join(f.root, 'worktree'), timeoutMs: 4321, bin: f.bin });
+});
+
+// --- R12: the saved retrieval ---
+
+const savedLine = (p: string) => `Output (12.3 KB, 240 lines) saved to ${p} to prevent CLI stdout truncation.`;
+
+test('acceptance 4: a retrieval the tool saved to a file prints [web] saved retrieval: <path> on a line of its own [R12]', async () => {
+  const stdout = `${savedLine(SAVED_PATH)}\nRead ${SAVED_PATH} in full before you answer.\n`;
+  const r = await go({ command: 'retrieve', value: 'css-grid' }, fixture({ tool: { stdout } }));
+  assert.deepEqual(r, { stdout: `${FRESH_LINE}\n${stdout}[web] saved retrieval: ${SAVED_PATH}\n`, stderr: '', code: 0 });
+});
+
+test('saved retrieval: a tool output with no final line feed gets one before the path line, and CRLF lines are read [R12]', async () => {
+  const stdout = `${savedLine(SAVED_PATH)}\r\nRead ${SAVED_PATH} in full`;
+  const r = await go({ command: 'retrieve', value: 'css-grid' }, fixture({ tool: { stdout } }));
+  assert.equal(r.stdout, `${FRESH_LINE}\n${stdout}\n[web] saved retrieval: ${SAVED_PATH}\n`);
+});
+
+test('saved retrieval: a retrieval with no saved-file line prints no path line [R12]', async () => {
+  const r = await go({ command: 'retrieve', value: 'css-grid' }, fixture({ tool: { stdout: `# CSS grid\nsaved to ${SAVED_PATH}\n` } }));
+  assert.equal(r.stdout, `${FRESH_LINE}\n# CSS grid\nsaved to ${SAVED_PATH}\n`);
+});
+
+test('saved retrieval: a search output that holds the saved-file line prints no path line [R12]', async () => {
+  const r = await go({ command: 'search', value: 'grid' }, fixture({ tool: { stdout: `${savedLine(SAVED_PATH)}\n` } }));
+  assert.equal(r.stdout, `${FRESH_LINE}\n${savedLine(SAVED_PATH)}\n`);
+});
+
+test('saved retrieval: the saved-file line inside a longer line is not a report [R12]', async () => {
+  const stdout = `> ${savedLine(SAVED_PATH)}\n${savedLine(SAVED_PATH)} more\n`;
+  const r = await go({ command: 'retrieve', value: 'css-grid' }, fixture({ tool: { stdout } }));
+  assert.equal(r.stdout, `${FRESH_LINE}\n${stdout}`);
+});
+
+for (const [name, stdout] of [
+  ['a relative path', `${savedLine('mwg-out/guides.md')}\n`],
+  ['a carriage return inside the path', `${savedLine('/var/tmp/a\rb.md')}\n`],
+  ['a U+2028 inside the path', `${savedLine('/var/tmp/a\u2028b.md')}\n`],
+  ['two saved-file lines', `${savedLine(SAVED_PATH)}\n${savedLine('/var/tmp/other.md')}\n`],
+] as const) {
+  test(`saved retrieval: ${name} is tool-failed with nothing on stdout and no tool text [R12]`, async () => {
+    const r = await go({ command: 'retrieve', value: 'css-grid' }, fixture({ tool: { stdout } }));
+    assert.deepEqual({ cls: failed(r), quoted: r.stderr.includes('/var/tmp') || r.stderr.includes('mwg-out') }, { cls: 'tool-failed', quoted: false });
+  });
+}
+
+// --- R13: --card ---
+
+for (const command of ['search', 'retrieve'] as const) {
+  test(`acceptance 5: ${command} --card on a card whose forbid holds network starts no process, prints the skip line, exits 0 [R13]`, async () => {
+    const f = fixture({ seed: false });
+    const r = await go({ command, value: 'css-grid', card: SKIP_CARD }, f);
+    assert.deepEqual({ ...r, runnerCalls: f.calls.length, state: existsSync(f.stateRoot), cache: existsSync(f.cacheRoot) }, { stdout: `[web] skipped guidance ${command} for card ${SKIP_CARD}: its forbid names the network\n`, stderr: '', code: 0, runnerCalls: 0, state: false, cache: false });
+  });
+}
+
+test('--card: a forbid entry that holds network in another case, among others, skips [R13]', async () => {
+  const f = fixture({ cards: { [SKIP_CARD]: { forbid: ['a new package dependency', 'NETWORK'] } } });
+  const r = await go({ command: 'search', value: 'grid', card: SKIP_CARD }, f);
+  assert.deepEqual({ code: r.code, runnerCalls: f.calls.length }, { code: 0, runnerCalls: 0 });
+});
+
+for (const [name, forbid] of [['names no network', ['a new package dependency']], ['holds networking, not the word network', ['networking']], ['is absent', undefined]] as const) {
+  test(`--card: a card whose forbid ${name} runs the lookup [R13]`, async () => {
+    const f = fixture({ cards: { [OPEN_CARD]: forbid === undefined ? {} : { forbid } } });
+    const r = await go({ command: 'search', value: 'grid', card: OPEN_CARD }, f);
+    assert.deepEqual({ stdout: r.stdout.split('\n')[0], tool: f.toolCalls().length }, { stdout: FRESH_LINE, tool: 1 });
+  });
+}
+
+test('acceptance 6: --card with an id no card has is refused before any process or record [R13]', async () => {
+  const f = fixture({ seed: false });
+  const r = await go({ command: 'search', value: 'grid', card: 'T1-WEB-NO-SUCH' }, f);
+  assert.deepEqual({ cls: failed(r), runnerCalls: f.calls.length, state: existsSync(f.stateRoot), cache: existsSync(f.cacheRoot) }, { cls: 'refused', runnerCalls: 0, state: false, cache: false });
+});
+
+for (const id of ['', 't1-web-open', 'T1-WEB-OPEN\n', ' T1-WEB-OPEN', '../T1-WEB-OPEN']) {
+  test(`--card: the id ${JSON.stringify(id)} is not of the card id form and is refused without a registry lookup [R13]`, async () => {
+    let lookups = 0;
+    const f = fixture({ seed: false, card: () => { lookups++; return { forbid: [] }; } });
+    const r = await go({ command: 'search', value: 'grid', card: id }, f);
+    assert.deepEqual({ cls: failed(r), lookups, runnerCalls: f.calls.length }, { cls: 'refused', lookups: 0, runnerCalls: 0 });
+  });
+}
+
+for (const [name, forbid] of [['a string', 'network'], ['a list with a number', ['network', 3]]] as const) {
+  test(`--card: a forbid that is ${name} is refused before any process [R13]`, async () => {
+    const f = fixture({ seed: false, cards: { [OPEN_CARD]: { forbid } } });
+    const r = await go({ command: 'search', value: 'grid', card: OPEN_CARD }, f);
+    assert.deepEqual({ cls: failed(r), runnerCalls: f.calls.length }, { cls: 'refused', runnerCalls: 0 });
+  });
+}
+
+test('--card: the value is checked before the card, so a refused query on a skipping card is refused [R11]', async () => {
+  const f = fixture({ seed: false });
+  assert.equal(failed(await go({ command: 'search', value: 'a&b', card: SKIP_CARD }, f)), 'refused');
+});
+
+// --- R9: the class of a tool failure ---
+
+const toolFailure = async (tool: Partial<ExecReceipt>) => {
+  const r = await go({ command: 'retrieve', value: 'css-grid' }, fixture({ tool }));
+  assert.equal(r.stderr.includes(TOOL_MARK), false, 'the web line quotes the tool output');
+  return failed(r);
+};
+
+test('acceptance 7: a tool exit other than 0 whose output holds No guide found for use case is guide-not-found [R11]', async () => {
+  assert.equal(await toolFailure({ exitCode: 1, stderr: `Error: No guide found for use case: css-grid ${TOOL_MARK}\n` }), 'guide-not-found');
+});
+
+test('acceptance 7: a tool exit other than 0 whose output holds [!CAUTION] is feature-gate [R11]', async () => {
+  assert.equal(await toolFailure({ exitCode: 1, stdout: `> [!CAUTION]\n> ${TOOL_MARK} needs an opt-in\n` }), 'feature-gate');
+});
+
+test('acceptance 7: any other tool exit other than 0 is tool-failed [R11]', async () => {
+  assert.equal(await toolFailure({ exitCode: 2, stderr: `${TOOL_MARK}\n` }), 'tool-failed');
+});
+
+test('tool failure: a tool ended by a signal is tool-failed whatever its output holds [R11]', async () => {
+  assert.equal(await toolFailure({ exitCode: null, signal: 'SIGKILL', stderr: `No guide found for use case: x ${TOOL_MARK}` }), 'tool-failed');
+});
+
+test('tool failure: an exit of 0 whose output holds No guide found is a success printed unchanged [R11]', async () => {
+  const r = await go({ command: 'retrieve', value: 'css-grid' }, fixture({ tool: { stdout: 'No guide found for use case: x\n' } }));
+  assert.deepEqual(r, { stdout: `${FRESH_LINE}\nNo guide found for use case: x\n`, stderr: '', code: 0 });
+});
+
+test('tool failure: a tool past its injected bound is timeout with no version line [R9]', async () => {
+  assert.equal(await toolFailure({ exitCode: null, timedOut: true, stdout: TOOL_MARK }), 'timeout');
+});
+
+// --- R9: any error ---
+
+test('acceptance 8: an error that is not a WebError thrown inside the action prints web: internal with exit code 1 and no aidlc line [R11]', async () => {
+  const out: string[] = [];
+  const err: string[] = [];
+  let code = 0;
+  await webAction(async () => {
+    throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' });
+  }, { stdout: (t) => void out.push(t), stderr: (t) => void err.push(t), exitCode: (c) => void (code = c) });
+  assert.deepEqual({ out, err, code }, { out: [], err: ['web: internal: EIO: i/o error, read\n'], code: 1 });
+});
+
+test('rule: a non-WebError of the card lookup leaves guidance as a WebError of class internal', async () => {
+  const f = fixture({ seed: false, card: () => { throw new Error('EACCES: permission denied, scandir'); } });
+  await assert.rejects(guidance({ command: 'search', value: 'grid', card: OPEN_CARD, cwd: f.root }, f.env), (e) => e instanceof WebError && e.failureClass === 'internal');
+});
+
+// --- R7 R9: the registry unreachable ---
+
+test('acceptance 10: with the registry unreachable and an empty cache the call exits 1 with registry-unreachable [R11]', async () => {
+  const f = fixture({ seed: false, view: { exitCode: 1, stderr: 'ENOTFOUND' } });
+  const r = await go({ command: 'search', value: 'grid' }, f);
+  assert.deepEqual({ cls: failed(r), tool: f.toolCalls().length }, { cls: 'registry-unreachable', tool: 0 });
+});
+
+test('acceptance 10: with the registry unreachable and one complete install the first line is the cached version line [R11]', async () => {
+  const r = await go({ command: 'search', value: 'grid' }, fixture({ view: { exitCode: 1, stderr: 'ENOTFOUND' }, tool: { stdout: 'css-grid\n' } }));
+  assert.deepEqual({ first: r.stdout.split('\n')[0], code: r.code }, { first: CACHED_LINE, code: 0 });
+});
+
+// --- the production deps ---
+
+test('cache root: win32 is LOCALAPPDATA\\aidlc\\web, in any letter case of the name', () => {
+  const home = 'C:\\Users\\u';
+  assert.deepEqual(
+    [webCacheRoot('win32', { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' }, home), webCacheRoot('win32', { LocalAppData: 'D:\\Local' }, home)],
+    [path.win32.join('C:\\Users\\u\\AppData\\Local', 'aidlc', 'web'), path.win32.join('D:\\Local', 'aidlc', 'web')],
+  );
+});
+
+for (const [name, env] of [['missing', {}], ['empty', { LOCALAPPDATA: '' }], ['relative', { LOCALAPPDATA: 'AppData\\Local' }]] as const) {
+  test(`cache root: win32 with LOCALAPPDATA ${name} is internal, with no fallback to the home directory`, () => {
+    assert.throws(() => webCacheRoot('win32', env, 'C:\\Users\\u'), (e) => e instanceof WebError && e.failureClass === 'internal');
+  });
+}
+
+test('cache root: darwin is ~/Library/Caches/aidlc/web and ignores XDG_CACHE_HOME', () => {
+  assert.equal(webCacheRoot('darwin', { XDG_CACHE_HOME: '/x/cache' }, '/Users/u'), path.posix.join('/Users/u', 'Library', 'Caches', 'aidlc', 'web'));
+});
+
+test('cache root: elsewhere an absolute XDG_CACHE_HOME gives $XDG_CACHE_HOME/aidlc/web', () => {
+  assert.equal(webCacheRoot('linux', { XDG_CACHE_HOME: '/x/cache' }, '/home/u'), path.posix.join('/x/cache', 'aidlc', 'web'));
+});
+
+for (const [name, env] of [['unset', {}], ['empty', { XDG_CACHE_HOME: '' }], ['relative', { XDG_CACHE_HOME: 'x/cache' }]] as const) {
+  test(`cache root: elsewhere an XDG_CACHE_HOME that is ${name} gives ~/.cache/aidlc/web`, () => {
+    assert.equal(webCacheRoot('linux', env, '/home/u'), path.posix.join('/home/u', '.cache', 'aidlc', 'web'));
+  });
+}
+
+test('cache root: a home directory that is not absolute is internal on darwin and elsewhere', () => {
+  for (const platform of ['darwin', 'linux'] as const) assert.throws(() => webCacheRoot(platform, {}, ''), (e) => e instanceof WebError && e.failureClass === 'internal');
+});
+
+test('webDeps: the state root is the one given, the cache root follows the platform rule and the runner is the one given', () => {
+  const runner: Runner = async () => assert.fail('not called');
+  const d = webDeps('/s/state', { platform: 'linux', env: { XDG_CACHE_HOME: '/x/cache' }, home: '/home/u', runner });
+  assert.deepEqual({ state: d.stateRoot, cache: d.cacheRoot, runner: d.runner === runner }, { state: '/s/state', cache: path.posix.join('/x/cache', 'aidlc', 'web'), runner: true });
+});
+
+const PS = '  4242     1    01:00    00:00:01 node mwg.js\n  4343     1    02:00    00:00:01 node other.js\n';
+for (const [name, receipt, pid, alive] of [
+  ['a pid the listing holds is alive', { stdout: PS }, 4242, true],
+  ['a pid the listing lacks has ended', { stdout: PS }, 5151, false],
+  ['a listing that fails leaves the pid alive', { exitCode: 1 }, 5151, true],
+] as const) {
+  test(`webDeps probe: ${name}`, async () => {
+    const d = webDeps('/s/state', { platform: 'linux', env: {}, home: '/home/u', runner: async (command, args, options) => scriptedRunner({ ps: receipt })(command, args, options) });
+    assert.equal((await d.probe(pid)).alive, alive);
+  });
+}
+
+// --- the CLI ---
+
+function repository(): { repo: string; env: NodeJS.ProcessEnv; stateDir: string } {
+  const repo = realpathSync(tmpDir('aidlc-web-guidance-repo-'));
+  const init = spawnSync('git', ['init', '-q'], { cwd: repo, encoding: 'utf8' });
+  assert.equal(init.status, 0, init.stderr);
+  const config = ProjectConfig.parse({});
+  mkdirSync(path.join(repo, config.cardsDir), { recursive: true });
+  const text = renderCard({ id: SKIP_CARD, title: `card ${SKIP_CARD}`, allowPaths: ['src/x.ts'], dodCommand: 'node --test', acceptance: ['1. it holds. [dod arm 1]'], deliverable: 'x' });
+  writeFileSync(path.join(repo, config.cardsDir, `${SKIP_CARD}.md`), text.replace('dod_exit: 0\n', 'dod_exit: 0\nforbid:\n  - "Network access"\n'));
+  const stateDir = tmpDir('aidlc-web-guidance-state-');
+  const env: NodeJS.ProcessEnv = { ...process.env, AIDLC_STATE_DIR: stateDir, AIDLC_SESSION: 'web-guidance-session' };
+  delete env['AIDLC_ENTRY_DEBUG'];
+  return { repo, env, stateDir };
+}
+
+test('acceptance 9: aidlc web guidance search a&b exits 1 with web: refused on standard error [R11]', async () => {
+  const { repo, env, stateDir } = repository();
+  const r = await runCliInProcess(['web', 'guidance', 'search', 'a&b'], { cwd: repo, env });
+  assert.deepEqual({ status: r.status, stdout: r.stdout, refused: /^web: refused: [^\n]*\n$/.test(r.stderr), state: readdirSync(stateDir) }, { status: 1, stdout: '', refused: true, state: [] });
+});
+
+test('acceptance 9: aidlc web guidance retrieve --card on a card whose forbid names the network prints the skip line [R13]', async () => {
+  const { repo, env, stateDir } = repository();
+  const r = await runCliInProcess(['web', 'guidance', 'retrieve', 'css-grid', '--card', SKIP_CARD], { cwd: repo, env });
+  assert.deepEqual({ ...r, state: readdirSync(stateDir) }, { status: 0, stdout: `[web] skipped guidance retrieve for card ${SKIP_CARD}: its forbid names the network\n`, stderr: '', state: [] });
+});
+
+test('acceptance 8: a file-system failure of the card registry inside the CLI action prints web: internal and no aidlc line [R11]', async () => {
+  const { repo, env } = repository();
+  const mod = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const real = mod['readdirSync']!;
+  const cards = `${path.basename(repo)}/specs/tasks`;
+  mod['readdirSync'] = (...args: unknown[]) => {
+    if (String(args[0]).replace(/\\/g, '/').endsWith(cards)) throw Object.assign(new Error('EACCES: permission denied, scandir'), { code: 'EACCES' });
+    return real(...args);
+  };
+  syncBuiltinESMExports();
+  let r: { status: number; stdout: string; stderr: string };
+  try {
+    r = await runCliInProcess(['web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], { cwd: repo, env });
+  } finally {
+    mod['readdirSync'] = real;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual({ status: r.status, stdout: r.stdout, internal: /^web: internal: [^\n]*\n$/.test(r.stderr), aidlc: r.stderr.includes('aidlc:') }, { status: 1, stdout: '', internal: true, aidlc: false });
+});
