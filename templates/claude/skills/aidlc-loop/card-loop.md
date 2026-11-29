@@ -45,10 +45,10 @@ defect before you read the verdict, or a required gate with no reviewer
 => STOP/capability. Tier S / scaffold-core => task-loop, same admission.
 
 ## BUILD
+Read `.claude/skills/<name>/SKILL.md` for each name in `skills`.
 TDD: prove behavioral RED first (`card attempt --red-receipt`; scaffold:
 `card red`). Bugs keep a reproducing test before the fix. Non-TDD docs use
-`tdd: false`. Tests are proportionate; new units get new files. Never weaken
-or delete a test to hide a failure; a wrong test is
+`tdd: false`. Tests are proportionate. A wrong test is
 corrected with evidence and re-validated. Checks = DoD + changed paths +
 risk criteria + integrated acceptance; reuse evidence only for the same
 candidate/base/inputs/runner policy. A diff over about 150 lines the card

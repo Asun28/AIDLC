@@ -87,6 +87,13 @@ record and reports `daemon-unreachable`.
   (spec R9 as amended 2026-11-29 and 2026-11-30). Every action of `aidlc web` prints any failure
   as one `web:` line; none reaches the outer handler of the CLI, which prints `aidlc:`.
 - A dist-tag that is not three dot-separated numbers is `refused`: no fallback, no record.
+- Registry: `npm config get registry`, the dist-tag check and the install all run under the cache
+  root, so the user-level npm configuration decides the registry and its credentials, and no
+  `.npmrc` of the repository the session works in is read. The resolved URL goes to the check and
+  the install as `npm_config_registry` in the environment of the child. A registry URL with a
+  user name or a password is refused, and no error or record holds npm output or a registry
+  value (R3 of T1-WEB-CACHE, decisions 1 and 2). A mirror or a private registry is set once per
+  machine at user level.
 - Allowed URL patterns of a session: `*://localhost:*/*` and `*://127.0.0.1:*/*`, plus the
   `--allow-url` patterns of `start` in a closed form; `*://[::1]:*/*` is not a valid pattern for
   the tool (measured). The start probes with a request the page makes to the first of

@@ -1598,7 +1598,8 @@ export class CardRunner {
   /** Companion skills for BUILD: the test-quality reference always, the diagnosis loop on bugfix evidence (goal kind or a card diagnosis). */
   private buildSkills(goal: Goal, card: Card): string[] {
     const bugfix = (goal.routing.skills ?? []).includes('diagnose') || goal.routing.size === 'T0-bugfix' || goal.routing.kind === 'bugfix' || goal.routing.kind === 'incident' || Boolean(card.diagnosis);
-    return bugfix ? ['tdd', 'diagnose'] : ['tdd'];
+    const base = bugfix ? ['tdd', 'diagnose'] : ['tdd'];
+    return [...base, ...webSkillsFor(goal, card).filter((name) => !base.includes(name))];
   }
 
   private build(goal: Goal, card: Card, run: CardRun, effortOverride?: EffortLevel, save: (run: CardRun) => CardRun = (r) => this.save(r)): { run: CardRun; directive: CardDirective } {
@@ -4204,6 +4205,25 @@ export class CardRunner {
     const merged = withCardStatus(text, 'merged');
     if (merged !== text) atomicWriteText(file, merged);
   }
+}
+
+const WEB_SKILLS = ['web-guidance', 'web-devtools'];
+const WEB_EXTENSIONS = new Set(['.html', '.htm', '.css', '.scss', '.sass', '.less', '.jsx', '.tsx', '.vue', '.svelte', '.astro']);
+const WEB_SEGMENTS = new Set(['public', 'static', 'www', 'web', 'frontend', 'client']);
+
+/**
+ * The browser skills of a card: both names when the goal was routed with web-guidance, or when an allow_paths entry has a browser
+ * extension (any case) or a browser directory segment (never the file name); else none. An entry is read as `pathAllowed` reads
+ * it: a backslash is a slash and a leading `./` is dropped.
+ */
+export function webSkillsFor(goal: Goal, card: Card): string[] {
+  if ((goal.routing.skills ?? []).includes('web-guidance')) return [...WEB_SKILLS];
+  const browser = card.allow_paths.some((entry) => {
+    const segments = entry.replace(/\\/g, '/').replace(/^\.\//, '').split('/');
+    const name = segments.pop() ?? '';
+    return WEB_EXTENSIONS.has(path.posix.extname(name).toLowerCase()) || segments.some((segment) => WEB_SEGMENTS.has(segment));
+  });
+  return browser ? [...WEB_SKILLS] : [];
 }
 
 /**
