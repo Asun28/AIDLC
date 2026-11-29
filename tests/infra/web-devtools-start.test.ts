@@ -1,0 +1,459 @@
+// Card T1-WEB-DEVTOOLS-START: startSession writes the ownership record, launches the daemon with the fixed settings (R14, R15).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { ExecOptions, ExecReceipt, Runner } from '../../src/probes/exec.ts';
+import { WebError, type WebDeps, type WebSelection } from '../../src/delivery/web.ts';
+import { captureDirPath, launchArgs, listSessions, readSession, sessionRecordPath, startSession, type DevtoolsSession, type StartOptions } from '../../src/delivery/web-devtools.ts';
+import { tmpDir } from './helpers.ts';
+
+const BIN = path.join('C:', 'cache', 'node_modules', 'chrome-devtools-mcp', 'build', 'src', 'bin', 'chrome-devtools.js');
+const CHECKED = '2026-11-30T08:00:00.000Z';
+const NOW = Date.parse('2026-11-30T10:00:00.000Z');
+const DAEMON_PID = 4321;
+const DAEMON_START = Date.parse('2026-11-30T10:00:01.000Z');
+const PATTERNS = ['*://localhost:*/*', '*://127.0.0.1:*/*'];
+const SELECTION: WebSelection = { package: 'chrome-devtools-mcp', version: '1.14.0', selectedAs: 'fresh', checkedAt: CHECKED };
+/** Made-up tool text: no error detail may hold it. */
+const TOOL_TEXT = 'tool-text-canary-58e1';
+
+interface Call { args: string[]; options: ExecOptions }
+interface Setup {
+  start?: Partial<ExecReceipt>;
+  status?: (sessionId: string) => Partial<ExecReceipt>;
+  probe?: WebDeps['probe'];
+  /** Runs when the runner receives the `start` or the `status` call, before it answers. */
+  onCall?: (verb: string, sessionId: string) => void;
+}
+
+/** The `status` output of a running 1.14.0 daemon of `sessionId`, as measured. */
+const running = (sessionId: string, version = '1.14.0'): Partial<ExecReceipt> => ({
+  stdout: `chrome-devtools-mcp daemon is running.\npid=${DAEMON_PID} socket=C:\\Temp\\chrome-devtools-mcp-${sessionId}-tester\\server.sock start-date=2026-11-30T10:00:01.000Z version=${version}\nargs=["--viaCli","--headless"]\n`,
+});
+
+function receipt(args: string[], partial: Partial<ExecReceipt>): ExecReceipt {
+  const at = new Date(NOW).toISOString();
+  return { command: process.execPath, args, cwd: '', exitCode: 0, signal: null, timedOut: false, stdout: '', stderr: '', startedAt: at, finishedAt: at, durationMs: 0, outputSha256: '', ...partial };
+}
+
+function fixture(setup: Setup = {}) {
+  const calls: Call[] = [];
+  const runner: Runner = async (_command, args, options = {}) => {
+    calls.push({ args, options });
+    const [verb, , sessionId] = [args[1]!, args[2], args[3]!];
+    setup.onCall?.(verb, sessionId);
+    if (verb === 'start') return receipt(args, setup.start ?? {});
+    return receipt(args, (setup.status ?? running)(sessionId));
+  };
+  const deps: WebDeps = {
+    runner,
+    now: () => NOW,
+    probe: setup.probe ?? (async () => ({ alive: true, startMs: DAEMON_START })),
+    cacheRoot: tmpDir('start-cache-'),
+    stateRoot: tmpDir('start-state-'),
+    env: { PATH: 'x' },
+  };
+  const workspace = tmpDir('start-ws-');
+  const options: StartOptions = { selection: SELECTION, binFile: BIN, workspace, allowedUrlPatterns: PATTERNS, userName: 'tester', uid: -1 };
+  return { calls, deps, workspace, options };
+}
+
+/** The class and detail a promise ends with. */
+async function failure(promise: Promise<unknown>): Promise<{ cls: string; detail: string }> {
+  try {
+    await promise;
+  } catch (err) {
+    assert.ok(err instanceof WebError, `not a WebError: ${String(err)}`);
+    return { cls: err.failureClass, detail: err.message };
+  }
+  assert.fail('the call did not throw');
+}
+
+/** The session id the `start` call carried. */
+const idOf = (calls: Call[]): string => calls.find((c) => c.args[1] === 'start')!.args[3]!;
+
+// --- R14: the record before the launch ---
+
+test('acceptance 1: when the start call begins, the record exists with every field and no pid [R14]', async () => {
+  let seen: DevtoolsSession | undefined;
+  const f = fixture({ onCall: (verb, id) => { if (verb === 'start') seen = readSession(f.deps, id); } });
+  await startSession(f.deps, f.options);
+  const id = idOf(f.calls);
+  assert.deepEqual(seen, {
+    sessionId: id, package: 'chrome-devtools-mcp', version: '1.14.0', selectedAs: 'fresh', checkedAt: CHECKED, binFile: BIN,
+    workspace: f.workspace, captureDir: path.join(f.deps.cacheRoot, 'captures', id), allowedUrlPatterns: PATTERNS,
+    userName: 'tester', uid: -1, startedAt: '2026-11-30T10:00:00.000Z', daemon: null, browsers: [],
+  });
+});
+
+test('acceptance 2: after startSession the record holds the daemon pid and start time and parses with its schema [R14]', async () => {
+  const f = fixture();
+  const returned = await startSession(f.deps, f.options);
+  const stored = readSession(f.deps, idOf(f.calls));
+  assert.deepEqual([stored?.daemon, stored?.browsers, stored], [{ pid: DAEMON_PID, startMs: DAEMON_START, startDate: '2026-11-30T10:00:01.000Z' }, [], returned]);
+});
+
+test('a probe without a start time records the daemon start time as null and keeps the start-date of status', async () => {
+  const f = fixture({ probe: async () => ({ alive: true }) });
+  const s = await startSession(f.deps, f.options);
+  assert.deepEqual(s.daemon, { pid: DAEMON_PID, startMs: null, startDate: '2026-11-30T10:00:01.000Z' });
+});
+
+// --- R15: the fixed launch settings ---
+
+const SETTINGS: Array<[string, (id: string, ws: string, cap: string) => string[]]> = [
+  ['--sessionId <id>', (id) => ['--sessionId', id]],
+  ['--no-usage-statistics', () => ['--no-usage-statistics']],
+  ['--no-performance-crux', () => ['--no-performance-crux']],
+  ['--headless', () => ['--headless']],
+  ['--isolated', () => ['--isolated']],
+  ['--workspace <worktree>', (_id, ws) => ['--workspace', ws]],
+  ['--workspace <capture directory>', (_id, _ws, cap) => ['--workspace', cap]],
+  ...PATTERNS.map((p): [string, () => string[]] => [`--allowedUrlPattern ${p}`, () => ['--allowedUrlPattern', p]]),
+];
+for (const [name, entries] of SETTINGS) {
+  test(`acceptance 3: the start argv holds ${name} as adjacent entries, once [R15]`, async () => {
+    const f = fixture();
+    await startSession(f.deps, f.options);
+    const id = idOf(f.calls);
+    const want = entries(id, f.workspace, path.join(f.deps.cacheRoot, 'captures', id));
+    const argv = f.calls[0]!.args;
+    const at = argv.flatMap((_a, i) => (want.every((w, j) => argv[i + j] === w) ? [i] : []));
+    assert.equal(at.length, 1, JSON.stringify(argv));
+  });
+}
+
+test('the start argv is exactly the bin, start and the fixed settings in order, each an entry of its own [R15]', async () => {
+  const f = fixture();
+  await startSession(f.deps, f.options);
+  const id = idOf(f.calls);
+  assert.deepEqual(f.calls[0]!.args, [
+    BIN, 'start', '--sessionId', id, '--no-usage-statistics', '--no-performance-crux', '--headless', '--isolated',
+    '--workspace', f.workspace, '--workspace', path.join(f.deps.cacheRoot, 'captures', id), '--allowedUrlPattern', PATTERNS[0], '--allowedUrlPattern', PATTERNS[1],
+  ]);
+});
+
+test('the status argv is exactly the bin, status and --sessionId with the id as its own entry', async () => {
+  const f = fixture();
+  await startSession(f.deps, f.options);
+  assert.deepEqual(f.calls.map((c) => c.args), [f.calls[0]!.args, [BIN, 'status', '--sessionId', idOf(f.calls)]]);
+});
+
+test('launchArgs of a record is the start argv after the bin and start [R15]', async () => {
+  const f = fixture();
+  const s = await startSession(f.deps, f.options);
+  assert.deepEqual(launchArgs(s), f.calls[0]!.args.slice(2));
+});
+
+test('acceptance 4: the start argv holds two --workspace entries and one --allowedUrlPattern per pattern given, no other [R15]', async () => {
+  const f = fixture();
+  await startSession(f.deps, { ...f.options, allowedUrlPatterns: ['*://localhost:*/*'] });
+  const argv = f.calls[0]!.args;
+  assert.deepEqual([argv.filter((a) => a === '--workspace').length, argv.filter((a) => a === '--allowedUrlPattern').length, argv.length], [2, 1, 14]);
+});
+
+test('the bounds reach the runner: start 30000 ms and status 15000 ms by default', async () => {
+  const f = fixture();
+  await startSession(f.deps, f.options);
+  assert.deepEqual(f.calls.map((c) => c.options.timeoutMs), [30_000, 15_000]);
+});
+
+test('the bounds given in the options reach the runner', async () => {
+  const f = fixture();
+  await startSession(f.deps, { ...f.options, startTimeoutMs: 1234, statusTimeoutMs: 567 });
+  assert.deepEqual(f.calls.map((c) => c.options.timeoutMs), [1234, 567]);
+});
+
+test('the start and status calls run in the cache root, outside the worktree', async () => {
+  const f = fixture();
+  await startSession(f.deps, f.options);
+  assert.deepEqual(f.calls.map((c) => c.options.cwd), [f.deps.cacheRoot, f.deps.cacheRoot]);
+});
+
+// --- R14: two sessions, the capture directory ---
+
+test('acceptance 5: two startSession calls for one worktree give two session ids, two records and two capture directories [R14]', async () => {
+  const f = fixture();
+  const a = await startSession(f.deps, f.options);
+  const b = await startSession(f.deps, f.options);
+  const ids = listSessions(f.deps).map((s) => s.sessionId);
+  assert.ok([a.sessionId, b.sessionId].every((id) => /^[a-f0-9-]+$/.test(id)));
+  assert.deepEqual([ids.length, new Set(ids).size, a.sessionId !== b.sessionId, a.captureDir !== b.captureDir, [...ids].sort()], [2, 2, true, true, [a.sessionId, b.sessionId].sort()]);
+});
+
+test('acceptance 6: the capture directory exists under <cache root>/captures/<session id>, outside the worktree [R15]', async () => {
+  const f = fixture();
+  const s = await startSession(f.deps, f.options);
+  const rel = path.relative(f.workspace, s.captureDir);
+  assert.deepEqual([s.captureDir, statSync(s.captureDir).isDirectory(), rel.startsWith('..')], [path.join(f.deps.cacheRoot, 'captures', s.sessionId), true, true]);
+});
+
+test('a cache root inside the worktree is refused before any process or record', async () => {
+  const f = fixture();
+  f.deps.cacheRoot = path.join(f.workspace, 'cache');
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length], ['refused', 0, 0]);
+});
+
+test('a captures directory linked outside the cache root is refused before any process or record', async (t) => {
+  const f = fixture();
+  const outside = tmpDir('start-outside-');
+  mkdirSync(f.deps.cacheRoot, { recursive: true });
+  try {
+    symlinkSync(outside, path.join(f.deps.cacheRoot, 'captures'), process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EPERM') return t.skip('no privilege to create a link');
+    throw err;
+  }
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length], ['refused', 0, 0]);
+});
+
+test('sessionRecordPath and captureDirPath name <state>/web/devtools/<id>.json and <cache>/captures/<id>', () => {
+  const id = '0b7c3c1e-5a3d-4c2b-9f00-1a2b3c4d5e6f';
+  assert.deepEqual([sessionRecordPath('S', id), captureDirPath('C', id)], [path.join('S', 'web', 'devtools', `${id}.json`), path.join('C', 'captures', id)]);
+});
+
+for (const id of ['../x', '0B7C3C1E-5A3D-4C2B-9F00-1A2B3C4D5E6F', '0b7c3c1e-5a3d-4c2b-9f00-1a2b3c4d5e6f/..', '']) {
+  test(`a session id ${JSON.stringify(id)} that is not a lower-case UUID is refused as a file name`, () => {
+    for (const fn of [() => sessionRecordPath('S', id), () => captureDirPath('C', id)]) {
+      assert.throws(fn, (e: unknown) => e instanceof WebError && e.failureClass === 'refused' && !e.message.includes(id || '\u0000'));
+    }
+  });
+}
+
+test('a generated session id outside the UUID form is internal and starts nothing', async () => {
+  const f = fixture();
+  const r = await failure(startSession(f.deps, { ...f.options, newSessionId: () => '../escape' }));
+  assert.deepEqual([r.cls, f.calls.length, existsSync(path.join(f.deps.cacheRoot, 'escape'))], ['internal', 0, false]);
+});
+
+// --- R14: failures after the launch ---
+
+test('acceptance 7: a status output without pid= ends with daemon-unreachable and keeps the record written before the launch [R14]', async () => {
+  const f = fixture({ status: () => ({ stdout: `chrome-devtools-mcp daemon is running.\nargs=["${TOOL_TEXT}"]\n` }) });
+  const r = await failure(startSession(f.deps, f.options));
+  const s = readSession(f.deps, idOf(f.calls));
+  assert.deepEqual([r.cls, s?.daemon, s?.sessionId, r.detail.includes(TOOL_TEXT)], ['daemon-unreachable', null, idOf(f.calls), false]);
+});
+
+test('a status that says the daemon is not running ends with daemon-unreachable and keeps the record', async () => {
+  const f = fixture({ status: () => ({ stdout: 'chrome-devtools-mcp daemon is not running.\n' }) });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon], ['daemon-unreachable', null]);
+});
+
+test('a status running line on standard error is read too', async () => {
+  const f = fixture({ status: (id) => ({ stdout: '', stderr: running(id).stdout }) });
+  const s = await startSession(f.deps, f.options);
+  assert.equal(s.daemon?.pid, DAEMON_PID);
+});
+
+test('a daemon pid the probe reports as ended gives daemon-unreachable and the record keeps no pid', async () => {
+  const f = fixture({ probe: async () => ({ alive: false }) });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon], ['daemon-unreachable', null]);
+});
+
+test('a probe that throws gives daemon-unreachable and the record keeps no pid', async () => {
+  const f = fixture({ probe: async () => { throw new Error(TOOL_TEXT); } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon, r.detail.includes(TOOL_TEXT)], ['daemon-unreachable', null, false]);
+});
+
+test('a daemon that reports a version other than the one launched gives daemon-unreachable; the record keeps the launched version', async () => {
+  const f = fixture({ status: (id) => running(id, '1.15.0') });
+  const r = await failure(startSession(f.deps, f.options));
+  const s = readSession(f.deps, idOf(f.calls));
+  assert.deepEqual([r.cls, s?.version, s?.daemon], ['daemon-unreachable', '1.14.0', null]);
+});
+
+test('acceptance 8: a start output that holds the Chrome-missing phrase ends with chrome-missing, without its text [R14]', async () => {
+  const f = fixture({ start: { exitCode: 1, stderr: `Error: Could not find Google Chrome executable for channel 'stable' at ${TOOL_TEXT}` } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, r.detail.includes(TOOL_TEXT), r.detail.includes('Could not find'), f.calls.length], ['chrome-missing', false, false, 1]);
+});
+
+test('the Chrome-missing phrase on standard output of a start that exits 0 is chrome-missing too', async () => {
+  const f = fixture({ start: { stdout: 'Could not find Google Chrome executable' } });
+  assert.equal((await failure(startSession(f.deps, f.options))).cls, 'chrome-missing');
+});
+
+test('a start that exits 3 is tool-failed with the exit code and without its output; the record is kept and status is not run', async () => {
+  const f = fixture({ start: { exitCode: 3, stderr: TOOL_TEXT, stdout: TOOL_TEXT } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, r.detail.includes('3'), r.detail.includes(TOOL_TEXT), f.calls.length, readSession(f.deps, idOf(f.calls))?.daemon], ['tool-failed', true, false, 1, null]);
+});
+
+test('a start that ends on a signal is tool-failed', async () => {
+  const f = fixture({ start: { exitCode: null, signal: 'SIGTERM' } });
+  assert.equal((await failure(startSession(f.deps, f.options))).cls, 'tool-failed');
+});
+
+test('a start past its bound is timeout with the record kept', async () => {
+  const f = fixture({ start: { exitCode: null, timedOut: true } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, f.calls.length, readSession(f.deps, idOf(f.calls))?.daemon], ['timeout', 1, null]);
+});
+
+test('a status past its bound is timeout with the record kept', async () => {
+  const f = fixture({ status: () => ({ exitCode: null, timedOut: true }) });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon], ['timeout', null]);
+});
+
+// --- R14: the record writes ---
+
+test('acceptance 9: a record write that fails before the launch ends with internal and starts no process [R14]', async () => {
+  const f = fixture();
+  mkdirSync(path.join(f.deps.stateRoot, 'web'), { recursive: true });
+  writeFileSync(path.join(f.deps.stateRoot, 'web', 'devtools'), 'a file where the directory goes');
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, f.calls.length], ['internal', 0]);
+});
+
+test('a record that does not parse at the update after the launch is internal and is not overwritten', async () => {
+  let file = '';
+  const f = fixture({ onCall: (verb, id) => { if (verb === 'status') writeFileSync((file = sessionRecordPath(f.deps.stateRoot, id)), '{"sessionId":1}'); } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, readFileSync(file, 'utf8')], ['internal', '{"sessionId":1}']);
+});
+
+test('a record update that fails after the launch is internal and leaves the first record in place', async () => {
+  let file = '';
+  let before = '';
+  const f = fixture({ onCall: (verb, id) => {
+    if (verb !== 'status') return;
+    file = sessionRecordPath(f.deps.stateRoot, id);
+    before = readFileSync(file, 'utf8');
+    writeFileSync(`${file}.lock`, 'pid=1 held by the test');
+  } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, readFileSync(file, 'utf8')], ['internal', before]);
+});
+
+test('a record removed before the update after the launch is internal and is not written again', async () => {
+  let file = '';
+  const f = fixture({ onCall: (verb, id) => { if (verb === 'status') { file = sessionRecordPath(f.deps.stateRoot, id); unlinkSync(file); } } });
+  const r = await failure(startSession(f.deps, f.options));
+  assert.deepEqual([r.cls, existsSync(file)], ['internal', false]);
+});
+
+test('readSession of a record that does not parse is internal', async () => {
+  const f = fixture();
+  const id = '0b7c3c1e-5a3d-4c2b-9f00-1a2b3c4d5e6f';
+  mkdirSync(path.dirname(sessionRecordPath(f.deps.stateRoot, id)), { recursive: true });
+  writeFileSync(sessionRecordPath(f.deps.stateRoot, id), '{"daemon":"x"}');
+  assert.throws(() => readSession(f.deps, id), (e: unknown) => e instanceof WebError && e.failureClass === 'internal');
+});
+
+test('listSessions lists only <uuid>.json records and none for a missing directory', async () => {
+  const f = fixture();
+  assert.equal(listSessions(f.deps).length, 0);
+  const s = await startSession(f.deps, f.options);
+  writeFileSync(path.join(path.dirname(sessionRecordPath(f.deps.stateRoot, s.sessionId)), `${s.sessionId}.op.json`), '{}');
+  assert.deepEqual(listSessions(f.deps).map((x) => x.sessionId), [s.sessionId]);
+});
+
+// --- Inputs from outside: the workspace ---
+
+for (const [form, name] of [['a space', 'my work'], ['a percent sign', 'w%20x%']] as const) {
+  test(`a workspace path with ${form} reaches the tool unchanged as one argv entry`, async () => {
+    const f = fixture();
+    const ws = path.join(f.workspace, name);
+    mkdirSync(ws);
+    await startSession(f.deps, { ...f.options, workspace: ws });
+    assert.equal(f.calls[0]!.args[9], ws);
+  });
+}
+
+for (const [form, ws] of [
+  ['a leading dash (relative, so the tool would read it as an option)', '--headless'],
+  ['a single leading dash', '-w'],
+  ['relative', 'work'],
+  ['empty', ''],
+] as const) {
+  test(`a workspace that is ${form} is refused before any record or process`, async () => {
+    const f = fixture();
+    const r = await failure(startSession(f.deps, { ...f.options, workspace: ws }));
+    assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(path.join(f.deps.cacheRoot, 'captures'))], ['refused', 0, 0, false]);
+  });
+}
+
+for (const [form, suffix] of [['a line feed', 'a\nb'], ['a carriage return', 'a\rb'], ['a control character', 'a\u0001b'], ['a line separator', 'a\u2028b']] as const) {
+  test(`an absolute workspace with ${form} is refused and not quoted`, async () => {
+    const f = fixture();
+    const r = await failure(startSession(f.deps, { ...f.options, workspace: path.join(f.workspace, suffix) }));
+    assert.deepEqual([r.cls, f.calls.length, r.detail.includes(suffix)], ['refused', 0, false]);
+  });
+}
+
+test('an absolute workspace that does not exist is refused before any record or process', async () => {
+  const f = fixture();
+  const r = await failure(startSession(f.deps, { ...f.options, workspace: path.join(f.workspace, 'missing') }));
+  assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length], ['refused', 0, 0]);
+});
+
+test('an absolute workspace that is a file is refused', async () => {
+  const f = fixture();
+  writeFileSync(path.join(f.workspace, 'file'), '');
+  const r = await failure(startSession(f.deps, { ...f.options, workspace: path.join(f.workspace, 'file') }));
+  assert.deepEqual([r.cls, f.calls.length], ['refused', 0]);
+});
+
+test('an absolute workspace with . and .. segments is passed in its resolved form', async () => {
+  const f = fixture();
+  await startSession(f.deps, { ...f.options, workspace: `${f.workspace}${path.sep}x${path.sep}..${path.sep}.` });
+  assert.equal(f.calls[0]!.args[9], f.workspace);
+});
+
+// --- Inputs from outside: the patterns, the selection, the user ---
+
+for (const [form, patterns] of [
+  ['a pattern with a leading dash', ['--headless']],
+  ['a pattern with a line feed', ['*://a:*/*\n--headless']],
+  ['a pattern with a space', ['*://a:*/* x']],
+  ['a pattern with a control character', ['*://a:*/*\u0001']],
+  ['an empty pattern', ['']],
+  ['no pattern', []],
+] as const) {
+  test(`${form} is refused before any record or process`, async () => {
+    const f = fixture();
+    const r = await failure(startSession(f.deps, { ...f.options, allowedUrlPatterns: patterns }));
+    assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length], ['refused', 0, 0]);
+  });
+}
+
+test('a selection of another package is refused before any record or process', async () => {
+  const f = fixture();
+  const r = await failure(startSession(f.deps, { ...f.options, selection: { ...SELECTION, package: 'modern-web-guidance' } }));
+  assert.deepEqual([r.cls, f.calls.length], ['refused', 0]);
+});
+
+test('a selection outside its form is internal before any record or process', async () => {
+  const f = fixture();
+  const r = await failure(startSession(f.deps, { ...f.options, selection: { ...SELECTION, version: '1.14' } }));
+  assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length], ['internal', 0, 0]);
+});
+
+test('a cached selection is recorded with its selection state and check time', async () => {
+  const f = fixture();
+  const s = await startSession(f.deps, { ...f.options, selection: { ...SELECTION, selectedAs: 'cached', checkedAt: null } });
+  assert.deepEqual([s.selectedAs, s.checkedAt], ['cached', null]);
+});
+
+for (const [form, user] of [['an empty user name', { userName: '' }], ['a user name with a path separator', { userName: 'a/b' }], ['a uid below -1', { uid: -2 }], ['a uid that is not an integer', { uid: 1.5 }]] as const) {
+  test(`${form} is refused before any record or process`, async () => {
+    const f = fixture();
+    const r = await failure(startSession(f.deps, { ...f.options, ...user }));
+    assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length], ['refused', 0, 0]);
+  });
+}
+
+test('a caller without a uid gives a record without one', async () => {
+  const f = fixture();
+  const { uid: _uid, ...rest } = f.options;
+  const s = await startSession(f.deps, rest);
+  assert.equal('uid' in s, false);
+});
