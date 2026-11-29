@@ -76,7 +76,7 @@ Card directives now name the `web-guidance` and `web-devtools` skills for browse
 Requirements R28 and R29 of the web platform tools plan. A worker on browser paths gets the web skills without a manual step.
 
 ### How / Behaviour
-A new export `webSkillsFor` returns both names for a goal routed with `web-guidance`, or for a browser path. `buildSkills` appends them after `tdd` and `diagnose`, so every BUILD, repair, resume and merge-conflict directive carries them.
+A new export `webSkillsFor` returns both names for a goal routed with `web-guidance`, or for a browser path. `buildSkills` appends them after `tdd` and `diagnose`, so every BUILD, repair, resume and merge-conflict directive carries them. It reads a path as `pathAllowed` does: a backslash is a slash, and a leading `./` is dropped.
 
 ### System impact
 Only the `skills` list of card directives and two text lines change. PREPARE keeps an empty skills list.
@@ -85,7 +85,7 @@ Only the `skills` list of card directives and two text lines change. PREPARE kee
 No new input, command, network call or secret. The function reads only the card paths and the goal routing.
 
 ### Tests and review
-The new file `tests/scenarios/web-card-skills.test.ts` holds 28 tests over the twelve acceptance items. The existing `t0-flow` skills assertions pass with no change.
+The new file `tests/scenarios/web-card-skills.test.ts` holds 42 tests over the twelve acceptance items and the R3 finding F1. F1 adds one test for each path form. The existing `t0-flow` skills assertions pass with no change.
 
 ### Risk
 Low. A card path that only looks like a browser path gets two extra skill names, which costs a skill read.
@@ -111,9 +111,30 @@ RED commit 83fce30d: `tests/scenarios/web-card-skills.test.ts` alone, 27 of 28 t
 | 7 | web-card-skills.test.ts "acceptance 7" | pass (RED before) |
 | 8 | web-card-skills.test.ts "acceptance 8" | pass |
 | 9 | web-card-skills.test.ts, 17 generated "acceptance 9" tests and the no-names test | pass (RED before) |
+| 9, R3 F1 | web-card-skills.test.ts, 13 generated "R3 F1: webSkillsFor reads ..." tests and "R3 F1: the BUILD directive of a card whose allow_paths holds web\app.ts carries both names" | pass (5 RED on 6fab2aa6) |
 | 10 | web-card-skills.test.ts "acceptance 10" | pass (RED before) |
 | 11 | web-card-skills.test.ts "acceptance 11"; templates.test.ts | pass (RED before) |
 | 12 | tests/scenarios/t0-flow.test.ts, unchanged, in the DoD | pass |
+
+Repair for R3 decision 1, finding F1 (attempt 2). RED commit 35ba001f adds the F1 tests alone. On candidate 6fab2aa6, 5 of them failed: `web\app.ts`, `.\web\app.ts`, `public\js/app.ts`, `site/INDEX.HTML`, and the BUILD directive for `web\app.ts`. The fix reads an entry the way the `allowPaths` side of `pathAllowed` (src/review/pre-review.ts:390) and the `[CARD-SIZE]` rule (src/artifacts/card.ts:162) read it: every backslash becomes a slash, then one leading `./` is dropped. Removing code does not fix the defect: the split was the only separator handling.
+
+Input forms and what `webSkillsFor` returns (each is one generated test named "R3 F1: webSkillsFor reads <form> ..."):
+
+| Form | Entry | Result | Before the fix |
+| --- | --- | --- | --- |
+| directory segment under backslashes | `web\app.ts` | both names | RED |
+| browser extension under backslashes | `src\ui\page.tsx` | both names | passed: the extension was read from the whole entry |
+| leading `.\` | `.\web\app.ts` | both names | RED |
+| mixed separators, extension | `public\css/site.css` | both names | passed: `.css` |
+| mixed separators, segment only | `public\js/app.ts` | both names | RED |
+| leading `./` | `./web/app.ts` | both names | passed |
+| file name equal to a segment, backslashes | `bin\www` | none | passed |
+| `web.ts` under backslashes | `src\delivery\web.ts` | none | passed |
+| upper-case extension | `site/INDEX.HTML` | both names; the extension is compared in lower case, segments stay case-sensitive as in `pathAllowed` | RED |
+| trailing slash | `web/` | both names | passed |
+| directory glob | `web/**` | both names | passed |
+| extension glob | `**/*.css` | both names | passed |
+| empty entry | (empty) | none | passed |
 
 Guard sweep (each guard loosened in turn, `node --test tests/scenarios/web-card-skills.test.ts`, then restored):
 
@@ -124,4 +145,7 @@ Guard sweep (each guard loosened in turn, `node --test tests/scenarios/web-card-
 | extension in the browser set | check removed | acceptance 9, the 11 extension tests |
 | directory segment in the browser set | check removed | acceptances 1 to 6; the 6 segment tests |
 | file name excluded from segments (`pop`) | last segment kept | acceptance 9 no-names (`bin/www`) |
+| backslash read as slash (F1) | replace removed | R3 F1 tests for `web\app.ts`, `.\web\app.ts`, `public\js/app.ts`, and the BUILD directive for `web\app.ts` |
+| leading `./` dropped (F1) | strip removed | equivalent: the dropped segment is `.`, never a browser segment, and the file name is unchanged; kept so the reading matches `pathAllowed` |
+| extension compared in lower case (F1) | `toLowerCase` removed | R3 F1 test for `site/INDEX.HTML` |
 | no duplicate (`filter` in `buildSkills`) | filter removed | equivalent: the base list is `tdd` or `tdd, diagnose`, never a web name, so no input reaches the filter |

@@ -4202,13 +4202,17 @@ const WEB_SKILLS = ['web-guidance', 'web-devtools'];
 const WEB_EXTENSIONS = new Set(['.html', '.htm', '.css', '.scss', '.sass', '.less', '.jsx', '.tsx', '.vue', '.svelte', '.astro']);
 const WEB_SEGMENTS = new Set(['public', 'static', 'www', 'web', 'frontend', 'client']);
 
-/** The browser skills of a card: both names when the goal was routed with web-guidance, or when an allow_paths entry has a browser extension or a browser directory segment (never the file name); else none. */
+/**
+ * The browser skills of a card: both names when the goal was routed with web-guidance, or when an allow_paths entry has a browser
+ * extension (any case) or a browser directory segment (never the file name); else none. An entry is read as `pathAllowed` reads
+ * it: a backslash is a slash and a leading `./` is dropped.
+ */
 export function webSkillsFor(goal: Goal, card: Card): string[] {
   if ((goal.routing.skills ?? []).includes('web-guidance')) return [...WEB_SKILLS];
   const browser = card.allow_paths.some((entry) => {
-    const segments = entry.split('/');
+    const segments = entry.replace(/\\/g, '/').replace(/^\.\//, '').split('/');
     const name = segments.pop() ?? '';
-    return WEB_EXTENSIONS.has(path.posix.extname(name)) || segments.some((segment) => WEB_SEGMENTS.has(segment));
+    return WEB_EXTENSIONS.has(path.posix.extname(name).toLowerCase()) || segments.some((segment) => WEB_SEGMENTS.has(segment));
   });
   return browser ? [...WEB_SKILLS] : [];
 }
