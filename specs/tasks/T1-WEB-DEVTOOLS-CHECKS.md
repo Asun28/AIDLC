@@ -97,7 +97,7 @@ RED: commit 47b0b8ac, `acceptance 1: the lifecycle tool start is refused [R16]` 
 | Item | Proof | Result |
 | --- | --- | --- |
 | 1 | `acceptance 1: the lifecycle tool start/stop/status is refused [R16]` (3 tests) | pass |
-| 2 | `acceptance 2: --<name> is refused [R16]` (69 tests, one per name of the Design list) | pass |
+| 2 | `acceptance 2: --<name> is refused [R16]` (67 tests, one per name of the Design list) | pass |
 | 3 | `acceptance 3: the written form ... is refused [R16]` (4 tests) | pass |
 | 4 | `acceptance 4: the short alias form ... is refused [R16]` (12 tests) | pass |
 | 5 | `acceptance 5: the value "-5" passes [R16]` | pass |
