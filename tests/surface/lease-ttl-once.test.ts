@@ -1,0 +1,43 @@
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+import { DEFAULT_LEASE_TTL_MS as coreTtl } from '../../src/core/types.ts';
+import { DEFAULT_LEASE_TTL_MS as leaseTtl } from '../../src/coordination/lease.ts';
+import { DEFAULT_LEASE_TTL_MS as libTtl } from '../../src/index.ts';
+
+const root = path.resolve(import.meta.dirname, '..', '..');
+
+/** Every `.ts` file under src/, as a posix path from the repository root. */
+function sourceFiles(): string[] {
+  return (readdirSync(path.join(root, 'src'), { recursive: true }) as string[])
+    .filter((f) => f.endsWith('.ts'))
+    .map((f) => `src/${f.split(path.sep).join('/')}`)
+    .sort();
+}
+
+/** The variable declarations of one source file whose name ends in `TTL_MS`, read from its syntax tree, as `<file>:<name>`. */
+function ttlDeclarations(file: string): string[] {
+  const out: string[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text.endsWith('TTL_MS')) out.push(`${file}:${n.name.text}`);
+    ts.forEachChild(n, visit);
+  };
+  visit(ts.createSourceFile(file, readFileSync(path.join(root, file), 'utf8'), ts.ScriptTarget.Latest, false, ts.ScriptKind.TS));
+  return out;
+}
+
+describe('the default lease TTL is defined once (card T0-LEASE-TTL-ONCE)', () => {
+  test('the only TTL_MS variable declared under src/ is DEFAULT_LEASE_TTL_MS in src/core/types.ts [R1] [R3]', () => {
+    assert.deepEqual(sourceFiles().flatMap(ttlDeclarations), ['src/core/types.ts:DEFAULT_LEASE_TTL_MS']);
+  });
+
+  test('src/hooks/index.ts declares no TTL_MS variable [R3]', () => {
+    assert.deepEqual(ttlDeclarations('src/hooks/index.ts'), []);
+  });
+
+  test('DEFAULT_LEASE_TTL_MS is 600000 from src/core/types.ts, src/coordination/lease.ts and src/index.ts [R1] [R2]', () => {
+    assert.deepEqual({ core: coreTtl, lease: leaseTtl, lib: libTtl }, { core: 600000, lease: 600000, lib: 600000 });
+  });
+});

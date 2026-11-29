@@ -1336,6 +1336,8 @@ export const MINUTE_MS = 60 * 1000;
 export const CARD_LIMIT_MS = 3 * HOUR_MS;
 export const ARC_LIMIT_MS = 12 * HOUR_MS;
 export const RECONCILE_GRACE_MS = 5 * MINUTE_MS;
+/** The lease TTL when a claim or heartbeat names none; the lease store and the hook heartbeat both read it here. */
+export const DEFAULT_LEASE_TTL_MS = 10 * 60 * 1000;
 export const MAX_WORKERS_DEFAULT = 2;
 export const MAX_SUBSTANTIVE_REVIEW_DECISIONS = 2;
 /** R3 decisions of a command reviewer on one card run while its blocks raise new findings (card T1-EFF-R3-PROGRESS). */
