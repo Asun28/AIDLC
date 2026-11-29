@@ -1,7 +1,7 @@
 ---
 id: T1-ARMS-REPORT-2
 title: "(replaces T1-ARMS-REPORT) docs/reliability/arms.md reports the rounds, field-order and DeepSeek R2 arms of 2026-11-16 against the owner's keep rules from a bench/outcome/arms.json that holds the cases of the run and the spend of each batch with no account balance, and changelog.d carries the entry of goal review-recall"
-status: todo
+status: merged
 branch: T1-ARMS-REPORT-2
 worktree: D:\wt\AIDLC\T1-ARMS-REPORT-2
 plan_ref: plans/review-recall.md#order-of-work
