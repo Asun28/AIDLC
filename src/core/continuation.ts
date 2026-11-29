@@ -71,6 +71,11 @@ export function continueCiStop(run: Pick<CardRun, 'state' | 'stop' | 'effort'>, 
   return { continuation: { at: act.at, by, reason, stop: { reason: stop.reason, detail: stop.detail, at: stop.at } }, step };
 }
 
+/** A continuation of an auth stop takes no `decisions`: refused by the act that lifts the stop and by the rerun that completes its re-admission. */
+export function refuseAuthDecisions(act: Pick<ContinuationAct, 'decisions'>): void {
+  if (act.decisions !== undefined) throw new Error(`decisions ${act.decisions} is given: a continuation of an auth stop lifts the stop, not R3 decisions`);
+}
+
 /**
  * The entry of a continuation of an auth stop (card T0-CONTINUE-AUTH-STOP): the owner's act after `gh auth login` for the
  * configured account. No `decisions` or `admits`; no counter, receipt, finding, candidate, effort episode or deadline moves, so the
@@ -80,7 +85,7 @@ export function continueAuthStop(run: Pick<CardRun, 'state' | 'stop'>, act: Cont
   const stop = run.stop;
   if (run.state !== 'STOP' || !stop) throw new Error(`the card run is in ${run.state}, not in STOP: a continuation lifts a stop`);
   if (stop.reason !== 'auth') throw new Error(`the stop reason ${stop.reason} is not auth: this continuation lifts a stop for auth`);
-  if (act.decisions !== undefined) throw new Error(`decisions ${act.decisions} is given: a continuation of an auth stop lifts the stop, not R3 decisions`);
+  refuseAuthDecisions(act);
   const { by, reason } = requireActText(act);
   return { at: act.at, by, reason, stop: { reason: stop.reason, detail: stop.detail, at: stop.at } };
 }
