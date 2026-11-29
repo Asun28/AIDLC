@@ -699,3 +699,67 @@ test('F10: a probe failure of the install lock stays internal through ensureInst
   };
   assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'internal');
 });
+
+// Contention on the record-update lock (open point after R3 decision 2): a LOCKED from the store is a missed acquisition.
+
+/** A clock hook that ends a run reading the clock far past every bound of these tests, so a mutant fails and never hangs. */
+const clockLimit = (ms: number): void => {
+  if (ms - OWN_START > 60_000) throw new Error('the clock was read past 60000 ms of injected time');
+};
+
+/** Holds the record-update lock of `file` as another writer would. */
+const holdStoreLock = (file: string): string => {
+  const lock = `${file}.lock`;
+  mkdirSync(path.dirname(lock), { recursive: true });
+  writeFileSync(lock, 'pid=424258 at=2026-11-29T00:00:00.000Z nonce=writer');
+  return lock;
+};
+
+test('LOCKED: a record-update lock held for the whole wait ends recordLock with timeout at the injected bound and the body never runs [R5]', async () => {
+  const { root, deps, elapsed } = fixture({ onTick: clockLimit });
+  const file = path.join(root, 'lock.json');
+  holdStoreLock(file);
+  let ran = false;
+  const err = await failure(recordLock(deps, file, 5000, async () => void (ran = true)));
+  assert.equal(err.failureClass, 'timeout');
+  assert.equal(ran, false);
+  assert.ok(elapsed() >= 5000 && elapsed() <= 10_000, `timeout after ${elapsed()} ms of injected time`);
+});
+
+test('LOCKED: a record-update lock held for the whole wait ends ensureInstall with timeout and no install [R5]', async () => {
+  const { root, installs, deps } = fixture({ onTick: clockLimit });
+  holdStoreLock(path.join(root, NPMJS, PKG, 'install.json'));
+  assert.equal((await failure(ensureInstall(deps, PKG, '1.0.2'))).failureClass, 'timeout');
+  assert.equal(installs().length, 0);
+});
+
+test('LOCKED: a record-update lock freed after two polls, before the bound, makes the waiter the holder and runs its body once [R5]', async () => {
+  let lock = '';
+  let reads = 0;
+  const { root, deps } = fixture({
+    onTick: (ms) => {
+      clockLimit(ms);
+      if (++reads === 3) unlinkSync(lock);
+    },
+  });
+  const file = path.join(root, 'lock.json');
+  lock = holdStoreLock(file);
+  let runs = 0;
+  assert.equal(await recordLock(deps, file, 5000, async () => ++runs), 1);
+  assert.equal(runs, 1);
+  assert.ok(reads > 3, 'the waiter polled while the store lock was held');
+});
+
+test('LOCKED: a store error with another code during acquisition keeps class internal through recordLock [R5]', async () => {
+  const { root, deps } = fixture({ onTick: clockLimit });
+  const file = path.join(root, 'lock.json');
+  mkdirSync(file);
+  assert.equal((await failure(recordLock(deps, file, 5000, async () => 1))).failureClass, 'internal');
+});
+
+test('LOCKED: EACCES on the record-update lock during acquisition keeps class internal through recordLock [R5]', async () => {
+  const { root, deps } = fixture({ onTick: clockLimit });
+  const file = path.join(root, 'lock.json');
+  const err = await withFs('openSync', failOn(`${file}.lock`), () => failure(recordLock(deps, file, 5000, async () => 1)));
+  assert.equal(err.failureClass, 'internal');
+});
