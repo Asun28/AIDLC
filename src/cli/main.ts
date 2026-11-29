@@ -1728,6 +1728,32 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       process.exitCode = 2;
     });
 
+  // ------------------------------------------------------------------ web (card T1-WEB-GUIDANCE-CMD)
+  // The adapter is imported only when a web command runs, so no other command loads it; every failure is one `web:` line.
+  const guidanceGroup = program.command('web').description('the web platform tools: modern-web-guidance').command('guidance').description('search and retrieve modern web guidance');
+  for (const [command, arg] of [['search', '<query>'], ['retrieve', '<ids>']] as const) {
+    guidanceGroup
+      .command(`${command} ${arg}`)
+      .description(command === 'search' ? 'search the guides: a query of letters, digits, spaces and . , : _ + ( ) / -' : 'print guides by id: ids of a-z, 0-9 and - separated by commas')
+      .option('--card <id>', 'skip the lookup when the forbid list of this card names the network')
+      // A parse error (an unknown option such as a leading-dash value, a missing or extra argument) is one `web: refused:` line too.
+      .configureOutput({ outputError: (text) => process.stderr.write(`web: refused: ${text.replace(/^error: /, '').replace(new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]', 'g'), ' ').trim()}\n`) })
+      .action(async (value: string, o: { card?: string }) => {
+        let web: typeof import('../delivery/web.ts');
+        try {
+          web = await import('../delivery/web.ts');
+        } catch {
+          process.stderr.write('web: internal: the web adapter cannot be loaded\n');
+          process.exitCode = 1;
+          return;
+        }
+        await web.webAction(async () => {
+          const c = ctx(g());
+          return web.guidance({ command, value, cwd: c.repo.worktreeRoot, ...(o.card === undefined ? {} : { card: o.card }) }, { deps: () => web.webDeps(c.paths.root), card: (id) => findCard(c, id)?.card });
+        });
+      });
+  }
+
   // ------------------------------------------------------------------ hooks
   program
     .command('hook <name>')

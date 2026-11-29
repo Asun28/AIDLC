@@ -308,6 +308,19 @@ test('tool failure: a tool ended by a signal is tool-failed whatever its output 
   assert.equal(await toolFailure({ exitCode: null, signal: 'SIGKILL', stderr: `No guide found for use case: x ${TOOL_MARK}` }), 'tool-failed');
 });
 
+for (const [name, tool, line] of [
+  ['an exit code', { exitCode: 2, stderr: TOOL_MARK }, 'web: tool-failed: modern-web-guidance retrieve exited 2\n'],
+  ['no exit code and no signal', { exitCode: null, stderr: TOOL_MARK }, 'web: tool-failed: modern-web-guidance retrieve exited with no exit code\n'],
+  ['a signal', { exitCode: null, signal: 'SIGKILL' }, 'web: tool-failed: modern-web-guidance retrieve ended on signal SIGKILL\n'],
+  ['a signal with an exit code of 0', { exitCode: 0, signal: 'SIGTERM', stdout: TOOL_MARK }, 'web: tool-failed: modern-web-guidance retrieve ended on signal SIGTERM\n'],
+  ['a signal outside the signal name form', { exitCode: null, signal: `SIG ${TOOL_MARK}` }, 'web: tool-failed: modern-web-guidance retrieve ended on signal unknown\n'],
+] as const) {
+  test(`tool failure: the web line of ${name} names it and nothing of the tool [R9]`, async () => {
+    const r = await go({ command: 'retrieve', value: 'css-grid' }, fixture({ tool }));
+    assert.deepEqual(r, { stdout: '', stderr: line, code: 1 });
+  });
+}
+
 test('tool failure: an exit of 0 whose output holds No guide found is a success printed unchanged [R11]', async () => {
   const r = await go({ command: 'retrieve', value: 'css-grid' }, fixture({ tool: { stdout: 'No guide found for use case: x\n' } }));
   assert.deepEqual(r, { stdout: `${FRESH_LINE}\nNo guide found for use case: x\n`, stderr: '', code: 0 });
@@ -420,6 +433,14 @@ test('acceptance 9: aidlc web guidance search a&b exits 1 with web: refused on s
   const r = await runCliInProcess(['web', 'guidance', 'search', 'a&b'], { cwd: repo, env });
   assert.deepEqual({ status: r.status, stdout: r.stdout, refused: /^web: refused: [^\n]*\n$/.test(r.stderr), state: readdirSync(stateDir) }, { status: 1, stdout: '', refused: true, state: [] });
 });
+
+for (const [name, argv] of [['a leading-dash query', ['search', '-grid']], ['a leading-dash query with a line feed', ['search', '-grid\nlayout']],['a missing id list', ['retrieve']], ['a second value', ['search', 'a', 'b']]] as const) {
+  test(`cli: ${name} is one web: refused line with exit 1 and no aidlc line [R11]`, async () => {
+    const { repo, env, stateDir } = repository();
+    const r = await runCliInProcess(['web', 'guidance', ...argv], { cwd: repo, env });
+    assert.deepEqual({ status: r.status, stdout: r.stdout, refused: /^web: refused: [^\n]*\n$/.test(r.stderr), state: readdirSync(stateDir) }, { status: 1, stdout: '', refused: true, state: [] });
+  });
+}
 
 test('acceptance 9: aidlc web guidance retrieve --card on a card whose forbid names the network prints the skip line [R13]', async () => {
   const { repo, env, stateDir } = repository();
