@@ -28,28 +28,30 @@ export const LIFECYCLE_TOOLS = ['start', 'stop', 'status'] as const;
 const NAMES = new Map<string, string>([...LAUNCH_OPTIONS, ...LAUNCH_ALIASES].map((n) => [n.toLowerCase(), n]));
 const refused = (detail: string) => new WebError('refused', detail);
 
-/** The launch option an argument that starts with a dash names, if any; `no` before a name is a negation. */
-function optionOf(arg: string): string | undefined {
-  const body = arg.replace(/^-+/, '');
-  const name = body.split(/[=.]/, 1)[0]!.replace(/[\s-]/g, '').toLowerCase();
-  const found = NAMES.get(name) ?? (name.startsWith('no') ? NAMES.get(name.slice(2)) : undefined);
-  if (found) return found;
-  // Every other one-dash argument is a group of short flags: the parser sets a key for each character before the first `=`
-  // that follows a character (`-1u=v` and `-/w` set `u` and `w`), so each of them is compared with the aliases in any case.
-  // The one-dash values of yargs-parser 21.1.1 (`negative`, `/^-([0-9]+(\.[0-9]+)?|\.[0-9]+)$/`, lib/yargs-parser.js:83)
-  // hold only digits and a dot, so they pass this scan; `-1e5` is no such value, and the parser sets `e` from it.
-  if (/^-[^-]/.test(arg)) {
-    const eq = body.indexOf('=', 1);
-    return [...(eq < 0 ? body : body.slice(0, eq)).toLowerCase()].map((c) => NAMES.get(c)).find((n) => n !== undefined);
-  }
-  return undefined;
+/** The launch option or alias a name names once every dash, letter case and a leading `no` (a negation) are removed. */
+function lookup(name: string): string | undefined {
+  const n = name.replace(/-/g, '').toLowerCase();
+  return NAMES.get(n) ?? (n.startsWith('no') ? NAMES.get(n.slice(2)) : undefined);
 }
+/** For a detail only: the launch option the leading name characters of a dash-led argument would name. */
+const hintOf = (arg: string): string | undefined => lookup(/^-*([A-Za-z0-9-]*)/.exec(arg)![1]!);
+
+/** Form 2: a negative number exactly as yargs-parser 21.1.1 reads one (`negative`, lib/yargs-parser.js:83, also in the tool's bundle). */
+const NUMBER = /^-(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$/;
+/** Form 3: `--<name>` or `--<name>=<value>`; the name is ASCII letters, digits and single inner dashes, the value anything. */
+const LONG = /^--([A-Za-z](?:-?[A-Za-z0-9])*)(?:=[\s\S]*)?$/;
 
 /**
  * Refuses, with class `refused`, a tool name that is a lifecycle command (`start`, `stop`, `status`, in any case) or not a
- * plain name, `--`, and every argument that starts with a dash (after leading white space) and names a launch option or
- * alias. `--` is refused because the tool reads what follows it as values whose use the check cannot see. The detail
- * names the tool, the option or alias from the fixed lists, or `--`; never the text of an argument.
+ * plain name, and every argument outside a closed shape. An argument that starts with an ASCII dash (after leading white
+ * space, which attempts 1 to 3 already refused this way) is accepted only as (1) `-`, (2) a negative number as the parser
+ * reads one, or (3) `--<name>` or `--<name>=<value>` whose name is not a launch option or alias; any other dash-led
+ * argument is refused whatever it holds: a one-dash group (the parser reads it as short options, and the tool takes its
+ * own parameters as two-dash names), `--`, and a name with a line terminator, white space, a dot, a control character or
+ * a character outside ASCII. Neither expression has the `m` flag, so `$` is the end of the whole argument. An argument
+ * that does not start with a dash is a value, whatever it holds: yargs-parser treats an argument as an option only when
+ * it starts with `-` (every option branch tests `^-`). The detail names the tool or a name of the fixed lists, never
+ * the text of an argument.
  */
 export function refuseToolArgs(tool: string, args: readonly string[]): void {
   const lower = tool.toLowerCase();
@@ -58,8 +60,13 @@ export function refuseToolArgs(tool: string, args: readonly string[]): void {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(tool)) throw refused('the tool name is not a plain name');
   for (const raw of args) {
     const arg = raw.trimStart();
-    if (arg === '--') throw refused('the argument -- ends option parsing and is refused');
-    const option = arg.startsWith('-') ? optionOf(arg) : undefined;
+    if (!arg.startsWith('-') || arg === '-' || NUMBER.test(arg)) continue;
+    const long = LONG.exec(arg);
+    if (!long) {
+      const hint = hintOf(arg);
+      throw refused(`a dash-led argument${hint ? ` naming the launch option ${hint}` : ''} is not -, a negative number or --<name>[=<value>]; the tool reads a one-dash group as short options, such as the aliases u, w and e`);
+    }
+    const option = lookup(long[1]!);
     if (option) throw refused(`the argument names the launch option ${option}, which aidlc fixes`);
   }
 }
@@ -159,7 +166,7 @@ export function verifyLaunch(status: DaemonStatus, expected: LaunchSettings): La
   if (!sameList(patterns, allowedUrlPatterns)) return no('the --allowed-url-pattern entries differ from the expected patterns');
   const other = status.args.find((a) => !FLAGS.includes(a) && !a.startsWith(ROOT) && !a.startsWith(PATTERN));
   if (other !== undefined) {
-    const option = other.startsWith('-') ? optionOf(other) : undefined;
+    const option = other.startsWith('-') ? hintOf(other) : undefined;
     return no(`the argument array holds an entry outside the fixed launch settings${option ? ` (launch option ${option})` : ''}`);
   }
   return { match: true };

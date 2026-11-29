@@ -84,7 +84,7 @@ for (const [sep, ch] of SEPARATORS) {
     test(`F2: ${sep} ${position} the option name, with =value, is refused [R16]`, () => refused('click', [`${form}=v`], 'option'));
   }
 }
-for (const form of ['--1a', '--a--b', '--a-', '--a_b', '--a.b', '--é', '--a b', '--=x', '---', '---headless', '-a', '-xy=1', '-5.', '-1e5', '-5\n', '-0x10', '--5', '-\n5']) {
+for (const form of ['--1a', '--a--b', '--a-', '--a_b', '--a.b', '--é', '--a b', '--=x', '---', '---headless', '-a', '-xy=1', '-5.', '-1e5', '-5\n', '-0x10', '--5', '-\n5', '-u-5', '-u--a', '--a\nx', '--a x', '--a\r\nx=v']) {
   test(`the dash-led argument ${JSON.stringify(form)} is outside the accepted shapes and refused [R16]`, () => refused('fill', [form], 'option'));
 }
 for (const form of ['--a', '--a1-b2', '--a=', '--a=x\ny', '--a=--headless', '--a==', '--Z9= ']) {
