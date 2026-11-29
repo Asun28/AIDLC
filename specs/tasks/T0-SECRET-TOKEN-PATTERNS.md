@@ -1,7 +1,7 @@
 ---
 id: T0-SECRET-TOKEN-PATTERNS
 title: "secrets-guard matches the token forms gh and current OpenAI keys use"
-status: todo
+status: merged
 branch: T0-SECRET-TOKEN-PATTERNS
 worktree: D:\wt\AIDLC\T0-SECRET-TOKEN-PATTERNS
 allow_paths:
