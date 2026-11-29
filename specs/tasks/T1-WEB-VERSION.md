@@ -353,3 +353,37 @@ Audit of every test of the file that claims an event (each mutant run with `--te
 | `R4: a pin this session wrote for the package during the check stands ...` | a write during the check | a flag set in the hook and one check | M13 the first pin does not stand | fail, 1.4 s |
 
 Tests that say "no npm call", "no record", "unchanged" or "not overwritten": each now asserts the runner calls or the bytes, not only the returned value. Added in this attempt: the call count and the absent pin for `records: a freshness record whose checkedAt is ...` (6) and for `records: a clock that is not a time ...`; the call count for `acceptance 12: a pin file that is JSON outside its schema ...`; the call count and the absent records for `registry: a registry value that is not a URL ...`; the absent records for `R7: a cache whose only complete install is not of the form ...` and `R7: the fallback takes only installs of its own package`. The others already asserted them.
+
+### CI repair (attempt 6): a record path of the wrong kind on every platform
+
+RED on Linux, from the log of job `check (ubuntu-latest, 22)` of PR 678 on 8e716145: "✖ records: a pins directory that cannot be created (a file) ends with internal after a check, and the freshness record is written ... actual [ 'internal', false ], expected [ 'internal', true ]". RED here: commit 851da63e; on 8e716145 `records: a pins path that is a file ...` and `records: a web path that is a file ...` fail (a check ran and the freshness record was written).
+
+Cause, confirmed on this machine with a probe script: reading a path below a file fails with `ENOENT` on Windows and `ENOTDIR` on Linux. `readJson` treats only `ENOENT` as an absent record, so on Windows the pin counted as absent and the check ran before the pin write failed, while on Linux the pin read itself failed first. Both ended as `internal`; the old test asserted the Windows order of events. The card's words hold in both versions: a record that cannot be read or written ends as `internal`, and a corrupt record is never overwritten.
+
+Fix (`src/delivery/web.ts`, 13 lines added, nothing else changed): before the first read of a record, `select` stats `<state>/web` and then `<state>/web/pins` (`statSync` with `throwIfNoEntry: false`); one that exists and is not a directory ends the call as `internal`, marked `fileSystem`, before any npm call or write. `web` is checked first, so the stat of `pins` never runs below a file; any other stat failure is `internal` through `recordError`. The outcome no longer depends on an error code.
+
+Tests (each `internal`, no runner call, nothing written, nothing overwritten):
+- Changed: `records: a pins directory that cannot be created (a file) ends with internal after a check, and the freshness record is written` became `records: a pins path that is a file ends with internal before any npm call, and no record is written`. Reason: the old expectation described the Windows order of events.
+- Added: `records: a web path that is a file (the parent of the freshness record and of the pins) ...`. The freshness path's parent is `<state>/web` itself, so this one test covers both cases.
+- Added: `records: a pin path that is a directory ...` and `records: a freshness path that is a directory ...`.
+
+Guard sweep (`node --test tests/infra/web-version.test.ts`; every run ended by itself in under 3 s):
+
+| Loosened form | Failing test |
+|---|---|
+| check removed | `records: a pins path that is a file ...`, `records: a web path that is a file ...` |
+| the kind ignored | the same two |
+| `web` not checked | `records: a web path that is a file ...` |
+| `pins` not checked | `records: a pins path that is a file ...` |
+
+Tests that provoke a file-system failure, with the code path that decides the outcome:
+
+| Test | Failure | Deciding path | Why no error code decides it |
+|---|---|---|---|
+| `records: a pins path that is a file ...`, `records: a web path that is a file ...` | a file where a directory is expected | the new `statSync` check: `isDirectory()` | the kind of an existing path, not an error code |
+| `records: a pin path that is a directory ...` | a directory where a file is expected | `readJson`: any read failure other than `ENOENT` is `READ_FAILED`, then `recordError` gives `internal` | reading a directory never fails with `ENOENT` (EISDIR on Windows, Linux and macOS) |
+| `records: a freshness path that is a directory ...`, `records: a freshness record that cannot be read (a directory) ...`, `records: a record that does not parse is not marked as a file-system failure, a record that cannot be read is` | a directory where a file is expected | the same `readJson` path, under the selection lock, before any npm call | as above |
+| `F11: completeInstalls lists every complete install origin/main lists ...` (`longestName`) | a name too long for the file system | the test helper tries lengths from 300 down and catches any `mkdirSync` error | any error moves to a shorter name; on Linux ext4 and macOS APFS the limit is 255 bytes, these names are ASCII; the test passed on Linux in that CI job (the only failure of the job was the pins test) |
+| `concurrency: ...`, `F12:`, `F3 F7:` | a store lock held | `updateJson` returns `LOCKED`; the helpers see `openSync(lock, 'wx')` while the lock exists | the store opens its lock with `wx` on every platform and the helpers test `existsSync`, not a code |
+
+Other platform-dependent inputs, checked: path separators (every expected path is built with `path.join` or compared through `cwd`); letter case (`S1` and `s1` share a pin file because `shortKey` folds case in JavaScript, not through the file system); `shortKey` of `a:b`, `a?b` and `../../x` (hashed to hex, valid names everywhere); line ends (the tests compare the bytes of files they wrote with the bytes read back; the store writes `\n`); directory listing order (`completeInstalls` sorts, and a reversed listing is tested; the other listings hold one name); `process.platform`: no branch in `src/delivery/web.ts` or in the test file. Noted, not changed (frozen and not this failure): `completeInstalls` lists a package directory below a file as empty on Windows (`ENOENT`) and fails with `install-failed` on Linux (`ENOTDIR`); no test of this card provokes it.

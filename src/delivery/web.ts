@@ -465,6 +465,19 @@ async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
     return t;
   };
 
+  // A record directory that exists and is not a directory ends the call here, before any npm call or write, on every
+  // platform: a read below a file fails with ENOENT on Windows and ENOTDIR elsewhere, so that code must not decide it.
+  // `web` is checked first, so the stat of `pins` never runs below a file.
+  for (const dir of [path.dirname(freshFile), path.dirname(pinFile)]) {
+    let kind: ReturnType<typeof statSync> | undefined;
+    try {
+      kind = statSync(dir, { throwIfNoEntry: false });
+    } catch (err) {
+      throw recordError(err, 'record directory');
+    }
+    if (kind && !kind.isDirectory()) throw new WebError('internal', 'a record directory of the state is not a directory', { fileSystem: true });
+  }
+
   // A pin takes no lock: the store writes a record whole by rename, and a pin, once written, is never changed or removed.
   const own = pinOf();
   if (own) return selection(own);
