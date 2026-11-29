@@ -93,6 +93,8 @@ const NOT_EVIDENCE: Array<[string, string]> = [
   ['"mywebsite" [R26]', 'Rename the mywebsite bucket in the billing job'],
   ['"websiteless" [R26]', 'Mark websiteless accounts in the billing job'],
   ['"web_app" with an underscore [R26]', 'Rename the web_app column in the billing table'],
+  ['"webapp": a two-word form needs whitespace between its words [R26]', 'Rename the webapp column in the billing table'],
+  ['"hasReact": a framework name starts at a word boundary [R26]', 'Rename the hasReact flag in the billing table'],
   ['"Nextxjs": the dot of Next.js is literal [R26]', 'Pin Nextxjs in the vendored tools'],
   ['"react" in lower case: framework names are case-sensitive [R26]', 'Let the billing job react to queue events'],
   ['"vue" in lower case [R26]', 'Rename the vue column in the billing table'],
