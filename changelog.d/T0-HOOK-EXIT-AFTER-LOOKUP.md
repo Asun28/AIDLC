@@ -1,0 +1,1 @@
+- T0-HOOK-EXIT-AFTER-LOOKUP (issue 645): the process of `bin/aidlc-hook.js` ends only when the git lookup it started has ended, where before it could end first and leave git running in its working directory, which on Windows kept that directory from being removed for a short time; the exit code, stdout and stderr of every event are unchanged.

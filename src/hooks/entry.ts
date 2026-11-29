@@ -125,8 +125,9 @@ export async function main(): Promise<void> {
   let event: HookEvent | undefined;
   try {
     event = readStdinJson(await readStdin());
-    // The repository lookup the bin entry started (card T0-HOOK-GIT-PREFETCH); an event no guard handles and no lease
-    // heartbeat reads (card T0-CARD-LEASE-HEARTBEAT) never waits for it.
+    // The repository lookup the bin entry started (card T0-HOOK-GIT-PREFETCH); the guards of an event no guard handles and
+    // no lease heartbeat reads (card T0-CARD-LEASE-HEARTBEAT) do not wait for its answer, but the process still ends only
+    // when the lookup has ended, since `main` sets the exit code and returns (card T0-HOOK-EXIT-AFTER-LOOKUP).
     if (hookNamesFor(event).length || event.hook_event_name === 'PreToolUse' || event.hook_event_name === 'UserPromptSubmit') {
       try {
         await settleRepoIdentity(event.cwd ?? process.cwd());
@@ -147,5 +148,5 @@ export async function main(): Promise<void> {
   }
   if (result.stdout) process.stdout.write(result.stdout + '\n');
   if (result.stderr) process.stderr.write(result.stderr + '\n');
-  process.exit(result.exitCode);
+  process.exitCode = result.exitCode;
 }
