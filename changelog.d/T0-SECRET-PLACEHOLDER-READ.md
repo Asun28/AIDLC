@@ -1,0 +1,1 @@
+- T0-SECRET-PLACEHOLDER-READ: `secrets-guard` denies a token that starts inside a placeholder match of its own pattern entry, or of the other GitHub form (`ghp_` or `github_pat_`), where it allowed the text before (issue 649); no text it denied is allowed.
