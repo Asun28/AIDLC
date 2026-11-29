@@ -209,7 +209,7 @@ test('a cache root linked into the worktree is refused before any process or rec
     throw err;
   }
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length], ['refused', 0, 0]);
+  assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(path.join(f.workspace, 'cache', 'captures'))], ['refused', 0, 0, false]);
 });
 
 test('a captures directory linked outside the cache root is refused before any process or record', async (t) => {

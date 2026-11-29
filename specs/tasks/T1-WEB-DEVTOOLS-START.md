@@ -72,7 +72,7 @@ New module `src/delivery/web-devtools.ts` adds `startSession`, the `DevtoolsSess
 Spec R14 and R15 need an ownership record on disk before any daemon starts. A launch that nothing names could then never be stopped.
 
 ### How / Behaviour
-`startSession` checks its inputs, creates `<cache>/captures/<id>/` and writes the record without a pid. It runs `start`, then `status`, and decides each receipt by exit code and signal first. It records the pid only when the probe confirms the reported start time within 2000 ms.
+`startSession` checks its inputs, creates `<cache>/captures/<id>/` and writes the record without a pid. A `start` output holding the Chrome-missing phrase ends as `chrome-missing`, whatever the exit code. Otherwise each receipt is decided by exit code and signal first. The pid is recorded only when the probe confirms the reported start time within 2000 ms.
 
 ### System impact
 No caller uses the module yet; later DevTools cards wrap it in the session lock and the guard. No configuration key, dependency or CLI command changes.
@@ -81,7 +81,7 @@ No caller uses the module yet; later DevTools cards wrap it in the session lock 
 Every argv value is its own entry. The workspace must be an existing absolute directory without control characters, so it never starts with a dash. Patterns with a leading dash, white space or control characters are refused, and no error detail copies tool output.
 
 ### Tests and review
-`tests/infra/web-devtools-start.test.ts` holds 106 tests with a recording runner and an injected probe. No real tool, browser or network runs. R3 decision 1 blocked on two findings; attempt 2 repairs both with regression tests.
+`tests/infra/web-devtools-start.test.ts` holds 120 tests with a recording runner and an injected probe. No real tool, browser or network runs. R3 decision 1 blocked on two findings, which attempt 2 repairs. Attempt 3 follows acceptance 8 by its words.
 
 ### Risk
 A failure after the launch leaves a daemon running until a stop; the record stays for that stop. The guard card closes this gap.
@@ -114,7 +114,8 @@ Decisions on points the card leaves open (the reading under which less runs):
 - Patterns: refused when empty, dash-led, or holding white space or a control character; an empty list is refused. The closed form is T1-WEB-DEVTOOLS-ALLOW-URL.
 - Version: a daemon that reports a version other than the launched one is `daemon-unreachable`; the record keeps the launched version and no pid.
 - Withdrawn in attempt 2 (R3 F1 refuted it): attempt 1 read `status` from both streams joined and ignored its exit code. Now each receipt is decided by exit code and signal first. `status` with any exit code other than 0 or any signal is `daemon-unreachable` before its output is read. Only its standard output goes to `parseStatus`, because 1.14.0 prints the three status lines there and its notices on standard error (measured).
-- `start` with exit code other than 0 or a signal is `chrome-missing` when either stream holds the fixed phrase, else `tool-failed` with the exit code. A `start` that exits 0 with no signal is not read for the phrase.
+- `start` (attempt 3, the words of acceptance 8): standard output or standard error holding `Could not find Google Chrome executable` is `chrome-missing`, whatever the exit code. The phrase is matched exactly as the card quotes it: case-sensitive, on one stream, with no white space folded. Otherwise an exit code other than 0 or a signal is `tool-failed` with the exit code; exit 0 with no signal goes on to `status`. A `start` past its bound is `timeout` from `runBin`, which gives no receipt to read.
+- The phrase in a `status` output is not the case of acceptance 8: a `status` that exits 0 and parses as running goes on, and the pid is recorded.
 - `start` and `status` run with the cache root as working directory, so a daemon never holds the worktree open.
 - Identity (attempt 2, R3 F2): `start-date=` must be an ISO time that round-trips through `toISOString` (the measured form). The reported start must lie between the session start minus 2000 ms and the clock read after `status` plus 2000 ms; a later or earlier start cannot be the daemon this call launched. The pid must not be this process or 1; pid 0 never parses. The probe must find the pid alive with a start time within 2000 ms of the reported one. A probe that throws, gives no start time or reports the pid ended is `daemon-unreachable`, and nothing of that process is written.
 - Bounds come from `startTimeoutMs` and `statusTimeoutMs` in the options, defaults 30000 and 15000 (`DEVTOOLS_LIMITS`); `WebLimits` lives in `web.ts`, which this card does not change.
@@ -137,8 +138,10 @@ Input forms and failure paths:
 | session id not a lower-case UUID (path helpers; generated) | refused; internal | a session id ... is refused as a file name; a generated session id outside the UUID form ... |
 | cache root inside, equal to, or linked into the worktree; captures linked outside the cache root | refused | a cache root inside / that is / linked into the worktree ...; a captures directory linked outside ... |
 | status not running, no pid line, other version | daemon-unreachable, record kept without pid | acceptance 7; a status that says the daemon is not running ...; a daemon that reports a version other than ... |
-| start exit 1 with the Chrome phrase on stderr or stdout | chrome-missing, phrase not copied | acceptance 8; a start that exits 1 with the Chrome-missing phrase on standard output ... |
-| start exit 0 with the Chrome phrase | not read: the start goes on | a start that exits 0 is not read for the Chrome-missing phrase ... |
+| start exit 0 or 1 with the phrase on stderr or stdout; on a signal with the phrase | chrome-missing, record byte-equal, no status call, phrase not copied | acceptance 8 (attempt 1 test and four generated tests); the Chrome-missing phrase on standard output of a start that exits 0 ...; a start that exits 1 with the Chrome-missing phrase on standard output ...; a start that ends on a signal with the phrase ... |
+| phrase in lower or upper case, with two spaces, with a line break, split across the two streams | not the phrase: tool-failed on exit 1; on exit 0 the start goes on | the phrase in <form> is not the phrase ... (4 tests); a phrase split across ...; a start that exits 0 with the phrase in another letter case goes on to status |
+| phrase in a status that exits 0 and parses as running | goes on, pid recorded | the phrase in a status that exits 0 and parses as running ... |
+| worktree that is the captures directory of the cache root | refused, nothing created in it | acceptance 6: a worktree that is the captures directory ... |
 | start exit 3; exit 1 without the phrase; on a signal; exit 0 with a signal | tool-failed with the exit code, no output, no status call | a start that exits 3 ...; F1: a start that exits 1 without ...; a start that ends on a signal ...; F1: a start that exits 0 with a signal recorded ... |
 | status exit 3 with running output; exit 0 with a signal; ended by a signal; exit 0 not running; exit 0 with the lines on stderr only | daemon-unreachable, first record byte-equal, no output copied | the five `F1: a status ...` tests |
 | reused pid (probe 60 s later); probe 2001 ms later or earlier | daemon-unreachable, first record byte-equal | F2: a reused pid ...; F2: a probe start 2001 / -2001 ms ... |
@@ -172,12 +175,17 @@ Guard sweep (each guard loosened alone, `node --test tests/infra/web-devtools-st
 | selection form (`versionLine`) | removed | a selection outside its form ... |
 | user name min(1); separator; uid int; uid min(-1) | each removed | the matching user test |
 | cache root inside the worktree (lexical) | removed | a cache root inside the worktree ... |
-| cache root inside the worktree (real path) | removed | a cache root linked into the worktree ... |
+| cache root inside the worktree (real path) | removed | a cache root linked into the worktree ... (since attempt 3 the test also checks that no `captures` directory appears in the worktree; without it the new capture-directory check still refuses, one step later) |
 | `within` equal case | equal not inside | a cache root that is the worktree ... |
 | `within` `..` case | removed | 45 tests |
 | captures inside the cache root | removed | a captures directory linked outside ... |
 | record exists for the id | removed | a session id whose record exists already ... |
-| Chrome phrase; on stdout | never matches; stderr only | acceptance 8; a start that exits 1 with the Chrome-missing phrase on standard output ... |
+| Chrome phrase; on stdout; on stderr | never matches; stderr only; stdout only | acceptance 8 tests; the Chrome-missing phrase on standard output ... |
+| Chrome phrase whatever the exit code (attempt 3) | read only on a failed exit | the Chrome-missing phrase on standard output of a start that exits 0 ...; acceptance 8: a start that exits 0 with the phrase on stderr ... |
+| Chrome phrase case-sensitive | lower-case compare | the phrase in lower case / upper case is not the phrase ... |
+| Chrome phrase white space kept | white space folded | the phrase with two spaces / a line break inside ... |
+| Chrome phrase on one stream | streams joined | a phrase split across standard output and standard error ... |
+| capture directory outside the worktree (attempt 3) | removed | acceptance 6: a worktree that is the captures directory ... |
 | start exit code | removed | a start that exits 3 ...; a start that ends on a signal ... |
 | version equal | removed | a daemon that reports a version other than ... |
 | probe throws | try removed | a probe that throws ...; F2: a probe that throws ... (the attempt 1 mutant, treated as alive, is now refused by the start-time check) |
@@ -202,4 +210,26 @@ Code removed before code was added: the join of the two `status` streams and the
 | F2 reused-pid-recorded-as-owned | start-date must round-trip as an ISO time and lie within the launch window; pid not this process or 1; probe must be alive with a start time within 2000 ms; the record keeps the probe's time | the `F2:` tests (reused pid, plus or minus 2000 and 2001 ms, no start time, ended, throws, five date forms, four window bounds, three pids, stored null start) | round trip removed: no-milliseconds test fails; finite check removed: word, impossible date and number tests fail; each window bound removed or made inclusive: its 2001 or 2000 test fails; probe start check removed: no-start-time test fails; compare removed: reused pid and 2001 tests fail; compare inclusive or tolerance 1999: 2000 tests fail; tolerance 2001: 2001 tests fail; schema nullable: stored-null test fails; record the reported time: 2000 tests fail; each pid check removed: its pid test fails |
 
 Repair guard sweep: 22 mutants of the new guards, each run alone with a 120 s bound. None hung, and each made at least one test fail (column above). The attempt 1 sweep was run again on the new source. The `running is true` guard stays `equivalent:`, for the reason given in its row.
+
+### Attempt 3 (acceptance 8 by its words; candidate 577c5cbc withdrawn)
+
+RED: commit 081bca17. On candidate 577c5cbc, 3 tests failed: `the Chrome-missing phrase on standard output of a start that exits 0 is chrome-missing too` and `acceptance 8: a start that exits 0 with the phrase on stderr / stdout is chrome-missing, record kept, no status call [R14]`. Second RED: commit bf62a75a. `acceptance 6: a worktree that is the captures directory of the cache root is refused ... [R15]` fails on 577c5cbc; the word-by-word reading below found that case.
+
+Test restored: `the Chrome-missing phrase on standard output of a start that exits 0 is chrome-missing too` again expects `chrome-missing`, as in attempt 1. Attempt 2 had reversed it. The reason is the words of acceptance 8: "A `start` output that holds ... ends with class `chrome-missing`" does not depend on the exit code. After RED, the split-stream test now splits at a space, so a join of the two streams would match and the guard is tested. The linked-cache-root test also checks that no `captures` directory appears in the worktree.
+
+Fix: the phrase is checked on each stream before the exit code. The capture directory must lie outside the worktree after links are followed, checked on the real path of `captures` and the session id.
+
+Word-by-word reading of the ten acceptance items against the code:
+1. Record at the `start` call: it holds every named field and `daemon: null`, `browsers: []`. The test compares the whole record. Exact.
+2. After `startSession`: the record holds `daemon.pid`, the start time (`startMs` from the probe, `startDate` from `status`) and parses with `DevtoolsSession`. Exact; refusing an unconfirmed pid is a failure path, which the item does not describe.
+3. One generated test per fixed setting and per pattern given; each checks adjacent entries, once. Exact.
+4. No `--workspace` beyond the two and no pattern beyond those given: `launchArgs` emits exactly these, tested by count and by the exact argv test. Exact.
+5. Two ids matching `^[a-f0-9-]+$` and two records: the code requires the lower-case UUID form, a subset of that expression. Exact.
+6. Under the cache root and outside the worktree. Less than the words before this attempt: a worktree that is `<cache root>/captures` (or contains the real captures directory) would have held the capture directory. Fixed and tested.
+7. A `status` output without `pid=` is `daemon-unreachable` and the first record is kept byte-equal. The code is stricter only where F1 asks: a failed `status`, and `pid=` read from standard output only.
+8. Fixed in this attempt: the phrase on either stream ends the start whatever the exit code. A start past its bound is `timeout`: `runBin` (frozen) throws without a receipt, so there is no output to read.
+9. A record write that fails before the launch is `internal` with no runner call. Exact; an empty capture directory created before the write stays.
+10. `npm run check:tree` passes, and `docs/ARCHITECTURE.md` names `web-devtools.ts` in the `src/delivery/` paragraph. Exact.
+
+Attempt 3 sweep: 11 mutants (C1 to C11), each run alone with a 120 s bound. None hung, and each made at least one test fail (rows above).
 

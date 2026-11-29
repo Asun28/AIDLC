@@ -125,8 +125,9 @@ function checkInputs(o: StartOptions): string {
 /**
  * Starts a DevTools daemon for `options.workspace` (R14, R15): checks the inputs and the record, creates the capture directory
  * under the cache root, writes the ownership record without a pid, runs `start` with `launchArgs`, reads `status` with `parseStatus`,
- * probes the reported pid and adds it to the record. A receipt is decided by its exit code and signal first: only a `start`
- * that exited 0 with no signal goes on, and only a `status` that did has its standard output read. The pid is recorded only
+ * probes the reported pid and adds it to the record. A `start` whose standard output or error holds the Chrome-missing phrase
+ * ends as `chrome-missing` whatever its exit code; else only a `start` that exited 0 with no signal goes on. Only a `status`
+ * that exited 0 with no signal has its standard output read. The pid is recorded only
  * when the reported start lies between the session start and now, and the probe finds it alive with a start time, both
  * within `START_TOLERANCE_MS`. Every failure is a `WebError`; one after the record is written keeps the record as it stands,
  * and no detail holds the tool's output.
@@ -134,10 +135,11 @@ function checkInputs(o: StartOptions): string {
 export async function startSession(deps: WebDeps, options: StartOptions): Promise<DevtoolsSession> {
   const workspace = checkInputs(options);
   const sessionId = checkId((options.newSessionId ?? randomUUID)(), 'internal');
-  const outside = 'the cache root or its captures directory lies inside the workspace or resolves outside the cache root';
+  const outside = 'the cache root or the capture directory lies inside the workspace, or the capture directory resolves outside the cache root';
   if (within(workspace, path.resolve(deps.cacheRoot))) throw refused(outside);
   const root = internal(() => (mkdirSync(deps.cacheRoot, { recursive: true }), realpathSync(deps.cacheRoot)));
-  if (within(internal(() => realpathSync(workspace)), root)) throw refused(outside);
+  const realWorkspace = internal(() => realpathSync(workspace));
+  if (within(realWorkspace, root)) throw refused(outside);
   const captureDir = captureDirPath(root, sessionId);
   const { selection: s, binFile, allowedUrlPatterns, userName, uid } = options;
   const sessionStart = deps.now();
@@ -148,7 +150,9 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
   if (!parsed.success) throw refused(`the session record is outside its form at ${parsed.error.issues.map((i) => i.path.join('.')).join(', ')}`);
   const record = parsed.data;
   internal(() => mkdirSync(path.dirname(captureDir), { recursive: true }));
-  if (!within(root, internal(() => realpathSync(path.dirname(captureDir))))) throw refused(outside);
+  const realCaptures = internal(() => realpathSync(path.dirname(captureDir)));
+  // Acceptance 6: the capture directory lies under the cache root and outside the worktree, after links are followed.
+  if (!within(root, realCaptures) || within(realWorkspace, path.join(realCaptures, sessionId))) throw refused(outside);
   internal(() => mkdirSync(captureDir));
   const file = sessionRecordPath(deps.stateRoot, sessionId);
   internal(() => updateJson(file, DevtoolsSession, (cur) => {
@@ -159,10 +163,9 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
   const opts = { cwd: root };
   const started = await runBin(deps, binFile, ['start', ...launchArgs(record)], { ...opts, timeoutMs: options.startTimeoutMs ?? DEVTOOLS_LIMITS.startMs });
   const ended = (r: { exitCode: number | null; signal: string | null }) => `exited ${r.exitCode ?? 'with no code'}${r.signal === null ? '' : ` on signal ${r.signal}`}`;
-  if (started.exitCode !== 0 || started.signal !== null) {
-    if (`${started.stdout}\n${started.stderr}`.includes(CHROME_MISSING)) throw new WebError('chrome-missing', 'the start call found no Google Chrome executable');
-    throw new WebError('tool-failed', `the start call ${ended(started)}`);
-  }
+  // Acceptance 8: the phrase on either stream ends the start whatever the exit code; it is matched as quoted, never copied.
+  if ([started.stdout, started.stderr].some((text) => text.includes(CHROME_MISSING))) throw new WebError('chrome-missing', 'the start call found no Google Chrome executable');
+  if (started.exitCode !== 0 || started.signal !== null) throw new WebError('tool-failed', `the start call ${ended(started)}`);
   const st = await runBin(deps, binFile, ['status', '--sessionId', sessionId], { ...opts, timeoutMs: options.statusTimeoutMs ?? DEVTOOLS_LIMITS.statusMs });
   const unreachable = (why: string) => new WebError('daemon-unreachable', `the daemon of the session ${why}; the record is kept for a stop`);
   if (st.exitCode !== 0 || st.signal !== null) throw unreachable(`gave a status call that ${ended(st)}`);
