@@ -1,7 +1,7 @@
 ---
 id: T0-LAYER-CONTRACT-GUARDS
 title: "The layers test checks the .ts extension of every relative import and compares its layer lists with the sentence of docs/ARCHITECTURE.md"
-status: todo
+status: merged
 branch: T0-LAYER-CONTRACT-GUARDS
 worktree: D:\wt\AIDLC\T0-LAYER-CONTRACT-GUARDS
 allow_paths:
