@@ -45,12 +45,13 @@ function fixture(setup: Setup = {}) {
   const stateRoot = path.join(root, 'state');
   const calls: Call[] = [];
   /** Runs while the check runs, as another writer would. */
-  const hooks: { onView?: () => void; view?: (pkg: string) => Promise<Partial<ExecReceipt>> } = {};
+  const hooks: { onView?: () => void; onConfig?: () => void; view?: (pkg: string) => Promise<Partial<ExecReceipt>> } = {};
   const scripted = scriptedRunner({ 'npm config get registry': setup.config ?? {}, 'npm view': setup.view ?? { stdout: '1.2.3\n' } });
   const runner: Runner = async (command, args, options = {}) => {
     calls.push({ command, args, cwd: options.cwd, env: options.env, timeoutMs: options.timeoutMs });
     if (setup.reject) throw setup.reject;
     if (args[0] === 'view') hooks.onView?.();
+    if (args[0] === 'config') hooks.onConfig?.();
     const receipt = scripted(command, args, options);
     if (args[0] === 'view' && hooks.view) Object.assign(receipt, await hooks.view(args[1]!));
     if (args[0] === 'config' && setup.config?.stdout === undefined) receipt.stdout = `${options.cwd === cacheRoot ? (setup.registry ?? NPMJS_URL) : PROJECT_REGISTRY}\n`;
@@ -176,8 +177,19 @@ const ACCEPTED: Record<string, [string, string]> = {
   'with nine digits in a group': ['1.2.123456789', '1.2.123456789'],
   'with ten digits in a group (F2)': ['1.2.2026113010\n', '1.2.2026113010'],
   'with twenty digits in a group': ['1.2.12345678901234567890\n', '1.2.12345678901234567890'],
-  'of 255 characters, the longest a file name holds': [`1.2.${'9'.repeat(251)}\n`, `1.2.${'9'.repeat(251)}`],
+  'with a leading zero (F9)': ['01.2.3\n', '01.2.3'],
+  'with a leading zero in the last group (F9)': ['1.2.03\n', '1.2.03'],
 };
+
+// F2 F6: no length cap; the values are long, so the test names give their length.
+for (const length of [255, 256, 2000, 200_000]) {
+  test(`R1 value: a dist-tag of ${length} characters of the form digits.digits.digits is selected, recorded and pinned (F2 F6)`, async () => {
+    const version = `1.2.${'3'.repeat(length - 4)}`;
+    const f = fixture({ view: { stdout: `${version}\n` } });
+    assert.deepEqual(await selectVersion(f.deps(), PKG), sel(version, 'fresh', T0_ISO));
+    assert.deepEqual([read(f.freshnessFile), read(f.pinFile())], [{ [PKG]: { version, checkedAt: T0_ISO } }, { session: 's1', pins: { [PKG]: { version, selectedAs: 'fresh', at: T0_ISO } } }]);
+  });
+}
 for (const [form, [stdout, version]] of Object.entries(ACCEPTED)) {
   test(`R1 value: a dist-tag ${form} is accepted as ${version}`, async () => {
     const f = fixture({ view: { stdout } });
@@ -188,7 +200,6 @@ for (const [form, [stdout, version]] of Object.entries(ACCEPTED)) {
 const REFUSED: Record<string, string> = {
   'acceptance 6: 1.2': '1.2\n',
   'acceptance 7: v1.2.3': 'v1.2.3\n',
-  'leading zeros 01.2.3': '01.2.3\n',
   'a prerelease 1.2.3-rc.1': '1.2.3-rc.1\n',
   'a build suffix 1.2.3+x': '1.2.3+x\n',
   'white space inside': '1. 2.3\n',
@@ -198,12 +209,14 @@ const REFUSED: Record<string, string> = {
   'two line ends': '1.2.3\n\n',
   'an empty output': '',
   'a line end alone': '\n',
-  '256 characters, one more than a file name holds': `1.2.${'9'.repeat(252)}\n`,
-  'a leading zero in the last group': '1.2.03\n',
   'digits that are not ASCII': '١.٢.٣\n',
   'full-width digits': '１.２.３\n',
-  'output of 200000 characters': `1.2.${'3'.repeat(199_996)}\n`,
   'four groups': '1.2.3.4\n',
+  'an empty group': '1..3\n',
+  'a letter after the digits': '1.2.3a\n',
+  'a carriage return alone at the end': '1.2.3\r',
+  'a line feed before the value': '\n1.2.3',
+  'output of 200000 characters with a letter at its end': `1.2.${'3'.repeat(199_995)}x\n`,
 };
 for (const [form, stdout] of Object.entries(REFUSED)) {
   test(`R1 value: a dist-tag value with ${form}, with a complete install in the cache, ends with refused, takes no fallback and writes no record [R1]`, async () => {
@@ -493,10 +506,23 @@ test('R7: the fallback compares the third number: 1.2.10 over 1.2.9', async () =
   assert.equal((await selectVersion(f.deps(), PKG)).version, '1.2.10');
 });
 
-test('R7: the fallback skips complete installs named with four groups or a leading zero, though their numbers are higher', async () => {
+test('R7: the fallback skips a complete install named with four groups, though its numbers are higher', async () => {
   const f = fixture({ view: { exitCode: 1 } });
-  for (const v of ['1.0.2', '2.0.0.1', '02.0.0']) seedComplete(f.cacheRoot, v);
+  for (const v of ['1.0.2', '2.0.0.1']) seedComplete(f.cacheRoot, v);
   assert.equal((await selectVersion(f.deps(), PKG)).version, '1.0.2');
+});
+
+test('R7 F9: the fallback takes a complete install with a leading zero by the value of its numbers', async () => {
+  const f = fixture({ view: { exitCode: 1 } });
+  for (const v of ['1.0.2', '02.0.0', '1.9.9']) seedComplete(f.cacheRoot, v);
+  assert.deepEqual(await selectVersion(f.deps(), PKG), sel('02.0.0', 'cached', null));
+  assert.deepEqual(read(f.pinFile()), { session: 's1', pins: { [PKG]: { version: '02.0.0', selectedAs: 'cached', at: null } } });
+});
+
+test('R7 F9: two complete installs of equal value (01.2.3 and 1.2.3) are ordered by the plain string order of the whole version, so the fallback takes 01.2.3', async () => {
+  const f = fixture({ view: { exitCode: 1 } });
+  for (const v of ['1.2.3', '01.2.3', '1.02.3']) seedComplete(f.cacheRoot, v);
+  assert.deepEqual([completeInstalls(f.deps(), NPMJS_URL, PKG), (await selectVersion(f.deps(), PKG)).version], [['01.2.3', '1.02.3', '1.2.3'], '01.2.3']);
 });
 
 test('R7: the fallback skips an install directory not of the form of three numbers', async () => {
@@ -801,14 +827,76 @@ test('F2 F6: completeInstalls orders twenty-digit groups that one Number cannot 
   assert.deepEqual(completeInstalls(f.deps(), NPMJS_URL, PKG), ['1.2.10000000000000000001', '1.2.10000000000000000000', '1.2.3']);
 });
 
-test('F2 F6: completeInstalls lists no install named with a leading zero, four groups or no number', () => {
+/** The longest version name of the form 1.2.<digits> this file system holds as a directory, from 300 characters down. */
+function longestName(root: string): string {
+  for (let length = 300; length > 8; length--) {
+    const name = `1.2.${'7'.repeat(length - 4)}`;
+    try {
+      mkdirSync(path.join(root, name));
+      return name;
+    } catch {
+      /* too long here; try one shorter */
+    }
+  }
+  assert.fail('no long name fits');
+}
+
+test('F11: completeInstalls lists every complete install origin/main lists (leading zeros, long groups, names that are not versions), newest value first and the names that are not versions last', () => {
   const f = fixture();
-  for (const v of ['1.0.0', '01.2.3', '1.2.3.4', 'latest']) seedComplete(f.cacheRoot, v);
-  assert.deepEqual(completeInstalls(f.deps(), NPMJS_URL, PKG), ['1.0.0']);
+  const long = longestName(tmpDir('aidlc-web-version-name-'));
+  const names = ['1.0.0', '01.2.3', '1.02.3', '1.2.12345678901234567890', long, 'latest', '1.2.3.4', 'v1.2.3'];
+  for (const v of names) seedComplete(f.cacheRoot, v);
+  seedComplete(f.cacheRoot, '9.9.9');
+  writeFileSync(path.join(f.cacheRoot, NPMJS, PKG, '9.9.9', 'node_modules', PKG, 'package.json'), JSON.stringify({ name: PKG, version: '9.9.8' }));
+  assert.deepEqual(completeInstalls(f.deps(), NPMJS_URL, PKG), [long, '1.2.12345678901234567890', '01.2.3', '1.02.3', '1.0.0', '1.2.3.4', 'latest', 'v1.2.3']);
 });
 
 test('F2 F6: a freshness record of a ten-digit version is fresh and selected with no check', async () => {
   const f = fixture();
   writeRecord(f.freshnessFile, { [PKG]: { version: '1.2.2026113010', checkedAt: T0_ISO } });
   assert.deepEqual([(await selectVersion(f.deps(), PKG)).version, f.calls.length], ['1.2.2026113010', 0]);
+});
+
+// Repair of the R3 block, decision 2 (finding F10): the check time is the time of the validated answer.
+
+/** The clock moves 15 s during the registry call and 25 s during the check, so the answer arrives 40 s after the call began. */
+function slowNpm(f: ReturnType<typeof fixture>): void {
+  f.hooks.onConfig = () => f.advance(15_000);
+  f.hooks.onView = () => f.advance(25_000);
+}
+const ANSWERED = T0 + 40_000;
+const ANSWERED_ISO = '2026-11-29T10:00:40.000Z';
+
+test('F10: with the clock moving during both npm calls, the freshness record and the pin hold the time of the validated answer', async () => {
+  const f = fixture();
+  slowNpm(f);
+  assert.deepEqual(await selectVersion(f.deps(), PKG), sel('1.2.3', 'fresh', ANSWERED_ISO));
+  assert.deepEqual([read(f.freshnessFile), read(f.pinFile())], [{ [PKG]: { version: '1.2.3', checkedAt: ANSWERED_ISO } }, { session: 's1', pins: { [PKG]: { version: '1.2.3', selectedAs: 'fresh', at: ANSWERED_ISO } } }]);
+});
+
+test('F10: a session 59 min 59 s after the validated answer makes no check', async () => {
+  const f = fixture();
+  slowNpm(f);
+  await selectVersion(f.deps('s1'), PKG);
+  f.set(ANSWERED + 60 * MIN - 1000);
+  await selectVersion(f.deps('s2'), PKG);
+  assert.equal(f.views().length, 1);
+});
+
+test('F10: a session 60 min after the validated answer makes one check', async () => {
+  const f = fixture();
+  slowNpm(f);
+  await selectVersion(f.deps('s1'), PKG);
+  f.set(ANSWERED + 60 * MIN);
+  await selectVersion(f.deps('s2'), PKG);
+  assert.equal(f.views().length, 2);
+});
+
+test('F10: a fallback after a slow failed check pins cached with the time of the last successful check, not the time of the failure', async () => {
+  const f = fixture({ view: { exitCode: 1 } });
+  writeRecord(f.freshnessFile, { [PKG]: { version: '1.0.0', checkedAt: T0_ISO } });
+  seedComplete(f.cacheRoot, '1.0.2');
+  f.set(T0 + 61 * MIN);
+  slowNpm(f);
+  assert.deepEqual(await selectVersion(f.deps(), PKG), sel('1.0.2', 'cached', T0_ISO));
 });
