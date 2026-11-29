@@ -243,6 +243,14 @@ test('acceptance 4: with the goal write failing once after the runner\'s write, 
   assert.equal(withContinuation(s.events('CARD_STATE')).length, 1);
 }));
 
+test('acceptance 4: card continue --decisions 1 on the rerun after an auth continuation whose re-admission failed is refused with a message that names auth, no GOAL_STATE appended and no byte changed [R1] [R3]', () => scenario((s) => {
+  fault.record = s.goalFile;
+  try { assert.throws(() => s.continueCard(), /EIO: injected/); } finally { fault.record = undefined; }
+  assert.deepEqual([s.persisted().state, s.g().state, s.g().stop?.reason], ['BUILD', 'STOP', 'auth']);
+  refused(s, /decisions 1 is given: a continuation of an auth stop lifts the stop, not R3 decisions/, () => s.continueCli('--decisions', '1'));
+  assert.equal(withContinuation(s.events('GOAL_STATE')).length, 0);
+}));
+
 test('acceptance 5: the nextAction of the auth stop names gh auth login, aidlc card continue and never downgrade to local mode silently [R5]', () => scenario((s) => {
   const nextAction = s.persisted().stop!.nextAction;
   for (const part of ['gh auth login', `aidlc card continue ${CARD} --by <who> --reason <text>`, 'never downgrade to local mode silently']) assert.ok(nextAction.includes(part), `${part} in ${nextAction}`);
