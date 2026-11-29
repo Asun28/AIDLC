@@ -1,7 +1,7 @@
 ---
 id: T0-GIT-PROBE-NO-LOCKS
 title: "GitProbe runs git with GIT_OPTIONAL_LOCKS=0, so a status probe takes no optional index lock beside a ship"
-status: todo
+status: merged
 branch: T0-GIT-PROBE-NO-LOCKS
 worktree: D:\wt\AIDLC\T0-GIT-PROBE-NO-LOCKS
 allow_paths:
