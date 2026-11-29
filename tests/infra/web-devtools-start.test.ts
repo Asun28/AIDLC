@@ -1,7 +1,7 @@
 // Card T1-WEB-DEVTOOLS-START: startSession writes the ownership record, launches the daemon with the fixed settings (R14, R15).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ExecOptions, ExecReceipt, Runner } from '../../src/probes/exec.ts';
 import { WebError, type WebDeps, type WebSelection } from '../../src/delivery/web.ts';
@@ -649,7 +649,7 @@ for (const [form, text] of [['in lower case', PHRASE.toLowerCase()], ['in upper 
 }
 
 test('a phrase split across standard output and standard error is not the phrase: a start that exits 1 is tool-failed', async () => {
-  assert.deepEqual(await startEnds({ exitCode: 1, stdout: 'Could not find Google', stderr: 'Chrome executable' }), failed);
+  assert.deepEqual(await startEnds({ exitCode: 1, stdout: 'Could not find Google ', stderr: 'Chrome executable' }), failed);
 });
 
 test('a start that exits 0 with the phrase in another letter case goes on to status', async () => {
@@ -662,4 +662,12 @@ test('the phrase in a status that exits 0 and parses as running is not acceptanc
   const f = fixture({ status: (id) => ({ stdout: `${running(id).stdout}${PHRASE}\n`, stderr: PHRASE }) });
   const s = await startSession(f.deps, f.options);
   assert.equal(s.daemon?.pid, DAEMON_PID);
+});
+
+test('acceptance 6: a worktree that is the captures directory of the cache root is refused, so no capture directory lies inside it [R15]', async () => {
+  const f = fixture();
+  const ws = path.join(f.deps.cacheRoot, 'captures');
+  mkdirSync(ws);
+  const r = await failure(startSession(f.deps, { ...f.options, workspace: ws }));
+  assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, readdirSync(ws).length], ['refused', 0, 0, 0]);
 });
