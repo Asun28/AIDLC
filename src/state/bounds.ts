@@ -5,7 +5,7 @@
  * no snapshot across files.
  */
 import path from 'node:path';
-import { CardRun, Goal, StopReason } from '../core/types.ts';
+import { CardRun, Goal, MAX_INTEGRATION_REPAIR_CYCLES, MAX_PLANNING_INVOCATIONS, StopReason } from '../core/types.ts';
 import { effectiveGoalDeadline } from '../core/deadlines.ts';
 import { listJsonFiles, readJson } from './store.ts';
 import { readErrorCode } from './claims.ts';
@@ -44,8 +44,8 @@ function goalBounds(g: Goal): Bound[] {
   return [
     timeStop(s, false) && ms(s!.at) >= ms(effectiveGoalDeadline(g.deadlines)) && 'Arc admission',
     timeStop(s, true) && 'Reconciliation grace',
-    g.counters.planningInvocations >= 2 && 'Planning invocations',
-    (g.counters.integrationRepairCycles >= 1 || s?.reason === 'arc-verify') && 'Integration repair cycles',
+    g.counters.planningInvocations >= MAX_PLANNING_INVOCATIONS && 'Planning invocations',
+    (g.counters.integrationRepairCycles >= MAX_INTEGRATION_REPAIR_CYCLES || s?.reason === 'arc-verify') && 'Integration repair cycles',
   ].filter((b): b is Bound => Boolean(b));
 }
 
