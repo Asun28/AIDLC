@@ -51,3 +51,55 @@ Issue 623. `readStdin` has no timer. A `PreToolUse` event delivered late or in p
 npm run typecheck && npm run check:tree && node --test tests/surface/hook-stdin-eof.test.ts tests/surface/hook-entry-fail-closed.test.ts tests/surface/hook-fail-closed.test.ts tests/surface/hook-load-fail-closed.test.ts tests/surface/hook-name.test.ts tests/surface/hooks.test.ts tests/infra/cli-inprocess.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+`readStdin` in `src/hooks/entry.ts` now reads the hook event to the end of stdin. It has no timer.
+
+### Why / Intent
+Issue 623. A 2 s timer cut a slow `PreToolUse` event. The cut event did not parse, no guard ran, and the tool call went ahead.
+
+### How / Behaviour
+`readStdin` resolves on the end of the stream with all bytes. A read error gives the bytes that arrived before it. An interactive terminal gives `{}` at once. The function takes a stream parameter that defaults to `process.stdin`.
+
+### System impact
+The three hook entries share `readStdin`: `bin/aidlc-hook.js`, `aidlc hook auto` and `aidlc hook <name>`. An event that arrives whole gets the same result as before. `npm run bench -- --check` passes.
+
+### Security
+A `PreToolUse` event that arrives late or in parts now reaches the guards. Before, such an event let the tool call run without a check.
+
+### Tests and review
+New file `tests/surface/hook-stdin-eof.test.ts` spawns each entry in a temporary git repository. A preload prints a line when the stdin reader is attached. The test counts the 3 s delay from that line. The existing hook tests pass unchanged.
+
+### Risk
+A hook whose stdin never ends now waits until Claude Code ends it at its own timeout. Issue 622 owns that failure policy. Claude Code closes stdin after each event.
+
+### Ownership
+Card T0-HOOK-STDIN-EOF, goal g-20261129065022-7f0027.
+
+### Docs
+`docs/OPERATIONS.md`, Hooks, states the read with no time limit and that unparsable stdin is still read as `{}`. `changelog.d/T0-HOOK-STDIN-EOF.md` holds the changelog line.
+
+## Attempt evidence
+
+Attempt 1. RED commit aa73d485 on fork point 4d52b8f3: items 1, 2 (auto) and 3 (late first byte) failed with exit 0 where 2 was expected; the whole event and the split `Stop` event passed on main.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `hook-stdin-eof.test.ts` "acceptance 1: bin/aidlc-hook.js blocks a PreToolUse event written in two parts 3 s apart" | RED on 4d52b8f3 (`0 !== 2`); pass on the candidate |
+| 2 | same file, "acceptance 2: aidlc hook auto and aidlc hook protect-git block the same split event" | RED on 4d52b8f3 at `aidlc hook auto` (`0 !== 2`), the loop stops at the first entry; pass on the candidate for both |
+| 3 | same file, "acceptance 3" tests: late first byte (each entry), event written whole (each entry), split `Stop` event exits 0 with no output | late first byte RED on 4d52b8f3 (`0 !== 2`); all three pass on the candidate. Delay counted from the preload line `[test preload] stdin reader attached`; an `EPIPE` or early exit only stops writes; the child is killed in `finally` when it has not ended |
+| 4 | same file, "acceptance 4" tests: error after one chunk gives the chunk, error before any chunk gives `''`, terminal gives `{}` | pass. `readStdin` takes a stream parameter that defaults to `process.stdin` |
+| 5 | DoD runs `hook-entry-fail-closed`, `hook-fail-closed`, `hook-load-fail-closed`, `hook-name`, `hooks`, `cli-inprocess` unchanged; `npm run bench -- --check` | pass; bench: `bench: every count within its ceiling (6 journeys)`, exit 0 |
+| 6 | `docs/OPERATIONS.md` Hooks paragraph "A guard that throws (card T0-HOOK-FAIL-CLOSED)": names the three entries, "read the event to the end of stdin with no time limit (card T0-HOOK-STDIN-EOF)" and "Stdin that does not parse as JSON is still read as `{}`"; `changelog.d/T0-HOOK-STDIN-EOF.md`, checked by `changelog-fragments.test.ts` | pass (reviewer to verify against the diff) |
+| 7 | `npm run typecheck`, `npm run check:tree` | pass, exit 0 |
+
+Guard sweep (each loosened in turn in `src/hooks/entry.ts`, test file run, then restored; restore checked with `cmp`):
+
+| Guard | Loosened form | Test that failed |
+|---|---|---|
+| `if (stream.isTTY) return resolve('{}')` | removed | "acceptance 4: readStdin resolves with {} at once on a terminal" |
+| `stream.on('error', done)` | `resolve('{}')` on error | both "acceptance 4" error tests |
+| `stream.on('error', done)` | handler removed | both "acceptance 4" error tests |
+| no timer (removed guard) | `setTimeout(done, 2000)` restored | "acceptance 1" and "acceptance 2" |
