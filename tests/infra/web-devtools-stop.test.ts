@@ -118,7 +118,10 @@ function fixture(setup: Setup = {}) {
     signal: (pid, sig) => {
       killed.push({ pid, at: t });
       signals.push(sig);
-      if ((setup.signalThrows ?? []).includes(pid)) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+      if ((setup.signalThrows ?? []).includes(pid)) {
+        procs.delete(pid);
+        throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+      }
       if (!(setup.survivors ?? []).includes(pid)) procs.delete(pid);
     },
     sleep: async (ms) => {
@@ -495,7 +498,7 @@ test('a status daemon whose listing start differs from its start-date by more th
 
 test('the current process, pid 1 and pid 0 are never ended, even as descendants of the daemon', async () => {
   const f = fixture({
-    procs: [[DAEMON, live(1, DAEMON_START)], [process.pid, live(DAEMON, DAEMON_START)], [1, live(DAEMON, DAEMON_START)], [0, live(DAEMON, DAEMON_START)]],
+    procs: [[DAEMON, live(1, DAEMON_START)], [process.pid, live(DAEMON, DAEMON_START)], [CHILD, live(process.pid, DAEMON_START)], [1, live(DAEMON, DAEMON_START)], [0, live(DAEMON, DAEMON_START)]],
     status: running(DAEMON, DAEMON_DATE),
   });
   await stopSession(f.deps, ID);
@@ -522,7 +525,7 @@ test('a process that is not the daemon or its descendant is not ended', async ()
 });
 
 test('a cycle in the parent links of a listing ends the walk: each pid of the cycle is ended once', async () => {
-  const f = fixture({ procs: [[DAEMON, live(RENDERER, DAEMON_START)], [BROWSER, live(DAEMON, BROWSER_START)], [RENDERER, live(BROWSER, BROWSER_START)]], status: running(DAEMON, DAEMON_DATE) });
+  const f = fixture({ procs: [[DAEMON, live(RENDERER, DAEMON_START)], [BROWSER, live(DAEMON, DAEMON_START)], [RENDERER, live(BROWSER, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE) });
   const result = await stopSession(f.deps, ID);
   assert.deepEqual([f.kills(), result.browserPids], [[DAEMON, BROWSER, RENDERER], [BROWSER, RENDERER]]);
 });
@@ -625,6 +628,7 @@ const SOCKETS: Array<[string, string, number | undefined, boolean]> = [
   [`/tmp/chrome-devtools-mcp-${ID}-1000/server.sock`, 'alice', -1, false],
   [`/tmp/chrome-devtools-mcp-${ID}-1000/server.sock`, 'alice', undefined, false],
   [`/tmp/chrome-devtools-mcp-${ID}-1001/server.sock`, 'alice', 1000, false],
+  [`/tmp/chrome-devtools-mcp-${ID}--1/server.sock`, 'alice', -1, false],
   [`/run/user/1000/chrome-devtools-mcp-${OTHER_ID}/server.sock`, 'alice', 1000, false],
 ];
 
@@ -679,3 +683,17 @@ for (const [what, change] of BAD_IDENTITIES) {
     assert.deepEqual([out.cls, f.verbs, f.counts.listings, f.killed, f.bytes()], ['internal', [], 0, [], before]);
   });
 }
+
+test('F5: a pid the fresh listing before the signals shows without a start time receives no signal and the stop is unsure [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING, listing: (n, rows) => (n === 152 ? rows.map((r) => ({ ...r, startMs: null })) : rows) });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.killed, f.bytes()], ['daemon-unreachable', [], before]);
+});
+
+test('stopLocked refuses as internal a record on disk whose daemon pid is the current process, even when the identity holds none', async () => {
+  const f = fixture({ record: { daemon: { pid: process.pid, startMs: DAEMON_START, startDate: DAEMON_DATE } }, procs: [[process.pid, live(1, DAEMON_START)]] });
+  const before = f.bytes();
+  const out = await failure(stopLocked(f.deps, { ...f.record, daemon: null }));
+  assert.deepEqual([out.cls, f.verbs, f.killed, f.bytes()], ['internal', [], [], before]);
+});

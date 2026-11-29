@@ -9,7 +9,6 @@ import { mkdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import { killProcessTree, runSync } from '../probes/exec.ts';
 import { listProcesses, type ProcessRow } from '../probes/processes.ts';
 import { listJsonFiles, readJson, updateJson } from '../state/store.ts';
 import { parseStatus, verifyLaunch } from './web-devtools-checks.ts';
@@ -210,27 +209,79 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
   return done!;
 }
 
+/*
+ * The stop model (R20, R31; R3 decision 1 of T1-WEB-DEVTOOLS-STOP):
+ * A. A process is signalled only as a single pid, never as a tree, and only when a listing taken for that purpose and
+ *    read successfully, right before the signal, shows the pid with a start inside the tolerance of the start the stop
+ *    holds for it. The current process, pid 0 and pid 1 are never signalled, and nothing outside the set is.
+ * B. The signal goes through `StopDeps.signal`, one pid at a time (`process.kill`, SIGKILL on every platform).
+ * C. The set is a list of identities (pid and start): the daemons of the identity, the record and `status`, the browsers
+ *    of the identity and the record, and the descendants of a live daemon, each identified by the first listing.
+ * D. An edge parent to child is followed only when both rows have a start and the child's start is not earlier than the
+ *    parent's start minus the tolerance; a child without a start under a live parent is not followed and makes the stop unsure.
+ * E. A daemon `status` names belongs to the session when the receipt exited 0 with no signal, `parseStatus` reads it as
+ *    running, its socket is this session's (`ownsSocket`) and its start-date is an ISO time; its arguments do not matter.
+ * F. Uncertainty is sticky: a failed listing, a row without a start, a status that cannot be read or decided, a signal
+ *    that threw, or a pid still the same process when the confirmation bound passes. An unsure stop ends as
+ *    `daemon-unreachable` with the record kept, after ending what rule A allowed.
+ */
+
 /**
  * Bounds of a stop in milliseconds (plan web-platform-tools, Defaults), the poll of its waits, and the bound of the
- * confirmation after a kill: a killed process can stay listed until its parent reaps it.
+ * confirmation after the signals: a process just ended can stay listed until its parent reaps it.
  */
 export const STOP_LIMITS = { stopMs: 15_000, waitMs: 15_000, confirmMs: 5000, lockWaitMs: 180_000, pollMs: 100 };
+/** The one signal a stop sends; on Windows `process.kill` ends the process whatever the signal. */
+export const STOP_SIGNAL: NodeJS.Signals = 'SIGKILL';
 
-/** The deps of a stop: the process listing, the kill by pid and the sleep of the wait are injectable. */
+/** The deps of a stop: the process listing, the one-pid signal (the shape of `ProcessKiller`) and the sleep are injectable. */
 export interface StopDeps extends WebDeps {
   listProcesses?: () => Promise<ProcessRow[] | string>;
-  kill?: (pid: number) => void;
+  signal?: (pid: number, signal: NodeJS.Signals) => unknown;
   sleep?: (ms: number) => Promise<void>;
 }
 /** What a stop needs, as a value: a record or the identity a caller holds in memory. */
 export type StopIdentity = Pick<DevtoolsSession, 'sessionId' | 'version' | 'binFile' | 'workspace' | 'captureDir' | 'allowedUrlPatterns' | 'userName' | 'uid' | 'browsers'> & {
   daemon: { pid: number; startMs: number } | null;
 };
-/** The daemon pids (recorded, then reported), the browser pids (recorded, and the descendants of a live daemon), the pids killed. */
+/** The daemon pids (held, then reported), the browser pids (held, and the descendants of a live daemon), the pids signalled. */
 export interface StopResult { daemonPids: number[]; browserPids: number[]; killedPids: number[]; daemonEnded: boolean }
 
 interface Known { pid: number; startMs: number | null }
 const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+const NEVER = () => new Set([process.pid, 0, 1]);
+
+/**
+ * Whether a `status` socket names this session and user: the file `server.sock` in a directory named
+ * `chrome-devtools-mcp-<id>`, `-<id>-<user name>` or, for a uid from 0, `-<id>-<uid>` (the names `verifyLaunch` accepts).
+ */
+export function ownsSocket(socket: string, s: { sessionId: string; userName: string; uid?: number }): boolean {
+  const parts = socket.split(/[\\/]/);
+  const base = `chrome-devtools-mcp-${s.sessionId}`;
+  const names = [base, `${base}-${s.userName}`, ...(s.uid !== undefined && s.uid >= 0 ? [`${base}-${s.uid}`] : [])];
+  return parts.at(-1) === 'server.sock' && names.includes(parts.at(-2) ?? '');
+}
+
+/** The record of `id`, or undefined; any failure, or a record that names another session, is `internal` with fixed text. */
+function readRecord(deps: StopDeps, id: string): DevtoolsSession | undefined {
+  let record: DevtoolsSession | undefined;
+  try {
+    record = readSession(deps, id);
+  } catch {
+    throw new WebError('internal', 'the session record could not be read or does not parse; it is kept', { fileSystem: true });
+  }
+  if (record && record.sessionId !== id) throw new WebError('internal', 'the session record names another session; it is kept');
+  return record;
+}
+
+/** Refuses, as `internal`, an identity outside the form a record has: a pid that is not a positive safe integer, a start that is not finite, or a pid the stop never signals. */
+function checkIdentity(i: StopIdentity): void {
+  const never = NEVER();
+  const pidOk = (p: unknown) => Number.isSafeInteger(p) && (p as number) > 0 && !never.has(p as number);
+  const ok = UUID.test(i.sessionId) && (i.daemon === null || (pidOk(i.daemon.pid) && Number.isFinite(i.daemon.startMs)))
+    && i.browsers.every((b) => pidOk(b.pid) && (b.startMs === null || Number.isFinite(b.startMs)));
+  if (!ok) throw new WebError('internal', 'the stop identity is outside its form (session id, pids or start times)');
+}
 
 /** The rows by pid; undefined for a listing that failed, a row outside its form, or a pid listed twice. */
 async function listing(deps: StopDeps): Promise<Map<number, ProcessRow> | undefined> {
@@ -259,24 +310,19 @@ function seen(rows: Map<number, ProcessRow>, k: Known): 'alive' | 'gone' | 'unkn
 }
 
 /**
- * Stops a session for a caller that holds its lock (R20, R31). The pid set: the daemon of the identity and of the record,
- * the daemon `status` reports when `verifyLaunch` matches it to the identity's settings, the browsers of both, each kept
- * only when the first listing shows its pid with a start inside the tolerance, and the descendants of each live daemon in
- * that listing. Runs `stop`, waits up to `STOP_LIMITS.waitMs` for the set to end, kills by pid what remains and lists
- * until it has ended or `STOP_LIMITS.confirmMs` passes. The current process, pid 0 and pid 1 are never in the set. Anything not confirmed throws `daemon-unreachable` after the
- * kill, with the record kept; else the record, when there is one, is removed.
+ * Stops a session for a caller that holds its lock, by the model above: `status`, the first listing, the tool's `stop`,
+ * a wait of up to `STOP_LIMITS.waitMs`, one fresh listing, a signal to each identity it confirms, and a confirmation poll
+ * of up to `STOP_LIMITS.confirmMs`. A sure stop removes the record when there is one; an unsure one throws
+ * `daemon-unreachable` naming the pids, the record kept.
  */
 export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promise<StopResult> {
+  checkIdentity(identity);
   const id = identity.sessionId;
   const file = sessionRecordPath(deps.stateRoot, id);
-  let record: DevtoolsSession | undefined;
-  try {
-    record = readSession(deps, id);
-  } catch {
-    throw new WebError('internal', 'the session record could not be read or does not parse; it is kept', { fileSystem: true });
-  }
-  if (record && record.sessionId !== id) throw new WebError('internal', 'the session record names another session; it is kept');
-  const never = new Set([process.pid, 0, 1]);
+  const record = readRecord(deps, id);
+  if (record) checkIdentity(record);
+  const never = NEVER();
+  const sleep = deps.sleep ?? delay;
   let unsure = false;
   const daemons: Known[] = [identity.daemon, record?.daemon].flatMap((d) => (d ? [{ pid: d.pid, startMs: d.startMs }] : []));
   const browsers: Known[] = [...identity.browsers, ...(record?.browsers ?? [])];
@@ -285,9 +331,8 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
     const st = await runBin(deps, identity.binFile, ['status', '--sessionId', id], { ...opts, timeoutMs: DEVTOOLS_LIMITS.statusMs });
     // Exit code and signal first; only then standard output, never standard error.
     const status = st.exitCode === 0 && st.signal === null ? parseStatus(st.stdout) : undefined;
-    const launched = { sessionId: id, workspaces: [identity.workspace, identity.captureDir], allowedUrlPatterns: identity.allowedUrlPatterns, userName: identity.userName, uid: identity.uid };
     const reported = status?.running === true ? Date.parse(status.startDate) : NaN;
-    if (status?.running === true && verifyLaunch(status, launched).match && Number.isFinite(reported) && new Date(reported).toISOString() === status.startDate) {
+    if (status?.running === true && ownsSocket(status.socket, identity) && !never.has(status.pid) && Number.isFinite(reported) && new Date(reported).toISOString() === status.startDate) {
       daemons.push({ pid: status.pid, startMs: reported });
     } else if (status?.running !== false) unsure = true;
   } catch {
@@ -299,7 +344,7 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
   if (!first) unsure = true;
   else {
     for (const k of [...daemons, ...browsers]) {
-      const state = never.has(k.pid) ? 'unknown' : seen(first, k);
+      const state = seen(first, k);
       if (state === 'unknown') unsure = true;
       else if (state === 'alive') set.set(k.pid, k);
     }
@@ -309,14 +354,20 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
     const tree = [...set.keys()].filter((pid) => daemons.some((d) => d.pid === pid));
     const visited = new Set(tree);
     for (let i = 0; i < tree.length && tree.length <= first.size; i++) {
+      const parentStart = first.get(tree[i]!)!.startMs!;
       for (const child of children.get(tree[i]!) ?? []) {
+        const startMs = first.get(child)!.startMs;
         if (visited.has(child) || never.has(child)) continue;
+        if (startMs === null) {
+          unsure = true;
+          continue;
+        }
+        // A child older than its parent is not that parent's child: its ppid names an earlier holder of the pid.
+        if (startMs < parentStart - START_TOLERANCE_MS) continue;
         visited.add(child);
         tree.push(child);
         browserPids.add(child);
-        const startMs = first.get(child)!.startMs;
-        if (startMs === null) unsure = true;
-        else set.set(child, { pid: child, startMs });
+        set.set(child, { pid: child, startMs });
       }
     }
   }
@@ -324,8 +375,9 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
   try {
     await runBin(deps, identity.binFile, ['stop', '--sessionId', id], { ...opts, timeoutMs: STOP_LIMITS.stopMs });
   } catch {
-    /* a failed stop command is followed by the kill: the pid confirmation decides the outcome */
+    /* a failed stop command is followed by the signals: the pid confirmation decides the outcome */
   }
+  // The wait narrows the identities to those still alive; the signals below decide on a fresh listing only.
   let alive = [...set.values()];
   const deadline = deps.now() + STOP_LIMITS.waitMs;
   while (alive.length > 0 && deps.now() < deadline) {
@@ -339,31 +391,46 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
       });
     }
     if (alive.length === 0 || deps.now() >= deadline) break;
-    await (deps.sleep ?? delay)(STOP_LIMITS.pollMs);
+    await sleep(STOP_LIMITS.pollMs);
   }
-  const kill = deps.kill ?? ((pid: number) => killProcessTree(pid, process.platform, runSync, (p, s) => process.kill(p, s), deps.env));
-  for (const k of alive) {
-    try {
-      kill(k.pid);
-    } catch {
-      /* the listing below confirms */
+  const signalled: Known[] = [];
+  if (alive.length > 0) {
+    const now = await listing(deps);
+    if (!now) unsure = true;
+    for (const k of now ? alive : []) {
+      const state = seen(now!, k);
+      if (state === 'unknown') unsure = true;
+      if (state !== 'alive' || never.has(k.pid)) continue;
+      signalled.push(k);
+      try {
+        (deps.signal ?? ((pid, sig) => process.kill(pid, sig)))(k.pid, STOP_SIGNAL);
+      } catch {
+        unsure = true;
+      }
     }
   }
-  // Only the pids of the set are looked up; a failed listing or a row without a start proves nothing, so the poll goes on.
-  let confirmed = alive.length === 0;
+  // Waiting for a process just ended to leave the listing is not uncertainty; a failed listing or an unknown row is.
+  let pending = signalled;
   const until = deps.now() + STOP_LIMITS.confirmMs;
-  while (!confirmed && deps.now() < until) {
+  while (pending.length > 0 && deps.now() < until) {
     const rows = await listing(deps);
-    confirmed = rows !== undefined && alive.every((k) => seen(rows, k) === 'gone');
-    if (confirmed || deps.now() >= until) break;
-    await (deps.sleep ?? delay)(STOP_LIMITS.pollMs);
+    if (!rows) unsure = true;
+    else {
+      pending = pending.filter((k) => {
+        const state = seen(rows, k);
+        if (state === 'unknown') unsure = true;
+        return state !== 'gone';
+      });
+    }
+    if (pending.length === 0 || deps.now() >= until) break;
+    await sleep(STOP_LIMITS.pollMs);
   }
-  if (!confirmed) unsure = true;
+  if (pending.length > 0) unsure = true;
   const sorted = (xs: Iterable<number>) => [...new Set(xs)].sort((a, b) => a - b);
-  const result = { daemonPids: [...new Set(daemons.map((d) => d.pid))], browserPids: sorted(browserPids), killedPids: sorted(alive.map((k) => k.pid)), daemonEnded };
+  const result = { daemonPids: [...new Set(daemons.map((d) => d.pid))], browserPids: sorted(browserPids), killedPids: signalled.map((k) => k.pid), daemonEnded };
   const named = (xs: number[]) => xs.join(' ') || 'none';
   if (unsure) {
-    throw new WebError('daemon-unreachable', `the stop could not confirm by pid and start time that the processes of the session ended (daemon ${named(result.daemonPids)}, browser ${named(result.browserPids)}, killed ${named(result.killedPids)}); the record is kept`);
+    throw new WebError('daemon-unreachable', `the stop could not confirm by pid and start time that the processes of the session ended (daemon ${named(result.daemonPids)}, browser ${named(result.browserPids)}, signalled ${named(result.killedPids)}); the record is kept`);
   }
   if (record) internal(() => updateJson(file, DevtoolsSession, (cur) => (cur ? { ...cur } : cur), { within: () => unlinkSync(file) }));
   return result;
@@ -373,7 +440,7 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
 export async function stopSession(deps: StopDeps, sessionId: string): Promise<StopResult> {
   const file = sessionRecordPath(deps.stateRoot, sessionId);
   return recordLock(deps, path.join(path.dirname(file), `${sessionId}.op.json`), STOP_LIMITS.lockWaitMs, async () => {
-    const record = readSession(deps, sessionId);
+    const record = readRecord(deps, sessionId);
     if (!record) throw new WebError('refused', 'no record of the session exists');
     return stopLocked(deps, record);
   });

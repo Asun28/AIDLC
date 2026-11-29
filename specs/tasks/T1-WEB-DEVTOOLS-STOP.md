@@ -65,25 +65,25 @@ npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-
 
 ## PR summary
 ### What
-Adds `stopSession` and `stopLocked` to `src/delivery/web-devtools.ts`. They end a DevTools session by pid and remove its record.
+Adds `stopSession`, `stopLocked` and `ownsSocket` to `src/delivery/web-devtools.ts`. They end a DevTools session by pid and remove its record.
 
 ### Why / Intent
 R20 and R31 of spec web-platform-tools. A stop must work offline and must never end a process it cannot identify.
 
 ### How / Behaviour
-The stop reads `status`, lists processes and runs the tool's `stop`. It waits 15000 ms, kills what remains and lists every 100 ms for 5000 ms until those pids are gone. Anything unconfirmed gives `daemon-unreachable` and keeps the record.
+The stop reads `status`, lists processes, runs the tool's `stop` and waits 15000 ms. It then lists again and sends SIGKILL to each pid that listing confirms by start time. It polls up to 5000 ms for those pids to go; any doubt gives `daemon-unreachable` and keeps the record.
 
 ### System impact
-One adapter module gains two exports and their types. No command reaches a user before T1-WEB-DEVTOOLS-CLI.
+One adapter module gains three exports and their types. No command reaches a user before T1-WEB-DEVTOOLS-CLI.
 
 ### Security
-A process is ended only with a matching pid and start time, or as a live daemon's descendant. The current process, pid 0 and pid 1 are never ended.
+The stop signals one pid at a time, never a tree. It signals a pid only when a fresh listing shows the start time it holds. The current process, pid 0 and pid 1 never get a signal.
 
 ### Tests and review
-`tests/infra/web-devtools-stop.test.ts` holds 54 tests with an injected runner, listing, kill and clock. Formal review is R3 only.
+`tests/infra/web-devtools-stop.test.ts` holds 78 tests. Its double records each signal of one pid; the production set logic runs above it. R3 decision 1 had eight findings.
 
 ### Risk
-A killed process that stays listed past 5000 ms ends the stop as `daemon-unreachable`. The record stays, and a second stop finishes.
+A process that stays listed past 5000 ms after its signal ends the stop as `daemon-unreachable`. The record stays, and a second stop finishes.
 
 ### Ownership
 The web-platform-tools goal owns this module. T1-WEB-DEVTOOLS-GUARD and T1-WEB-DEVTOOLS-RUN call `stopLocked`.
@@ -92,104 +92,128 @@ The web-platform-tools goal owns this module. T1-WEB-DEVTOOLS-GUARD and T1-WEB-D
 A changelog fragment records the change. OPERATIONS and ARCHITECTURE follow in T1-WEB-DOCS.
 
 ## Attempt evidence
-RED (attempt 2): commit 4067387f; on 1a7ab49b five tests fail: the whole-bound failed listing, the third-listing, the whole-bound live pid, the listing that fails once, and the row without a start time. RED (attempt 1): commit a73fc7e3, `acceptance 1: with every npm call failing, stopSession makes no npm call, stops the daemon, removes the record and returns the pids [R20]` failed on the missing export (`does not provide an export named 'stopLocked'`; `stopSession` is missing too).
+RED, attempt 1: commit a73fc7e3, `acceptance 1: ...` failed on the missing exports. RED, attempt 2: commit 4067387f. RED, attempt 3: commit 4453ff18; the file fails to load on 44135883 (no `ownsSocket` export). With a test-only shim that adds that export and routes the old kill through the one-pid double, 24 tests fail on 44135883's behaviour: F1 null-start descendant, the three F5 tests, the two whole-bound confirmation tests and the bound check after a confirmation listing (one listing more before the signals), the two F3 tests, the F2 `--viaCli` replacement, the record daemon that is the current process, F6 older child, F7, F8 and the ten identity tests.
+
+The Design names `killProcessTree`; R3 finding F4 refutes it and the coordinator ruled that R20 ("end by pid what remains") wins. The stop path calls no tree kill: `STOP_SIGNAL` goes to one pid through `StopDeps.signal` (default `process.kill`).
 
 | Item | Test (in `tests/infra/web-devtools-stop.test.ts`) |
 |---|---|
 | 1 | `acceptance 1: with every npm call failing, ...` (npm call count 0, verbs `status`, `stop`) |
-| 2 | `acceptance 2: a browser pid alive after the wait bound is ended by pid at the bound and confirmed ended`; the confirmation polls: `a killed pid still listed in the first confirmation listing and gone in the third is confirmed ...` |
-| 3 | `acceptance 3: a record without a pid whose status names a running daemon: ... three levels deep ...` |
+| 2 | `acceptance 2: a browser pid alive after the wait bound is ended by pid at the bound and confirmed ended`; `a killed pid still listed in the first confirmation listing and gone in the third ...` |
+| 3 | `acceptance 3: ... three levels deep ...`; `F4: each identified pid receives one SIGKILL of its own, in set order ...` |
 | 4 | `acceptance 4: a record whose daemon has ended while status says no daemon runs ...` |
-| 5 | `acceptance 5: a record whose daemon ended while status names a replacement ...` |
+| 5 | `acceptance 5: ... a replacement of the session ...`; `F2: a replacement the tool started itself (args ["--viaCli"]) ...` |
 | 6 | `acceptance 6: a status that exits 1 is not read ...`, `acceptance 6: a status that cannot be parsed ...` |
 | 7 | `acceptance 7: two listings of one live process whose start times differ by 1000 ms ...` |
-| 8 | `acceptance 8: a pid of the record that now belongs to a process started 2001 ms later ...` |
-| 9 | `acceptance 9: a pid whose listing row has no start time is not ended ...` |
-| 10 | `acceptance 10: a process listing that fails ends nothing ...` |
-| 11 | `acceptance 11: a pid that stays alive after the kill ...`, `a killed pid listed for the whole confirmation bound is daemon-unreachable at exactly the bound ...` |
+| 8 | `acceptance 8: ... started 2001 ms later ...`; `F5: a pid the fresh listing before the signals shows with a start 2001 ms later ...` |
+| 9 | `acceptance 9: a pid whose listing row has no start time is not ended ...`; `F1: a descendant whose row has no start time ...` |
+| 10 | `acceptance 10: a process listing that fails ends nothing ...`; `F5: ... every later listing fails ...`; `F3: a listing that fails for the whole confirmation bound ...` |
+| 11 | `acceptance 11: a pid that stays alive after the kill ...`; `a killed pid listed for the whole confirmation bound ...` |
 | 12 | `acceptance 12: two concurrent stopSession calls of one session do not overlap ...` |
+
+### R3 decision 1 findings
+| Finding | Fix | Tests |
+|---|---|---|
+| F1 kill double hides tree effects | The double is the one-pid signal, the lowest function; it records every call in order. All kill-double tests now assert the exact signalled list (`f.kills()`, unsorted) | `F1: a descendant whose row has no start time, and its own child, receive no signal ...`, `F4: ... in set order ...` |
+| F2 replacement excluded by launch args | `ownsSocket` decides ownership by socket; the arguments are not read in a stop | `F2: ownsSocket accepts exactly the sockets for which verifyLaunch matches ...`, `F2: a replacement the tool started itself ...`, `F2: a "--viaCli" daemon on the socket of another session ...` |
+| F3 confirmation forgets uncertainty | One sticky flag; a failed or unknown confirmation listing sets it | `F3: a listing that fails for the whole confirmation bound ...`, `F3: a confirmation listing that fails once ...`, `F3: a confirmation row without a start time ...` |
+| F4 tree kill bypasses identity | No tree kill; one SIGKILL per identified pid | `F4: ... in set order ...`, `F1: ...`, `the current process, pid 1 and pid 0 are never ended ...` |
+| F5 stale identity after listing failure | A fresh listing right before the signals; a failure means no signal | `F5: a listing that fails right before the signals ...`, `F5: a daemon discovered by the first listing while every later listing fails ...`, `F5: ... a start 2001 ms later ...`, `F5: ... without a start time ...` |
+| F6 reused parent pid adopts a stranger | An edge is followed only when the child's start is not earlier than the parent's start minus 2000 ms | `F6: a process whose ppid names the daemon but which started more than 2000 ms before it ...`, `F6: a child that started exactly 2000 ms before ...`, `F6: a recorded browser orphaned as on Windows ...` |
+| F7 record id switches the session lock | `readRecord` refuses a record that names another session before anything runs | `F7: stopSession of a record whose file is A but which names B ...` |
+| F8 record parse detail leak | Every record read of the stop goes through `readRecord`, with fixed text | `F8: stopSession of a malformed record ...`, `a record that does not parse ...` |
+
+Tests whose expectation changed in attempt 3:
+- Changed for F3: `a confirmation listing that fails once ...` and `a confirmation row without a start time ...` now expect `daemon-unreachable` with the bytes unchanged.
+- Changed for F2: `a status naming a daemon with launch arguments other than the record settings ...` is replaced by the two F2 tests.
+- Changed by the identity check: `a record whose daemon pid is the current process ...` now expects `internal` with nothing run.
+- Renumbered for the fresh listing (one listing more before the signals): the two whole-bound confirmation tests, `... gone in the third ...`, the bound check after a confirmation listing and `... held by another process ...`. The whole-bound failed-listing test splits into the F5 test (listing 152 fails) and the F3 test (listings from 153 fail).
+- Strengthened: the never test adds a child of the current process; the cycle test gives all three rows one start time so that the cycle reaches the daemon again.
+
+Platform: the stop has no platform branch. The signal is SIGKILL everywhere (on Windows `process.kill` ends the process whatever the signal), so there is no per-platform signal to test. The two orphan forms are both tested: a Linux orphan has ppid 1 (`acceptance 2`), a Windows orphan keeps the ended parent's pid (`F6: a recorded browser orphaned as on Windows ...`).
+
+### Signal, removal and unsure sites (class reading)
+| Site | Where | Conditions |
+|---|---|---|
+| Signal (the one site) | `stopLocked`, the loop after the wait | listing `now`, taken right after the wait and read successfully, shows the pid with a start inside 2000 ms of the start held for it; the pid is not the current process, 0 or 1; the pid is in the set |
+| Record removal (the one site) | end of `stopLocked` | the flag is not set; a record existed when the stop began; the update finds it still present |
+| Unsure | `status` exited non-zero or with a signal, could not be parsed, threw, or named a daemon whose socket, start-date or pid is not this session's | |
+| Unsure | first listing failed; a candidate's row has no start, or a start more than 2000 ms earlier | |
+| Unsure | a child of a live daemon or descendant has no start time | |
+| Unsure | a wait listing failed; a wait row of the set has no start | |
+| Unsure | the listing before the signals failed or shows a set pid without a start | |
+| Unsure | a signal threw | |
+| Unsure | a confirmation listing failed or shows a signalled pid without a start; a signalled pid is still the same process when 5000 ms pass | |
 
 ### Values from outside (rule 2)
 | Value | Check | Class when it disagrees | Test |
 |---|---|---|---|
 | session id argument | `sessionRecordPath` UUID form, before the lock | `refused` | `a session id that is not a lower-case UUID ...` |
-| record on disk | `readSession` schema; read failure becomes fixed text | `internal`, bytes kept | `a record that does not parse ...` |
-| record `sessionId` | equals the identity's id | `internal`, bytes kept | `a record whose session id is not its file name ...` |
-| record daemon, browsers | pid and start against the listing, tolerance 2000 ms | not ended; `daemon-unreachable` when unknown | items 7 to 9, `... 2001 ms earlier ...` |
+| record on disk | `readRecord`: schema, fixed text on any failure | `internal`, bytes kept | `F8: ...`, `a record that does not parse ...` |
+| record `sessionId` | equals the requested id, in `readRecord` | `internal`, nothing run | `F7: ...`, `a record whose session id is not its file name ...` |
+| record pids, starts | `checkIdentity` | `internal`, nothing run | `stopLocked refuses as internal a record on disk whose daemon pid is the current process ...` |
+| identity from a caller | `checkIdentity`: UUID, pids positive safe integers and not self, 0 or 1, starts finite (browser start may be null) | `internal`, nothing run | the ten `stopLocked refuses an identity with ...` tests |
 | no record | `stopSession` only | `refused` | `a session with no record is refused ...` |
-| status exit code, signal | read first: exit 0 and no signal | `daemon-unreachable` | `acceptance 6: a status that exits 1 ...`, `... exit code 0 and a signal ...` |
-| status timedOut | `runBin` throws `timeout`, caught | `daemon-unreachable` | `a status that passes its bound ...` |
-| status stdout | `parseStatus` | `daemon-unreachable` | `acceptance 6: a status that cannot be parsed ...` |
-| status stderr | never read | `daemon-unreachable` | `a status whose running lines are on standard error only ...` |
-| running line, pid, socket, args | `parseStatus`, then `verifyLaunch` for the identity's settings | not in the stop set; `daemon-unreachable` | `a status naming another session's socket ...`, `... launch arguments other than the record settings ...` |
-| status pid self, 0, 1 | `never` set | `daemon-unreachable` | `a status that names the current process ...` |
-| start-date | ISO round trip | `daemon-unreachable` | `a status whose start-date is not an ISO time ...` |
+| status exit code, signal | read first: exit 0 and no signal | unsure | `acceptance 6: a status that exits 1 ...`, `... exit code 0 and a signal ...` |
+| status timedOut | `runBin` throws `timeout`, caught | unsure | `a status that passes its bound ...` |
+| status stdout | `parseStatus` | unsure | `acceptance 6: a status that cannot be parsed ...` |
+| status stderr | never read | unsure | `a status whose running lines are on standard error only ...` |
+| socket | `ownsSocket` | unsure, not in the set | `F2: ... another session ...`, `a status naming another session's socket ...` |
+| args | not read in a stop | none | `F2: a replacement the tool started itself ...` |
+| status pid | not self, 0 or 1 | unsure | `a status that names the current process ...` |
+| start-date | ISO round trip | unsure | `a status whose start-date is not an ISO time ...` |
 | version | not read (no card rule) | none | none |
-| stop receipt | ignored by design; confirmation decides | none | `a stop command that fails is followed by the kill ...` |
-| listing `unknown:` string | not an array; during the confirmation it proves nothing and the poll goes on | `daemon-unreachable`, record kept | items 10, `... only on its second call`, `a listing that fails for the whole confirmation bound ...`, `a confirmation listing that fails once ...` (confirmed) |
+| stop receipt | ignored; the confirmation decides | none | `a stop command that fails is followed by the kill ...` |
+| listing `unknown:` string | not an array | unsure | items 10, `F5: ...`, `F3: ...` |
 | row pid, ppid | non-negative safe integers | failed listing | `a listing row whose pid is text ...`, `... parent pid is text ...` |
-| row startMs | null or finite number | failed listing | `a listing row whose start time is text ...` |
-| null startMs | `unknown`, never ended | `daemon-unreachable` | item 9, `a descendant whose row has no start time ...`, `a daemon alive in the first listing whose row later has no start time ...`, `a confirmation row without a start time proves nothing ...` (the poll goes on) |
-| a pid twice | failed listing | `daemon-unreachable` | `a listing that names one pid twice ...` |
+| row startMs | null or finite | failed listing | `a listing row whose start time is text ...` |
+| null startMs | never signalled, never followed | unsure | item 9, `F1: ...`, `F5: ... without a start time ...`, `F3: a confirmation row ...` |
+| ppid with an older child | edge refused | not followed | `F6: ...` |
+| a pid twice | failed listing | unsure | `a listing that names one pid twice ...` |
+| signal result | a throw | unsure | `a signal that throws makes the stop unsure ...` |
 
 ### Tests that claim an observed event (rule 5)
 | Test | Observation | Mutant and result |
 |---|---|---|
-| item 2 | kill time is NOW + 15000 | no wait (G9c): kill at NOW, fails |
-| `the wait checks its bound before each poll ...` | 150 sleeps, kill at 15000 | no bound (G9a): fixture throws after 400 polls, fails |
-| `the wait checks its bound after each listing too ...` | 0 sleeps | no check after the listing (G9b): 1 sleep, fails |
-| item 12 | most concurrent runner calls is 1; verbs `status`, `stop` once | no lock (G15): 2 concurrent, fails |
-| items 6, 9, 10, 11 and the listing failures | record bytes before equal bytes after | no throw on unsure (G11): record removed, fails |
-| item 11 | kill recorded and detail names the pid | gone check removed (G10a): succeeds, fails |
-| `a killed pid still listed in the first confirmation listing and gone in the third ...` | 154 listings; the record exists at each of the three confirmation listings, removed after | poll removed (G10c): one listing, `daemon-unreachable`, fails |
-| `a killed pid listed for the whole confirmation bound ...` | clock at NOW + 20000, 201 listings, bytes unchanged | bound removed (G10d): the fixture's poll limit throws, class `internal`, fails without a hang |
-| `a listing that fails for the whole confirmation bound ...` | last listing 201, clock at NOW + 20000, bytes unchanged | failed listing confirms (G10b): record removed, fails |
-| `a confirmation listing that fails once ...` | 153 listings, record removed | poll removed (G10c): `daemon-unreachable`, fails |
-| `a confirmation row without a start time proves nothing ...` | 153 listings, record removed | unknown row confirms (G10f): 152 listings, fails |
-| `a killed pid that the confirmation finds held by another process ...` | 152 listings, record removed | a later start read as unknown (G3e): polls to the bound, `daemon-unreachable`, fails |
-| `the confirmation makes no listing when nothing was killed ...` | 2 listings, 0 sleeps | skip removed (G10g): 3 listings, fails |
-| `the confirmation checks its bound after each listing too ...` | 150 sleeps, 152 listings | check before the sleep removed (G10e): 151 sleeps, fails |
-| item 7 | kill recorded at a 1000 ms jitter | tolerance below 1000: no kill, fails |
-| `a listing of 100000 rows ...` | real elapsed time under 1000 ms | a quadratic child map: expected over a second |
+| item 2 | signal at NOW + 15000 | no wait (A3): signal at NOW, fails |
+| `the wait checks its bound before each poll ...` | 150 sleeps, signal at 15000 | wait bound removed (A1): the fixture's poll limit throws, fails |
+| item 12 | at most one runner call at a time | lock removed (E3): 2, fails |
+| items 6, 9, 10, 11, F3, F5 tests | record bytes before equal bytes after | throw on unsure removed (U1): record removed, fails |
+| `... gone in the third ...` | 155 listings; record present at each confirmation listing | poll removed (C3): fails |
+| `a killed pid listed for the whole confirmation bound ...` | clock NOW + 20000, 202 listings | bound removed (C1): poll limit throws, fails |
+| `F5: ... every later listing fails ...` | no signal, 152 listings | no fresh listing (F1 mutant): signal sent, fails |
+| `F1: ...` | signal list exactly [daemon] | null-start child not unsure (W4): success, fails |
+| `F6: ... more than 2000 ms before ...` | signal list exactly [daemon] | older child followed (W6): child signalled, fails |
+| `F7: ...` | no runner call, no listing, both files' bytes unchanged | `readSession` in `stopSession` (E2): fails |
 
-### Word-by-word reading (rule 1)
-- R20 "without a registry check": no npm call (item 1). "confirm by pid": after any kill the stop lists every 100 ms until the killed pids are gone or 5000 ms pass. R20 and R31 do not say how many listings a confirmation takes, so a poll to a bound meets the Design words "list again and confirm" in a form that a not yet reaped process cannot defeat. "end by pid what remains after the bound": kills run only after the 15000 ms wait. "print the pids": printing is T1-WEB-DEVTOOLS-CLI (non-goal); the result returns them.
-- R31: a failed listing and an unconfirmed pid both keep the record and give `daemon-unreachable`.
-- Design "descendants of each": read as the descendants of each live daemon; recorded browsers are ended with their tree by `killProcessTree`.
-- Design "with the version of the record": `runBin` takes the bin file; no version selection runs.
-- Design "return the daemon pid": returned as `daemonPids`, because item 5 has two (the record's and the replacement).
-- Points the card leaves open, read so that less is ended and less written: a status daemon `verifyLaunch` rejects keeps the record; a pid now held by a process started more than 2000 ms earlier is unknown; a record naming another session is `internal`; a session with no record is `refused`; a malformed listing row fails the listing.
-- Attempt 2 reading: the confirmation adds no kill and no write; a stop that ends with every killed pid gone is the only one that removes the record, as before. No acceptance item now gets less or more than its words.
+### Word-by-word reading of the items this repair touches
+- 2, "a browser pid that is alive after the wait bound is ended by pid and confirmed ended": the browser is checked by a fresh listing, signalled alone, and polled until gone. Test: `acceptance 2`.
+- 3, "that daemon and its descendants are ended and the record removed": each descendant is followed by an edge whose child start is not older than the parent start minus 2000 ms, and is signalled alone. Tests: `acceptance 3`, `F4`.
+- 5, "the replacement and its descendants are ended and confirmed": the replacement belongs to the session by its socket, whatever its arguments. Tests: `acceptance 5`, `F2` (`--viaCli`).
+- 7, "two listings ... differ by 1000 ms ... are one process: it is ended and confirmed": the fresh listing before the signal compares within 2000 ms. Test: `acceptance 7`.
+- 8, "counts as ended and is not ended by the adapter": a later start more than 2000 ms away is gone, in the first listing and in the fresh one. Tests: `acceptance 8`, `F5: ... 2001 ms later ...`.
+- 9, "not ended by the adapter, ... daemon-unreachable and the record stays": a row without a start is never signalled or followed, at every listing. Tests: `acceptance 9`, `F1`, `F5: ... without a start time ...`.
+- 10, "A process listing that fails ... daemon-unreachable and keeps the record": a failed listing at any point sets the sticky flag; one before the signals means no signal. Tests: `acceptance 10`, `F5`, `F3`.
+- Items 1, 4, 6, 11 and 12 keep their earlier reading. No item gets less or more than its words. R20 "end by pid what remains": one pid per signal. Earlier open points stand: a pid held by a process that started more than 2000 ms earlier is unsure; a session with no record is `refused`; a malformed listing row fails the listing.
 
 ### Guard sweep
-| Guard | Loosened form | Test that failed |
+61 loosened forms; 57 fail a test, none hangs (every wait fixture throws after 400 polls).
+
+| Guards | Loosened forms | Failing test |
 |---|---|---|
-| failed listing | read as no rows | item 10 |
-| row pid, ppid, start, duplicate | check removed | the four listing-form tests |
-| null start | read as alive | item 9 |
-| tolerance `<=` | `<`, and `+ 1` | `... exactly 2000 ms ...`, item 8 |
-| later start gone, earlier unknown | both gone; both unknown | `... 2001 ms earlier ...`; item 8 |
-| never self, 0, 1 | removed from candidates; from descendants | `a status that names the current process ...`; `the current process, pid 1 and pid 0 ...` |
-| status exit code; signal | removed | item 6 exit 1; `... a signal ...` |
-| `verifyLaunch` | removed | `... another session's socket ...` |
-| ISO start-date | removed | `... not an ISO time ...` |
-| finite start-date | removed | equivalent: `toISOString` of NaN throws inside the same try, which sets the same outcome |
-| status unreadable, status throw | removed | item 6; `a status that passes its bound ...` |
-| walk visited | removed | `a cycle in the parent links ...` |
-| walk bound by listing size | removed | equivalent: with `visited` the walk holds distinct pids of the listing; the bound only stops a loosened `visited` from hanging |
-| descendant null start | removed | `a descendant whose row has no start time ...` |
-| wait bound; check after listing; the wait itself | removed | listed in rule 5 |
-| unknown during wait; failed listing during wait | removed | `... row later has no start time ...`; `... only on its second call ...` |
-| confirmation gone check | removed | `... gone in the third ...` |
-| failed confirmation listing | read as confirmed | `a listing that fails for the whole confirmation bound ...` |
-| confirmation poll | one listing only | `a listing that fails for the whole confirmation bound ...`, `... gone in the third ...` |
-| confirmation bound | removed | `a listing that fails for the whole confirmation bound ...` (fixture poll limit, no hang) |
-| confirmation check before the sleep | removed | `the confirmation checks its bound after each listing too ...` |
-| unknown row in the confirmation | read as gone | `a confirmation row without a start time proves nothing ...` |
-| no confirmation when nothing was killed | always list | `a set that ends before the bound ...` |
-| unconfirmed reported | removed | `a listing that fails for the whole confirmation bound ...` |
-| throw on unsure | removed | 23 tests |
-| record names another session | removed | `a record whose session id is not its file name ...` |
-| remove the record | removed | 17 tests |
-| no record refused | stop without a record | `a session with no record is refused ...` |
-| session lock | removed | item 12 |
+| listing form (L1, L2a to L2d) | failed listing read as rows; each row check removed | item 10; the four listing-form tests |
+| identity in a listing (S1 to S5) | null start alive; `<`; `+ 1`; earlier as gone; later as unknown | item 9; `... exactly 2000 ms ...`; item 8; `... 2001 ms earlier ...` |
+| socket ownership (O1 to O4) | file name, uid from 0, directory, the whole check | the corpus test; `... another session's socket ...` |
+| status (ST1 to ST4, ST6, ST7) | exit code, signal, pid never, ISO start-date, unreadable, throw | item 6 and the status tests |
+| identity checks (I1 to I7) | each check removed | the identity tests |
+| record reads (R1, R2, E2) | another session, sanitised text, `readSession` at the entry | `a record whose session id is not ...`, `a record that does not parse ...`, `F7` |
+| discovery (D1, D2) | unknown or failed first listing not unsure | `... 2001 ms earlier ...`, item 10 |
+| walk (W1, W3, W4, W6, W7) | visited; never; null child not unsure; older child followed; edge tolerance | the cycle test; the never test; `F1`; `F6` (two) |
+| wait (A1 to A5) | bound; check after listing; no wait; unknown; failed listing | rule 5 rows; `... row later has no start time ...`; `... only on its second call ...` |
+| fresh listing (F1 to F3, F5) | none; failure not unsure; unknown not unsure; signal throw not unsure | the F5 tests; `a signal that throws ...` |
+| confirmation (C1 to C7) | bound; check after listing; poll; failed listing; unknown; unknown dropped; pending at bound | the F3 tests and the confirmation tests |
+| outcome (U1, U2, E1, E3) | no throw; no removal; no record; no lock | 29 tests; 18 tests; `a session with no record ...`; item 12 |
+| ST5 finite start-date | removed | equivalent: `toISOString` of NaN throws inside the same try, which sets the flag |
+| W2 walk bound by listing size | removed | equivalent: with `visited` the walk holds distinct pids; the bound only stops a loosened `visited` from hanging |
+| W5 null child followed | `continue` removed | equivalent: the next check compares `null < start - 2000`, which is true, so the child is still not followed |
+| F4 never at the signal site | removed | equivalent: no pid of the current process, 0 or 1 can enter the set (identity check, status check, walk check each refuse it); kept as the last check before the signal |
