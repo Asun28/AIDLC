@@ -536,12 +536,20 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*['"][^'"\s]{12,}['"]/i, 'inline credential assignment'],
 ];
 
-const PLACEHOLDER_WORDS = ['example', 'placeholder', 'xxxx', '<your', '${'];
+/** A placeholder word, in any case. */
+const PLACEHOLDER = /example|placeholder|xxxx|<your|\$\{/i;
+const PLACEHOLDER_AT = new RegExp(PLACEHOLDER.source, 'iy');
 
-/** Where the last placeholder word of a match starts. */
+/**
+ * Where the last placeholder word of a match starts, as an index into the match itself: the match is not case-mapped,
+ * since U+0130 has a lower case of two UTF-16 units and would move the index (R3 decision 1, finding F1).
+ */
 function lastPlaceholderStart(match: string): number {
-  const lower = match.toLowerCase();
-  return Math.max(...PLACEHOLDER_WORDS.map((w) => lower.lastIndexOf(w)));
+  for (let i = match.length - 1; i >= 0; i--) {
+    PLACEHOLDER_AT.lastIndex = i;
+    if (PLACEHOLDER_AT.test(match)) return i;
+  }
+  return -1;
 }
 
 export function secretsGuard(event: HookEvent): HookResult {
@@ -567,7 +575,7 @@ export function secretsGuard(event: HookEvent): HookResult {
       // Every match is read: a placeholder that matches first does not excuse a credential that matches after it.
       const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
       for (let m = g.exec(t); m; m = g.exec(t)) {
-        if (/example|placeholder|xxxx|<your|\$\{/i.test(m[0])) {
+        if (PLACEHOLDER.test(m[0])) {
           // Every entry reads on from just after the last placeholder word, so a token that starts inside the match is read too.
           g.lastIndex = m.index + lastPlaceholderStart(m[0]) + 1;
           continue;

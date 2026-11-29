@@ -343,3 +343,14 @@ test('T0-SECRET-PLACEHOLDER-READ F1 (g): repeated placeholder assignments with U
     assert.ok(took < limit, `${size} characters took ${Math.round(took)} ms`);
   }
 });
+
+test('T0-SECRET-PLACEHOLDER-READ F1 (h): one github_pat_ placeholder match of 200000 and then one million characters, its word at the start, is allowed within 1 and 5 seconds [R4]', () => {
+  // The search for the last placeholder word reads the match from its end; a search that reads on to the end from each index fails here.
+  for (const [size, limit] of [[200_000, 1_000], [1_000_000, 5_000]] as const) {
+    const text = P649.pat + 'xxxx' + alnum(10).repeat(size / 10);
+    const started = performance.now();
+    assert.deepEqual(secretsGuard({ tool_name: 'Write', tool_input: { file_path: 'a.txt', content: text } }), { exitCode: 0 });
+    const took = performance.now() - started;
+    assert.ok(took < limit, `${size} characters took ${Math.round(took)} ms`);
+  }
+});
