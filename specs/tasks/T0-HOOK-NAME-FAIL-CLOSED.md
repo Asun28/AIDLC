@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-NAME-FAIL-CLOSED
 title: "aidlc hook <name> blocks a PreToolUse call when the config load of runHook throws, as the dispatcher does"
-status: todo
+status: merged
 branch: T0-HOOK-NAME-FAIL-CLOSED
 worktree: D:\wt\AIDLC\T0-HOOK-NAME-FAIL-CLOSED
 allow_paths:
