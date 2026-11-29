@@ -86,34 +86,361 @@ The loop owns `src/loop/worktree-reclaim.ts`. Card T0-RECLAIM-LEFTOVER-DIR recor
 `docs/OPERATIONS.md` gains one sentence in the worktree sweep paragraph. `changelog.d/T0-RECLAIM-LEFTOVER-DIR.md` records the change.
 
 ## Attempt evidence
+Commits: bbd78def (RED tests alone), d0b338d62bec2fce07e4e289241c78f2f86e9197 (source, docs, changelog; the source and test files of the candidate) and the card-file commits after it, which change only this card file. Every diff below is taken at d0b338d62bec2fce07e4e289241c78f2f86e9197; the card file is in none of them, so each output stays true at the candidate.
+
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `tests/scenarios/worktree-reclaim.test.ts`, tests `acceptance 1(a)` and `acceptance 1(b)`, each its own test. RED at bbd78def (main source): each failed at the `lstat` assertion (line 866), `lstat` found the directory; the row was `removed` | pass after the fix |
-| 2 | Same file, the eight tests `acceptance 2(c)` to `acceptance 2(j)`, each its own test. RED at bbd78def: each failed at the row assertion (line 870) with `action: 'removed'` and `reason: 'goal <id> was cancelled'` in place of the `failed` row of R2 | pass after the fix |
-| 3 | Same file, test `acceptance 3: a removal that exits 255 ...`; passes at bbd78def (main source) and on the candidate | pass |
-| 4 | `git diff origin/main...HEAD -U0 -- tests/scenarios/worktree-reclaim.test.ts`, output below: one changed line, the `node:fs` import (`@@ -4 +4 @@`), and one hunk of added lines after line 771 (`@@ -771,0 +772,127 @@`) | pass |
-| 5 | The 45 tests of main in the test file, `tests/scenarios/card-close-cleanup.test.ts` and `tests/infra/cli-inprocess.test.ts` pass in the DoD; `git diff origin/main...HEAD --stat -- tests/` lists only `tests/scenarios/worktree-reclaim.test.ts` (128 insertions, 1 deletion) | pass |
-| 6 | Guard sweep below; `git diff origin/main...HEAD -- src` holds no `rmSync`, no `recursive` and no `--force` | pass |
-| 7 | `docs/OPERATIONS.md` sentence directly after `a person removes or keeps those files.`: (a) the directory git left after a `git worktree remove` that exited 0, itself no link, no worktree listed there, empty or holding only a `node_modules` symbolic link or junction; (b) the link is removed without following it, the target stays, the row is `removed`; (c) any other path stays as it is and gives a `failed` row whose reason names the path. `git diff origin/main...HEAD -U0 -- docs/OPERATIONS.md` is one hunk, `@@ -863 +863 @@`. `changelog.d/T0-RECLAIM-LEFTOVER-DIR.md` is one line in the README form; `tests/surface/changelog-fragments.test.ts` passes. The pins at lines 764 to 767 pass (acceptance 12 of T0-WORKTREE-RECLAIM-2) | reviewer-verified; pass |
-| 8 | `npm run typecheck`, `npm run check:tree` (DoD arms 1 and 2) | pass |
+| 1 | Tests `acceptance 1(a)` and `1(b)` of `tests/scenarios/worktree-reclaim.test.ts`, each its own test; RED at bbd78def at the `lstat` assertion (line 866): block E1 | pass after the fix (block E2) |
+| 2 | Tests `acceptance 2(c)` to `2(j)`, each its own test; RED at bbd78def at the row assertion (line 870), row `removed`: block E1 | pass after the fix (block E2) |
+| 3 | Test `acceptance 3`; passes at bbd78def (block E1) and on the candidate (block E2) | pass |
+| 4 | Block E3: one changed line (`@@ -4 +4 @@`, the `node:fs` import) and one hunk of added lines after line 771 | pass |
+| 5 | Block E4 lists only the test file; block E2 holds the DoD counts with the 45 tests of main, `card-close-cleanup` and `cli-inprocess` | pass |
+| 6 | Block E5 (guard sweep); block E6 (no `rmSync`, `recursive` or `--force` in the source diff) | pass |
+| 7 | Block E7: one hunk, `@@ -863 +863 @@`; the added sentence states (a), (b) and (c) of R3. `changelog.d/T0-RECLAIM-LEFTOVER-DIR.md` is one line in the README form; the pins at lines 764 to 767 pass (block E2) | reviewer-verified; pass |
+| 8 | `npm run typecheck` and `npm run check:tree`: block E2 | pass |
 
-Output of `git diff origin/main...HEAD -U0 -- tests/scenarios/worktree-reclaim.test.ts`, the added lines after the hunk header left out:
+### E1. RED run on main's source (items 1 to 3)
+The TAP output of the run is 744 lines; the command below prints from it every result line of this card's tests, the location of each failed assertion and the count lines.
+
+Command, run on the source and test files of bbd78def193fcb463d0463250ba8904cbc5c153a, just before that commit (exit code of the run: 1):
+
 ```
+node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts > red.log 2>&1
+grep -E '^# (tests|pass|fail|cancelled|skipped) |^(not )?ok [0-9]+ - T0-RECLAIM-LEFTOVER-DIR|^ +TestContext\.<anonymous> .*worktree-reclaim\.test\.ts:' red.log
+```
+
+Output:
+
+```
+not ok 46 - T0-RECLAIM-LEFTOVER-DIR acceptance 1(a) an empty directory after the removal: is removed and the row is removed [R1]
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR/tests/scenarios/worktree-reclaim.test.ts:866:16)
+not ok 47 - T0-RECLAIM-LEFTOVER-DIR acceptance 1(b) a directory holding only the node_modules link after the removal: is removed and the row is removed [R1]
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR/tests/scenarios/worktree-reclaim.test.ts:866:16)
+not ok 48 - T0-RECLAIM-LEFTOVER-DIR acceptance 2(c) a file in the directory after the removal: is a failed row and nothing changes [R2]
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR/tests/scenarios/worktree-reclaim.test.ts:870:16)
+not ok 49 - T0-RECLAIM-LEFTOVER-DIR acceptance 2(d) a node_modules that is a real directory holding a file after the removal: is a failed row and nothing changes [R2]
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR/tests/scenarios/worktree-reclaim.test.ts:870:16)
+not ok 50 - T0-RECLAIM-LEFTOVER-DIR acceptance 2(e) the node_modules link beside a file after the removal: is a failed row and nothing changes [R2]
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR/tests/scenarios/worktree-reclaim.test.ts:870:16)
+not ok 51 - T0-RECLAIM-LEFTOVER-DIR acceptance 2(f) one link named dist after the removal: is a failed row and nothing changes [R2]
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR/tests/scenarios/worktree-reclaim.test.ts:870:16)
+not ok 52 - T0-RECLAIM-LEFTOVER-DIR acceptance 2(g) the path itself a link to a directory whose one entry is a node_modules link after the removal: is a failed row and nothing changes [R2]
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR/tests/scenarios/worktree-reclaim.test.ts:870:16)
+not ok 53 - T0-RECLAIM-LEFTOVER-DIR acceptance 2(h) the path a file after the removal: is a failed row and nothing changes [R2]
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR/tests/scenarios/worktree-reclaim.test.ts:870:16)
+not ok 54 - T0-RECLAIM-LEFTOVER-DIR acceptance 2(i) the path a link whose target does not exist after the removal: is a failed row and nothing changes [R2]
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR/tests/scenarios/worktree-reclaim.test.ts:870:16)
+not ok 55 - T0-RECLAIM-LEFTOVER-DIR acceptance 2(j) a detached worktree added at the path and emptied, so git lists it after the removal: is a failed row and nothing changes [R2]
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR/tests/scenarios/worktree-reclaim.test.ts:870:16)
+ok 56 - T0-RECLAIM-LEFTOVER-DIR acceptance 3: a removal that exits 255 is a failed row with the text git printed, and the directory it left stays [R1]
+# tests 56
+# pass 45
+# fail 10
+# cancelled 0
+# skipped 1
+```
+
+### E2. DoD (items 1 to 3, 5, 7 and 8)
+The `dod_command` ran at a26a4715, whose source, test, docs and changelog files are those of d0b338d62bec2fce07e4e289241c78f2f86e9197; it exited 0 and the typecheck printed no error. The command below prints the count lines of its two test arms, `check:tree` first.
+
+Command, run at a26a47150317d90aab744c7fa20bdca521a5c81f (exit code 0):
+
+```
+(npm run typecheck && npm run check:tree && node --test tests/scenarios/worktree-reclaim.test.ts tests/scenarios/card-close-cleanup.test.ts tests/infra/cli-inprocess.test.ts tests/surface/changelog-fragments.test.ts) > dod.log 2>&1
+grep -E '^# (tests|pass|fail|cancelled|skipped) ' dod.log
+```
+
+Output:
+
+```
+# tests 102
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# tests 124
+# pass 121
+# fail 0
+# cancelled 0
+# skipped 3
+```
+
+### E3. Existing lines of the test file (item 4)
+Command, run at d0b338d62bec2fce07e4e289241c78f2f86e9197:
+
+```
+git diff origin/main...d0b338d6 -U0 -- tests/scenarios/worktree-reclaim.test.ts
+```
+
+Output:
+
+```
+diff --git a/tests/scenarios/worktree-reclaim.test.ts b/tests/scenarios/worktree-reclaim.test.ts
+index c87db5b2..44c6b508 100644
+--- a/tests/scenarios/worktree-reclaim.test.ts
++++ b/tests/scenarios/worktree-reclaim.test.ts
 @@ -4 +4 @@ import { spawn, spawnSync } from 'node:child_process';
 -import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 +import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 @@ -771,0 +772,127 @@ test('T0-WORKTREE-RECLAIM-2 acceptance 12: the guide, the architecture note and
++
++// T0-RECLAIM-LEFTOVER-DIR (issue 657): after a `git worktree remove` that exits 0 the sweep removes the directory git left
++// when it is empty or holds only the `node_modules` link, and never follows the link; any other path still there is a failed row.
++
++/** A runner that passes every call to `runSync` and, after a `git worktree remove` that exits 0, calls `after`. */
++function afterRemoval(after: () => void, exitCode = 0, stderr = ''): SyncRunner {
++  return (command, args, options) => {
++    const r = runSync(command, args, options);
++    if (command !== 'git' || args[0] !== 'worktree' || args[1] !== 'remove' || r.exitCode !== 0) return r;
++    after();
++    return { ...r, exitCode, stderr };
++  };
++}
++
++/** A directory under `fx.tmp` holding one file, which the links of these tests point to. */
++function linkTarget(fx: Fixture): string {
++  const target = path.join(fx.tmp, 'target');
++  mkdirSync(target, { recursive: true });
++  writeFileSync(path.join(target, 'kept.txt'), 'kept\n');
++  return target;
++}
++
++/** A link at `at` to `target`: a junction on Windows, a symbolic link elsewhere; a creation error fails the test. */
++function link(target: string, at: string): void {
++  symlinkSync(target, at, 'junction');
++}
++
++/** What is at `at`: whether it is a link by `lstat`, the bytes of a file, the entries of a directory; a link is not followed. */
++function record(at: string): unknown {
++  const s = lstatSync(at);
++  return { at, link: s.isSymbolicLink(), ...(s.isFile() ? { bytes: readFileSync(at, 'hex') } : {}), ...(s.isDirectory() ? { entries: readdirSync(at).sort().map((name) => record(path.join(at, name))) } : {}) };
++}
++
++/** What the runner puts at the worktree path after the removal, whether the sweep then removes it, and the other paths recorded. */
++const leftRows: Array<[string, boolean, (fx: Fixture, dir: string) => string[]]> = [
++  ['1(a) an empty directory', true, (_fx, dir) => (mkdirSync(dir), [])],
++  ['1(b) a directory holding only the node_modules link', true, (fx, dir) => {
++    mkdirSync(dir);
++    link(linkTarget(fx), path.join(dir, 'node_modules'));
++    return [path.join(fx.tmp, 'target')];
++  }],
++  ['2(c) a file in the directory', false, (_fx, dir) => {
++    mkdirSync(dir);
++    writeFileSync(path.join(dir, 'left.txt'), 'left\n');
++    return [];
++  }],
++  ['2(d) a node_modules that is a real directory holding a file', false, (_fx, dir) => {
++    mkdirSync(path.join(dir, 'node_modules'), { recursive: true });
++    writeFileSync(path.join(dir, 'node_modules', 'left.txt'), 'left\n');
++    return [];
++  }],
++  ['2(e) the node_modules link beside a file', false, (fx, dir) => {
++    mkdirSync(dir);
++    link(linkTarget(fx), path.join(dir, 'node_modules'));
++    writeFileSync(path.join(dir, 'left.txt'), 'left\n');
++    return [path.join(fx.tmp, 'target')];
++  }],
++  ['2(f) one link named dist', false, (fx, dir) => {
++    mkdirSync(dir);
++    link(linkTarget(fx), path.join(dir, 'dist'));
++    return [path.join(fx.tmp, 'target')];
++  }],
++  ['2(g) the path itself a link to a directory whose one entry is a node_modules link', false, (fx, dir) => {
++    const inner = path.join(fx.tmp, 'inner');
++    mkdirSync(inner);
++    link(linkTarget(fx), path.join(inner, 'node_modules'));
++    link(inner, dir);
++    return [inner, path.join(fx.tmp, 'target')];
++  }],
++  ['2(h) the path a file', false, (_fx, dir) => (writeFileSync(dir, 'left\n'), [])],
++  ['2(i) the path a link whose target does not exist', false, (fx, dir) => (link(path.join(fx.tmp, 'missing'), dir), [])],
++  ['2(j) a detached worktree added at the path and emptied, so git lists it', false, (fx, dir) => {
++    git(fx.tmp, ['worktree', 'add', '-q', '--detach', dir, 'main']);
++    for (const name of readdirSync(dir)) rmSync(path.join(dir, name), { recursive: true, force: true });
++    return [];
++  }],
++];
++
++for (const [name, goes, put] of leftRows) {
++  test(`T0-RECLAIM-LEFTOVER-DIR acceptance ${name} after the removal: ${goes ? 'is removed and the row is removed [R1]' : 'is a failed row and nothing changes [R2]'}`, () => {
++    const fx = makeFixture();
++    try {
++      const goalId = ended(fx, CARD, 'cancelled');
++      repository(fx);
++      const dir = linked(fx);
++      let others: string[] = [];
++      let before: unknown[] = [];
++      const runner = afterRemoval(() => {
++        others = put(fx, dir);
++        before = [dir, ...others].map(record);
++      });
++      const row = only(sweepWorktrees(deps(fx, [], { git: new GitProbe(runner) })));
++      assert.equal(before.length > 0, true, 'the runner put the content there');
++      if (goes) {
++        assert.equal(lstatSync(dir, { throwIfNoEntry: false }), undefined);
++        assert.deepEqual(row, { cardId: CARD, path: dir, action: 'removed', reason: `goal ${goalId} was cancelled` });
++        assert.deepEqual(others.map(record), before.slice(1));
++      } else {
++        assert.deepEqual(row, { cardId: CARD, path: dir, action: 'failed', reason: `git worktree remove exited 0 and ${dir} is still there; the sweep left it as it is` });
++        assert.deepEqual([dir, ...others].map(record), before);
++      }
++    } finally {
++      fx.cleanup();
++    }
++  });
++}
++
++test('T0-RECLAIM-LEFTOVER-DIR acceptance 3: a removal that exits 255 is a failed row with the text git printed, and the directory it left stays [R1]', () => {
++  const fx = makeFixture();
++  try {
++    ended(fx, CARD, 'cancelled');
++    repository(fx);
++    const dir = linked(fx);
++    const target = linkTarget(fx);
++    const put = () => {
++      mkdirSync(dir);
++      link(target, path.join(dir, 'node_modules'));
++    };
++    const stderr = `error: failed to delete '${dir}': Permission denied`;
++    const row = only(sweepWorktrees(deps(fx, [], { git: new GitProbe(afterRemoval(put, 255, stderr)) })));
++    assert.deepEqual(row, { cardId: CARD, path: dir, action: 'failed', reason: `git worktree remove ${dir} failed (exit 255): ${stderr}` });
++    assert.deepEqual(record(dir), { at: dir, link: false, entries: [{ at: path.join(dir, 'node_modules'), link: true }] });
++    assert.equal(readFileSync(path.join(target, 'kept.txt'), 'utf8'), 'kept\n');
++  } finally {
++    fx.cleanup();
++  }
++});
 ```
 
-Guard sweep, each change alone in `src/loop/worktree-reclaim.ts`, `tests/scenarios/worktree-reclaim.test.ts` run, then the file restored (byte compare against the green copy):
-- G1, the call after the removal dropped: fails 1(a), 1(b), 2(c), 2(d), 2(e), 2(f), 2(g), 2(h), 2(i), 2(j).
-- G2, the test that the path is a directory and no link dropped: fails 2(g), 2(h), 2(i).
-- G3, `lstat` replaced by `existsSync`, which follows a link: fails 2(i).
-- G4, the worktree-list test dropped: fails 2(j).
-- G5, `removeLeftover` ignores other entries once `node_modules` is there: fails 2(e).
-- G6, `removeLeftover` link test dropped: fails 2(d).
-- G7, `removeLeftover` name test dropped: fails 2(f).
+### E4. Test files changed (item 5)
+Command, run at d0b338d62bec2fce07e4e289241c78f2f86e9197:
 
-Linux run (card hygiene): `node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts` on Ubuntu 24.04.2 LTS (WSL), Node 24.3.0, git 2.43.0, fixtures in the Linux `/tmp`, at commit d0b338d62bec2fce07e4e289241c78f2f86e9197 (taken from the Windows side, because `git rev-parse` fails inside WSL on this worktree; the source and test files of the candidate, the later commit changes only this card file). Exit 0: 56 tests, 56 pass, 0 fail, 0 skipped, 0 cancelled; the eleven T0-RECLAIM-LEFTOVER-DIR tests pass. These are not the versions CI runs: CI uses its own Linux image, Node version and git version. On Windows the file gives 56 tests, 55 pass, 0 fail, 1 skipped (the `.review` link test, EPERM, as on main).
+```
+git diff origin/main...d0b338d6 --stat -- tests/
+```
 
-Full run (card hygiene): `npm run check` on Windows at d0b338d6, exit 0: 4632 tests, 4598 pass, 0 fail, 34 skipped.
+Output:
+
+```
+ tests/scenarios/worktree-reclaim.test.ts | 129 ++++++++++++++++++++++++++++++-
+ 1 file changed, 128 insertions(+), 1 deletion(-)
+```
+
+### E5. Guard sweep (item 6)
+The script loosens each guard alone in `src/loop/worktree-reclaim.ts`, runs `node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts`, prints the failing test names cut to 60 characters, and restores the file; `cmp` against the green copy then printed nothing. G1 to G4 are the guards this card adds; G5 to G7 are the guards of `removeLeftover` that item 6 names. G3 replaces `lstat` with `existsSync`, which follows a link.
+
+Command, run at the working tree of the source of d0b338d62bec2fce07e4e289241c78f2f86e9197 before its commit (exit code 0):
+
+```
+bash guard-sweep.sh
+```
+
+Output:
+
+```
+G1 the call after the removal dropped
+  exit=1 # pass 45 # fail 10 
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 1(a) an empty directory a
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 1(b) a directory holding 
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(c) a file in the direct
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(d) a node_modules that 
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(e) the node_modules lin
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(f) one link named dist 
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(g) the path itself a li
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(h) the path a file afte
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(i) the path a link whos
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(j) a detached worktree 
+G2 the path-is-a-directory-and-no-link test dropped
+  exit=1 # pass 52 # fail 3 
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(g) the path itself a li
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(h) the path a file afte
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(i) the path a link whos
+G3 lstat replaced by a check that follows a link
+  exit=1 # pass 54 # fail 1 
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(i) the path a link whos
+G4 the worktree-list test dropped
+  exit=1 # pass 54 # fail 1 
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(j) a detached worktree 
+G5 removeLeftover: other entries ignored once the link is found
+  exit=1 # pass 54 # fail 1 
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(e) the node_modules lin
+G6 removeLeftover: the link test dropped
+  exit=1 # pass 54 # fail 1 
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(d) a node_modules that 
+G7 removeLeftover: the name test dropped
+  exit=1 # pass 54 # fail 1 
+    FAIL: T0-RECLAIM-LEFTOVER-DIR acceptance 2(f) one link named dist 
+```
+
+### E6. No recursive or forced removal (item 6)
+Command, run at d0b338d62bec2fce07e4e289241c78f2f86e9197 (grep exit code 1: no line matches):
+
+```
+git diff origin/main...d0b338d6 -- src | grep -n -E 'rmSync|recursive|--force'
+```
+
+Output:
+
+```
+(no output)
+```
+
+### E7. The docs paragraph (item 7)
+Command, run at d0b338d62bec2fce07e4e289241c78f2f86e9197:
+
+```
+git diff origin/main...d0b338d6 -U0 -- docs/OPERATIONS.md
+```
+
+Output:
+
+```
+diff --git a/docs/OPERATIONS.md b/docs/OPERATIONS.md
+index 476fb7d8..47e05167 100644
+--- a/docs/OPERATIONS.md
++++ b/docs/OPERATIONS.md
+@@ -863 +863 @@ Failures and recovery: a failed list or label call leaves nothing stored, and th
+-Worktree sweep (card T0-WORKTREE-RECLAIM-2): `aidlc worktree reclaim` removes the clean worktrees of merged, superseded and cancelled cards, and `card close --cleanup`, `card close --all` and `goal cancel` run it; the branch stays and `.review/` goes to the evidence tree. A worktree goes when every goal that projects its card or holds a run of it is terminal and the card is merged, superseded or in a cancelled goal; a card stopped for a ruling stays. A worktree also stays while another session holds a live lease on the card, while it has an unresolved operation, while it is locked, with a modified or untracked file, with a `.review` that is not a directory, a committed link included, or with an ignored path other than `.review/`, `node_modules/` and `dist/`, because `git worktree remove` deletes ignored files without asking; the row names what held it, and a person removes or keeps those files. `--dry-run` reports the rows and changes nothing. A failure on one worktree is a `failed` row, the sweep goes on and the command exits nonzero; inside `card close`, which sweeps whether it succeeded or not, and `goal cancel`, its rows go to stderr and leave their stdout, error and exit code alone. The dry-run ship path runs no sweep. Limit: no lock spans the check and the removal, so a `goal resume` and `card next` in another session in that window can lose a clean worktree, and `card next` then starts it again on the branch.
++Worktree sweep (card T0-WORKTREE-RECLAIM-2): `aidlc worktree reclaim` removes the clean worktrees of merged, superseded and cancelled cards, and `card close --cleanup`, `card close --all` and `goal cancel` run it; the branch stays and `.review/` goes to the evidence tree. A worktree goes when every goal that projects its card or holds a run of it is terminal and the card is merged, superseded or in a cancelled goal; a card stopped for a ruling stays. A worktree also stays while another session holds a live lease on the card, while it has an unresolved operation, while it is locked, with a modified or untracked file, with a `.review` that is not a directory, a committed link included, or with an ignored path other than `.review/`, `node_modules/` and `dist/`, because `git worktree remove` deletes ignored files without asking; the row names what held it, and a person removes or keeps those files. After a `git worktree remove` that exited 0 (card T0-RECLAIM-LEFTOVER-DIR), the sweep removes the directory git left at the path when that directory is itself no link, git lists no worktree there, and it is empty or holds only a `node_modules` symbolic link or junction; it removes that link without following it, so the link target stays, then removes the directory, and the row is `removed`; any other path still there, such as a file, a link, a directory with other content or a directory where git lists a worktree, stays as it is and gives a `failed` row whose reason names the path. `--dry-run` reports the rows and changes nothing. A failure on one worktree is a `failed` row, the sweep goes on and the command exits nonzero; inside `card close`, which sweeps whether it succeeded or not, and `goal cancel`, its rows go to stderr and leave their stdout, error and exit code alone. The dry-run ship path runs no sweep. Limit: no lock spans the check and the removal, so a `goal resume` and `card next` in another session in that window can lose a clean worktree, and `card next` then starts it again on the branch.
+```
+
+### E8. Linux run (card hygiene)
+Ubuntu 24.04.2 LTS in WSL, Node 24.3.0, git 2.43.0, fixtures in the Linux `/tmp`. These are not the versions CI runs: CI uses its own Linux image, Node version and git version. The script runs `~/.nvm/versions/node/v24.3.0/bin/node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts` in `/mnt/d/wt/AIDLC/T0-RECLAIM-LEFTOVER-DIR` and prints the versions, the exit code, the count lines and the number of this card's tests that pass. The commit comes from `git rev-parse HEAD` on the Windows side in the same shell call, because `git rev-parse` fails inside WSL on this worktree.
+
+Command, run at d0b338d62bec2fce07e4e289241c78f2f86e9197:
+
+```
+git rev-parse HEAD && MSYS_NO_PATHCONV=1 wsl -e bash /mnt/c/Users/Admin/AppData/Local/Temp/claude/ba6303180ca8049b/305c8439-9d28-4f54-a681-aa785991826a/scratchpad/T0-RECLAIM-LEFTOVER-DIR/wsl-run-657.sh; echo wsl-exit=$?
+```
+
+Output:
+
+```
+d0b338d62bec2fce07e4e289241c78f2f86e9197
+node v24.3.0, git version 2.43.0, tmp /tmp, PRETTY_NAME="Ubuntu 24.04.2 LTS"
+exit=0
+# tests 56 # pass 56 # fail 0 # cancelled 0 # skipped 0 
+T0-RECLAIM-LEFTOVER-DIR ok: 11
+wsl-exit=0
+```
+
+### E9. Full check (card hygiene)
+The output of `npm run check` is 5413 lines (sha256 3e8449427c8a4996a157d86f44fcd71f288ae5213c3fe1a63e6bf3fbe0b258c2); the command below prints its count lines.
+
+Command, run at d0b338d62bec2fce07e4e289241c78f2f86e9197, the card file not yet committed (exit code 0):
+
+```
+npm run check > check.log 2>&1
+grep -E '^ℹ (tests|pass|fail|cancelled|skipped|todo) ' check.log
+```
+
+Output:
+
+```
+ℹ tests 4632
+ℹ pass 4598
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 34
+ℹ todo 0
+```
