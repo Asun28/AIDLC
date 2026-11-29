@@ -46,17 +46,17 @@ export function retireWorktree(git: GitProbe, mainRoot: string, worktree: string
 /**
  * The directory git can leave at a removed worktree's path (card T0-CLOSE-LEFTOVER-DIR): when one listing shows no entry or
  * only a `node_modules` link, the link itself goes, never what it points to, then the empty directory. Any other content
- * returns false and nothing is removed.
+ * returns false and nothing is removed. With `dryRun` it only returns whether it would remove.
  */
-export function removeLeftover(dir: string): boolean {
+export function removeLeftover(dir: string, dryRun = false): boolean {
   const names = readdirSync(dir);
   if (names.length > 1) return false;
   if (names.length === 1) {
     const link = path.join(dir, names[0]!);
     if (names[0] !== 'node_modules' || !lstatSync(link).isSymbolicLink()) return false;
-    unlinkSync(link);
+    if (!dryRun) unlinkSync(link);
   }
-  rmdirSync(dir);
+  if (!dryRun) rmdirSync(dir);
   return true;
 }
 
@@ -131,24 +131,28 @@ function decide(deps: Required<Pick<ReclaimDeps, 'leases' | 'ops' | 'git' | 'now
 }
 
 /**
- * One row for each linked worktree, the main checkout left out. A failure on one worktree is its row and the sweep goes
+ * One row for each linked worktree, the main checkout left out, then one for each directory of the root git lists no worktree at. A failure on one worktree is its row and the sweep goes
  * on. No lock spans the check and the removal: a stopped card often holds an expired lease only a takeover could claim.
  */
 export function sweepWorktrees(deps: ReclaimDeps, options: { dryRun?: boolean } = {}): ReclaimRow[] {
   const { repo, config, paths, store } = deps;
   if (config.shipPath === 'dry-run' || !repo.isGit) return [];
   const git = deps.git ?? new GitProbe(runSync);
-  const linked = git.worktrees(repo.mainRoot).filter((e) => !e.bare && !sameDirectory(e.path, repo.mainRoot));
-  if (linked.length === 0) return [];
-  const full = { ...deps, git, leases: deps.leases ?? new LeaseStore(paths.leases), ops: deps.ops ?? new OperationLedger(paths.operations), now: deps.now ?? (() => new Date().toISOString()) };
+  const listed = git.worktrees(repo.mainRoot);
+  const linked = listed.filter((e) => !e.bare && !sameDirectory(e.path, repo.mainRoot));
   const root = resolveWorktreeRoot(config, repo.mainRoot);
+  // The directories directly under the root, each itself no link, at which git lists no worktree (card T0-RECLAIM-ROOT-FOLDERS).
+  const folders = (existsSync(root) ? readdirSync(root) : []).map((name) => path.join(root, name)).filter((dir) => lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() && !listed.some((e) => sameDirectory(e.path, dir)));
+  if (linked.length === 0 && folders.length === 0) return [];
+  const full = { ...deps, git, leases: deps.leases ?? new LeaseStore(paths.leases), ops: deps.ops ?? new OperationLedger(paths.operations), now: deps.now ?? (() => new Date().toISOString()) };
   const cards = new Map(loadCardRegistry(path.join(repo.mainRoot, config.cardsDir), path.join(repo.mainRoot, config.archiveDir)).cards.map((p) => [p.card.id, p.card]));
-  const goals = store.listGoals();
+  // With no linked worktree no goal decides a row, so a goal record that cannot be read changes none.
+  const goals = linked.length === 0 ? [] : store.listGoals();
   const held = new Map<string, Held[]>();
   for (const goal of goals) {
     for (const run of store.listCardRuns(goal.id)) held.set(run.cardId, [...(held.get(run.cardId) ?? []), { goal, run }]);
   }
-  return linked.map((entry) => {
+  const rows = linked.map((entry) => {
     const cardId = entry.branch ?? path.basename(entry.path);
     const row = (action: ReclaimRow['action'], reason: string): ReclaimRow => ({ cardId, path: entry.path, action, reason });
     try {
@@ -162,4 +166,19 @@ export function sweepWorktrees(deps: ReclaimDeps, options: { dryRun?: boolean } 
       return row('failed', oneLine((err as Error).message));
     }
   });
+  // A directory goes only when its card is merged and it is empty or holds only the node_modules link; the link is not followed.
+  const leftovers = folders.map((dir) => {
+    const cardId = path.basename(dir);
+    const row = (action: ReclaimRow['action'], reason: string): ReclaimRow => ({ cardId, path: dir, action, reason });
+    try {
+      const card = cards.get(cardId);
+      if (!card) return row('skipped', `no card file for ${cardId}`);
+      if (card.status !== 'merged') return row('skipped', `card ${cardId} is ${card.status}, not merged`);
+      if (!removeLeftover(dir, options.dryRun)) return row('skipped', 'not empty and not only a node_modules link');
+      return row(options.dryRun ? 'would remove' : 'removed', 'merged, no worktree listed');
+    } catch (err) {
+      return row('failed', oneLine((err as Error).message));
+    }
+  });
+  return [...rows, ...leftovers];
 }
