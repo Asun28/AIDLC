@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-CACHE
 title: "The adapter module src/delivery/web.ts with its failure classes, a record lock on updateJson, and a verified install in the OS cache published by one rename"
-status: todo
+status: merged
 branch: T1-WEB-CACHE
 worktree: D:\wt\AIDLC\T1-WEB-CACHE
 plan_ref: plans/web-platform-tools.md#order-of-work
