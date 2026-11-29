@@ -1085,3 +1085,68 @@ for (const [name, arrange] of deniedReads) {
     });
   }
 }
+
+// T0-RECLAIM-ROOT-FOLDERS R3 decision 2: a worktree git lists gets no directory row in every form the root can name it in.
+
+/**
+ * A form of the worktree root: the configured root, given the fixture's real directory, and whether the lstat and the real
+ * path of the listed worktree throw EACCES in every text the sweep can read them by. `only` names the platforms it runs on.
+ */
+const rootForms: Array<[string, (real: string) => string, boolean, NodeJS.Platform[]?]> = [
+  ['the relative root .', () => '.', true],
+  ['the relative root wt', () => 'wt', true],
+  ['an absolute root with . and .. segments and a trailing separator', (real) => `${path.join(real, 'wt')}${path.sep}..${path.sep}wt${path.sep}.${path.sep}`, true],
+  ['an absolute root written with forward slashes', (real) => path.join(real, 'wt').split(path.sep).join('/'), true],
+  ['an absolute root in lower case, on a file system that folds case', (real) => path.join(real, 'wt').toLowerCase(), true, ['win32']],
+  ['a root reached through a link, which only the real path matches', (real) => path.join(real, 'wtlink'), false],
+];
+
+for (const [name, rootFor, denied, only] of rootForms) {
+  for (const dryRun of [false, true]) {
+    test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 2: ${name}, ${dryRun ? 'with' : 'without'} dryRun: the listed worktree has its base row alone [R4]`, { skip: only && !only.includes(process.platform) ? `runs on ${only.join(', ')}` : false }, () => {
+      const fx = makeFixture();
+      const cwd = process.cwd();
+      try {
+        const goalId = ended(fx, CARD, 'cancelled');
+        repository(fx);
+        const real = realpathSync.native(fx.tmp);
+        const root = rootFor(real);
+        const wt = path.join(root === '.' ? real : path.join(real, 'wt'), CARD);
+        mkdirSync(path.join(real, 'wt'), { recursive: true });
+        if (!denied) link(path.join(real, 'wt'), path.join(real, 'wtlink'));
+        git(fx.tmp, ['worktree', 'add', '-q', wt, CARD]);
+        process.chdir(real);
+        let rows: ReclaimRow[] = [];
+        const sweep = (): void => {
+          rows = sweepWorktrees(deps(fx, [], { config: { ...fx.config, shipPath: 'github', worktreeRoot: root } }), { dryRun });
+        };
+        const texts = [...new Set([wt, path.join(root, CARD), path.resolve(root, CARD)])];
+        const run = texts.reduce((body, at) => () => throwingAt(at, eacces('lstat', at), [fsSite('lstatSync'), [fs.realpathSync as unknown as Record<string, unknown>, 'native']], body), sweep);
+        (denied ? run : sweep)();
+        const base: ReclaimRow = denied ? { cardId: CARD, path: wt, action: 'skipped', reason: `not a card worktree at ${root}` } : { cardId: CARD, path: wt, action: dryRun ? 'would remove' : 'removed', reason: `goal ${goalId} was cancelled` };
+        assert.deepEqual(rows.filter((r) => r.cardId === CARD), [base]);
+        assert.equal(rows[0]?.cardId, CARD, 'the worktree row comes first, as on the base');
+      } finally {
+        process.chdir(cwd);
+        fx.cleanup();
+      }
+    });
+  }
+}
+
+test('T0-RECLAIM-ROOT-FOLDERS R3 decision 2: on a file system that keeps case, a directory whose name differs from a listed worktree in case alone gets its row [R1] [R4]', { skip: process.platform === 'win32' || process.platform === 'darwin' ? 'the file system folds case' : false }, () => {
+  const fx = makeFixture();
+  try {
+    const goalId = ended(fx, CARD, 'cancelled');
+    repository(fx);
+    const wt = linked(fx);
+    const twin = path.join(rootOf(fx), CARD.toLowerCase());
+    mkdirSync(twin);
+    assert.deepEqual(sweepWorktrees(deps(fx), { dryRun: true }), [
+      { cardId: CARD, path: wt, action: 'would remove', reason: `goal ${goalId} was cancelled` },
+      { cardId: CARD.toLowerCase(), path: twin, action: 'skipped', reason: `no card file for ${CARD.toLowerCase()}` },
+    ]);
+  } finally {
+    fx.cleanup();
+  }
+});
