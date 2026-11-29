@@ -212,6 +212,10 @@ test('T1-ARMS-REPORT-2 acceptance 3: assemble takes the fixture run, reads only 
   assert.deepEqual(doc(more).cases, base.cases, 'a case file outside the run is no case of the run');
   assert.deepEqual([...more.opened].sort(), FX_CASES.map((c) => `${c.kind}:${c.id}`).sort(), 'only the case files of the run are opened, each once');
 
+  // R3 decision 1 F1: batch 0 alone, with no probe report and no probe review, is a prefix of the run order.
+  const batch0Only = runAssemble((s) => { s.files['r2-c01.json'] = undefined; s.files['r2-c02.json'] = undefined; probe(s)['reviews'] = []; });
+  assert.deepEqual(Object.keys(doc(batch0Only).reports).filter((name) => name.startsWith('r2-')), ['r2-batch-0.json'], 'batch 0 alone assembles');
+
   // R3 decision 1 F2: git, not a length rule, decides which abbreviation names a commit (R4 a).
   const short = runAssemble((s) => void (s.commit = '73331b'));
   assert.deepEqual(short.asked, ['73331b'], 'a six-character abbreviation reaches the repository check');

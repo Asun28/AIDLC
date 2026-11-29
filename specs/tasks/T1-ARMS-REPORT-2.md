@@ -124,8 +124,8 @@ npm run typecheck && npm run check:tree && node --test tests/surface/outcome-arm
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/surface/outcome-arms.test.ts`, test `T1-ARMS-REPORT-2 acceptance 1`; RED at 4aab5247, where the file fails with `ERR_MODULE_NOT_FOUND` for `bench/outcome/arms.ts` | pass |
-| 2 | Same file, test `acceptance 2`: 59 rows for the faults (a) to (k) of R4, each refused with a message that names the fault and nothing written | pass |
-| 3 | Same file, test `acceptance 3`; each refusal branch of `assembleArms` names one case of R4 (reviewer-verified) | pass |
+| 2 | Same file, test `acceptance 2`: 61 rows for the faults (a) to (k) of R4, each refused with a message that names the fault and nothing written | pass |
+| 3 | Same file, test `acceptance 3`, with batch 0 alone and with a six-character `--commit` abbreviation that reaches the repository check, each of which assembles; each refusal branch of `assembleArms` names one case of R4 (reviewer-verified) | pass |
 | 4 | Same file, test `acceptance 4`: the rule edges, and the committed `arms.json` with 139 cases, a miss subset of 64, a run order of 72 and 29 R2 reports | pass |
 | 5 | Same file, test `acceptance 5`; the balance check below | pass |
 | 6 | Same file, test `acceptance 6` | pass |
@@ -142,6 +142,23 @@ Balance check: a scan of every commit message of the branch and of every blob th
 
 The test change after RED (2a4898fe): the RED fixtures shared one `matched` object and one options object for each arm, so a row of acceptance 2 that changed one of them changed every later fixture. Each use now builds a fresh object; no assertion changed.
 
+Repair of R3 decision 1 (RED 8210166f, fix 222077e4). The input forms and failure paths of the two repair hunks, each with its test:
+
+| Hunk | Input form or failure path | Behaviour | Test |
+|---|---|---|---|
+| F1, R2 report numbers | `r2-c01.json` onward with no number skipped | assembles | acceptance 3 and 4 (the fixture run, the committed `arms.json`) |
+| F1 | the first probe report removed with its probe review | refused: `r2-c02.json does not hold exactly the cases of <triple at position 1> ... (r2-c01.json is missing)` | acceptance 2, row `(i) the first probe report removed with its probe review` |
+| F1 | an interior probe report removed with its probe review, later reports unchanged | refused, naming `r2-c02.json` as missing | acceptance 2, row `(i) an interior probe report removed with its probe review` |
+| F1 | a skipped number whose report holds another triple | refused by the content check first, as before | acceptance 2, row `(i) a report number skipped` |
+| F1 | a number past the end of the run order | refused, as before | acceptance 2, row `(i) a report past the end of the run order` |
+| F1 | batch 0 alone, no probe report | assembles; the probe must then hold no review (R4 j) | acceptance 3, `batch 0 alone assembles` |
+| F2, `--commit` | absent | refused | acceptance 2, row `(a) no --commit` |
+| F2 | a value with a character that is not hexadecimal, such as an option | refused before git runs | acceptance 2, row `(a) --commit shaped as an option` |
+| F2 | hexadecimal that the repository check refuses (unknown, ambiguous or too short for git) | refused | acceptance 2, row `(a) --commit names no commit` |
+| F2 | hexadecimal of any length that the repository check accepts | assembles and records the value as given | acceptance 3, the six-character abbreviation |
+
+On the real inputs: `assemble --commit ef3e0a` resolves through git and assembles, and a copy of `_local/arms/` without `r2-c01.json` and its probe review is refused with `r2-c02.json does not hold exactly the cases of ... the triple at position 1 of the run order (r2-c01.json is missing)`, exit 1, nothing written. The full commit run still gives the committed `arms.json` byte for byte.
+
 ## PR summary
 
 ### What
@@ -151,7 +168,7 @@ The test change after RED (2a4898fe): the RED fixtures shared one `matched` obje
 The owner's keep rules decide which review change the second goal of review-recall switches on. The report of the arms run was not on main. The owner decided on 2026-11-25 to publish it with the spend of each batch and no balance.
 
 ### How / Behaviour
-`arms.ts assemble` reads the reports under `_local/arms/` and only the case files of the cases of the run. It refuses each fault that R4 names and then writes nothing. It writes each spend as the difference of two balance readings.
+`arms.ts assemble` reads the reports under `_local/arms/` and only the case files of the cases of the run. It refuses each fault that R4 names, such as a gap in the R2 reports, and then writes nothing. It writes each spend as the difference of two balance readings.
 
 ### System impact
 Nothing under `src/` changes, and the loop runs as before. The change adds a bench script, its data file, a report, a README section and a changelog fragment.
@@ -160,7 +177,7 @@ Nothing under `src/` changes, and the loop runs as before. The change adds a ben
 The new files and the commit messages hold no account balance, cap or floor. A scan of every commit of the branch found none.
 
 ### Tests and review
-`tests/surface/outcome-arms.test.ts` adds seven tests, which failed on main before the code existed. They cover the refusals, the measures, the keep rule edges, the spend keys and each table value of `arms.md`.
+`tests/surface/outcome-arms.test.ts` adds seven tests, which failed on main before the code existed. They cover the refusals, the measures, the keep rule edges, the spend keys and each table value of `arms.md`. R3 decision 1 found two defects; each now has a regression test.
 
 ### Risk
 Low: a person runs the script by hand, and no gate reads its output. The tests compute the committed measures and verdicts again from `arms.json` alone.
