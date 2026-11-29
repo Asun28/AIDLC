@@ -80,10 +80,10 @@ One adapter module gains three exports and their types. No command reaches a use
 The stop signals one pid at a time, never a tree. It signals a pid only when a fresh listing shows the start time it holds. The current process, pid 0 and pid 1 never get a signal.
 
 ### Tests and review
-`tests/infra/web-devtools-stop.test.ts` holds 78 tests. Its double records each signal of one pid; the production set logic runs above it. R3 decision 1 had eight findings.
+`tests/infra/web-devtools-stop.test.ts` holds 87 tests. Its double records each signal of one pid; the production set logic runs above it. R3 decision 1 had eight findings.
 
 ### Risk
-A process that stays listed past 5000 ms after its signal ends the stop as `daemon-unreachable`. The record stays, and a second stop finishes.
+A process that stays listed past 5000 ms after its signal ends the stop as `daemon-unreachable`. A POSIX listing slower than 500 ms gives no start times, so that stop keeps the record too.
 
 ### Ownership
 The web-platform-tools goal owns this module. T1-WEB-DEVTOOLS-GUARD and T1-WEB-DEVTOOLS-RUN call `stopLocked`.
@@ -92,7 +92,7 @@ The web-platform-tools goal owns this module. T1-WEB-DEVTOOLS-GUARD and T1-WEB-D
 A changelog fragment records the change. OPERATIONS and ARCHITECTURE follow in T1-WEB-DOCS.
 
 ## Attempt evidence
-RED, attempt 1: commit a73fc7e3, `acceptance 1: ...` failed on the missing exports. RED, attempt 2: commit 4067387f. RED, attempt 3: commit 4453ff18; the file fails to load on 44135883 (no `ownsSocket` export). With a test-only shim that adds that export and routes the old kill through the one-pid double, 24 tests fail on 44135883's behaviour: F1 null-start descendant, the three F5 tests, the two whole-bound confirmation tests and the bound check after a confirmation listing (one listing more before the signals), the two F3 tests, the F2 `--viaCli` replacement, the record daemon that is the current process, F6 older child, F7, F8 and the ten identity tests.
+RED, attempt 1: commit a73fc7e3, `acceptance 1: ...` failed on the missing exports. RED, attempt 2: commit 4067387f. RED, attempt 4: commit ac346b51; on 3a01a29d six tests fail: the 4 s discovery listing (the stop completes and signals with untrusted start times), the 2.5 s discovery listing (the finding's direction: the browser's start, derived 2.4 s early, reads as another process in the next fast listing, so the browser gets no signal, the stop succeeds and removes the record while the browser stays alive), slow before the signals (signal sent), slow during the confirmation (confirmed), 501 ms (completes), and the default listing on injected linux (3a01a29d lists through `process.platform`, here win32, and the runner refuses PowerShell). RED, attempt 3: commit 4453ff18; the file fails to load on 44135883 (no `ownsSocket` export). With a test-only shim that adds that export and routes the old kill through the one-pid double, 24 tests fail on 44135883's behaviour: F1 null-start descendant, the three F5 tests, the two whole-bound confirmation tests and the bound check after a confirmation listing (one listing more before the signals), the two F3 tests, the F2 `--viaCli` replacement, the record daemon that is the current process, F6 older child, F7, F8 and the ten identity tests.
 
 The Design names `killProcessTree`; R3 finding F4 refutes it and the coordinator ruled that R20 ("end by pid what remains") wins. The stop path calls no tree kill: `STOP_SIGNAL` goes to one pid through `StopDeps.signal` (default `process.kill`).
 
@@ -143,6 +143,7 @@ Platform: the stop has no platform branch. The signal is SIGKILL everywhere (on 
 | Unsure | a wait listing failed; a wait row of the set has no start | |
 | Unsure | the listing before the signals failed or shows a set pid without a start | |
 | Unsure | a signal threw | |
+| Unsure | a listing whose start times cannot be trusted: on a platform other than win32 it took longer than 500 ms, so its rows have no start time | |
 | Unsure | a confirmation listing failed or shows a signalled pid without a start; a signalled pid is still the same process when 5000 ms pass | |
 
 ### Values from outside (rule 2)
@@ -196,8 +197,41 @@ Platform: the stop has no platform branch. The signal is SIGKILL everywhere (on 
 - 10, "A process listing that fails ... daemon-unreachable and keeps the record": a failed listing at any point sets the sticky flag; one before the signals means no signal. Tests: `acceptance 10`, `F5`, `F3`.
 - Items 1, 4, 6, 11 and 12 keep their earlier reading. No item gets less or more than its words. R20 "end by pid what remains": one pid per signal. Earlier open points stand: a pid held by a process that started more than 2000 ms earlier is unsure; a session with no record is `refused`; a malformed listing row fails the listing.
 
+### Slow listings (attempt 4)
+`listing` takes every listing of the stop (discovery, wait, before the signals, confirmation), including the default one `stopLocked` reaches and an injected one. It reads the injected clock before and after. On a platform other than win32, a listing longer than `LISTING_TRUST_MS` = 500 ms gives its rows with no start time. The stop then treats them as unknown: no signal, unsure. A pid listed or absent still counts.
+
+Limit: `ps` gives a start as the time passed in minus the elapsed whole seconds when `ps` ran. With the read before the listing the error lies in [minus the duration, plus 1000 ms). With 500 ms that is at most 1000 ms either way, inside the 2000 ms tolerance with a 1000 ms margin.
+
+Clock read: the read before is passed. The read after would give an error in [0, duration plus 1000 ms), up to 1500 ms at the limit, so the read before gives the smaller error. The platform is `StopDeps.platform` (default `process.platform`), and the default listing uses it too.
+
+| Test | Mutant and result |
+|---|---|
+| `a POSIX discovery listing that takes 4 s ...` | rule removed (P1) or duration not measured (P7): signals sent, record removed, fails |
+| `a POSIX discovery listing of 2.5 s ...` | P1: browser unsignalled, record removed, fails |
+| `a POSIX listing that is slow only right before the signals ...` | P1: signal sent, fails |
+| `a POSIX listing that is slow only during the confirmation ...` | P1: confirmed at 154, fails |
+| `a fast POSIX listing (100 ms each) ...` | the limit set to 0: unsure, fails |
+| `a win32 listing that takes 4 s ...` | rule on win32 too (P4): unsure, fails |
+| `a POSIX listing that takes exactly 500 ms ...` | `>=` (P2): unsure, fails |
+| `a POSIX listing that takes 501 ms ...` | limit + 1 (P3): completes, fails |
+| `the default listing on the injected platform linux ...` | default listing on `process.platform` (P5): fails on a win32 host; on a Linux host the two forms are the same |
+
+Changed tests: the two bound tests that use a listing's clock time (`the wait checks its bound after each listing too ...`, `the confirmation checks its bound after each listing too ...`) now name `platform: 'win32'`. The fixture's default platform is `linux`, so no test depends on the host.
+
+Clock reads of the file:
+| Read | Side | Use |
+|---|---|---|
+| `startSession` `sessionStart` | before the record write and the launch | the lower bound of the reported start: correct side |
+| `startSession` `deps.now()` in the start check | after `status` returns | the upper bound: correct side |
+| `startSession` probe start | the probe's own (`WebDeps.probe`, built outside this file) | compared with the daemon's own start-date within 2000 ms; no clock read of this file |
+| `listing` `before` | before the listing | passed to `ps` parsing (smaller error) and the start of the duration |
+| `listing` second read | after the listing | the end of the duration |
+| wait `deadline` | after the tool's `stop` returns | the 15000 ms wait runs after the stop command: correct side |
+| confirmation `until` | after the signals | the 5000 ms confirmation runs after the signals: correct side |
+| result | no time | none |
+
 ### Guard sweep
-61 loosened forms; 57 fail a test, none hangs (every wait fixture throws after 400 polls).
+68 loosened forms; 64 fail a test (P1 to P7 added, all fail), none hangs (every wait fixture throws after 400 polls).
 
 | Guards | Loosened forms | Failing test |
 |---|---|---|

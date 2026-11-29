@@ -777,7 +777,8 @@ test('a POSIX listing that takes 501 ms has no start time to trust: no signal, d
 });
 
 test('the default listing on the injected platform linux runs ps through the runner, and its derived starts identify the daemon', async () => {
-  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), defaultListing: true });
+  // A real ps lists at least itself; the table keeps one unrelated process so the listing is never empty.
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)], [CHILD, live(1, BROWSER_START)]], status: running(DAEMON, DAEMON_DATE), defaultListing: true });
   await stopSession(f.deps, ID);
   assert.deepEqual([f.kills(), f.counts.ps > 0, f.counts.npm, f.bytes()], [[DAEMON], true, 0, undefined]);
 });

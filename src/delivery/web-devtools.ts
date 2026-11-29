@@ -239,6 +239,8 @@ export interface StopDeps extends WebDeps {
   listProcesses?: () => Promise<ProcessRow[] | string>;
   signal?: (pid: number, signal: NodeJS.Signals) => unknown;
   sleep?: (ms: number) => Promise<void>;
+  /** The platform of the listing and of its start times; `process.platform` when not given. */
+  platform?: NodeJS.Platform;
 }
 /** What a stop needs, as a value: a record or the identity a caller holds in memory. */
 export type StopIdentity = Pick<DevtoolsSession, 'sessionId' | 'version' | 'binFile' | 'workspace' | 'captureDir' | 'allowedUrlPatterns' | 'userName' | 'uid' | 'browsers'> & {
@@ -283,19 +285,35 @@ function checkIdentity(i: StopIdentity): void {
   if (!ok) throw new WebError('internal', 'the stop identity is outside its form (session id, pids or start times)');
 }
 
-/** The rows by pid; undefined for a listing that failed, a row outside its form, or a pid listed twice. */
+/**
+ * The longest listing whose POSIX start times the stop trusts. `ps` gives a start as the clock read before the listing
+ * minus the elapsed time in whole seconds when `ps` ran, so the error lies between minus the listing's duration and plus
+ * 1000 ms of rounding. Within this limit it stays within 1000 ms either way, inside the 2000 ms tolerance with a clear
+ * margin; the clock read after the listing would give an error from 0 to the duration plus 1000 ms, so the read before is
+ * passed. A win32 start is the creation date and does not depend on the listing time.
+ */
+const LISTING_TRUST_MS = 500;
+
+/**
+ * Every listing of the stop: the rows by pid, or undefined for a listing that failed, a row outside its form, or a pid
+ * listed twice. On a platform other than win32 a listing longer than `LISTING_TRUST_MS` on the injected clock gives its rows
+ * with no start time, which the stop treats as unknown; the pids it lists or omits still count.
+ */
 async function listing(deps: StopDeps): Promise<Map<number, ProcessRow> | undefined> {
+  const platform = deps.platform ?? process.platform;
+  const before = deps.now();
   let rows: ProcessRow[] | string;
   try {
-    rows = await (deps.listProcesses ?? (() => listProcesses(deps.runner, process.platform, deps.env, deps.now())))();
+    rows = await (deps.listProcesses ?? (() => listProcesses(deps.runner, platform, deps.env, before)))();
   } catch {
     return undefined;
   }
+  const untrusted = platform !== 'win32' && deps.now() - before > LISTING_TRUST_MS;
   if (!Array.isArray(rows)) return undefined;
   const byPid = new Map<number, ProcessRow>();
   for (const r of rows) {
     if (!isCount(r?.pid) || !isCount(r.ppid) || !(r.startMs === null || Number.isFinite(r.startMs)) || byPid.has(r.pid)) return undefined;
-    byPid.set(r.pid, r);
+    byPid.set(r.pid, untrusted ? { ...r, startMs: null } : r);
   }
   return byPid;
 }
