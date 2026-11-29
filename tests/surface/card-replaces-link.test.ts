@@ -97,6 +97,20 @@ test('acceptance 2: no finding for a linked card, a linked chain, an archived re
   }
 });
 
+test('R3 decision 1 F1a: a second (replaces <id> in a title is not read [R1]', () => {
+  const cases: Array<[string, Spec[]]> = [
+    ['T1-A linked to T1-B, T1-C unlinked', [{ id: 'T1-A', supersededBy: 'T1-B' }, { id: 'T1-C' }, { id: 'T1-B', title: '(replaces T1-A) (replaces T1-C) x' }]],
+    ['the first id not registered, T1-C unlinked', [{ id: 'T1-C' }, { id: 'T1-B', title: '(replaces T1-MISSING) (replaces T1-C) x' }]],
+  ];
+  for (const [name, specs] of cases) {
+    for (const [id, findings] of unlinked(specs)) assert.deepEqual(findings, [], `${name}: ${id}`);
+  }
+});
+
+test('R3 decision 1 F1b: a title that repeats (replaces T1-A) gives T1-B one finding [R1]', () => {
+  assertOneOnReplacer(unlinked([{ id: 'T1-A' }, { id: 'T1-B', title: '(replaces T1-A) (replaces T1-A) x' }]));
+});
+
 test('acceptance 3: the card registry of this checkout has no [CARD-REPLACES-UNLINKED] finding [R1] [R2]', () => {
   const registry = loadCardRegistry(path.join(ROOT, 'specs', 'tasks'), path.join(ROOT, 'specs', 'archive', 'tasks'));
   assert.deepEqual(registry.errors.map((e) => e.file), []);
