@@ -55,7 +55,7 @@ for (const form of ['-U', '--W=http://x', '-xu=http://x', '-hu', '-e5', '-pageId
 for (const value of ['-5', '-0.5', '-', '']) test(`acceptance 5: the value ${JSON.stringify(value)} passes [R16]`, () => passes('fill', ['--value', value]));
 for (const [tool, args] of [
   ['select_page', ['--pageId', '1']], ['navigate_page', ['--url', 'http://localhost:3000/']], ['take_screenshot', ['--filePath', 'shot.png']], ['list_console_messages', ['--types', 'error']], ['emulate', ['--viewport', '390x844x3']],
-  ['navigate_page', ['--url', 'http://x/?headless=1']], ['take_screenshot', ['--filePath', './workspace/shot.png']], ['take_screenshot', ['--filePath=./config.png']], ['fill', ['--value', '-5']],
+  ['navigate_page', ['--url', 'http://x/?headless=1']], ['take_screenshot', ['--filePath', './workspace/shot.png']], ['take_screenshot', ['--filePath=./config.png']], ['fill', ['--value', '-5']], ['fill', ['--value', 'headless']], ['fill', ['--value', 'config']],
 ] as const) test(`acceptance 6: ${tool} ${args.join(' ')} passes [R16]`, () => passes(tool, [...args]));
 test('-- is refused: the tool would read what follows it as values the check cannot place [R16]', () => refused('fill', ['--value', 'x', '--', 'y'], '--'));
 test('an argument of 200000 characters is checked and ends', () => {
@@ -92,7 +92,7 @@ test('acceptance 7: parseStatus of the genuine 1.14.0 output gives its fields [R
 test('acceptance 7: parseStatus of the not-running line gives a not-running result [R18]', () => assert.deepEqual(parseStatus(`${NOT_RUNNING}\n`), { running: false }));
 for (const [form, text] of [
   ['CRLF line ends', GENUINE.replace(/\n/g, '\r\n')], ['blank lines around it', `\n\n${GENUINE}\n\n`], ['a notice line before it', `notice: x\n${GENUINE}`],
-  ['a warning line between the lines', `${RUNNING}\nwarning: x\n${PID_LINE}\nwarning: y\n${ARGS_LINE}`], ['no final line end', GENUINE.trimEnd()],
+  ['a warning line between the lines', `${RUNNING}\nwarning: x\n${PID_LINE}\nwarning: y\n${ARGS_LINE}`], ['no final line end', GENUINE.trimEnd()], ['CR line ends', GENUINE.replace(/\n/g, '\r')], ['spaces around each line', GENUINE.replace(/\n/g, '  \n  ')],
 ] as const) test(`parseStatus reads the genuine output with ${form} [R18]`, () => assert.equal(parseStatus(text).running, true));
 test('parseStatus keeps a socket path with spaces', () => {
   const s = parseStatus(withSocket(`/tmp/my dir/chrome-devtools-mcp-${SESSION}-1000/server.sock`));
@@ -104,6 +104,7 @@ for (const [form, text] of [
   ['a negative pid', GENUINE.replace('pid=2564', 'pid=-1')], ['a pid that is not a number', GENUINE.replace('pid=2564', 'pid=x')], ['a pid beyond a safe integer', GENUINE.replace('pid=2564', 'pid=99999999999999999999')],
   ['no socket=', GENUINE.replace(/ socket=\S+/, '')], ['no start-date=', GENUINE.replace(/ start-date=\S+/, '')], ['no version=', GENUINE.replace(/ version=\S+/, '')],
   ['no pid= line', `${RUNNING}\n${ARGS_LINE}\n`], ['two args= lines', `${GENUINE}${ARGS_LINE}\n`], ['both the running and the not-running line', `${GENUINE}${NOT_RUNNING}\n`],
+  ['an empty socket=', GENUINE.replace(/socket=\S+/, 'socket=')], ['a start-date= with a space', GENUINE.replace('start-date=2026', 'start-date=a 2026')], ['an empty version=', GENUINE.replace('version=1.14.0', 'version=')],
   ['neither line', `${PID_LINE}\n${ARGS_LINE}\n`], ['a pid line of 200000 characters', `${RUNNING}\npid=1 socket=${' start-date='.repeat(20_000)}\n${ARGS_LINE}`],
 ] as const) {
   test(`parseStatus of output with ${form} is an unparsed result that verifyLaunch reports as a mismatch [R18]`, () => {
@@ -133,7 +134,7 @@ for (const [what, text, word] of [
   ['an extra --allowed-url-pattern= entry', withArgs([...ARGS, '--allowed-url-pattern=*://*/*']), 'pattern'],
   ['an args= line that is not a JSON array of strings', withArgs([...ARGS, null]), 'status output'],
   ['a not-running result', `${NOT_RUNNING}\n`, 'not running'],
-] as const) test(`acceptance 9: ${what} is a mismatch that names it [R18]`, () => mismatch(text, word));
+] as const) test(`acceptance 9: ${what} is a mismatch that names it [R18]`, () => void mismatch(text, word));
 
 for (const [what, text, word] of [
   ['no --viaCli', withArgs(without('--viaCli')), '--viaCli'],
@@ -151,13 +152,13 @@ for (const [what, text, word] of [
   ['a socket that holds a dash-continued id starting with the session id', withSocket(SOCKET.replace(SESSION, `${SESSION}-7`)), 'session'],
   ['a socket that holds the id only in a parent directory', withSocket(`/tmp/chrome-devtools-mcp-${SESSION}/other/server.sock`), 'session'],
   ['a socket whose file is not server.sock', withSocket(SOCKET.replace('server.sock', 'other.sock')), 'session'],
-] as const) test(`verifyLaunch reports ${what} as a mismatch [R18]`, () => mismatch(text, word));
+] as const) test(`verifyLaunch reports ${what} as a mismatch [R18]`, () => void mismatch(text, word));
 test('a mismatch reason quotes no text of the status output', () => {
   const r = mismatch(withArgs([...ARGS, '--filesystem-root=D:\\hidden-dir', '--hidden-flag']), 'workspace');
   assert.ok(!r.match && !r.reason.includes('hidden'));
 });
-test('verifyLaunch reports the session id that is a prefix of the reported one as a mismatch [R18]', () => mismatch(GENUINE, 'session', { ...EXPECTED, sessionId: SESSION.slice(0, -1) }));
-test('verifyLaunch reports a session id one dash group short of the reported one as a mismatch [R18]', () => mismatch(GENUINE, 'session', { ...EXPECTED, sessionId: SESSION.slice(0, 23) }));
+test('verifyLaunch reports the session id that is a prefix of the reported one as a mismatch [R18]', () => void mismatch(GENUINE, 'session', { ...EXPECTED, sessionId: SESSION.slice(0, -1) }));
+test('verifyLaunch reports a session id one dash group short of the reported one as a mismatch [R18]', () => void mismatch(GENUINE, 'session', { ...EXPECTED, sessionId: SESSION.slice(0, 23) }));
 for (const [what, expected] of [
   ['an empty session id', { ...EXPECTED, sessionId: '' }], ['an empty workspace list', { ...EXPECTED, workspaces: [] }], ['an empty pattern list', { ...EXPECTED, allowedUrlPatterns: [] }],
   ['an empty workspace', { ...EXPECTED, workspaces: [WS, ''] }], ['an empty pattern', { ...EXPECTED, allowedUrlPatterns: [''] }],

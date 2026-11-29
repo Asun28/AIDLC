@@ -60,3 +60,101 @@ The new file `src/delivery/web-devtools-checks.ts` with `refuseToolArgs(tool, ar
 npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-checks.test.ts tests/infra/web-cache.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+Adds `src/delivery/web-devtools-checks.ts` with three pure functions: `refuseToolArgs`, `parseStatus` and `verifyLaunch`.
+
+### Why / Intent
+A DevTools tool call must never change the session or its launch settings. The daemon's own report must show those settings.
+
+### How / Behaviour
+`refuseToolArgs` refuses a lifecycle tool, `--` and any launch option or alias in any written form. `parseStatus` reads the three `status` lines, and `verifyLaunch` compares them with the session id and the fixed settings.
+
+### System impact
+No command uses the module yet. The start and run cards of DevTools call it.
+
+### Security
+A refusal or mismatch names only a tool, an option or a field, never a value or status text. Output it cannot parse is a mismatch, never a match.
+
+### Tests and review
+`tests/infra/web-devtools-checks.test.ts` has 211 generated tests: the ten acceptance items, the input forms of the brief and each guard. Formal review is R3 by Codex.
+
+### Risk
+The option list is that of 1.14.0 and goes stale when a release adds an option. The status read-back still catches such a launch.
+
+### Ownership
+The T1-WEB cards of goal web-platform-tools own this module.
+
+### Docs
+`docs/ARCHITECTURE.md` names `web-devtools-checks.ts` in the `src/delivery/` paragraph. The changelog fragment is `changelog.d/T1-WEB-DEVTOOLS-CHECKS.md`.
+
+## Attempt evidence
+
+RED: commit 47b0b8ac, `acceptance 1: the lifecycle tool start is refused [R16]` failed with ERR_MODULE_NOT_FOUND (the module did not exist).
+
+| Item | Proof | Result |
+| --- | --- | --- |
+| 1 | `acceptance 1: the lifecycle tool start/stop/status is refused [R16]` (3 tests) | pass |
+| 2 | `acceptance 2: --<name> is refused [R16]` (69 tests, one per name of the Design list) | pass |
+| 3 | `acceptance 3: the written form ... is refused [R16]` (4 tests) | pass |
+| 4 | `acceptance 4: the short alias form ... is refused [R16]` (12 tests) | pass |
+| 5 | `acceptance 5: the value "-5" passes [R16]` | pass |
+| 6 | `acceptance 6: ... passes [R16]` (`--pageId 1`, `--url`, `--filePath`, `--types error`, `emulate --viewport 390x844x3`) | pass |
+| 7 | `acceptance 7: parseStatus of the genuine 1.14.0 output gives its fields [R18]` and `... of the not-running line ...` | pass |
+| 8 | `acceptance 8: verifyLaunch accepts the genuine output ...` and `... the arguments in any order [R18]` | pass |
+| 9 | `acceptance 9: ... is a mismatch that names it [R18]` (12 tests) | pass |
+| 10 | `npm run check:tree` in the DoD | pass |
+
+Decisions where the card is silent (the reading under which less passes):
+- A tool name must be a plain name `[A-Za-z0-9][A-Za-z0-9_-]*`; empty, spaced, path or dash-led names are refused without quoting. Lifecycle names are compared in any case. `status_report` passes.
+- An argument is checked after leading white space is removed; the name is also cut at `.` (yargs dot notation) and loses all white space. `no` without a dash also negates.
+- One dash before letters is a group of short flags: any letter `u`, `w` or `e` in it is refused (`-xu=v`, `-pageId`). `-5`, `-0.5`, `-` and an empty argument pass.
+- `--` is refused: after it the tool reads values whose use the check cannot see, so nothing can pass behind it.
+- `verifyLaunch`: `--viaCli` is required as measured; each fixed flag exactly once; `--headless=true` and `=false` are mismatches; any other entry is a mismatch. Paths and patterns are compared exactly, with no case or slash normalisation, because the tool reports the path it was given.
+- The socket's last segment must be `server.sock` and its directory `chrome-devtools-mcp-<id>` or `chrome-devtools-mcp-<id>-<user>` with no dash in `<user>`. A user name with a dash therefore gives a mismatch (fail closed).
+- An empty session id, an empty workspace or pattern list, or an empty entry throws `refused`.
+- `LAUNCH_OPTIONS` is the one exported list; its code comment says it goes stale with a new release.
+
+Input forms covered (tests of the same names in the file): upper case, kebab case, `no-`, `=value`, one and three dashes, trailing space, leading space and tab, dot notation, a value holding an option name, `-5`, `-0.5`, `-`, empty, `--`, 200000-character arguments and status line; CRLF, CR, blank lines, notice and warning lines, missing or duplicate lines, non-JSON, non-array, non-string entry, bad pid, missing or empty fields, socket with spaces; prefix and dash-continued session ids, case and slash workspace differences.
+
+Guard sweep (each guard loosened, `node --test tests/infra/web-devtools-checks.test.ts`, restored):
+
+| Guard | Loosened form | First failing test |
+| --- | --- | --- |
+| name cut at `[=.]` | cut at `=` | the written form "--headless.x=1" of a launch option is refused |
+| remove white space and dashes | remove dashes only | the written form "--headless " of a launch option is refused |
+| name lower case | removed | acceptance 2: --categoryInput is refused |
+| `no` negation | removed | acceptance 3: the written form --no-headless is refused |
+| short flag group | removed | the short alias inside -xu=http://x is refused |
+| every letter of the group | first letter only | the short alias inside -xu=http://x is refused |
+| lifecycle lower case | removed | a lifecycle tool name written with upper case is refused |
+| tool regex end anchor | removed | a tool name that is a slash is refused |
+| tool regex first class | `[A-Za-z0-9_-]*` | a tool name that is empty is refused |
+| argument `trimStart` | removed | the written form " --headless" of a launch option is refused |
+| `--` refusal | removed | -- is refused |
+| dash gate | removed | acceptance 6: fill --value headless passes |
+| line split on CRLF, CR, LF | LF only | parseStatus reads the genuine output with CR line ends |
+| line trim | removed | parseStatus reads the genuine output with spaces around each line |
+| both running lines | read as not running | ... both the running and the not-running line ... |
+| running line required | removed | ... neither line ... |
+| one pid and args line | at least one | ... two args= lines ... |
+| field order | `s < 0` only | ... no start-date= ... |
+| pid regex | removed | ... a pid of zero ... |
+| pid safe integer | removed | ... a pid beyond a safe integer ... |
+| socket not empty | removed | ... an empty socket= ... |
+| start-date non-space | any text | ... a start-date= with a space ... |
+| version non-empty | may be empty | ... an empty version= ... |
+| args is an array | removed | ... JSON that is not an array ... |
+| entries are strings | removed | ... an array with a number ... |
+| empty session id, workspace list, pattern list, entry | each removed | verifyLaunch refuses an empty ... (one test each) |
+| socket file `server.sock` | removed | verifyLaunch reports a socket whose file is not server.sock as a mismatch |
+| socket directory is the last one | any segment | ... the id only in a parent directory ... |
+| user part without a dash, anchored | any text, or no end anchor | ... a dash-continued id starting with the session id ... |
+| flag count exactly 1 | at least 1, or at most 1 | ... a duplicate --headless ... and acceptance 9: the one-entry array --viaCli ... |
+| list length | removed | acceptance 9: one --filesystem-root= entry missing ... |
+| list sort | removed | acceptance 8: verifyLaunch accepts the arguments in any order |
+| pattern compare | removed | acceptance 9: one --allowed-url-pattern= entry missing ... |
+| other entry | removed | verifyLaunch reports --no-headless beside --headless as a mismatch |
+| leading dashes `^-+` | `^--?` | equivalent: every dash of the name is removed afterwards, and the short group reads one dash only |
