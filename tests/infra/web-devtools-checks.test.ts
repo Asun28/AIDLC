@@ -52,6 +52,18 @@ for (const alias of ['u', 'w', 'e']) {
 for (const form of ['-U', '--W=http://x', '-xu=http://x', '-hu', '-e5', '-pageId']) test(`the short alias inside ${form} is refused [R16]`, () => refused('click', [form], 'option', ['http://x']));
 
 // Acceptance 5 and 6: what passes.
+// A one-dash argument that is not a negative number of yargs-parser (`/^-([0-9]+(\.[0-9]+)?|\.[0-9]+)$/`) is a short group.
+for (const [form, alias] of [
+  ['-1u=http://x', 'u'], ['-_w=/tmp', 'w'], ['-?e=/tmp/chrome', 'e'], ['-5u', 'u'], ['-u5', 'u'], ['-1e5', 'e'], ['-1e=x', 'e'], ['-0x1e', 'e'],
+  ['-=u', 'u'], ['-u.x=1', 'u'], ['-x.u', 'u'], ['-5.u', 'u'], ['-1.5e', 'e'], ['-/w', 'w'], ['-x/u', 'u'], ['-W', 'w'], ['-.e', 'e'],
+] as const) test(`the short group ${form} is refused for its alias ${alias} [R16]`, () => refused('click', [form], ` ${alias}`, ['http://x', '/tmp']));
+for (const [form, name] of [['--u.x=1', 'u'], ['--u=', 'u'], ['--no-u', 'u'], ['--U', 'u'], ['-headless=', 'headless']] as const) {
+  test(`the written form ${form} is refused for ${name} [R16]`, () => refused('click', [form], ` ${name}`));
+}
+for (const [form, value] of [
+  ['a unicode minus before u', '−u'], ['an en dash before w', '–w=x'], ['a full-width u after a dash', '-ｕ'], ['a value after a real option that holds u', 'http://x/?u=1'],
+  ['the value -.5', '-.5'], ['a value after an equals sign that holds u', '-a=u'],
+] as const) test(`${form} passes: the parser reads no launch alias in it [R16]`, () => passes('fill', ['--value', value]));
 for (const value of ['-5', '-0.5', '-', '']) test(`acceptance 5: the value ${JSON.stringify(value)} passes [R16]`, () => passes('fill', ['--value', value]));
 for (const [tool, args] of [
   ['select_page', ['--pageId', '1']], ['navigate_page', ['--url', 'http://localhost:3000/']], ['take_screenshot', ['--filePath', 'shot.png']], ['list_console_messages', ['--types', 'error']], ['emulate', ['--viewport', '390x844x3']],
