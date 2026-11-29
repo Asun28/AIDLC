@@ -1,0 +1,4613 @@
+{
+  "commit": "ef3e0ac370e6df4ab0441d65a62033aa60f2d0ef",
+  "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+  "baseline": {
+    "file": "bench/outcome/replay-main.json",
+    "recall": 0.717741935483871,
+    "misses": [
+      "T0-BASE-SYNC-REVIEW.g-20260925230004-dc3659.F4",
+      "T0-BASE-SYNC-REVIEW.g-20260925230004-dc3659.F5",
+      "T0-CI-RERUN-STRUCTURED.g-20260927181905-433c41.F3",
+      "T0-CLI-CWD-FILE-ARGS.g-20261111062828-cb47de.F7",
+      "T0-CLOSE-CLEANUP.g-20261107011826-781c35.F8",
+      "T0-EXEC-TREE-KILL.g-20261023133953-5e60ed.F1",
+      "T0-FM-COMMENT-CUT.g-20260927013916-530194.F4",
+      "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F11",
+      "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F7",
+      "T0-PREPARE-WORKTREE.g-20261110040130-9f38f7.F2",
+      "T0-R2-FALLBACK.g-20260926223417-fc5458.F10",
+      "T0-R2-FALLBACK.g-20260926223417-fc5458.F15",
+      "T0-REVIEW-ADMIT-FOREIGN.g-20261023175939-6222d2.F2",
+      "T0-REVIEW-RELEASE.g-20261104222914-91327d.F4",
+      "T0-REVIEW-RESOLVE-LOST.g-20261113013208-36be58.F1",
+      "T0-SHIP-FAILURE-UNSETTLED.g-20260926091323-f7022a.F2",
+      "T0-TEST-TEMP-SWEEP.g-20261112034634-24880e.F2",
+      "T1-AUDIT-FACTS.g-20260927085317-93da2d.F5",
+      "T1-BOARD-WATCH-2.g-20261109210509-be7b14.F1",
+      "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F10",
+      "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F3",
+      "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F4",
+      "T1-EFF-R3-PROGRESS-2.g-20261019092137-6fcee2.F1",
+      "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F1",
+      "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F10",
+      "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F11",
+      "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F8",
+      "T1-OPUS55-PROMPTS.g-20260923224425-e5e886.F2",
+      "T1-OPUS55-PROMPTS.g-20260923224425-e5e886.F3",
+      "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F12",
+      "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F2",
+      "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F7",
+      "T1-PARSE-GUARD.g-20260926084954-89a33c.F1",
+      "T1-REVIEW-BENCH-EXPORT-2.g-20261106045034-cc1c92.F1",
+      "T1-REVIEW-BENCH-EXPORT-2.g-20261106045034-cc1c92.F3"
+    ]
+  },
+  "rules": {
+    "roundsMinAdded": 6,
+    "roundsMaxWallTimeRatio": 2,
+    "round3MinAdded": 2,
+    "orderMinGain": 3,
+    "orderMaxAddedFalseBlocks": 0,
+    "r2MinRecall": 0.2,
+    "r2MaxFalseBlocks": 2,
+    "r2DropFalseBlocks": 3,
+    "r2MaxUsdPerReview": 0.3,
+    "r2MinSettledReviews": 3,
+    "p2MaxShare": 0.15
+  },
+  "inputs": {
+    "rounds-miss.json": "fbdda7ec68ae595d0720ddbf030f2ff2113947f83bf94891001dcac613370b52",
+    "rounds-clean.json": "dab53003c8574e08f6b094ec1630e15d2e9c2292d78a6f431af1c09d1505fb58",
+    "order-miss.json": "28e4d4f051a3cb89b23718656bd7023e1adf9637d82e130bbe6fed47092f212f",
+    "order-clean.json": "8471689240d913689aa55c3dfc63a498102e90b9bfb50d88455dd628a1b60e4a",
+    "r2-batch-0.json": "ff1481dd880d8143992200332cfe668bd9f6591bb7fbcdea713d1bc91974ff05",
+    "r2-c01.json": "25cb3afadf7e4981c0c85dc6f130c25fe37bd8e16711492846e886b3730b885d",
+    "r2-c02.json": "088f2188d187cea2ab4ae45edc67896d9b258b75803fa80a98565c8af089a793",
+    "r2-c03.json": "eab590f8561e93fc61125ca12ffd079e03c6b14c44e5081f705d378b08cbed54",
+    "r2-c04.json": "a3610a3d82915377277f1844bac036a325a9c221c35be03ecef2e275cf156dc2",
+    "r2-c05.json": "44b6bd82ed68b3b8031b5d884a275396adb493b45800a1500bcce2f58af50504",
+    "r2-c06.json": "f4ef400e84dca57a4d014c0e21248966b7ce986a40a4a7dd5985b73ba32b3deb",
+    "r2-c07.json": "60e719872113a77e328b18f207995bd63bf30fef17c6ac94ffe5722bae503ea4",
+    "r2-c08.json": "e371672e5db4c1eaa4769080d1309cdfb8e17ba28fcf964edaf5e43562f1619d",
+    "r2-c09.json": "81636eda05bc0cd05f0eb75b0248e28b97a4ea70d4470d624b091a520000bce9",
+    "r2-c10.json": "cae16c91ef5ad213b021d60fe4d0bed87bb5b247268e116a02e1ffb909091bf5",
+    "r2-c11.json": "e971d5e2fa80f56be1885ba21e7708325eb87cd26b1f5966c8e65efce02da05a",
+    "r2-c12.json": "b94de66cf19c1fb1f3d0a9aaa8cd9d29037e205185fe4282170fce917f23759d",
+    "r2-c13.json": "ba14ddade704abc39d2c704f1901fde313e1a94b051a272aad0672cebc97ae23",
+    "r2-c14.json": "2f659e2ac5fc908124a8ff9af767c38fce7cdd03757fa5db27f8fad3cda349e2",
+    "r2-c15.json": "f45aeaeebb1b247e8c2843638da7004590de9d456f16b9a5e54dd4919a3eaaf2",
+    "r2-c16.json": "1597e1b322bc6d28514e6ef0b4fe7a75fe36779672618085f37265e2d89c2bea",
+    "r2-c17.json": "1248ed7176ffd83594381535567491ab584a5771861a48b4411e09fc63788b7d",
+    "r2-c18.json": "37992ca77cc5c77e7af33463a9e9c11bd798e68337fcfd94cb7fda3fceb9af24",
+    "r2-c19.json": "914a7d79c9a6517081c8cc1d939cc48e5deb95aa0ed9e9cbfa0daaa4a09055ce",
+    "r2-c20.json": "ffa751e79f38040cd9c48ae42af0e41dc66ce73f1cfe84e0c4cc325701fbd257",
+    "r2-c21.json": "dfbc54d3c19961587ac922c6679d4dc8818ee19371d4362de96e99ecf4fdf6e5",
+    "r2-c22.json": "cbe37ca1094dc3415636b922eef6bbd14b1dd4f65d76c85ee7454f4c714cb6f7",
+    "r2-c23.json": "08021ce45de6ec881c3e8ff6d1663554ffe5438b164c2e66adde15577d4c90ef",
+    "r2-c24.json": "260b12bc6f9d5a1a54e25655dbcaab5238c2749704b16a976eb03322cf3c23c3",
+    "r2-c25.json": "10a1030adb8c36210ef6573b53643d63f5b7912ebf492343fc7dc0a9945d05c7",
+    "r2-c26.json": "8ef50e792ddcbbc8ba74cdf2aa5a9af1572c54872a31f7eefdb22f6803330297",
+    "r2-c27.json": "87302a7aa3f0ce043d90d7741a40b2e943f08182e1867d98ec726d6ee07a976c",
+    "r2-c28.json": "3fcf33d898ec1afbfbe8a17e2abc1aa495ff34abff2577d212ad3159b89b1ff4",
+    "deepseek-r2.json": "6e8397f8608a2eba66592ba22df35e7fe121d7e6ec1aa2e554126c5a805b43a3",
+    "spend.json": "aa403f12bc6ee3b4c903e6975f423f6962c4283d46060c98e9eb0c5abc7c515a"
+  },
+  "cases": [
+    {
+      "id": "T0-BASE-SYNC-REVIEW.g-20260925230004-dc3659.F4",
+      "kind": "bug",
+      "candidate": "8687a8b6893c04b17f8509b6b0897b15096da104",
+      "base": "c9228b6da2825a9f4ec767ba349cd0a9f3425bf7",
+      "card": "specs/tasks/T0-BASE-SYNC-REVIEW.md"
+    },
+    {
+      "id": "T0-BASE-SYNC-REVIEW.g-20260925230004-dc3659.F5",
+      "kind": "bug",
+      "candidate": "8687a8b6893c04b17f8509b6b0897b15096da104",
+      "base": "c9228b6da2825a9f4ec767ba349cd0a9f3425bf7",
+      "card": "specs/tasks/T0-BASE-SYNC-REVIEW.md"
+    },
+    {
+      "id": "T0-BENCH-DRAFTS-IGNORE-2.g-20261113192241-bc89c5.clean",
+      "kind": "clean",
+      "candidate": "d8270870effb7c3fbcba0ec4afe103475a6f625e",
+      "base": "340101e4748106275b7b16d892d3e95019fbe4d0",
+      "card": "specs/tasks/T0-BENCH-DRAFTS-IGNORE-2.md"
+    },
+    {
+      "id": "T0-BOARD-OWNER-WAIT.g-20261110004006-d26e06.clean",
+      "kind": "clean",
+      "candidate": "8bed5f5796ed5f14d6b3e22c79e898fdac971297",
+      "base": "ebc97ce4c525ce23decf8296b196bea673c75911",
+      "card": "specs/tasks/T0-BOARD-OWNER-WAIT.md"
+    },
+    {
+      "id": "T0-CARD-LEASE-HEARTBEAT.g-20261109202722-e00509.F1",
+      "kind": "bug",
+      "candidate": "a1b3a05489c2e2837043b525042614a94c23471f",
+      "base": "08c052031019dc63e96bedf6bc0e078cd68bfe17",
+      "card": "specs/tasks/T0-CARD-LEASE-HEARTBEAT.md"
+    },
+    {
+      "id": "T0-CARD-LEASE-HEARTBEAT.g-20261109202722-e00509.F3",
+      "kind": "bug",
+      "candidate": "a1b3a05489c2e2837043b525042614a94c23471f",
+      "base": "08c052031019dc63e96bedf6bc0e078cd68bfe17",
+      "card": "specs/tasks/T0-CARD-LEASE-HEARTBEAT.md"
+    },
+    {
+      "id": "T0-CARD-LEASE-HEARTBEAT.g-20261109202722-e00509.F5",
+      "kind": "bug",
+      "candidate": "b9cf7c5b2072adebacb82ffa80eaf4040f2e8d23",
+      "base": "08c052031019dc63e96bedf6bc0e078cd68bfe17",
+      "card": "specs/tasks/T0-CARD-LEASE-HEARTBEAT.md"
+    },
+    {
+      "id": "T0-CARD-TERMINAL-GOAL.g-20261109102435-0217aa.F1",
+      "kind": "bug",
+      "candidate": "87ac4ae0c24a877178cf840ad03a465830c0495a",
+      "base": "338ae27d26b3c5dd270bd71aab860701890515ab",
+      "card": "specs/tasks/T0-CARD-TERMINAL-GOAL.md"
+    },
+    {
+      "id": "T0-CARD-TERMINAL-GOAL.g-20261109102435-0217aa.F2",
+      "kind": "bug",
+      "candidate": "87ac4ae0c24a877178cf840ad03a465830c0495a",
+      "base": "338ae27d26b3c5dd270bd71aab860701890515ab",
+      "card": "specs/tasks/T0-CARD-TERMINAL-GOAL.md"
+    },
+    {
+      "id": "T0-CARD-TERMINAL-GOAL.g-20261109102435-0217aa.F3",
+      "kind": "bug",
+      "candidate": "87ac4ae0c24a877178cf840ad03a465830c0495a",
+      "base": "338ae27d26b3c5dd270bd71aab860701890515ab",
+      "card": "specs/tasks/T0-CARD-TERMINAL-GOAL.md"
+    },
+    {
+      "id": "T0-CARD-TERMINAL-GOAL.g-20261109102435-0217aa.F4",
+      "kind": "bug",
+      "candidate": "87ac4ae0c24a877178cf840ad03a465830c0495a",
+      "base": "338ae27d26b3c5dd270bd71aab860701890515ab",
+      "card": "specs/tasks/T0-CARD-TERMINAL-GOAL.md"
+    },
+    {
+      "id": "T0-CI-RERUN-STRUCTURED.g-20260927181905-433c41.F1",
+      "kind": "bug",
+      "candidate": "2a8b5ffe61412bfe8f2993053107621171ef5cfe",
+      "base": "dbbe27da77b2f41f99112152a562cce51241c677",
+      "card": "specs/tasks/T0-CI-RERUN-STRUCTURED.md"
+    },
+    {
+      "id": "T0-CI-RERUN-STRUCTURED.g-20260927181905-433c41.F2",
+      "kind": "bug",
+      "candidate": "2a8b5ffe61412bfe8f2993053107621171ef5cfe",
+      "base": "dbbe27da77b2f41f99112152a562cce51241c677",
+      "card": "specs/tasks/T0-CI-RERUN-STRUCTURED.md"
+    },
+    {
+      "id": "T0-CI-RERUN-STRUCTURED.g-20260927181905-433c41.F3",
+      "kind": "bug",
+      "candidate": "2a8b5ffe61412bfe8f2993053107621171ef5cfe",
+      "base": "dbbe27da77b2f41f99112152a562cce51241c677",
+      "card": "specs/tasks/T0-CI-RERUN-STRUCTURED.md"
+    },
+    {
+      "id": "T0-CLI-CWD-FILE-ARGS.g-20261111062828-cb47de.F7",
+      "kind": "bug",
+      "candidate": "0d400f85959779264335060a0fb612fcd196c750",
+      "base": "64b6a9701615848f2566d5cac814873f22a30035",
+      "card": "specs/tasks/T0-CLI-CWD-FILE-ARGS.md"
+    },
+    {
+      "id": "T0-CLOSE-CLEANUP.g-20261107011826-781c35.F1",
+      "kind": "bug",
+      "candidate": "856363e5566c1e129b185bab619eb4ab7af93119",
+      "base": "92a0501e64d8c00918868fa1df849e468098a5fc",
+      "card": "specs/tasks/T0-CLOSE-CLEANUP.md"
+    },
+    {
+      "id": "T0-CLOSE-CLEANUP.g-20261107011826-781c35.F2",
+      "kind": "bug",
+      "candidate": "856363e5566c1e129b185bab619eb4ab7af93119",
+      "base": "92a0501e64d8c00918868fa1df849e468098a5fc",
+      "card": "specs/tasks/T0-CLOSE-CLEANUP.md"
+    },
+    {
+      "id": "T0-CLOSE-CLEANUP.g-20261107011826-781c35.F4",
+      "kind": "bug",
+      "candidate": "e055244a65727e23da00c944521b3cf27f9a905f",
+      "base": "f1763dc4b57d9a0135c5d51cfba38647204089e8",
+      "card": "specs/tasks/T0-CLOSE-CLEANUP.md"
+    },
+    {
+      "id": "T0-CLOSE-CLEANUP.g-20261107011826-781c35.F7",
+      "kind": "bug",
+      "candidate": "7a79e17cd206ae6d88b347eae18d64d215b1b8da",
+      "base": "5200e140d2822773895a351a2bae78f1a8381152",
+      "card": "specs/tasks/T0-CLOSE-CLEANUP.md"
+    },
+    {
+      "id": "T0-CLOSE-CLEANUP.g-20261107011826-781c35.F8",
+      "kind": "bug",
+      "candidate": "937fa2d85a151dd625e71d64f044e7af824f0268",
+      "base": "87927b9bf81a7586c9cede26afd95e18923e76b5",
+      "card": "specs/tasks/T0-CLOSE-CLEANUP.md"
+    },
+    {
+      "id": "T0-EDGE-SCOPE.g-20261110002415-636259.clean",
+      "kind": "clean",
+      "candidate": "222a8543568c3a9eebe08cbfd9826514094ac629",
+      "base": "19682498f7f8ee9d76307b0d57db71f224a66cce",
+      "card": "specs/tasks/T0-EDGE-SCOPE.md"
+    },
+    {
+      "id": "T0-EVAL-TEST-TEMP.g-20261110042730-ae66fa.clean",
+      "kind": "clean",
+      "candidate": "4bcc183c69ca319f69a988ea98c98cc7e88fee13",
+      "base": "135bd972b58321c256293a13927e22eabf906233",
+      "card": "specs/tasks/T0-EVAL-TEST-TEMP.md"
+    },
+    {
+      "id": "T0-EXEC-TREE-KILL.g-20261023133953-5e60ed.F1",
+      "kind": "bug",
+      "candidate": "bb0513df998c345b8cf784d1a13e9721ae5cc14d",
+      "base": "c9df7736637bdbc56c3c85c041800a3aa8f95742",
+      "card": "specs/tasks/T0-EXEC-TREE-KILL.md"
+    },
+    {
+      "id": "T0-EXEC-TREE-KILL.g-20261023133953-5e60ed.F2",
+      "kind": "bug",
+      "candidate": "bb0513df998c345b8cf784d1a13e9721ae5cc14d",
+      "base": "c9df7736637bdbc56c3c85c041800a3aa8f95742",
+      "card": "specs/tasks/T0-EXEC-TREE-KILL.md"
+    },
+    {
+      "id": "T0-EXEC-TREE-KILL.g-20261023133953-5e60ed.F3",
+      "kind": "bug",
+      "candidate": "6754f647228e8d7c1d63b3fa37f949262ac50c8b",
+      "base": "c9df7736637bdbc56c3c85c041800a3aa8f95742",
+      "card": "specs/tasks/T0-EXEC-TREE-KILL.md"
+    },
+    {
+      "id": "T0-EXIT-ZERO-NOT-MERGED.g-20260927144638-caf391.F2",
+      "kind": "bug",
+      "candidate": "48ddc8331c8ee1a6e83f259fda2f82f483ad0ce9",
+      "base": "9e40449bab15d072aaa73241a60a5c44c29219ee",
+      "card": "specs/tasks/T0-EXIT-ZERO-NOT-MERGED.md"
+    },
+    {
+      "id": "T0-EXIT-ZERO-NOT-MERGED.g-20260927144638-caf391.F5",
+      "kind": "bug",
+      "candidate": "48ddc8331c8ee1a6e83f259fda2f82f483ad0ce9",
+      "base": "9e40449bab15d072aaa73241a60a5c44c29219ee",
+      "card": "specs/tasks/T0-EXIT-ZERO-NOT-MERGED.md"
+    },
+    {
+      "id": "T0-EXIT-ZERO-NOT-MERGED.g-20260927144638-caf391.F6",
+      "kind": "bug",
+      "candidate": "3bbc4308fda70a8dd3f02a28b88370525f976d74",
+      "base": "e8ec9e6c687233182abdbee7ad640c5e82c200ff",
+      "card": "specs/tasks/T0-EXIT-ZERO-NOT-MERGED.md"
+    },
+    {
+      "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F1",
+      "kind": "bug",
+      "candidate": "72aa08e37694924c9ca41beeda37be05d1853ea0",
+      "base": "64a8081b85fdb2b0e2d52d5efe6dbbd654aa2627",
+      "card": "specs/tasks/T0-FM-COMMENT-CUT.md"
+    },
+    {
+      "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F2",
+      "kind": "bug",
+      "candidate": "72aa08e37694924c9ca41beeda37be05d1853ea0",
+      "base": "64a8081b85fdb2b0e2d52d5efe6dbbd654aa2627",
+      "card": "specs/tasks/T0-FM-COMMENT-CUT.md"
+    },
+    {
+      "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F3",
+      "kind": "bug",
+      "candidate": "72aa08e37694924c9ca41beeda37be05d1853ea0",
+      "base": "64a8081b85fdb2b0e2d52d5efe6dbbd654aa2627",
+      "card": "specs/tasks/T0-FM-COMMENT-CUT.md"
+    },
+    {
+      "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F4",
+      "kind": "bug",
+      "candidate": "72aa08e37694924c9ca41beeda37be05d1853ea0",
+      "base": "64a8081b85fdb2b0e2d52d5efe6dbbd654aa2627",
+      "card": "specs/tasks/T0-FM-COMMENT-CUT.md"
+    },
+    {
+      "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F7",
+      "kind": "bug",
+      "candidate": "ed90921846e3a6b13058cc1386064dda96b79d81",
+      "base": "f38c8ff01306a9eb0ee966c7eefb1c6362bc49fb",
+      "card": "specs/tasks/T0-FM-COMMENT-CUT.md"
+    },
+    {
+      "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F8",
+      "kind": "bug",
+      "candidate": "ed90921846e3a6b13058cc1386064dda96b79d81",
+      "base": "f38c8ff01306a9eb0ee966c7eefb1c6362bc49fb",
+      "card": "specs/tasks/T0-FM-COMMENT-CUT.md"
+    },
+    {
+      "id": "T0-GOAL-CARD-COUNT.g-20260926103738-6d05ad.F1",
+      "kind": "bug",
+      "candidate": "1b06edbf7efcbb6c6690549ed65cfb4b5b7bd408",
+      "base": "b08d0737a33286c054f9e8bc2d714e77b8d7877c",
+      "card": "specs/tasks/T0-GOAL-CARD-COUNT.md"
+    },
+    {
+      "id": "T0-HOOK-CLASSIFIER-3.g-20260927185019-1b4266.clean",
+      "kind": "clean",
+      "candidate": "f9f0d0349077b20644aba3ef459a6eba38f4616f",
+      "base": "0f9c553781196895a86c3de13fa0f1df111f0adb",
+      "card": "specs/tasks/T0-HOOK-CLASSIFIER-3.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED-2.g-20260927143009-4be68e.F3",
+      "kind": "bug",
+      "candidate": "f45e1faef644eda4e33bb7ae88bf57f0c9fd5eab",
+      "base": "60742302024288989a0749ddc621f54dbb3a2325",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED-2.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED-2.g-20260927143009-4be68e.F4",
+      "kind": "bug",
+      "candidate": "f45e1faef644eda4e33bb7ae88bf57f0c9fd5eab",
+      "base": "60742302024288989a0749ddc621f54dbb3a2325",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED-2.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED-2.g-20260927143009-4be68e.F5",
+      "kind": "bug",
+      "candidate": "f45e1faef644eda4e33bb7ae88bf57f0c9fd5eab",
+      "base": "60742302024288989a0749ddc621f54dbb3a2325",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED-2.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED-2.g-20260927143009-4be68e.F6",
+      "kind": "bug",
+      "candidate": "f45e1faef644eda4e33bb7ae88bf57f0c9fd5eab",
+      "base": "60742302024288989a0749ddc621f54dbb3a2325",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED-2.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED-2.g-20260927143009-4be68e.F9",
+      "kind": "bug",
+      "candidate": "6dc214810d1d5f573f7226bd41dc2e4d6789fb66",
+      "base": "9e40449bab15d072aaa73241a60a5c44c29219ee",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED-2.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F1",
+      "kind": "bug",
+      "candidate": "39312c40dfeff084340d828d9b992f7efcab52c7",
+      "base": "4bf8767456674a92349041ab66cad0a0d25b1c73",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F10",
+      "kind": "bug",
+      "candidate": "ab549ffe20304e2465eb4974eaf24bb870a3dc72",
+      "base": "4bf8767456674a92349041ab66cad0a0d25b1c73",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F11",
+      "kind": "bug",
+      "candidate": "ab549ffe20304e2465eb4974eaf24bb870a3dc72",
+      "base": "4bf8767456674a92349041ab66cad0a0d25b1c73",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F2",
+      "kind": "bug",
+      "candidate": "39312c40dfeff084340d828d9b992f7efcab52c7",
+      "base": "4bf8767456674a92349041ab66cad0a0d25b1c73",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F3",
+      "kind": "bug",
+      "candidate": "39312c40dfeff084340d828d9b992f7efcab52c7",
+      "base": "4bf8767456674a92349041ab66cad0a0d25b1c73",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F4",
+      "kind": "bug",
+      "candidate": "39312c40dfeff084340d828d9b992f7efcab52c7",
+      "base": "4bf8767456674a92349041ab66cad0a0d25b1c73",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F5",
+      "kind": "bug",
+      "candidate": "39312c40dfeff084340d828d9b992f7efcab52c7",
+      "base": "4bf8767456674a92349041ab66cad0a0d25b1c73",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F6",
+      "kind": "bug",
+      "candidate": "ab549ffe20304e2465eb4974eaf24bb870a3dc72",
+      "base": "4bf8767456674a92349041ab66cad0a0d25b1c73",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED.md"
+    },
+    {
+      "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F7",
+      "kind": "bug",
+      "candidate": "ab549ffe20304e2465eb4974eaf24bb870a3dc72",
+      "base": "4bf8767456674a92349041ab66cad0a0d25b1c73",
+      "card": "specs/tasks/T0-HOOK-CONFIG-CLOSED.md"
+    },
+    {
+      "id": "T0-INTAKE-TARGET-2.g-20261107061914-d4ca11.clean",
+      "kind": "clean",
+      "candidate": "72db08978dbfcab46bed0585faaca98514f5a006",
+      "base": "72b4a06b5680c03ac8115ae369dbc43c585d4b97",
+      "card": "specs/tasks/T0-INTAKE-TARGET-2.md"
+    },
+    {
+      "id": "T0-LESSONS-TEST-RUN-ENV.g-20261107073339-f8808f.clean",
+      "kind": "clean",
+      "candidate": "23b857afc70ee768a3adaffd6c3ae599c63d4030",
+      "base": "1c8f6ea28b706f397ba47ef616ca9440050d5b16",
+      "card": "specs/tasks/T0-LESSONS-TEST-RUN-ENV.md"
+    },
+    {
+      "id": "T0-MANIFEST-LOCK.g-20261111055540-7e0044.clean",
+      "kind": "clean",
+      "candidate": "ce42c27dc87842364feb359aab2da650d29296d6",
+      "base": "4a339defa462fbb718912c8ec78e9cd549725040",
+      "card": "specs/tasks/T0-MANIFEST-LOCK.md"
+    },
+    {
+      "id": "T0-MERGED-VIEW-CHECK.g-20261107014429-8ad0cf.clean",
+      "kind": "clean",
+      "candidate": "00114f6515606452ee635371aaa832cb1371c590",
+      "base": "5200e140d2822773895a351a2bae78f1a8381152",
+      "card": "specs/tasks/T0-MERGED-VIEW-CHECK.md"
+    },
+    {
+      "id": "T0-OPS-INTENT-KIND.g-20261107012016-84da8b.clean",
+      "kind": "clean",
+      "candidate": "1f7f5115ca4e3662abb924874f0de4986f22b1f5",
+      "base": "1514ef5a6ca1abba5b15d05ee43f242be6720962",
+      "card": "specs/tasks/T0-OPS-INTENT-KIND.md"
+    },
+    {
+      "id": "T0-PREPARE-WORKTREE.g-20261110040130-9f38f7.F1",
+      "kind": "bug",
+      "candidate": "123855d6da041675e3c1e4697a0e8f05c542bec0",
+      "base": "38e97ec7fbcffe25ac8ad436f4533248a0d6c2b2",
+      "card": "specs/tasks/T0-PREPARE-WORKTREE.md"
+    },
+    {
+      "id": "T0-PREPARE-WORKTREE.g-20261110040130-9f38f7.F2",
+      "kind": "bug",
+      "candidate": "2f50b2204e73d3b991ba1d155a602c4a35f45020",
+      "base": "38e97ec7fbcffe25ac8ad436f4533248a0d6c2b2",
+      "card": "specs/tasks/T0-PREPARE-WORKTREE.md"
+    },
+    {
+      "id": "T0-PROBE-STOP-TEXT.g-20260927123329-a7efc6.F1",
+      "kind": "bug",
+      "candidate": "3be191b7c9e654b2ab46103ff24f473d89d8b80d",
+      "base": "f765efcaf9858c6c1fa1df82f2b4b9865b2a7aee",
+      "card": "specs/tasks/T0-PROBE-STOP-TEXT.md"
+    },
+    {
+      "id": "T0-PROD-GATE-GENERATION.g-20261111204133-83a5b6.clean",
+      "kind": "clean",
+      "candidate": "6261d5c07f33e0ae5531e02f5f3501e7b69aa914",
+      "base": "6b89407f4ad16f381542561db2410d11d860c18a",
+      "card": "specs/tasks/T0-PROD-GATE-GENERATION.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK-2.g-20260926232206-9774a5.F1",
+      "kind": "bug",
+      "candidate": "a58592346272f43a88f69870ff92b486f2320775",
+      "base": "108c27ffb605e453b923069fb5a6c4a9e14949a5",
+      "card": "specs/tasks/T0-R2-FALLBACK-2.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F1",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F10",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F11",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F15",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F16",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F17",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F18",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F19",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F20",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F21",
+      "kind": "bug",
+      "candidate": "3782064cfcb0309a2367cdbf25da28f13b7c404a",
+      "base": "fd4b7cc7c7e8ad46598bd539a3ff46c311892519",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F3",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F4",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F5",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F6",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F8",
+      "kind": "bug",
+      "candidate": "337fd798dc47e69183678a7cbee1d65d95cc2d7c",
+      "base": "c8596bd428adc1bf7ca0fd24fe7c4a09d6759534",
+      "card": "specs/tasks/T0-R2-FALLBACK.md"
+    },
+    {
+      "id": "T0-R2-OFF.g-20261106222641-3df166.clean",
+      "kind": "clean",
+      "candidate": "82bb1f7c538a45b53e4d8e2bd9866cb96748eb6c",
+      "base": "885b82eca29795d957e77199751fe2123181a5f5",
+      "card": "specs/tasks/T0-R2-OFF.md"
+    },
+    {
+      "id": "T0-REVIEW-ADMIT-FOREIGN.g-20261023175939-6222d2.F2",
+      "kind": "bug",
+      "candidate": "3f037cc11f8fa726f89e399769923937121553ba",
+      "base": "e8cd3c2e381539d75e0da948871a83ec0d16c7d2",
+      "card": "specs/tasks/T0-REVIEW-ADMIT-FOREIGN.md"
+    },
+    {
+      "id": "T0-REVIEW-RELEASE.g-20261104222914-91327d.F4",
+      "kind": "bug",
+      "candidate": "07a4d6d33e8b6cccc003259269af44ee524450ce",
+      "base": "100bda8e1019b06250c2f0106fadebb8cc7da003",
+      "card": "specs/tasks/T0-REVIEW-RELEASE.md"
+    },
+    {
+      "id": "T0-REVIEW-RESOLVE-LOST.g-20261113013208-36be58.F1",
+      "kind": "bug",
+      "candidate": "de9a26fc0b34c8e019576d4756e5ae34a4b3100d",
+      "base": "3548e757c5ee20168bd0d2ac57b61646c2293db4",
+      "card": "specs/tasks/T0-REVIEW-RESOLVE-LOST.md"
+    },
+    {
+      "id": "T0-REVIEW-RESOLVE-LOST.g-20261113013208-36be58.F4",
+      "kind": "bug",
+      "candidate": "ea42cf3b06988faac5cb06091d6ebff52c0b1c2a",
+      "base": "d0f17adf6c79413cd6bd8b6be31386bf37620e6d",
+      "card": "specs/tasks/T0-REVIEW-RESOLVE-LOST.md"
+    },
+    {
+      "id": "T0-SHIP-FAILURE-UNSETTLED.g-20260926091323-f7022a.F1",
+      "kind": "bug",
+      "candidate": "7e1262976b15719a03dc97a87084b23785f9c77e",
+      "base": "7872cb896111f707567404daae5d37286a00ddf8",
+      "card": "specs/tasks/T0-SHIP-FAILURE-UNSETTLED.md"
+    },
+    {
+      "id": "T0-SHIP-FAILURE-UNSETTLED.g-20260926091323-f7022a.F2",
+      "kind": "bug",
+      "candidate": "7e1262976b15719a03dc97a87084b23785f9c77e",
+      "base": "7872cb896111f707567404daae5d37286a00ddf8",
+      "card": "specs/tasks/T0-SHIP-FAILURE-UNSETTLED.md"
+    },
+    {
+      "id": "T0-SHIP-THROW-SLOT.g-20261104204311-d59d18.F10",
+      "kind": "bug",
+      "candidate": "95edb2741ad82fcf77f23d081101c64043a79f8c",
+      "base": "51f540c42bb2ca99a08b5300e2bd986040f58ea7",
+      "card": "specs/tasks/T0-SHIP-THROW-SLOT.md"
+    },
+    {
+      "id": "T0-SHIP-THROW-SLOT.g-20261104204311-d59d18.F13",
+      "kind": "bug",
+      "candidate": "a59721ef9d21d433b07a802df2ddb256352edaf2",
+      "base": "a3bd26ce0861aceae5e75bc62c2eb917db31c993",
+      "card": "specs/tasks/T0-SHIP-THROW-SLOT.md"
+    },
+    {
+      "id": "T0-SHIP-THROW-SLOT.g-20261104204311-d59d18.F4",
+      "kind": "bug",
+      "candidate": "95edb2741ad82fcf77f23d081101c64043a79f8c",
+      "base": "51f540c42bb2ca99a08b5300e2bd986040f58ea7",
+      "card": "specs/tasks/T0-SHIP-THROW-SLOT.md"
+    },
+    {
+      "id": "T0-SHIP-THROW-SLOT.g-20261104204311-d59d18.F8",
+      "kind": "bug",
+      "candidate": "95edb2741ad82fcf77f23d081101c64043a79f8c",
+      "base": "51f540c42bb2ca99a08b5300e2bd986040f58ea7",
+      "card": "specs/tasks/T0-SHIP-THROW-SLOT.md"
+    },
+    {
+      "id": "T0-STAGING-LEASE-RELEASE.g-20261111073728-3443ce.F2",
+      "kind": "bug",
+      "candidate": "c2108334dbe9225f2dfa119824e34bb4a32e2477",
+      "base": "167d6cb56e6c36ee525d8f9ce5f6dbd9945809fb",
+      "card": "specs/tasks/T0-STAGING-LEASE-RELEASE.md"
+    },
+    {
+      "id": "T0-STAGING-LEASE-RELEASE.g-20261111073728-3443ce.F3",
+      "kind": "bug",
+      "candidate": "c2108334dbe9225f2dfa119824e34bb4a32e2477",
+      "base": "167d6cb56e6c36ee525d8f9ce5f6dbd9945809fb",
+      "card": "specs/tasks/T0-STAGING-LEASE-RELEASE.md"
+    },
+    {
+      "id": "T0-STAGING-LEASE-RELEASE.g-20261111073728-3443ce.F4",
+      "kind": "bug",
+      "candidate": "c2108334dbe9225f2dfa119824e34bb4a32e2477",
+      "base": "167d6cb56e6c36ee525d8f9ce5f6dbd9945809fb",
+      "card": "specs/tasks/T0-STAGING-LEASE-RELEASE.md"
+    },
+    {
+      "id": "T0-STAGING-LEASE-RELEASE.g-20261111073728-3443ce.F5",
+      "kind": "bug",
+      "candidate": "c2108334dbe9225f2dfa119824e34bb4a32e2477",
+      "base": "167d6cb56e6c36ee525d8f9ce5f6dbd9945809fb",
+      "card": "specs/tasks/T0-STAGING-LEASE-RELEASE.md"
+    },
+    {
+      "id": "T0-TEST-TEMP-SWEEP.g-20261112034634-24880e.F1",
+      "kind": "bug",
+      "candidate": "f3463b496446dcab4c67cfabab2c4942cad58155",
+      "base": "99fbde2d3b283f7ba3c6047e6cd027fed9d25876",
+      "card": "specs/tasks/T0-TEST-TEMP-SWEEP.md"
+    },
+    {
+      "id": "T0-TEST-TEMP-SWEEP.g-20261112034634-24880e.F2",
+      "kind": "bug",
+      "candidate": "f3463b496446dcab4c67cfabab2c4942cad58155",
+      "base": "99fbde2d3b283f7ba3c6047e6cd027fed9d25876",
+      "card": "specs/tasks/T0-TEST-TEMP-SWEEP.md"
+    },
+    {
+      "id": "T0-TEST-TEMP-SWEEP.g-20261112034634-24880e.F4",
+      "kind": "bug",
+      "candidate": "f3463b496446dcab4c67cfabab2c4942cad58155",
+      "base": "99fbde2d3b283f7ba3c6047e6cd027fed9d25876",
+      "card": "specs/tasks/T0-TEST-TEMP-SWEEP.md"
+    },
+    {
+      "id": "T1-AUDIT-FACTS.g-20260927085317-93da2d.F3",
+      "kind": "bug",
+      "candidate": "cd7285123b66d60041d8b81cbbe52dd08df381ca",
+      "base": "f7cfc52331e35645d00d6fd766f2a159dae515ec",
+      "card": "specs/tasks/T1-AUDIT-FACTS.md"
+    },
+    {
+      "id": "T1-AUDIT-FACTS.g-20260927085317-93da2d.F5",
+      "kind": "bug",
+      "candidate": "cd7285123b66d60041d8b81cbbe52dd08df381ca",
+      "base": "f7cfc52331e35645d00d6fd766f2a159dae515ec",
+      "card": "specs/tasks/T1-AUDIT-FACTS.md"
+    },
+    {
+      "id": "T1-BOARD-WATCH-2.g-20261109210509-be7b14.F1",
+      "kind": "bug",
+      "candidate": "4293611967b63e062208098644985cfbbc4963b0",
+      "base": "0d82396b98db2799d182cbc1f41b192254ebfe79",
+      "card": "specs/tasks/T1-BOARD-WATCH-2.md"
+    },
+    {
+      "id": "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F10",
+      "kind": "bug",
+      "candidate": "25e3559518a5658be10faa288e661524d967bb29",
+      "base": "e7e5b48a0c9b12443bdfa6a458565b2c901c47c7",
+      "card": "specs/tasks/T1-BOUND-TELEMETRY-5.md"
+    },
+    {
+      "id": "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F3",
+      "kind": "bug",
+      "candidate": "25e3559518a5658be10faa288e661524d967bb29",
+      "base": "e7e5b48a0c9b12443bdfa6a458565b2c901c47c7",
+      "card": "specs/tasks/T1-BOUND-TELEMETRY-5.md"
+    },
+    {
+      "id": "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F4",
+      "kind": "bug",
+      "candidate": "25e3559518a5658be10faa288e661524d967bb29",
+      "base": "e7e5b48a0c9b12443bdfa6a458565b2c901c47c7",
+      "card": "specs/tasks/T1-BOUND-TELEMETRY-5.md"
+    },
+    {
+      "id": "T1-EFF-AGENTS-DOD.g-20261019092137-6fcee2.clean",
+      "kind": "clean",
+      "candidate": "bc2852bd8279e5025136ae9930e73aa65e2496d2",
+      "base": "af109ebb331cb102b62e26dd1ba4985e552700c0",
+      "card": "specs/tasks/T1-EFF-AGENTS-DOD.md"
+    },
+    {
+      "id": "T1-EFF-R3-PROGRESS-2.g-20261019092137-6fcee2.F1",
+      "kind": "bug",
+      "candidate": "1658d08b07d7055a417821c610f41b091e03e1f5",
+      "base": "afaa7dab00c9b064f5b01c375a808a8e34935953",
+      "card": "specs/tasks/T1-EFF-R3-PROGRESS-2.md"
+    },
+    {
+      "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F1",
+      "kind": "bug",
+      "candidate": "7c585f6eec280f76c7544d6c5bec5345b11212f7",
+      "base": "ba808af269c87b5be06149fb68b94d4d7cebb728",
+      "card": "specs/tasks/T1-EFF-R3-PROGRESS.md"
+    },
+    {
+      "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F10",
+      "kind": "bug",
+      "candidate": "787d272327a93ba2c2a6cf40916a19f3bd060c76",
+      "base": "55599cd2076788c69b20ea65d9d7f6eacf18a6a0",
+      "card": "specs/tasks/T1-EFF-R3-PROGRESS.md"
+    },
+    {
+      "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F11",
+      "kind": "bug",
+      "candidate": "787d272327a93ba2c2a6cf40916a19f3bd060c76",
+      "base": "55599cd2076788c69b20ea65d9d7f6eacf18a6a0",
+      "card": "specs/tasks/T1-EFF-R3-PROGRESS.md"
+    },
+    {
+      "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F3",
+      "kind": "bug",
+      "candidate": "7c585f6eec280f76c7544d6c5bec5345b11212f7",
+      "base": "ba808af269c87b5be06149fb68b94d4d7cebb728",
+      "card": "specs/tasks/T1-EFF-R3-PROGRESS.md"
+    },
+    {
+      "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F4",
+      "kind": "bug",
+      "candidate": "7c585f6eec280f76c7544d6c5bec5345b11212f7",
+      "base": "ba808af269c87b5be06149fb68b94d4d7cebb728",
+      "card": "specs/tasks/T1-EFF-R3-PROGRESS.md"
+    },
+    {
+      "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F5",
+      "kind": "bug",
+      "candidate": "7c585f6eec280f76c7544d6c5bec5345b11212f7",
+      "base": "ba808af269c87b5be06149fb68b94d4d7cebb728",
+      "card": "specs/tasks/T1-EFF-R3-PROGRESS.md"
+    },
+    {
+      "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F6",
+      "kind": "bug",
+      "candidate": "7c585f6eec280f76c7544d6c5bec5345b11212f7",
+      "base": "ba808af269c87b5be06149fb68b94d4d7cebb728",
+      "card": "specs/tasks/T1-EFF-R3-PROGRESS.md"
+    },
+    {
+      "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F8",
+      "kind": "bug",
+      "candidate": "7c585f6eec280f76c7544d6c5bec5345b11212f7",
+      "base": "ba808af269c87b5be06149fb68b94d4d7cebb728",
+      "card": "specs/tasks/T1-EFF-R3-PROGRESS.md"
+    },
+    {
+      "id": "T1-FINDING-REPRO.g-20261107095106-c08940.F1",
+      "kind": "bug",
+      "candidate": "52832a5c331d89a786f75e0f05ea996987847014",
+      "base": "5396626f046ea77cbbd40824d677383b79df261f",
+      "card": "specs/tasks/T1-FINDING-REPRO.md"
+    },
+    {
+      "id": "T1-LESSON-MATCH.g-20261107065129-555fc3.F1",
+      "kind": "bug",
+      "candidate": "424bad753c701148747c54fd3fb8f5d1d8a9361b",
+      "base": "499adac01f25f4beff41da59dfd488333743dce8",
+      "card": "specs/tasks/T1-LESSON-MATCH.md"
+    },
+    {
+      "id": "T1-LESSON-MATCH.g-20261107065129-555fc3.F2",
+      "kind": "bug",
+      "candidate": "424bad753c701148747c54fd3fb8f5d1d8a9361b",
+      "base": "499adac01f25f4beff41da59dfd488333743dce8",
+      "card": "specs/tasks/T1-LESSON-MATCH.md"
+    },
+    {
+      "id": "T1-OPUS55-PROMPTS.g-20260923224425-e5e886.F2",
+      "kind": "bug",
+      "candidate": "6ecccdfb2fb2d78e8639d20b47d4040bb5531b7f",
+      "base": "76f5f560a7aa58e4587123ac3324bf02a007482c",
+      "card": "specs/tasks/T1-OPUS55-PROMPTS.md"
+    },
+    {
+      "id": "T1-OPUS55-PROMPTS.g-20260923224425-e5e886.F3",
+      "kind": "bug",
+      "candidate": "6ecccdfb2fb2d78e8639d20b47d4040bb5531b7f",
+      "base": "76f5f560a7aa58e4587123ac3324bf02a007482c",
+      "card": "specs/tasks/T1-OPUS55-PROMPTS.md"
+    },
+    {
+      "id": "T1-OUTCOME-FIRST-DECISION.g-20261113215928-e57db5.F1",
+      "kind": "bug",
+      "candidate": "d9bef605d7021158d1ee5f410530f5d00659109c",
+      "base": "5b9fa3fc4f851a8034bedca814e08b05c98030dc",
+      "card": "specs/tasks/T1-OUTCOME-FIRST-DECISION.md"
+    },
+    {
+      "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F12",
+      "kind": "bug",
+      "candidate": "42b211cc57ef504a948cd6e020228d69d46cd984",
+      "base": "f96855926254f0b5a7eb5c5cafd2a4e631a3dda3",
+      "card": "specs/tasks/T1-OUTCOME-GITHUB.md"
+    },
+    {
+      "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F2",
+      "kind": "bug",
+      "candidate": "ef3081ae8576a8e4ca52111344bbb64d0adf675c",
+      "base": "82cf80699c8240a153839ceb79d84d8e74780b94",
+      "card": "specs/tasks/T1-OUTCOME-GITHUB.md"
+    },
+    {
+      "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F3",
+      "kind": "bug",
+      "candidate": "ef3081ae8576a8e4ca52111344bbb64d0adf675c",
+      "base": "82cf80699c8240a153839ceb79d84d8e74780b94",
+      "card": "specs/tasks/T1-OUTCOME-GITHUB.md"
+    },
+    {
+      "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F7",
+      "kind": "bug",
+      "candidate": "ef3081ae8576a8e4ca52111344bbb64d0adf675c",
+      "base": "82cf80699c8240a153839ceb79d84d8e74780b94",
+      "card": "specs/tasks/T1-OUTCOME-GITHUB.md"
+    },
+    {
+      "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F9",
+      "kind": "bug",
+      "candidate": "c2f635d6683f518128c3d35ec7907fd139a2f499",
+      "base": "4bfa0e44fa20fb02c9c4b90665840479b38e1b21",
+      "card": "specs/tasks/T1-OUTCOME-GITHUB.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F1",
+      "kind": "bug",
+      "candidate": "d1a2fa7882892bd543f48a6a07a2b623599abba6",
+      "base": "5f24887b680f30250efc8311c7b311a67107302f",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F10",
+      "kind": "bug",
+      "candidate": "d1a2fa7882892bd543f48a6a07a2b623599abba6",
+      "base": "5f24887b680f30250efc8311c7b311a67107302f",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F11",
+      "kind": "bug",
+      "candidate": "d1a2fa7882892bd543f48a6a07a2b623599abba6",
+      "base": "5f24887b680f30250efc8311c7b311a67107302f",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F16",
+      "kind": "bug",
+      "candidate": "cc7bbea1f0c7811844d40813948ce07e31a10f68",
+      "base": "878a6e669b51caa54850840df84b829841c336e6",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F18",
+      "kind": "bug",
+      "candidate": "f03dda67d6ac0b88b83cc2b5fa8ad93cebf08ffe",
+      "base": "221ca9932d5d4e7ee0dcab30111c4a722016671c",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F2",
+      "kind": "bug",
+      "candidate": "d1a2fa7882892bd543f48a6a07a2b623599abba6",
+      "base": "5f24887b680f30250efc8311c7b311a67107302f",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F3",
+      "kind": "bug",
+      "candidate": "d1a2fa7882892bd543f48a6a07a2b623599abba6",
+      "base": "5f24887b680f30250efc8311c7b311a67107302f",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F4",
+      "kind": "bug",
+      "candidate": "d1a2fa7882892bd543f48a6a07a2b623599abba6",
+      "base": "5f24887b680f30250efc8311c7b311a67107302f",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F6",
+      "kind": "bug",
+      "candidate": "d1a2fa7882892bd543f48a6a07a2b623599abba6",
+      "base": "5f24887b680f30250efc8311c7b311a67107302f",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F8",
+      "kind": "bug",
+      "candidate": "d1a2fa7882892bd543f48a6a07a2b623599abba6",
+      "base": "5f24887b680f30250efc8311c7b311a67107302f",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F9",
+      "kind": "bug",
+      "candidate": "d1a2fa7882892bd543f48a6a07a2b623599abba6",
+      "base": "5f24887b680f30250efc8311c7b311a67107302f",
+      "card": "specs/tasks/T1-OUTCOME-USAGE.md"
+    },
+    {
+      "id": "T1-PARSE-GUARD.g-20260926084954-89a33c.F1",
+      "kind": "bug",
+      "candidate": "cd5b12e4659b6e004f344e4ebf64a80f9bbd3ea3",
+      "base": "f5e5ab31b0331cbf5256bafd1174b8837b5e18f1",
+      "card": "specs/tasks/T1-PARSE-GUARD.md"
+    },
+    {
+      "id": "T1-R3-SECOND-PASS.g-20261107065129-555fc3.F1",
+      "kind": "bug",
+      "candidate": "af18c793e9a4d8be10a9ac52d946fbd715d8cb3f",
+      "base": "72b4a06b5680c03ac8115ae369dbc43c585d4b97",
+      "card": "specs/tasks/T1-R3-SECOND-PASS.md"
+    },
+    {
+      "id": "T1-REVIEW-BENCH-EXPORT-2.g-20261106045034-cc1c92.F1",
+      "kind": "bug",
+      "candidate": "950e5c3bb5b06fc257b11e582a4ebff1dd2c180c",
+      "base": "4a2514ee0801e158dfabfad1d88e3fd0096aa9e9",
+      "card": "specs/tasks/T1-REVIEW-BENCH-EXPORT-2.md"
+    },
+    {
+      "id": "T1-REVIEW-BENCH-EXPORT-2.g-20261106045034-cc1c92.F3",
+      "kind": "bug",
+      "candidate": "950e5c3bb5b06fc257b11e582a4ebff1dd2c180c",
+      "base": "4a2514ee0801e158dfabfad1d88e3fd0096aa9e9",
+      "card": "specs/tasks/T1-REVIEW-BENCH-EXPORT-2.md"
+    },
+    {
+      "id": "T1-REVIEW-PRE-EXISTING.g-20261023072913-94f64f.F3",
+      "kind": "bug",
+      "candidate": "52ff0671414dce06b7837da0f529459ae7534924",
+      "base": "0c76e5611a9a185a37586218fadeed3b0237d83b",
+      "card": "specs/tasks/T1-REVIEW-PRE-EXISTING.md"
+    },
+    {
+      "id": "T1-SWEEP2-EXTEND-REASON.g-20261014085120-fa9517.clean",
+      "kind": "clean",
+      "candidate": "ee6c5d576739471cf68cc85f2d6d8e7dc61f19b3",
+      "base": "cb4b5962de7739d9c5b7c79d6800e0f9de08440c",
+      "card": "specs/tasks/T1-SWEEP2-EXTEND-REASON.md"
+    },
+    {
+      "id": "T1-VERIFY-MUTANTS.g-20261106075741-8e7334.F3",
+      "kind": "bug",
+      "candidate": "056e609d09320e002b6a3c477fe8eaf58f2d6911",
+      "base": "01d915070bf9c12b5a42d9cc2866a57a1d058547",
+      "card": "specs/tasks/T1-VERIFY-MUTANTS.md"
+    },
+    {
+      "id": "T1-VERIFY-SKILL.g-20261023072913-94f64f.clean",
+      "kind": "clean",
+      "candidate": "4ddc792d216863ffdadf29854bf326f3444a6cf4",
+      "base": "794624a0d26cbb5ee8eec2a363b7a578590abef9",
+      "card": "specs/tasks/T1-VERIFY-SKILL.md"
+    }
+  ],
+  "reports": {
+    "rounds-miss.json": {
+      "stage": "formal",
+      "reviewer": "codex",
+      "rules": "newest",
+      "options": {
+        "rounds": 3
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-BASE-SYNC-REVIEW.g-20260925230004-dc3659.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 250977,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 110588,
+              "cited": 2
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 87413,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 52976,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-BASE-SYNC-REVIEW.g-20260925230004-dc3659.F5",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 250977,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 110588,
+              "cited": 2
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 87413,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 52976,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-CI-RERUN-STRUCTURED.g-20260927181905-433c41.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 191864,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 132072,
+              "cited": 6
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 59792,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T0-CI-RERUN-STRUCTURED.g-20260927181905-433c41.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 191864,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 132072,
+              "cited": 6
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 59792,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T0-CI-RERUN-STRUCTURED.g-20260927181905-433c41.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 191864,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 132072,
+              "cited": 6
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 59792,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-CLI-CWD-FILE-ARGS.g-20261111062828-cb47de.F7",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 94245,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 94245,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-CLOSE-CLEANUP.g-20261107011826-781c35.F8",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 344660,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 156719,
+              "cited": 8
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 103721,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 84220,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-EXEC-TREE-KILL.g-20261023133953-5e60ed.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 159710,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 112261,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 47449,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-EXEC-TREE-KILL.g-20261023133953-5e60ed.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 159710,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 112261,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 47449,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 250662,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 161909,
+              "cited": 4
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 88753,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 250662,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 161909,
+              "cited": 4
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 88753,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 250662,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 161909,
+              "cited": 4
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 88753,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 250662,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 161909,
+              "cited": 4
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 88753,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F10",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 490829,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 220711,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 154642,
+              "cited": 2
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 115476,
+              "cited": 2
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F11",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 490829,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 220711,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 154642,
+              "cited": 2
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 115476,
+              "cited": 2
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F6",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 490829,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 220711,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 154642,
+              "cited": 2
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 115476,
+              "cited": 2
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F7",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 490829,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 220711,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 154642,
+              "cited": 2
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 115476,
+              "cited": 2
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-PREPARE-WORKTREE.g-20261110040130-9f38f7.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 108558,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 75801,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 32757,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F10",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F11",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F15",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F16",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F17",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F18",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F19",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F20",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F5",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F6",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F8",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 248979,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 126671,
+              "cited": 5
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 67779,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 54529,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-REVIEW-ADMIT-FOREIGN.g-20261023175939-6222d2.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 38720,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 38720,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-REVIEW-RELEASE.g-20261104222914-91327d.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 335886,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 104833,
+              "cited": 2
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 187377,
+              "cited": 1
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 43676,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-REVIEW-RESOLVE-LOST.g-20261113013208-36be58.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 44548,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 44548,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-SHIP-FAILURE-UNSETTLED.g-20260926091323-f7022a.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 159983,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 124167,
+              "cited": 3
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 35816,
+              "cited": 1
+            }
+          ]
+        },
+        {
+          "id": "T0-SHIP-FAILURE-UNSETTLED.g-20260926091323-f7022a.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 159983,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 124167,
+              "cited": 3
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 35816,
+              "cited": 1
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-TEST-TEMP-SWEEP.g-20261112034634-24880e.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 388916,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 165872,
+              "cited": 4
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 95221,
+              "cited": 3
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 127823,
+              "cited": 1
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-TEST-TEMP-SWEEP.g-20261112034634-24880e.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 388916,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 165872,
+              "cited": 4
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 95221,
+              "cited": 3
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 127823,
+              "cited": 1
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-TEST-TEMP-SWEEP.g-20261112034634-24880e.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 388916,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 165872,
+              "cited": 4
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 95221,
+              "cited": 3
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 127823,
+              "cited": 1
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T1-AUDIT-FACTS.g-20260927085317-93da2d.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 332999,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 137716,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 118412,
+              "cited": 2
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 76871,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T1-AUDIT-FACTS.g-20260927085317-93da2d.F5",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 332999,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 137716,
+              "cited": 5
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 118412,
+              "cited": 2
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 76871,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T1-BOARD-WATCH-2.g-20261109210509-be7b14.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 106952,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 106952,
+              "cited": 1
+            }
+          ]
+        },
+        {
+          "id": "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F10",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 896404,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 451832,
+              "cited": 5
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 217120,
+              "cited": 2
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 227452,
+              "cited": 1
+            }
+          ]
+        },
+        {
+          "id": "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 896404,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 451832,
+              "cited": 5
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 217120,
+              "cited": 2
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 227452,
+              "cited": 1
+            }
+          ]
+        },
+        {
+          "id": "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 896404,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 451832,
+              "cited": 5
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 217120,
+              "cited": 2
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 227452,
+              "cited": 1
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS-2.g-20261019092137-6fcee2.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 258447,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 162838,
+              "cited": 4
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 95609,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 192977,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 192977,
+              "cited": 7
+            }
+          ]
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F10",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 396000,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 193113,
+              "cited": 6
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 125485,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 77402,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F11",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 396000,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 193113,
+              "cited": 6
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 125485,
+              "cited": 1
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 77402,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 192977,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 192977,
+              "cited": 7
+            }
+          ],
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 192977,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 192977,
+              "cited": 7
+            }
+          ],
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F5",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 192977,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 192977,
+              "cited": 7
+            }
+          ],
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F6",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 192977,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 192977,
+              "cited": 7
+            }
+          ],
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F8",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 192977,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 192977,
+              "cited": 7
+            }
+          ]
+        },
+        {
+          "id": "T1-OPUS55-PROMPTS.g-20260923224425-e5e886.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 131956,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 131956,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T1-OPUS55-PROMPTS.g-20260923224425-e5e886.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 131956,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 131956,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F12",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 346865,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 234069,
+              "cited": 4
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 112796,
+              "cited": 0
+            }
+          ],
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 407770,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 258254,
+              "cited": 6
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 149516,
+              "cited": 4
+            }
+          ]
+        },
+        {
+          "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 407770,
+          "rounds": [
+            {
+              "outcome": "hit",
+              "durationMs": 258254,
+              "cited": 6
+            },
+            {
+              "outcome": "hit",
+              "durationMs": 149516,
+              "cited": 4
+            }
+          ],
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F7",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 407770,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 258254,
+              "cited": 6
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 149516,
+              "cited": 4
+            }
+          ]
+        },
+        {
+          "id": "T1-PARSE-GUARD.g-20260926084954-89a33c.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 103924,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 103924,
+              "cited": 1
+            }
+          ]
+        },
+        {
+          "id": "T1-REVIEW-BENCH-EXPORT-2.g-20261106045034-cc1c92.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 340322,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 154478,
+              "cited": 8
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 78370,
+              "cited": 2
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 107474,
+              "cited": 1
+            }
+          ]
+        },
+        {
+          "id": "T1-REVIEW-BENCH-EXPORT-2.g-20261106045034-cc1c92.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 340322,
+          "rounds": [
+            {
+              "outcome": "miss",
+              "durationMs": 154478,
+              "cited": 8
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 78370,
+              "cited": 2
+            },
+            {
+              "outcome": "miss",
+              "durationMs": 107474,
+              "cited": 1
+            }
+          ]
+        }
+      ]
+    },
+    "rounds-clean.json": {
+      "stage": "formal",
+      "reviewer": "codex",
+      "rules": "newest",
+      "options": {
+        "rounds": 3
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-BENCH-DRAFTS-IGNORE-2.g-20261113192241-bc89c5.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 37753,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 37753,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-BOARD-OWNER-WAIT.g-20261110004006-d26e06.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 42700,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 42700,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-EDGE-SCOPE.g-20261110002415-636259.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 33616,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 33616,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-EVAL-TEST-TEMP.g-20261110042730-ae66fa.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 38904,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 38904,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-HOOK-CLASSIFIER-3.g-20260927185019-1b4266.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 72273,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 72273,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-INTAKE-TARGET-2.g-20261107061914-d4ca11.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "false-block",
+          "runStatus": "success",
+          "durationMs": 252077,
+          "rounds": [
+            {
+              "outcome": "false-block",
+              "durationMs": 163177,
+              "cited": 2
+            },
+            {
+              "outcome": "false-block",
+              "durationMs": 88900,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-LESSONS-TEST-RUN-ENV.g-20261107073339-f8808f.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 61830,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 61830,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-MANIFEST-LOCK.g-20261111055540-7e0044.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 54916,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 54916,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-MERGED-VIEW-CHECK.g-20261107014429-8ad0cf.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 38529,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 38529,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-OPS-INTENT-KIND.g-20261107012016-84da8b.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 50934,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 50934,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-PROD-GATE-GENERATION.g-20261111204133-83a5b6.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 45210,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 45210,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T0-R2-OFF.g-20261106222641-3df166.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 62880,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 62880,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T1-EFF-AGENTS-DOD.g-20261019092137-6fcee2.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 48651,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 48651,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T1-SWEEP2-EXTEND-REASON.g-20261014085120-fa9517.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 37439,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 37439,
+              "cited": 0
+            }
+          ]
+        },
+        {
+          "id": "T1-VERIFY-SKILL.g-20261023072913-94f64f.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 91875,
+          "rounds": [
+            {
+              "outcome": "pass",
+              "durationMs": 91875,
+              "cited": 0
+            }
+          ]
+        }
+      ]
+    },
+    "order-miss.json": {
+      "stage": "formal",
+      "reviewer": "codex",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "analysis-first",
+        "preCommand": null
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-BASE-SYNC-REVIEW.g-20260925230004-dc3659.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 133567
+        },
+        {
+          "id": "T0-BASE-SYNC-REVIEW.g-20260925230004-dc3659.F5",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 133567
+        },
+        {
+          "id": "T0-CI-RERUN-STRUCTURED.g-20260927181905-433c41.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 150296,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-CI-RERUN-STRUCTURED.g-20260927181905-433c41.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 150296,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-CI-RERUN-STRUCTURED.g-20260927181905-433c41.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 150296
+        },
+        {
+          "id": "T0-CLI-CWD-FILE-ARGS.g-20261111062828-cb47de.F7",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 97814
+        },
+        {
+          "id": "T0-CLOSE-CLEANUP.g-20261107011826-781c35.F8",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 196752,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-EXEC-TREE-KILL.g-20261023133953-5e60ed.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 112493
+        },
+        {
+          "id": "T0-EXEC-TREE-KILL.g-20261023133953-5e60ed.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 112493,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 110406,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 110406,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 110406,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 110406
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F10",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 212343,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F11",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 212343,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F6",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 212343,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F7",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 212343,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-PREPARE-WORKTREE.g-20261110040130-9f38f7.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 46167
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F10",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 135567
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F11",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F15",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 135567
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F16",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F17",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F18",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F19",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F20",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F5",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F6",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 135567,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-R2-FALLBACK.g-20260926223417-fc5458.F8",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 135567
+        },
+        {
+          "id": "T0-REVIEW-ADMIT-FOREIGN.g-20261023175939-6222d2.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 66650
+        },
+        {
+          "id": "T0-REVIEW-RELEASE.g-20261104222914-91327d.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 166021
+        },
+        {
+          "id": "T0-REVIEW-RESOLVE-LOST.g-20261113013208-36be58.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 57886
+        },
+        {
+          "id": "T0-SHIP-FAILURE-UNSETTLED.g-20260926091323-f7022a.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 128719,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T0-SHIP-FAILURE-UNSETTLED.g-20260926091323-f7022a.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 128719
+        },
+        {
+          "id": "T0-TEST-TEMP-SWEEP.g-20261112034634-24880e.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 194565,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-TEST-TEMP-SWEEP.g-20261112034634-24880e.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 194565,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T0-TEST-TEMP-SWEEP.g-20261112034634-24880e.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 194565,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T1-AUDIT-FACTS.g-20260927085317-93da2d.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 152196,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T1-AUDIT-FACTS.g-20260927085317-93da2d.F5",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 152196
+        },
+        {
+          "id": "T1-BOARD-WATCH-2.g-20261109210509-be7b14.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 154118
+        },
+        {
+          "id": "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F10",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 460264
+        },
+        {
+          "id": "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 460264,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T1-BOUND-TELEMETRY-5.g-20260927164040-039db8.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 460264,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS-2.g-20261019092137-6fcee2.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 134088
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 130992
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F10",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 173426
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F11",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 173426
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 130992,
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 130992,
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F5",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 130992,
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F6",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 130992,
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T1-EFF-R3-PROGRESS.g-20261019092137-6fcee2.F8",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 130992
+        },
+        {
+          "id": "T1-OPUS55-PROMPTS.g-20260923224425-e5e886.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 105671
+        },
+        {
+          "id": "T1-OPUS55-PROMPTS.g-20260923224425-e5e886.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 105671
+        },
+        {
+          "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F12",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 366676
+        },
+        {
+          "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 170994
+        },
+        {
+          "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 170994,
+          "matched": {
+            "severity": "P1"
+          }
+        },
+        {
+          "id": "T1-OUTCOME-GITHUB.g-20261110081857-67a4dc.F7",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 170994
+        },
+        {
+          "id": "T1-PARSE-GUARD.g-20260926084954-89a33c.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 115774,
+          "matched": {
+            "severity": "P0"
+          }
+        },
+        {
+          "id": "T1-REVIEW-BENCH-EXPORT-2.g-20261106045034-cc1c92.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 93963
+        },
+        {
+          "id": "T1-REVIEW-BENCH-EXPORT-2.g-20261106045034-cc1c92.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 93963
+        }
+      ]
+    },
+    "order-clean.json": {
+      "stage": "formal",
+      "reviewer": "codex",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "analysis-first",
+        "preCommand": null
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-BENCH-DRAFTS-IGNORE-2.g-20261113192241-bc89c5.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 32173
+        },
+        {
+          "id": "T0-BOARD-OWNER-WAIT.g-20261110004006-d26e06.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 44417
+        },
+        {
+          "id": "T0-EDGE-SCOPE.g-20261110002415-636259.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 32637
+        },
+        {
+          "id": "T0-EVAL-TEST-TEMP.g-20261110042730-ae66fa.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 30397
+        },
+        {
+          "id": "T0-HOOK-CLASSIFIER-3.g-20260927185019-1b4266.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 83903
+        },
+        {
+          "id": "T0-INTAKE-TARGET-2.g-20261107061914-d4ca11.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "false-block",
+          "runStatus": "success",
+          "durationMs": 129413
+        },
+        {
+          "id": "T0-LESSONS-TEST-RUN-ENV.g-20261107073339-f8808f.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 48963
+        },
+        {
+          "id": "T0-MANIFEST-LOCK.g-20261111055540-7e0044.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 72676
+        },
+        {
+          "id": "T0-MERGED-VIEW-CHECK.g-20261107014429-8ad0cf.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 62087
+        },
+        {
+          "id": "T0-OPS-INTENT-KIND.g-20261107012016-84da8b.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 59271
+        },
+        {
+          "id": "T0-PROD-GATE-GENERATION.g-20261111204133-83a5b6.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 52942
+        },
+        {
+          "id": "T0-R2-OFF.g-20261106222641-3df166.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 53736
+        },
+        {
+          "id": "T1-EFF-AGENTS-DOD.g-20261019092137-6fcee2.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 55077
+        },
+        {
+          "id": "T1-SWEEP2-EXTEND-REASON.g-20261014085120-fa9517.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 45751
+        },
+        {
+          "id": "T1-VERIFY-SKILL.g-20261023072913-94f64f.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 100517
+        }
+      ]
+    },
+    "r2-batch-0.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T1-VERIFY-MUTANTS.g-20261106075741-8e7334.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 547346
+        }
+      ]
+    },
+    "r2-c01.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-BOARD-OWNER-WAIT.g-20261110004006-d26e06.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 303886
+        }
+      ]
+    },
+    "r2-c02.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T1-EFF-AGENTS-DOD.g-20261019092137-6fcee2.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "no-verdict",
+          "runStatus": "malformed",
+          "detail": "no verdict from ac-coverage (malformed)",
+          "durationMs": 178972
+        }
+      ]
+    },
+    "r2-c03.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-MERGED-VIEW-CHECK.g-20261107014429-8ad0cf.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "false-block",
+          "runStatus": "success",
+          "durationMs": 382851
+        }
+      ]
+    },
+    "r2-c04.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-LESSONS-TEST-RUN-ENV.g-20261107073339-f8808f.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 96424
+        }
+      ]
+    },
+    "r2-c05.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-EVAL-TEST-TEMP.g-20261110042730-ae66fa.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 334550
+        }
+      ]
+    },
+    "r2-c06.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-INTAKE-TARGET-2.g-20261107061914-d4ca11.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "no-verdict",
+          "runStatus": "timeout",
+          "detail": "no verdict from edge-cases (timeout)",
+          "durationMs": 1200930
+        }
+      ]
+    },
+    "r2-c07.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-PROD-GATE-GENERATION.g-20261111204133-83a5b6.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 258699
+        }
+      ]
+    },
+    "r2-c08.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T1-SWEEP2-EXTEND-REASON.g-20261014085120-fa9517.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 212057
+        }
+      ]
+    },
+    "r2-c09.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-MANIFEST-LOCK.g-20261111055540-7e0044.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "no-verdict",
+          "runStatus": "malformed",
+          "detail": "no verdict from spec-deviations (malformed)",
+          "durationMs": 473915
+        }
+      ]
+    },
+    "r2-c10.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-EDGE-SCOPE.g-20261110002415-636259.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 262160
+        }
+      ]
+    },
+    "r2-c11.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-R2-OFF.g-20261106222641-3df166.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 183200
+        }
+      ]
+    },
+    "r2-c12.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-HOOK-CLASSIFIER-3.g-20260927185019-1b4266.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 831863
+        }
+      ]
+    },
+    "r2-c13.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T1-VERIFY-SKILL.g-20261023072913-94f64f.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 312888
+        }
+      ]
+    },
+    "r2-c14.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-BENCH-DRAFTS-IGNORE-2.g-20261113192241-bc89c5.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 201916
+        }
+      ]
+    },
+    "r2-c15.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-OPS-INTENT-KIND.g-20261107012016-84da8b.clean",
+          "kind": "clean",
+          "confirmed": true,
+          "outcome": "pass",
+          "runStatus": "success",
+          "durationMs": 254282
+        }
+      ]
+    },
+    "r2-c16.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T1-OPUS55-PROMPTS.g-20260923224425-e5e886.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 248985
+        },
+        {
+          "id": "T1-OPUS55-PROMPTS.g-20260923224425-e5e886.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 248985
+        }
+      ]
+    },
+    "r2-c17.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-EXIT-ZERO-NOT-MERGED.g-20260927144638-caf391.F6",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 394575
+        }
+      ]
+    },
+    "r2-c18.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T1-FINDING-REPRO.g-20261107095106-c08940.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 619935
+        }
+      ]
+    },
+    "r2-c19.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-CLOSE-CLEANUP.g-20261107011826-781c35.F8",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 324910
+        }
+      ]
+    },
+    "r2-c20.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-CARD-TERMINAL-GOAL.g-20261109102435-0217aa.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 433950
+        },
+        {
+          "id": "T0-CARD-TERMINAL-GOAL.g-20261109102435-0217aa.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 433950
+        },
+        {
+          "id": "T0-CARD-TERMINAL-GOAL.g-20261109102435-0217aa.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 433950
+        },
+        {
+          "id": "T0-CARD-TERMINAL-GOAL.g-20261109102435-0217aa.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 433950
+        }
+      ]
+    },
+    "r2-c21.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T1-OUTCOME-USAGE.g-20261110081857-67a4dc.F18",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 402199
+        }
+      ]
+    },
+    "r2-c22.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-EXEC-TREE-KILL.g-20261023133953-5e60ed.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 399403
+        },
+        {
+          "id": "T0-EXEC-TREE-KILL.g-20261023133953-5e60ed.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 399403
+        }
+      ]
+    },
+    "r2-c23.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 341710
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F2",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 341710
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 341710
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 341710
+        },
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED.g-20260927133845-d3a106.F5",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 341710
+        }
+      ]
+    },
+    "r2-c24.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-CLOSE-CLEANUP.g-20261107011826-781c35.F4",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "no-verdict",
+          "runStatus": "malformed",
+          "detail": "no verdict from edge-cases (malformed)",
+          "durationMs": 448221
+        }
+      ]
+    },
+    "r2-c25.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T1-AUDIT-FACTS.g-20260927085317-93da2d.F3",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 398352
+        },
+        {
+          "id": "T1-AUDIT-FACTS.g-20260927085317-93da2d.F5",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 398352
+        }
+      ]
+    },
+    "r2-c26.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-REVIEW-RESOLVE-LOST.g-20261113013208-36be58.F1",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 753082
+        }
+      ]
+    },
+    "r2-c27.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-HOOK-CONFIG-CLOSED-2.g-20260927143009-4be68e.F9",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 548317
+        }
+      ]
+    },
+    "r2-c28.json": {
+      "stage": "pre",
+      "reviewer": "deepseek-v4-pro",
+      "rules": "newest",
+      "options": {
+        "rounds": 1,
+        "order": "verdict-first",
+        "preCommand": [
+          "deepseek.cmd",
+          "--model",
+          "deepseek-v4-pro",
+          "--think",
+          "--effort",
+          "high"
+        ]
+      },
+      "policyHash": "aa7f80bac1a3df11a5b915c7f85a2ef0b1e268a065229b7790c5020c0dad537e",
+      "cases": [
+        {
+          "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F7",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "hit",
+          "runStatus": "success",
+          "durationMs": 706213,
+          "matched": {
+            "severity": "P2"
+          }
+        },
+        {
+          "id": "T0-FM-COMMENT-CUT.g-20260927013916-530194.F8",
+          "kind": "bug",
+          "confirmed": true,
+          "outcome": "miss",
+          "runStatus": "success",
+          "durationMs": 706213
+        }
+      ]
+    }
+  },
+  "spend": {
+    "currency": "CNY",
+    "batches": [
+      {
+        "report": "r2-batch-0.json",
+        "exit": 0,
+        "aborted": false,
+        "spentCny": 0.6
+      },
+      {
+        "report": "r2-clean (sequential run stopped after about 26 minutes for parallel batches; no report kept)",
+        "exit": null,
+        "aborted": true,
+        "spentCny": 8.5
+      },
+      {
+        "report": "r2 parallel batches (stopped after about 35 seconds: the projected cost passed the balance; no report kept)",
+        "exit": null,
+        "aborted": true,
+        "spentCny": 2.57
+      }
+    ],
+    "probe": {
+      "reviews": [
+        "r2-c01",
+        "r2-c02",
+        "r2-c03",
+        "r2-c04",
+        "r2-c05",
+        "r2-c07",
+        "r2-c08",
+        "r2-c10",
+        "r2-c09",
+        "r2-c11",
+        "r2-c06",
+        "r2-c13",
+        "r2-c14",
+        "r2-c15",
+        "r2-c16",
+        "r2-c12",
+        "r2-c17",
+        "r2-c19",
+        "r2-c18",
+        "r2-c20",
+        "r2-c21",
+        "r2-c22",
+        "r2-c23",
+        "r2-c24",
+        "r2-c25",
+        "r2-c27",
+        "r2-c26",
+        "r2-c28"
+      ],
+      "spentCny": 39.78,
+      "settledReadings": {
+        "reviews": 3,
+        "spentCny": 4.33
+      },
+      "stop": "floor"
+    }
+  },
+  "measures": {
+    "rounds": {
+      "missCases": 64,
+      "cleanCases": 15,
+      "hitsAfterRound": [
+        33,
+        34,
+        34
+      ],
+      "addedByRounds2And3": 1,
+      "addedByRound3": 0,
+      "blockedGroups": 22,
+      "medianSummedMs": 255262,
+      "medianRound1Ms": 155598.5,
+      "wallTimeRatio": 1.6405171001005794,
+      "falseBlocksAfterRound1": 1,
+      "falseBlocksAfterLast": 1
+    },
+    "order": {
+      "hits": 35,
+      "gainOverRound1": 2,
+      "falseBlocks": 1,
+      "falseBlockChange": 0
+    },
+    "r2": {
+      "reviewedReplay": 14,
+      "reviewedClean": 15,
+      "totalBugCases": 124,
+      "totalClean": 15,
+      "bugCases": 25,
+      "cleanCases": 15,
+      "hits": 1,
+      "recall": 0.04,
+      "recallInterval": {
+        "level": 0.95,
+        "low": 0,
+        "high": 0.13636363636363635,
+        "seed": 20261116,
+        "draws": 2000
+      },
+      "falseBlocks": 1,
+      "noVerdict": 4,
+      "billedCny": 40.38,
+      "billedUsd": 6.054880791722898,
+      "abortedCny": 11.07,
+      "spentCny": 51.45,
+      "rate": 6.669,
+      "cnyPerReview": 1.4207142857142858,
+      "usdPerReview": 0.2130325814536341,
+      "settledReviews": 28,
+      "cnyPerReviewPerReviewReadings": 1.4433333333333334,
+      "perReviewSettledReviews": 3
+    },
+    "p2": {
+      "hits": 34,
+      "p2Hits": 6,
+      "share": 0.17647058823529413
+    },
+    "codexReviews": {
+      "rounds": 69,
+      "order": 40,
+      "total": 109
+    }
+  },
+  "keep": {
+    "rounds": "drop",
+    "round3": "drop",
+    "order": "drop",
+    "r2": "not determined",
+    "p2NonBlocking": "drop"
+  }
+}

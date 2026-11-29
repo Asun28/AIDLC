@@ -176,9 +176,15 @@ Every boolean is computed from the tables as read: when `github_errors` has rows
 
 `node bench/outcome/panel.ts assemble --commit <sha> [--in <dir>] [--out <file>]` reads saved bench reports under `--in` (default `_local` under the checkout: the 2026-11-16 Codex pair in `arms/`, the Fable runs in `panel-arms/`, and stage 2 reports in `panel-arms/stage2/` when the stage gate is met) and the case files their ids must match (`arms/miss25` and `panel-arms/clean15` under `--in`, `evals/review/replay` and `evals/review/clean`), checks every case against the bench's saved-case rules and its outcome against its own cited reasons, scores single Codex, Codex+Codex and Codex+Fable with `unionOf` (union, intersection, unique hits, excluded cases) and applies the keep rule of intent/review-panel.md. It writes `bench/outcome/panel.json` (default `--out`), or refuses and writes nothing. `docs/reliability/panel.md` reports it (card T1-PANEL-ARMS-REPORT).
 
+## Review arms (`arms.ts`)
+
+`node bench/outcome/arms.ts assemble --commit <sha> [--dir <dir>]` reads the saved reports of the arms run of 2026-11-16 (goal review-recall) under `--dir`, default `_local/arms/` under the checkout: `rounds-miss.json`, `rounds-clean.json`, `order-miss.json`, `order-clean.json`, `r2-batch-0.json` and `r2-c<NN>.json`, with `spend.json` and `deepseek-r2.json`. It also reads `bench/outcome/replay-main.json` and, for each case of the run only, its case file under `evals/review/replay` or `evals/review/clean`. It writes `bench/outcome/arms.json`: the cases of the run, the reduced reports, the spend, the measures and the keep verdicts of the owner's rules of intent/review-recall.md; or it refuses with exit 1 and writes nothing. The spend it writes is the difference of two balance readings, for each batch and for the probe, and `arms.json` holds no balance. `docs/reliability/arms.md` reports it (card T1-ARMS-REPORT-2).
+
 ## Tests
 
 `tests/surface/outcome-panel.test.ts` covers `unionOf`, the refusals of `panel.ts assemble`, the measures and keep verdicts over hand-written reports in temporary directories, the committed `bench/outcome/panel.json`, and that every table value of `docs/reliability/panel.md` equals its source.
+
+`tests/surface/outcome-arms.test.ts` covers `missTriples`, `r2RunOrder`, the refusals of `arms.ts assemble`, the measures and keep verdicts over fixture reports in temporary directories, the committed `bench/outcome/arms.json`, and that every table value of `docs/reliability/arms.md` equals its source. It opens no file under `evals/` or `_local/`.
 
 `tests/surface/outcome-duckdb.test.ts` covers `queryDuckdb` everywhere and needs no DuckDB binary: with node in place of the binary, an exit before a 1 MiB input is written and a path that names no file; with a scripted spawn, the call, the rows of a result and each failure.
 
