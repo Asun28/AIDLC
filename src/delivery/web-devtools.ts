@@ -8,7 +8,7 @@ import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { listJsonFiles, readJson, updateJson } from '../state/store.ts';
-import { parseStatus } from './web-devtools-checks.ts';
+import { parseStatus, verifyLaunch } from './web-devtools-checks.ts';
 import { runBin, versionLine, WebError, type WebDeps, type WebSelection } from './web.ts';
 
 /** The form of `crypto.randomUUID()`, the only session ids the adapter creates or names a file with. */
@@ -127,7 +127,8 @@ function checkInputs(o: StartOptions): string {
  * under the cache root, writes the ownership record without a pid, runs `start` with `launchArgs`, reads `status` with `parseStatus`,
  * probes the reported pid and adds it to the record. A `start` whose standard output or error holds the Chrome-missing phrase
  * ends as `chrome-missing` whatever its exit code; else only a `start` that exited 0 with no signal goes on. Only a `status`
- * that exited 0 with no signal has its standard output read. The pid is recorded only
+ * that exited 0 with no signal has its standard output read, and `verifyLaunch` must find its socket and arguments to be
+ * exactly this launch. The pid is recorded only
  * when the reported start lies between the session start and now, and the probe finds it alive with a start time, both
  * within `START_TOLERANCE_MS`. Every failure is a `WebError`; one after the record is written keeps the record as it stands,
  * and no detail holds the tool's output.
@@ -140,6 +141,13 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
   const root = internal(() => (mkdirSync(deps.cacheRoot, { recursive: true }), realpathSync(deps.cacheRoot)));
   const realWorkspace = internal(() => realpathSync(workspace));
   if (within(realWorkspace, root)) throw refused(outside);
+  let binOk = false;
+  try {
+    binOk = path.isAbsolute(options.binFile) && within(root, realpathSync(options.binFile)) && statSync(options.binFile).isFile();
+  } catch {
+    /* refused below */
+  }
+  if (!binOk) throw refused('the bin file is not an existing file inside the cache root');
   const captureDir = captureDirPath(root, sessionId);
   const { selection: s, binFile, allowedUrlPatterns, userName, uid } = options;
   const sessionStart = deps.now();
@@ -172,6 +180,9 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
   // The tool prints the status lines on standard output and its notices on standard error (measured, 1.14.0).
   const status = parseStatus(st.stdout);
   if (status.running !== true) throw unreachable(status.running === false ? 'is not running' : 'gave a status that could not be read');
+  // The inputs were checked above in the forms verifyLaunch accepts, so it cannot throw here; its reason is not passed on.
+  const launched = { sessionId, workspaces: [record.workspace, record.captureDir], allowedUrlPatterns: record.allowedUrlPatterns, userName: record.userName, uid: record.uid };
+  if (!verifyLaunch(status, launched).match) throw unreachable('reports a socket or launch arguments other than this launch');
   // The session keeps the version it launched with; a daemon that reports another one is not the one launched.
   if (status.version !== record.version) throw unreachable('reports another version than the one launched');
   // An identity is a pid with a start time: neither this process nor init is a daemon this call launched.
@@ -186,7 +197,7 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
     throw unreachable('pid could not be probed');
   }
   if (!seen.alive) throw unreachable('pid is not a live process');
-  if (seen.startMs === undefined || Math.abs(seen.startMs - reported) > START_TOLERANCE_MS) throw unreachable('pid belongs to a process whose start is unknown or differs from the reported one');
+  if (seen.startMs === undefined || !(Math.abs(seen.startMs - reported) <= START_TOLERANCE_MS)) throw unreachable('pid belongs to a process whose start is unknown or differs from the reported one');
   const daemon = { pid: status.pid, startMs: seen.startMs, startDate: status.startDate };
   const done = internal(() => updateJson(file, DevtoolsSession, (cur) => {
     if (cur?.sessionId !== sessionId || cur.daemon !== null) throw new WebError('internal', 'the session record is gone or changed after the launch');

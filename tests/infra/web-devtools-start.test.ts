@@ -781,3 +781,15 @@ for (const [form, bin] of [
     assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(path.join(f.deps.cacheRoot, 'captures'))], ['refused', 0, 0, false]);
   });
 }
+
+test('a relative bin file that names the bin from the cache root is refused: the check and the run must read one path', async () => {
+  const f = fixture();
+  const cwd = process.cwd();
+  process.chdir(f.deps.cacheRoot);
+  try {
+    const r = await failure(startSession(f.deps, { ...f.options, binFile: path.join(...BIN_PARTS) }));
+    assert.deepEqual([r.cls, f.calls.length], ['refused', 0]);
+  } finally {
+    process.chdir(cwd);
+  }
+});

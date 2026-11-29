@@ -72,16 +72,16 @@ New module `src/delivery/web-devtools.ts` adds `startSession`, the `DevtoolsSess
 Spec R14 and R15 need an ownership record on disk before any daemon starts. A launch that nothing names could then never be stopped.
 
 ### How / Behaviour
-`startSession` checks its inputs, creates `<cache>/captures/<id>/` and writes the record without a pid. A `start` output holding the Chrome-missing phrase ends as `chrome-missing`, whatever the exit code. Otherwise each receipt is decided by exit code and signal first. The pid is recorded only when the probe confirms the reported start time within 2000 ms.
+`startSession` checks its inputs, creates `<cache>/captures/<id>/` and writes the record without a pid. A `start` output holding the Chrome-missing phrase ends as `chrome-missing`, whatever the exit code. Otherwise each receipt is decided by exit code and signal first. `verifyLaunch` must find the reported socket and arguments to be exactly this launch. The probe must then confirm the reported start time within 2000 ms.
 
 ### System impact
 No caller uses the module yet; later DevTools cards wrap it in the session lock and the guard. No configuration key, dependency or CLI command changes.
 
 ### Security
-Every argv value is its own entry. The workspace must be an existing absolute directory without control characters, so it never starts with a dash. Patterns with a leading dash, white space or control characters are refused, and no error detail copies tool output.
+Every argv value is its own entry. The workspace must be an existing absolute directory without control characters, so it never starts with a dash. Patterns with a leading dash, white space or control characters are refused, and no error detail copies tool output. The bin must be an existing file inside the cache root, and a daemon of another session is never recorded.
 
 ### Tests and review
-`tests/infra/web-devtools-start.test.ts` holds 120 tests with a recording runner and an injected probe. No real tool, browser or network runs. R3 decision 1 blocked on two findings, which attempt 2 repairs. Attempt 3 follows acceptance 8 by its words.
+`tests/infra/web-devtools-start.test.ts` holds 148 tests with a recording runner and an injected probe. No real tool, browser or network runs. R3 decision 1 blocked on two findings, which attempt 2 repairs. Attempt 3 follows acceptance 8 by its words. Attempt 4 repairs F3 of the second pass.
 
 ### Risk
 A failure after the launch leaves a daemon running until a stop; the record stays for that stop. The guard card closes this gap.
@@ -232,4 +232,46 @@ Word-by-word reading of the ten acceptance items against the code:
 10. `npm run check:tree` passes, and `docs/ARCHITECTURE.md` names `web-devtools.ts` in the `src/delivery/` paragraph. Exact.
 
 Attempt 3 sweep: 11 mutants (C1 to C11), each run alone with a 120 s bound. None hung, and each made at least one test fail (rows above).
+
+### Attempt 4 (R3 second pass: F3)
+
+RED: commit 9ed1cebd. On candidate 95d340ed, 20 tests failed: the 4 socket tests, the 11 args tests, `F3: a probe start time that is not a number ...` and the 4 bin-file tests. One example: `F3: a status socket of another session id (everything else matching) is daemon-unreachable, adds no pid and keeps the first record`. The positive tests (Windows form, three POSIX socket forms for uid 1000, forward slashes, `.` and `..`, a user name from `os.userInfo`) pass on 95d340ed too, because it read neither field. `a relative bin file that names the bin from the cache root is refused ...` was added after RED for the absolute-path guard.
+
+Fixture changes, with no change to any expectation: the `status` answer now receives the `start` argv, and its args array echoes the measured 1.14.0 form of what was launched. Attempts 1 to 3 had a two-entry array. The bin file now exists under each fixture's cache root, and the tests that move the cache root place one there, so only the guard each test names can refuse it.
+
+| Finding | Fix | Tests | Mutant of each guard |
+| --- | --- | --- | --- |
+| F3 wrong-session-recorded-as-owned | After `parseStatus`, `verifyLaunch(status, launched)` must match, else `daemon-unreachable` with fixed text; its reason is not passed on | 4 socket tests, 11 args tests, 4 positive socket and path tests, the `os.userInfo` user-name test | call removed: 15 tests fail; workspace taken as given rather than as resolved: the `.` `..` and forward-slash tests fail; uid dropped: the uid-form test fails; user name fixed: the `os.userInfo` test fails; patterns fixed: acceptance 4 fails; capture directory missing: 45 tests fail |
+
+Expected settings handed to `verifyLaunch`, all taken from the record this call wrote, so they are the strings the `start` argv carried: `{ sessionId, workspaces: [record.workspace, record.captureDir], allowedUrlPatterns: record.allowedUrlPatterns, userName: record.userName, uid: record.uid }`. `verifyLaunch` compares workspaces as given. `record.workspace` is the `path.resolve` form that `start` received, so the forward-slash and `.` `..` tests pass only when the two strings are identical. It throws `refused` for a non-UUID id, an empty list or entry, an empty user name or one with a separator, or a uid below -1 or not an integer. Each of these is refused earlier by this function's own checks (`checkId`, `checkInputs`, the record schema), with the tests `a generated session id outside the UUID form ...`, `no pattern ...`, `an empty pattern ...`, `an empty user name ...`, `a user name with a path separator ...`, `a uid below -1 ...` and `a uid that is not an integer ...`. So it cannot throw at that point; if it did, the `refused` `WebError` would leave unchanged, after the launch, with the first record kept. Its `reason` holds only fixed words, flag names and counts, but is still not passed on.
+
+What `status` returns and the receipt carries, and the other values from outside:
+
+| Value | Check | Class when it disagrees | Test |
+| --- | --- | --- | --- |
+| status exit code | `!== 0` before any output is read | daemon-unreachable | F1: a status that exits 3 ... |
+| status signal | `!== null` | daemon-unreachable | F1: a status that exits 0 with a signal recorded ...; F1: a status ended by a signal ... |
+| status `timedOut` | `runBin` throws | timeout | a status past its bound ... |
+| status standard output | the only text `parseStatus` reads | as below | every status test |
+| status standard error | not read. The tool writes the status lines on stdout and its notices on stderr (measured). A stdout that agrees with the launch in every field decides the outcome, so stderr could change it only by being read as a second status, which F1 refuted | none | F1: a status that exits 0 with its lines on standard error only ...; the phrase in a status that exits 0 ... (phrase on stderr) |
+| running line | `parseStatus`; `running !== true` | daemon-unreachable | a status that says the daemon is not running ...; F1: ... not-running line ... |
+| `running: 'unknown'` and its problem text | `running !== true`; the problem text is fixed by `parseStatus` and not passed on | daemon-unreachable | acceptance 7 (no `pid=` line) |
+| `pid` | `parseStatus` (positive integer); not this process, not 1; the probe below | daemon-unreachable | F2: a reported pid that is the current process / pid 1 / pid 0 ... |
+| `socket` | `verifyLaunch`: `server.sock` in `chrome-devtools-mcp-<id>`, `-<user>` or `-<uid>` | daemon-unreachable | the 4 F3 socket tests; the 3 POSIX positive tests |
+| `start-date` | ISO round trip; within the session start minus 2000 ms and the clock after `status` plus 2000 ms; within 2000 ms of the probe | daemon-unreachable | F2 start-date tests (5 forms, 4 window bounds) |
+| `version` | equal to the launched version | daemon-unreachable | a daemon that reports a version other than ... |
+| `args` | `verifyLaunch`: five flags once each, exactly the two `--filesystem-root=`, exactly the patterns, nothing else | daemon-unreachable | the 11 F3 args tests |
+| extra lines | ignored by `parseStatus` unless they repeat `pid=` or `args=` (then unknown). They carry no field, so reading them could not change the outcome | none, or daemon-unreachable | the phrase in a status that exits 0 ... (an extra stdout line) |
+| start exit code and signal | after the phrase: `!== 0` or a signal is a failure | tool-failed | a start that exits 3 ...; F1: a start that exits 0 with a signal ... |
+| start `timedOut` | `runBin` throws | timeout | a start past its bound ... |
+| start stdout and stderr | only the fixed phrase is matched, on each stream; nothing is copied | chrome-missing | acceptance 8 tests; the phrase in <form> is not the phrase ... |
+| probe `alive` | must be true | daemon-unreachable | F2: a probe that reports the pid as ended ... (with and without a start time) |
+| probe `startMs` | present and within 2000 ms of the reported start, written as `!(abs <= 2000)` so NaN is refused | daemon-unreachable | F2: a probe that gives no start time ...; F3: a probe start time that is not a number ...; the plus and minus 2000 and 2001 ms tests |
+| probe throws | caught | daemon-unreachable | a probe that throws ... |
+| selection | `versionLine` (three-number version, `selectedAs`, ISO `checkedAt`, fresh needs a time); schema `package` literal | internal; refused | a selection outside its form ...; a selection of another package ... |
+| bin file | absolute, real path inside the real cache root, a regular file | refused | a bin file that is missing / a directory / outside the cache root / relative ...; a relative bin file that names the bin from the cache root ... |
+| user name and uid | schema: non-empty, no separator; uid an integer from -1 up (the `LaunchSettings` checks) | refused | the four user tests |
+| session id from the generator | `checkId` before any use | internal | a generated session id outside the UUID form ... |
+
+Attempt 4 sweep: 14 mutants (D1 to D5, E9 to E11), each run alone with a 120 s bound, with no hang. Each made a test fail except E9: equivalent. Without `seen.startMs === undefined`, the negated comparison refuses an undefined start time at run time with the same class. The loosened form does not typecheck, because `daemon.startMs` is a number. The sweeps of attempts 1 to 3 were run again on the new source. No new survivor appeared; the rows whose source text changed were swept again in their new form.
 
