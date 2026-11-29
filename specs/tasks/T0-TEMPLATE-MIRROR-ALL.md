@@ -1,7 +1,7 @@
 ---
 id: T0-TEMPLATE-MIRROR-ALL
 title: "The mirror test compares every file aidlc init writes with the repository file at the same path, with a named table of five exceptions"
-status: todo
+status: merged
 branch: T0-TEMPLATE-MIRROR-ALL
 worktree: D:\wt\AIDLC\T0-TEMPLATE-MIRROR-ALL
 allow_paths:
