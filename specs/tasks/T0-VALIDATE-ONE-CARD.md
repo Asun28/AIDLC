@@ -1,7 +1,7 @@
 ---
 id: T0-VALIDATE-ONE-CARD
 title: "cards validate --card fails for an id no card has, and the project-cards directive names that form for each card"
-status: todo
+status: merged
 branch: T0-VALIDATE-ONE-CARD
 worktree: D:\wt\AIDLC\T0-VALIDATE-ONE-CARD
 allow_paths:
