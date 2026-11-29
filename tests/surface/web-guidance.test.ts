@@ -2,12 +2,12 @@
 // (R11), prints a saved retrieval's path on a line of its own (R12) and skips the lookup for a card that forbids the network (R13).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync } from 'node:child_process';
 import fs, { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { scriptedRunner, type ExecReceipt, type Runner } from '../../src/probes/exec.ts';
-import { guidance, webAction, webCacheRoot, webDeps, WebError, type GuidanceCall, type GuidanceEnv, type WebDeps } from '../../src/delivery/web.ts';
+import { guidance, recordLock, webAction, webCacheRoot, webDeps, WebError, type GuidanceCall, type GuidanceEnv, type WebDeps } from '../../src/delivery/web.ts';
 import { renderCard } from '../../src/artifacts/card.ts';
 import { ProjectConfig } from '../../src/config.ts';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
@@ -466,4 +466,196 @@ test('acceptance 8: a file-system failure of the card registry inside the CLI ac
     syncBuiltinESMExports();
   }
   assert.deepEqual({ status: r.status, stdout: r.stdout, internal: /^web: internal: [^\n]*\n$/.test(r.stderr), aidlc: r.stderr.includes('aidlc:') }, { status: 1, stdout: '', internal: true, aidlc: false });
+});
+
+// --- R11 R13 at the CLI: no process of any kind (R3 finding 1) ---
+
+const STARTERS = ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'] as const;
+
+/**
+ * Runs `body` with every export of node:child_process that starts a process replaced by one that records the call and throws,
+ * so no process ever starts in these tests and every attempt is counted, whatever module made it.
+ */
+async function withStartsRecorded<T>(body: () => Promise<T>): Promise<{ result: T; starts: string[] }> {
+  const mod = childProcess as unknown as Record<string, unknown>;
+  const real = STARTERS.map((n) => mod[n]);
+  const starts: string[] = [];
+  for (const n of STARTERS) {
+    mod[n] = (...args: unknown[]) => {
+      starts.push(`${n} ${String(args[0])}`);
+      throw new Error('a process start was blocked by the test');
+    };
+  }
+  syncBuiltinESMExports();
+  try {
+    return { result: await body(), starts };
+  } finally {
+    STARTERS.forEach((n, i) => (mod[n] = real[i]));
+    syncBuiltinESMExports();
+  }
+}
+
+/** A repository made with the file system only: a `.git` directory, the default card directory with two cards, and no git call. */
+function plainRepository(): { repo: string; env: NodeJS.ProcessEnv; stateDir: string; cacheBase: string } {
+  const repo = realpathSync(tmpDir('aidlc-web-guidance-plain-'));
+  mkdirSync(path.join(repo, '.git'));
+  const config = ProjectConfig.parse({});
+  mkdirSync(path.join(repo, config.cardsDir), { recursive: true });
+  for (const [id, forbid] of [[SKIP_CARD, 'Network access'], [OPEN_CARD, 'a new package dependency']] as const) {
+    const text = renderCard({ id, title: `card ${id}`, allowPaths: ['src/x.ts'], dodCommand: 'node --test', acceptance: ['1. it holds. [dod arm 1]'], deliverable: 'x' });
+    writeFileSync(path.join(repo, config.cardsDir, `${id}.md`), text.replace('dod_exit: 0\n', `dod_exit: 0\nforbid:\n  - "${forbid}"\n`));
+  }
+  mkdirSync(path.join(repo, 'sub', 'dir'), { recursive: true });
+  writeFileSync(path.join(repo, 'package.json'), '{}');
+  const stateDir = tmpDir('aidlc-web-guidance-plain-state-');
+  const cacheBase = tmpDir('aidlc-web-guidance-plain-cache-');
+  const env: NodeJS.ProcessEnv = { ...process.env, AIDLC_STATE_DIR: stateDir, AIDLC_SESSION: 'web-guidance-plain', LOCALAPPDATA: cacheBase, XDG_CACHE_HOME: cacheBase };
+  delete env['AIDLC_ENTRY_DEBUG'];
+  return { repo, env, stateDir, cacheBase };
+}
+
+/** One CLI call with every process start recorded, and what it left under the state directory and the cache base. */
+async function cliNoProcess(argv: string[], cwd?: (repo: string) => string) {
+  const r = plainRepository();
+  const { result, starts } = await withStartsRecorded(() => runCliInProcess(argv, { cwd: cwd ? cwd(r.repo) : r.repo, env: r.env }));
+  return { ...result, starts, state: readdirSync(r.stateDir), cache: readdirSync(r.cacheBase) };
+}
+
+const NOTHING = { starts: [], state: [], cache: [] };
+
+for (const [form, query, ids] of FORMS) {
+  for (const [command, value] of [['search', query], ['retrieve', ids]] as const) {
+    test(`finding 1: the CLI ${command} with ${form} starts no process of any kind and writes nothing [R11]`, async () => {
+      const r = await cliNoProcess(['web', 'guidance', command, '--', value]);
+      assert.deepEqual({ status: r.status, refused: /^web: refused: [^\n]*\n$/.test(r.stderr), starts: r.starts, state: r.state, cache: r.cache }, { status: 1, refused: true, ...NOTHING });
+    });
+  }
+}
+
+for (const [name, argv] of [['a query of 201 characters', ['search', `g${'x'.repeat(200)}`]], ['an id list of 501 characters', ['retrieve', `${'a'.repeat(250)},${'b'.repeat(250)}`]], ['a bare leading-dash query', ['search', '-grid']]] as const) {
+  test(`finding 1: the CLI with ${name} starts no process of any kind and writes nothing [R11]`, async () => {
+    const r = await cliNoProcess(['web', 'guidance', ...argv]);
+    assert.deepEqual({ status: r.status, refused: /^web: refused: [^\n]*\n$/.test(r.stderr), starts: r.starts, state: r.state, cache: r.cache }, { status: 1, refused: true, ...NOTHING });
+  });
+}
+
+for (const [where, cwd] of [['the repository root', (repo: string) => repo], ['a subdirectory', (repo: string) => path.join(repo, 'sub', 'dir')]] as const) {
+  test(`finding 1: --card on a card that forbids the network, run from ${where}, starts no process, prints the skip line and writes nothing [R13]`, async () => {
+    const r = await cliNoProcess(['web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], cwd);
+    assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr, starts: r.starts, state: r.state, cache: r.cache }, { status: 0, stdout: `[web] skipped guidance search for card ${SKIP_CARD}: its forbid names the network\n`, stderr: '', ...NOTHING });
+  });
+}
+
+for (const [name, id] of [['an unknown card id', 'T1-WEB-NO-SUCH'], ['a value that is not a card id', 'not-a-card']] as const) {
+  test(`finding 1: --card with ${name} is refused with no process of any kind and nothing written [R13]`, async () => {
+    const r = await cliNoProcess(['web', 'guidance', 'retrieve', 'css-grid', '--card', id]);
+    assert.deepEqual({ status: r.status, refused: /^web: refused: [^\n]*\n$/.test(r.stderr), starts: r.starts, state: r.state, cache: r.cache }, { status: 1, refused: true, ...NOTHING });
+  });
+}
+
+test('finding 1: positive control: a valid call attempts a process start, so the recorder counts', async () => {
+  const r = await cliNoProcess(['web', 'guidance', 'search', 'grid', '--card', OPEN_CARD]);
+  assert.ok(r.starts.length > 0, `no process start recorded: ${r.stderr}`);
+});
+
+test('finding 1: the repository of a directory is its nearest ancestor holding .git, found with the file system only; none is undefined', async () => {
+  const main = (await import('../../src/cli/main.ts')) as unknown as { repositoryOf?: (dir: string, exists?: (p: string) => boolean) => string | undefined };
+  assert.equal(typeof main.repositoryOf, 'function', 'main.ts exports no repositoryOf');
+  const root = path.resolve('/r');
+  const seen: string[] = [];
+  const holds = (p: string) => (seen.push(p), p === path.join(root, '.git'));
+  assert.deepEqual([main.repositoryOf!(path.join(root, 'a', 'b'), holds), main.repositoryOf!(path.join(root, 'a'), () => false)], [root, undefined]);
+});
+
+// --- R9 at the CLI: every failure of a web guidance call is one web line (R3 finding 3) ---
+
+for (const [name, argv] of [
+  ['-C naming a file', ['-C', 'package.json', 'web', 'guidance', 'search', 'grid']],
+  ['-C naming a directory that does not exist', ['-C', 'no-such-dir', 'web', 'guidance', 'search', 'grid']],
+  ['an unknown global option before web', ['--no-such-option', 'web', 'guidance', 'search', 'grid']],
+  ['a missing argument', ['web', 'guidance', 'search']],
+  ['an unknown subcommand of web guidance', ['web', 'guidance', 'list', 'grid']],
+  ['--card with no value', ['web', 'guidance', 'search', 'grid', '--card']],
+] as const) {
+  test(`finding 3: ${name} is one web: refused line with exit 1, no aidlc line and no process [R11]`, async () => {
+    const r = await cliNoProcess([...argv]);
+    assert.deepEqual({ status: r.status, stdout: r.stdout, refused: /^web: refused: [^\n]*\n$/.test(r.stderr), starts: r.starts }, { status: 1, stdout: '', refused: true, starts: [] }, r.stderr);
+  });
+}
+
+test('finding 3: another command keeps its aidlc line for a bad -C', async () => {
+  const r = await cliNoProcess(['-C', 'no-such-dir', 'doctor']);
+  assert.deepEqual({ status: r.status, aidlc: r.stderr.startsWith('aidlc: --cwd ') }, { status: 1, aidlc: true });
+});
+
+// --- the probe's start time (R3 finding 2) ---
+
+/** A clock that only the listing moves: each listing takes `ms[i]` of the injected time (the last entry repeats). */
+function slowListing(ms: number[], listing = PS) {
+  let clock = T0;
+  let i = 0;
+  const runner: Runner = async (command, args, options) => {
+    clock += ms[Math.min(i++, ms.length - 1)]!;
+    return scriptedRunner({ [command]: { stdout: listing } })(command, args, options);
+  };
+  return { runner, now: () => clock };
+}
+
+const posixDeps = (s: ReturnType<typeof slowListing>, platform: NodeJS.Platform = 'linux') => webDeps('/s/state', { platform, env: {}, home: '/home/u', runner: s.runner, now: s.now } as Parameters<typeof webDeps>[1]);
+
+test('finding 2: a POSIX listing of 100 ms gives the start time from the time read after it', async () => {
+  // 4242 has run 01:00 when the listing returns at T0 + 100.
+  assert.deepEqual(await posixDeps(slowListing([100])).probe(4242), { alive: true, startMs: T0 + 100 - 60_000 });
+});
+
+test('finding 2: a POSIX listing of exactly 500 ms still identifies the process', async () => {
+  assert.deepEqual(await posixDeps(slowListing([500])).probe(4242), { alive: true, startMs: T0 + 500 - 60_000 });
+});
+
+for (const [name, ms] of [['501 ms', 501], ['4 s', 4000], ['a clock that went back', -1]] as const) {
+  test(`finding 2: a POSIX listing of ${name} gives the process as alive with no start time`, async () => {
+    assert.deepEqual(await posixDeps(slowListing([ms])).probe(4242), { alive: true });
+  });
+}
+
+test('finding 2: a win32 listing of 4 s keeps the creation date as the start time', async () => {
+  const listing = JSON.stringify([{ pid: 4242, ppid: 1, start: T0 - 60_000, cpu: 0, cmd: 'node mwg.js' }]);
+  const s = slowListing([4000], listing);
+  assert.deepEqual(await webDeps('C:\\s', { platform: 'win32', env: { LOCALAPPDATA: 'C:\\L' }, home: 'C:\\u', runner: s.runner, now: s.now } as Parameters<typeof webDeps>[1]).probe(4242), { alive: true, startMs: T0 - 60_000 });
+});
+
+test('finding 2: two probes of one live process, one fast and one slow, never give start times 2000 ms apart', async () => {
+  const deps = posixDeps(slowListing([100, 4000]));
+  const starts = [(await deps.probe(4242)).startMs, (await deps.probe(4242)).startMs].filter((s): s is number => s !== undefined);
+  assert.ok(starts.length < 2 || Math.abs(starts[0]! - starts[1]!) <= 2000, `start times ${starts.join(' and ')}`);
+});
+
+function holderFile(pid: number, pidStart: number): string {
+  const file = path.join(tmpDir('aidlc-web-guidance-lock-'), 'web-locks', 'modern-web-guidance.json');
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ pid, pidStart, nonce: 'held' }));
+  return file;
+}
+
+test('finding 2: a live holder seen through slow listings is not replaced: the second caller ends with timeout and its body never runs', async () => {
+  const s = slowListing([4000]);
+  const file = holderFile(4242, T0 + 100 - 60_000);
+  let ran = false;
+  const err = await recordLock({ ...posixDeps(s), limits: { lockPollMs: 1 } }, file, 10_000, async () => void (ran = true)).then(() => undefined, (e: unknown) => e);
+  assert.deepEqual({ cls: err instanceof WebError ? err.failureClass : String(err), ran }, { cls: 'timeout', ran: false });
+});
+
+test('finding 2: a live holder seen through a fast listing is not replaced', async () => {
+  const s = slowListing([100]);
+  const file = holderFile(4242, T0 - 59_000);
+  let ran = false;
+  const err = await recordLock({ ...posixDeps(s), limits: { lockPollMs: 1 } }, file, 1_000, async () => void (ran = true)).then(() => undefined, (e: unknown) => e);
+  assert.deepEqual({ cls: err instanceof WebError ? err.failureClass : String(err), ran }, { cls: 'timeout', ran: false });
+});
+
+test('finding 2: an ended holder is still replaced and the body runs', async () => {
+  const file = holderFile(5151, T0 - 60_000);
+  let ran = false;
+  await recordLock({ ...posixDeps(slowListing([100])), limits: { lockPollMs: 1 } }, file, 10_000, async () => void (ran = true));
+  assert.equal(ran, true);
 });
