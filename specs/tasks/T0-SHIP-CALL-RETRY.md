@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CALL-RETRY
 title: "The github ship repeats a failed fetch, PR listing or push"
-status: todo
+status: merged
 branch: T0-SHIP-CALL-RETRY
 worktree: D:\wt\AIDLC\T0-SHIP-CALL-RETRY
 allow_paths:
