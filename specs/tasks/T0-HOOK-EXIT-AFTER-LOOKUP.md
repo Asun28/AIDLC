@@ -58,3 +58,60 @@ Issue 645. `main` of the hook entry sets the exit code and returns where it call
 npm run typecheck && npm run check:tree && node --test tests/surface/hook-exit-after-lookup.test.ts tests/infra/bin-entry.test.ts tests/surface/bench.test.ts tests/surface/hook-cwd-fail-closed.test.ts tests/surface/hook-entry-fail-closed.test.ts tests/surface/hook-git-prefetch.test.ts tests/surface/hook-lazy.test.ts tests/surface/hook-load-fail-closed.test.ts tests/surface/hook-stdin-eof.test.ts tests/surface/hook-wiring-local.test.ts tests/surface/init-no-package.test.ts tests/surface/lease-heartbeat.test.ts tests/surface/mirror.test.ts tests/surface/ps-guard-wire.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+`main` in `src/hooks/entry.ts` now sets `process.exitCode` and returns. It does not call `process.exit`.
+
+### Why / Intent
+Issue 645. The hook process could end while its git lookup still ran in the event's directory. On Windows, that directory then could not be removed for a short time.
+
+### How / Behaviour
+The process of `bin/aidlc-hook.js` ends only when the git lookup has ended or reached its 120-second bound. The exit code, stdout and stderr of every event do not change.
+
+### System impact
+An event whose guards do not use the lookup now waits for git to end. `aidlc hook auto` and `aidlc hook <name>` do not change.
+
+### Security
+No guard decision changes. A blocked `PreToolUse` call still exits 2 with the same block line.
+
+### Tests and review
+A new test file has five RED routes and one kept route, each with a git stand-in of 1.5 seconds. The thirteen hook test files pass with no line changed.
+
+### Risk
+Low. A git that does not answer can hold a hook event for up to 120 seconds, the bound that already applies.
+
+### Ownership
+Card T0-HOOK-EXIT-AFTER-LOOKUP, goal g-20261129115353-95efe8.
+
+### Docs
+`docs/OPERATIONS.md`, Hooks section, gets four sentences at the end of the paragraph on the early git lookup. A changelog fragment records the change.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/hook-exit-after-lookup.test.ts`, routes (a) to (e). RED at 330c135073fdd7a6a08528c022956d23e6168516 (the fix of `src/hooks/entry.ts` reverted in the working tree): 5 of 5 failed at the marker assertion (`the git lookup was still running when the hook entry process ended`, expected true, actual false), so the exit code, stdout and stderr assertions passed before it | pass |
+| 2 | Same file, acceptance 2 test: passed on the pre-fix code in the same RED run (1 pass, 5 fail) and passes on the candidate | pass |
+| 3 | `git diff --stat origin/main...HEAD -- tests/` lists only `tests/surface/hook-exit-after-lookup.test.ts` (120 insertions). The thirteen hook test files of the DoD pass unchanged | pass |
+| 4 | Guard sweep, below | pass |
+| 5 | Diagnosis loop beside 16 CPU-bound processes with the launcher `Git/cmd/git.exe`: run by the coordinator, not in this attempt | owed (coordinator) |
+| 6 | `npm run bench -- --check`, output below | pass |
+| 7 | `docs/OPERATIONS.md` line 431: the paragraph's earlier sentences are as on main, with four sentences added at its end for R3 (a) to (d). `changelog.d/T0-HOOK-EXIT-AFTER-LOOKUP.md` holds one line that states R4 | reviewer reads the diff |
+| 8 | `npm run typecheck` and `npm run check:tree` in the DoD | pass |
+
+Guard sweep. The change adds one guard: `process.exitCode = result.exitCode` in place of `process.exit(result.exitCode)` as the last statement of `main`. Loosened form: `process.exit(result.exitCode)` put back as the last statement, which is the pre-fix code of the RED run above. The five tests of item 1 failed at the marker assertion, and the test of item 2 passed. The statement was then restored (`git apply` of the fix diff), and the working tree was clean.
+
+Item 6, `npm run bench -- --check` on the candidate (exit 0):
+
+```
+ok   hook.pre-bash        [src] modules 114/109  depBytes 854k/853k  startFsCalls 1/113 (other entry)  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.pre-edit        [src] modules 114/109  depBytes 854k/853k  startFsCalls 1/113 (other entry)  fsCalls 9/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.prompt          [src] modules 115/110  depBytes 854k/853k  startFsCalls 1/113 (other entry)  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 258/258  | deps zod 854k
+ok   hook.stop            [src] modules 118/113  depBytes 854k/853k  startFsCalls 1/113 (other entry)  fsCalls 8/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.stop.200-goals  [src] modules 118/113  depBytes 854k/853k  startFsCalls 1/113 (other entry)  fsCalls 208/409  fsBytesRead 310k/307k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   cli.start            [src] modules 260/254  depBytes 1.27M/1.27M  startFsCalls 1/113 (other entry)  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+bench: 1 ceilings can go down: npm run build && npm run bench -- --ratchet
+```
