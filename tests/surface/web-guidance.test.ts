@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess, { spawnSync } from 'node:child_process';
-import fs, { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { scriptedRunner, type ExecReceipt, type Runner } from '../../src/probes/exec.ts';
 import { guidance, recordLock, webAction, webCacheRoot, webDeps, WebError, type GuidanceCall, type GuidanceEnv, type WebDeps } from '../../src/delivery/web.ts';
 import { renderCard } from '../../src/artifacts/card.ts';
@@ -400,14 +401,14 @@ test('webDeps: the state root is the one given, the cache root follows the platf
   assert.deepEqual({ state: d.stateRoot, cache: d.cacheRoot, runner: d.runner === runner }, { state: '/s/state', cache: path.posix.join('/x/cache', 'aidlc', 'web'), runner: true });
 });
 
-const PS = '  4242     1    01:00    00:00:01 node mwg.js\n  4343     1    02:00    00:00:01 node other.js\n';
+const CIM = JSON.stringify([{ pid: 4242, ppid: 1, start: T0 - 60_000, cpu: 0, cmd: 'node mwg.js' }]);
 for (const [name, receipt, pid, alive] of [
-  ['a pid the listing holds is alive', { stdout: PS }, 4242, true],
-  ['a pid the listing lacks has ended', { stdout: PS }, 5151, false],
-  ['a listing that fails leaves the pid alive', { exitCode: 1 }, 5151, true],
+  ['a pid the listing holds is alive', { stdout: CIM }, 4242, true],
+  ['a pid the listing lacks has ended', { stdout: CIM }, 5152, false],
+  ['a listing that fails leaves the pid alive', { exitCode: 1 }, 5152, true],
 ] as const) {
-  test(`webDeps probe: ${name}`, async () => {
-    const d = webDeps('/s/state', { platform: 'linux', env: {}, home: '/home/u', runner: async (command, args, options) => scriptedRunner({ ps: receipt })(command, args, options) });
+  test(`webDeps probe (changed by F2 round 2: the listing is read on win32 only): ${name}`, async () => {
+    const d = webDeps('C:\\s', { platform: 'win32', env: { LOCALAPPDATA: 'C:\\L' }, home: 'C:\\u', runner: async (command, args, options) => scriptedRunner({ [command]: receipt })(command, args, options) });
     assert.equal((await d.probe(pid)).alive, alive);
   });
 }
@@ -498,7 +499,8 @@ async function withStartsRecorded<T>(body: () => Promise<T>): Promise<{ result: 
 /** A repository made with the file system only: a `.git` directory, the default card directory with two cards, and no git call. */
 function plainRepository(): { repo: string; env: NodeJS.ProcessEnv; stateDir: string; cacheBase: string } {
   const repo = realpathSync(tmpDir('aidlc-web-guidance-plain-'));
-  mkdirSync(path.join(repo, '.git'));
+  for (const d of ['objects', 'refs']) mkdirSync(path.join(repo, '.git', d), { recursive: true });
+  writeFileSync(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
   const config = ProjectConfig.parse({});
   mkdirSync(path.join(repo, config.cardsDir), { recursive: true });
   for (const [id, forbid] of [[SKIP_CARD, 'Network access'], [OPEN_CARD, 'a new package dependency']] as const) {
@@ -588,78 +590,6 @@ test('finding 3: another command keeps its aidlc line for a bad -C', async () =>
   assert.deepEqual({ status: r.status, aidlc: r.stderr.startsWith('aidlc: --cwd ') }, { status: 1, aidlc: true });
 });
 
-// --- the probe's start time (R3 finding 2) ---
-
-/** A clock that only the listing moves: each listing takes `ms[i]` of the injected time (the last entry repeats). */
-function slowListing(ms: number[], listing = PS) {
-  let clock = T0;
-  let i = 0;
-  const runner: Runner = async (command, args, options) => {
-    clock += ms[Math.min(i++, ms.length - 1)]!;
-    return scriptedRunner({ [command]: { stdout: listing } })(command, args, options);
-  };
-  return { runner, now: () => clock };
-}
-
-const posixDeps = (s: ReturnType<typeof slowListing>, platform: NodeJS.Platform = 'linux') => webDeps('/s/state', { platform, env: {}, home: '/home/u', runner: s.runner, now: s.now } as Parameters<typeof webDeps>[1]);
-
-test('finding 2: a POSIX listing of 100 ms gives the start time from the time read after it', async () => {
-  // 4242 has run 01:00 when the listing returns at T0 + 100.
-  assert.deepEqual(await posixDeps(slowListing([100])).probe(4242), { alive: true, startMs: T0 + 100 - 60_000 });
-});
-
-test('finding 2: a POSIX listing of exactly 500 ms still identifies the process', async () => {
-  assert.deepEqual(await posixDeps(slowListing([500])).probe(4242), { alive: true, startMs: T0 + 500 - 60_000 });
-});
-
-for (const [name, ms] of [['501 ms', 501], ['4 s', 4000], ['a clock that went back', -1]] as const) {
-  test(`finding 2: a POSIX listing of ${name} gives the process as alive with no start time`, async () => {
-    assert.deepEqual(await posixDeps(slowListing([ms])).probe(4242), { alive: true });
-  });
-}
-
-test('finding 2: a win32 listing of 4 s keeps the creation date as the start time', async () => {
-  const listing = JSON.stringify([{ pid: 4242, ppid: 1, start: T0 - 60_000, cpu: 0, cmd: 'node mwg.js' }]);
-  const s = slowListing([4000], listing);
-  assert.deepEqual(await webDeps('C:\\s', { platform: 'win32', env: { LOCALAPPDATA: 'C:\\L' }, home: 'C:\\u', runner: s.runner, now: s.now } as Parameters<typeof webDeps>[1]).probe(4242), { alive: true, startMs: T0 - 60_000 });
-});
-
-test('finding 2: two probes of one live process, one fast and one slow, never give start times 2000 ms apart', async () => {
-  const deps = posixDeps(slowListing([100, 4000]));
-  const starts = [(await deps.probe(4242)).startMs, (await deps.probe(4242)).startMs].filter((s): s is number => s !== undefined);
-  assert.ok(starts.length < 2 || Math.abs(starts[0]! - starts[1]!) <= 2000, `start times ${starts.join(' and ')}`);
-});
-
-function holderFile(pid: number, pidStart: number): string {
-  const file = path.join(tmpDir('aidlc-web-guidance-lock-'), 'web-locks', 'modern-web-guidance.json');
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify({ pid, pidStart, nonce: 'held' }));
-  return file;
-}
-
-test('finding 2: a live holder seen through slow listings is not replaced: the second caller ends with timeout and its body never runs', async () => {
-  const s = slowListing([4000]);
-  const file = holderFile(4242, T0 + 100 - 60_000);
-  let ran = false;
-  const err = await recordLock({ ...posixDeps(s), limits: { lockPollMs: 1 } }, file, 10_000, async () => void (ran = true)).then(() => undefined, (e: unknown) => e);
-  assert.deepEqual({ cls: err instanceof WebError ? err.failureClass : String(err), ran }, { cls: 'timeout', ran: false });
-});
-
-test('finding 2: a live holder seen through a fast listing is not replaced', async () => {
-  const s = slowListing([100]);
-  const file = holderFile(4242, T0 - 59_000);
-  let ran = false;
-  const err = await recordLock({ ...posixDeps(s), limits: { lockPollMs: 1 } }, file, 1_000, async () => void (ran = true)).then(() => undefined, (e: unknown) => e);
-  assert.deepEqual({ cls: err instanceof WebError ? err.failureClass : String(err), ran }, { cls: 'timeout', ran: false });
-});
-
-test('finding 2: an ended holder is still replaced and the body runs', async () => {
-  const file = holderFile(5151, T0 - 60_000);
-  let ran = false;
-  await recordLock({ ...posixDeps(slowListing([100])), limits: { lockPollMs: 1 } }, file, 10_000, async () => void (ran = true));
-  assert.equal(ran, true);
-});
-
 for (const argv of [['web'], ['web', 'guidance']]) {
   test(`finding 3: ${argv.join(' ')} with no subcommand is one web: refused line with exit 1 and no help text [R11]`, async () => {
     const r = await cliNoProcess(argv);
@@ -687,11 +617,11 @@ test('finding 3: a configuration that does not parse fails a valid web call as o
   assert.deepEqual({ status: result.status, internal: /^web: internal: [^\n]*\n$/.test(result.stderr), state: readdirSync(r.stateDir), cache: readdirSync(r.cacheBase) }, { status: 1, internal: true, state: [], cache: [] }, result.stderr);
 });
 
-test('finding 1: the card of a directory is read from its repository; with no repository there is none', async () => {
-  const main = (await import('../../src/cli/main.ts')) as unknown as { repositoryCard?: (dir: string, id: string, exists?: (p: string) => boolean) => { forbid?: string[] } | undefined };
+test('finding 1 (changed by F4: no main checkout is null): the card of a directory is read from its repository; with no repository there is none', async () => {
+  const main = (await import('../../src/cli/main.ts')) as unknown as { repositoryCard?: (dir: string, id: string, exists?: (p: string) => boolean) => { forbid?: string[] } | null | undefined };
   const { repo } = plainRepository();
   const found = main.repositoryCard?.(path.join(repo, 'sub'), SKIP_CARD)?.forbid ?? [];
-  assert.deepEqual([found.length === 1 && found[0]!.includes('Network access'), main.repositoryCard?.(repo, SKIP_CARD, () => false)], [true, undefined]);
+  assert.deepEqual([found.length === 1 && found[0]!.includes('Network access'), main.repositoryCard?.(repo, SKIP_CARD, () => false)], [true, null]);
 });
 
 test('finding 1: --card reads the card of the -C directory, not of the process directory [R13]', async () => {
@@ -700,4 +630,210 @@ test('finding 1: --card reads the card of the -C directory, not of the process d
   fs.unlinkSync(path.join(other.repo, ProjectConfig.parse({}).cardsDir, `${SKIP_CARD}.md`));
   const { result, starts } = await withStartsRecorded(() => runCliInProcess(['-C', target.repo, 'web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], { cwd: other.repo, env: other.env }));
   assert.deepEqual({ status: result.status, stdout: result.stdout, starts }, { status: 0, stdout: `[web] skipped guidance search for card ${SKIP_CARD}: its forbid names the network\n`, starts: [] }, result.stderr);
+});
+
+// --- the probe of the locks (R3 finding 2, round 2): on POSIX no listing and no start time ---
+
+/** Not a multiple of 4, so no win32 pid, and above every POSIX pid_max: no process has it. */
+const ENDED_PID = 2_147_483_646;
+
+/** Deps whose runner answers any command with a listing that holds this process, counting runs and clock reads; each read moves the clock 10 ms. */
+function countingDeps(platform: NodeJS.Platform) {
+  let runs = 0;
+  let reads = 0;
+  let clock = T0;
+  const listing = platform === 'win32' ? JSON.stringify([{ pid: process.pid, ppid: 1, start: T0 - 60_000, cpu: 0, cmd: 'node' }]) : `  ${process.pid}     1    01:00    00:00:01 node\n`;
+  const runner: Runner = async (command, args, options) => {
+    runs++;
+    return scriptedRunner({ [command]: { stdout: listing } })(command, args, options);
+  };
+  const win = platform === 'win32';
+  const deps = webDeps(win ? 'C:\\s' : '/s/state', { platform, env: win ? { LOCALAPPDATA: 'C:\\L' } : {}, home: win ? 'C:\\u' : '/home/u', runner, now: () => (reads++, (clock += 10)) } as Parameters<typeof webDeps>[1]);
+  return { deps: { ...deps, limits: { lockPollMs: 1 } }, runs: () => runs, reads: () => reads, step: (ms: number) => void (clock += ms) };
+}
+
+for (const platform of ['linux', 'darwin'] as const) {
+  test(`finding 2 round 2: on ${platform} the probe of a live pid is alive with no start time, starting no process and reading no clock`, async () => {
+    const d = countingDeps(platform);
+    assert.deepEqual({ seen: await d.deps.probe(process.pid), runs: d.runs(), reads: d.reads() }, { seen: { alive: true }, runs: 0, reads: 0 });
+  });
+  test(`finding 2 round 2: on ${platform} a pid no process has has ended`, async () => {
+    const d = countingDeps(platform);
+    assert.deepEqual({ seen: await d.deps.probe(ENDED_PID), runs: d.runs() }, { seen: { alive: false }, runs: 0 });
+  });
+}
+
+for (const platform of ['linux', 'win32'] as const) {
+  for (const [name, pid] of [['pid 0', 0], ['a negative pid', -1], ['a pid that is not an integer', 1.5], ['NaN', Number.NaN], ['a pid past the safe integers', 2 ** 53]] as const) {
+    test(`finding 2 round 2: on ${platform} ${name} is no live process, with no process started`, async () => {
+      const d = countingDeps(platform);
+      assert.deepEqual({ seen: await d.deps.probe(pid), runs: d.runs() }, { seen: { alive: false }, runs: 0 });
+    });
+  }
+}
+
+test('finding 2 round 2: on win32 the creation date is the start time across a clock step of 4 s between two listings', async () => {
+  const d = countingDeps('win32');
+  const first = await d.deps.probe(process.pid);
+  d.step(4000);
+  assert.deepEqual([first, await d.deps.probe(process.pid)], [{ alive: true, startMs: T0 - 60_000 }, { alive: true, startMs: T0 - 60_000 }]);
+});
+
+function lockFile(): string {
+  const file = path.join(tmpDir('aidlc-web-guidance-lock-'), 'web-locks', 'modern-web-guidance.json');
+  mkdirSync(path.dirname(file), { recursive: true });
+  return file;
+}
+
+async function secondCaller(deps: WebDeps, file: string, waitMs: number): Promise<{ cls: string; ran: boolean }> {
+  let ran = false;
+  const err = await recordLock(deps, file, waitMs, async () => void (ran = true)).then(() => undefined, (e: unknown) => e);
+  return { cls: err === undefined ? 'none' : err instanceof WebError ? err.failureClass : String(err), ran };
+}
+
+test('finding 2 round 2: on linux a clock step of 4 s between two callers does not replace the live holder: the second ends with timeout and writes nothing', async () => {
+  const d = countingDeps('linux');
+  const file = lockFile();
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const first = recordLock(d.deps, file, 1000, () => held);
+  for (let i = 0; i < 400 && !existsSync(file); i++) await delay(5);
+  const before = readFileSync(file, 'utf8');
+  d.step(4000);
+  const second = await secondCaller(d.deps, file, 200);
+  const after = existsSync(file) ? readFileSync(file, 'utf8') : 'removed';
+  release();
+  await first;
+  assert.deepEqual({ ...second, unchanged: after === before }, { cls: 'timeout', ran: false, unchanged: true });
+});
+
+test('finding 2 round 2: on linux a live holder whose record holds a start time is not replaced by a probe that gives none', async () => {
+  const file = lockFile();
+  writeFileSync(file, JSON.stringify({ pid: process.pid, pidStart: T0 - 999_999, nonce: 'held' }));
+  assert.deepEqual(await secondCaller(countingDeps('linux').deps, file, 200), { cls: 'timeout', ran: false });
+});
+
+for (const platform of ['linux', 'win32'] as const) {
+  test(`finding 2 round 2: on ${platform} a holder whose pid no process has is replaced and the body runs`, async () => {
+    const file = lockFile();
+    writeFileSync(file, JSON.stringify({ pid: ENDED_PID, pidStart: T0 - 60_000, nonce: 'held' }));
+    assert.deepEqual(await secondCaller(countingDeps(platform).deps, file, 10_000), { cls: 'none', ran: true });
+  });
+}
+
+// --- R13: the card of the main checkout, found with file reads (R3 finding 4) ---
+
+const slash = (p: string) => p.replace(/\\/g, '/');
+
+function writeCards(root: string, cards: Record<string, string | null>): void {
+  const dir = path.join(root, ProjectConfig.parse({}).cardsDir);
+  mkdirSync(dir, { recursive: true });
+  for (const [id, forbid] of Object.entries(cards)) {
+    const text = renderCard({ id, title: `card ${id}`, allowPaths: ['src/x.ts'], dodCommand: 'node --test', acceptance: ['1. it holds. [dod arm 1]'], deliverable: 'x' });
+    writeFileSync(path.join(dir, `${id}.md`), forbid === null ? text : text.replace('dod_exit: 0\n', `dod_exit: 0\nforbid:\n  - ${forbid}\n`));
+  }
+}
+
+/**
+ * A main checkout and one linked worktree laid out as git lays them out, written by hand with no git process: `<main>/.git` with
+ * HEAD, objects and refs; `<main>/.git/worktrees/wt` with HEAD and `commondir` (`../..`); `<wt>/.git` holding `gitdir: <path>`
+ * with forward slashes, as git writes it on every platform.
+ */
+function gitLayout(o: { main: Record<string, string | null>; worktree: Record<string, string | null>; gitdir?: 'relative' | 'absolute'; dotGit?: (gitdir: string, wt: string) => string; commondir?: string | null; admin?: (admin: string) => void }) {
+  const main = realpathSync(tmpDir('aidlc-web-guidance-main-'));
+  const common = path.join(main, '.git');
+  const admin = path.join(common, 'worktrees', 'wt');
+  for (const d of ['objects', 'refs', admin]) mkdirSync(path.resolve(common, d), { recursive: true });
+  writeFileSync(path.join(common, 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(path.join(admin, 'HEAD'), 'ref: refs/heads/wt\n');
+  if (o.commondir !== null) writeFileSync(path.join(admin, 'commondir'), o.commondir ?? '../..\n');
+  o.admin?.(admin);
+  const wt = realpathSync(tmpDir('aidlc-web-guidance-wt-'));
+  const gitdir = o.gitdir === 'relative' ? slash(path.relative(wt, admin)) : slash(admin);
+  writeFileSync(path.join(wt, '.git'), o.dotGit ? o.dotGit(gitdir, wt) : `gitdir: ${gitdir}\n`);
+  writeCards(main, o.main);
+  writeCards(wt, o.worktree);
+  mkdirSync(path.join(wt, 'sub'));
+  const stateDir = tmpDir('aidlc-web-guidance-layout-state-');
+  const cacheBase = tmpDir('aidlc-web-guidance-layout-cache-');
+  const env: NodeJS.ProcessEnv = { ...process.env, AIDLC_STATE_DIR: stateDir, AIDLC_SESSION: 'web-guidance-layout', LOCALAPPDATA: cacheBase, XDG_CACHE_HOME: cacheBase };
+  delete env['AIDLC_ENTRY_DEBUG'];
+  return { main, wt, env, stateDir, cacheBase };
+}
+
+async function layoutCall(l: ReturnType<typeof gitLayout>, cwd: string) {
+  const { result, starts } = await withStartsRecorded(() => runCliInProcess(['web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], { cwd, env: l.env }));
+  return { ...result, starts, state: readdirSync(l.stateDir), cache: readdirSync(l.cacheBase) };
+}
+
+const SKIPPED = { status: 0, stdout: `[web] skipped guidance search for card ${SKIP_CARD}: its forbid names the network\n`, stderr: '', starts: [], state: [], cache: [] };
+const skipView = (r: Awaited<ReturnType<typeof layoutCall>>) => ({ status: r.status, stdout: r.stdout, stderr: r.stderr, starts: r.starts, state: r.state, cache: r.cache });
+const refusedView = (r: Awaited<ReturnType<typeof layoutCall>>) => ({ status: r.status, refused: /^web: refused: [^\n]*\n$/.test(r.stderr), starts: r.starts, state: r.state, cache: r.cache });
+const REFUSED = { status: 1, refused: true, starts: [], state: [], cache: [] };
+
+test('finding 4: a worktree whose copy of the card lacks the network prohibition skips on the card of the main checkout [R13]', async () => {
+  const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: null } });
+  assert.deepEqual(skipView(await layoutCall(l, l.wt)), SKIPPED);
+});
+
+test('finding 4: a worktree whose copy forbids the network while main does not goes on to its first process start [R13]', async () => {
+  const l = gitLayout({ main: { [SKIP_CARD]: null }, worktree: { [SKIP_CARD]: 'Network access' } });
+  const r = await layoutCall(l, l.wt);
+  assert.deepEqual({ skipped: r.stdout.includes('skipped'), started: r.starts.length > 0 }, { skipped: false, started: true });
+});
+
+test('finding 4: a card only in the worktree is unknown and refused with no process [R13]', async () => {
+  const l = gitLayout({ main: {}, worktree: { [SKIP_CARD]: 'Network access' } });
+  assert.deepEqual(refusedView(await layoutCall(l, l.wt)), REFUSED);
+});
+
+for (const [name, at] of [['the main checkout itself', (l: ReturnType<typeof gitLayout>) => l.main], ['a subdirectory of the worktree', (l: ReturnType<typeof gitLayout>) => path.join(l.wt, 'sub')]] as const) {
+  test(`finding 4: run from ${name}, the card of the main checkout skips [R13]`, async () => {
+    const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: null } });
+    assert.deepEqual(skipView(await layoutCall(l, at(l))), SKIPPED);
+  });
+}
+
+for (const form of ['relative', 'absolute'] as const) {
+  test(`finding 4: a ${form} gitdir in the worktree's .git file reaches the main checkout [R13]`, async () => {
+    const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: null }, gitdir: form });
+    assert.deepEqual(skipView(await layoutCall(l, l.wt)), SKIPPED);
+  });
+}
+
+test('finding 4: -C names the directory the search starts from; the process directory and the state directory do not enter [R13]', async () => {
+  const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: null } });
+  const other = plainRepository();
+  fs.unlinkSync(path.join(other.repo, ProjectConfig.parse({}).cardsDir, `${SKIP_CARD}.md`));
+  const env = { ...l.env, AIDLC_STATE_DIR: other.stateDir };
+  const { result, starts } = await withStartsRecorded(() => runCliInProcess(['-C', path.join(l.wt, 'sub'), 'web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], { cwd: other.repo, env }));
+  assert.deepEqual({ status: result.status, stdout: result.stdout, starts, state: readdirSync(other.stateDir) }, { status: 0, stdout: SKIPPED.stdout, starts: [], state: [] });
+});
+
+for (const [name, setup] of [
+  ['a .git file without the gitdir prefix', { dotGit: (g: string) => `${g}\n` }],
+  ['a .git file of two lines', { dotGit: (g: string) => `gitdir: ${g}\ngitdir: ${g}\n` }],
+  ['a .git file with an empty path', { dotGit: () => 'gitdir: \n' }],
+  ['a gitdir that does not exist', { dotGit: (g: string) => `gitdir: ${g}-missing\n` }],
+  ['a gitdir holding a carriage return', { dotGit: (g: string) => `gitdir: ${g}\r/x\n` }],
+  ['a gitdir holding a NUL', { dotGit: (g: string) => `gitdir: ${g}\0\n` }],
+  ['a .git file over 4096 bytes whose path still resolves', { dotGit: (g: string) => `gitdir: ${g}${'/.'.repeat(2100)}\n` }],
+  ['a gitdir that is not a git directory', { dotGit: (_g: string, wt: string) => `gitdir: ${slash(path.join(wt, 'sub'))}\n` }],
+  ['a missing commondir', { commondir: null }],
+  ['an empty commondir', { commondir: '' }],
+  ['a commondir of two lines', { commondir: '../..\n../..\n' }],
+  ['a commondir naming a directory that is not a git directory', { commondir: '..\n' }],
+  ['an absolute commondir naming a directory that is not a git directory', { admin: (admin: string) => writeFileSync(path.join(admin, 'commondir'), `${slash(path.join(admin, '..'))}\n`), commondir: null }],
+  ['a commondir through a loop of links', { admin: (admin: string) => { const [a, b] = [path.join(admin, 'loop-a'), path.join(admin, 'loop-b')]; fs.symlinkSync(b, a, 'junction'); fs.symlinkSync(a, b, 'junction'); writeFileSync(path.join(admin, 'commondir'), 'loop-a\n'); }, commondir: null }],
+] as const) {
+  test(`finding 4: ${name} establishes no main checkout: refused, no process, nothing written [R13]`, async () => {
+    const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: 'Network access' }, ...setup });
+    assert.deepEqual(refusedView(await layoutCall(l, l.wt)), REFUSED);
+  });
+}
+
+test('finding 4: a main checkout whose .git directory is not a git directory is refused with no process [R13]', async () => {
+  const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: {} });
+  fs.unlinkSync(path.join(l.main, '.git', 'HEAD'));
+  assert.deepEqual(refusedView(await layoutCall(l, l.main)), REFUSED);
 });
