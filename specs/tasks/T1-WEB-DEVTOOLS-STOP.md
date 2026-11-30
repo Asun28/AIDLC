@@ -76,7 +76,7 @@ Adds `stopSession` and `stopLocked` to `src/delivery/web-devtools.ts`, on the ow
 R20 and R31 of spec web-platform-tools, as the owner amended them. A stop must work offline and must never end a process it cannot tell apart from another.
 
 ### How / Behaviour
-The stop writes every pid of the session to the record, runs the tool's `stop`, then lists every 100 ms for up to 15000 ms. It removes the record only when a listing shows no pid of the session and `status` then says that no daemon runs.
+The stop writes every pid of the session to the record, runs the tool's `stop`, then lists every 100 ms for up to 15000 ms. Every pid it sees is written before the call ends. It removes the record only when a listing shows no pid and `status` then says no daemon runs.
 
 ### System impact
 One adapter module gains `stopSession`, `stopLocked`, `ownsSocket` and their types. No command reaches a user before T1-WEB-DEVTOOLS-CLI.
@@ -85,7 +85,7 @@ One adapter module gains `stopSession`, `stopLocked`, `ownsSocket` and their typ
 The stop sends no signal to any process it watches. A start time decides nothing, so a clock change or a reused pid can only keep a record, never remove it.
 
 ### Tests and review
-`tests/infra/web-devtools-stop.test.ts` is rewritten for the amended card, with tests named by acceptance item. A recorder replaces `process.kill` for the whole file and records nothing.
+`tests/infra/web-devtools-stop.test.ts` is rewritten for the amended card, with tests named by acceptance item. A recorder replaces `process.kill` for the whole file and records nothing. Each failure test observes the failure itself.
 
 ### Risk
 The stop ends no watched process: a person ends what it names. A process that lost its parent link before a listing showed it is not found. A process that took a pid of the session keeps the record until it ends. A kept record means "could not confirm", not "no process left".
@@ -123,7 +123,7 @@ Readings where the card leaves room, each taken so that less is concluded and le
 | the session lock in `recordLock` | `now` (wall) | outside this card (web.ts) |
 
 ### The detail
-Fixed words and numbers only: the head, what was unsure (`status`, `listing`, `record write`, `past the bound`), "the stop of the tool failed", then `still listed (N): ...` and `not in the record, a later stop cannot find them (M): ...`. Each list is in ascending order. Pids are named while the detail stays within 270 characters, with room kept for the later lists, and the rest is counted ("and K more"). So `failureLine` (300 characters with its prefix) never cuts it. Test: `detail: when the pids do not fit the line ...`.
+Fixed words and numbers only: the head, what was unsure (`status`, `listing`, `record write`), "a listing or status returned past the bound", "the stop of the tool failed", then `still listed (N): ...` and `not in the record, a later stop cannot find them (M): ...`. Every pid of both lists is named, in ascending order, with no cap (attempt 7, F18). How a long line prints is the CLI's question. Tests: `2: the detail names every pid still listed ...`, `9: a write failure names every pid not in the record ...`.
 
 ### Acceptance, sentence by sentence
 | Item | Sentence | Code | Test |
@@ -196,6 +196,80 @@ Non-goals:
 | F12 incompatible process clocks | item 8: a start time decides nothing; the stop reads none | the `8:` start tests |
 | F13 boot incarnation missing | item 8 and item 2: no signal, no start time; after a reboot a reused pid can only keep the record (non-goal "telling a process that took a pid") | the `8:` start tests, `2: ...` |
 | F14 wall-clock listing trust | item 11: the bound runs on the monotonic clock; no trust rule exists | `11: with the wall clock set forward ...`, `11: ... set back ...` |
+
+### Attempt 7 (R3 decision 4: F15 to F18)
+RED: commit aa2d8770, tests only, on a475a060. Eight tests fail there:
+- the two no-cap tests (the detail capped its pids at 270 characters);
+- the late-listing and late-status two-call sequences (the late pid was not written, so the second stop removed the record while it was listed);
+- the delay rejection (the rejection left the function as `internal`, the browser unwritten);
+- the failed removal (the store's text, an excerpt of the record, reached the error).
+The browser just before the bound and the browser after a stop that passed its bound pass on a475a060: the write after each in-time listing existed. They now guard the order at the end.
+
+#### Endings of `stopLocked` after the first listing
+Every `throw` after the first listing goes through `end()`, which writes what the record lacks and then builds the failure. A pid that joined is therefore in the record, or the write was tried and failed and the detail names it under "not in the record, a later stop cannot find them".
+
+| Ending | The set at that point | Proof |
+|---|---|---|
+| step 3 write fails: `throw end()` | the pids of record, identity, first `status` and first listing | the write was tried and failed; `end` tries again; the detail names every pid outside the record |
+| the tool's `stop` (`await runBin`) rejects or passes its bound | unchanged | caught; no exit; `stopFailed` is named in the detail |
+| `status` after the stop (`await capped`) rejects | unchanged | caught inside `status` (unsure); `write()` follows at once |
+| a `status` names a daemon | grows by its pid | `write()` follows before the next listing and before any break |
+| a listing (`await watch`) rejects or fails | unchanged | caught in `listing` (unsure); `write()` follows |
+| a listing returns after the bound | grown by that listing | `break`, then `throw end()`, which writes it |
+| a `status` after an empty listing returns after the bound | grown by its pid | `break`, then `throw end()`, which writes it |
+| `status` says no daemon runs on an unsure call: `break` | unchanged | `throw end()` |
+| a delay (`await sleep`) rejects | unchanged since the last write | caught; `break`; `throw end()` |
+| the bound passes | unchanged since the last write | the loop ends; `throw end()` |
+| removal of the record fails | every pid was written (the flag is clear, so no write failed) | caught; `internal` with fixed text; the record stays |
+| `return result()` | every pid written | the record is removed only with the flag clear |
+| `deps.monotonic` throws | any | a production `performance.now()` never throws; only the fixture's read cap throws, to stop a loop that never ends |
+
+#### Event assertions (finding 17, the class)
+14 replacements changed 22 tests (one replacement covers the nine generated `6:` tests). The 100000-row test's time limit went from 1 to 3 seconds: it measured 0.9 s locally with the record write of 100000 pids in the measured path, and the walk it guards stays linear.
+
+| Test | Event | Assertion that observes it |
+|---|---|---|
+| `9: after a write that failed before the stop of the tool, a second stopSession ...` | the first write fails on an unrecorded child; the retry runs the stop | first call: zero `stop` calls and the child named as not in the record; retry: one `stop`, the record at the `stop` holds the child |
+| `9: a record write that fails before the stop of the tool ...` | the write of the browser fails | detail: `unsure: record write`, the browser not in the record; no `stop` |
+| `9: a record write that fails later ...` (two) | the later write fails | the browser named as not in the record; the record bytes as the failure left them |
+| `9: a write of the record from an identity that fails ...` (two) | the identity write meets a held lock | no runner call, no `status`; `unsure: record write`; both pids named as not in the record; no record file |
+| `9: a write failure names every pid not in the record ...` | the write of 60 pids fails | all 60 named, no `stop` |
+| the nine `6:` tests | the bad `status` came back | `unsure: status` in the detail; one `stop` |
+| `4: ... an unsure listing ...`, the `10:` tests | the listing failed | `unsure: listing`; more than one listing |
+| `11: a listing that returns after the bound ...` | the listing came back late | the fixture's return time of that listing is past the bound; `past the bound` in the detail |
+| `11: a status that returns after the bound ...` | the `status` came back late | its return time is past the bound; `past the bound` in the detail |
+| `11: with less than 1 ms ...` | `status` not called | the `status` count stays 2 |
+| `2: nothing is recorded ... passes its bound ...`, `9: when the stop of the tool passes its bound ...` | the tool's `stop` timed out | `the stop of the tool failed` in the detail |
+| `9: the stop of the tool rejects ...` | the runner threw on `stop` | the fixture saw one `stop`; `the stop of the tool failed` |
+| `9: the status after the stop of the tool rejects ...` | the runner threw on `status` | at least two `status` calls; `unsure: status` |
+| `9: a listing rejects ...` | the listing threw | three listings; `unsure: listing` |
+| `9: a delay rejects ...` | the first delay threw | one delay, two listings, then the end |
+| `9: the removal of the record fails ...` | the record was unreadable at removal | `internal`, no marker text; the record held the browser just before |
+| `9: a listing that returns after the bound with a new browser ...` | a late listing showed a browser; a retry | the listing's return time is past the bound; the record holds it; the second call names it still listed |
+| `9: a status that returns after the bound naming a replacement ...` | a late `status` named a daemon; a retry | the `status` return time is past the bound; the record holds it; the second call names it |
+| `12: two concurrent stopSession calls ...` | the second waited for the first | at most one runner call at a time; 3 `status` calls and 2 listings in all (one call's worth); the second refused |
+| `a failed stop of the tool is not an outcome by itself ...` | the `stop` failed | one `stop` returned (exit 1 in the fixture); the record is removed |
+| `5: status is read again directly after the stop ...`, `5: status is read again after each listing ...`, `9: every pid that joins the set is in the browsers ...`, `9: a pid that joins later ...` | order of events | the event list: the kind after each `stop` and listing, and the record bytes at each event |
+
+#### Readings after the change
+- Item 9, "the detail names every pid of the set that is not in the record": every pid, in ascending order, with no cap.
+- Item 11, "a listing or a `status` that returns after the bound confirms nothing": the record stays, but the pids that result showed join the set and are written.
+- Design bullet 3, "add what joins and write it before the next listing": also before the call ends.
+- Design bullet 6: the detail names all still listed pids, all unrecorded pids, and what was unsure, in numbers and fixed words.
+- How a long line prints is the CLI's (T1-WEB-DEVTOOLS-CLI).
+
+Places where the coordinator's earlier messages went beyond the card:
+- The detail cap of 300 characters (removed, F18).
+- The recorder passes signal 0 to the real `process.kill`. This keeps the store's liveness check of a lock owner working; the stop's own code never calls `process.kill`.
+- "past the bound" was listed among the unsure words. The card names three causes of unsure, so it is now a phrase of its own in the detail.
+- No other place found.
+
+| Finding | Closed by | Test |
+|---|---|---|
+| F15 a late listing's pids were not written | item 9 and Design bullet 3: every ending after the first listing goes through `end()`, which writes | `9: a listing that returns after the bound with a new browser ...` |
+| F16 a late `status`'s pid was not written | the same | `9: a status that returns after the bound naming a replacement ...` |
+| F17 the retry fixture never triggered the write failure | the test rewritten with an unrecorded child; the event table above | `9: after a write that failed before the stop of the tool ...` |
+| F18 pids replaced by "and N more" | item 9 and Design bullet 6: every pid named | `2: the detail names every pid still listed ...`, `9: a write failure names every pid not in the record ...` |
 
 ### Tests of the old file (candidate a2535bbf, 120 tests)
 Kept means the same behaviour, now tested under the new name in brackets. Changed names the rule of the amended card that changes it. Removed names the item of the old card whose behaviour the owner's amendment withdrew.
@@ -279,7 +353,15 @@ Kept means the same behaviour, now tested under the new name in brackets. Change
 | 111 | a replacement known only from status is written on the listing clock | changed: new item 5 (written as a pid with no start time) [`5: a replacement named by status ... join the set and the record`] |
 
 ### Guard sweep
-39 loosened forms; 36 fail a named test, 3 are equivalent, none hangs. Every delay of the fixture counts toward a cap of 400, and every read of its monotonic clock toward a cap of 20000; both throw. The 20000-read cap was added after the loop-bound mutant B6 ran past the sweep's 240 s per-run timeout; under that cap B6 fails 15 tests.
+Attempt 7: 40 loosened forms, old and new; 37 fail a named test, 3 are equivalent, none hangs. The rows of attempt 6 below still hold, with these changes. D1 and D2 (the detail cap) are gone with the cap. B4 is now X4, on the moved line. Four guards are new:
+- X1, the write in `end`, removed: `9: a listing that returns after the bound with a new browser ...` and `9: a status that returns after the bound naming a replacement ...` fail.
+- X2, a rejected delay that ends the watch, not caught: `9: a delay rejects ...` fails.
+- X3, the fixed text of a failed removal, rethrowing the store's error: `9: the removal of the record fails ...` fails.
+- X4, the late flag after a listing, removed: equivalent, as B4 was. After a late listing the only step that could confirm is a `status` with less than 1 ms left, which is not called.
+
+WR6 and WR7 run on the moved lines (the write after an in-time listing, and after an in-time `status`): `9: a pid that joins later is in the record before the next listing` and `9: a daemon named by status after a listing ... before the next listing` fail.
+
+Attempt 6: 39 loosened forms; 36 fail a named test, 3 are equivalent, none hangs. Every delay of the fixture counts toward a cap of 400, and every read of its monotonic clock toward a cap of 20000; both throw. The 20000-read cap was added after the loop-bound mutant B6 ran past the sweep's 240 s per-run timeout; under that cap B6 fails 15 tests.
 
 | Guard | Loosened form | Failing test |
 |---|---|---|
@@ -318,4 +400,4 @@ Kept means the same behaviour, now tested under the new name in brackets. Change
 | B4 a late listing confirms nothing | removed | equivalent: after a late listing the only step that could confirm is a `status` with less than 1 ms left, which is not called (B2) |
 
 ### Size
-The `src/` diff against main is 235 added lines and 4 removed, against a budget of 150. The diff holds the full stop path: `ownsSocket` (8 lines), `readRecord` (11), the listing (16) and the detail builder (17). The rest is the steps of Design bullet 3, the watch with its bound, and the sticky unsure flag with the detail of each failure. The card's twelve items and six Design bullets each map to code above. `startSession` and the record schema are unchanged.
+Attempt 7: the `src/` diff against the merge base a8837137 is 228 added lines and 4 removed (`git diff a8837137 -- src/`; main has moved since, so a diff against today's main also shows other cards' files). Attempt 6, for the record: 235 added lines and 4 removed, against a budget of 150. The diff holds the full stop path: `ownsSocket` (8 lines), `readRecord` (11), the listing (16) and the detail builder (17). The rest is the steps of Design bullet 3, the watch with its bound, and the sticky unsure flag with the detail of each failure. The card's twelve items and six Design bullets each map to code above. `startSession` and the record schema are unchanged.

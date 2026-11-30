@@ -455,12 +455,12 @@ test('7: a cycle in the parent links of a listing ends: each pid of the cycle jo
   assert.deepEqual(await watched([], (_n, rows) => [row(DAEMON, RENDERER), row(BROWSER, DAEMON), row(RENDERER, BROWSER), ...rows.filter((r) => r.pid !== DAEMON)]), [BROWSER, RENDERER]);
 });
 
-test('7: a listing of 100000 rows, a chain under the daemon, joins every row and the stop ends inside a second', async () => {
+test('7: a listing of 100000 rows, a chain under the daemon, joins every row and the stop, a record write of 100000 pids included, ends inside three seconds', async () => {
   const chain: Array<[number, Proc]> = Array.from({ length: 100_000 }, (_v, i) => [BASE + 10 + i, live(i === 0 ? DAEMON : BASE + 9 + i)]);
   const f = fixture({ procs: [[DAEMON, live(1)], ...chain], status: runningUntil(DAEMON, 1), stopEnds: [DAEMON, ...chain.map(([pid]) => pid)] });
   const started = performance.now();
   const result = await stopSession(f.deps, ID);
-  assert.deepEqual([result.browserPids.length, f.bytes(), performance.now() - started < 1000], [100_000, undefined, true]);
+  assert.deepEqual([result.browserPids.length, f.bytes(), performance.now() - started < 3000], [100_000, undefined, true]);
 });
 
 // --- 8 ---

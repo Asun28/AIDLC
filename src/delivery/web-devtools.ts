@@ -214,8 +214,6 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
 
 /** Bounds in milliseconds (plan web-platform-tools, Defaults): the stop of the tool, the watch, the session lock wait, the poll. */
 export const STOP_LIMITS = { stopMs: 15_000, watchMs: 15_000, lockWaitMs: 180_000, pollMs: 100 };
-/** The longest detail of a failure, so that `failureLine` (300 characters with its prefix) never cuts it. */
-const DETAIL_MAX = 270;
 
 /** Injectable: the listing (default `listProcesses` on `platform`), the monotonic clock of the bound (default `performance.now()`), the delay. */
 export interface StopDeps extends WebDeps {
@@ -269,23 +267,9 @@ async function listing(deps: StopDeps): Promise<Map<number, ProcessRow> | undefi
   return byPid;
 }
 
-/** A detail of numbers and fixed words: each list in ascending order, named while the line has room, the rest counted. */
-function detail(head: string, lists: Array<[string, number[]]>): string {
-  let out = head;
-  const shown = lists.filter(([, pids]) => pids.length > 0);
-  shown.forEach(([label, pids], i) => {
-    out += `; ${label} (${pids.length}):`;
-    const reserve = shown.slice(i + 1).reduce((n, [l]) => n + l.length + 30, 0) + 20;
-    let named = 0;
-    for (const pid of pids) {
-      if (out.length + String(pid).length + 1 + reserve > DETAIL_MAX) break;
-      out += ` ${pid}`;
-      named++;
-    }
-    if (named < pids.length) out += ` and ${pids.length - named} more`;
-  });
-  return out;
-}
+/** A detail of numbers and fixed words: every pid of each list, in ascending order (how a long line prints is the CLI's). */
+const detail = (head: string, lists: Array<[string, number[]]>): string =>
+  head + lists.filter(([, pids]) => pids.length > 0).map(([label, pids]) => `; ${label} (${pids.length}): ${pids.join(' ')}`).join('');
 
 /**
  * Stops a session for a caller that holds its lock, in the order of the card's Design. Removes the record only when the last
@@ -373,9 +357,9 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
   const result = (): StopResult => ({
     daemonPids: [...daemons].sort((a, b) => a - b), browserPids: [...set].filter((p) => !daemons.has(p)).sort((a, b) => a - b), daemonEnded,
   });
+  const end = () => (write(), fail());
   const fail = () => {
-    const words = [...unsure, ...(late ? ['past the bound'] : [])];
-    const head = `the stop could not confirm that the session ended; the record is kept${words.length ? `; unsure: ${words.join(', ')}` : ''}${stopFailed ? '; the stop of the tool failed' : ''}`;
+    const head = `the stop could not confirm that the session ended; the record is kept${unsure.size ? `; unsure: ${[...unsure].join(', ')}` : ''}${late ? '; a listing or status returned past the bound' : ''}${stopFailed ? '; the stop of the tool failed' : ''}`;
     return new WebError('daemon-unreachable', detail(head, [
       ['still listed', [...set].filter((p) => lastRows?.has(p)).sort((a, b) => a - b)],
       ['not in the record, a later stop cannot find them', [...set].filter((p) => !inRecord.has(p)).sort((a, b) => a - b)],
@@ -385,7 +369,7 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
   const first = await status(DEVTOOLS_LIMITS.statusMs);
   const daemonEnded = first === 'stopped';
   await watch();
-  if (!write()) throw fail();
+  if (!write()) throw end();
   if (first !== 'stopped') {
     try {
       const r = await runBin(deps, tool.binFile, ['stop', '--sessionId', id], { cwd: deps.cacheRoot, timeoutMs: STOP_LIMITS.stopMs });
@@ -395,36 +379,45 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
     }
   }
   // The watch: monotonic clock reads only; a `status` gets the smaller of its bound and what is left, in whole milliseconds.
-  const end = mono() + STOP_LIMITS.watchMs;
+  const deadline = mono() + STOP_LIMITS.watchMs;
   const capped = async () => {
-    const ms = Math.floor(Math.min(DEVTOOLS_LIMITS.statusMs, end - mono()));
+    const ms = Math.floor(Math.min(DEVTOOLS_LIMITS.statusMs, deadline - mono()));
     const s = ms < 1 ? 'unsure' : await status(ms);
-    if (ms < 1 || mono() > end) late = true;
+    if (ms < 1 || mono() > deadline) late = true;
     return s;
   };
   if (first !== 'stopped') {
     await capped();
     write();
   }
-  while (!late && mono() < end) {
+  // A late listing or `status` still grows the set; `end` writes it. A late result only cannot confirm that nothing is left.
+  while (!late && mono() < deadline) {
     const rows = await watch();
-    if (mono() > end) late = true;
+    if (mono() > deadline) late = true;
     if (late) break;
     write();
     if (rows && ![...set].some((pid) => rows.has(pid))) {
       const s = await capped();
       if (late) break;
+      write();
       if (s === 'stopped' && unsure.size === 0) {
-        internal(() => updateJson(file, DevtoolsSession, (cur) => (cur ? { ...cur } : cur), { within: () => unlinkSync(file) }));
+        try {
+          updateJson(file, DevtoolsSession, (cur) => (cur ? { ...cur } : cur), { within: () => unlinkSync(file) });
+        } catch {
+          throw new WebError('internal', 'the session record could not be removed; it is kept', { fileSystem: true });
+        }
         return result();
       }
-      write();
       if (s === 'stopped') break;
     }
-    const left = end - mono();
-    if (left > 0) await sleep(Math.min(STOP_LIMITS.pollMs, left));
+    const left = deadline - mono();
+    try {
+      if (left > 0) await sleep(Math.min(STOP_LIMITS.pollMs, left));
+    } catch {
+      break;
+    }
   }
-  throw fail();
+  throw end();
 }
 
 /** Stops a session under its lock (`<id>.op.json`, wait `STOP_LIMITS.lockWaitMs`); a session with no record is `refused`. */
