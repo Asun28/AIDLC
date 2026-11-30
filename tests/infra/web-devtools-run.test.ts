@@ -2,7 +2,7 @@
 // record before the call, and stops the session and any replacement daemon when the read-back does not match (R17 R18 R19).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ExecOptions, ExecReceipt, Runner } from '../../src/probes/exec.ts';
 import type { ProcessRow } from '../../src/probes/processes.ts';
@@ -16,7 +16,7 @@ const OTHER_ID = '1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e';
 const NOW = Date.parse('2026-11-30T10:00:00.000Z');
 /** Made-up pids, none of them the test process. */
 const BASE = process.pid >= 700_000 && process.pid < 900_000 ? 300_000 : 700_000;
-const [DAEMON, REPLACEMENT, B1, B2, OTHER, NEW] = [BASE + 1, BASE + 2, BASE + 3, BASE + 4, BASE + 5, BASE + 6];
+const [DAEMON, REPLACEMENT, B1, B2, OTHER, NEW, NEW2] = [BASE + 1, BASE + 2, BASE + 3, BASE + 4, BASE + 5, BASE + 6, BASE + 7];
 const DAEMON_DATE = '2026-11-30T10:00:01.000Z';
 const DAEMON_START = Date.parse(DAEMON_DATE);
 const LOCALHOST = '*://localhost:*/*';
@@ -65,8 +65,12 @@ interface Setup {
   stopEnds?: number[];
   /** Runs before listing n (from 1) reads the table. */
   beforeList?: (n: number) => void;
-  /** Listing n (from 1) answers text in place of rows. */
-  listFails?: (n: number) => boolean;
+  /** The browsers of the record as first written; none when not given. */
+  browsers?: number[];
+  /** Runs when a pid other than the test process is probed, before the probe answers. */
+  onProbe?: () => void;
+  /** Listing n (from 1) answers text in place of rows (true or 'text'), or throws ('throw'). */
+  listFails?: (n: number) => boolean | 'text' | 'throw';
   /** Runs when the runner receives a call, after the log entry and before the answer. */
   onCall?: (entry: string) => void | Promise<void>;
 }
@@ -92,7 +96,8 @@ function fixture(setup: Setup = {}) {
   const record: DevtoolsSession = {
     sessionId: ID, package: 'chrome-devtools-mcp', version: '1.14.0', selectedAs: 'cached', checkedAt: '2026-11-30T08:00:00.000Z', binFile, workspace,
     captureDir: path.join(cacheRoot, 'captures', ID), allowedUrlPatterns: setup.patterns ?? [LOCALHOST, LOOPBACK], userName: 'tester', uid: -1,
-    startedAt: new Date(NOW - 60_000).toISOString(), daemon: daemonPid === null ? null : { pid: daemonPid, startMs: DAEMON_START, startDate: DAEMON_DATE }, browsers: [],
+    startedAt: new Date(NOW - 60_000).toISOString(), daemon: daemonPid === null ? null : { pid: daemonPid, startMs: DAEMON_START, startDate: DAEMON_DATE },
+    browsers: (setup.browsers ?? []).map((pid) => ({ pid, startMs: null })),
   };
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(record));
@@ -134,6 +139,7 @@ function fixture(setup: Setup = {}) {
     probe: async (pid) => {
       if (pid === process.pid) return { alive: true, startMs: NOW - 60_000 };
       note(`probe ${pid}`);
+      setup.onProbe?.();
       return { alive: true, startMs: DAEMON_START };
     },
     cacheRoot,
@@ -144,7 +150,9 @@ function fixture(setup: Setup = {}) {
       if (++counts.listings > MAX.listings) throw new Error('the fixture stopped a loop that did not end');
       setup.beforeList?.(counts.listings);
       note('list');
-      if (setup.listFails?.(counts.listings)) return `unknown: the process listing failed ${MARKER}`;
+      const fails = setup.listFails?.(counts.listings);
+      if (fails === 'throw') throw new Error(MARKER);
+      if (fails) return `unknown: the process listing failed ${MARKER}`;
       return [...procs].map((pid): ProcessRow => ({ pid, ppid: parents[pid] ?? 1, startMs: DAEMON_START, cpuMs: 0, command: MARKER }));
     },
     monotonic: () => {
@@ -239,8 +247,97 @@ test('acceptance 2: status says no daemon runs: launch with launchArgs, the vers
       ],
       { pid: NEW, startMs: DAEMON_START, startDate: DAEMON_DATE },
       { pid: NEW, startMs: DAEMON_START, startDate: DAEMON_DATE },
-      [B1],
+      // Attempt 2: the daemon the record named before the relaunch stays in `browsers` (R20).
+      [DAEMON, B1],
     ],
+  );
+});
+
+// --- attempt 2, point 1 (R20): a relaunch keeps the pid of the daemon the record named ---
+
+test('R20: after a relaunch that succeeds, the record holds the old daemon pid in browsers and the new daemon as daemon', async () => {
+  const f = fixture({ status: [NOT_RUNNING, running(NEW), running(NEW)], procs: [NEW] });
+  await run(f);
+  assert.deepEqual(
+    [f.now()?.daemon, f.now()?.browsers, f.recordAt(`evaluate_script ${ID} -> offline`)?.browsers],
+    [{ pid: NEW, startMs: DAEMON_START, startDate: DAEMON_DATE }, [{ pid: DAEMON, startMs: null }], [{ pid: DAEMON, startMs: null }]],
+  );
+});
+
+test('R20: a stopSession after a relaunch, with the old daemon pid still listed, keeps the record and names that pid', async () => {
+  const f = fixture({ status: [NOT_RUNNING, running(NEW), running(NEW), running(NEW)], procs: [NEW, DAEMON], stopEnds: [NEW] });
+  await run(f);
+  const r = await failure(stopSession(f.deps, ID));
+  assert.deepEqual(
+    [r.cls, r.detail, f.now()?.daemon?.pid, f.now()?.browsers],
+    ['daemon-unreachable', `the stop could not confirm that the session ended; the record is kept; still listed (1): ${DAEMON}`, NEW, [{ pid: DAEMON, startMs: null }]],
+  );
+});
+
+test('R20: a stopSession after a relaunch, with the old daemon pid gone from the listing, removes the record', async () => {
+  const f = fixture({ status: [NOT_RUNNING, running(NEW), running(NEW), running(NEW)], procs: [NEW], stopEnds: [NEW] });
+  await run(f);
+  const held = f.now();
+  await stopSession(f.deps, ID);
+  assert.deepEqual([held?.browsers, f.after(`${TOOL} ${ID} -> exits 0`), f.bytes()], [[{ pid: DAEMON, startMs: null }], [`status ${ID} -> running ${NEW}`, 'list', ...stopOf(NEW)], undefined]);
+});
+
+test('R20: a second relaunch keeps both earlier daemon pids in browsers, each once', async () => {
+  const f = fixture({
+    status: [NOT_RUNNING, running(NEW), running(NEW), NOT_RUNNING, running(NEW2), running(NEW2)], probes: [BLOCKED, REFUSED, BLOCKED, REFUSED], procs: [NEW, NEW2],
+  });
+  await run(f);
+  await run(f);
+  assert.deepEqual(
+    [f.now()?.daemon, f.now()?.browsers],
+    [{ pid: NEW2, startMs: DAEMON_START, startDate: DAEMON_DATE }, [{ pid: DAEMON, startMs: null }, { pid: NEW, startMs: null }]],
+  );
+});
+
+test('R20: a relaunch whose record already holds the old daemon pid in browsers does not add it again', async () => {
+  const f = fixture({ browsers: [DAEMON], status: [NOT_RUNNING, running(NEW), running(NEW)], procs: [NEW] });
+  await run(f);
+  assert.deepEqual([f.now()?.daemon?.pid, f.now()?.browsers], [NEW, [{ pid: DAEMON, startMs: null }]]);
+});
+
+test('R20: a relaunch whose write of the new daemon fails hands the old daemon pid to the stop, which watches it until it is no longer listed', async () => {
+  let held = false;
+  const f = fixture({
+    status: [NOT_RUNNING, running(NEW), running(NEW)], procs: [NEW, DAEMON], stopEnds: [NEW],
+    // The write after the probe of the new pid finds the record's lock held; the lock is gone when the stop's first call arrives.
+    onProbe: () => writeFileSync(`${f.file}.lock`, `pid=${process.pid} at=2026-11-30T10:00:00.000Z nonce=held-by-the-test`),
+    onCall: (entry) => {
+      if (entry === `status ${ID} -> running ${NEW}` && existsSync(`${f.file}.lock`) && f.log.some((e) => e.entry === `probe ${NEW}`)) {
+        held = true;
+        unlinkSync(`${f.file}.lock`);
+      }
+    },
+    beforeList: (n) => n === 3 && f.procs.delete(DAEMON),
+  });
+  const r = await failure(run(f));
+  assert.deepEqual(
+    [r.cls, held, f.atStop()?.daemon?.pid, f.after(`probe ${NEW}`), f.bytes()],
+    ['internal', true, DAEMON, [`status ${ID} -> running ${NEW}`, 'list', `stop ${ID} -> exits 0`, `status ${ID} -> not running`, 'list', 'list', `status ${ID} -> not running`], undefined],
+  );
+});
+
+// --- attempt 2, point 3: every call of a relaunch and the tool call run in the resolved cache root, as startSession runs its calls ---
+
+test('a cache root given through a link: every call of a relaunch and of the tool call runs in the resolved cache root', async (t) => {
+  const f = fixture({ status: [NOT_RUNNING, running(NEW), running(NEW)], procs: [NEW] });
+  const link = path.join(tmpDir('run-link-'), 'cache');
+  try {
+    symlinkSync(f.cacheRoot, link, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EPERM') return t.skip('no privilege to create a link');
+    throw err;
+  }
+  f.deps.cacheRoot = link;
+  const real = realpathSync(link);
+  await run(f);
+  assert.deepEqual(
+    [real === link, f.calls.map((c) => [c.args[1], c.options.cwd])],
+    [false, [['status', real], ['start', real], ['status', real], ['evaluate_script', real], ['evaluate_script', real], [TOOL, real], ['status', real]]],
   );
 });
 
@@ -402,13 +499,38 @@ test('acceptance 8: after the call the reported pid and the descendants of the r
   );
 });
 
-test('acceptance 8: a listing after the call that fails while status reports a replacement: the replacement is still in the record before the check fails [R18]', async () => {
+const LISTING_FAILED = 'the process listing after the tool call failed or could not be read; the record is kept for a stop';
+
+test('acceptance 8: a listing after the call that fails while status reports a replacement: the replacement is still in the record, and the failed listing ends the run with class daemon-unreachable [R18]', async () => {
   const f = fixture({ status: [running(DAEMON), viaCli(REPLACEMENT), viaCli(REPLACEMENT)], procs: [DAEMON, REPLACEMENT], stopEnds: [DAEMON, REPLACEMENT], listFails: (n) => n === 1 });
   const r = await failure(run(f));
   assert.deepEqual(
-    [r.cls, f.log.map((e) => e.entry), pidsIn(f.recordAt(`status ${ID} -> viaCli ${REPLACEMENT}`, 1)), [...f.procs], f.bytes()],
-    ['daemon-unreachable', [...runOf(DAEMON, 'exits 0', `viaCli ${REPLACEMENT}`), ...stopOf(REPLACEMENT, `viaCli ${REPLACEMENT}`)], [REPLACEMENT], [], undefined],
+    [r.cls, r.detail, f.log.map((e) => e.entry), pidsIn(f.recordAt(`status ${ID} -> viaCli ${REPLACEMENT}`, 1)), [...f.procs], f.bytes()],
+    ['daemon-unreachable', LISTING_FAILED, [...runOf(DAEMON, 'exits 0', `viaCli ${REPLACEMENT}`), ...stopOf(REPLACEMENT, `viaCli ${REPLACEMENT}`)], [REPLACEMENT], [], undefined],
   );
+});
+
+for (const [form, fails] of [['answers text', 'text'], ['throws', 'throw']] as const) {
+  test(`a listing after a tool call that succeeded ${form}: no tool output, the stop runs, class daemon-unreachable with a fixed detail [R18]`, async () => {
+    const f = fixture({ status: [running(DAEMON), running(DAEMON), running(DAEMON)], listFails: (n) => (n === 1 ? fails : false) });
+    const r = await failure(run(f));
+    assert.deepEqual([r.cls, r.detail, f.log.map((e) => e.entry), f.bytes()], ['daemon-unreachable', LISTING_FAILED, [...runOf(DAEMON), ...stopOf(DAEMON)], undefined]);
+  });
+}
+
+test('a listing during a relaunch that fails: no tool call, the stop runs, class daemon-unreachable [R17]', async () => {
+  const f = fixture({ status: [NOT_RUNNING, running(NEW), running(NEW)], procs: [NEW], stopEnds: [NEW], listFails: (n) => n === 1 });
+  const r = await failure(run(f));
+  assert.deepEqual(
+    [r.cls, r.detail, f.after(`probe ${NEW}`), f.bytes()],
+    ['daemon-unreachable', 'the process listing after a probe call failed or could not be read; the record is kept for a stop', [`evaluate_script ${ID} -> offline`, 'list', ...stopOf(NEW)], undefined],
+  );
+});
+
+test('a listing after the call that succeeds without a row of the daemon is a listing that was read: the browsers whose parent is the daemon pid are recorded, and the status read-back decides [R18]', async () => {
+  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [B1], parents: { [B1]: DAEMON } });
+  const output = await run(f);
+  assert.deepEqual([output, f.log.map((e) => e.entry), f.now()?.browsers], [OUTPUT, runOf(DAEMON), [{ pid: B1, startMs: null }]]);
 });
 
 test('acceptance 8: a tool call that fails after browsers were found: they are in the record before the failure is decided, and the stop ends them [R18]', async () => {
