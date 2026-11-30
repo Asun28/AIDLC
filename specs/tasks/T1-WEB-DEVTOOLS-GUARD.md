@@ -8,6 +8,7 @@ plan_ref: plans/web-platform-tools.md#order-of-work
 allow_paths:
   - src/delivery/web-devtools.ts
   - tests/infra/web-devtools-guard.test.ts
+  - tests/infra/web-devtools-start.test.ts
   - changelog.d/T1-WEB-DEVTOOLS-GUARD.md
   - specs/tasks/T1-WEB-DEVTOOLS-GUARD.md
 dod_command: npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-start.test.ts tests/surface/changelog-fragments.test.ts
@@ -23,6 +24,7 @@ acceptance:
   - 5. When the stop of the guard itself cannot confirm (a pid stays listed, or the stop is unsure), the command ends with the original failure and its class, its detail also names the pids that stay, and the record stays. [R21]
   - 6. A `startSession` that fails before the launch began (the first record write throws) runs no stop. [R21]
   - 7. A guarded action that fails after the tool replaced the daemon (`status` names another pid than the identity holds): both daemon pids are in the set of the stop, and the session is cleaned up. [R21]
+  - 8. In `tests/infra/web-devtools-start.test.ts` only the tests of a start that fails after the launch began change, and only in what the guard changes: the calls of the stop follow the failure, asserted as the sequence of commands with the session id and not as a count alone, and the record is removed only when the stop confirmed and is kept when it could not. The answers to the calls of the stop are scripted apart from the answer that fails; each test keeps its failing input and every assertion on the class, the detail, the absence of tool output and a refused daemon identity; no test is deleted or skipped; every test of a refusal or of a failure before the launch passes unchanged. The attempt evidence shows the diff of that file and, for each assertion replaced, what it protected and where that protection is now (reviewer-verified). [R21]
 depends_on: [T1-WEB-DEVTOOLS-STOP]
 budget: 120
 tdd: true
@@ -35,7 +37,7 @@ non_goals:
   - "the guard around a tool call (T1-WEB-DEVTOOLS-RUN applies `guardSession` to its whole locked section)"
   - "signal handlers in the CLI (T1-WEB-DEVTOOLS-CLI passes `onInterrupt`)"
   - "an idle bound"
-hygiene: "Main at c56da31c. Plus the cards before it. The guard keeps the identity of the session in memory from the moment the launch begins: the record as `startSession` first wrote it, the bin file and every pid it learned. The stop watches the pids of the record and of that identity together and writes the record again from it when none exists, so a pid the guard knows is not lost when a record update failed (Codex finding 2; round 7, finding 3). `startSession` holds the session lock for its whole run, and the guard calls `stopLocked`. try/catch: the guard catches every error of its action, runs the stop, and rethrows the original error; a failure of that stop is added to the detail of the original error and never replaces its class. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run. Second and third pass of that review on 2026-11-30 (6 more must findings on the DevTools cards, then 1 on the probe address, all applied) before this card started."
+hygiene: "Main at c56da31c. Plus the cards before it. The guard keeps the identity of the session in memory from the moment the launch begins: the record as `startSession` first wrote it, the bin file and every pid it learned. The stop watches the pids of the record and of that identity together and writes the record again from it when none exists, so a pid the guard knows is not lost when a record update failed (Codex finding 2; round 7, finding 3). `startSession` holds the session lock for its whole run, and the guard calls `stopLocked`. try/catch: the guard catches every error of its action, runs the stop, and rethrows the original error; a failure of that stop is added to the detail of the original error and never replaces its class. tests/infra/web-devtools-start.test.ts asserts, for a start that fails after the launch, the behaviour before the guard (no call of the stop, the record kept), so that file is in allow_paths for those tests only (amended on 2026-11-30 under the delegation of the owner of 2026-11-24, before the build). Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run. Second and third pass of that review on 2026-11-30 (6 more must findings on the DevTools cards, then 1 on the probe address, all applied) before this card started."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 

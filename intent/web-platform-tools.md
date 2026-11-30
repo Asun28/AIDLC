@@ -397,5 +397,22 @@ With finding four the stop names every pid, and `T1-WEB-DEVTOOLS-CLI`, not start
 long list is printed: the rest of a detail that the failure line cut follows it on further
 lines.
 
+## Amendment of T1-WEB-DEVTOOLS-GUARD under the delegation of 2026-11-24, and three cards merged (2026-11-30T02:28Z)
+- Merged and closed: `T1-WEB-SKILL-GUIDANCE` (PR 682), and `T1-WEB-DEVTOOLS-STOP` (PR 683), whose
+  further R3 decision passed with no finding. Ten of sixteen cards are merged.
+- `T1-WEB-DEVTOOLS-GUARD`, amended before its build began. The card makes a start that fails
+  after the launch run the stop. Six tests of `tests/infra/web-devtools-start.test.ts`, written
+  by `T1-WEB-DEVTOOLS-START`, assert the behaviour before the guard for that case (no call of
+  the stop, the record kept); the card's DoD runs that file and its `allow_paths` did not hold
+  it, so the card could not pass its own DoD. The coordinator wrote the card and missed it; the
+  lesson of `T1-WEB-SKILL-GUIDANCE` names the class. The coordinator put the question to a new
+  Codex session before stating a view (scratchpad `codex-answer-14.md`). Codex answered A, amend,
+  called it small, and named what the new acceptance item must ask so that a review can tell a
+  corrected expectation from a weakened test; the coordinator recommends the same and calls it
+  small. The card gains that file in `allow_paths` and one acceptance item with those
+  conditions. Recorded with `aidlc card amend`, `--by` naming the session under the delegation.
+- `T1-WEB-DEVTOOLS-ALLOW-URL`, not started, corrected for the same class: its probe adds two
+  tool calls to every start, so it may also change the fixtures of the guard tests.
+
 ## Open questions
 (none; settled by the owner decisions above)
