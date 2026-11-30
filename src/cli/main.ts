@@ -816,10 +816,8 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const c = ctx(g());
       // A goal in STOP whose stop names the card admits the adoption, which re-admits it (card T0-ADOPT-MERGE-STOPPED-GOAL).
       const goalRec = checkedGoal(c, cardId, o.goal, 'adopt');
-      // The existing run only, as for withdraw: `ensureCardRun` would start the card's deadline for a command that then refuses.
-      const run = c.store.getCardRun(goalRec.id, cardId);
-      if (!run) fail(`no run record for ${cardId} in ${goalRec.id}; start it with aidlc card next ${cardId} --goal ${goalRec.id}`);
-      const { run: updated, goal: goalNow } = c.controller.adoptMerge(runnerFor(c), goalRec.id, cardOf(c, cardId).card, run, Number(o.pr));
+      // The controller reads the existing run and the card file after its goal checks, a goal that owes a journal event included (R3).
+      const { run: updated, goal: goalNow } = c.controller.adoptMerge(runnerFor(c), goalRec.id, { id: cardId, read: () => cardOf(c, cardId).card }, undefined, Number(o.pr));
       c.controller.writeBoard(goalNow);
       const report = adoptMergeReport(cardId, goalRec.id, updated);
       out(c, report.json, () => report.text);

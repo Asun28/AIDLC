@@ -481,3 +481,9 @@ test('5i, R3 order through the CLI: on a goal that owes its GOAL_STOPPED, aidlc 
   rmSync(path.join(s.fx.cardsDir, `${A}.md`));
   refusedCli(s, /owes GOAL_STOPPED to its journal; run `aidlc next --goal /, ['card', 'adopt-merge', A, '--pr', String(PR)]);
 }, { stopGoal: false }));
+
+test('R3 guard: on a goal not in STOP whose record owes a journal event, the adoption runs as before and is not refused [R3]', () => scenario((s) => {
+  s.seedGoal((g) => { g['journalOwed'] = [{ key: `${s.goal.id}:99:0`, type: 'NOTE', generation: 0, data: { eventKey: `${s.goal.id}:99:0` } }]; });
+  const { run, readmitted } = s.adopt();
+  assert.deepEqual([run.state, run.mergeVerified, readmitted], ['CLOSE', true, false]);
+}, { stopGoal: false }));

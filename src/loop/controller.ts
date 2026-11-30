@@ -1220,19 +1220,25 @@ export class GoalController {
    * names the card and `pr`, then the goal record without its stop. No deadline moves. A run out of STOP with the merge of `pr`
    * verified and adopted since the goal's stop (a `MERGE_ADOPTED` journaled after the stop, or one still owed) gets no second
    * adoption: the call completes the re-admission with no gh or git call. A failure after the runner's write is thrown and
-   * undoes nothing.
+   * undoes nothing. The goal checks come before any read of the card run or the card: `card` is the card or its id with `read`, which
+   * reads the card file only after them, and the stored run is read after them, refused when there is none (`caller` when the
+   * store holds none).
    */
-  adoptMerge(runner: { adoptMerge(goal: Goal, card: Card, caller: CardRun, pr: number): CardRun }, goalId: string, card: Card, caller: CardRun, pr: number): { run: CardRun; goal: Goal; readmitted: boolean } {
+  adoptMerge(runner: { adoptMerge(goal: Goal, card: Card, caller: CardRun, pr: number): CardRun }, goalId: string, card: Card | { id: string; read: () => Card }, caller: CardRun | undefined, pr: number): { run: CardRun; goal: Goal; readmitted: boolean } {
     const goal = this.mustGoal(goalId);
-    const refusal = terminalGoalRefusal(goal, { adopt: card.id });
+    const cardId = card.id;
+    const refusal = terminalGoalRefusal(goal, { adopt: cardId });
     if (refusal) throw new Error(refusal);
-    if (goal.state !== 'STOP') return { run: runner.adoptMerge(goal, card, caller, pr), goal, readmitted: false };
     // An owed event is appended by `aidlc next`, never before the runner here: a refusal of the runner then leaves every record as it was.
-    const owed = this.missingOwed(goal);
-    if (owed.length) throw new Error(`goal ${goal.id} owes ${owed.map((o) => o.type).join(', ')} to its journal; run \`aidlc next --goal ${goal.id}\`, which appends it, then \`aidlc card adopt-merge ${card.id} --pr ${pr}\` again`);
-    const before = this.store.getCardRun(goal.id, card.id);
-    const rerun = Boolean(before && before.state !== 'STOP' && before.mergeVerified && before.pr?.number === pr && this.adoptedSinceStop(goal.id, card.id, before));
-    return this.actAndReadmit(goal, card.id, 'adoption', rerun ? before : undefined, () => runner.adoptMerge(goal, card, caller, pr), () => ({ admits: (stop) => Boolean(stop?.cards?.includes(card.id)), text: `adoption of ${card.id} PR #${pr}`, record: { pr } }));
+    const owed = goal.state === 'STOP' ? this.missingOwed(goal) : [];
+    if (owed.length) throw new Error(`goal ${goal.id} owes ${owed.map((o) => o.type).join(', ')} to its journal; run \`aidlc next --goal ${goal.id}\`, which appends it, then \`aidlc card adopt-merge ${cardId} --pr ${pr}\` again`);
+    // The existing run only: `ensureCardRun` would start the card's deadline for a command that then refuses.
+    const before = this.store.getCardRun(goal.id, cardId) ?? caller;
+    if (!before) throw new Error(`no run record for ${cardId} in ${goal.id}; start it with aidlc card next ${cardId} --goal ${goal.id}`);
+    const parsed = 'read' in card ? card.read() : card;
+    if (goal.state !== 'STOP') return { run: runner.adoptMerge(goal, parsed, before, pr), goal, readmitted: false };
+    const rerun = before.state !== 'STOP' && Boolean(before.mergeVerified) && before.pr?.number === pr && this.adoptedSinceStop(goal.id, cardId, before);
+    return this.actAndReadmit(goal, cardId, 'adoption', rerun ? before : undefined, () => runner.adoptMerge(goal, parsed, before, pr), () => ({ admits: (stop) => Boolean(stop?.cards?.includes(cardId)), text: `adoption of ${cardId} PR #${pr}`, record: { pr } }));
   }
 
   /** A `MERGE_ADOPTED` of the card journaled after the goal's last disposition, or one `run` owes that the journal does not hold (delivered entries stay in `journalOwed`). */
