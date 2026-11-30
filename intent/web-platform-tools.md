@@ -376,5 +376,26 @@ Recorded with `aidlc card amend` and `aidlc card continue`, `--by` naming the se
 delegation; the CI failure counts as a failed attempt. `T1-WEB-SKILL-DEVTOOLS`, not started,
 had the same gap and is corrected the same way. The owner can reverse either.
 
+## Continuation of T1-WEB-DEVTOOLS-STOP under the delegation of 2026-11-24 (2026-11-30T01:46Z)
+R3 decision 4 was the first review of the candidate rewritten under the amendment (a475a060).
+It blocked with four findings, none against the design the owner chose: a pid that a listing
+or a status showed after the bound was not written to the record before the call ended (two
+`[P1]`, the class of F11); one test of a failed write whose fixture never made the write fail
+(`[P0]`, tests); and a failure detail that cut the list of unrecorded pids to "and N more"
+(`[P2]`), which the coordinator's build message had suggested against the words of the card.
+The allowance was used up, and `aidlc card next` stopped the run for review.
+
+The coordinator put the question to a new Codex session before stating a view (scratchpad
+`codex-answer-13.md`). Codex answered A, one further R3 decision, and called it small: the
+continuation rules on no finding and changes no contract or policy, and three of the four
+blocks judged the design the owner replaced. The coordinator recommends the same and calls it
+small. Recorded with `aidlc card continue T1-WEB-DEVTOOLS-STOP --decisions 1`, `--by` naming
+the session under the delegation. Both parties: a block on that decision leaves the card
+stopped for the owner, with no further continuation.
+
+With finding four the stop names every pid, and `T1-WEB-DEVTOOLS-CLI`, not started, says how a
+long list is printed: the rest of a detail that the failure line cut follows it on further
+lines.
+
 ## Open questions
 (none; settled by the owner decisions above)

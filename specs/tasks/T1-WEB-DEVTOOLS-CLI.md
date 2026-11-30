@@ -22,7 +22,7 @@ acceptance:
   - 3. The `start` handler selects the version, installs it, starts the session with each `--allow-url` pattern, and prints the version line and `session <id>`. [R22]
   - 4. `start --allow-url` with a refused pattern (`*`) exits 1 with `web: refused:`, makes no runner call (no registry check, no install) and writes nothing under the state root or the cache root. [R22]
   - 5. The `run` handler passes `1 --url http://localhost:3000/` after the tool name `navigate_page` to `runTool` as three unchanged arguments, and prints the version line built from the version, selection state and check time of the ownership record, with no npm call, and then the tool output. [R22]
-  - 6. The `stop` handler prints that version line from the record, read before the stop, and then `stopped <id> daemon <pid> browser <pids|none>`, with the registry unreachable; a stop that ends with class `daemon-unreachable` prints its failure line, which names the pids still listed, and exits 1. [R22]
+  - 6. The `stop` handler prints that version line from the record, read before the stop, and then `stopped <id> daemon <pid> browser <pids|none>`, with the registry unreachable; a stop that ends with class `daemon-unreachable` prints its failure line and exits 1; when the detail is longer than the 300 characters `failureLine` keeps, the rest of it follows on lines of at most 200 characters split at spaces, so that every pid the detail names is printed (one test with a detail of 100 pids). The same holds for a `start` or a `run` whose failure names pids that stay. [R22]
   - 7. An interrupt signal during `start` and during `run` reaches the `onInterrupt` of the session functions (one test each, through the injected signal source). [R22]
   - 8. On an injected `linux` platform the `start` handler completes: the session functions get their process probe from the process listing, which gives a start time on every platform, while the probe of `webDeps` gives none off win32 and serves the locks only. [R22]
   - 9. Through `runCliInProcess`: `web devtools run <id> start` exits 1 with `web: refused:` on standard error and no line that starts `aidlc:`. [R22]
@@ -53,7 +53,7 @@ The four `aidlc web devtools` commands on top of `selectVersion`, `ensureInstall
 - The session functions take a process probe built from `listProcesses` (alive, and the start time of the row on every platform): `startSession` compares that start with the start date `status` reports, and the probe of the locks gives no start time off win32 (T1-WEB-GUIDANCE-CMD, R3 decision 2).
 - `run <session> <tool> [args...]`: `runTool`; prints the version line from the record and the tool output.
 - `status`: one line per record of `<state>/web/devtools/`, `<session id> <version> pid <n> live|ended started <ISO time>`, from the record and the process listing only.
-- `stop <session>`: reads the record for the version line, then `stopSession`; prints `stopped <id> daemon <pid> browser <pids|none>`, or the failure line of a stop that could not confirm.
+- `stop <session>`: reads the record for the version line, then `stopSession`; prints `stopped <id> daemon <pid> browser <pids|none>`, or the failure line of a stop that could not confirm, followed by the rest of a detail that `failureLine` cut, so that no pid is lost (T1-WEB-DEVTOOLS-STOP, R3 decision 4: the stop names every pid and the CLI decides how a long list is printed).
 - `start` and `run` pass an `onInterrupt` that fires on SIGINT and SIGTERM of the process and is removed when the action ends.
 
 ## Acceptance
