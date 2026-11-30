@@ -55,7 +55,10 @@ export function setRenameRetryForTests(seam: { now: () => number; wait: (ms: num
 }
 
 /** The clock of a lock's age; tests replace it, undefined restores `Date.now()` read at each call. */
-export function setLockClockForTests(_now: (() => number) | undefined): void {}
+let lockClock: (() => number) | undefined;
+export function setLockClockForTests(now: (() => number) | undefined): void {
+  lockClock = now;
+}
 
 /** Rename codes Windows gives while another process holds the target open; repeated for up to `RENAME_RETRY_MS`. */
 const RENAME_REFUSED = new Set(['EPERM', 'EACCES', 'EBUSY']);
@@ -259,12 +262,40 @@ export function updateJson<T>(file: string, schema: ZodType<T>, change: (current
 /**
  * The refusal of a lock another writer holds. A lock naming a process that is no longer running (a crashed writer) is named
  * with its file and process id, so the operator can delete it once that process is confirmed dead; it is never removed here.
+ * A lock whose process is running and which is more than 60 s old is named with its age, as its pid may be a reused one.
  */
 function locked(file: string, lock: string): StoreError {
   const holder = readLockOwner(lock);
   const pid = lockPid(holder);
   if (pid !== undefined && !processAlive(pid)) return new StoreError('LOCKED', file, `${lock} is locked by pid ${pid}, which is no longer running; ${staleLockAction(lock, pid)}`);
+  const old = pid === undefined ? undefined : oldLockClause(holder, lock, pid);
+  if (old !== undefined) return new StoreError('LOCKED', file, `locked by another writer (${holder}); ${old}`);
   return new StoreError('LOCKED', file, `locked by another writer (${holder ?? 'unknown owner'}); run the command again`);
+}
+
+/** A lock older than this, whose process is running, is named with its age, as its pid may be a reused one. */
+const OLD_LOCK_MS = 60_000;
+
+/**
+ * The age in ms of a lock, read from its owner text once: the lock clock minus the time of the first `at=<non-space run>`
+ * at a word boundary, undefined when the run is not a time that `toISOString` gives back exactly.
+ */
+function lockAgeMs(holder: string | undefined): number | undefined {
+  const run = /\bat=(\S+)/.exec(holder ?? '')?.[1];
+  if (run === undefined) return undefined;
+  const time = Date.parse(run);
+  if (!Number.isFinite(time) || new Date(time).toISOString() !== run) return undefined;
+  return (lockClock ? lockClock() : Date.now()) - time;
+}
+
+/**
+ * For a lock whose process `pid` is running: when the lock is more than 60 s old, the clause that names its age and what
+ * the operator does (`lock` named as the caller quotes it); otherwise undefined. Age never removes a lock.
+ */
+function oldLockClause(holder: string | undefined, lock: string, pid: number): string | undefined {
+  const age = lockAgeMs(holder);
+  if (age === undefined || age <= OLD_LOCK_MS) return undefined;
+  return `the lock is ${Math.floor(age / 1000)} s old and pid ${pid} may be a reused one; delete ${lock} only once no aidlc command is running on this state directory, then run the command again`;
 }
 
 /** A process id, kept only when it is a positive integer. */
@@ -368,9 +399,14 @@ export function interruptedWritesReport(paths: StatePaths): 'none' | string[] {
         else if (!processAlive(pid)) found.push([own, `temp, pid ${pid} is no longer running`]);
       } else {
         try {
-          const pid = lockPid(readLockOwner(path.join(dir, name)));
+          const holder = readLockOwner(path.join(dir, name));
+          const pid = lockPid(holder);
           if (pid === undefined) found.push([own, 'lock, owner unknown; delete it only once no aidlc command is running on this state directory']);
           else if (!processAlive(pid)) found.push([own, `lock, pid ${pid} is no longer running; ${staleLockAction(JSON.stringify(own), pid)}`]);
+          else {
+            const old = oldLockClause(holder, JSON.stringify(own), pid);
+            if (old !== undefined) found.push([own, `lock, pid ${pid} is running, but ${old}`]);
+          }
         } catch (err) {
           found.push([own, 'unreadable, ' + codeOf(err)]);
         }
