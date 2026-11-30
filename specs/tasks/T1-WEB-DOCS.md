@@ -27,9 +27,10 @@ acceptance:
   - 8. The section says that the browser of a session reaches loopback addresses and the `--allow-url` patterns only, that `start` ends with `chrome-missing` when the browser does not enforce this, and that `file:` addresses are not limited. [R25]
   - 9. The section says that an MCP server registration and the upstream plugins are the owner's own optional setup and that aidlc registers none. [R25]
   - 10. The section says that the DevTools tool has no idle timeout in 1.14.0 and that a session stays until `aidlc web devtools stop`, and lists the eleven failure classes. [R25]
-  - 11. `docs/ARCHITECTURE.md` holds one row per persisted record (freshness, session pins, DevTools ownership) with its owner module, and a sentence on the OS cache location per platform, the completion marker and the capture directory. [R25]
-  - 12. One sentence after the introductory paragraph of `## Companion skills` of `docs/OPERATIONS.md` names the router rule, the `buildSkills` rule, the read-the-skill-file sentence and the plan narration. [R25]
-  - 13. Every size or text pin of the changed documents passes (`npm run check:tree`, `tests/surface/templates.test.ts`, `tests/surface/command-lines.test.ts`). [R25] [dod arm 2] [dod arm 3]
+  - 11. The section says that `stop` sends no signal, that it removes the record only when no pid of the session is listed, that it otherwise ends with `daemon-unreachable`, names the pids and keeps the record, that a person checks that each named pid is a process of the session before ending it and then runs `stop` again, and that a pid another process took keeps the record until that process ends. [R25]
+  - 12. `docs/ARCHITECTURE.md` holds one row per persisted record (freshness, session pins, DevTools ownership) with its owner module, and a sentence on the OS cache location per platform, the completion marker and the capture directory. [R25]
+  - 13. One sentence after the introductory paragraph of `## Companion skills` of `docs/OPERATIONS.md` names the router rule, the `buildSkills` rule, the read-the-skill-file sentence and the plan narration. [R25]
+  - 14. Every size or text pin of the changed documents passes (`npm run check:tree`, `tests/surface/templates.test.ts`, `tests/surface/command-lines.test.ts`). [R25] [dod arm 2] [dod arm 3]
 depends_on: [T1-WEB-CACHE, T1-WEB-CARD-SKILLS, T1-WEB-RUN-BIN, T1-WEB-ROUTE, T1-WEB-VERSION, T1-WEB-DEVTOOLS-CHECKS, T1-WEB-DEVTOOLS-START, T1-WEB-GUIDANCE-CMD, T1-WEB-DEVTOOLS-STOP, T1-WEB-DEVTOOLS-GUARD, T1-WEB-SKILL-GUIDANCE, T1-WEB-DEVTOOLS-ALLOW-URL, T1-WEB-DEVTOOLS-RUN, T1-WEB-DEVTOOLS-CLI, T1-WEB-SKILL-DEVTOOLS]
 budget: 70
 tdd: true

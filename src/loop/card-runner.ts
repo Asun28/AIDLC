@@ -20,7 +20,7 @@ import { classifyCiFailure, canRerun, recordRerunIntent, reconcileRerun, hasUnre
 import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
 import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
-import { admittedDecisions, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
+import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
 import { ActorIdentity, CardRun, type CardState, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
 import { LeaseStore, FencedError, resourceKeys, type ClaimResult } from '../coordination/lease.ts';
@@ -717,6 +717,10 @@ export class CardRunner {
    * update also owes the ATTEMPT_FINISHED of the refuted success (`refutedBy` `continuation`) and the ATTEMPT_STARTED of a promoted
    * running repair, with the data `refuteDirective` journals. The act appends the first two; the promotion stays owed and the next
    * `card next` appends it, after the controller's GOAL_STATE re-admission, so the audit counts no work after the goal's stop.
+   *
+   * A run stopped for auth (card T0-CONTINUE-AUTH-STOP, `continueAuthStop`) loses its stop and blocker, every receipt, the candidate,
+   * the review ledger, findings, CI ledger, effort episode and deadline kept, and the update owes the one CARD_STATE: the next
+   * `card next` selects the run's state from that evidence, a ship of a reviewed candidate included, and starts no attempt.
    */
   continueStop(goal: Goal, card: Card, act: Omit<ContinuationAct, 'at'>): CardRun {
     const at = this.clock();
@@ -734,6 +738,11 @@ export class CardRunner {
           hold = [started.key];
         }
         return { ...persisted, effort: step.episode, continuations: [...persisted.continuations, continuation], state: 'BUILD', stop: undefined, blocker: undefined, dodReceipt: undefined, blockedReceipt: undefined, journalOwed: this.owedWith(goal.id, persisted, ...owed) };
+      }
+      if (persisted.state === 'STOP' && persisted.stop?.reason === 'auth') {
+        const continuation = continueAuthStop(persisted, { ...act, at });
+        owed = [this.owe(goal, 'CARD_STATE', { from: 'STOP', to: 'readmitted', continuation: { by: continuation.by, reason: continuation.reason, stop: 'auth' } })];
+        return { ...persisted, continuations: [...persisted.continuations, continuation], state: 'BUILD', stop: undefined, blocker: undefined, journalOwed: this.owedWith(goal.id, persisted, ...owed) };
       }
       const { continuation, review } = continueReviewStop(persisted, { ...act, at }, this.config.formalReview.command.length > 0);
       const { by, reason, decisions, admits } = continuation;
@@ -1589,7 +1598,8 @@ export class CardRunner {
   /** Companion skills for BUILD: the test-quality reference always, the diagnosis loop on bugfix evidence (goal kind or a card diagnosis). */
   private buildSkills(goal: Goal, card: Card): string[] {
     const bugfix = (goal.routing.skills ?? []).includes('diagnose') || goal.routing.size === 'T0-bugfix' || goal.routing.kind === 'bugfix' || goal.routing.kind === 'incident' || Boolean(card.diagnosis);
-    return bugfix ? ['tdd', 'diagnose'] : ['tdd'];
+    const base = bugfix ? ['tdd', 'diagnose'] : ['tdd'];
+    return [...base, ...webSkillsFor(goal, card).filter((name) => !base.includes(name))];
   }
 
   private build(goal: Goal, card: Card, run: CardRun, effortOverride?: EffortLevel, save: (run: CardRun) => CardRun = (r) => this.save(r)): { run: CardRun; directive: CardDirective } {
@@ -3720,7 +3730,7 @@ export class CardRunner {
         return buildWith((latest) => ({ dodReceipt: undefined, blockedReceipt: undefined, redReceipt: undefined, effort: reopenEpisode(latest.effort), pendingRepair: { kind: 'red-missing', detail: result.detail, at: now, rejectedReceipt: latest.redReceipt } }), `${result.outcome}: ${JSON.stringify(result.detail)}. Establish the RED receipt again within scope and re-run the DoD.`, repairEffort);
       }
       case 'auth-failed': {
-        return stopWith(makeStop('auth', 'GitHub account/permission guard failed', 'run `gh auth login` for the configured personal account; never downgrade to local mode silently', { at: now }));
+        return stopWith(makeStop('auth', 'GitHub account/permission guard failed', `run \`gh auth login\` for the configured personal account, then, on the owner's instruction, \`aidlc card continue ${card.id} --by <who> --reason <text>\`; never downgrade to local mode silently`, { at: now }));
       }
       case 'no-reviewer': {
         return stopWith(makeStop('capability', 'a blocking review is required but no reviewer backend is configured', 'configure ReviewCommand/codex or choose a blocking path', { at: now, global: false }));
@@ -4195,6 +4205,25 @@ export class CardRunner {
     const merged = withCardStatus(text, 'merged');
     if (merged !== text) atomicWriteText(file, merged);
   }
+}
+
+const WEB_SKILLS = ['web-guidance', 'web-devtools'];
+const WEB_EXTENSIONS = new Set(['.html', '.htm', '.css', '.scss', '.sass', '.less', '.jsx', '.tsx', '.vue', '.svelte', '.astro']);
+const WEB_SEGMENTS = new Set(['public', 'static', 'www', 'web', 'frontend', 'client']);
+
+/**
+ * The browser skills of a card: both names when the goal was routed with web-guidance, or when an allow_paths entry has a browser
+ * extension (any case) or a browser directory segment (never the file name); else none. An entry is read as `pathAllowed` reads
+ * it: a backslash is a slash and a leading `./` is dropped.
+ */
+export function webSkillsFor(goal: Goal, card: Card): string[] {
+  if ((goal.routing.skills ?? []).includes('web-guidance')) return [...WEB_SKILLS];
+  const browser = card.allow_paths.some((entry) => {
+    const segments = entry.replace(/\\/g, '/').replace(/^\.\//, '').split('/');
+    const name = segments.pop() ?? '';
+    return WEB_EXTENSIONS.has(path.posix.extname(name).toLowerCase()) || segments.some((segment) => WEB_SEGMENTS.has(segment));
+  });
+  return browser ? [...WEB_SKILLS] : [];
 }
 
 /**

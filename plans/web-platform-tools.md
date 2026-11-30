@@ -58,10 +58,12 @@ nonce). Start, run and stop of one session all take the session lock; cleanup in
 uses the already-locked stop path. No `wx`, `sleepSync` or `Atomics.wait` appears outside
 `store.ts` (`tests/infra/update-json.test.ts:221-233`, in `check:tree`).
 
-Process identity: a pid with a start time inside a tolerance of 2000 ms, because a `ps` listing
-gives the start as the listing time minus whole elapsed seconds (`src/probes/processes.ts:119`).
-A row without a start time, or a listing that fails, proves nothing: the stop then keeps the
-record and reports `daemon-unreachable`.
+Process identity: `startSession` accepts a start only when the pid `status` reports is alive
+with a start time within 2000 ms of the start date the tool reports, because a `ps` listing gives
+the start as the listing time minus whole elapsed seconds (`src/probes/processes.ts:119`). The
+stop reads no start time and sends no signal (owner decision of 2026-11-30): it watches the pids
+of the session, keeps the record while one is listed or while a status, a listing or a record
+write failed, and reports `daemon-unreachable` with the pids still listed.
 
 ## 2. Minimal acceptable loop
 1. Guidance end to end: T1-WEB-CACHE, T1-WEB-RUN-BIN, T1-WEB-VERSION, T1-WEB-GUIDANCE-CMD,
@@ -76,8 +78,8 @@ record and reports `daemon-unreachable`.
 ## Defaults (coordinator, 2026-11-29; constants of the adapter, injectable in tests)
 - Bounds in milliseconds: registry check 30000; npm install 300000; a guidance call 60000; a
   DevTools start 30000 and a status 15000 (upstream waits 10000 for readiness, `client.js:15`); a
-  DevTools tool call 150000 (upstream waits 60000 by default, `client.js:105`); the wait between
-  the stop command and the kill 15000; the install lock wait 330000; the session lock wait
+  DevTools tool call 150000 (upstream waits 60000 by default, `client.js:105`); the watch after
+  the stop command 15000; the install lock wait 330000; the session lock wait
   180000; the lock poll 100.
 - A guidance query holds at most 200 characters and an id list at most 500. A guide id matches
   `[a-z0-9-]+` (every `id` of the 1.0.2 package files matches it, read 2026-11-29); an id list is
@@ -87,6 +89,13 @@ record and reports `daemon-unreachable`.
   (spec R9 as amended 2026-11-29 and 2026-11-30). Every action of `aidlc web` prints any failure
   as one `web:` line; none reaches the outer handler of the CLI, which prints `aidlc:`.
 - A dist-tag that is not three dot-separated numbers is `refused`: no fallback, no record.
+- Registry: `npm config get registry`, the dist-tag check and the install all run under the cache
+  root, so the user-level npm configuration decides the registry and its credentials, and no
+  `.npmrc` of the repository the session works in is read. The resolved URL goes to the check and
+  the install as `npm_config_registry` in the environment of the child. A registry URL with a
+  user name or a password is refused, and no error or record holds npm output or a registry
+  value (R3 of T1-WEB-CACHE, decisions 1 and 2). A mirror or a private registry is set once per
+  machine at user level.
 - Allowed URL patterns of a session: `*://localhost:*/*` and `*://127.0.0.1:*/*`, plus the
   `--allow-url` patterns of `start` in a closed form; `*://[::1]:*/*` is not a valid pattern for
   the tool (measured). The start probes with a request the page makes to the first of
@@ -156,7 +165,7 @@ record and reports `daemon-unreachable`.
 5. T1-WEB-SKILL-GUIDANCE and T1-WEB-DEVTOOLS-GUARD. The guidance path is usable from here.
 6. T1-WEB-ROUTE and T1-WEB-DEVTOOLS-ALLOW-URL.
 7. T1-WEB-DEVTOOLS-RUN.
-8. T1-WEB-DEVTOOLS-CLI and T1-WEB-SKILL-DEVTOOLS.
+8. T1-WEB-DEVTOOLS-CLI, then T1-WEB-SKILL-DEVTOOLS, which describes the commands that card merges.
 9. T1-WEB-DOCS, then the integrated acceptance of the Proof section.
 
 The pair of each step has disjoint allow_paths: ARCHITECTURE.md is changed by one card in
@@ -190,7 +199,7 @@ same single exception and one more card for the URL limit, on 2026-11-30
 | T1-WEB-DEVTOOLS-ALLOW-URL | MUST | the allowed URL patterns and the start probe (R32, R33, R34) | T1-WEB-DEVTOOLS-GUARD | W6 | the pattern form |
 | T1-WEB-DEVTOOLS-RUN | MUST | `runTool` (R17, R18, R19), size exception | T1-WEB-DEVTOOLS-ALLOW-URL, T1-WEB-DEVTOOLS-CHECKS | W7 | none |
 | T1-WEB-DEVTOOLS-CLI | MUST | `aidlc web devtools` and status (R22) | T1-WEB-DEVTOOLS-RUN, T1-WEB-GUIDANCE-CMD | W8 | none |
-| T1-WEB-SKILL-DEVTOOLS | MUST | the web-devtools skill, the verifier and ui-verify pointers (R23, R24, their DevTools half) | T1-WEB-DEVTOOLS-RUN, T1-WEB-SKILL-GUIDANCE | W8 | none |
+| T1-WEB-SKILL-DEVTOOLS | MUST | the web-devtools skill, the verifier and ui-verify pointers (R23, R24, their DevTools half) | T1-WEB-DEVTOOLS-CLI, T1-WEB-SKILL-GUIDANCE | W8 | none |
 | T1-WEB-DOCS | MUST | OPERATIONS and ARCHITECTURE (R25) | T1-WEB-CACHE, T1-WEB-CARD-SKILLS, T1-WEB-RUN-BIN, T1-WEB-ROUTE, T1-WEB-VERSION, T1-WEB-DEVTOOLS-CHECKS, T1-WEB-DEVTOOLS-START, T1-WEB-GUIDANCE-CMD, T1-WEB-DEVTOOLS-STOP, T1-WEB-DEVTOOLS-GUARD, T1-WEB-SKILL-GUIDANCE, T1-WEB-DEVTOOLS-ALLOW-URL, T1-WEB-DEVTOOLS-RUN, T1-WEB-DEVTOOLS-CLI, T1-WEB-SKILL-DEVTOOLS | W9 | none |
 
 ## Risks

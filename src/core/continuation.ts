@@ -1,7 +1,8 @@
 /**
  * The continuation of a stop (card T1-CONTINUE-CORE, spec card-continuation R1 to R5): a recorded act lets a run stopped for review
  * take a stated number of further R3 decisions. Pure: it returns the entry and the ledger, and the caller writes them.
- * A run stopped for ci goes back to BUILD with a counted repair attempt (card T1-CONTINUE-CI, spec R8 and R9).
+ * A run stopped for ci goes back to BUILD with a counted repair attempt (card T1-CONTINUE-CI, spec R8 and R9), and a run stopped for
+ * auth loses its stop with every other field kept (card T0-CONTINUE-AUTH-STOP).
  */
 import { afterShipFailure, type ShipFailureStep } from './effort.ts';
 import { MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, type CardRun, type Continuation, type ReviewLedger } from './types.ts';
@@ -68,6 +69,25 @@ export function continueCiStop(run: Pick<CardRun, 'state' | 'stop' | 'effort'>, 
   const step = afterShipFailure(run.effort, `continuation by ${by}: ${reason}`, { harderProblem: true, limitsPermit });
   if (step.action.action === 'stop') throw new Error(`the effort ladder admits no repair attempt: ${step.action.reason}: ${step.action.detail}`);
   return { continuation: { at: act.at, by, reason, stop: { reason: stop.reason, detail: stop.detail, at: stop.at } }, step };
+}
+
+/** A continuation of an auth stop takes no `decisions`: refused by the act that lifts the stop and by the rerun that completes its re-admission. */
+export function refuseAuthDecisions(act: Pick<ContinuationAct, 'decisions'>): void {
+  if (act.decisions !== undefined) throw new Error(`decisions ${act.decisions} is given: a continuation of an auth stop lifts the stop, not R3 decisions`);
+}
+
+/**
+ * The entry of a continuation of an auth stop (card T0-CONTINUE-AUTH-STOP): the owner's act after `gh auth login` for the
+ * configured account. No `decisions` or `admits`; no counter, receipt, finding, candidate, effort episode or deadline moves, so the
+ * next `card next` selects the run's state from its evidence. Throws, changing nothing, when a condition does not hold.
+ */
+export function continueAuthStop(run: Pick<CardRun, 'state' | 'stop'>, act: ContinuationAct): Continuation {
+  const stop = run.stop;
+  if (run.state !== 'STOP' || !stop) throw new Error(`the card run is in ${run.state}, not in STOP: a continuation lifts a stop`);
+  if (stop.reason !== 'auth') throw new Error(`the stop reason ${stop.reason} is not auth: this continuation lifts a stop for auth`);
+  refuseAuthDecisions(act);
+  const { by, reason } = requireActText(act);
+  return { at: act.at, by, reason, stop: { reason: stop.reason, detail: stop.detail, at: stop.at } };
 }
 
 /** The decision count the last continuation of a review stop admits; undefined when no continuation lifted a review stop. */
