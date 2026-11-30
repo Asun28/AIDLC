@@ -252,10 +252,10 @@ export class GhProbe {
 
   /**
    * One `gh api user -q .login` call: `login` as `GhProbe.login` returns it, and `unavailable`, the reason, for a call
-   * that gave no login without exit code 4, the code gh gives a command that requires authentication (card
-   * T0-SHIP-AUTH-EXIT-CODE). Exit 4 sets neither field, and so does exit 1, not timed out, with a stderr line (one CR
-   * before its LF removed) that matches `^gh: .* \(HTTP 401\)$`, the answer to a token GitHub rejects (card
-   * T0-SHIP-AUTH-HTTP-401). The rule reads the HTTP status, not gh's words.
+   * that gave no login and is neither of the two answers below. Exit code 4, the code gh gives a command that requires
+   * authentication, sets neither field, timed out or not (card T0-SHIP-AUTH-EXIT-CODE). So does exit 1, not timed out,
+   * with a stderr line (one CR before its LF removed) that matches `^gh: .* \(HTTP 401\)$`, the answer to a token GitHub
+   * rejects (card T0-SHIP-AUTH-HTTP-401). The rule reads the HTTP status, not gh's words.
    */
   account(cwd?: string): { login?: string; unavailable?: string } {
     const r = this.runner('gh', ['api', 'user', '-q', '.login'], { cwd, timeoutMs: 60_000, env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });

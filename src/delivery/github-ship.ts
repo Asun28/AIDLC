@@ -336,8 +336,8 @@ export class GitHubShipPath implements ShipPath {
     const commitFailure = (label: string, r: ExecReceipt): string => unfinished(label, r, GIT_MS) ?? `${label} exit ${r.exitCode}: ${r.stderr}`;
     if (!existsSync(wt)) return fail('[SHIP-SCOPE-CARD-ABSENT]', `worktree ${wt} missing`);
     // auth guard
-    // Exit code 4 of the lookup, or exit 1 with a `gh: ... (HTTP 401)` stderr line, is not logged in; any other answer without
-    // a login is gh unavailable (cards T0-SHIP-AUTH-EXIT-CODE, T0-SHIP-AUTH-HTTP-401).
+    // Exit code 4 of the lookup, timed out or not, or exit 1, not timed out, with a `gh: ... (HTTP 401)` stderr line, is not
+    // logged in; any other answer without a login is gh unavailable (cards T0-SHIP-AUTH-EXIT-CODE, T0-SHIP-AUTH-HTTP-401).
     const { login, unavailable } = this.gh.account(wt);
     if (unavailable !== undefined) return fail('[SHIP-GH-UNAVAILABLE]', unavailable);
     if (!login) return fail('[SHIP-AUTH]', 'gh auth login required (无法确认 GitHub 账号)');

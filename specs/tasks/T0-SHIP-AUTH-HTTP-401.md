@@ -84,7 +84,7 @@ Low. The rule reads the HTTP status, not gh's words, so a different gh message w
 The aidlc maintainers own the GitHub ship path and `GhProbe`.
 
 ### Docs
-`docs/OPERATIONS.md`, Ship gates, states the new rule. `changelog.d/T0-SHIP-AUTH-HTTP-401.md` records it.
+`docs/OPERATIONS.md`, Ship gates, states the new rule and keeps the exit 4 exception. `changelog.d/T0-SHIP-AUTH-HTTP-401.md` records it.
 
 ## Attempt evidence
 
@@ -98,6 +98,7 @@ RED: commit e432e2e0, `node --test tests/infra/github-ship-account.test.ts`: 25 
 | 4 | guard sweep (below), each form alone on `src/probes/gh.ts`, then restored | each form fails at least one row |
 | 5 | `docs/OPERATIONS.md` line 818 paragraph; `changelog.d/T0-SHIP-AUTH-HTTP-401.md` one line | `tests/surface/changelog-fragments.test.ts` pass |
 | 6 | `npm run typecheck && npm run check:tree` | exit 0 (in the DoD run) |
+| R3 F1 | Repair hunks: `docs/OPERATIONS.md` line 818, the sentence after `the rule reads the HTTP status, not gh's words.`; the same claim at `src/delivery/github-ship.ts` line 339 and the `GhProbe.account` doc comment. A reviewer reads each against `account` in `src/probes/gh.ts` (`if (login || r.exitCode === 4 || rejected)` before the `timedOut` reason). The corrected sentence covers: login present (the ship goes on); exit 4, timed out or not (`[SHIP-AUTH]`); exit 1, not timed out, with a 401 line (`[SHIP-AUTH]`); exit 1 timed out (`[SHIP-GH-UNAVAILABLE]`); other exit codes, no exit code or exit 0 with no login (`[SHIP-GH-UNAVAILABLE]`). Changelog line and PR summary checked: they already name `not timed out` and leave exit 4 as it was. | docs and comments only; DoD exit 0 |
 
 Guard sweep (`node --test tests/infra/github-ship-account.test.ts` per form):
 
