@@ -27,7 +27,7 @@ import { parseIntent } from '../artifacts/intent.ts';
 import { lessonsPath, readLessons, type LessonsContext } from '../artifacts/lessons.ts';
 import { makeStop } from '../core/stop.ts';
 import { terminalGoalRefusal } from '../core/card-goal.ts';
-import { refuseCiDecisions, requireActText, requireDecisionRange, type ContinuationAct } from '../core/continuation.ts';
+import { refuseAuthDecisions, refuseCiDecisions, requireActText, requireDecisionRange, type ContinuationAct } from '../core/continuation.ts';
 import { findingsOfCandidate } from '../core/review-policy.ts';
 import { approvalPacket, requireAuthority } from '../core/authorization.ts';
 import { resolveRoleProfile, assessTaskEffort } from '../core/roles.ts';
@@ -1179,12 +1179,12 @@ export class GoalController {
 
   /**
    * The continuation of a card (card T1-CONTINUE-GOAL-2) through `runner` (`CardRunner.continueStop`) on the existing run, on a goal
-   * that admits card work or is in STOP for `review` or `ci` (`terminalGoalRefusal` with `continue`). A refused goal, a blank `by`
+   * that admits card work or is in STOP for `review`, `ci` or `auth` (`terminalGoalRefusal` with `continue`). A refused goal, a blank `by`
    * or `reason` and a `decisions` outside 1 to 4 are refused before the card run is read, on every path; they and a throw of the
    * runner before its write leave every record as it was. When the goal is in STOP for the reason of the lifted stop, it is
    * re-admitted as `ruleFinding` re-admits it, with one `GOAL_STATE` from STOP to CARDS whose `continuation` names the card and
    * `by`. A run out of STOP whose last continuation lifted a stop of the goal's stop reason, no earlier than that stop, while the goal is still in STOP for it,
-   * gets no second continuation (`continued: false`): the call completes the re-admission with the `by` of the recorded one, and for a `ci` stop refuses a given `decisions`. A
+   * gets no second continuation (`continued: false`): the call completes the re-admission with the `by` of the recorded one, and for a `ci` or `auth` stop refuses a given `decisions`. A
    * failure after the runner's write is thrown and nothing is undone: an event not appended stays owed for `aidlc card next`.
    */
   continueCard(runner: { continueStop(goal: Goal, card: Card, act: Omit<ContinuationAct, 'at'>): CardRun }, goalId: string, card: Card, act: Omit<ContinuationAct, 'at'>): { run: CardRun; goal: Goal; continued: boolean; readmitted: boolean } {
@@ -1199,6 +1199,7 @@ export class GoalController {
     const last = reason && before && before.state !== 'STOP' ? before.continuations.at(-1) : undefined;
     const rerun = Boolean(last && last.stop.reason === reason && actsOnStop(goal, last.at));
     if (rerun && reason === 'ci') refuseCiDecisions(act);
+    if (rerun && reason === 'auth') refuseAuthDecisions(act);
     if (!reason) return { run: this.store.withGoal(goal, () => runner.continueStop(goal, card, act)), goal, continued: true, readmitted: false };
     const { run, ...admitted } = this.actAndReadmit(goal, card.id, 'continuation', rerun ? before : undefined, () => runner.continueStop(goal, card, act), (r) => {
       // The section re-admits only a goal in STOP for the reason of the lifted stop.

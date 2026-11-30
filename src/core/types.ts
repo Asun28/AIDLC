@@ -911,14 +911,15 @@ export const ReviewBenchCase = z
 export type ReviewBenchCase = z.infer<typeof ReviewBenchCase>;
 
 /**
- * A recorded act that lifts a stop for review or ci and lets the run go on (card T1-CONTINUE-CORE): who, when and why, the lifted
- * stop, and for a review stop `decisions`, the further R3 decisions admitted, and `admits`, the decision count the run may reach.
+ * A recorded act that lifts a stop for review, ci or auth and lets the run go on (cards T1-CONTINUE-CORE, T0-CONTINUE-AUTH-STOP):
+ * who, when and why, the lifted stop, and for a review stop `decisions`, the further R3 decisions admitted, and `admits`, the
+ * decision count the run may reach.
  */
 export const Continuation = z.object({
   at: IsoTimestamp,
   by: z.string().min(1),
   reason: z.string().min(1),
-  stop: z.object({ reason: z.enum(['review', 'ci']), detail: z.string(), at: IsoTimestamp }),
+  stop: z.object({ reason: z.enum(['review', 'ci', 'auth']), detail: z.string(), at: IsoTimestamp }),
   decisions: z.number().int().nonnegative().optional(),
   admits: z.number().int().nonnegative().optional(),
 });
