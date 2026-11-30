@@ -1,15 +1,18 @@
 /**
  * A DevTools session of `aidlc web devtools` (spec web-platform-tools, R14 R15): the ownership record, the fixed launch
- * settings and `startSession`, which writes the record before the launch and adds the daemon pid after it. The session
- * lock, the cleanup of a failed start and the default URL patterns belong to later cards.
+ * settings and `startSession`, which writes the record before the launch and adds the daemon pid after it; `stopSession` and
+ * `stopLocked` (R20 R31) run the stop of the tool and watch the listing, with no signal. The cleanup of a failed start
+ * and the default URL patterns belong to later cards.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, realpathSync, statSync } from 'node:fs';
+import { mkdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import { listProcesses, type ProcessRow } from '../probes/processes.ts';
 import { listJsonFiles, readJson, updateJson } from '../state/store.ts';
 import { parseStatus, verifyLaunch } from './web-devtools-checks.ts';
-import { runBin, versionLine, WebError, type WebDeps, type WebSelection } from './web.ts';
+import { recordLock, runBin, versionLine, WebError, type WebDeps, type WebSelection } from './web.ts';
 
 /** The form of `crypto.randomUUID()`, the only session ids the adapter creates or names a file with. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -204,4 +207,225 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
     return { ...cur, daemon };
   }));
   return done!;
+}
+
+// The stop (R20, R31; owner's decision of 2026-11-30, "Never signal, report leftovers"): it runs the stop of the tool and
+// watches the listing, sends no signal to a pid it watches, and lets no start time decide anything.
+
+/** Bounds in milliseconds (plan web-platform-tools, Defaults): the stop of the tool, the watch, the session lock wait, the poll. */
+export const STOP_LIMITS = { stopMs: 15_000, watchMs: 15_000, lockWaitMs: 180_000, pollMs: 100 };
+
+/** Injectable: the listing (default `listProcesses` on `platform`), the monotonic clock of the bound (default `performance.now()`), the delay. */
+export interface StopDeps extends WebDeps {
+  listProcesses?: () => Promise<ProcessRow[] | string>;
+  monotonic?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  platform?: NodeJS.Platform;
+}
+/** What a caller that holds the session lock hands over: the record as `startSession` first wrote it, and the pids it learned. */
+export interface StopIdentity { record: DevtoolsSession; pids: readonly number[] }
+/** The pids the stop watched, and whether `status` said before the call that no daemon runs. */
+export interface StopResult { daemonPids: number[]; browserPids: number[]; daemonEnded: boolean }
+
+const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+const pidsOf = (r: DevtoolsSession): number[] => [...(r.daemon ? [r.daemon.pid] : []), ...r.browsers.map((b) => b.pid)];
+
+/** Whether a `status` socket is `server.sock` in `chrome-devtools-mcp-<id>`, `-<id>-<user>` or `-<id>-<uid>` (the names `verifyLaunch` accepts). */
+export function ownsSocket(socket: string, s: { sessionId: string; userName: string; uid?: number }): boolean {
+  const parts = socket.split(/[\\/]/);
+  const base = `chrome-devtools-mcp-${s.sessionId}`;
+  const names = [base, `${base}-${s.userName}`, ...(s.uid !== undefined && s.uid >= 0 ? [`${base}-${s.uid}`] : [])];
+  return parts.at(-1) === 'server.sock' && names.includes(parts.at(-2) ?? '');
+}
+
+/** The record of `id`, or undefined; any failure, or a record that names another session, is `internal` with fixed text. */
+function readRecord(deps: StopDeps, id: string): DevtoolsSession | undefined {
+  let record: DevtoolsSession | undefined;
+  try {
+    record = readSession(deps, id);
+  } catch {
+    throw new WebError('internal', 'the session record could not be read or does not parse; it is kept', { fileSystem: true });
+  }
+  if (record && record.sessionId !== id) throw new WebError('internal', 'the session record names another session; it is kept');
+  return record;
+}
+
+/** The rows by pid, or undefined for a listing that failed or holds a pid or a parent pid outside its form. */
+async function listing(deps: StopDeps): Promise<Map<number, ProcessRow> | undefined> {
+  let rows: ProcessRow[] | string;
+  try {
+    rows = await (deps.listProcesses ?? (() => listProcesses(deps.runner, deps.platform ?? process.platform, deps.env, deps.now())))();
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(rows)) return undefined;
+  const byPid = new Map<number, ProcessRow>();
+  for (const r of rows) {
+    if (!isCount(r?.pid) || !isCount(r.ppid)) return undefined;
+    byPid.set(r.pid, r);
+  }
+  return byPid;
+}
+
+/** A detail of numbers and fixed words: every pid of each list, in ascending order (how a long line prints is the CLI's). */
+const detail = (head: string, lists: Array<[string, number[]]>): string =>
+  head + lists.filter(([, pids]) => pids.length > 0).map(([label, pids]) => `; ${label} (${pids.length}): ${pids.join(' ')}`).join('');
+
+/**
+ * Stops a session for a caller that holds its lock, in the order of the card's Design. Removes the record only when the last
+ * listing showed no pid of the set, a `status` after it said no daemon runs, both inside the bound, and nothing was unsure.
+ */
+export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promise<StopResult> {
+  const given = DevtoolsSession.safeParse(identity.record);
+  if (!given.success || !identity.pids.every((p) => Number.isSafeInteger(p) && p > 0)) throw new WebError('internal', 'the stop identity is outside its form');
+  const id = given.data.sessionId;
+  const file = sessionRecordPath(deps.stateRoot, id);
+  const mono = deps.monotonic ?? (() => performance.now());
+  const sleep = deps.sleep ?? delay;
+  const never = new Set([process.pid, 0, 1]);
+  const unsure = new Set<string>();
+  const set = new Set<number>();
+  const daemons = new Set<number>();
+  const join = (pid: number, daemon: boolean) => {
+    if (never.has(pid)) return;
+    set.add(pid);
+    if (daemon) daemons.add(pid);
+  };
+  const found = readRecord(deps, id);
+  const tool = found ?? given.data;
+  for (const r of [given.data, found]) if (r?.daemon) join(r.daemon.pid, true);
+  for (const pid of [...pidsOf(given.data), ...(found ? pidsOf(found) : []), ...identity.pids]) join(pid, false);
+  const inRecord = new Set(found ? pidsOf(found) : []);
+  let exists = found !== undefined;
+  /** Writes every pid of the set that the record lacks to its `browsers`, with no start time; false when the write failed. */
+  const write = (): boolean => {
+    const missing = [...set].filter((pid) => !inRecord.has(pid));
+    if (missing.length === 0 && exists) return true;
+    try {
+      updateJson(file, DevtoolsSession, (cur) => {
+        const base = cur ?? (exists ? undefined : given.data);
+        if (base?.sessionId !== id) throw new Error('the record is gone or names another session');
+        const have = new Set(pidsOf(base));
+        return { ...base, browsers: [...base.browsers, ...missing.filter((pid) => !have.has(pid)).map((pid) => ({ pid, startMs: null }))] };
+      });
+      exists = true;
+      for (const pid of [...missing, ...pidsOf(given.data)]) inRecord.add(pid);
+      return true;
+    } catch {
+      unsure.add('record write');
+      return false;
+    }
+  };
+  /** `stopped`, `running` (its pid joins as a daemon) or `unsure`: a `status` that fails, cannot be parsed or names another socket. */
+  const status = async (timeoutMs: number): Promise<'stopped' | 'running' | 'unsure'> => {
+    try {
+      const st = await runBin(deps, tool.binFile, ['status', '--sessionId', id], { cwd: deps.cacheRoot, timeoutMs });
+      const s = st.exitCode === 0 && st.signal === null ? parseStatus(st.stdout) : undefined;
+      if (s?.running === false) return 'stopped';
+      if (s?.running === true && ownsSocket(s.socket, tool)) {
+        join(s.pid, true);
+        return 'running';
+      }
+    } catch {
+      /* unsure below */
+    }
+    unsure.add('status');
+    return 'unsure';
+  };
+  let lastRows: Map<number, ProcessRow> | undefined;
+  /** Every row whose parent pid is in the set joins, to a fixed point; the walk never grows past the listing. */
+  const watch = async (): Promise<Map<number, ProcessRow> | undefined> => {
+    const rows = await listing(deps);
+    if (!rows) {
+      unsure.add('listing');
+      return undefined;
+    }
+    const children = new Map<number, number[]>();
+    for (const r of rows.values()) (children.get(r.ppid) ?? children.set(r.ppid, []).get(r.ppid)!).push(r.pid);
+    const queue = [...set];
+    for (let i = 0; i < queue.length && queue.length <= set.size + rows.size; i++) {
+      for (const child of children.get(queue[i]!) ?? []) {
+        if (set.has(child) || never.has(child)) continue;
+        join(child, false);
+        queue.push(child);
+      }
+    }
+    return (lastRows = rows);
+  };
+  let stopFailed = false;
+  let late = false;
+  const result = (): StopResult => ({
+    daemonPids: [...daemons].sort((a, b) => a - b), browserPids: [...set].filter((p) => !daemons.has(p)).sort((a, b) => a - b), daemonEnded,
+  });
+  const end = () => (write(), fail());
+  const fail = () => {
+    const head = `the stop could not confirm that the session ended; the record is kept${unsure.size ? `; unsure: ${[...unsure].join(', ')}` : ''}${late ? '; a listing or status returned past the bound' : ''}${stopFailed ? '; the stop of the tool failed' : ''}`;
+    return new WebError('daemon-unreachable', detail(head, [
+      ['still listed', [...set].filter((p) => lastRows?.has(p)).sort((a, b) => a - b)],
+      ['not in the record, a later stop cannot find them', [...set].filter((p) => !inRecord.has(p)).sort((a, b) => a - b)],
+    ]));
+  };
+  if (!exists && !write()) throw fail();
+  const first = await status(DEVTOOLS_LIMITS.statusMs);
+  const daemonEnded = first === 'stopped';
+  await watch();
+  if (!write()) throw end();
+  if (first !== 'stopped') {
+    try {
+      const r = await runBin(deps, tool.binFile, ['stop', '--sessionId', id], { cwd: deps.cacheRoot, timeoutMs: STOP_LIMITS.stopMs });
+      stopFailed = r.exitCode !== 0 || r.signal !== null;
+    } catch {
+      stopFailed = true;
+    }
+  }
+  // The watch: monotonic clock reads only; a `status` gets the smaller of its bound and what is left, in whole milliseconds.
+  const deadline = mono() + STOP_LIMITS.watchMs;
+  const capped = async () => {
+    const ms = Math.floor(Math.min(DEVTOOLS_LIMITS.statusMs, deadline - mono()));
+    const s = ms < 1 ? 'unsure' : await status(ms);
+    if (ms < 1 || mono() > deadline) late = true;
+    return s;
+  };
+  if (first !== 'stopped') {
+    await capped();
+    write();
+  }
+  // A late listing or `status` still grows the set; `end` writes it. A late result only cannot confirm that nothing is left.
+  while (!late && mono() < deadline) {
+    const rows = await watch();
+    if (mono() > deadline) late = true;
+    if (late) break;
+    write();
+    if (rows && ![...set].some((pid) => rows.has(pid))) {
+      const s = await capped();
+      if (late) break;
+      write();
+      if (s === 'stopped' && unsure.size === 0) {
+        try {
+          updateJson(file, DevtoolsSession, (cur) => (cur ? { ...cur } : cur), { within: () => unlinkSync(file) });
+        } catch {
+          throw new WebError('internal', 'the session record could not be removed; it is kept', { fileSystem: true });
+        }
+        return result();
+      }
+      if (s === 'stopped') break;
+    }
+    const left = deadline - mono();
+    try {
+      if (left > 0) await sleep(Math.min(STOP_LIMITS.pollMs, left));
+    } catch {
+      break;
+    }
+  }
+  throw end();
+}
+
+/** Stops a session under its lock (`<id>.op.json`, wait `STOP_LIMITS.lockWaitMs`); a session with no record is `refused`. */
+export async function stopSession(deps: StopDeps, sessionId: string): Promise<StopResult> {
+  const file = sessionRecordPath(deps.stateRoot, sessionId);
+  return recordLock(deps, path.join(path.dirname(file), `${sessionId}.op.json`), STOP_LIMITS.lockWaitMs, async () => {
+    const record = readRecord(deps, sessionId);
+    if (!record) throw new WebError('refused', 'no record of the session exists');
+    return stopLocked(deps, { record, pids: [] });
+  });
 }
