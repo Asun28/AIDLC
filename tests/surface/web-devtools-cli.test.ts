@@ -360,7 +360,7 @@ function cliSession() {
   mkdirSync(capture, { recursive: true });
   const r0 = record(id, DAEMON, { workspace: repo, captureDir: capture, binFile: path.join(home, 'bin.mjs') });
   const status = runningText(id, ['--viaCli', '--headless', '--isolated', ...r0.allowedUrlPatterns.map((p) => `--allowed-url-pattern=${p}`), '--no-performance-crux', '--no-usage-statistics', `--filesystem-root=${repo}`, `--filesystem-root=${capture}`]);
-  writeFileSync(r0.binFile, `const a = process.argv.slice(2);\nprocess.stdout.write(a[0] === 'status' ? ${JSON.stringify(status)} : 'ARGS ' + JSON.stringify(a) + '\n');\n`);
+  writeFileSync(r0.binFile, `const a = process.argv.slice(2);\nprocess.stdout.write(a[0] === 'status' ? ${JSON.stringify(status)} : 'ARGS ' + JSON.stringify(a) + '\\n');\n`);
   writeRecord(stateDir, r0);
   return { repo, home, env, id };
 }
