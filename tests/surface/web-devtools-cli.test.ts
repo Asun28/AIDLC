@@ -1,0 +1,312 @@
+// Card T1-WEB-DEVTOOLS-CLI: `aidlc web devtools start|run|status|stop` on top of the session functions (R22): the version line,
+// the status lines from the records and one listing, the failure lines of a long detail, the interrupt, and the daemon probe.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { ExecReceipt, Runner } from '../../src/probes/exec.ts';
+import type { ProcessRow } from '../../src/probes/processes.ts';
+import { devtools, devtoolsAction, sessionRecordPath, type DevtoolsCall, type DevtoolsEnv, type DevtoolsSession, type GuardDeps, type SignalSource } from '../../src/delivery/web-devtools.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
+import { tmpDir } from '../infra/helpers.ts';
+
+const NOW = Date.parse('2026-11-30T10:00:00.000Z');
+const BASE = process.pid >= 700_000 && process.pid < 900_000 ? 300_000 : 700_000;
+const DAEMON = BASE + 1;
+const DAEMON_DATE = '2026-11-30T09:59:59.000Z';
+const DAEMON_START = Date.parse(DAEMON_DATE);
+const CHECKED = '2026-11-30T09:30:00.000Z';
+const FRESH_LINE = '[web] chrome-devtools-mcp 1.14.0 fresh; last registry check 2026-11-30T10:00:00.000Z';
+const RECORD_LINE = `[web] chrome-devtools-mcp 1.14.0 cached (freshness unverified); last registry check ${CHECKED}`;
+const PKG = 'chrome-devtools-mcp';
+const OFFLINE = 'net::ERR_INTERNET_DISCONNECTED';
+const IDS = ['1a2b3c4d-0000-4000-8000-000000000001', '1a2b3c4d-0000-4000-8000-000000000002', '1a2b3c4d-0000-4000-8000-000000000003'];
+
+function measuredArgs(startArgs: readonly string[]): string[] {
+  const values = (option: string) => startArgs.flatMap((a, i) => (a === option ? [startArgs[i + 1]!] : []));
+  return ['--viaCli', '--headless', '--isolated', ...values('--allowedUrlPattern').map((p) => `--allowed-url-pattern=${p}`), '--no-performance-crux', '--no-usage-statistics',
+    ...values('--workspace').map((w) => `--filesystem-root=${w}`)];
+}
+const runningText = (id: string, args: string[]) =>
+  `chrome-devtools-mcp daemon is running.\npid=${DAEMON} socket=C:\\Temp\\chrome-devtools-mcp-${id}-tester\\server.sock start-date=${DAEMON_DATE} version=1.14.0\nargs=${JSON.stringify(args)}\n`;
+
+function receipt(command: string, args: string[], partial: Partial<ExecReceipt>): ExecReceipt {
+  const at = new Date(NOW).toISOString();
+  return { command, args, cwd: '', exitCode: 0, signal: null, timedOut: false, stdout: '', stderr: '', startedAt: at, finishedAt: at, durationMs: 0, outputSha256: '', ...partial };
+}
+
+/** A complete install of chrome-devtools-mcp 1.14.0 with its bin file, as the cache publishes it. */
+function seedInstall(cacheRoot: string): void {
+  const dir = path.join(cacheRoot, 'registry.npmjs.org', PKG, '1.14.0');
+  const pkgDir = path.join(dir, 'node_modules', PKG);
+  mkdirSync(path.join(pkgDir, 'build', 'src', 'bin'), { recursive: true });
+  writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: PKG, version: '1.14.0', bin: { 'chrome-devtools': 'build/src/bin/chrome-devtools.js' } }));
+  writeFileSync(path.join(pkgDir, 'build', 'src', 'bin', 'chrome-devtools.js'), '');
+  writeFileSync(path.join(dir, 'aidlc-complete.json'), '{}');
+}
+
+interface Setup {
+  platform?: NodeJS.Platform;
+  /** No injected listing: the probes read `ps` through the runner. */
+  realListing?: boolean;
+  /** Rows lack a start time, or the listing fails. */
+  rows?: 'no-start' | 'fail';
+  /** Pids the tool's `stop` ends; default every listed pid. */
+  stopEnds?: number[];
+  procs?: number[];
+  onCall?: (verb: string) => void;
+}
+
+function fixture(setup: Setup = {}) {
+  const stateRoot = tmpDir('devcli-state-');
+  const cacheRoot = tmpDir('devcli-cache-');
+  const workspace = realpathSync(tmpDir('devcli-ws-'));
+  seedInstall(cacheRoot);
+  const procs = new Set<number>(setup.procs ?? []);
+  const calls: Array<{ command: string; args: string[] }> = [];
+  let startArgs: string[] = [];
+  let probes = 0;
+  let mono = 1000;
+  const listed = (): ProcessRow[] => [...procs].map((pid) => ({ pid, ppid: 1, startMs: setup.rows === 'no-start' ? null : DAEMON_START, cpuMs: 0, command: 'x' }));
+  const runner: Runner = async (command, args) => {
+    calls.push({ command, args });
+    if (command === 'npm') return receipt(command, args, { stdout: args[0] === 'config' ? 'https://registry.npmjs.org/\n' : '1.14.0\n' });
+    if (command === 'ps') return receipt(command, args, { stdout: [...procs].map((pid) => `${pid} 1 00:01 00:00:00 node chrome-devtools\n`).join('') });
+    const verb = args[1]!;
+    setup.onCall?.(verb);
+    if (verb === 'start') {
+      startArgs = args.slice(2);
+      procs.add(DAEMON);
+      return receipt(command, args, {});
+    }
+    if (verb === 'status') return receipt(command, args, { stdout: procs.has(DAEMON) ? runningText(args[3]!, measuredArgs(startArgs)) : 'chrome-devtools-mcp daemon is not running.\n' });
+    if (verb === 'stop') {
+      for (const pid of setup.stopEnds ?? [...procs]) procs.delete(pid);
+      return receipt(command, args, {});
+    }
+    if (verb === 'evaluate_script') return receipt(command, args, { stdout: probes++ % 2 === 0 ? `${OFFLINE}\n` : 'net::ERR_CONNECTION_REFUSED\n' });
+    return receipt(command, args, { stdout: `TOOL ${JSON.stringify(args.slice(2))}\n` });
+  };
+  const deps: GuardDeps = {
+    runner,
+    now: () => NOW,
+    probe: async (pid) => (pid === process.pid ? { alive: true, startMs: NOW - 60_000 } : { alive: false }),
+    cacheRoot,
+    stateRoot,
+    env: { PATH: 'x', AIDLC_SESSION: 'devcli' },
+    limits: { lockPollMs: 5 },
+    platform: setup.platform ?? 'win32',
+    ...(setup.realListing ? {} : {
+      listProcesses: async () => {
+        if (setup.rows === 'fail') return 'unknown: the process listing failed';
+        return listed();
+      },
+    }),
+    monotonic: () => mono,
+    sleep: async (ms) => void (mono += ms),
+  };
+  const listeners = new Map<string, Set<() => void>>();
+  const signals: SignalSource = {
+    on: (s, fn) => void (listeners.get(s) ?? listeners.set(s, new Set()).get(s)!).add(fn),
+    off: (s, fn) => void listeners.get(s)?.delete(fn),
+  };
+  const fire = (s: string) => [...(listeners.get(s) ?? [])].forEach((fn) => fn());
+  const count = () => [...listeners.values()].reduce((n, set) => n + set.size, 0);
+  const env: DevtoolsEnv = { deps: () => deps, workspace: () => workspace, user: () => ({ username: 'tester', uid: -1 }), signals };
+  return { stateRoot, cacheRoot, workspace, procs, calls, env, fire, count, toolCalls: () => calls.filter((c) => c.command === process.execPath) };
+}
+
+async function go(call: DevtoolsCall, env: DevtoolsEnv): Promise<{ stdout: string; stderr: string; code: number }> {
+  const out: string[] = [];
+  const err: string[] = [];
+  let code = 0;
+  await devtoolsAction(() => devtools(call, env), { stdout: (t) => void out.push(t), stderr: (t) => void err.push(t), exitCode: (c) => void (code = c) });
+  return { stdout: out.join(''), stderr: err.join(''), code };
+}
+
+function record(id: string, daemon: number | null, extra: Partial<DevtoolsSession> = {}): DevtoolsSession {
+  return {
+    sessionId: id, package: PKG, version: '1.14.0', selectedAs: 'cached', checkedAt: CHECKED, binFile: '/c/bin.js', workspace: '/w', captureDir: `/c/captures/${id}`,
+    allowedUrlPatterns: ['*://localhost:*/*', '*://127.0.0.1:*/*'], userName: 'tester', startedAt: '2026-11-30T09:00:00.000Z',
+    daemon: daemon === null ? null : { pid: daemon, startMs: DAEMON_START, startDate: DAEMON_DATE }, browsers: [], ...extra,
+  };
+}
+function writeRecord(stateRoot: string, r: DevtoolsSession): void {
+  const file = sessionRecordPath(stateRoot, r.sessionId);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(r));
+}
+
+test('acceptance 1: status prints a live, an ended and a daemon-less record, no version line and no npm call [R22]', async () => {
+  const f = fixture({ procs: [DAEMON] });
+  writeRecord(f.stateRoot, record(IDS[0]!, DAEMON));
+  writeRecord(f.stateRoot, record(IDS[1]!, DAEMON + 5));
+  writeRecord(f.stateRoot, record(IDS[2]!, null));
+  const r = await go({ command: 'status' }, f.env);
+  const at = '2026-11-30T09:00:00.000Z';
+  assert.deepEqual({ ...r, npm: f.calls.filter((c) => c.command === 'npm').length }, {
+    stdout: `${IDS[0]} 1.14.0 pid ${DAEMON} live started ${at}\n${IDS[1]} 1.14.0 pid ${DAEMON + 5} ended started ${at}\n${IDS[2]} 1.14.0 pid none unknown started ${at}\n`,
+    stderr: '', code: 0, npm: 0,
+  });
+});
+
+test('acceptance 2: status with no record prints no devtools sessions and exits 0 [R22]', async () => {
+  const f = fixture();
+  assert.deepEqual(await go({ command: 'status' }, f.env), { stdout: 'no devtools sessions\n', stderr: '', code: 0 });
+});
+
+test('acceptance 2: status with a listing that cannot be read prints no record line and ends daemon-unreachable [R22]', async () => {
+  const f = fixture({ rows: 'fail' });
+  writeRecord(f.stateRoot, record(IDS[0]!, DAEMON));
+  const r = await go({ command: 'status' }, f.env);
+  assert.deepEqual({ stdout: r.stdout, code: r.code, cls: /^web: daemon-unreachable: /.test(r.stderr) }, { stdout: '', code: 1, cls: true });
+});
+
+test('acceptance 3: start selects, installs, checks the bin and starts the session in the workspace for the user, then prints the version line and the session [R22]', async () => {
+  const f = fixture();
+  const r = await go({ command: 'start', allowUrl: ['http://dev.example:8080/*'] }, f.env);
+  const id = /^session ([0-9a-f-]{36})$/m.exec(r.stdout)?.[1] ?? '';
+  const start = f.toolCalls().find((c) => c.args[1] === 'start')!;
+  const values = (o: string) => start.args.flatMap((a, i) => (a === o ? [start.args[i + 1]] : []));
+  assert.deepEqual({ stdout: r.stdout, stderr: r.stderr, code: r.code, bin: path.basename(start.args[0]!), workspace: values('--workspace')[0], patterns: values('--allowedUrlPattern') }, {
+    stdout: `${FRESH_LINE}\nsession ${id}\n`, stderr: '', code: 0, bin: 'chrome-devtools.js', workspace: f.workspace,
+    patterns: ['*://localhost:*/*', '*://127.0.0.1:*/*', 'http://dev.example:8080/*'],
+  });
+});
+
+test('acceptance 4: start --allow-url * is refused with no runner call and nothing under the state or cache root [R22]', async () => {
+  const f = fixture();
+  const before = readdirSync(f.cacheRoot);
+  const r = await go({ command: 'start', allowUrl: ['*'] }, f.env);
+  assert.deepEqual({ code: r.code, refused: r.stderr.startsWith('web: refused:'), calls: f.calls.length, state: readdirSync(f.stateRoot), cache: readdirSync(f.cacheRoot) }, { code: 1, refused: true, calls: 0, state: [], cache: before });
+});
+
+test('acceptance 5: run prints the version line of the record with no npm call, then the tool output of the arguments as given [R22]', async () => {
+  const f = fixture();
+  const started = await go({ command: 'start', allowUrl: [] }, f.env);
+  const id = /^session (\S+)$/m.exec(started.stdout)![1]!;
+  const npmBefore = f.calls.filter((c) => c.command === 'npm').length;
+  const r = await go({ command: 'run', session: id, tool: 'navigate_page', args: ['1', '--url', 'http://localhost:3000/'] }, f.env);
+  assert.deepEqual({ ...r, npm: f.calls.filter((c) => c.command === 'npm').length - npmBefore }, {
+    stdout: `${FRESH_LINE}\nTOOL ${JSON.stringify(['1', '--url', 'http://localhost:3000/', '--sessionId', id])}\n`, stderr: '', code: 0, npm: 0,
+  });
+});
+
+test('acceptance 6: stop prints the version line of the record, then the pids the stop watched, with the registry unreachable [R22]', async () => {
+  const f = fixture({ procs: [DAEMON, DAEMON + 2] });
+  writeRecord(f.stateRoot, record(IDS[0]!, DAEMON, { browsers: [{ pid: DAEMON + 2, startMs: null }] }));
+  const r = await go({ command: 'stop', session: IDS[0]! }, f.env);
+  assert.deepEqual({ ...r, npm: f.calls.filter((c) => c.command === 'npm').length }, { stdout: `${RECORD_LINE}\nstopped ${IDS[0]} daemon ${DAEMON} browser ${DAEMON + 2}\n`, stderr: '', code: 0, npm: 0 });
+});
+
+test('acceptance 6: stop of a record with no daemon and no browser prints none for both [R22]', async () => {
+  const f = fixture();
+  writeRecord(f.stateRoot, record(IDS[0]!, null));
+  const r = await go({ command: 'stop', session: IDS[0]! }, f.env);
+  assert.deepEqual(r, { stdout: `${RECORD_LINE}\nstopped ${IDS[0]} daemon none browser none\n`, stderr: '', code: 0 });
+});
+
+test('acceptance 7: a failed stop of 100 pids prints its failure line, then the rest in lines of at most 200 characters with every pid whole [R22]', async () => {
+  const pids = Array.from({ length: 100 }, (_, i) => DAEMON + 10 + i);
+  const f = fixture({ procs: [DAEMON, ...pids], stopEnds: [] });
+  writeRecord(f.stateRoot, record(IDS[0]!, DAEMON, { browsers: pids.map((pid) => ({ pid, startMs: null })) }));
+  const r = await go({ command: 'stop', session: IDS[0]! }, f.env);
+  const lines = r.stderr.split('\n').slice(0, -1);
+  const tokens = new Set(lines.flatMap((l) => l.split(/[\s;:,()]+/)));
+  assert.deepEqual({
+    code: r.code, stdout: r.stdout, first: /^web: daemon-unreachable: .{300}\.\.\.$/u.test(lines[0]!), more: lines.length > 1,
+    short: lines.slice(1).every((l) => l.length <= 200 && l.trim() !== '' && !l.includes('...')), missing: [DAEMON, ...pids].filter((pid) => !tokens.has(String(pid))),
+  }, { code: 1, stdout: '', first: true, more: true, short: true, missing: [] });
+});
+
+test('acceptance 7: a token cut by the failure line is repeated whole on the next line [R22]', async () => {
+  const pids = Array.from({ length: 100 }, (_, i) => DAEMON + 10 + i);
+  const f = fixture({ procs: [DAEMON, ...pids], stopEnds: [] });
+  writeRecord(f.stateRoot, record(IDS[0]!, DAEMON, { browsers: pids.map((pid) => ({ pid, startMs: null })) }));
+  const lines = (await go({ command: 'stop', session: IDS[0]! }, f.env)).stderr.split('\n');
+  const cut = /(\S*)\.\.\.$/.exec(lines[0]!)![1]!;
+  const firstOfNext = lines[1]!.trimStart().split(' ')[0]!;
+  assert.equal(firstOfNext.startsWith(cut), true, `cut ${cut} next ${firstOfNext}`);
+});
+
+for (const [signal, during] of [['SIGINT', 'start'], ['SIGTERM', 'start'], ['SIGINT', 'run']] as const) {
+  test(`acceptance 8: ${signal} during ${during} is delivered as refused, interrupted by ${signal}, and the listener is removed [R22]`, async () => {
+    let armed = false;
+    let peak = 0;
+    const f = fixture({ onCall: (verb) => {
+      peak = Math.max(peak, f.count());
+      if (armed && verb === (during === 'start' ? 'status' : 'navigate_page')) (armed = false, f.fire(signal));
+    } });
+    let call: DevtoolsCall = { command: 'start', allowUrl: [] };
+    if (during === 'run') {
+      const id = /^session (\S+)$/m.exec((await go(call, f.env)).stdout)![1]!;
+      call = { command: 'run', session: id, tool: 'navigate_page', args: ['1'] };
+    }
+    armed = true;
+    const r = await go(call, f.env);
+    assert.deepEqual({ ...r, peak: peak > 0, left: f.count() }, { stdout: '', stderr: `web: refused: interrupted by ${signal}\n`, code: 1, peak: true, left: 0 });
+  });
+}
+
+test('acceptance 8: an interrupt whose stop cannot confirm prints the detail of the stop too [R22]', async () => {
+  let armed = true;
+  const f = fixture({ stopEnds: [], onCall: (verb) => {
+    if (armed && verb === 'status') (armed = false, f.fire('SIGINT'));
+  } });
+  const r = await go({ command: 'start', allowUrl: [] }, f.env);
+  assert.deepEqual({ code: r.code, head: r.stderr.startsWith('web: refused: interrupted by SIGINT; the stop after it ended'), left: f.count() }, { code: 1, head: true, left: 0 });
+});
+
+test('acceptance 8: a start with no interrupt removes its listener [R22]', async () => {
+  const f = fixture();
+  const r = await go({ command: 'start', allowUrl: [] }, f.env);
+  assert.deepEqual({ code: r.code, left: f.count() }, { code: 0, left: 0 });
+});
+
+test('acceptance 9: on an injected linux platform the start handler completes with the daemon probe of the ps listing [R22]', async () => {
+  const f = fixture({ platform: 'linux', realListing: true });
+  const r = await go({ command: 'start', allowUrl: [] }, f.env);
+  assert.deepEqual({ stderr: r.stderr, code: r.code, ps: f.calls.some((c) => c.command === 'ps') }, { stderr: '', code: 0, ps: true });
+});
+
+for (const [name, rows] of [['a listing that fails', 'fail'], ['a row without a start time', 'no-start']] as const) {
+  test(`acceptance 9: ${name} gives the daemon no start time, so the start ends daemon-unreachable [R22]`, async () => {
+    const f = fixture({ rows });
+    const r = await go({ command: 'start', allowUrl: [] }, f.env);
+    assert.deepEqual({ code: r.code, cls: /^web: daemon-unreachable: /.test(r.stderr) }, { code: 1, cls: true });
+  });
+}
+
+/** A git repository, a state directory and a cache root the CLI resolves on every platform. */
+function repository() {
+  const repo = realpathSync(tmpDir('devcli-repo-'));
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: repo, encoding: 'utf8' }).status, 0);
+  const stateDir = tmpDir('devcli-cli-state-');
+  const home = tmpDir('devcli-home-');
+  const env: NodeJS.ProcessEnv = { ...process.env, AIDLC_STATE_DIR: stateDir, AIDLC_SESSION: 'devcli-session', LOCALAPPDATA: home, XDG_CACHE_HOME: home, HOME: home };
+  delete env['AIDLC_ENTRY_DEBUG'];
+  return { repo, stateDir, home, env };
+}
+
+test('acceptance 10: aidlc web devtools run <id> start exits 1 with web: refused and no aidlc line [R22]', async () => {
+  const { repo, env } = repository();
+  const r = await runCliInProcess(['web', 'devtools', 'run', IDS[0]!, 'start'], { cwd: repo, env });
+  assert.deepEqual({ status: r.status, stdout: r.stdout, refused: /^web: refused: /.test(r.stderr), aidlc: /^aidlc:/m.test(r.stderr) }, { status: 1, stdout: '', refused: true, aidlc: false });
+});
+
+test('acceptance 5: through the CLI, run passes 1 --url http://localhost:3000/ after the tool name unchanged and prints the record version line [R22]', async () => {
+  const { repo, stateDir, home, env } = repository();
+  const id = IDS[1]!;
+  const cacheRoot = path.join(home, 'aidlc', 'web');
+  const capture = path.join(cacheRoot, 'captures', id);
+  mkdirSync(capture, { recursive: true });
+  const r0 = record(id, DAEMON, { workspace: repo, captureDir: capture, binFile: path.join(home, 'bin.mjs') });
+  const status = runningText(id, ['--viaCli', '--headless', '--isolated', ...r0.allowedUrlPatterns.map((p) => `--allowed-url-pattern=${p}`), '--no-performance-crux', '--no-usage-statistics', `--filesystem-root=${repo}`, `--filesystem-root=${capture}`]);
+  writeFileSync(r0.binFile, `const a = process.argv.slice(2);\nprocess.stdout.write(a[0] === 'status' ? ${JSON.stringify(status)} : 'ARGS ' + JSON.stringify(a) + '\\n');\n`);
+  writeRecord(stateDir, r0);
+  const r = await runCliInProcess(['web', 'devtools', 'run', id, 'navigate_page', '1', '--url', 'http://localhost:3000/'], { cwd: repo, env });
+  assert.deepEqual({ status: r.status, stderr: r.stderr, stdout: r.stdout, kept: existsSync(sessionRecordPath(stateDir, id)) }, {
+    status: 0, stderr: '', stdout: `${RECORD_LINE}\nARGS ${JSON.stringify(['navigate_page', '1', '--url', 'http://localhost:3000/', '--sessionId', id])}\n`, kept: true,
+  });
+});
