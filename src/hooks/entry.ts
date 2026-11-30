@@ -29,7 +29,7 @@ import { isBlock, loadHookConfig, readStdinJson, renewSessionCardLeases, runHook
 import type { LeaseStore } from '../coordination/lease.ts';
 import { settleRepoIdentity } from '../state/paths.ts';
 
-const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 /** Bash and PowerShell commands run the same guards; in the second pass production-gate and protect-paths also read a PowerShell command's own segments and write forms (card T1-PS-GUARD-READ). */
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 

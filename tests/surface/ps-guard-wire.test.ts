@@ -10,7 +10,7 @@ import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const NEW_MATCHER = 'Bash|PowerShell|Edit|Write|MultiEdit';
+const NEW_MATCHER = 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit';
 const OLD_MATCHER = 'Bash|Edit|Write|MultiEdit';
 const TEMPLATE_COMMAND = 'npx --no-install aidlc hook auto';
 const DISPATCHERS = [TEMPLATE_COMMAND, 'node node_modules/aidlc/bin/aidlc-hook.js', 'node bin/aidlc-hook.js'];
@@ -139,10 +139,10 @@ test('T1-PS-GUARD-WIRE acceptance 6: under a config that cannot be used, a Power
 test('T1-PS-GUARD-WIRE acceptance 7: OPERATIONS and the CHANGELOG hold the exact texts [R5] [R6]', () => {
   const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8');
   for (const text of [
-    '`templates/claude/settings.json` (merged by `init`) wires a single command for `PreToolUse` (matcher `Bash|PowerShell|Edit|Write|MultiEdit`), `Stop` and `UserPromptSubmit`',
+    '`templates/claude/settings.json` (merged by `init`) wires a single command for `PreToolUse` (matcher `Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit`), `Stop` and `UserPromptSubmit`',
     '| `production-gate` | PreToolUse Bash, PowerShell | ',
-    '| `protect-paths` | PreToolUse Edit, Write, MultiEdit, Bash, PowerShell | ',
-    '| `secrets-guard` | PreToolUse Edit, Write, MultiEdit, Bash, PowerShell | ',
+    '| `protect-paths` | PreToolUse Edit, Write, MultiEdit, NotebookEdit, Bash, PowerShell | ',
+    '| `secrets-guard` | PreToolUse Edit, Write, MultiEdit, NotebookEdit, Bash, PowerShell | ',
   ]) {
     assert.ok(operations.includes(text), `docs/OPERATIONS.md states: ${text}`);
   }

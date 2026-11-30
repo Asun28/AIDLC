@@ -105,7 +105,7 @@ for (const [i, excerpt] of REMOVED.entries()) {
 const initSection = () => section(read('README.md'), 'What aidlc init writes');
 const setupSection = () => section(read('docs/OPERATIONS.md'), 'Setup');
 
-const TOOLS = ['Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit'];
+const TOOLS = ['Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
 
 /** The event cell of a guard's line, taken from the dispatch table. */
 function eventCell(name: HookName): string {
@@ -136,7 +136,7 @@ const README_INIT = [
 const OPERATIONS_SENTENCES: Array<[heading: string, text: string]> = [
   ['Setup', '`aidlc init` writes these paths into the repository, with the default `--cards-dir`. It skips a file that exists unless `--force` is set, and it merges `.claude/settings.json`, `.gitignore` and the `CLAUDE.md` section into a file that exists. In a repository with content and no `package.json` it skips `.github/workflows/aidlc-ci.yml` and `.github/workflows/agent-evals.yml`.'],
   ['Hooks', 'One hook process per event.'],
-  ['Hooks', '`templates/claude/settings.json` (merged by `init`) wires a single command for `PreToolUse` (matcher `Bash|PowerShell|Edit|Write|MultiEdit`), `Stop` and `UserPromptSubmit`; that process runs every guard that applies to the event (`src/hooks/entry.ts`, `dispatchHook`) and returns the first block, else the first advisory output.'],
+  ['Hooks', '`templates/claude/settings.json` (merged by `init`) wires a single command for `PreToolUse` (matcher `Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit`), `Stop` and `UserPromptSubmit`; that process runs every guard that applies to the event (`src/hooks/entry.ts`, `dispatchHook`) and returns the first block, else the first advisory output.'],
   ['Hooks', 'Each guard prints repository content and environment values as JSON strings, apart from an id that is one plain word (`[A-Za-z0-9._:-]+`).'],
   ['Hooks', 'Beyond that, `production-gate` and `protect-paths` deny every Bash command except exactly `aidlc doctor`, `npx --no-install aidlc doctor`, `node bin/aidlc.js doctor` or `node node_modules/aidlc/bin/aidlc.js doctor`, each alone or followed by ` --json`, ` 2>&1` or ` --json 2>&1`, and `protect-paths`, like `protect-tests` while a fix task is active, denies every edit of a file other than the config.'],
 ];

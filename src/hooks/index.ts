@@ -9,9 +9,10 @@
  *
  * Hooks:
  *  - production-gate   (PreToolUse Bash|PowerShell): deploy+production needs a matching release authorization.
- *  - protect-paths     (PreToolUse Edit|Write|Bash|PowerShell): frozen paths cannot be edited in place.
- *  - protect-tests     (PreToolUse Edit|Write): test files are locked while a fix task is active.
- *  - secrets-guard     (PreToolUse Write|Edit|Bash|PowerShell): credential-looking content never enters a diff.
+ *  - protect-paths     (PreToolUse Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell): frozen paths cannot be edited in place.
+ *  - protect-tests     (PreToolUse Edit|Write|MultiEdit|NotebookEdit): test files are locked while a fix task is active.
+ *  - secrets-guard     (PreToolUse Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell): credential-looking content never enters a diff.
+ *  An edit names its path in `file_path`, or in `notebook_path` for a NotebookEdit (`editPaths`); a NotebookEdit's text is `new_source`.
  *  - stdin-script      (PreToolUse Bash|PowerShell): python, node and pwsh never read their program from standard input.
  *  - protect-git       (PreToolUse Bash|PowerShell): a git command that cannot be taken back (force push, reset --hard,
  *                      clean -f, checkout of paths, --no-verify) is refused in every spelling `./protect-git.ts` reads.
@@ -272,6 +273,19 @@ function isDoctorCommand(cmd: string, cwd: string): boolean {
 const CONFIG_REPAIR = 'Fix it with Edit or Write; read with Read, Grep or Glob; diagnose with one of `aidlc doctor`, `npx --no-install aidlc doctor`, `node bin/aidlc.js doctor` or `node node_modules/aidlc/bin/aidlc.js doctor`, each alone or followed by ` --json`, ` 2>&1` or ` --json 2>&1`.';
 
 /** Whether a tool's target is the config file that failed, however its path is spelled. */
+/**
+ * The paths an edit event names: `file_path`, then `notebook_path` (a NotebookEdit, card T0-NOTEBOOK-EDIT-GUARDS), each
+ * only when it is a string. Each guard decides on a path in either field as on a `file_path`.
+ */
+function editPaths(event: HookEvent): string[] {
+  const paths: string[] = [];
+  for (const k of ['file_path', 'notebook_path']) {
+    const v = event.tool_input?.[k];
+    if (typeof v === 'string') paths.push(v);
+  }
+  return paths;
+}
+
 function isConfigFile(target: string, cwd: string, error: HookConfigError): boolean {
   return path.relative(error.file, path.resolve(cwd, target)) === '';
 }
@@ -315,16 +329,18 @@ function legacyDecision(guard: ConfigGuard, event: HookEvent, cwd: string, env: 
 function unusableConfig(guard: ConfigGuard, event: HookEvent, cwd: string, env: NodeJS.ProcessEnv, error: HookConfigError): HookResult {
   const before = legacyDecision(guard, event, cwd, env, error.legacy);
   if (isBlock(before)) return before;
-  const file = event.tool_input?.['file_path'];
+  const files = editPaths(event);
   const cmd = event.tool_input?.['command'];
+  // An edit passes only when every path it names is the config file.
+  const onlyConfig = files.every((file) => isConfigFile(file, cwd, error));
   if (guard === 'protect-tests') {
-    return typeof file !== 'string' || !fixTaskMarker(cwd, env) || isConfigFile(file, cwd, error) ? { exitCode: 0 } : configDenial(guard, error, undefined, cwd);
+    return !files.length || !fixTaskMarker(cwd, env) || onlyConfig ? { exitCode: 0 } : configDenial(guard, error, undefined, cwd);
   }
   // A command is compared with the doctor list whatever else the event carries, so a file path beside it (the config's
   // own included) never lets it through, and whatever its type: a present value that is not one of the doctor strings is
   // denied (card T0-HOOK-CONFIG-NONSTRING); only an absent command is left to the file rule.
   if (cmd !== undefined && !(typeof cmd === 'string' && isDoctorCommand(cmd, cwd))) return configDenial(guard, error, event.tool_name === 'PowerShell' ? 'PowerShell' : 'Bash', cwd);
-  if (guard === 'protect-paths' && typeof file === 'string') return isConfigFile(file, cwd, error) ? { exitCode: 0 } : configDenial(guard, error, undefined, cwd);
+  if (guard === 'protect-paths' && files.length) return onlyConfig ? { exitCode: 0 } : configDenial(guard, error, undefined, cwd);
   return { exitCode: 0 };
 }
 
@@ -479,7 +495,6 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
 
 export function protectPaths(event: HookEvent, config: Required<HookConfig>, classic = false): HookResult {
   if (!config.frozenPaths.length) return { exitCode: 0 };
-  const file = event.tool_input?.['file_path'];
   const cmd = event.tool_input?.['command'];
   const matches = (target: string) => config.frozenPaths.some((f) => {
     try {
@@ -489,7 +504,7 @@ export function protectPaths(event: HookEvent, config: Required<HookConfig>, cla
     }
   });
   const reason = 'FROZEN: this path is a frozen contract/schema (aidlc.config.json hooks.frozenPaths). Changes go through version review, not in-place edits. Stop and ask the user how to proceed.';
-  if (typeof file === 'string' && matches(file)) return deny('PreToolUse', reason);
+  if (editPaths(event).some(matches)) return deny('PreToolUse', reason);
   if (typeof cmd === 'string' && matches(cmd)) {
     if (classic ? WRITE_VERBS.test(cmd) : writesFiles(cmd) || (event.tool_name === 'PowerShell' && powerShellWrites(cmd))) return deny('PreToolUse', reason);
     return defer('PreToolUse', 'Note: this command references a frozen path. Read-only use may continue; any write must go through version review.');
@@ -498,11 +513,11 @@ export function protectPaths(event: HookEvent, config: Required<HookConfig>, cla
 }
 
 export function protectTests(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv, config: Required<HookConfig>): HookResult {
-  const file = event.tool_input?.['file_path'];
-  if (typeof file !== 'string') return { exitCode: 0 };
+  const files = editPaths(event);
+  if (!files.length) return { exitCode: 0 };
   const marker = fixTaskMarker(cwd, env);
   if (!marker) return { exitCode: 0 };
-  if (config.testPathPatterns.some((p) => new RegExp(p, 'i').test(normalise(file)))) {
+  if (files.some((file) => config.testPathPatterns.some((p) => new RegExp(p, 'i').test(normalise(file))))) {
     return deny('PreToolUse', `A fix task is active (${JSON.stringify(marker)}); test files are locked. Fix the code, not the test. If the test itself is wrong, record the evidence and clear the fix-task marker explicitly.`);
   }
   return { exitCode: 0 };
@@ -554,7 +569,8 @@ function lastPlaceholderStart(match: string): number {
 
 export function secretsGuard(event: HookEvent): HookResult {
   const texts: string[] = [];
-  for (const k of ['content', 'new_string', 'command']) {
+  // A NotebookEdit carries its text in `new_source`, read whatever `edit_mode` holds.
+  for (const k of ['content', 'new_string', 'command', 'new_source']) {
     const v = event.tool_input?.[k];
     if (typeof v === 'string') texts.push(v);
   }
@@ -566,8 +582,8 @@ export function secretsGuard(event: HookEvent): HookResult {
       if (typeof v === 'string') texts.push(v);
     }
   }
-  const file = event.tool_input?.['file_path'];
-  if (typeof file === 'string' && /(^|\/)\.env(\.(?!example$|sample$|template$)|$)|\.pem$|\.key$|id_rsa|\.secrets\//i.test(normalise(file))) {
+  const file = editPaths(event).find((p) => /(^|\/)\.env(\.(?!example$|sample$|template$)|$)|\.pem$|\.key$|id_rsa|\.secrets\//i.test(normalise(p)));
+  if (file !== undefined) {
     return deny('PreToolUse', `Writing to ${JSON.stringify(file)} is blocked: secret-bearing files are never edited by the agent. Use .env.example placeholders.`);
   }
   for (const t of texts) {
