@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-DEVTOOLS-RUN
 title: "runTool holds the session lock, launches a missing daemon with the settings and version of the record before the call, and stops the session and any replacement daemon when the read-back does not match"
-status: todo
+status: merged
 branch: T1-WEB-DEVTOOLS-RUN
 worktree: D:\wt\AIDLC\T1-WEB-DEVTOOLS-RUN
 plan_ref: plans/web-platform-tools.md#order-of-work
