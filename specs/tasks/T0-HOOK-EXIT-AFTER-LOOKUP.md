@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-EXIT-AFTER-LOOKUP
 title: "bin/aidlc-hook.js ends its process only when the git lookup it started has ended, so no git process outlives a hook event"
-status: todo
+status: merged
 branch: T0-HOOK-EXIT-AFTER-LOOKUP
 worktree: D:\wt\AIDLC\T0-HOOK-EXIT-AFTER-LOOKUP
 allow_paths:
