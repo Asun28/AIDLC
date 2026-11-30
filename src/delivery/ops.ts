@@ -225,6 +225,8 @@ export function healthSignals(declared: DeliveryOpsConfig['health'], report: Hea
 }
 
 export function lookupOperation(binding: OperationBinding, providerOperationId: string, root: string, runner: SyncRunner = runSync): { status: 'succeeded' | 'failed' | 'running' | 'UNKNOWN'; receipt?: ExecReceipt; detail: string } {
+  // The id comes from deploy output and goes into argv, where a wrapper started through cmd.exe would read it as commands (issue 630).
+  if (!/^[A-Za-z0-9._:/@+-]{1,200}$/.test(providerOperationId)) return { status: 'UNKNOWN', detail: 'status lookup not run: the operation id is not 1 to 200 characters of A-Z, a-z, 0-9 and ._:/@+-' };
   if (!binding.statusLookup) return { status: 'UNKNOWN', detail: 'no status lookup bound for this operation role' };
   const [cmd, ...rest] = binding.statusLookup.map((a) => a.replace('{id}', providerOperationId));
   const receipt = runner(cmd!, rest, { cwd: operationCwd(binding, root), timeoutMs: 5 * 60 * 1000, killTree: true });
