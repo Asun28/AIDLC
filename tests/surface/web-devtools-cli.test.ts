@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { ExecReceipt, Runner } from '../../src/probes/exec.ts';
 import type { ProcessRow } from '../../src/probes/processes.ts';
 import { devtools, devtoolsAction, sessionRecordPath, type DevtoolsCall, type DevtoolsEnv, type DevtoolsSession, type GuardDeps, type SignalSource } from '../../src/delivery/web-devtools.ts';
+import { WebError } from '../../src/delivery/web.ts';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
@@ -50,8 +51,8 @@ interface Setup {
   platform?: NodeJS.Platform;
   /** No injected listing: the probes read `ps` through the runner. */
   realListing?: boolean;
-  /** Rows lack a start time, or the listing fails. */
-  rows?: 'no-start' | 'fail';
+  /** Rows lack a start time, every listing fails, or only the first listing (the daemon probe of a start) fails or lacks the daemon. */
+  rows?: 'no-start' | 'fail' | 'fail-first' | 'no-daemon-first';
   /** Pids the tool's `stop` ends; default every listed pid. */
   stopEnds?: number[];
   procs?: number[];
@@ -67,6 +68,7 @@ function fixture(setup: Setup = {}) {
   const calls: Array<{ command: string; args: string[] }> = [];
   let startArgs: string[] = [];
   let probes = 0;
+  let listings = 0;
   let mono = 1000;
   const listed = (): ProcessRow[] => [...procs].map((pid) => ({ pid, ppid: 1, startMs: setup.rows === 'no-start' ? null : DAEMON_START, cpuMs: 0, command: 'x' }));
   const runner: Runner = async (command, args) => {
@@ -99,7 +101,9 @@ function fixture(setup: Setup = {}) {
     platform: setup.platform ?? 'win32',
     ...(setup.realListing ? {} : {
       listProcesses: async () => {
-        if (setup.rows === 'fail') return 'unknown: the process listing failed';
+        listings++;
+        if (setup.rows === 'fail' || (setup.rows === 'fail-first' && listings === 1)) return 'unknown: the process listing failed';
+        if (setup.rows === 'no-daemon-first' && listings === 1) return [];
         return listed();
       },
     }),
@@ -151,8 +155,15 @@ test('acceptance 1: status prints a live, an ended and a daemon-less record, no 
   });
 });
 
-test('acceptance 2: status with no record prints no devtools sessions and exits 0 [R22]', async () => {
-  const f = fixture();
+test('acceptance 1: a status line holds no control character of a record, so each record is one line [R22]', async () => {
+  const f = fixture({ procs: [DAEMON] });
+  writeRecord(f.stateRoot, record(IDS[0]!, DAEMON, { version: '1.14.0\nforged line' }));
+  const r = await go({ command: 'status' }, f.env);
+  assert.equal(r.stdout, `${IDS[0]} 1.14.0 forged line pid ${DAEMON} live started 2026-11-30T09:00:00.000Z\n`);
+});
+
+test('acceptance 2: status with no record prints no devtools sessions and exits 0, and reads no listing [R22]', async () => {
+  const f = fixture({ rows: 'fail' });
   assert.deepEqual(await go({ command: 'status' }, f.env), { stdout: 'no devtools sessions\n', stderr: '', code: 0 });
 });
 
@@ -173,6 +184,22 @@ test('acceptance 3: start selects, installs, checks the bin and starts the sessi
     stdout: `${FRESH_LINE}\nsession ${id}\n`, stderr: '', code: 0, bin: 'chrome-devtools.js', workspace: f.workspace,
     patterns: ['*://localhost:*/*', '*://127.0.0.1:*/*', 'http://dev.example:8080/*'],
   });
+});
+
+for (const [name, bin, extra] of [['a bin outside its package', '../outside.js', 'node_modules/outside.js'], ['a bin that is a directory', 'build', '']] as const) {
+  test(`acceptance 3: start with ${name} is install-failed and starts nothing [R22]`, async () => {
+    const f = fixture();
+    const dir = path.join(f.cacheRoot, 'registry.npmjs.org', PKG, '1.14.0');
+    if (extra) writeFileSync(path.join(dir, extra), '');
+    writeFileSync(path.join(dir, 'node_modules', PKG, 'package.json'), JSON.stringify({ name: PKG, version: '1.14.0', bin: { 'chrome-devtools': bin } }));
+    const r = await go({ command: 'start', allowUrl: [] }, f.env);
+    assert.deepEqual({ code: r.code, cls: r.stderr.startsWith('web: install-failed:'), tool: f.toolCalls().length }, { code: 1, cls: true, tool: 0 });
+  });
+}
+
+test('acceptance 6: stop of a session with no record is refused [R22]', async () => {
+  const f = fixture();
+  assert.deepEqual(await go({ command: 'stop', session: IDS[0]! }, f.env), { stdout: '', stderr: 'web: refused: no record of the session exists\n', code: 1 });
 });
 
 test('acceptance 4: start --allow-url * is refused with no runner call and nothing under the state or cache root [R22]', async () => {
@@ -213,22 +240,36 @@ test('acceptance 7: a failed stop of 100 pids prints its failure line, then the 
   writeRecord(f.stateRoot, record(IDS[0]!, DAEMON, { browsers: pids.map((pid) => ({ pid, startMs: null })) }));
   const r = await go({ command: 'stop', session: IDS[0]! }, f.env);
   const lines = r.stderr.split('\n').slice(0, -1);
-  const tokens = new Set(lines.flatMap((l) => l.split(/[\s;:,()]+/)));
+  const tokens = new Set(lines.flatMap((l, i) => (i === 0 ? l.replace(/\.\.\.$/, '') : l).split(/[\s;:,()]+/)));
   assert.deepEqual({
     code: r.code, stdout: r.stdout, first: /^web: daemon-unreachable: .{300}\.\.\.$/u.test(lines[0]!), more: lines.length > 1,
     short: lines.slice(1).every((l) => l.length <= 200 && l.trim() !== '' && !l.includes('...')), missing: [DAEMON, ...pids].filter((pid) => !tokens.has(String(pid))),
   }, { code: 1, stdout: '', first: true, more: true, short: true, missing: [] });
 });
 
-test('acceptance 7: a token cut by the failure line is repeated whole on the next line [R22]', async () => {
-  const pids = Array.from({ length: 100 }, (_, i) => DAEMON + 10 + i);
-  const f = fixture({ procs: [DAEMON, ...pids], stopEnds: [] });
-  writeRecord(f.stateRoot, record(IDS[0]!, DAEMON, { browsers: pids.map((pid) => ({ pid, startMs: null })) }));
-  const lines = (await go({ command: 'stop', session: IDS[0]! }, f.env)).stderr.split('\n');
-  const cut = /(\S*)\.\.\.$/.exec(lines[0]!)![1]!;
-  const firstOfNext = lines[1]!.trimStart().split(' ')[0]!;
-  assert.equal(firstOfNext.startsWith(cut), true, `cut ${cut} next ${firstOfNext}`);
+test('acceptance 7: a token cut by the failure line is repeated whole on the next line, which holds only the detail [R22]', async () => {
+  const err: string[] = [];
+  let code = 0;
+  const detail = `${'a'.repeat(296)} 12345678 tail`;
+  await devtoolsAction(async () => {
+    throw new WebError('tool-failed', detail);
+  }, { stdout: () => {}, stderr: (t) => void err.push(t), exitCode: (c) => void (code = c) });
+  assert.deepEqual({ code, stderr: err.join('') }, { code: 1, stderr: `web: tool-failed: ${'a'.repeat(296)} 123...\n12345678 tail\n` });
 });
+
+for (const [name, detail, rest] of [
+  ['a detail of exactly 300 characters has no line after the failure line', `${'a'.repeat(290)} 123456789`, ''],
+  ['a cut at a space repeats no token', `${'a'.repeat(294)} 12345 tail`, 'tail\n'],
+  ['a detail with no space is cut where the line cut it', 'b'.repeat(350), `${'b'.repeat(50)}\n`],
+] as const) {
+  test(`acceptance 7: ${name} [R22]`, async () => {
+    const err: string[] = [];
+    await devtoolsAction(async () => {
+      throw new WebError('tool-failed', detail);
+    }, { stdout: () => {}, stderr: (t) => void err.push(t), exitCode: () => {} });
+    assert.equal(err.join('').split('\n').slice(1).join('\n'), rest);
+  });
+}
 
 for (const [signal, during] of [['SIGINT', 'start'], ['SIGTERM', 'start'], ['SIGINT', 'run']] as const) {
   test(`acceptance 8: ${signal} during ${during} is delivered as refused, interrupted by ${signal}, and the listener is removed [R22]`, async () => {
@@ -270,7 +311,7 @@ test('acceptance 9: on an injected linux platform the start handler completes wi
   assert.deepEqual({ stderr: r.stderr, code: r.code, ps: f.calls.some((c) => c.command === 'ps') }, { stderr: '', code: 0, ps: true });
 });
 
-for (const [name, rows] of [['a listing that fails', 'fail'], ['a row without a start time', 'no-start']] as const) {
+for (const [name, rows] of [['a listing that fails', 'fail-first'], ['a row without a start time', 'no-start'], ['a listing without the pid', 'no-daemon-first']] as const) {
   test(`acceptance 9: ${name} gives the daemon no start time, so the start ends daemon-unreachable [R22]`, async () => {
     const f = fixture({ rows });
     const r = await go({ command: 'start', allowUrl: [] }, f.env);

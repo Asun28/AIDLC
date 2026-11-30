@@ -1778,7 +1778,8 @@ async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
 
   // ------------------------------------------------------------------ web (card T1-WEB-GUIDANCE-CMD)
   // The adapter is imported only when a web command runs, so no other command loads it; every failure is one `web:` line.
-  const guidanceGroup = program.command('web').description('the web platform tools: modern-web-guidance').command('guidance').description('search and retrieve modern web guidance');
+  const webGroup = program.command('web').description('the web platform tools: modern-web-guidance and chrome-devtools-mcp');
+  const guidanceGroup = webGroup.command('guidance').description('search and retrieve modern web guidance');
   for (const [command, arg] of [['search', '<query>'], ['retrieve', '<ids>']] as const) {
     guidanceGroup
       .command(`${command} ${arg}`)
@@ -1804,6 +1805,43 @@ async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
         await web.webAction(() => web.guidance(call, { deps: () => web.webDeps(context().paths.root), card }));
       });
   }
+
+  // ------------------------------------------------------------------ web devtools (card T1-WEB-DEVTOOLS-CLI)
+  // `run` passes every token after the tool name on unparsed: passThroughOptions needs positional options on its group.
+  const devtoolsGroup = webGroup.command('devtools').description('run Chrome DevTools sessions of chrome-devtools-mcp').enablePositionalOptions();
+  const runDevtools = async (call: import('../delivery/web-devtools.ts').DevtoolsCall): Promise<void> => {
+    let web: typeof import('../delivery/web.ts');
+    let dt: typeof import('../delivery/web-devtools.ts');
+    try {
+      [web, dt] = await Promise.all([import('../delivery/web.ts'), import('../delivery/web-devtools.ts')]);
+    } catch {
+      process.stderr.write('web: internal: the web adapter cannot be loaded\n');
+      process.exitCode = 1;
+      return;
+    }
+    let c: Ctx | undefined;
+    const context = () => (c ??= ctx(g()));
+    await dt.devtoolsAction(() => dt.devtools(call, { deps: () => web.webDeps(context().paths.root), workspace: () => context().repo.worktreeRoot }));
+  };
+  devtoolsGroup
+    .command('start')
+    .description('start a session in the worktree root; the browser may open localhost, 127.0.0.1 and each --allow-url pattern')
+    .option('--allow-url <pattern>', 'one more allowed URL pattern <scheme>://<host>[:<port>]/<path> (repeatable)', (v: string, all: string[]) => [...all, v], [] as string[])
+    .action((o: { allowUrl: string[] }) => runDevtools({ command: 'start', allowUrl: o.allowUrl }));
+  devtoolsGroup
+    .command('run <session> <tool> [args...]')
+    .description('run one tool of a session; every argument after the tool name reaches the tool as given')
+    .allowUnknownOption()
+    .passThroughOptions()
+    .action((session: string, tool: string, args: string[]) => runDevtools({ command: 'run', session, tool, args }));
+  devtoolsGroup
+    .command('status')
+    .description('list every session record with the live state of its daemon pid')
+    .action(() => runDevtools({ command: 'status' }));
+  devtoolsGroup
+    .command('stop <session>')
+    .description('stop a session and remove its record once nothing of it is left')
+    .action((session: string) => runDevtools({ command: 'stop', session }));
 
   // ------------------------------------------------------------------ hooks
   program

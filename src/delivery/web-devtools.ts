@@ -7,7 +7,8 @@
  * not enforce them.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -15,7 +16,7 @@ import type { ExecReceipt } from '../probes/exec.ts';
 import { listProcesses, type ProcessRow } from '../probes/processes.ts';
 import { listJsonFiles, readJson, updateJson } from '../state/store.ts';
 import { parseStatus, refuseToolArgs, verifyLaunch } from './web-devtools-checks.ts';
-import { recordLock, runBin, versionLine, WebError, type WebDeps, type WebSelection } from './web.ts';
+import { ensureInstall, failureLine, recordLock, runBin, selectVersion, versionLine, WebError, type ProcessProbe, type WebDeps, type WebIo, type WebSelection } from './web.ts';
 
 /** The form of `crypto.randomUUID()`, the only session ids the adapter creates or names a file with. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -324,7 +325,7 @@ async function launch(deps: GuardDeps, options: Pick<StartOptions, 'startTimeout
   let seen: Awaited<ReturnType<WebDeps['probe']>>;
   try {
     // An interrupt during the probe is caught here too; the guard ends with the interrupt's error, not this one.
-    seen = await step(() => deps.probe(status.pid), () => []);
+    seen = await step(() => (deps.daemonProbe ?? deps.probe)(status.pid), () => []);
   } catch {
     throw unreachable('pid could not be probed');
   }
@@ -635,7 +636,7 @@ const reportedPid = (st: { exitCode: number | null; signal: string | null; stdou
  * `onInterrupt` is called once, when the guard begins, with `deliver`; the caller calls `deliver(error)` on an interrupt and
  * the guard ends with that error. A call after the first, or after the guard decided its ending, does nothing.
  */
-export interface GuardDeps extends StopDeps { onInterrupt?: (deliver: (error: unknown) => void) => void }
+export interface GuardDeps extends StopDeps { onInterrupt?: (deliver: (error: unknown) => void) => void; daemonProbe?: ProcessProbe }
 
 /**
  * Runs `action` (R21). On its error (a bound that passed is the `timeout` of `runBin`) or an interrupt, it waits for the step
@@ -764,4 +765,154 @@ function decideAfterCall(r: ExecReceipt, st: { value: ExecReceipt } | { error: u
   }
   if (after.pid !== recorded) throw unreachable('after the tool call reports another pid than the record');
   return r.stdout;
+}
+
+// The commands `aidlc web devtools start|run|status|stop` (card T1-WEB-DEVTOOLS-CLI, R22): one handler per command, run by
+// `devtoolsAction`, which prints the failure line and the rest of a detail that line cut.
+
+/** The process signals `start` and `run` listen for while they run; injectable. */
+export interface SignalSource {
+  on: (signal: 'SIGINT' | 'SIGTERM', listener: () => void) => void;
+  off: (signal: 'SIGINT' | 'SIGTERM', listener: () => void) => void;
+}
+const PROCESS_SIGNALS: SignalSource = { on: (s, fn) => void process.on(s, fn), off: (s, fn) => void process.off(s, fn) };
+export type DevtoolsCall =
+  | { command: 'start'; allowUrl: readonly string[] }
+  | { command: 'run'; session: string; tool: string; args: readonly string[] }
+  | { command: 'status' }
+  | { command: 'stop'; session: string };
+/** The deps of the state root of the repository, the worktree root as the workspace, the user, the signals. */
+export interface DevtoolsEnv {
+  deps: () => GuardDeps;
+  workspace: () => string;
+  user?: () => { username: string; uid: number };
+  signals?: SignalSource;
+}
+
+/** The characters of a detail `failureLine` keeps (`DETAIL_MAX` of web.ts), and the most characters of a line after it. */
+const DETAIL_KEPT = 300;
+const REST_MAX = 200;
+const CONTROLS = new RegExp(CONTROL.source, 'g');
+
+/**
+ * The part of a detail that `failureLine` cut, on lines of at most `REST_MAX` characters of the detail only. The token the cut
+ * fell in starts the first line, whole; a later line ends before a token that does not fit, so no pid is cut. Only a token
+ * longer than a line is cut.
+ */
+export function detailRest(error: unknown): string[] {
+  let text = '';
+  try {
+    if (error instanceof Error) text = typeof error.message === 'string' ? error.message : '';
+    else if (typeof error === 'string') text = error;
+  } catch {
+    /* failureLine printed no detail either */
+  }
+  const chars = Array.from(text.replace(CONTROLS, ' '));
+  if (chars.length <= DETAIL_KEPT) return [];
+  let at = DETAIL_KEPT;
+  if (chars[at] !== ' ' && chars[at - 1] !== ' ') {
+    const space = chars.lastIndexOf(' ', at - 1);
+    if (space >= 0) at = space + 1;
+  }
+  const lines: string[] = [];
+  for (;;) {
+    while (chars[at] === ' ') at++;
+    if (at >= chars.length) return lines;
+    let end = Math.min(at + REST_MAX, chars.length);
+    if (end < chars.length && chars[end] !== ' ') {
+      const space = chars.lastIndexOf(' ', end - 1);
+      if (space > at) end = space;
+    }
+    lines.push(chars.slice(at, end).join('').trimEnd());
+    at = end;
+  }
+}
+
+const PROCESS_IO: WebIo = { stdout: (t) => void process.stdout.write(t), stderr: (t) => void process.stderr.write(t), exitCode: (c) => void (process.exitCode = c) };
+/** The wrapper of the DevTools commands: the output once the outcome is known; any error prints its failure line, the rest of its detail, and sets exit code 1. */
+export async function devtoolsAction(fn: () => Promise<string>, io: WebIo = PROCESS_IO): Promise<void> {
+  try {
+    io.stdout(await fn());
+  } catch (err) {
+    io.stderr([failureLine(err), ...detailRest(err)].map((l) => `${l}\n`).join(''));
+    io.exitCode(1);
+  }
+}
+
+/** The probe of the daemon: one listing of the deps; a listing that fails, or a row without a start time, gives no start time. */
+const daemonProbe = (deps: StopDeps): ProcessProbe => async (pid) => {
+  const rows = await listing(deps);
+  if (!rows) return { alive: true };
+  const row = rows.get(pid);
+  if (!row) return { alive: false };
+  return row.startMs === null ? { alive: true } : { alive: true, startMs: row.startMs };
+};
+
+/** Runs `body` with the daemon probe and an `onInterrupt` that delivers SIGINT and SIGTERM as `refused`; the listeners go when it ends. */
+async function interruptible<T>(env: DevtoolsEnv, deps: GuardDeps, body: (d: GuardDeps) => Promise<T>): Promise<T> {
+  const signals = env.signals ?? PROCESS_SIGNALS;
+  const added: Array<['SIGINT' | 'SIGTERM', () => void]> = [];
+  const onInterrupt = (deliver: (error: unknown) => void) => {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+      const fn = () => deliver(new WebError('refused', `interrupted by ${signal}`));
+      signals.on(signal, fn);
+      added.push([signal, fn]);
+    }
+  };
+  try {
+    return await body({ ...deps, daemonProbe: daemonProbe(deps), onInterrupt });
+  } finally {
+    for (const [signal, fn] of added) signals.off(signal, fn);
+  }
+}
+
+/** The bin `chrome-devtools` of an install: a regular file inside the package directory after links are followed. */
+function installedBin(dir: string, version: string): string {
+  const pkgDir = path.join(dir, 'node_modules', 'chrome-devtools-mcp');
+  try {
+    const bin = (JSON.parse(readFileSync(path.join(pkgDir, 'package.json'), 'utf8')) as { bin?: Record<string, unknown> }).bin?.['chrome-devtools'];
+    const file = typeof bin === 'string' ? realpathSync(path.resolve(pkgDir, bin)) : undefined;
+    if (file && within(realpathSync(pkgDir), file) && statSync(file).isFile()) return file;
+  } catch {
+    /* install-failed below */
+  }
+  throw new WebError('install-failed', `chrome-devtools-mcp@${version} has no bin file chrome-devtools inside its package`);
+}
+
+/** The version line of a record (R10), with no registry call. */
+const recordLine = (r: DevtoolsSession): string => versionLine({ package: r.package, version: r.version, selectedAs: r.selectedAs, checkedAt: r.checkedAt });
+const pidList = (pids: readonly number[]): string => (pids.length === 0 ? 'none' : pids.join(' '));
+
+/** One DevTools command; every failure is thrown to `devtoolsAction`. */
+export async function devtools(call: DevtoolsCall, env: DevtoolsEnv): Promise<string> {
+  if (call.command === 'start') {
+    // The patterns are checked before any process, record or directory.
+    checkAllowUrlPatterns(call.allowUrl);
+    const deps = env.deps();
+    const selection = await selectVersion(deps, 'chrome-devtools-mcp');
+    const binFile = installedBin(await ensureInstall(deps, selection.package, selection.version), selection.version);
+    const user = (env.user ?? os.userInfo)();
+    const s = await interruptible(env, deps, (d) => startSession(d, { selection, binFile, workspace: env.workspace(), allowedUrlPatterns: call.allowUrl, userName: user.username, uid: user.uid }));
+    return `${versionLine(selection)}\nsession ${s.sessionId}\n`;
+  }
+  const deps = env.deps();
+  if (call.command === 'run') {
+    const output = await interruptible(env, deps, (d) => runTool(d, call.session, call.tool, call.args));
+    const record = readSession(deps, call.session);
+    if (!record) throw new WebError('internal', 'the session record is gone after the tool call');
+    return `${recordLine(record)}\n${output}`;
+  }
+  if (call.command === 'stop') {
+    const record = readSession(deps, call.session);
+    if (!record) throw refused('no record of the session exists');
+    const line = recordLine(record);
+    const r = await stopSession(deps, call.session);
+    return `${line}\nstopped ${record.sessionId} daemon ${pidList(r.daemonPids)} browser ${pidList(r.browserPids)}\n`;
+  }
+  const records = listSessions(deps);
+  if (records.length === 0) return 'no devtools sessions\n';
+  const rows = await listing(deps);
+  if (!rows) throw new WebError('daemon-unreachable', 'the process listing failed or could not be read');
+  const state = (r: DevtoolsSession) => (r.daemon ? `${r.daemon.pid} ${rows.has(r.daemon.pid) ? 'live' : 'ended'}` : 'none unknown');
+  return records.map((r) => `${`${r.sessionId} ${r.version} pid ${state(r)} started ${r.startedAt}`.replace(CONTROLS, ' ')}\n`).join('');
 }
