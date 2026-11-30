@@ -48,6 +48,12 @@ export function tempName(file: string): string {
   return `${file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
 }
 
+/** The clock and the wait of the rename retry; tests replace them, undefined restores `Date.now` and `sleepSync`. */
+let renameRetry: { now: () => number; wait: (ms: number) => void } | undefined;
+export function setRenameRetryForTests(seam: { now: () => number; wait: (ms: number) => void } | undefined): void {
+  renameRetry = seam;
+}
+
 /** Write `data` to `file` atomically. Returns the bytes written. */
 export function atomicWriteText(file: string, text: string): number {
   mkdirSync(path.dirname(file), { recursive: true });

@@ -10,7 +10,7 @@ import { breachIdentity, type BandBreach } from '../../src/maintain/bands.ts';
 import { parseIntent } from '../../src/artifacts/intent.ts';
 import * as lib from '../../src/index.ts';
 import { IncidentLedgerFile, type IncidentRecord } from '../../src/core/types.ts';
-import { StoreError } from '../../src/state/store.ts';
+import { StoreError, setRenameRetryForTests } from '../../src/state/store.ts';
 import { Journal } from '../../src/state/journal.ts';
 import { cleanup, tmpDir } from '../infra/helpers.ts';
 import { makeFixture } from '../scenarios/_harness.ts';
@@ -388,14 +388,27 @@ test('the ledger is written whole and only in a form a read accepts', () => {
   assert.deepEqual(readFileSync(ledger.file), before);
   assert.throws(() => ledger.write({ [id]: rec({ identity: id, disposition: 'closed' }) }));
   assert.deepEqual(readFileSync(ledger.file), before);
-  // A rename onto the ledger that fails leaves the previous bytes and no temporary file.
-  withFs('renameSync', (real) => (from, to, ...rest) => {
-    if (String(to) === ledger.file) throw errno('EPERM');
-    return real(from, to, ...rest);
-  }, () => {
-    assert.throws(() => ledger.shouldFile(breach, 6 * HOUR, t0), /EPERM/);
-    assert.throws(() => ledger.write({ [id]: rec({ identity: id, count: 9 }) }), /EPERM/);
-  });
+  // A rename onto the ledger that fails leaves the previous bytes and no temporary file. A lasting EPERM is repeated for
+  // 2 s, 24 renames, before each call throws it (T0-STORE-RENAME-RETRY); a fake clock that each wait moves, no real sleep.
+  let renames = 0;
+  let clock = Date.parse(t0);
+  setRenameRetryForTests({ now: () => clock, wait: (ms) => void (clock += ms) });
+  try {
+    withFs('renameSync', (real) => (from, to, ...rest) => {
+      if (String(to) === ledger.file) {
+        renames += 1;
+        throw errno('EPERM');
+      }
+      return real(from, to, ...rest);
+    }, () => {
+      assert.throws(() => ledger.shouldFile(breach, 6 * HOUR, t0), /EPERM/);
+      assert.equal(renames, 24);
+      assert.throws(() => ledger.write({ [id]: rec({ identity: id, count: 9 }) }), /EPERM/);
+      assert.equal(renames, 48);
+    });
+  } finally {
+    setRenameRetryForTests(undefined);
+  }
   assert.deepEqual(readFileSync(ledger.file), before);
   assert.deepEqual(readdirSync(dir).filter((name) => name.includes('.tmp-')), []);
   // A successful change leaves no temporary file and keeps a key the schema does not name.
