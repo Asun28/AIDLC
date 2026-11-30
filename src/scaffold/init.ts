@@ -196,8 +196,16 @@ const TEMPLATE_HOOK_COMMAND = 'npx --no-install aidlc hook auto';
 const LEGACY_HOOK_COMMAND = /\baidlc hook (production-gate|protect-paths|protect-tests|secrets-guard|verify-before-done|route-new-work)$/;
 /** The `PreToolUse` matcher before PowerShell joined it. */
 const OLD_PRE_TOOL_MATCHER = 'Bash|Edit|Write|MultiEdit';
-/** Every spelling of the dispatcher `resolveHookCommand` can write. */
-const DISPATCHER_COMMANDS = new Set([TEMPLATE_HOOK_COMMAND, 'node node_modules/aidlc/bin/aidlc-hook.js', 'node bin/aidlc-hook.js']);
+/** The entry a local install starts, and the entry inside the aidlc repository, each relative to the project root. */
+const LOCAL_HOOK_ENTRY = 'node_modules/aidlc/bin/aidlc-hook.js';
+const OWN_HOOK_ENTRY = 'bin/aidlc-hook.js';
+/**
+ * The start of `entry` from the project root (card T0-HOOK-COMMAND-ROOT). Claude Code starts a hook in the session's current
+ * directory and sets `CLAUDE_PROJECT_DIR`; the double quotes keep a root that holds a space in one argument.
+ */
+const rootedHookCommand = (entry: string): string => 'node "${CLAUDE_PROJECT_DIR}/' + entry + '"';
+/** Every spelling of the dispatcher `resolveHookCommand` can write, and the two relative ones it wrote before it wrote the rooted ones. */
+const DISPATCHER_COMMANDS = new Set([TEMPLATE_HOOK_COMMAND, `node ${LOCAL_HOOK_ENTRY}`, `node ${OWN_HOOK_ENTRY}`, rootedHookCommand(LOCAL_HOOK_ENTRY), rootedHookCommand(OWN_HOOK_ENTRY)]);
 /**
  * The absolute spelling. An absolute path cannot be read as a Node option. The path holds no shell expansion or separator
  * character and no NUL, which no process argument can carry; `(` and `)` stay, for `C:/Program Files (x86)`. It does not
@@ -211,15 +219,15 @@ export function isDispatcherCommand(command: unknown): command is string {
 }
 
 /**
- * Fastest hook command available in the target: a direct `node` start of the hook entry (no npx
+ * Fastest hook command available in the target: a direct `node` start of the hook entry from the project root (no npx
  * resolution, no CLI module graph) when the package is installed locally or the target is aidlc itself;
  * a direct start of `hookEntry` when the target has no aidlc package at all, because the `npx` form exits 1 there
  * and a hook that exits 1 stops nothing; otherwise the portable `npx --no-install` form.
  */
 export function resolveHookCommand(target: string, hookEntry?: string): string {
-  if (existsSync(path.join(target, 'node_modules', 'aidlc', 'bin', 'aidlc-hook.js'))) return 'node node_modules/aidlc/bin/aidlc-hook.js';
+  if (existsSync(path.join(target, LOCAL_HOOK_ENTRY))) return rootedHookCommand(LOCAL_HOOK_ENTRY);
   const pkg = readPackage(target);
-  if (pkg.name === 'aidlc') return existsSync(path.join(target, 'bin', 'aidlc-hook.js')) ? 'node bin/aidlc-hook.js' : TEMPLATE_HOOK_COMMAND;
+  if (pkg.name === 'aidlc') return existsSync(path.join(target, OWN_HOOK_ENTRY)) ? rootedHookCommand(OWN_HOOK_ENTRY) : TEMPLATE_HOOK_COMMAND;
   if (hookEntry && !holdsAidlc(pkg.dependencies) && !holdsAidlc(pkg.devDependencies)) {
     const direct = `node "${hookEntry.replace(/\\/g, '/')}"`;
     if (isDispatcherCommand(direct)) return direct;

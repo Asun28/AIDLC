@@ -33,9 +33,13 @@ function isFile(file: string): boolean {
   }
 }
 
-/** Whether the file `command` starts exists. A relative spelling and the npx text resolve under `root`; the absolute spelling names its own file. */
+/** The prefix of a rooted spelling (card T0-HOOK-COMMAND-ROOT): Claude Code sets it to the project root, the root doctor inspects. */
+const PROJECT_DIR = '${CLAUDE_PROJECT_DIR}/';
+
+/** Whether the file `command` starts exists. A relative or rooted spelling and the npx text resolve under `root`; the absolute spelling names its own file. */
 function startsFile(root: string, command: string): boolean {
-  const file = command.startsWith('node ') ? command.slice('node '.length).replace(/^"|"$/g, '') : LOCAL_ENTRY;
+  const named = command.startsWith('node ') ? command.slice('node '.length).replace(/^"|"$/g, '') : LOCAL_ENTRY;
+  const file = named.startsWith(PROJECT_DIR) ? named.slice(PROJECT_DIR.length) : named;
   return isFile(path.resolve(root, file));
 }
 

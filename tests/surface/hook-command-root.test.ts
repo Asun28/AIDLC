@@ -59,7 +59,7 @@ describe('T0-HOOK-COMMAND-ROOT', () => {
     initProject({ target });
     const hooks = (JSON.parse(readFileSync(settingsPath(target), 'utf8')) as { hooks: Record<string, Entry[]> }).hooks;
     const byEvent = Object.fromEntries(['PreToolUse', 'Stop', 'UserPromptSubmit'].map((e) => [e, (hooks[e] ?? []).flatMap((x) => x.hooks.map((h) => h.command))]));
-    assert.deepEqual(byEvent, { PreToolUse: [ROOTED_OWN, 'gate-a'], Stop: [ROOTED_OWN], UserPromptSubmit: ['gate-a', ROOTED_OWN] });
+    assert.deepEqual(byEvent, { PreToolUse: ['gate-a', ROOTED_OWN], Stop: [ROOTED_OWN], UserPromptSubmit: ['gate-a', ROOTED_OWN] });
     const bytes = readFileSync(settingsPath(target));
     initProject({ target });
     assert.ok(readFileSync(settingsPath(target)).equals(bytes), 'a second init run changed .claude/settings.json');
