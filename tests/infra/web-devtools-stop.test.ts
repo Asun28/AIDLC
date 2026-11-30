@@ -3,14 +3,15 @@
 // session is listed or the stop is unsure (R20, R31).
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ExecReceipt, Runner } from '../../src/probes/exec.ts';
 import type { ProcessRow } from '../../src/probes/processes.ts';
 import { failureLine, WebError } from '../../src/delivery/web.ts';
-import { sessionRecordPath, stopLocked, stopSession, type DevtoolsSession, type StopDeps } from '../../src/delivery/web-devtools.ts';
+import { verifyLaunch } from '../../src/delivery/web-devtools-checks.ts';
+import { ownsSocket, sessionRecordPath, stopLocked, stopSession, type DevtoolsSession, type StopDeps } from '../../src/delivery/web-devtools.ts';
 import { tmpDir } from './helpers.ts';
 
 // Every signal any test of this file would send is recorded here instead of sent. Signal 0 sends no signal (the store's
@@ -67,6 +68,8 @@ interface Setup {
   defaultListing?: boolean;
   /** Real milliseconds each runner call takes. */
   callMs?: number;
+  /** Runs when the runner receives `status` call n. */
+  onStatus?: (n: number) => void;
 }
 
 const measured = ['--viaCli', '--headless', '--isolated', ...PATTERNS.map((p) => `--allowed-url-pattern=${p}`), '--no-performance-crux', '--no-usage-statistics', `--filesystem-root=${WS}`, `--filesystem-root=${CAP}`];
@@ -107,7 +110,7 @@ function fixture(setup: Setup = {}) {
   const commands: string[] = [];
   const bounds: Array<{ verb: string; timeoutMs: number | undefined }> = [];
   const sleeps: number[] = [];
-  const counts = { npm: 0, status: 0, listings: 0, active: 0, maxActive: 0 };
+  const counts = { npm: 0, status: 0, listings: 0, active: 0, maxActive: 0, clockReads: 0 };
   const bytes = () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
   const runner: Runner = async (command, args, options = {}) => {
     counts.active++;
@@ -133,6 +136,7 @@ function fixture(setup: Setup = {}) {
         return receipt(command, args, setup.stop ?? {});
       }
       const n = ++counts.status;
+      setup.onStatus?.(n);
       mono += setup.statusMs?.(n) ?? 0;
       return receipt(command, args, (setup.status ?? (() => NOT_RUNNING))(n));
     } finally {
@@ -142,7 +146,10 @@ function fixture(setup: Setup = {}) {
   const deps: StopDeps = {
     runner,
     now: () => wall,
-    monotonic: () => mono,
+    monotonic: () => {
+      if (++counts.clockReads > 20_000) throw new Error('the fixture stopped a loop that did not end');
+      return mono;
+    },
     probe: async () => ({ alive: true, startMs: NOW }),
     cacheRoot,
     stateRoot,
@@ -701,6 +708,143 @@ test('stopLocked refuses an identity whose record is outside its schema as inter
   const f = fixture();
   const out = await failure(stopLocked(f.deps, { record: { ...f.record, sessionId: 'not-a-uuid' }, pids: [] }));
   assert.deepEqual([out.cls, f.commands], ['internal', []]);
+});
+
+// --- guards and kept behaviour ---
+
+test('the status and stop calls are the bin with the verb and --sessionId <id>, run in the cache root', async () => {
+  const f = fixture(ended());
+  const seen: string[][] = [];
+  const runner = f.deps.runner;
+  f.deps.runner = async (command, args, options) => (seen.push(args), runner(command, args, options));
+  await stopSession(f.deps, ID);
+  assert.deepEqual(seen.slice(0, 3), [[f.binFile, 'status', '--sessionId', ID], [f.binFile, 'stop', '--sessionId', ID], [f.binFile, 'status', '--sessionId', ID]]);
+});
+
+test('10: a listing row whose pid is text, not a number, is a failed listing: daemon-unreachable, the record stays', async () => {
+  const f = fixture(ended({ listing: (_n, rows) => rows.map((r) => ({ ...r, pid: String(r.pid) }) as unknown as ProcessRow) }));
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.bytes()], ['daemon-unreachable', before]);
+});
+
+test('10: a listing row whose parent pid is text, not a number, is a failed listing: daemon-unreachable, the record stays', async () => {
+  const f = fixture(ended({ listing: (_n, rows) => rows.map((r) => ({ ...r, ppid: String(r.ppid) }) as unknown as ProcessRow) }));
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.bytes()], ['daemon-unreachable', before]);
+});
+
+test('6: a status that exits 0 with a signal is not read: daemon-unreachable, the record stays', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1)]], status: (n) => (n === 2 ? { ...NOT_RUNNING, signal: 'SIGTERM' } : n === 1 ? running(DAEMON) : NOT_RUNNING), stopEnds: [DAEMON] });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.bytes()], ['daemon-unreachable', before]);
+});
+
+test('6: a status whose lines are on standard error only is not read from there: daemon-unreachable, the record stays', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1)]], status: (n) => (n === 2 ? { stdout: '', stderr: NOT_RUNNING.stdout! } : n === 1 ? running(DAEMON) : NOT_RUNNING), stopEnds: [DAEMON] });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.bytes()], ['daemon-unreachable', before]);
+});
+
+test('5: a replacement that reports only --viaCli joins the set and the record, and the record is removed when it is gone', async () => {
+  const viaCli: Status = { stdout: `chrome-devtools-mcp daemon is running.\npid=${REPLACEMENT} socket=${SOCKET} start-date=${DAEMON_DATE} version=1.14.0\nargs=["--viaCli"]\n` };
+  const f = fixture({ procs: [[REPLACEMENT, live(1)]], status: (n) => (n === 1 ? viaCli : NOT_RUNNING), stopEnds: [REPLACEMENT], stop: { exitCode: 1 } });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([atStop(f).browsers.map((b) => b.pid), result.daemonPids, f.bytes()], [[REPLACEMENT], [DAEMON, REPLACEMENT], undefined]);
+});
+
+test('8: a status that names the current process: that pid never joins the set', async () => {
+  const f = fixture({ record: { daemon: null }, procs: [[process.pid, live(1)]], status: (n) => (n === 1 ? running(process.pid) : NOT_RUNNING) });
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.daemonPids, f.bytes()], [[], undefined]);
+});
+
+test('7: a child that appears and ends between two listings joins and does not keep the record', async () => {
+  const f = fixture(ended({ listing: (n, rows) => (n === 2 ? [...rows, row(CHILD, DAEMON)] : rows), stopEnds: [] , status: (n) => (n === 1 ? running(DAEMON) : NOT_RUNNING), beforeList: (n) => n === 3 && f.procs.delete(DAEMON) }));
+  const result = await stopSession(f.deps, ID);
+  assert.deepEqual([result.browserPids, f.bytes()], [[CHILD], undefined]);
+});
+
+test('9: a pid already in the record is not written again: the bytes at the stop of the tool are the bytes before', async () => {
+  const f = fixture({ record: { browsers: [{ pid: BROWSER, startMs: 12 }] }, procs: [[DAEMON, live(1)], [BROWSER, live(DAEMON)]], status: runningUntil(DAEMON, 1), stopEnds: [DAEMON, BROWSER] });
+  const before = f.bytes();
+  await stopSession(f.deps, ID);
+  assert.equal(f.events.find((e) => e.kind === 'stop')!.record, before);
+});
+
+test('9: a daemon named by status after a listing that shows no pid of the set is in the record before the next listing', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1)]], status: (n) => (n <= 2 ? running(DAEMON) : running(REPLACEMENT)), stopEnds: [DAEMON], beforeList: (n) => n === 3 && f.procs.set(REPLACEMENT, live(1)) });
+  await failure(stopSession(f.deps, ID));
+  const third = f.events.filter((e) => e.kind === 'list')[2]!;
+  assert.deepEqual((JSON.parse(third.record!) as DevtoolsSession).browsers.map((b) => b.pid), [REPLACEMENT]);
+});
+
+test('9: a record write that fails later keeps the record although nothing of the set is listed afterwards', async () => {
+  let kept = '';
+  const f = fixture({
+    procs: [[DAEMON, live(1)]], status: runningUntil(DAEMON, 1), stopEnds: [DAEMON],
+    listing: (n, rows) => (n === 2 ? [...rows, row(BROWSER, DAEMON)] : rows),
+    beforeList: (n) => {
+      if (n !== 2) return;
+      kept = JSON.stringify({ ...JSON.parse(f.bytes()!), sessionId: OTHER_ID });
+      writeFileSync(f.file, kept);
+    },
+  });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.bytes() === kept], ['daemon-unreachable', true]);
+});
+
+test('9: a write of the record from an identity that fails ends the call although a later write would succeed', async () => {
+  const f = fixture({ record: null, procs: [[DAEMON, live(1)]], status: () => running(DAEMON), onStatus: () => rmSync(`${f.file}.lock`, { force: true }) });
+  mkdirSync(path.dirname(f.file), { recursive: true });
+  writeFileSync(`${f.file}.lock`, `pid=${process.pid} at=2026-11-30T10:00:00.000Z nonce=held`);
+  const out = await failure(stopLocked(f.deps, { record: f.record, pids: [CHILD] }));
+  assert.deepEqual([out.cls, f.commands], ['daemon-unreachable', []]);
+});
+
+const corpusPipe = (dir: string) => String.raw`\\.\pipe\chrome-devtools-mcp-` + `${dir}\\server.sock`;
+/** Socket, user name, uid and whether the socket is this session's for that user (the forms of the checks test). */
+const SOCKETS: Array<[string, string, number | undefined, boolean]> = [
+  [corpusPipe(`${ID}-tester`), 'tester', -1, true],
+  [corpusPipe(`${ID}-mary-ann`), 'mary-ann', undefined, true],
+  [corpusPipe(`${ID}-7`), '7', undefined, true],
+  [`/run/user/1000/chrome-devtools-mcp-${ID}/server.sock`, 'alice', 1000, true],
+  [`/tmp/chrome-devtools-mcp-${ID}-1000/server.sock`, 'alice', 1000, true],
+  [`/var/folders/xy/T/chrome-devtools-mcp-${ID}/server.sock`, 'alice', 501, true],
+  [corpusPipe(`${OTHER_ID}-tester`), 'tester', -1, false],
+  [corpusPipe(`${ID}-bob`), 'alice', undefined, false],
+  [corpusPipe(`${ID}-tester`), 'Tester', -1, false],
+  [corpusPipe(`${ID}0-tester`), 'tester', -1, false],
+  [corpusPipe(`${ID}-7-alice`), 'alice', undefined, false],
+  [`/tmp/chrome-devtools-mcp-${ID}/other/server.sock`, 'alice', 1000, false],
+  [corpusPipe(`${ID}-tester`).replace('server.sock', 'other.sock'), 'tester', -1, false],
+  [`/tmp/chrome-devtools-mcp-${ID}-1000/server.sock`, 'alice', -1, false],
+  [`/tmp/chrome-devtools-mcp-${ID}-1000/server.sock`, 'alice', undefined, false],
+  [`/tmp/chrome-devtools-mcp-${ID}-1001/server.sock`, 'alice', 1000, false],
+  [`/tmp/chrome-devtools-mcp-${ID}--1/server.sock`, 'alice', -1, false],
+  [`/run/user/1000/chrome-devtools-mcp-${OTHER_ID}/server.sock`, 'alice', 1000, false],
+];
+
+test('F2: ownsSocket accepts exactly the sockets for which verifyLaunch matches with the right arguments, and the corpus answers', () => {
+  const own = SOCKETS.map(([socket, userName, uid]) => ownsSocket(socket, { sessionId: ID, userName, uid }));
+  const verified = SOCKETS.map(([socket, userName, uid]) => verifyLaunch(
+    { running: true, pid: DAEMON, socket, startDate: DAEMON_DATE, version: '1.14.0', args: measured },
+    { sessionId: ID, workspaces: [WS, CAP], allowedUrlPatterns: PATTERNS, userName, uid },
+  ).match);
+  const expected = SOCKETS.map(([, , , ok]) => ok);
+  assert.deepEqual([own, verified], [expected, expected]);
+});
+
+test('F7: stopSession of a record whose file is A but which names B: no call, and both records stay unchanged', async () => {
+  const f = fixture({ record: { sessionId: OTHER_ID }, procs: [[REPLACEMENT, live(1)]] });
+  const other = sessionRecordPath(f.deps.stateRoot, OTHER_ID);
+  writeFileSync(other, JSON.stringify({ ...f.record, sessionId: OTHER_ID, daemon: { pid: REPLACEMENT, startMs: DAEMON_START, startDate: DAEMON_DATE } }));
+  const [beforeA, beforeB] = [f.bytes(), readFileSync(other, 'utf8')];
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.commands, f.counts.listings, f.bytes(), readFileSync(other, 'utf8')], ['internal', [], 0, beforeA, beforeB]);
 });
 
 test('no test of this file recorded a signal', () => {

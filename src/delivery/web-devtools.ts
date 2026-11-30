@@ -1,12 +1,11 @@
 /**
  * A DevTools session of `aidlc web devtools` (spec web-platform-tools, R14 R15): the ownership record, the fixed launch
  * settings and `startSession`, which writes the record before the launch and adds the daemon pid after it; `stopSession` and
- * `stopLocked` (R20 R31) end the session's processes by pid. The cleanup of a failed start and the default URL patterns
- * belong to later cards.
+ * `stopLocked` (R20 R31) run the stop of the tool and watch the listing, with no signal. The cleanup of a failed start
+ * and the default URL patterns belong to later cards.
  */
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
-import { uptime } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -210,81 +209,30 @@ export async function startSession(deps: WebDeps, options: StartOptions): Promis
   return done!;
 }
 
-/*
- * The stop model (R20, R31; R3 decisions 1 and 2 of T1-WEB-DEVTOOLS-STOP):
- * A. A process is signalled only as a single pid, never as a tree, and only when a trusted listing taken in the same
- *    round shows the pid with a start inside the tolerance of the start the stop holds for it. The current process,
- *    pid 0 and pid 1 are never signalled: such an identity listed inside the tolerance makes the stop unsure.
- * B. The signal goes through `StopDeps.signal`, one pid at a time (`process.kill`, SIGKILL on every platform).
- * C. The set is a list of identities (pid and start): the daemons of the identity, the record and `status`, the browsers
- *    of the identity and the record, and every descendant found in any listing. An identity leaves the live part of the
- *    set only when a trusted listing shows its pid absent or held by a process started more than the tolerance later.
- * D. An edge parent to child is followed only when both rows have a start and the child's start is not earlier than the
- *    parent's start minus the tolerance; a child without a start under a live parent makes the stop unsure.
- * E. A daemon `status` names belongs to the session when the receipt exited 0 with no signal, `parseStatus` reads it as
- *    running, its socket is this session's (`ownsSocket`) and its start-date is an ISO time; its arguments do not matter.
- * F. Uncertainty is sticky: a failed or untrusted listing, a row of the set without a start, a status that cannot be read
- *    or decided, a write or a signal that failed, an identity of the current process, 0 or 1 still listed, or a live
- *    identity when the end bound passes. An unsure stop ends as `daemon-unreachable` with the record kept.
- * G. Shape and exclusion are two checks: only a malformed identity (pid not a positive safe integer, start not finite,
- *    session id not a lower-case UUID) is `internal`; a pid of the current process, 0 or 1 is looked up like any other.
- * H. The set grows at every trusted listing (discovery, each wait poll, each round of the end loop): each live identity
- *    other than the current process, 0 or 1 is a parent whose children are looked up by rule D, and each new child
- *    joins with its own identity.
- * I. After the wait the end loop runs in rounds until a trusted listing shows every identity ended, or `confirmMs`
- *    passes (unsure): list, grow, write, then signal each live identity once. The bound is checked before each
- *    listing, each write and each signal.
- * J. Before anything is ended a later stop must be able to find it: every live identity the record lacks is added to
- *    its `browsers` through `updateJson`, the bound checked inside the change; a failed write means no signal in that
- *    round. With no record on disk nothing is written and the error names the pids.
- * K. The record is removed only when the flag is clear and a trusted listing after the last signal shows every identity
- *    of the set ended.
- * L. Two clocks. Deadlines, bounds and the listing-trust rule use the injected `now`. Process identities use
- *    `processNow`, which the listing receives: on win32 the wall clock (the start is the creation date the system stores,
- *    and `listProcesses` does not use the value), elsewhere the time since boot (`os.uptime()`), which does not move when
- *    the wall clock is set. A start the tool reports as a wall date is converted with the offset of the moment; on a
- *    platform other than win32 such a converted start that disagrees is unknown, never "another process", until a
- *    listing gives the pid's own start.
- */
+// The stop (R20, R31; owner's decision of 2026-11-30, "Never signal, report leftovers"): it runs the stop of the tool and
+// watches the listing, sends no signal to a pid it watches, and lets no start time decide anything.
 
-/**
- * Bounds of a stop in milliseconds (plan web-platform-tools, Defaults), the poll of its waits, and the bound of the end
- * loop after the wait: a process just ended can stay listed until its parent reaps it.
- */
-export const STOP_LIMITS = { stopMs: 15_000, waitMs: 15_000, confirmMs: 5000, lockWaitMs: 180_000, pollMs: 100 };
-/** The one signal a stop sends; on Windows `process.kill` ends the process whatever the signal. */
-export const STOP_SIGNAL: NodeJS.Signals = 'SIGKILL';
+/** Bounds in milliseconds (plan web-platform-tools, Defaults): the stop of the tool, the watch, the session lock wait, the poll. */
+export const STOP_LIMITS = { stopMs: 15_000, watchMs: 15_000, lockWaitMs: 180_000, pollMs: 100 };
+/** The longest detail of a failure, so that `failureLine` (300 characters with its prefix) never cuts it. */
+const DETAIL_MAX = 270;
 
-/** The deps of a stop: the process listing, the one-pid signal (the shape of `ProcessKiller`) and the sleep are injectable. */
+/** Injectable: the listing (default `listProcesses` on `platform`), the monotonic clock of the bound (default `performance.now()`), the delay. */
 export interface StopDeps extends WebDeps {
-  /** A listing: receives the process clock (`processNow`), the time against which a POSIX start is derived. */
-  listProcesses?: (nowMs: number) => Promise<ProcessRow[] | string>;
-  /** The clock of process identities in milliseconds: the wall clock on win32, the time since boot elsewhere. */
-  processNow?: () => number;
-  signal?: (pid: number, signal: NodeJS.Signals) => unknown;
+  listProcesses?: () => Promise<ProcessRow[] | string>;
+  monotonic?: () => number;
   sleep?: (ms: number) => Promise<void>;
-  /** The platform of the listing and of its start times; `process.platform` when not given. */
   platform?: NodeJS.Platform;
 }
-/** What a stop needs, as a value: a record or the identity a caller holds in memory. */
-export type StopIdentity = Pick<DevtoolsSession, 'sessionId' | 'version' | 'binFile' | 'workspace' | 'captureDir' | 'allowedUrlPatterns' | 'userName' | 'uid' | 'browsers'> & {
-  daemon: { pid: number; startMs: number } | null;
-};
-/** The daemon pids (held, then reported), the other pids of the set (browsers and descendants), the pids signalled in order. */
-export interface StopResult { daemonPids: number[]; browserPids: number[]; killedPids: number[]; daemonEnded: boolean }
+/** What a caller that holds the session lock hands over: the record as `startSession` first wrote it, and the pids it learned. */
+export interface StopIdentity { record: DevtoolsSession; pids: readonly number[] }
+/** The pids the stop watched, and whether `status` said before the call that no daemon runs. */
+export interface StopResult { daemonPids: number[]; browserPids: number[]; daemonEnded: boolean }
 
-/** An identity; `wall` marks a start converted from a wall date, which on POSIX proves no reuse (rule L). */
-interface Known { pid: number; startMs: number | null; wall?: boolean }
 const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
-const NEVER = () => new Set([process.pid, 0, 1]);
-/** One process: the same pid and the same start, or two starts inside the tolerance. */
-const same = (a: Known, b: Known): boolean =>
-  a.pid === b.pid && (a.startMs === b.startMs || (a.startMs !== null && b.startMs !== null && Math.abs(a.startMs - b.startMs) <= START_TOLERANCE_MS));
+const pidsOf = (r: DevtoolsSession): number[] => [...(r.daemon ? [r.daemon.pid] : []), ...r.browsers.map((b) => b.pid)];
 
-/**
- * Whether a `status` socket names this session and user: the file `server.sock` in a directory named
- * `chrome-devtools-mcp-<id>`, `-<id>-<user name>` or, for a uid from 0, `-<id>-<uid>` (the names `verifyLaunch` accepts).
- */
+/** Whether a `status` socket is `server.sock` in `chrome-devtools-mcp-<id>`, `-<id>-<user>` or `-<id>-<uid>` (the names `verifyLaunch` accepts). */
 export function ownsSocket(socket: string, s: { sessionId: string; userName: string; uid?: number }): boolean {
   const parts = socket.split(/[\\/]/);
   const base = `chrome-devtools-mcp-${s.sessionId}`;
@@ -304,230 +252,179 @@ function readRecord(deps: StopDeps, id: string): DevtoolsSession | undefined {
   return record;
 }
 
-/** Refuses, as `internal`, an identity outside its shape: a session id that is not a lower-case UUID, a pid that is not a positive safe integer, or a start that is not finite. */
-function checkShape(i: StopIdentity): void {
-  const pidOk = (p: unknown) => Number.isSafeInteger(p) && (p as number) > 0;
-  const ok = UUID.test(i.sessionId) && (i.daemon === null || (pidOk(i.daemon.pid) && Number.isFinite(i.daemon.startMs)))
-    && i.browsers.every((b) => pidOk(b.pid) && (b.startMs === null || Number.isFinite(b.startMs)));
-  if (!ok) throw new WebError('internal', 'the stop identity is outside its form (session id, pids or start times)');
-}
-
-/**
- * The longest listing whose POSIX start times the stop trusts. `ps` gives a start as the clock read before the listing
- * minus the elapsed time in whole seconds when `ps` ran, so the error lies between minus the listing's duration and plus
- * 1000 ms of rounding. Within this limit it stays within 1000 ms either way, inside the 2000 ms tolerance with a clear
- * margin; the clock read after the listing would give an error from 0 to the duration plus 1000 ms, so the read before is
- * passed. A win32 start is the creation date and does not depend on the listing time.
- */
-const LISTING_TRUST_MS = 500;
-
-/**
- * Every listing of the stop: the rows by pid, or undefined for a listing that failed, a row outside its form, or a pid
- * listed twice. On a platform other than win32 a listing longer than `LISTING_TRUST_MS` on the injected clock gives its rows
- * with no start time, which the stop treats as unknown; the pids it lists or omits still count.
- */
-/** The clock of process identities (rule L). */
-const processClock = (deps: StopDeps): (() => number) =>
-  deps.processNow ?? ((deps.platform ?? process.platform) === 'win32' ? deps.now : () => uptime() * 1000);
-
+/** The rows by pid, or undefined for a listing that failed or holds a pid or a parent pid outside its form. */
 async function listing(deps: StopDeps): Promise<Map<number, ProcessRow> | undefined> {
-  const platform = deps.platform ?? process.platform;
-  const before = deps.now();
   let rows: ProcessRow[] | string;
   try {
-    const at = processClock(deps)();
-    rows = await (deps.listProcesses ?? ((nowMs: number) => listProcesses(deps.runner, platform, deps.env, nowMs)))(at);
+    rows = await (deps.listProcesses ?? (() => listProcesses(deps.runner, deps.platform ?? process.platform, deps.env, deps.now())))();
   } catch {
     return undefined;
   }
-  const untrusted = platform !== 'win32' && deps.now() - before > LISTING_TRUST_MS;
   if (!Array.isArray(rows)) return undefined;
   const byPid = new Map<number, ProcessRow>();
   for (const r of rows) {
-    if (!isCount(r?.pid) || !isCount(r.ppid) || !(r.startMs === null || Number.isFinite(r.startMs)) || byPid.has(r.pid)) return undefined;
-    byPid.set(r.pid, untrusted ? { ...r, startMs: null } : r);
+    if (!isCount(r?.pid) || !isCount(r.ppid)) return undefined;
+    byPid.set(r.pid, r);
   }
   return byPid;
 }
 
-/** `alive`: the pid with a start inside the tolerance; `gone`: no row, or a start more than the tolerance later; else `unknown`. */
-function seen(rows: Map<number, ProcessRow>, k: Known): 'alive' | 'gone' | 'unknown' {
-  const row = rows.get(k.pid);
-  if (!row) return 'gone';
-  if (row.startMs === null || k.startMs === null) return 'unknown';
-  const later = row.startMs - k.startMs;
-  if (Math.abs(later) <= START_TOLERANCE_MS) return 'alive';
-  return later > START_TOLERANCE_MS && !k.wall ? 'gone' : 'unknown';
+/** A detail of numbers and fixed words: each list in ascending order, named while the line has room, the rest counted. */
+function detail(head: string, lists: Array<[string, number[]]>): string {
+  let out = head;
+  const shown = lists.filter(([, pids]) => pids.length > 0);
+  shown.forEach(([label, pids], i) => {
+    out += `; ${label} (${pids.length}):`;
+    const reserve = shown.slice(i + 1).reduce((n, [l]) => n + l.length + 30, 0) + 20;
+    let named = 0;
+    for (const pid of pids) {
+      if (out.length + String(pid).length + 1 + reserve > DETAIL_MAX) break;
+      out += ` ${pid}`;
+      named++;
+    }
+    if (named < pids.length) out += ` and ${pids.length - named} more`;
+  });
+  return out;
 }
 
 /**
- * Stops a session for a caller that holds its lock, by the model above: `status`, the discovery listing, the tool's
- * `stop`, a wait of up to `STOP_LIMITS.waitMs`, then the end loop of up to `STOP_LIMITS.confirmMs`. A sure stop removes
- * the record when there is one; an unsure one throws `daemon-unreachable` naming the pids, the record kept.
+ * Stops a session for a caller that holds its lock, in the order of the card's Design. Removes the record only when the last
+ * listing showed no pid of the set, a `status` after it said no daemon runs, both inside the bound, and nothing was unsure.
  */
 export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promise<StopResult> {
-  checkShape(identity);
-  const id = identity.sessionId;
+  const given = DevtoolsSession.safeParse(identity.record);
+  if (!given.success || !identity.pids.every((p) => Number.isSafeInteger(p) && p > 0)) throw new WebError('internal', 'the stop identity is outside its form');
+  const id = given.data.sessionId;
   const file = sessionRecordPath(deps.stateRoot, id);
-  const record = readRecord(deps, id);
-  if (record) checkShape(record);
-  const never = NEVER();
+  const mono = deps.monotonic ?? (() => performance.now());
   const sleep = deps.sleep ?? delay;
-  let unsure = false;
-  const daemons: Known[] = [identity.daemon, record?.daemon].flatMap((d) => (d ? [{ pid: d.pid, startMs: d.startMs }] : []));
-  const opts = { cwd: deps.cacheRoot };
-  try {
-    const st = await runBin(deps, identity.binFile, ['status', '--sessionId', id], { ...opts, timeoutMs: DEVTOOLS_LIMITS.statusMs });
-    // Exit code and signal first; only then standard output, never standard error.
-    const status = st.exitCode === 0 && st.signal === null ? parseStatus(st.stdout) : undefined;
-    const reported = status?.running === true ? Date.parse(status.startDate) : NaN;
-    if (status?.running === true && ownsSocket(status.socket, identity) && Number.isFinite(reported) && new Date(reported).toISOString() === status.startDate) {
-      // The reported date is a wall time: convert it to the process clock with the offset of this moment.
-      const platform = deps.platform ?? process.platform;
-      daemons.push({ pid: status.pid, startMs: reported - (deps.now() - processClock(deps)()), wall: platform !== 'win32' });
-    } else if (status?.running !== false) unsure = true;
-  } catch {
-    unsure = true;
-  }
-  // The set, indexed by pid; `ended` holds the identities a trusted listing showed ended.
-  const set: Known[] = [];
-  const byPid = new Map<number, Known[]>();
-  const ended = new Set<Known>();
-  const join = (k: Known) => {
-    if ((byPid.get(k.pid) ?? []).some((s) => same(s, k))) return false;
-    set.push(k);
-    (byPid.get(k.pid) ?? byPid.set(k.pid, []).get(k.pid)!).push(k);
-    return true;
+  const never = new Set([process.pid, 0, 1]);
+  const unsure = new Set<string>();
+  const set = new Set<number>();
+  const daemons = new Set<number>();
+  const join = (pid: number, daemon: boolean) => {
+    if (never.has(pid)) return;
+    set.add(pid);
+    if (daemon) daemons.add(pid);
   };
-  for (const k of [...daemons, ...identity.browsers, ...(record?.browsers ?? [])]) join({ pid: k.pid, startMs: k.startMs, ...('wall' in k && k.wall ? { wall: true } : {}) });
-  const live = () => set.filter((k) => !ended.has(k));
-  /** Marks what a trusted listing shows ended and grows the set from each live identity (rules C, D, H). */
-  const observe = (rows: Map<number, ProcessRow>) => {
-    const children = new Map<number, number[]>();
-    for (const r of rows.values()) (children.get(r.ppid) ?? children.set(r.ppid, []).get(r.ppid)!).push(r.pid);
-    const queue = live();
-    // Each new identity joins once, so the queue grows by at most the listing; the second bound stops a loop if it did not.
-    for (let i = 0, cap = queue.length + rows.size; i < queue.length && queue.length <= cap; i++) {
-      const parent = queue[i]!;
-      const state = seen(rows, parent);
-      if (state === 'gone') ended.add(parent);
-      if (state === 'unknown') unsure = true;
-      if (state !== 'alive') continue;
-      // The current process, 0 or 1 listed as this identity cannot be ended, and nothing below it is followed.
-      if (never.has(parent.pid)) {
-        unsure = true;
-        continue;
-      }
-      const parentStart = rows.get(parent.pid)!.startMs!;
-      // A converted start confirmed by the listing takes the listing's own start, on the process clock.
-      if (parent.wall) {
-        parent.startMs = parentStart;
-        delete parent.wall;
-      }
-      for (const pid of children.get(parent.pid) ?? []) {
-        const startMs = rows.get(pid)!.startMs;
-        if (startMs === null) {
-          unsure = true;
-          continue;
-        }
-        // A child older than its parent is not that parent's child: its ppid names an earlier holder of the pid.
-        if (startMs < parentStart - START_TOLERANCE_MS) continue;
-        const child = { pid, startMs };
-        if (join(child)) queue.push(child);
-      }
-    }
-  };
-  // The identities the record holds, by pid, so that a write of many descendants stays linear in their number.
-  const inRecord = new Map<number, Known[]>();
-  const held = (index: Map<number, Known[]>, k: Known) => (index.get(k.pid) ?? []).some((r) => same(r, k));
-  const index = (into: Map<number, Known[]>, ks: Known[]) => ks.forEach((k) => (into.get(k.pid) ?? into.set(k.pid, []).get(k.pid)!).push(k));
-  if (record) index(inRecord, [...(record.daemon ? [record.daemon] : []), ...record.browsers]);
-  /** Adds every live identity the record lacks to its `browsers` (rule J); false when the write failed. */
-  const persist = (bound: number): boolean => {
-    const fresh = record ? live().filter((k) => !k.wall && !held(inRecord, k)) : [];
-    if (fresh.length === 0) return true;
+  const found = readRecord(deps, id);
+  const tool = found ?? given.data;
+  for (const r of [given.data, found]) if (r?.daemon) join(r.daemon.pid, true);
+  for (const pid of [...pidsOf(given.data), ...(found ? pidsOf(found) : []), ...identity.pids]) join(pid, false);
+  const inRecord = new Set(found ? pidsOf(found) : []);
+  let exists = found !== undefined;
+  /** Writes every pid of the set that the record lacks to its `browsers`, with no start time; false when the write failed. */
+  const write = (): boolean => {
+    const missing = [...set].filter((pid) => !inRecord.has(pid));
+    if (missing.length === 0 && exists) return true;
     try {
       updateJson(file, DevtoolsSession, (cur) => {
-        if (cur?.sessionId !== id) throw new Error('the record is gone');
-        if (deps.now() >= bound) throw new Error('the bound passed');
-        const current = new Map<number, Known[]>();
-        index(current, cur.browsers);
-        const add = fresh.filter((k) => !held(current, k));
-        return add.length === 0 ? cur : { ...cur, browsers: [...cur.browsers, ...add.map((k) => ({ pid: k.pid, startMs: k.startMs }))] };
+        const base = cur ?? (exists ? undefined : given.data);
+        if (base?.sessionId !== id) throw new Error('the record is gone or names another session');
+        const have = new Set(pidsOf(base));
+        return { ...base, browsers: [...base.browsers, ...missing.filter((pid) => !have.has(pid)).map((pid) => ({ pid, startMs: null }))] };
       });
-      index(inRecord, fresh);
+      exists = true;
+      for (const pid of [...missing, ...pidsOf(given.data)]) inRecord.add(pid);
       return true;
     } catch {
-      unsure = true;
+      unsure.add('record write');
       return false;
     }
   };
-  const first = await listing(deps);
-  if (!first) unsure = true;
-  else {
-    observe(first);
-    persist(Number.POSITIVE_INFINITY);
-  }
-  const daemonEnded = !first || !daemons.some((d) => seen(first, d) === 'alive');
-  try {
-    await runBin(deps, identity.binFile, ['stop', '--sessionId', id], { ...opts, timeoutMs: STOP_LIMITS.stopMs });
-  } catch {
-    /* a failed stop command is followed by the end loop: the pid confirmation decides the outcome */
-  }
-  const deadline = deps.now() + STOP_LIMITS.waitMs;
-  while (live().length > 0 && deps.now() < deadline) {
-    const rows = await listing(deps);
-    if (!rows) unsure = true;
-    else {
-      observe(rows);
-      persist(deadline);
+  /** `stopped`, `running` (its pid joins as a daemon) or `unsure`: a `status` that fails, cannot be parsed or names another socket. */
+  const status = async (timeoutMs: number): Promise<'stopped' | 'running' | 'unsure'> => {
+    try {
+      const st = await runBin(deps, tool.binFile, ['status', '--sessionId', id], { cwd: deps.cacheRoot, timeoutMs });
+      const s = st.exitCode === 0 && st.signal === null ? parseStatus(st.stdout) : undefined;
+      if (s?.running === false) return 'stopped';
+      if (s?.running === true && ownsSocket(s.socket, tool)) {
+        join(s.pid, true);
+        return 'running';
+      }
+    } catch {
+      /* unsure below */
     }
-    if (live().length === 0 || deps.now() >= deadline) break;
-    await sleep(STOP_LIMITS.pollMs);
-  }
-  // The end loop: list, grow, write, then signal each live identity once; quiet when a trusted listing shows all ended.
-  const signalled = new Set<Known>();
-  const until = deps.now() + STOP_LIMITS.confirmMs;
-  let quiet = live().length === 0;
-  while (!quiet && deps.now() < until) {
+    unsure.add('status');
+    return 'unsure';
+  };
+  let lastRows: Map<number, ProcessRow> | undefined;
+  /** Every row whose parent pid is in the set joins, to a fixed point; the walk never grows past the listing. */
+  const watch = async (): Promise<Map<number, ProcessRow> | undefined> => {
     const rows = await listing(deps);
-    if (!rows) unsure = true;
-    else {
-      observe(rows);
-      quiet = live().length === 0;
-      if (quiet || deps.now() >= until) break;
-      if (persist(until)) {
-        for (const k of live()) {
-          if (signalled.has(k) || seen(rows, k) !== 'alive') continue;
-          if (never.has(k.pid)) {
-            unsure = true;
-            continue;
-          }
-          if (deps.now() >= until) break;
-          signalled.add(k);
-          try {
-            (deps.signal ?? ((pid, sig) => process.kill(pid, sig)))(k.pid, STOP_SIGNAL);
-          } catch {
-            unsure = true;
-          }
-        }
+    if (!rows) {
+      unsure.add('listing');
+      return undefined;
+    }
+    const children = new Map<number, number[]>();
+    for (const r of rows.values()) (children.get(r.ppid) ?? children.set(r.ppid, []).get(r.ppid)!).push(r.pid);
+    const queue = [...set];
+    for (let i = 0; i < queue.length && queue.length <= set.size + rows.size; i++) {
+      for (const child of children.get(queue[i]!) ?? []) {
+        if (set.has(child) || never.has(child)) continue;
+        join(child, false);
+        queue.push(child);
       }
     }
-    if (deps.now() >= until) break;
-    await sleep(STOP_LIMITS.pollMs);
-  }
-  if (!quiet) unsure = true;
-  const daemonPids = [...new Set(daemons.map((d) => d.pid))];
-  const result = {
-    daemonPids, browserPids: [...new Set(set.map((k) => k.pid))].filter((p) => !daemonPids.includes(p)).sort((a, b) => a - b),
-    killedPids: [...signalled].map((k) => k.pid), daemonEnded,
+    return (lastRows = rows);
   };
-  const named = (xs: number[]) => xs.join(' ') || 'none';
-  if (unsure) {
-    throw new WebError('daemon-unreachable', `the stop could not confirm by pid and start time that the processes of the session ended (daemon ${named(result.daemonPids)}, browser ${named(result.browserPids)}, signalled ${named(result.killedPids)}); the record is kept`);
+  let stopFailed = false;
+  let late = false;
+  const result = (): StopResult => ({
+    daemonPids: [...daemons].sort((a, b) => a - b), browserPids: [...set].filter((p) => !daemons.has(p)).sort((a, b) => a - b), daemonEnded,
+  });
+  const fail = () => {
+    const words = [...unsure, ...(late ? ['past the bound'] : [])];
+    const head = `the stop could not confirm that the session ended; the record is kept${words.length ? `; unsure: ${words.join(', ')}` : ''}${stopFailed ? '; the stop of the tool failed' : ''}`;
+    return new WebError('daemon-unreachable', detail(head, [
+      ['still listed', [...set].filter((p) => lastRows?.has(p)).sort((a, b) => a - b)],
+      ['not in the record, a later stop cannot find them', [...set].filter((p) => !inRecord.has(p)).sort((a, b) => a - b)],
+    ]));
+  };
+  if (!exists && !write()) throw fail();
+  const first = await status(DEVTOOLS_LIMITS.statusMs);
+  const daemonEnded = first === 'stopped';
+  await watch();
+  if (!write()) throw fail();
+  if (first !== 'stopped') {
+    try {
+      const r = await runBin(deps, tool.binFile, ['stop', '--sessionId', id], { cwd: deps.cacheRoot, timeoutMs: STOP_LIMITS.stopMs });
+      stopFailed = r.exitCode !== 0 || r.signal !== null;
+    } catch {
+      stopFailed = true;
+    }
   }
-  if (record) internal(() => updateJson(file, DevtoolsSession, (cur) => (cur ? { ...cur } : cur), { within: () => unlinkSync(file) }));
-  return result;
+  // The watch: monotonic clock reads only; a `status` gets the smaller of its bound and what is left, in whole milliseconds.
+  const end = mono() + STOP_LIMITS.watchMs;
+  const capped = async () => {
+    const ms = Math.floor(Math.min(DEVTOOLS_LIMITS.statusMs, end - mono()));
+    const s = ms < 1 ? 'unsure' : await status(ms);
+    if (ms < 1 || mono() > end) late = true;
+    return s;
+  };
+  if (first !== 'stopped') {
+    await capped();
+    write();
+  }
+  while (!late && mono() < end) {
+    const rows = await watch();
+    if (mono() > end) late = true;
+    if (late) break;
+    write();
+    if (rows && ![...set].some((pid) => rows.has(pid))) {
+      const s = await capped();
+      if (late) break;
+      if (s === 'stopped' && unsure.size === 0) {
+        internal(() => updateJson(file, DevtoolsSession, (cur) => (cur ? { ...cur } : cur), { within: () => unlinkSync(file) }));
+        return result();
+      }
+      write();
+      if (s === 'stopped') break;
+    }
+    const left = end - mono();
+    if (left > 0) await sleep(Math.min(STOP_LIMITS.pollMs, left));
+  }
+  throw fail();
 }
 
 /** Stops a session under its lock (`<id>.op.json`, wait `STOP_LIMITS.lockWaitMs`); a session with no record is `refused`. */
@@ -536,6 +433,6 @@ export async function stopSession(deps: StopDeps, sessionId: string): Promise<St
   return recordLock(deps, path.join(path.dirname(file), `${sessionId}.op.json`), STOP_LIMITS.lockWaitMs, async () => {
     const record = readRecord(deps, sessionId);
     if (!record) throw new WebError('refused', 'no record of the session exists');
-    return stopLocked(deps, record);
+    return stopLocked(deps, { record, pids: [] });
   });
 }
