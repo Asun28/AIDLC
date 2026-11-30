@@ -1,7 +1,7 @@
 ---
 id: T0-CONTINUE-AUTH-STOP
 title: "aidlc card continue lifts a card run stopped for auth after the owner logs in, and re-admits the goal stopped for auth, so the reviewed candidate ships without a replacement card"
-status: todo
+status: merged
 branch: T0-CONTINUE-AUTH-STOP
 worktree: D:\wt\AIDLC\T0-CONTINUE-AUTH-STOP
 allow_paths:
