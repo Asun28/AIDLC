@@ -336,5 +336,26 @@ first. The owner chose the first option of each.
 - The deadline. "To 10am Tuesday": 2026-11-30T21:00:00Z, recorded with `aidlc goal extend`,
   which also moved the limits of the two cards in flight.
 
+## What followed the decisions of 2026-11-30 (2026-11-30T01:30Z)
+- `T1-WEB-GUIDANCE-CMD` under the amended R13: the lookup by file reads is deleted and the card
+  is read with the function every command uses. R3 decision 4 passed; merged as PR 681.
+- The stop that sends no signal: R20 and R31 amended, R18 and R21 reworded to "by the path of
+  R20", the card `T1-WEB-DEVTOOLS-STOP` rewritten and its amendment recorded with
+  `aidlc card amend` (revision 1). Codex reviewed the amended texts before the run continued
+  (round 7 of the card review, scratchpad `codex-answer-11.md`): seven must findings, all
+  applied. A failed start or run runs that stop and keeps its class, and "no pid listed and no
+  record" is promised only with a tool whose stop ends every watched process. The stop watches
+  the pids of the record and of the caller together and writes the record first when none
+  exists. A status or a listing that returns after the bound confirms nothing. A kept record
+  says that the stop could not confirm, not that no process is left.
+- Cards not yet started that changed with it: `T1-WEB-DEVTOOLS-GUARD`, `-ALLOW-URL`, `-RUN`,
+  `-CLI`, `T1-WEB-SKILL-DEVTOOLS` and `T1-WEB-DOCS`. The `stop` line of the CLI loses its
+  `killed` field; the skill and the documents tell a person to check each named pid before
+  ending it; a browser pid is recorded with no start time.
+- One addition the owner did not ask for, in `T1-WEB-DEVTOOLS-CLI`: the session functions get
+  a process probe of their own from the process listing. The probe of the locks gives no start
+  time off win32 since R3 decision 2 of `T1-WEB-GUIDANCE-CMD`, and `startSession` needs one to
+  accept a start, so without it `aidlc web devtools start` would fail on Linux and macOS.
+
 ## Open questions
 (none; settled by the owner decisions above)
