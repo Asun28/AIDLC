@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-DEVTOOLS-ALLOW-URL
 title: "A DevTools session is limited to loopback addresses and the patterns given with --allow-url, and a start whose browser does not block a probe address stops the session"
-status: todo
+status: merged
 branch: T1-WEB-DEVTOOLS-ALLOW-URL
 worktree: D:\wt\AIDLC\T1-WEB-DEVTOOLS-ALLOW-URL
 plan_ref: plans/web-platform-tools.md#order-of-work
