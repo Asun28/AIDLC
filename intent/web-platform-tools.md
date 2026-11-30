@@ -280,5 +280,37 @@ plan (Defaults) and the spec (Flagged concerns), and `T1-WEB-VERSION` carries it
   withdrawal is the author's own act and needs no delegation; each counts as a failed attempt on
   the effort ladder of its card and spends no review decision.
 
+## State of the run and decisions that wait for the owner (2026-11-30T00:45Z)
+Seven of sixteen cards are merged and closed. Two are in flight, each with one R3 decision
+left, and the other seven depend on them.
+- `T1-WEB-GUIDANCE-CMD`: R3 decisions 1, 2 and 3 blocked (F1 to F7). R13 as the spec renders it
+  ("the command shall start no process") cannot be met together with reading the card from the
+  registry the CLI selects, which every command finds with a git process: decision 1 blocked
+  that process, and decisions 2 and 3 blocked the lookups by file reads on four layouts in which
+  they select another registry than git. The term the owner accepted reads "A card that forbids
+  the network gets no lookup and one recorded line." The question put to the owner: amend R13
+  to that term, so that no registry check, install or tool process starts and the repository
+  lookup of the CLI may run. A new Codex session answered "amend" and called it small
+  (scratchpad `codex-answer-8.md`). The coordinator recommends the same and does not call it
+  small: the delegation of 2026-11-24 reads a `[P1]` finding as not small and covers an
+  amendment only when it does not change what the card delivers, and this one would permit the
+  process that the `[P1]` finding of decision 1 blocked. Nothing is amended; it waits for the
+  owner. The card's 3 h limit ends at 2026-11-30T02:11:52Z.
+- `T1-WEB-DEVTOOLS-STOP`: R3 decisions 1, 2 and 3 blocked (F1 to F14). Decision 3 found six:
+  the start stores epoch start times while the stop compared uptime-based ones (F12); an
+  uptime-based start repeats after a reboot, so an unrelated process could be signalled (F13,
+  `[P0]` Security); the listing duration was measured on the wall clock (F14); F10 once and F11
+  twice again. F12 and F13 follow from the coordinator's addition to repair attempt 5 (start
+  times against the time since boot), made after R3 blocked the sibling card for start times
+  that move with the wall clock. A sound process identity on Linux needs the boot and a start
+  relative to it, written by `startSession`, whose tests are outside this card's files. That
+  is a change of the plan or of the card's contract, so it waits for the owner. The coordinator
+  asked a new Codex session for a recommendation among the designs (scratchpad
+  `codex-brief-9.md`). The card's 3 h limit ends at 2026-11-30T01:59:35Z.
+- Withdrawals after the record above: two more on `T1-WEB-DEVTOOLS-STOP`, six in the run. A
+  third on that card would end its effort episode as exhausted, so candidate a2535bbf went to
+  decision 3 with two weaknesses the coordinator had seen and could not repair first (the
+  clock on macOS and the reboot case).
+
 ## Open questions
 (none; settled by the owner decisions above)
