@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-SKILL-DEVTOOLS
 title: "The web-devtools skill, ASCII and at most 3000 bytes in both copies, and the verifier and ui-verify pointers to it"
-status: todo
+status: merged
 branch: T1-WEB-SKILL-DEVTOOLS
 worktree: D:\wt\AIDLC\T1-WEB-SKILL-DEVTOOLS
 plan_ref: plans/web-platform-tools.md#order-of-work
