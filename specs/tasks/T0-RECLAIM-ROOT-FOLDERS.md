@@ -1,7 +1,7 @@
 ---
 id: T0-RECLAIM-ROOT-FOLDERS
 title: "The worktree sweep also removes a directory under the worktree root that git lists no worktree for, when its card is merged and it is empty or holds only the node_modules link"
-status: todo
+status: merged
 branch: T0-RECLAIM-ROOT-FOLDERS
 worktree: D:\wt\AIDLC\T0-RECLAIM-ROOT-FOLDERS
 allow_paths:
