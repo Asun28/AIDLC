@@ -1,7 +1,7 @@
 ---
 id: T0-STORE-RENAME-RETRY
 title: "A state write repeats a refused rename for up to 2 s"
-status: todo
+status: merged
 branch: T0-STORE-RENAME-RETRY
 worktree: D:\wt\AIDLC\T0-STORE-RENAME-RETRY
 allow_paths:
