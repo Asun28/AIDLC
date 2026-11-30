@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-GUIDANCE-CMD
 title: "aidlc web guidance search and retrieve: a closed input check before any process, the version line, the saved-file path line, the network skip of --card, and every failure as one web line"
-status: todo
+status: merged
 branch: T1-WEB-GUIDANCE-CMD
 worktree: D:\wt\AIDLC\T1-WEB-GUIDANCE-CMD
 plan_ref: plans/web-platform-tools.md#order-of-work
