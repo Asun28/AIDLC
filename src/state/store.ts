@@ -54,6 +54,9 @@ export function setRenameRetryForTests(seam: { now: () => number; wait: (ms: num
   renameRetry = seam;
 }
 
+/** The clock of a lock's age; tests replace it, undefined restores `Date.now()` read at each call. */
+export function setLockClockForTests(_now: (() => number) | undefined): void {}
+
 /** Rename codes Windows gives while another process holds the target open; repeated for up to `RENAME_RETRY_MS`. */
 const RENAME_REFUSED = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RENAME_RETRY_MS = 2_000;

@@ -42,6 +42,20 @@ function put(root: string, rel: string, text = ''): void {
 
 const deadLockEntry = (rel: string, pid: number = DEAD): string => `${JSON.stringify(rel)}: lock, pid ${pid} is no longer running; delete ${JSON.stringify(rel)} only once pid ${pid} is confirmed dead, then run the command again`;
 const deadTempEntry = (rel: string, pid: number = DEAD): string => `${JSON.stringify(rel)}: temp, pid ${pid} is no longer running`;
+/** T0-LOCK-AGE: the entry of a lock whose pid is running and whose lock time is more than 60 s before the lock clock. */
+const agedLockEntry = (rel: string, pid: number, seconds: number): string => `${JSON.stringify(rel)}: lock, pid ${pid} is running, but the lock is ${seconds} s old and pid ${pid} may be a reused one; delete ${JSON.stringify(rel)} only once no aidlc command is running on this state directory, then run the command again`;
+/** The lock time of the fixtures' lock texts. */
+const LOCK_TIME = Date.parse('2026-09-11T10:00:00.000Z');
+
+/** Run `body` with the store's lock clock at `now`; the clock is restored in a finally. */
+function atLockClock<T>(now: number, body: () => T): T {
+  store.setLockClockForTests(() => now);
+  try {
+    return body();
+  } finally {
+    store.setLockClockForTests(undefined);
+  }
+}
 
 const STEMS = ['goals/g-1.json', 'cards/g-1/T0-X.json', 'releases/r-1.json', 'leases/0123456789abcdef.json', 'operations/op-1.json', 'journal/_host.jsonl.append', 'incidents/incidents.json', 'heartbeat/0123456789abcdef', 'evidence/g-1/manifest.json'];
 
@@ -193,10 +207,17 @@ describe('doctor interruptedWrites (card T0-DOCTOR-INTERRUPTED-WRITES)', () => {
     assert.deepEqual(snapshot(root), before);
   });
 
-  it('a lock and a temp of a running process are not listed', () => {
+  it('a lock and a temp of a running process are not listed (lock clock 60,000 ms after the lock time)', () => {
     const root = stateRoot();
     plantStems(root, process.pid, false);
-    assert.equal(store.interruptedWritesReport(statePathsFromRoot(root)), 'none');
+    assert.equal(atLockClock(LOCK_TIME + 60_000, () => store.interruptedWritesReport(statePathsFromRoot(root))), 'none');
+  });
+
+  it('T0-LOCK-AGE: at 60,001 ms after the lock time the locks of a running process are listed with their age, its temps are not', () => {
+    const root = stateRoot();
+    plantStems(root, process.pid, false);
+    const locks = [...STEMS.map((stem) => `${stem}.lock`), 'review-queue/_queue.json.lock'].sort();
+    assert.deepEqual(atLockClock(LOCK_TIME + 60_001, () => store.interruptedWritesReport(statePathsFromRoot(root))), locks.map((rel) => agedLockEntry(rel, process.pid, 60)));
   });
 
   it('pid rows follow the regex of locked()', () => {
@@ -404,11 +425,19 @@ describe('doctor interruptedWrites (card T0-DOCTOR-INTERRUPTED-WRITES)', () => {
     rows.forEach(([text, message], i) => {
       const record = path.join(dir, `rec${i}.json`);
       writeFileSync(`${record}.lock`, text);
-      assert.throws(
+      atLockClock(LOCK_TIME + 60_000, () => assert.throws(
         () => store.updateJson(record, z.unknown(), () => undefined, { timeoutMs: 1 }),
         (err: unknown) => err instanceof store.StoreError && err.code === 'LOCKED' && err.message === `LOCKED: ${message(`${record}.lock`)} (${record})`,
-      );
+      ));
     });
+    // T0-LOCK-AGE: the live lock 60,001 ms after its lock time.
+    const record = path.join(dir, 'rec-aged.json');
+    const lock = `${record}.lock`;
+    writeFileSync(lock, live);
+    atLockClock(LOCK_TIME + 60_001, () => assert.throws(
+      () => store.updateJson(record, z.unknown(), () => undefined, { timeoutMs: 1 }),
+      (err: unknown) => err instanceof store.StoreError && err.code === 'LOCKED' && err.message === `LOCKED: locked by another writer (${live}); the lock is 60 s old and pid ${process.pid} may be a reused one; delete ${lock} only once no aidlc command is running on this state directory, then run the command again (${record})`,
+    ));
   });
 
   describe('aidlc doctor', () => {
@@ -440,14 +469,34 @@ describe('doctor interruptedWrites (card T0-DOCTOR-INTERRUPTED-WRITES)', () => {
     }
     const GOALS = `"goals/g-1.json${DEAD_TMP}": temp, pid ${DEAD} is no longer running`;
     const LEASES = deadLockEntry('leases/0123456789abcdef.json.lock');
+    /**
+     * T0-LOCK-AGE: the fixture's live lock, older than 60 s on the child's real clock, is listed with its age; the seconds lie
+     * between the floored ages before and after the spawn, and the rest of the entry is exact.
+     */
+    function doctorRun(dir: string, state: string, flag: '--json' | '--no-json'): { r: ReturnType<typeof doctor>; cards: (entry: string) => void } {
+      const before = Math.floor((Date.now() - LOCK_TIME) / 1000);
+      const r = doctor(dir, state, flag);
+      const afterAge = Math.floor((Date.now() - LOCK_TIME) / 1000);
+      const cards = (entry: string): void => {
+        const seconds = /^"cards\/g-1\/T0-X\.json\.lock": lock, pid \d+ is running, but the lock is (\d+) s old/.exec(entry)?.[1];
+        assert.ok(seconds !== undefined, entry);
+        const n = Number(seconds);
+        assert.ok(n >= before && n <= afterAge, `${n} s not within ${before}..${afterAge}`);
+        assert.equal(entry, agedLockEntry('cards/g-1/T0-X.json.lock', process.pid, n));
+      };
+      return { r, cards };
+    }
 
     it('aidlc doctor --json carries interruptedWrites after stateDir, writes nothing and exits 0', () => {
       const { dir, state } = fixture();
       const before = snapshot(dir);
-      const r = doctor(dir, state, '--json');
+      const { r, cards } = doctorRun(dir, state, '--json');
       assert.equal(r.status, 0, r.stderr);
       const parsed = JSON.parse(r.stdout) as Record<string, unknown>;
-      assert.deepEqual(parsed['interruptedWrites'], [GOALS, LEASES]);
+      const listed = parsed['interruptedWrites'] as string[];
+      assert.equal(listed.length, 3, r.stdout);
+      cards(listed[0]!);
+      assert.deepEqual(listed.slice(1), [GOALS, LEASES]);
       const keys = Object.keys(parsed);
       assert.equal(keys.indexOf('interruptedWrites'), keys.indexOf('stateDir') + 1);
       assert.deepEqual(snapshot(dir), before);
@@ -455,13 +504,16 @@ describe('doctor interruptedWrites (card T0-DOCTOR-INTERRUPTED-WRITES)', () => {
 
     it('aidlc doctor prints the human lines', () => {
       const { dir, state } = fixture();
-      const r = doctor(dir, state, '--no-json');
+      const { r, cards } = doctorRun(dir, state, '--no-json');
       assert.equal(r.status, 0, r.stderr);
       const lines = r.stdout.split(/\r?\n/);
       const at = lines.findIndex((l) => l.startsWith('stateDir'));
       assert.ok(at >= 0, r.stdout);
-      assert.equal(lines[at + 1], `interruptedWrites ${GOALS}`);
-      assert.equal(lines[at + 2], `${' '.repeat(13)}${LEASES}`);
+      const first = 'interruptedWrites ';
+      assert.ok(lines[at + 1]!.startsWith(first), lines[at + 1]);
+      cards(lines[at + 1]!.slice(first.length));
+      assert.equal(lines[at + 2], `${' '.repeat(13)}${GOALS}`);
+      assert.equal(lines[at + 3], `${' '.repeat(13)}${LEASES}`);
     });
 
     it('aidlc doctor with no state directory, and with one it cannot read, exits 0', () => {
