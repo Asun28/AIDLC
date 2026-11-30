@@ -1,0 +1,1 @@
+- T0-STORE-RENAME-RETRY (issue 619): a state write repeats a rename that fails with `EPERM`, `EACCES` or `EBUSY` after waits of 5, 10, 20, 40 and 80 ms, then 100 ms each; when the next wait would end more than 2 s after the first rename, it removes its temporary file and throws the last rename error unchanged.

@@ -17,7 +17,7 @@ import { scriptedRunner } from '../../src/probes/exec.ts';
 import { GitProbe } from '../../src/probes/git.ts';
 import * as cli from '../../src/cli/main.ts';
 import { reopenAfterReviewBlock, startAttempt } from '../../src/core/effort.ts';
-import { atomicWriteJson } from '../../src/state/store.ts';
+import { atomicWriteJson, setRenameRetryForTests } from '../../src/state/store.ts';
 import { detectQuotaHold } from '../../src/core/parse-guard.ts';
 import { acceptFinding, reviewRequestKey } from '../../src/core/review-policy.ts';
 import { RECONCILE_GRACE_MS } from '../../src/core/types.ts';
@@ -2828,16 +2828,21 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 1: the gate re-validates after the hand-o
       return realRename(from, to);
     }) as typeof fs.renameSync;
     syncBuiltinESMExports();
+    // The store repeats a refused rename for 2 s (T0-STORE-RENAME-RETRY): a fake clock that each wait moves, no real sleep.
+    let retryClock = Date.parse(T0);
+    setRenameRetryForTests({ now: () => retryClock, wait: (ms) => void (retryClock += ms) });
     let passed: Awaited<ReturnType<typeof runner.formalReview>> | undefined;
     try {
       passed = await runner.formalReview(g(), card, fx.store.getCardRun(goal.id, 'T1-HO2')!);
     } catch {
       /* the publication failure may surface as an error; the decision is committed either way */
     } finally {
+      setRenameRetryForTests(undefined);
       (fs as unknown as Record<string, unknown>)['renameSync'] = realRename;
       syncBuiltinESMExports();
     }
-    assert.equal(faulted, 1, 'the fault fired at the publication seam');
+    // Contract change of T0-STORE-RENAME-RETRY: a lasting EACCES is repeated for 2 s, 24 renames, before the write fails.
+    assert.equal(faulted, 24, 'the fault fired at the publication seam on each of the 24 renames');
     const committed = fx.store.getCardRun(goal.id, 'T1-HO2')!;
     const passInvocation = committed.review.invocations.at(-1)!;
     assert.equal(passInvocation.outcome, 'pass', passed ? 'the pass is committed' : 'the pass is committed even when the publication threw');
