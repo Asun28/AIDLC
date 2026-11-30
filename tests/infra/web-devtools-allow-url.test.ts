@@ -487,3 +487,73 @@ test('a record removed before the write of the browser pids: internal, the recor
     ['internal', 'the session record is gone or changed after the launch', true, null, [{ pid: DAEMON, startMs: null }, { pid: B1, startMs: null }], [], undefined],
   );
 });
+
+// --- R3 decision 1, finding F1: the probe address is chosen by the host as the browser reads it (a URL host) ---
+
+const PROBE_3 = 'http://127.0.0.3:59999/aidlc-probe';
+/** A start with `patterns`: the probe argv of the two calls, the start argv and the patterns of the record. */
+async function probedWith(patterns: string[]): Promise<{ probes: string[][]; start: string[]; recorded: string[] | undefined; f: Fixture }> {
+  const f = fixture({ status: [RUNNING] });
+  await startSession(f.deps, { ...f.options, allowedUrlPatterns: patterns });
+  return { probes: f.calls.slice(2).map((c) => c.args), start: f.calls[0]!.args, recorded: devtools.readSession(f.deps, ID)?.allowedUrlPatterns, f };
+}
+
+for (const pattern of ['http://127.0.0.002:*/*', 'http://0x7f.0.0.2:*/*']) {
+  test(`F1: the caller pattern ${pattern} names 127.0.0.2 as a URL host: the probe address is 127.0.0.3, and the argv and the record keep the caller's text [R34]`, async () => {
+    const r = await probedWith([pattern]);
+    const want = [LOCALHOST, LOOPBACK, pattern];
+    assert.deepEqual([r.probes, r.start, r.recorded], [[probeArgv(r.f, PROBE_3), probeArgv(r.f, ALLOWED)], startArgv(r.f, want), want]);
+  });
+}
+
+/** Spellings of 127.0.0.2 that a URL parser reads as 127.0.0.2, and whether the closed form of the card accepts them. */
+const ALIASES: Array<[string, 'accepted' | 'refused']> = [
+  ['127.0.0.002', 'accepted'], // four parts of at most three digits, each at most 255
+  ['0x7f.0.0.2', 'accepted'], // holds a letter
+  ['0x7f000002', 'accepted'], // holds a letter
+  ['127.2', 'refused'], // no letter and not four parts
+  ['127.0.0.2.', 'refused'], // no letter and a trailing dot
+  ['0177.0.0.2', 'refused'], // no letter and a part of four digits
+  ['2130706434', 'refused'], // no letter and not a dotted address
+];
+for (const [alias, form] of ALIASES) {
+  if (form === 'accepted') {
+    test(`F1: the closed form accepts the alias ${alias} of 127.0.0.2, and a pattern of it makes 127.0.0.3 the probe address [R34]`, async () => {
+      const r = await probedWith([`http://${alias}/`]);
+      assert.deepEqual(r.probes, [probeArgv(r.f, PROBE_3), probeArgv(r.f, ALLOWED)]);
+    });
+  } else {
+    test(`F1: the closed form refuses the alias ${alias} of 127.0.0.2: class refused [R33]`, () => {
+      refusedBy(() => devtools.checkAllowUrlPatterns([`http://${alias}/`]));
+    });
+  }
+}
+
+for (const alias of ['127.0.0.003', '0x7f.0.0.3']) {
+  test(`F1: 127.0.0.2 and the alias ${alias} of 127.0.0.3 make 127.0.0.4 the probe address [R34]`, async () => {
+    const r = await probedWith(['http://127.0.0.2/', `http://${alias}/`]);
+    assert.deepEqual(r.probes, [probeArgv(r.f, 'http://127.0.0.4:59999/aidlc-probe'), probeArgv(r.f, ALLOWED)]);
+  });
+}
+
+test('F1: aliases that name every host from 127.0.0.2 to 127.0.0.254 are refused before any call or record [R34]', async () => {
+  const f = fixture({ status: [RUNNING] });
+  const patterns = Array.from({ length: 253 }, (_v, i) => `http://0x7f.0.0.${i + 2}/`);
+  const r = await failure(startSession(f.deps, { ...f.options, allowedUrlPatterns: patterns }));
+  assert.deepEqual([r.cls, f.calls, existsSync(f.file)], ['refused', [], false]);
+});
+
+for (const pattern of ['http://LOCALHOST/', 'http://127.0.0.001/', 'http://0x7f000001/']) {
+  test(`F1: the caller pattern ${pattern}, a spelling of a default host, leaves 127.0.0.2 the probe address [R34]`, async () => {
+    const r = await probedWith([pattern]);
+    assert.deepEqual([r.probes, r.recorded], [[probeArgv(r.f, PROBE_2), probeArgv(r.f, ALLOWED)], [LOCALHOST, LOOPBACK, pattern]]);
+  });
+}
+
+for (const host of ['a.0.0.1', '0x7g.0.0.1', 'xn--zz']) {
+  test(`F1: a pattern whose host ${host} the closed form accepts and the URL parser refuses is refused before any call or record [R34]`, async () => {
+    const f = fixture({ status: [RUNNING] });
+    const r = await failure(startSession(f.deps, { ...f.options, allowedUrlPatterns: [`http://${host}/`] }));
+    assert.deepEqual([r.cls, f.calls, existsSync(f.file)], ['refused', [], false]);
+  });
+}
