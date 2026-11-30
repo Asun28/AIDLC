@@ -222,7 +222,7 @@ const valueRows: { name: string; value: (dir: string) => string; win32?: true }[
   { name: 'a path that names nothing', value: (dir) => path.join(dir, 'nothing-here') },
   { name: 'a path that names a file', value: (dir) => (writeFileSync(path.join(dir, 'a-file'), ''), path.join(dir, 'a-file')) },
   { name: 'a drive-relative value', value: () => 'C:wt', win32: true },
-  { name: 'a network path without a share', value: () => '\\x', win32: true },
+  { name: 'a network path without a share', value: () => '\\\\x', win32: true },
 ];
 for (const row of valueRows) {
   const skip = row.win32 && process.platform !== 'win32' ? 'a Windows path form' : false;

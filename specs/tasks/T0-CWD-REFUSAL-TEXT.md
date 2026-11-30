@@ -90,11 +90,12 @@ CLI global options (`src/cli/main.ts`, `-C` check).
 |---|---|
 | 1 | `hook-cwd-fail-closed.test.ts:138` asserts status 2, empty stdout, the R1 line with `ENOENT`. Linux (WSL Ubuntu, Node 24.3.0): RED at f5a5255a (`no directory at /tmp/aidlc-hook-cwd-keep-... (ENOENT)`), pass at the candidate (25 pass, 0 fail, 2 skipped). Skipped on win32. |
 | 2 | Six in-process tests (ENOENT, EACCES, `-C sub hook auto`, Stop, `spec validate` exit 1, no code `(unreadable)`): RED at f5a5255a on Windows and Linux, pass at the candidate. |
-| 3 | `""`, `"  "`, a missing path, a file, and on win32 `C:wt` and `\x`: RED at f5a5255a, pass at the candidate. |
+| 3 | `""`, `"  "`, a missing path, a file, and on win32 `C:wt` and `\\x`: RED at f5a5255a, pass at the candidate. |
 | 4 | DoD runs `cli-cwd-paths`, `review-resolve`, `web-guidance` unchanged; `tests/` diff lists only `hook-cwd-fail-closed.test.ts`. |
 | 5 | Guard sweep below. |
 | 6 | `git diff -U0 -- docs/OPERATIONS.md` shows hunks `@@ -65 +65 @@` and `@@ -453 +453 @@` only; changelog one line. |
 | 7 | Typecheck and `check:tree` in the DoD. |
+| F1 (R3 decision 1) | At 7d247f6a the `\\x` row's source literal was `'\\x'`, which gives one backslash at run time (`\x`, a drive-root-relative path). Now the literal is `'\\\\x'`, which gives `\\x` (char codes 92,92,120). Run-time values of the other `-C` values in items 2 and 3, printed once: `""`, `"  "`, `sub`, `<dir>` and `<dir>\nothing-here` and `<dir>\a-file` (`path.join` with `C:\...` on Windows, `/tmp/...` on Linux), `C:wt`. Only that one row was wrong. Windows: RED with main's `src/cli/main.ts` (`no directory at \\x (ENOENT)`), pass at the candidate. The row now detects the value check placed before the read: the M5 row in the table below fails it with `a network path needs a server and a share`. No `review repro`: the source at 7d247f6a already behaves correctly and the defect was only that the test could not detect a wrong order, so a repro command exits the same at both candidates. A mutant is the only way to show it. |
 
 Guard sweep (each mutant alone on `src/cli/main.ts`, file restored after; Windows and Linux):
 
@@ -102,5 +103,6 @@ Guard sweep (each mutant alone on `src/cli/main.ts`, file restored after; Window
 |---|---|---|
 | Separate read of `process.cwd()` | read inside the `resolvePathArg` call under the shared stat catch (main's form) | Windows: 12 (items 2 and 3, all rows); Linux: 11 (item 1 and items 2 and 3) |
 | Read before any check of the value | empty-value check before the read | `""` and `"  "` rows of item 3 (both platforms) |
-| Read for every value | no read for a fully qualified value | absolute rows of items 1 (Linux), 2 and 3 (8 on each platform) |
+| Read before any check of the value (all checks) | the full `resolvePathArg` value check before the read (M5, Windows, after F1) | `""`, `"  "`, `C:wt` and `\\x` rows of item 3, and `-C sub` (on win32, `path.resolve('/', 'sub')` reads the process directory outside the catch): 5 |
+| Read for every value | no read for a fully qualified value | absolute rows of items 1 (Linux), 2 and 3 (8 on each platform; after F1 this includes `\\x` on Windows) |
 | `?? 'unreadable'` | no fallback | the no-code row of item 2 |
