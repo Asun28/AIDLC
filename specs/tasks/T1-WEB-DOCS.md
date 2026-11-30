@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-DOCS
 title: "OPERATIONS and ARCHITECTURE describe the two commands, the two skills, the data each tool sends with its off setting, the URL limit, the optional MCP setup, the persisted records and the cache, and the loop wiring"
-status: todo
+status: merged
 branch: T1-WEB-DOCS
 worktree: D:\wt\AIDLC\T1-WEB-DOCS
 plan_ref: plans/web-platform-tools.md#order-of-work
