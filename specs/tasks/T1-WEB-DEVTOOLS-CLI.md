@@ -22,10 +22,11 @@ acceptance:
   - 3. The `start` handler selects the version, installs it, starts the session with each `--allow-url` pattern, and prints the version line and `session <id>`. [R22]
   - 4. `start --allow-url` with a refused pattern (`*`) exits 1 with `web: refused:`, makes no runner call (no registry check, no install) and writes nothing under the state root or the cache root. [R22]
   - 5. The `run` handler passes `1 --url http://localhost:3000/` after the tool name `navigate_page` to `runTool` as three unchanged arguments, and prints the version line built from the version, selection state and check time of the ownership record, with no npm call, and then the tool output. [R22]
-  - 6. The `stop` handler prints that version line from the record, read before the stop, and then `stopped <id> daemon <pid> browser <pids|none> killed <pids|none>`, with the registry unreachable. [R22]
+  - 6. The `stop` handler prints that version line from the record, read before the stop, and then `stopped <id> daemon <pid> browser <pids|none>`, with the registry unreachable; a stop that ends with class `daemon-unreachable` prints its failure line, which names the pids still listed, and exits 1. [R22]
   - 7. An interrupt signal during `start` and during `run` reaches the `onInterrupt` of the session functions (one test each, through the injected signal source). [R22]
-  - 8. Through `runCliInProcess`: `web devtools run <id> start` exits 1 with `web: refused:` on standard error and no line that starts `aidlc:`. [R22]
-  - 9. The attempt evidence holds the output of `npm run build && npm run bench -- --check`, inside the ceilings of `bench/baseline.json` (reviewer-verified). [R22]
+  - 8. On an injected `linux` platform the `start` handler completes: the session functions get their process probe from the process listing, which gives a start time on every platform, while the probe of `webDeps` gives none off win32 and serves the locks only. [R22]
+  - 9. Through `runCliInProcess`: `web devtools run <id> start` exits 1 with `web: refused:` on standard error and no line that starts `aidlc:`. [R22]
+  - 10. The attempt evidence holds the output of `npm run build && npm run bench -- --check`, inside the ceilings of `bench/baseline.json` (reviewer-verified). [R22]
 depends_on: [T1-WEB-DEVTOOLS-RUN, T1-WEB-GUIDANCE-CMD]
 budget: 140
 tdd: true
@@ -38,7 +39,7 @@ non_goals:
   - "new behaviour in the session functions"
   - "a `stop --all` form"
   - "the web-devtools skill (T1-WEB-SKILL-DEVTOOLS)"
-hygiene: "Main at c56da31c. Plus the cards before it. The `web` group, the dynamic import and `webAction` come from T1-WEB-GUIDANCE-CMD; `bench/baseline.json:81-92` and the CI bench check apply as there. Spec R10 asks the version line of every command that runs a package bin: `start`, `run` and `stop` print it, `run` and `stop` from the record so they need no registry (Codex finding 9), and `status` runs no bin and prints none. Arguments after the tool name must reach `runTool` unparsed: commander passes unknown options through only when the command allows it (`allowUnknownOption` with `passThroughOptions`, or a `--` separator); the test of item 4 proves the form chosen. try/catch: each action runs in `webAction`, which prints `failureLine` of any error and sets exit code 1. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run. Second pass of that review on 2026-11-30 (6 more must findings on the DevTools cards, all applied) before this card started."
+hygiene: "Main at c56da31c. Plus the cards before it. The `web` group, the dynamic import and `webAction` come from T1-WEB-GUIDANCE-CMD; `bench/baseline.json:81-92` and the CI bench check apply as there. Spec R10 asks the version line of every command that runs a package bin: `start`, `run` and `stop` print it, `run` and `stop` from the record so they need no registry (Codex finding 9), and `status` runs no bin and prints none. Arguments after the tool name must reach `runTool` unparsed: commander passes unknown options through only when the command allows it (`allowUnknownOption` with `passThroughOptions`, or a `--` separator); the test of item 4 proves the form chosen. try/catch: each action runs in `webAction`, which prints `failureLine` of any error and sets exit code 1. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run. Second and third pass of that review on 2026-11-30 (6 more must findings on the DevTools cards, then 1 on the probe address, all applied) before this card started."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 
@@ -49,9 +50,10 @@ The four `aidlc web devtools` commands on top of `selectVersion`, `ensureInstall
 
 ## Design
 - `start [--allow-url <pattern>]...`: `checkAllowUrlPatterns` on the patterns first, before any process or record; then `selectVersion`, `ensureInstall`, `startSession` with the worktree root as the workspace and the patterns; prints the version line and `session <id>`.
+- The session functions take a process probe built from `listProcesses` (alive, and the start time of the row on every platform): `startSession` compares that start with the start date `status` reports, and the probe of the locks gives no start time off win32 (T1-WEB-GUIDANCE-CMD, R3 decision 2).
 - `run <session> <tool> [args...]`: `runTool`; prints the version line from the record and the tool output.
 - `status`: one line per record of `<state>/web/devtools/`, `<session id> <version> pid <n> live|ended started <ISO time>`, from the record and the process listing only.
-- `stop <session>`: reads the record for the version line, then `stopSession`; prints `stopped <id> daemon <pid> browser <pids|none> killed <pids|none>`.
+- `stop <session>`: reads the record for the version line, then `stopSession`; prints `stopped <id> daemon <pid> browser <pids|none>`, or the failure line of a stop that could not confirm.
 - `start` and `run` pass an `onInterrupt` that fires on SIGINT and SIGTERM of the process and is removed when the action ends.
 
 ## Acceptance

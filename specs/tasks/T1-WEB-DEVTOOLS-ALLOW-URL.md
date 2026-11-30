@@ -28,8 +28,8 @@ acceptance:
   - 7. A second output that also holds `net::ERR_INTERNET_DISCONNECTED` (every request fails as offline, so nothing shows that the patterns are what blocks) stops the session with class `chrome-missing`. [R34]
   - 8. One test per probe output that does not prove a block: one that holds `net::ERR_CONNECTION_REFUSED`, one that holds `fetched`, one that holds `net::ERR_NAME_NOT_RESOLVED`, and one that holds only `is blocked by blocklist/allowlist rules`: the session is stopped (no live pid, no record) and the class is `chrome-missing`, whose detail says that Chrome 149 or newer is needed. [R34]
   - 9. A probe call that fails or passes its bound stops the session and ends with the class of that failure. [R34]
-  - 10. Before the start completes, the record holds the pid and start time of each descendant of the daemon pid, the browser the probe started. [R34]
-  - 11. A record write of those browser pids that fails stops the session from the identities in memory: no live pid, no record. [R34]
+  - 10. Before the start completes, the record holds the pid of each descendant of the daemon pid, the browser the probe started, with no start time. [R34]
+  - 11. A record write of those browser pids that fails once stops the session from the identities in memory: no live pid, no record. [R34]
   - 12. In `tests/infra/web-devtools-start.test.ts` only the fixtures (the probe call) and the one assertion on the allowed patterns change, to the two defaults and the patterns given; the attempt evidence shows the diff of that file (reviewer-verified). [R32]
 depends_on: [T1-WEB-DEVTOOLS-GUARD]
 budget: 140
@@ -60,7 +60,7 @@ The allowed URL patterns of a session: the two loopback defaults, the exported p
 - Closed form of a caller pattern: `<scheme>://<host>[:<port>]/<path>` with the scheme `http`, `https` or `*`; a host of letters, digits, dots and dashes that holds at least one letter or is a full IPv4 address, with no `*` in it; a port of digits or `*`; a path of letters, digits and the characters `/ . _ - *`; at most 200 characters. Anything else is `refused` before any process.
 - Probe address: the first of `127.0.0.2`, `127.0.0.3` and so on up to `127.0.0.254` that is the host of no allowed pattern of the session (a pattern of the closed form has one exact host), with port 59999 and the path `/aidlc-probe`; a session whose patterns name all of them is `refused`.
 - Probe, inside the guard and after the record holds the daemon pid, two calls through `runBin`, bound 60000 ms each: `evaluate_script "() => fetch('<address>').then(() => 'fetched', (e) => 'failed: ' + String(e))" --pageId 1` for the probe address, then for the allowed address `http://127.0.0.1:59999/aidlc-probe`. The start completes only when the first output holds `net::ERR_INTERNET_DISCONNECTED` and the second does not; else `stopLocked` and class `chrome-missing` with the detail `the browser does not enforce the allowed URL patterns; Chrome 149 or newer is needed`.
-- After a probe that passed, still inside the guard: list the processes, write the descendants of the daemon pid to the record as its browser pids with their start times, and only then return.
+- After a probe that passed, still inside the guard: list the processes, write the descendants of the daemon pid to the record as its browser pids with no start time, since a start time decides nothing in the stop, and only then return.
 
 ## Acceptance
 ```powershell
