@@ -122,7 +122,17 @@ export function verifyAudit(input: VerifierInput): AuditReport {
     const record = data[key] as { cardId?: unknown; by?: unknown } | null | undefined;
     return typeof record === 'object' && record !== null && typeof record.cardId === 'string' && typeof record.by === 'string';
   };
-  const ends = (reason: unknown, data: Record<string, unknown>): boolean => reason === 'time' || (reason === 'review' && carries(data, 'ruling')) || ((reason === 'review' || reason === 'ci' || reason === 'auth') && carries(data, 'continuation'));
+  // The adoption of a card the stop names, whatever the stop reason (card T0-ADOPT-MERGE-STOPPED-GOAL): a string cardId in the
+  // stop's `cards` and a positive integer pr. No MERGE_ADOPTED is required before it: a failed append leaves that event owed.
+  const adopts = (stop: Record<string, unknown>, data: Record<string, unknown>): boolean => {
+    const record = data['adoption'] as { cardId?: unknown; pr?: unknown } | null | undefined;
+    const cards = stop['cards'];
+    return typeof record === 'object' && record !== null && typeof record.cardId === 'string' && Array.isArray(cards) && cards.includes(record.cardId) && Number.isInteger(record.pr) && (record.pr as number) > 0;
+  };
+  const ends = (stop: Record<string, unknown>, data: Record<string, unknown>): boolean => {
+    const reason = stop['reason'];
+    return reason === 'time' || (reason === 'review' && carries(data, 'ruling')) || ((reason === 'review' || reason === 'ci' || reason === 'auth') && carries(data, 'continuation')) || adopts(stop, data);
+  };
   for (const e of events) {
     if (e.type === 'GOAL_DONE' || e.type === 'GOAL_STOPPED') {
       terminal = e;
@@ -130,7 +140,7 @@ export function verifyAudit(input: VerifierInput): AuditReport {
     } else if (e.type === 'GOAL_TAKEOVER' && typeof e.data['linkedFrom'] === 'string') {
       resumedGeneration = Math.max(resumedGeneration ?? 0, generationOf(e));
       if (terminal && generationOf(e) > generationOf(terminal)) terminal = undefined;
-    } else if (e.type === 'GOAL_STATE' && e.data['from'] === 'STOP' && e.data['to'] === 'CARDS' && terminal?.type === 'GOAL_STOPPED' && ends(terminal.data['reason'], e.data) && generationOf(e) === generationOf(terminal)) terminal = undefined;
+    } else if (e.type === 'GOAL_STATE' && e.data['from'] === 'STOP' && e.data['to'] === 'CARDS' && terminal?.type === 'GOAL_STOPPED' && ends(terminal.data, e.data) && generationOf(e) === generationOf(terminal)) terminal = undefined;
     else if (['CARD_DISPATCHED', 'OPERATION_ISSUED', 'ATTEMPT_STARTED'].includes(e.type) && (terminal || (resumedGeneration !== undefined && generationOf(e) < resumedGeneration)) && !committedBefore(e, lastDisposition.get(generationOf(e)))) afterTerminal += 1;
   }
   if (afterTerminal) findings.push({ severity: 'block', code: 'WORK_AFTER_TERMINAL', detail: `${afterTerminal} mutation event(s) after terminal disposition` });

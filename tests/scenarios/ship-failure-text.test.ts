@@ -103,7 +103,7 @@ test('a refused merge stops STOP/tool with the failure text in the detail, the n
     assert.equal(stop.reason, 'tool');
     assert.equal(stop.detail, `unclassified ship outcome (exit 1): ${JSON.stringify('sentinel \\[SHIP-MERGE-FAIL\\]')}; failure text: ${JSON.stringify(REFUSED_TEXT)}; the ship path's resume marker, a diagnostic that does not lift this stop: ${JSON.stringify('aidlc card next T1-FT')}`);
     assert.equal(s.out.directive.narration, stop.detail, 'the card next narration is the stop detail');
-    assert.equal(stop.nextAction, `read the ship failure text in this stop's detail; this stop is final for card T1-FT: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${s.goalId} --reason "..." --replace '{"T1-FT":"<replacement>"}'\``);
+    assert.equal(stop.nextAction, `read the ship failure text in this stop's detail; this stop is final for card T1-FT: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${s.goalId} --reason "..." --replace '{"T1-FT":"<replacement>"}'\`; when the card's PR was merged outside the loop, run \`aidlc card adopt-merge T1-FT --pr 7\` in place of the replacement card`);
     const again = s.again();
     assert.equal(again.directive.kind, 'stop');
     assert.deepEqual(again.run.stop, stop, 'card next returns the same stop');

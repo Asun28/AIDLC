@@ -138,6 +138,8 @@ export const StopRecord = z.object({
   global: z.boolean(),
   at: IsoTimestamp,
   unresolvedOperations: z.array(z.string()).default([]),
+  /** The stopped card runs a goal stop of `aidlc next` names, in the order of its next action; absent on every other stop (card T0-ADOPT-MERGE-STOPPED-GOAL). */
+  cards: z.array(CardId).optional(),
 });
 export type StopRecord = z.infer<typeof StopRecord>;
 

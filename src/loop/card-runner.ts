@@ -3767,7 +3767,10 @@ export class CardRunner {
         }
         // The line the sentinel rule matched is quoted, since no ship receipt is retained (card T0-SHIP-FAILURE-TEXT).
         const quoted = result.failureText !== undefined ? `; failure text: ${JSON.stringify(result.failureText)}` : '';
-        return stopWith(makeStop('tool', `unclassified ship outcome (exit ${result.receipt.exitCode}): ${JSON.stringify(result.detail)}${quoted}${result.resumeCommand ? `; the ship path's resume marker, a diagnostic that does not lift this stop: ${JSON.stringify(result.resumeCommand)}` : ''}`, result.failureText !== undefined ? "read the ship failure text in this stop's detail" : 'inspect the ship output and the retained receipt', { at: now, global: false, finalFor: { goalId: goal.id, cardId: card.id } }));
+        const stop = makeStop('tool', `unclassified ship outcome (exit ${result.receipt.exitCode}): ${JSON.stringify(result.detail)}${quoted}${result.resumeCommand ? `; the ship path's resume marker, a diagnostic that does not lift this stop: ${JSON.stringify(result.resumeCommand)}` : ''}`, result.failureText !== undefined ? "read the ship failure text in this stop's detail" : 'inspect the ship output and the retained receipt', { at: now, global: false, finalFor: { goalId: goal.id, cardId: card.id } });
+        // A refused merge names the adoption of a merge made outside the loop (card T0-ADOPT-MERGE-STOPPED-GOAL R6).
+        const adopt = result.outcome === 'merge-failed' ? `; when the card's PR was merged outside the loop, run \`aidlc card adopt-merge ${card.id} --pr ${result.prNumber ?? '<n>'}\` in place of the replacement card` : '';
+        return stopWith({ ...stop, nextAction: `${stop.nextAction}${adopt}` });
       }
     }
   }
