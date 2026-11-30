@@ -30,7 +30,7 @@ Running a tool:
 Guidance commands:
 - R11. WHEN `aidlc web guidance search <query>` or `aidlc web guidance retrieve <ids>` receives a query or an id list outside its closed character set or over its length limit, the command shall refuse it with class `refused` before it starts any process.
 - R12. WHEN the guidance tool saved a retrieval to a temporary file, the command shall print the path of that file on a line of its own.
-- R13. WHEN a guidance command is given `--card <id>` and the `forbid` list of that card names the network, the command shall start no process, print one line that names the card and the skipped lookup, and exit with code 0.
+- R13. WHEN a guidance command is given `--card <id>` and the `forbid` list of that card names the network, the command shall skip the guidance lookup, start no package-registry check, install or tool process, print one line that names the card and the skipped lookup, and exit with code 0, with the repository-identity lookup of the CLI permitted.
 
 DevTools commands:
 - R14. WHEN `aidlc web devtools start` runs, the adapter shall create a session id that holds a new random run identifier, write an ownership record (session id, package version with its selection state and check time, workspace, capture directory and allowed URL patterns) under the state directory before the launch, launch the daemon with the fixed launch settings, and add the daemon pid and its start time to the record.
