@@ -3,7 +3,7 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
@@ -139,8 +139,96 @@ test('acceptance 5: node bin/aidlc.js -C <dir> hook production-gate started in a
   const keep = tmpDir('aidlc-hook-cwd-keep-');
   try {
     const r = inRemovedDirectory(['aidlc.js', '-C', keep, 'hook', 'production-gate'], PRE);
-    assert.deepEqual({ status: r.status, stdout: r.stdout, startsWithRefusal: r.stderr.startsWith('aidlc: --cwd ') }, { status: 2, stdout: '', startsWithRefusal: true }, r.stderr);
+    assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr }, { status: 2, stdout: '', stderr: `aidlc: --cwd ${JSON.stringify(keep)}: the process working directory could not be read (ENOENT); start aidlc in an existing directory\n` });
   } finally {
     rmSync(keep, { recursive: true, force: true });
   }
 });
+
+// Card T0-CWD-REFUSAL-TEXT (issue 667, point 2): with -C, a process directory that cannot be read is refused as such.
+const cwdRefusal = (value: string, code: string) =>
+  `aidlc: --cwd ${JSON.stringify(value)}: the process working directory could not be read (${code}); start aidlc in an existing directory\n`;
+
+/**
+ * `aidlc <args>` in process, `PWD` naming nothing. `process.chdir` is wrapped: the real change runs, and the change into the test
+ * directory arms `process.cwd` to throw `error` until the next change (the helper's change back), so the read in main throws.
+ */
+async function withUnreadableDirectory(
+  args: (dir: string) => string[],
+  input: string,
+  error: Error = Object.assign(new Error(GONE), { code: 'ENOENT' }),
+): Promise<{ status: number; stdout: string; stderr: string }> {
+  const dir = tmpDir('aidlc-cwd-refusal-');
+  const realChdir = process.chdir.bind(process);
+  const realCwd = process.cwd.bind(process);
+  let armed = false;
+  const chdir = mock.method(process, 'chdir', (to: string) => {
+    realChdir(to);
+    armed = to === dir;
+  });
+  const cwd = mock.method(process, 'cwd', () => {
+    if (armed) throw error;
+    return realCwd();
+  });
+  try {
+    const env = childEnv({ AIDLC_STATE_DIR: path.join(dir, 'state'), AIDLC_SESSION: 'hook-cwd', PWD: path.join(dir, 'no-such-pwd') });
+    return await runCliInProcess(args(dir), { cwd: dir, env, input });
+  } finally {
+    armed = false;
+    cwd.mock.restore();
+    chdir.mock.restore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('acceptance 2: -C <existing dir> hook production-gate on PreToolUse is refused naming the process directory [R1] [R3]', async () => {
+  let value = '';
+  const r = await withUnreadableDirectory((dir) => ['-C', (value = dir), 'hook', 'production-gate'], PRE);
+  assert.deepEqual(r, { status: 2, stdout: '', stderr: cwdRefusal(value, 'ENOENT') });
+});
+
+test('acceptance 2: an EACCES read of the process directory is refused with (EACCES) [R1]', async () => {
+  let value = '';
+  const r = await withUnreadableDirectory((dir) => ['-C', (value = dir), 'hook', 'production-gate'], PRE, Object.assign(new Error('EACCES: permission denied, uv_cwd'), { code: 'EACCES' }));
+  assert.deepEqual(r, { status: 2, stdout: '', stderr: cwdRefusal(value, 'EACCES') });
+});
+
+test('acceptance 2: -C sub hook auto is refused naming the process directory, exit 2 [R1] [R3]', async () => {
+  const r = await withUnreadableDirectory((dir) => (mkdirSync(path.join(dir, 'sub')), ['-C', 'sub', 'hook', 'auto']), PRE);
+  assert.deepEqual(r, { status: 2, stdout: '', stderr: cwdRefusal('sub', 'ENOENT') });
+});
+
+test('acceptance 2: -C <dir> hook verify-before-done on Stop is refused naming the process directory, exit 2 [R1] [R3]', async () => {
+  let value = '';
+  const r = await withUnreadableDirectory((dir) => ['-C', (value = dir), 'hook', 'verify-before-done'], STOP);
+  assert.deepEqual(r, { status: 2, stdout: '', stderr: cwdRefusal(value, 'ENOENT') });
+});
+
+test('acceptance 2: -C <dir> spec validate spec.md is refused naming the process directory, exit 1 [R1] [R3]', async () => {
+  let value = '';
+  const r = await withUnreadableDirectory((dir) => ['-C', (value = dir), 'spec', 'validate', 'spec.md'], '');
+  assert.deepEqual(r, { status: 1, stdout: '', stderr: cwdRefusal(value, 'ENOENT') });
+});
+
+test('acceptance 2: an error with no code is refused with (unreadable) [R1]', async () => {
+  let value = '';
+  const r = await withUnreadableDirectory((dir) => ['-C', (value = dir), 'hook', 'production-gate'], PRE, new Error('no code'));
+  assert.deepEqual(r, { status: 2, stdout: '', stderr: cwdRefusal(value, 'unreadable') });
+});
+
+const valueRows: { name: string; value: (dir: string) => string; win32?: true }[] = [
+  { name: 'an empty value', value: () => '' },
+  { name: 'a whitespace-only value', value: () => '  ' },
+  { name: 'a path that names nothing', value: (dir) => path.join(dir, 'nothing-here') },
+  { name: 'a path that names a file', value: (dir) => (writeFileSync(path.join(dir, 'a-file'), ''), path.join(dir, 'a-file')) },
+  { name: 'a drive-relative value', value: () => 'C:wt', win32: true },
+  { name: 'a network path without a share', value: () => '\\\\x', win32: true },
+];
+for (const row of valueRows) {
+  const skip = row.win32 && process.platform !== 'win32' ? 'a Windows path form' : false;
+  test(`acceptance 3: ${row.name} for -C is refused naming the process directory, which is read first [R2]`, { skip }, async () => {
+    let value = '';
+    const r = await withUnreadableDirectory((dir) => ['-C', (value = row.value(dir)), 'hook', 'production-gate'], PRE);
+    assert.deepEqual(r, { status: 2, stdout: '', stderr: cwdRefusal(value, 'ENOENT') });
+  });
+}

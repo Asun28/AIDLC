@@ -1,0 +1,1 @@
+- T0-CWD-REFUSAL-TEXT: With `-C`, a process directory that cannot be read is refused as `aidlc: --cwd "<value>": the process working directory could not be read (<code>); start aidlc in an existing directory`, `<code>` being the error's code, else `unreadable`, with no other path and the same exit codes; before, it was refused as `no directory at <path>`.
