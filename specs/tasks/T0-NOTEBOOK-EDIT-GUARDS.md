@@ -90,7 +90,7 @@ The three guards and the edit rules for an unusable config use `editPaths`. Othe
 This change closes a guard gap. Credentials, secret files, frozen paths and locked tests now block a notebook edit as they block a Write.
 
 ### Tests and review
-The new file `tests/surface/notebook-edit-guards.test.ts` has 50 tests for acceptance items 1 to 9. Three existing test files change only the literals that acceptance 10 names. The guard sweep is in the Attempt evidence section.
+The new file `tests/surface/notebook-edit-guards.test.ts` has 57 tests for acceptance items 1 to 9. Three existing test files change only the literals that acceptance 10 names. The guard sweep is in the Attempt evidence section.
 
 ### Risk
 Low. An event with neither `notebook_path` nor `new_source` gets the same result as before. A repository with the old matcher runs no guard on a notebook edit until `aidlc init` runs again.
@@ -111,8 +111,8 @@ RED: c858eb0d, `tests/surface/notebook-edit-guards.test.ts` on main 933367a2: 50
 | 2 | `acceptance 2`: pass. |
 | 3 | `acceptance 3 (a)` to `(h)`, one test each: pass. |
 | 4 | `acceptance 4`, 12 tests (4 runHook, 4 exported guards, 4 non-string fields): pass. |
-| 5 | `acceptance 5 (a)` to `(e)`, one spawn each: pass. |
-| 6 | `acceptance 6 (a)` to `(d)`: pass. |
+| 5 | `acceptance 5 (a)` to `(e)`, one spawn each: pass. Attempt 2 (R3 finding F1): `acceptance 5/6`, one test per process entry under an `aidlc.config.json` that is not JSON (bin entry, `hook auto`, `hook protect-paths`, `hook secrets-guard`, `hook protect-tests`), N and W spawned, exit code, stdout and stderr equal, and each a deny: pass. |
+| 6 | `acceptance 6 (a)` to `(d)`: pass. Attempt 2: `acceptance 5/6` runHook `protect-paths` and runHook `secrets-guard` on N under the unusable config, each equal to W and a deny: pass. The exported guard functions receive `Required<HookConfig>` (R5), so they have no unusable-config case. |
 | 7 | `acceptance 7 (a)` to `(f)`: pass. |
 | 8 | `acceptance 8 (a)` and `(b)`: pass. |
 | 9 | `acceptance 9`, 10 tests (R8 (a), three R8 (b) rows, R8 (c), R8 (d), three R9 rows, R10): pass. |
@@ -126,15 +126,17 @@ Guard sweep (each hunk reverted alone in the worktree at 42914f4b, the new test 
 | --- | --- | --- |
 | Matcher, `.claude/settings.json` | `...|MultiEdit` | acceptance 1 (.claude) |
 | Matcher, `templates/claude/settings.json` | `...|MultiEdit` | acceptance 1 (templates), 8 (a), 8 (b) |
-| `EDIT_TOOLS` entry | no `'NotebookEdit'` | acceptance 2, 3 (a)-(d), (f)-(h), 5 (a), 5 (b), 6 (a) |
+| `EDIT_TOOLS` entry | no `'NotebookEdit'` | acceptance 2, 3 (a)-(d), (f)-(h), 5 (a), 5 (b), 6 (a), 5/6 bin entry, 5/6 `hook auto` |
 | `new_source` read | key list without `'new_source'` | acceptance 3 (a), (f), (g), (h), 4 runHook/secretsGuard case (a), 5 (a) |
-| `secretsGuard` `notebook_path` read | `file_path` only | acceptance 3 (d), 4 case (d) x2, 5 (d), 7 (c) |
+| `secretsGuard` `notebook_path` read | `file_path` only | acceptance 3 (d), 4 case (d) x2, 5 (d), 7 (c), 5/6 `hook secrets-guard`, 5/6 runHook `secrets-guard` |
 | `protectPaths` `notebook_path` read | `file_path` only | acceptance 3 (b), 4 case (b) x2, 5 (c), 7 (a) |
 | `protectTests` `notebook_path` read | `file_path` only | acceptance 3 (c), 4 case (c) x2, 5 (b), 5 (e), 7 (e) |
-| `unusableConfig` protect-tests edit rule | main's `file_path` rule | acceptance 6 (b) |
-| `unusableConfig` protect-paths edit rule | main's `file_path` rule | acceptance 6 (a), 7 (f) |
+| `unusableConfig` protect-tests edit rule | main's `file_path` rule | acceptance 6 (b), 5/6 `hook protect-tests` |
+| `unusableConfig` protect-paths edit rule | main's `file_path` rule | acceptance 6 (a), 7 (f), 5/6 bin entry, 5/6 `hook auto`, 5/6 `hook protect-paths`, 5/6 runHook `protect-paths` |
 | `notebook_path` string check | any defined value, as `String(v)` | acceptance 4 array `notebook_path` x3, 6 (d) |
 | `new_source` string check | any defined value, as `String(v)` | acceptance 4 array `new_source` |
 | `onlyConfig` uses `every` | `some` | acceptance 7 (f) |
 | `editPaths` order | `notebook_path` first | acceptance 7 (d) |
 | `protectTests` uses `some` over paths | `every` | acceptance 7 (e) |
+
+Attempt 2 (R3 round 1, finding F1, class missing-unusable-config-process-tests): seven tests added under `acceptance 5/6`, with no source change. Against `src/hooks/entry.ts`, `src/hooks/index.ts` and both settings files from origin/main, all seven fail (0 pass, 7 fail). On the fixed code all seven pass. The sweep above was run again at attempt 2, and each new test fails under at least one reverted hunk.

@@ -260,6 +260,65 @@ describe('T0-NOTEBOOK-EDIT-GUARDS: a config that cannot be used', () => {
   });
 });
 
+describe('T0-NOTEBOOK-EDIT-GUARDS: each process entry under a config that cannot be used', () => {
+  const PLAIN: Case = { rel: 'notes/a.ipynb', source: 'print(1)' };
+  const hookBin = path.join(root, 'bin', 'aidlc-hook.js');
+  const cliBin = path.join(root, 'bin', 'aidlc.js');
+  /** N and W spawned through one entry, each with an env built at the call; their exit code, stdout and stderr are equal, and the reason is returned. */
+  const spawnBoth = (args: string[], c: Case): string => {
+    const { cwd, env } = workspace('{ not json', c.fixTask);
+    const run = (event: HookEvent) => {
+      const childEnv: NodeJS.ProcessEnv = { PATH: process.env['PATH'], SystemRoot: process.env['SystemRoot'], ...env };
+      const r = spawnSync(process.execPath, args, { cwd, env: childEnv, input: JSON.stringify(event), encoding: 'utf8', windowsHide: true });
+      return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+    };
+    const n = run(notebook(cwd, c));
+    assert.deepEqual(n, run(write(cwd, c)));
+    assert.equal(n.status, 0);
+    assert.equal(n.stderr, '');
+    return reason({ exitCode: 0, stdout: n.stdout.replace(/\n$/, '') });
+  };
+
+  test('acceptance 5/6: node bin/aidlc-hook.js denies a notebook other than the config as the Write [R5]', () => {
+    const text = spawnBoth([hookBin], PLAIN);
+    assert.ok(text.startsWith('Editing a file other than ') && text.includes('since the protect-paths guard cannot read hooks.frozenPaths'), text);
+  });
+
+  test('acceptance 5/6: aidlc hook auto denies a notebook other than the config as the Write [R5]', () => {
+    const text = spawnBoth([cliBin, 'hook', 'auto'], PLAIN);
+    assert.ok(text.startsWith('Editing a file other than ') && text.includes('since the protect-paths guard cannot read hooks.frozenPaths'), text);
+  });
+
+  test('acceptance 5/6: aidlc hook protect-paths denies a notebook other than the config as the Write [R5]', () => {
+    const text = spawnBoth([cliBin, 'hook', 'protect-paths'], PLAIN);
+    assert.ok(text.startsWith('Editing a file other than ') && text.includes('since the protect-paths guard cannot read hooks.frozenPaths'), text);
+  });
+
+  test('acceptance 5/6: aidlc hook secrets-guard denies a .secrets/ notebook_path as the Write [R5]', () => {
+    const text = spawnBoth([cliBin, 'hook', 'secrets-guard'], SECRET_FILE);
+    assert.ok(text.startsWith('Writing to ') && text.includes('.secrets'), text);
+  });
+
+  test('acceptance 5/6: aidlc hook protect-tests denies a notebook during a fix task as the Write [R5]', () => {
+    const text = spawnBoth([cliBin, 'hook', 'protect-tests'], { ...PLAIN, fixTask: true });
+    assert.ok(text.startsWith('Editing a file other than ') && text.includes('since the protect-tests guard cannot read hooks.testPathPatterns'), text);
+  });
+
+  test('acceptance 5/6: runHook protect-paths denies a notebook other than the config as the Write [R5]', () => {
+    const { cwd, env } = workspace('{ not json');
+    const n = runHook('protect-paths', notebook(cwd, PLAIN), { cwd, env });
+    assert.deepEqual(n, runHook('protect-paths', write(cwd, PLAIN), { cwd, env }));
+    assert.ok(reason(n).includes('since the protect-paths guard cannot read hooks.frozenPaths'), JSON.stringify(n));
+  });
+
+  test('acceptance 5/6: runHook secrets-guard denies a .secrets/ notebook_path as the Write [R5]', () => {
+    const { cwd, env } = workspace('{ not json');
+    const n = runHook('secrets-guard', notebook(cwd, SECRET_FILE), { cwd, env });
+    assert.deepEqual(n, runHook('secrets-guard', write(cwd, SECRET_FILE), { cwd, env }));
+    assert.ok(reason(n).startsWith(`Writing to ${JSON.stringify(path.join(cwd, SECRET_FILE.rel))}`), JSON.stringify(n));
+  });
+});
+
 describe('T0-NOTEBOOK-EDIT-GUARDS: an event with both path fields', () => {
   const both = (cwd: string, file: string, nb: string): HookEvent => ({
     hook_event_name: 'PreToolUse',
