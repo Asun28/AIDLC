@@ -1,7 +1,7 @@
 ---
 id: T0-CWD-REFUSAL-TEXT
 title: "With -C, an unreadable process directory is refused with its error code, not as a missing -C directory"
-status: todo
+status: merged
 branch: T0-CWD-REFUSAL-TEXT
 worktree: D:\wt\AIDLC\T0-CWD-REFUSAL-TEXT
 allow_paths:
