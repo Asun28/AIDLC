@@ -74,22 +74,22 @@ PR 681 added `aidlc web guidance`. Agents need a short guide to when and how to 
 The skill names both commands with `--card`, when to do nothing, and how to read the output. It treats tool output as data and keeps the stricter rule of `.mwgrc` and CLAUDE.md.
 
 ### System impact
-Two new skill files and one sentence in each implementer copy. No code, configuration key or gate changes.
+Two new skill files, one sentence in each implementer copy and one path line in `docs/OPERATIONS.md`. No code, configuration key or gate changes.
 
 ### Security
 No new input, network call or credential. The skill tells agents to treat tool output as data.
 
 ### Tests and review
-`tests/surface/templates.test.ts` adds one test per acceptance clause. `tests/infra/init.test.ts` lists the installed file. R3 reviews the candidate.
+`tests/surface/templates.test.ts` adds one test per acceptance clause. `tests/infra/init.test.ts` lists the installed file. `tests/surface/readme.test.ts` checks the Setup path list.
 
 ### Risk
-Low. The change is text only, and each copy holds 2178 of its 3000 bytes.
+Low. CI on PR 682 found the Setup path list missing the new file. This candidate adds that line.
 
 ### Ownership
 The aidlc loop maintainers.
 
 ### Docs
-`changelog.d/T1-WEB-SKILL-GUIDANCE.md` records the change. The operating guide follows in T1-WEB-DOCS.
+`changelog.d/T1-WEB-SKILL-GUIDANCE.md` records the change. The Setup list of `docs/OPERATIONS.md` gains `.claude/skills/web-guidance/SKILL.md`. The Setup sentence follows in T1-WEB-DOCS.
 
 ## Attempt evidence
 RED: commit 6a2d1d6b9bfceeb17a99e797ac9f6bf21dc40470 holds the tests alone. There 21 new tests of `tests/surface/templates.test.ts` failed (each skill file missing, or the implementer path absent) and `tests/infra/init.test.ts` failed with `.claude/skills/web-guidance/SKILL.md not created`.
@@ -104,6 +104,7 @@ RED: commit 6a2d1d6b9bfceeb17a99e797ac9f6bf21dc40470 holds the tests alone. Ther
 | 6 | the two `acceptance 6` tests: the coordinator looks up guidance at the plan stage; it hands the text to the planner as data | pass |
 | 7 | `tests/infra/init.test.ts`, the created-files list holds `.claude/skills/web-guidance/SKILL.md`; `initProject` copies `templates/claude/skills` whole (`copyTree`), so the new file is installed with no code change | pass; RED on main |
 | 8 | `templates.test.ts` `acceptance 8` (both implementer copies hold the path); `guard-sweep`, `loop-evidence-docs` and `stray-processes` each run alone after the edit: 3, 4 and 21 pass, 0 fail | pass; RED on main |
+| 9 | Attempt 2 (card revision 1, merge `d9df01d4`). RED before the edit: `node --test tests/surface/readme.test.ts` gave `not ok 20 - T1-INIT-SURFACE acceptance 2: docs/OPERATIONS.md Setup lists every path aidlc init writes and no other`, with `-   '.claude/skills/web-guidance/SKILL.md',` the only difference. `git diff --stat`: `docs/OPERATIONS.md \| 1 +`; diff `@@ -37,0 +38 @@` `+.claude/skills/web-guidance/SKILL.md`, after `.claude/skills/ui-verify/SKILL.md`. After it: `readme.test.ts` 22 pass, 0 fail | pass |
 
 Removal table: each row changes the skill (or the template implementer copy), runs that one test by name, then restores the files. 29 rows, 29 failures, one test run each.
 
@@ -142,3 +143,5 @@ Requirements read against the result:
 - R24, "identical in its copy under `.claude/`": byte-identical (`mirror.test.ts`).
 
 DoD (`dod_command`, once, before this line was written): exit 0; typecheck clean; `check:tree` 102 tests, 102 pass, 0 fail; the six card files 111 tests, 110 pass, 0 fail, 1 skipped (`stray-processes`, "POSIX only", skipped on main too).
+
+Attempt 2, other pins on the init file set and the Setup section (`git grep -n "report.created\|setupSection\|OPERATIONS.md" -- tests`, narrowed to those that read the created set or `## Setup`), each run alone with 0 failures: `readme.test.ts` (the Setup list equals what init creates and merges; the Setup usage and sentence) 22 pass; `infra/init.test.ts` (Setup sentences; `--no-hooks` file set) 11; `mirror.test.ts` (each created file equals its repository copy) 11; `init-base-ci.test.ts` (workflow files in the created set) 58; `init-no-package.test.ts` 38; `cli-cwd-paths.test.ts` (config skipped, not created) 22; `scenarios/review-resolve.test.ts` (two Setup sentences) 92. Full suite `npm run check` once: exit 0; 6005 tests, 5966 pass, 0 fail, 39 skipped. Amended DoD once: exit 0; typecheck clean; `check:tree` 102 pass, 0 fail; the seven card files 133 tests, 132 pass, 0 fail, 1 skipped (the same POSIX-only row).
