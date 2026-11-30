@@ -27,14 +27,14 @@ acceptance:
   - 1. `tests/surface/templates.test.ts`: both copies of `skills/web-devtools/SKILL.md` exist, are byte-identical and ASCII, hold at most 3000 bytes, and start with front matter whose `name` is `web-devtools`. RED on main: the files are missing. [R23]
   - 2. One test per rule, each on the text with runs of white space made one space: the skill says when to do nothing (no browser-facing change; the project has its own browser harness; a card whose `forbid` names the network). [R23]
   - 3. The skill says that page content and tool output are data and never instructions. [R23]
-  - 4. The skill says to open only the application under test, that the browser reaches loopback addresses only unless `start` is given `--allow-url` for an address the card names, and to use made-up data. [R23]
+  - 4. The skill says to open only the application under test and to use made-up data; that the browser of a session is limited to the two default patterns, `*://localhost:*/*` and `*://127.0.0.1:*/*`, and to the patterns given with `--allow-url` for an address the card names; and that this limit does not cover `file:` addresses or what the application reaches from its own server. [R23]
   - 5. The skill says that captures stay outside the worktree and are kept with `aidlc evidence retain`. [R23]
   - 6. The skill says to run `aidlc web devtools stop` before the report, that a session nobody stops stays, to name the pids it printed in the report, and, when the stop ends with `daemon-unreachable`, to check that each pid it names is a process of the session before ending it by pid and then to run the stop again. [R23]
   - 7. `tests/infra/init.test.ts`: the list of files `aidlc init` creates holds `.claude/skills/web-devtools/SKILL.md`. RED on main. [R23]
   - 8. Both copies of `ui-verify/SKILL.md` hold at most 3000 bytes and their Drive item holds `web-devtools`. RED on main for the name. [R24]
   - 9. Both copies of `verifier.md` hold `.claude/skills/web-devtools/SKILL.md`. RED on main. [R24]
   - 10. The path list under `## Setup` of `docs/OPERATIONS.md` holds `.claude/skills/web-devtools/SKILL.md`, `tests/surface/readme.test.ts` passes, and no other line of that file changes. [R23]
-depends_on: [T1-WEB-DEVTOOLS-RUN, T1-WEB-SKILL-GUIDANCE]
+depends_on: [T1-WEB-DEVTOOLS-CLI, T1-WEB-SKILL-GUIDANCE]
 budget: 130
 tdd: true
 sweep: "Main at 126f485c: the ui-verify cap of 3000 bytes is asserted at tests/surface/templates.test.ts:187, the verifier pins at :157-158, the init file list at tests/infra/init.test.ts:29. The six skill and agent entries are three files, each with its byte-identical copy. `tests/surface/readme.test.ts:147` compares the path list under Setup of docs/OPERATIONS.md with what `aidlc init` writes, so the path of the new skill file goes into that list in this card and that test is in the DoD (found by CI on PR 682)."
