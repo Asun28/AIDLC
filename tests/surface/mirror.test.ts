@@ -64,7 +64,7 @@ describe('mirror (templates/claude == .claude)', () => {
 
   test('settings.json differs from its template only by the hook command', () => {
     const template = readFileSync(path.join(tpl, 'settings.json'), 'utf8');
-    const expected: unknown = JSON.parse(template.split('npx --no-install aidlc hook auto').join(resolveHookCommand(root)));
+    const expected: unknown = JSON.parse(template.split('npx --no-install aidlc hook auto').join(JSON.stringify(resolveHookCommand(root)).slice(1, -1)));
     const actual: unknown = JSON.parse(readFileSync(path.join(live, 'settings.json'), 'utf8'));
     assert.deepEqual(actual, expected);
   });
