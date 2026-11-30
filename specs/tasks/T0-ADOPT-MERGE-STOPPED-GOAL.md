@@ -212,3 +212,24 @@ Guard sweep (each guard loosened in turn, `tests/scenarios/adopt-merge-stopped-g
 | rerun: run out of STOP | dropped | R4 guard (run seeded back to STOP) |
 | rerun: run has `mergeVerified` | dropped | R4 guard (run seeded without `mergeVerified`) |
 | re-admission `admits`: stop's `cards` holds the card | always true | equivalent: `refuseStale` makes the record in the section the one whose `writes` the method read, and `terminalGoalRefusal` already required its stop's `cards` to hold the card |
+
+### Attempt 2: repair of R3 decision 1 (F1, F2)
+
+RED commit `08cf965a994fea6a321cc78ab25b4c4ad9e047dd` (test only): `5i, R3 order through the CLI` failed on the attempt-1 candidate with `aidlc: MALFORMED_JSON ... T1-AM.json`, the read of the corrupt card-run record, in place of the refusal naming `aidlc next`.
+
+- F1 (class card-read-before-owed-refusal). Every read the CLI `adopt-merge` path made before the controller's checks: `checkedGoal` reads the goal records only (its `holdsRun` reads a card run only for an explicit goal that does not project the card, which a stop's `cards` never names); the card-run lookup and `cardOf` (the card file and registry) ran before the controller. Removing the CLI lookup alone was not enough, because the controller took the parsed card and the run as arguments. `GoalController.adoptMerge` now takes the card id with a `read` of the card file and reads, in this order: the goal, `terminalGoalRefusal`, the owed-event refusal (goal in STOP only), the stored run (refused when none, with the CLI's message), the card file, then the runner. The CLI passes no run and no parsed card. Hunks read again: on a goal not in STOP the order of main is kept (run lookup, card file, runner); `cardOf` exits before the goal lock is taken; the no-run refusal of `tests/scenarios/adopt-merge.test.ts` still passes.
+- F2 (class adoption-recovery-docs-incomplete). `docs/ARCHITECTURE.md` now states each R4 failure state with its recovery command: the run keeps `CLOSE` and `mergeVerified` with the goal in STOP; a failed `MERGE_ADOPTED` append is delivered once by `aidlc card next` after the re-admission; a failed `GOAL_STATE` append is retried by `aidlc card adopt-merge`, not `aidlc card next`; a landed `GOAL_STATE` with a failed goal write is reused by `aidlc card adopt-merge`. `docs/OPERATIONS.md` already stated the four (checked clause by clause in the `-U0` diff); both now say the owed-event refusal comes before the card run or the card file is read.
+- verify-card-run-writes: the repair changes no card-run write (`src/loop/card-runner.ts` untouched since attempt 1); `tests/scenarios/fault-points.test.ts` runs in the DoD.
+
+Guard sweep of the repair (`adopt-merge-stopped-goal.test.ts` and `adopt-merge.test.ts` run per loosened form, then restored):
+
+| Guard | Loosened form | Test that failed |
+| --- | --- | --- |
+| owed-event check only on a goal in STOP | on every goal | R3 guard (goal not in STOP that owes an event) |
+| owed-event refusal | never | 5i; 5i, R3 order through the CLI |
+| card file read after the goal checks | read first | 5i, R3 order through the CLI |
+| card run read after the goal checks | read first | 5i, R3 order through the CLI |
+| rerun: run out of STOP | dropped | R4 guard |
+| rerun: `mergeVerified` | dropped | R4 guard |
+| rerun: same PR number | dropped | 5d |
+| goal not in STOP runs outside the lock | early return dropped | R3 guard (held goal lock) |
