@@ -60,8 +60,10 @@ interface Setup {
   probe?: { alive: boolean; startMs?: number };
   /** Runs before listing n (from 1) reads the table. */
   beforeList?: (n: number) => void;
-  /** Every listing fails. */
-  listFails?: boolean;
+  /** Listing n (from 1) fails. */
+  listFails?: (n: number) => boolean;
+  /** The parent pid of a listed pid; 1 when not given. */
+  parents?: Record<number, number>;
 }
 
 function receipt(args: string[], partial: Status): ExecReceipt {
@@ -118,8 +120,8 @@ function fixture(setup: Setup = {}) {
       if (++counts.listings > MAX.listings) throw new Error('the fixture stopped a loop that did not end');
       setup.beforeList?.(counts.listings);
       note('list');
-      if (setup.listFails) return 'unknown: the process listing failed (exit 1)';
-      return [...procs].map((pid): ProcessRow => ({ pid, ppid: 1, startMs: DAEMON_START, cpuMs: 0, command: MARKER }));
+      if (setup.listFails?.(counts.listings)) return 'unknown: the process listing failed (exit 1)';
+      return [...procs].map((pid): ProcessRow => ({ pid, ppid: setup.parents?.[pid] ?? 1, startMs: DAEMON_START, cpuMs: 0, command: MARKER }));
     },
     monotonic: () => {
       if (++counts.clockReads > MAX.clockReads) throw new Error('the fixture stopped a loop that did not end');
@@ -183,6 +185,13 @@ async function failure(promise: Promise<unknown>): Promise<{ cls: string; detail
   const err = await rejection(promise);
   assert.ok(err instanceof WebError, `not a WebError: ${String(err)}`);
   return { cls: err.failureClass, detail: err.message };
+}
+/** `n` listings in a row: a watch that polls every 100 ms. */
+const lists = (n: number): string[] => Array.from({ length: n }, () => 'list');
+/** A WebError the guard built: its class, message and cause. */
+function wrapped(err: unknown): { cls: string; message: string; cause: unknown } {
+  assert.ok(err instanceof WebError, `not a WebError: ${String(err)}`);
+  return { cls: err.failureClass, message: err.message, cause: err.cause };
 }
 const ticks = async (n: number) => {
   for (let i = 0; i < n; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -323,8 +332,8 @@ test('acceptance 5: when a pid stays listed after the stop of the guard, startSe
   const out = await failure(startSession(f.deps, f.options));
   const record = f.bytes() === undefined ? undefined : (JSON.parse(f.bytes()!) as DevtoolsSession);
   assert.deepEqual(
-    [out.cls, out.detail.startsWith('the bin passed its bound of 15000 ms; '), out.detail.includes(`still listed (1): ${DAEMON}`), out.detail.includes(MARKER), f.after(`status ${ID} -> past its bound`)[2], record?.sessionId, record?.browsers.map((b) => b.pid)],
-    ['timeout', true, true, false, `stop ${ID} -> exits 0`, ID, [DAEMON]],
+    [out.cls, out.detail.startsWith('the bin passed its bound of 15000 ms; '), out.detail.includes(`still listed (1): ${DAEMON}`), out.detail.includes(MARKER), f.after(`status ${ID} -> past its bound`), record?.sessionId, record?.browsers.map((b) => b.pid)],
+    ['timeout', true, true, false, [`status ${ID} -> running ${DAEMON}`, 'list', `stop ${ID} -> exits 0`, `status ${ID} -> running ${DAEMON}`, ...lists(150)], ID, [DAEMON]],
   );
 });
 
@@ -336,8 +345,9 @@ test('acceptance 5: when the stop of the guard is unsure, the guard ends with th
     throw original;
   }));
   const stays = f.bytes() === undefined ? undefined : (JSON.parse(f.bytes()!) as DevtoolsSession);
+  const out = wrapped(err);
   assert.deepEqual(
-    [err === original, original.failureClass, original.message.startsWith('the call of the action failed; '), original.message.includes('unsure: status'), original.message.includes(`still listed (1): ${DAEMON}`), original.message.includes(MARKER), stays?.browsers.map((b) => b.pid)],
+    [out.cause === original, out.cls, out.message.startsWith('the call of the action failed; '), out.message.includes('unsure: status'), out.message.includes(`still listed (1): ${DAEMON}`), out.message.includes(MARKER), stays?.browsers.map((b) => b.pid)],
     [true, 'tool-failed', true, true, true, false, [DAEMON]],
   );
 });
@@ -352,9 +362,10 @@ test('acceptance 5: a stop that fails with an error that is not a WebError leave
   const err = await rejection(devtools.guardSession(f.deps, { record, pids: [DAEMON] }, async () => {
     throw original;
   }));
+  const out = wrapped(err);
   assert.deepEqual(
-    [err === original, original.failureClass, original.message, f.log.some((e) => e.entry === `stop ${ID} -> exits 0`), f.bytes() !== undefined],
-    [true, 'tool-failed', `the call of the action failed; the stop after it ended unexpectedly and confirmed nothing; not confirmed (1): ${DAEMON}`, true, true],
+    [out.cause === original, out.cls, out.message, f.log.map((e) => e.entry), f.bytes() !== undefined],
+    [true, 'tool-failed', `the call of the action failed; the stop after it ended daemon-unreachable: the stop could not confirm that the session ended; the record is kept; the stop ended unexpectedly (no detail); still listed (1): ${DAEMON}`, [`status ${ID} -> running ${DAEMON}`, 'list', `stop ${ID} -> exits 0`], true],
   );
 });
 
@@ -370,44 +381,47 @@ for (const [kind, value] of NOT_ERRORS) {
     }));
     assert.ok(err instanceof WebError, `not a WebError: ${String(err)}`);
     assert.deepEqual(
-      [err.failureClass, 'cause' in err, err.cause === value, err.message.startsWith('the run failed with a value that is not an Error; '), err.message.includes(`still listed (1): ${DAEMON}`), err.message.includes(MARKER), f.bytes() !== undefined],
+      [err.failureClass, 'cause' in err, err.cause === value, err.message.startsWith('the run failed with a value that is not an Error or has no message; '), err.message.includes(`still listed (1): ${DAEMON}`), err.message.includes(MARKER), f.bytes() !== undefined],
       ['internal', true, true, true, true, false, true],
     );
   });
 }
 
-test('acceptance 5: an action that rejects with an Error that is not a WebError, and a pid stays: the same error, the pid named, the record stays [R21]', async () => {
+test('acceptance 5: an action that rejects with an Error that is not a WebError, and a pid stays: a new internal error with it as cause, the pid named, the record stays [R21]', async () => {
   const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [] });
   const record = firstRecord(f, null);
   const original = new Error('the caller failed');
   const err = await rejection(devtools.guardSession(f.deps, { record, pids: [DAEMON] }, async () => {
     throw original;
   }));
-  assert.deepEqual([err === original, original.message.startsWith('the caller failed; the stop after it ended daemon-unreachable: '), original.message.includes(`still listed (1): ${DAEMON}`), f.bytes() !== undefined], [true, true, true, true]);
+  const out = wrapped(err);
+  assert.deepEqual([out.cause === original, out.cls, original.message, out.message.startsWith('the caller failed; the stop after it ended daemon-unreachable: '), out.message.includes(`still listed (1): ${DAEMON}`), f.bytes() !== undefined], [true, 'internal', 'the caller failed', true, true, true]);
 });
 
 test('acceptance 5: a stop whose every listing fails names no pid itself: the detail names the pids of the identity as not confirmed, the record stays [R21]', async () => {
-  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [DAEMON], listFails: true });
+  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [DAEMON], listFails: () => true });
   const record = firstRecord(f, null);
   const original = new WebError('tool-failed', 'the call of the action failed');
   const err = await rejection(devtools.guardSession(f.deps, { record, pids: [DAEMON] }, async () => {
     throw original;
   }));
+  const out = wrapped(err);
   assert.deepEqual(
-    [err === original, original.failureClass, original.message.includes('unsure: listing'), original.message.includes('still listed'), original.message.endsWith(`; not confirmed (1): ${DAEMON}`), f.bytes() !== undefined],
+    [out.cause === original, out.cls, out.message.includes('unsure: listing'), out.message.includes('still listed'), out.message.endsWith(`; joined after the last listing, not confirmed (1): ${DAEMON}`), f.bytes() !== undefined],
     [true, 'tool-failed', true, false, true, true],
   );
 });
 
 test('acceptance 5: a stop that found a pid by its own status and read no listing names that pid, though the identity holds none; the record stays [R21]', async () => {
-  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [], listFails: true });
+  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [], listFails: () => true });
   const record = firstRecord(f, null);
   const original = new WebError('tool-failed', 'the call of the action failed');
   const err = await rejection(devtools.guardSession(f.deps, { record, pids: [] }, async () => {
     throw original;
   }));
+  const out = wrapped(err);
   assert.deepEqual(
-    [err === original, original.failureClass, original.message.includes(`not confirmed, no listing was read (1): ${DAEMON}`), f.bytes() !== undefined],
+    [out.cause === original, out.cls, out.message.includes(`joined after the last listing, not confirmed (1): ${DAEMON}`), f.bytes() !== undefined],
     [true, 'tool-failed', true, true],
   );
 });
@@ -469,7 +483,7 @@ test('F1: an interrupt during the status call that returns a pid: the pid is wat
   });
   f.deps.onInterrupt = (d) => (deliver = d);
   const err = await rejection(startSession(f.deps, f.options));
-  assert.deepEqual([err === interrupt, delivered, f.after('the status call returns')[0], f.heldAtList(2), f.bytes()], [true, true, `status ${ID} -> not running`, [DAEMON], undefined]);
+  assert.deepEqual([err === interrupt, delivered, f.after('the status call returns'), f.heldAtList(2), f.bytes()], [true, true, [`status ${ID} -> not running`, 'list', 'list', 'list', `status ${ID} -> not running`], [DAEMON], undefined]);
 });
 
 test('F1: a probe that refuses the daemon identity: the start keeps its class, the pid is still watched, the record goes when it is no longer listed [R21]', async () => {
@@ -508,7 +522,7 @@ test('F1: an interrupt delivered after the last step returned and before the act
   deliver?.(interrupt);
   f.log.push({ entry: 'interrupt delivered', record: f.bytes() });
   const err = await rejection(guarded);
-  assert.deepEqual([before, err === interrupt, f.after('interrupt delivered')[0], f.heldAtList(2), f.bytes()], [['the last step returns'], true, `status ${ID} -> not running`, [DAEMON], undefined]);
+  assert.deepEqual([before, err === interrupt, f.after('interrupt delivered'), f.heldAtList(2), f.bytes()], [['the last step returns'], true, [`status ${ID} -> not running`, 'list', 'list', 'list', `status ${ID} -> not running`], [DAEMON], undefined]);
 });
 
 // --- 6: a failure before the launch ---
@@ -562,4 +576,161 @@ test('the session lock is held during the launch and its file is gone after a fa
   } });
   const out = await failure(startSession(f.deps, f.options));
   assert.deepEqual([out.cls, heldAtStart, existsSync(f.lockFile)], ['tool-failed', true, false]);
+});
+
+// --- R3 decision 2, findings 1 and 2: every way out of the stop names the pids it could not confirm ---
+
+const CHILD = BASE + 3;
+/** The pids in `browsers` of the record as it is now. */
+const heldNow = (f: ReturnType<typeof fixture>): number[] | undefined =>
+  f.bytes() === undefined ? undefined : (JSON.parse(f.bytes()!) as DevtoolsSession).browsers.map((b) => b.pid).sort((a, b) => a - b);
+/** A clock that throws at read `n` (from 1) and reads 1000 before it. */
+function clockThrowsAt(n: number): () => number {
+  let reads = 0;
+  return () => {
+    if (++reads >= n) throw new Error(MARKER);
+    return 1000;
+  };
+}
+
+test('A: decision 2 finding 1: status names a replacement after an empty successful listing, then every listing fails: the replacement is named as not confirmed, the daemon that listing showed gone is not', async () => {
+  const f = fixture({ status: [running(DAEMON), running(REPLACEMENT)], procs: [], listFails: (n) => n >= 2 });
+  const record = firstRecord(f, null);
+  const out = await failure(devtools.stopLocked(f.deps, { record, pids: [] }));
+  assert.deepEqual(
+    [out.cls, out.detail.includes(`joined after the last listing, not confirmed (1): ${REPLACEMENT}`), out.detail.includes(String(DAEMON)), heldNow(f), f.log.map((e) => e.entry)],
+    ['daemon-unreachable', true, false, [DAEMON, REPLACEMENT], [`status ${ID} -> running ${DAEMON}`, 'list', `stop ${ID} -> exits 0`, `status ${ID} -> running ${REPLACEMENT}`, ...lists(150)]],
+  );
+});
+
+test('A: decision 2 finding 2: an empty identity, a daemon and its child found by the stop, and the clock throws: both are named as still listed, with fixed words and none of the clock error text', async () => {
+  const f = fixture({ status: [running(DAEMON)], procs: [DAEMON, CHILD], parents: { [CHILD]: DAEMON } });
+  f.deps.monotonic = clockThrowsAt(1);
+  const record = firstRecord(f, null);
+  const out = await failure(devtools.stopLocked(f.deps, { record, pids: [] }));
+  assert.deepEqual(
+    [out.cls, out.detail.includes('; the stop ended unexpectedly (no detail)'), out.detail.includes(`still listed (2): ${DAEMON} ${CHILD}`), out.detail.includes(MARKER), heldNow(f), f.log.map((e) => e.entry)],
+    ['daemon-unreachable', true, true, false, [DAEMON, CHILD], [`status ${ID} -> running ${DAEMON}`, 'list', `stop ${ID} -> exits 0`]],
+  );
+});
+
+test('A: an empty set and the clock throws: daemon-unreachable with fixed words and no pid, the record stays', async () => {
+  const f = fixture({ procs: [] });
+  f.deps.monotonic = clockThrowsAt(1);
+  const record = firstRecord(f, null);
+  const before = f.bytes();
+  const out = await failure(devtools.stopLocked(f.deps, { record, pids: [] }));
+  assert.deepEqual(
+    [out.cls, out.detail, f.bytes(), f.log.map((e) => e.entry)],
+    ['daemon-unreachable', 'the stop could not confirm that the session ended; the record is kept; the stop ended unexpectedly (no detail)', before, [`status ${ID} -> not running`, 'list']],
+  );
+});
+
+test('A: pids of the record and the record cannot be read (the store throws): no call, the pids are named as not confirmed, the record is left as it is', async () => {
+  const f = fixture({ procs: [DAEMON] });
+  const record = firstRecord(f, { pid: DAEMON, startMs: DAEMON_START, startDate: DAEMON_DATE });
+  writeFileSync(f.file, `{"not":"a record ${MARKER}"}`);
+  const before = f.bytes();
+  const out = await failure(devtools.stopLocked(f.deps, { record, pids: [] }));
+  assert.deepEqual(
+    [out.cls, out.detail.includes('; the stop ended unexpectedly (the session record could not be read or does not parse; it is kept)'), out.detail.includes(`joined after the last listing, not confirmed (1): ${DAEMON}`), out.detail.includes(MARKER), f.bytes(), f.log.map((e) => e.entry)],
+    ['daemon-unreachable', true, true, false, before, []],
+  );
+});
+
+test('A: a pid found before the last successful listing and one found after it, then the clock throws: the first is named as still listed, the second as not confirmed', async () => {
+  const f = fixture({ status: [running(DAEMON), running(REPLACEMENT)], procs: [DAEMON], stopEnds: [DAEMON] });
+  f.deps.monotonic = clockThrowsAt(3);
+  const record = firstRecord(f, null);
+  const out = await failure(devtools.stopLocked(f.deps, { record, pids: [] }));
+  assert.deepEqual(
+    [out.cls, out.detail.includes(`still listed (1): ${DAEMON}`), out.detail.includes(`joined after the last listing, not confirmed (1): ${REPLACEMENT}`), heldNow(f), f.log.map((e) => e.entry)],
+    ['daemon-unreachable', true, true, [DAEMON, REPLACEMENT], [`status ${ID} -> running ${DAEMON}`, 'list', `stop ${ID} -> exits 0`, `status ${ID} -> running ${REPLACEMENT}`]],
+  );
+});
+
+test('A: a pid of the record that a successful listing showed gone is not named when the clock throws after it', async () => {
+  const f = fixture({ procs: [] });
+  f.deps.monotonic = clockThrowsAt(1);
+  const record = firstRecord(f, { pid: DAEMON, startMs: DAEMON_START, startDate: DAEMON_DATE });
+  const out = await failure(devtools.stopLocked(f.deps, { record, pids: [] }));
+  assert.deepEqual([out.cls, out.detail.includes(String(DAEMON)), out.detail.includes('the stop ended unexpectedly'), f.log.map((e) => e.entry)], ['daemon-unreachable', false, true, [`status ${ID} -> not running`, 'list']]);
+});
+
+// --- R3 decision 2, finding 3: the guard never writes to a failure it does not own ---
+
+/** A guarded action whose stop cannot confirm (the daemon stays listed), failing with `fail()`. */
+async function stopKeeps(fail: (deliver: ((error: unknown) => void) | undefined) => Promise<never> | never): Promise<{ err: unknown; f: ReturnType<typeof fixture> }> {
+  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [] });
+  let deliver: ((error: unknown) => void) | undefined;
+  f.deps.onInterrupt = (d) => (deliver = d);
+  const record = firstRecord(f, null);
+  const err = await rejection(devtools.guardSession(f.deps, { record, pids: [DAEMON] }, async (step) => {
+    await step(async () => undefined, () => []);
+    return fail(deliver);
+  }));
+  return { err, f };
+}
+
+test('B: decision 2 finding 3: a DOMException AbortError delivered as the interrupt, and the stop cannot confirm: a new internal error with the AbortError as cause and the pid named', async () => {
+  const abort = new DOMException('This operation was aborted', 'AbortError');
+  let deliveredInStep = false;
+  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [] });
+  let deliver: ((error: unknown) => void) | undefined;
+  f.deps.onInterrupt = (d) => (deliver = d);
+  const record = firstRecord(f, null);
+  const err = await rejection(devtools.guardSession(f.deps, { record, pids: [DAEMON] }, async (step) => {
+    await step(async () => {
+      deliveredInStep = deliver !== undefined;
+      deliver?.(abort);
+    }, () => []);
+  }));
+  const out = wrapped(err);
+  assert.deepEqual(
+    [deliveredInStep, out.cls, out.cause === abort, abort.message, out.message.startsWith('This operation was aborted; the stop after it ended daemon-unreachable: '), out.message.includes(`still listed (1): ${DAEMON}`)],
+    [true, 'internal', true, 'This operation was aborted', true, true],
+  );
+});
+
+test('B: a frozen Error and a stop that cannot confirm: a new internal error, the frozen error unchanged as cause, the pid named', async () => {
+  const frozen = Object.freeze(new Error('a frozen error'));
+  const { err } = await stopKeeps(() => {
+    throw frozen;
+  });
+  const out = wrapped(err);
+  assert.deepEqual([out.cls, out.cause === frozen, frozen.message, out.message.startsWith('a frozen error; the stop after it ended daemon-unreachable: '), out.message.includes(`still listed (1): ${DAEMON}`)], ['internal', true, 'a frozen error', true, true]);
+});
+
+test('B: an Error whose message getter throws and a stop that cannot confirm: fixed words for the message, none of the getter error text, the pid named', async () => {
+  const odd = new Error('unused');
+  Object.defineProperty(odd, 'message', { get: () => { throw new Error(MARKER); } });
+  const { err } = await stopKeeps(() => {
+    throw odd;
+  });
+  const out = wrapped(err);
+  assert.deepEqual(
+    [out.cls, out.cause === odd, out.message.startsWith('the run failed with an error whose message could not be read; the stop after it ended daemon-unreachable: '), out.message.includes(MARKER), out.message.includes(`still listed (1): ${DAEMON}`)],
+    ['internal', true, true, false, true],
+  );
+});
+
+test('B: a WebError and a stop that cannot confirm: a new error of the same class and file-system mark, the original unchanged as cause, the pid named', async () => {
+  const original = new WebError('tool-failed', 'the call of the action failed', { fileSystem: true });
+  const { err } = await stopKeeps(() => {
+    throw original;
+  });
+  assert.ok(err instanceof WebError);
+  assert.deepEqual(
+    [err === original, err.failureClass, err.fileSystem, err.cause === original, original.message, err.message.startsWith('the call of the action failed; the stop after it ended daemon-unreachable: '), err.message.includes(`still listed (1): ${DAEMON}`)],
+    [false, 'tool-failed', true, true, 'the call of the action failed', true, true],
+  );
+});
+
+test('B: a string and a stop that confirms: the guard has nothing to add and the string leaves unchanged', async () => {
+  const f = fixture({ status: [running(DAEMON)], procs: [DAEMON], stopEnds: [DAEMON] });
+  const record = firstRecord(f, null);
+  const err = await rejection(devtools.guardSession(f.deps, { record, pids: [] }, async () => {
+    throw 'a string';
+  }));
+  assert.deepEqual([err, f.log.map((e) => e.entry), f.bytes()], ['a string', stopOf(DAEMON), undefined]);
 });

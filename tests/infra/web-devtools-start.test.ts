@@ -440,8 +440,8 @@ test('a record removed before the update after the launch is internal and is not
   const s = recordAtStop(f);
   const calls = stopCalls(f);
   assert.deepEqual(
-    [r.cls, s?.daemon, s?.browsers, calls[0], new Set(calls.slice(1)), r.detail.includes(`still listed (1): ${DAEMON_PID}`), existsSync(file)],
-    ['internal', null, [{ pid: DAEMON_PID, startMs: null }], 'status ID', new Set(['list']), true, true],
+    [r.cls, s?.daemon, s?.browsers, calls, r.detail.includes(`still listed (1): ${DAEMON_PID}`), existsSync(file)],
+    ['internal', null, [{ pid: DAEMON_PID, startMs: null }], STOP_WATCHED, true, true],
   );
 });
 
