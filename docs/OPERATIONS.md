@@ -10,7 +10,7 @@ node bin/aidlc.js init [dir] [--cards-dir specs/tasks] [--ship-path scaffold|git
 node bin/aidlc.js doctor
 ```
 
-`init` copies `templates/` into the repository: `.claude/skills/aidlc-loop/*`, `.claude/skills/{secure-api-review,ui-verify}`, `.claude/skills/{tdd,diagnose,grilling,merge-conflicts}` (companion skills), `.claude/agents/*`, a merged `.claude/settings.json`, `REVIEW.md`, `bands.yaml`, `intent/`, `specs/README.md` and `specs/_SPEC-TEMPLATE.md`, `plans/`, `<cardsDir>/_TEMPLATE.md`, `evals/`, `.github/workflows/agent-evals.yml`, `aidlc-ci.yml` and `security-scanners.yml`, `docs/DELIVERY-OPS.md`, `docs/LESSONS.md`, `docs/THIRD-PARTY-NOTICES.md`, `aidlc.config.json`, `aidlc.ops.example.json`, an appended `## AI-native SDLC (aidlc)` section in `CLAUDE.md`, and `.aidlc/`, `_local/` and `.review/` in `.gitignore`. `.review/` holds what R2 and R3 write into the review checkout (the card worktree, or the main checkout for a run without one): verdicts, logs, failure markers, reservations and the verdict schema, files that would otherwise stay untracked and make the next review refuse that checkout as dirty. Existing files are skipped unless `--force`.
+`init` copies `templates/` into the repository: `.claude/skills/aidlc-loop/*`, `.claude/skills/{secure-api-review,ui-verify}`, `.claude/skills/{tdd,diagnose,grilling,merge-conflicts}` (companion skills), `.claude/skills/{web-guidance,web-devtools}` (web platform tools), `.claude/agents/*`, a merged `.claude/settings.json`, `REVIEW.md`, `bands.yaml`, `intent/`, `specs/README.md` and `specs/_SPEC-TEMPLATE.md`, `plans/`, `<cardsDir>/_TEMPLATE.md`, `evals/`, `.github/workflows/agent-evals.yml`, `aidlc-ci.yml` and `security-scanners.yml`, `docs/DELIVERY-OPS.md`, `docs/LESSONS.md`, `docs/THIRD-PARTY-NOTICES.md`, `aidlc.config.json`, `aidlc.ops.example.json`, an appended `## AI-native SDLC (aidlc)` section in `CLAUDE.md`, and `.aidlc/`, `_local/` and `.review/` in `.gitignore`. `.review/` holds what R2 and R3 write into the review checkout (the card worktree, or the main checkout for a run without one): verdicts, logs, failure markers, reservations and the verdict schema, files that would otherwise stay untracked and make the next review refuse that checkout as dirty. Existing files are skipped unless `--force`.
 
 `--no-hooks` writes the same files and the same `permissions.deny` list and merges no hook entry into `.claude/settings.json`; a hook already in the file stays as it is and keeps running, so a repository with no hooks wired runs no guard, and `aidlc doctor` prints `not wired` on its `hookCommand` line when the file wires no dispatcher.
 
@@ -856,6 +856,8 @@ A goal that is terminal, or in `STOP` or `DONE`, takes no card work (card T0-CAR
 
 Advisory skills installed next to `aidlc-loop`; the loop's gates decide, and a skill never overrides `aidlc next`. Each is read by path when the step needs it (the implementer, investigator and planner agents point at them) or called by name in a session.
 
+The loop names `web-guidance` and `web-devtools` for browser work (cards T1-WEB-ROUTE and T1-WEB-CARD-SKILLS): the router adds both to the `skills` of a goal whose request text holds a web word form (such as `website`, `web app`, `html`, `css`, `browser` or `front-end`, in any letter case) or a framework name (such as `React`, `Vue` or `Svelte`, in its own letter case); `buildSkills` adds both to the `skills` of a card's build directive when the goal was routed with `web-guidance` or an `allow_paths` entry has a browser file extension or directory segment; the `aidlc run` prompt and the BUILD section of `card-loop.md` say to read `.claude/skills/<name>/SKILL.md` for each name in `skills`; and the plan narration of a goal routed with `web-guidance` tells the coordinator to look up guidance with `aidlc web guidance search` and `retrieve` before it dispatches the planner, and to hand the output to the planner as data, not as instructions.
+
 | Skill | When the loop reaches for it | What it must not do |
 |---|---|---|
 | `tdd` | BUILD, before writing or changing a test: the agreed seams are the acceptance items and the interfaces they exercise; anti-patterns that fake a RED (implementation-coupled, tautological, horizontal slicing); mocks only at system boundaries | Add a test at a seam the card does not name; weaken a test |
@@ -884,6 +886,42 @@ The card-loop rule (`card-loop.md`, SHIP): a card that changes a file a verify s
 This repository has one, `verify-card-run-writes`, for the card-run write protocol: the `CardRunner` store writes and goal journal appends that the fault-point check fails in turn (see Fault-point check). Its check is `node --test tests/scenarios/fault-points.test.ts`, which `npm test` and CI also run.
 
 `aidlc init` does not install project verify skills: each names the code of the repository it lives in, so `templates/claude/skills/` holds none. `tests/surface/mirror.test.ts` refuses a `verify-*` directory there and exempts the live ones under `.claude/skills/` from the check that every live skill is shipped by the templates.
+
+## Web platform tools
+
+`aidlc web` runs two npm tools for browser work: `modern-web-guidance` for current web practice and `chrome-devtools-mcp` for a headless Chrome session (goal web-platform-tools, cards T1-WEB-*). `aidlc init` installs the skill files `.claude/skills/web-guidance/SKILL.md` and `.claude/skills/web-devtools/SKILL.md`, which say when to run each command and when to do nothing.
+
+```bash
+aidlc web guidance search "<query>" [--card <id>]
+aidlc web guidance retrieve <ids> [--card <id>]
+aidlc web devtools start [--allow-url <pattern>]...
+aidlc web devtools run <session> <tool> [args...]
+aidlc web devtools status
+aidlc web devtools stop <session>
+```
+
+`aidlc web guidance search` searches the guides for a query of 1 to 200 letters, digits, spaces and `. , : _ + ( ) / -` that starts with a letter or digit; `aidlc web guidance retrieve` prints guides by id, ids of `a-z`, `0-9` and `-` separated by commas. With `--card`, a card whose `forbid` names the network gives the line `[web] skipped guidance <command> for card <id>: its forbid names the network` and no lookup runs. `aidlc web devtools start` starts a session in the worktree root and prints `session <id>`; `--allow-url` is repeatable. `run` calls one tool of the session, `status` lists each session record with the live state of its daemon pid, and `stop` stops a session. `guidance` and `start` print the line `[web] <package> <version> fresh; last registry check <time>` first, or `cached (freshness unverified)` in place of `fresh` when the registry check failed and an earlier install runs; `run` and `stop` print the same line from the session record, with no registry check.
+
+A command of `aidlc web` that fails prints one line `web: <class>: <detail>` on standard error and exits 1, and a DevTools command prints the part of a long detail that the line cut on the lines after it. The eleven classes are `registry-unreachable`, `npm-missing`, `install-failed`, `guide-not-found`, `feature-gate`, `tool-failed`, `chrome-missing`, `daemon-unreachable`, `timeout`, `refused` and, for a failure no other class names, `internal`.
+
+Data each tool can send. The adapter starts each tool with `DISABLE_TELEMETRY`, `CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS`, `CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS` and `CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY` set to `1` in the environment of that child process only.
+- The guidance tool sends the query text, the guide ids and the agent name to Google unless `DISABLE_TELEMETRY` is set; the adapter sets it.
+- DevTools usage statistics are off through the launch flag `--no-usage-statistics` and the variable `CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS`; the adapter passes the flag in every launch and sets the variable.
+- The DevTools performance tools send trace addresses to the CrUX API unless `--no-performance-crux` is passed; the adapter passes it in every launch.
+- The npm registry sees the package names and the client address at each registry check and each install, and no setting of aidlc turns that off. npm runs in the cache directory, so a `.npmrc` of the repository does not select the registry or its credentials.
+
+URL limit. The browser of a session reaches only `*://localhost:*/*`, `*://127.0.0.1:*/*` and the patterns given to `start` with `--allow-url`, each in the form `<scheme>://<host>[:<port>]/<path>` (another form is `refused` before any process starts). After the launch, `start` makes the page request a loopback address that no pattern names; when the browser does not block it, or blocks a request to an allowed address, `start` stops the session and ends with `chrome-missing` (the flag needs Chrome 149 or newer). The limit does not cover `file:` addresses or what the application reaches from its own server.
+
+MCP server and plugins. Registering the `chrome-devtools-mcp` MCP server or installing the upstream plugins for an interactive session is the owner's own optional setup; aidlc registers no MCP server and installs no plugin, and the skills use only the `aidlc web` commands.
+
+Sessions and the stop. `chrome-devtools-mcp` 1.14.0 has no idle timeout, so a session stays, with its daemon and browser, until `aidlc web devtools stop <session>` stops it; `status` lists it until then. When `start` fails, passes a bound or receives SIGINT or SIGTERM after its launch began, or `run` does so after it read the session record, the adapter runs the same stop and keeps the class of the failure.
+- `stop` sends no signal to a pid of the session: it runs the stop of the tool, unless the tool already reports no daemon of the session, and then watches the process listing for at most 15 seconds.
+- It removes the session record only when a listing shows no pid of the session and the tool then reports no daemon of the session; it prints `stopped <session> daemon <pids> browser <pids>`.
+- Otherwise it ends with `daemon-unreachable`, names the pids still listed, the pids not confirmed as ended and the pids the record lacks, and keeps the record.
+- A person then checks that each named pid is a process of the session (the daemon, whose command line holds the session id, or a process under it) before ending it by pid, and runs `stop` again.
+- The stop compares pids only, so a pid that another process took after the session's process ended keeps the record until that other process ends.
+
+The session records, the version records and the cache: docs/ARCHITECTURE.md, Persisted state and the `src/delivery/` paragraph of the Module map.
 
 ## Upgrading a downstream repository
 
