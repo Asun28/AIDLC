@@ -71,19 +71,19 @@ Adds `stopSession`, `stopLocked` and `ownsSocket` to `src/delivery/web-devtools.
 R20 and R31 of spec web-platform-tools. A stop must work offline and must never end a process it cannot identify.
 
 ### How / Behaviour
-The stop reads `status`, lists processes, runs the tool's `stop` and waits 15000 ms. It then lists again and sends SIGKILL to each pid that listing confirms by start time. It polls up to 5000 ms for those pids to go; any doubt gives `daemon-unreachable` and keeps the record.
+The stop reads `status`, lists processes, runs the tool's `stop` and waits 15000 ms. Every listing adds new descendants, and the record gets them before any signal. Rounds of list, write and signal run for up to 5000 ms until a listing shows all ended.
 
 ### System impact
 One adapter module gains three exports and their types. No command reaches a user before T1-WEB-DEVTOOLS-CLI.
 
 ### Security
-The stop signals one pid at a time, never a tree. It signals a pid only when a fresh listing shows the start time it holds. The current process, pid 0 and pid 1 never get a signal.
+The stop signals one pid at a time, never a tree, after a listing in the same round confirms its start time. The current process, pid 0 and pid 1 never get a signal; listed alive, they make the stop unsure.
 
 ### Tests and review
-`tests/infra/web-devtools-stop.test.ts` holds 87 tests. Its double records each signal of one pid; the production set logic runs above it. R3 decision 1 had eight findings.
+`tests/infra/web-devtools-stop.test.ts` holds 120 tests. Its double records each signal of one pid; the production set logic runs above it. R3 decisions 1 and 2 had eleven findings.
 
 ### Risk
-A process that stays listed past 5000 ms after its signal ends the stop as `daemon-unreachable`. A POSIX listing slower than 500 ms gives no start times, so that stop keeps the record too.
+A process that stays listed past 5000 ms after its signal ends the stop as `daemon-unreachable`. A POSIX listing slower than 500 ms gives no start times, so that stop keeps the record too. On macOS `ps` may derive its elapsed time from the wall clock, which the process clock cannot correct.
 
 ### Ownership
 The web-platform-tools goal owns this module. T1-WEB-DEVTOOLS-GUARD and T1-WEB-DEVTOOLS-RUN call `stopLocked`.
@@ -92,20 +92,20 @@ The web-platform-tools goal owns this module. T1-WEB-DEVTOOLS-GUARD and T1-WEB-D
 A changelog fragment records the change. OPERATIONS and ARCHITECTURE follow in T1-WEB-DOCS.
 
 ## Attempt evidence
-RED, attempt 1: commit a73fc7e3, `acceptance 1: ...` failed on the missing exports. RED, attempt 2: commit 4067387f. RED, attempt 4: commit ac346b51; on 3a01a29d six tests fail: the 4 s discovery listing (the stop completes and signals with untrusted start times), the 2.5 s discovery listing (the finding's direction: the browser's start, derived 2.4 s early, reads as another process in the next fast listing, so the browser gets no signal, the stop succeeds and removes the record while the browser stays alive), slow before the signals (signal sent), slow during the confirmation (confirmed), 501 ms (completes), and the default listing on injected linux (3a01a29d lists through `process.platform`, here win32, and the runner refuses PowerShell). RED, attempt 3: commit 4453ff18; the file fails to load on 44135883 (no `ownsSocket` export). With a test-only shim that adds that export and routes the old kill through the one-pid double, 24 tests fail on 44135883's behaviour: F1 null-start descendant, the three F5 tests, the two whole-bound confirmation tests and the bound check after a confirmation listing (one listing more before the signals), the two F3 tests, the F2 `--viaCli` replacement, the record daemon that is the current process, F6 older child, F7, F8 and the ten identity tests.
+RED, attempt 1: commit a73fc7e3, `acceptance 1: ...` failed on the missing exports. RED, attempt 2: commit 4067387f. RED, attempt 5, process clock: commit 84cd9b9b; on the code before the process clock six tests fail. With the wall clock set forward by 4 s or one hour, the stop signals nothing and removes the record while the daemon and browser keep running: the false "ended". Set back by 4 s, it is unsure. Converted start-date: the linux mismatch test and the set-back status test. Listing argument: the stop passed the wall clock. RED, attempt 5: commit bcea82da; on 47444f17 eleven of the new tests fail: the five F9 tests (the stop is refused as `internal`), F10 (the late browser gets no signal and the record is removed with it alive), F11 (the first stop succeeds without the browser and removes the record, so the second is `refused`), the round-two child and the spawning daemon (no second round), the write before the first signal and the failed write (no write exists). RED, attempt 4: commit ac346b51; on 3a01a29d six tests fail: the 4 s discovery listing (the stop completes and signals with untrusted start times), the 2.5 s discovery listing (the finding's direction: the browser's start, derived 2.4 s early, reads as another process in the next fast listing, so the browser gets no signal, the stop succeeds and removes the record while the browser stays alive), slow before the signals (signal sent), slow during the confirmation (confirmed), 501 ms (completes), and the default listing on injected linux (3a01a29d lists through `process.platform`, here win32, and the runner refuses PowerShell). RED, attempt 3: commit 4453ff18; the file fails to load on 44135883 (no `ownsSocket` export). With a test-only shim that adds that export and routes the old kill through the one-pid double, 24 tests fail on 44135883's behaviour: F1 null-start descendant, the three F5 tests, the two whole-bound confirmation tests and the bound check after a confirmation listing (one listing more before the signals), the two F3 tests, the F2 `--viaCli` replacement, the record daemon that is the current process, F6 older child, F7, F8 and the ten identity tests.
 
 The Design names `killProcessTree`; R3 finding F4 refutes it and the coordinator ruled that R20 ("end by pid what remains") wins. The stop path calls no tree kill: `STOP_SIGNAL` goes to one pid through `StopDeps.signal` (default `process.kill`).
 
 | Item | Test (in `tests/infra/web-devtools-stop.test.ts`) |
 |---|---|
 | 1 | `acceptance 1: with every npm call failing, ...` (npm call count 0, verbs `status`, `stop`) |
-| 2 | `acceptance 2: a browser pid alive after the wait bound is ended by pid at the bound and confirmed ended`; `a killed pid still listed in the first confirmation listing and gone in the third ...` |
+| 2 | `acceptance 2: a browser pid alive after the wait bound is ended by pid at the bound and confirmed ended`; `a killed pid still listed in the first confirmation listing and gone in the third ...`; `F10: a browser that first appears in the second wait listing ...`; `F11: ...` |
 | 3 | `acceptance 3: ... three levels deep ...`; `F4: each identified pid receives one SIGKILL of its own, in set order ...` |
 | 4 | `acceptance 4: a record whose daemon has ended while status says no daemon runs ...` |
 | 5 | `acceptance 5: ... a replacement of the session ...`; `F2: a replacement the tool started itself (args ["--viaCli"]) ...` |
 | 6 | `acceptance 6: a status that exits 1 is not read ...`, `acceptance 6: a status that cannot be parsed ...` |
 | 7 | `acceptance 7: two listings of one live process whose start times differ by 1000 ms ...` |
-| 8 | `acceptance 8: ... started 2001 ms later ...`; `F5: a pid the fresh listing before the signals shows with a start 2001 ms later ...` |
+| 8 | `acceptance 8: ... started 2001 ms later ...`; `F5: a pid the fresh listing before the signals shows with a start 2001 ms later ...`; the F9 tests (a recorded pid now held by the current process or pid 1 with a later start) |
 | 9 | `acceptance 9: a pid whose listing row has no start time is not ended ...`; `F1: a descendant whose row has no start time ...` |
 | 10 | `acceptance 10: a process listing that fails ends nothing ...`; `F5: ... every later listing fails ...`; `F3: a listing that fails for the whole confirmation bound ...` |
 | 11 | `acceptance 11: a pid that stays alive after the kill ...`; `a killed pid listed for the whole confirmation bound ...` |
@@ -132,7 +132,81 @@ Tests whose expectation changed in attempt 3:
 
 Platform: the stop has no platform branch. The signal is SIGKILL everywhere (on Windows `process.kill` ends the process whatever the signal), so there is no per-platform signal to test. The two orphan forms are both tested: a Linux orphan has ppid 1 (`acceptance 2`), a Windows orphan keeps the ended parent's pid (`F6: a recorded browser orphaned as on Windows ...`).
 
-### Signal, removal and unsure sites (class reading)
+### R3 decision 2 findings
+| Finding | Fix | Tests |
+|---|---|---|
+| F9 reused self pid refused | `checkShape` checks shape only; a pid of the current process, 0 or 1 is looked up: a later start counts as ended, a start inside the tolerance makes the stop unsure with no signal | the five `F9: ...` tests, the three `stopLocked looks up an identity with ...` tests |
+| F10 descendants frozen at discovery | The set grows at every trusted listing (discovery, wait, each round of the end loop) from every live identity | `F10: ...`, `the loop: a child that appears only in the listing after the first round of signals ...`, `the loop: a daemon that spawns a new child at every listing ...`, `the loop: a child that appears and ends between two listings ...` |
+| F11 discovered pids lost on retry | Every live identity the record lacks is added to its `browsers` under the lock after each trusted listing, and always before the signals of a round | `F11: ...`, the six `the write: ...` tests |
+
+The class: the set is no longer a snapshot. It grows at every trusted listing until a listing shows all ended. What a later stop needs is in the record before anything is ended: the discovery write comes before the tool's `stop`, and each round's write comes before its signals.
+
+Tests whose expectation changed in attempt 5:
+- Rule I (rounds; one sleep between the signals and the listing that confirms them): `the wait checks its bound before each poll ...` (151 sleeps, was 150); `the wait checks its bound after each listing too ...` (1 sleep, after the signal); `the confirmation checks its bound after each listing too ...` (151 sleeps, clock NOW + 20100); the two whole-bound tests (201 listings, was 202); `F5: ... every later listing fails ...` (201 listings, was 152).
+- Rule I (a failed or startless listing withholds only its own round): `F5: a listing that fails in the first round of the end loop ...` (signal at NOW + 15100, still unsure; was no signal); `F5: a round whose listing shows the pid without a start time ...` (same); `a POSIX listing that is slow in the first round of the end loop ...` (signal at NOW + 19100, still unsure).
+- Rules H, I, J: `a POSIX discovery listing that takes 4 s ...` (still unsure; the later trusted listings now record and end daemon and browser).
+- Rule H: `F6: a recorded browser orphaned as on Windows ...` (its child is now found and ended).
+- Rules H and I: `the current process, pid 1 and pid 0 are never ended ...` (now unsure; the child of the current process is not followed).
+- Rule L: `a status daemon whose listing start differs from its start-date by more than 2000 ms ...` splits in two: on linux the converted start proves no reuse (now unsure); on win32 it is another process (unchanged).
+- Rule G: `a record whose daemon pid is the current process ...` and `stopLocked looks up a record on disk whose daemon pid is the current process ...` (now looked up: unsure, no signal; were `internal`); the identity cases pid 1, current-process daemon and current-process browser move from the refused list to `stopLocked looks up an identity with ...`.
+
+### Signal, removal, write and unsure sites (class reading, attempt 5)
+| Site | Where | Conditions |
+|---|---|---|
+| Signal (the one site) | the end loop | a trusted listing of the same round shows the identity alive (start inside 2000 ms); the round's write succeeded; the identity was not signalled before; the pid is not the current process, 0 or 1; the bound has not passed |
+| Record removal (the one site) | end of `stopLocked` | the flag is clear; a record existed at the start; the last trusted listing, taken after the last signal, showed every identity of the set ended |
+| Write (one function, `persist`, three calls) | after the discovery listing (bound: none, before the tool's `stop`); after each wait listing (bound: the wait deadline); in each round before its signals (bound: the end bound) | a record exists; some live identity is missing from it; inside the change: the record still names this session and the bound has not passed; only identities the record lacks are added |
+| Unsure | `status` exited non-zero or with a signal, could not be parsed, threw, or named a daemon whose socket or start-date is not this session's | |
+| Unsure | a listing failed, at any point | |
+| Unsure | a listing whose start times cannot be trusted (not win32, longer than 500 ms) | |
+| Unsure | an identity of the set listed without a start, or with a start more than 2000 ms earlier | |
+| Unsure | a child of a live identity without a start | |
+| Unsure | an identity of the current process, 0 or 1 listed alive | |
+| Unsure | a write failed | |
+| Unsure | a signal threw | |
+| Unsure | the end bound passed with an identity still live | |
+
+| Loop | Bound | Where it is checked |
+|---|---|---|
+| wait | `waitMs` 15000 from after the tool's `stop` | before each listing (loop condition), before each sleep, inside each write |
+| end loop | `confirmMs` 5000 from after the wait | before each listing (loop condition), after each listing (before the write), inside each write, before each signal, before each sleep |
+| growth walk in `observe` | the queue grows by at most the listing's rows | each identity joins once (`join` dedupe); the cap stops a loop if it did not |
+| lock wait | `lockWaitMs` 180000 | in `recordLock` (web.ts) |
+
+### The process clock (attempt 5 addition)
+Rule L: process identities use `StopDeps.processNow`, and the one listing function passes it to the listing in place of the wall clock. Defaults:
+- win32: the wall clock `now`. `listProcesses` reads a win32 start from the creation date in the CIM output (`parseCim`) and does not use the value passed (`src/probes/processes.ts`: `win ? parseCim(receipt.stdout) : parsePs(receipt.stdout, nowMs)`).
+- Every other platform: `os.uptime()` in milliseconds, the time since boot, which does not move when the wall clock is set. A start derived on it is milliseconds since boot, the same in every listing within the rounding bound of attempt 4.
+
+Assumption to confirm on CI: `os.uptime()` returns a sub-second value on Linux, where libuv reads the boot-time clock. A whole-second value would add up to 1000 ms to the error bound. On macOS `ps` may compute the elapsed time from the wall clock, which this clock cannot correct.
+
+The `status` start-date is a wall time. It is converted with the offset of the moment (`now - processNow`). On a platform other than win32 a converted start that disagrees is unknown, never "another process". Once a trusted listing confirms the pid within the tolerance, the identity takes the listing's own start. A converted start is never written to the record.
+
+A record written on another clock cannot be told apart by looking at it. The protection is that both sides are on the process clock. After a reboot the clock starts again and no recorded process exists, so an old record reads as ended, which is true.
+
+Requirement on T1-WEB-DEVTOOLS-CLI, which builds the session's production deps: the session's probe and the stop's listing use the same process clock. The comparison of the probe's start with the start date the tool reports converts the reported date to that clock. `startSession` is not changed here.
+
+| Clock read | Clock | Side | Use |
+|---|---|---|---|
+| `listing` `before` and after | `now` | before and after the listing | the 500 ms trust rule |
+| `listing` `at` | `processNow` | before the listing | passed to the listing: the time a POSIX start is derived against |
+| status conversion | `now` and `processNow`, read together | after `status` returns | the offset that converts the start-date |
+| wait `deadline` | `now` | after the tool's `stop` | the wait bound |
+| end-loop `until` | `now` | after the wait | the end bound; also inside each write and before each signal |
+| `startSession` | `now` and the probe | unchanged | outside this card |
+
+| Test (clock) | Result on the code before the process clock |
+|---|---|
+| `the wall clock set forward by 4 s after the session was recorded ...` | nothing signalled, record removed, processes alive: fails |
+| `the wall clock set forward by one hour ...` | the same: fails |
+| `the wall clock set back by 4 s after the session was recorded ...` | unsure: fails |
+| `the wall clock set back by 4 s: on linux a status daemon ...` | the daemon signalled on an unconverted start: fails |
+| `win32 with the wall clock set forward by 4 s between two listings ...` | completes: passes |
+| `every listing of the stop receives the process clock ...` | the wall clock passed: fails |
+| `the listing trust rule measures the duration on the wall clock ...` | passes |
+| `the process clock defaults to the time since boot on linux ...`, `... to the wall clock on win32` | added with the source |
+
+### Signal, removal and unsure sites (class reading, attempt 3)
 | Site | Where | Conditions |
 |---|---|---|
 | Signal (the one site) | `stopLocked`, the loop after the wait | listing `now`, taken right after the wait and read successfully, shows the pid with a start inside 2000 ms of the start held for it; the pid is not the current process, 0 or 1; the pid is in the set |
@@ -187,7 +261,22 @@ Platform: the stop has no platform branch. The signal is SIGKILL everywhere (on 
 | `F6: ... more than 2000 ms before ...` | signal list exactly [daemon] | older child followed (W6): child signalled, fails |
 | `F7: ...` | no runner call, no listing, both files' bytes unchanged | `readSession` in `stopSession` (E2): fails |
 
-### Word-by-word reading of the items this repair touches
+### Word-by-word reading, attempt 5
+- 1 "makes no npm call, the daemon is stopped, the record is removed and the pids are returned": unchanged. Test: `acceptance 1`.
+- 2 "a browser pid that is alive after the wait bound is ended by pid and confirmed ended": signalled in a round after the bound, confirmed by a later trusted listing; a browser found late is found and ended too. Tests: `acceptance 2`, `F10`, `F11`.
+- 3 "that daemon and its descendants are ended": every descendant found in any trusted listing is ended. Tests: `acceptance 3`, `F4`, the loop tests.
+- 4 "the record is removed and the result says the daemon had ended": unchanged. Test: `acceptance 4`.
+- 5 "the replacement and its descendants are ended and confirmed": unchanged, with growth at every listing. Tests: `acceptance 5`, `F2`.
+- 6 "the identified pids of the record are ended, ... daemon-unreachable and the record stays": unchanged. Tests: the two `acceptance 6` tests.
+- 7 "two listings ... differ by 1000 ms ... are one process": `seen` and `same` both use the tolerance. Test: `acceptance 7`.
+- 8 "a pid of the record that now belongs to a process started more than the tolerance later counts as ended and is not ended by the adapter": also when that process is the current process or pid 1. Tests: `acceptance 8`, `F9`.
+- 9 "a pid whose listing row has no start time is not ended ... daemon-unreachable and the record stays": a round that shows no start sends no signal to that pid; the flag stays set. Tests: `acceptance 9`, `F1`, `F5: a round whose listing shows the pid without a start time ...`.
+- 10 "a process listing that fails ... daemon-unreachable and keeps the record": unchanged; a failed listing withholds only its own round's signals. Tests: `acceptance 10`, the F5 and F3 tests.
+- 11 "a pid that stays alive after the kill ends with class daemon-unreachable and keeps the record": unchanged. Tests: `acceptance 11`, the whole-bound test.
+- 12 "the runner calls of the second start after those of the first end, and the second finds no record": unchanged. Test: `acceptance 12`.
+No item's words are out of reach of the model, and no item gets less or more than its words.
+
+### Word-by-word reading of the items attempt 3 touched
 - 2, "a browser pid that is alive after the wait bound is ended by pid and confirmed ended": the browser is checked by a fresh listing, signalled alone, and polled until gone. Test: `acceptance 2`.
 - 3, "that daemon and its descendants are ended and the record removed": each descendant is followed by an edge whose child start is not older than the parent start minus 2000 ms, and is signalled alone. Tests: `acceptance 3`, `F4`.
 - 5, "the replacement and its descendants are ended and confirmed": the replacement belongs to the session by its socket, whatever its arguments. Tests: `acceptance 5`, `F2` (`--viaCli`).
@@ -230,7 +319,33 @@ Clock reads of the file:
 | confirmation `until` | after the signals | the 5000 ms confirmation runs after the signals: correct side |
 | result | no time | none |
 
-### Guard sweep
+### Guard sweep, attempt 5
+84 loosened forms over the whole stop code, old guards and new; 76 fail a test. Every waiting or looping fixture throws after 400 sleeps.
+
+- One run timed out in the first pass: G1, "an identity shown gone is not marked ended". The write's membership check was a list scan, quadratic in the number of live descendants, and with G1 the 100000-row test wrote every poll. The record index is now a map by pid; under G1 the run ends and 58 tests fail. In production the same scan would have slowed a stop with many live descendants.
+- Guards added in this attempt, each with the test that fails without it:
+  - the stop waits for the end loop: `F10`, `F11`, the loop tests;
+  - `same` with the tolerance: `a descendant whose start moves by 1000 ms ...`;
+  - the session check in the write: `a record rewritten to name another session ...`;
+  - a failed write stays unsure: `a write that fails once ...`;
+  - a failed discovery stays unsure: `a discovery listing that fails ...`;
+  - the end-loop check before the sleep: `an end-loop listing that fails and takes past the bound ...`;
+  - the bound before each signal: `a signal that takes past the end bound ...`;
+  - the discovery write: `the write: a descendant the discovery listing finds ...`;
+  - the wait write: `the write: a browser found in a wait listing ...`;
+  - the rebase of a converted start: `a replacement known only from status is written ...`;
+  - the clock guards C1 to C9: the process clock tests.
+- Equivalent, with the reason:
+  - ST5 finite start-date: `toISOString` of NaN throws inside the same try, which sets the flag.
+  - I2 record shape: the record schema already holds pids to positive integers, and JSON holds only finite numbers.
+  - G4 an identity of the current process, 0 or 1 makes the stop unsure: the end loop's signal step sets the flag for the same identity.
+  - G6 a child without a start is still not followed: `null < start - 2000` is true, so the older-child check skips it.
+  - G10 the queue cap: with `join` deduplicating, the queue cannot outgrow the listing; the cap only stops a loosened `join` from looping.
+  - J2 the bound inside the write: under the injected clock nothing moves the time between the check before the write and the check inside it; the inner check guards a real clock.
+  - J8 the deduplication against the record inside the write: under the session lock the record changes only through this stop, so the index already excludes what the record holds.
+  - K2 the end-loop check after a listing: the bound inside the write, before each signal and before the sleep stop the same round.
+
+### Guard sweep, attempt 4
 68 loosened forms; 64 fail a test (P1 to P7 added, all fail), none hangs (every wait fixture throws after 400 polls).
 
 | Guards | Loosened forms | Failing test |

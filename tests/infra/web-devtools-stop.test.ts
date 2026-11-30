@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { uptime } from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -54,6 +55,8 @@ interface Setup {
   platform?: NodeJS.Platform;
   /** No injected listing: the stop uses its default listing, and the runner answers `ps` from the process table. */
   defaultListing?: boolean;
+  /** Clock milliseconds each signal takes. */
+  signalMs?: number;
   /** Milliseconds the wall clock stands ahead of the process clock (negative: behind); a listing can change it. */
   wallShift?: number;
 }
@@ -136,6 +139,7 @@ function fixture(setup: Setup = {}) {
     },
     signal: (pid, sig) => {
       killed.push({ pid, at: t });
+      t += setup.signalMs ?? 0;
       atSignal.push(bytes());
       signals.push(sig);
       if ((setup.signalThrows ?? []).includes(pid)) {
@@ -1026,4 +1030,92 @@ test('the listing trust rule measures the duration on the wall clock it is given
   f.deps.processNow = () => (p += 10_000);
   await stopSession(f.deps, ID);
   assert.deepEqual([f.kills(), f.bytes()], [[DAEMON], undefined]);
+});
+
+// --- guards of attempt 5 ---
+
+test('a descendant whose start moves by 1000 ms between listings stays one identity and is signalled once [R31]', async () => {
+  const f = fixture({
+    procs: [[DAEMON, live(1, DAEMON_START)], [BROWSER, live(DAEMON, BROWSER_START)]], status: NOT_RUNNING, stop: { exitCode: 1 },
+    listing: (n, rows) => (n === 1 ? rows : rows.map((r) => ({ ...r, startMs: r.startMs! + 1000 }))),
+  });
+  await stopSession(f.deps, ID);
+  assert.deepEqual([f.kills(), recordBrowsers(f), f.bytes()], [[DAEMON, BROWSER], [], undefined]);
+});
+
+test('a record rewritten to name another session during the stop is not written to: the stop is unsure and the bytes stay as rewritten [R31]', async () => {
+  let foreign = '';
+  const f = fixture({
+    procs: [[DAEMON, live(1, DAEMON_START)], [BROWSER, live(DAEMON, BROWSER_START)]], status: running(DAEMON, DAEMON_DATE),
+    listing: (n, rows) => {
+      if (n === 1) {
+        foreign = JSON.stringify({ ...f.record, sessionId: OTHER_ID });
+        writeFileSync(f.file, foreign);
+      }
+      return rows;
+    },
+  });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.bytes() === foreign], ['daemon-unreachable', true]);
+});
+
+test('a write that fails once keeps the stop unsure although a later write succeeds and the session is ended [R31]', async () => {
+  let good = '';
+  const f = fixture({
+    procs: [[DAEMON, live(1, DAEMON_START)], [BROWSER, live(DAEMON, BROWSER_START)]], status: running(DAEMON, DAEMON_DATE),
+    listing: (n, rows) => {
+      if (n === 1) {
+        good = f.bytes()!;
+        writeFileSync(f.file, '{"not":"a record"}');
+      }
+      if (n === 3) writeFileSync(f.file, good);
+      return rows;
+    },
+  });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.kills(), recordBrowsers(f)], ['daemon-unreachable', [DAEMON, BROWSER], [BROWSER]]);
+});
+
+test('a discovery listing that fails keeps the stop unsure although later listings end the session [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), listing: (n, rows) => (n === 1 ? 'unknown: the process listing failed (exit 1)' : rows) });
+  const before = f.bytes();
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.kills(), f.bytes()], ['daemon-unreachable', [DAEMON], before]);
+});
+
+test('an end-loop listing that fails and takes past the bound is followed by no sleep [R31]', async () => {
+  const f = fixture({
+    procs: [[DAEMON, live(1, DAEMON_START)]], status: running(DAEMON, DAEMON_DATE), survivors: [DAEMON], platform: 'win32',
+    listingMs: (n) => (n === 153 ? 5000 : 0), listing: (n, rows) => (n === 153 ? 'unknown: the process listing timed out after 10000 ms' : rows),
+  });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.counts.sleeps, f.counts.listings], ['daemon-unreachable', 151, 153]);
+});
+
+test('a signal that takes past the end bound stops the round: the next identity gets no signal and the stop is unsure [R31]', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)], [BROWSER, live(DAEMON, BROWSER_START)]], status: running(DAEMON, DAEMON_DATE), survivors: [DAEMON], signalMs: 5000 });
+  const out = await failure(stopSession(f.deps, ID));
+  assert.deepEqual([out.cls, f.kills()], ['daemon-unreachable', [DAEMON]]);
+});
+
+test('the process clock defaults to the time since boot on linux, not the wall clock', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING });
+  delete f.deps.processNow;
+  await stopSession(f.deps, ID).catch(() => undefined);
+  const bootMs = uptime() * 1000;
+  assert.deepEqual([f.clock.listArgs.length > 0, f.clock.listArgs.every((a) => Math.abs(a - bootMs) < 60_000)], [true, true]);
+});
+
+test('the process clock defaults to the wall clock on win32', async () => {
+  const f = fixture({ procs: [[DAEMON, live(1, DAEMON_START)]], status: NOT_RUNNING, platform: 'win32', wallShift: 777 });
+  delete f.deps.processNow;
+  await stopSession(f.deps, ID);
+  assert.deepEqual([f.clock.listArgs[0], f.kills()], [NOW + 777, [DAEMON]]);
+});
+
+test('a replacement known only from status is written to the record, on the listing clock, once a listing confirms it [R20]', async () => {
+  const f = fixture({ record: { daemon: null }, procs: [[REPLACEMENT, live(1, LATER_START + 1500)]], status: running(REPLACEMENT, LATER_DATE), survivors: [REPLACEMENT] });
+  const out = await failure(stopSession(f.deps, ID));
+  const held = (JSON.parse(f.bytes()!) as DevtoolsSession).browsers;
+  assert.deepEqual([out.cls, f.kills(), held], ['daemon-unreachable', [REPLACEMENT], [{ pid: REPLACEMENT, startMs: LATER_START + 1500 }]]);
 });
