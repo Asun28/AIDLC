@@ -15,7 +15,7 @@ dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
   - R17. WHEN `aidlc web devtools run` finds that the daemon of its session is not running, the adapter shall launch it again with the fixed launch settings and the version of the ownership record before it calls the tool.
-  - R18. IF the daemon that served a tool call reports another session or launch arguments other than the fixed launch settings, THEN the adapter shall stop that daemon and every process it started, print no tool output and exit with class `daemon-unreachable`.
+  - R18. IF the daemon that served a tool call reports another session or launch arguments other than the fixed launch settings, THEN the adapter shall stop that session by the path of R20 with that daemon among the pids it watches, print no tool output and exit with class `daemon-unreachable`.
   - R19. The adapter shall run the operations of one DevTools session, stop and cleanup included, one at a time under a lock of that session that only its holder releases and that no other operation takes while the holder is alive.
 acceptance:
   - 1. `tests/infra/web-devtools-run.test.ts`, new file: a call with the tool `stop` and one with the argument `--workspace=/` end with class `refused` and no runner call (one test each; the full list is proven by T1-WEB-DEVTOOLS-CHECKS). RED on main: the export `runTool` is missing. [R17]
@@ -25,11 +25,11 @@ acceptance:
   - 5. When the `status` after the call fails or cannot be parsed, the outcome is that of item 3. [R18]
   - 6. Two concurrent `runTool` calls of one session: the runner calls of the second start after those of the first end. [R19]
   - 7. A `runTool` and a `stopSession` of one session started together do not overlap: the runner calls of one start after those of the other end, and the run that comes second ends with class `refused` because the session has no record. [R19]
-  - 8. A `runTool` whose tool call passes its bound ends with class `timeout` and leaves no live pid of the session and no record. [R19]
+  - 8. A `runTool` whose tool call passes its bound ends with class `timeout`, and the session is cleaned up as T1-WEB-DEVTOOLS-GUARD defines it. [R19]
   - 9. The same with a daemon the tool started in place of the launched one (`status` names another pid during the cleanup): the replacement and its descendants are in the set of that stop too. [R19]
   - 10. A tool call that passes its bound while `status` cannot be read: the stop of the tool runs, the record stays, and the failure keeps class `timeout` and names what it could not confirm. [R19]
-  - 11. An interrupt through the injected `onInterrupt` during the tool call leaves no live pid of the session and no record. [R19]
-  - 12. A record write that fails once after the call leaves no live pid of the session. [R19]
+  - 11. An interrupt through the injected `onInterrupt` during the tool call: the session is cleaned up as T1-WEB-DEVTOOLS-GUARD defines it. [R19]
+  - 12. A record write that fails once after the call: the session is cleaned up as T1-WEB-DEVTOOLS-GUARD defines it. [R19]
   - 13. A valid call returns the tool output unchanged, and the record holds the browser pids found after the call. [R17]
 depends_on: [T1-WEB-DEVTOOLS-ALLOW-URL, T1-WEB-DEVTOOLS-CHECKS]
 budget: 185

@@ -26,10 +26,10 @@ acceptance:
   - 5. After the launch `startSession` runs the probe: `evaluate_script` of a page-made `fetch` to `http://127.0.0.2:59999/aidlc-probe`, then the same to the allowed address `http://127.0.0.1:59999/aidlc-probe`; the start completes when the first output holds `net::ERR_INTERNET_DISCONNECTED` and the second does not. [R34]
   - 6. With the caller pattern `http://127.0.0.2:*/*` the probe address is `http://127.0.0.3:59999/aidlc-probe`, the first loopback host no allowed pattern names, and the start completes when that request is blocked. [R34]
   - 7. A second output that also holds `net::ERR_INTERNET_DISCONNECTED` (every request fails as offline, so nothing shows that the patterns are what blocks) stops the session with class `chrome-missing`. [R34]
-  - 8. One test per probe output that does not prove a block: one that holds `net::ERR_CONNECTION_REFUSED`, one that holds `fetched`, one that holds `net::ERR_NAME_NOT_RESOLVED`, and one that holds only `is blocked by blocklist/allowlist rules`: the session is stopped (no live pid, no record) and the class is `chrome-missing`, whose detail says that Chrome 149 or newer is needed. [R34]
+  - 8. One test per probe output that does not prove a block: one that holds `net::ERR_CONNECTION_REFUSED`, one that holds `fetched`, one that holds `net::ERR_NAME_NOT_RESOLVED`, and one that holds only `is blocked by blocklist/allowlist rules`: the session is cleaned up as T1-WEB-DEVTOOLS-GUARD defines it and the class is `chrome-missing`, whose detail says that Chrome 149 or newer is needed. [R34]
   - 9. A probe call that fails or passes its bound stops the session and ends with the class of that failure. [R34]
   - 10. Before the start completes, the record holds the pid of each descendant of the daemon pid, the browser the probe started, with no start time. [R34]
-  - 11. A record write of those browser pids that fails once stops the session from the identities in memory: no live pid, no record. [R34]
+  - 11. A record write of those browser pids that fails once: the guard hands the pids it holds in memory to the stop, which watches them together with the pids of the record, and the session is cleaned up as T1-WEB-DEVTOOLS-GUARD defines it. [R34]
   - 12. In `tests/infra/web-devtools-start.test.ts` only the fixtures (the probe call) and the one assertion on the allowed patterns change, to the two defaults and the patterns given; the attempt evidence shows the diff of that file (reviewer-verified). [R32]
 depends_on: [T1-WEB-DEVTOOLS-GUARD]
 budget: 140
