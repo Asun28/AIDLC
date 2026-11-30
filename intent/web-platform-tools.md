@@ -336,5 +336,45 @@ first. The owner chose the first option of each.
 - The deadline. "To 10am Tuesday": 2026-11-30T21:00:00Z, recorded with `aidlc goal extend`,
   which also moved the limits of the two cards in flight.
 
+## What followed the decisions of 2026-11-30 (2026-11-30T01:26Z)
+- `T1-WEB-GUIDANCE-CMD` under the amended R13: the lookup by file reads is deleted and the card
+  is read with the function every command uses. R3 decision 4 passed; merged as PR 681.
+- The stop that sends no signal: R20 and R31 amended, R18 and R21 reworded to "by the path of
+  R20", the card `T1-WEB-DEVTOOLS-STOP` rewritten and its amendment recorded with
+  `aidlc card amend` (revision 1). Codex reviewed the amended texts before the run continued
+  (round 7 of the card review, scratchpad `codex-answer-11.md`): seven must findings, all
+  applied. A failed start or run runs that stop and keeps its class, and "no pid listed and no
+  record" is promised only with a tool whose stop ends every watched process. The stop watches
+  the pids of the record and of the caller together and writes the record first when none
+  exists. A status or a listing that returns after the bound confirms nothing. A kept record
+  says that the stop could not confirm, not that no process is left.
+- Cards not yet started that changed with it: `T1-WEB-DEVTOOLS-GUARD`, `-ALLOW-URL`, `-RUN`,
+  `-CLI`, `T1-WEB-SKILL-DEVTOOLS` and `T1-WEB-DOCS`. The `stop` line of the CLI loses its
+  `killed` field; the skill and the documents tell a person to check each named pid before
+  ending it; a browser pid is recorded with no start time.
+- One addition the owner did not ask for, in `T1-WEB-DEVTOOLS-CLI`: the session functions get
+  a process probe of their own from the process listing. The probe of the locks gives no start
+  time off win32 since R3 decision 2 of `T1-WEB-GUIDANCE-CMD`, and `startSession` needs one to
+  accept a start, so without it `aidlc web devtools start` would fail on Linux and macOS.
+
+## Amendment and continuation of T1-WEB-SKILL-GUIDANCE under the delegation of 2026-11-24 (2026-11-30T01:43Z)
+R3 decision 1 and the second R3 pass passed candidate d6f4f894 with no finding. The ship then
+failed in CI (PR 682) on one test, `tests/surface/readme.test.ts:147`: the path list under
+`## Setup` of `docs/OPERATIONS.md` must name every file `aidlc init` writes, and the new skill
+file was not in it. The card did not allow that file and its DoD did not run that test: the
+coordinator wrote the card and missed the pin. `aidlc card next` stopped the run for ci.
+
+The coordinator put the question to a new Codex session before stating a view (scratchpad
+`codex-answer-12.md`). Codex answered A, amend and continue, and called it small: the amendment
+corrects a path and a command of the card and does not change what the card delivers. The
+coordinator recommends the same and calls it small: one line of a document that an existing
+test asks for, no finding ruled on, no boundary, policy, allowance or deadline changed.
+
+The card gains `docs/OPERATIONS.md` in `allow_paths`, `tests/surface/readme.test.ts` in its DoD
+and one acceptance item for the path line; the Setup sentence stays with `T1-WEB-DOCS`.
+Recorded with `aidlc card amend` and `aidlc card continue`, `--by` naming the session under the
+delegation; the CI failure counts as a failed attempt. `T1-WEB-SKILL-DEVTOOLS`, not started,
+had the same gap and is corrected the same way. The owner can reverse either.
+
 ## Open questions
 (none; settled by the owner decisions above)

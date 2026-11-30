@@ -12,9 +12,10 @@ allow_paths:
   - .claude/agents/implementer.md
   - tests/surface/templates.test.ts
   - tests/infra/init.test.ts
+  - docs/OPERATIONS.md
   - changelog.d/T1-WEB-SKILL-GUIDANCE.md
   - specs/tasks/T1-WEB-SKILL-GUIDANCE.md
-dod_command: npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/guard-sweep.test.ts tests/surface/loop-evidence-docs.test.ts tests/infra/stray-processes.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/guard-sweep.test.ts tests/surface/loop-evidence-docs.test.ts tests/infra/stray-processes.test.ts tests/surface/readme.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
@@ -29,10 +30,11 @@ acceptance:
   - 6. The skill says that at the plan stage the coordinator looks up guidance and hands the text to the planner as data. [R23]
   - 7. `tests/infra/init.test.ts`: the list of files `aidlc init` creates holds `.claude/skills/web-guidance/SKILL.md`. RED on main. [R23]
   - 8. Both copies of `implementer.md` hold `.claude/skills/web-guidance/SKILL.md`, and the guard-sweep, loop-evidence and stray-processes pins on that file pass. RED on main for the path. [R24] [dod arm 3]
+  - 9. The path list under `## Setup` of `docs/OPERATIONS.md` holds `.claude/skills/web-guidance/SKILL.md`, `tests/surface/readme.test.ts` passes, and no other line of that file changes. [R23]
 depends_on: [T1-WEB-GUIDANCE-CMD]
 budget: 125
 tdd: true
-sweep: "git grep -n implementer.md -- tests on main at 126f485c: tests/surface/guard-sweep.test.ts:52, tests/surface/loop-evidence-docs.test.ts:68, tests/infra/stray-processes.test.ts:645-651, tests/surface/templates.test.ts:152; all four are in the DoD. The pointer goes after line 13 of implementer.md, which none of them pins. The four skill and agent entries are two files, each with its byte-identical copy."
+sweep: "git grep -n implementer.md -- tests on main at 126f485c: tests/surface/guard-sweep.test.ts:52, tests/surface/loop-evidence-docs.test.ts:68, tests/infra/stray-processes.test.ts:645-651, tests/surface/templates.test.ts:152; all four are in the DoD. The pointer goes after line 13 of implementer.md, which none of them pins. The four skill and agent entries are two files, each with its byte-identical copy. `tests/surface/readme.test.ts:147` compares the path list under Setup of docs/OPERATIONS.md with what `aidlc init` writes, so the path of the new skill file goes into that list in this card and that test is in the DoD (found by CI on PR 682). Amended on 2026-11-30 under the delegation of the owner of 2026-11-24."
 forbid:
   - "network"
   - "a new package dependency"
@@ -57,7 +59,7 @@ The companion skill `web-guidance` in `templates/claude/skills/` and `.claude/sk
 
 ## Acceptance
 ```powershell
-npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/guard-sweep.test.ts tests/surface/loop-evidence-docs.test.ts tests/infra/stray-processes.test.ts tests/surface/changelog-fragments.test.ts
+npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/guard-sweep.test.ts tests/surface/loop-evidence-docs.test.ts tests/infra/stray-processes.test.ts tests/surface/readme.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
 
