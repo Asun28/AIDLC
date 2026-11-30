@@ -4799,8 +4799,11 @@ function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?:
       [`git rev-parse ${MERGE}^{tree}`]: () => ((fetched || broken === 'fetch') && broken !== 'tree' ? { stdout: `${TREE}\n` } : { exitCode: 128, stderr: `fatal: ambiguous argument '${MERGE}^{tree}'` }),
     });
     const github = { requiredChecks: ['ci'], requireVerdict: false, ciTimeoutMs: 0, ciPollMs: 1 };
-    const ship = new NoisyGitHubShipPath({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot, repository: 'o/r', runner: script, ...github, sleep: () => {} });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, shipPath: 'github', repository: 'o/r', github }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    // Every git and gh call, the ship's and the runner's, in order, the fixture directory written as <tmp>.
+    const calls: string[] = [];
+    const recorded: typeof script = (cmd, args, o) => (calls.push([cmd, ...args].join(' ').split(fx.tmp).join('<tmp>')), script(cmd, args, o));
+    const ship = new NoisyGitHubShipPath({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot, repository: 'o/r', runner: recorded, ...github, sleep: () => {} });
+    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, shipPath: 'github', repository: 'o/r', github }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: recorded });
     const steps: Array<{ kind: string; narration: string; state: string; results: JournalEvent[]; opStatus?: string }> = [];
     let run = built;
     for (let call = 1; call <= (options.calls ?? 1); call += 1) {
@@ -4810,7 +4813,7 @@ function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?:
       const opId = events.find((e) => e.type === 'OPERATION_INTENT' && e.data['kind'] === 'merge')?.data['operationId'];
       steps.push({ kind: step.directive.kind, narration: step.directive.narration, state: step.run.state, results: events.filter((e) => e.type === 'OPERATION_RESULT' && e.data['operationId'] === opId), opStatus: typeof opId === 'string' ? fx.ops.get(opId)?.status : undefined });
     }
-    return { steps, merges, creates, facts: { headSha: options.ghHead ?? HEAD, mergeSha: MERGE, tree: TREE, pr: 42 } };
+    return { steps, merges, creates, calls, facts: { headSha: options.ghHead ?? HEAD, mergeSha: MERGE, tree: TREE, pr: 42 } };
   } finally {
     fx.cleanup();
   }
@@ -4851,6 +4854,15 @@ test('T1-AUDIT-FACTS-2 acceptance 1: a verified merge whose facts cannot all be 
 test('T0-SHIP-CALL-RETRY acceptance 5: a GitHub ship whose first fetch, listing, push and view after the merge each fail once closes the card with one merge result [R1]', () => {
   const shipped = shipOnGitHub('a'.repeat(40), { flaky: true });
   const [first] = shipped.steps;
+  // The calls of a ship without failures, the first fetch, listing, push and view after the merge each made twice in place.
+  const failing = ['git fetch', 'gh pr list', 'git push', 'gh pr view 42'];
+  const twice = new Set<string>();
+  const expected = shipOnGitHub('a'.repeat(40)).calls.flatMap((c) => {
+    const key = failing.find((k) => c.startsWith(k) && !twice.has(k));
+    if (key) twice.add(key);
+    return key ? [c, c] : [c];
+  });
+  assert.deepEqual([twice.size, shipped.calls], [4, expected]);
   assert.deepEqual([first?.kind, first?.opStatus, first?.results.map((e) => e.data['status']), shipped.creates, shipped.merges], ['close', 'succeeded', ['succeeded'], 1, 1], first?.narration);
 });
 

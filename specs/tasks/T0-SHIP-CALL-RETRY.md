@@ -95,11 +95,12 @@ RED: commit 666a92da (fixture fix of bec82c85), on the main source: acceptance 1
 | 1 | `acceptance 1: a fetch, listing or view failing once or twice ...` | RED on main, pass |
 | 2 | `acceptance 2: after a full first page, a search listing ...` | RED on main, pass |
 | 3 | `acceptance 3: the last failure the retries allow ...` | RED on main, pass |
-| 4 | `acceptance 4: exit 0 or 127, a time-out, no exit code ...`; other DoD files unchanged | pass on main and after |
+| 4 | `acceptance 4: exit 0 or 127, a time-out, no exit code ...`, each row the full call sequence of a clean ship up to the failed call, no wait, and the outcome with the failure line or the `GhProbeError` of main: exit 127 (fetch); exit 1 timed out (push, fetch, listing, view); exit null (push, view); exit 0 without JSON (listing, view); exit 1 (`gh pr create`, `git commit`, `gh api user`). Failure then time-out: acceptance 3. Other DoD files unchanged | pass on main and after |
 | 5 | `T0-SHIP-CALL-RETRY acceptance 5` in `tests/scenarios/t0-flow.test.ts` | RED on main, pass |
 | 6 | guard sweep below, each form alone, then restored | each form fails a row |
 | 7 | `docs/OPERATIONS.md` Base sync and time-out sentences, `docs/ARCHITECTURE.md` line 240, `changelog.d/T0-SHIP-CALL-RETRY.md` | pins pass in the DoD |
 | 8 | `npm run typecheck && npm run check:tree` | exit 0 in the DoD |
+| R3 F1 | Acceptance 1 to 5 compare the whole recorded call sequence (acceptance 5: the ship's and the runner's calls) with the clean sequence, the repeated call in place, and assert where it stops and the outcome with its failure line or `GhProbeError`; no count, `Set` or `includes` on calls. Mutant: a fetch exit 127 that goes on to the push | the old acceptance 4 passes it, the new one fails it; acceptance 1 to 3 and 5 still RED on main |
 
 | Loosened form | Row that failed |
 |---|---|
