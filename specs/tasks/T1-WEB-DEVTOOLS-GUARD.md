@@ -14,15 +14,15 @@ dod_command: npm run typecheck && npm run check:tree && node --test tests/infra/
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
-  - R21. IF a `start` or a `run` fails, times out or receives an interrupt after a launch began or while a tool call runs, THEN the adapter shall stop that session by the path of R20, from the identity it holds in memory when no record names it, before the command exits.
+  - R21. IF a `start` or a `run` fails, times out or receives an interrupt after a launch began or while a tool call runs, THEN the adapter shall stop that session by the path of R20, from the ownership record and the identity it holds in memory together, and keep the class of the failure, before the command exits.
 acceptance:
-  - 1. `tests/infra/web-devtools-guard.test.ts`, new file: a `startSession` whose `status` fails after the launch leaves no live pid of the session and no record, and still ends with the class of the status failure. RED on the base of this card, where the daemon and the record stay. [R21]
-  - 2. A `startSession` whose record update after the launch fails (the write of the pid throws) leaves no live pid of the session and no record. RED on the base. [R21]
-  - 3. An interrupt delivered through the injected `onInterrupt` after the launch began leaves no live pid of the session and no record. [R21]
-  - 4. A `startSession` whose launch passes its bound leaves no live pid of the session and no record and ends with class `timeout`. [R21]
-  - 5. When the stop of the guard itself cannot confirm (a pid stays alive), the command ends with the original failure, its detail also names the pids that stay, and the record stays. [R21]
+  - 1. `tests/infra/web-devtools-guard.test.ts`, new file: a `startSession` whose `status` fails once after the launch is cleaned up and still ends with the class of the status failure. In this card `cleaned up` means: `stopLocked` ran with the identity of the guard, and with a fixture whose tool stop ends every watched process no pid of the session is listed and the record is removed. RED on the base of this card, where the daemon and the record stay. [R21]
+  - 2. A `startSession` whose record update after the launch fails (the write of the pid throws once) is cleaned up, and the pid that could not be written is in the set of the stop. RED on the base. [R21]
+  - 3. An interrupt delivered through the injected `onInterrupt` after the launch began: the session is cleaned up. [R21]
+  - 4. A `startSession` whose launch passes its bound is cleaned up and ends with class `timeout`. [R21]
+  - 5. When the stop of the guard itself cannot confirm (a pid stays listed, or the stop is unsure), the command ends with the original failure and its class, its detail also names the pids that stay, and the record stays. [R21]
   - 6. A `startSession` that fails before the launch began (the first record write throws) runs no stop. [R21]
-  - 7. A guarded action that fails after the tool replaced the daemon (`status` names another pid than the identity holds) leaves no live pid of either daemon and no record. [R21]
+  - 7. A guarded action that fails after the tool replaced the daemon (`status` names another pid than the identity holds): both daemon pids are in the set of the stop, and the session is cleaned up. [R21]
 depends_on: [T1-WEB-DEVTOOLS-STOP]
 budget: 120
 tdd: true
@@ -35,7 +35,7 @@ non_goals:
   - "the guard around a tool call (T1-WEB-DEVTOOLS-RUN applies `guardSession` to its whole locked section)"
   - "signal handlers in the CLI (T1-WEB-DEVTOOLS-CLI passes `onInterrupt`)"
   - "an idle bound"
-hygiene: "Main at c56da31c. Plus the cards before it. The guard keeps the session identity (session id, version, bin file, workspace, capture directory) in memory from the moment the launch begins, so the stop works when the record could not be written or completed (Codex finding 2). `startSession` holds the session lock for its whole run, and the guard calls `stopLocked`. try/catch: the guard catches every error of its action, runs the stop, and rethrows the original error; a failure of that stop is added to the detail of the original error and never replaces its class. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run. Second pass of that review on 2026-11-30 (6 more must findings on the DevTools cards, all applied) before this card started."
+hygiene: "Main at c56da31c. Plus the cards before it. The guard keeps the identity of the session in memory from the moment the launch begins: the record as `startSession` first wrote it, the bin file and every pid it learned. The stop watches the pids of the record and of that identity together and writes the record again from it when none exists, so a pid the guard knows is not lost when a record update failed (Codex finding 2; round 7, finding 3). `startSession` holds the session lock for its whole run, and the guard calls `stopLocked`. try/catch: the guard catches every error of its action, runs the stop, and rethrows the original error; a failure of that stop is added to the detail of the original error and never replaces its class. Spec `specs/web-platform-tools.md`, plan `plans/web-platform-tools.md` (Defaults, Locks), intent `intent/web-platform-tools.md`. Card text reviewed by Codex gpt-6-astra on 2026-11-29 (read-only, 9 must findings, all applied) before any run. Second and third pass of that review on 2026-11-30 (6 more must findings on the DevTools cards, then 1 on the probe address, all applied) before this card started."
 doc_sync: none in this card; through T1-WEB-DOCS
 ---
 
@@ -45,7 +45,7 @@ doc_sync: none in this card; through T1-WEB-DOCS
 `guardSession(deps, identity, action)` in `src/delivery/web-devtools.ts`, and `startSession` run inside it under the session lock.
 
 ## Design
-- `guardSession` runs the action; on an error, a bound that passed or the injected `onInterrupt`, it runs `stopLocked` for the identity and rethrows the original error. The stop reads the record when one exists and uses the identity in memory otherwise, and in both cases reads `status` for the current daemon of the session, so a daemon the tool started in place of the launched one is ended too.
+- `guardSession` runs the action; on an error, a bound that passed or the injected `onInterrupt`, it runs `stopLocked` for the identity and rethrows the original error. The stop takes the pids of the record and of the identity together, writes the record from the identity when none exists, and reads `status` for the current daemon of the session, so a daemon the tool started in place of the launched one is stopped too.
 - `startSession` takes the session lock before its first write, enters the guard when the launch begins and leaves it after the record holds the pid.
 
 ## Acceptance

@@ -58,10 +58,12 @@ nonce). Start, run and stop of one session all take the session lock; cleanup in
 uses the already-locked stop path. No `wx`, `sleepSync` or `Atomics.wait` appears outside
 `store.ts` (`tests/infra/update-json.test.ts:221-233`, in `check:tree`).
 
-Process identity: a pid with a start time inside a tolerance of 2000 ms, because a `ps` listing
-gives the start as the listing time minus whole elapsed seconds (`src/probes/processes.ts:119`).
-A row without a start time, or a listing that fails, proves nothing: the stop then keeps the
-record and reports `daemon-unreachable`.
+Process identity: `startSession` accepts a start only when the pid `status` reports is alive
+with a start time within 2000 ms of the start date the tool reports, because a `ps` listing gives
+the start as the listing time minus whole elapsed seconds (`src/probes/processes.ts:119`). The
+stop reads no start time and sends no signal (owner decision of 2026-11-30): it watches the pids
+of the session, keeps the record while one is listed or while a status, a listing or a record
+write failed, and reports `daemon-unreachable` with the pids still listed.
 
 ## 2. Minimal acceptable loop
 1. Guidance end to end: T1-WEB-CACHE, T1-WEB-RUN-BIN, T1-WEB-VERSION, T1-WEB-GUIDANCE-CMD,
@@ -76,8 +78,8 @@ record and reports `daemon-unreachable`.
 ## Defaults (coordinator, 2026-11-29; constants of the adapter, injectable in tests)
 - Bounds in milliseconds: registry check 30000; npm install 300000; a guidance call 60000; a
   DevTools start 30000 and a status 15000 (upstream waits 10000 for readiness, `client.js:15`); a
-  DevTools tool call 150000 (upstream waits 60000 by default, `client.js:105`); the wait between
-  the stop command and the kill 15000; the install lock wait 330000; the session lock wait
+  DevTools tool call 150000 (upstream waits 60000 by default, `client.js:105`); the watch after
+  the stop command 15000; the install lock wait 330000; the session lock wait
   180000; the lock poll 100.
 - A guidance query holds at most 200 characters and an id list at most 500. A guide id matches
   `[a-z0-9-]+` (every `id` of the 1.0.2 package files matches it, read 2026-11-29); an id list is

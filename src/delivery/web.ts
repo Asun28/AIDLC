@@ -9,6 +9,8 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { ExecReceipt, Runner } from '../probes/exec.ts';
+import { resolveSessionId } from '../state/journal.ts';
+import { shortKey } from '../state/paths.ts';
 import { readDirNames, readJson, StoreError, updateJson } from '../state/store.ts';
 
 /** The classes of spec R9, in its order; `internal` is a failure no other class names. */
@@ -31,8 +33,8 @@ export class WebError extends Error {
 const BINS = { 'modern-web-guidance': 'modern-web-guidance', 'chrome-devtools-mcp': 'chrome-devtools' } as const;
 export type WebPackage = keyof typeof BINS;
 
-/** Bounds in milliseconds (plan web-platform-tools, Defaults). */
-const LIMITS = { registryMs: 30_000, installMs: 300_000, installLockWaitMs: 330_000, lockPollMs: 100 };
+/** Bounds in milliseconds (plan web-platform-tools, Defaults); `selectWaitMs` covers a holder's two npm calls of `registryMs` and its writes. */
+const LIMITS = { registryMs: 30_000, installMs: 300_000, installLockWaitMs: 330_000, lockPollMs: 100, recordWaitMs: 5_000, selectWaitMs: 75_000 };
 export type WebLimits = typeof LIMITS;
 
 /** What a process probe reports for a pid: ended, or alive with its start time when the listing gives one. */
@@ -171,23 +173,39 @@ function complete(dir: string, pkg: string, version: string): boolean {
   }
 }
 
+/**
+ * Newest first, with no precision lost: a name of the `VERSION` form by the value of each group (leading zeros dropped, then
+ * the longer group is larger, then the characters decide), equal values by the plain string order of the whole name; every
+ * other name after those, in plain string order.
+ */
+function newerFirst(a: string, b: string): number {
+  const [va, vb] = [VERSION.test(a), VERSION.test(b)];
+  if (va !== vb) return va ? -1 : 1;
+  if (va) {
+    const [x, y] = [a, b].map((v) => v.split('.').map((g) => g.replace(/^0+(?=\d)/, ''))) as [string[], string[]];
+    for (let i = 0; i < 3; i++) {
+      if (x[i]!.length !== y[i]!.length) return y[i]!.length - x[i]!.length;
+      if (x[i] !== y[i]) return x[i]! < y[i]! ? 1 : -1;
+    }
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /** The versions of `pkg` with a complete install from the registry URL `registry`, newest first; a failure is `install-failed`. */
 export function completeInstalls(deps: Pick<WebDeps, 'cacheRoot'>, registry: string, pkg: WebPackage): string[] {
   const dir = path.join(registryDir(deps.cacheRoot, registry).dir, pkg);
-  const key = (v: string) => v.split('.').map(Number);
   let names: string[];
   try {
     names = readDirNames(dir);
   } catch (err) {
     throw asWebError(err, 'install-failed');
   }
-  return names
-    .filter((v) => complete(path.join(dir, v), pkg, v))
-    .sort((a, b) => {
-      const [x, y] = [key(a), key(b)];
-      const i = x.findIndex((n, j) => n !== y[j]);
-      return i < 0 ? 0 : (y[i] ?? 0) - x[i]!;
-    });
+  return names.filter((v) => complete(path.join(dir, v), pkg, v)).sort(newerFirst);
+}
+
+/** A copy of `env` whose one npm_config_registry, under that exact name, is `url`. */
+function registryEnv(env: NodeJS.ProcessEnv, url: string): NodeJS.ProcessEnv {
+  return { ...Object.fromEntries(Object.entries(env).filter(([k]) => k.toLowerCase() !== 'npm_config_registry')), npm_config_registry: url };
 }
 
 /** Runs npm and maps a failed receipt or a rejection to its class. */
@@ -233,8 +251,7 @@ export async function ensureInstall(deps: WebDeps, pkg: WebPackage, version: str
   const target = path.join(base, version);
   if (complete(target, pkg, version)) return target;
   // The install fetches from the registry its directory is named for: the URL goes in the child's environment, never in argv.
-  const env = Object.fromEntries(Object.entries(deps.env).filter(([k]) => k.toLowerCase() !== 'npm_config_registry'));
-  env.npm_config_registry = registry.url;
+  const env = registryEnv(deps.env, registry.url);
   return recordLock(deps, path.join(base, 'install.json'), limit(deps, 'installLockWaitMs'), install).catch((err: unknown) => {
     // A file-system failure of the lock directory or record is a failure of the cache here; every other class stays.
     if (err instanceof WebError && err.fileSystem) throw new WebError('install-failed', err.message, { fileSystem: true });
@@ -345,4 +362,181 @@ export function versionLine(s: WebSelection): string {
   const known = Object.hasOwn(BINS, s.package) && VERSION.test(s.version) && (s.checkedAt === null || ISO_TIME.test(s.checkedAt));
   if (!known || !(s.selectedAs === 'cached' || (s.selectedAs === 'fresh' && s.checkedAt !== null))) throw new WebError('internal', 'versionLine was given a selection outside its form');
   return `[web] ${s.package} ${s.version} ${s.selectedAs === 'fresh' ? 'fresh' : 'cached (freshness unverified)'}; last registry check ${s.checkedAt ?? 'none'}`;
+}
+
+/** A freshness record answers while it is younger than 60 minutes (spec R2; intent, Proposed outcome 2). */
+const FRESH_MS = 60 * 60_000;
+
+const IsoTime = z.string().refine((s) => ISO_TIME.test(s) && Number.isFinite(Date.parse(s)) && new Date(Date.parse(s)).toISOString() === s);
+const Freshness = z.record(z.string(), z.strictObject({ version: z.string().regex(VERSION), checkedAt: IsoTime }));
+/** One pin; `at` is the time of the last successful check the selection reports, `null` for a cached one without any. */
+const PinEntry = z.strictObject({ version: z.string().regex(VERSION), selectedAs: z.enum(['fresh', 'cached']), at: IsoTime.nullable() }).refine((p) => p.selectedAs === 'cached' || p.at !== null);
+type PinEntry = z.infer<typeof PinEntry>;
+const PinRecord = z.strictObject({ session: z.string(), pins: z.record(z.string(), PinEntry) });
+
+/** A failure of a record as it leaves `selectVersion`: class `internal`, with the store or errno code and no record text. */
+function recordError(err: unknown, what: string): WebError {
+  if (err instanceof WebError) return err;
+  const code: unknown = err instanceof StoreError ? err.code : (err as { code?: unknown } | null | undefined)?.code;
+  const parse = code === 'MALFORMED_JSON' || code === 'SCHEMA_VIOLATION';
+  const shown = typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,30}$/.test(code) ? code : 'no error code';
+  return new WebError('internal', `the ${what} ${parse ? 'does not parse with its schema' : 'cannot be read or written'} (${shown})`, { fileSystem: !parse });
+}
+
+function readRecord<T>(file: string, schema: z.ZodType<T>, what: string): T | undefined {
+  try {
+    return readJson(file, schema);
+  } catch (err) {
+    throw recordError(err, what);
+  }
+}
+
+/**
+ * The one write of a record, through `updateJson`. The store waits for its lock one poll interval; a `LOCKED` is polled again
+ * until the injected clock passes `recordWaitMs`, then ends with `timeout`. The bound is read again inside the update, right
+ * before the change, so a store lock freed during a wait that crossed it writes nothing. Any other failure is `internal`.
+ */
+async function writeRecord<T>(deps: WebDeps, file: string, schema: z.ZodType<T>, change: (current: T | undefined) => T, what: string): Promise<T> {
+  const deadline = deps.now() + limit(deps, 'recordWaitMs');
+  const late = () => new WebError('timeout', `the ${what} was held by another writer past ${limit(deps, 'recordWaitMs')} ms`);
+  const inTime = (current: T | undefined): T => {
+    if (!(deps.now() < deadline)) throw late();
+    return change(current);
+  };
+  for (;;) {
+    try {
+      mkdirSync(path.dirname(file), { recursive: true });
+      return updateJson(file, schema, inTime, { timeoutMs: limit(deps, 'lockPollMs') })!;
+    } catch (err) {
+      if (!(err instanceof StoreError && err.code === 'LOCKED')) throw recordError(err, what);
+    }
+    if (!(deps.now() < deadline)) throw late();
+    await delay(limit(deps, 'lockPollMs'));
+  }
+}
+
+/** A failed npm call of the check: `npm-missing` and `timeout` stay, anything else is `registry-unreachable`, with no npm text. */
+const checkFailure = (err: unknown, call: string): WebError =>
+  err instanceof WebError && (err.failureClass === 'npm-missing' || err.failureClass === 'timeout') ? err : new WebError('registry-unreachable', `${call} failed`);
+
+/**
+ * The version of `pkg` a command of this session runs (spec R1 R2 R3 R4 R7). In order: the session's pin; else a freshness
+ * record younger than 60 minutes by the injected clock (a check time later than the clock included), which is pinned; else one
+ * `npm view <pkg> dist-tags.latest --prefer-online` at the cache root with the registry npm names there in the child's
+ * environment, whose value is recorded and pinned. A value other than three groups of digits and one line end is `refused`
+ * with no record and no fallback. A check that could not run or failed selects the newest complete install from that
+ * registry, pinned as `cached` with no freshness write, else ends with the class of the check. A registry that cannot be
+ * resolved ends the call with no fallback: its cache directory is unknown. A record failure is `internal`; no detail quotes
+ * npm output, a registry value or a record.
+ */
+export async function selectVersion(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
+  if (!Object.hasOwn(BINS, pkg)) throw new WebError('refused', 'the package is not one of the bin table');
+  try {
+    return await select(deps, pkg);
+  } catch (err) {
+    throw err instanceof WebError ? err : new WebError('internal', `selectVersion failed unexpectedly (${err instanceof Error ? err.name : typeof err})`);
+  }
+}
+
+async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
+  // The journal's identity; its default session lives in the state directory of these records.
+  const session = resolveSessionId({ ...deps.env, AIDLC_STATE_DIR: deps.stateRoot }).session;
+  const pinFile = path.join(deps.stateRoot, 'web', 'pins', `${shortKey(session)}.json`);
+  const freshFile = path.join(deps.stateRoot, 'web', 'freshness.json');
+  const otherSession = () => new WebError('internal', 'the pin file of this session holds another session');
+  const selection = (e: PinEntry): WebSelection => ({ package: pkg, version: e.version, selectedAs: e.selectedAs, checkedAt: e.at });
+  const pin = async (entry: PinEntry): Promise<WebSelection> => {
+    const record = await writeRecord(deps, pinFile, PinRecord, (current) => {
+      if (current && current.session !== session) throw otherSession();
+      // A pin another call of this session wrote first stands.
+      return current?.pins[pkg] ? current : { session, pins: { ...current?.pins, [pkg]: entry } };
+    }, 'pin record');
+    return selection(record.pins[pkg]!);
+  };
+
+  const pinOf = (): PinEntry | undefined => {
+    const pinned = readRecord(pinFile, PinRecord, 'pin record');
+    if (pinned && pinned.session !== session) throw otherSession();
+    return pinned?.pins[pkg];
+  };
+  const clock = (): number => {
+    const t = deps.now();
+    if (!Number.isSafeInteger(t)) throw new WebError('internal', 'the clock gave no time');
+    return t;
+  };
+
+  // A record directory that exists and is not a directory ends the call here, before any npm call or write, on every
+  // platform: a read below a file fails with ENOENT on Windows and ENOTDIR elsewhere, so that code must not decide it.
+  // `web` is checked first, so the stat of `pins` never runs below a file.
+  for (const dir of [path.dirname(freshFile), path.dirname(pinFile)]) {
+    let kind: ReturnType<typeof statSync> | undefined;
+    try {
+      kind = statSync(dir, { throwIfNoEntry: false });
+    } catch (err) {
+      throw recordError(err, 'record directory');
+    }
+    if (kind && !kind.isDirectory()) throw new WebError('internal', 'a record directory of the state is not a directory', { fileSystem: true });
+  }
+
+  // A pin takes no lock: the store writes a record whole by rename, and a pin, once written, is never changed or removed.
+  const own = pinOf();
+  if (own) return selection(own);
+  // The clock is checked before the wait too: a lock bound of no time would never end.
+  clock();
+  return recordLock(deps, path.join(deps.stateRoot, 'web-locks', `${pkg}.json`), limit(deps, 'selectWaitMs'), async () => {
+    // Under the lock both records are read again: a caller that waited finds the pin or the fresh record of the holder.
+    const again = pinOf();
+    return again ? selection(again) : check(clock());
+  });
+
+  async function check(now: number): Promise<WebSelection> {
+    const last = readRecord(freshFile, Freshness, 'freshness record')?.[pkg];
+    // R2: "WHILE the record of the last successful check of a package is younger than 60 minutes". A checkedAt later than
+    // the clock is younger, so it answers too, until the clock passes checkedAt plus 60 minutes.
+    if (last && now - Date.parse(last.checkedAt) < FRESH_MS) return pin({ version: last.version, selectedAs: 'fresh', at: last.checkedAt });
+
+    try {
+      mkdirSync(deps.cacheRoot, { recursive: true });
+    } catch (err) {
+      throw recordError(err, 'cache root');
+    }
+    let configured: string;
+    try {
+      configured = (await npm(deps, ['config', 'get', 'registry'], deps.cacheRoot, limit(deps, 'registryMs'))).stdout;
+    } catch (err) {
+      throw checkFailure(err, 'npm config get registry');
+    }
+    let registry: { dir: string; url: string };
+    try {
+      registry = registryDir(deps.cacheRoot, configured.trim());
+    } catch (err) {
+      throw new WebError('refused', asWebError(err, 'refused').message);
+    }
+    let failed: WebError | undefined;
+    let stdout = '';
+    try {
+      stdout = (await npm(deps, ['view', pkg, 'dist-tags.latest', '--prefer-online'], deps.cacheRoot, limit(deps, 'registryMs'), registryEnv(deps.env, registry.url))).stdout;
+    } catch (err) {
+      failed = checkFailure(err, 'npm view');
+    }
+    if (!failed) {
+      // One line end, `\n` or `\r\n`, may follow the value; nothing else may. `VERSION` then needs the whole rest: in
+      // JavaScript `$` without the `m` flag matches only at the end of the text, and `\d` is the ASCII digits 0 to 9.
+      const version = stdout.endsWith('\r\n') ? stdout.slice(0, -2) : stdout.endsWith('\n') ? stdout.slice(0, -1) : stdout;
+      if (!VERSION.test(version)) throw new WebError('refused', `the latest dist-tag of ${pkg} is not three dot-separated numbers`);
+      // The check time is the time of the validated answer, read after both npm calls.
+      const checkedAt = new Date(clock()).toISOString();
+      await writeRecord(deps, freshFile, Freshness, (current) => ({ ...current, [pkg]: { version, checkedAt } }), 'freshness record');
+      return pin({ version, selectedAs: 'fresh', at: checkedAt });
+    }
+    let newest: string | undefined;
+    try {
+      // completeInstalls lists every complete install, those of the VERSION form first and newest first; only that form is selected.
+      newest = completeInstalls(deps, registry.url, pkg).find((v) => VERSION.test(v));
+    } catch {
+      throw new WebError('internal', 'the cache directory of the package cannot be listed', { fileSystem: true });
+    }
+    if (newest === undefined) throw failed;
+    return pin({ version: newest, selectedAs: 'cached', at: last?.checkedAt ?? null });
+  }
 }

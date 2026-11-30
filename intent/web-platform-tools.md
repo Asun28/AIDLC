@@ -280,5 +280,61 @@ plan (Defaults) and the spec (Flagged concerns), and `T1-WEB-VERSION` carries it
   withdrawal is the author's own act and needs no delegation; each counts as a failed attempt on
   the effort ladder of its card and spends no review decision.
 
+## State of the run and decisions that wait for the owner (2026-11-30T00:37Z)
+Seven of sixteen cards are merged and closed. Two are in flight, each with one R3 decision
+left, and the other seven depend on them.
+- `T1-WEB-GUIDANCE-CMD`: R3 decisions 1, 2 and 3 blocked (F1 to F7). R13 as the spec renders it
+  ("the command shall start no process") cannot be met together with reading the card from the
+  registry the CLI selects, which every command finds with a git process: decision 1 blocked
+  that process, and decisions 2 and 3 blocked the lookups by file reads on four layouts in which
+  they select another registry than git. The term the owner accepted reads "A card that forbids
+  the network gets no lookup and one recorded line." The question put to the owner: amend R13
+  to that term, so that no registry check, install or tool process starts and the repository
+  lookup of the CLI may run. A new Codex session answered "amend" and called it small
+  (scratchpad `codex-answer-8.md`). The coordinator recommends the same and does not call it
+  small: the delegation of 2026-11-24 reads a `[P1]` finding as not small and covers an
+  amendment only when it does not change what the card delivers, and this one would permit the
+  process that the `[P1]` finding of decision 1 blocked. Nothing is amended; it waits for the
+  owner. The card's 3 h limit ends at 2026-11-30T02:11:52Z.
+- `T1-WEB-DEVTOOLS-STOP`: R3 decisions 1, 2 and 3 blocked (F1 to F14). Decision 3 found six:
+  the start stores epoch start times while the stop compared uptime-based ones (F12); an
+  uptime-based start repeats after a reboot, so an unrelated process could be signalled (F13,
+  `[P0]` Security); the listing duration was measured on the wall clock (F14); F10 once and F11
+  twice again. F12 and F13 follow from the coordinator's addition to repair attempt 5 (start
+  times against the time since boot), made after R3 blocked the sibling card for start times
+  that move with the wall clock. A sound process identity on Linux needs the boot and a start
+  relative to it, written by `startSession`, whose tests are outside this card's files. That
+  is a change of the plan or of the card's contract, so it waits for the owner. The coordinator
+  asked a new Codex session for a recommendation among the designs (scratchpad
+  `codex-brief-9.md`). The card's 3 h limit ends at 2026-11-30T01:59:35Z.
+- Withdrawals after the record above: two more on `T1-WEB-DEVTOOLS-STOP`, six in the run. A
+  third on that card would end its effort episode as exhausted, so candidate a2535bbf went to
+  decision 3 with two weaknesses the coordinator had seen and could not repair first (the
+  clock on macOS and the reboot case).
+
+## The owner's decisions of 2026-11-30T00:54Z
+The coordinator put three questions to the owner in the session, each with its recommendation
+first. The owner chose the first option of each.
+- R13. "Amend to 'no lookup'": for a card that forbids the network the command starts no
+  registry check, no install and no tool process, prints the skip line and exits with code 0;
+  the git lookup of the CLI may run. R13 now reads, in the spec and in the card: "WHEN a
+  guidance command is given `--card <id>` and the `forbid` list of that card names the network,
+  the command shall skip the guidance lookup, start no package-registry check, install or tool
+  process, print one line that names the card and the skipped lookup, and exit with code 0,
+  with the repository-identity lookup of the CLI permitted." Acceptance 5 of the card and R11
+  are unchanged: a query or id list outside its closed form is refused before any process
+  starts. Recorded with `aidlc card amend T1-WEB-GUIDANCE-CMD`.
+- The stop. "Never signal, report leftovers": the stop runs the tool's own stop, then watches
+  the process list. It removes the session record only when nothing of the session is listed.
+  Otherwise it ends with class `daemon-unreachable`, names the pids and keeps the record, and a
+  person or a session ends them by hand. The owner accepts observation in place of guaranteed
+  termination. The coordinator and Codex agreed on it in two rounds (scratchpad
+  `codex-answer-9.md`, where Codex recommended an identity with a clock domain, and
+  `codex-answer-10.md`, where it agreed and named what the contract must add). R20, R21, R31
+  and the cards `T1-WEB-DEVTOOLS-STOP` and `T1-WEB-DEVTOOLS-GUARD` change with it; the amended
+  texts follow in their own commit.
+- The deadline. "To 10am Tuesday": 2026-11-30T21:00:00Z, recorded with `aidlc goal extend`,
+  which also moved the limits of the two cards in flight.
+
 ## Open questions
 (none; settled by the owner decisions above)
