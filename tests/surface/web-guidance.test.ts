@@ -477,13 +477,15 @@ const STARTERS = ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFil
  * Runs `body` with every export of node:child_process that starts a process replaced by one that records the call and throws,
  * so no process ever starts in these tests and every attempt is counted, whatever module made it.
  */
-async function withStartsRecorded<T>(body: () => Promise<T>): Promise<{ result: T; starts: string[] }> {
+async function withStartsRecorded<T>(body: () => Promise<T>, allow: (command: string) => boolean = () => false): Promise<{ result: T; starts: string[] }> {
   const mod = childProcess as unknown as Record<string, unknown>;
   const real = STARTERS.map((n) => mod[n]);
   const starts: string[] = [];
   for (const n of STARTERS) {
     mod[n] = (...args: unknown[]) => {
-      starts.push(`${n} ${String(args[0])}`);
+      const argv = Array.isArray(args[1]) ? (args[1] as unknown[]).map(String) : [];
+      starts.push([n, String(args[0]), ...argv].join(' '));
+      if (allow(String(args[0]))) return (real[STARTERS.indexOf(n)] as (...a: unknown[]) => unknown)(...args);
       throw new Error('a process start was blocked by the test');
     };
   }
@@ -541,14 +543,7 @@ for (const [name, argv] of [['a query of 201 characters', ['search', `g${'x'.rep
   });
 }
 
-for (const [where, cwd] of [['the repository root', (repo: string) => repo], ['a subdirectory', (repo: string) => path.join(repo, 'sub', 'dir')]] as const) {
-  test(`finding 1: --card on a card that forbids the network, run from ${where}, starts no process, prints the skip line and writes nothing [R13]`, async () => {
-    const r = await cliNoProcess(['web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], cwd);
-    assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr, starts: r.starts, state: r.state, cache: r.cache }, { status: 0, stdout: `[web] skipped guidance search for card ${SKIP_CARD}: its forbid names the network\n`, stderr: '', ...NOTHING });
-  });
-}
-
-for (const [name, id] of [['an unknown card id', 'T1-WEB-NO-SUCH'], ['a value that is not a card id', 'not-a-card']] as const) {
+for (const [name, id] of [['a value that is not a card id', 'not-a-card']] as const) {
   test(`finding 1: --card with ${name} is refused with no process of any kind and nothing written [R13]`, async () => {
     const r = await cliNoProcess(['web', 'guidance', 'retrieve', 'css-grid', '--card', id]);
     assert.deepEqual({ status: r.status, refused: /^web: refused: [^\n]*\n$/.test(r.stderr), starts: r.starts, state: r.state, cache: r.cache }, { status: 1, refused: true, ...NOTHING });
@@ -558,15 +553,6 @@ for (const [name, id] of [['an unknown card id', 'T1-WEB-NO-SUCH'], ['a value th
 test('finding 1: positive control: a valid call attempts a process start, so the recorder counts', async () => {
   const r = await cliNoProcess(['web', 'guidance', 'search', 'grid', '--card', OPEN_CARD]);
   assert.ok(r.starts.length > 0, `no process start recorded: ${r.stderr}`);
-});
-
-test('finding 1: the repository of a directory is its nearest ancestor holding .git, found with the file system only; none is undefined', async () => {
-  const main = (await import('../../src/cli/main.ts')) as unknown as { repositoryOf?: (dir: string, exists?: (p: string) => boolean) => string | undefined };
-  assert.equal(typeof main.repositoryOf, 'function', 'main.ts exports no repositoryOf');
-  const root = path.resolve('/r');
-  const seen: string[] = [];
-  const holds = (p: string) => (seen.push(p), p === path.join(root, '.git'));
-  assert.deepEqual([main.repositoryOf!(path.join(root, 'a', 'b'), holds), main.repositoryOf!(path.join(root, 'a'), () => false)], [root, undefined]);
 });
 
 // --- R9 at the CLI: every failure of a web guidance call is one web line (R3 finding 3) ---
@@ -615,21 +601,6 @@ test('finding 3: a configuration that does not parse fails a valid web call as o
   // A valid call builds the context, which may start git; the configuration error is what ends it, before any record or cache.
   const result = await runCliInProcess(['web', 'guidance', 'search', 'grid'], { cwd: r.repo, env: r.env });
   assert.deepEqual({ status: result.status, internal: /^web: internal: [^\n]*\n$/.test(result.stderr), state: readdirSync(r.stateDir), cache: readdirSync(r.cacheBase) }, { status: 1, internal: true, state: [], cache: [] }, result.stderr);
-});
-
-test('finding 1 (changed by F4: no main checkout is null): the card of a directory is read from its repository; with no repository there is none', async () => {
-  const main = (await import('../../src/cli/main.ts')) as unknown as { repositoryCard?: (dir: string, id: string, exists?: (p: string) => boolean) => { forbid?: string[] } | null | undefined };
-  const { repo } = plainRepository();
-  const found = main.repositoryCard?.(path.join(repo, 'sub'), SKIP_CARD)?.forbid ?? [];
-  assert.deepEqual([found.length === 1 && found[0]!.includes('Network access'), main.repositoryCard?.(repo, SKIP_CARD, () => false)], [true, null]);
-});
-
-test('finding 1: --card reads the card of the -C directory, not of the process directory [R13]', async () => {
-  const other = plainRepository();
-  const target = plainRepository();
-  fs.unlinkSync(path.join(other.repo, ProjectConfig.parse({}).cardsDir, `${SKIP_CARD}.md`));
-  const { result, starts } = await withStartsRecorded(() => runCliInProcess(['-C', target.repo, 'web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], { cwd: other.repo, env: other.env }));
-  assert.deepEqual({ status: result.status, stdout: result.stdout, starts }, { status: 0, stdout: `[web] skipped guidance search for card ${SKIP_CARD}: its forbid names the network\n`, starts: [] }, result.stderr);
 });
 
 // --- the probe of the locks (R3 finding 2, round 2): on POSIX no listing and no start time ---
@@ -721,9 +692,20 @@ for (const platform of ['linux', 'win32'] as const) {
   });
 }
 
-// --- R13: the card of the main checkout, found with file reads (R3 finding 4) ---
+// --- R13 as amended (owner, 2026-11-30): the card of the registry the CLI selects, with its repository lookup permitted ---
 
-const slash = (p: string) => p.replace(/\\/g, '/');
+/** The one process the CLI's repository lookup starts (`resolveRepoIdentity`, src/state/paths.ts), as the recorder writes it. */
+const IDENTITY = 'spawnSync git rev-parse --git-common-dir --show-toplevel';
+const AUTH_CARD = 'T1-WEB-AUTHONLY';
+const LOCAL_CARD = 'T1-WEB-LOCALONLY';
+
+/** Git settings for the setup commands only, so no configuration of the developer's changes them. */
+const GIT_SETUP = ['-c', 'user.name=aidlc test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main'];
+
+function git(cwd: string, ...args: string[]): void {
+  const r = spawnSync('git', [...GIT_SETUP, ...args], { cwd, encoding: 'utf8' });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+}
 
 function writeCards(root: string, cards: Record<string, string | null>): void {
   const dir = path.join(root, ProjectConfig.parse({}).cardsDir);
@@ -734,146 +716,177 @@ function writeCards(root: string, cards: Record<string, string | null>): void {
   }
 }
 
-/**
- * A main checkout and one linked worktree laid out as git lays them out, written by hand with no git process: `<main>/.git` with
- * HEAD, objects and refs; `<main>/.git/worktrees/wt` with HEAD and `commondir` (`../..`); `<wt>/.git` holding `gitdir: <path>`
- * with forward slashes, as git writes it on every platform.
- */
-function gitLayout(o: { main: Record<string, string | null>; worktree: Record<string, string | null>; gitdir?: 'relative' | 'absolute'; dotGit?: (gitdir: string, wt: string) => string; commondir?: string | null; admin?: (admin: string) => void }) {
-  const main = realpathSync(tmpDir('aidlc-web-guidance-main-'));
-  const common = path.join(main, '.git');
-  const admin = path.join(common, 'worktrees', 'wt');
-  for (const d of ['objects', 'refs', admin]) mkdirSync(path.resolve(common, d), { recursive: true });
-  writeFileSync(path.join(common, 'HEAD'), 'ref: refs/heads/main\n');
-  writeFileSync(path.join(admin, 'HEAD'), 'ref: refs/heads/wt\n');
-  if (o.commondir !== null) writeFileSync(path.join(admin, 'commondir'), o.commondir ?? '../..\n');
-  o.admin?.(admin);
-  const wt = realpathSync(tmpDir('aidlc-web-guidance-wt-'));
-  const gitdir = o.gitdir === 'relative' ? slash(path.relative(wt, admin)) : slash(admin);
-  writeFileSync(path.join(wt, '.git'), o.dotGit ? o.dotGit(gitdir, wt) : `gitdir: ${gitdir}\n`);
-  writeCards(main, o.main);
-  writeCards(wt, o.worktree);
+/** The environment of a call: its own state directory and cache base, and no git variable of the developer's. */
+function callEnv(extra: NodeJS.ProcessEnv = {}) {
+  const stateDir = tmpDir('aidlc-web-guidance-git-state-');
+  const cacheBase = tmpDir('aidlc-web-guidance-git-cache-');
+  const env: NodeJS.ProcessEnv = { ...process.env, AIDLC_STATE_DIR: stateDir, AIDLC_SESSION: 'web-guidance-git', LOCALAPPDATA: cacheBase, XDG_CACHE_HOME: cacheBase };
+  for (const k of Object.keys(env)) if (/^GIT_/i.test(k) || k === 'AIDLC_ENTRY_DEBUG') delete env[k];
+  return { env: { ...env, ...extra }, stateDir, cacheBase };
+}
+
+/** A real repository made by git: `git init` and one commit of `cards`. */
+function gitRepo(cards: Record<string, string | null>, dir = realpathSync(tmpDir('aidlc-web-guidance-git-'))): string {
+  git(dir, 'init', '-q');
+  writeCards(dir, cards);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'cards');
+  return dir;
+}
+
+/** A main checkout and a linked worktree made by `git worktree add`; `worktree` overwrites or adds copies there, uncommitted. */
+function gitWorktree(main: Record<string, string | null>, worktree: Record<string, string | null>, mainAfter: Record<string, string | null> = {}) {
+  const root = gitRepo(main);
+  const wt = path.join(realpathSync(tmpDir('aidlc-web-guidance-wtparent-')), 'wt');
+  git(root, 'worktree', 'add', '-q', '-b', 'wt', wt);
+  writeCards(wt, worktree);
+  writeCards(root, mainAfter);
   mkdirSync(path.join(wt, 'sub'));
-  const stateDir = tmpDir('aidlc-web-guidance-layout-state-');
-  const cacheBase = tmpDir('aidlc-web-guidance-layout-cache-');
-  const env: NodeJS.ProcessEnv = { ...process.env, AIDLC_STATE_DIR: stateDir, AIDLC_SESSION: 'web-guidance-layout', LOCALAPPDATA: cacheBase, XDG_CACHE_HOME: cacheBase };
-  delete env['AIDLC_ENTRY_DEBUG'];
-  return { main, wt, env, stateDir, cacheBase };
+  return { main: root, wt };
 }
 
-async function layoutCall(l: ReturnType<typeof gitLayout>, cwd: string) {
-  const { result, starts } = await withStartsRecorded(() => runCliInProcess(['web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], { cwd, env: l.env }));
-  return { ...result, starts, state: readdirSync(l.stateDir), cache: readdirSync(l.cacheBase) };
+async function gitCall(argv: string[], cwd: string, extra: NodeJS.ProcessEnv = {}) {
+  const e = callEnv(extra);
+  const { result, starts } = await withStartsRecorded(() => runCliInProcess(argv, { cwd, env: e.env }), (command) => command === 'git');
+  return { ...result, starts, state: readdirSync(e.stateDir), cache: readdirSync(e.cacheBase) };
 }
 
-const SKIPPED = { status: 0, stdout: `[web] skipped guidance search for card ${SKIP_CARD}: its forbid names the network\n`, stderr: '', starts: [], state: [], cache: [] };
-const skipView = (r: Awaited<ReturnType<typeof layoutCall>>) => ({ status: r.status, stdout: r.stdout, stderr: r.stderr, starts: r.starts, state: r.state, cache: r.cache });
-const refusedView = (r: Awaited<ReturnType<typeof layoutCall>>) => ({ status: r.status, refused: /^web: refused: [^\n]*\n$/.test(r.stderr), starts: r.starts, state: r.state, cache: r.cache });
-const REFUSED = { status: 1, refused: true, starts: [], state: [], cache: [] };
+const skipLine = (id: string) => `[web] skipped guidance search for card ${id}: its forbid names the network\n`;
+const SKIP_PATH = (id: string) => ({ status: 0, stdout: skipLine(id), stderr: '', starts: [IDENTITY], state: [], cache: [] });
+const view = (r: Awaited<ReturnType<typeof gitCall>>) => ({ status: r.status, stdout: r.stdout, stderr: r.stderr, starts: r.starts, state: r.state, cache: r.cache });
+const webCard = (id: string, cwd: string, extra?: NodeJS.ProcessEnv) => gitCall(['web', 'guidance', 'search', 'grid', '--card', id], cwd, extra);
 
-test('finding 4: a worktree whose copy of the card lacks the network prohibition skips on the card of the main checkout [R13]', async () => {
-  const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: null } });
-  assert.deepEqual(skipView(await layoutCall(l, l.wt)), SKIPPED);
+test('amended R13: a skipped card runs the CLI repository lookup and nothing else: no adapter process, no lock, nothing under the state directory or the cache [R13]', async () => {
+  const root = gitRepo({ [SKIP_CARD]: 'Network access' });
+  assert.deepEqual(view(await webCard(SKIP_CARD, root)), SKIP_PATH(SKIP_CARD));
 });
 
-test('finding 4: a worktree whose copy forbids the network while main does not goes on to its first process start [R13]', async () => {
-  const l = gitLayout({ main: { [SKIP_CARD]: null }, worktree: { [SKIP_CARD]: 'Network access' } });
-  const r = await layoutCall(l, l.wt);
-  assert.deepEqual({ skipped: r.stdout.includes('skipped'), started: r.starts.length > 0 }, { skipped: false, started: true });
+test('amended R13: an id no card has is refused after the repository lookup, with no adapter process [R13]', async () => {
+  const root = gitRepo({ [SKIP_CARD]: 'Network access' });
+  const r = await webCard('T1-WEB-NO-SUCH', root);
+  assert.deepEqual({ status: r.status, refused: /^web: refused: no card has the id T1-WEB-NO-SUCH\n$/.test(r.stderr), starts: r.starts, state: r.state, cache: r.cache }, { status: 1, refused: true, starts: [IDENTITY], state: [], cache: [] });
 });
 
-test('finding 4: a card only in the worktree is unknown and refused with no process [R13]', async () => {
-  const l = gitLayout({ main: {}, worktree: { [SKIP_CARD]: 'Network access' } });
-  assert.deepEqual(refusedView(await layoutCall(l, l.wt)), REFUSED);
+test('amended R13: a value refused by R11 starts nothing, git included, even with --card [R11]', async () => {
+  const root = gitRepo({ [SKIP_CARD]: 'Network access' });
+  const r = await gitCall(['web', 'guidance', 'search', 'a&b', '--card', SKIP_CARD], root);
+  assert.deepEqual({ status: r.status, starts: r.starts }, { status: 1, starts: [] });
 });
 
-for (const [name, at] of [['the main checkout itself', (l: ReturnType<typeof gitLayout>) => l.main], ['a subdirectory of the worktree', (l: ReturnType<typeof gitLayout>) => path.join(l.wt, 'sub')]] as const) {
-  test(`finding 4: run from ${name}, the card of the main checkout skips [R13]`, async () => {
-    const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: null } });
-    assert.deepEqual(skipView(await layoutCall(l, at(l))), SKIPPED);
+test('decision 3, GIT_DIR: an environment-selected repository whose card forbids the network decides over the local copy [R13]', async () => {
+  const other = gitRepo({ [SKIP_CARD]: 'Network access' });
+  const local = gitRepo({ [SKIP_CARD]: null });
+  assert.deepEqual(view(await webCard(SKIP_CARD, local, { GIT_DIR: path.join(other, '.git') })), SKIP_PATH(SKIP_CARD));
+});
+
+test('decision 3, GIT_COMMON_DIR: an environment-selected common directory whose repository forbids the network decides over the local copy [R13]', async () => {
+  const other = gitRepo({ [SKIP_CARD]: 'Network access' });
+  const local = gitRepo({ [SKIP_CARD]: null });
+  assert.deepEqual(view(await webCard(SKIP_CARD, local, { GIT_COMMON_DIR: path.join(other, '.git') })), SKIP_PATH(SKIP_CARD));
+});
+
+/** A repository made with `git init --separate-git-dir`: the CLI's registry is the parent of that git directory. */
+function separateGitDir() {
+  const outer = realpathSync(tmpDir('aidlc-web-guidance-sep-'));
+  const repo = realpathSync(tmpDir('aidlc-web-guidance-sepwork-'));
+  git(repo, 'init', '-q', '--separate-git-dir', path.join(outer, 'sep.git'));
+  return { outer, repo };
+}
+
+test('decision 3, separate git directory: a repository with no commondir skips on the card of the registry the CLI selects [R13]', async () => {
+  const { outer, repo } = separateGitDir();
+  writeCards(outer, { [SKIP_CARD]: 'Network access' });
+  writeCards(repo, { [SKIP_CARD]: null });
+  assert.deepEqual(view(await webCard(SKIP_CARD, repo)), SKIP_PATH(SKIP_CARD));
+});
+
+/** A repository whose `.git` is a directory link (a junction on win32, a symbolic link elsewhere) to the git directory of `real`. */
+function linkedGitDir() {
+  const real = realpathSync(tmpDir('aidlc-web-guidance-real-'));
+  git(real, 'init', '-q');
+  const repo = realpathSync(tmpDir('aidlc-web-guidance-link-'));
+  fs.symlinkSync(path.join(real, '.git'), path.join(repo, '.git'), 'junction');
+  return { real, repo };
+}
+
+test('decision 3, directory link: through a linked .git the card of the registry resolveRepoIdentity selects (the link target) decides [R13]', async () => {
+  const { real, repo } = linkedGitDir();
+  writeCards(real, { [SKIP_CARD]: 'Network access' });
+  writeCards(repo, { [SKIP_CARD]: null });
+  assert.deepEqual(view(await webCard(SKIP_CARD, repo)), SKIP_PATH(SKIP_CARD));
+});
+
+test('earlier rounds: a worktree whose copy lacks the prohibition while main has it skips [R13]', async () => {
+  const l = gitWorktree({ [SKIP_CARD]: 'Network access' }, { [SKIP_CARD]: null });
+  assert.deepEqual(view(await webCard(SKIP_CARD, l.wt)), SKIP_PATH(SKIP_CARD));
+});
+
+test('earlier rounds: a worktree whose copy forbids the network while main does not is no skip, and the first adapter call follows the lookup [R13]', async () => {
+  const l = gitWorktree({ [SKIP_CARD]: null }, { [SKIP_CARD]: 'Network access' });
+  const r = await webCard(SKIP_CARD, l.wt);
+  assert.deepEqual({ skipped: r.stdout.includes('skipped'), first: r.starts[0], adapter: r.starts.length > 1 && !r.starts[1]!.includes(' git ') }, { skipped: false, first: IDENTITY, adapter: true }, r.starts.join(' | '));
+});
+
+test('earlier rounds: a card only in the worktree is unknown and refused [R13]', async () => {
+  const l = gitWorktree({}, { [LOCAL_CARD]: 'Network access' });
+  const r = await webCard(LOCAL_CARD, l.wt);
+  assert.deepEqual({ status: r.status, refused: r.stderr.startsWith('web: refused: '), starts: r.starts }, { status: 1, refused: true, starts: [IDENTITY] });
+});
+
+for (const [name, at] of [['the main checkout itself', (l: { main: string; wt: string }) => l.main], ['a subdirectory of the worktree', (l: { main: string; wt: string }) => path.join(l.wt, 'sub')]] as const) {
+  test(`earlier rounds: run from ${name}, the card of the main checkout skips [R13]`, async () => {
+    const l = gitWorktree({ [SKIP_CARD]: 'Network access' }, { [SKIP_CARD]: null });
+    assert.deepEqual(view(await webCard(SKIP_CARD, at(l))), SKIP_PATH(SKIP_CARD));
   });
 }
 
-for (const form of ['relative', 'absolute'] as const) {
-  test(`finding 4: a ${form} gitdir in the worktree's .git file reaches the main checkout [R13]`, async () => {
-    const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: null }, gitdir: form });
-    assert.deepEqual(skipView(await layoutCall(l, l.wt)), SKIPPED);
-  });
-}
-
-test('finding 4: -C names the directory the search starts from; the process directory and the state directory do not enter [R13]', async () => {
-  const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: null } });
-  const other = plainRepository();
-  fs.unlinkSync(path.join(other.repo, ProjectConfig.parse({}).cardsDir, `${SKIP_CARD}.md`));
-  const env = { ...l.env, AIDLC_STATE_DIR: other.stateDir };
-  const { result, starts } = await withStartsRecorded(() => runCliInProcess(['-C', path.join(l.wt, 'sub'), 'web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], { cwd: other.repo, env }));
-  assert.deepEqual({ status: result.status, stdout: result.stdout, starts, state: readdirSync(other.stateDir) }, { status: 0, stdout: SKIPPED.stdout, starts: [], state: [] });
+test('earlier rounds: -C names the directory the lookup starts from, and AIDLC_STATE_DIR does not enter [R13]', async () => {
+  const l = gitWorktree({ [SKIP_CARD]: 'Network access' }, { [SKIP_CARD]: null });
+  const elsewhere = gitRepo({ [SKIP_CARD]: null });
+  const r = await gitCall(['-C', path.join(l.wt, 'sub'), 'web', 'guidance', 'search', 'grid', '--card', SKIP_CARD], elsewhere);
+  assert.deepEqual(view(r), SKIP_PATH(SKIP_CARD));
 });
 
-for (const [name, setup] of [
-  ['a .git file without the gitdir prefix', { dotGit: (g: string) => `${g}\n` }],
-  ['a .git file of two lines', { dotGit: (g: string) => `gitdir: ${g}\ngitdir: ${g}\n` }],
-  ['a .git file with an empty path', { dotGit: () => 'gitdir: \n' }],
-  ['a gitdir that does not exist', { dotGit: (g: string) => `gitdir: ${g}-missing\n` }],
-  ['a gitdir holding a carriage return', { dotGit: (g: string) => `gitdir: ${g}\r/x\n` }],
-  ['a gitdir holding a NUL', { dotGit: (g: string) => `gitdir: ${g}\0\n` }],
-  ['a .git file over 4096 bytes whose path still resolves', { dotGit: (g: string) => `gitdir: ${g}${'/.'.repeat(2100)}\n` }],
-  ['a gitdir that is not a git directory', { dotGit: (_g: string, wt: string) => `gitdir: ${slash(path.join(wt, 'sub'))}\n` }],
-  ['a missing commondir', { commondir: null }],
-  ['an empty commondir', { commondir: '' }],
-  ['a commondir of two lines', { commondir: '../..\n../..\n' }],
-  ['a commondir naming a directory that is not a git directory', { commondir: '..\n' }],
-  ['an absolute commondir naming a directory that is not a git directory', { admin: (admin: string) => writeFileSync(path.join(admin, 'commondir'), `${slash(path.join(admin, '..'))}\n`), commondir: null }],
-  ['a commondir through a loop of links', { admin: (admin: string) => { const [a, b] = [path.join(admin, 'loop-a'), path.join(admin, 'loop-b')]; fs.symlinkSync(b, a, 'junction'); fs.symlinkSync(a, b, 'junction'); writeFileSync(path.join(admin, 'commondir'), 'loop-a\n'); }, commondir: null }],
-] as const) {
-  test(`finding 4: ${name} establishes no main checkout: refused, no process, nothing written [R13]`, async () => {
-    const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: 'Network access' }, ...setup });
-    assert.deepEqual(refusedView(await layoutCall(l, l.wt)), REFUSED);
-  });
-}
-
-test('finding 4: a main checkout whose .git directory is not a git directory is refused with no process [R13]', async () => {
-  const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: {} });
-  fs.unlinkSync(path.join(l.main, '.git', 'HEAD'));
-  assert.deepEqual(refusedView(await layoutCall(l, l.main)), REFUSED);
+test('outside any repository: as ctx does, the card is read from the working directory after a git lookup that finds none [R13]', async () => {
+  const dir = realpathSync(tmpDir('aidlc-web-guidance-norepo-'));
+  writeCards(dir, { [SKIP_CARD]: 'Network access' });
+  // The ceiling stops git at the parent, so no repository above the temporary directory is found.
+  assert.deepEqual(view(await webCard(SKIP_CARD, dir, { GIT_CEILING_DIRECTORIES: path.dirname(dir) })), SKIP_PATH(SKIP_CARD));
 });
 
-for (const [name, setup] of [
-  ['a .git file whose prefix differs in case', { dotGit: (g: string) => `GITDIR: ${g}\n` }],
-  ['an empty gitdir in a worktree root that holds HEAD and a commondir', { dotGit: (_g: string, wt: string) => { writeFileSync(path.join(wt, 'HEAD'), 'ref: refs/heads/wt\n'); return 'gitdir: \n'; } }],
-  ['a worktree git directory without HEAD', { admin: (admin: string) => fs.unlinkSync(path.join(admin, 'HEAD')) }],
-] as const) {
-  test(`finding 4: ${name} establishes no main checkout: the refusal names it, no process [R13]`, async () => {
-    const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: 'Network access' }, ...setup });
-    if (name.startsWith('an empty gitdir')) writeFileSync(path.join(l.wt, 'commondir'), `${slash(path.join(l.main, '.git'))}\n`);
-    const r = await layoutCall(l, l.wt);
-    assert.deepEqual({ ...refusedView(r), names: r.stderr.includes('main checkout') }, { ...REFUSED, names: true });
+/** Each layout with a card only in the registry the CLI selects (it forbids the network) and one only in the other place. */
+const LAYOUTS: Array<[string, () => { cwd: string; extra?: NodeJS.ProcessEnv }]> = [
+  ['a worktree', () => {
+    const l = gitWorktree({}, { [LOCAL_CARD]: 'Network access' }, { [AUTH_CARD]: 'Network access' });
+    return { cwd: l.wt };
+  }],
+  ['GIT_DIR', () => {
+    const other = gitRepo({ [AUTH_CARD]: 'Network access' });
+    const local = gitRepo({ [LOCAL_CARD]: 'Network access' });
+    return { cwd: local, extra: { GIT_DIR: path.join(other, '.git') } };
+  }],
+  ['a separate git directory', () => {
+    const { outer, repo } = separateGitDir();
+    writeCards(outer, { [AUTH_CARD]: 'Network access' });
+    writeCards(repo, { [LOCAL_CARD]: 'Network access' });
+    return { cwd: repo };
+  }],
+  ['a linked .git directory', () => {
+    const { real, repo } = linkedGitDir();
+    writeCards(real, { [AUTH_CARD]: 'Network access' });
+    writeCards(repo, { [LOCAL_CARD]: 'Network access' });
+    return { cwd: repo };
+  }],
+];
+
+for (const [name, make] of LAYOUTS) {
+  test(`agreement, ${name}: cards validate --card and web guidance --card read the same registry [R13]`, async () => {
+    const { cwd, extra } = make();
+    const outcome = async (id: string) => {
+      const v = await gitCall(['cards', 'validate', '--card', id], cwd, extra);
+      const w = await webCard(id, cwd, extra);
+      return { validate: v.status, web: w.status === 0 && w.stdout === skipLine(id) ? 'skip' : w.stderr.startsWith('web: refused: ') ? 'refused' : `other ${w.status} ${w.stderr}` };
+    };
+    assert.deepEqual({ auth: await outcome(AUTH_CARD), local: await outcome(LOCAL_CARD) }, { auth: { validate: 0, web: 'skip' }, local: { validate: 1, web: 'refused' } });
   });
 }
-
-test('finding 4: a .git file naming a full git directory with no commondir (a separate git directory) is refused, not read as the common directory [R13]', async () => {
-  const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: null } });
-  const sep = path.join(l.main, 'sepgit');
-  for (const d of ['objects', 'refs']) mkdirSync(path.join(sep, d), { recursive: true });
-  writeFileSync(path.join(sep, 'HEAD'), 'ref: refs/heads/main\n');
-  writeFileSync(path.join(l.wt, '.git'), `gitdir: ${slash(sep)}\n`);
-  assert.deepEqual(refusedView(await layoutCall(l, l.wt)), REFUSED);
-});
-
-for (const part of ['objects', 'refs'] as const) {
-  test(`finding 4: a common directory without ${part} is not a git directory: refused with no process [R13]`, async () => {
-    const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: 'Network access' } });
-    fs.rmSync(path.join(l.main, '.git', part), { recursive: true });
-    assert.deepEqual(refusedView(await layoutCall(l, l.wt)), REFUSED);
-  });
-}
-
-test('finding 4: a gitdir holding a C1 control character is refused even where such a directory exists [R13]', async () => {
-  const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: 'Network access' } });
-  const odd = path.join(l.main, '.git', 'worktrees', `wt${String.fromCharCode(0x85)}`);
-  mkdirSync(odd);
-  writeFileSync(path.join(odd, 'HEAD'), 'ref: refs/heads/wt\n');
-  writeFileSync(path.join(odd, 'commondir'), '../..\n');
-  writeFileSync(path.join(l.wt, '.git'), `gitdir: ${slash(odd)}\n`);
-  assert.deepEqual(refusedView(await layoutCall(l, l.wt)), REFUSED);
-});
