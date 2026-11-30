@@ -74,19 +74,19 @@ Adds `aidlc web guidance search <query>` and `aidlc web guidance retrieve <ids>`
 Spec R11 to R13 give sessions a bounded way to read modern web guidance. Every failure stays one `web:` line (R9).
 
 ### How / Behaviour
-The query or id list must match its closed form before anything else runs. `--card` reads the card with the file system only. A card whose forbid names the network gives a skip line and exit 0. Only then does the command resolve the repository with git and run the selected install, bounded at 60000 ms.
+The query or id list must match its closed form before anything else runs. `--card` reads the card of the main checkout, found from the `.git` files with file reads only. A card whose forbid names the network gives a skip line and exit 0. Only then does the command resolve the repository with git and run the selected install, bounded at 60000 ms.
 
 ### System impact
 The CLI gains a `web guidance` group. Its actions import the adapter only when they run, so other commands load nothing new. For a `web` invocation only, a parse error or a bad `-C` prints a `web:` line.
 
 ### Security
-The value reaches the tool as one argv entry with no shell. No `web:` line quotes tool output. A saved-file path is printed only when absolute and free of control characters. A POSIX start time from a listing longer than 500 ms is not used, so a live lock holder is never replaced.
+The value reaches the tool as one argv entry with no shell. No `web:` line quotes tool output. A saved-file path is printed only when absolute and free of control characters. A malformed `.git`, `gitdir` or `commondir` refuses `--card`; the worktree copy is never used instead.
 
 ### Tests and review
 `tests/surface/web-guidance.test.ts` covers the eleven acceptance items with injected deps and no real tool. CLI tests record every child-process start and allow none on the refusal and skip paths. A guard sweep loosened each added guard and saw a test fail.
 
 ### Risk
-Low. The commands are new and opt-in. The probe runs one process listing per call, which is slow on Windows. A slow POSIX listing makes a waiter time out rather than take a lock.
+Low. The commands are new and opt-in. On Windows the lock probe runs one process listing per call, which is slow. On Linux and macOS a lock holder stays while any process has its pid. If the pid is reused, waiters time out and the holder record must be removed by hand.
 
 ### Ownership
 The `aidlc web` adapter in `src/delivery/web.ts` and its CLI group in `src/cli/main.ts`.
@@ -277,6 +277,105 @@ Guard sweep of the repair (each loosened, test file run, restored); no run hung:
 | probe 500 ms; `<=`; clock back; time after; win32; injected clock | 5000; `<`; removed; time before; removed; `Date.now` | `501 ms`; `exactly 500 ms`; `a clock that went back`; `100 ms`; `win32 ... 4 s`; `100 ms` |
 
 Bench (`npm run build && npm run bench -- --check`), the same counts as attempt 1:
+```
+ok   cli.start            [dist] modules 260/254  depBytes 1.27M/1.27M  startFsCalls 136/113  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+```
+
+### Attempt 3: repair of R3 decision 2 (F4, and F2 raised again)
+
+RED: commit eeea32df adds the tests alone. On 3e6fd6f6, 39 failed:
+- The probe tests: on linux and darwin the probe ran the listing (`runs: 1`) and read the clock (`reads: 2`), and invalid pids were not refused.
+- The finding's lock reproduction: the second caller ran its body (`cls: 'none'`, `ran: true`) and the record changed. The holder whose record has a start time was replaced too.
+- Every `finding 4:` layout test: the worktree's copy decided, or `spawnSync git` was recorded, or a malformed layout skipped on the worktree's copy.
+- The changed card test (no main checkout is now `null`).
+
+These tests were added with the fix, after the first guard sweep, and each fails with that guard loosened: the uppercase prefix, the empty gitdir, the worktree git directory without HEAD, the separate git directory, the common directory without objects or refs, and the C1 control character.
+
+Evidence per finding:
+
+| Finding | Round | Fix | Tests |
+|---|---|---|---|
+| F1 process before the check | decision 1 | context (git) built after the value and the card | `finding 1:` |
+| F2 unstable start time | decision 1 | listing duration rule (replaced in round 2) | replaced; see below |
+| F2 unstable start time | decision 2 | On POSIX the probe starts no process, reads no clock and gives no start time: `processAlive`. On win32 the creation date is kept. A pid that is not a positive safe integer is no process. | `finding 2 round 2:` (probe without process or clock on linux and darwin, invalid pids on linux and win32, win32 across a 4 s clock step, the two-caller clock-step reproduction, a holder with a recorded start, ended holders) |
+| F3 failures outside webAction | decision 1 | `exitOverride`, silenced `writeErr`, thrown `-C` refusal, caught in `main` | `finding 3:` |
+| F4 worktree card registry | decision 2 | `mainCheckoutOf` finds the main checkout from `.git`, `gitdir` and `commondir` with file reads; the card comes from the main checkout's registry, else `refused` | `finding 4:` |
+
+Probe rule (F2 round 2), per platform:
+- **win32:** the probe reads one process listing; a listed pid is alive with its creation date as the start time. The creation date is stored by the system and does not move when the clock is set.
+- **Linux, darwin and every other platform:** the probe starts no process and reads no clock. It answers `processAlive(pid)`, which treats a permission error (EPERM) as alive, and it gives no start time.
+- **Every platform:** a pid that is not a positive safe integer (0, negative, fractional, NaN, beyond 2^53) is no process. `process.kill` would read 0 and negative numbers as process groups.
+
+`recordLock` decides replacement in `replaceable`: `if (!seen.alive) return true; return seen.startMs !== undefined && holder.pidStart !== null && Math.abs(seen.startMs - holder.pidStart) > START_TOLERANCE_MS;`. With no start time from the probe it returns false for a live pid. A holder record with a start time, written by an earlier candidate or by a win32 probe, is therefore not replaced while its pid is alive (tested).
+
+For T1-WEB-DOCS: "On Linux and macOS a web lock holder is never replaced while any process has its pid, because aidlc cannot tell the holder from a later process with the same number. A holder that crashed frees its lock once its pid is gone. If the pid has been reused, commands wait and end with `web: timeout:`. Then remove the holder record by hand: `<state>/web-locks/modern-web-guidance.json` for the version selection, or `<cache root>/<registry host>/modern-web-guidance/install.json` for the install."
+
+Outside this card: `webDeps().probe` is the probe of the locks. The DevTools session functions compare a probe's start time with the tool's start date and with later listings. With this probe, `startSession` on POSIX would end as `daemon-unreachable`, which is the safe failure. T1-WEB-DEVTOOLS-CLI has to give the session functions their own identity source.
+
+Main-checkout rule (F4, `mainCheckoutOf` in `src/cli/main.ts`):
+1. Start from the `-C` directory, else the process directory. `AIDLC_STATE_DIR` does not enter (tested).
+2. Find the nearest ancestor holding `.git`.
+3. A `.git` directory is the common git directory.
+4. A `.git` file must be one line `gitdir: <path>`, at most 4096 bytes, with no control character, U+2028 or U+2029. The path resolves against the file's directory, or is absolute. That directory must hold a `HEAD` file and a one-line `commondir`, which resolves against it or is absolute.
+5. The common directory must be a git directory as git's own check has it: a `HEAD` file and the `objects` and `refs` directories.
+6. The main checkout is the common directory's parent. This is the answer `resolveRepoIdentity` gives from `git rev-parse --git-common-dir`.
+7. The configuration, the cards directory and the archive directory are the main checkout's, as `ctx` reads them, and the card id is checked by the same registry parser.
+
+Refused, with no process and nothing written, each tested:
+- outside any repository;
+- a `.git` file without the exact `gitdir: ` prefix (other case included), of two lines, with an empty path, with a CR, a NUL or a C1 control character, over 4096 bytes;
+- a gitdir that does not exist, that is not a directory holding HEAD, or that is a full git directory with no `commondir` (a separate git directory);
+- a `commondir` that is missing, empty or of two lines;
+- a `commondir` naming a directory that is not a git directory, by a relative path or by an absolute one;
+- a loop of links;
+- a common directory without HEAD, objects or refs.
+
+A card on main that forbids the network skips whatever the worktree's copy says. A card present only in the worktree is unknown (`refused`). Both relative and absolute gitdir forms are tested, written with forward slashes as git writes them; on win32 the absolute form holds a drive letter. Where the result differs from the CLI's own lookup:
+- Outside a git repository, `ctx` falls back to the process directory, but this lookup refuses.
+- `GIT_DIR` and `GIT_COMMON_DIR` from the environment are not read.
+- The main checkout path is not canonicalised (no realpath); the same files are read.
+
+Rule 3 rows changed or added in attempt 3:
+
+| Value | Check | Class | Test |
+|---|---|---|---|
+| `.git` file, `commondir` file | one line, prefix, no control character, at most 4096 bytes | refused | the `finding 4:` malformed forms |
+| gitdir, common directory | gitdir holds HEAD; common directory holds HEAD, objects, refs | refused | the `finding 4:` malformed forms |
+| card of the main checkout | the main checkout's registry only | refused (unknown) or skip | `finding 4:` worktree tests |
+| pid given to the probe | positive safe integer, else no process | none (ended) | `finding 2 round 2: ... is no live process` |
+| probe clock readings | removed: no clock is read | none | `... reading no clock` |
+
+Tests whose expectation changed, each named with its finding:
+- the three `webDeps probe (changed by F2 round 2: the listing is read on win32 only): ...` tests;
+- `finding 1 (changed by F4: no main checkout is null): ...`.
+
+The attempt 2 tests of the 500 ms rule were replaced by the `finding 2 round 2:` tests: `a POSIX listing of 100 ms / exactly 500 ms / 501 ms / 4 s / a clock that went back`, `two probes ... fast and one slow`, `a live holder seen through slow / a fast listing`, and `an ended holder` (now `a holder whose pid no process has`). The helper `plainRepository` now writes a `.git` directory that is a git directory (HEAD, objects, refs).
+
+Word-by-word reading against the new code:
+- R13 "the `forbid` list of that card": the card of the repository's registry in the main checkout, as the rest of the CLI reads it. A worktree's copy never decides.
+- "start no process": file reads only (tested with every start recorded).
+- R11, R12 and the acceptance items are unchanged by this attempt.
+- Acceptance 5 and 6 hold through the main checkout.
+- No other place accepts more or less than the words.
+
+Guard sweep of attempt 3 (each guard loosened, the test file run, then restored); no run hung:
+
+| Guard | Loosened form | A test that failed |
+|---|---|---|
+| gitPointer read bound | removed | `a .git file over 4096 bytes ...` |
+| gitPointer anchors | start or end removed | `a .git file of two lines ...` |
+| gitPointer control characters | `[^\n]+` | `a gitdir holding a C1 control character ...` |
+| gitPointer prefix; empty value | each removed | `... prefix differs in case`; `an empty gitdir ...` |
+| worktree HEAD; commondir required | removed; gitdir used as common | `a worktree git directory without HEAD`; `a separate git directory` |
+| no fallback to the worktree | worktree root returned | `a commondir naming a directory that is not a git directory ...` |
+| git directory: HEAD, objects, refs | each removed | `a main checkout whose .git directory is not a git directory`; `a common directory without objects / refs` |
+| null refused with its own text | removed | `... the refusal names it` |
+| probe safe integer; positive | each removed | `a pid that is not an integer`; `pid 0` |
+| probe no listing off win32; processAlive | removed; always alive | `on linux the probe of a live pid ...`; `on linux a pid no process has has ended` |
+| win32 start kept | removed | `on win32 the creation date ... clock step` |
+
+Bench (`npm run build && npm run bench -- --check`), the same counts as before:
 ```
 ok   cli.start            [dist] modules 260/254  depBytes 1.27M/1.27M  startFsCalls 136/113  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
 bench: every count within its ceiling (6 journeys)

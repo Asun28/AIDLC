@@ -15,7 +15,7 @@ import { run, type ExecReceipt, type Runner } from '../probes/exec.ts';
 import { listProcesses } from '../probes/processes.ts';
 import { resolveSessionId } from '../state/journal.ts';
 import { shortKey } from '../state/paths.ts';
-import { readDirNames, readJson, StoreError, updateJson } from '../state/store.ts';
+import { processAlive, readDirNames, readJson, StoreError, updateJson } from '../state/store.ts';
 
 /** The classes of spec R9, in its order; `internal` is a failure no other class names. */
 export const WEB_FAILURE_CLASSES = ['registry-unreachable', 'npm-missing', 'install-failed', 'guide-not-found', 'feature-gate', 'tool-failed', 'chrome-missing', 'daemon-unreachable', 'timeout', 'refused', 'internal'] as const;
@@ -569,34 +569,31 @@ export function webCacheRoot(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, 
 
 /**
  * The production deps of an `aidlc web` command: the runner `run`, the clock `Date.now`, the cache root of `webCacheRoot`,
- * and a probe that reads one process listing: a pid it lists is alive with its start time, one it lacks has ended, and a
- * listing that cannot be read leaves the pid alive, so a holder is never replaced on an unknown.
- * On win32 the start time is the creation date. Elsewhere `ps` gives the elapsed time in whole seconds when it ran, somewhere
- * inside the listing: the start is the clock read after the listing minus that time, which errs by less than the listing's
- * duration plus 1000 ms. A listing longer than `LISTING_TRUST_MS`, or a clock that went back, gives no start time.
+ * and the probe of the locks (`recordLock`). A pid that is not a positive safe integer is no process. On win32 the probe
+ * reads one process listing: a pid it lists is alive with its creation date as the start time, a value the system stores that
+ * does not move when the clock is set; one it lacks has ended; a listing that cannot be read leaves the pid alive. Elsewhere a
+ * start time could only be a clock reading minus an elapsed time, and two callers cannot see a clock change between them, so
+ * the probe starts no process, reads no clock and gives no start time: a pid is alive while a process has it (`processAlive`,
+ * which counts a process this one may not signal). A lock holder there is never replaced while any process has its pid, since
+ * a later process with the same number cannot be told from it; if the pid is reused, waiters end with `timeout` and the
+ * holder record has to be removed by hand.
  */
 export function webDeps(stateRoot: string, options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; home?: string; runner?: Runner; now?: () => number } = {}): WebDeps {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const runner = options.runner ?? run;
-  const now = options.now ?? Date.now;
   const probe: ProcessProbe = async (pid) => {
-    const before = now();
-    // With a time of 0, a POSIX row's startMs is minus its elapsed time; the time after the listing is added below.
+    if (!Number.isSafeInteger(pid) || pid <= 0) return { alive: false };
+    if (platform !== 'win32') return { alive: processAlive(pid) };
+    // The time argument is read only for a `ps` listing; a win32 row's start is its creation date.
     const rows = await listProcesses(runner, platform, env, 0);
-    const took = now() - before;
     if (typeof rows === 'string') return { alive: true };
     const row = rows.find((r) => r.pid === pid);
     if (!row) return { alive: false };
-    if (row.startMs === null) return { alive: true };
-    if (platform === 'win32') return { alive: true, startMs: row.startMs };
-    return took >= 0 && took <= LISTING_TRUST_MS ? { alive: true, startMs: before + took + row.startMs } : { alive: true };
+    return row.startMs === null ? { alive: true } : { alive: true, startMs: row.startMs };
   };
-  return { runner, now, probe, cacheRoot: webCacheRoot(platform, env, options.home ?? os.homedir()), stateRoot, env };
+  return { runner, now: options.now ?? Date.now, probe, cacheRoot: webCacheRoot(platform, env, options.home ?? os.homedir()), stateRoot, env };
 }
-
-/** The longest POSIX listing whose start times are used: their error stays under 1500 ms, inside the 2000 ms of `recordLock`. */
-const LISTING_TRUST_MS = 500;
 
 /** Where an action prints, and how it sets the exit code. */
 export interface WebIo {

@@ -837,3 +837,43 @@ test('finding 4: a main checkout whose .git directory is not a git directory is 
   fs.unlinkSync(path.join(l.main, '.git', 'HEAD'));
   assert.deepEqual(refusedView(await layoutCall(l, l.main)), REFUSED);
 });
+
+for (const [name, setup] of [
+  ['a .git file whose prefix differs in case', { dotGit: (g: string) => `GITDIR: ${g}\n` }],
+  ['an empty gitdir in a worktree root that holds HEAD and a commondir', { dotGit: (_g: string, wt: string) => { writeFileSync(path.join(wt, 'HEAD'), 'ref: refs/heads/wt\n'); return 'gitdir: \n'; } }],
+  ['a worktree git directory without HEAD', { admin: (admin: string) => fs.unlinkSync(path.join(admin, 'HEAD')) }],
+] as const) {
+  test(`finding 4: ${name} establishes no main checkout: the refusal names it, no process [R13]`, async () => {
+    const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: 'Network access' }, ...setup });
+    if (name.startsWith('an empty gitdir')) writeFileSync(path.join(l.wt, 'commondir'), `${slash(path.join(l.main, '.git'))}\n`);
+    const r = await layoutCall(l, l.wt);
+    assert.deepEqual({ ...refusedView(r), names: r.stderr.includes('main checkout') }, { ...REFUSED, names: true });
+  });
+}
+
+test('finding 4: a .git file naming a full git directory with no commondir (a separate git directory) is refused, not read as the common directory [R13]', async () => {
+  const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: null } });
+  const sep = path.join(l.main, 'sepgit');
+  for (const d of ['objects', 'refs']) mkdirSync(path.join(sep, d), { recursive: true });
+  writeFileSync(path.join(sep, 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(path.join(l.wt, '.git'), `gitdir: ${slash(sep)}\n`);
+  assert.deepEqual(refusedView(await layoutCall(l, l.wt)), REFUSED);
+});
+
+for (const part of ['objects', 'refs'] as const) {
+  test(`finding 4: a common directory without ${part} is not a git directory: refused with no process [R13]`, async () => {
+    const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: 'Network access' } });
+    fs.rmSync(path.join(l.main, '.git', part), { recursive: true });
+    assert.deepEqual(refusedView(await layoutCall(l, l.wt)), REFUSED);
+  });
+}
+
+test('finding 4: a gitdir holding a C1 control character is refused even where such a directory exists [R13]', async () => {
+  const l = gitLayout({ main: { [SKIP_CARD]: 'Network access' }, worktree: { [SKIP_CARD]: 'Network access' } });
+  const odd = path.join(l.main, '.git', 'worktrees', `wt${String.fromCharCode(0x85)}`);
+  mkdirSync(odd);
+  writeFileSync(path.join(odd, 'HEAD'), 'ref: refs/heads/wt\n');
+  writeFileSync(path.join(odd, 'commondir'), '../..\n');
+  writeFileSync(path.join(l.wt, '.git'), `gitdir: ${slash(odd)}\n`);
+  assert.deepEqual(refusedView(await layoutCall(l, l.wt)), REFUSED);
+});

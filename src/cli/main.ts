@@ -3,7 +3,7 @@
  * `--json` (default when stdout is not a TTY) so an agent can consume it as the only next move.
  */
 import { Command, CommanderError } from 'commander';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -268,13 +268,75 @@ export function repositoryOf(dir: string, exists: (p: string) => boolean = exist
   }
 }
 
+/** The longest `.git` or `commondir` file read; a longer one is refused. */
+const GIT_FILE_MAX = 4096;
+
+/** The value of a git pointer file: `prefix` then a path, one line, no control character, at most GIT_FILE_MAX bytes; else undefined. */
+function gitPointer(file: string, prefix: string): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, 'r');
+    const buf = Buffer.alloc(GIT_FILE_MAX + 1);
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    if (n > GIT_FILE_MAX) return undefined;
+    const line = /^([^\p{Cc}\p{Zl}\p{Zp}]+)(?:\r?\n)?$/u.exec(buf.toString('utf8', 0, n))?.[1];
+    return line?.startsWith(prefix) && line.length > prefix.length ? line.slice(prefix.length) : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    try {
+      if (fd !== undefined) closeSync(fd);
+    } catch {
+      /* the answer stands */
+    }
+  }
+}
+
+/** Whether `dir` is a git directory as git's own check has it: a `HEAD` file and the `objects` and `refs` directories. */
+function gitDirectory(dir: string): boolean {
+  try {
+    return statSync(path.join(dir, 'HEAD')).isFile() && statSync(path.join(dir, 'objects')).isDirectory() && statSync(path.join(dir, 'refs')).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The card `id` of the repository of `dir` (`repositoryOf`), from the card and archive directories its configuration names,
- * read with the file system only; undefined when no repository holds `dir` or no card has that id.
+ * The main checkout of the repository of `dir`, with file reads only, as `resolveRepoIdentity` derives it from
+ * `git rev-parse --git-common-dir`: the parent of the common git directory. A `.git` directory is the common directory. A
+ * `.git` file names the worktree's git directory (`gitdir: <path>`, relative to the file's directory or absolute), which
+ * must hold `HEAD` and a `commondir` file naming the common directory (relative to it or absolute). Any other form, or a
+ * common directory that is not a git directory, gives undefined: the worktree's own copy is never used in its place.
+ */
+export function mainCheckoutOf(dir: string, exists: (p: string) => boolean = existsSync): string | undefined {
+  const top = repositoryOf(dir, exists);
+  if (top === undefined) return undefined;
+  const dotGit = path.join(top, '.git');
+  let common: string;
+  try {
+    if (statSync(dotGit).isDirectory()) common = dotGit;
+    else {
+      const gitdir = gitPointer(dotGit, 'gitdir: ');
+      if (gitdir === undefined) return undefined;
+      const admin = path.resolve(top, gitdir);
+      if (!statSync(path.join(admin, 'HEAD')).isFile()) return undefined;
+      const commondir = gitPointer(path.join(admin, 'commondir'), '');
+      if (commondir === undefined) return undefined;
+      common = path.resolve(admin, commondir);
+    }
+  } catch {
+    return undefined;
+  }
+  return gitDirectory(common) ? path.dirname(common) : undefined;
+}
+
+/**
+ * The card `id` of the main checkout of `dir`, from the card and archive directories the main checkout's configuration names,
+ * read with the file system only: null when the main checkout cannot be established, undefined when no card has that id.
  */
 export function repositoryCard(dir: string, id: string, exists: (p: string) => boolean = existsSync) {
-  const root = repositoryOf(dir, exists);
-  if (root === undefined) return undefined;
+  const root = mainCheckoutOf(dir, exists);
+  if (root === undefined) return null;
   const { config } = loadProjectConfig(root);
   return loadCardRegistry(path.join(root, config.cardsDir), path.join(root, config.archiveDir)).cards.find((p) => p.card.id === id)?.card;
 }
@@ -1818,7 +1880,11 @@ async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
         // The context starts git; it is built only after the value and the card are accepted (R11, R13).
         let c: Ctx | undefined;
         const context = () => (c ??= ctx(g()));
-        const card = (id: string) => repositoryCard(g().cwd ?? process.cwd(), id);
+        const card = (id: string) => {
+          const found = repositoryCard(g().cwd ?? process.cwd(), id);
+          if (found === null) throw new web.WebError('refused', 'the main checkout of the repository cannot be established from its .git files, so --card cannot be read');
+          return found;
+        };
         const call = { command, value, ...(o.card === undefined ? {} : { card: o.card }), get cwd() { return context().repo.worktreeRoot; } };
         await web.webAction(() => web.guidance(call, { deps: () => web.webDeps(context().paths.root), card }));
       });
