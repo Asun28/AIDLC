@@ -108,6 +108,20 @@ RED: commit af795361860e490430b13172619271cde5cc10e2 holds the test change alone
 | 11 | `docs/OPERATIONS.md:916-920` | `src/delivery/web-devtools.ts:362-363,557-564` (stop of the tool unless stopped, no signal), `:566` (15 s watch), `:583-596` (removal), `:531-541` (pid groups, record kept), `:915` (stop line); `.claude/skills/web-devtools/SKILL.md:52-58` (the check by a person); `specs/web-platform-tools.md:94` (a taken pid) | pass |
 | 12 | `docs/ARCHITECTURE.md:219-221`, `:24` | `src/delivery/web.ts:373-380,449-450,457,491,501` (freshness, pins, lock), `:554-568` (`webCacheRoot`), `:59,96,172-175` (marker, registry directory); `src/delivery/web-devtools.ts:44-59,85-86,620` (record, captures, session lock); `src/state/journal.ts:33-36` (session) | pass |
 | 13 | `docs/OPERATIONS.md:857` | `src/core/router.ts:52-53,244`; `src/loop/card-runner.ts:1599-1603,4210-4227`; `src/loop/run-driver.ts:81`; `.claude/skills/aidlc-loop/card-loop.md:48`; `src/loop/controller.ts:74,350` | pass |
-| 14 | DoD arms 2 and 3 | `npm run check:tree`, `tests/surface/templates.test.ts`, `tests/surface/command-lines.test.ts` | see DoD below |
+| 14 | DoD arms 2 and 3 | `npm run check:tree`, `tests/surface/templates.test.ts`, `tests/surface/command-lines.test.ts` | pass (DoD below) |
 
 Guard sweep: the change adds no code guard. The one test change replaces the pinned Setup sentence; the guards of `missingDoc` are unchanged. Loosened form: the document without the two names (the RED commit) fails acceptance 4 of `tests/infra/init.test.ts`; the existing removal loop of that test fails with the new sentence removed.
+
+DoD on ae0feb4a (`npm run typecheck && npm run check:tree && node --test tests/infra/init.test.ts tests/surface/templates.test.ts tests/surface/command-lines.test.ts tests/surface/changelog-fragments.test.ts`), exit 0:
+```text
+> aidlc@0.2.0 typecheck
+> tsc -p tsconfig.test.json --noEmit
+> aidlc@0.2.0 check:tree
+# tests 102
+# pass 102
+# fail 0
+# tests 118
+# pass 118
+# fail 0
+```
+Also run once: every test file under `tests/` that reads either document (87 files), 2237 tests, 2221 pass, 0 fail, 16 skipped; `npm run check`, exit 0, 6534 tests, 6492 pass, 0 fail, 42 skipped.
