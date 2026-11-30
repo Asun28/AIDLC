@@ -58,3 +58,60 @@ Refused ids: `dep-1"&echo.RAN&"`, `x-%OS%-y`, `a b`, `dep-1` followed by a line 
 npm run typecheck && npm run check:tree && node --test tests/infra/exec-cmd-argv.test.ts tests/surface/providers.test.ts tests/infra/ops.test.ts tests/infra/exec-sync-tree.test.ts tests/infra/exec.test.ts tests/surface/pre-review.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+The claude-code provider passes `shell: false` to its runner. On Windows it refuses a binary that would start through `cmd.exe`. `lookupOperation` refuses an operation id outside a plain character set.
+
+### Why / Intent
+Issue 630: cmd.exe reads a prompt or an operation id in argv as commands. A quote and an ampersand in the text ran a second command.
+
+### How / Behaviour
+Before any runner call, `complete` checks `needsShell(binary, undefined)` and returns outcome `error` that names the binary and `cmd.exe`. `lookupOperation` checks the id against `^[A-Za-z0-9._:/@+-]{1,200}$` before substitution and returns UNKNOWN with `status lookup not run`.
+
+### System impact
+On Windows, a `.cmd` or `.bat` wrapper as the claude-code binary is now unsupported on purpose. `claude` and an `.exe` path run as before. The CLI does not set a binary, so `aidlc run` and `aidlc evals run` do not change.
+
+### Security
+The change closes a command injection path through cmd.exe on Windows. Request text and deploy output no longer reach a shell through argv.
+
+### Tests and review
+New file `tests/infra/exec-cmd-argv.test.ts` covers each acceptance item. On Windows, the marker tests run real `.cmd` fixtures. A guard sweep loosened each added guard and saw a test fail.
+
+### Risk
+Low. A library caller that set a `.cmd` binary now gets an error, not a run. An operation id with other characters now reads as UNKNOWN.
+
+### Ownership
+Card T0-EXEC-CMD-ARGV, goal g-20261130183159-c037d7.
+
+### Docs
+`docs/OPERATIONS.md` states the id rule in the `Rules:` paragraph. `docs/ARCHITECTURE.md` states the provider refusal. `changelog.d/T0-EXEC-CMD-ARGV.md` records both.
+
+## Attempt evidence
+
+RED: `edc8e608` `tests/infra/exec-cmd-argv.test.ts`, 14 fail and 5 pass on main code; both marker tests saw the marker file.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `complete passes shell: false to its runner in json mode` / `... in stream mode` | pass |
+| 2 | `win32: a .cmd binary is refused ...`, `win32: a .cmd binary with the default runner writes no marker`, `win32: binary <x> makes <n> runner call(s)` for `.bat`, `npm`, `claude`, `.exe` | pass (win32) |
+| 3 | `lookupOperation refuses an id with ...` (7 rows), `lookupOperation passes ... into argv unchanged` (3 rows) | pass |
+| 4 | `win32: a .cmd status tool with an injected id and the default runner writes no marker` | pass (win32) |
+| 5 | DoD arm 3, other files unchanged; `git diff origin/main...HEAD --stat -- tests/` lists only the new file | pass |
+| 6 | `docs/OPERATIONS.md` `Rules:` paragraph, `docs/ARCHITECTURE.md` after the `forwardEffort` sentence, `changelog.d/T0-EXEC-CMD-ARGV.md` | reviewer check |
+| 7 | `npm run typecheck`, `npm run check:tree` | pass |
+
+Guard sweep (each loosened form run against `tests/infra/exec-cmd-argv.test.ts`, then restored):
+
+| Guard | Loosened form | Test that failed |
+|---|---|---|
+| `needsShell(binary, undefined)` early return | `if (false)` | `.cmd` refused, no marker, `.bat` 0 calls, `npm` 0 calls |
+| `shell: false` option | removed | json mode, stream mode |
+| `^` anchor | dropped | percent variable, space, 201 characters (and 3 more) |
+| `$` anchor | dropped | quote and ampersands, percent variable, space (and 3 more) |
+| no `m` flag | `m` added | trailing line feed |
+| `{1,` lower bound | `{0,200}` | the empty string |
+| `,200}` upper bound | `{1,}` / `{1,199}` | 201 characters / 200 characters accepted |
+| character class | adds space / `%` / `$&` / `"&` | space / percent variable / replacement pattern / quote and ampersands |
+| character class | drops `@` | every allowed punctuation mark |

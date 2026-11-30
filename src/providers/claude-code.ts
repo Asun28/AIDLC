@@ -4,7 +4,7 @@
  * `--allowedTools`; execution stays inside the caller's sandbox and permissions.
  */
 import { detectQuotaHold } from '../core/parse-guard.ts';
-import { run, type Runner } from '../probes/exec.ts';
+import { needsShell, run, type Runner } from '../probes/exec.ts';
 import type { CompletionRequest, CompletionResult, ModelProvider, ToolCall } from './types.ts';
 import { extractJson, newInvocationId } from './types.ts';
 
@@ -49,7 +49,12 @@ export class ClaudeCodeProvider implements ModelProvider {
     }
     if (request.allowedTools?.length) args.push('--allowedTools', request.allowedTools.join(','));
     if (this.opts.extraArgs?.length) args.push(...this.opts.extraArgs);
-    const r = await this.runner(this.opts.binary ?? 'claude', args, { cwd: request.cwd, timeoutMs: request.timeoutMs ?? 30 * 60 * 1000, ...(request.env ? { env: { ...process.env, ...request.env } } : {}) });
+    const binary = this.opts.binary ?? 'claude';
+    // The prompt is in argv: a wrapper Windows starts through cmd.exe would read it as commands (issue 630), so refuse it unstarted.
+    if (needsShell(binary, undefined)) {
+      return { invocationId: newInvocationId('claude-code'), provider: this.name, model: model ?? 'claude', text: '', outcome: 'error', error: `claude-code binary ${binary} would start through cmd.exe, which reads the prompt in argv as commands; set the binary to claude or an .exe path`, durationMs: 0 };
+    }
+    const r = await this.runner(binary, args, { cwd: request.cwd, timeoutMs: request.timeoutMs ?? 30 * 60 * 1000, shell: false, ...(request.env ? { env: { ...process.env, ...request.env } } : {}) });
     const invocationId = newInvocationId('claude-code');
     const durationMs = Date.now() - started;
     const read = stream ? readStream(r.stdout) : undefined;
