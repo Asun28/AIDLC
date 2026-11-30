@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ExecReceipt, Runner } from '../../src/probes/exec.ts';
 import type { ProcessRow } from '../../src/probes/processes.ts';
@@ -350,4 +350,47 @@ test('acceptance 5: through the CLI, run passes 1 --url http://localhost:3000/ a
   assert.deepEqual({ status: r.status, stderr: r.stderr, stdout: r.stdout, kept: existsSync(sessionRecordPath(stateDir, id)) }, {
     status: 0, stderr: '', stdout: `${RECORD_LINE}\nARGS ${JSON.stringify(['navigate_page', '1', '--url', 'http://localhost:3000/', '--sessionId', id])}\n`, kept: true,
   });
+});
+
+/** A session record whose bin is a script that answers `status` as the daemon of the record and prints the argv of any other call. */
+function cliSession() {
+  const { repo, stateDir, home, env } = repository();
+  const id = IDS[2]!;
+  const capture = path.join(home, 'aidlc', 'web', 'captures', id);
+  mkdirSync(capture, { recursive: true });
+  const r0 = record(id, DAEMON, { workspace: repo, captureDir: capture, binFile: path.join(home, 'bin.mjs') });
+  const status = runningText(id, ['--viaCli', '--headless', '--isolated', ...r0.allowedUrlPatterns.map((p) => `--allowed-url-pattern=${p}`), '--no-performance-crux', '--no-usage-statistics', `--filesystem-root=${repo}`, `--filesystem-root=${capture}`]);
+  writeFileSync(r0.binFile, `const a = process.argv.slice(2);\nprocess.stdout.write(a[0] === 'status' ? ${JSON.stringify(status)} : 'ARGS ' + JSON.stringify(a) + '\n');\n`);
+  writeRecord(stateDir, r0);
+  return { repo, home, env, id };
+}
+
+for (const tail of [['--version'], ['--help'], ['--json'], ['--no-json'], ['--cwd', 'HOME']]) {
+  test(`R3 F1: through the CLI, ${tail[0]} after the tool name reaches the tool unchanged and the CLI does not read it [R22]`, async () => {
+    const { repo, home, env, id } = cliSession();
+    const args = tail.map((t) => (t === 'HOME' ? home : t));
+    const r = await runCliInProcess(['web', 'devtools', 'run', id, 'navigate_page', ...args], { cwd: repo, env });
+    assert.deepEqual({ status: r.status, stderr: r.stderr, stdout: r.stdout }, { status: 0, stderr: '', stdout: `${RECORD_LINE}\nARGS ${JSON.stringify(['navigate_page', ...args, '--sessionId', id])}\n` });
+  });
+}
+
+for (const tail of [['-V'], ['-h'], ['-C', 'HOME']]) {
+  test(`R3 F1: through the CLI, ${tail[0]} after the tool name reaches the argument check of runTool, which refuses it [R22]`, async () => {
+    const { repo, home, env, id } = cliSession();
+    const r = await runCliInProcess(['web', 'devtools', 'run', id, 'navigate_page', ...tail.map((t) => (t === 'HOME' ? home : t))], { cwd: repo, env });
+    assert.deepEqual({ status: r.status, stdout: r.stdout, refused: /^web: refused: a dash-led argument [^\n]*\n$/.test(r.stderr) }, { status: 1, stdout: '', refused: true });
+  });
+}
+
+test('R3 F2: a stop that removes the record after the tool call released the session lock leaves the run its version line and output [R22]', async () => {
+  const f = fixture();
+  const id = /^session (\S+)$/m.exec((await go({ command: 'start', allowUrl: [] }, f.env)).stdout)![1]!;
+  const file = sessionRecordPath(f.stateRoot, id);
+  // The listener of the run is removed after runTool returned, so after its lock was released: the stop completes there.
+  const signals: SignalSource = { on: f.env.signals!.on, off: (s, fn) => {
+    f.env.signals!.off(s, fn);
+    if (existsSync(file)) unlinkSync(file);
+  } };
+  const r = await go({ command: 'run', session: id, tool: 'navigate_page', args: ['1'] }, { ...f.env, signals });
+  assert.deepEqual({ ...r, removed: !existsSync(file) }, { stdout: `${FRESH_LINE}\nTOOL ${JSON.stringify(['1', '--sessionId', id])}\n`, stderr: '', code: 0, removed: true });
 });
