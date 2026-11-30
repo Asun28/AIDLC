@@ -73,7 +73,7 @@ function receipt(args: string[], partial: Status): ExecReceipt {
 
 function fixture(setup: Setup = {}) {
   let mono = 1000;
-  const counts = { calls: 0, status: 0, listings: 0, sleeps: 0, clockReads: 0 };
+  const counts = { calls: 0, status: 0, probes: 0, listings: 0, sleeps: 0, clockReads: 0 };
   const procs = new Set<number>(setup.procs ?? []);
   const stateRoot = tmpDir('guard-state-');
   const cacheRoot = tmpDir('guard-cache-');
@@ -85,7 +85,7 @@ function fixture(setup: Setup = {}) {
   let startArgs: string[] = [];
   const runner: Runner = async (_command, args) => {
     if (++counts.calls > MAX.calls) throw new Error('the fixture stopped a loop that did not end');
-    const [verb, id] = [args[1]!, args[3]!];
+    const [verb, id] = [args[1]!, args[1] === 'evaluate_script' ? args.at(-1)! : args[3]!];
     let label = 'exits 0';
     let reply: Status = {};
     if (verb === 'start') {
@@ -94,6 +94,10 @@ function fixture(setup: Setup = {}) {
       [label, reply] = [l, r(startArgs)];
     } else if (verb === 'stop') {
       for (const pid of setup.stopEnds ?? []) procs.delete(pid);
+    } else if (verb === 'evaluate_script') {
+      // Card T1-WEB-DEVTOOLS-ALLOW-URL: the two probe calls after the launch; the first request is blocked as offline, the
+      // second, to an allowed address, is refused (measured, Chrome 158, 1.14.0).
+      [label, reply] = ++counts.probes === 1 ? ['offline', { stdout: 'net::ERR_INTERNET_DISCONNECTED' }] : ['refused', { stdout: 'net::ERR_CONNECTION_REFUSED' }];
     } else {
       const [l, r] = setup.status?.[counts.status++] ?? NOT_RUNNING;
       [label, reply] = [l, r(startArgs)];
@@ -565,7 +569,7 @@ test('a stopSession of the same id started during a guarded start waits for the 
   const second = f.log.filter((e) => e.entry.startsWith('status '))[1]!;
   assert.deepEqual(
     [pending !== undefined, started.daemon?.pid, f.log.map((e) => e.entry), (JSON.parse(second.record!) as DevtoolsSession).daemon?.pid, f.bytes()],
-    [true, DAEMON, [`start ${ID} -> exits 0`, `status ${ID} -> running ${DAEMON}`, `probe ${DAEMON}`, ...stopOf(DAEMON)], DAEMON, undefined],
+    [true, DAEMON, [`start ${ID} -> exits 0`, `status ${ID} -> running ${DAEMON}`, `probe ${DAEMON}`, `evaluate_script ${ID} -> offline`, 'list', `evaluate_script ${ID} -> refused`, 'list', ...stopOf(DAEMON)], DAEMON, undefined],
   );
 });
 

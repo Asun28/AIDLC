@@ -59,16 +59,22 @@ function fixture(setup: Setup = {}) {
   const calls: Call[] = [];
   /** Every call in order, `<verb> <session id>`, `probe <pid>` or `list`, with the record's bytes at it; `stopAt` is where the stop begins. */
   const log: Array<{ entry: string; record: string | undefined }> = [];
-  const at = { stopAt: -1, status: 0, stopStatus: 0, listings: 0, sleeps: 0, clockReads: 0, mono: 0 };
+  const at = { stopAt: -1, status: 0, stopStatus: 0, probes: 0, listings: 0, sleeps: 0, clockReads: 0, mono: 0 };
   let sessionFile = '';
   const note = (entry: string) => log.push({ entry, record: sessionFile && existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8') : undefined });
   let startArgs: string[] = [];
   const runner: Runner = async (_command, args, options = {}) => {
     calls.push({ args, options });
+    // Card T1-WEB-DEVTOOLS-ALLOW-URL: the two probe calls after the launch carry the session id last; the first request is
+    // blocked as offline, the second, to an allowed address, is refused (measured, Chrome 158, 1.14.0).
+    if (args[1] === 'evaluate_script') {
+      note(`evaluate_script ${args.at(-1)}`);
+      return receipt(args, { stdout: ++at.probes % 2 === 1 ? 'net::ERR_INTERNET_DISCONNECTED' : 'net::ERR_CONNECTION_REFUSED' });
+    }
     const [verb, , sessionId] = [args[1]!, args[2], args[3]!];
     sessionFile = sessionRecordPath(deps.stateRoot, sessionId);
     // The status calls are counted from the start call of each session.
-    if (verb === 'start') at.status = 0;
+    if (verb === 'start') [at.status, at.probes] = [0, 0];
     const ofStop = verb === 'stop' || (verb === 'status' && ++at.status >= (setup.stopFrom ?? 2));
     if (ofStop && at.stopAt < 0) at.stopAt = log.length;
     note(`${verb} ${sessionId}`);
@@ -110,7 +116,8 @@ function fixture(setup: Setup = {}) {
     },
   };
   const workspace = tmpDir('start-ws-');
-  const options: StartOptions = { selection: SELECTION, binFile: '', workspace, allowedUrlPatterns: PATTERNS, userName: 'tester', uid: -1 };
+  // The two PATTERNS are the defaults of every session (card T1-WEB-DEVTOOLS-ALLOW-URL); given again they would be launched twice.
+  const options: StartOptions = { selection: SELECTION, binFile: '', workspace, allowedUrlPatterns: [], userName: 'tester', uid: -1 };
   const f = { calls, log, at, deps, workspace, options };
   placeBin(f);
   return f;
@@ -218,7 +225,9 @@ test('the start argv is exactly the bin, start and the fixed settings in order, 
 test('the status argv is exactly the bin, status and --sessionId with the id as its own entry', async () => {
   const f = fixture();
   await startSession(f.deps, f.options);
-  assert.deepEqual(f.calls.map((c) => c.args), [f.calls[0]!.args, [f.options.binFile, 'status', '--sessionId', idOf(f.calls)]]);
+  const id = idOf(f.calls);
+  const probe = (address: string) => [f.options.binFile, 'evaluate_script', `() => fetch('${address}').then(() => 'fetched', (e) => 'failed: ' + String(e))`, '--pageId', '1', '--sessionId', id];
+  assert.deepEqual(f.calls.map((c) => c.args), [f.calls[0]!.args, [f.options.binFile, 'status', '--sessionId', id], probe('http://127.0.0.2:59999/aidlc-probe'), probe('http://127.0.0.1:59999/aidlc-probe')]);
 });
 
 test('launchArgs of a record is the start argv after the bin and start [R15]', async () => {
@@ -230,26 +239,29 @@ test('launchArgs of a record is the start argv after the bin and start [R15]', a
 test('acceptance 4: the start argv holds two --workspace entries and one --allowedUrlPattern per pattern given, no other [R15]', async () => {
   const f = fixture();
   await startSession(f.deps, { ...f.options, allowedUrlPatterns: ['*://localhost:*/*'] });
-  const argv = f.calls[0]!.args;
-  assert.deepEqual([argv.filter((a) => a === '--workspace').length, argv.filter((a) => a === '--allowedUrlPattern').length, argv.length], [2, 1, 14]);
+  const id = idOf(f.calls);
+  assert.deepEqual(f.calls[0]!.args, [
+    f.options.binFile, 'start', '--sessionId', id, '--no-usage-statistics', '--no-performance-crux', '--headless', '--isolated', '--workspace', f.workspace,
+    '--workspace', path.join(f.deps.cacheRoot, 'captures', id), '--allowedUrlPattern', PATTERNS[0], '--allowedUrlPattern', PATTERNS[1], '--allowedUrlPattern', '*://localhost:*/*',
+  ]);
 });
 
 test('the bounds reach the runner: start 30000 ms and status 15000 ms by default', async () => {
   const f = fixture();
   await startSession(f.deps, f.options);
-  assert.deepEqual(f.calls.map((c) => c.options.timeoutMs), [30_000, 15_000]);
+  assert.deepEqual(f.calls.map((c) => c.options.timeoutMs), [30_000, 15_000, 60_000, 60_000]);
 });
 
 test('the bounds given in the options reach the runner', async () => {
   const f = fixture();
   await startSession(f.deps, { ...f.options, startTimeoutMs: 1234, statusTimeoutMs: 567 });
-  assert.deepEqual(f.calls.map((c) => c.options.timeoutMs), [1234, 567]);
+  assert.deepEqual(f.calls.map((c) => c.options.timeoutMs), [1234, 567, 60_000, 60_000]);
 });
 
 test('the start and status calls run in the cache root, outside the worktree', async () => {
   const f = fixture();
   await startSession(f.deps, f.options);
-  assert.deepEqual(f.calls.map((c) => c.options.cwd), [f.deps.cacheRoot, f.deps.cacheRoot]);
+  assert.deepEqual(f.calls.map((c) => [c.args[1], c.options.cwd]), [['start', f.deps.cacheRoot], ['status', f.deps.cacheRoot], ['evaluate_script', f.deps.cacheRoot], ['evaluate_script', f.deps.cacheRoot]]);
 });
 
 // --- R14: two sessions, the capture directory ---
@@ -463,7 +475,7 @@ test('a session id whose record exists already is internal, starts nothing and l
   const before = readFileSync(sessionRecordPath(f.deps.stateRoot, id), 'utf8');
   rmSync(first.captureDir, { recursive: true });
   const r = await failure(startSession(f.deps, { ...f.options, newSessionId: () => id }));
-  assert.deepEqual([r.cls, f.calls.length, readFileSync(sessionRecordPath(f.deps.stateRoot, id), 'utf8')], ['internal', 2, before]);
+  assert.deepEqual([r.cls, f.calls.map((c) => c.args[1]), readFileSync(sessionRecordPath(f.deps.stateRoot, id), 'utf8')], ['internal', ['start', 'status', 'evaluate_script', 'evaluate_script'], before]);
 });
 
 test('readSession of a record that does not parse is internal', async () => {
@@ -542,7 +554,6 @@ for (const [form, patterns] of [
   ['a pattern with a space', ['*://a:*/* x']],
   ['a pattern with a control character', ['*://a:*/*\u0001']],
   ['an empty pattern', ['']],
-  ['no pattern', []],
 ] as const) {
   test(`${form} is refused before any record or process`, async () => {
     const f = fixture();
@@ -550,6 +561,12 @@ for (const [form, patterns] of [
     assert.deepEqual([r.cls, f.calls.length, listSessions(f.deps).length, existsSync(path.join(f.deps.cacheRoot, 'captures'))], ['refused', 0, 0, false]);
   });
 }
+
+test('no pattern starts a session with the two default patterns in the start argv and the record [R32]', async () => {
+  const f = fixture();
+  const s = await startSession(f.deps, { ...f.options, allowedUrlPatterns: [] });
+  assert.deepEqual([f.calls[0]!.args.slice(12), s.allowedUrlPatterns], [['--allowedUrlPattern', PATTERNS[0], '--allowedUrlPattern', PATTERNS[1]], PATTERNS]);
+});
 
 test('a selection of another package is refused before any record or process', async () => {
   const f = fixture();
@@ -756,7 +773,7 @@ test('a phrase split across standard output and standard error is not the phrase
 test('a start that exits 0 with the phrase in another letter case goes on to status', async () => {
   const f = fixture({ start: { stderr: PHRASE.toLowerCase() } });
   const s = await startSession(f.deps, f.options);
-  assert.deepEqual([s.daemon?.pid, f.calls.length], [DAEMON_PID, 2]);
+  assert.deepEqual([s.daemon?.pid, f.calls.map((c) => c.args[1])], [DAEMON_PID, ['start', 'status', 'evaluate_script', 'evaluate_script']]);
 });
 
 test('the phrase in a status that exits 0 and parses as running is not acceptance 8: the start goes on and records the pid', async () => {
