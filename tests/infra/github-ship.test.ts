@@ -1855,7 +1855,7 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
 
   test('acceptance 2: after a full first page, a search listing that fails once is made again with the same arguments [R1]', () => {
     const page = JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ number: i + 1, state: 'CLOSED', headRefOid: HEAD, baseRefName: 'main' })));
-    const { calls, waits } = shipFailing('gh pr list --repo o/r --state all --search', fails(1), { 'gh pr list --repo o/r --state all --head': { stdout: page } });
+    const { calls, waits } = shipFailing('gh pr list --repo o/r --state all --search', fails(1), { 'gh pr list': (args) => ({ stdout: args.includes('--search') ? '[]' : page }) });
     assert.equal(calls.filter((c) => c.startsWith('gh pr list --repo o/r --state all --head')).length, 1);
     const search = calls.filter((c) => c.startsWith('gh pr list --repo o/r --state all --search'));
     assert.deepEqual([search.length, new Set(search).size, waits], [2, 1, [5000]]);
@@ -1865,7 +1865,7 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
     for (const [key, n, sentinel, outcome] of [[FETCH, 3, '[SHIP-BASE-SYNC-FAIL]', 'merge-failed'], [LIST, 3, '[SHIP-PR-BASE-UNKNOWN]', 'pr-failed'], [PUSH, 2, '[SHIP-PUSH-FAIL]', 'push-failed']] as const) {
       const { r, calls, waits } = shipFailing(key, fails(n + 1));
       assert.deepEqual([r?.outcome, r?.sentinels.includes(sentinel)], [outcome, true], `${key}: ${r?.receipt.stdout}`);
-      assert.match(r?.detail ?? '', new RegExp(`fail ${n}$`), key);
+      assert.ok(r?.receipt.stdout.split('\n').find((l) => l.startsWith(sentinel))?.endsWith(`fail ${n}`), `${key}: ${r?.receipt.stdout}`);
       assert.deepEqual([calls.filter((c) => c.startsWith(key)).length, calls.at(-1)!.startsWith(key), waits.length], [n, true, n - 1], key);
     }
     const view = shipFailing(VIEW, fails(4));
@@ -1875,7 +1875,7 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
       const timeout = { exitCode: null, timedOut: true, stderr: 'killed' };
       const main = shipFailing(key, [timeout]);
       const later = shipFailing(key, [...fails(1), timeout]);
-      const end = (s: typeof main) => (s.r ? [s.r.outcome, s.r.sentinels, s.r.detail] : String(s.thrown));
+      const end = (s: typeof main) => (s.r ? [s.r.outcome, s.r.sentinels, s.r.receipt.stdout] : String(s.thrown));
       assert.deepEqual([end(later), later.calls.filter((c) => c.startsWith(key)).length, later.waits], [end(main), 2, [5000]], key);
       assert.equal(later.calls.length, main.calls.length + 1, key);
     }
