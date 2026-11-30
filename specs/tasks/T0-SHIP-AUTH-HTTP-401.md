@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-AUTH-HTTP-401
 title: "The github ship reads exit 1 of gh api user with a stderr line `gh: ... (HTTP 401)` as not logged in, an auth stop"
-status: todo
+status: merged
 branch: T0-SHIP-AUTH-HTTP-401
 worktree: D:\wt\AIDLC\T0-SHIP-AUTH-HTTP-401
 allow_paths:
