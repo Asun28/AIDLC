@@ -64,16 +64,16 @@ Adds `guardSession` to `src/delivery/web-devtools.ts` and runs the launch part o
 R21 of spec web-platform-tools. A start that fails after the launch must not leave a daemon and its browser behind without a stop.
 
 ### How / Behaviour
-On a failure, a passed bound or an interrupt, the guard runs `stopLocked` with the record and learned pids. A pid joins when the `status` call that reported it returns, even if a later check refuses it. A stop that cannot confirm names the pids it could not confirm and keeps the class.
+On a failure, a passed bound or an interrupt, the guard runs `stopLocked` with the record and learned pids. A pid joins when the `status` call that reported it returns, even if a later check refuses it. When the stop cannot confirm, every way out names its unconfirmed pids. The guard then throws a new error with the original as cause.
 
 ### System impact
-One adapter module changes. `startSession` takes `GuardDeps`, a superset of `WebDeps`. No command reaches a user before T1-WEB-DEVTOOLS-CLI.
+One adapter module changes, and `stopLocked` now routes every exception through one exit. `startSession` takes `GuardDeps`, a superset of `WebDeps`. No command reaches a user before T1-WEB-DEVTOOLS-CLI.
 
 ### Security
 The guard adds no signal and no new process; the stop of PR 683 does the work. Error details hold fixed words and pids, never tool or record text.
 
 ### Tests and review
-`tests/infra/web-devtools-guard.test.ts` is new, with 27 tests named by acceptance item and finding. R3 decision 1 found two defects: F1, a pid lost on an interrupt, and F2, unnamed pids. Both are repaired with regression tests.
+`tests/infra/web-devtools-guard.test.ts` is new, with 39 tests named by acceptance item and finding. R3 decisions 1 and 2 found six defects; each has a regression test.
 
 ### Risk
 An interrupt during the stop is ignored, so the stop runs to its own bound. A refused pid of this session is watched, so its record can stay while that process lives.
@@ -188,14 +188,13 @@ Script `sweep.mjs` (outside the worktree) applies each loosened form, runs the g
 - Design 2 "takes the session lock before its first write": `recordLock` comes before `mkdirSync(deps.cacheRoot)`, the first write.
 - Design 2 "enters the guard when the launch begins and leaves it after the record holds the pid": the guard wraps `launch` from the start call to `return done!` after `updateJson`.
 
-### Rules added that the card does not state (as of attempt 2)
+### Rules added that the card does not state (as of attempt 3)
 - The first interrupt wins; an interrupt during the stop is not read.
-- A failure value that is not an `Error` leaves as `internal` with the value as `cause` (attempt 2, F2; replaces "leaves unchanged").
-- A stop error that is not a `WebError` adds fixed words; every stop failure adds `not confirmed (n): <identity pids>`.
-- The detail form is `<original>; the stop after it ended <class>: <stop detail>; not confirmed (n): <pids>`.
-- A `status` pid joins the identity when that call returns, if the stop itself would accept that answer (attempt 2, F1; replaces "only after the probe confirms it").
+- When the stop confirms, the failure leaves unchanged; when it cannot, the guard throws a new `WebError` (the original's class if a `WebError`, else `internal`), the original message read without assuming its form, the stop's detail, and the original as `cause` (attempt 3, finding 3; replaces attempt 2's rules for an `Error` and for a value that is not an `Error`).
+- The detail form is `<original message>; the stop after it ended <class>: <stop detail>`; the stop's detail holds the pids it could not confirm.
+- A `status` pid joins the identity when that call returns, if the stop itself would accept that answer (attempt 2, F1).
 - Any error of the locked run passes around `recordLock` unchanged, not only the interrupt's.
-- The stop names its whole set as `not confirmed, no listing was read` when no listing succeeded (attempt 2, F2).
+- In the stop, a pid counts as confirmed gone only through a successful listing taken after it was last reported; every exception after the set exists leaves as `daemon-unreachable` naming the groups (attempt 3, findings 1 and 2).
 
 ### Attempt 2 (R3 decision 1, findings F1 and F2)
 RED commit 3d13a4e6 on e2e14fe8: 9 new or changed tests failed there for the reason each names (F1: the pid missing from the set or the record gone too early; F2: a raw value instead of a `WebError`, or no pid named). Both findings hold; attempt 1 discarded the probe's result before `identity.pids.push`, and a non-Error got no detail.
@@ -273,16 +272,107 @@ In the guarded start, the `status` pid joins at the step for every later ending:
 | S1 the stop names its set when no listing was read | line removed | 1 (`acceptance 5: a stop that found a pid by its own status and read no listing ...`) |
 Removed with attempt 1's rules: G11 (only an `Error` got the detail) and G13 (the pid joined after the probe). 23 of 23 guards fail a named test.
 
+### Attempt 3 (R3 decision 2, findings 1 to 4)
+RED commit d93781c0, run on the source of 59ea33ca: 19 tests failed there. The three reproductions failed for the reason their finding gives. Finding 1: the replacement was not named. Finding 2: a raw `Error` of the clock left the stop. Finding 3: `TypeError: Cannot set property message ... which has only a getter`. All four findings hold. One more test, `A: a pid a listing showed gone that status reports again ...`, was added after the RED commit; it failed on the first form of `joinedAt` (first report only) and passes now that the latest report counts.
+
+#### A: the rule and the structure
+Rule: whenever `stopLocked` leaves without having confirmed, by any way at all, its error names every pid of its set that no successful listing taken after that pid was last reported showed as gone.
+- One piece of state: the set, and for each pid `joinedAt`, the number of successful listings taken before it was last reported (`seen`). A successful listing adds 1 to `seen` before its children join.
+- One function builds the detail: `fail`. It has three groups: `still listed` (in the last successful listing), `joined after the last listing, not confirmed` (not in it and reported at or after it, including every pid when no listing succeeded), and `not in the record, a later stop cannot find them`. No group comes from `lastRows` alone or from the identity alone.
+- Every way out: `stopLocked` is now a wrapper around `stopRun`, the former body, whose lines keep their place. `stopRun` registers `exit.end` once the set exists, before it reads the record. Any exception after that (the clock, the delay, the listing function, the runner, the store, or anything else) leaves through `end`: one more record write, then `daemon-unreachable` with `; the stop ended unexpectedly (<a WebError's fixed message, or "no detail">)` and the three groups. Two kinds of error leave unchanged: those `stopRun` built itself (`fail`, and the `internal` of a removal that failed after the stop confirmed), and an exception before the set exists (the identity outside its form).
+- The guard takes the pids only from the stop's error message, which holds them in fixed words. It no longer builds a list from its own identity.
+
+Ways out of `stopLocked`, against where the set stood:
+| Way out | Set empty | Pids of the record or identity only | Pids found by this call before the last successful listing | Found after it |
+|---|---|---|---|---|
+| identity outside its form (`internal`) | before the set exists; stays `internal` (stop test `stopLocked refuses an identity whose record is outside its schema ...`) | cannot happen: nothing has joined | cannot happen | cannot happen |
+| the store throws reading the record (`readRecord`) | named nothing: no pid to name | `A: pids of the record and the record cannot be read ...` | cannot happen: no call yet | cannot happen |
+| record write from the identity fails (`throw fail()`) | cannot happen: no record and no pid means nothing to write | stop test `9: a write of the record from an identity that fails: ...` | cannot happen: before the first `status` | cannot happen |
+| record write fails after the first listing (`throw end()`) | write has nothing to add, so cannot fail | stop test `9: a record write that fails before the stop of the tool ...` | same test (the child found by the listing) | cannot happen: no report after it yet |
+| the clock throws (any read) | `A: an empty set and the clock throws ...` | `A: a pid of the record that a successful listing showed gone is not named ...` (confirmed, not named) | `A: decision 2 finding 2: ...` (daemon and child, still listed) | `A: a pid found before the last successful listing and one found after it ...` |
+| the delay rejects (`break`, then `end()`) | same function as the row below | stop test `9: a delay rejects: ...` | same test | same function |
+| listings fail until the bound (`end()`) | named nothing | guard test `acceptance 5: a stop whose every listing fails ...` | `A: a pid a listing showed gone that status reports again ...` | `A: decision 2 finding 1: ...` |
+| a listing or status past the bound (`end()`) | as above | stop tests `11: a listing that returns after the bound ...`, `11: a status that returns after the bound ...` | same tests | same function |
+| status unsure or failing (`break` or bound, `end()`) | as above | guard test `acceptance 5: when the stop of the guard is unsure ...` | stop tests `6: a status that ...` | same function |
+| the runner, the listing function or a record write throws | caught inside `status`, `listing` and `write`; becomes "unsure" and leaves by a row above | | | |
+| the removal fails after confirming (`internal`) | confirmed: every pid shown gone by a listing after its last report, and `status` said stopped | | | |
+| `return result()` | confirmed | | | |
+
+#### B: the wrapper rule as built (finding 3)
+The guard never writes to a failure. When the stop confirms, the original value leaves unchanged (test `B: a string and a stop that confirms ...`, and `err === interrupt` in the interrupt tests). When the stop could not confirm, the guard throws a new `WebError`. Its class is the original's when the original is a `WebError`, else `internal`. Its file-system mark is the original's. Its message is `messageOf(original)`, then `; the stop after it ended <class>: <stop detail>`. Its `cause` is the original. `messageOf` reads an `Error`'s `message` once, inside a try. A string message is used; anything else gives fixed words; a getter that throws gives `the run failed with an error whose message could not be read`.
+This replaces attempt 2's "an Error that is not a WebError keeps its own object". Consequence for T1-WEB-DEVTOOLS-CLI: when a cleanup cannot confirm, an interrupt error survives only as `cause`. For its class to survive, the CLI must deliver a `WebError`; any other value leaves as `internal`.
+Tests: `B: decision 2 finding 3: a DOMException AbortError ...`, `B: a frozen Error ...`, `B: an Error whose message getter throws ...`, `B: a WebError and a stop that cannot confirm ...`, and the three tests `acceptance 5: an action that rejects with a string / undefined / an object ...`. Each asserts the class, the pid named and the cause.
+
+#### C: assertions on the calls of the stop (finding 4)
+| Test | Old form | New form |
+|---|---|---|
+| START `a record removed before the update after the launch is internal and is not written again` | `calls[0]` and `new Set(calls.slice(1))` | `calls` equals `STOP_WATCHED` |
+| guard `acceptance 5: when a pid stays listed ...` | `f.after(...)[2]` | the full sequence after the failing status (status, list, stop, status, 150 listings) |
+| guard `acceptance 5: a stop that fails with an error that is not a WebError ...` | `f.log.some(stop)` | the full log |
+| guard `F1: an interrupt during the status call that returns a pid ...` | `f.after(...)[0]` | the full sequence |
+| guard `F1: an interrupt delivered after the last step returned ...` | `f.after(...)[0]` | the full sequence |
+Five assertions changed. Every other assertion on stop calls in both files was already equality on the complete sequence. Loosened polling (sweep C1: one listing in place of the watch) makes 52 tests fail, among them every test that asserts a watch to the bound.
+
+#### Sweep (attempt 3, all on the final source; guard, start and stop test files)
+| Guard | Tests failed | First failing test |
+|---|---|---|
+| G1 an error of the run passes around recordLock | 5 | `acceptance 3: an interrupt delivered during the start call: no further call of the launch, the start call ends ...` |
+| G3 first interrupt wins | 1 | `acceptance 3: a second interrupt does not replace the first: the guard rejects with the first error [R21]` |
+| G4 no step starts after an interrupt | 1 | `acceptance 3: an interrupt delivered between two steps of a guarded action: the stop does not wait for the act ...` |
+| G5 a returned result is not handed on after an interrupt | 2 | `acceptance 3: an interrupt delivered during the probe of the daemon pid ends with the interrupt error, not wit ...` |
+| G6 the step in flight is tracked | 3 | `acceptance 3: an interrupt delivered during the start call: no further call of the launch, the start call ends ...` |
+| G7 the stop does not wait for the action | 36 | `acceptance 3: an interrupt delivered between two steps of a guarded action: the stop does not wait for the act ...` |
+| G8 the stop waits for the step in flight | 3 | `acceptance 3: an interrupt delivered during the start call: no further call of the launch, the start call ends ...` |
+| G9 an interrupt is a failure | 5 | `acceptance 3: an interrupt delivered during the start call: no further call of the launch, the start call ends ...` |
+| G10 a rejection after an interrupt ends with the interrupt | 2 | `acceptance 3: an interrupt delivered during the probe of the daemon pid ends with the interrupt error, not wit ...` |
+| G14 the session lock around the start | 2 | `a stopSession of the same id started during a guarded start waits for the start to end under the session lock` |
+| G16 the status call is a step | 36 | `acceptance 2: a startSession whose record update after the launch throws once is cleaned up, and the pid it co ...` |
+| G17 the probe is a step | 2 | `acceptance 3: an interrupt delivered during the probe of the daemon pid ends with the interrupt error, not wit ...` |
+| G18 the start call is a step | 1 | `acceptance 3: an interrupt delivered during the start call: no further call of the launch, the start call ends ...` |
+| L1 a returned step's pids join the identity | 37 | `acceptance 2: a startSession whose record update after the launch throws once is cleaned up, and the pid it co ...` |
+| L2 they join before the interrupt check | 1 | `F1: an interrupt during the status call that returns a pid: the pid is watched though the cleanup status says  ...` |
+| L3 only positive safe integers join | 1 | `F1: a step that reports values that are not positive integers adds none of them, so the stop still runs on the ...` |
+| L4 a status pid joins only from exit 0 with no signal | 3 | `F1: a status that exits 3 after printing running output is daemon-unreachable, adds no pid and keeps the first ...` |
+| L5 a status pid joins only with a socket of this session | 4 | `F3: a status socket of another session id (everything else matching) is daemon-unreachable, adds no pid and ke ...` |
+| L6 the status step learns its pid | 35 | `acceptance 2: a startSession whose record update after the launch throws once is cleaned up, and the pid it co ...` |
+| W1 an exception after the set exists leaves through end | 6 | `acceptance 5: a stop that fails with an error that is not a WebError leaves the original failure and class, wi ...` |
+| W2 an error the stop built leaves unchanged | 1 | `9: the removal of the record fails: the error is internal, with fixed text, and every pid of the set was in th ...` |
+| W3 an exception before the set exists leaves unchanged | 4 | `stopLocked refuses an identity with a pid 0 as internal before any call` |
+| W4 end is registered before the record is read | 1 | `A: pids of the record and the record cannot be read (the store throws): no call, the pids are named as not con ...` |
+| W5 end writes the record once more | 3 | `A: a pid found before the last successful listing and one found after it, then the clock throws: the first is  ...` |
+| J1 a pid reported after the last listing is named as not confirmed | 6 | `acceptance 5: a stop whose every listing fails names no pid itself: the detail names the pids of the identity  ...` |
+| J2 a successful listing counts | 2 | `A: decision 2 finding 1: status names a replacement after an empty successful listing, then every listing fail ...` |
+| J3 the latest report counts | 1 | `A: a pid a listing showed gone that status reports again, then every listing fails: it is named as not confirm ...` |
+| J4 the pids still listed are named | 51 | `acceptance 5: when a pid stays listed after the stop of the guard, startSession ends with the original failure ...` |
+| B1 a WebError keeps its class | 38 | `acceptance 5: when a pid stays listed after the stop of the guard, startSession ends with the original failure ...` |
+| B2 a message that is not a string is not used | 3 | `acceptance 5: an action that rejects with a string, and a pid stays: internal, the value as the cause, the pid ...` |
+| B3 a message getter that throws is caught | 1 | `B: an Error whose message getter throws and a stop that cannot confirm: fixed words for the message, none of t ...` |
+| B4 the file-system mark is kept | 1 | `B: a WebError and a stop that cannot confirm: a new error of the same class and file-system mark, the original ...` |
+| B5 the original is the cause | 12 | `acceptance 5: when the stop of the guard is unsure, the guard ends with the original failure and class, the de ...` |
+| B6 nothing to add leaves the original unchanged | 47 | `acceptance 1: a startSession whose status fails once after the launch is cleaned up and ends with the class of ...` |
+| B7 a stop error that is not a WebError gets fixed words | 0 | equivalent: `stopLocked` throws only a `WebError` now (before the set: the identity check; after it: every exception leaves through `end`), so no input reaches the other branch |
+| C1 the watch polls until the bound (one listing in its place) | 52 | `acceptance 5: when a pid stays listed after the stop of the guard, startSession ends with the original failure ...` |
+
+35 of 36 loosened forms fail a named test; B7 is equivalent. Attempt 2's N2 (identity pids named by the guard) and S1 (`not confirmed, no listing was read`) went with the code they guarded.
+
+#### Endings of `guardSession` (replaces the earlier tables for these rows)
+| Ending | Stop | Error that leaves |
+|---|---|---|
+| action resolves, no interrupt | no | none |
+| action rejects or interrupt, and the stop confirms | yes | the original value, unchanged |
+| action rejects or interrupt, and the stop cannot confirm | yes | a new `WebError`: the original's class if a `WebError`, else `internal`; its message plus the stop's detail; the original as `cause` |
+| `onInterrupt` registration throws | no (the action was not called) | the caller's error, unchanged |
+
 ### DoD
-`npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-start.test.ts tests/surface/changelog-fragments.test.ts` (attempt 2): exit 0; check:tree 102 tests, 102 pass; card tests 287 tests, 287 pass, 0 fail, 0 skipped.
+`npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-start.test.ts tests/surface/changelog-fragments.test.ts` (attempt 3): exit 0; check:tree 102 tests, 102 pass; card tests 299 tests, 299 pass, 0 fail, 0 skipped.
 
 ### Size
-`src/` diff against main (attempt 2): 105 lines added, 10 removed (115; budget 120).
+`src/` diff against main (attempt 3): 169 lines added, 26 removed (195), over the budget of 120. It holds the guard and the guarded start of attempts 1 and 2 (115 lines at 59ea33ca) and this attempt's 71 added and 23 removed. Those are the wrapper `stopLocked` and `StopExit` (14 lines), the confirmation state and the three-group `fail` in the stop, the registration of `end` before the record is read (which moves the record read below the definitions), and the guard's new-error ending with `messageOf`. The stop's body keeps its lines in place, so nothing is re-indented. The coordinator's instruction for attempt 3 required the structural wrap and the single detail function; the card's budget was set before them.
 
-### Diff of `tests/infra/web-devtools-start.test.ts` (against main, attempt 2)
+### Diff of `tests/infra/web-devtools-start.test.ts` (against main, attempt 3)
 ```diff
 diff --git a/tests/infra/web-devtools-start.test.ts b/tests/infra/web-devtools-start.test.ts
-index 472162fc..68916856 100644
+index 472162fc..37d46046 100644
 --- a/tests/infra/web-devtools-start.test.ts
 +++ b/tests/infra/web-devtools-start.test.ts
 @@ -6,7 +6,7 @@ import { userInfo } from 'node:os';
@@ -498,8 +588,8 @@ index 472162fc..68916856 100644
 +  const s = recordAtStop(f);
 +  const calls = stopCalls(f);
 +  assert.deepEqual(
-+    [r.cls, s?.daemon, s?.browsers, calls[0], new Set(calls.slice(1)), r.detail.includes(`still listed (1): ${DAEMON_PID}`), existsSync(file)],
-+    ['internal', null, [{ pid: DAEMON_PID, startMs: null }], 'status ID', new Set(['list']), true, true],
++    [r.cls, s?.daemon, s?.browsers, calls, r.detail.includes(`still listed (1): ${DAEMON_PID}`), existsSync(file)],
++    ['internal', null, [{ pid: DAEMON_PID, startMs: null }], STOP_WATCHED, true, true],
 +  );
  });
  

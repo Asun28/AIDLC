@@ -300,6 +300,21 @@ const detail = (head: string, lists: Array<[string, number[]]>): string =>
  * listing showed no pid of the set, a `status` after it said no daemon runs, both inside the bound, and nothing was unsure.
  */
 export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promise<StopResult> {
+  const exit: StopExit = { mine: new WeakSet() };
+  try {
+    return await stopRun(deps, identity, exit);
+  } catch (err) {
+    // Once the set exists, every way out that `stopRun` did not build itself (a throw of the clock, the store or any other
+    // dependency) goes through `end`: one more record write, then `daemon-unreachable` naming the groups of the set.
+    if (!exit.end || exit.mine.has(err as object)) throw err;
+    throw exit.end(err instanceof WebError ? err.message : undefined);
+  }
+}
+
+/** The one way out of `stopRun` for an exception, registered once the set exists; `mine` holds the errors it built itself. */
+interface StopExit { end?: (unexpected?: string) => WebError; mine: WeakSet<object> }
+
+async function stopRun(deps: StopDeps, identity: StopIdentity, exit: StopExit): Promise<StopResult> {
   const given = DevtoolsSession.safeParse(identity.record);
   if (!given.success || !identity.pids.every((p) => Number.isSafeInteger(p) && p > 0)) throw new WebError('internal', 'the stop identity is outside its form');
   const id = given.data.sessionId;
@@ -308,19 +323,23 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
   const sleep = deps.sleep ?? delay;
   const never = new Set([process.pid, 0, 1]);
   const unsure = new Set<string>();
+  // The set, and for each pid the number of successful listings taken before it was last reported: a pid is confirmed
+  // gone only by a successful listing taken after that report.
   const set = new Set<number>();
+  const joinedAt = new Map<number, number>();
+  let seen = 0;
   const daemons = new Set<number>();
   const join = (pid: number, daemon: boolean) => {
     if (never.has(pid)) return;
+    joinedAt.set(pid, seen);
     set.add(pid);
     if (daemon) daemons.add(pid);
   };
-  const found = readRecord(deps, id);
-  const tool = found ?? given.data;
-  for (const r of [given.data, found]) if (r?.daemon) join(r.daemon.pid, true);
-  for (const pid of [...pidsOf(given.data), ...(found ? pidsOf(found) : []), ...identity.pids]) join(pid, false);
-  const inRecord = new Set(found ? pidsOf(found) : []);
-  let exists = found !== undefined;
+  let tool = given.data;
+  const inRecord = new Set<number>();
+  let exists = false;
+  let stopFailed = false;
+  let late = false;
   /** Writes every pid of the set that the record lacks to its `browsers`, with no start time; false when the write failed. */
   const write = (): boolean => {
     const missing = [...set].filter((pid) => !inRecord.has(pid));
@@ -364,6 +383,8 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
       unsure.add('listing');
       return undefined;
     }
+    seen++;
+    lastRows = rows;
     const children = new Map<number, number[]>();
     for (const r of rows.values()) (children.get(r.ppid) ?? children.set(r.ppid, []).get(r.ppid)!).push(r.pid);
     const queue = [...set];
@@ -374,22 +395,34 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
         queue.push(child);
       }
     }
-    return (lastRows = rows);
+    return rows;
   };
-  let stopFailed = false;
-  let late = false;
   const result = (): StopResult => ({
     daemonPids: [...daemons].sort((a, b) => a - b), browserPids: [...set].filter((p) => !daemons.has(p)).sort((a, b) => a - b), daemonEnded,
   });
-  const end = () => (write(), fail());
-  const fail = () => {
-    const head = `the stop could not confirm that the session ended; the record is kept${unsure.size ? `; unsure: ${[...unsure].join(', ')}` : ''}${late ? '; a listing or status returned past the bound' : ''}${stopFailed ? '; the stop of the tool failed' : ''}`;
-    return new WebError('daemon-unreachable', detail(head, [
-      ['still listed', [...set].filter((p) => lastRows?.has(p)).sort((a, b) => a - b)],
-      ['not confirmed, no listing was read', lastRows ? [] : [...set].sort((a, b) => a - b)],
-      ['not in the record, a later stop cannot find them', [...set].filter((p) => !inRecord.has(p)).sort((a, b) => a - b)],
+  const end = (unexpected?: string) => (write(), fail(unexpected));
+  /** The one detail of a stop that could not confirm, built from the set and the listings that confirm. */
+  const fail = (unexpected?: string) => {
+    const head = `the stop could not confirm that the session ended; the record is kept${unexpected === undefined ? '' : `; the stop ended unexpectedly (${unexpected})`}${unsure.size ? `; unsure: ${[...unsure].join(', ')}` : ''}${late ? '; a listing or status returned past the bound' : ''}${stopFailed ? '; the stop of the tool failed' : ''}`;
+    const sorted = (keep: (pid: number) => boolean) => [...set].filter(keep).sort((a, b) => a - b);
+    const err = new WebError('daemon-unreachable', detail(head, [
+      ['still listed', sorted((p) => lastRows?.has(p) === true)],
+      ['joined after the last listing, not confirmed', sorted((p) => lastRows?.has(p) !== true && joinedAt.get(p)! >= seen)],
+      ['not in the record, a later stop cannot find them', sorted((p) => !inRecord.has(p))],
     ]));
+    exit.mine.add(err);
+    return err;
   };
+  exit.end = (unexpected) => end(unexpected ?? 'no detail');
+  if (given.data.daemon) join(given.data.daemon.pid, true);
+  for (const pid of [...pidsOf(given.data), ...identity.pids]) join(pid, false);
+  const found = readRecord(deps, id);
+  if (found) {
+    tool = found;
+    exists = true;
+    if (found.daemon) join(found.daemon.pid, true);
+    for (const pid of pidsOf(found)) (join(pid, false), inRecord.add(pid));
+  }
   if (!exists && !write()) throw fail();
   const first = await status(DEVTOOLS_LIMITS.statusMs);
   const daemonEnded = first === 'stopped';
@@ -429,7 +462,10 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
         try {
           updateJson(file, DevtoolsSession, (cur) => (cur ? { ...cur } : cur), { within: () => unlinkSync(file) });
         } catch {
-          throw new WebError('internal', 'the session record could not be removed; it is kept', { fileSystem: true });
+          // Confirmed: no pid of the set is left unconfirmed, so this error keeps its class.
+          const err = new WebError('internal', 'the session record could not be removed; it is kept', { fileSystem: true });
+          exit.mine.add(err);
+          throw err;
         }
         return result();
       }
@@ -513,14 +549,26 @@ export async function guardSession<T>(deps: GuardDeps, identity: GuardIdentity, 
     // The action rejects only after its step in flight ended; after an interrupt it ends with the interrupt's error.
     failure = interrupt ?? { error: err };
   }
-  // A value that is not an Error leaves as `internal` (neither the tool nor a bound produced it), with the value as cause.
-  const error = failure.error instanceof Error ? failure.error : Object.assign(new WebError('internal', 'the run failed with a value that is not an Error'), { cause: failure.error });
   try {
     await stopLocked(deps, identity);
   } catch (stopErr) {
-    // A stop error's detail is fixed words and pids; the pids the guard gave the stop are named as not confirmed.
-    const why = stopErr instanceof WebError ? `ended ${stopErr.failureClass}: ${stopErr.message}` : 'ended unexpectedly and confirmed nothing';
-    error.message += detail(`; the stop after it ${why}`, [['not confirmed', [...new Set([...pidsOf(identity.record), ...identity.pids])].sort((a, b) => a - b)]]);
+    // The guard never writes to the failure. It throws a new WebError: the class of a WebError, else `internal` (neither the
+    // tool nor a bound produced it); the original message, read without assuming its form, then the stop's detail (fixed
+    // words and the pids it could not confirm); the original as `cause`.
+    const original = failure.error;
+    const why = stopErr instanceof WebError ? `ended ${stopErr.failureClass}: ${stopErr.message}` : 'ended unexpectedly';
+    const err = new WebError(original instanceof WebError ? original.failureClass : 'internal', `${messageOf(original)}; the stop after it ${why}`, { fileSystem: original instanceof WebError && original.fileSystem });
+    throw Object.assign(err, { cause: original });
   }
-  throw error;
+  throw failure.error;
+}
+
+/** The message of a failure: an Error's string message, else fixed words; a message that cannot be read is not read again. */
+function messageOf(value: unknown): string {
+  try {
+    const message: unknown = value instanceof Error ? value.message : undefined;
+    return typeof message === 'string' ? message : 'the run failed with a value that is not an Error or has no message';
+  } catch {
+    return 'the run failed with an error whose message could not be read';
+  }
 }

@@ -734,3 +734,13 @@ test('B: a string and a stop that confirms: the guard has nothing to add and the
   }));
   assert.deepEqual([err, f.log.map((e) => e.entry), f.bytes()], ['a string', stopOf(DAEMON), undefined]);
 });
+
+test('A: a pid a listing showed gone that status reports again, then every listing fails: it is named as not confirmed', async () => {
+  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [], listFails: (n) => n >= 2 });
+  const record = firstRecord(f, null);
+  const out = await failure(devtools.stopLocked(f.deps, { record, pids: [] }));
+  assert.deepEqual(
+    [out.cls, out.detail.includes(`joined after the last listing, not confirmed (1): ${DAEMON}`), f.log.map((e) => e.entry)],
+    ['daemon-unreachable', true, [`status ${ID} -> running ${DAEMON}`, 'list', `stop ${ID} -> exits 0`, `status ${ID} -> running ${DAEMON}`, ...lists(150)]],
+  );
+});
