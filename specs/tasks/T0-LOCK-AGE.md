@@ -1,7 +1,7 @@
 ---
 id: T0-LOCK-AGE
 title: "A lock older than 60 s whose pid is running is refused and listed with its age"
-status: todo
+status: merged
 branch: T0-LOCK-AGE
 worktree: D:\wt\AIDLC\T0-LOCK-AGE
 allow_paths:
