@@ -30,7 +30,7 @@ acceptance:
   - 10. A tool call that passes its bound while `status` cannot be read: the stop of the tool runs, the record stays, and the failure keeps class `timeout` and names what it could not confirm. [R19]
   - 11. An interrupt through the injected `onInterrupt` during the tool call: the session is cleaned up as T1-WEB-DEVTOOLS-GUARD defines it. [R19]
   - 12. A record write that fails once after the call: the session is cleaned up as T1-WEB-DEVTOOLS-GUARD defines it. [R19]
-  - 13. A valid call returns the tool output unchanged, and the record holds the browser pids found after the call. [R17]
+  - 13. A valid call reaches the tool as the tool name, the arguments of the caller unchanged, then `--sessionId` and the session id; it returns the tool output unchanged, and the record holds the browser pids found after the call as `{ pid, startMs: null }`. [R17]
 depends_on: [T1-WEB-DEVTOOLS-ALLOW-URL, T1-WEB-DEVTOOLS-CHECKS]
 budget: 185
 size_exception: "approved by the owner (asun28) in the session on 2026-11-29, who chose 13 cards with 1 exception, and kept on 2026-11-30 with 15 cards and 1 exception: the lock, the launch before the call and the read-back with its cleanup are one safety unit, since the upstream CLI starts a missing daemon with default arguments on any tool call, and a run that ships without one of them can leave a daemon with CrUX on and without the workspace and URL limits"
@@ -55,7 +55,7 @@ doc_sync: none in this card; through T1-WEB-DOCS
 
 ## Design
 - Before any process and before the lock: `refuseToolArgs(tool, args)`.
-- Then, under the session lock (`recordLock` on `<state>/web/devtools/<session id>.op.json`, wait 180000 ms) and inside `guardSession` from the first step to the last: read the ownership record (none: class `refused`); when the daemon pid has ended, launch with `launchArgs(record)` and the version of the record and write the new pid; call the tool through `runBin`, bound 150000 ms; read `status` and run `verifyLaunch` with the session id and settings of the record; write the browser pids (the descendants of the daemon pid) to the record.
+- Then, under the session lock (`recordLock` on `<state>/web/devtools/<session id>.op.json`, wait 180000 ms) and inside `guardSession` from the first step to the last: read the ownership record (none: class `refused`); when the daemon pid has ended, launch with `launchArgs(record)` and the version of the record and write the new pid; call the tool through `runBin` as `<tool> <args...> --sessionId <session id>` with the cache root as working directory, bound 150000 ms; read `status` and run `verifyLaunch` with the session id and settings of the record; write the browser pids (the descendants of the daemon pid) to the record.
 - A mismatch, a `status` that fails, or output that cannot be parsed: take the pid `status` reports, when it reports one, and its descendants into the stop set beside the pids of the record; `stopLocked`; no tool output; class `daemon-unreachable` with the reason.
 
 ## Acceptance
