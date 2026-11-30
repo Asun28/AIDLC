@@ -897,10 +897,12 @@ export async function devtools(call: DevtoolsCall, env: DevtoolsEnv): Promise<st
   }
   const deps = env.deps();
   if (call.command === 'run') {
-    const output = await interruptible(env, deps, (d) => runTool(d, call.session, call.tool, call.args));
+    // The version line is read before the call: once runTool releases the session lock, a stop may remove the record.
     const record = readSession(deps, call.session);
-    if (!record) throw new WebError('internal', 'the session record is gone after the tool call');
-    return `${recordLine(record)}\n${output}`;
+    if (!record) throw refused('no record of the session exists');
+    const line = recordLine(record);
+    const output = await interruptible(env, deps, (d) => runTool(d, call.session, call.tool, call.args));
+    return `${line}\n${output}`;
   }
   if (call.command === 'stop') {
     const record = readSession(deps, call.session);

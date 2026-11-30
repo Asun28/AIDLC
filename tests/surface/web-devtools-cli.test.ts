@@ -394,3 +394,9 @@ test('R3 F2: a stop that removes the record after the tool call released the ses
   const r = await go({ command: 'run', session: id, tool: 'navigate_page', args: ['1'] }, { ...f.env, signals });
   assert.deepEqual({ ...r, removed: !existsSync(file) }, { stdout: `${FRESH_LINE}\nTOOL ${JSON.stringify(['1', '--sessionId', id])}\n`, stderr: '', code: 0, removed: true });
 });
+
+test('R3 F1: through the CLI, with -C before web, --json after the tool name still reaches the tool unchanged [R22]', async () => {
+  const { repo, env, id } = cliSession();
+  const r = await runCliInProcess(['-C', repo, 'web', 'devtools', 'run', id, 'navigate_page', '--json'], { cwd: repo, env });
+  assert.deepEqual({ status: r.status, stderr: r.stderr, stdout: r.stdout }, { status: 0, stderr: '', stdout: `${RECORD_LINE}\nARGS ${JSON.stringify(['navigate_page', '--json', '--sessionId', id])}\n` });
+});

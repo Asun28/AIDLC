@@ -73,7 +73,7 @@ Four commands run DevTools sessions from the CLI: `aidlc web devtools start`, `r
 The session functions of the earlier cards had no command. Spec R22 asks for a `status` that lists every record and makes no registry check.
 
 ### How / Behaviour
-`start` checks the `--allow-url` patterns first, then selects, installs and starts. `run` and `stop` print the version line from the record. `status` reads the records and one process listing. A long failure detail continues on lines of at most 200 characters.
+`start` checks the `--allow-url` patterns first, then selects, installs and starts. `run` and `stop` read the record before the call and print its version line. `main` takes every token after the tool name of `run` out of argv, so Commander never reads it. `status` reads the records and one process listing. A long failure detail continues on lines of at most 200 characters.
 
 ### System impact
 `startSession` and `runTool` now take an optional daemon probe, built from the process listing. Without it they use `deps.probe`, and the earlier tests pass unchanged.
@@ -82,10 +82,10 @@ The session functions of the earlier cards had no command. Spec R22 asks for a `
 A refused pattern stops `start` before any process, record or directory. SIGINT and SIGTERM stop the session as class `refused`. A status line replaces control characters with spaces.
 
 ### Tests and review
-`tests/surface/web-devtools-cli.test.ts` has 28 tests over items 1 to 10. A guard sweep loosened 24 guards: 21 failed a named test, two are equivalent and one is uncaught.
+`tests/surface/web-devtools-cli.test.ts` has 38 tests over items 1 to 10 and R3 findings F1 and F2. A guard sweep loosened 25 guards: 23 failed a named test and two are equivalent.
 
 ### Risk
-The `run` command passes options after the tool name unparsed. A global option such as `--json` there is still read by the program. The source diff is 199 lines against a budget of 140.
+A `run` whose session or tool starts with a dash is parsed by Commander as before, and its arguments are not split off. The source diff is about 210 lines against a budget of 140.
 
 ### Ownership
 The CLI layer of `aidlc web devtools`. The skill follows in T1-WEB-SKILL-DEVTOOLS.
@@ -96,6 +96,35 @@ None in this card; docs follow in T1-WEB-DOCS. The change is recorded in `change
 ## Attempt evidence
 
 Attempt 1 RED: commit 2238ec6d, `tests/surface/web-devtools-cli.test.ts`, failing with `SyntaxError: The requested module '../../src/delivery/web-devtools.ts' does not provide an export named 'devtools'` (the handler is missing on main). After RED, the cut-token test was replaced by a test at the wrapper with a known detail (the stop detail gave no cut at a fixed place), the 100-pid test reads a pid before the `...` of the first line, and the tests of the guard sweep were added.
+
+### Attempt 2: R3 decision 1 (F1, F2)
+
+RED: commit 47ba6cc7 added the tests below; three of the F1 cases failed there for a wrong reason (the bin script of the test had a raw line feed in a string). Commit a9d30452 corrected the script; at that commit all nine fail for the right reason (the CLI printed the version or the help, or the tool lacked the token; the run ended `web: internal: the session record is gone after the tool call`). The test with `-C` before `web` was added after RED, for the sweep of S2.
+
+| Input form or failure path | Test (name prefix) | Result |
+| --- | --- | --- |
+| `--version` after the tool name | "R3 F1: through the CLI, --version" | reaches the tool |
+| `--help` after the tool name | "R3 F1: through the CLI, --help" | reaches the tool |
+| `--json` after the tool name | "R3 F1: through the CLI, --json" | reaches the tool |
+| `--no-json` after the tool name | "R3 F1: through the CLI, --no-json" | reaches the tool |
+| `--cwd <dir>` after the tool name | "R3 F1: through the CLI, --cwd" | reaches the tool |
+| `-V`, `-h`, `-C <dir>` after the tool name | "R3 F1: through the CLI, -V", "... -h", "... -C" | reach `refuseToolArgs`, refused as one-dash groups |
+| `-C <dir>` before `web`, `--json` after the tool name | "R3 F1: through the CLI, with -C before web" | reaches the tool |
+| `1 --url http://localhost:3000/` after the tool name | "acceptance 5: through the CLI" | reaches the tool |
+| a stop removes the record after `runTool` released the lock | "R3 F2: a stop that removes the record" | exit 0, version line and output |
+| `run` of a session with no record | "acceptance 10: aidlc web devtools run <id> start" | `web: refused:`, no process |
+
+Repair guard sweep (each loosened, then `node --test tests/surface/web-devtools-cli.test.ts`, restored after):
+
+| Guard | Loosened form | Failing test |
+| --- | --- | --- |
+| S1 `run` takes the tokens split off by `main` | Commander's `args` used | acceptance 5 through the CLI and the R3 F1 tests (10 tests) |
+| S2 the `-C` value before `web` is skipped | skip removed | R3 F1: through the CLI, with -C before web |
+| S3 `run` of a session with no record is refused before the call | check removed | acceptance 10 |
+
+Removed by the repair: G17 (the read of the record after `runTool`) and G23 (`allowUnknownOption`, `passThroughOptions` and positional options on the group), which no longer exist.
+
+DoD and item 11 of attempt 2: below the table of attempt 1, under "Attempt 2 receipts".
 
 ### Acceptance
 
@@ -115,7 +144,7 @@ Attempt 1 RED: commit 2238ec6d, `tests/surface/web-devtools-cli.test.ts`, failin
 
 DoD (`dod_command`), exit 0: typecheck clean; `check:tree` 102 tests, 102 pass; card tests 732 tests, 732 pass, 0 fail, 0 skipped.
 
-Item 11 output (`npm run build && npm run bench -- --check`, exit 0; `dist/` not committed):
+Item 11 output of attempt 1 (`npm run build && npm run bench -- --check`, exit 0; superseded by "Attempt 2 receipts"):
 
 ```
 ok   hook.pre-bash        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 136/113  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
@@ -158,3 +187,20 @@ Each guard loosened in turn, then `node --test tests/surface/web-devtools-cli.te
 | G22 `status`: control characters replaced | not replaced | acceptance 1: a status line holds no control character |
 | G23 `run`: `allowUnknownOption` and `passThroughOptions` | removed | acceptance 5: through the CLI |
 | G24 `launch` uses the daemon probe | `deps.probe` | acceptance 3 and acceptance 9 (5 tests) |
+
+### Attempt 2 receipts
+
+DoD (`dod_command`) on the repaired source, exit 0: typecheck clean; `check:tree` 102 tests, 102 pass; card tests 742 tests, 742 pass, 0 fail, 0 skipped.
+
+Item 11 on the repaired source (`npm run build && npm run bench -- --check`, exit 0; `dist/` not committed):
+
+```
+ok   hook.pre-bash        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 136/113  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.pre-edit        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 136/113  fsCalls 9/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.prompt          [dist] modules 115/110  depBytes 854k/853k  startFsCalls 136/113  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 258/258  | deps zod 854k
+ok   hook.stop            [dist] modules 118/113  depBytes 854k/853k  startFsCalls 136/113  fsCalls 8/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.stop.200-goals  [dist] modules 118/113  depBytes 854k/853k  startFsCalls 136/113  fsCalls 208/409  fsBytesRead 310k/307k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   cli.start            [dist] modules 260/254  depBytes 1.27M/1.27M  startFsCalls 136/113  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+bench: 1 ceilings can go down: npm run build && npm run bench -- --ratchet
+```

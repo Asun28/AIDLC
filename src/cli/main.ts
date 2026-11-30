@@ -283,10 +283,28 @@ async function webFailure(err: Error): Promise<void> {
   process.exitCode = 1;
 }
 
+/**
+ * For `web devtools run <session> <tool> ...` with a session and a tool that do not start with a dash: argv up to the tool, which
+ * Commander parses, and every token after the tool, which no parser reads and `run` hands to the tool unchanged.
+ */
+function splitToolArgs(args: string[]): { head: string[]; tail: string[] } | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '-C' || a === '--cwd') i++;
+    else if (!a.startsWith('-')) {
+      const [group, command, session, tool] = args.slice(i + 1, i + 5);
+      const plain = (t: string | undefined) => t !== undefined && !t.startsWith('-');
+      return a === 'web' && group === 'devtools' && command === 'run' && plain(session) && plain(tool) ? { head: args.slice(0, i + 5), tail: args.slice(i + 5) } : undefined;
+    }
+  }
+  return undefined;
+}
+
 export async function main(argv: string[] = process.argv): Promise<void> {
   const web = invokesWeb(argv.slice(2));
+  const split = web ? splitToolArgs(argv.slice(2)) : undefined;
   try {
-    await mainProgram(argv, web);
+    await mainProgram(split ? [...argv.slice(0, 2), ...split.head] : argv, web, split?.tail);
   } catch (err) {
     // Any other command keeps what it printed; a value that is not an Error (the exit of a test harness) passes on.
     if (!web || !(err instanceof Error)) throw err;
@@ -294,7 +312,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   }
 }
 
-async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
+async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: string[]): Promise<void> {
   const program = new Command();
   if (webInvoked) {
     // Inherited by every command created below. A parse error, and the help a group prints for a missing subcommand, go to
@@ -1807,8 +1825,8 @@ async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
   }
 
   // ------------------------------------------------------------------ web devtools (card T1-WEB-DEVTOOLS-CLI)
-  // `run` passes every token after the tool name on unparsed: passThroughOptions needs positional options on its group.
-  const devtoolsGroup = webGroup.command('devtools').description('run Chrome DevTools sessions of chrome-devtools-mcp').enablePositionalOptions();
+  // `main` takes every token after the tool name of `run` out of argv (`splitToolArgs`), so no option of any command reads it.
+  const devtoolsGroup = webGroup.command('devtools').description('run Chrome DevTools sessions of chrome-devtools-mcp');
   const runDevtools = async (call: import('../delivery/web-devtools.ts').DevtoolsCall): Promise<void> => {
     let web: typeof import('../delivery/web.ts');
     let dt: typeof import('../delivery/web-devtools.ts');
@@ -1831,9 +1849,7 @@ async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
   devtoolsGroup
     .command('run <session> <tool> [args...]')
     .description('run one tool of a session; every argument after the tool name reaches the tool as given')
-    .allowUnknownOption()
-    .passThroughOptions()
-    .action((session: string, tool: string, args: string[]) => runDevtools({ command: 'run', session, tool, args }));
+    .action((session: string, tool: string, args: string[]) => runDevtools({ command: 'run', session, tool, args: toolArgs ?? args }));
   devtoolsGroup
     .command('status')
     .description('list every session record with the live state of its daemon pid')
