@@ -8,7 +8,7 @@ import { GhProbe } from '../../src/probes/gh.ts';
 import { scriptedRunner, type ExecOptions, type ExecReceipt } from '../../src/probes/exec.ts';
 import { tmpDir } from './helpers.ts';
 
-/** The account lookup of a github ship (card T0-SHIP-AUTH-EXIT-CODE): only exit code 4 of `gh api user` is not logged in. */
+/** The account lookup of a github ship (cards T0-SHIP-AUTH-EXIT-CODE, T0-SHIP-AUTH-HTTP-401): exit code 4 of `gh api user`, or exit 1 with a `gh: ... (HTTP 401)` line, is not logged in. */
 const LOOKUP = 'gh api user -q .login';
 const UNAVAILABLE = '[SHIP-GH-UNAVAILABLE]';
 
@@ -53,13 +53,21 @@ function assertUnavailable(answer: Partial<ExecReceipt>, line: string): void {
   assertOneLookup(s.calls, s.wt);
 }
 
-describe('T0-SHIP-AUTH-EXIT-CODE acceptance 1: a failed account lookup other than exit 4 is [SHIP-GH-UNAVAILABLE], class pr-failed', () => {
+/** The auth stop of main: the [SHIP-AUTH] line first, class auth-failed, and no call after the lookup. */
+function assertAuthStop(answer: Partial<ExecReceipt>): void {
+  const s = shipWith(answer);
+  assert.equal(s.first, '[SHIP-AUTH] gh auth login required (无法确认 GitHub 账号)', s.out);
+  assert.equal(s.result.outcome, 'auth-failed');
+  assertOneLookup(s.calls, s.wt);
+}
+
+describe('T0-SHIP-AUTH-EXIT-CODE acceptance 1: a failed account lookup other than exit 4 or exit 1 with an HTTP 401 line is [SHIP-GH-UNAVAILABLE], class pr-failed', () => {
   test('exit 1 with a server error ends with the text gh printed', () => {
     assertUnavailable({ exitCode: 1, stderr: 'gh: Server Error (HTTP 502)' }, '[SHIP-GH-UNAVAILABLE] gh api user exit 1: gh: Server Error (HTTP 502)');
   });
 
-  test('exit 1 with a token GitHub rejects ends with the text gh printed', () => {
-    assertUnavailable({ exitCode: 1, stderr: 'gh: Bad credentials (HTTP 401)' }, '[SHIP-GH-UNAVAILABLE] gh api user exit 1: gh: Bad credentials (HTTP 401)');
+  test('exit 1 with a token GitHub rejects ends with the [SHIP-AUTH] line of main (card T0-SHIP-AUTH-HTTP-401)', () => {
+    assertAuthStop({ exitCode: 1, stderr: 'gh: Bad credentials (HTTP 401)' });
   });
 
   test('exit 1 whose text names gh auth login stays pr-failed, its brackets and percent signs encoded', () => {
@@ -94,6 +102,63 @@ describe('T0-SHIP-AUTH-EXIT-CODE acceptance 2: exit 4 stays the auth stop of mai
     assert.equal(login({ exitCode: 4, stderr: 'To get started with GitHub CLI, please run gh auth login' }), undefined);
     assert.equal(login({ exitCode: 1, stderr: 'gh: Server Error (HTTP 502)' }), undefined);
     assert.equal(login({ exitCode: null }), undefined);
+  });
+});
+
+const REJECTED = 'gh: Bad credentials (HTTP 401)\n';
+
+describe('T0-SHIP-AUTH-HTTP-401 acceptance 1: exit 1 with a stderr line gh: ... (HTTP 401) is the auth stop of main', () => {
+  test('(a) one line gh: Bad credentials (HTTP 401)', () => {
+    assertAuthStop({ exitCode: 1, stderr: REJECTED });
+  });
+
+  test('(b) the 401 line with other words, a later line after it', () => {
+    assertAuthStop({ exitCode: 1, stderr: 'gh: other words (HTTP 401)\nA new release of gh is available\n' });
+  });
+
+  test('(c) the 401 line second, each line ended by CRLF', () => {
+    assertAuthStop({ exitCode: 1, stderr: 'warning\r\ngh: Bad credentials (HTTP 401)\r\n' });
+  });
+});
+
+describe('T0-SHIP-AUTH-HTTP-401 acceptance 2: every other receipt gives what it gives on main', () => {
+  const assertGhUnavailableLine = (answer: Partial<ExecReceipt>): void => {
+    const s = shipWith(answer);
+    assert.ok(s.first?.startsWith('[SHIP-GH-UNAVAILABLE] gh api user '), s.out);
+    assert.equal(s.result.outcome, 'pr-failed');
+    assertOneLookup(s.calls, s.wt);
+  };
+
+  test('exit 1 with no HTTP status', () => {
+    assertGhUnavailableLine({ exitCode: 1, stderr: 'gh: Bad credentials' });
+  });
+
+  test('exit 1 with HTTP 403', () => {
+    assertGhUnavailableLine({ exitCode: 1, stderr: 'gh: Bad credentials (HTTP 403)' });
+  });
+
+  test('exit 1 with text before gh: on the 401 line', () => {
+    assertGhUnavailableLine({ exitCode: 1, stderr: 'x gh: Bad credentials (HTTP 401)' });
+  });
+
+  test('exit 1 with text after (HTTP 401) on the line', () => {
+    assertGhUnavailableLine({ exitCode: 1, stderr: 'gh: Bad credentials (HTTP 401) x' });
+  });
+
+  test('exit 2 with the 401 line', () => {
+    assertGhUnavailableLine({ exitCode: 2, stderr: REJECTED });
+  });
+
+  test('exit 1 with the 401 line that timed out', () => {
+    assertGhUnavailableLine({ exitCode: 1, timedOut: true, stderr: REJECTED });
+  });
+
+  test('exit 4 with the 401 line stays the [SHIP-AUTH] line', () => {
+    assertAuthStop({ exitCode: 4, stderr: REJECTED });
+  });
+
+  test('GhProbe.login returns undefined for exit 1 with the 401 line', () => {
+    assert.equal(new GhProbe(scriptedRunner({ [LOOKUP]: { exitCode: 1, stderr: REJECTED } })).login(), undefined);
   });
 });
 
