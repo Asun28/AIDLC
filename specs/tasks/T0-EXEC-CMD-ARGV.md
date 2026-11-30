@@ -1,7 +1,7 @@
 ---
 id: T0-EXEC-CMD-ARGV
 title: "The claude-code provider never sends its prompt through cmd.exe, and a status lookup refuses an operation id outside a plain character set"
-status: todo
+status: merged
 branch: T0-EXEC-CMD-ARGV
 worktree: D:\wt\AIDLC\T0-EXEC-CMD-ARGV
 allow_paths:
