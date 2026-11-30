@@ -678,3 +678,99 @@ test('acceptance 15: a record write after the call that fails once: the pids lea
     ['internal', false, true, [], [B1], [...runOf(DAEMON), ...stopOf(DAEMON)], [], undefined],
   );
 });
+
+// --- attempt 3, R3 decision 1 finding F1: two things that fail after the call; the earlier fact of the decision order decides ---
+// The order as built: the tool receipt (exit code, then signal), then the steps in the order Design 4 runs them (status: a
+// call that threw keeps its class, an exit code or a signal is daemon-unreachable; the listing; the record write, internal),
+// then verifyLaunch (an unreadable status, a status that is not running, other socket or arguments), then the pid.
+
+type Fails = 'exit' | 'signal' | 'exit0signal' | 'status-bound' | 'status-exit' | 'unparsed' | 'mismatch' | 'listing' | 'write';
+const TOOL_FAILS: Partial<Record<Fails, Answer>> = {
+  exit: out('exits 2', { exitCode: 2, stdout: MARKER, stderr: MARKER }),
+  signal: out('ends by a signal', { exitCode: null, signal: 'SIGKILL', stdout: MARKER }),
+  exit0signal: out('exits 0 with a signal', { signal: 'SIGTERM', stdout: MARKER }),
+};
+const STATUS_FAILS: Partial<Record<Fails, Answer>> = {
+  'status-bound': out('past its bound', { exitCode: null, timedOut: true, stdout: MARKER }),
+  'status-exit': [`exits 1 naming ${REPLACEMENT}`, (r) => ({ exitCode: 1, stdout: statusText(REPLACEMENT, ID, '1.14.0', measuredArgs(r)) })],
+  unparsed: NO_PID[2]![1],
+  mismatch: viaCli(REPLACEMENT),
+};
+
+/**
+ * A run whose call is followed by the failures `fails` (at most one of the tool, one of status, the listing, the write). The
+ * daemon has a browser B1; the listing after the call learns it unless the listing fails. Returns the error, the fixture and
+ * whether the record write was held off.
+ */
+async function failsAfterCall(fails: Fails[]) {
+  const tool = fails.map((k) => TOOL_FAILS[k]).find((a) => a !== undefined);
+  const status = fails.map((k) => STATUS_FAILS[k]).find((a) => a !== undefined);
+  const mismatch = fails.includes('mismatch');
+  let held = false;
+  const f = fixture({
+    status: [running(DAEMON), status ?? running(DAEMON), mismatch ? viaCli(REPLACEMENT) : running(DAEMON)],
+    tool: tool ? [tool] : undefined,
+    procs: mismatch ? [DAEMON, B1, REPLACEMENT] : [DAEMON, B1], parents: { [B1]: DAEMON }, stopEnds: [DAEMON, B1, REPLACEMENT],
+    listFails: (n) => n === 1 && fails.includes('listing'),
+    beforeList: (n) => {
+      if (n === 1 && fails.includes('write')) writeFileSync(`${f.file}.lock`, `pid=${process.pid} at=2026-11-30T10:00:00.000Z nonce=held-by-the-test`);
+    },
+    onCall: (entry) => {
+      if (entry.startsWith('status ') && existsSync(`${f.file}.lock`) && f.log.some((e) => e.entry === 'list')) {
+        held = true;
+        unlinkSync(`${f.file}.lock`);
+      }
+    },
+  });
+  const err = await rejection(run(f));
+  assert.ok(err instanceof WebError, `not a WebError: ${String(err)}`);
+  // What the steps after the call could learn: the pid a readable status of the session reports (REPLACEMENT for the
+  // mismatch; DAEMON is the record's daemon), then B1 when the listing was read. The record holds them at the stop's first
+  // call unless the write failed; the stop's set holds them in every case, so they are in the record at its stop call.
+  const learned = [...(mismatch ? [REPLACEMENT] : []), ...(fails.includes('listing') ? [] : [B1])];
+  const stopFirst = mismatch ? `viaCli ${REPLACEMENT}` : `running ${DAEMON}`;
+  const atStopStart = f.log.filter((e) => e.entry.startsWith('status '))[2]?.record;
+  return {
+    seen: [err.failureClass, err.message, err.message.includes(MARKER), held, f.log.map((e) => e.entry),
+      atStopStart === undefined ? undefined : pidsIn(JSON.parse(atStopStart) as DevtoolsSession), pidsIn(f.atStop()), [...f.procs], f.bytes()],
+    want: (cls: string, detail: string | undefined) => [cls, detail ?? err.message, false, fails.includes('write'),
+      [`status ${ID} -> running ${DAEMON}`, `${TOOL} ${ID} -> ${tool?.[0] ?? 'exits 0'}`, `status ${ID} -> ${status?.[0] ?? `running ${DAEMON}`}`, 'list', ...stopOf(mismatch ? REPLACEMENT : DAEMON, stopFirst)],
+      fails.includes('write') ? [] : learned, mismatch ? [REPLACEMENT, B1] : [B1], [], undefined],
+  };
+}
+
+const TOOL_DETAIL: Partial<Record<Fails, string>> = {
+  exit: 'the tool call exited 2', signal: 'the tool call exited with no code on signal SIGKILL', exit0signal: 'the tool call exited 0 on signal SIGTERM',
+};
+for (const toolFails of ['exit', 'signal', 'exit0signal'] as const) {
+  for (const other of ['status-bound', 'status-exit', 'unparsed', 'mismatch', 'listing', 'write'] as const) {
+    test(`F1: a tool call that ${TOOL_FAILS[toolFails]![0]} and then ${other}: class tool-failed, no tool output, the learned pids reach the stop [R19]`, async () => {
+      const r = await failsAfterCall([toolFails, other]);
+      assert.deepEqual(r.seen, r.want('tool-failed', TOOL_DETAIL[toolFails]));
+    });
+  }
+}
+
+const STATUS_EXIT_DETAIL = 'the daemon of the session gave a status call after the tool call that exited 1; the record is kept for a stop';
+const PAIRS: Array<[Fails, Fails, string, string | undefined]> = [
+  ['status-bound', 'listing', 'timeout', 'the bin passed its bound of 15000 ms'],
+  ['status-exit', 'listing', 'daemon-unreachable', STATUS_EXIT_DETAIL],
+  ['status-bound', 'write', 'timeout', 'the bin passed its bound of 15000 ms'],
+  ['status-exit', 'write', 'daemon-unreachable', STATUS_EXIT_DETAIL],
+  ['unparsed', 'listing', 'daemon-unreachable', LISTING_FAILED],
+  ['unparsed', 'write', 'internal', undefined],
+  ['mismatch', 'listing', 'daemon-unreachable', LISTING_FAILED],
+  ['mismatch', 'write', 'internal', undefined],
+  ['listing', 'write', 'daemon-unreachable', LISTING_FAILED],
+];
+for (const [first, second, cls, detail] of PAIRS) {
+  test(`F1: after a tool call that succeeded, ${first} and ${second}: class ${cls}, no tool output, the learned pids reach the stop [R18]`, async () => {
+    const r = await failsAfterCall([first, second]);
+    assert.deepEqual(r.seen, r.want(cls, detail));
+  });
+}
+
+test('F1: a status after the call that passes its bound does not skip the listing or the write: class timeout, B1 is in the record at the stop [R18]', async () => {
+  const r = await failsAfterCall(['status-bound']);
+  assert.deepEqual(r.seen, r.want('timeout', 'the bin passed its bound of 15000 ms'));
+});
