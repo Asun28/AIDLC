@@ -28,19 +28,33 @@ export function sameDirectory(a: string, b: string): boolean {
   }
 }
 
-/**
- * Whether git lists a worktree at `dir` (card T0-RECLAIM-ROOT-FOLDERS): the resolved texts decide first, letter case folded
- * as `GitProbe.findWorktree` folds it. A fold that matches is checked by real path, because on a case-sensitive file system
- * it can join two directories, and stays a match when that read throws; texts that differ match only by real path, as a
- * root reached through a link does.
- */
-function listedAt(listedPath: string, dir: string): boolean {
-  const [a, b] = [path.resolve(listedPath), path.resolve(dir)];
-  if (a.toLowerCase() !== b.toLowerCase()) return sameDirectory(a, b);
+/** `p` resolved, with the real path of its parent directory and its own name as written; the resolved text when that read throws. */
+function parentResolved(p: string): string {
+  const abs = path.resolve(p);
   try {
-    return realpathSync.native(a) === realpathSync.native(b);
+    return path.join(realpathSync.native(path.dirname(abs)), path.basename(abs));
   } catch {
+    return abs;
+  }
+}
+
+/**
+ * Whether git lists a worktree at `dir`, one of the `names` the listing of the root gave (card T0-RECLAIM-ROOT-FOLDERS). Only
+ * the parent directories are read, so a child that cannot be read still matches, a root reached through a link included.
+ * A listed name that differs from the entry's in letter case alone is that entry only on a file system that folds case: the
+ * listing gave no entry of that name, and `lstat` of it finds the entry or cannot read it. Where case is kept, that name is
+ * an entry of its own, or `lstat` finds nothing there, a worktree removed earlier in the sweep included.
+ */
+function listedAt(listedPath: string, dir: string, names: string[]): boolean {
+  const [a, b] = [parentResolved(listedPath), parentResolved(dir)];
+  if (a === b) return true;
+  const name = path.basename(a);
+  if (path.dirname(a) !== path.dirname(b) || name.toLowerCase() !== path.basename(b).toLowerCase() || names.includes(name)) return false;
+  try {
+    lstatSync(a);
     return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT';
   }
 }
 
@@ -158,7 +172,8 @@ export function sweepWorktrees(deps: ReclaimDeps, options: { dryRun?: boolean } 
   const linked = listed.filter((e) => !e.bare && !sameDirectory(e.path, repo.mainRoot));
   const root = resolveWorktreeRoot(config, repo.mainRoot);
   // The entries directly under the root (card T0-RECLAIM-ROOT-FOLDERS); each one is read inside its own row below.
-  const entries = existsSync(root) ? readdirSync(root).map((name) => path.join(root, name)) : [];
+  const names = existsSync(root) ? readdirSync(root) : [];
+  const entries = names.map((name) => path.join(root, name));
   if (linked.length === 0 && entries.length === 0) return [];
   const full = { ...deps, git, leases: deps.leases ?? new LeaseStore(paths.leases), ops: deps.ops ?? new OperationLedger(paths.operations), now: deps.now ?? (() => new Date().toISOString()) };
   const cards = new Map(loadCardRegistry(path.join(repo.mainRoot, config.cardsDir), path.join(repo.mainRoot, config.archiveDir)).cards.map((p) => [p.card.id, p.card]));
@@ -188,7 +203,7 @@ export function sweepWorktrees(deps: ReclaimDeps, options: { dryRun?: boolean } 
     const row = (action: ReclaimRow['action'], reason: string): ReclaimRow[] => [{ cardId, path: dir, action, reason }];
     try {
       // A path git lists gets no row (R4), and a link or a file neither.
-      if (listed.some((e) => listedAt(e.path, dir))) return [];
+      if (listed.some((e) => listedAt(e.path, dir, names))) return [];
       if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
       const card = cards.get(cardId);
       if (!card) return row('skipped', `no card file for ${cardId}`);
