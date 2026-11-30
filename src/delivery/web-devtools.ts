@@ -135,7 +135,7 @@ function checkInputs(o: StartOptions): string {
  * when the reported start lies between the session start and now, and the probe finds it alive with a start time, both
  * within `START_TOLERANCE_MS`. The session lock is held from before the first write to the end. From the launch on, the run
  * is inside `guardSession`: a failure, a bound that passed or an interrupt runs `stopLocked` and keeps its own error. Every
- * failure is a `WebError` but the interrupt's error, which leaves as the caller gave it; no detail holds the tool's output.
+ * failure is a `WebError` but an interrupt's `Error`, which leaves as the caller gave it; no detail holds the tool's output.
  */
 export async function startSession(deps: GuardDeps, options: StartOptions): Promise<DevtoolsSession> {
   const workspace = checkInputs(options);
@@ -186,20 +186,21 @@ async function prepare(deps: GuardDeps, options: StartOptions, workspace: string
   }));
   // The launch begins when the guard calls `launch`: its first call is the start call. The identity grows from here.
   const identity: GuardIdentity = { record, pids: [] };
-  return guardSession(deps, identity, (step) => launch(deps, options, { root, record, sessionStart, file, identity }, step));
+  return guardSession(deps, identity, (step) => launch(deps, options, { root, record, sessionStart, file }, step));
 }
 
 /** The guarded part of `startSession`, from the start call to the record that holds the pid; every awaited call is a step. */
-async function launch(deps: WebDeps, options: StartOptions, at: { root: string; record: DevtoolsSession; sessionStart: number; file: string; identity: GuardIdentity }, step: GuardStep): Promise<DevtoolsSession> {
-  const { root, record, sessionStart, file, identity } = at;
+async function launch(deps: WebDeps, options: StartOptions, at: { root: string; record: DevtoolsSession; sessionStart: number; file: string }, step: GuardStep): Promise<DevtoolsSession> {
+  const { root, record, sessionStart, file } = at;
   const { sessionId, binFile } = record;
   const opts = { cwd: root };
-  const started = await step(() => runBin(deps, binFile, ['start', ...launchArgs(record)], { ...opts, timeoutMs: options.startTimeoutMs ?? DEVTOOLS_LIMITS.startMs }));
+  // What each step learns joins the identity when the call returns: the start call reports no pid, `status` its pid.
+  const started = await step(() => runBin(deps, binFile, ['start', ...launchArgs(record)], { ...opts, timeoutMs: options.startTimeoutMs ?? DEVTOOLS_LIMITS.startMs }), () => []);
   const ended = (r: { exitCode: number | null; signal: string | null }) => `exited ${r.exitCode ?? 'with no code'}${r.signal === null ? '' : ` on signal ${r.signal}`}`;
   // Acceptance 8: the phrase on either stream ends the start whatever the exit code; it is matched as quoted, never copied.
   if ([started.stdout, started.stderr].some((text) => text.includes(CHROME_MISSING))) throw new WebError('chrome-missing', 'the start call found no Google Chrome executable');
   if (started.exitCode !== 0 || started.signal !== null) throw new WebError('tool-failed', `the start call ${ended(started)}`);
-  const st = await step(() => runBin(deps, binFile, ['status', '--sessionId', sessionId], { ...opts, timeoutMs: options.statusTimeoutMs ?? DEVTOOLS_LIMITS.statusMs }));
+  const st = await step(() => runBin(deps, binFile, ['status', '--sessionId', sessionId], { ...opts, timeoutMs: options.statusTimeoutMs ?? DEVTOOLS_LIMITS.statusMs }), (r) => reportedPid(r, record));
   const unreachable = (why: string) => new WebError('daemon-unreachable', `the daemon of the session ${why}; the record is kept for a stop`);
   if (st.exitCode !== 0 || st.signal !== null) throw unreachable(`gave a status call that ${ended(st)}`);
   // The tool prints the status lines on standard output and its notices on standard error (measured, 1.14.0).
@@ -218,15 +219,13 @@ async function launch(deps: WebDeps, options: StartOptions, at: { root: string; 
   let seen: Awaited<ReturnType<WebDeps['probe']>>;
   try {
     // An interrupt during the probe is caught here too; the guard ends with the interrupt's error, not this one.
-    seen = await step(() => deps.probe(status.pid));
+    seen = await step(() => deps.probe(status.pid), () => []);
   } catch {
     throw unreachable('pid could not be probed');
   }
   if (!seen.alive) throw unreachable('pid is not a live process');
   if (seen.startMs === undefined || !(Math.abs(seen.startMs - reported) <= START_TOLERANCE_MS)) throw unreachable('pid belongs to a process whose start is unknown or differs from the reported one');
   const daemon = { pid: status.pid, startMs: seen.startMs, startDate: status.startDate };
-  // Acceptance 2: the pid joins the identity before the record update, so a failed update leaves it in the set of the stop.
-  identity.pids.push(status.pid);
   const done = internal(() => updateJson(file, DevtoolsSession, (cur) => {
     if (cur?.sessionId !== sessionId || cur.daemon !== null) throw new WebError('internal', 'the session record is gone or changed after the launch');
     return { ...cur, daemon };
@@ -387,6 +386,7 @@ export async function stopLocked(deps: StopDeps, identity: StopIdentity): Promis
     const head = `the stop could not confirm that the session ended; the record is kept${unsure.size ? `; unsure: ${[...unsure].join(', ')}` : ''}${late ? '; a listing or status returned past the bound' : ''}${stopFailed ? '; the stop of the tool failed' : ''}`;
     return new WebError('daemon-unreachable', detail(head, [
       ['still listed', [...set].filter((p) => lastRows?.has(p)).sort((a, b) => a - b)],
+      ['not confirmed, no listing was read', lastRows ? [] : [...set].sort((a, b) => a - b)],
       ['not in the record, a later stop cannot find them', [...set].filter((p) => !inRecord.has(p)).sort((a, b) => a - b)],
     ]));
   };
@@ -459,8 +459,17 @@ const lockPath = (deps: Pick<WebDeps, 'stateRoot'>, id: string): string => path.
 
 /** What the guard stops from: the record as first written, and every pid learned after it; the action adds to `pids`. */
 export interface GuardIdentity { record: DevtoolsSession; pids: number[] }
-/** Runs one awaited call of the action: none starts after an interrupt, and the result of one in flight is not used. */
-export type GuardStep = <R>(call: () => Promise<R>) => Promise<R>;
+/**
+ * Runs one awaited call of the action. `learn` names the pids its result reports; they join the identity when the call
+ * returns, before an interrupt is checked. After an interrupt no call starts and a returned result is not handed on.
+ */
+export type GuardStep = <R>(call: () => Promise<R>, learn: (result: R) => readonly number[]) => Promise<R>;
+
+/** The pid of a `status` answer the stop itself would accept: exit 0, no signal, running, a socket of this session. */
+const reportedPid = (st: { exitCode: number | null; signal: string | null; stdout: string }, owner: DevtoolsSession): number[] => {
+  const s = st.exitCode === 0 && st.signal === null ? parseStatus(st.stdout) : undefined;
+  return s?.running === true && ownsSocket(s.socket, owner) ? [s.pid] : [];
+};
 /**
  * `onInterrupt` is called once, when the guard begins, with `deliver`; the caller calls `deliver(error)` on an interrupt and
  * the guard ends with that error. A call after the first, or after the guard decided its ending, does nothing.
@@ -485,11 +494,12 @@ export async function guardSession<T>(deps: GuardDeps, identity: GuardIdentity, 
   const halt = () => {
     if (interrupt) throw interrupt.error;
   };
-  const step: GuardStep = async (call) => {
+  const step: GuardStep = async (call, learn) => {
     halt();
     const running = call();
     inFlight = running.catch(() => undefined);
     const out = await running;
+    identity.pids.push(...learn(out).filter((pid) => Number.isSafeInteger(pid) && pid > 0));
     halt();
     return out;
   };
@@ -503,12 +513,14 @@ export async function guardSession<T>(deps: GuardDeps, identity: GuardIdentity, 
     // The action rejects only after its step in flight ended; after an interrupt it ends with the interrupt's error.
     failure = interrupt ?? { error: err };
   }
+  // A value that is not an Error leaves as `internal` (neither the tool nor a bound produced it), with the value as cause.
+  const error = failure.error instanceof Error ? failure.error : Object.assign(new WebError('internal', 'the run failed with a value that is not an Error'), { cause: failure.error });
   try {
     await stopLocked(deps, identity);
   } catch (stopErr) {
-    // The detail of a stop error is fixed words and pids; any other error of the stop adds fixed words only.
+    // A stop error's detail is fixed words and pids; the pids the guard gave the stop are named as not confirmed.
     const why = stopErr instanceof WebError ? `ended ${stopErr.failureClass}: ${stopErr.message}` : 'ended unexpectedly and confirmed nothing';
-    if (failure.error instanceof Error) failure.error.message += `; the stop after it ${why}`;
+    error.message += detail(`; the stop after it ${why}`, [['not confirmed', [...new Set([...pidsOf(identity.record), ...identity.pids])].sort((a, b) => a - b)]]);
   }
-  throw failure.error;
+  throw error;
 }

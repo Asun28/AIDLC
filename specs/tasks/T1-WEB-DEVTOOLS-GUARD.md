@@ -64,7 +64,7 @@ Adds `guardSession` to `src/delivery/web-devtools.ts` and runs the launch part o
 R21 of spec web-platform-tools. A start that fails after the launch must not leave a daemon and its browser behind without a stop.
 
 ### How / Behaviour
-On a failure, a passed bound or an interrupt, the guard runs `stopLocked` with the record and learned pids. It then rejects with the original error. A stop that cannot confirm adds its pids to that error's detail and keeps its class.
+On a failure, a passed bound or an interrupt, the guard runs `stopLocked` with the record and learned pids. A pid joins when the `status` call that reported it returns, even if a later check refuses it. A stop that cannot confirm names the pids it could not confirm and keeps the class.
 
 ### System impact
 One adapter module changes. `startSession` takes `GuardDeps`, a superset of `WebDeps`. No command reaches a user before T1-WEB-DEVTOOLS-CLI.
@@ -73,10 +73,10 @@ One adapter module changes. `startSession` takes `GuardDeps`, a superset of `Web
 The guard adds no signal and no new process; the stop of PR 683 does the work. Error details hold fixed words and pids, never tool or record text.
 
 ### Tests and review
-`tests/infra/web-devtools-guard.test.ts` is new, with 16 tests named by acceptance item. In the start tests, 61 tests of a start that fails after the launch now assert the calls of the stop.
+`tests/infra/web-devtools-guard.test.ts` is new, with 27 tests named by acceptance item and finding. R3 decision 1 found two defects: F1, a pid lost on an interrupt, and F2, unnamed pids. Both are repaired with regression tests.
 
 ### Risk
-An interrupt during the stop is ignored, so the stop runs to its own bound. A pid that the start refused is not stopped by the guard; the tool's own `status` can still name it.
+An interrupt during the stop is ignored, so the stop runs to its own bound. A refused pid of this session is watched, so its record can stay while that process lives.
 
 ### Ownership
 The web-platform-tools goal owns this module. T1-WEB-DEVTOOLS-RUN wraps its locked section in `guardSession`; T1-WEB-DEVTOOLS-CLI passes `onInterrupt`.
@@ -188,24 +188,101 @@ Script `sweep.mjs` (outside the worktree) applies each loosened form, runs the g
 - Design 2 "takes the session lock before its first write": `recordLock` comes before `mkdirSync(deps.cacheRoot)`, the first write.
 - Design 2 "enters the guard when the launch begins and leaves it after the record holds the pid": the guard wraps `launch` from the start call to `return done!` after `updateJson`.
 
-### Rules added that the card does not state
-- The first interrupt wins; a later `deliver` changes nothing. An interrupt during the stop is not read.
-- A failure value that is not an `Error` leaves unchanged, with no detail added.
-- A stop error that is not a `WebError` adds the fixed words `the stop after it ended unexpectedly and confirmed nothing`.
-- The detail form is `<original>; the stop after it ended <class>: <stop detail>`.
-- A pid joins the identity only after the probe confirmed it, so a pid the start refused is never in the set.
+### Rules added that the card does not state (as of attempt 2)
+- The first interrupt wins; an interrupt during the stop is not read.
+- A failure value that is not an `Error` leaves as `internal` with the value as `cause` (attempt 2, F2; replaces "leaves unchanged").
+- A stop error that is not a `WebError` adds fixed words; every stop failure adds `not confirmed (n): <identity pids>`.
+- The detail form is `<original>; the stop after it ended <class>: <stop detail>; not confirmed (n): <pids>`.
+- A `status` pid joins the identity when that call returns, if the stop itself would accept that answer (attempt 2, F1; replaces "only after the probe confirms it").
 - Any error of the locked run passes around `recordLock` unchanged, not only the interrupt's.
+- The stop names its whole set as `not confirmed, no listing was read` when no listing succeeded (attempt 2, F2).
+
+### Attempt 2 (R3 decision 1, findings F1 and F2)
+RED commit 3d13a4e6 on e2e14fe8: 9 new or changed tests failed there for the reason each names (F1: the pid missing from the set or the record gone too early; F2: a raw value instead of a `WebError`, or no pid named). Both findings hold; attempt 1 discarded the probe's result before `identity.pids.push`, and a non-Error got no detail.
+
+#### F1: what a completed step learned stays in the identity
+The rule "a pid joins only after the probe confirms it" is gone, and so is "the result of the step in flight is not used". In their place, `step(call, learn)` takes a required `learn`. When the call returns, `step` pushes the pids `learn` names into `identity.pids` before it checks for an interrupt. The action gets the result only through `step`, so no step can skip it. An interrupt, a failed probe or a refused daemon identity cannot remove a pid that joined. Only positive safe integers join, the form `stopLocked` accepts.
+Which `status` pid joins: the pid of an answer the stop itself accepts (exit 0, no signal, running, a socket of this session; `reportedPid`, the same test `stopLocked` applies to its own `status`). This is my choice: a pid in an answer that failed, or with another session's socket, is not reported as this session's daemon. The stop would name it as a pid that stays and invite a person to end another session's process. Coordinator: say if every printed pid should join instead.
+
+| Step of the guarded start | What it can learn | Where it is retained |
+|---|---|---|
+| `step(start)` | nothing: the start call reports an exit code, a signal and output, no pid | `learn` is `() => []` |
+| `step(status)` | the daemon pid of this session | `learn` is `(r) => reportedPid(r, record)`; `step` pushes it into `identity.pids` when the call returns, before `halt()` |
+| `step(probe)` | a start time of a pid already in the identity; no new pid | `learn` is `() => []` (the identity holds pids, not start times) |
+| record update (`updateJson`) | not a step; it writes, and its pid joined at the status step | none needed |
+No other guarded action exists in this file; T1-WEB-DEVTOOLS-RUN adds one and must give each of its steps a `learn`.
+
+Tests: `F1: an interrupt during a probe that succeeds, and the cleanup status names a replacement ...` (the finding's reproduction: both pids in the record at the tool's stop, the record still there at the third listing while the first daemon is listed, gone when neither is); `F1: an interrupt during the status call that returns a pid ...`; `F1: a probe that refuses the daemon identity ...`; `F1: an interrupt delivered after the last step returned and before the action resolves ...`; `F1: a step that reports values that are not positive integers adds none of them ...`. Each asserts its interrupt was delivered while that call ran (a flag set inside the call, or the log order).
+
+#### F2: the pids that stay are named
+Replaced test, with the finding: "acceptance 5: an action that rejects with a value that is not an Error ends with that value unchanged when the stop cannot confirm; the record stays [R21]" expected the cleanup detail to be dropped. Its replacements are the three tests `acceptance 5: an action that rejects with a string / undefined / an object, and a pid stays ...`.
+Class of a failure that is not an `Error`: `internal`. Neither the tool nor a bound produced it, and `recordLock` already maps any failure that is not a `WebError` to `internal`. The value is the error's `cause`; the message is fixed words plus the cleanup detail. An `Error` that is not a `WebError` keeps its own object and gets no class from the guard. It is the caller's interrupt error, and attempt 1's design leaves its class to the CLI; the cleanup detail goes into its message the same way (test `acceptance 5: an action that rejects with an Error that is not a WebError, and a pid stays ...`).
+Whenever the stop throws, the guard adds `; not confirmed (n): <pids>`, listing the pids of the identity (its record and `pids`). One gap was in the stop itself: when its own `status` found a pid and no listing was ever read, its detail named no pid. `stopLocked` now adds `not confirmed, no listing was read (n): <its set>` there (one line).
+
+| Stop's ending | `WebError` | `Error`, not a `WebError` | not an `Error` |
+|---|---|---|---|
+| confirms | unchanged | unchanged | `internal`, cause = the value, fixed message |
+| `daemon-unreachable`, a listing read | `; the stop after it ended daemon-unreachable: <its detail: still listed, not in the record>` plus `; not confirmed (n): <identity pids>` | same | same, on the `internal` error |
+| `daemon-unreachable`, no listing read | as above, its detail holds `not confirmed, no listing was read (n): <its set>` | same | same |
+| another `WebError` (record unreadable or of another session, removal failed, identity outside its form) | `; the stop after it ended internal: <fixed text>; not confirmed (n): <identity pids>` | same | same |
+| not a `WebError` | `; the stop after it ended unexpectedly and confirmed nothing; not confirmed (n): <identity pids>` | same | same |
+| interrupted | cannot happen: the guard reads no interrupt once its ending is decided (test `an interrupt delivered during the stop of the guard is not read ...`) | | |
+| lock lost | cannot happen while the start lives: `recordLock` replaces a holder only when its process has ended or its pid belongs to another process | | |
+Tests per row: `acceptance 5: when a pid stays listed ...`, `... when the stop of the guard is unsure ...`, `... a stop whose every listing fails ...`, `... a stop that found a pid by its own status and read no listing ...`, `... a stop that fails with an error that is not a WebError ...` (now expects `not confirmed (1): <pid>`), and the four tests by failure kind.
+
+#### C: the other added rules against the card
+- "The first interrupt wins": a choice the card leaves open (Design 1 names one injected `onInterrupt` and one error to rethrow). Test: `acceptance 3: a second interrupt does not replace the first ...`.
+- "An interrupt during the stop is not read": serves Design 1, "rethrows the original error", and lets the stop end inside its own bounds. Test: `an interrupt delivered during the stop of the guard is not read ...`.
+- "The detail form `<original>; the stop after it ended <class>: <stop detail>; not confirmed (n): <pids>`": serves acceptance 5, "its detail also names the pids that stay", and R21, "keep the class". Tests: the acceptance 5 rows above.
+- "Every error of the locked run passes around `recordLock` unchanged": serves Design 1, "rethrows the original error", since `recordLock` would turn an interrupt's `Error` into `internal`. Test: `acceptance 3: an interrupt delivered during the start call ...` (`err === interrupt`), sweep G1.
+
+#### Endings (replaces the attempt 1 table for these rows)
+| Ending | Launch began | Stop | Identity | Error that leaves |
+|---|---|---|---|---|
+| a step's call returns | yes | not yet | `learn`'s pids pushed first | none, or the interrupt's error from `halt()` after the push |
+| action rejects or interrupt | yes | yes | record, `pids` with every pid a returned step learned | a `WebError` or an `Error` unchanged; a value that is not an `Error` as `internal` with `cause` |
+| `stopLocked` rejects | yes | yes, failed | as above | the same error, its message plus the stop's detail and `not confirmed (n): <identity pids>` |
+In the guarded start, the `status` pid joins at the step for every later ending: the seven `unreachable` throws, the probe's failure or refusal, an interrupt during the probe, and the failed record update.
+
+#### START tests in attempt 2
+29 tests of a start that fails after the launch, whose `status` named a pid of this session, now see that pid watched. The fixture lists it throughout, so the stop names it and keeps the record. They change from `unreachable` (stop confirmed, record removed) to `watched`: `stop` is `STOP_WATCHED` (status, then 151 listings to the bound), `removed: false`, and the new field `named` is true. The other expectations (`cls`, `kept` up to the stop, `tool`) are unchanged. Groups: F2 (14 tests: reused pid, plus or minus 2001 ms, no start time, ended, throws, the five start-date forms, the two starts outside, ended with a matching time), F3 args (11), F3 probe NaN, and the probe ended, probe throws and other version tests. Tests whose status named no pid of this session keep `unreachable` with `named: false`: F1 (5), the F3 sockets (4), and the reported pids 0, 1 and this process. Names and results: 148 of 148 pass, identical in order to the list before any change (56580fec).
+
+#### Sweep (attempt 2, all on the final source)
+| Guard | Loosened form | Tests failed |
+|---|---|---|
+| G1 an error of the run passes around `recordLock` | `throw err` | 5 |
+| G3 first interrupt wins | `=` | 1 |
+| G4 no step starts after an interrupt | removed | 1 |
+| G5 a returned result is not handed on after an interrupt | `halt()` after the push removed | 2 |
+| G6 the step in flight is tracked | not tracked | 3 |
+| G7 the stop does not wait for the action | `await action(step)` | 22 |
+| G8 the stop waits for the step in flight | `woken` alone | 3 |
+| G9 an interrupt is a failure | always return | 5 |
+| G10 a rejection after an interrupt ends with the interrupt | the action's error | 2 |
+| G12 fixed words for a stop error that is not a `WebError` | any `Error`'s text | 1 |
+| G14 the session lock around the start | no lock | 2 |
+| G16, G17, G18 the status, probe and start calls are steps | plain calls | 36, 2, 1 |
+| L1 a returned step's pids join the identity | push removed | 36 |
+| L2 they join before the interrupt check | push after `halt()` | 1 (`F1: an interrupt during the status call that returns a pid ...`) |
+| L3 only positive safe integers join | no filter | 1 (`F1: a step that reports values that are not positive integers ...`) |
+| L4 a status pid joins only from exit 0 with no signal | any exit | 3 (F1 status tests) |
+| L5 ... only with a socket of this session | any socket | 4 (F3 sockets) |
+| L6 the status step learns its pid | `() => []` | 35 |
+| N1 a value that is not an Error leaves as `internal` with its cause | the raw value | 3 |
+| N2 the identity pids are named as not confirmed | list dropped | 2 |
+| S1 the stop names its set when no listing was read | line removed | 1 (`acceptance 5: a stop that found a pid by its own status and read no listing ...`) |
+Removed with attempt 1's rules: G11 (only an `Error` got the detail) and G13 (the pid joined after the probe). 23 of 23 guards fail a named test.
 
 ### DoD
-`npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-start.test.ts tests/surface/changelog-fragments.test.ts`: exit 0; check:tree 102 tests, 102 pass; card tests 276 tests, 276 pass, 0 fail, 0 skipped.
+`npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-start.test.ts tests/surface/changelog-fragments.test.ts` (attempt 2): exit 0; check:tree 102 tests, 102 pass; card tests 287 tests, 287 pass, 0 fail, 0 skipped.
 
 ### Size
-`src/` diff against main: 93 lines added, 10 removed (103; budget 120).
+`src/` diff against main (attempt 2): 105 lines added, 10 removed (115; budget 120).
 
-### Diff of `tests/infra/web-devtools-start.test.ts`
+### Diff of `tests/infra/web-devtools-start.test.ts` (against main, attempt 2)
 ```diff
 diff --git a/tests/infra/web-devtools-start.test.ts b/tests/infra/web-devtools-start.test.ts
-index 472162fc..870040e6 100644
+index 472162fc..68916856 100644
 --- a/tests/infra/web-devtools-start.test.ts
 +++ b/tests/infra/web-devtools-start.test.ts
 @@ -6,7 +6,7 @@ import { userInfo } from 'node:os';
@@ -298,7 +375,7 @@ index 472162fc..870040e6 100644
    placeBin(f);
    return f;
  }
-@@ -96,6 +137,22 @@ async function failure(promise: Promise<unknown>): Promise<{ cls: string; detail
+@@ -96,6 +137,29 @@ async function failure(promise: Promise<unknown>): Promise<{ cls: string; detail
  /** The session id the `start` call carried. */
  const idOf = (calls: Call[]): string => calls.find((c) => c.args[1] === 'start')!.args[3]!;
  
@@ -317,11 +394,18 @@ index 472162fc..870040e6 100644
 +const removed = (f: Fixture): boolean => !existsSync(sessionRecordPath(f.deps.stateRoot, idOf(f.calls)));
 +/** The stop that confirms: status says no daemon runs, two listings show no pid of the session, status says so again. */
 +const STOP_CONFIRMED = ['status ID', 'list', 'list', 'status ID'];
++/**
++ * The stop that watches a pid the launch's status named, still listed: status says no daemon runs, then a listing every
++ * 100 ms up to the 15000 ms bound (151 listings); the record stays and the detail names the pid.
++ */
++const STOP_WATCHED = ['status ID', ...Array.from({ length: 151 }, () => 'list')];
++/** Whether a detail names the daemon pid as still listed. */
++const namesDaemon = (detail: string): boolean => detail.includes(`still listed (1): ${DAEMON_PID}`);
 +
  // --- R14: the record before the launch ---
  
  test('acceptance 1: when the start call begins, the record exists with every field and no pid [R14]', async () => {
-@@ -274,39 +331,39 @@ test('a generated session id outside the UUID form is internal and starts nothin
+@@ -274,39 +338,39 @@ test('a generated session id outside the UUID form is internal and starts nothin
  test('acceptance 7: a status output without pid= ends with daemon-unreachable and keeps the record written before the launch [R14]', async () => {
    const f = fixture({ status: () => ({ stdout: `chrome-devtools-mcp daemon is running.\nargs=["${TOOL_TEXT}"]\n` }) });
    const r = await failure(startSession(f.deps, f.options));
@@ -342,14 +426,14 @@ index 472162fc..870040e6 100644
    const f = fixture({ probe: async () => ({ alive: false }) });
    const r = await failure(startSession(f.deps, f.options));
 -  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon], ['daemon-unreachable', null]);
-+  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, launchCalls(f), stopCalls(f), removed(f)], ['daemon-unreachable', null, ['start ID', 'status ID', `probe ${DAEMON_PID}`], STOP_CONFIRMED, true]);
++  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, launchCalls(f), stopCalls(f), removed(f), namesDaemon(r.detail)], ['daemon-unreachable', null, ['start ID', 'status ID', `probe ${DAEMON_PID}`], STOP_WATCHED, false, true]);
  });
  
  test('a probe that throws gives daemon-unreachable and the record keeps no pid', async () => {
    const f = fixture({ probe: async () => { throw new Error(TOOL_TEXT); } });
    const r = await failure(startSession(f.deps, f.options));
 -  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon, r.detail.includes(TOOL_TEXT)], ['daemon-unreachable', null, false]);
-+  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, r.detail.includes(TOOL_TEXT), launchCalls(f), stopCalls(f), removed(f)], ['daemon-unreachable', null, false, ['start ID', 'status ID', `probe ${DAEMON_PID}`], STOP_CONFIRMED, true]);
++  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, r.detail.includes(TOOL_TEXT), launchCalls(f), stopCalls(f), removed(f), namesDaemon(r.detail)], ['daemon-unreachable', null, false, ['start ID', 'status ID', `probe ${DAEMON_PID}`], STOP_WATCHED, false, true]);
  });
  
  test('a daemon that reports a version other than the one launched gives daemon-unreachable; the record keeps the launched version', async () => {
@@ -358,7 +442,7 @@ index 472162fc..870040e6 100644
 -  const s = readSession(f.deps, idOf(f.calls));
 -  assert.deepEqual([r.cls, s?.version, s?.daemon], ['daemon-unreachable', '1.14.0', null]);
 +  const s = recordAtStop(f);
-+  assert.deepEqual([r.cls, s?.version, s?.daemon, stopCalls(f), removed(f)], ['daemon-unreachable', '1.14.0', null, STOP_CONFIRMED, true]);
++  assert.deepEqual([r.cls, s?.version, s?.daemon, stopCalls(f), removed(f), namesDaemon(r.detail)], ['daemon-unreachable', '1.14.0', null, STOP_WATCHED, false, true]);
  });
  
  test('acceptance 8: a start output that holds the Chrome-missing phrase ends with chrome-missing, without its text [R14]', async () => {
@@ -370,7 +454,7 @@ index 472162fc..870040e6 100644
  });
  
  test('the Chrome-missing phrase on standard output of a start that exits 0 is chrome-missing too', async () => {
-@@ -315,9 +372,9 @@ test('the Chrome-missing phrase on standard output of a start that exits 0 is ch
+@@ -315,9 +379,9 @@ test('the Chrome-missing phrase on standard output of a start that exits 0 is ch
  });
  
  test('a start that exits 3 is tool-failed with the exit code and without its output; the record is kept and status is not run', async () => {
@@ -382,7 +466,7 @@ index 472162fc..870040e6 100644
  });
  
  test('a start that ends on a signal is tool-failed', async () => {
-@@ -326,15 +383,15 @@ test('a start that ends on a signal is tool-failed', async () => {
+@@ -326,15 +390,15 @@ test('a start that ends on a signal is tool-failed', async () => {
  });
  
  test('a start past its bound is timeout with the record kept', async () => {
@@ -401,7 +485,7 @@ index 472162fc..870040e6 100644
  });
  
  // --- R14: the record writes ---
-@@ -369,9 +426,16 @@ test('a record update that fails after the launch is internal and leaves the fir
+@@ -369,9 +433,16 @@ test('a record update that fails after the launch is internal and leaves the fir
  
  test('a record removed before the update after the launch is internal and is not written again', async () => {
    let file = '';
@@ -420,7 +504,7 @@ index 472162fc..870040e6 100644
  });
  
  test('a record that already names a daemon at the update after the launch is internal and keeps that daemon', async () => {
-@@ -516,19 +580,20 @@ test('a caller without a uid gives a record without one', async () => {
+@@ -516,19 +587,23 @@ test('a caller without a uid gives a record without one', async () => {
  // --- Repair of R3 decision 1: F1 (a failed status receipt) and F2 (a reused pid) ---
  
  /**
@@ -445,12 +529,15 @@ index 472162fc..870040e6 100644
  }
 -const unreachable = { cls: 'daemon-unreachable', kept: true, tool: false };
 -const shape = (r: { cls: string; detail: string; kept: boolean }) => ({ cls: r.cls, kept: r.kept, tool: r.detail.includes(TOOL_TEXT) });
-+const unreachable = { cls: 'daemon-unreachable', kept: true, tool: false, stop: STOP_CONFIRMED, removed: true };
-+const shape = (r: { cls: string; detail: string; kept: boolean; stop: string[]; removed: boolean }) => ({ cls: r.cls, kept: r.kept, tool: r.detail.includes(TOOL_TEXT), stop: r.stop, removed: r.removed });
++/** A status that names no pid of this session: the stop confirms and removes the record. */
++const unreachable = { cls: 'daemon-unreachable', kept: true, tool: false, stop: STOP_CONFIRMED, removed: true, named: false };
++/** A status that named a pid of this session, refused later: the stop watches the listed pid, names it and keeps the record. */
++const watched = { cls: 'daemon-unreachable', kept: true, tool: false, stop: STOP_WATCHED, removed: false, named: true };
++const shape = (r: { cls: string; detail: string; kept: boolean; stop: string[]; removed: boolean }) => ({ cls: r.cls, kept: r.kept, tool: r.detail.includes(TOOL_TEXT), stop: r.stop, removed: r.removed, named: namesDaemon(r.detail) });
  /** Running output that also carries the canary, so a detail that copied the output would hold it. */
  const runningWithText = (id: string, a: string[]): Partial<ExecReceipt> => ({ ...running(id, a), stderr: TOOL_TEXT });
  
-@@ -553,15 +618,15 @@ test('F1: a status that exits 0 with its lines on standard error only is daemon-
+@@ -553,19 +628,19 @@ test('F1: a status that exits 0 with its lines on standard error only is daemon-
  });
  
  test('F1: a start that exits 0 with a signal recorded is tool-failed and status is not run', async () => {
@@ -470,7 +557,57 @@ index 472162fc..870040e6 100644
  });
  
  test('F2: a reused pid (the probe start 60 s after the reported start) is daemon-unreachable and nothing of it is recorded', async () => {
-@@ -640,17 +705,19 @@ test('F2: a probe that reports the pid as ended with a matching start time is da
+-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: DAEMON_START + 60_000 }) })), unreachable);
++  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: DAEMON_START + 60_000 }) })), watched);
+ });
+ 
+ for (const delta of [2000, -2000]) {
+@@ -577,32 +652,32 @@ for (const delta of [2000, -2000]) {
+ }
+ for (const delta of [2001, -2001]) {
+   test(`F2: a probe start ${delta} ms from the reported start is another process: daemon-unreachable, first record kept`, async () => {
+-    assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: DAEMON_START + delta }) })), unreachable);
++    assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: DAEMON_START + delta }) })), watched);
+   });
+ }
+ 
+ test('F2: a probe that gives no start time proves nothing: daemon-unreachable, first record kept', async () => {
+-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true }) })), unreachable);
++  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true }) })), watched);
+ });
+ 
+ test('F2: a probe that reports the pid as ended is daemon-unreachable, first record kept', async () => {
+-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false }) })), unreachable);
++  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false }) })), watched);
+ });
+ 
+ test('F2: a probe that throws is daemon-unreachable, first record kept, its message not copied', async () => {
+-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => { throw new Error(TOOL_TEXT); } })), unreachable);
++  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => { throw new Error(TOOL_TEXT); } })), watched);
+ });
+ 
+ for (const [form, date] of [['a word', 'yesterday'], ['an impossible date', '2026-13-45T10:00:01.000Z'], ['a time without a zone', '2026-11-30T10:00:01.000'], ['a number', '1796032801000'], ['a time without milliseconds', '2026-11-30T10:00:01Z']] as const) {
+   test(`F2: a reported start-date that is ${form} is daemon-unreachable, first record kept`, async () => {
+-    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { startDate: date }) })), unreachable);
++    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { startDate: date }) })), watched);
+   });
+ }
+ 
+ for (const [form, ms] of [['later than now by 2001 ms', NOW + 2001], ['earlier than the session start by 2001 ms', NOW - 2001]] as const) {
+   test(`F2: a reported start ${form} cannot be the daemon this call launched: daemon-unreachable, first record kept`, async () => {
+     const date = new Date(ms).toISOString();
+-    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { startDate: date }), probe: async () => ({ alive: true, startMs: ms }) })), unreachable);
++    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { startDate: date }), probe: async () => ({ alive: true, startMs: ms }) })), watched);
+   });
+ }
+ for (const [form, ms] of [['later than now by 2000 ms', NOW + 2000], ['earlier than the session start by 2000 ms', NOW - 2000]] as const) {
+@@ -635,22 +710,24 @@ test('a start that exits 1 with the Chrome-missing phrase on standard output is
+ });
+ 
+ test('F2: a probe that reports the pid as ended with a matching start time is daemon-unreachable, first record kept', async () => {
+-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false, startMs: DAEMON_START }) })), unreachable);
++  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false, startMs: DAEMON_START }) })), watched);
+ });
  
  // --- Attempt 3: acceptance 8 by its words, the phrase in a start output whatever the exit code ---
  
@@ -497,4 +634,22 @@ index 472162fc..870040e6 100644
  
  for (const [exit, stream] of [[0, 'stderr'], [0, 'stdout'], [1, 'stderr'], [1, 'stdout']] as const) {
    test(`acceptance 8: a start that exits ${exit} with the phrase on ${stream} is chrome-missing, record kept, no status call [R14]`, async () => {
+@@ -724,7 +801,7 @@ const ARGS_FORMS: Array<[string, (args: string[]) => string[]]> = [
+ ];
+ for (const [form, change] of ARGS_FORMS) {
+   test(`F3: a status args array ${form} is daemon-unreachable, adds no pid and keeps the first record`, async () => {
+-    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { args: argsWith(a, change) }) })), unreachable);
++    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { args: argsWith(a, change) }) })), watched);
+   });
+ }
+ 
+@@ -766,7 +843,7 @@ test('F3: a user name as os.userInfo gives it is accepted when the socket names
+ });
+ 
+ test('F3: a probe start time that is not a number is daemon-unreachable, first record kept', async () => {
+-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: Number.NaN }) })), unreachable);
++  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: Number.NaN }) })), watched);
+ });
+ 
+ for (const [form, bin] of [
 ```

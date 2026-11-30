@@ -399,6 +399,19 @@ test('acceptance 5: a stop whose every listing fails names no pid itself: the de
   );
 });
 
+test('acceptance 5: a stop that found a pid by its own status and read no listing names that pid, though the identity holds none; the record stays [R21]', async () => {
+  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [], listFails: true });
+  const record = firstRecord(f, null);
+  const original = new WebError('tool-failed', 'the call of the action failed');
+  const err = await rejection(devtools.guardSession(f.deps, { record, pids: [] }, async () => {
+    throw original;
+  }));
+  assert.deepEqual(
+    [err === original, original.failureClass, original.message.includes(`not confirmed, no listing was read (1): ${DAEMON}`), f.bytes() !== undefined],
+    [true, 'tool-failed', true, true],
+  );
+});
+
 test('an interrupt delivered during the stop of the guard is not read: the stop runs to its end and the guard rejects with the original failure [R21]', async () => {
   let deliver: ((error: unknown) => void) | undefined;
   let delivered = false;
@@ -464,6 +477,17 @@ test('F1: a probe that refuses the daemon identity: the start keeps its class, t
   const f = fixture({ status: [running(DAEMON)], procs: [DAEMON], probe: { alive: false }, onProbe: () => (probed = true), beforeList: (n) => n === 3 && f.procs.delete(DAEMON) });
   const out = await failure(startSession(f.deps, f.options));
   assert.deepEqual([out.cls, out.detail, probed, f.heldAtList(2), f.bytes()], ['daemon-unreachable', 'the daemon of the session pid is not a live process; the record is kept for a stop', true, [DAEMON], undefined]);
+});
+
+test('F1: a step that reports values that are not positive integers adds none of them, so the stop still runs on the pids it learned [R21]', async () => {
+  const f = fixture({ procs: [DAEMON], beforeList: (n) => n === 3 && f.procs.delete(DAEMON) });
+  const record = firstRecord(f, null);
+  const original = new WebError('tool-failed', 'the call of the action failed');
+  const err = await rejection(devtools.guardSession(f.deps, { record, pids: [] }, async (step) => {
+    await step(async () => 'reported', () => [0, -3, 1.5, Number.NaN, DAEMON]);
+    throw original;
+  }));
+  assert.deepEqual([err === original, original.message, f.heldAtList(2), f.bytes()], [true, 'the call of the action failed', [DAEMON], undefined]);
 });
 
 test('F1: an interrupt delivered after the last step returned and before the action resolves: the pid that step learned is watched [R21]', { timeout: 10_000 }, async () => {

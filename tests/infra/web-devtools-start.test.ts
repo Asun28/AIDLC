@@ -152,6 +152,13 @@ const recordAtStop = (f: Fixture): DevtoolsSession | undefined => {
 const removed = (f: Fixture): boolean => !existsSync(sessionRecordPath(f.deps.stateRoot, idOf(f.calls)));
 /** The stop that confirms: status says no daemon runs, two listings show no pid of the session, status says so again. */
 const STOP_CONFIRMED = ['status ID', 'list', 'list', 'status ID'];
+/**
+ * The stop that watches a pid the launch's status named, still listed: status says no daemon runs, then a listing every
+ * 100 ms up to the 15000 ms bound (151 listings); the record stays and the detail names the pid.
+ */
+const STOP_WATCHED = ['status ID', ...Array.from({ length: 151 }, () => 'list')];
+/** Whether a detail names the daemon pid as still listed. */
+const namesDaemon = (detail: string): boolean => detail.includes(`still listed (1): ${DAEMON_PID}`);
 
 // --- R14: the record before the launch ---
 
@@ -344,20 +351,20 @@ test('a status that says the daemon is not running ends with daemon-unreachable 
 test('a daemon pid the probe reports as ended gives daemon-unreachable and the record keeps no pid', async () => {
   const f = fixture({ probe: async () => ({ alive: false }) });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, launchCalls(f), stopCalls(f), removed(f)], ['daemon-unreachable', null, ['start ID', 'status ID', `probe ${DAEMON_PID}`], STOP_CONFIRMED, true]);
+  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, launchCalls(f), stopCalls(f), removed(f), namesDaemon(r.detail)], ['daemon-unreachable', null, ['start ID', 'status ID', `probe ${DAEMON_PID}`], STOP_WATCHED, false, true]);
 });
 
 test('a probe that throws gives daemon-unreachable and the record keeps no pid', async () => {
   const f = fixture({ probe: async () => { throw new Error(TOOL_TEXT); } });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, r.detail.includes(TOOL_TEXT), launchCalls(f), stopCalls(f), removed(f)], ['daemon-unreachable', null, false, ['start ID', 'status ID', `probe ${DAEMON_PID}`], STOP_CONFIRMED, true]);
+  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, r.detail.includes(TOOL_TEXT), launchCalls(f), stopCalls(f), removed(f), namesDaemon(r.detail)], ['daemon-unreachable', null, false, ['start ID', 'status ID', `probe ${DAEMON_PID}`], STOP_WATCHED, false, true]);
 });
 
 test('a daemon that reports a version other than the one launched gives daemon-unreachable; the record keeps the launched version', async () => {
   const f = fixture({ status: (id, a) => running(id, a, { version: '1.15.0' }) });
   const r = await failure(startSession(f.deps, f.options));
   const s = recordAtStop(f);
-  assert.deepEqual([r.cls, s?.version, s?.daemon, stopCalls(f), removed(f)], ['daemon-unreachable', '1.14.0', null, STOP_CONFIRMED, true]);
+  assert.deepEqual([r.cls, s?.version, s?.daemon, stopCalls(f), removed(f), namesDaemon(r.detail)], ['daemon-unreachable', '1.14.0', null, STOP_WATCHED, false, true]);
 });
 
 test('acceptance 8: a start output that holds the Chrome-missing phrase ends with chrome-missing, without its text [R14]', async () => {
@@ -592,8 +599,11 @@ async function failsAfterLaunch(setup: Setup): Promise<{ cls: string; detail: st
   const kept = before !== '' && f.log[f.at.stopAt]?.record === before && recordAtStop(f)?.daemon === null;
   return { ...r, kept, stop: stopCalls(f), removed: removed(f) };
 }
-const unreachable = { cls: 'daemon-unreachable', kept: true, tool: false, stop: STOP_CONFIRMED, removed: true };
-const shape = (r: { cls: string; detail: string; kept: boolean; stop: string[]; removed: boolean }) => ({ cls: r.cls, kept: r.kept, tool: r.detail.includes(TOOL_TEXT), stop: r.stop, removed: r.removed });
+/** A status that names no pid of this session: the stop confirms and removes the record. */
+const unreachable = { cls: 'daemon-unreachable', kept: true, tool: false, stop: STOP_CONFIRMED, removed: true, named: false };
+/** A status that named a pid of this session, refused later: the stop watches the listed pid, names it and keeps the record. */
+const watched = { cls: 'daemon-unreachable', kept: true, tool: false, stop: STOP_WATCHED, removed: false, named: true };
+const shape = (r: { cls: string; detail: string; kept: boolean; stop: string[]; removed: boolean }) => ({ cls: r.cls, kept: r.kept, tool: r.detail.includes(TOOL_TEXT), stop: r.stop, removed: r.removed, named: namesDaemon(r.detail) });
 /** Running output that also carries the canary, so a detail that copied the output would hold it. */
 const runningWithText = (id: string, a: string[]): Partial<ExecReceipt> => ({ ...running(id, a), stderr: TOOL_TEXT });
 
@@ -630,7 +640,7 @@ test('F1: a start that exits 1 without the Chrome-missing phrase is tool-failed 
 });
 
 test('F2: a reused pid (the probe start 60 s after the reported start) is daemon-unreachable and nothing of it is recorded', async () => {
-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: DAEMON_START + 60_000 }) })), unreachable);
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: DAEMON_START + 60_000 }) })), watched);
 });
 
 for (const delta of [2000, -2000]) {
@@ -642,32 +652,32 @@ for (const delta of [2000, -2000]) {
 }
 for (const delta of [2001, -2001]) {
   test(`F2: a probe start ${delta} ms from the reported start is another process: daemon-unreachable, first record kept`, async () => {
-    assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: DAEMON_START + delta }) })), unreachable);
+    assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: DAEMON_START + delta }) })), watched);
   });
 }
 
 test('F2: a probe that gives no start time proves nothing: daemon-unreachable, first record kept', async () => {
-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true }) })), unreachable);
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true }) })), watched);
 });
 
 test('F2: a probe that reports the pid as ended is daemon-unreachable, first record kept', async () => {
-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false }) })), unreachable);
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false }) })), watched);
 });
 
 test('F2: a probe that throws is daemon-unreachable, first record kept, its message not copied', async () => {
-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => { throw new Error(TOOL_TEXT); } })), unreachable);
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => { throw new Error(TOOL_TEXT); } })), watched);
 });
 
 for (const [form, date] of [['a word', 'yesterday'], ['an impossible date', '2026-13-45T10:00:01.000Z'], ['a time without a zone', '2026-11-30T10:00:01.000'], ['a number', '1796032801000'], ['a time without milliseconds', '2026-11-30T10:00:01Z']] as const) {
   test(`F2: a reported start-date that is ${form} is daemon-unreachable, first record kept`, async () => {
-    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { startDate: date }) })), unreachable);
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { startDate: date }) })), watched);
   });
 }
 
 for (const [form, ms] of [['later than now by 2001 ms', NOW + 2001], ['earlier than the session start by 2001 ms', NOW - 2001]] as const) {
   test(`F2: a reported start ${form} cannot be the daemon this call launched: daemon-unreachable, first record kept`, async () => {
     const date = new Date(ms).toISOString();
-    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { startDate: date }), probe: async () => ({ alive: true, startMs: ms }) })), unreachable);
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { startDate: date }), probe: async () => ({ alive: true, startMs: ms }) })), watched);
   });
 }
 for (const [form, ms] of [['later than now by 2000 ms', NOW + 2000], ['earlier than the session start by 2000 ms', NOW - 2000]] as const) {
@@ -700,7 +710,7 @@ test('a start that exits 1 with the Chrome-missing phrase on standard output is 
 });
 
 test('F2: a probe that reports the pid as ended with a matching start time is daemon-unreachable, first record kept', async () => {
-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false, startMs: DAEMON_START }) })), unreachable);
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: false, startMs: DAEMON_START }) })), watched);
 });
 
 // --- Attempt 3: acceptance 8 by its words, the phrase in a start output whatever the exit code ---
@@ -791,7 +801,7 @@ const ARGS_FORMS: Array<[string, (args: string[]) => string[]]> = [
 ];
 for (const [form, change] of ARGS_FORMS) {
   test(`F3: a status args array ${form} is daemon-unreachable, adds no pid and keeps the first record`, async () => {
-    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { args: argsWith(a, change) }) })), unreachable);
+    assert.deepEqual(shape(await failsAfterLaunch({ status: (id, a) => running(id, a, { args: argsWith(a, change) }) })), watched);
   });
 }
 
@@ -833,7 +843,7 @@ test('F3: a user name as os.userInfo gives it is accepted when the socket names 
 });
 
 test('F3: a probe start time that is not a number is daemon-unreachable, first record kept', async () => {
-  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: Number.NaN }) })), unreachable);
+  assert.deepEqual(shape(await failsAfterLaunch({ probe: async () => ({ alive: true, startMs: Number.NaN }) })), watched);
 });
 
 for (const [form, bin] of [
