@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { StoreError, updateJson } from '../../src/state/store.ts';
+import { StoreError, setLockClockForTests, updateJson } from '../../src/state/store.ts';
 import { cleanup, tmpDir } from './helpers.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -112,10 +112,16 @@ describe('state/store updateJson (T1-STORE-CAS-2 acceptance 1)', () => {
     const lock = `${file}.lock`;
     writeFileSync(lock, `pid=${process.pid} at=2026-09-26T00:00:00.000Z nonce=live`, 'utf8');
     let entered = false;
-    assert.throws(
-      () => updateJson(file, Rec, (current) => { entered = true; return { ...current!, n: 9 }; }, { timeoutMs: 50 }),
-      (err: unknown) => isCode('LOCKED')(err) && /locked by another writer \(pid=\d+ at=2026-09-26T00:00:00\.000Z nonce=live\); run the command again/.test((err as Error).message),
-    );
+    // T0-LOCK-AGE: the lock clock is 30 s after the lock time, so the lock is not old enough to name its age.
+    setLockClockForTests(() => Date.parse('2026-09-26T00:00:30.000Z'));
+    try {
+      assert.throws(
+        () => updateJson(file, Rec, (current) => { entered = true; return { ...current!, n: 9 }; }, { timeoutMs: 50 }),
+        (err: unknown) => isCode('LOCKED')(err) && /locked by another writer \(pid=\d+ at=2026-09-26T00:00:00\.000Z nonce=live\); run the command again/.test((err as Error).message),
+      );
+    } finally {
+      setLockClockForTests(undefined);
+    }
     assert.equal(entered, false, 'the change never runs without the lock');
     assert.equal(readFileSync(file, 'utf8'), STORED);
     assert.ok(existsSync(lock), 'a live lock is never removed by a waiter');

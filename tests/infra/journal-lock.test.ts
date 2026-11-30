@@ -198,7 +198,8 @@ describe('T0-JOURNAL-APPEND-LOCK: Journal.append under one per-journal lock', ()
     assert.ok(isLocked(refused.error), `LOCKED: ${String(refused.error)}`);
     assert.equal(creates, 20, 'retried until the clock reached the 2 s deadline (20 creates of 100 ms), and not refused before');
     const message = (refused.error as Error).message;
-    assert.ok(message.includes(`locked by another writer (${live}); run the command again`), message);
+    // T0-LOCK-AGE: the refusal's clock is T + 2 s, 43202 s after the lock time AT, and the pid is running, so the age is named.
+    assert.equal(message, `LOCKED: locked by another writer (${live}); the lock is 43202 s old and pid ${process.pid} may be a reused one; delete ${lockOf(j)} only once no aidlc command is running on this state directory, then run the command again (${recordOf(j)})`);
     assert.ok(message.includes(`(${recordOf(j)})`), `the record path is named: ${message}`);
     assert.equal(readFileSync(j.file, 'utf8'), before, 'the journal is byte for byte unchanged');
     assert.equal(textOf(lockOf(j)), live, 'the live lock keeps its text');
