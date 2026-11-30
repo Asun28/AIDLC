@@ -8,7 +8,7 @@ import type { ExecOptions, ExecReceipt, Runner } from '../../src/probes/exec.ts'
 import type { ProcessRow } from '../../src/probes/processes.ts';
 import { WebError } from '../../src/delivery/web.ts';
 import * as devtools from '../../src/delivery/web-devtools.ts';
-import { sessionRecordPath, stopSession, type DevtoolsSession, type GuardDeps } from '../../src/delivery/web-devtools.ts';
+import { sessionRecordPath, startSession, stopSession, type DevtoolsSession, type GuardDeps } from '../../src/delivery/web-devtools.ts';
 import { tmpDir } from './helpers.ts';
 
 const ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
@@ -67,6 +67,8 @@ interface Setup {
   beforeList?: (n: number) => void;
   /** The browsers of the record as first written; none when not given. */
   browsers?: number[];
+  /** No record is written first: the fixture serves a startSession of the session id. */
+  noRecord?: boolean;
   /** Runs when a pid other than the test process is probed, before the probe answers. */
   onProbe?: () => void;
   /** Listing n (from 1) answers text in place of rows (true or 'text'), or throws ('throw'). */
@@ -100,7 +102,7 @@ function fixture(setup: Setup = {}) {
     browsers: (setup.browsers ?? []).map((pid) => ({ pid, startMs: null })),
   };
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(record));
+  if (!setup.noRecord) writeFileSync(file, JSON.stringify(record));
   /** Every call in order, `<verb> <session id> -> <answer label>`, `probe <pid>` or `list`, with the record's bytes at it. */
   const log: Array<{ entry: string; record: string | undefined }> = [];
   const calls: Array<{ command: string; args: string[]; options: ExecOptions }> = [];
@@ -774,3 +776,79 @@ test('F1: a status after the call that passes its bound does not skip the listin
   const r = await failsAfterCall(['status-bound']);
   assert.deepEqual(r.seen, r.want('timeout', 'the bin passed its bound of 15000 ms'));
 });
+
+// --- attempt 4, R3 decision 2 (F1 again): two things that fail after a probe call, on the relaunch and on the start path ---
+// The order as built (T1-WEB-DEVTOOLS-ALLOW-URL acceptance 9 and Design 4 of this card): the receipt of the probe call (exit
+// code, then signal: tool-failed), then a listing that failed (daemon-unreachable), then a write that failed (internal), then
+// the output read against what the call must prove (chrome-missing).
+
+type ProbeFails = 'exit' | 'signal' | 'killed' | 'listing' | 'write' | 'proof';
+const PROBE_RECEIPT: Partial<Record<ProbeFails, Status>> = { exit: { exitCode: 2 }, signal: { signal: 'SIGTERM' }, killed: { exitCode: null, signal: 'SIGKILL' } };
+const PROBE_DETAIL: Partial<Record<ProbeFails, string>> = {
+  exit: 'a probe call exited 2', signal: 'a probe call exited 0 on signal SIGTERM', killed: 'a probe call exited with no code on signal SIGKILL',
+};
+const PROBE_LISTING = 'the process listing after a probe call failed or could not be read; the record is kept for a stop';
+const CHROME_149 = 'the browser does not enforce the allowed URL patterns; Chrome 149 or newer is needed';
+const OFFLINE = 'net::ERR_INTERNET_DISCONNECTED';
+
+/**
+ * A relaunch (runTool) or a start (startSession) whose probe call `call` is followed by `fails`. The new daemon NEW has a
+ * browser B1. Returns what was seen and what the order of the decision expects.
+ */
+async function probeFails(path_: 'relaunch' | 'start', call: 1 | 2, fails: ProbeFails[]) {
+  const receipt = fails.map((k) => PROBE_RECEIPT[k]).find((r) => r !== undefined) ?? {};
+  // What call 1 must show is a blocked request, and call 2 one that was not blocked; 'proof' gives the other answer.
+  const proves = call === 1 ? `failed: TypeError: Failed to fetch ${MARKER}\n${OFFLINE}\n` : `failed: TypeError: Failed to fetch ${MARKER}\nnet::ERR_CONNECTION_REFUSED\n`;
+  const disproves = call === 1 ? `fetched ${MARKER}\n` : `failed ${MARKER}\n${OFFLINE}\n`;
+  const label = fails.join(' and ');
+  const answer = out(label, { stdout: fails.includes('proof') ? disproves : proves, ...receipt });
+  let held = false;
+  const f = fixture({
+    noRecord: path_ === 'start',
+    status: path_ === 'relaunch' ? [NOT_RUNNING, running(NEW), running(NEW)] : [running(NEW), running(NEW)],
+    probes: call === 1 ? [answer, REFUSED] : [BLOCKED, answer],
+    procs: [NEW, B1], parents: { [B1]: NEW }, stopEnds: [NEW, B1],
+    listFails: (n) => n === call && fails.includes('listing'),
+    beforeList: (n) => {
+      if (n === call && fails.includes('write')) writeFileSync(`${f.file}.lock`, `pid=${process.pid} at=2026-11-30T10:00:00.000Z nonce=held-by-the-test`);
+    },
+    onCall: (entry) => {
+      if (entry.startsWith('status ') && existsSync(`${f.file}.lock`) && f.log.some((e) => e.entry === 'list')) {
+        held = true;
+        unlinkSync(`${f.file}.lock`);
+      }
+    },
+  });
+  const promise = path_ === 'relaunch' ? run(f) : startSession(f.deps, {
+    selection: { package: 'chrome-devtools-mcp', version: '1.14.0', selectedAs: 'cached', checkedAt: '2026-11-30T08:00:00.000Z' }, binFile: f.binFile,
+    workspace: f.record.workspace, allowedUrlPatterns: [], userName: 'tester', uid: -1, newSessionId: () => ID,
+  });
+  const err = await rejection(promise);
+  assert.ok(err instanceof WebError, `not a WebError: ${String(err)}`);
+  const first = fails.find((k) => PROBE_RECEIPT[k]);
+  const [cls, detail] = first ? ['tool-failed', PROBE_DETAIL[first]] : fails.includes('listing') ? ['daemon-unreachable', PROBE_LISTING] : fails.includes('write') ? ['internal', undefined] : ['chrome-missing', CHROME_149];
+  const before = path_ === 'relaunch' ? [`status ${ID} -> not running`, `start ${ID} -> exits 0`] : [`start ${ID} -> exits 0`];
+  return {
+    seen: [err.failureClass, err.message, err.message.includes(MARKER), held, f.log.map((e) => e.entry), f.atStop()?.daemon?.pid, pidsIn(f.atStop()), [...f.procs], f.bytes()],
+    // The stop's set at its stop call: B1 (learned by the listing, or found by the stop's own walk when the listing failed),
+    // after the old daemon of a relaunch, which the write of NEW moved into browsers.
+    want: [cls, detail ?? err.message, false, fails.includes('write'),
+      [...before, `status ${ID} -> running ${NEW}`, `probe ${NEW}`, ...(call === 2 ? [`evaluate_script ${ID} -> offline`, 'list'] : []), `evaluate_script ${ID} -> ${label}`, 'list', ...stopOf(NEW)],
+      NEW, path_ === 'relaunch' ? [DAEMON, B1] : [B1], [], undefined],
+  };
+}
+
+const PROBE_PAIRS: ProbeFails[][] = [
+  ['exit', 'listing'], ['killed', 'listing'], ['signal', 'listing'], ['exit', 'write'], ['signal', 'write'], ['exit', 'proof'], ['signal', 'proof'],
+  ['killed'], ['listing', 'write'], ['listing', 'proof'], ['write', 'proof'],
+];
+for (const path_ of ['relaunch', 'start'] as const) {
+  for (const call of [1, 2] as const) {
+    for (const fails of PROBE_PAIRS) {
+      test(`F1 round 2: on the ${path_} path, probe call ${call} with ${fails.join(' and ')}: the earlier fact of the probe decision decides, no tool text, the stop watches NEW and B1 [R17]`, async () => {
+        const r = await probeFails(path_, call, fails);
+        assert.deepEqual(r.seen, r.want);
+      });
+    }
+  }
+}
