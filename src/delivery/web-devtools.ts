@@ -128,9 +128,24 @@ export function checkAllowUrlPatterns(patterns: readonly string[]): void {
   }
 }
 
-/** The first of 127.0.0.2 to 127.0.0.254 that is the host of no pattern, as the probe address; none left is `refused`. */
+/** The host as the browser reads it, a URL host (`0x7f.0.0.2` and `127.0.0.002` are `127.0.0.2`); undefined when the URL parser refuses it. */
+function urlHost(host: string): string | undefined {
+  try {
+    return new URL(`http://${host}/`).hostname;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The first of 127.0.0.2 to 127.0.0.254 that is the URL host of no pattern, as the probe address; none left is `refused`, and
+ * so is a pattern whose host the URL parser refuses (the closed form lets `a.0.0.1` through), since it cannot be compared.
+ * Each candidate `127.0.0.<n>` is already the form the parser gives for it. The URL hosts are for this comparison only: the launch argv and
+ * the record keep the text the caller gave.
+ */
 function probeAddress(patterns: readonly string[]): string {
-  const hosts = patterns.map((p) => PATTERN_FORM.exec(p)?.[1]);
+  const hosts = patterns.map((p) => urlHost(PATTERN_FORM.exec(p)?.[1] ?? ''));
+  if (hosts.includes(undefined)) throw refused('an allowed URL pattern has a host that is not a URL host');
   for (let n = 2; n <= 254; n++) if (!hosts.includes(`127.0.0.${n}`)) return `http://127.0.0.${n}:59999/aidlc-probe`;
   throw refused('the allowed URL patterns name every host from 127.0.0.2 to 127.0.0.254, so no probe address is left');
 }

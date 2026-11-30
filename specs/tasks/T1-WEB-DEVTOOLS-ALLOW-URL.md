@@ -89,10 +89,10 @@ Every start now makes two more tool calls and two process listings. The record g
 The browser now refuses requests outside loopback and the given patterns. The code matches tool output for one fixed phrase and never copies it into a detail or a record.
 
 ### Tests and review
-A new test file covers the twelve acceptance items in 68 tests. Two existing files gained the probe answers and nine corrected assertions. The change deletes and skips no test.
+A new test file covers the twelve acceptance items in 86 tests, 18 of them for R3 finding F1. Two existing files gained the probe answers and nine corrected assertions. The change deletes and skips no test.
 
 ### Risk
-A browser that reports a blocked request in other words ends the start as `chrome-missing`. The stop and the guard keep their behaviour.
+A browser that reports a blocked request in other words ends the start as `chrome-missing`. One IPv4 address has many host spellings, such as `0x7f.0.0.2` and `127.0.0.002`. The probe therefore compares hosts as a URL parser reads them. The stop and the guard keep their behaviour.
 
 ### Ownership
 The `aidlc web devtools` adapter in `src/delivery/web-devtools.ts` owns this change.
@@ -120,6 +120,7 @@ Attempt 1. RED commit 772b1f47 (tests only, on base c59d0f3b): the new file fail
 | 10 | `acceptance 10: after each probe call the record holds every descendant ...` (record at each call, grandchild, non-descendant left out, once each); `acceptance 10: the record holds the browser pids before the first output is read ...`; `acceptance 10: the identity holds the browser pids before the record does ...` (interrupt during the listing); two `acceptance 10: a listing after a probe call that <returns text, throws> ...` | pass |
 | 11 | `acceptance 11: a record write of the browser pids that fails once: ...` (lock held at the write, released at the stop's first call; the reparented browser pid reaches the record only from the identity) | pass |
 | 12 | the table below; the start file 148 tests and the guard file 39 tests pass, with the same names as on the base but the one the card renames | pass |
+| R3 F1 (noncanonical probe host) | the 18 tests named `F1: ...`: `http://127.0.0.002:*/*` and `http://0x7f.0.0.2:*/*` each select 127.0.0.3 with the caller's text in the argv and the record; one per alias of 127.0.0.2 (accepted: `127.0.0.002`, `0x7f.0.0.2`, `0x7f000002`, each selects 127.0.0.3; refused by the closed form: `127.2`, `127.0.0.2.`, `0177.0.0.2`, `2130706434`); 127.0.0.2 with `127.0.0.003` or `0x7f.0.0.3` selects 127.0.0.4; `0x7f.0.0.2` to `0x7f.0.0.254` are refused; `LOCALHOST`, `127.0.0.001` and `0x7f000001` leave 127.0.0.2; hosts the parser refuses (`a.0.0.1`, `0x7g.0.0.1`, `xn--zz`) are refused before any call. Each start test asserts the exact argv of both probe calls | pass |
 
 ### Endings of the added code
 
@@ -203,6 +204,31 @@ Each loosened form was applied alone to the candidate source and the three files
 
 31 loosened forms caught, 4 recorded as equivalent.
 
+Attempt 2, R3 decision 1, finding F1. The finding holds: on 14c1ea0d `http://127.0.0.002:*/*` passed the closed form and the probe went to 127.0.0.2. RED commit 5450cd87: 11 of the 18 new tests failed there; the 4 refused-alias tests and the 3 default-spelling tests passed, as they pin what must not change. Sweep of the repair, each loosened form alone, the same three files:
+
+| Guard | Loosened form | Tests failed | Named failing test |
+| --- | --- | --- | --- |
+| pattern side compared as a URL host | raw host text | 11 | F1: the caller pattern http://127.0.0.002:*/* names 127.0.0.2 as a URL host ... |
+| candidate side in the parser's form | candidate written with three-digit parts (`127.0.0.002`) | 11 | acceptance 6 |
+| host the parser refuses is refused | refusal dropped | 3 | F1: a pattern whose host a.0.0.1 ... is refused ... |
+| parser refusal gives no host | the raw host instead | 3 | F1: a pattern whose host a.0.0.1 ... is refused ... |
+
+The candidate side needs no parser call: `new URL('http://127.0.0.<n>/').hostname` is `127.0.0.<n>` for all 253 values (measured on Node 22.23.1), so a parse there could not change any comparison.
+
+### Comparisons in the added code
+
+Measured host forms (Node 22.23.1, `new URL('http://' + host + '/').hostname`): `127.0.0.002`, `0x7f.0.0.2`, `127.2`, `0x7f000002`, `127.0.0.2.`, `0177.0.0.2`, `2130706434` give `127.0.0.2`; `LOCALHOST` gives `localhost`; `127.0.0.001` and `0x7f000001` give `127.0.0.1`; `a.0.0.1`, `0x7g.0.0.1`, `xn--zz` throw `ERR_INVALID_URL`.
+
+| Place | Compares | Form | Why that form is right |
+| --- | --- | --- | --- |
+| `checkAllowUrlPatterns`, the closed form, the letter test and the four-part IPv4 test | the caller's text | text | the card defines the form of the text; it decides which spellings pass, never which address a pattern names. It accepts `127.0.0.002`, `0x7f.0.0.2`, `0x7f000002`, `LOCALHOST` and refuses `127.2`, `127.0.0.2.`, `0177.0.0.2`, `2130706434`; it also accepts `a.0.0.1`, `0x7g.0.0.1` and `xn--zz`, which the URL parser refuses. Left as the card words it |
+| `probeAddress`, pattern side | the host of each allowed pattern, the defaults included | URL host | the browser reads the host of a pattern as a URL host, so every spelling the form lets through compares as the address it names |
+| `probeAddress`, a host the parser refuses | none | no host | it cannot be compared, so the pattern is `refused` before any process |
+| `probeAddress`, candidate side and the check that all 253 hosts are named | `127.0.0.<n>`, n from 2 to 254 | dotted decimal | the parser's own form for each of the 253 values (measured above); one loop serves both the choice and the refusal |
+| launch argv, record, `verifyLaunch` | the caller's text | text | the card does not rewrite a pattern; the tool reports back the text it was given (measured), so the read-back compares text |
+| `descendants` seen check, the dedupe of browser pids | pids | numbers | no host or pattern is involved |
+| probe output | `net::ERR_INTERNET_DISCONNECTED` | fixed text | the card names a fixed phrase; output is data |
+
 ### Requirements and Design read against the code
 
 - R32: `checkInputs` returns `[...DEFAULT_PATTERNS, ...caller]`; the record and `launchArgs` take that list, one `--allowedUrlPattern` per entry, and no other.
@@ -210,9 +236,9 @@ Each loosened form was applied alone to the candidate source and the three files
 - R34: the probe runs after the daemon write inside `guardSession`; an output that proves no block throws `chrome-missing`, and the guard runs the stop.
 - Design, Defaults: `DEFAULT_PATTERNS` holds the two; the caller's patterns are checked before the first write and follow the defaults.
 - Design, Closed form: `PATTERN_FORM` plus the letter or IPv4 test and the 200-character limit; a full IPv4 address is read as four parts of 0 to 255.
-- Design, Probe address: `probeAddress` takes the first of .2 to .254 that no pattern host equals, port 59999, path `/aidlc-probe`, else `refused`; it runs in `checkInputs`.
+- Design, Probe address: `probeAddress` takes the first of .2 to .254 that is the URL host of no allowed pattern, the defaults included, with port 59999 and path `/aidlc-probe`, else `refused`; a pattern whose host the URL parser refuses is `refused` too, since it cannot be compared; it runs in `checkInputs`, and the URL hosts serve this comparison only (attempt 2, F1).
 - Design, Probe: two calls through `step` and `runBin`, cwd the cache root, bound 60000 ms, argv as the card writes it; the first output is read before the second call, so a first output that proves no block ends the start without the second call.
 - Design, listing: after each call that returned, `step(listing)` learns the descendants of the daemon pid, then the record write adds them as `{ pid, startMs: null }`; a failed listing throws `daemon-unreachable` with a fixed detail; after an interrupt `step` throws before the write.
-- Size: the `src/` diff against main is 83 added and 18 removed lines, 101 in all, within the budget of 140.
-- DoD, run once before the commit: exit 0; typecheck clean; `check:tree` 102 tests, 102 pass, 0 fail; the card's files 367 tests, 367 pass, 0 fail, 0 skipped.
+- Size: the `src/` diff against main is 98 added and 18 removed lines, 116 in all, within the budget of 140 (attempt 1: 101).
+- DoD, attempt 2, run once before the commit: exit 0; typecheck clean; `check:tree` 102 tests, 102 pass, 0 fail; the card's files 385 tests, 385 pass, 0 fail, 0 skipped (attempt 1: 367).
 - Design, Classes: `runBin` classes pass unchanged; exit code, then signal, give `tool-failed`; the store gives `internal`; an output that proves no block gives `chrome-missing`. "Output" is read as standard output or standard error, as for the Chrome-missing phrase of the start call.
