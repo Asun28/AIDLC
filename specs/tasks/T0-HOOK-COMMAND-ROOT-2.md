@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-COMMAND-ROOT-2
 title: "Acceptance 4 of tests/surface/hook-command-root.test.ts runs the rooted command under the Git Bash of the Git install on Windows, not the bash that PATH names first"
-status: todo
+status: merged
 branch: T0-HOOK-COMMAND-ROOT-2
 worktree: D:\wt\AIDLC\T0-HOOK-COMMAND-ROOT-2
 allow_paths:
