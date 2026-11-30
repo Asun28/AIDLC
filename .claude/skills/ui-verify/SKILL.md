@@ -20,8 +20,9 @@ from what the repository holds, with no placeholder left:
   base branch at which the check was last confirmed.
 - Launch: the start command, the sign that the app is usable (not only
   that a process answers), and the stop command.
-- Drive: the harness the project has (its browser tests, a device bridge).
-  Prefer roles, labels and test ids to coordinates. Add no dependency.
+- Drive: the harness the project has (its browser tests, a device bridge),
+  or `web-devtools` for a web page with none. Prefer roles, labels and test
+  ids to coordinates. Add no dependency.
 - Flows: for each main flow, how a user reaches it and the end state that
   proves it.
 - Cleanup: stop by pid what this run started; keep the captures.

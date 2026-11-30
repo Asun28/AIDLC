@@ -1112,7 +1112,7 @@ describe('the web-devtools skill and the verifier and ui-verify pointers (T1-WEB
   });
 
   test('acceptance 4: the skill says that the limit adds the patterns given with --allow-url for an address the card names [R23]', () => {
-    says(/limited to the two default patterns[^.]* and to the patterns given with `--allow-url` for an address the card names/, 'that the limit adds the --allow-url patterns for an address the card names');
+    says(/limited to the two default patterns, [^ ]+ and `\*:\/\/127\.0\.0\.1:\*\/\*`, and to the patterns given with `--allow-url` for an address the card names/, 'that the limit adds the --allow-url patterns for an address the card names');
   });
 
   test('acceptance 4: the skill says that the limit does not cover file: addresses [R23]', () => {
