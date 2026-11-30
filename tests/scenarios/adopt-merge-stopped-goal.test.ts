@@ -472,3 +472,12 @@ test('R4 guard: after the failed goal write of 5a, a run seeded without mergeVer
   assert.equal(s.adopt().readmitted, true);
   assert.ok(s.calls.some((c) => c.startsWith('gh pr view')), JSON.stringify(s.calls));
 }));
+
+test('5i, R3 order through the CLI: on a goal that owes its GOAL_STOPPED, aidlc card adopt-merge refuses naming aidlc next before it reads the card run or the card file [R3]', () => scenario((s) => {
+  faulted({ event: 'GOAL_STOPPED' }, () => { try { s.stopGoal(); } catch { /* the append failed after the goal write */ } });
+  assert.deepEqual([s.g().state, s.events('GOAL_STOPPED').length], ['STOP', 0]);
+  // A card-run record and a card file that cannot be read: a read of either would fail with its own cause.
+  writeFileSync(s.runFile, '{ not json', 'utf8');
+  rmSync(path.join(s.fx.cardsDir, `${A}.md`));
+  refusedCli(s, /owes GOAL_STOPPED to its journal; run `aidlc next --goal /, ['card', 'adopt-merge', A, '--pr', String(PR)]);
+}, { stopGoal: false }));
