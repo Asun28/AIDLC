@@ -94,11 +94,11 @@ Card T0-HOOK-EXIT-AFTER-LOOKUP, goal g-20261129115353-95efe8.
 |---|---|---|
 | 1 | `tests/surface/hook-exit-after-lookup.test.ts`, routes (a) to (e). RED at 330c135073fdd7a6a08528c022956d23e6168516 (the fix of `src/hooks/entry.ts` reverted in the working tree): 5 of 5 failed at the marker assertion (`the git lookup was still running when the hook entry process ended`, expected true, actual false), so the exit code, stdout and stderr assertions passed before it | pass |
 | 2 | Same file, acceptance 2 test: passed on the pre-fix code in the same RED run (1 pass, 5 fail) and passes on the candidate | pass |
-| 3 | `git diff --stat origin/main...HEAD -- tests/` lists only `tests/surface/hook-exit-after-lookup.test.ts` (120 insertions). The thirteen hook test files of the DoD pass unchanged | pass |
+| 3 | `git diff --stat origin/main...HEAD -- tests/` lists only `tests/surface/hook-exit-after-lookup.test.ts` (120 insertions). The DoD run gave 163 tests, 156 pass, 1 fail, 6 skipped. The one failure is `tests/surface/hook-git-prefetch.test.ts:374`, T0-HOOK-GIT-PREFETCH acceptance 5, below | fail |
 | 4 | Guard sweep, below | pass |
 | 5 | Diagnosis loop beside 16 CPU-bound processes with the launcher `Git/cmd/git.exe`: run by the coordinator, not in this attempt | owed (coordinator) |
 | 6 | `npm run bench -- --check`, output below | pass |
-| 7 | `docs/OPERATIONS.md` line 431: the paragraph's earlier sentences are as on main, with four sentences added at its end for R3 (a) to (d). `changelog.d/T0-HOOK-EXIT-AFTER-LOOKUP.md` holds one line that states R4 | reviewer reads the diff |
+| 7 | `docs/OPERATIONS.md` line 431: the paragraph's earlier sentences are as on main, with four sentences added at its end for R3 (a) to (d). `changelog.d/T0-HOOK-EXIT-AFTER-LOOKUP.md` holds one line that states R4. This placement fails T0-HOOK-GIT-PREFETCH acceptance 5, below | fail |
 | 8 | `npm run typecheck` and `npm run check:tree` in the DoD | pass |
 
 Guard sweep. The change adds one guard: `process.exitCode = result.exitCode` in place of `process.exit(result.exitCode)` as the last statement of `main`. Loosened form: `process.exit(result.exitCode)` put back as the last statement, which is the pre-fix code of the RED run above. The five tests of item 1 failed at the marker assertion, and the test of item 2 passed. The statement was then restored (`git apply` of the fix diff), and the working tree was clean.
@@ -115,3 +115,5 @@ ok   cli.start            [src] modules 260/254  depBytes 1.27M/1.27M  startFsCa
 bench: every count within its ceiling (6 journeys)
 bench: 1 ceilings can go down: npm run build && npm run bench -- --ratchet
 ```
+
+Blocker: R3 and an existing test conflict. `tests/surface/hook-git-prefetch.test.ts:369` requires the paragraph after the config-discovery paragraph of Hooks to equal its `OPS_PARAGRAPH` exactly (`paragraphs[discovery + 1] !== OPS_PARAGRAPH` returns false). R3 adds sentences at the end of that paragraph, so the test fails with `the doc texts this card adds are present whole`. origin/main has the same check, so a merge does not change it. The card forbids a change of an existing test file, and its hygiene says to stop and report. An owner amendment must choose one way: (a) put the R3 sentences in a new paragraph right after that paragraph, which the test accepts, or (b) allow a change of `tests/surface/hook-git-prefetch.test.ts`. The same failure is the one fail in the 83 test files that read `docs/OPERATIONS.md` (2114 tests, 2100 pass, 1 fail, 13 skipped).
