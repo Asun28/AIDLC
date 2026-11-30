@@ -228,6 +228,7 @@ for (const [form, pattern] of REFUSED_FORMS) {
 
 /** Further forms outside the closed form, one for each part of it that the ten forms above leave unloosened. */
 const REFUSED_PARTS: Array<[string, string]> = [
+  ['a host with a * and letters', '*://*.example.test/*'],
   ['the scheme ftp', 'ftp://a.test/*'],
   ['the scheme in upper case', 'HTTP://a.test/*'],
   ['no path', 'https://a.test'],

@@ -2,7 +2,9 @@
  * A DevTools session of `aidlc web devtools` (spec web-platform-tools, R14 R15): the ownership record, the fixed launch
  * settings and `startSession`, which writes the record before the launch and adds the daemon pid after it; `stopSession` and
  * `stopLocked` (R20 R31) run the stop of the tool and watch the listing, with no signal; `guardSession` (R21) runs that stop
- * when a start fails, passes a bound or is interrupted after the launch began. The default URL patterns belong to a later card.
+ * when a start fails, passes a bound or is interrupted after the launch began. R32 to R34: the allowed URL patterns are the two
+ * loopback defaults and the caller's patterns in a closed form, and a probe after the launch ends a start whose browser does
+ * not enforce them.
  */
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
@@ -24,6 +26,13 @@ const CHROME_MISSING = 'Could not find Google Chrome executable';
 export const DEVTOOLS_LIMITS = { startMs: 30_000, statusMs: 15_000 };
 /** Two start times of one process differ by at most this (plan web-platform-tools, Process identity). */
 const START_TOLERANCE_MS = 2000;
+/** The allowed URL patterns of every session (R32); the caller's patterns follow them. */
+const DEFAULT_PATTERNS = ['*://localhost:*/*', '*://127.0.0.1:*/*'];
+/** The closed form of a caller pattern (R33): `<scheme>://<host>[:<port>]/<path>`, the host in group 1. */
+const PATTERN_FORM = /^(?:https?|\*):\/\/([A-Za-z0-9.-]+)(?::(?:[0-9]+|\*))?\/[A-Za-z0-9/._*-]*$/;
+const IPV4 = /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/;
+/** The probe (R34): the allowed address of its second call, its bound, and the fixed phrase of a request the browser blocked. */
+const PROBE = { allowed: 'http://127.0.0.1:59999/aidlc-probe', boundMs: 60_000, blocked: 'net::ERR_INTERNET_DISCONNECTED' };
 
 /**
  * The ownership record `<state>/web/devtools/<session id>.json`; `daemon` is null until the launch is confirmed. `startedAt` is
@@ -54,6 +63,7 @@ export interface StartOptions {
   binFile: string;
   /** The worktree: an absolute path of an existing directory. */
   workspace: string;
+  /** The caller's patterns, each in the closed form of `checkAllowUrlPatterns`; the record holds them after the two defaults. */
   allowedUrlPatterns: readonly string[];
   /** `os.userInfo().username` and `.uid` of the caller (the tool names its socket with them). */
   userName: string;
@@ -104,8 +114,42 @@ export const launchArgs = (r: Pick<DevtoolsSession, 'sessionId' | 'workspace' | 
   '--workspace', r.workspace, '--workspace', r.captureDir, ...r.allowedUrlPatterns.flatMap((p) => ['--allowedUrlPattern', p]),
 ];
 
+/**
+ * Refuses, with class `refused`, a pattern outside `<scheme>://<host>[:<port>]/<path>` of at most 200 characters: the scheme
+ * `http`, `https` or `*`; a host of letters, digits, dots and dashes that holds a letter or is a full IPv4 address (four
+ * parts of 0 to 255); a port of digits or `*`; a path of letters, digits and `/ . _ - *`.
+ */
+export function checkAllowUrlPatterns(patterns: readonly string[]): void {
+  for (const p of patterns) {
+    const host = p.length <= 200 ? PATTERN_FORM.exec(p)?.[1] : undefined;
+    const ip = host === undefined ? null : IPV4.exec(host);
+    const hostOk = host !== undefined && (/[A-Za-z]/.test(host) || (ip !== null && ip.slice(1).every((n) => Number(n) <= 255)));
+    if (!hostOk) throw refused('an allowed URL pattern is outside the form <scheme>://<host>[:<port>]/<path> of at most 200 characters');
+  }
+}
+
+/** The first of 127.0.0.2 to 127.0.0.254 that is the host of no pattern, as the probe address; none left is `refused`. */
+function probeAddress(patterns: readonly string[]): string {
+  const hosts = patterns.map((p) => PATTERN_FORM.exec(p)?.[1]);
+  for (let n = 2; n <= 254; n++) if (!hosts.includes(`127.0.0.${n}`)) return `http://127.0.0.${n}:59999/aidlc-probe`;
+  throw refused('the allowed URL patterns name every host from 127.0.0.2 to 127.0.0.254, so no probe address is left');
+}
+
+/** The descendants of `root` in a listing, each once, by passes to a fixed point (at most one pass per row). */
+function descendants(rows: Map<number, ProcessRow>, root: number): number[] {
+  const found = new Set([root]);
+  for (let pass = 0, grew = true; grew && pass < rows.size; pass++) {
+    grew = false;
+    for (const r of rows.values()) {
+      if (found.has(r.ppid) && !found.has(r.pid)) (found.add(r.pid), (grew = true));
+    }
+  }
+  found.delete(root);
+  return [...found];
+}
+
 /** Checks the caller values the record schema does not, before any write; the workspace is an existing absolute directory, given in resolved form. */
-function checkInputs(o: StartOptions): string {
+function checkInputs(o: StartOptions): { workspace: string; allowed: string[]; probeAt: string } {
   versionLine(o.selection);
   // An absolute path never starts with a dash, so the tool cannot read the workspace as an option.
   if (CONTROL.test(o.workspace)) throw refused('the workspace holds a control character');
@@ -118,11 +162,10 @@ function checkInputs(o: StartOptions): string {
     /* refused below */
   }
   if (!dir) throw refused('the workspace is not an existing directory');
-  // A pattern is the value after --allowedUrlPattern: a leading dash would be read as an option.
-  if (o.allowedUrlPatterns.some((p) => !/^[^\s-]\S*$/.test(p) || CONTROL.test(p))) {
-    throw refused('an allowed URL pattern starts with a dash or holds white space or a control character');
-  }
-  return workspace;
+  // A pattern is the value after --allowedUrlPattern: the closed form starts with a letter or `*`, never a dash.
+  checkAllowUrlPatterns(o.allowedUrlPatterns);
+  const allowed = [...DEFAULT_PATTERNS, ...o.allowedUrlPatterns];
+  return { workspace, allowed, probeAt: probeAddress(allowed) };
 }
 
 /**
@@ -136,14 +179,15 @@ function checkInputs(o: StartOptions): string {
  * within `START_TOLERANCE_MS`. The session lock is held from before the first write to the end. From the launch on, the run
  * is inside `guardSession`: a failure, a bound that passed or an interrupt runs `stopLocked` and keeps its own error. Every
  * failure is a `WebError` but an interrupt's `Error`, which leaves as the caller gave it; no detail holds the tool's output.
+ * After the pid is recorded, the probe (R34) runs two `evaluate_script` calls; after each, the browser pids join the record.
  */
 export async function startSession(deps: GuardDeps, options: StartOptions): Promise<DevtoolsSession> {
-  const workspace = checkInputs(options);
+  const inputs = checkInputs(options);
   const sessionId = checkId((options.newSessionId ?? randomUUID)(), 'internal');
   // recordLock makes any error that is not a WebError `internal`; an error of the run passes around it unchanged, so the
   // interrupt's error leaves as the caller gave it.
   const passed: unknown[] = [];
-  const done = await recordLock(deps, lockPath(deps, sessionId), STOP_LIMITS.lockWaitMs, () => prepare(deps, options, workspace, sessionId).catch((err: unknown) => {
+  const done = await recordLock(deps, lockPath(deps, sessionId), STOP_LIMITS.lockWaitMs, () => prepare(deps, options, inputs, sessionId).catch((err: unknown) => {
     passed.push(err);
     return undefined;
   }));
@@ -152,7 +196,8 @@ export async function startSession(deps: GuardDeps, options: StartOptions): Prom
 }
 
 /** The part of `startSession` under the session lock, up to the launch. */
-async function prepare(deps: GuardDeps, options: StartOptions, workspace: string, sessionId: string): Promise<DevtoolsSession> {
+async function prepare(deps: GuardDeps, options: StartOptions, inputs: ReturnType<typeof checkInputs>, sessionId: string): Promise<DevtoolsSession> {
+  const { workspace, allowed, probeAt } = inputs;
   const outside = 'the cache root or the capture directory lies inside the workspace, or the capture directory resolves outside the cache root';
   if (within(workspace, path.resolve(deps.cacheRoot))) throw refused(outside);
   const root = internal(() => (mkdirSync(deps.cacheRoot, { recursive: true }), realpathSync(deps.cacheRoot)));
@@ -166,11 +211,11 @@ async function prepare(deps: GuardDeps, options: StartOptions, workspace: string
   }
   if (!binOk) throw refused('the bin file is not an existing file inside the cache root');
   const captureDir = captureDirPath(root, sessionId);
-  const { selection: s, binFile, allowedUrlPatterns, userName, uid } = options;
+  const { selection: s, binFile, userName, uid } = options;
   const sessionStart = deps.now();
   const parsed = DevtoolsSession.safeParse({
     sessionId, package: s.package, version: s.version, selectedAs: s.selectedAs, checkedAt: s.checkedAt, binFile, workspace, captureDir,
-    allowedUrlPatterns: [...allowedUrlPatterns], userName, ...(uid === undefined ? {} : { uid }), startedAt: new Date(sessionStart).toISOString(), daemon: null, browsers: [],
+    allowedUrlPatterns: allowed, userName, ...(uid === undefined ? {} : { uid }), startedAt: new Date(sessionStart).toISOString(), daemon: null, browsers: [],
   });
   if (!parsed.success) throw refused(`the session record is outside its form at ${parsed.error.issues.map((i) => i.path.join('.')).join(', ')}`);
   const record = parsed.data;
@@ -186,12 +231,12 @@ async function prepare(deps: GuardDeps, options: StartOptions, workspace: string
   }));
   // The launch begins when the guard calls `launch`: its first call is the start call. The identity grows from here.
   const identity: GuardIdentity = { record, pids: [] };
-  return guardSession(deps, identity, (step) => launch(deps, options, { root, record, sessionStart, file }, step));
+  return guardSession(deps, identity, (step) => launch(deps, options, { root, record, sessionStart, file, probeAt }, step));
 }
 
 /** The guarded part of `startSession`, from the start call to the record that holds the pid; every awaited call is a step. */
-async function launch(deps: WebDeps, options: StartOptions, at: { root: string; record: DevtoolsSession; sessionStart: number; file: string }, step: GuardStep): Promise<DevtoolsSession> {
-  const { root, record, sessionStart, file } = at;
+async function launch(deps: GuardDeps, options: StartOptions, at: { root: string; record: DevtoolsSession; sessionStart: number; file: string; probeAt: string }, step: GuardStep): Promise<DevtoolsSession> {
+  const { root, record, sessionStart, file, probeAt } = at;
   const { sessionId, binFile } = record;
   const opts = { cwd: root };
   // What each step learns joins the identity when the call returns: the start call reports no pid, `status` its pid.
@@ -226,11 +271,31 @@ async function launch(deps: WebDeps, options: StartOptions, at: { root: string; 
   if (!seen.alive) throw unreachable('pid is not a live process');
   if (seen.startMs === undefined || !(Math.abs(seen.startMs - reported) <= START_TOLERANCE_MS)) throw unreachable('pid belongs to a process whose start is unknown or differs from the reported one');
   const daemon = { pid: status.pid, startMs: seen.startMs, startDate: status.startDate };
-  const done = internal(() => updateJson(file, DevtoolsSession, (cur) => {
+  let done = internal(() => updateJson(file, DevtoolsSession, (cur) => {
     if (cur?.sessionId !== sessionId || cur.daemon !== null) throw new WebError('internal', 'the session record is gone or changed after the launch');
     return { ...cur, daemon };
-  }));
-  return done!;
+  }))!;
+  // R34: a request to a loopback address outside the patterns must be blocked, and one to an allowed address must not.
+  for (const [address, blocked] of [[probeAt, true], [PROBE.allowed, false]] as const) {
+    const script = `() => fetch('${address}').then(() => 'fetched', (e) => 'failed: ' + String(e))`;
+    const r = await step(() => runBin(deps, binFile, ['evaluate_script', script, '--pageId', '1', '--sessionId', sessionId], { ...opts, timeoutMs: PROBE.boundMs }), () => []);
+    // The browsers the call started join the identity when the listing returns, then the record, before the output is read.
+    let browsers: number[] = [];
+    const rows = await step(() => listing(deps), (found) => (browsers = found ? descendants(found, daemon.pid) : []));
+    if (!rows) throw new WebError('daemon-unreachable', 'the process listing after a probe call failed or could not be read; the record is kept for a stop');
+    done = internal(() => updateJson(file, DevtoolsSession, (cur) => {
+      if (!cur) throw new WebError('internal', 'the session record is gone or changed after the launch');
+      const have = new Set(pidsOf(cur));
+      return { ...cur, browsers: [...cur.browsers, ...browsers.filter((pid) => !have.has(pid)).map((pid) => ({ pid, startMs: null }))] };
+    }))!;
+    if (r.exitCode !== 0) throw new WebError('tool-failed', `a probe call ${ended(r)}`);
+    if (r.signal !== null) throw new WebError('tool-failed', `a probe call ${ended(r)}`);
+    // The phrase is matched on either stream, never copied.
+    if ([r.stdout, r.stderr].some((text) => text.includes(PROBE.blocked)) !== blocked) {
+      throw new WebError('chrome-missing', 'the browser does not enforce the allowed URL patterns; Chrome 149 or newer is needed');
+    }
+  }
+  return done;
 }
 
 // The stop (R20, R31; owner's decision of 2026-11-30, "Never signal, report leftovers"): it runs the stop of the tool and

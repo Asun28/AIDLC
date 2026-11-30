@@ -249,13 +249,13 @@ test('acceptance 4: the start argv holds two --workspace entries and one --allow
 test('the bounds reach the runner: start 30000 ms and status 15000 ms by default', async () => {
   const f = fixture();
   await startSession(f.deps, f.options);
-  assert.deepEqual(f.calls.map((c) => c.options.timeoutMs), [30_000, 15_000, 60_000, 60_000]);
+  assert.deepEqual(f.calls.map((c) => [c.args[1], c.options.timeoutMs]), [['start', 30_000], ['status', 15_000], ['evaluate_script', 60_000], ['evaluate_script', 60_000]]);
 });
 
 test('the bounds given in the options reach the runner', async () => {
   const f = fixture();
   await startSession(f.deps, { ...f.options, startTimeoutMs: 1234, statusTimeoutMs: 567 });
-  assert.deepEqual(f.calls.map((c) => c.options.timeoutMs), [1234, 567, 60_000, 60_000]);
+  assert.deepEqual(f.calls.map((c) => [c.args[1], c.options.timeoutMs]), [['start', 1234], ['status', 567], ['evaluate_script', 60_000], ['evaluate_script', 60_000]]);
 });
 
 test('the start and status calls run in the cache root, outside the worktree', async () => {
