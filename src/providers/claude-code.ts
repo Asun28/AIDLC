@@ -41,6 +41,11 @@ export class ClaudeCodeProvider implements ModelProvider {
     if (request.system) args.push('--append-system-prompt', request.system);
     const model = request.model ?? this.opts.defaultModel;
     if (model) args.push('--model', model);
+    const binary = this.opts.binary ?? 'claude';
+    // The prompt is in argv: a wrapper Windows starts through cmd.exe would read it as commands (issue 630), so refuse it unstarted.
+    if (needsShell(binary, undefined)) {
+      return { invocationId: newInvocationId('claude-code'), provider: this.name, model: model ?? 'claude', text: '', outcome: 'error', error: `claude-code binary ${binary} would start through cmd.exe, which reads the prompt in argv as commands; set the binary to claude or an .exe path`, durationMs: 0 };
+    }
     if (this.opts.forwardEffort === true) {
       if (Object.keys(request.env ? { ...process.env, ...request.env } : process.env).some((k) => k.toUpperCase() === 'CLAUDE_CODE_EFFORT_LEVEL')) {
         return { invocationId: newInvocationId('claude-code'), provider: this.name, model: model ?? 'claude', text: '', outcome: 'error', error: 'CLAUDE_CODE_EFFORT_LEVEL is set in the environment of the claude process, where it outranks --effort; unset it or turn off claudeCode.forwardEffort', durationMs: 0 };
@@ -49,11 +54,6 @@ export class ClaudeCodeProvider implements ModelProvider {
     }
     if (request.allowedTools?.length) args.push('--allowedTools', request.allowedTools.join(','));
     if (this.opts.extraArgs?.length) args.push(...this.opts.extraArgs);
-    const binary = this.opts.binary ?? 'claude';
-    // The prompt is in argv: a wrapper Windows starts through cmd.exe would read it as commands (issue 630), so refuse it unstarted.
-    if (needsShell(binary, undefined)) {
-      return { invocationId: newInvocationId('claude-code'), provider: this.name, model: model ?? 'claude', text: '', outcome: 'error', error: `claude-code binary ${binary} would start through cmd.exe, which reads the prompt in argv as commands; set the binary to claude or an .exe path`, durationMs: 0 };
-    }
     const r = await this.runner(binary, args, { cwd: request.cwd, timeoutMs: request.timeoutMs ?? 30 * 60 * 1000, shell: false, ...(request.env ? { env: { ...process.env, ...request.env } } : {}) });
     const invocationId = newInvocationId('claude-code');
     const durationMs = Date.now() - started;

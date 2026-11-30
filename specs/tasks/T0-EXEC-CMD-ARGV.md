@@ -68,7 +68,7 @@ The claude-code provider passes `shell: false` to its runner. On Windows it refu
 Issue 630: cmd.exe reads a prompt or an operation id in argv as commands. A quote and an ampersand in the text ran a second command.
 
 ### How / Behaviour
-Before any runner call, `complete` checks `needsShell(binary, undefined)` and returns outcome `error` that names the binary and `cmd.exe`. `lookupOperation` checks the id against `^[A-Za-z0-9._:/@+-]{1,200}$` before substitution and returns UNKNOWN with `status lookup not run`.
+`complete` checks `needsShell(binary, undefined)` before the effort check and any runner call. It returns outcome `error` that names the binary and `cmd.exe`. `lookupOperation` checks the id against `^[A-Za-z0-9._:/@+-]{1,200}$` first, before the binding check, and returns UNKNOWN with `status lookup not run`.
 
 ### System impact
 On Windows, a `.cmd` or `.bat` wrapper as the claude-code binary is now unsupported on purpose. `claude` and an `.exe` path run as before. The CLI does not set a binary, so `aidlc run` and `aidlc evals run` do not change.
@@ -115,3 +115,19 @@ Guard sweep (each loosened form run against `tests/infra/exec-cmd-argv.test.ts`,
 | `,200}` upper bound | `{1,}` / `{1,199}` | 201 characters / 200 characters accepted |
 | character class | adds space / `%` / `$&` / `"&` | space / percent variable / replacement pattern / quote and ampersands |
 | character class | drops `@` | every allowed punctuation mark |
+| wrapper refusal before the effort check (F1) | refusal moved back after the effort check | `win32: a .cmd binary with forwardEffort and CLAUDE_CODE_EFFORT_LEVEL set is refused for cmd.exe first` |
+| id check before the binding check (F2) | id check moved back after the binding check | `lookupOperation refuses an invalid id before it reads the missing status lookup` |
+
+R3 repair (attempt 2). RED of both rows against `6f73624f`: 2 fail, 21 pass.
+
+| Finding | Input form | Test | Result |
+|---|---|---|---|
+| F1 | effort error alone (`claude`, forwardEffort, CLAUDE_CODE_EFFORT_LEVEL set) | `complete with claude, forwardEffort and CLAUDE_CODE_EFFORT_LEVEL set still returns the effort error` | pass |
+| F1 | wrapper alone | `win32: a .cmd binary is refused with an error naming the binary and cmd.exe` | pass (win32) |
+| F1 | both | `win32: a .cmd binary with forwardEffort and CLAUDE_CODE_EFFORT_LEVEL set is refused for cmd.exe first` | pass (win32) |
+| F2 | invalid id, no binding | `lookupOperation refuses an invalid id before it reads the missing status lookup` | pass |
+| F2 | invalid id, with binding | `lookupOperation refuses an id with ...` (7 rows) | pass |
+| F2 | valid id, no binding | `lookupOperation with a valid id and no status lookup still reports no status lookup bound` | pass |
+| F2 | valid id, with binding | `lookupOperation passes ... into argv unchanged` (3 rows) | pass |
+
+Terminal operations: both callers (`src/cli/main.ts:543`, `src/loop/release-runner.ts:312`) call `lookupOperation` only for unresolved operations, and both treat UNKNOWN the same whatever the detail, so the move changes only the detail for an invalid id with no binding.

@@ -77,6 +77,30 @@ for (const [binary, expected] of [
   });
 }
 
+test('win32: a .cmd binary with forwardEffort and CLAUDE_CODE_EFFORT_LEVEL set is refused for cmd.exe first', { skip: !win }, async () => {
+  const calls: Call[] = [];
+  const binary = 'C:\\tools\\wrapper.cmd';
+  const result = await new ClaudeCodeProvider({ binary, forwardEffort: true, runner: recordingRunner(calls) }).complete({ role: 'implementer', system: 's', prompt: 'p', effort: 'medium', env: { CLAUDE_CODE_EFFORT_LEVEL: 'high' } });
+  assert.deepEqual({ outcome: result.outcome, namesBinary: result.error?.includes(binary), namesCmd: result.error?.includes('cmd.exe'), calls: calls.length }, { outcome: 'error', namesBinary: true, namesCmd: true, calls: 0 });
+});
+
+test('complete with claude, forwardEffort and CLAUDE_CODE_EFFORT_LEVEL set still returns the effort error', async () => {
+  const calls: Call[] = [];
+  const result = await new ClaudeCodeProvider({ forwardEffort: true, runner: recordingRunner(calls) }).complete({ role: 'implementer', system: 's', prompt: 'p', effort: 'medium', env: { CLAUDE_CODE_EFFORT_LEVEL: 'high' } });
+  assert.deepEqual({ outcome: result.outcome, effortError: result.error?.startsWith('CLAUDE_CODE_EFFORT_LEVEL is set'), calls: calls.length }, { outcome: 'error', effortError: true, calls: 0 });
+});
+
+const unbound = OperationBinding.parse({ role: 'deploy', command: ['deploy-tool'] });
+
+test('lookupOperation refuses an invalid id before it reads the missing status lookup', () => {
+  const looked = lookupOperation(unbound, 'bad id', '.');
+  assert.deepEqual({ status: looked.status, refused: looked.detail.includes('status lookup not run') }, { status: 'UNKNOWN', refused: true });
+});
+
+test('lookupOperation with a valid id and no status lookup still reports no status lookup bound', () => {
+  assert.deepEqual(lookupOperation(unbound, 'dep-1', '.'), { status: 'UNKNOWN', detail: 'no status lookup bound for this operation role' });
+});
+
 const binding = OperationBinding.parse({ role: 'deploy', command: ['deploy-tool'], statusLookup: ['deploy-tool', 'status', '{id}'], successPattern: 'SUCCEEDED' });
 
 for (const [label, id] of [
