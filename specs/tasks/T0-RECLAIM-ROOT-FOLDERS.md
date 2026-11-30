@@ -72,7 +72,7 @@ The worktree sweep now gives a row to each directory under the worktree root whe
 Issue 661. Closed cards left 16 directories under the worktree root of this repository. Main ignored them, because the sweep read only the `git worktree list` output.
 
 ### How / Behaviour
-`sweepWorktrees` lists the root and uses `lstat` to keep only real directories that git lists no worktree at. It compares resolved paths before any read, so a read that throws gives no directory row to a listed worktree that the root names by text. A directory of a merged card that is empty or holds only the `node_modules` link goes, with the row `removed`. Every other directory stays, with a `skipped` row and its reason. A read of one entry that throws gives that entry a `failed` row, and the sweep goes on.
+`sweepWorktrees` lists the root and uses `lstat` to keep only real directories that git lists no worktree at. It matches a listed worktree to an entry by the real path of the parent directory and the name, and never reads the entry for that. A read of the entry that throws therefore gives no directory row to a listed worktree, also under a root reached through a link. A name that differs in letter case alone matches only where the file system folds case. A directory of a merged card that is empty or holds only the `node_modules` link goes, with the row `removed`. Every other directory stays, with a `skipped` row and its reason. A read of one entry that throws gives that entry a `failed` row, and the sweep goes on.
 
 ### System impact
 `aidlc worktree reclaim`, `card close --cleanup`, `card close --all` and `goal cancel` get the new rows. `--dry-run` gives the row `would remove` and removes nothing. `src/cli/main.ts` and `src/loop/card-runner.ts` do not change.
@@ -81,7 +81,7 @@ Issue 661. Closed cards left 16 directories under the worktree root of this repo
 The sweep removes the link itself and never follows it, so the link target stays intact. No removal is recursive and no removal is forced.
 
 ### Tests and review
-Forty-three new tests in `tests/scenarios/worktree-reclaim.test.ts` cover removals, refusals, links, an absent root, a broken goal record and read errors. Ten cover R3 decision 1, a read of one entry that throws. Thirteen cover R3 decision 2, the forms in which a root names a listed worktree. Each added guard was loosened alone, and a test failed for each guard but one equivalent form. The file passes on Windows and on Linux (Ubuntu 24.04 in WSL).
+Fifty-seven new tests in `tests/scenarios/worktree-reclaim.test.ts` cover removals, refusals, links, an absent root, a broken goal record and read errors. Ten cover R3 decision 1, a read of one entry that throws. Thirteen cover R3 decision 2, the forms in which a root names a listed worktree. Fourteen cover R3 decision 3: a root reached through a link with the listed worktree unreadable, and the names that differ in letter case alone, on both kinds of file system. Each added guard was loosened alone, and a test failed for each guard but one equivalent form. The file passes on Windows and on Linux (Ubuntu 24.04 in WSL).
 
 ### Risk
 Low to medium. The sweep now deletes directories that git does not list. It deletes only an empty directory, or one that holds only the `node_modules` link, of a card with status `merged`.
@@ -93,7 +93,7 @@ The loop owns `src/loop/worktree-reclaim.ts`. Card T0-RECLAIM-ROOT-FOLDERS recor
 `docs/OPERATIONS.md` gains one sentence in the worktree sweep paragraph. `changelog.d/T0-RECLAIM-ROOT-FOLDERS.md` records the change.
 
 ## Attempt evidence
-Attempt 1: 3e41dd6861542ebd06154a4c6cb192b5138ce6a0 (RED tests alone), bb8f7025 (source, docs, changelog), 282f3c9b and 7254a0d0 (card file only). R3 decision 1 blocked candidate 7254a0d0 on finding F1 (class discovery-error-aborts-sweep). Attempt 2: ac665674bb82cafbb3f6fa6d4d61f83d3d68db3b (the RED tests of R3 decision 1 alone, on the source of 7254a0d0), 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40 (the repair), then ef88d147, b2332b10 and a8406583 (card file only). R3 decision 2 blocked candidate a8406583 on finding F2 (class listed-path-normalization). Attempt 3: c5ac9c33492d53221145b52fe5054fedca0d5f77 (the RED tests of R3 decision 2 alone, on the source of a8406583), 02a5fa111b939ca395ea5c333d91624d22d5a33b (the repair; the source, test, docs and changelog files of the candidate) and the card-file commits after it, which change only this card file. Every diff below is taken at 02a5fa111b939ca395ea5c333d91624d22d5a33b; the card file is in none of the diffs of a single file, so each output stays true at the candidate.
+Attempt 1: 3e41dd6861542ebd06154a4c6cb192b5138ce6a0 (RED tests alone), bb8f7025 (source, docs, changelog), 282f3c9b and 7254a0d0 (card file only). R3 decision 1 blocked candidate 7254a0d0 on finding F1 (class discovery-error-aborts-sweep). Attempt 2: ac665674bb82cafbb3f6fa6d4d61f83d3d68db3b (the RED tests of R3 decision 1 alone, on the source of 7254a0d0), 2f5667ef966b741ac9151c8f1f36b9c3f8b3cc40 (the repair), then ef88d147, b2332b10 and a8406583 (card file only). R3 decision 2 blocked candidate a8406583 on finding F2 (class listed-path-normalization). Attempt 3: c5ac9c33492d53221145b52fe5054fedca0d5f77 (the RED tests of R3 decision 2 alone, on the source of a8406583), 02a5fa111b939ca395ea5c333d91624d22d5a33b (the repair; the source, test, docs and changelog files of the candidate) and the card-file commits after it, which change only this card file. R3 decision 3 blocked candidate 352bc487 on findings F3 (class case-fold-error-is-match) and F2 again (class listed-path-normalization). Attempt 4: 07e578fc520f69449af32377110fe0c01a28deaf (the RED tests of R3 decision 3 alone, on the source of 352bc487), 7eeff53278db9cfd38b4f472998de2601abd0d10 (the repair, `src/loop/worktree-reclaim.ts` only) and the card-file commit after it, which changes only this card file. Every diff below is taken at 7eeff53278db9cfd38b4f472998de2601abd0d10; the card file is in none of the diffs of a single file, so each output stays true at the candidate.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -103,14 +103,15 @@ Attempt 1: 3e41dd6861542ebd06154a4c6cb192b5138ce6a0 (RED tests alone), bb8f7025 
 | 4 | Test `acceptance 4` (line 972); passes on the base (block E1) and on the candidate (block E9) | pass |
 | 5 | Test `acceptance 5` (line 984); RED on the base with the actual value `[]` (block E1); G12 of block E4 shows the rule | pass (block E9) |
 | 6 | Test `acceptance 6` (line 998); RED on the base at the length assertion, `0 !== 2` (block E1); G13 of block E4 shows the rule | pass (block E9) |
-| 7 | Block E2: two hunks and no removed line. `@@ -4,0 +5,2 @@` adds the two import lines `import fs from 'node:fs';` and `import { syncBuiltinESMExports } from 'node:module';`; `@@ -898,0 +901,252 @@` adds the new tests after the last line of the file, the tests of R3 decisions 1 and 2 included. No existing line changed, a whitespace change included, because the diff has no `-` line | reviewer-verified; pass |
+| 7 | Block E2: two hunks and no removed line. `@@ -4,0 +5,2 @@` adds the two import lines `import fs from 'node:fs';` and `import { syncBuiltinESMExports } from 'node:module';`; `@@ -898,0 +901,401 @@` adds the new tests after the last line of the file, the tests of R3 decisions 1, 2 and 3 included. No existing line changed, a whitespace change included, because the diff has no `-` line | reviewer-verified; pass |
 | 8 | Block E3 lists only the test file under `tests/`; block E9 holds the DoD counts, in which the 56 tests of the base pass, among them the nine of acceptance 3 and acceptance 10 of T0-WORKTREE-RECLAIM-2, and `card-close-cleanup` and `cli-inprocess` pass | pass |
-| 9 | Block E4 (guard sweep at 2f5667ef and, for the guards attempt 3 adds or moves, at 02a5fa11; each change alone, then restored); block E5 (no `rmSync`, `recursive` or `--force` in the source diff) | pass; reviewer-verified |
-| 10 | Block E6: one hunk, `@@ -867 +867 @@`, that replaces the one line of the paragraph; attempts 2 and 3 did not change it. The added sentence starts `The sweep (card T0-RECLAIM-ROOT-FOLDERS)` and stands directly before the sentence that ends `reports the rows and changes nothing.`. It states (a) the row for each directory directly under the root, itself no link, at which git lists no worktree, also when no worktree is linked; (b) the removal of the directory of a `merged` card that is empty or holds only a `node_modules` symbolic link or junction, the link itself and never its target, row `removed`, or `would remove` and nothing removed under `--dry-run`; (c) the three reasons of R3 and that the directory stays as it is; (d) no row for a link or a file under the root. `changelog.d/T0-RECLAIM-ROOT-FOLDERS.md` is one line in the README form and states R1, R2 and the three reasons of R3. The pins of `T0-WORKTREE-RECLAIM-2 acceptance 12` (line 764) pass (block E9) | reviewer-verified; pass |
+| 9 | Block E4 (guard sweep at 2f5667ef and, for the guards attempt 3 adds or moves, at 02a5fa11, and for the check attempt 4 replaces, at its candidate on Windows and in WSL; each change alone, then restored); block E5 (no `rmSync`, `recursive` or `--force` in the source diff) | pass; reviewer-verified |
+| 10 | Block E6: one hunk, `@@ -867 +867 @@`, that replaces the one line of the paragraph; attempts 2, 3 and 4 did not change it. The added sentence starts `The sweep (card T0-RECLAIM-ROOT-FOLDERS)` and stands directly before the sentence that ends `reports the rows and changes nothing.`. It states (a) the row for each directory directly under the root, itself no link, at which git lists no worktree, also when no worktree is linked; (b) the removal of the directory of a `merged` card that is empty or holds only a `node_modules` symbolic link or junction, the link itself and never its target, row `removed`, or `would remove` and nothing removed under `--dry-run`; (c) the three reasons of R3 and that the directory stays as it is; (d) no row for a link or a file under the root. `changelog.d/T0-RECLAIM-ROOT-FOLDERS.md` is one line in the README form and states R1, R2 and the three reasons of R3. The pins of `T0-WORKTREE-RECLAIM-2 acceptance 12` (line 764) pass (block E9) | reviewer-verified; pass |
 | 11 | `npm run typecheck` and `npm run check:tree`: block E9 | pass |
 | R3 decision 1 | Ten tests `R3 decision 1: <read>, without/with dryRun` (generated at line 1062, assertion at line 1080); six RED on 7254a0d0, where the sweep throws and returns no row: block E1b. The class table below lists each read | pass (block E9) |
 | R3 decision 2 | Twelve tests `R3 decision 2: <form>, without/with dryRun` and one case-twin test; six RED on a8406583, where the listed worktree got its base row and an extra `failed` directory row: block E1c. The path-form table below lists each form | pass (blocks E7 and E9) |
-| hygiene | Linux run at 02a5fa11: block E7. Full check at 02a5fa11: block E8. The two `-U0` diffs (blocks E2 and E6) were read before this R3. Non-goal input forms: rows 2(g) and 2(h), and the test of main `T0-WORKTREE-RECLAIM-2 acceptance 8: a sweep that throws leaves the whole stdout and the exit code of goal cancel`, which passes (blocks E8 and E9). Every new test builds its root under `fx.tmp`; the throws are injected by replacing the `node:fs` function for one path, no ACL is changed | pass |
+| R3 decision 3 (F2, F3) | Fourteen tests `R3 decision 3 ...`, each input form in the table of R3 decision 3 below; RED on 352bc487 (block E1d): on Windows the two F2 tests and the two stale-twin F3 tests, on Linux those four and the removed-twin test without `dryRun`. Guard sweep of the new check on Windows and Linux: block E4, attempt 4 | pass (blocks E7 and E9) |
+| hygiene | Linux run at the attempt 4 candidate: block E7. Full check at 02a5fa11: block E8; attempt 4 changes only `listedAt`, which the DoD and the Linux run cover. The two `-U0` diffs (blocks E2 and E6) were read before this R3. Non-goal input forms: rows 2(g) and 2(h), and the test of main `T0-WORKTREE-RECLAIM-2 acceptance 8: a sweep that throws leaves the whole stdout and the exit code of goal cancel`, which passes (blocks E8 and E9). Every new test builds its root under `fx.tmp`; the throws are injected by replacing the `node:fs` function for one path or one set of paths, no ACL is changed | pass |
 
 ### R3 decision 1: the reads before and in the handling of one entry
 At 7254a0d0 the discovery read each entry with `lstat` in a filter before any row loop, so one throw ended the sweep with no row. The repair moves that read, and the check against the paths git lists, into the per-entry `try` of the directory rows (`src/loop/worktree-reclaim.ts:191-192` at 02a5fa11), which already held the other reads; no new handler was added. Each read, in the order the sweep makes it:
@@ -142,6 +143,31 @@ At a8406583 the check was `path.resolve(e.path) === dir || sameDirectory(e.path,
 | A root reached through a link (or a Windows short 8.3 name) | the texts differ, so only the real paths match; listed, no directory row. When that real-path read throws, nothing but the file system tells the entry from an unlisted one: the `lstat` follows and gives a `failed` row (R7) if it throws as well, or the R1 to R3 row of the directory it reads. This residual is reported to the lead, not decided here | `a root reached through a link, which only the real path matches`, both modes; passes on a8406583 |
 
 What the repair could newly break, read again: the row order is unchanged (each R3 decision 2 test asserts the worktree row comes first); the worktree rows come from `decide`, which the repair does not touch; `dryRun` changes no decision here; the tests of R3 decision 1 pass unchanged (block E9).
+
+Attempt 4 replaced the check of this table (R3 decision 3 below). Each form above still passes with the new check (block E9, block E7), and the link-root row no longer has a residual.
+
+### R3 decision 3: one listed worktree and one entry of the root, decided by the parent's real path and the name
+R3 decision 3 blocked candidate 352bc487 on F3 (class case-fold-error-is-match, `listedAt` at line 43: a folded match whose real-path read threw stood as a match, so on a file system that keeps case a stale listed `t0-finished` hid the merged `T0-FINISHED`) and on F2 again (class listed-path-normalization, line 39: under a root reached through a link the texts differ, the real-path read of the denied child threw, and `lstat` gave a `failed` row beside the base worktree row). Removing code alone fixes neither: dropping the catch that returns true (or making it return false) fixes F3 but makes a folded match on Windows whose child cannot be read a `failed` row, and dropping the real-path fallback fixes nothing for F2. Both sites are in `listedAt`; it is the only function of the card that compares a listed path with an entry (`sameDirectory`, `decide` and `keptAfterRemoval` are of the base and of card T0-RECLAIM-LEFTOVER-DIR, and none of them treats a read that throws as a match). The repair replaces `listedAt` (`src/loop/worktree-reclaim.ts:31-59` at the candidate) and passes it the names of the one listing of the root:
+
+1. `parentResolved` resolves each path and reads the real path of its parent directory only, keeping its own name as written; when that read throws it keeps the resolved text. The parent of an entry is the root, which the sweep has just listed, so the entry's own reads are never needed for the match.
+2. Equal texts match. This is the case of every form of R3 decision 2 and of the link root of F2.
+3. Different parents, or names that differ beyond letter case, do not match.
+4. A name that differs in letter case alone: when the listing of the root gave that name, it is an entry of its own (a case twin on a file system that keeps case) and does not match. Otherwise `lstat` of the listed text decides: it finds an entry (the file system folded case to reach this entry) or throws an error other than `ENOENT` (the entry exists and cannot be read), and both match; `ENOENT` (a stale listed path where case is kept, or a worktree removed earlier in the sweep) does not match.
+
+Each input form and failure path, with its covering test (names shortened to the part after `R3 decision 3`; each runs without and with `dryRun`):
+
+| Input form or failure path | At the candidate | Test |
+|---|---|---|
+| A root reached through a link (junction on Windows, symbolic link on Linux), every read of the listed child denied (`lstat`, `readdirSync`, real path, by its canonical and its alias text) | step 2: the parent's real path makes the texts equal without reading the child; the base row alone | `(F2): a root reached through a link, every read of the listed worktree denied`; RED on 352bc487 on Windows and Linux (block E1d) |
+| A listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system that keeps case | step 4: not in the listing, `lstat` gives `ENOENT`, no match; the directory is removed or `would remove` | `(F3): a listed worktree whose directory is gone ...`; on Windows the reads of the stale text answer `ENOENT` as on a file system that keeps case; RED on 352bc487 on Windows and Linux |
+| A listed worktree removed earlier in the same sweep, its case twin under the root, on a file system that keeps case | step 4: the twin's name is in the listing (taken before the removal), no match; the twin keeps its `skipped` row | `(F3): on a file system that keeps case, a listed worktree removed earlier in the sweep`, Linux only; without `dryRun` RED on 352bc487 (block E1d) |
+| A listed worktree renamed in letter case alone, on a file system that folds case | step 4: not in the listing, `lstat` finds the entry, match; no directory row | `(F3): on a file system that folds case, a listed worktree renamed in letter case alone`, Windows only |
+| The same, every read of it denied | step 4: `lstat` throws `EACCES`, match; no directory row | `... renamed in letter case alone, every read of it denied`, Windows only |
+| A listed worktree whose parent directory is gone | step 1 keeps the resolved text; step 3, no match; the merged directory keeps its row | `a listed worktree whose parent directory is gone` |
+| A listed worktree outside the root whose name differs from an entry in letter case alone and exists | step 3: different parents, no match, no read of the entry | `a listed worktree outside the root, its name the name of the directory in other letter case` |
+| The forms of R3 decision 2 (relative roots, `.` and `..` segments, forward slashes, a lower-case root on Windows, a link root without denial) and the case twin with `dryRun` | step 2, and step 4 for the twin | the R3 decision 2 tests, unchanged |
+
+What the repair could newly break, read again: the listing of the root is still read once, outside any row, as at 352bc487 (`names` only keeps the array it returned); `parentResolved` catches its own read, so no path form can throw out of a row; the row order, the worktree rows and `decide` are untouched; on Windows a root written in another letter case or by an 8.3 short name is canonicalized by the real path of the parent, which also returns the long name.
 
 ### E1. RED run on the base source (items 1 to 6)
 The test file of 3e41dd68 ran on the source of the base (origin/main at 0edba1c0) just before that commit; exit code 1. The TAP output is 1082 lines; the grep prints every result line of this card's tests, the actual-value line of each failed assertion and the count lines. Every RED test failed at its row assertion: 17 with the actual value `[]` (no row) and acceptance 6 with `0 !== 2` (no row). Acceptance 3 and 4 pass.
@@ -288,24 +314,98 @@ ok 99 - T0-RECLAIM-ROOT-FOLDERS R3 decision 2: on a file system that keeps case,
 # skipped 2
 ```
 
-### E2. Existing lines of the test file (item 7)
-Command, run at 02a5fa111b939ca395ea5c333d91624d22d5a33b:
+### E1d. RED run of R3 decision 3 on the source of 352bc487
+The test file of 07e578fc (the RED tests of R3 decision 3 alone) ran on the source of 352bc487, which is the source of 02a5fa11; both runs exited 1. On Windows (Node v22.23.1, git 2.56.1.windows.1) the two F2 tests fail because the listed worktree gets an extra `failed` row, `EACCES: permission denied, lstat '<tmp>\wt\T0-FINISHED'`, at the alias path `<tmp>\wtlink\T0-FINISHED`, beside its `skipped` base row; the two stale-twin F3 tests fail with the actual value `[]` (no row for the merged directory). The four Windows-only tests of a folded rename and the two tests of a listed worktree elsewhere pass there, as they do on the base: they guard the new check (block E4). In WSL (Ubuntu 24.04.2, Node v24.3.0, git 2.43.0, fixtures in the Linux `/tmp`) the same four fail, and so does the removed-twin test without `dryRun`; the removed-twin test with `dryRun` passes on the base, as the case-twin test of R3 decision 2 does.
+
+Command, run at 07e578fc520f69449af32377110fe0c01a28deaf on Windows:
 
 ```
-git diff origin/main...02a5fa11 -U0 -- tests/scenarios/worktree-reclaim.test.ts
+node --test --test-name-pattern "decision 3" tests/scenarios/worktree-reclaim.test.ts 2>&1 | grep -E "^(not ok|ok|# )"
+```
+
+Output (the `# Subtest` lines left out):
+
+```
+not ok 1 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F2): a root reached through a link, every read of the listed worktree denied, without dryRun: the listed worktree has its base row alone [R4]
+not ok 2 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F2): a root reached through a link, every read of the listed worktree denied, with dryRun: the listed worktree has its base row alone [R4]
+not ok 3 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): a listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system that keeps case, without dryRun: the directory has its row [R1] [R2]
+not ok 4 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): a listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system that keeps case, with dryRun: the directory has its row [R1] [R2]
+ok 5 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that keeps case, a listed worktree removed earlier in the sweep, without dryRun: its case twin under the root keeps its row [R1] [R3] [R4] # SKIP the file system folds case
+ok 6 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that keeps case, a listed worktree removed earlier in the sweep, with dryRun: its case twin under the root keeps its row [R1] [R3] [R4] # SKIP the file system folds case
+ok 7 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, without dryRun: it gets no directory row [R4]
+ok 8 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, with dryRun: it gets no directory row [R4]
+ok 9 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, every read of it denied, without dryRun: it gets no directory row [R4]
+ok 10 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, every read of it denied, with dryRun: it gets no directory row [R4]
+ok 11 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3: a listed worktree whose parent directory is gone, without dryRun: a merged card's directory under the root has its row [R1] [R2]
+ok 12 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3: a listed worktree whose parent directory is gone, with dryRun: a merged card's directory under the root has its row [R1] [R2]
+ok 13 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3: a listed worktree outside the root, its name the name of the directory in other letter case, without dryRun: a merged card's directory under the root has its row [R1] [R2]
+ok 14 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3: a listed worktree outside the root, its name the name of the directory in other letter case, with dryRun: a merged card's directory under the root has its row [R1] [R2]
+# tests 14
+# pass 8
+# fail 4
+# cancelled 0
+# skipped 2
+# todo 0
+```
+
+The extra row of the F2 test without `dryRun` (from the same test run alone, its diff):
+
+```
+    +   {
+    +     action: 'failed',
+    +     cardId: 'T0-FINISHED',
+    +     path: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\aidlc-scn-MhfRo6\\wtlink\\T0-FINISHED',
+    +     reason: "EACCES: permission denied, lstat 'C:\\Users\\Admin\\AppData\\Local\\Temp\\aidlc-scn-MhfRo6\\wt\\T0-FINISHED'"
+    +   }
+```
+
+Command, run at 07e578fc520f69449af32377110fe0c01a28deaf in WSL (the decision 1 and 2 lines, all `ok`, left out):
+
+```
+wsl.exe -- bash -lc 'cd /mnt/d/wt/AIDLC/T0-RECLAIM-ROOT-FOLDERS && ~/.nvm/versions/node/v24.3.0/bin/node --test --test-reporter=tap --test-name-pattern "decision" tests/scenarios/worktree-reclaim.test.ts 2>&1 | grep -E "^(not ok|ok|# (tests|pass|fail|skipped))" | sed -E "s/ - T0-RECLAIM-ROOT-FOLDERS R3 / /"'
+```
+
+Output:
+
+```
+not ok 24 decision 3 (F2): a root reached through a link, every read of the listed worktree denied, without dryRun: the listed worktree has its base row alone [R4]
+not ok 25 decision 3 (F2): a root reached through a link, every read of the listed worktree denied, with dryRun: the listed worktree has its base row alone [R4]
+not ok 26 decision 3 (F3): a listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system that keeps case, without dryRun: the directory has its row [R1] [R2]
+not ok 27 decision 3 (F3): a listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system that keeps case, with dryRun: the directory has its row [R1] [R2]
+not ok 28 decision 3 (F3): on a file system that keeps case, a listed worktree removed earlier in the sweep, without dryRun: its case twin under the root keeps its row [R1] [R3] [R4]
+ok 29 decision 3 (F3): on a file system that keeps case, a listed worktree removed earlier in the sweep, with dryRun: its case twin under the root keeps its row [R1] [R3] [R4]
+ok 30 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, without dryRun: it gets no directory row [R4] # SKIP the file system keeps case
+ok 31 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, with dryRun: it gets no directory row [R4] # SKIP the file system keeps case
+ok 32 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, every read of it denied, without dryRun: it gets no directory row [R4] # SKIP the file system keeps case
+ok 33 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, every read of it denied, with dryRun: it gets no directory row [R4] # SKIP the file system keeps case
+ok 34 decision 3: a listed worktree whose parent directory is gone, without dryRun: a merged card's directory under the root has its row [R1] [R2]
+ok 35 decision 3: a listed worktree whose parent directory is gone, with dryRun: a merged card's directory under the root has its row [R1] [R2]
+ok 36 decision 3: a listed worktree outside the root, its name the name of the directory in other letter case, without dryRun: a merged card's directory under the root has its row [R1] [R2]
+ok 37 decision 3: a listed worktree outside the root, its name the name of the directory in other letter case, with dryRun: a merged card's directory under the root has its row [R1] [R2]
+# tests 37
+# pass 26
+# fail 5
+# skipped 6
+```
+
+### E2. Existing lines of the test file (item 7)
+Command, run at 7eeff53278db9cfd38b4f472998de2601abd0d10:
+
+```
+git diff origin/main...7eeff532 -U0 -- tests/scenarios/worktree-reclaim.test.ts
 ```
 
 Output:
 
 ```
 diff --git a/tests/scenarios/worktree-reclaim.test.ts b/tests/scenarios/worktree-reclaim.test.ts
-index 44c6b508..4efb5391 100644
+index 44c6b508..b2a081a6 100644
 --- a/tests/scenarios/worktree-reclaim.test.ts
 +++ b/tests/scenarios/worktree-reclaim.test.ts
 @@ -4,0 +5,2 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 +import fs from 'node:fs';
 +import { syncBuiltinESMExports } from 'node:module';
-@@ -898,0 +901,252 @@ test('T0-RECLAIM-LEFTOVER-DIR acceptance 3: a removal that exits 255 is a failed
+@@ -898,0 +901,401 @@ test('T0-RECLAIM-LEFTOVER-DIR acceptance 3: a removal that exits 255 is a failed
 +
 +// T0-RECLAIM-ROOT-FOLDERS (issue 661): the sweep also gives a row to each directory directly under the worktree root at which
 +// git lists no worktree, and removes the one of a merged card when it is empty or holds only the `node_modules` link.
@@ -558,28 +658,177 @@ index 44c6b508..4efb5391 100644
 +    fx.cleanup();
 +  }
 +});
++
++// T0-RECLAIM-ROOT-FOLDERS R3 decision 3: a listed worktree is matched by the real path of its parent and its own name, never by
++// a read of the child, and a name that differs in letter case alone matches only where the file system folds case.
++
++/** Runs `body` while each of `sites` throws `thrown` for every path text `hit` accepts and passes every other call to the real function. */
++function throwingWhere(hit: (at: string) => boolean, thrown: unknown, sites: Array<[Record<string, unknown>, string]>, body: () => void): void {
++  const real = sites.map(([owner, key]) => owner[key] as (...a: unknown[]) => unknown);
++  try {
++    sites.forEach(([owner, key], i) => {
++      owner[key] = (p: unknown, ...rest: unknown[]) => {
++        if (hit(String(p))) throw thrown;
++        return real[i]!(p, ...rest);
++      };
++    });
++    syncBuiltinESMExports();
++    body();
++  } finally {
++    sites.forEach(([owner, key], i) => (owner[key] = real[i]));
++    syncBuiltinESMExports();
++  }
++}
++
++const keepsCase = process.platform !== 'win32' && process.platform !== 'darwin';
++const realpathSite = (): [Record<string, unknown>, string] => [fs.realpathSync as unknown as Record<string, unknown>, 'native'];
++const childReads = (): Array<[Record<string, unknown>, string]> => [fsSite('lstatSync'), fsSite('readdirSync'), realpathSite()];
++const enoent = (at: string) => Object.assign(new Error(`ENOENT: no such file or directory, lstat '${at}'`), { code: 'ENOENT' });
++
++/** Whether `at` is `dir` or a path under it, letter case folded where the file system folds it. */
++function within(at: string, dir: string): boolean {
++  const fold = (p: string) => (keepsCase ? path.resolve(p) : path.resolve(p).toLowerCase());
++  return fold(at) === fold(dir) || fold(at).startsWith(fold(dir) + path.sep);
++}
++
++for (const dryRun of [false, true]) {
++  test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F2): a root reached through a link, every read of the listed worktree denied, ${dryRun ? 'with' : 'without'} dryRun: the listed worktree has its base row alone [R4]`, () => {
++    const fx = makeFixture();
++    try {
++      ended(fx, CARD, 'cancelled');
++      repository(fx);
++      const real = realpathSync.native(fx.tmp);
++      const root = path.join(real, 'wtlink');
++      const wt = path.join(real, 'wt', CARD);
++      mkdirSync(path.join(real, 'wt'));
++      link(path.join(real, 'wt'), root);
++      git(fx.tmp, ['worktree', 'add', '-q', wt, CARD]);
++      let rows: ReclaimRow[] = [];
++      throwingWhere((at) => within(at, wt) || within(at, path.join(root, CARD)), eacces('lstat', wt), childReads(), () => {
++        rows = sweepWorktrees(deps(fx, [], { config: { ...fx.config, shipPath: 'github', worktreeRoot: root } }), { dryRun });
++      });
++      assert.deepEqual(rows, [{ cardId: CARD, path: wt, action: 'skipped', reason: `not a card worktree at ${root}` }]);
++    } finally {
++      fx.cleanup();
++    }
++  });
++}
++
++for (const dryRun of [false, true]) {
++  test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): a listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system that keeps case, ${dryRun ? 'with' : 'without'} dryRun: the directory has its row [R1] [R2]`, () => {
++    const fx = makeFixture();
++    try {
++      repository(fx, [NEXT]);
++      writeCard(fx, { id: CARD, title: 'closed', status: 'merged' });
++      const stale = path.join(rootOf(fx), CARD.toLowerCase());
++      git(fx.tmp, ['worktree', 'add', '-q', stale, NEXT]);
++      rmSync(stale, { recursive: true, force: true });
++      const dir = path.join(rootOf(fx), CARD);
++      mkdirSync(dir);
++      let rows: ReclaimRow[] = [];
++      // Where the file system folds case the stale text reaches the directory, so its reads answer as on one that keeps case.
++      throwingWhere((at) => path.resolve(at) === stale, enoent(stale), [fsSite('lstatSync'), realpathSite()], () => (rows = sweepWorktrees(deps(fx), { dryRun })));
++      assert.deepEqual(rows.filter((r) => r.path === dir), [{ cardId: CARD, path: dir, action: dryRun ? 'would remove' : 'removed', reason: MERGED }]);
++      assert.equal(existsSync(dir), dryRun);
++    } finally {
++      fx.cleanup();
++    }
++  });
++}
++
++for (const dryRun of [false, true]) {
++  test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that keeps case, a listed worktree removed earlier in the sweep, ${dryRun ? 'with' : 'without'} dryRun: its case twin under the root keeps its row [R1] [R3] [R4]`, { skip: keepsCase ? false : 'the file system folds case' }, () => {
++    const fx = makeFixture();
++    try {
++      const goalId = ended(fx, CARD, 'cancelled');
++      repository(fx);
++      const wt = linked(fx);
++      const twin = path.join(rootOf(fx), CARD.toLowerCase());
++      mkdirSync(twin);
++      assert.deepEqual(sweepWorktrees(deps(fx), { dryRun }), [
++        { cardId: CARD, path: wt, action: dryRun ? 'would remove' : 'removed', reason: `goal ${goalId} was cancelled` },
++        { cardId: CARD.toLowerCase(), path: twin, action: 'skipped', reason: `no card file for ${CARD.toLowerCase()}` },
++      ]);
++      assert.equal(existsSync(wt), dryRun);
++      assert.ok(existsSync(twin));
++    } finally {
++      fx.cleanup();
++    }
++  });
++}
++
++for (const denied of [false, true]) {
++  for (const dryRun of [false, true]) {
++    test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone${denied ? ', every read of it denied' : ''}, ${dryRun ? 'with' : 'without'} dryRun: it gets no directory row [R4]`, { skip: keepsCase ? 'the file system keeps case' : false }, () => {
++      const fx = makeFixture();
++      try {
++        ended(fx, CARD, 'cancelled');
++        repository(fx);
++        const wt = linked(fx);
++        const renamed = path.join(rootOf(fx), CARD.toLowerCase());
++        fs.renameSync(wt, renamed);
++        let rows: ReclaimRow[] = [];
++        const sweep = (): void => {
++          rows = sweepWorktrees(deps(fx), { dryRun });
++        };
++        if (denied) throwingWhere((at) => within(at, renamed), eacces('lstat', renamed), childReads(), sweep);
++        else sweep();
++        assert.equal(rows.length, 1, JSON.stringify(rows));
++        assert.equal(rows[0]?.path, wt);
++      } finally {
++        fx.cleanup();
++      }
++    });
++  }
++}
++
++const elsewhere: Array<[string, (tmp: string) => string, boolean]> = [
++  ['whose parent directory is gone', (tmp) => path.join(tmp, 'gone', 'x'), true],
++  ['outside the root, its name the name of the directory in other letter case', (tmp) => path.join(tmp, 'elsewhere', CARD.toLowerCase()), false],
++];
++
++for (const [name, listedPath, parentGone] of elsewhere) {
++  for (const dryRun of [false, true]) {
++    test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 3: a listed worktree ${name}, ${dryRun ? 'with' : 'without'} dryRun: a merged card's directory under the root has its row [R1] [R2]`, () => {
++      const fx = makeFixture();
++      try {
++        repository(fx, [NEXT]);
++        writeCard(fx, { id: CARD, title: 'closed', status: 'merged' });
++        const other = listedPath(realpathSync.native(fx.tmp));
++        git(fx.tmp, ['worktree', 'add', '-q', other, NEXT]);
++        if (parentGone) rmSync(path.dirname(other), { recursive: true, force: true });
++        const dir = path.join(rootOf(fx), CARD);
++        mkdirSync(dir);
++        const rows = sweepWorktrees(deps(fx), { dryRun });
++        assert.deepEqual(rows.filter((r) => r.path === dir), [{ cardId: CARD, path: dir, action: dryRun ? 'would remove' : 'removed', reason: MERGED }]);
++      } finally {
++        fx.cleanup();
++      }
++    });
++  }
++}
 ```
 
 ### E3. Files changed (item 8)
-Command, run at 02a5fa111b939ca395ea5c333d91624d22d5a33b:
+Command, run at 7eeff53278db9cfd38b4f472998de2601abd0d10:
 
 ```
-git diff origin/main...02a5fa11 --stat -- tests/
+git diff origin/main...7eeff532 --stat -- tests/
 ```
 
 Output:
 
 ```
- tests/scenarios/worktree-reclaim.test.ts | 254 +++++++++++++++++++++++++++++++
- 1 file changed, 254 insertions(+)
+ tests/scenarios/worktree-reclaim.test.ts | 403 +++++++++++++++++++++++++++++++
+ 1 file changed, 403 insertions(+)
 ```
 
-All files, for the line counts (this card file is in it with its content of attempt 2):
+All files, for the line counts (this card file is in it with its content of attempt 3):
 
-Command, run at 02a5fa111b939ca395ea5c333d91624d22d5a33b:
+Command, run at 7eeff53278db9cfd38b4f472998de2601abd0d10:
 
 ```
-git diff origin/main...02a5fa11 --stat
+git diff origin/main...7eeff532 --stat
 ```
 
 Output:
@@ -587,13 +836,13 @@ Output:
 ```
  changelog.d/T0-RECLAIM-ROOT-FOLDERS.md   |   1 +
  docs/OPERATIONS.md                       |   2 +-
- specs/tasks/T0-RECLAIM-ROOT-FOLDERS.md   | 632 +++++++++++++++++++++++++++++++
- src/loop/worktree-reclaim.ts             |  58 ++-
- tests/scenarios/worktree-reclaim.test.ts | 254 +++++++++++++
- 5 files changed, 936 insertions(+), 11 deletions(-)
+ specs/tasks/T0-RECLAIM-ROOT-FOLDERS.md   | 868 +++++++++++++++++++++++++++++++
+ src/loop/worktree-reclaim.ts             |  73 ++-
+ tests/scenarios/worktree-reclaim.test.ts | 403 ++++++++++++++
+ 5 files changed, 1336 insertions(+), 11 deletions(-)
 ```
 
-### E4. Guard sweep (item 9 and R3 decisions 1 and 2)
+### E4. Guard sweep (item 9 and R3 decisions 1 to 3)
 The script loosens each guard alone in `src/loop/worktree-reclaim.ts`, runs `node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts`, prints the failing test names cut to 120 characters, and restores the file from a copy; `git status --short` at the end shows only this card file, which was being edited then, so the source is restored. Item 9 maps: G1 and G2 fail item 3; G3 fails the nine tests of acceptance 3 of T0-WORKTREE-RECLAIM-2 and six R3 decision 1 tests; G4 fails 2(f); G5 fails 2(g) and 2(h); G6 fails 2(c), 2(d) and 2(e); G7 to G10 fail the dryRun tests of 1(a) and 1(b); G11 fails item 4; G12 fails item 5; G13 fails item 6 and the eight R3 decision 1 tests of a read of the directory. G14 narrows the early return to linked worktrees and fails the new tests. G15, the early return dropped, is `equivalent:` with no entry under the root and no linked worktree both `rows` and `leftovers` are empty, so the sweep returns `[]` either way; the only difference is that the card registry is loaded and the default lease and operation stores are built, and none of these writes a file or changes a row. The guards of the repair: G16 (`lstat` before the listed check) and G17 (the text comparison dropped) fail the listed-worktree tests of R3 decision 1; G18 (a thrown value read as an `Error`) fails the non-Error tests; G19 (the `lstat` of each entry back before the rows, as on 7254a0d0) fails the `lstat` tests.
 
 The first run is at 2f5667ef. Attempt 3 changed only the listed check of that code (G3 and G16 target it; G17 targeted the text comparison it replaced); the text every other guard mutates is the same at 02a5fa11, and the tests of attempt 3 only add cases. The second run, at 02a5fa11 in a scratch clone of the card worktree (so that the Linux run and the full check could read the worktree at the same time), repeats G3 and G16 on the new check and sweeps the guards of `listedAt`: G20 (case not folded) fails the lower-case root tests; G21 (a folded match whose real path cannot be read taken as no match) fails the relative-root and lower-case tests; G22 (differing texts never matched by real path) fails the link-root test with dryRun; without dryRun the sweep removes the worktree before it reads the entries, so no directory is left to give a row and that test cannot tell G22 apart; G24 (paths compared unresolved) fails the relative-root tests. In the second run G23 printed `MUTATION NOT APPLIED`, because its text also occurs in `sameDirectory`. G23 (a folded match not checked by real path) can only fail on a case-sensitive file system, so its run is the third block: `g23.sh` applies it in the clone with the text of `listedAt` alone, runs the test file in WSL and restores the file; the case-twin test fails.
@@ -828,13 +1077,140 @@ exit=1 # tests 99 # pass 96 # fail 1 # skipped 2
     FAIL: T0-RECLAIM-ROOT-FOLDERS R3 decision 2: on a file system that keeps case, a directory whose name differs from a listed wo
 ```
 
+Attempt 4, the guards of the new `listedAt` (`src/loop/worktree-reclaim.ts:31-59` at 7eeff532), each loosened alone by `mutate.mjs`, the test file run on Windows (Node v22.23.1, git 2.56.1.windows.1) and in WSL (Ubuntu 24.04.2, Node v24.3.0, git 2.43.0), the file restored from a copy after each; `cmp` of the source with that copy after the last one exited 0, and the source was then committed as 7eeff532. The failing test names are cut to 160 characters.
+
+- G1, equal texts no longer matched (`if (a === b) return true;` removed): fails 28 tests on each platform, the nine of acceptance 3 of T0-WORKTREE-RECLAIM-2, the listed-worktree tests of R3 decision 1, the R3 decision 2 forms and the F2 tests.
+- G2, different parents not refused: fails `a listed worktree outside the root, its name ... in other letter case`, both modes, on both platforms.
+- G3, names that differ beyond letter case not refused: `equivalent:` such a listed name is either in the listing of the root (then the `names` test refuses it) or was not there when the root was listed; `lstat` of it then gives `ENOENT` (no match) unless an entry of that name was created between the listing and the check, a race the non_goals leave to R3 and R7. No input at one instant tells them apart; the guard keeps `lstat` calls to the case-only branch.
+- G4, the listing's own names not refused: fails, in WSL, the case-twin test of R3 decision 2 and the removed-twin test with `dryRun`; on Windows a case twin cannot exist, so no test runs there.
+- G5a, `ENOENT` taken as a match (the catch of 352bc487): fails the two stale-twin F3 tests on both platforms.
+- G5b, an error other than `ENOENT` taken as no match: fails the two denied folded-rename tests on Windows; in WSL they are skipped (case kept).
+- G5c, an entry `lstat` finds taken as no match: fails the folded-rename test with `dryRun` on Windows; without `dryRun` the sweep has already removed the worktree, so `lstat` gives `ENOENT` and that test cannot tell G5c apart. Skipped in WSL.
+- G6, the read of the parent's real path rethrown in place of the resolved text: fails `a listed worktree whose parent directory is gone`, both modes, on both platforms.
+
+Command, run with the source of 7eeff532 in the worktree before that commit (the test file of 07e578fc):
+
+```
+bash sweep.sh > sweep.out 2>&1
+```
+
+Output (the per-file line counts of the final `git diff --stat` left out):
+
+```
+== G1 windows
+not ok 5 - T0-WORKTREE-RECLAIM-2 acceptance 3: a goal that is not terminal is skipped and stays [R1] [R2]
+not ok 6 - T0-WORKTREE-RECLAIM-2 acceptance 3: an older goal that is not terminal is skipped and stays [R1] [R2]
+not ok 7 - T0-WORKTREE-RECLAIM-2 acceptance 3: a live goal that projects the card and holds no run of it yet is skipped and stays [R1] [R2]
+not ok 8 - T0-WORKTREE-RECLAIM-2 acceptance 3: a live goal that holds a run of a card it no longer projects is skipped and stays [R1] [R2]
+not ok 9 - T0-WORKTREE-RECLAIM-2 acceptance 3: a card stopped for a ruling is skipped and stays [R1] [R2]
+not ok 10 - T0-WORKTREE-RECLAIM-2 acceptance 3: a newer goal that stopped for a ruling before its run, after an older cancel is skipped and stays [R1] [R2]
+not ok 11 - T0-WORKTREE-RECLAIM-2 acceptance 3: no card file is skipped and stays [R1] [R2]
+not ok 12 - T0-WORKTREE-RECLAIM-2 acceptance 3: no run is skipped and stays [R1] [R2]
+not ok 13 - T0-WORKTREE-RECLAIM-2 acceptance 3: a detached worktree is not a card worktree, and stays [R1] [R2]
+not ok 78 R3 decision 1: the lstat of the directory throws EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+not ok 80 R3 decision 1: the listing of the directory throws EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+not ok 82 R3 decision 1: the lstat of its node_modules entry throws EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+not ok 84 R3 decision 1: the listing of the directory throws a value that is no Error, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4
+not ok 85 R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, without dryRun: the sibling and the linked worktree keep their rows [R
+not ok 86 R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] 
+not ok 87 R3 decision 2: the relative root ., without dryRun: the listed worktree has its base row alone [R4]
+not ok 88 R3 decision 2: the relative root ., with dryRun: the listed worktree has its base row alone [R4]
+not ok 89 R3 decision 2: the relative root wt, without dryRun: the listed worktree has its base row alone [R4]
+not ok 90 R3 decision 2: the relative root wt, with dryRun: the listed worktree has its base row alone [R4]
+not ok 91 R3 decision 2: an absolute root with . and .. segments and a trailing separator, without dryRun: the listed worktree has its base row alone [R4]
+not ok 92 R3 decision 2: an absolute root with . and .. segments and a trailing separator, with dryRun: the listed worktree has its base row alone [R4]
+not ok 93 R3 decision 2: an absolute root written with forward slashes, without dryRun: the listed worktree has its base row alone [R4]
+not ok 94 R3 decision 2: an absolute root written with forward slashes, with dryRun: the listed worktree has its base row alone [R4]
+not ok 95 R3 decision 2: an absolute root in lower case, on a file system that folds case, without dryRun: the listed worktree has its base row alone [R4]
+not ok 96 R3 decision 2: an absolute root in lower case, on a file system that folds case, with dryRun: the listed worktree has its base row alone [R4]
+not ok 98 R3 decision 2: a root reached through a link, which only the real path matches, with dryRun: the listed worktree has its base row alone [R4]
+not ok 100 R3 decision 3 (F2): a root reached through a link, every read of the listed worktree denied, without dryRun: the listed worktree has its base row alo
+not ok 101 R3 decision 3 (F2): a root reached through a link, every read of the listed worktree denied, with dryRun: the listed worktree has its base row alone 
+# fail 28
+== G1 linux
+not ok 5 - T0-WORKTREE-RECLAIM-2 acceptance 3: a goal that is not terminal is skipped and stays [R1] [R2]
+not ok 6 - T0-WORKTREE-RECLAIM-2 acceptance 3: an older goal that is not terminal is skipped and stays [R1] [R2]
+not ok 7 - T0-WORKTREE-RECLAIM-2 acceptance 3: a live goal that projects the card and holds no run of it yet is skipped and stays [R1] [R2]
+not ok 8 - T0-WORKTREE-RECLAIM-2 acceptance 3: a live goal that holds a run of a card it no longer projects is skipped and stays [R1] [R2]
+not ok 9 - T0-WORKTREE-RECLAIM-2 acceptance 3: a card stopped for a ruling is skipped and stays [R1] [R2]
+not ok 10 - T0-WORKTREE-RECLAIM-2 acceptance 3: a newer goal that stopped for a ruling before its run, after an older cancel is skipped and stays [R1] [R2]
+not ok 11 - T0-WORKTREE-RECLAIM-2 acceptance 3: no card file is skipped and stays [R1] [R2]
+not ok 12 - T0-WORKTREE-RECLAIM-2 acceptance 3: no run is skipped and stays [R1] [R2]
+not ok 13 - T0-WORKTREE-RECLAIM-2 acceptance 3: a detached worktree is not a card worktree, and stays [R1] [R2]
+not ok 78 R3 decision 1: the lstat of the directory throws EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+not ok 80 R3 decision 1: the listing of the directory throws EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+not ok 82 R3 decision 1: the lstat of its node_modules entry throws EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4]
+not ok 84 R3 decision 1: the listing of the directory throws a value that is no Error, with dryRun: the sibling and the linked worktree keep their rows [R7] [R4
+not ok 85 R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, without dryRun: the sibling and the linked worktree keep their rows [R
+not ok 86 R3 decision 1: the lstat and the real path of the linked worktree throw EACCES, with dryRun: the sibling and the linked worktree keep their rows [R7] 
+not ok 87 R3 decision 2: the relative root ., without dryRun: the listed worktree has its base row alone [R4]
+not ok 88 R3 decision 2: the relative root ., with dryRun: the listed worktree has its base row alone [R4]
+not ok 89 R3 decision 2: the relative root wt, without dryRun: the listed worktree has its base row alone [R4]
+not ok 90 R3 decision 2: the relative root wt, with dryRun: the listed worktree has its base row alone [R4]
+not ok 91 R3 decision 2: an absolute root with . and .. segments and a trailing separator, without dryRun: the listed worktree has its base row alone [R4]
+not ok 92 R3 decision 2: an absolute root with . and .. segments and a trailing separator, with dryRun: the listed worktree has its base row alone [R4]
+not ok 93 R3 decision 2: an absolute root written with forward slashes, without dryRun: the listed worktree has its base row alone [R4]
+not ok 94 R3 decision 2: an absolute root written with forward slashes, with dryRun: the listed worktree has its base row alone [R4]
+not ok 98 R3 decision 2: a root reached through a link, which only the real path matches, with dryRun: the listed worktree has its base row alone [R4]
+not ok 99 R3 decision 2: on a file system that keeps case, a directory whose name differs from a listed worktree in case alone gets its row [R1] [R4]
+not ok 100 R3 decision 3 (F2): a root reached through a link, every read of the listed worktree denied, without dryRun: the listed worktree has its base row alo
+not ok 101 R3 decision 3 (F2): a root reached through a link, every read of the listed worktree denied, with dryRun: the listed worktree has its base row alone 
+not ok 105 R3 decision 3 (F3): on a file system that keeps case, a listed worktree removed earlier in the sweep, with dryRun: its case twin under the root keeps
+# fail 28
+== G2 windows
+not ok 112 R3 decision 3: a listed worktree outside the root, its name the name of the directory in other letter case, without dryRun: a merged card's directory
+not ok 113 R3 decision 3: a listed worktree outside the root, its name the name of the directory in other letter case, with dryRun: a merged card's directory un
+# fail 2
+== G2 linux
+not ok 112 R3 decision 3: a listed worktree outside the root, its name the name of the directory in other letter case, without dryRun: a merged card's directory
+not ok 113 R3 decision 3: a listed worktree outside the root, its name the name of the directory in other letter case, with dryRun: a merged card's directory un
+# fail 2
+== G3 windows
+# fail 0
+== G3 linux
+# fail 0
+== G4 windows
+# fail 0
+== G4 linux
+not ok 99 R3 decision 2: on a file system that keeps case, a directory whose name differs from a listed worktree in case alone gets its row [R1] [R4]
+not ok 105 R3 decision 3 (F3): on a file system that keeps case, a listed worktree removed earlier in the sweep, with dryRun: its case twin under the root keeps
+# fail 2
+== G5a windows
+not ok 102 R3 decision 3 (F3): a listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system 
+not ok 103 R3 decision 3 (F3): a listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system 
+# fail 2
+== G5a linux
+not ok 102 R3 decision 3 (F3): a listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system 
+not ok 103 R3 decision 3 (F3): a listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system 
+# fail 2
+== G5b windows
+not ok 108 R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, every read of it denied, without dryRun: it get
+not ok 109 R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, every read of it denied, with dryRun: it gets n
+# fail 2
+== G5b linux
+# fail 0
+== G5c windows
+not ok 107 R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, with dryRun: it gets no directory row [R4]
+# fail 1
+== G5c linux
+# fail 0
+== G6 windows
+not ok 110 R3 decision 3: a listed worktree whose parent directory is gone, without dryRun: a merged card's directory under the root has its row [R1] [R2]
+not ok 111 R3 decision 3: a listed worktree whose parent directory is gone, with dryRun: a merged card's directory under the root has its row [R1] [R2]
+# fail 2
+== G6 linux
+not ok 110 R3 decision 3: a listed worktree whose parent directory is gone, without dryRun: a merged card's directory under the root has its row [R1] [R2]
+not ok 111 R3 decision 3: a listed worktree whose parent directory is gone, with dryRun: a merged card's directory under the root has its row [R1] [R2]
+# fail 2
+```
+
 ### E5. No recursive or forced removal (item 9)
 The grep exited 1: no line of the source diff matches.
 
-Command, run at 02a5fa111b939ca395ea5c333d91624d22d5a33b:
+Command, run at 7eeff53278db9cfd38b4f472998de2601abd0d10:
 
 ```
-git diff origin/main...02a5fa11 -- src | grep -n -E 'rmSync|recursive|--force'; echo "grep exit=$?"
+git diff origin/main...7eeff532 -- src | grep -n -E 'rmSync|recursive|--force'; echo "grep exit=$?"
 ```
 
 Output:
@@ -844,10 +1220,10 @@ grep exit=1
 ```
 
 ### E6. The docs paragraph (item 10)
-Command, run at 02a5fa111b939ca395ea5c333d91624d22d5a33b:
+Command, run at 7eeff53278db9cfd38b4f472998de2601abd0d10:
 
 ```
-git diff origin/main...02a5fa11 -U0 -- docs/OPERATIONS.md
+git diff origin/main...7eeff532 -U0 -- docs/OPERATIONS.md
 ```
 
 Output:
@@ -863,24 +1239,28 @@ index b61ebbdd..15420a28 100644
 ```
 
 ### E7. Linux run (card hygiene)
-Ubuntu 24.04.2 LTS in WSL, Node 24.3.0, git 2.43.0, fixtures in the Linux `/tmp`. These are not the versions CI runs: CI uses its own Linux image, Node version and git version. The script runs `~/.nvm/versions/node/v24.3.0/bin/node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts` in `/mnt/d/wt/AIDLC/T0-RECLAIM-ROOT-FOLDERS` and prints the versions, the exit code, the count lines and the number of this card's tests that pass. The commit comes from `git rev-parse HEAD` on the Windows side in the same shell call, because `git rev-parse` fails inside WSL on this worktree. The working tree then differed from 02a5fa11 only in this card file. On Linux the 99 tests give 97 pass and 2 skipped: the two lower-case root tests, which run on Windows only. The case-twin test runs there and passes; the relative-root, separator and link-root tests pass with the forward slash of Linux, where a forward-slash root is the same text as the joined path. The `ok` count of 43 includes the 2 skipped tests.
+Ubuntu 24.04.2 LTS in WSL, Node 24.3.0, git 2.43.0, fixtures in the Linux `/tmp`. These are not the versions CI runs: CI uses its own Linux image, Node version and git version. The script `wsl-run.sh` runs `~/.nvm/versions/node/v24.3.0/bin/node --test --test-reporter=tap tests/scenarios/worktree-reclaim.test.ts` in `/mnt/d/wt/AIDLC/T0-RECLAIM-ROOT-FOLDERS` and prints the versions, the exit code, the count lines, the number of this card's tests that are `ok` and every `not ok` or skipped line. The commit comes from `git rev-parse HEAD` on the Windows side in the same shell call, because `git rev-parse` fails inside WSL on this worktree; the working tree then differed from 7eeff532 only in this card file. On Linux the 113 tests give 107 pass and 6 skipped: the two lower-case root tests and the four folded-rename tests, which need a file system that folds case. The case-twin test of R3 decision 2 and the two removed-twin tests of R3 decision 3 run there and pass. The `ok` count of 57 includes the 6 skipped tests.
 
-Command, run at 02a5fa111b939ca395ea5c333d91624d22d5a33b:
+Command, run at 7eeff53278db9cfd38b4f472998de2601abd0d10:
 
 ```
-git rev-parse HEAD && MSYS_NO_PATHCONV=1 wsl -e bash /mnt/c/Users/Admin/AppData/Local/Temp/claude/ba6303180ca8049b/305c8439-9d28-4f54-a681-aa785991826a/scratchpad/T0-RECLAIM-ROOT-FOLDERS/wsl-run-661.sh; echo wsl-exit=$?
+git rev-parse HEAD && MSYS_NO_PATHCONV=1 wsl.exe -e bash /mnt/c/Users/Admin/AppData/Local/Temp/claude/ba6303180ca8049b/225a5b1e-5bbd-4f9b-8464-6a207244122b/scratchpad/wsl-run.sh; echo wsl-exit=$?
 ```
 
 Output:
 
 ```
-02a5fa111b939ca395ea5c333d91624d22d5a33b
+7eeff53278db9cfd38b4f472998de2601abd0d10
 node v24.3.0, git version 2.43.0, tmp /tmp, PRETTY_NAME="Ubuntu 24.04.2 LTS"
 exit=0
-# tests 99 # pass 97 # fail 0 # cancelled 0 # skipped 2 
-T0-RECLAIM-ROOT-FOLDERS ok: 43
+# tests 113 # pass 107 # fail 0 # cancelled 0 # skipped 6 
+T0-RECLAIM-ROOT-FOLDERS ok: 57
 ok 95 - T0-RECLAIM-ROOT-FOLDERS R3 decision 2: an absolute root in lower case, on a file system that folds case, without dryRun: the listed worktree has its base row alone [R4] # SKIP runs on win32
 ok 96 - T0-RECLAIM-ROOT-FOLDERS R3 decision 2: an absolute root in lower case, on a file system that folds case, with dryRun: the listed worktree has its base row alone [R4] # SKIP runs on win32
+ok 106 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, without dryRun: it gets no directory row [R4] # SKIP the file system keeps case
+ok 107 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, with dryRun: it gets no directory row [R4] # SKIP the file system keeps case
+ok 108 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, every read of it denied, without dryRun: it gets no directory row [R4] # SKIP the file system keeps case
+ok 109 - T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone, every read of it denied, with dryRun: it gets no directory row [R4] # SKIP the file system keeps case
 wsl-exit=0
 ```
 
@@ -907,10 +1287,10 @@ Output:
 ℹ todo 0
 ```
 
-### E9. DoD (items 1 to 6, 8, 10 and 11, and R3 decisions 1 and 2)
-The `dod_command` ran at 3e572c33, whose source, test, docs and changelog files are those of 02a5fa111b939ca395ea5c333d91624d22d5a33b; the commit after it changes only this card file. It exited 0 and the typecheck printed no error. The grep prints the count lines of its two test arms, `check:tree` first; the second arm holds the 99 tests of `tests/scenarios/worktree-reclaim.test.ts` (2 skipped on Windows: the one of main and the case-twin test, which runs on Linux, block E7) and the tests of `card-close-cleanup`, `cli-inprocess` and `changelog-fragments`.
+### E9. DoD (items 1 to 6, 8, 10 and 11, and R3 decisions 1 to 3)
+The `dod_command` ran with the source, test, docs and changelog files of 7eeff53278db9cfd38b4f472998de2601abd0d10, this card file being edited; the commit after it changes only this card file. It exited 0 and the typecheck printed no error. The grep prints the count lines of its two test arms, `check:tree` first; the second arm holds the 113 tests of `tests/scenarios/worktree-reclaim.test.ts` (4 skipped on Windows: the one of main, the case-twin test of R3 decision 2 and the two removed-twin tests of R3 decision 3, which run on Linux, block E7) and the tests of `card-close-cleanup`, `cli-inprocess` and `changelog-fragments`.
 
-Command, run at 3e572c338bb41f0a317da7e70c8a06335e3b9f5d (exit code 0):
+Command, run at 7eeff53278db9cfd38b4f472998de2601abd0d10 (exit code 0):
 
 ```
 (npm run typecheck && npm run check:tree && node --test tests/scenarios/worktree-reclaim.test.ts tests/scenarios/card-close-cleanup.test.ts tests/infra/cli-inprocess.test.ts tests/surface/changelog-fragments.test.ts) > dod.log 2>&1; echo "dod exit=$?"
@@ -925,9 +1305,9 @@ Output:
 # fail 0
 # cancelled 0
 # skipped 0
-# tests 167
-# pass 163
+# tests 181
+# pass 175
 # fail 0
 # cancelled 0
-# skipped 4
+# skipped 6
 ```
