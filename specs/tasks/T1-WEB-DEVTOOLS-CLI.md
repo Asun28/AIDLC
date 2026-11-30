@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-DEVTOOLS-CLI
 title: "aidlc web devtools start, run, status and stop on the CLI, with --allow-url on start, the version line from the ownership record, and a status that lists every record and starts no registry check"
-status: todo
+status: merged
 branch: T1-WEB-DEVTOOLS-CLI
 worktree: D:\wt\AIDLC\T1-WEB-DEVTOOLS-CLI
 plan_ref: plans/web-platform-tools.md#order-of-work
