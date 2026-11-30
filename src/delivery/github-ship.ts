@@ -63,6 +63,8 @@ const MERGE_BLOCKED_WAIT_MS = 15_000;
 const GIT_MS = 60_000;
 const PUSH_MS = 300_000;
 const GH_MS = 120_000;
+/** The wait before a failed fetch, PR listing, push or view after the merge is made again (card T0-SHIP-CALL-RETRY). */
+const CALL_RETRY_WAIT_MS = 5000;
 
 /** The start of the second an ISO time falls in, in milliseconds; undefined when it is not a time. */
 function secondOf(iso: string | null | undefined): number | undefined {
@@ -333,6 +335,17 @@ export class GitHubShipPath implements ShipPath {
       const why = unfinished(label, r, bound);
       return why === undefined ? undefined : `${why}; it may have taken effect${pr ? ` (PR #${pr})` : ''}`;
     };
+    const sleep = this.options.sleep ?? ((ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
+    // A call through this runner that exits other than 0 and 127, not timed out, is made again with the same arguments after
+    // the wait, up to `calls` calls in all; the last answer is returned (card T0-SHIP-CALL-RETRY).
+    const retrying = (calls: number): SyncRunner => (command, args, options) => {
+      for (let call = 1; ; call += 1) {
+        const r = this.runner(command, args, options);
+        if (call >= calls || r.timedOut || r.exitCode === null || r.exitCode === 0 || r.exitCode === 127) return r;
+        sleep(CALL_RETRY_WAIT_MS);
+      }
+    };
+    const reads = new GhProbe(retrying(3));
     const commitFailure = (label: string, r: ExecReceipt): string => unfinished(label, r, GIT_MS) ?? `${label} exit ${r.exitCode}: ${r.stderr}`;
     if (!existsSync(wt)) return fail('[SHIP-SCOPE-CARD-ABSENT]', `worktree ${wt} missing`);
     // auth guard
@@ -374,7 +387,7 @@ export class GitHubShipPath implements ShipPath {
     if (req.mode === 'remote') {
       let resolved: ReturnType<GhProbe['resolvePr']>;
       try {
-        resolved = this.gh.resolvePr(this.options.repository, req.cardId, base, undefined, wt);
+        resolved = reads.resolvePr(this.options.repository, req.cardId, base, undefined, wt);
       } catch (err) {
         // A transport failure or a malformed listing is a reconciliation problem the runner records like any other
         // ship failure; an exception here would skip the operation result and the review slot.
@@ -397,7 +410,7 @@ export class GitHubShipPath implements ShipPath {
       }
     }
     // Base sync before any remote effect or local merge: the reviewed head must merge cleanly into the base it targets.
-    const sync = this.baseSync(req.mode, base, wt, head, log);
+    const sync = this.baseSync(req.mode, base, wt, head, log, retrying(3));
     if (sync) return fail(sync.sentinel, sync.detail, prNumber);
     if (req.mode === 'local') {
       const merge = this.runner('git', ['merge', '--no-ff', '--no-edit', req.cardId], { cwd: this.options.mainRoot, timeoutMs: limit(GIT_MS), killTree: true });
@@ -409,7 +422,7 @@ export class GitHubShipPath implements ShipPath {
       return { ...classifyShipOutput(this.receipt(log, 0, started)), resumeCommand: undefined, prNumber: undefined };
     }
     // push + PR
-    const push = this.runner('git', ['push', '-u', 'origin', req.cardId], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
+    const push = retrying(2)('git', ['push', '-u', 'origin', req.cardId], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
     const unknownPush = effectUnknown(`git push -u origin ${req.cardId}`, push, PUSH_MS, prNumber);
     if (unknownPush) return fail('[SHIP-EFFECT-UNKNOWN]', unknownPush, prNumber);
     if (push.exitCode !== 0) return fail('[SHIP-PUSH-FAIL]', push.stderr, prNumber);
@@ -440,7 +453,6 @@ export class GitHubShipPath implements ShipPath {
     // CI gate
     const timeout = this.options.ciTimeoutMs ?? 30 * 60 * 1000;
     const poll = this.options.ciPollMs ?? 20_000;
-    const sleep = this.options.sleep ?? ((ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
     const deadline = Date.now() + timeout;
     for (;;) {
       let runs: ReturnType<GhProbe['checkRuns']>;
@@ -505,7 +517,7 @@ export class GitHubShipPath implements ShipPath {
       }
       return fail('[SHIP-MERGE-FAIL]', `${named}: ${merge.stderr}`, prNumber);
     }
-    const view = this.gh.prView(this.options.repository, prNumber, wt);
+    const view = reads.prView(this.options.repository, prNumber, wt);
     if (view.state !== 'MERGED') return fail('[SHIP-MERGE-FAIL]', `PR #${prNumber} state ${view.state} after merge`, prNumber);
     this.writeToken(req.cardId, `tip=${head}\nmerged_pr=#${prNumber}\nutc=${new Date().toISOString()}`);
     log.push('[SAGA-DONE]');
@@ -606,7 +618,7 @@ export class GitHubShipPath implements ShipPath {
    * `LC_ALL=C` so the diagnostic is the English line the runner matches. Returns the failure to report, or undefined
    * when the chain may continue.
    */
-  private baseSync(mode: 'local' | 'remote', base: string, wt: string, head: string, log: string[]): { sentinel: string; detail: string } | undefined {
+  private baseSync(mode: 'local' | 'remote', base: string, wt: string, head: string, log: string[], fetchRunner: SyncRunner = this.runner): { sentinel: string; detail: string } | undefined {
     const env = { ...process.env, LC_ALL: 'C' };
     const git = (args: string[]): ExecReceipt => this.runner('git', args, { cwd: wt, env, timeoutMs: 60_000 });
     const failed = (detail: string) => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail });
@@ -614,7 +626,7 @@ export class GitHubShipPath implements ShipPath {
     // Every detail returned here is flattened by `flat` and encoded once by `fail`; a configured base name or a
     // worktree path never places git's diagnostic at the start of a line. The command arguments stay raw.
     if (mode === 'remote') {
-      const fetch = git(['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`]);
+      const fetch = fetchRunner('git', ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`], { cwd: wt, env, timeoutMs: 60_000 });
       if (fetch.exitCode !== 0) return failed(`fetch of origin/${base} failed: ${flat(fetch.stderr)}`);
     } else {
       // The full symbolic ref, never the short name: under a tag named like the branch the short form is ambiguous.
