@@ -283,10 +283,38 @@ async function webFailure(err: Error): Promise<void> {
   process.exitCode = 1;
 }
 
+/** The options of the program without a value; Commander reads them at any place in argv. */
+const PROGRAM_FLAGS = new Set(['--json', '--no-json', '-V', '--version', '-h', '--help']);
+
+/**
+ * For `web devtools run <session> <tool> ...`: argv up to the tool, which Commander parses, and every token after the tool, which
+ * no parser reads and `run` hands to the tool unchanged. Before the tool, an option of the program (`PROGRAM_FLAGS`, `-C` or
+ * `--cwd` with its value, `--cwd=<dir>`, `-C<dir>`) may stand at any place; any other dash-led token there, `--` included,
+ * is a refusal, since Commander would then read the tail as its own. Undefined for every other command.
+ */
+function splitToolArgs(args: string[]): { head: string[]; tail: string[] } | { refusal: string } | undefined {
+  const operands: string[] = [];
+  let unknown: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '-C' || a === '--cwd') i++;
+    else if (PROGRAM_FLAGS.has(a) || a.startsWith('--cwd=') || (a.startsWith('-C') && a.length > 2)) continue;
+    else if (a.startsWith('-')) unknown ??= a;
+    else {
+      operands.push(a);
+      if (operands.length <= 3 && a !== ['web', 'devtools', 'run'][operands.length - 1]) return undefined;
+      if (operands.length === 5) return unknown === undefined ? { head: args.slice(0, i + 1), tail: args.slice(i + 1) } : { refusal: `${unknown} before the tool name of web devtools run is not an option of aidlc` };
+    }
+  }
+  return undefined;
+}
+
 export async function main(argv: string[] = process.argv): Promise<void> {
   const web = invokesWeb(argv.slice(2));
+  const split = web ? splitToolArgs(argv.slice(2)) : undefined;
   try {
-    await mainProgram(argv, web);
+    if (split && 'refusal' in split) throw new WebInputRefusal(split.refusal);
+    await mainProgram(split ? [...argv.slice(0, 2), ...split.head] : argv, web, split?.tail);
   } catch (err) {
     // Any other command keeps what it printed; a value that is not an Error (the exit of a test harness) passes on.
     if (!web || !(err instanceof Error)) throw err;
@@ -294,7 +322,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   }
 }
 
-async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
+async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: string[]): Promise<void> {
   const program = new Command();
   if (webInvoked) {
     // Inherited by every command created below. A parse error, and the help a group prints for a missing subcommand, go to
@@ -1778,7 +1806,8 @@ async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
 
   // ------------------------------------------------------------------ web (card T1-WEB-GUIDANCE-CMD)
   // The adapter is imported only when a web command runs, so no other command loads it; every failure is one `web:` line.
-  const guidanceGroup = program.command('web').description('the web platform tools: modern-web-guidance').command('guidance').description('search and retrieve modern web guidance');
+  const webGroup = program.command('web').description('the web platform tools: modern-web-guidance and chrome-devtools-mcp');
+  const guidanceGroup = webGroup.command('guidance').description('search and retrieve modern web guidance');
   for (const [command, arg] of [['search', '<query>'], ['retrieve', '<ids>']] as const) {
     guidanceGroup
       .command(`${command} ${arg}`)
@@ -1804,6 +1833,41 @@ async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
         await web.webAction(() => web.guidance(call, { deps: () => web.webDeps(context().paths.root), card }));
       });
   }
+
+  // ------------------------------------------------------------------ web devtools (card T1-WEB-DEVTOOLS-CLI)
+  // `main` takes every token after the tool name of `run` out of argv (`splitToolArgs`), so no option of any command reads it.
+  const devtoolsGroup = webGroup.command('devtools').description('run Chrome DevTools sessions of chrome-devtools-mcp');
+  const runDevtools = async (call: import('../delivery/web-devtools.ts').DevtoolsCall): Promise<void> => {
+    let web: typeof import('../delivery/web.ts');
+    let dt: typeof import('../delivery/web-devtools.ts');
+    try {
+      [web, dt] = await Promise.all([import('../delivery/web.ts'), import('../delivery/web-devtools.ts')]);
+    } catch {
+      process.stderr.write('web: internal: the web adapter cannot be loaded\n');
+      process.exitCode = 1;
+      return;
+    }
+    let c: Ctx | undefined;
+    const context = () => (c ??= ctx(g()));
+    await dt.devtoolsAction(() => dt.devtools(call, { deps: () => web.webDeps(context().paths.root), workspace: () => context().repo.worktreeRoot }));
+  };
+  devtoolsGroup
+    .command('start')
+    .description('start a session in the worktree root; the browser may open localhost, 127.0.0.1 and each --allow-url pattern')
+    .option('--allow-url <pattern>', 'one more allowed URL pattern <scheme>://<host>[:<port>]/<path> (repeatable)', (v: string, all: string[]) => [...all, v], [] as string[])
+    .action((o: { allowUrl: string[] }) => runDevtools({ command: 'start', allowUrl: o.allowUrl }));
+  devtoolsGroup
+    .command('run <session> <tool> [args...]')
+    .description('run one tool of a session; every argument after the tool name reaches the tool as given')
+    .action((session: string, tool: string, args: string[]) => runDevtools({ command: 'run', session, tool, args: toolArgs ?? args }));
+  devtoolsGroup
+    .command('status')
+    .description('list every session record with the live state of its daemon pid')
+    .action(() => runDevtools({ command: 'status' }));
+  devtoolsGroup
+    .command('stop <session>')
+    .description('stop a session and remove its record once nothing of it is left')
+    .action((session: string) => runDevtools({ command: 'stop', session }));
 
   // ------------------------------------------------------------------ hooks
   program
