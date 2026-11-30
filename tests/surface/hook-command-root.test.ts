@@ -81,8 +81,9 @@ describe('T0-HOOK-COMMAND-ROOT', () => {
   const bashExe = (): { exe: string } | { missing: string } => {
     if (process.platform !== 'win32') return { exe: 'bash' };
     const git = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
-    if (git.error !== undefined || git.status !== 0) return { missing: 'git is not on PATH' };
-    const exe = path.resolve(git.stdout.trim(), '..', '..', '..', 'bin', 'bash.exe');
+    const execPath = (git.stdout ?? '').trim();
+    if (execPath === '') return { missing: 'git --exec-path printed no path' };
+    const exe = path.resolve(execPath, '..', '..', '..', 'bin', 'bash.exe');
     return existsSync(exe) ? { exe } : { missing: `Git Bash is missing at ${exe}` };
   };
   test('acceptance 4: under bash the rooted command starts the entry from a subdirectory, and the relative one does not [R1]', (t) => {
@@ -94,7 +95,7 @@ describe('T0-HOOK-COMMAND-ROOT', () => {
     mkdirSync(sub, { recursive: true });
     const env = { ...process.env, CLAUDE_PROJECT_DIR: project };
     const probe = spawnSync(bash.exe, ['-c', "node -e 'process.stdout.write(String(process.env.CLAUDE_PROJECT_DIR))'"], { cwd: sub, env, encoding: 'utf8' });
-    if (probe.error !== undefined || probe.status !== 0 || probe.stdout !== project) return t.skip(`node under ${bash.exe} does not print CLAUDE_PROJECT_DIR`);
+    if (probe.stdout !== project) return t.skip(`node under ${bash.exe} does not print CLAUDE_PROJECT_DIR`);
     const rooted = spawnSync(bash.exe, ['-c', ROOTED_OWN], { cwd: sub, env, encoding: 'utf8' });
     assert.equal(rooted.status, 0, rooted.stderr);
     assert.ok(existsSync(path.join(project, 'marker')), 'the rooted command did not start the entry');
