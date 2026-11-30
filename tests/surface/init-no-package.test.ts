@@ -93,13 +93,13 @@ describe('T1-INIT-HOOK-PATH: the command init writes', () => {
     mkdirSync(path.join(installed, 'node_modules', 'aidlc', 'bin'), { recursive: true });
     writeFileSync(path.join(installed, 'node_modules', 'aidlc', 'bin', 'aidlc-hook.js'), '');
     init.initProject({ target: installed, hookEntry: HOOK_ENTRY });
-    assert.deepEqual(commands(installed), [LOCAL, LOCAL, LOCAL]);
+    assert.deepEqual(commands(installed), Array(3).fill('node "${CLAUDE_PROJECT_DIR}/node_modules/aidlc/bin/aidlc-hook.js"'));
 
     const own = targetWithPackage('{"name":"aidlc"}');
     mkdirSync(path.join(own, 'bin'));
     writeFileSync(path.join(own, 'bin', 'aidlc-hook.js'), '');
     init.initProject({ target: own, hookEntry: HOOK_ENTRY });
-    assert.deepEqual(commands(own), Array(3).fill('node bin/aidlc-hook.js'));
+    assert.deepEqual(commands(own), Array(3).fill('node "${CLAUDE_PROJECT_DIR}/bin/aidlc-hook.js"'));
   });
 
   test('acceptance 3: with no hookEntry init writes the npx form [R2]', () => {
