@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-COMMAND-ROOT
 title: "The wired hook command names its entry from the project root, so the guards run when the session is in a subdirectory"
-status: todo
+status: merged
 branch: T0-HOOK-COMMAND-ROOT
 worktree: D:\wt\AIDLC\T0-HOOK-COMMAND-ROOT
 allow_paths:
