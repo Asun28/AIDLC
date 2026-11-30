@@ -1,7 +1,7 @@
 ---
 id: T0-NOTEBOOK-EDIT-GUARDS
 title: "A NotebookEdit tool call reaches the hook and protect-paths, secrets-guard and protect-tests decide it as the same Write"
-status: todo
+status: merged
 branch: T0-NOTEBOOK-EDIT-GUARDS
 worktree: D:\wt\AIDLC\T0-NOTEBOOK-EDIT-GUARDS
 allow_paths:
