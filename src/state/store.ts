@@ -54,6 +54,29 @@ export function setRenameRetryForTests(seam: { now: () => number; wait: (ms: num
   renameRetry = seam;
 }
 
+/** Rename codes Windows gives while another process holds the target open; repeated for up to `RENAME_RETRY_MS`. */
+const RENAME_REFUSED = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_RETRY_MS = 2_000;
+
+/**
+ * Rename `from` onto `to`, repeating a refusal (`RENAME_REFUSED`) after waits of 5, 10, 20, 40 and 80 ms, then 100 ms each,
+ * as `scripts/build.ts` does. Any other error, or a refusal whose next wait would pass 2 s from the first rename, is thrown.
+ */
+function renameRetrying(from: string, to: string): void {
+  const now = renameRetry?.now ?? Date.now;
+  const wait = renameRetry?.wait ?? sleepSync;
+  const deadline = now() + RENAME_RETRY_MS;
+  for (let delay = 5; ; delay = Math.min(delay * 2, 100)) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (err) {
+      if (!RENAME_REFUSED.has((err as NodeJS.ErrnoException | null)?.code ?? '') || now() + delay > deadline) throw err;
+      wait(delay);
+    }
+  }
+}
+
 /** Write `data` to `file` atomically. Returns the bytes written. */
 export function atomicWriteText(file: string, text: string): number {
   mkdirSync(path.dirname(file), { recursive: true });
@@ -67,7 +90,7 @@ export function atomicWriteText(file: string, text: string): number {
       /* fsync is best effort on some filesystems */
     }
     closeSync(fd);
-    renameSync(tmp, file);
+    renameRetrying(tmp, file);
     return bytes;
   } catch (err) {
     try {

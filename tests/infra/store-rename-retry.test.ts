@@ -146,6 +146,17 @@ describe('a refusal that outlasts 2 s is thrown [R1] [R3]', () => {
       assert.equal(readFileSync(file, 'utf8'), 'old\n');
       assert.deepEqual(temps(dir), []);
     });
+
+    it(`${code}: a wait that ends at 2 s exactly is still made`, () => {
+      const dir = scratch();
+      const file = path.join(dir, 'rec.json');
+      writeFileSync(file, 'old\n');
+      underSeam(file, (n) => errno(code, n), (h) => {
+        assert.throws(() => atomicWriteText(file, 'new text\n'));
+        assert.equal(h.renames, 3);
+        assert.deepEqual(h.waits, [5, 10]);
+      }, { advance: (ms, index) => (index === 0 ? 1990 : ms) });
+    });
   }
 });
 
