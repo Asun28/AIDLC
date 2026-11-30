@@ -263,5 +263,181 @@ that the other choice exists (copy the repository's `.npmrc` into the staging di
 a mirror or private registry now needs one user-level setting per machine. The rule is in the
 plan (Defaults) and the spec (Flagged concerns), and `T1-WEB-VERSION` carries it.
 
+## Acts recorded during the run under the delegation of 2026-11-24 (2026-11-30)
+- Continuation of `T1-WEB-VERSION`. Its formal review used four decisions (three blocks, then a
+  pass on candidate 8e716145). The ship then failed in CI on Linux only (PR 678): a test made the
+  pins path a file, and reading below a file gives `ENOENT` on Windows and `ENOTDIR` on Linux, so
+  the code stopped at different points. The repair (candidate ab7f4f6d, 13 lines of code) needed
+  a review beyond the allowance, and `aidlc card next` stopped the card for review. The
+  coordinator told the owner in the session and put the question to a new Codex session before
+  stating a view. Codex answered A, one further R3 decision, and called it small; the coordinator
+  recommends the same. Recorded with `aidlc card continue T1-WEB-VERSION --decisions 1` at
+  2026-11-29T22:52Z, `--by` naming the session under that delegation. Both parties: a block on
+  that decision returns the card to the owner, with no further continuation.
+- Withdrawals. Four times the coordinator withdrew a candidate that R3 had not yet decided, with
+  `aidlc card withdraw`, for a defect the author or the coordinator found first: once each on
+  `T1-WEB-CACHE`, `T1-WEB-DEVTOOLS-CHECKS`, `T1-WEB-VERSION` and `T1-WEB-DEVTOOLS-START`. A
+  withdrawal is the author's own act and needs no delegation; each counts as a failed attempt on
+  the effort ladder of its card and spends no review decision.
+
+## State of the run and decisions that wait for the owner (2026-11-30T00:37Z)
+Seven of sixteen cards are merged and closed. Two are in flight, each with one R3 decision
+left, and the other seven depend on them.
+- `T1-WEB-GUIDANCE-CMD`: R3 decisions 1, 2 and 3 blocked (F1 to F7). R13 as the spec renders it
+  ("the command shall start no process") cannot be met together with reading the card from the
+  registry the CLI selects, which every command finds with a git process: decision 1 blocked
+  that process, and decisions 2 and 3 blocked the lookups by file reads on four layouts in which
+  they select another registry than git. The term the owner accepted reads "A card that forbids
+  the network gets no lookup and one recorded line." The question put to the owner: amend R13
+  to that term, so that no registry check, install or tool process starts and the repository
+  lookup of the CLI may run. A new Codex session answered "amend" and called it small
+  (scratchpad `codex-answer-8.md`). The coordinator recommends the same and does not call it
+  small: the delegation of 2026-11-24 reads a `[P1]` finding as not small and covers an
+  amendment only when it does not change what the card delivers, and this one would permit the
+  process that the `[P1]` finding of decision 1 blocked. Nothing is amended; it waits for the
+  owner. The card's 3 h limit ends at 2026-11-30T02:11:52Z.
+- `T1-WEB-DEVTOOLS-STOP`: R3 decisions 1, 2 and 3 blocked (F1 to F14). Decision 3 found six:
+  the start stores epoch start times while the stop compared uptime-based ones (F12); an
+  uptime-based start repeats after a reboot, so an unrelated process could be signalled (F13,
+  `[P0]` Security); the listing duration was measured on the wall clock (F14); F10 once and F11
+  twice again. F12 and F13 follow from the coordinator's addition to repair attempt 5 (start
+  times against the time since boot), made after R3 blocked the sibling card for start times
+  that move with the wall clock. A sound process identity on Linux needs the boot and a start
+  relative to it, written by `startSession`, whose tests are outside this card's files. That
+  is a change of the plan or of the card's contract, so it waits for the owner. The coordinator
+  asked a new Codex session for a recommendation among the designs (scratchpad
+  `codex-brief-9.md`). The card's 3 h limit ends at 2026-11-30T01:59:35Z.
+- Withdrawals after the record above: two more on `T1-WEB-DEVTOOLS-STOP`, six in the run. A
+  third on that card would end its effort episode as exhausted, so candidate a2535bbf went to
+  decision 3 with two weaknesses the coordinator had seen and could not repair first (the
+  clock on macOS and the reboot case).
+
+## The owner's decisions of 2026-11-30T00:54Z
+The coordinator put three questions to the owner in the session, each with its recommendation
+first. The owner chose the first option of each.
+- R13. "Amend to 'no lookup'": for a card that forbids the network the command starts no
+  registry check, no install and no tool process, prints the skip line and exits with code 0;
+  the git lookup of the CLI may run. R13 now reads, in the spec and in the card: "WHEN a
+  guidance command is given `--card <id>` and the `forbid` list of that card names the network,
+  the command shall skip the guidance lookup, start no package-registry check, install or tool
+  process, print one line that names the card and the skipped lookup, and exit with code 0,
+  with the repository-identity lookup of the CLI permitted." Acceptance 5 of the card and R11
+  are unchanged: a query or id list outside its closed form is refused before any process
+  starts. Recorded with `aidlc card amend T1-WEB-GUIDANCE-CMD`.
+- The stop. "Never signal, report leftovers": the stop runs the tool's own stop, then watches
+  the process list. It removes the session record only when nothing of the session is listed.
+  Otherwise it ends with class `daemon-unreachable`, names the pids and keeps the record, and a
+  person or a session ends them by hand. The owner accepts observation in place of guaranteed
+  termination. The coordinator and Codex agreed on it in two rounds (scratchpad
+  `codex-answer-9.md`, where Codex recommended an identity with a clock domain, and
+  `codex-answer-10.md`, where it agreed and named what the contract must add). R20, R21, R31
+  and the cards `T1-WEB-DEVTOOLS-STOP` and `T1-WEB-DEVTOOLS-GUARD` change with it; the amended
+  texts follow in their own commit.
+- The deadline. "To 10am Tuesday": 2026-11-30T21:00:00Z, recorded with `aidlc goal extend`,
+  which also moved the limits of the two cards in flight.
+
+## What followed the decisions of 2026-11-30 (2026-11-30T01:26Z)
+- `T1-WEB-GUIDANCE-CMD` under the amended R13: the lookup by file reads is deleted and the card
+  is read with the function every command uses. R3 decision 4 passed; merged as PR 681.
+- The stop that sends no signal: R20 and R31 amended, R18 and R21 reworded to "by the path of
+  R20", the card `T1-WEB-DEVTOOLS-STOP` rewritten and its amendment recorded with
+  `aidlc card amend` (revision 1). Codex reviewed the amended texts before the run continued
+  (round 7 of the card review, scratchpad `codex-answer-11.md`): seven must findings, all
+  applied. A failed start or run runs that stop and keeps its class, and "no pid listed and no
+  record" is promised only with a tool whose stop ends every watched process. The stop watches
+  the pids of the record and of the caller together and writes the record first when none
+  exists. A status or a listing that returns after the bound confirms nothing. A kept record
+  says that the stop could not confirm, not that no process is left.
+- Cards not yet started that changed with it: `T1-WEB-DEVTOOLS-GUARD`, `-ALLOW-URL`, `-RUN`,
+  `-CLI`, `T1-WEB-SKILL-DEVTOOLS` and `T1-WEB-DOCS`. The `stop` line of the CLI loses its
+  `killed` field; the skill and the documents tell a person to check each named pid before
+  ending it; a browser pid is recorded with no start time.
+- One addition the owner did not ask for, in `T1-WEB-DEVTOOLS-CLI`: the session functions get
+  a process probe of their own from the process listing. The probe of the locks gives no start
+  time off win32 since R3 decision 2 of `T1-WEB-GUIDANCE-CMD`, and `startSession` needs one to
+  accept a start, so without it `aidlc web devtools start` would fail on Linux and macOS.
+
+## Amendment and continuation of T1-WEB-SKILL-GUIDANCE under the delegation of 2026-11-24 (2026-11-30T01:43Z)
+R3 decision 1 and the second R3 pass passed candidate d6f4f894 with no finding. The ship then
+failed in CI (PR 682) on one test, `tests/surface/readme.test.ts:147`: the path list under
+`## Setup` of `docs/OPERATIONS.md` must name every file `aidlc init` writes, and the new skill
+file was not in it. The card did not allow that file and its DoD did not run that test: the
+coordinator wrote the card and missed the pin. `aidlc card next` stopped the run for ci.
+
+The coordinator put the question to a new Codex session before stating a view (scratchpad
+`codex-answer-12.md`). Codex answered A, amend and continue, and called it small: the amendment
+corrects a path and a command of the card and does not change what the card delivers. The
+coordinator recommends the same and calls it small: one line of a document that an existing
+test asks for, no finding ruled on, no boundary, policy, allowance or deadline changed.
+
+The card gains `docs/OPERATIONS.md` in `allow_paths`, `tests/surface/readme.test.ts` in its DoD
+and one acceptance item for the path line; the Setup sentence stays with `T1-WEB-DOCS`.
+Recorded with `aidlc card amend` and `aidlc card continue`, `--by` naming the session under the
+delegation; the CI failure counts as a failed attempt. `T1-WEB-SKILL-DEVTOOLS`, not started,
+had the same gap and is corrected the same way. The owner can reverse either.
+
+## Continuation of T1-WEB-DEVTOOLS-STOP under the delegation of 2026-11-24 (2026-11-30T01:46Z)
+R3 decision 4 was the first review of the candidate rewritten under the amendment (a475a060).
+It blocked with four findings, none against the design the owner chose: a pid that a listing
+or a status showed after the bound was not written to the record before the call ended (two
+`[P1]`, the class of F11); one test of a failed write whose fixture never made the write fail
+(`[P0]`, tests); and a failure detail that cut the list of unrecorded pids to "and N more"
+(`[P2]`), which the coordinator's build message had suggested against the words of the card.
+The allowance was used up, and `aidlc card next` stopped the run for review.
+
+The coordinator put the question to a new Codex session before stating a view (scratchpad
+`codex-answer-13.md`). Codex answered A, one further R3 decision, and called it small: the
+continuation rules on no finding and changes no contract or policy, and three of the four
+blocks judged the design the owner replaced. The coordinator recommends the same and calls it
+small. Recorded with `aidlc card continue T1-WEB-DEVTOOLS-STOP --decisions 1`, `--by` naming
+the session under the delegation. Both parties: a block on that decision leaves the card
+stopped for the owner, with no further continuation.
+
+With finding four the stop names every pid, and `T1-WEB-DEVTOOLS-CLI`, not started, says how a
+long list is printed: the rest of a detail that the failure line cut follows it on further
+lines.
+
+## Amendment of T1-WEB-DEVTOOLS-GUARD under the delegation of 2026-11-24, and three cards merged (2026-11-30T02:28Z)
+- Merged and closed: `T1-WEB-SKILL-GUIDANCE` (PR 682), and `T1-WEB-DEVTOOLS-STOP` (PR 683), whose
+  further R3 decision passed with no finding. Ten of sixteen cards are merged.
+- `T1-WEB-DEVTOOLS-GUARD`, amended before its build began. The card makes a start that fails
+  after the launch run the stop. Six tests of `tests/infra/web-devtools-start.test.ts`, written
+  by `T1-WEB-DEVTOOLS-START`, assert the behaviour before the guard for that case (no call of
+  the stop, the record kept); the card's DoD runs that file and its `allow_paths` did not hold
+  it, so the card could not pass its own DoD. The coordinator wrote the card and missed it; the
+  lesson of `T1-WEB-SKILL-GUIDANCE` names the class. The coordinator put the question to a new
+  Codex session before stating a view (scratchpad `codex-answer-14.md`). Codex answered A, amend,
+  called it small, and named what the new acceptance item must ask so that a review can tell a
+  corrected expectation from a weakened test; the coordinator recommends the same and calls it
+  small. The card gains that file in `allow_paths` and one acceptance item with those
+  conditions. Recorded with `aidlc card amend`, `--by` naming the session under the delegation.
+- `T1-WEB-DEVTOOLS-ALLOW-URL`, not started, corrected for the same class: its probe adds two
+  tool calls to every start, so it may also change the fixtures of the guard tests.
+
+## The card check before each start, and the state of the run (2026-11-30T04:56Z)
+Twelve of sixteen cards are merged and closed: `T1-WEB-DEVTOOLS-GUARD` (PR 684, R3 decision 3)
+and `T1-WEB-DEVTOOLS-ALLOW-URL` (PR 685, R3 decision 2) since the record above.
+`T1-WEB-DEVTOOLS-RUN` is being built; `T1-WEB-DEVTOOLS-CLI`, `T1-WEB-SKILL-DEVTOOLS` and
+`T1-WEB-DOCS` follow, one after another.
+
+After two cards failed on what their own text had missed, the coordinator has the text of each
+card read against the merged code directly before the card starts, by a new Codex session in a
+read-only sandbox, and applies what it finds before the build. These cards had not started, so
+the changes are corrections of card text and need no amendment record.
+- Round 8, `T1-WEB-DEVTOOLS-ALLOW-URL`: six points (scratchpad `codex-answer-15.md`). The probe
+  calls did not name their session, and the tool would have served them from a default daemon
+  with no URL limit; `T1-WEB-DEVTOOLS-RUN` had the same omission for a tool call.
+- Round 9, `T1-WEB-DEVTOOLS-RUN`: nine points (`codex-answer-16.md`). A daemon launched again
+  inside `run` is accepted and probed before the tool call; a daemon that does not match the
+  record is found before the call as well as after it; pids are written before the check after
+  the call decides. By R21 as written, a tool call that exits with a code other than 0 ends the
+  session; the coordinator named this to the owner as a point the owner may want changed.
+- Round 10, `T1-WEB-DEVTOOLS-CLI` and `T1-WEB-SKILL-DEVTOOLS`: nine points
+  (`codex-answer-17.md`). `status` covers a record without a daemon and an empty state; `stop`
+  prints every pid of its result; a long failure detail is printed in full; an interrupt ends
+  with class `refused` and the name of the signal, and no twelfth class is added. The skill
+  card now starts after the CLI card merged, since it describes that card's commands, and the
+  order of work in the plan says so.
+
 ## Open questions
 (none; settled by the owner decisions above)

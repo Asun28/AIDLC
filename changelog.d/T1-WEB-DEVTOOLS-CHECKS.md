@@ -1,0 +1,1 @@
+- T1-WEB-DEVTOOLS-CHECKS: `src/delivery/web-devtools-checks.ts` adds `refuseToolArgs`, which refuses a lifecycle tool or a launch option in a DevTools tool call, and `parseStatus` with `verifyLaunch`, which read a daemon's `status` output back against its session id and fixed launch settings.

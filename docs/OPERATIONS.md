@@ -35,6 +35,7 @@ node bin/aidlc.js doctor
 .claude/skills/secure-api-review/SKILL.md
 .claude/skills/tdd/SKILL.md
 .claude/skills/ui-verify/SKILL.md
+.claude/skills/web-guidance/SKILL.md
 .github/workflows/agent-evals.yml
 .github/workflows/aidlc-ci.yml
 .github/workflows/security-scanners.yml

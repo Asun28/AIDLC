@@ -2,7 +2,7 @@
  * aidlc CLI. Every command that reads or writes goal state prints ONE JSON document with
  * `--json` (default when stdout is not a TTY) so an agent can consume it as the only next move.
  */
-import { Command } from 'commander';
+import { Command, CommanderError } from 'commander';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -257,8 +257,53 @@ export function findingLine(f: { id: string; stage: string; round: number; persp
   return `${f.id.padEnd(4)} ${f.resolvedAt ? 'resolved' : f.disposition}${f.advisory ? ' (advisory)' : ''}${f.outsideDelta ? ' (first-round miss)' : ''} ${f.stage === 'pre' ? `R2 round ${f.round}${f.perspective ? ` (${f.perspective})` : ''}` : `R3 decision ${f.round}`}${f.reraised.length ? `; re-raised ${f.reraised.map((r) => `${r.stage === 'pre' ? 'R2' : 'R3'} ${r.round}${r.answeredDispute !== undefined ? ` answering dispute ${r.answeredDispute + 1}` : ''}`).join(', ')}` : ''}${f.disputes.length ? `; disputed ${f.disputes.length}x, last note (${disputeKindOf(f.disputes.at(-1))}): ${f.disputes.at(-1)?.note}` : ''}${f.ruling ? `; ruled ${f.ruling.decision}${f.ruling.issue ? ` (issue ${f.ruling.issue})` : ''} by ${f.ruling.by}: ${f.ruling.reason}` : ''}\n     ${f.reason}`;
 }
 
+/** A refusal of the caller's input to a `web` command found before its action runs: printed as class `refused`. */
+class WebInputRefusal extends Error {}
+
+/** Whether `args` (argv after the script) invokes the `web` group: its first operand past the global options and the `-C` value. */
+function invokesWeb(args: string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '-C' || a === '--cwd') i++;
+    else if (!a.startsWith('-')) return a === 'web';
+  }
+  return false;
+}
+
+/** Spec R9 for a failure of a `web` invocation outside its action: one `web:` line through `failureLine`, exit code 1. */
+async function webFailure(err: Error): Promise<void> {
+  let line = 'web: internal: the web adapter cannot be loaded';
+  try {
+    const web = await import('../delivery/web.ts');
+    line = web.failureLine(err instanceof CommanderError || err instanceof WebInputRefusal ? new web.WebError('refused', err instanceof CommanderError && err.code === 'commander.help' ? 'a subcommand is missing; see aidlc web --help' : err.message.replace(/^error: /, '')) : err);
+  } catch {
+    /* the fixed line above */
+  }
+  process.stderr.write(`${line}\n`);
+  process.exitCode = 1;
+}
+
 export async function main(argv: string[] = process.argv): Promise<void> {
+  const web = invokesWeb(argv.slice(2));
+  try {
+    await mainProgram(argv, web);
+  } catch (err) {
+    // Any other command keeps what it printed; a value that is not an Error (the exit of a test harness) passes on.
+    if (!web || !(err instanceof Error)) throw err;
+    await webFailure(err);
+  }
+}
+
+async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
   const program = new Command();
+  if (webInvoked) {
+    // Inherited by every command created below. A parse error, and the help a group prints for a missing subcommand, go to
+    // writeErr and are thrown to main's catch, which prints the web line; `--help` goes to writeOut and exits 0 as before.
+    program.configureOutput({ writeErr: () => {} });
+    program.exitOverride((err) => {
+      if (err.code !== 'commander.helpDisplayed' && err.code !== 'commander.version') throw err;
+    });
+  }
   program.name('aidlc').description('AI-native SDLC orchestrator: intent -> spec -> plan -> cards -> verified delivery').version('0.2.0');
   program.option('--json', 'print JSON (default when stdout is not a TTY)');
   program.option('--no-json', 'print the human line even when stdout is not a TTY');
@@ -289,7 +334,10 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       // Nothing there, a regular file on the way (ENOTDIR on POSIX) or a parent that cannot be read (EACCES): the same refusal, never a throw.
       refusal = `--cwd ${JSON.stringify(given)}: no directory at ${at} (${(err as NodeJS.ErrnoException).code ?? 'unreadable'}); pass an existing directory`;
     }
-    if (refusal !== undefined) fail(refusal, code);
+    if (refusal !== undefined) {
+      if (webInvoked) throw new WebInputRefusal(refusal);
+      fail(refusal, code);
+    }
   });
   /**
    * A path value the command opens, or the CLI's refusal (R3). With -C it is resolved against the -C directory; without -C it is
@@ -1727,6 +1775,35 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       out(c, { status: 'NOT CONFIGURED', detail: "aidlc binds no security scanner; run the project's own scanner or a CI security job; a missing scanner is never a pass" }, () => "security: NOT CONFIGURED (aidlc binds no scanner; run the project's own or a CI security job; never a pass)");
       process.exitCode = 2;
     });
+
+  // ------------------------------------------------------------------ web (card T1-WEB-GUIDANCE-CMD)
+  // The adapter is imported only when a web command runs, so no other command loads it; every failure is one `web:` line.
+  const guidanceGroup = program.command('web').description('the web platform tools: modern-web-guidance').command('guidance').description('search and retrieve modern web guidance');
+  for (const [command, arg] of [['search', '<query>'], ['retrieve', '<ids>']] as const) {
+    guidanceGroup
+      .command(`${command} ${arg}`)
+      .description(command === 'search' ? 'search the guides: a query of letters, digits, spaces and . , : _ + ( ) / -' : 'print guides by id: ids of a-z, 0-9 and - separated by commas')
+      .option('--card <id>', 'skip the lookup when the forbid list of this card names the network')
+      .action(async (value: string, o: { card?: string }) => {
+        let web: typeof import('../delivery/web.ts');
+        try {
+          web = await import('../delivery/web.ts');
+        } catch {
+          process.stderr.write('web: internal: the web adapter cannot be loaded\n');
+          process.exitCode = 1;
+          return;
+        }
+        // Order of events (R11; R13 as amended on 2026-11-30): (1) `guidance` checks the value against its closed form, and a
+        // refusal starts nothing; (2) for --card the CLI's repository lookup runs (`ctx`, one `git rev-parse`); (3) the card is
+        // read from the registry every command reads (`findCard`); (4) a card that forbids the network gives the skip line
+        // before `webDeps` is built or anything of the adapter runs; (5) an id no card has is `refused`.
+        let c: Ctx | undefined;
+        const context = () => (c ??= ctx(g()));
+        const card = (id: string) => findCard(context(), id)?.card;
+        const call = { command, value, ...(o.card === undefined ? {} : { card: o.card }), get cwd() { return context().repo.worktreeRoot; } };
+        await web.webAction(() => web.guidance(call, { deps: () => web.webDeps(context().paths.root), card }));
+      });
+  }
 
   // ------------------------------------------------------------------ hooks
   program
