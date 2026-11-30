@@ -4741,7 +4741,7 @@ type FactsBroken = 'gh' | 'no-merge-commit' | 'fetch' | 'tree';
  * number of `card next` calls (default 1). Each step records its directive, the merge results journaled so far and the merge
  * operation's status.
  */
-function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?: FactsBroken; calls?: number } = {}) {
+function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?: FactsBroken; calls?: number; flaky?: boolean } = {}) {
   const [HEAD, MERGE, TREE, OTHER] = ['a', 'b', 'c', 'e'].map((c) => c.repeat(40)) as [string, string, string, string];
   /** The GitHub ship path whose output names another commit, tree, head and PR than gh and git report. */
   class NoisyGitHubShipPath extends GitHubShipPath {
@@ -4768,24 +4768,30 @@ function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?:
     let fetched = false;
     let viewsAfterMerge = 0;
     let merges = 0;
+    let creates = 0;
+    // `flaky` (card T0-SHIP-CALL-RETRY): the ship's first fetch, listing, push and view after the merge each fail once.
+    const failed = new Set<string>();
+    const failsOnce = (what: string): boolean => !!options.flaky && !failed.has(what) && !!failed.add(what);
     const script = scriptedRunner({
       'gh api user -q .login': { stdout: 'alice\n' },
       'git add -A': {},
       'git diff --cached --quiet': {},
       'git rev-parse --verify HEAD': { stdout: `${HEAD}\n` },
       'git fetch': () => {
+        if (failsOnce('fetch')) return { exitCode: 128, stderr: 'fatal: unable to access the remote' };
         if (merged && broken === 'fetch') return { exitCode: 128, stderr: 'fatal: unable to access the remote' };
         fetched ||= merged;
         return {};
       },
       'git rev-parse --verify --quiet refs/remotes/origin/main^{commit}': { stdout: `${'d'.repeat(40)}\n` },
       'git merge-tree --write-tree HEAD': { stdout: `${'f'.repeat(40)}\n` },
-      'git push': {},
-      'gh pr list': { stdout: '[]' },
-      'gh pr create': { stdout: 'https://github.com/o/r/pull/42\n' },
+      'git push': () => (failsOnce('push') ? { exitCode: 1, stderr: 'remote: Internal Server Error' } : {}),
+      'gh pr list': () => (failsOnce('list') ? { exitCode: 1, stderr: 'HTTP 502' } : { stdout: '[]' }),
+      'gh pr create': () => ((creates += 1), { stdout: 'https://github.com/o/r/pull/42\n' }),
       'gh api repos/o/r/commits': { stdout: JSON.stringify({ check_runs: [{ name: 'ci', status: 'completed', conclusion: 'success' }] }) },
       'gh pr merge': () => ((merges += 1), (merged = true), {}),
       'gh pr view 42 --repo o/r --json': () => {
+        if (merged && failsOnce('view')) return { exitCode: 1, stderr: 'HTTP 502' };
         const runnerRead = merged && (viewsAfterMerge += 1) > 1;
         if (runnerRead && broken === 'gh') return { exitCode: 1, stderr: 'HTTP 502' };
         return { stdout: JSON.stringify({ number: 42, state: 'MERGED', headRefOid: options.ghHead ?? HEAD, baseRefName: 'main', mergeCommit: runnerRead && broken === 'no-merge-commit' ? null : { oid: MERGE } }) };
@@ -4793,8 +4799,11 @@ function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?:
       [`git rev-parse ${MERGE}^{tree}`]: () => ((fetched || broken === 'fetch') && broken !== 'tree' ? { stdout: `${TREE}\n` } : { exitCode: 128, stderr: `fatal: ambiguous argument '${MERGE}^{tree}'` }),
     });
     const github = { requiredChecks: ['ci'], requireVerdict: false, ciTimeoutMs: 0, ciPollMs: 1 };
-    const ship = new NoisyGitHubShipPath({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot, repository: 'o/r', runner: script, ...github, sleep: () => {} });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, shipPath: 'github', repository: 'o/r', github }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    // Every git and gh call, the ship's and the runner's, in order, the fixture directory written as <tmp>.
+    const calls: string[] = [];
+    const recorded: typeof script = (cmd, args, o) => (calls.push([cmd, ...args].join(' ').split(fx.tmp).join('<tmp>')), script(cmd, args, o));
+    const ship = new NoisyGitHubShipPath({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot, repository: 'o/r', runner: recorded, ...github, sleep: () => {} });
+    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, shipPath: 'github', repository: 'o/r', github }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: recorded });
     const steps: Array<{ kind: string; narration: string; state: string; results: JournalEvent[]; opStatus?: string }> = [];
     let run = built;
     for (let call = 1; call <= (options.calls ?? 1); call += 1) {
@@ -4804,7 +4813,7 @@ function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?:
       const opId = events.find((e) => e.type === 'OPERATION_INTENT' && e.data['kind'] === 'merge')?.data['operationId'];
       steps.push({ kind: step.directive.kind, narration: step.directive.narration, state: step.run.state, results: events.filter((e) => e.type === 'OPERATION_RESULT' && e.data['operationId'] === opId), opStatus: typeof opId === 'string' ? fx.ops.get(opId)?.status : undefined });
     }
-    return { steps, merges, facts: { headSha: options.ghHead ?? HEAD, mergeSha: MERGE, tree: TREE, pr: 42 } };
+    return { steps, merges, creates, calls, facts: { headSha: options.ghHead ?? HEAD, mergeSha: MERGE, tree: TREE, pr: 42 } };
   } finally {
     fx.cleanup();
   }
@@ -4840,6 +4849,21 @@ test('T1-AUDIT-FACTS-2 acceptance 1: a verified merge whose facts cannot all be 
     }
     assert.equal(shipped.merges, 1, `${broken}: the merge ran once`);
   }
+});
+
+test('T0-SHIP-CALL-RETRY acceptance 5: a GitHub ship whose first fetch, listing, push and view after the merge each fail once closes the card with one merge result [R1]', () => {
+  const shipped = shipOnGitHub('a'.repeat(40), { flaky: true });
+  const [first] = shipped.steps;
+  // The calls of a ship without failures, the first fetch, listing, push and view after the merge each made twice in place.
+  const failing = ['git fetch', 'gh pr list', 'git push', 'gh pr view 42'];
+  const twice = new Set<string>();
+  const expected = shipOnGitHub('a'.repeat(40)).calls.flatMap((c) => {
+    const key = failing.find((k) => c.startsWith(k) && !twice.has(k));
+    if (key) twice.add(key);
+    return key ? [c, c] : [c];
+  });
+  assert.deepEqual([twice.size, shipped.calls], [4, expected]);
+  assert.deepEqual([first?.kind, first?.opStatus, first?.results.map((e) => e.data['status']), shipped.creates, shipped.merges], ['close', 'succeeded', ['succeeded'], 1, 1], first?.narration);
 });
 
 /** The output of a ship refused for a reason that is not a conflict, as a ship path prints it: the sentinel, the saga lines and the resume marker. */

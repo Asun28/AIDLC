@@ -7,6 +7,7 @@ import { GitHubShipPath } from '../../src/delivery/github-ship.ts';
 import * as ship from '../../src/delivery/github-ship.ts';
 import { spawnSync } from 'node:child_process';
 import { scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
+import { GhProbeError } from '../../src/probes/gh.ts';
 import { CardRunner, hasConflictDiagnostic } from '../../src/loop/card-runner.ts';
 import { makeFixture, writeCard, goalForCards } from '../scenarios/_harness.ts';
 import { classifyCiFailure } from '../../src/core/ci-policy.ts';
@@ -1813,5 +1814,110 @@ describe('T1-CI-SHARD shard checks on the ship gate', () => {
     assert.equal(c.r.outcome, 'ci-red', c.r.receipt.stdout);
     assert.deepEqual(c.r.receipt.stdout.split('\n').filter((l) => l.startsWith('[CI-GATE-RED] ')), [`[CI-GATE-RED] [{"name":"${S(3)}","conclusion":"failure"}]`]);
     assert.equal(c.merges(), 0);
+  });
+});
+
+describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after the merge (T0-SHIP-CALL-RETRY)', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  /** One remote ship whose calls starting with `key` answer `fails` in turn, then the default; every call and wait recorded. */
+  const shipFailing = (key: string, fails: Array<Partial<ExecReceipt>>, over: Parameters<typeof runnerWith>[0] = {}) => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const [calls, waits, scripted] = [[] as string[], [] as number[], runnerWith(over)];
+    const runner: typeof scripted = (cmd, args, o) => {
+      calls.push([cmd, ...args].join(' '));
+      return { ...scripted(cmd, args, o), ...(calls.at(-1)!.startsWith(key) ? fails.shift() : undefined) };
+    };
+    try {
+      return { r: new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: (ms) => waits.push(ms) }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' }), calls, waits };
+    } catch (err) {
+      return { thrown: err, calls, waits };
+    }
+  };
+  const fails = (n: number, exitCode = 1) => Array.from({ length: n }, (_, i) => ({ exitCode, stderr: `fail ${i + 1}` }));
+  const LIST = 'gh pr list';
+  const VIEW = 'gh pr view';
+  const PUSH = 'git push';
+
+  test('acceptance 1: a fetch, listing or view failing once or twice and a push failing once are made again after 5000 ms, and the ship merges [R1]', () => {
+    const clean = shipFailing('none', []).calls;
+    for (const [key, n, code] of [[FETCH, 1, 1], [FETCH, 2, 1], [FETCH, 1, 128], [FETCH, 2, 128], [LIST, 1, 1], [LIST, 2, 1], [VIEW, 1, 1], [VIEW, 2, 1], [PUSH, 1, 1]] as const) {
+      const { r, calls, waits } = shipFailing(key, fails(n, code));
+      assert.equal(r?.outcome, 'merged', `${key} x${n}: ${r?.receipt.stdout}`);
+      const at = clean.findIndex((c) => c.startsWith(key));
+      assert.deepEqual(calls, [...clean.slice(0, at), ...Array(n).fill(clean[at]), ...clean.slice(at)], `${key} x${n}`);
+      assert.deepEqual(waits, Array(n).fill(5000), `${key} x${n}`);
+    }
+  });
+
+  /** The calls of `clean` before the first one starting with `key`, then that call `n` times and nothing after it. */
+  const endsAt = (clean: string[], key: string, n: number) => {
+    const at = clean.findIndex((c) => c.startsWith(key));
+    return [...clean.slice(0, at), ...Array<string>(n).fill(clean[at]!)];
+  };
+  /** How a ship ended: its outcome and the failure line before `[SAGA-FAIL]`, or the message of the `GhProbeError` it threw. */
+  const end = (s: ReturnType<typeof shipFailing>) => {
+    if (!s.r) return s.thrown instanceof GhProbeError ? `GhProbeError: ${s.thrown.message}` : `not a GhProbeError: ${String(s.thrown)}`;
+    const lines = s.r.receipt.stdout.split('\n');
+    return [s.r.outcome, lines[lines.indexOf('[SAGA-FAIL]') - 1]];
+  };
+
+  test('acceptance 2: after a full first page, a search listing that fails once is made again with the same arguments [R1]', () => {
+    const page = JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ number: i + 1, state: 'CLOSED', headRefOid: HEAD, baseRefName: 'main' })));
+    const over = { 'gh pr list': (args: string[]) => ({ stdout: args.includes('--search') ? '[]' : page }) };
+    const SEARCH = 'gh pr list --repo o/r --state all --search';
+    const clean = shipFailing('none', [], over);
+    const s = shipFailing(SEARCH, fails(1), over);
+    assert.deepEqual(s.calls, endsAt(clean.calls, SEARCH, 2), 'the first page once, the search twice in place, nothing after it');
+    assert.deepEqual(clean.calls, endsAt(clean.calls, SEARCH, 1), 'without a failure the ship also ends at the search');
+    assert.deepEqual([end(s), s.waits], [['pr-failed', '[SHIP-PR-BASE-UNKNOWN] PR #1 for T1-A is closed without merge; not a new start'], [5000]]);
+  });
+
+  test('acceptance 3: the last failure the retries allow ends the ship as on main with its stderr, and a time-out after a failure is not repeated [R3]', () => {
+    const clean = shipFailing('none', []).calls;
+    for (const [key, n, line, outcome] of [[FETCH, 3, '[SHIP-BASE-SYNC-FAIL] fetch of origin/main failed: fail 3', 'merge-failed'], [LIST, 3, `[SHIP-PR-BASE-UNKNOWN] gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url --limit 100 failed (exit 1): fail 3`, 'pr-failed'], [PUSH, 2, '[SHIP-PUSH-FAIL] fail 2', 'push-failed']] as const) {
+      const s = shipFailing(key, fails(n + 1));
+      assert.deepEqual([end(s), s.calls, s.waits], [[outcome, line], endsAt(clean, key, n), Array(n - 1).fill(5000)], key);
+    }
+    const view = shipFailing(VIEW, fails(4));
+    assert.deepEqual([end(view), view.calls, view.waits], [`GhProbeError: gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url failed (exit 1): fail 3`, endsAt(clean, VIEW, 3), [5000, 5000]]);
+    for (const key of [FETCH, LIST, VIEW, PUSH]) {
+      const timeout = { exitCode: null, timedOut: true, stderr: 'killed' };
+      const main = shipFailing(key, [timeout]);
+      const later = shipFailing(key, [...fails(1), timeout]);
+      assert.deepEqual([main.calls, main.waits], [endsAt(clean, key, 1), []], `${key}: a time-out alone ends at that call`);
+      assert.deepEqual([end(later), later.calls, later.waits], [end(main), endsAt(clean, key, 2), [5000]], key);
+    }
+    assert.deepEqual(end(shipFailing(PUSH, [...fails(1), { exitCode: null, timedOut: true }])), ['effect-unknown', '[SHIP-EFFECT-UNKNOWN] git push -u origin T1-A timed out after 300000 ms; it may have taken effect']);
+  });
+
+  test('acceptance 4: exit 0 or 127, a time-out, no exit code and every other call are made once, with no wait, and the ship ends there as on main [R2]', () => {
+    const clean = shipFailing('none', []).calls;
+    const view = (exit: string) => new RegExp(`^GhProbeError: gh pr view 42 --repo o/r --json \\S+ failed \\(exit ${exit}\\): `);
+    const cases: Array<[string, Partial<ExecReceipt>, [string, RegExp] | RegExp]> = [
+      [FETCH, { exitCode: 127, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] fetch of origin\/main failed: x$/]],
+      [PUSH, { exitCode: 1, timedOut: true }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push -u origin T1-A timed out after 300000 ms; it may have taken effect$/]],
+      [FETCH, { exitCode: 1, timedOut: true, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] fetch of origin\/main failed: x$/]],
+      [LIST, { exitCode: 1, timedOut: true, stderr: 'x' }, ['pr-failed', /^\[SHIP-PR-BASE-UNKNOWN\] gh pr list .* failed \(exit 1\): x$/]],
+      [VIEW, { exitCode: 1, timedOut: true }, view('1')],
+      [PUSH, { exitCode: null }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push -u origin T1-A ended without an exit code; it may have taken effect$/]],
+      [VIEW, { exitCode: null }, view('null')],
+      [LIST, { exitCode: 0, stdout: 'not json' }, ['pr-failed', /^\[SHIP-PR-BASE-UNKNOWN\] gh pr list .* failed \(exit 0\): malformed JSON: /]],
+      [VIEW, { exitCode: 0, stdout: 'not json' }, view('0')],
+      ['gh pr create', { exitCode: 1, stderr: 'x' }, ['pr-failed', /^\[SHIP-PR-NUMBER-FAIL\] x$/]],
+      ['git commit', { exitCode: 1, stderr: 'x' }, ['merge-failed', /^\[SHIP-COMMIT-FAIL\] git commit exit 1: x$/]],
+      ['gh api user', { exitCode: 1, stderr: 'x' }, ['pr-failed', /^\[SHIP-GH-UNAVAILABLE\] gh api user exit 1: x$/]],
+    ];
+    for (const [key, answer, expected] of cases) {
+      const what = `${key} ${JSON.stringify(answer)}`;
+      const s = shipFailing(key, [answer, answer]);
+      assert.deepEqual([s.calls, s.waits], [endsAt(clean, key, 1), []], what);
+      const got = end(s);
+      if (expected instanceof RegExp) assert.ok(typeof got === 'string' && expected.test(got), `${what}: ${got}`);
+      else assert.ok(Array.isArray(got) && got[0] === expected[0] && expected[1].test(got[1] ?? ''), `${what}: ${JSON.stringify(got)}`);
+    }
   });
 });
