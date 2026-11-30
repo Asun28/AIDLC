@@ -400,3 +400,49 @@ test('R3 F1: through the CLI, with -C before web, --json after the tool name sti
   const r = await runCliInProcess(['-C', repo, 'web', 'devtools', 'run', id, 'navigate_page', '--json'], { cwd: repo, env });
   assert.deepEqual({ status: r.status, stderr: r.stderr, stdout: r.stdout }, { status: 0, stderr: '', stdout: `${RECORD_LINE}\nARGS ${JSON.stringify(['navigate_page', '--json', '--sessionId', id])}\n` });
 });
+
+// R3 decision 2, F1 again: global options at any place before the tool name, and the tail after it read by no parser.
+const PLACEMENTS: Array<[string, (id: string, repo: string, tail: string[]) => string[]]> = [
+  ['--json before web', (id, _r, t) => ['--json', 'web', 'devtools', 'run', id, 'navigate_page', ...t]],
+  ['--no-json between web and devtools', (id, _r, t) => ['web', '--no-json', 'devtools', 'run', id, 'navigate_page', ...t]],
+  ['--json between devtools and run', (id, _r, t) => ['web', 'devtools', '--json', 'run', id, 'navigate_page', ...t]],
+  ['-C <dir> between run and the session', (id, r, t) => ['web', 'devtools', 'run', '-C', r, id, 'navigate_page', ...t]],
+  ['--cwd=<dir> between the session and the tool', (id, r, t) => ['web', 'devtools', 'run', id, `--cwd=${r}`, 'navigate_page', ...t]],
+];
+for (const [place, argvOf] of PLACEMENTS) {
+  for (const tail of [['--version'], ['--help'], ['--json']]) {
+    test(`R3 F1 (decision 2): through the CLI, with ${place}, ${tail[0]} after the tool name reaches the tool unchanged [R22]`, async () => {
+      const { repo, env, id } = cliSession();
+      const r = await runCliInProcess(argvOf(id, repo, tail), { cwd: repo, env });
+      assert.deepEqual({ status: r.status, stderr: r.stderr, stdout: r.stdout }, { status: 0, stderr: '', stdout: `${RECORD_LINE}\nARGS ${JSON.stringify(['navigate_page', ...tail, '--sessionId', id])}\n` });
+    });
+  }
+}
+
+for (const [name, before] of [['an option the CLI does not know', '--bogus'], ['the -- separator', '--']] as const) {
+  test(`R3 F1 (decision 2): through the CLI, ${name} before the tool name is refused and nothing after the tool is read [R22]`, async () => {
+    const { repo, env, id } = cliSession();
+    const r = await runCliInProcess(['web', 'devtools', 'run', before, id, 'navigate_page', '--version'], { cwd: repo, env });
+    assert.deepEqual({ status: r.status, stdout: r.stdout, refused: /^web: refused: [^\n]*\n$/.test(r.stderr) }, { status: 1, stdout: '', refused: true });
+  });
+}
+
+// R3 decision 2, P0: a refusal that needs no process comes before the deps (the CLI's repository lookup runs git) and any runner call.
+for (const [name, call] of [
+  ['run of the lifecycle tool start', { command: 'run', session: IDS[0]!, tool: 'start', args: [] }],
+  ['run of the lifecycle tool stop', { command: 'run', session: IDS[0]!, tool: 'stop', args: [] }],
+  ['run of the lifecycle tool status', { command: 'run', session: IDS[0]!, tool: 'status', args: [] }],
+  ['run with the launch argument --workspace=/', { command: 'run', session: IDS[0]!, tool: 'navigate_page', args: ['--workspace=/'] }],
+  ['run with the one-dash group -u', { command: 'run', session: IDS[0]!, tool: 'navigate_page', args: ['-u'] }],
+  ['run with a session id outside the UUID form', { command: 'run', session: 'not-a-session', tool: 'navigate_page', args: [] }],
+  ['stop with a session id outside the UUID form', { command: 'stop', session: '../x' }],
+  ['start with the pattern *', { command: 'start', allowUrl: ['*'] }],
+] as Array<[string, DevtoolsCall]>) {
+  test(`R3 P0: ${name} is refused before the deps are built and with no process call [R22]`, async () => {
+    const f = fixture();
+    const built: string[] = [];
+    const env: DevtoolsEnv = { ...f.env, deps: () => (built.push('deps'), f.env.deps()), workspace: () => (built.push('workspace'), f.env.workspace()), user: () => (built.push('user'), f.env.user!()) };
+    const r = await go(call, env);
+    assert.deepEqual({ code: r.code, refused: r.stderr.startsWith('web: refused:'), built, calls: f.calls.length }, { code: 1, refused: true, built: [], calls: 0 });
+  });
+}
