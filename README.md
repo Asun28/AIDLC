@@ -79,9 +79,9 @@ The hook settings run these guards on Claude Code tool calls; [Hooks](docs/OPERA
 | Guard | Runs on | Blocks |
 |---|---|---|
 | `production-gate` | `PreToolUse`: Bash, PowerShell | a command that writes and matches a production pattern, unless the approval reference in `RELEASE_APPROVAL` names a current production authorization |
-| `protect-paths` | `PreToolUse`: Bash, PowerShell, Edit, Write, MultiEdit | an edit of a frozen path (`hooks.frozenPaths`), or a command that writes one |
-| `protect-tests` | `PreToolUse`: Edit, Write, MultiEdit | an edit of a test file while a fix task is active |
-| `secrets-guard` | `PreToolUse`: Bash, PowerShell, Edit, Write, MultiEdit | a write to a secret file such as `.env` or a `.pem` key, or text that holds a credential |
+| `protect-paths` | `PreToolUse`: Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit | an edit of a frozen path (`hooks.frozenPaths`), or a command that writes one |
+| `protect-tests` | `PreToolUse`: Edit, Write, MultiEdit, NotebookEdit | an edit of a test file while a fix task is active |
+| `secrets-guard` | `PreToolUse`: Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit | a write to a secret file such as `.env` or a `.pem` key, or text that holds a credential |
 | `stdin-script` | `PreToolUse`: Bash, PowerShell | a command that starts an interpreter on a script read from standard input |
 | `protect-git` | `PreToolUse`: Bash, PowerShell | a git command that force-pushes, runs `reset --hard` or `clean -f`, discards changes with `checkout`, or skips the git hooks |
 | `verify-before-done` | `Stop` | nothing; it reminds the agent of a missing DoD receipt or of uncommitted planning files |
