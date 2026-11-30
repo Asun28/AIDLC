@@ -1,0 +1,1 @@
+- T1-WEB-DEVTOOLS-GUARD: startSession now holds the session lock and, when a start fails, passes a bound or is interrupted after the launch began, runs the stop of the session from the record and the pids it learned (guardSession), then ends with its own failure and class; a stop that cannot confirm adds the pids that stay to the detail and keeps the record.

@@ -228,12 +228,15 @@ test('acceptance 3: an interrupt delivered during the start call: no further cal
   assert.deepEqual([err === interrupt, delivered, f.after('the start call returns'), f.bytes()], [true, true, stopOf(DAEMON), undefined]);
 });
 
-test('acceptance 3: an interrupt delivered between two steps of a guarded action: the second step does not start, the session is cleaned up, the guard rejects with the interrupt error [R21]', async () => {
+test('acceptance 3: an interrupt delivered between two steps of a guarded action: the stop does not wait for the action, the second step does not start, the session is cleaned up, the guard rejects with the interrupt error [R21]', { timeout: 10_000 }, async () => {
   const interrupt = new Error('interrupted by the test');
   let deliver: ((error: unknown) => void) | undefined;
   let release = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
-  const f = fixture({ status: [running(DAEMON)], procs: [DAEMON], stopEnds: [DAEMON] });
+  // The action is still waiting between its steps when the stop begins: the gate opens at the stop's first call.
+  const f = fixture({ status: [running(DAEMON)], procs: [DAEMON], stopEnds: [DAEMON], onCall: (entry) => {
+    if (entry.startsWith('status ')) release();
+  } });
   f.deps.onInterrupt = (d) => (deliver = d);
   const record = firstRecord(f, null);
   const guarded = devtools.guardSession(f.deps, { record, pids: [DAEMON] }, async (step) => {
@@ -245,9 +248,51 @@ test('acceptance 3: an interrupt delivered between two steps of a guarded action
   const between = f.log.map((e) => e.entry);
   deliver?.(interrupt);
   f.log.push({ entry: 'interrupt delivered', record: f.bytes() });
-  release();
   const err = await rejection(guarded);
+  await ticks(3);
   assert.deepEqual([between, err === interrupt, f.after('interrupt delivered'), f.bytes()], [['step 1'], true, stopOf(DAEMON), undefined]);
+});
+
+test('acceptance 3: an interrupt delivered during the probe of the daemon pid ends with the interrupt error, not with the failure the probe step turns it into [R21]', async () => {
+  const interrupt = new Error('interrupted by the test');
+  let deliver: ((error: unknown) => void) | undefined;
+  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [DAEMON], onProbe: () => deliver?.(interrupt) });
+  f.deps.onInterrupt = (d) => (deliver = d);
+  const err = await rejection(startSession(f.deps, f.options));
+  // The record as the stop's first call found it: the update of the pid did not run after the interrupt.
+  const atStopStart = JSON.parse(f.log[f.log.findIndex((e) => e.entry === `probe ${DAEMON}`) + 1]!.record!) as DevtoolsSession;
+  assert.deepEqual([err === interrupt, f.after(`probe ${DAEMON}`), atStopStart.daemon, f.bytes()], [true, stopOf(DAEMON), null, undefined]);
+});
+
+test('acceptance 3: an interrupt delivered during the status call of the launch: the status call ends before the stop, the probe does not start, the session is cleaned up, the guard rejects with the interrupt error [R21]', async () => {
+  const interrupt = new Error('interrupted by the test');
+  let deliver: ((error: unknown) => void) | undefined;
+  let delivered = false;
+  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [DAEMON], onCall: async (entry) => {
+    if (!entry.startsWith('status ') || delivered) return;
+    delivered = deliver !== undefined;
+    deliver?.(interrupt);
+    await ticks(5);
+    f.log.push({ entry: 'the status call returns', record: f.bytes() });
+  } });
+  f.deps.onInterrupt = (d) => (deliver = d);
+  const err = await rejection(startSession(f.deps, f.options));
+  assert.deepEqual([err === interrupt, delivered, f.after('the status call returns'), f.bytes()], [true, true, stopOf(DAEMON), undefined]);
+});
+
+test('acceptance 3: a second interrupt does not replace the first: the guard rejects with the first error [R21]', async () => {
+  const [first, second] = [new Error('the first interrupt'), new Error('the second interrupt')];
+  const f = fixture({ status: [running(DAEMON)], procs: [DAEMON], stopEnds: [DAEMON] });
+  let deliver: ((error: unknown) => void) | undefined;
+  f.deps.onInterrupt = (d) => (deliver = d);
+  const record = firstRecord(f, null);
+  const err = await rejection(devtools.guardSession(f.deps, { record, pids: [] }, async (step) => {
+    await step(async () => {
+      deliver?.(first);
+      deliver?.(second);
+    });
+  }));
+  assert.deepEqual([err === first, f.log.map((e) => e.entry), f.bytes()], [true, stopOf(DAEMON), undefined]);
 });
 
 // --- 4: a bound that passed ---
@@ -298,6 +343,15 @@ test('acceptance 5: a stop that fails with an error that is not a WebError leave
     [err === original, original.failureClass, original.message, f.log.some((e) => e.entry === `stop ${ID} -> exits 0`), f.bytes() !== undefined],
     [true, 'tool-failed', 'the call of the action failed; the stop after it ended unexpectedly and confirmed nothing', true, true],
   );
+});
+
+test('acceptance 5: an action that rejects with a value that is not an Error ends with that value unchanged when the stop cannot confirm; the record stays [R21]', async () => {
+  const f = fixture({ status: [running(DAEMON), running(DAEMON)], procs: [DAEMON], stopEnds: [] });
+  const record = firstRecord(f, null);
+  const err = await rejection(devtools.guardSession(f.deps, { record, pids: [] }, async () => {
+    throw 'not an Error';
+  }));
+  assert.deepEqual([err, f.log.slice(0, 3).map((e) => e.entry), f.bytes() !== undefined], ['not an Error', stopOf(DAEMON).slice(0, 3), true]);
 });
 
 // --- 6: a failure before the launch ---

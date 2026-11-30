@@ -6,7 +6,7 @@ import { userInfo } from 'node:os';
 import path from 'node:path';
 import type { ExecOptions, ExecReceipt, Runner } from '../../src/probes/exec.ts';
 import { WebError, type WebDeps, type WebSelection } from '../../src/delivery/web.ts';
-import { captureDirPath, launchArgs, listSessions, readSession, sessionRecordPath, startSession, type DevtoolsSession, type StartOptions } from '../../src/delivery/web-devtools.ts';
+import { captureDirPath, launchArgs, listSessions, readSession, sessionRecordPath, startSession, type DevtoolsSession, type StartOptions, type StopDeps } from '../../src/delivery/web-devtools.ts';
 import { tmpDir } from './helpers.ts';
 
 /** Where an install puts the bin, relative to the cache root. */
@@ -28,7 +28,15 @@ interface Setup {
   probe?: WebDeps['probe'];
   /** Runs when the runner receives the `start` or the `status` call, before it answers. */
   onCall?: (verb: string, sessionId: string) => void;
+  /** The number of the first `status` call that belongs to the stop of the guard: 2 by default, 1 for a start that fails. */
+  stopFrom?: number;
+  /** The answer to the stop's `status` call n (from 1); not running when not given. */
+  stopStatus?: (n: number) => Partial<ExecReceipt>;
+  /** The pids the listing of the stop shows, each with parent 1; the daemon pid when not given. */
+  listed?: number[];
 }
+/** A listing or a clock read past this count throws, so a loop of the stop that does not end fails the test instead of hanging it. */
+const FIXTURE_MAX = { listings: 400, sleeps: 400, clockReads: 20_000 };
 
 /** The args array 1.14.0 reports for a daemon launched with `startArgs` (measured order and forms; the session id is not in it). */
 function measuredArgs(startArgs: readonly string[]): string[] {
@@ -49,28 +57,61 @@ function receipt(args: string[], partial: Partial<ExecReceipt>): ExecReceipt {
 
 function fixture(setup: Setup = {}) {
   const calls: Call[] = [];
+  /** Every call in order, `<verb> <session id>`, `probe <pid>` or `list`, with the record's bytes at it; `stopAt` is where the stop begins. */
+  const log: Array<{ entry: string; record: string | undefined }> = [];
+  const at = { stopAt: -1, status: 0, stopStatus: 0, listings: 0, sleeps: 0, clockReads: 0, mono: 0 };
+  let sessionFile = '';
+  const note = (entry: string) => log.push({ entry, record: sessionFile && existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8') : undefined });
   let startArgs: string[] = [];
   const runner: Runner = async (_command, args, options = {}) => {
     calls.push({ args, options });
     const [verb, , sessionId] = [args[1]!, args[2], args[3]!];
+    sessionFile = sessionRecordPath(deps.stateRoot, sessionId);
+    // The status calls are counted from the start call of each session.
+    if (verb === 'start') at.status = 0;
+    const ofStop = verb === 'stop' || (verb === 'status' && ++at.status >= (setup.stopFrom ?? 2));
+    if (ofStop && at.stopAt < 0) at.stopAt = log.length;
+    note(`${verb} ${sessionId}`);
     setup.onCall?.(verb, sessionId);
     if (verb === 'start') {
       startArgs = args.slice(2);
       return receipt(args, setup.start ?? {});
     }
+    if (verb === 'stop') return receipt(args, {});
+    if (ofStop) return receipt(args, setup.stopStatus?.(++at.stopStatus) ?? { stdout: 'chrome-devtools-mcp daemon is not running.\n' });
     return receipt(args, (setup.status ?? running)(sessionId, startArgs));
   };
-  const deps: WebDeps = {
+  const probe = setup.probe ?? (async () => ({ alive: true, startMs: DAEMON_START }));
+  const deps: StopDeps = {
     runner,
     now: () => NOW,
-    probe: setup.probe ?? (async () => ({ alive: true, startMs: DAEMON_START })),
+    // The session lock probes this process; every other pid is the daemon's and gets the probe of the test.
+    probe: async (pid) => {
+      if (pid === process.pid) return { alive: true, startMs: NOW - 60_000 };
+      note(`probe ${pid}`);
+      return probe(pid);
+    },
     cacheRoot: tmpDir('start-cache-'),
     stateRoot: tmpDir('start-state-'),
     env: { PATH: 'x' },
+    limits: { lockPollMs: 5 },
+    listProcesses: async () => {
+      if (++at.listings > FIXTURE_MAX.listings) throw new Error('the fixture stopped a loop that did not end');
+      note('list');
+      return (setup.listed ?? [DAEMON_PID]).map((pid) => ({ pid, ppid: 1, startMs: DAEMON_START, cpuMs: 0, command: TOOL_TEXT }));
+    },
+    monotonic: () => {
+      if (++at.clockReads > FIXTURE_MAX.clockReads) throw new Error('the fixture stopped a loop that did not end');
+      return at.mono;
+    },
+    sleep: async (ms) => {
+      if (++at.sleeps > FIXTURE_MAX.sleeps) throw new Error('the fixture stopped a wait that did not end');
+      at.mono += ms;
+    },
   };
   const workspace = tmpDir('start-ws-');
   const options: StartOptions = { selection: SELECTION, binFile: '', workspace, allowedUrlPatterns: PATTERNS, userName: 'tester', uid: -1 };
-  const f = { calls, deps, workspace, options };
+  const f = { calls, log, at, deps, workspace, options };
   placeBin(f);
   return f;
 }
@@ -95,6 +136,22 @@ async function failure(promise: Promise<unknown>): Promise<{ cls: string; detail
 
 /** The session id the `start` call carried. */
 const idOf = (calls: Call[]): string => calls.find((c) => c.args[1] === 'start')!.args[3]!;
+
+// Card T1-WEB-DEVTOOLS-GUARD: a start that fails after the launch began runs the stop of the guard (R21).
+type Fixture = ReturnType<typeof fixture>;
+/** The calls of the launch, before the stop began, with the session id written as ID. */
+const launchCalls = (f: Fixture): string[] => f.log.slice(0, f.at.stopAt).map((e) => e.entry.replace(idOf(f.calls), 'ID'));
+/** The calls of the stop of the guard, in order, with the session id written as ID; none when no stop ran. */
+const stopCalls = (f: Fixture): string[] => (f.at.stopAt < 0 ? [] : f.log.slice(f.at.stopAt).map((e) => e.entry.replace(idOf(f.calls), 'ID')));
+/** The record as the stop of the guard found it at its first call: what the start left. */
+const recordAtStop = (f: Fixture): DevtoolsSession | undefined => {
+  const bytes = f.log[f.at.stopAt]?.record;
+  return bytes === undefined ? undefined : (JSON.parse(bytes) as DevtoolsSession);
+};
+/** Whether the record of the session is gone. */
+const removed = (f: Fixture): boolean => !existsSync(sessionRecordPath(f.deps.stateRoot, idOf(f.calls)));
+/** The stop that confirms: status says no daemon runs, two listings show no pid of the session, status says so again. */
+const STOP_CONFIRMED = ['status ID', 'list', 'list', 'status ID'];
 
 // --- R14: the record before the launch ---
 
@@ -274,39 +331,39 @@ test('a generated session id outside the UUID form is internal and starts nothin
 test('acceptance 7: a status output without pid= ends with daemon-unreachable and keeps the record written before the launch [R14]', async () => {
   const f = fixture({ status: () => ({ stdout: `chrome-devtools-mcp daemon is running.\nargs=["${TOOL_TEXT}"]\n` }) });
   const r = await failure(startSession(f.deps, f.options));
-  const s = readSession(f.deps, idOf(f.calls));
-  assert.deepEqual([r.cls, s?.daemon, s?.sessionId, r.detail.includes(TOOL_TEXT)], ['daemon-unreachable', null, idOf(f.calls), false]);
+  const s = recordAtStop(f);
+  assert.deepEqual([r.cls, s?.daemon, s?.sessionId, r.detail.includes(TOOL_TEXT), stopCalls(f), removed(f)], ['daemon-unreachable', null, idOf(f.calls), false, STOP_CONFIRMED, true]);
 });
 
 test('a status that says the daemon is not running ends with daemon-unreachable and keeps the record', async () => {
   const f = fixture({ status: () => ({ stdout: 'chrome-devtools-mcp daemon is not running.\n' }) });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon], ['daemon-unreachable', null]);
+  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, stopCalls(f), removed(f)], ['daemon-unreachable', null, STOP_CONFIRMED, true]);
 });
 
 test('a daemon pid the probe reports as ended gives daemon-unreachable and the record keeps no pid', async () => {
   const f = fixture({ probe: async () => ({ alive: false }) });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon], ['daemon-unreachable', null]);
+  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, launchCalls(f), stopCalls(f), removed(f)], ['daemon-unreachable', null, ['start ID', 'status ID', `probe ${DAEMON_PID}`], STOP_CONFIRMED, true]);
 });
 
 test('a probe that throws gives daemon-unreachable and the record keeps no pid', async () => {
   const f = fixture({ probe: async () => { throw new Error(TOOL_TEXT); } });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon, r.detail.includes(TOOL_TEXT)], ['daemon-unreachable', null, false]);
+  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, r.detail.includes(TOOL_TEXT), launchCalls(f), stopCalls(f), removed(f)], ['daemon-unreachable', null, false, ['start ID', 'status ID', `probe ${DAEMON_PID}`], STOP_CONFIRMED, true]);
 });
 
 test('a daemon that reports a version other than the one launched gives daemon-unreachable; the record keeps the launched version', async () => {
   const f = fixture({ status: (id, a) => running(id, a, { version: '1.15.0' }) });
   const r = await failure(startSession(f.deps, f.options));
-  const s = readSession(f.deps, idOf(f.calls));
-  assert.deepEqual([r.cls, s?.version, s?.daemon], ['daemon-unreachable', '1.14.0', null]);
+  const s = recordAtStop(f);
+  assert.deepEqual([r.cls, s?.version, s?.daemon, stopCalls(f), removed(f)], ['daemon-unreachable', '1.14.0', null, STOP_CONFIRMED, true]);
 });
 
 test('acceptance 8: a start output that holds the Chrome-missing phrase ends with chrome-missing, without its text [R14]', async () => {
-  const f = fixture({ start: { exitCode: 1, stderr: `Error: Could not find Google Chrome executable for channel 'stable' at ${TOOL_TEXT}` } });
+  const f = fixture({ start: { exitCode: 1, stderr: `Error: Could not find Google Chrome executable for channel 'stable' at ${TOOL_TEXT}` }, stopFrom: 1 });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, r.detail.includes(TOOL_TEXT), r.detail.includes('Could not find'), f.calls.length], ['chrome-missing', false, false, 1]);
+  assert.deepEqual([r.cls, r.detail.includes(TOOL_TEXT), r.detail.includes('Could not find'), launchCalls(f), stopCalls(f)], ['chrome-missing', false, false, ['start ID'], STOP_CONFIRMED]);
 });
 
 test('the Chrome-missing phrase on standard output of a start that exits 0 is chrome-missing too', async () => {
@@ -315,9 +372,9 @@ test('the Chrome-missing phrase on standard output of a start that exits 0 is ch
 });
 
 test('a start that exits 3 is tool-failed with the exit code and without its output; the record is kept and status is not run', async () => {
-  const f = fixture({ start: { exitCode: 3, stderr: TOOL_TEXT, stdout: TOOL_TEXT } });
+  const f = fixture({ start: { exitCode: 3, stderr: TOOL_TEXT, stdout: TOOL_TEXT }, stopFrom: 1 });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, r.detail.includes('3'), r.detail.includes(TOOL_TEXT), f.calls.length, readSession(f.deps, idOf(f.calls))?.daemon], ['tool-failed', true, false, 1, null]);
+  assert.deepEqual([r.cls, r.detail.includes('3'), r.detail.includes(TOOL_TEXT), launchCalls(f), stopCalls(f), recordAtStop(f)?.daemon, removed(f)], ['tool-failed', true, false, ['start ID'], STOP_CONFIRMED, null, true]);
 });
 
 test('a start that ends on a signal is tool-failed', async () => {
@@ -326,15 +383,15 @@ test('a start that ends on a signal is tool-failed', async () => {
 });
 
 test('a start past its bound is timeout with the record kept', async () => {
-  const f = fixture({ start: { exitCode: null, timedOut: true } });
+  const f = fixture({ start: { exitCode: null, timedOut: true }, stopFrom: 1 });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, f.calls.length, readSession(f.deps, idOf(f.calls))?.daemon], ['timeout', 1, null]);
+  assert.deepEqual([r.cls, launchCalls(f), stopCalls(f), recordAtStop(f)?.daemon, removed(f)], ['timeout', ['start ID'], STOP_CONFIRMED, null, true]);
 });
 
 test('a status past its bound is timeout with the record kept', async () => {
   const f = fixture({ status: () => ({ exitCode: null, timedOut: true }) });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, readSession(f.deps, idOf(f.calls))?.daemon], ['timeout', null]);
+  assert.deepEqual([r.cls, recordAtStop(f)?.daemon, stopCalls(f), removed(f)], ['timeout', null, STOP_CONFIRMED, true]);
 });
 
 // --- R14: the record writes ---
@@ -369,9 +426,16 @@ test('a record update that fails after the launch is internal and leaves the fir
 
 test('a record removed before the update after the launch is internal and is not written again', async () => {
   let file = '';
-  const f = fixture({ onCall: (verb, id) => { if (verb === 'status') { file = sessionRecordPath(f.deps.stateRoot, id); unlinkSync(file); } } });
+  const f = fixture({ onCall: (verb, id) => { if (verb === 'status' && file === '') { file = sessionRecordPath(f.deps.stateRoot, id); unlinkSync(file); } } });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, existsSync(file)], ['internal', false]);
+  // The stop of the guard writes the record from its identity (the daemon pid in browsers, no start time), and the pid stays
+  // listed, so the stop cannot confirm and the record stays; a record written again by the start would hold the daemon.
+  const s = recordAtStop(f);
+  const calls = stopCalls(f);
+  assert.deepEqual(
+    [r.cls, s?.daemon, s?.browsers, calls[0], new Set(calls.slice(1)), r.detail.includes(`still listed (1): ${DAEMON_PID}`), existsSync(file)],
+    ['internal', null, [{ pid: DAEMON_PID, startMs: null }], 'status ID', new Set(['list']), true, true],
+  );
 });
 
 test('a record that already names a daemon at the update after the launch is internal and keeps that daemon', async () => {
@@ -516,19 +580,20 @@ test('a caller without a uid gives a record without one', async () => {
 // --- Repair of R3 decision 1: F1 (a failed status receipt) and F2 (a reused pid) ---
 
 /**
- * Runs a start that fails after the launch and returns its class, its detail and whether the first record kept its bytes:
- * the bytes are read when the runner receives the status call, and again after the failure.
+ * Runs a start that fails after the launch and returns its class, its detail, whether the first record kept its bytes up to
+ * the stop of the guard (the bytes are read when the runner receives the launch's status call, and again at the stop's first
+ * call), the calls of that stop and whether it removed the record. The daemon pid stays listed, so the stop removes the
+ * record only when the start put no pid it refused into the identity.
  */
-async function failsAfterLaunch(setup: Setup): Promise<{ cls: string; detail: string; kept: boolean }> {
+async function failsAfterLaunch(setup: Setup): Promise<{ cls: string; detail: string; kept: boolean; stop: string[]; removed: boolean }> {
   let before = '';
-  let file = '';
-  const f = fixture({ ...setup, onCall: (verb, id) => { if (verb === 'status') before = readFileSync((file = sessionRecordPath(f.deps.stateRoot, id)), 'utf8'); } });
+  const f = fixture({ ...setup, onCall: (verb, id) => { if (verb === 'status' && before === '') before = readFileSync(sessionRecordPath(f.deps.stateRoot, id), 'utf8'); } });
   const r = await failure(startSession(f.deps, f.options));
-  const kept = before !== '' && readFileSync(file, 'utf8') === before && readSession(f.deps, idOf(f.calls))?.daemon === null;
-  return { ...r, kept };
+  const kept = before !== '' && f.log[f.at.stopAt]?.record === before && recordAtStop(f)?.daemon === null;
+  return { ...r, kept, stop: stopCalls(f), removed: removed(f) };
 }
-const unreachable = { cls: 'daemon-unreachable', kept: true, tool: false };
-const shape = (r: { cls: string; detail: string; kept: boolean }) => ({ cls: r.cls, kept: r.kept, tool: r.detail.includes(TOOL_TEXT) });
+const unreachable = { cls: 'daemon-unreachable', kept: true, tool: false, stop: STOP_CONFIRMED, removed: true };
+const shape = (r: { cls: string; detail: string; kept: boolean; stop: string[]; removed: boolean }) => ({ cls: r.cls, kept: r.kept, tool: r.detail.includes(TOOL_TEXT), stop: r.stop, removed: r.removed });
 /** Running output that also carries the canary, so a detail that copied the output would hold it. */
 const runningWithText = (id: string, a: string[]): Partial<ExecReceipt> => ({ ...running(id, a), stderr: TOOL_TEXT });
 
@@ -553,15 +618,15 @@ test('F1: a status that exits 0 with its lines on standard error only is daemon-
 });
 
 test('F1: a start that exits 0 with a signal recorded is tool-failed and status is not run', async () => {
-  const f = fixture({ start: { signal: 'SIGTERM', stderr: TOOL_TEXT } });
+  const f = fixture({ start: { signal: 'SIGTERM', stderr: TOOL_TEXT }, stopFrom: 1 });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, r.detail.includes(TOOL_TEXT), f.calls.length, readSession(f.deps, idOf(f.calls))?.daemon], ['tool-failed', false, 1, null]);
+  assert.deepEqual([r.cls, r.detail.includes(TOOL_TEXT), launchCalls(f), stopCalls(f), recordAtStop(f)?.daemon, removed(f)], ['tool-failed', false, ['start ID'], STOP_CONFIRMED, null, true]);
 });
 
 test('F1: a start that exits 1 without the Chrome-missing phrase is tool-failed with the exit code', async () => {
-  const f = fixture({ start: { exitCode: 1, stderr: TOOL_TEXT } });
+  const f = fixture({ start: { exitCode: 1, stderr: TOOL_TEXT }, stopFrom: 1 });
   const r = await failure(startSession(f.deps, f.options));
-  assert.deepEqual([r.cls, r.detail.includes('exited 1'), r.detail.includes(TOOL_TEXT), f.calls.length], ['tool-failed', true, false, 1]);
+  assert.deepEqual([r.cls, r.detail.includes('exited 1'), r.detail.includes(TOOL_TEXT), launchCalls(f), stopCalls(f)], ['tool-failed', true, false, ['start ID'], STOP_CONFIRMED]);
 });
 
 test('F2: a reused pid (the probe start 60 s after the reported start) is daemon-unreachable and nothing of it is recorded', async () => {
@@ -640,17 +705,19 @@ test('F2: a probe that reports the pid as ended with a matching start time is da
 
 // --- Attempt 3: acceptance 8 by its words, the phrase in a start output whatever the exit code ---
 
-/** A start that ends before status: its class, whether its detail copied tool text, the calls made and the record's bytes kept. */
-async function startEnds(start: Partial<ExecReceipt>): Promise<{ cls: string; tool: boolean; calls: number; kept: boolean }> {
+/**
+ * A start that ends before status: its class, whether its detail copied tool text, the calls of the launch and of the stop of
+ * the guard, whether the record kept its bytes up to that stop, and whether the stop removed it.
+ */
+async function startEnds(start: Partial<ExecReceipt>): Promise<{ cls: string; tool: boolean; launch: string[]; stop: string[]; kept: boolean; removed: boolean }> {
   let before = '';
-  let file = '';
-  const f = fixture({ start, onCall: (verb, id) => { if (verb === 'start') before = readFileSync((file = sessionRecordPath(f.deps.stateRoot, id)), 'utf8'); } });
+  const f = fixture({ start, stopFrom: 1, onCall: (verb, id) => { if (verb === 'start') before = readFileSync(sessionRecordPath(f.deps.stateRoot, id), 'utf8'); } });
   const r = await failure(startSession(f.deps, f.options));
-  return { cls: r.cls, tool: r.detail.includes(TOOL_TEXT), calls: f.calls.length, kept: before !== '' && readFileSync(file, 'utf8') === before };
+  return { cls: r.cls, tool: r.detail.includes(TOOL_TEXT), launch: launchCalls(f), stop: stopCalls(f), kept: before !== '' && f.log[f.at.stopAt]?.record === before, removed: removed(f) };
 }
 const PHRASE = 'Could not find Google Chrome executable';
-const missing = { cls: 'chrome-missing', tool: false, calls: 1, kept: true };
-const failed = { cls: 'tool-failed', tool: false, calls: 1, kept: true };
+const missing = { cls: 'chrome-missing', tool: false, launch: ['start ID'], stop: STOP_CONFIRMED, kept: true, removed: true };
+const failed = { cls: 'tool-failed', tool: false, launch: ['start ID'], stop: STOP_CONFIRMED, kept: true, removed: true };
 
 for (const [exit, stream] of [[0, 'stderr'], [0, 'stdout'], [1, 'stderr'], [1, 'stdout']] as const) {
   test(`acceptance 8: a start that exits ${exit} with the phrase on ${stream} is chrome-missing, record kept, no status call [R14]`, async () => {
