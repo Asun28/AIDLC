@@ -895,6 +895,9 @@ export async function devtools(call: DevtoolsCall, env: DevtoolsEnv): Promise<st
     const s = await interruptible(env, deps, (d) => startSession(d, { selection, binFile, workspace: env.workspace(), allowedUrlPatterns: call.allowUrl, userName: user.username, uid: user.uid }));
     return `${versionLine(selection)}\nsession ${s.sessionId}\n`;
   }
+  // Spec R16: a refusal that needs no process comes before the deps, whose repository lookup runs git in the CLI.
+  if (call.command === 'run') refuseToolArgs(call.tool, call.args);
+  if (call.command !== 'status') checkId(call.session, 'refused');
   const deps = env.deps();
   if (call.command === 'run') {
     // The version line is read before the call: once runTool releases the session lock, a stop may remove the record.

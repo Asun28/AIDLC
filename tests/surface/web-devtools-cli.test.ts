@@ -446,3 +446,23 @@ for (const [name, call] of [
     assert.deepEqual({ code: r.code, refused: r.stderr.startsWith('web: refused:'), built, calls: f.calls.length }, { code: 1, refused: true, built: [], calls: 0 });
   });
 }
+
+test('R3 F1 (decision 2): through the CLI, -C<dir> as one token before the tool name is read by the CLI and the tail reaches the tool [R22]', async () => {
+  const { repo, env, id } = cliSession();
+  const r = await runCliInProcess(['web', 'devtools', 'run', `-C${repo}`, id, 'navigate_page', '--version'], { cwd: repo, env });
+  assert.deepEqual({ status: r.status, stderr: r.stderr, stdout: r.stdout }, { status: 0, stderr: '', stdout: `${RECORD_LINE}\nARGS ${JSON.stringify(['navigate_page', '--version', '--sessionId', id])}\n` });
+});
+
+test('R3 F1 (decision 2): through the CLI, an argv of another devtools command is left to Commander whole, so its --help prints its help [R22]', async () => {
+  const { repo, env, id } = cliSession();
+  const r = await runCliInProcess(['web', 'devtools', 'stop', id, 'extra', '--help'], { cwd: repo, env });
+  assert.deepEqual({ status: r.status, help: r.stdout.startsWith('Usage: aidlc web devtools stop') }, { status: 0, help: true });
+});
+
+for (const [flag, shows] of [['--version', '0.2.0\n'], ['-V', '0.2.0\n'], ['--help', 'Usage: aidlc web devtools run'], ['-h', 'Usage: aidlc web devtools run']] as const) {
+  test(`R3 F1 (decision 2): through the CLI, ${flag} before the tool name is read by aidlc and the tool does not run [R22]`, async () => {
+    const { repo, env, id } = cliSession();
+    const r = await runCliInProcess(['web', 'devtools', 'run', id, flag, 'navigate_page', '--json'], { cwd: repo, env });
+    assert.deepEqual({ status: r.status, shows: r.stdout.startsWith(shows), tool: r.stdout.includes('ARGS') }, { status: 0, shows: true, tool: false });
+  });
+}

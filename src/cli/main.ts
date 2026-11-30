@@ -283,18 +283,27 @@ async function webFailure(err: Error): Promise<void> {
   process.exitCode = 1;
 }
 
+/** The options of the program without a value; Commander reads them at any place in argv. */
+const PROGRAM_FLAGS = new Set(['--json', '--no-json', '-V', '--version', '-h', '--help']);
+
 /**
- * For `web devtools run <session> <tool> ...` with a session and a tool that do not start with a dash: argv up to the tool, which
- * Commander parses, and every token after the tool, which no parser reads and `run` hands to the tool unchanged.
+ * For `web devtools run <session> <tool> ...`: argv up to the tool, which Commander parses, and every token after the tool, which
+ * no parser reads and `run` hands to the tool unchanged. Before the tool, an option of the program (`PROGRAM_FLAGS`, `-C` or
+ * `--cwd` with its value, `--cwd=<dir>`, `-C<dir>`) may stand at any place; any other dash-led token there, `--` included,
+ * is a refusal, since Commander would then read the tail as its own. Undefined for every other command.
  */
-function splitToolArgs(args: string[]): { head: string[]; tail: string[] } | undefined {
+function splitToolArgs(args: string[]): { head: string[]; tail: string[] } | { refusal: string } | undefined {
+  const operands: string[] = [];
+  let unknown: string | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a === '-C' || a === '--cwd') i++;
-    else if (!a.startsWith('-')) {
-      const [group, command, session, tool] = args.slice(i + 1, i + 5);
-      const plain = (t: string | undefined) => t !== undefined && !t.startsWith('-');
-      return a === 'web' && group === 'devtools' && command === 'run' && plain(session) && plain(tool) ? { head: args.slice(0, i + 5), tail: args.slice(i + 5) } : undefined;
+    else if (PROGRAM_FLAGS.has(a) || a.startsWith('--cwd=') || (a.startsWith('-C') && a.length > 2)) continue;
+    else if (a.startsWith('-')) unknown ??= a;
+    else {
+      operands.push(a);
+      if (operands.length <= 3 && a !== ['web', 'devtools', 'run'][operands.length - 1]) return undefined;
+      if (operands.length === 5) return unknown === undefined ? { head: args.slice(0, i + 1), tail: args.slice(i + 1) } : { refusal: `${unknown} before the tool name of web devtools run is not an option of aidlc` };
     }
   }
   return undefined;
@@ -304,6 +313,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   const web = invokesWeb(argv.slice(2));
   const split = web ? splitToolArgs(argv.slice(2)) : undefined;
   try {
+    if (split && 'refusal' in split) throw new WebInputRefusal(split.refusal);
     await mainProgram(split ? [...argv.slice(0, 2), ...split.head] : argv, web, split?.tail);
   } catch (err) {
     // Any other command keeps what it printed; a value that is not an Error (the exit of a test harness) passes on.
