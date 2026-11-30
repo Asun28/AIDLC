@@ -1,7 +1,7 @@
 ---
 id: T0-ADOPT-MERGE-STOPPED-GOAL
 title: "aidlc card adopt-merge records a merge made by hand on a goal in STOP whose stop names the card and re-admits the goal, so the goal reaches VERIFY_ARC with no hand edit of the card file"
-status: todo
+status: merged
 branch: T0-ADOPT-MERGE-STOPPED-GOAL
 worktree: D:\wt\AIDLC\T0-ADOPT-MERGE-STOPPED-GOAL
 allow_paths:
