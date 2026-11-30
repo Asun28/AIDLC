@@ -261,6 +261,26 @@ async function prepare(deps: GuardDeps, options: StartOptions, inputs: ReturnTyp
 
 /** A listing of the action that failed or could not be read: what it would have shown is unknown, so the action ends. */
 const listingFailed = (after: string) => new WebError('daemon-unreachable', `the process listing after ${after} failed or could not be read; the record is kept for a stop`);
+/** Runs `op` and holds its failure as a value, so the steps after it still run. */
+const hold = (op: () => void): { error: unknown } | undefined => {
+  try {
+    op();
+    return undefined;
+  } catch (error) {
+    return { error };
+  }
+};
+/**
+ * The order of every decision after a call that returned, shared by the probe calls and the tool call: the receipt of the
+ * call first (exit code, then signal: `tool-failed`; acceptance 9 of T1-WEB-DEVTOOLS-ALLOW-URL, Design 4 of
+ * T1-WEB-DEVTOOLS-RUN), then the held failures of the steps after the call, in the order the steps ran. The caller then reads
+ * what was gathered. The earlier fact decides.
+ */
+function decideReceiptFirst(call: string, r: ExecReceipt, held: ReadonlyArray<{ error: unknown } | undefined>): void {
+  if (r.exitCode !== 0) throw new WebError('tool-failed', `${call} ${ended(r)}`);
+  if (r.signal !== null) throw new WebError('tool-failed', `${call} ${ended(r)}`);
+  for (const h of held) if (h) throw h.error;
+}
 /** How a receipt ended, in fixed words. */
 const ended = (r: { exitCode: number | null; signal: string | null }) => `exited ${r.exitCode ?? 'with no code'}${r.signal === null ? '' : ` on signal ${r.signal}`}`;
 /** The launch settings of a record, as `verifyLaunch` compares them. */
@@ -324,10 +344,12 @@ async function launch(deps: GuardDeps, options: Pick<StartOptions, 'startTimeout
     // The browsers the call started join the identity when the listing returns, then the record, before the output is read.
     let browsers: number[] = [];
     const rows = await step(() => listing(deps), (found) => (browsers = found ? descendants(found, daemon.pid) : []));
-    if (!rows) throw listingFailed('a probe call');
-    done = addBrowsers(file, browsers, 'the session record is gone or changed after the launch');
-    if (r.exitCode !== 0) throw new WebError('tool-failed', `a probe call ${ended(r)}`);
-    if (r.signal !== null) throw new WebError('tool-failed', `a probe call ${ended(r)}`);
+    // A failed listing or write is held: the decision reads the probe receipt first, then the listing, then the write, then
+    // the output (acceptance 9 of T1-WEB-DEVTOOLS-ALLOW-URL; R3 decision 2 of T1-WEB-DEVTOOLS-RUN).
+    const written = hold(() => {
+      done = addBrowsers(file, browsers, 'the session record is gone or changed after the launch');
+    });
+    decideReceiptFirst('a probe call', r, [rows ? undefined : { error: listingFailed('a probe call') }, written]);
     // The phrase is matched on either stream, never copied.
     if ([r.stdout, r.stderr].some((text) => text.includes(PROBE.blocked)) !== blocked) {
       throw new WebError('chrome-missing', 'the browser does not enforce the allowed URL patterns; Chrome 149 or newer is needed');
@@ -720,12 +742,7 @@ async function callTool(deps: GuardDeps, record: DevtoolsSession, tool: string, 
   const st = await step(() => statusCall().then((value) => ({ value }), (error: unknown) => ({ error })), (s) => ('value' in s ? (reported = reportedPid(s.value, current)) : []));
   let found: number[] = [];
   const rows = await step(() => listing(deps), (m) => (found = m ? [recorded, ...reported].flatMap((pid) => descendants(m, pid)) : []));
-  let written: { error: unknown } | undefined;
-  try {
-    addBrowsers(file, [...reported, ...found], 'the session record is gone after the tool call');
-  } catch (error) {
-    written = { error };
-  }
+  const written = hold(() => void addBrowsers(file, [...reported, ...found], 'the session record is gone after the tool call'));
   return decideAfterCall(r, st, rows !== undefined, written, current, recorded);
 }
 
@@ -737,14 +754,11 @@ async function callTool(deps: GuardDeps, record: DevtoolsSession, tool: string, 
  */
 function decideAfterCall(r: ExecReceipt, st: { value: ExecReceipt } | { error: unknown }, listed: boolean, written: { error: unknown } | undefined, current: DevtoolsSession, recorded: number): string {
   const unreachable = (why: string) => new WebError('daemon-unreachable', `the daemon of the session ${why}; the record is kept for a stop`);
-  if (r.exitCode !== 0) throw new WebError('tool-failed', `the tool call ${ended(r)}`);
-  if (r.signal !== null) throw new WebError('tool-failed', `the tool call ${ended(r)}`);
-  if ('error' in st) throw st.error;
-  if (st.value.exitCode !== 0) throw unreachable(`gave a status call after the tool call that ${ended(st.value)}`);
-  if (st.value.signal !== null) throw unreachable(`gave a status call after the tool call that ${ended(st.value)}`);
-  if (!listed) throw listingFailed('the tool call');
-  if (written) throw written.error;
-  const after = parseStatus(st.value.stdout);
+  const failedStatus = (v: ExecReceipt) => ({ error: unreachable(`gave a status call after the tool call that ${ended(v)}`) });
+  const heldStatus = 'error' in st ? st : st.value.exitCode !== 0 ? failedStatus(st.value) : st.value.signal !== null ? failedStatus(st.value) : undefined;
+  decideReceiptFirst('the tool call', r, [heldStatus, listed ? undefined : { error: listingFailed('the tool call') }, written]);
+  // Past the decision above, the status call returned with exit 0 and no signal.
+  const after = parseStatus((st as { value: ExecReceipt }).value.stdout);
   if (after.running !== true || !verifyLaunch(after, settingsOf(current)).match) {
     throw unreachable('after the tool call is not running, or reports a socket or launch arguments other than the record, or a status that could not be read');
   }

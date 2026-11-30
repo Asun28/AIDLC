@@ -81,16 +81,16 @@ The upstream CLI starts a missing daemon with default arguments on any tool call
 Under the session lock, a `status` before the call decides: launch and probe, go on, or mismatch. The call passes `--sessionId`. Afterwards `status`, the listing and the write each run, and a failure is held. One function then decides, the tool receipt first.
 
 ### System impact
-One new export. `startSession` shares its launch, lock wrapper, cache root resolution and browser write with `runTool`; its tests pass unchanged.
+One new export. `startSession` shares its launch, lock wrapper, cache root resolution, browser write and decision order with `runTool`. Its tests pass unchanged. A failed probe call of a start is now `tool-failed` even when the listing after it also fails.
 
 ### Security
 Tool output reaches the caller only on the success path. No error detail or record holds it, and a mismatched daemon ends the session.
 
 ### Tests and review
-`tests/infra/web-devtools-run.test.ts` has 76 tests over the fifteen acceptance items and the repairs of attempts 2 and 3. A guard sweep loosened 39 guards; 37 failed a named test and two are equivalent.
+`tests/infra/web-devtools-run.test.ts` has 120 tests over the fifteen acceptance items and the repairs of attempts 2 to 4. A guard sweep loosened 52 guards; 50 failed a named test and two are equivalent.
 
 ### Risk
-Two rules go beyond the card's words. A relaunch keeps the old daemon pid in `browsers`, because R20 removes a record only when no pid is listed. A failed listing ends the run with `daemon-unreachable`, unless the tool receipt or the `status` failed first. In a relaunch, the probe of startSession keeps its own order.
+Two rules go beyond the card's words. A relaunch keeps the old daemon pid in `browsers`, because R20 removes a record only when no pid is listed. A failed listing ends the run with `daemon-unreachable`, unless the tool receipt or the `status` failed first. The probe of a start now reports a failed probe call as `tool-failed` when the listing after it also fails.
 
 ### Ownership
 The delivery layer of `aidlc web devtools`. The CLI command arrives in T1-WEB-DEVTOOLS-CLI.
@@ -101,6 +101,41 @@ None in this card; docs follow in T1-WEB-DOCS. The change is recorded in `change
 ## Attempt evidence
 
 Attempt 1 RED: commit e54c202a, `tests/infra/web-devtools-run.test.ts` with 36 tests, all failing with `devtools.runTool is not a function` (the export is missing on main). The test "acceptance 8: a listing after the call that fails while status reports a replacement" was added after RED, for the guard sweep of the listing step.
+
+### Attempt 4: the probe calls decide as the tool call does (R3 decision 2, F1 again)
+
+F1, round 1 (decision 1): a failed listing after the tool call masked a failed tool call; repaired in attempt 3. F1, round 2 (decision 2): the same class in the probe loop that a relaunch shares with `startSession`; held on 9925f1f9: a probe call that exited 2 or by SIGKILL, followed by a failed listing, ended `daemon-unreachable`, and with a failed write `internal`. RED: commit 40e79546, 20 of 44 new tests failed (every pair of a probe receipt with a failed listing or write, on both paths and both probe calls).
+
+The coordinator lifted the limit on changing the start for this finding only. In the probe loop, after a probe call that returned, the listing runs and learns, the write of the pids runs, and a failure of either is held. Then `decideReceiptFirst` decides, the function the tool call's decision now uses too, so the order is written once: the receipt of the call (exit code, then signal: `tool-failed`; acceptance 9 of T1-WEB-DEVTOOLS-ALLOW-URL, Design 4 of this card), then the held failures in the order the steps ran (the listing: `daemon-unreachable`; the write: `internal`). Then the probe output is read against what the call must prove (`chrome-missing`), and after the tool call `verifyLaunch` and the pid. A probe call that throws (its bound, a spawn failure) keeps its class and reaches no step after it.
+
+Pairs for a probe call (E exit code not 0, S signal with exit 0, E+S no exit code and a signal, L listing fails, W write fails, P output does not prove the block or the pass). Each row holds for probe call 1 and probe call 2, on the relaunch path (`runTool`) and on the start path (`startSession`): 4 tests per row, named "F1 round 2: on the <path> path, probe call <n> with <pair>".
+
+| Pair | Class |
+| --- | --- |
+| E + L | tool-failed |
+| E+S (killed) + L | tool-failed |
+| S + L | tool-failed |
+| E + W | tool-failed |
+| S + W | tool-failed |
+| E + P | tool-failed |
+| S + P | tool-failed |
+| E + S (one receipt: no exit code and SIGKILL) | tool-failed, exit code checked first |
+| L + W | daemon-unreachable, listing detail |
+| L + P | daemon-unreachable, listing detail |
+| W + P | internal |
+
+Each test asserts the class, the exact detail (the store's text for a write failure), that no tool text is in it, the complete log of commands with the stop, the daemon and `browsers` of the record at the stop call (NEW as daemon; B1, after the old daemon on a relaunch), and that the record is gone and no pid is listed afterwards.
+
+The other places where two failures can meet, read through the file:
+- The start call: the Chrome-missing phrase decides before the exit code. Acceptance 8 of T1-WEB-DEVTOOLS-START says the phrase ends the start whatever the exit code; kept.
+- The `status` after the start, the probe of the pid and the daemon write: each is one call whose answer is checked field by field before the next call starts, so no second step's failure is gathered with it. No change.
+- The `status` before the tool call: one receipt (exit code, signal, output). No change.
+- After the tool call: `decideAfterCall` (attempt 3), now through `decideReceiptFirst`.
+- The guard: a failure of the action and a stop that cannot confirm meet there; the action's failure keeps its class (T1-WEB-DEVTOOLS-GUARD). Not changed by this card.
+- The lock: the body's failure decides; a failure of the release is swallowed by `recordLock`. Not changed.
+- The stop (`stopLocked`) is outside this card and not read for this.
+
+Other test files, run before (9925f1f9) and after the change, compared by test name and result: allow-url 86 top-level tests, start 148, guard 39, stop 108; all identical, all pass.
 
 ### Attempt 3: gather first, decide once (R3 decision 1, finding F1)
 
@@ -190,7 +225,7 @@ Tests whose expectation changed in attempt 2, each named here: "acceptance 2: st
 | `status` after the start | its pid as above | `step(..., (r) => reportedPid(r, record))` |
 | `deps.probe(pid)` | nothing | `step(() => deps.probe(status.pid), () => [])` |
 | probe calls 1 and 2 (`evaluate_script`) | nothing | `step(() => runBin(... 'evaluate_script' ...), () => [])` |
-| listing after each probe call | descendants of the new daemon | `step(() => listing(deps), (found) => (browsers = ...))` |
+| listing after each probe call | descendants of the new daemon; a failed listing learns nothing and is held, the write still runs (attempt 4) | `step(() => listing(deps), (found) => (browsers = ...))` |
 | the tool call | nothing | `step(() => runBin(deps, binFile, [tool, ...args, '--sessionId', sessionId], ...), () => [])` |
 | `status` after the call | its pid as above; a call that rejects is held as `{ error }` and learns nothing, so only an interrupt ends the gathering | `step(() => statusCall().then((value) => ({ value }), (error) => ({ error })), (s) => ('value' in s ? (reported = ...) : []))` |
 | listing after the call | descendants of the recorded and of the reported daemon; a failed listing learns nothing and is held | `const rows = await step(() => listing(deps), (m) => (found = ...))` |
@@ -209,7 +244,8 @@ Tests whose expectation changed in attempt 2, each named here: "acceptance 2: st
 | status before exits non-zero or with a signal | nothing learned | the record's pids | daemon-unreachable, then the stop | none |
 | mismatch before the call | the reported pid when the socket is the session's | the stop writes it | daemon-unreachable, then the stop | none |
 | `probeAddress` throws | nothing new | the record's pids | refused, then the stop | none |
-| any ending of `launch` | what its steps learned | the daemon and probe browsers it wrote | the class `startSession` gives, then the stop | none |
+| any ending of `launch` before the probe | what its steps learned | the daemon it wrote | the class `startSession` gives, then the stop | none |
+| after a probe call, `decideReceiptFirst` (attempt 4) | what the listing learned | yes, unless the write failed (then the stop writes it) | the first that holds: probe exit code, probe signal (tool-failed); listing failed (daemon-unreachable); write failed (internal); output not as required (chrome-missing); then the stop | none |
 | the tool call rejects (bound, spawn) | as before the call | yes | timeout / tool-failed / internal, then the stop (its status finds a replacement) | none |
 | interrupt at any step | what that step and earlier steps learned | no write after it | the interrupt's error, then the stop | none |
 | `resolvedCacheRoot` throws | nothing learned | the record's pids | internal, inside the guard, then the stop | none |
@@ -271,6 +307,21 @@ Each guard loosened in turn, then `node --test tests/infra/web-devtools-run.test
 | P8 a write failure is thrown | removed | acceptance 15; F1: after a tool call that succeeded, unparsed and write (3 tests) |
 | P9 a failed listing does not skip the write | write only when the listing was read | acceptance 8: a listing after the call that fails; F1: mismatch and listing |
 | P10 a failed listing is thrown | removed | acceptance 8: a listing after the call that fails (6 tests) |
+| Q1 the receipt before the held failures (attempt 4, `decideReceiptFirst`, both callers) | held failures moved first | F1: a tool call that exits 2 and then status-bound (32 tests) |
+| Q2 receipt: exit code | removed | allow-url acceptance 9: probe call 1 that exits 1 (24 tests) |
+| Q3 receipt: signal | removed | allow-url acceptance 9: probe call 1 that exits 0 with a signal (21 tests) |
+| Q4 held failures are thrown | loop removed | allow-url acceptance 10: a listing after a probe call that returns text (33 tests) |
+| Q5 probe: the listing before the write | write held first | F1 round 2: on the relaunch path, probe call 1 with listing and write (4 tests) |
+| Q6 probe: a failed listing is thrown | dropped from the held list | allow-url acceptance 10: a listing after a probe call that returns text (11 tests) |
+| Q7 probe: a failed write is held | write thrown at once | F1 round 2: ... probe call 1 with exit and write (12 tests) |
+| Q8 probe: a failed listing does not skip the write or the receipt | listing thrown before the write | F1 round 2: ... probe call 1 with exit and listing (12 tests) |
+| Q9 probe: the output is read after the decision | output read first | allow-url acceptance 9: probe call 2 that exits 1 (19 tests) |
+| Q10 after the call: the status before the listing | listing held first | F1: after a tool call that succeeded, status-bound and listing (2 tests) |
+| Q11 after the call: the listing before the write | write held first | F1: after a tool call that succeeded, listing and write |
+| Q12 after the call: status exit code held | removed | acceptance 7: a status after the call that exits 1 while its output names the daemon (3 tests) |
+| Q13 after the call: status signal held | removed | acceptance 7: a status after the call that exits 0 with a signal while its output names the daemon |
+
+The P rows of attempt 3 loosened the same order before it moved into `decideReceiptFirst`; Q1 and Q10 to Q13 loosen it in its new place.
 
 ### Requirements and Design read against the code
 
@@ -286,4 +337,4 @@ Each guard loosened in turn, then `node --test tests/infra/web-devtools-run.test
 
 Shared with `startSession`: `launch` (now given the record's previous daemon, null for a start), `locked` (the lock wrapper moved out of `startSession`), `resolvedCacheRoot` (the line of `prepare`), `addBrowsers` (the browser write of the probe), `listingFailed` (the listing rule of the probe), `ended` and `settingsOf` (moved out of `launch`).
 
-`src/` diff against main: 118 insertions, 19 deletions (137 lines; budget 185).
+`src/` diff against main: 134 insertions, 21 deletions (155 lines; budget 185).
