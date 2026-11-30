@@ -651,7 +651,8 @@ test('acceptance 14: an interrupt during the tool call: the call ends, what the 
   const before = f.log.find((e) => e.entry.startsWith(`${TOOL} `))?.record;
   assert.deepEqual(
     [err === interrupt, delivered, f.after('the tool call returns'), before !== undefined && JSON.stringify(f.recordAt(`status ${ID} -> running ${NEW}`, 1)) === JSON.stringify(JSON.parse(before)), f.atStop()?.daemon?.pid, pidsIn(f.atStop()), [...f.procs], f.bytes()],
-    [true, true, stopOf(NEW), true, NEW, [B1, DAEMON], [], undefined],
+    // Attempt 2: the relaunch moved the old daemon into `browsers` before the probe listings, so it comes first (R20).
+    [true, true, stopOf(NEW), true, NEW, [DAEMON, B1], [], undefined],
   );
 });
 

@@ -216,12 +216,15 @@ async function locked<T>(deps: GuardDeps, sessionId: string, body: () => Promise
   return done!;
 }
 
+/** The cache root with links followed, created when missing: the working directory of every call of `startSession` and `runTool`. */
+const resolvedCacheRoot = (deps: Pick<WebDeps, 'cacheRoot'>): string => internal(() => (mkdirSync(deps.cacheRoot, { recursive: true }), realpathSync(deps.cacheRoot)));
+
 /** The part of `startSession` under the session lock, up to the launch. */
 async function prepare(deps: GuardDeps, options: StartOptions, inputs: ReturnType<typeof checkInputs>, sessionId: string): Promise<DevtoolsSession> {
   const { workspace, allowed, probeAt } = inputs;
   const outside = 'the cache root or the capture directory lies inside the workspace, or the capture directory resolves outside the cache root';
   if (within(workspace, path.resolve(deps.cacheRoot))) throw refused(outside);
-  const root = internal(() => (mkdirSync(deps.cacheRoot, { recursive: true }), realpathSync(deps.cacheRoot)));
+  const root = resolvedCacheRoot(deps);
   const realWorkspace = internal(() => realpathSync(workspace));
   if (within(realWorkspace, root)) throw refused(outside);
   let binOk = false;
@@ -255,6 +258,8 @@ async function prepare(deps: GuardDeps, options: StartOptions, inputs: ReturnTyp
   return guardSession(deps, identity, (step) => launch(deps, options, { root, record, sessionStart, file, probeAt }, step));
 }
 
+/** A listing of the action that failed or could not be read: what it would have shown is unknown, so the action ends. */
+const listingFailed = (after: string) => new WebError('daemon-unreachable', `the process listing after ${after} failed or could not be read; the record is kept for a stop`);
 /** How a receipt ended, in fixed words. */
 const ended = (r: { exitCode: number | null; signal: string | null }) => `exited ${r.exitCode ?? 'with no code'}${r.signal === null ? '' : ` on signal ${r.signal}`}`;
 /** The launch settings of a record, as `verifyLaunch` compares them. */
@@ -307,7 +312,9 @@ async function launch(deps: GuardDeps, options: Pick<StartOptions, 'startTimeout
   const daemon = { pid: status.pid, startMs: seen.startMs, startDate: status.startDate };
   let done = internal(() => updateJson(file, DevtoolsSession, (cur) => {
     if (cur?.sessionId !== sessionId || cur.daemon?.pid !== record.daemon?.pid) throw new WebError('internal', 'the session record is gone or changed after the launch');
-    return { ...cur, daemon };
+    // R20: a status that says no daemon runs does not show the old process ended; its pid stays in the record.
+    const old = cur.daemon && !cur.browsers.some((b) => b.pid === cur.daemon!.pid) ? [{ pid: cur.daemon.pid, startMs: null }] : [];
+    return { ...cur, daemon, browsers: [...cur.browsers, ...old] };
   }))!;
   // R34: a request to a loopback address outside the patterns must be blocked, and one to an allowed address must not.
   for (const [address, blocked] of [[probeAt, true], [PROBE.allowed, false]] as const) {
@@ -316,7 +323,7 @@ async function launch(deps: GuardDeps, options: Pick<StartOptions, 'startTimeout
     // The browsers the call started join the identity when the listing returns, then the record, before the output is read.
     let browsers: number[] = [];
     const rows = await step(() => listing(deps), (found) => (browsers = found ? descendants(found, daemon.pid) : []));
-    if (!rows) throw new WebError('daemon-unreachable', 'the process listing after a probe call failed or could not be read; the record is kept for a stop');
+    if (!rows) throw listingFailed('a probe call');
     done = addBrowsers(file, browsers, 'the session record is gone or changed after the launch');
     if (r.exitCode !== 0) throw new WebError('tool-failed', `a probe call ${ended(r)}`);
     if (r.signal !== null) throw new WebError('tool-failed', `a probe call ${ended(r)}`);
@@ -689,7 +696,8 @@ export async function runTool(deps: GuardDeps, sessionId: string, tool: string, 
 async function callTool(deps: GuardDeps, record: DevtoolsSession, tool: string, args: readonly string[], step: GuardStep): Promise<string> {
   const { sessionId, binFile } = record;
   const file = sessionRecordPath(deps.stateRoot, sessionId);
-  const opts = { cwd: deps.cacheRoot };
+  const root = resolvedCacheRoot(deps);
+  const opts = { cwd: root };
   const unreachable = (why: string) => new WebError('daemon-unreachable', `the daemon of the session ${why}; the record is kept for a stop`);
   const statusCall = () => runBin(deps, binFile, ['status', '--sessionId', sessionId], { ...opts, timeoutMs: DEVTOOLS_LIMITS.statusMs });
   // Before the call: a status that reports no daemon of the session launches one; the daemon of the record goes on; anything else is a mismatch.
@@ -699,7 +707,7 @@ async function callTool(deps: GuardDeps, record: DevtoolsSession, tool: string, 
   const seen = parseStatus(before.stdout);
   let current = record;
   if (seen.running === false) {
-    current = await launch(deps, {}, { root: deps.cacheRoot, record, sessionStart: deps.now(), file, probeAt: probeAddress(record.allowedUrlPatterns) }, step);
+    current = await launch(deps, {}, { root, record, sessionStart: deps.now(), file, probeAt: probeAddress(record.allowedUrlPatterns) }, step);
   } else if (seen.running !== true || seen.pid !== record.daemon?.pid || !verifyLaunch(seen, settingsOf(record)).match) {
     throw unreachable('before the tool call is not the daemon of the record, or gave a status that could not be read');
   }
@@ -709,8 +717,9 @@ async function callTool(deps: GuardDeps, record: DevtoolsSession, tool: string, 
   let reported: number[] = [];
   const st = await step(statusCall, (s) => (reported = reportedPid(s, current)));
   let found: number[] = [];
-  await step(() => listing(deps), (rows) => (found = rows ? [recorded, ...reported].flatMap((root) => descendants(rows, root)) : []));
+  const rows = await step(() => listing(deps), (m) => (found = m ? [recorded, ...reported].flatMap((pid) => descendants(m, pid)) : []));
   addBrowsers(file, [...reported, ...found], 'the session record is gone after the tool call');
+  if (!rows) throw listingFailed('the tool call');
   if (r.exitCode !== 0) throw new WebError('tool-failed', `the tool call ${ended(r)}`);
   if (r.signal !== null) throw new WebError('tool-failed', `the tool call ${ended(r)}`);
   if (st.exitCode !== 0) throw unreachable(`gave a status call after the tool call that ${ended(st)}`);

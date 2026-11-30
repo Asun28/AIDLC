@@ -81,16 +81,16 @@ The upstream CLI starts a missing daemon with default arguments on any tool call
 Under the session lock, a `status` before the call decides: launch and probe, go on, or mismatch. The call passes `--sessionId`. Afterwards `status` and the listing are read, the pids are written, and only then checked.
 
 ### System impact
-One new export. `startSession` now shares its launch, its lock wrapper and its browser write with `runTool`; its tests pass unchanged.
+One new export. `startSession` shares its launch, lock wrapper, cache root resolution and browser write with `runTool`; its tests pass unchanged.
 
 ### Security
 Tool output reaches the caller only on the success path. No error detail or record holds it, and a mismatched daemon ends the session.
 
 ### Tests and review
-`tests/infra/web-devtools-run.test.ts` has 37 tests over the fifteen acceptance items, each comparing complete call sequences. A guard sweep loosened 23 guards; 21 failed a named test and two are equivalent.
+`tests/infra/web-devtools-run.test.ts` has 48 tests over the fifteen acceptance items and the three repairs of attempt 2. A guard sweep loosened 29 guards; 27 failed a named test and two are equivalent.
 
 ### Risk
-On a relaunch the record names the new daemon only. The old pid, which `status` reported gone, leaves the record on success.
+Two rules go beyond the card's words. A relaunch keeps the old daemon pid in `browsers`, because R20 removes a record only when no pid is listed. A failed listing ends the run with `daemon-unreachable`.
 
 ### Ownership
 The delivery layer of `aidlc web devtools`. The CLI command arrives in T1-WEB-DEVTOOLS-CLI.
@@ -100,7 +100,23 @@ None in this card; docs follow in T1-WEB-DOCS. The change is recorded in `change
 
 ## Attempt evidence
 
-RED: commit e54c202a, `tests/infra/web-devtools-run.test.ts` with 36 tests, all failing with `devtools.runTool is not a function` (the export is missing on main). The test "acceptance 8: a listing after the call that fails while status reports a replacement" was added after RED, for the guard sweep of the listing step.
+Attempt 1 RED: commit e54c202a, `tests/infra/web-devtools-run.test.ts` with 36 tests, all failing with `devtools.runTool is not a function` (the export is missing on main). The test "acceptance 8: a listing after the call that fails while status reports a replacement" was added after RED, for the guard sweep of the listing step.
+
+### Attempt 2: three repairs
+
+RED: commit 9ac256f4 on candidate 648101bc. Nine tests failed for the reason each names: the old daemon pid missing from `browsers` (acceptance 2 and four R20 tests), a working directory of the link instead of the resolved cache root, and a listing failure that returned output or gave another detail (three listing tests).
+
+1. A relaunch keeps the old daemon pid. This rule is not in the card's words. R20 lets the record go only when a listing shows no pid of the session, and a `status` that says no daemon runs does not show that the old process ended: a daemon that lost its socket still runs and is listed. In the write that sets the new daemon (`launch`), the pid of the daemon the record named moves into `browsers` as `{ pid, startMs: null }`, unless `browsers` holds it already. A start has no daemon in its record, so `startSession` writes as before.
+2. A listing that fails or cannot be read ends the run. After the tool call, the listing step is followed by the record write of what `status` reported, then `throw listingFailed('the tool call')`, class `daemon-unreachable`, detail "the process listing after the tool call failed or could not be read; the record is kept for a stop". The probe listings of a relaunch use the same `listing` function and the same `listingFailed` rule (detail unchanged: "the process listing after a probe call ..."). A listing that was read but holds no row of the daemon is a listing that succeeded: the rows whose parent chain reaches the daemon pid are learned and written, and whether the daemon is the one of the record is decided by the `status` read-back (pid and settings), not by the listing.
+3. One working directory rule. `resolvedCacheRoot(deps)` (create when missing, then `realpathSync`, failures `internal`) is the line `prepare` used; `startSession` and `runTool` both call it, and every call of `runTool` (status before, the relaunch, the tool call, status after) runs there. `startSession` resolves the path so that a cache root given through a link is compared and used where it lies; the relaunch has the same reason.
+
+Tests whose expectation changed in attempt 2, each named here: "acceptance 2: status says no daemon runs" (the record's `browsers` is now `[DAEMON, B1]`, was `[B1]`); "acceptance 8: a listing after the call that fails while status reports a replacement" (now also asserts the listing detail; its name says the failed listing ends the run); "acceptance 14: an interrupt during the tool call" (`browsers` at the stop is `[DAEMON, B1]`, was `[B1, DAEMON]`: the old daemon is written before the probe listings). The acceptance 14 change was made after the RED commit; on 648101bc it fails too.
+
+| Repair | Tests | Result |
+| --- | --- | --- |
+| 1 | "R20: after a relaunch that succeeds ..." (daemon NEW, browsers `[{ pid: DAEMON, startMs: null }]`), "R20: a stopSession after a relaunch, with the old daemon pid still listed, keeps the record and names that pid", "R20: ... gone from the listing, removes the record", "R20: a second relaunch keeps both earlier daemon pids in browsers, each once", "R20: a relaunch whose record already holds the old daemon pid in browsers does not add it again", "R20: a relaunch whose write of the new daemon fails hands the old daemon pid to the stop ..." | pass |
+| 2 | "acceptance 8: a listing after the call that fails ...", "a listing after a tool call that succeeded answers text ...", "a listing after a tool call that succeeded throws ...", "a listing during a relaunch that fails ...", "a listing after the call that succeeds without a row of the daemon ..." | pass |
+| 3 | "a cache root given through a link: every call of a relaunch and of the tool call runs in the resolved cache root" | pass |
 
 ### Acceptance
 
@@ -136,7 +152,7 @@ RED: commit e54c202a, `tests/infra/web-devtools-run.test.ts` with 36 tests, all 
 | listing after each probe call | descendants of the new daemon | `step(() => listing(deps), (found) => (browsers = ...))` |
 | the tool call | nothing | `step(() => runBin(deps, binFile, [tool, ...args, '--sessionId', sessionId], ...), () => [])` |
 | `status` after the call | its pid as above | `step(statusCall, (s) => (reported = reportedPid(s, current)))` |
-| listing after the call | descendants of the recorded and of the reported daemon | `step(() => listing(deps), (rows) => (found = ...))` |
+| listing after the call | descendants of the recorded and of the reported daemon; a failed listing learns nothing and ends the run after the write | `const rows = await step(() => listing(deps), (m) => (found = ...))` |
 
 `deps.now()` before the relaunch and `probeAddress` are synchronous and are not steps.
 
@@ -156,7 +172,9 @@ RED: commit e54c202a, `tests/infra/web-devtools-run.test.ts` with 36 tests, all 
 | the tool call rejects (bound, spawn) | as before the call | yes | timeout / tool-failed / internal, then the stop (its status finds a replacement) | none |
 | status after the call rejects | as before | yes | its class, then the stop | none |
 | interrupt at any step | what that step and earlier steps learned | no write after it | the interrupt's error, then the stop | none |
+| `resolvedCacheRoot` throws | nothing learned | the record's pids | internal, inside the guard, then the stop | none |
 | `addBrowsers` throws | reported pid and descendants | no | internal, then the stop (it writes them) | none |
+| listing after the call failed or unreadable | reported pid | yes (written before the throw) | daemon-unreachable, then the stop | none |
 | tool exit code not 0, or a signal | reported pid and descendants | yes | tool-failed, then the stop | none |
 | status after exits non-zero or with a signal | descendants of the recorded daemon | yes | daemon-unreachable, then the stop | none |
 | status after not running, other socket, other arguments, unreadable | reported pid when the socket is the session's, and descendants | yes | daemon-unreachable, then the stop | none |
@@ -194,6 +212,12 @@ Each guard loosened in turn, then `node --test tests/infra/web-devtools-run.test
 | G21 launch write: the record's daemon unchanged | `false` | web-devtools-start: a record that already names a daemon at the update after the launch is internal and keeps that daemon |
 | G22 `refuseToolArgs` first | removed | both acceptance 1 tests |
 | G23 write before the checks | write moved after the checks | acceptance 5: ... --viaCli; acceptance 8 |
+| N1 old daemon moved into browsers (attempt 2) | not moved | acceptance 2: status says no daemon runs; R20: after a relaunch that succeeds; R20: a stopSession ... still listed (6 tests) |
+| N2 unless `browsers` holds it already | check removed | R20: a relaunch whose record already holds the old daemon pid |
+| N3 only when the record named a daemon | check removed (start tests run too) | 81 tests, first: allow-url acceptance 1 (a start fails on a null daemon) |
+| N4 a failed listing after the call ends the run | check removed | acceptance 8: a listing after the call that fails; both "a listing after a tool call that succeeded" tests |
+| N5 the listing check after the write | moved before the write | acceptance 8: a listing after the call that fails (the replacement is not in the record) |
+| N6 every call of `runTool` in the resolved cache root | `deps.cacheRoot` | a cache root given through a link |
 
 ### Requirements and Design read against the code
 
@@ -207,6 +231,6 @@ Each guard loosened in turn, then `node --test tests/infra/web-devtools-run.test
 - Design 5: a mismatch, a failed status or unreadable output throws `daemon-unreachable`; a parsed status with the session's socket gives its pid whatever its arguments.
 - Design 6: thrown errors keep their class; a failed write is `internal` through `internal()`; the guard runs `stopLocked` once and builds the error when the stop cannot confirm.
 
-Shared with `startSession`: `launch` (now given the record's previous daemon, null for a start), `locked` (the lock wrapper moved out of `startSession`), `addBrowsers` (the browser write of the probe), `ended` and `settingsOf` (moved out of `launch`).
+Shared with `startSession`: `launch` (now given the record's previous daemon, null for a start), `locked` (the lock wrapper moved out of `startSession`), `resolvedCacheRoot` (the line of `prepare`), `addBrowsers` (the browser write of the probe), `listingFailed` (the listing rule of the probe), `ended` and `settingsOf` (moved out of `launch`).
 
-`src/` diff against main: 86 insertions, 16 deletions (102 lines; budget 185).
+`src/` diff against main: 98 insertions, 19 deletions (117 lines; budget 185).
