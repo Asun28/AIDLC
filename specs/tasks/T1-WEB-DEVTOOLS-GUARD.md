@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-DEVTOOLS-GUARD
 title: "guardSession stops a session whose start fails, times out or is interrupted after the launch began, from the identity in memory when no record names it"
-status: todo
+status: merged
 branch: T1-WEB-DEVTOOLS-GUARD
 worktree: D:\wt\AIDLC\T1-WEB-DEVTOOLS-GUARD
 plan_ref: plans/web-platform-tools.md#order-of-work
