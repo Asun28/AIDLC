@@ -14,9 +14,10 @@ allow_paths:
   - .claude/agents/verifier.md
   - tests/surface/templates.test.ts
   - tests/infra/init.test.ts
+  - docs/OPERATIONS.md
   - changelog.d/T1-WEB-SKILL-DEVTOOLS.md
   - specs/tasks/T1-WEB-SKILL-DEVTOOLS.md
-dod_command: npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/readme.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
@@ -32,10 +33,11 @@ acceptance:
   - 7. `tests/infra/init.test.ts`: the list of files `aidlc init` creates holds `.claude/skills/web-devtools/SKILL.md`. RED on main. [R23]
   - 8. Both copies of `ui-verify/SKILL.md` hold at most 3000 bytes and their Drive item holds `web-devtools`. RED on main for the name. [R24]
   - 9. Both copies of `verifier.md` hold `.claude/skills/web-devtools/SKILL.md`. RED on main. [R24]
+  - 10. The path list under `## Setup` of `docs/OPERATIONS.md` holds `.claude/skills/web-devtools/SKILL.md`, `tests/surface/readme.test.ts` passes, and no other line of that file changes. [R23]
 depends_on: [T1-WEB-DEVTOOLS-RUN, T1-WEB-SKILL-GUIDANCE]
 budget: 130
 tdd: true
-sweep: "Main at 126f485c: the ui-verify cap of 3000 bytes is asserted at tests/surface/templates.test.ts:187, the verifier pins at :157-158, the init file list at tests/infra/init.test.ts:29. The six skill and agent entries are three files, each with its byte-identical copy."
+sweep: "Main at 126f485c: the ui-verify cap of 3000 bytes is asserted at tests/surface/templates.test.ts:187, the verifier pins at :157-158, the init file list at tests/infra/init.test.ts:29. The six skill and agent entries are three files, each with its byte-identical copy. `tests/surface/readme.test.ts:147` compares the path list under Setup of docs/OPERATIONS.md with what `aidlc init` writes, so the path of the new skill file goes into that list in this card and that test is in the DoD (found by CI on PR 682)."
 forbid:
   - "network"
   - "a new package dependency"
@@ -61,6 +63,6 @@ The companion skill `web-devtools` in both skill directories, installed by `aidl
 
 ## Acceptance
 ```powershell
-npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/changelog-fragments.test.ts
+npm run typecheck && npm run check:tree && node --test tests/surface/templates.test.ts tests/infra/init.test.ts tests/surface/readme.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
