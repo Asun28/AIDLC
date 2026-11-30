@@ -155,6 +155,8 @@ Card T0-ADOPT-MERGE-STOPPED-GOAL.
 
 RED commit `45e6e65efdeaefaab85508f5c05a589e0d4e4d39` (tests only), run on main code: 22 of 30 tests failed, each for its stated reason (log reasons below). After RED, the GREEN commit changes the new test file in three places only: an unused type import removed (typecheck), the CLI fixture `shipPath` set to `github` because `card close --metadata` writes no status under `dry-run` (`writeMergedStatus`), 7a drives `card next A` and `card close A --metadata` through the CLI for the same reason, and three guard tests added by the sweep.
 
+Runs on the GREEN commit `17230896ea045b2d4219acd214f68acbccc866b5`: `dod_command` exit 0 (typecheck clean; `check:tree` 102 tests, 102 pass; the node --test files 390 tests, 390 pass, 0 fail). `npm run check` exit 0: 6567 tests, 6525 pass, 0 fail, 42 skipped (run on the tree just before two final edits: the CLI writes the board from the goal the adoption returns, and one comment). verify-card-run-writes, Keeping in sync: `git diff --name-only 4ed4d2f7 -- <record files>` lists only `src/loop/card-runner.ts`, whose change is the text of one stop and no write or write order; `tests/scenarios/fault-points.test.ts` passes inside the DoD; outcome in sync (the sync commit stays, `.claude/` being outside allow_paths). No module or import reachable from the CLI start was added, so no build or bench run.
+
 | Item | Evidence |
 | --- | --- |
 | 1 [R6] | 1a, 1b RED on main: `nextAction` ended at `...--replace '{"T1-AM":"<replacement>"}'\``. 1c green on main and after (compared whole). All green after. |
