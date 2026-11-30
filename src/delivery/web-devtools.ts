@@ -11,6 +11,7 @@ import { mkdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import type { ExecReceipt } from '../probes/exec.ts';
 import { listProcesses, type ProcessRow } from '../probes/processes.ts';
 import { listJsonFiles, readJson, updateJson } from '../state/store.ts';
 import { parseStatus, refuseToolArgs, verifyLaunch } from './web-devtools-checks.ts';
@@ -713,18 +714,37 @@ async function callTool(deps: GuardDeps, record: DevtoolsSession, tool: string, 
   }
   const recorded = current.daemon!.pid;
   const r = await step(() => runBin(deps, binFile, [tool, ...args, '--sessionId', sessionId], { ...opts, timeoutMs: DEVTOOLS_LIMITS.toolMs }), () => []);
-  // After the call, whatever it returned: status and the listing, the record write, and only then the checks.
+  // After the call, whatever it returned: status, the listing and the record write each run and learn; a failure of one is
+  // held, not thrown, and does not skip the next. Only an interrupt (thrown by `step`) ends the gathering early.
   let reported: number[] = [];
-  const st = await step(statusCall, (s) => (reported = reportedPid(s, current)));
+  const st = await step(() => statusCall().then((value) => ({ value }), (error: unknown) => ({ error })), (s) => ('value' in s ? (reported = reportedPid(s.value, current)) : []));
   let found: number[] = [];
   const rows = await step(() => listing(deps), (m) => (found = m ? [recorded, ...reported].flatMap((pid) => descendants(m, pid)) : []));
-  addBrowsers(file, [...reported, ...found], 'the session record is gone after the tool call');
-  if (!rows) throw listingFailed('the tool call');
+  let written: { error: unknown } | undefined;
+  try {
+    addBrowsers(file, [...reported, ...found], 'the session record is gone after the tool call');
+  } catch (error) {
+    written = { error };
+  }
+  return decideAfterCall(r, st, rows !== undefined, written, current, recorded);
+}
+
+/**
+ * The one decision after the tool call, from what was gathered, in the order of Design 4: the tool receipt (exit code, then
+ * signal: `tool-failed`); then the gathering steps in the order they ran (`status`: a call that threw keeps its class, an
+ * exit code or a signal is `daemon-unreachable`; the listing, `daemon-unreachable`; the record write, `internal`); then
+ * `verifyLaunch`; then the pid. The earlier fact decides; the output is returned only when nothing failed.
+ */
+function decideAfterCall(r: ExecReceipt, st: { value: ExecReceipt } | { error: unknown }, listed: boolean, written: { error: unknown } | undefined, current: DevtoolsSession, recorded: number): string {
+  const unreachable = (why: string) => new WebError('daemon-unreachable', `the daemon of the session ${why}; the record is kept for a stop`);
   if (r.exitCode !== 0) throw new WebError('tool-failed', `the tool call ${ended(r)}`);
   if (r.signal !== null) throw new WebError('tool-failed', `the tool call ${ended(r)}`);
-  if (st.exitCode !== 0) throw unreachable(`gave a status call after the tool call that ${ended(st)}`);
-  if (st.signal !== null) throw unreachable(`gave a status call after the tool call that ${ended(st)}`);
-  const after = parseStatus(st.stdout);
+  if ('error' in st) throw st.error;
+  if (st.value.exitCode !== 0) throw unreachable(`gave a status call after the tool call that ${ended(st.value)}`);
+  if (st.value.signal !== null) throw unreachable(`gave a status call after the tool call that ${ended(st.value)}`);
+  if (!listed) throw listingFailed('the tool call');
+  if (written) throw written.error;
+  const after = parseStatus(st.value.stdout);
   if (after.running !== true || !verifyLaunch(after, settingsOf(current)).match) {
     throw unreachable('after the tool call is not running, or reports a socket or launch arguments other than the record, or a status that could not be read');
   }

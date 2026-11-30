@@ -78,7 +78,7 @@ npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-
 The upstream CLI starts a missing daemon with default arguments on any tool call. Without a launch first, a call could run without the URL and workspace limits.
 
 ### How / Behaviour
-Under the session lock, a `status` before the call decides: launch and probe, go on, or mismatch. The call passes `--sessionId`. Afterwards `status` and the listing are read, the pids are written, and only then checked.
+Under the session lock, a `status` before the call decides: launch and probe, go on, or mismatch. The call passes `--sessionId`. Afterwards `status`, the listing and the write each run, and a failure is held. One function then decides, the tool receipt first.
 
 ### System impact
 One new export. `startSession` shares its launch, lock wrapper, cache root resolution and browser write with `runTool`; its tests pass unchanged.
@@ -87,10 +87,10 @@ One new export. `startSession` shares its launch, lock wrapper, cache root resol
 Tool output reaches the caller only on the success path. No error detail or record holds it, and a mismatched daemon ends the session.
 
 ### Tests and review
-`tests/infra/web-devtools-run.test.ts` has 48 tests over the fifteen acceptance items and the three repairs of attempt 2. A guard sweep loosened 29 guards; 27 failed a named test and two are equivalent.
+`tests/infra/web-devtools-run.test.ts` has 76 tests over the fifteen acceptance items and the repairs of attempts 2 and 3. A guard sweep loosened 39 guards; 37 failed a named test and two are equivalent.
 
 ### Risk
-Two rules go beyond the card's words. A relaunch keeps the old daemon pid in `browsers`, because R20 removes a record only when no pid is listed. A failed listing ends the run with `daemon-unreachable`.
+Two rules go beyond the card's words. A relaunch keeps the old daemon pid in `browsers`, because R20 removes a record only when no pid is listed. A failed listing ends the run with `daemon-unreachable`, unless the tool receipt or the `status` failed first. In a relaunch, the probe of startSession keeps its own order.
 
 ### Ownership
 The delivery layer of `aidlc web devtools`. The CLI command arrives in T1-WEB-DEVTOOLS-CLI.
@@ -101,6 +101,47 @@ None in this card; docs follow in T1-WEB-DOCS. The change is recorded in `change
 ## Attempt evidence
 
 Attempt 1 RED: commit e54c202a, `tests/infra/web-devtools-run.test.ts` with 36 tests, all failing with `devtools.runTool is not a function` (the export is missing on main). The test "acceptance 8: a listing after the call that fails while status reports a replacement" was added after RED, for the guard sweep of the listing step.
+
+### Attempt 3: gather first, decide once (R3 decision 1, finding F1)
+
+F1 held: on b53c7982 a tool call that exited 2 followed by a failed listing ended `daemon-unreachable`, as did a write that failed (`internal`) and a status that passed its bound (`timeout`, and the listing was skipped). RED: commit 69f36152, 15 of the 28 new tests failed, each on its class, detail or log.
+
+After the tool call returned, `status`, the listing and the record write each run and learn. A `status` call that rejects is held as a value, so it does not skip the listing; a listing that failed does not skip the write of the pid `status` reported; a write that failed is held. Only an interrupt, thrown by `step`, ends the gathering, and then no later call or write starts. Then `decideAfterCall` decides once, in this order, and the earlier fact decides:
+
+1. The tool receipt: exit code, then signal: `tool-failed`. Design 4 names the receipt first.
+2. The gathering steps, in the order Design 4 runs them: `status` (a call that threw keeps its class, Design 6; an exit code or a signal is `daemon-unreachable`, Design 5), then the listing (`daemon-unreachable`), then the record write (`internal`, Design 6). The card does not order these; the earlier step in Design 4 decides.
+3. `verifyLaunch` with the record's settings, which also refuses a status that is not running or cannot be parsed. The card does not say whether a failed step decides before it; a failed step does, because the facts the decision reads are then incomplete, and the step comes earlier in Design 4.
+4. The pid equal to the recorded daemon.
+
+A tool call that throws (its bound passed: `timeout`) reaches no step after it, so nothing can decide before it: "acceptance 11: a tool call that passes its bound" shows the stop directly after the call.
+
+Before the call and in a relaunch: the `status` before the call is one receipt, checked as exit code, signal, then its output; nothing else is gathered with it. In a relaunch each call of `launch` throws at its own point before the next call runs, so two failures meet only after a probe call: there `launch` (shared with `startSession`, the probe of T1-WEB-DEVTOOLS-ALLOW-URL) checks the listing, then the write, then the probe receipt. The card adopts that probe by reference ("run the two probe calls of T1-WEB-DEVTOOLS-ALLOW-URL"), and changing it changes `startSession`, so it is kept: a probe call that exited non-zero with a failed listing ends `daemon-unreachable` there. This is the same class as F1 and is reported as a follow-up, not changed in this card.
+
+Pairs of things that can fail after the call (E tool exit code, S tool signal, F status fails: rejects, exit code or signal, U status cannot be parsed, M status mismatch, L listing fails, W record write fails). Test names start with "F1:".
+
+| Pair | Class | Test |
+| --- | --- | --- |
+| E + S | tool-failed (exit code checked first) | acceptance 11: a tool call that ends by a signal (exit code null and a signal) |
+| E + F | tool-failed | a tool call that exits 2 and then status-bound; ... and then status-exit |
+| E + U | tool-failed | a tool call that exits 2 and then unparsed |
+| E + M | tool-failed | a tool call that exits 2 and then mismatch |
+| E + L | tool-failed | a tool call that exits 2 and then listing (the finding's reproduction); also ends by a signal (exit code null) and then listing |
+| E + W | tool-failed | a tool call that exits 2 and then write |
+| S + F | tool-failed | a tool call that exits 0 with a signal and then status-bound; ... status-exit |
+| S + U | tool-failed | a tool call that exits 0 with a signal and then unparsed |
+| S + M | tool-failed | a tool call that exits 0 with a signal and then mismatch |
+| S + L | tool-failed | a tool call that exits 0 with a signal and then listing |
+| S + W | tool-failed | a tool call that exits 0 with a signal and then write |
+| F + U, F + M, U + M | cannot occur: one status answer; U and M need exit 0, no signal and output, and M needs output that parses | none |
+| F + L | the status: its own class when it rejected (timeout), else daemon-unreachable with the status detail | after a tool call that succeeded, status-bound and listing; status-exit and listing |
+| F + W | the status, as above | after a tool call that succeeded, status-bound and write; status-exit and write |
+| U + L | daemon-unreachable, listing detail | after a tool call that succeeded, unparsed and listing |
+| U + W | internal | after a tool call that succeeded, unparsed and write |
+| M + L | daemon-unreachable, listing detail | after a tool call that succeeded, mismatch and listing |
+| M + W | internal | after a tool call that succeeded, mismatch and write |
+| L + W | daemon-unreachable, listing detail | after a tool call that succeeded, listing and write |
+
+Each of these tests asserts the class, the exact detail (the store's own text for a write failure), that the detail holds no tool output, the complete log of commands including the stop, the record at the stop's first call (what the run wrote: the reported pid and B1, none when the write failed), the record at the stop call (the stop's set: B1, and REPLACEMENT for a mismatch), and that the record is gone and no pid is listed after the stop. "F1: a status after the call that passes its bound does not skip the listing or the write" shows a failed status alone.
 
 ### Attempt 2: three repairs
 
@@ -151,8 +192,8 @@ Tests whose expectation changed in attempt 2, each named here: "acceptance 2: st
 | probe calls 1 and 2 (`evaluate_script`) | nothing | `step(() => runBin(... 'evaluate_script' ...), () => [])` |
 | listing after each probe call | descendants of the new daemon | `step(() => listing(deps), (found) => (browsers = ...))` |
 | the tool call | nothing | `step(() => runBin(deps, binFile, [tool, ...args, '--sessionId', sessionId], ...), () => [])` |
-| `status` after the call | its pid as above | `step(statusCall, (s) => (reported = reportedPid(s, current)))` |
-| listing after the call | descendants of the recorded and of the reported daemon; a failed listing learns nothing and ends the run after the write | `const rows = await step(() => listing(deps), (m) => (found = ...))` |
+| `status` after the call | its pid as above; a call that rejects is held as `{ error }` and learns nothing, so only an interrupt ends the gathering | `step(() => statusCall().then((value) => ({ value }), (error) => ({ error })), (s) => ('value' in s ? (reported = ...) : []))` |
+| listing after the call | descendants of the recorded and of the reported daemon; a failed listing learns nothing and is held | `const rows = await step(() => listing(deps), (m) => (found = ...))` |
 
 `deps.now()` before the relaunch and `probeAddress` are synchronous and are not steps.
 
@@ -170,15 +211,17 @@ Tests whose expectation changed in attempt 2, each named here: "acceptance 2: st
 | `probeAddress` throws | nothing new | the record's pids | refused, then the stop | none |
 | any ending of `launch` | what its steps learned | the daemon and probe browsers it wrote | the class `startSession` gives, then the stop | none |
 | the tool call rejects (bound, spawn) | as before the call | yes | timeout / tool-failed / internal, then the stop (its status finds a replacement) | none |
-| status after the call rejects | as before | yes | its class, then the stop | none |
 | interrupt at any step | what that step and earlier steps learned | no write after it | the interrupt's error, then the stop | none |
 | `resolvedCacheRoot` throws | nothing learned | the record's pids | internal, inside the guard, then the stop | none |
-| `addBrowsers` throws | reported pid and descendants | no | internal, then the stop (it writes them) | none |
-| listing after the call failed or unreadable | reported pid | yes (written before the throw) | daemon-unreachable, then the stop | none |
-| tool exit code not 0, or a signal | reported pid and descendants | yes | tool-failed, then the stop | none |
-| status after exits non-zero or with a signal | descendants of the recorded daemon | yes | daemon-unreachable, then the stop | none |
-| status after not running, other socket, other arguments, unreadable | reported pid when the socket is the session's, and descendants | yes | daemon-unreachable, then the stop | none |
-| status after reports another pid | that pid and descendants | yes | daemon-unreachable, then the stop | none |
+| after the call, `decideAfterCall` (attempt 3): every ending below leaves only after status, the listing and the write ran | what status and the listing learned | yes, unless the write failed (then the stop writes it) | the first that holds, in this order | none |
+| 1. tool exit code not 0 | as above | as above | tool-failed, then the stop | none |
+| 2. tool signal | as above | as above | tool-failed, then the stop | none |
+| 3. status call rejected (bound, spawn) | descendants of the recorded daemon | as above | its own class (timeout, tool-failed, internal), then the stop | none |
+| 4. status exit code not 0, 5. status signal | descendants of the recorded daemon | as above | daemon-unreachable, then the stop | none |
+| 6. listing failed or unreadable | reported pid | as above | daemon-unreachable, then the stop | none |
+| 7. record write failed | reported pid and descendants | no | internal (the error of `internal()`), then the stop | none |
+| 8. status not running, other socket, other arguments, unreadable (`verifyLaunch`) | reported pid when the socket is the session's, and descendants | yes | daemon-unreachable, then the stop | none |
+| 9. status reports another pid | that pid and descendants | yes | daemon-unreachable, then the stop | none |
 | `return r.stdout` | all learned | yes | none | the standard output, unchanged |
 
 When the stop of the guard cannot confirm, the guard throws a new `WebError` with the class of the failure, the failure as cause and the groups of the stop; `runTool` adds nothing to it.
@@ -218,6 +261,16 @@ Each guard loosened in turn, then `node --test tests/infra/web-devtools-run.test
 | N4 a failed listing after the call ends the run | check removed | acceptance 8: a listing after the call that fails; both "a listing after a tool call that succeeded" tests |
 | N5 the listing check after the write | moved before the write | acceptance 8: a listing after the call that fails (the replacement is not in the record) |
 | N6 every call of `runTool` in the resolved cache root | `deps.cacheRoot` | a cache root given through a link |
+| P1 the tool receipt before the listing failure (attempt 3) | listing check moved first | F1: a tool call that exits 2 and then listing (5 tests) |
+| P2 the tool receipt before the write failure | write check moved first | F1: a tool call that exits 2 and then write (6 tests) |
+| P3 the tool receipt before a status call that rejected | status error moved first | F1: a tool call that exits 2 and then status-bound (3 tests) |
+| P4 status exit code and signal before the listing | moved after the write check | F1: after a tool call that succeeded, status-exit and listing |
+| P5 the listing before the write | write check moved before it | F1: after a tool call that succeeded, listing and write |
+| P6 a status call that rejected is thrown | removed | F1: after a tool call that succeeded, status-bound and listing (3 tests) |
+| P7 a status call that rejected is held, the listing still runs | rejection not caught | F1: a tool call that exits 2 and then status-bound (6 tests) |
+| P8 a write failure is thrown | removed | acceptance 15; F1: after a tool call that succeeded, unparsed and write (3 tests) |
+| P9 a failed listing does not skip the write | write only when the listing was read | acceptance 8: a listing after the call that fails; F1: mismatch and listing |
+| P10 a failed listing is thrown | removed | acceptance 8: a listing after the call that fails (6 tests) |
 
 ### Requirements and Design read against the code
 
@@ -233,4 +286,4 @@ Each guard loosened in turn, then `node --test tests/infra/web-devtools-run.test
 
 Shared with `startSession`: `launch` (now given the record's previous daemon, null for a start), `locked` (the lock wrapper moved out of `startSession`), `resolvedCacheRoot` (the line of `prepare`), `addBrowsers` (the browser write of the probe), `listingFailed` (the listing rule of the probe), `ended` and `settingsOf` (moved out of `launch`).
 
-`src/` diff against main: 98 insertions, 19 deletions (117 lines; budget 185).
+`src/` diff against main: 118 insertions, 19 deletions (137 lines; budget 185).
