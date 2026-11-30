@@ -39,7 +39,7 @@ export interface CardGoalState {
   id: string;
   state: string;
   terminal: boolean;
-  stop?: { reason: string };
+  stop?: { reason: string; cards?: readonly string[] };
 }
 
 /**
@@ -51,9 +51,12 @@ export interface CardGoalState {
  * `ruling` is `aidlc review rule`, the one exception (card T1-REVIEW-RULE-GOAL-2): it runs on a goal in STOP with stop reason
  * `review`, where it records the owner's ruling, and on no other stopped, terminal or DONE goal. `'continue'` is the
  * continuation of a stopped card (card T1-CONTINUE-AUDIT): it runs on a goal in STOP with stop reason `review`, `ci` or `auth` (card T0-CONTINUE-AUTH-STOP).
+ * `{ adopt: C }` is `aidlc card adopt-merge` of card C (card T0-ADOPT-MERGE-STOPPED-GOAL): it runs on a goal in STOP whose stop's
+ * `cards` holds C, whatever the stop reason; any other stopped, terminal or DONE goal gets the refusal of no flag.
  */
-export function terminalGoalRefusal(goal: CardGoalState, ruling: boolean | 'continue' = false): string | undefined {
+export function terminalGoalRefusal(goal: CardGoalState, ruling: boolean | 'continue' | { adopt: string } = false): string | undefined {
   if (!goal.terminal && goal.state !== 'STOP' && goal.state !== 'DONE') return undefined;
+  if (typeof ruling === 'object' && goal.state === 'STOP' && goal.stop?.cards?.includes(ruling.adopt)) return undefined;
   if (ruling === true && goal.state === 'STOP' && goal.stop?.reason === 'review') return undefined;
   if (ruling === 'continue' && goal.state === 'STOP' && (goal.stop?.reason === 'review' || goal.stop?.reason === 'ci' || goal.stop?.reason === 'auth')) return undefined;
   const reason = goal.stop ? ` (stop reason: ${goal.stop.reason})` : '';

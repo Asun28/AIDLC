@@ -434,7 +434,9 @@ export class GoalController {
     if (arc.verdict === 'stop') {
       const stopped = projected.filter((r) => r.state === 'STOP');
       const reason: StopReason = stopped.length ? (stopped[0]!.stop?.reason ?? 'card') : 'card';
-      const g = this.persistStop(goal, makeStop(reason, `no admissible work: ${arc.reasons.join('; ')}`, stopped.length ? `resolve ${stopped.map((s) => s.cardId).join(',')} (${stopped.map((s) => s.stop?.nextAction ?? '').join(' | ')})` : 'inspect the board and the dependency graph', { at: now, global: false }));
+      const stop = makeStop(reason, `no admissible work: ${arc.reasons.join('; ')}`, stopped.length ? `resolve ${stopped.map((s) => s.cardId).join(',')} (${stopped.map((s) => s.stop?.nextAction ?? '').join(' | ')})` : 'inspect the board and the dependency graph', { at: now, global: false });
+      // The stopped cards the next action names, as a record (card T0-ADOPT-MERGE-STOPPED-GOAL R1): `card adopt-merge` of one of them runs on this goal.
+      const g = this.persistStop(goal, stopped.length ? { ...stop, cards: stopped.map((s) => s.cardId) } : stop);
       return Directive.parse({ kind: 'stop', ...this.baseOf(g), stop: g.stop, narration: 'Empty ready set with required gaps is never DONE.' });
     }
     if (arc.verdict === 'wait') {
@@ -1009,7 +1011,7 @@ export class GoalController {
   /** The stopped goal and its `GOAL_STOPPED`, which the write of it owes. */
   private stopped(goal: Goal, stop: StopRecord): { next: Goal; event: GoalEvent } {
     const next = transitionGoal({ ...goal, state: goal.state }, 'STOP', this.clock(), {}, stop);
-    return { next, event: { type: 'GOAL_STOPPED', generation: goal.generation, data: { reason: stop.reason, detail: stop.detail, nextAction: stop.nextAction, global: stop.global } } };
+    return { next, event: { type: 'GOAL_STOPPED', generation: goal.generation, data: { reason: stop.reason, detail: stop.detail, nextAction: stop.nextAction, global: stop.global, ...(stop.cards ? { cards: stop.cards } : {}) } } };
   }
 
   /** The board of a goal just stopped, after the section that stopped it: a view, so a failed render is a NOTE and never an error. */
@@ -1173,7 +1175,7 @@ export class GoalController {
     const rerun = Boolean(before && lifted?.candidateSha && actsOnStop(goal, lifted.stopLifted!.at) && findingsOfCandidate(before.findings, 'formal', lifted.candidateSha).some((f) => f.id === findingId.toUpperCase() && f.ruling));
     if (!forReview) return { run: this.store.withGoal(goal, () => runner.ruleFinding(goal, card, findingId, ruling)), goal, ruled: true, readmitted: false };
     const by = rerun ? lifted!.stopLifted!.by : ruling.by;
-    const { run, ...admitted } = this.actAndReadmit(goal, card.id, 'ruling', rerun ? before : undefined, () => runner.ruleFinding(goal, card, findingId, ruling), (r) => (r.state === 'STOP' ? undefined : { reason: 'review', text: `ruling on ${card.id} by ${by}`, by }));
+    const { run, ...admitted } = this.actAndReadmit(goal, card.id, 'ruling', rerun ? before : undefined, () => runner.ruleFinding(goal, card, findingId, ruling), (r) => (r.state === 'STOP' ? undefined : { admits: (stop) => stop?.reason === 'review', text: `ruling on ${card.id} by ${by}`, record: { by } }));
     return { run, ...admitted, ruled: !rerun };
   }
 
@@ -1204,18 +1206,49 @@ export class GoalController {
     const { run, ...admitted } = this.actAndReadmit(goal, card.id, 'continuation', rerun ? before : undefined, () => runner.continueStop(goal, card, act), (r) => {
       // The section re-admits only a goal in STOP for the reason of the lifted stop.
       const lifted = r.continuations.at(-1)!;
-      return { reason: lifted.stop.reason, text: `continuation of ${card.id} by ${lifted.by}`, by: lifted.by };
+      return { admits: (stop) => stop?.reason === lifted.stop.reason, text: `continuation of ${card.id} by ${lifted.by}`, record: { by: lifted.by } };
     });
     return { run, ...admitted, continued: !rerun };
   }
 
   /**
-   * The act of `ruleFinding` or `continueCard` on a stopped goal (`act`, the runner's writes; none when a rerun hands in the run it
-   * `done` already) and the re-admission of the goal whose card's stop it lifted: the goal read, the act, its checks (STOP for
-   * `reason`, terminal, the generation of `goal`, the card run out of STOP), the journal scan for a `GOAL_STATE` from STOP to CARDS
+   * `aidlc card adopt-merge` (card T0-ADOPT-MERGE-STOPPED-GOAL, issue 652): the adoption through `runner` (`CardRunner.adoptMerge`)
+   * on a goal that admits card work or is in STOP with a stop whose `cards` holds the card (`terminalGoalRefusal` with the
+   * adoption). On a goal not in STOP the runner runs as before, outside the goal lock. On the stopped goal a record that still owes
+   * an event to the journal is refused first, naming `aidlc next`, before the card run is read and with nothing written; then the runner and the
+   * re-admission run in one section of the goal lock (`actAndReadmit`): one `GOAL_STATE` from STOP to CARDS whose `adoption`
+   * names the card and `pr`, then the goal record without its stop. No deadline moves. A run out of STOP with the merge of `pr`
+   * verified and adopted since the goal's stop (a `MERGE_ADOPTED` journaled after the stop, or one still owed) gets no second
+   * adoption: the call completes the re-admission with no gh or git call. A failure after the runner's write is thrown and
+   * undoes nothing.
+   */
+  adoptMerge(runner: { adoptMerge(goal: Goal, card: Card, caller: CardRun, pr: number): CardRun }, goalId: string, card: Card, caller: CardRun, pr: number): { run: CardRun; goal: Goal; readmitted: boolean } {
+    const goal = this.mustGoal(goalId);
+    const refusal = terminalGoalRefusal(goal, { adopt: card.id });
+    if (refusal) throw new Error(refusal);
+    if (goal.state !== 'STOP') return { run: runner.adoptMerge(goal, card, caller, pr), goal, readmitted: false };
+    // An owed event is appended by `aidlc next`, never before the runner here: a refusal of the runner then leaves every record as it was.
+    const owed = this.missingOwed(goal);
+    if (owed.length) throw new Error(`goal ${goal.id} owes ${owed.map((o) => o.type).join(', ')} to its journal; run \`aidlc next --goal ${goal.id}\`, which appends it, then \`aidlc card adopt-merge ${card.id} --pr ${pr}\` again`);
+    const before = this.store.getCardRun(goal.id, card.id);
+    const rerun = Boolean(before && before.state !== 'STOP' && before.mergeVerified && before.pr?.number === pr && this.adoptedSinceStop(goal.id, card.id, before));
+    return this.actAndReadmit(goal, card.id, 'adoption', rerun ? before : undefined, () => runner.adoptMerge(goal, card, caller, pr), () => ({ admits: (stop) => Boolean(stop?.cards?.includes(card.id)), text: `adoption of ${card.id} PR #${pr}`, record: { pr } }));
+  }
+
+  /** A `MERGE_ADOPTED` of the card journaled after the goal's last disposition, or one `run` owes that the journal does not hold (delivered entries stay in `journalOwed`). */
+  private adoptedSinceStop(goalId: string, cardId: string, run: CardRun): boolean {
+    if (this.sinceDisposition(goalId).some((e) => e.type === 'MERGE_ADOPTED' && e.cardId === cardId)) return true;
+    const events = this.journal(goalId).readAll();
+    return (run.journalOwed ?? []).some((o) => o.type === 'MERGE_ADOPTED' && !events.some((e) => e.type === 'MERGE_ADOPTED' && e.data['eventKey'] === o.key));
+  }
+
+  /**
+   * The act of `ruleFinding`, `continueCard` or `adoptMerge` on a stopped goal (`act`, the runner's writes; none when a rerun hands in the run it
+   * `done` already) and the re-admission of the goal whose card's stop it lifted: the goal read, the act, its checks (a STOP that
+   * `admits` the lift, terminal, the generation of `goal`, the card run out of STOP), the journal scan for a `GOAL_STATE` from STOP to CARDS
    * with `key` after the goal's last `GOAL_STOPPED`, the append and the goal write, in one section of the goal lock.
    */
-  private actAndReadmit(goal: Goal, cardId: string, key: 'ruling' | 'continuation', done: CardRun | undefined, act: () => CardRun, liftOf: (run: CardRun) => { reason: StopReason; text: string; by: string } | undefined): { run: CardRun; goal: Goal; readmitted: boolean } {
+  private actAndReadmit(goal: Goal, cardId: string, key: 'ruling' | 'continuation' | 'adoption', done: CardRun | undefined, act: () => CardRun, liftOf: (run: CardRun) => { admits: (stop: StopRecord | undefined) => boolean; text: string; record: Record<string, unknown> } | undefined): { run: CardRun; goal: Goal; readmitted: boolean } {
     // One section of the goal lock on the record `goal` was read from: an act or a rerun over a goal written since is refused before
     // the runner writes, so the lift is judged against the stop it was read with, and any other command waits until the section ends.
     let readmitted = false;
@@ -1227,11 +1260,11 @@ export class GoalController {
       run ??= act();
       const lift = liftOf(run);
       if (!lift) return current;
-      const { reason, text, by } = lift;
-      if (current.state !== 'STOP' || !current.terminal || current.stop?.reason !== reason) return current;
+      const { admits, text, record } = lift;
+      if (current.state !== 'STOP' || !current.terminal || !admits(current.stop)) return current;
       if (this.store.getCardRun(goal.id, cardId)?.state === 'STOP') return current;
       const journaled = this.sinceDisposition(goal.id).some((e) => e.type === 'GOAL_STATE' && e.data['from'] === 'STOP' && e.data['to'] === 'CARDS' && Boolean(e.data[key]));
-      if (!journaled) this.journal(goal.id).append({ type: 'GOAL_STATE', goalId: goal.id, generation: current.generation, data: { from: 'STOP', to: 'CARDS', reason: text, [key]: { cardId, by } } });
+      if (!journaled) this.journal(goal.id).append({ type: 'GOAL_STATE', goalId: goal.id, generation: current.generation, data: { from: 'STOP', to: 'CARDS', reason: text, [key]: { cardId, ...record } } });
       readmitted = true;
       // Re-entry runs through CARDS: the projection is re-validated before `aidlc next` reads the card run.
       return { ...current, terminal: false, stop: undefined, state: 'CARDS' };

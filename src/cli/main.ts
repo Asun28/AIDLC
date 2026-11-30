@@ -732,10 +732,10 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
    * `cardGoalId` does and, with `guard`, refused when it is stopped or done; a named terminal goal is refused before
    * `holdsRun` reads a run. The command then uses this record, never a reload, up to its first card-run access.
    */
-  const checkedGoal = (c: Ctx, cardId: string, explicit: string | undefined, guard: boolean | 'rule' | 'continue' = true): Goal => {
+  const checkedGoal = (c: Ctx, cardId: string, explicit: string | undefined, guard: boolean | 'rule' | 'continue' | 'adopt' = true): Goal => {
     const goals = c.store.listGoals();
     const refuse = (goalRec: Goal | undefined) => {
-      const refusal = guard && goalRec ? terminalGoalRefusal(goalRec, guard === 'continue' ? guard : guard === 'rule') : undefined;
+      const refusal = guard && goalRec ? terminalGoalRefusal(goalRec, guard === 'adopt' ? { adopt: cardId } : guard === 'continue' ? guard : guard === 'rule') : undefined;
       if (refusal) fail(refusal);
     };
     if (explicit !== undefined) refuse(goals.find((x) => x.id === explicit));
@@ -814,12 +814,13 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .action((cardId: string, o: { goal?: string; pr: string }) => {
       if (!/^[1-9]\d*$/.test(o.pr)) fail(`--pr must be a positive integer, got ${JSON.stringify(o.pr)}`);
       const c = ctx(g());
-      const goalRec = checkedGoal(c, cardId, o.goal);
+      // A goal in STOP whose stop names the card admits the adoption, which re-admits it (card T0-ADOPT-MERGE-STOPPED-GOAL).
+      const goalRec = checkedGoal(c, cardId, o.goal, 'adopt');
       // The existing run only, as for withdraw: `ensureCardRun` would start the card's deadline for a command that then refuses.
       const run = c.store.getCardRun(goalRec.id, cardId);
       if (!run) fail(`no run record for ${cardId} in ${goalRec.id}; start it with aidlc card next ${cardId} --goal ${goalRec.id}`);
-      const updated = runnerFor(c).adoptMerge(goalRec, cardOf(c, cardId).card, run, Number(o.pr));
-      c.controller.writeBoard(goalRec);
+      const { run: updated, goal: goalNow } = c.controller.adoptMerge(runnerFor(c), goalRec.id, cardOf(c, cardId).card, run, Number(o.pr));
+      c.controller.writeBoard(goalNow);
       const report = adoptMergeReport(cardId, goalRec.id, updated);
       out(c, report.json, () => report.text);
     });

@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeFixture as fixture, writeCard, goalForCards, candidateShaFor, T0, type Fixture } from './_harness.ts';
+import { makeFixture as fixture, writeCard, goalForCards, candidateShaFor, T0 } from './_harness.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { hostName } from '../../src/state/paths.ts';
 import { GoalStore } from '../../src/state/goal-store.ts';
@@ -117,8 +117,9 @@ function setup(o: { two?: boolean; lines?: string[] } = {}) {
   writeCard(fx, { id: A, title: 'adopted card' });
   if (o.two) writeCard(fx, { id: B, title: 'dependent card', dependsOn: [A] });
   const goal = goalForCards(fx, o.two ? [A, B] : [A]);
-  // The CLI's configuration names no repository, so the runner of the CLI refuses before gh is asked.
-  writeFileSync(path.join(fx.tmp, 'aidlc.config.json'), JSON.stringify({ cardsDir: 'specs/tasks', shipPath: 'dry-run', worktreeRoot: path.join(fx.tmp, 'wt') }));
+  // The CLI's configuration names no repository, so the runner of the CLI refuses before gh is asked. Its ship path is not
+  // dry-run, under which `card close --metadata` writes no status; no CLI call here ships.
+  writeFileSync(path.join(fx.tmp, 'aidlc.config.json'), JSON.stringify({ cardsDir: 'specs/tasks', shipPath: 'github', worktreeRoot: path.join(fx.tmp, 'wt') }));
   const ship = fx.runner(new TextShipPath(o.lines ?? [NO_PR, '[SAGA-FAIL]']));
   const g = () => fx.goal(goal.id);
   const card = (id = A) => fx.card(id);
@@ -418,10 +419,10 @@ test('6c to 6i: an adoption not associated with the stop or malformed ends no st
 
 test('7a: on the two-card goal, after the adoption of A, its closure and the dispatch of B, the audit reports no WORK_AFTER_TERMINAL [R5]', () => scenario((s) => {
   assert.equal(s.adopt().readmitted, true);
-  const runner = s.runner();
-  const r = runner.next(s.g(), s.card(), s.persisted());
-  assert.equal(r.directive.kind, 'close', r.directive.narration);
-  runner.markClosure(s.g(), s.card(), r.run, { metadata: true });
+  for (const args of [['card', 'next', A], ['card', 'close', A, '--metadata']]) {
+    const r = s.cli(...args);
+    assert.equal(r.status, 0, r.stderr);
+  }
   const d = s.fx.controller.next(s.goal.id) as Stored;
   assert.deepEqual([d['kind'], d['cardId']], ['run-card', B]);
   const dispatched = s.events('CARD_DISPATCHED').length;
@@ -431,3 +432,43 @@ test('7a: on the two-card goal, after the adoption of A, its closure and the dis
   const report = verifyAudit({ goalId: s.goal.id, journal: s.fx.journal(s.goal.id), now: s.fx.now() });
   assert.deepEqual(report.findings.filter((f) => f.code === 'WORK_AFTER_TERMINAL'), []);
 }, { two: true }));
+
+// ------------------------------------------------------------------ guards the change adds (tdd skill, Guards)
+
+test('R1 guard: a goal stop of aidlc next with no stopped card run (a prerequisite outside the goal, open) holds no cards [R1]', () => {
+  const fx = fixture();
+  try {
+    writeCard(fx, { id: 'T1-CA', title: 'open prerequisite outside the goal' });
+    writeCard(fx, { id: 'T1-CB', title: 'dependent', dependsOn: ['T1-CA'] });
+    const goal = goalForCards(fx, ['T1-CB']);
+    const d = fx.controller.next(goal.id) as Stored;
+    assert.deepEqual([d['kind'], d['stop']?.reason], ['stop', 'card'], JSON.stringify(d));
+    assert.equal('cards' in fx.goal(goal.id).stop!, false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('R3 guard: on a goal not in STOP the adoption runs outside the goal lock, so a held goal lock does not refuse it [R3]', () => scenario((s) => {
+  const held = `${s.goalFile}.lock`;
+  writeFileSync(held, `pid=${process.pid} at=${s.fx.now()} nonce=00000000`);
+  const fx = s.fx;
+  const impatient = new GoalController({ paths: fx.paths, repo: fx.repo, config: fx.config, store: new GoalStore(fx.paths, { lockTimeoutMs: 30 }), leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, cards: fx.registry });
+  try {
+    const { run, readmitted } = s.adopt(PR, s.runner(), impatient);
+    assert.deepEqual([run.state, run.mergeVerified, readmitted], ['CLOSE', true, false]);
+  } finally {
+    rmSync(held);
+  }
+}, { stopGoal: false }));
+
+test('R4 guard: after the failed goal write of 5a, a run seeded without mergeVerified is adopted again through gh and git, and one seeded back to STOP is refused with the merge is already verified [R4]', () => scenario((s) => {
+  const stop = s.persisted().stop;
+  faulted({ record: s.goalFile }, () => assert.throws(() => s.adopt(), /EIO: injected/));
+  s.seedRun((run) => Object.assign(run, { state: 'STOP', stop }));
+  unchanged(s, /the merge is already verified/, () => s.adopt());
+  s.seedRun((run) => { Object.assign(run, { state: 'CLOSE', mergeVerified: false }); delete run['stop']; });
+  s.calls.length = 0;
+  assert.equal(s.adopt().readmitted, true);
+  assert.ok(s.calls.some((c) => c.startsWith('gh pr view')), JSON.stringify(s.calls));
+}));
