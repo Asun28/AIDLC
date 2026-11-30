@@ -3,7 +3,7 @@
  * `--json` (default when stdout is not a TTY) so an agent can consume it as the only next move.
  */
 import { Command, CommanderError } from 'commander';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -255,90 +255,6 @@ export function preReviewSummaryText(summary: { reviewer: string; round: number;
 /** The text of one finding (`aidlc review findings`): its line, with the ruling of a ruled finding (card T1-REVIEW-RULE-GOAL-2), then its reason. */
 export function findingLine(f: { id: string; stage: string; round: number; perspective?: string; disposition: string; advisory?: boolean; outsideDelta?: boolean; disputes: Array<{ note: string; kind?: DisputeKind }>; reraised: Array<{ round: number; stage: string; answeredDispute?: number }>; resolvedAt?: string; ruling?: { decision: string; by: string; reason: string; issue?: number }; reason: string }): string {
   return `${f.id.padEnd(4)} ${f.resolvedAt ? 'resolved' : f.disposition}${f.advisory ? ' (advisory)' : ''}${f.outsideDelta ? ' (first-round miss)' : ''} ${f.stage === 'pre' ? `R2 round ${f.round}${f.perspective ? ` (${f.perspective})` : ''}` : `R3 decision ${f.round}`}${f.reraised.length ? `; re-raised ${f.reraised.map((r) => `${r.stage === 'pre' ? 'R2' : 'R3'} ${r.round}${r.answeredDispute !== undefined ? ` answering dispute ${r.answeredDispute + 1}` : ''}`).join(', ')}` : ''}${f.disputes.length ? `; disputed ${f.disputes.length}x, last note (${disputeKindOf(f.disputes.at(-1))}): ${f.disputes.at(-1)?.note}` : ''}${f.ruling ? `; ruled ${f.ruling.decision}${f.ruling.issue ? ` (issue ${f.ruling.issue})` : ''} by ${f.ruling.by}: ${f.ruling.reason}` : ''}\n     ${f.reason}`;
-}
-
-/**
- * The repository of `dir` for a command that must start no process: the nearest ancestor directory, `dir` included, that holds
- * `.git` (the directory of a checkout or the file of a worktree), found with the file system only; undefined when none does.
- */
-export function repositoryOf(dir: string, exists: (p: string) => boolean = existsSync): string | undefined {
-  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
-    if (exists(path.join(d, '.git'))) return d;
-    if (path.dirname(d) === d) return undefined;
-  }
-}
-
-/** The longest `.git` or `commondir` file read; a longer one is refused. */
-const GIT_FILE_MAX = 4096;
-
-/** The value of a git pointer file: `prefix` then a path, one line, no control character, at most GIT_FILE_MAX bytes; else undefined. */
-function gitPointer(file: string, prefix: string): string | undefined {
-  let fd: number | undefined;
-  try {
-    fd = openSync(file, 'r');
-    const buf = Buffer.alloc(GIT_FILE_MAX + 1);
-    const n = readSync(fd, buf, 0, buf.length, 0);
-    if (n > GIT_FILE_MAX) return undefined;
-    const line = /^([^\p{Cc}\p{Zl}\p{Zp}]+)(?:\r?\n)?$/u.exec(buf.toString('utf8', 0, n))?.[1];
-    return line?.startsWith(prefix) && line.length > prefix.length ? line.slice(prefix.length) : undefined;
-  } catch {
-    return undefined;
-  } finally {
-    try {
-      if (fd !== undefined) closeSync(fd);
-    } catch {
-      /* the answer stands */
-    }
-  }
-}
-
-/** Whether `dir` is a git directory as git's own check has it: a `HEAD` file and the `objects` and `refs` directories. */
-function gitDirectory(dir: string): boolean {
-  try {
-    return statSync(path.join(dir, 'HEAD')).isFile() && statSync(path.join(dir, 'objects')).isDirectory() && statSync(path.join(dir, 'refs')).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The main checkout of the repository of `dir`, with file reads only, as `resolveRepoIdentity` derives it from
- * `git rev-parse --git-common-dir`: the parent of the common git directory. A `.git` directory is the common directory. A
- * `.git` file names the worktree's git directory (`gitdir: <path>`, relative to the file's directory or absolute), which
- * must hold `HEAD` and a `commondir` file naming the common directory (relative to it or absolute). Any other form, or a
- * common directory that is not a git directory, gives undefined: the worktree's own copy is never used in its place.
- */
-export function mainCheckoutOf(dir: string, exists: (p: string) => boolean = existsSync): string | undefined {
-  const top = repositoryOf(dir, exists);
-  if (top === undefined) return undefined;
-  const dotGit = path.join(top, '.git');
-  let common: string;
-  try {
-    if (statSync(dotGit).isDirectory()) common = dotGit;
-    else {
-      const gitdir = gitPointer(dotGit, 'gitdir: ');
-      if (gitdir === undefined) return undefined;
-      const admin = path.resolve(top, gitdir);
-      if (!statSync(path.join(admin, 'HEAD')).isFile()) return undefined;
-      const commondir = gitPointer(path.join(admin, 'commondir'), '');
-      if (commondir === undefined) return undefined;
-      common = path.resolve(admin, commondir);
-    }
-  } catch {
-    return undefined;
-  }
-  return gitDirectory(common) ? path.dirname(common) : undefined;
-}
-
-/**
- * The card `id` of the main checkout of `dir`, from the card and archive directories the main checkout's configuration names,
- * read with the file system only: null when the main checkout cannot be established, undefined when no card has that id.
- */
-export function repositoryCard(dir: string, id: string, exists: (p: string) => boolean = existsSync) {
-  const root = mainCheckoutOf(dir, exists);
-  if (root === undefined) return null;
-  const { config } = loadProjectConfig(root);
-  return loadCardRegistry(path.join(root, config.cardsDir), path.join(root, config.archiveDir)).cards.find((p) => p.card.id === id)?.card;
 }
 
 /** A refusal of the caller's input to a `web` command found before its action runs: printed as class `refused`. */
@@ -1877,14 +1793,13 @@ async function mainProgram(argv: string[], webInvoked: boolean): Promise<void> {
           process.exitCode = 1;
           return;
         }
-        // The context starts git; it is built only after the value and the card are accepted (R11, R13).
+        // Order of events (R11; R13 as amended on 2026-11-30): (1) `guidance` checks the value against its closed form, and a
+        // refusal starts nothing; (2) for --card the CLI's repository lookup runs (`ctx`, one `git rev-parse`); (3) the card is
+        // read from the registry every command reads (`findCard`); (4) a card that forbids the network gives the skip line
+        // before `webDeps` is built or anything of the adapter runs; (5) an id no card has is `refused`.
         let c: Ctx | undefined;
         const context = () => (c ??= ctx(g()));
-        const card = (id: string) => {
-          const found = repositoryCard(g().cwd ?? process.cwd(), id);
-          if (found === null) throw new web.WebError('refused', 'the main checkout of the repository cannot be established from its .git files, so --card cannot be read');
-          return found;
-        };
+        const card = (id: string) => findCard(context(), id)?.card;
         const call = { command, value, ...(o.card === undefined ? {} : { card: o.card }), get cwd() { return context().repo.worktreeRoot; } };
         await web.webAction(() => web.guidance(call, { deps: () => web.webDeps(context().paths.root), card }));
       });

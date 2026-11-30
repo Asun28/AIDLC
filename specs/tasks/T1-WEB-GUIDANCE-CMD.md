@@ -71,22 +71,22 @@ npm run typecheck && npm run check:tree && node --test tests/surface/web-guidanc
 Adds `aidlc web guidance search <query>` and `aidlc web guidance retrieve <ids>`, each with `--card <id>`. Adds `webAction`, `guidance`, `webDeps` and `webCacheRoot` to `src/delivery/web.ts`.
 
 ### Why / Intent
-Spec R11 to R13 give sessions a bounded way to read modern web guidance. Every failure stays one `web:` line (R9).
+Spec R11 to R13 give sessions a bounded way to read modern web guidance. Every failure stays one `web:` line (R9). R13 follows the owner's amendment of 2026-11-30, which permits the CLI's repository lookup.
 
 ### How / Behaviour
-The query or id list must match its closed form before anything else runs. `--card` reads the card of the main checkout, found from the `.git` files with file reads only. A card whose forbid names the network gives a skip line and exit 0. Only then does the command resolve the repository with git and run the selected install, bounded at 60000 ms.
+The query or id list must match its closed form before anything else runs. `--card` reads the card from the registry every command reads, after the CLI's repository lookup. A card whose forbid names the network gives a skip line and exit 0. Otherwise the selected install runs, bounded at 60000 ms.
 
 ### System impact
 The CLI gains a `web guidance` group. Its actions import the adapter only when they run, so other commands load nothing new. For a `web` invocation only, a parse error or a bad `-C` prints a `web:` line.
 
 ### Security
-The value reaches the tool as one argv entry with no shell. No `web:` line quotes tool output. A saved-file path is printed only when absolute and free of control characters. A malformed `.git`, `gitdir` or `commondir` refuses `--card`; the worktree copy is never used instead.
+The value reaches the tool as one argv entry with no shell. No `web:` line quotes tool output. A saved-file path is printed only when absolute and free of control characters. The card comes from the registry the CLI selects, so a worktree copy never decides.
 
 ### Tests and review
-`tests/surface/web-guidance.test.ts` covers the eleven acceptance items with injected deps and no real tool. CLI tests record every child-process start and allow none on the refusal and skip paths. A guard sweep loosened each added guard and saw a test fail.
+`tests/surface/web-guidance.test.ts` covers the eleven acceptance items with injected deps and no real tool. CLI tests record every child-process start: none on a refusal, only `git rev-parse` on a skip. Real git repositories cover worktrees, `GIT_DIR`, a separate git directory and a linked `.git`. A guard sweep loosened each added guard and saw a test fail.
 
 ### Risk
-Low. The commands are new and opt-in. On Windows the lock probe runs one process listing per call, which is slow. On Linux and macOS a lock holder stays while any process has its pid. If the pid is reused, waiters time out and the holder record must be removed by hand.
+Low. The commands are new and opt-in. A skipped card still runs the repository lookup, one `git rev-parse`. On Windows the lock probe runs one process listing per call, which is slow. On Linux and macOS a lock holder stays while any process has its pid. If the pid is reused, waiters time out and the holder record must be removed by hand.
 
 ### Ownership
 The `aidlc web` adapter in `src/delivery/web.ts` and its CLI group in `src/cli/main.ts`.
@@ -380,3 +380,111 @@ Bench (`npm run build && npm run bench -- --check`), the same counts as before:
 ok   cli.start            [dist] modules 260/254  depBytes 1.27M/1.27M  startFsCalls 136/113  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
 bench: every count within its ceiling (6 journeys)
 ```
+
+### Attempt 4: repair of R3 decision 3 under the amended R13
+
+Merged `origin/main` at c744edde (merge commit f46ecf1a). The card carries the amended R13 (revision 1, the owner's decision of 2026-11-30T00:54Z).
+
+RED: commit abf5d94d adds the new tests alone. On b510de4c, 16 failed:
+- The skip path and the unknown id recorded no `git` call where the amended contract expects the CLI's lookup.
+- `GIT_DIR` and `GIT_COMMON_DIR`: the adapter ran (`npm config get registry`, a lock under the state directory, the cache directory) instead of skipping, which reproduces the finding.
+- The separate git directory was refused.
+- The linked `.git` read the local copy.
+- The worktree, main checkout, subdirectory, `-C` and outside-repository tests failed on the missing lookup.
+- Three of the four agreement tests failed: `cards validate` and `web guidance` disagreed.
+
+The repair: `mainCheckoutOf` and every part of the lookup by file reads are deleted (`repositoryOf`, `gitPointer`, `gitDirectory`, `repositoryCard`). The action reads the card with `findCard(ctx(...), id)`, the function and context every other command uses. The repository is found in one way only.
+
+Order of events as built (comment in the action, `src/cli/main.ts`):
+1. `guidance` checks the value against its closed form; a refusal starts nothing, git included.
+2. For `--card`, the card id form is checked. Then the CLI's repository lookup runs (`ctx`, one `git rev-parse --git-common-dir --show-toplevel`).
+3. The card is read from the registry every command reads.
+4. A card whose forbid names the network gives the skip line, before `webDeps` is built or anything of the adapter runs.
+5. An id no card has is `refused`.
+
+The process list of the skip path, asserted exactly: `spawnSync git rev-parse --git-common-dir --show-toplevel`, and nothing else. An R11 refusal records nothing.
+
+What `ctx` does outside a repository: the `git rev-parse` fails, so `resolveRepoIdentity` takes the working directory as the root, and the card is read from its `specs/tasks`. This command does the same (tested with `GIT_CEILING_DIRECTORIES` set to the parent, so no repository above the temporary directory is found).
+
+Inputs of the CLI's repository lookup, and what `findCard(ctx(g()), id)` reads:
+- the `-C` directory, else the process directory (`g().cwd ?? process.cwd()`);
+- the environment the git child inherits (`GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES` and the variables of git's own configuration);
+- git's own configuration and the repository's `.git` layout, as git reads them;
+- then the main checkout's `aidlc.config.json` for the cards and archive directories.
+
+`repositoryCard` no longer exists. The card comes from the same `ctx` object as every other command, with no other source, and with nothing passed differently. `AIDLC_STATE_DIR` changes only the state paths, never the root.
+
+Evidence per finding of decision 3:
+
+| Finding | Fix | Test |
+|---|---|---|
+| GIT_DIR and GIT_COMMON_DIR ignored | the card comes from `ctx`, whose git inherits both | `decision 3, GIT_DIR: ...`, `decision 3, GIT_COMMON_DIR: ...`, `agreement, GIT_DIR: ...` |
+| separate git directory refused | the same | `decision 3, separate git directory: ...`, `agreement, a separate git directory: ...` |
+| lexical parent of a linked `.git` | the same (`resolveRepoIdentity` canonicalises) | `decision 3, directory link: ...` (a junction on win32, a symbolic link elsewhere), `agreement, a linked .git directory: ...` |
+
+Acceptance items, as of attempt 4:
+
+| Item | Tests |
+|---|---|
+| 1 | the ten `acceptance 1:` tests (unit) and the ten `finding 1: the CLI ... starts no process of any kind ...` tests (CLI, no process, git included) |
+| 2 | the two `acceptance 2:` tests and `finding 1: the CLI with a query of 201 / an id list of 501 characters ...` |
+| 3 | `acceptance 3: ...` |
+| 4 | `acceptance 4: ...` and the `saved retrieval:` tests |
+| 5 | the two `acceptance 5:` tests (no runner call), `amended R13: a skipped card runs the CLI repository lookup and nothing else ...` (the exact process list, no lock, nothing written) |
+| 6 | `acceptance 6: ...`, `amended R13: an id no card has is refused after the repository lookup ...`, `--card: the id ... is not of the card id form ...` |
+| 7 | the three `acceptance 7:` tests |
+| 8 | the two `acceptance 8:` tests |
+| 9 | the two `acceptance 9:` tests |
+| 10 | the two `acceptance 10:` tests |
+| 11 | the bench line below |
+
+Removed tests (the function they tested no longer exists, on the owner's amendment), each with what now covers the behaviour that still matters:
+- `finding 1: --card on a card that forbids the network, run from the repository root / a subdirectory, starts no process ...` -> `amended R13: a skipped card runs the CLI repository lookup and nothing else ...`; `earlier rounds: run from a subdirectory of the worktree ...`.
+- `finding 1: --card with an unknown card id is refused with no process ...` -> `amended R13: an id no card has is refused after the repository lookup ...`.
+- `finding 1: the repository of a directory is its nearest ancestor holding .git ...` -> none needed: `repositoryOf` is deleted.
+- `finding 1 (changed by F4: no main checkout is null): the card of a directory is read from its repository ...` -> `earlier rounds: run from the main checkout itself ...`.
+- `finding 1: --card reads the card of the -C directory ...` -> `earlier rounds: -C names the directory the lookup starts from, and AIDLC_STATE_DIR does not enter`.
+- `finding 4: a worktree whose copy of the card lacks the network prohibition ...` -> `earlier rounds: a worktree whose copy lacks the prohibition while main has it skips`.
+- `finding 4: a worktree whose copy forbids the network while main does not ...` -> `earlier rounds: a worktree whose copy forbids ... is no skip, and the first adapter call follows the lookup`.
+- `finding 4: a card only in the worktree is unknown ...` -> `earlier rounds: a card only in the worktree is unknown and refused`; `agreement, a worktree: ...`.
+- `finding 4: run from the main checkout itself / a subdirectory of the worktree ...` -> the two `earlier rounds: run from ...` tests.
+- `finding 4: a relative / an absolute gitdir ...` -> `git worktree add` writes the form git uses; covered by the worktree tests.
+- `finding 4: -C names the directory the search starts from ...` -> `earlier rounds: -C names the directory ...`.
+- The malformed-layout tests -> none needed. No file is parsed any more, and git decides each of those layouts for every command. Their content: the 14 `finding 4: ... establishes no main checkout: refused ...`; the three `... the refusal names it ...`; `a main checkout whose .git directory is not a git directory`; `a .git file naming a full git directory with no commondir`; the two `a common directory without objects / refs`; `a gitdir holding a C1 control character`.
+
+Nothing a removed test covered is left uncovered: the two behaviours that still matter (main's card wins over the worktree's copy; a card only in a worktree is unknown) have the tests above and the agreement test.
+
+For T1-WEB-DOCS (R13): "With `--card <id>`, the command finds the repository as every aidlc command does, which runs one `git rev-parse`, then reads that card from the repository's registry; if the card's `forbid` list names the network, it prints `[web] skipped guidance <search|retrieve> for card <id>: its forbid names the network` and exits 0 without contacting the npm registry, installing or running the tool."
+
+Rule 3 rows changed in attempt 4:
+
+| Value | Check | Class | Test |
+|---|---|---|---|
+| `--card` id | `CARD_ID_REGEX` before the lookup; no card in the CLI's registry | refused | `--card: the id ...`, `amended R13: an id no card has ...` |
+| card's registry | the one `ctx` selects (`findCard`) | skip or refused | the `decision 3,` and `earlier rounds:` tests, the agreement tests |
+
+The rows for `.git` and `commondir` file reads are withdrawn with the code.
+
+Word-by-word reading:
+- R11, "before it starts any process": the value check runs before the lookup; the CLI tests record no start, git included.
+- R12 is unchanged.
+- R13 as amended, "skip the guidance lookup, start no package-registry check, install or tool process": the skip records only `git rev-parse`, with no runner call, no listing, no lock and nothing written. "with the repository-identity lookup of the CLI permitted": that is the one process.
+- Acceptance 5, "makes no runner call": the adapter's runner is never built or called on the skip.
+- Acceptance 6: an unknown id is refused after the lookup.
+- The other items are unchanged. No place accepts more or less than the words.
+
+Guard sweep of attempt 4 (each loosened, test file run, restored); no run hung:
+
+| Guard | Loosened form | A test that failed |
+|---|---|---|
+| repository lookup after the value check | context built first | `finding 1: the CLI search with a percent sign ...` |
+| card of the registry the CLI selects | worktree root; process directory | `decision 3, GIT_DIR: ...` (both) |
+| skip before the adapter | `webDeps` built before the card | equivalent: building it reads the environment and the home directory only, starts nothing and writes nothing. Built before the value check, it fails the R11 tests (it builds the context). |
+
+Bench (`npm run build && npm run bench -- --check`):
+```
+ok   cli.start            [dist] modules 260/254  depBytes 1.27M/1.27M  startFsCalls 136/113  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+```
+
+Size of the `src/` diff against main: 243 insertions, 7 deletions (`src/cli/main.ts` 81, `src/delivery/web.ts` 169).
