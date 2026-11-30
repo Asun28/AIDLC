@@ -5,13 +5,17 @@
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import type { ExecReceipt, Runner } from '../probes/exec.ts';
+import { envValue } from '../core/env-name.ts';
+import { CARD_ID_REGEX } from '../core/types.ts';
+import { run, type ExecReceipt, type Runner } from '../probes/exec.ts';
+import { listProcesses } from '../probes/processes.ts';
 import { resolveSessionId } from '../state/journal.ts';
 import { shortKey } from '../state/paths.ts';
-import { readDirNames, readJson, StoreError, updateJson } from '../state/store.ts';
+import { processAlive, readDirNames, readJson, StoreError, updateJson } from '../state/store.ts';
 
 /** The classes of spec R9, in its order; `internal` is a failure no other class names. */
 export const WEB_FAILURE_CLASSES = ['registry-unreachable', 'npm-missing', 'install-failed', 'guide-not-found', 'feature-gate', 'tool-failed', 'chrome-missing', 'daemon-unreachable', 'timeout', 'refused', 'internal'] as const;
@@ -34,7 +38,7 @@ const BINS = { 'modern-web-guidance': 'modern-web-guidance', 'chrome-devtools-mc
 export type WebPackage = keyof typeof BINS;
 
 /** Bounds in milliseconds (plan web-platform-tools, Defaults); `selectWaitMs` covers a holder's two npm calls of `registryMs` and its writes. */
-const LIMITS = { registryMs: 30_000, installMs: 300_000, installLockWaitMs: 330_000, lockPollMs: 100, recordWaitMs: 5_000, selectWaitMs: 75_000 };
+const LIMITS = { guidanceMs: 60_000, registryMs: 30_000, installMs: 300_000, installLockWaitMs: 330_000, lockPollMs: 100, recordWaitMs: 5_000, selectWaitMs: 75_000 };
 export type WebLimits = typeof LIMITS;
 
 /** What a process probe reports for a pid: ended, or alive with its start time when the listing gives one. */
@@ -224,14 +228,15 @@ async function npm(deps: WebDeps, args: string[], cwd: string | undefined, timeo
   return r;
 }
 
-/** Checks the staged package version and its bin, a regular file inside the package directory after links are followed. */
-function verify(staging: string, pkg: WebPackage, version: string): void {
+/** Checks the staged package version and its bin, a regular file inside the package directory after links are followed; returns that file. */
+function verify(staging: string, pkg: WebPackage, version: string): string {
   const pkgDir = path.join(staging, 'node_modules', pkg);
   const manifest = JSON.parse(readFileSync(path.join(pkgDir, 'package.json'), 'utf8')) as { version?: unknown; bin?: Record<string, unknown> };
   if (manifest.version !== version) throw new WebError('install-failed', `npm installed ${pkg}@${String(manifest.version)}, not ${version}`);
   const bin = manifest.bin?.[BINS[pkg]];
   const file = typeof bin === 'string' ? realpathSync(path.resolve(pkgDir, bin)) : undefined;
   if (!file || !inside(realpathSync(pkgDir), file) || !statSync(file).isFile()) throw new WebError('install-failed', `${pkg}@${version} has no bin file ${BINS[pkg]} inside its package`);
+  return file;
 }
 
 /**
@@ -539,4 +544,158 @@ async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
     if (newest === undefined) throw failed;
     return pin({ version: newest, selectedAs: 'cached', at: last?.checkedAt ?? null });
   }
+}
+
+/**
+ * The cache root of the plan (Defaults): `%LOCALAPPDATA%\aidlc\web` on win32, `~/Library/Caches/aidlc/web` on darwin,
+ * `$XDG_CACHE_HOME/aidlc/web` else `~/.cache/aidlc/web` elsewhere. A variable or home that is empty or not absolute for the
+ * platform is not used; with no usable base the root is unknown, class `internal`, and no other directory is chosen.
+ */
+export function webCacheRoot(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const absolute = (v: string | undefined): string | undefined => (v && p.isAbsolute(v) ? v : undefined);
+  const unknown = (what: string) => new WebError('internal', `the cache root of aidlc web is unknown: ${what} is not an absolute path`);
+  if (platform === 'win32') {
+    const base = absolute(envValue(env, 'LOCALAPPDATA', platform));
+    if (!base) throw unknown('LOCALAPPDATA');
+    return p.join(base, 'aidlc', 'web');
+  }
+  const xdg = platform === 'darwin' ? undefined : absolute(envValue(env, 'XDG_CACHE_HOME', platform));
+  if (xdg) return p.join(xdg, 'aidlc', 'web');
+  const h = absolute(home);
+  if (!h) throw unknown('the home directory');
+  return platform === 'darwin' ? p.join(h, 'Library', 'Caches', 'aidlc', 'web') : p.join(h, '.cache', 'aidlc', 'web');
+}
+
+/**
+ * The production deps of an `aidlc web` command: the runner `run`, the clock `Date.now`, the cache root of `webCacheRoot`,
+ * and the probe of the locks (`recordLock`). A pid that is not a positive safe integer is no process. On win32 the probe
+ * reads one process listing: a pid it lists is alive with its creation date as the start time, a value the system stores that
+ * does not move when the clock is set; one it lacks has ended; a listing that cannot be read leaves the pid alive. Elsewhere a
+ * start time could only be a clock reading minus an elapsed time, and two callers cannot see a clock change between them, so
+ * the probe starts no process, reads no clock and gives no start time: a pid is alive while a process has it (`processAlive`,
+ * which counts a process this one may not signal). A lock holder there is never replaced while any process has its pid, since
+ * a later process with the same number cannot be told from it; if the pid is reused, waiters end with `timeout` and the
+ * holder record has to be removed by hand.
+ */
+export function webDeps(stateRoot: string, options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; home?: string; runner?: Runner; now?: () => number } = {}): WebDeps {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const runner = options.runner ?? run;
+  const probe: ProcessProbe = async (pid) => {
+    if (!Number.isSafeInteger(pid) || pid <= 0) return { alive: false };
+    if (platform !== 'win32') return { alive: processAlive(pid) };
+    // The time argument is read only for a `ps` listing; a win32 row's start is its creation date.
+    const rows = await listProcesses(runner, platform, env, 0);
+    if (typeof rows === 'string') return { alive: true };
+    const row = rows.find((r) => r.pid === pid);
+    if (!row) return { alive: false };
+    return row.startMs === null ? { alive: true } : { alive: true, startMs: row.startMs };
+  };
+  return { runner, now: options.now ?? Date.now, probe, cacheRoot: webCacheRoot(platform, env, options.home ?? os.homedir()), stateRoot, env };
+}
+
+/** Where an action prints, and how it sets the exit code. */
+export interface WebIo {
+  stdout: (text: string) => void;
+  stderr: (text: string) => void;
+  exitCode: (code: number) => void;
+}
+const PROCESS_IO: WebIo = { stdout: (t) => void process.stdout.write(t), stderr: (t) => void process.stderr.write(t), exitCode: (c) => void (process.exitCode = c) };
+
+/**
+ * The wrapper of every `aidlc web` action (spec R9): the text `fn` resolves to goes to standard output only once the outcome
+ * is known; any error at all prints `failureLine` of it on standard error and sets exit code 1, so none reaches the outer
+ * handler of the CLI.
+ */
+export async function webAction(fn: () => Promise<string>, io: WebIo = PROCESS_IO): Promise<void> {
+  try {
+    io.stdout(await fn());
+  } catch (err) {
+    io.stderr(`${failureLine(err)}\n`);
+    io.exitCode(1);
+  }
+}
+
+/** Card T1-WEB-GUIDANCE-CMD, Design: the closed forms, each tested on the whole value (no `m` flag, anchors at both ends). */
+const QUERY = /^[\p{L}\p{Nd}][\p{L}\p{Nd} .,:_+()\/-]*$/u;
+const QUERY_MAX = 200;
+/** Ids of `[a-z0-9-]+` separated by commas; acceptance 1 refuses a leading dash of the list. */
+const IDS = /^(?!-)[a-z0-9-]+(?:,[a-z0-9-]+)*$/;
+const IDS_MAX = 500;
+const NETWORK = /\bnetwork\b/i;
+/** The line upstream 1.0.2 prints for a retrieval it saved; `s`: a path holding a line break still matches, and is refused below. */
+const SAVED = /^Output \(\d+(?:\.\d+)? KB, \d+ lines\) saved to (.+) to prevent CLI stdout truncation\.$/s;
+const ONE_CONTROL = new RegExp(CONTROL.source);
+const SIGNAL = /^SIG[A-Z0-9]{1,10}$/;
+
+export type GuidanceCommand = 'search' | 'retrieve';
+export interface GuidanceCall {
+  command: GuidanceCommand;
+  /** The query of `search` or the id list of `retrieve`. */
+  value: string;
+  card?: string;
+  /** The worktree root: the tool reads its `.mwgrc` there. */
+  cwd: string;
+}
+export interface GuidanceEnv {
+  /** Built only once the value and the card are accepted. */
+  deps: () => WebDeps;
+  /** The card of the registry with that id, or undefined. */
+  card: (id: string) => { forbid?: unknown } | undefined;
+}
+
+/**
+ * `aidlc web guidance search|retrieve` (spec R10 to R13): the text to print, or a `WebError`. The value and the `--card` id
+ * are checked before any process, record or cache directory; a card whose `forbid` names the network gives the skip line.
+ */
+export async function guidance(call: GuidanceCall, env: GuidanceEnv): Promise<string> {
+  try {
+    return await runGuidance(call, env);
+  } catch (err) {
+    throw asWebError(err, 'internal');
+  }
+}
+
+async function runGuidance(call: GuidanceCall, env: GuidanceEnv): Promise<string> {
+  const { command, value, card } = call;
+  if (command === 'search' ? !QUERY.test(value) || Array.from(value).length > QUERY_MAX : !IDS.test(value) || value.length > IDS_MAX) {
+    throw new WebError('refused', command === 'search' ? `the query is not 1 to ${QUERY_MAX} letters, digits, spaces and . , : _ + ( ) / - starting with a letter or digit` : `the id list is not ids of a-z, 0-9 and - separated by commas, at most ${IDS_MAX} characters, with no leading dash`);
+  }
+  if (card !== undefined) {
+    if (!CARD_ID_REGEX.test(card)) throw new WebError('refused', '--card is not a card id');
+    const found = env.card(card);
+    if (!found) throw new WebError('refused', `no card has the id ${card}`);
+    const forbid = found.forbid ?? [];
+    if (!Array.isArray(forbid) || !forbid.every((f) => typeof f === 'string')) throw new WebError('refused', `the forbid list of card ${card} is not a list of strings`);
+    if (forbid.some((f: string) => NETWORK.test(f))) return `[web] skipped guidance ${command} for card ${card}: its forbid names the network\n`;
+  }
+  const deps = env.deps();
+  const selection = await selectVersion(deps, 'modern-web-guidance');
+  const dir = await ensureInstall(deps, selection.package, selection.version);
+  let bin: string;
+  try {
+    bin = verify(dir, selection.package, selection.version);
+  } catch (err) {
+    throw asWebError(err, 'install-failed');
+  }
+  const r = await runBin(deps, bin, [command, value], { cwd: call.cwd, timeoutMs: limit(deps, 'guidanceMs') });
+  // Exit code and signal decide first; the tool's output is searched only after a failed exit, and never quoted.
+  if (r.exitCode !== 0 || r.signal !== null) {
+    if (r.signal !== null) throw new WebError('tool-failed', `modern-web-guidance ${command} ended on signal ${SIGNAL.test(r.signal) ? r.signal : 'unknown'}`);
+    const holds = (phrase: string) => r.stdout.includes(phrase) || r.stderr.includes(phrase);
+    const cls = holds('No guide found for use case') ? 'guide-not-found' : holds('[!CAUTION]') ? 'feature-gate' : 'tool-failed';
+    throw new WebError(cls, `modern-web-guidance ${command} exited ${Number.isSafeInteger(r.exitCode) ? r.exitCode : 'with no exit code'}`);
+  }
+  let saved = '';
+  if (command === 'retrieve') {
+    const paths = r.stdout.split('\n').flatMap((l) => SAVED.exec(l.endsWith('\r') ? l.slice(0, -1) : l)?.[1] ?? []);
+    if (paths.length > 1) throw new WebError('tool-failed', 'modern-web-guidance retrieve reported more than one saved retrieval');
+    const file = paths[0];
+    if (file !== undefined) {
+      if (!path.isAbsolute(file) || ONE_CONTROL.test(file)) throw new WebError('tool-failed', 'modern-web-guidance retrieve reported a saved retrieval whose path is not one absolute path on one line');
+      saved = `${r.stdout === '' || r.stdout.endsWith('\n') ? '' : '\n'}[web] saved retrieval: ${file}\n`;
+    }
+  }
+  return `${versionLine(selection)}\n${r.stdout}${saved}`;
 }
