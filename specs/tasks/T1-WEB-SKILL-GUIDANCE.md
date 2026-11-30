@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-SKILL-GUIDANCE
 title: "The web-guidance skill, ASCII and at most 3000 bytes in both copies, and the implementer pointer to it"
-status: todo
+status: merged
 branch: T1-WEB-SKILL-GUIDANCE
 worktree: D:\wt\AIDLC\T1-WEB-SKILL-GUIDANCE
 plan_ref: plans/web-platform-tools.md#order-of-work
