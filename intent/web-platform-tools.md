@@ -414,5 +414,30 @@ lines.
 - `T1-WEB-DEVTOOLS-ALLOW-URL`, not started, corrected for the same class: its probe adds two
   tool calls to every start, so it may also change the fixtures of the guard tests.
 
+## The card check before each start, and the state of the run (2026-11-30T04:56Z)
+Twelve of sixteen cards are merged and closed: `T1-WEB-DEVTOOLS-GUARD` (PR 684, R3 decision 3)
+and `T1-WEB-DEVTOOLS-ALLOW-URL` (PR 685, R3 decision 2) since the record above.
+`T1-WEB-DEVTOOLS-RUN` is being built; `T1-WEB-DEVTOOLS-CLI`, `T1-WEB-SKILL-DEVTOOLS` and
+`T1-WEB-DOCS` follow, one after another.
+
+After two cards failed on what their own text had missed, the coordinator has the text of each
+card read against the merged code directly before the card starts, by a new Codex session in a
+read-only sandbox, and applies what it finds before the build. These cards had not started, so
+the changes are corrections of card text and need no amendment record.
+- Round 8, `T1-WEB-DEVTOOLS-ALLOW-URL`: six points (scratchpad `codex-answer-15.md`). The probe
+  calls did not name their session, and the tool would have served them from a default daemon
+  with no URL limit; `T1-WEB-DEVTOOLS-RUN` had the same omission for a tool call.
+- Round 9, `T1-WEB-DEVTOOLS-RUN`: nine points (`codex-answer-16.md`). A daemon launched again
+  inside `run` is accepted and probed before the tool call; a daemon that does not match the
+  record is found before the call as well as after it; pids are written before the check after
+  the call decides. By R21 as written, a tool call that exits with a code other than 0 ends the
+  session; the coordinator named this to the owner as a point the owner may want changed.
+- Round 10, `T1-WEB-DEVTOOLS-CLI` and `T1-WEB-SKILL-DEVTOOLS`: nine points
+  (`codex-answer-17.md`). `status` covers a record without a daemon and an empty state; `stop`
+  prints every pid of its result; a long failure detail is printed in full; an interrupt ends
+  with class `refused` and the name of the signal, and no twelfth class is added. The skill
+  card now starts after the CLI card merged, since it describes that card's commands, and the
+  order of work in the plan says so.
+
 ## Open questions
 (none; settled by the owner decisions above)
