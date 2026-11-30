@@ -1,7 +1,7 @@
 ---
 id: T1-WEB-DEVTOOLS-STOP
 title: "stopSession runs the stop of the tool under the session lock without a registry check, sends no signal to a pid it watches, and keeps the record while a pid of the session is listed or the stop is unsure"
-status: todo
+status: merged
 branch: T1-WEB-DEVTOOLS-STOP
 worktree: D:\wt\AIDLC\T1-WEB-DEVTOOLS-STOP
 plan_ref: plans/web-platform-tools.md#order-of-work
