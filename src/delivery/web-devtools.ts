@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { listProcesses, type ProcessRow } from '../probes/processes.ts';
 import { listJsonFiles, readJson, updateJson } from '../state/store.ts';
-import { parseStatus, verifyLaunch } from './web-devtools-checks.ts';
+import { parseStatus, refuseToolArgs, verifyLaunch } from './web-devtools-checks.ts';
 import { recordLock, runBin, versionLine, WebError, type WebDeps, type WebSelection } from './web.ts';
 
 /** The form of `crypto.randomUUID()`, the only session ids the adapter creates or names a file with. */
@@ -23,7 +23,7 @@ const CONTROL = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]');
 /** The fixed phrase of 1.14.0 for a missing browser; it is matched, never copied. */
 const CHROME_MISSING = 'Could not find Google Chrome executable';
 /** Bounds in milliseconds (plan web-platform-tools, Defaults). */
-export const DEVTOOLS_LIMITS = { startMs: 30_000, statusMs: 15_000 };
+export const DEVTOOLS_LIMITS = { startMs: 30_000, statusMs: 15_000, toolMs: 150_000 };
 /** Two start times of one process differ by at most this (plan web-platform-tools, Process identity). */
 const START_TOLERANCE_MS = 2000;
 /** The allowed URL patterns of every session (R32); the caller's patterns follow them. */
@@ -199,10 +199,16 @@ function checkInputs(o: StartOptions): { workspace: string; allowed: string[]; p
 export async function startSession(deps: GuardDeps, options: StartOptions): Promise<DevtoolsSession> {
   const inputs = checkInputs(options);
   const sessionId = checkId((options.newSessionId ?? randomUUID)(), 'internal');
-  // recordLock makes any error that is not a WebError `internal`; an error of the run passes around it unchanged, so the
-  // interrupt's error leaves as the caller gave it.
+  return locked(deps, sessionId, () => prepare(deps, options, inputs, sessionId));
+}
+
+/**
+ * Runs `body` under the session lock (`<id>.op.json`, wait `STOP_LIMITS.lockWaitMs`). recordLock makes any error that is not a
+ * WebError `internal`; an error of the body passes around it unchanged, so the interrupt's error leaves as the caller gave it.
+ */
+async function locked<T>(deps: GuardDeps, sessionId: string, body: () => Promise<T>): Promise<T> {
   const passed: unknown[] = [];
-  const done = await recordLock(deps, lockPath(deps, sessionId), STOP_LIMITS.lockWaitMs, () => prepare(deps, options, inputs, sessionId).catch((err: unknown) => {
+  const done = await recordLock(deps, lockPath(deps, sessionId), STOP_LIMITS.lockWaitMs, () => body().catch((err: unknown) => {
     passed.push(err);
     return undefined;
   }));
@@ -249,14 +255,28 @@ async function prepare(deps: GuardDeps, options: StartOptions, inputs: ReturnTyp
   return guardSession(deps, identity, (step) => launch(deps, options, { root, record, sessionStart, file, probeAt }, step));
 }
 
-/** The guarded part of `startSession`, from the start call to the record that holds the pid; every awaited call is a step. */
-async function launch(deps: GuardDeps, options: StartOptions, at: { root: string; record: DevtoolsSession; sessionStart: number; file: string; probeAt: string }, step: GuardStep): Promise<DevtoolsSession> {
+/** How a receipt ended, in fixed words. */
+const ended = (r: { exitCode: number | null; signal: string | null }) => `exited ${r.exitCode ?? 'with no code'}${r.signal === null ? '' : ` on signal ${r.signal}`}`;
+/** The launch settings of a record, as `verifyLaunch` compares them. */
+const settingsOf = (r: DevtoolsSession) => ({ sessionId: r.sessionId, workspaces: [r.workspace, r.captureDir], allowedUrlPatterns: r.allowedUrlPatterns, userName: r.userName, uid: r.uid });
+/** Adds the pids the record lacks to its `browsers`, each once, with no start time; a record that is gone is `internal` with `gone`. */
+const addBrowsers = (file: string, pids: readonly number[], gone: string): DevtoolsSession => internal(() => updateJson(file, DevtoolsSession, (cur) => {
+  if (!cur) throw new WebError('internal', gone);
+  const have = new Set(pidsOf(cur));
+  return { ...cur, browsers: [...cur.browsers, ...[...new Set(pids)].filter((pid) => !have.has(pid)).map((pid) => ({ pid, startMs: null }))] };
+}))!;
+
+/**
+ * The guarded launch of `startSession` and of `runTool` for a daemon that is not running, from the start call to the record
+ * that holds the pid and the probe after it; every awaited call is a step. `record.daemon` is the daemon the record names
+ * before the launch, which the write of the new one replaces.
+ */
+async function launch(deps: GuardDeps, options: Pick<StartOptions, 'startTimeoutMs' | 'statusTimeoutMs'>, at: { root: string; record: DevtoolsSession; sessionStart: number; file: string; probeAt: string }, step: GuardStep): Promise<DevtoolsSession> {
   const { root, record, sessionStart, file, probeAt } = at;
   const { sessionId, binFile } = record;
   const opts = { cwd: root };
   // What each step learns joins the identity when the call returns: the start call reports no pid, `status` its pid.
   const started = await step(() => runBin(deps, binFile, ['start', ...launchArgs(record)], { ...opts, timeoutMs: options.startTimeoutMs ?? DEVTOOLS_LIMITS.startMs }), () => []);
-  const ended = (r: { exitCode: number | null; signal: string | null }) => `exited ${r.exitCode ?? 'with no code'}${r.signal === null ? '' : ` on signal ${r.signal}`}`;
   // Acceptance 8: the phrase on either stream ends the start whatever the exit code; it is matched as quoted, never copied.
   if ([started.stdout, started.stderr].some((text) => text.includes(CHROME_MISSING))) throw new WebError('chrome-missing', 'the start call found no Google Chrome executable');
   if (started.exitCode !== 0 || started.signal !== null) throw new WebError('tool-failed', `the start call ${ended(started)}`);
@@ -267,8 +287,7 @@ async function launch(deps: GuardDeps, options: StartOptions, at: { root: string
   const status = parseStatus(st.stdout);
   if (status.running !== true) throw unreachable(status.running === false ? 'is not running' : 'gave a status that could not be read');
   // The inputs were checked above in the forms verifyLaunch accepts, so it cannot throw here; its reason is not passed on.
-  const launched = { sessionId, workspaces: [record.workspace, record.captureDir], allowedUrlPatterns: record.allowedUrlPatterns, userName: record.userName, uid: record.uid };
-  if (!verifyLaunch(status, launched).match) throw unreachable('reports a socket or launch arguments other than this launch');
+  if (!verifyLaunch(status, settingsOf(record)).match) throw unreachable('reports a socket or launch arguments other than this launch');
   // The session keeps the version it launched with; a daemon that reports another one is not the one launched.
   if (status.version !== record.version) throw unreachable('reports another version than the one launched');
   // An identity is a pid with a start time: neither this process nor init is a daemon this call launched.
@@ -287,7 +306,7 @@ async function launch(deps: GuardDeps, options: StartOptions, at: { root: string
   if (seen.startMs === undefined || !(Math.abs(seen.startMs - reported) <= START_TOLERANCE_MS)) throw unreachable('pid belongs to a process whose start is unknown or differs from the reported one');
   const daemon = { pid: status.pid, startMs: seen.startMs, startDate: status.startDate };
   let done = internal(() => updateJson(file, DevtoolsSession, (cur) => {
-    if (cur?.sessionId !== sessionId || cur.daemon !== null) throw new WebError('internal', 'the session record is gone or changed after the launch');
+    if (cur?.sessionId !== sessionId || cur.daemon?.pid !== record.daemon?.pid) throw new WebError('internal', 'the session record is gone or changed after the launch');
     return { ...cur, daemon };
   }))!;
   // R34: a request to a loopback address outside the patterns must be blocked, and one to an allowed address must not.
@@ -298,11 +317,7 @@ async function launch(deps: GuardDeps, options: StartOptions, at: { root: string
     let browsers: number[] = [];
     const rows = await step(() => listing(deps), (found) => (browsers = found ? descendants(found, daemon.pid) : []));
     if (!rows) throw new WebError('daemon-unreachable', 'the process listing after a probe call failed or could not be read; the record is kept for a stop');
-    done = internal(() => updateJson(file, DevtoolsSession, (cur) => {
-      if (!cur) throw new WebError('internal', 'the session record is gone or changed after the launch');
-      const have = new Set(pidsOf(cur));
-      return { ...cur, browsers: [...cur.browsers, ...browsers.filter((pid) => !have.has(pid)).map((pid) => ({ pid, startMs: null }))] };
-    }))!;
+    done = addBrowsers(file, browsers, 'the session record is gone or changed after the launch');
     if (r.exitCode !== 0) throw new WebError('tool-failed', `a probe call ${ended(r)}`);
     if (r.signal !== null) throw new WebError('tool-failed', `a probe call ${ended(r)}`);
     // The phrase is matched on either stream, never copied.
@@ -651,4 +666,59 @@ function messageOf(value: unknown): string {
   } catch {
     return 'the run failed with an error whose message could not be read';
   }
+}
+
+/**
+ * Runs one tool call of a session (R17 R18 R19) and gives its standard output unchanged. `refuseToolArgs` runs before any
+ * process. Under the session lock it reads the record (none is `refused`) and runs the rest inside `guardSession`: a `status`
+ * before the call, and a launch, acceptance and probe as `startSession` runs them when no daemon of the session runs; the
+ * call `<tool> <args...> --sessionId <id>`; then `status`, the listing and the record write of the pids found, and only then
+ * the checks of the tool receipt and of the daemon. Any other ending runs the stop of the guard; no error holds tool output.
+ */
+export async function runTool(deps: GuardDeps, sessionId: string, tool: string, args: readonly string[]): Promise<string> {
+  refuseToolArgs(tool, args);
+  return locked(deps, sessionId, async () => {
+    const record = readRecord(deps, sessionId);
+    if (!record) throw refused('no record of the session exists');
+    const identity: GuardIdentity = { record, pids: [] };
+    return guardSession(deps, identity, (step) => callTool(deps, record, tool, args, step));
+  });
+}
+
+/** The guarded part of `runTool`; every awaited call is a step that names what it learned. */
+async function callTool(deps: GuardDeps, record: DevtoolsSession, tool: string, args: readonly string[], step: GuardStep): Promise<string> {
+  const { sessionId, binFile } = record;
+  const file = sessionRecordPath(deps.stateRoot, sessionId);
+  const opts = { cwd: deps.cacheRoot };
+  const unreachable = (why: string) => new WebError('daemon-unreachable', `the daemon of the session ${why}; the record is kept for a stop`);
+  const statusCall = () => runBin(deps, binFile, ['status', '--sessionId', sessionId], { ...opts, timeoutMs: DEVTOOLS_LIMITS.statusMs });
+  // Before the call: a status that reports no daemon of the session launches one; the daemon of the record goes on; anything else is a mismatch.
+  const before = await step(statusCall, (r) => reportedPid(r, record));
+  if (before.exitCode !== 0) throw unreachable(`gave a status call before the tool call that ${ended(before)}`);
+  if (before.signal !== null) throw unreachable(`gave a status call before the tool call that ${ended(before)}`);
+  const seen = parseStatus(before.stdout);
+  let current = record;
+  if (seen.running === false) {
+    current = await launch(deps, {}, { root: deps.cacheRoot, record, sessionStart: deps.now(), file, probeAt: probeAddress(record.allowedUrlPatterns) }, step);
+  } else if (seen.running !== true || seen.pid !== record.daemon?.pid || !verifyLaunch(seen, settingsOf(record)).match) {
+    throw unreachable('before the tool call is not the daemon of the record, or gave a status that could not be read');
+  }
+  const recorded = current.daemon!.pid;
+  const r = await step(() => runBin(deps, binFile, [tool, ...args, '--sessionId', sessionId], { ...opts, timeoutMs: DEVTOOLS_LIMITS.toolMs }), () => []);
+  // After the call, whatever it returned: status and the listing, the record write, and only then the checks.
+  let reported: number[] = [];
+  const st = await step(statusCall, (s) => (reported = reportedPid(s, current)));
+  let found: number[] = [];
+  await step(() => listing(deps), (rows) => (found = rows ? [recorded, ...reported].flatMap((root) => descendants(rows, root)) : []));
+  addBrowsers(file, [...reported, ...found], 'the session record is gone after the tool call');
+  if (r.exitCode !== 0) throw new WebError('tool-failed', `the tool call ${ended(r)}`);
+  if (r.signal !== null) throw new WebError('tool-failed', `the tool call ${ended(r)}`);
+  if (st.exitCode !== 0) throw unreachable(`gave a status call after the tool call that ${ended(st)}`);
+  if (st.signal !== null) throw unreachable(`gave a status call after the tool call that ${ended(st)}`);
+  const after = parseStatus(st.stdout);
+  if (after.running !== true || !verifyLaunch(after, settingsOf(current)).match) {
+    throw unreachable('after the tool call is not running, or reports a socket or launch arguments other than the record, or a status that could not be read');
+  }
+  if (after.pid !== recorded) throw unreachable('after the tool call reports another pid than the record');
+  return r.stdout;
 }

@@ -402,6 +402,15 @@ test('acceptance 8: after the call the reported pid and the descendants of the r
   );
 });
 
+test('acceptance 8: a listing after the call that fails while status reports a replacement: the replacement is still in the record before the check fails [R18]', async () => {
+  const f = fixture({ status: [running(DAEMON), viaCli(REPLACEMENT), viaCli(REPLACEMENT)], procs: [DAEMON, REPLACEMENT], stopEnds: [DAEMON, REPLACEMENT], listFails: (n) => n === 1 });
+  const r = await failure(run(f));
+  assert.deepEqual(
+    [r.cls, f.log.map((e) => e.entry), pidsIn(f.recordAt(`status ${ID} -> viaCli ${REPLACEMENT}`, 1)), [...f.procs], f.bytes()],
+    ['daemon-unreachable', [...runOf(DAEMON, 'exits 0', `viaCli ${REPLACEMENT}`), ...stopOf(REPLACEMENT, `viaCli ${REPLACEMENT}`)], [REPLACEMENT], [], undefined],
+  );
+});
+
 test('acceptance 8: a tool call that fails after browsers were found: they are in the record before the failure is decided, and the stop ends them [R18]', async () => {
   const f = fixture({ status: [running(DAEMON), running(DAEMON), running(DAEMON)], tool: [out('exits 2', { exitCode: 2, stdout: MARKER })], procs: [DAEMON, B1], parents: { [B1]: DAEMON }, stopEnds: [DAEMON, B1] });
   const r = await failure(run(f));

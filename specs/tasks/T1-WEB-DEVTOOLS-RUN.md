@@ -68,3 +68,145 @@ doc_sync: none in this card; through T1-WEB-DOCS
 npm run typecheck && npm run check:tree && node --test tests/infra/web-devtools-run.test.ts tests/infra/web-devtools-allow-url.test.ts tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-checks.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+`runTool(deps, sessionId, tool, args)` in `src/delivery/web-devtools.ts` runs one DevTools tool call of a session. It returns the standard output of the tool unchanged.
+
+### Why / Intent
+The upstream CLI starts a missing daemon with default arguments on any tool call. Without a launch first, a call could run without the URL and workspace limits.
+
+### How / Behaviour
+Under the session lock, a `status` before the call decides: launch and probe, go on, or mismatch. The call passes `--sessionId`. Afterwards `status` and the listing are read, the pids are written, and only then checked.
+
+### System impact
+One new export. `startSession` now shares its launch, its lock wrapper and its browser write with `runTool`; its tests pass unchanged.
+
+### Security
+Tool output reaches the caller only on the success path. No error detail or record holds it, and a mismatched daemon ends the session.
+
+### Tests and review
+`tests/infra/web-devtools-run.test.ts` has 37 tests over the fifteen acceptance items, each comparing complete call sequences. A guard sweep loosened 23 guards; 21 failed a named test and two are equivalent.
+
+### Risk
+On a relaunch the record names the new daemon only. The old pid, which `status` reported gone, leaves the record on success.
+
+### Ownership
+The delivery layer of `aidlc web devtools`. The CLI command arrives in T1-WEB-DEVTOOLS-CLI.
+
+### Docs
+None in this card; docs follow in T1-WEB-DOCS. The change is recorded in `changelog.d/T1-WEB-DEVTOOLS-RUN.md`.
+
+## Attempt evidence
+
+RED: commit e54c202a, `tests/infra/web-devtools-run.test.ts` with 36 tests, all failing with `devtools.runTool is not a function` (the export is missing on main). The test "acceptance 8: a listing after the call that fails while status reports a replacement" was added after RED, for the guard sweep of the listing step.
+
+### Acceptance
+
+| Item | Tests (prefix of the name in `tests/infra/web-devtools-run.test.ts`) | Result |
+| --- | --- | --- |
+| 1 | "acceptance 1: a call with the tool stop", "acceptance 1: a call with the argument --workspace=/" | pass |
+| 2 | "acceptance 2: status says no daemon runs" (complete sequence and argv: status, start with `launchArgs`, status, probe of the pid, two probe calls each with a listing, the tool call; every call runs the record's bin, no npm), "acceptance 2: a launched daemon is accepted as startSession accepts one" (version), "acceptance 2: a launched daemon whose probe finds the patterns not enforced" | pass |
+| 3 | "acceptance 3: a valid call reaches the tool" (argv, cwd, bound 150000 ms, output, `{ pid, startMs: null }`), "acceptance 3: a browser the record holds already" | pass |
+| 4 | "acceptance 4: ... under another pid" (pid in the identity: listed until listing 3, held at listing 2), "... --viaCli only", "... a record with no daemon", "... exits 1 while it says no daemon runs", "... exits 0 with a signal ...", "... cannot be parsed" | pass |
+| 5 | "acceptance 5: ... reports --viaCli under another pid" (record at the stop's first call holds it), "acceptance 5: ... the settings of the record under another pid" | pass |
+| 6 | "acceptance 6: a status after the call whose socket= value lacks the session id" (the foreign pid stays listed and the record goes) | pass |
+| 7 | "acceptance 7: ... fails (exit 1) while it names a pid", "... exits 0 with a signal while it names a pid", "... cannot be parsed (no args= line)", "... exits 1 while its output names the daemon and settings of the record", "... exits 0 with a signal while its output names ...", "acceptance 7: ... every status of the stop fails too" (record stays) | pass |
+| 8 | "acceptance 8: after the call the reported pid and the descendants ...", "acceptance 8: a listing after the call that fails ...", "acceptance 8: a tool call that fails after browsers were found" | pass |
+| 9 | "acceptance 9: two concurrent runTool calls of one session" | pass |
+| 10 | "acceptance 10: a runTool that takes the lock first ...", "acceptance 10: a stopSession that takes the lock first ..." (the second caller starts from inside a runner call of the first) | pass |
+| 11 | "acceptance 11: a tool call that exits with code 2", "... ends by a signal", "... exits 0 with a signal", "acceptance 11: a tool call that passes its bound" | pass |
+| 12 | "acceptance 12: a tool call that passes its bound while the tool started a replacement" | pass |
+| 13 | "acceptance 13: a pid that stays listed after the stop" (exact detail), "acceptance 13: a status that cannot be read in the stop and listings that fail" (exact detail) | pass |
+| 14 | "acceptance 14: an interrupt during the tool call" (relaunch path; the record at the stop's first call equals the record at the tool call) | pass |
+| 15 | "acceptance 15: a record write after the call that fails once" | pass |
+
+`startSession` tests unchanged: `node --test tests/infra/web-devtools-start.test.ts tests/infra/web-devtools-allow-url.test.ts tests/infra/web-devtools-guard.test.ts tests/infra/web-devtools-stop.test.ts tests/infra/web-devtools-checks.test.ts` gave tests 771, pass 771, fail 0; none of these files is in the diff.
+
+### Steps of the action (every awaited call inside the guard)
+
+| Call | What it can learn | Line that keeps it |
+| --- | --- | --- |
+| `status` before the call | its pid when exit 0, no signal, running and the socket holds the session id (`reportedPid`) | `step(statusCall, (r) => reportedPid(r, record))` |
+| `start` (relaunch, shared `launch`) | nothing | `step(() => runBin(... 'start' ...), () => [])` |
+| `status` after the start | its pid as above | `step(..., (r) => reportedPid(r, record))` |
+| `deps.probe(pid)` | nothing | `step(() => deps.probe(status.pid), () => [])` |
+| probe calls 1 and 2 (`evaluate_script`) | nothing | `step(() => runBin(... 'evaluate_script' ...), () => [])` |
+| listing after each probe call | descendants of the new daemon | `step(() => listing(deps), (found) => (browsers = ...))` |
+| the tool call | nothing | `step(() => runBin(deps, binFile, [tool, ...args, '--sessionId', sessionId], ...), () => [])` |
+| `status` after the call | its pid as above | `step(statusCall, (s) => (reported = reportedPid(s, current)))` |
+| listing after the call | descendants of the recorded and of the reported daemon | `step(() => listing(deps), (rows) => (found = ...))` |
+
+`deps.now()` before the relaunch and `probeAddress` are synchronous and are not steps.
+
+### Endings of the added code
+
+| Ending | Identity holds | Record holds it | Class | Tool output |
+| --- | --- | --- | --- | --- |
+| `refuseToolArgs` throws | no identity, no lock | unchanged | refused | none (no call) |
+| `locked`: bad session id, lock wait passed, lock store fails | no identity | unchanged | refused / timeout / internal | none |
+| `readRecord` throws | no identity | unchanged | internal | none |
+| no record | no identity | none | refused | none |
+| status before rejects (`runBin`) | nothing learned | the record's pids | its class (timeout, tool-failed, internal), then the stop | none |
+| status before exits non-zero or with a signal | nothing learned | the record's pids | daemon-unreachable, then the stop | none |
+| mismatch before the call | the reported pid when the socket is the session's | the stop writes it | daemon-unreachable, then the stop | none |
+| `probeAddress` throws | nothing new | the record's pids | refused, then the stop | none |
+| any ending of `launch` | what its steps learned | the daemon and probe browsers it wrote | the class `startSession` gives, then the stop | none |
+| the tool call rejects (bound, spawn) | as before the call | yes | timeout / tool-failed / internal, then the stop (its status finds a replacement) | none |
+| status after the call rejects | as before | yes | its class, then the stop | none |
+| interrupt at any step | what that step and earlier steps learned | no write after it | the interrupt's error, then the stop | none |
+| `addBrowsers` throws | reported pid and descendants | no | internal, then the stop (it writes them) | none |
+| tool exit code not 0, or a signal | reported pid and descendants | yes | tool-failed, then the stop | none |
+| status after exits non-zero or with a signal | descendants of the recorded daemon | yes | daemon-unreachable, then the stop | none |
+| status after not running, other socket, other arguments, unreadable | reported pid when the socket is the session's, and descendants | yes | daemon-unreachable, then the stop | none |
+| status after reports another pid | that pid and descendants | yes | daemon-unreachable, then the stop | none |
+| `return r.stdout` | all learned | yes | none | the standard output, unchanged |
+
+When the stop of the guard cannot confirm, the guard throws a new `WebError` with the class of the failure, the failure as cause and the groups of the stop; `runTool` adds nothing to it.
+
+### Guard sweep
+
+Each guard loosened in turn, then `node --test tests/infra/web-devtools-run.test.ts` (G21 also with the start, allow-url and guard files); the source was restored after each.
+
+| Guard | Loosened form | Failing test |
+| --- | --- | --- |
+| G1 no record is refused | check removed | acceptance 10: a stopSession that takes the lock first |
+| G2 status before: exit code | removed | acceptance 4: ... exits 1 while it says no daemon runs |
+| G3 status before: signal | removed | acceptance 4: ... exits 0 with a signal while it says no daemon runs |
+| G4 not running launches | `running !== true` launches | acceptance 4: ... cannot be parsed |
+| G5 `seen.running !== true` before | equivalent: an unreadable status has no pid, so the pid check or `verifyLaunch` refuses it | none |
+| G6 pid of the record before | removed | acceptance 4: ... under another pid; ... a record with no daemon |
+| G7 `verifyLaunch` before | removed | acceptance 4: ... --viaCli only |
+| G8 tool exit code | removed | acceptance 11: ... exits with code 2; acceptance 8: a tool call that fails |
+| G9 tool signal | removed | acceptance 11: ... exits 0 with a signal |
+| G10 status after: exit code | removed | acceptance 7: ... exits 1 while its output names the daemon |
+| G11 status after: signal | removed | acceptance 7: ... exits 0 with a signal while its output names the daemon |
+| G12 `after.running !== true` | equivalent: `verifyLaunch` returns no match for a status that is not running | none |
+| G13 `verifyLaunch` after | removed | acceptance 5: ... reports --viaCli under another pid |
+| G14 pid of the record after | removed | acceptance 5: ... the settings of the record under another pid |
+| G15 each pid once in the write | no dedupe | acceptance 3: a valid call reaches the tool |
+| G16 only pids the record lacks | filter removed | acceptance 2: status says no daemon runs; acceptance 3 |
+| G17 a failed listing learns nothing | `rows!` | acceptance 8: a listing after the call that fails |
+| G18 descendants of the reported daemon | root dropped | acceptance 8: after the call the reported pid |
+| G19 descendants of the recorded daemon | root dropped | acceptance 8: after the call the reported pid |
+| G20 reported pid written | dropped from the write | acceptance 5: ... --viaCli; acceptance 8 |
+| G21 launch write: the record's daemon unchanged | `false` | web-devtools-start: a record that already names a daemon at the update after the launch is internal and keeps that daemon |
+| G22 `refuseToolArgs` first | removed | both acceptance 1 tests |
+| G23 write before the checks | write moved after the checks | acceptance 5: ... --viaCli; acceptance 8 |
+
+### Requirements and Design read against the code
+
+- R17: a `status` that reports no daemon running calls `launch` with `launchArgs(record)`, the record's bin, its patterns and its version check, before the tool call.
+- R18: a daemon after the call with another socket, other arguments or another pid throws `daemon-unreachable` inside the guard; its pid is learned first; no output leaves.
+- R19: `runTool` runs inside `locked` (the `recordLock` of `startSession` and `stopSession`); concurrent calls and a stop wait for it.
+- Design 1: `refuseToolArgs(tool, args)` is the first line of `runTool`, before the lock.
+- Design 2: `recordLock` on `<id>.op.json` with `STOP_LIMITS.lockWaitMs` (180000); no record is `refused`; the identity `{ record, pids: [] }` exists before `guardSession`; every awaited call is a step.
+- Design 3: before the call, not running launches, accepts, writes the daemon and probes (shared `launch`); the record's daemon goes on; anything else is a mismatch.
+- Design 4: the call argv is `<tool> <args...> --sessionId <id>` in the cache root with bound 150000 ms; then status, listing, write, and the checks in the order receipt, `verifyLaunch`, pid.
+- Design 5: a mismatch, a failed status or unreadable output throws `daemon-unreachable`; a parsed status with the session's socket gives its pid whatever its arguments.
+- Design 6: thrown errors keep their class; a failed write is `internal` through `internal()`; the guard runs `stopLocked` once and builds the error when the stop cannot confirm.
+
+Shared with `startSession`: `launch` (now given the record's previous daemon, null for a start), `locked` (the lock wrapper moved out of `startSession`), `addBrowsers` (the browser write of the probe), `ended` and `settingsOf` (moved out of `launch`).
+
+`src/` diff against main: 86 insertions, 16 deletions (102 lines; budget 185).
