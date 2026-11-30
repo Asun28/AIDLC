@@ -349,9 +349,17 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     if (given === undefined) return;
     const code = action.name() === 'hook' ? 2 : 1; // a hook process that exits 1 lets the tool call through
     let refusal: string | undefined;
-    let at = given;
+    let base: string | undefined;
+    // The process directory is read first, before any check of the value, and a failed read is refused as such (card
+    // T0-CWD-REFUSAL-TEXT R1, R2): ENOENT on Linux when the directory was removed before node started.
     try {
-      const r = resolvePathArg(given, '--cwd', process.cwd());
+      base = process.cwd();
+    } catch (err) {
+      refusal = `--cwd ${JSON.stringify(given)}: the process working directory could not be read (${(err as NodeJS.ErrnoException).code ?? 'unreadable'}); start aidlc in an existing directory`;
+    }
+    let at = given;
+    if (base !== undefined) try {
+      const r = resolvePathArg(given, '--cwd', base);
       if (!r.ok) refusal = r.message;
       else {
         at = r.path;
