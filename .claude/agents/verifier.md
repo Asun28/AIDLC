@@ -17,6 +17,9 @@ Rules:
   environment you used.
 - "It probably works" is not a result. If you could not exercise a flow, say
   so and why.
+- A web page with no project harness: drive it through
+  `.claude/skills/web-devtools/SKILL.md` and stop the session before you
+  report.
 - End with one line: `VERIFY: pass|fail|inconclusive` plus the evidence refs.
 
 Report format: one row per acceptance item (Source = the acceptance
