@@ -46,3 +46,45 @@ Acceptance 4 of `tests/surface/hook-command-root.test.ts` runs under the Git Bas
 npm run typecheck && node --test tests/surface/hook-command-root.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+Acceptance 4 of `tests/surface/hook-command-root.test.ts` now starts the probe and the two commands with one bash executable. On win32 it is the `bin/bash.exe` of the Git install, found three levels above `git --exec-path`; on other platforms it is `bash` from PATH.
+
+### Why / Intent
+From PowerShell on Windows the first `bash` on PATH can be the WSL launcher, which has no `node`. The rooted command then exited 127 and the DoD of T0-HOOK-COMMAND-ROOT failed, although the wired hook command is correct.
+
+### How / Behaviour
+The test finds the executable, then runs a probe under it with the test's own environment. The probe must print, through `node -e`, the same `CLAUDE_PROJECT_DIR` that the test set. If Git, Git Bash or that probe result is missing, the test skips with a reason that names it; the three assertions are unchanged.
+
+### System impact
+Test-only. No change to `src/`, the wired hook command, init, doctor or `.claude/settings.json`.
+
+### Security
+No new input, secret or network access. The test starts only `git` and the bash of the local Git install.
+
+### Tests and review
+RED on 88ba9aed from PowerShell: `node: command not found`, 127 !== 0, runner exit 1. The same file now passes from PowerShell and from Git Bash with acceptance 4 run. The guard sweep is in the Attempt evidence table.
+
+### Risk
+Low. A Windows machine without Git Bash at the Git root now skips acceptance 4 with a named reason instead of running it under another bash.
+
+### Ownership
+Goal g-20261130182054-2e3306, repair card of T0-HOOK-COMMAND-ROOT.
+
+### Docs
+None. Test-only, so no changelog fragment.
+
+## Attempt evidence
+
+| Item | Evidence | Outcome |
+|---|---|---|
+| RED | 88ba9aed, PowerShell, `Get-Command bash` = `C:\Users\Admin\AppData\Local\Microsoft\WindowsApps\bash.exe`, `bash -c 'exit 0'` exit 0: `not ok 4`, `/bin/bash: line 1: node: command not found`, `127 !== 0`, `# fail 1`, runner exit 1 | fails for the right reason |
+| 1 | Same PowerShell session, candidate: `ok 4 - acceptance 4: ... [R1]` (no `# SKIP`), `# pass 4`, `# fail 0`, `# skipped 0`, runner exit 0 | pass |
+| 2 | Git Bash (`command -v bash` = `/usr/bin/bash`): `ok 4 - acceptance 4: ... [R1]` (no `# SKIP`), `# pass 4`, `# skipped 0`, runner exit 0 | pass |
+| 3 | Diff: one file in tests, 15 insertions, 4 deletions, all inside acceptance 4 and its helper `bashExe`; the three assertions, stub entry, temp dir with a space and `src/deep` unchanged | for the reviewer |
+| 4a | Guard: executable selection. Baseline (PowerShell): `ok 4`, no SKIP. Mutant (selection reverted to `bash` from PATH): `ok 4 ... # SKIP node under bash does not print CLAUDE_PROJECT_DIR`, `# skipped 1`, runner exit 0, so acceptance 1 (run, not skipped) fails | caught |
+| 4b | Guard: `probe.stdout !== project`. Mutant probe forced to `{ error: undefined, status: 0, stdout: project + 'x' }`, comparison intact: `# SKIP node under C:\Program Files\Git\bin\bash.exe does not print CLAUDE_PROJECT_DIR`. Same mutant with only the comparison removed: `ok 4`, no SKIP, the assertions ran. With 4a also applied: `not ok 4`, `127 !== 0`, runner exit 1 | caught |
+| 4 other | `probe.error` / `probe.status` checks: equivalent on this machine while the stdout comparison is intact, because a probe that fails to spawn or exits non-zero does not print the project path. `git` missing and `bash.exe` missing branches: not reachable on this machine or CI windows-latest; each skips with a reason naming what is missing | equivalent / not reachable |
+| 5 | `npm run typecheck` clean (see DoD) | pass |

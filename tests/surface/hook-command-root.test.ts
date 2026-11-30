@@ -77,17 +77,28 @@ describe('T0-HOOK-COMMAND-ROOT', () => {
     }
   });
 
-  const bash = spawnSync('bash', ['-c', 'exit 0'], { encoding: 'utf8' });
-  test('acceptance 4: under bash the rooted command starts the entry from a subdirectory, and the relative one does not [R1]', { skip: bash.error !== undefined || bash.status !== 0 ? 'bash is not on PATH' : false }, () => {
+  // Claude Code on Windows starts hook commands under Git Bash, so on win32 use the bin/bash.exe of the Git install, not the first bash on PATH (it can be the WSL launcher).
+  const bashExe = (): { exe: string } | { missing: string } => {
+    if (process.platform !== 'win32') return { exe: 'bash' };
+    const git = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
+    if (git.error !== undefined || git.status !== 0) return { missing: 'git is not on PATH' };
+    const exe = path.resolve(git.stdout.trim(), '..', '..', '..', 'bin', 'bash.exe');
+    return existsSync(exe) ? { exe } : { missing: `Git Bash is missing at ${exe}` };
+  };
+  test('acceptance 4: under bash the rooted command starts the entry from a subdirectory, and the relative one does not [R1]', (t) => {
+    const bash = bashExe();
+    if ('missing' in bash) return t.skip(bash.missing);
     const project = tempDir('aidlc hook root ');
     writeFileIn(project, 'bin/aidlc-hook.js', "require('node:fs').writeFileSync(require('node:path').join(__dirname, '..', 'marker'), 'ran');\n");
     const sub = path.join(project, 'src', 'deep');
     mkdirSync(sub, { recursive: true });
     const env = { ...process.env, CLAUDE_PROJECT_DIR: project };
-    const rooted = spawnSync('bash', ['-c', ROOTED_OWN], { cwd: sub, env, encoding: 'utf8' });
+    const probe = spawnSync(bash.exe, ['-c', "node -e 'process.stdout.write(String(process.env.CLAUDE_PROJECT_DIR))'"], { cwd: sub, env, encoding: 'utf8' });
+    if (probe.error !== undefined || probe.status !== 0 || probe.stdout !== project) return t.skip(`node under ${bash.exe} does not print CLAUDE_PROJECT_DIR`);
+    const rooted = spawnSync(bash.exe, ['-c', ROOTED_OWN], { cwd: sub, env, encoding: 'utf8' });
     assert.equal(rooted.status, 0, rooted.stderr);
     assert.ok(existsSync(path.join(project, 'marker')), 'the rooted command did not start the entry');
-    const relative = spawnSync('bash', ['-c', RELATIVE_OWN], { cwd: sub, env, encoding: 'utf8' });
+    const relative = spawnSync(bash.exe, ['-c', RELATIVE_OWN], { cwd: sub, env, encoding: 'utf8' });
     assert.notEqual(relative.status, 0, relative.stderr);
   });
 });
