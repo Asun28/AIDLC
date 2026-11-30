@@ -17,7 +17,7 @@ review_gate: codex {verdict:pass}
 requirements:
   - R11. WHEN `aidlc web guidance search <query>` or `aidlc web guidance retrieve <ids>` receives a query or an id list outside its closed character set or over its length limit, the command shall refuse it with class `refused` before it starts any process.
   - R12. WHEN the guidance tool saved a retrieval to a temporary file, the command shall print the path of that file on a line of its own.
-  - R13. WHEN a guidance command is given `--card <id>` and the `forbid` list of that card names the network, the command shall start no process, print one line that names the card and the skipped lookup, and exit with code 0.
+  - R13. WHEN a guidance command is given `--card <id>` and the `forbid` list of that card names the network, the command shall skip the guidance lookup, start no package-registry check, install or tool process, print one line that names the card and the skipped lookup, and exit with code 0, with the repository-identity lookup of the CLI permitted.
 acceptance:
   - 1. `tests/surface/web-guidance.test.ts`, new file: ten generated tests at module scope, one per refused form (a percent sign, an ampersand, a double quote, a line feed, a leading dash) for `search` and for `retrieve`: exit code 1, one line `web: refused: ...`, no runner call, and nothing written under the state root or the cache root. RED on main: the export is missing. [R11]
   - 2. A query of 201 characters and an id list of 501 characters are refused the same way (one test each). [R11]
