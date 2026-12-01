@@ -191,9 +191,8 @@ reader work harder and carries connotations the writer did not choose. When
 a literal phrase is available, use it. Remove mannered prose wherever you
 find it in text you are editing.
 
-For new prose in cards and docs, not chat or console output, follow these
-STE-inspired targets: the result first; one action or one fact a sentence;
-at most 25 words a sentence, a literal counting as one, and 40 for one EARS
-requirement; active voice that names the actor; one term for one thing; no
-openers or recaps. Keep needed conditions, exceptions and exact terms over
-shortness. These are targets, not gates, and no reason to rewrite old prose.
+New card/doc prose, not chat/console output: STE-inspired targets. Result
+first. One action or fact per sentence. At most 25 words a sentence (literal
+= 1); 40 per EARS requirement. Name actors in active voice. One term per
+thing. No openers or recaps. Keep needed conditions, exceptions and exact
+terms over brevity. Targets, not gates or reason to rewrite old prose.
