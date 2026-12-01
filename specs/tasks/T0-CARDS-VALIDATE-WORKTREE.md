@@ -289,3 +289,12 @@ Per file, each alone at 5a4a200f:
 ```
 
 Hunks of `git diff 89a46139..HEAD -U0 -- tests/surface/cards-validate-one.test.ts docs/OPERATIONS.md`: `@@ -102,0 +103,108 @@` and `@@ -88,0 +89,2 @@`, no existing line removed or changed. The guard sweep table above still holds: `src/cli/main.ts` is unchanged since e71d71bd, and the tests it names are now numbered 4 to 13 with the item 3 test removed.
+
+Input forms and failure paths of the repair hunks (the `status` and `cli` arrows of `linkedWorktree`):
+
+| Form or path | Result | Covered by |
+|---|---|---|
+| `git status` exits 0, output the same after the call | the call result is returned | every item 1 and 2 test (pass) |
+| the call adds a file to the checkout it reads or to the main checkout | `deepEqual` fails, naming argv and cwd | the two mutants above (10 tests fail each) |
+| `git status` exits non-zero (for example not a repository) | `assert.equal(s.status, 0, stderr)` fails before the call | equivalent for the passing suite: the fixture always makes both checkouts git repositories, so no test input reaches it; it turns a git failure into a named failure in place of a comparison of two empty outputs |
+| a fixture file the test writes before its call | in `before`, so not a change | item 2 tests that add a card file (pass) |
