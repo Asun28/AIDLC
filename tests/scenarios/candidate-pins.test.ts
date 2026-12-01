@@ -15,6 +15,7 @@ import type { CardRun, Verdict } from '../../src/core/types.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
+import { git } from '../infra/helpers.ts';
 
 const CARD = 'T0-PIN';
 const FILE = 'src/t0-pin.ts';
@@ -27,12 +28,6 @@ const REVIEWED_CONFIG = {
   preReview: { command: ['fake-r2'], reviewer: 'fake-r2', rounds: 3, timeoutMs: 1000, onExhausted: 'stop', shell: false },
   formalReview: { command: ['fake-r3', '--schema', '{schema}', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false },
 };
-
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
 
 /** The next commit of the card branch. */
 function commitCandidate(fx: Fixture, n: number): string {

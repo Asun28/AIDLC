@@ -51,3 +51,32 @@ Issue 578, its second point: the seven exact copies of the `git(cwd, args)` test
 
 ## Acceptance
 The `dod_command` above; expected exit code 0.
+
+## PR summary
+
+### What
+`tests/infra/helpers.ts` now exports the `git(cwd, args)` test helper. Seven test files import it and delete their own copy. A new scan test lists the other top-level `git` helpers under `tests/`.
+
+### Why / Intent
+Issue 578 found seven identical copies of one test helper. One shared copy is easier to keep correct. The scan stops a new copy from appearing.
+
+### How / Behaviour
+The helper body is the same text as the deleted copies. The scan parses each test file with the `typescript` compiler and reports each top-level `git` helper. It requires the shared helper plus a list of 21 variants, and no variant may have the shared parameters and body.
+
+### System impact
+Only test support code changes. No file under `src/` or `bench/` changes.
+
+### Security
+No change. The helper runs local git in temporary directories, as before.
+
+### Tests and review
+The seven changed files keep their test names and counts. The new test file has a scan test and a test of the scan over sources in memory. R3 reviews the candidate.
+
+### Risk
+Low. A wrong import fails the typecheck. The scan can fail when a new test file adds a top-level `git`; the fix is to import the shared helper.
+
+### Ownership
+Card T0-TEST-GIT-HELPER, goal g-20261201125719-201c0e.
+
+### Docs
+No docs change. The change has no behaviour change, so it has no changelog fragment.

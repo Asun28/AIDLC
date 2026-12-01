@@ -55,6 +55,17 @@ test('T0-TEST-GIT-HELPER acceptance 2: the scan reports a top-level declaration 
     ['const git = makeGit(true);\n', false],
     ['class C {\n  git() {}\n}\n', false],
     ["// function git() {}\nconst s = 'function git() {}';\n", false],
+    ['declare function git(cwd: string): string;\n', false],
   ];
   for (const [text, reported] of rows) assert.deepEqual(topLevelGit('tests/x.ts', text).map((h) => h.site), reported ? ['tests/x.ts#git'] : [], text);
+});
+
+test('T0-TEST-GIT-HELPER acceptance 2: helpers that differ only in parameters, return type or body have different shapes [R3]', () => {
+  const sources = [
+    'function git(a: string): string { return a; }\n',
+    'function git(...a: string[]): string { return a; }\n',
+    'function git(a: string): unknown { return a; }\n',
+    'function git(a: string): string { return a.trim(); }\n',
+  ];
+  assert.equal(new Set(sources.map((s) => topLevelGit('tests/x.ts', s)[0]!.shape)).size, sources.length);
 });
