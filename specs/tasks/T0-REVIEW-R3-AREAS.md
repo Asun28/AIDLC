@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-R3-AREAS
 title: "aidlc review r3 lists the reasons of a decided review under the seven review areas, and its JSON gives the count of each area"
-status: todo
+status: merged
 branch: T0-REVIEW-R3-AREAS
 worktree: D:\wt\AIDLC\T0-REVIEW-R3-AREAS
 allow_paths:
@@ -64,3 +64,224 @@ The line form of a block, after this card:
 
 ## Acceptance
 The `dod_command` above; expected exit code 0.
+
+## PR summary
+
+### What
+`aidlc review r3` groups the reasons of a decided review under the seven review areas of `REVIEW.md`. Its JSON adds `areas`, the number of reasons in each area.
+
+### Why / Intent
+The owner asked on 2026-12-01 that the review reports by area. This is the third card of that request.
+
+### How / Behaviour
+For `pass`, `block-defect` and `block-advisory`, `areaReport` groups the reasons by the dimension number each reason names. Reasons that the `advisory` list holds are removed by exact string first. The line form prints each area with `No findings reported` or its count and reasons. It prints `unclassified` only when that area holds a reason.
+
+### System impact
+Only the `review r3` output changes. The verdict document, the gates, `classifyVerdict` and the records do not change.
+
+### Security
+No new input, file or process. The output prints the same reason text as before.
+
+### Tests and review
+`tests/scenarios/review-r3-areas.test.ts` runs the CLI in process against a fake reviewer. It covers a block, a pass, an advisory block, a mixed advisory verdict and a review with no verdict. A guard sweep loosened each added guard. R3 decision 1 blocked on two weak test checks; attempt 2 checks each variable member against its invocation's records.
+
+### Risk
+Low. A script that parses the old line form of a decided review sees area entries in place of `  - <reason>` lines. The JSON keeps every old member.
+
+### Ownership
+The `review r3` command in `src/cli/main.ts`.
+
+### Docs
+`docs/OPERATIONS.md`, Formal review (R3) as a command, gets one paragraph. `changelog.d/T0-REVIEW-R3-AREAS.md` records the change.
+
+## Attempt evidence
+
+Attempt 2 (REVIEW-FIX of R3 decision 1, block-defect, two findings, both in `tests/scenarios/review-r3-areas.test.ts`; `src/cli/main.ts`, the docs and the changelog are unchanged):
+
+- `receipt-values-unverified` (:94): `reviewed` now reads the one `.result.json` envelope of the invocation under `<repo>/.review/` before cleanup and whether its `verdictRef` and `logRef` files exist. `json` asserts that the three members equal the envelope's and that both files exist; `lineForm` asserts the whole first line, with the envelope's `durationMs`. The same class swept: every JSON case goes through `json` and every line-form case through `lineForm`, so no case checks a variable member by type alone.
+- `preservation-test-self-oracle` (:146): acceptance 5 now asserts main's values as literals: `outcome: 'no-verdict'`, `mergeBlocking: false`, `runStatus: 'malformed'`, `decisions: 0`, `blocks: 0`, `reasons: ['missing or malformed verdict; never pass']`, `advisory: []`, `state: 'SHIP'`, no `areas` member, and the whole line form (first line, `  - missing or malformed verdict; never pass`, the `state=SHIP` line).
+
+The repaired test file on the code of main 538f8b3f (`src/cli/main.ts` of main in place, then the candidate's restored): acceptance 5 passes, the five others fail:
+
+```
+    not ok 1 - acceptance 2: a block on dimensions 6, 6 and 14 gives areas with 2 under testing, 1 under PR hygiene, 0 elsewhere [R1]
+    not ok 2 - acceptance 3: the line form of that block lists the seven areas with their reasons and no unclassified entry [R2]
+    not ok 3 - acceptance 3: a pass prints seven No findings reported entries and its JSON counts 0 in each area [R1] [R2]
+    not ok 4 - acceptance 2 and 3: an advisory block counts its reason with no dimension under unclassified, which the line form then lists [R1] [R2]
+    not ok 5 - acceptance 4: an uncited reason stays in advisory as written and is in no area count or area entry [R1] [R2]
+    ok 1 - acceptance 5: a review with no verdict prints its reason list and the JSON of main, with no areas member and no area entry [R3]
+# tests 6
+# suites 2
+# pass 1
+# fail 5
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17717.8882
+```
+
+Attempt 2 DoD run: exit 0. Raw summaries, check:tree then the four files together:
+
+```
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4079.4284
+# tests 25
+# suites 8
+# pass 25
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 23284.035
+```
+
+Each DoD test file alone, attempt 2, exit 0 each:
+
+```
+== tests/scenarios/review-r3-areas.test.ts
+# tests 6
+# pass 6
+# fail 0
+# skipped 0
+# duration_ms 36648.2047
+== tests/scenarios/review-no-run.test.ts
+# tests 8
+# pass 8
+# fail 0
+# skipped 0
+# duration_ms 13267.713
+== tests/scenarios/review-r3-wait.test.ts
+# tests 7
+# pass 7
+# fail 0
+# skipped 0
+# duration_ms 18114.5548
+== tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 1308.6593
+```
+
+`git diff --numstat 538f8b3f -- . ':!specs'` at attempt 2 (budget 220): total 183 lines.
+
+```
+1	0	changelog.d/T0-REVIEW-R3-AREAS.md
+2	0	docs/OPERATIONS.md
+9	3	src/cli/main.ts
+168	0	tests/scenarios/review-r3-areas.test.ts
+```
+
+The guard sweep below ran at attempt 1; attempt 2 changes no guard and only strengthens assertions.
+
+Attempt 1 RED: commit 100bb347 holds `tests/scenarios/review-r3-areas.test.ts` alone, run on the code of main 538f8b3f. Raw summary of that run:
+
+```
+# tests 5
+# suites 2
+# pass 1
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 20096.0055
+```
+
+The four failures are on the changed output, none on an import: acceptance 2 and 4 on `areas` (`+ undefined`), acceptance 3 (block) on the line form (`+   '  - [spec] [P0] 6 tests (class: no-red) @ src/t0-ra.ts:1: ...'`), acceptance 3 (pass) on `+   '  no findings'`. Acceptance 5 passed on main (a preservation test). After RED one test was added for the guard sweep (`acceptance 2 and 3: an advisory block ...`); no assertion of the RED commit changed.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | every test of `tests/scenarios/review-r3-areas.test.ts` runs `aidlc` through `runCliInProcess` on a fresh repository; from attempt 2, `durationMs`, `verdictRef` and `logRef` of each JSON result equal the result envelope that invocation published under `.review/` (read before the repository is removed, both files present), and the duration of each line form's first line equals its envelope's | pass |
+| 2 | `acceptance 2: a block on dimensions 6, 6 and 14 gives areas with 2 under testing, 1 under PR hygiene, 0 elsewhere [R1]`; also `acceptance 2 and 3: an advisory block counts its reason with no dimension under unclassified ...` | pass |
+| 3 | `acceptance 3: the line form of that block lists the seven areas ...` and `acceptance 3: a pass prints seven No findings reported entries ...` (both `--no-json`) | pass |
+| 4 | `acceptance 4: an uncited reason stays in advisory as written and is in no area count or area entry [R1] [R2]` | pass |
+| 5 | `acceptance 5: a review with no verdict prints its reason list and the JSON of main, with no areas member and no area entry [R3]`, passed on main in the RED run | pass |
+| 6 | the RED run above | fail on main as required |
+| 7 | `tests/scenarios/review-no-run.test.ts` and `tests/scenarios/review-r3-wait.test.ts`, no line changed (`git diff --numstat 538f8b3f` lists neither) | pass |
+| 8 | `docs/OPERATIONS.md` paragraph "Areas in `aidlc review r3`", `changelog.d/T0-REVIEW-R3-AREAS.md` | reviewer-verified at R3 |
+| 9 | `npm run typecheck` and `npm run check:tree` in the DoD run | pass |
+
+DoD run (`npm run typecheck && npm run check:tree && node --test <the four files>`): exit 0. Raw summaries, check:tree then the four files together:
+
+```
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3946.0636
+# tests 25
+# suites 8
+# pass 25
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 23449.2525
+```
+
+Each DoD test file alone, exit 0 each:
+
+```
+== tests/scenarios/review-r3-areas.test.ts
+# tests 6
+# pass 6
+# fail 0
+# skipped 0
+# duration_ms 20759.4545
+== tests/scenarios/review-no-run.test.ts
+# tests 8
+# pass 8
+# fail 0
+# skipped 0
+# duration_ms 15147.4887
+== tests/scenarios/review-r3-wait.test.ts
+# tests 7
+# pass 7
+# fail 0
+# skipped 0
+# duration_ms 17049.413
+== tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 2038.4641
+```
+
+Docs pins also run: `node --test tests/surface/doc-claims.test.ts tests/surface/readme.test.ts tests/surface/command-lines.test.ts tests/scenarios/candidate-pins.test.ts tests/surface/loop-evidence-docs.test.ts`: `# tests 58`, `# pass 58`, `# fail 0`.
+
+`git diff --numstat 538f8b3f -- . ':!specs'` (budget 220, card file excluded):
+
+```
+1	0	changelog.d/T0-REVIEW-R3-AREAS.md
+2	0	docs/OPERATIONS.md
+9	3	src/cli/main.ts
+152	0	tests/scenarios/review-r3-areas.test.ts
+```
+
+Total 167 lines.
+
+Guard sweep: each anchor occurs once in `src/cli/main.ts`; each mutant ran `node --test tests/scenarios/review-r3-areas.test.ts`, then the file was restored. Raw lines:
+
+```
+decided: always true: exit 1; # tests 6, # pass 5, # fail 1; failed: acceptance 5: a review with no verdict prints its reason list and the 
+decided: drop pass: exit 1; # tests 6, # pass 5, # fail 1; failed: acceptance 3: a pass prints seven No findings reported entries and its
+decided: drop block-defect: exit 1; # tests 6, # pass 3, # fail 3; failed: acceptance 2: a block on dimensions 6, 6 and 14 gives areas with 2 und | acceptance 3: the line form of that block lists the seven areas with t | acceptance 4: an uncited reason stays in advisory as written and is in
+decided: drop block-advisory: exit 1; # tests 6, # pass 5, # fail 1; failed: acceptance 2 and 3: an advisory block counts its reason with no dimens
+advisory filter removed: exit 0; # tests 6, # pass 6, # fail 0; failed: none
+unclassified filter: always shown: exit 1; # tests 6, # pass 4, # fail 2; failed: acceptance 3: the line form of that block lists the seven areas with t | acceptance 3: a pass prints seven No findings reported entries and its
+unclassified filter: never shown: exit 1; # tests 6, # pass 5, # fail 1; failed: acceptance 2 and 3: an advisory block counts its reason with no dimens
+empty-area branch: always count form: exit 1; # tests 6, # pass 3, # fail 3; failed: acceptance 3: the line form of that block lists the seven areas with t | acceptance 3: a pass prints seven No findings reported entries and its | acceptance 2 and 3: an advisory block counts its reason with no dimens
+```
+
+`equivalent:` the advisory filter (`.filter((x) => !r.advisory.includes(x))`, R1). On a command review `enforceCitations` (`src/review/pre-review.ts`) puts a reason in the kept reasons only when `citedReason` holds and in `advisory` only when it does not, so one string is never in both; a pass carries `reasons: []` (`classifyVerdict`), and a panel adds ` (<perspective>)` to each advisory note, a suffix that does not change whether the text is cited. No input reaching `review r3` puts one string in both lists, so no test can tell the filter from its removal. R1 requires it, and it is kept.

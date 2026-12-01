@@ -3,7 +3,7 @@
  * `--json` (default when stdout is not a TTY) so an agent can consume it as the only next move.
  */
 import { Command, CommanderError } from 'commander';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,7 @@ import { statusRows } from '../state/status.ts';
 import { GitProbe, oneLine } from '../probes/git.ts';
 import { sweepWorktrees } from '../loop/worktree-reclaim.ts';
 import { baseSyncReport } from '../probes/base-sync.ts';
-import { hookWiringReport } from '../probes/hook-wiring.ts';
+import { hookActivityReport, hookWiringReport, type HookMarker } from '../probes/hook-wiring.ts';
 import { strayProcessesReport } from '../probes/processes.ts';
 import { toolchainReport } from '../probes/toolchain.ts';
 import { GhProbe } from '../probes/gh.ts';
@@ -30,6 +30,7 @@ import { CardRunner, ReviewPoolWaitError } from '../loop/card-runner.ts';
 import { ReleaseRunner } from '../loop/release-runner.ts';
 import { ReportInput } from '../loop/directive.ts';
 import { findRegistryCard, loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
+import { cardImpact } from '../artifacts/card-impact.ts';
 import { parseIntent, renderIntent, slugify } from '../artifacts/intent.ts';
 import { parseSpec } from '../artifacts/spec.ts';
 import { lessonsPath, retireLesson, retirementsReport } from '../artifacts/lessons.ts';
@@ -58,11 +59,11 @@ import { CANDIDATE_BOUND_KINDS, EvidenceStore } from '../audit/manifest.ts';
 import { staleCandidateRefusal, verifyAudit } from '../audit/verifier.ts';
 import { evaluateBands, parseBandsYaml, type Sample } from '../maintain/bands.ts';
 import { IncidentLedger, intentFromBreach, writeIncidentIntent } from '../maintain/incident.ts';
-import { readStdinJson, renewSessionCardLeases, runHook, type HookName } from '../hooks/index.ts';
+import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCardLeases, runHook, type HookName } from '../hooks/index.ts';
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
 import { Goal, OperationKind, nowIso, type CardRun, type DeliveryTarget, type DisputeKind, type RequestSize, type RoundCoverage } from '../core/types.ts';
-import { disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument } from '../core/review-policy.ts';
+import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
 interface Ctx {
   root: string;
@@ -176,6 +177,27 @@ export function watchLoop(screen: () => string, out: NodeJS.WritableStream & { i
     const timer = setInterval(tick, ms);
     tick();
   });
+}
+
+/** Doctor's `hookActivity` (card T0-DOCTOR-HOOK-ACTIVITY): the heartbeat marker of the session `AIDLC_SESSION` names, else `CLAUDE_CODE_SESSION_ID`, read and never written. */
+function doctorHookActivity(paths: StatePaths): string {
+  const session = process.env['AIDLC_SESSION'] || process.env['CLAUDE_CODE_SESSION_ID'] || undefined;
+  let marker: HookMarker = null;
+  let hasLeases = false;
+  try {
+    hasLeases = statSync(paths.leases).isDirectory();
+  } catch {
+    /* no leases directory */
+  }
+  if (session && hasLeases) {
+    try {
+      marker = { text: readFileSync(heartbeatMarkerPath(paths.root, session), 'utf8') };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') marker = { code: code ?? String(err) };
+    }
+  }
+  return hookActivityReport({ session, hasLeases, marker, now: nowIso(), windowMs: HEARTBEAT_WINDOW_MS });
 }
 
 /** Doctor's `workingTree` (card T0-PLANNING-CLAIMS): `workingTreeReport` over the main checkout's git status, goals, plans and goal leases. */
@@ -452,6 +474,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         workingTree: doctorWorkingTree(c),
         baseSync: baseSyncReport({ isGit: c.repo.isGit, cwd: c.repo.mainRoot, base: c.config.base }),
         hookCommand: hookWiringReport(c.repo.worktreeRoot),
+        hookActivity: doctorHookActivity(c.paths),
         lessonRetirements: { entries: retirements.entries, problems: retirements.problems },
       };
       const shown = { ...checks, lessonRetirements: !retirements.present ? 'none' : retirements.problems.length === 0 ? `ok (${retirements.entries} entries)` : `PROBLEMS: ${retirements.problems.map((p) => `entry ${p.line}: ${p.check}`).join('; ')}` };
@@ -1100,6 +1123,37 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       if (!ok) process.exitCode = 1;
     });
   cards
+    .command('impact <id>')
+    .description('test files and open cards that touch the files a card may change: candidates read from text, never a complete list')
+    .option('--worktree', 'read the cards and the tests of the checkout the command runs in')
+    .action((id: string, o: { worktree?: boolean }) => {
+      const c = ctx(g());
+      // Card T0-CARDS-IMPACT-CLI: the registry and the tests of one checkout, main's unless --worktree.
+      const root = o.worktree ? c.repo.worktreeRoot : c.root;
+      const all = loadCardRegistry(path.join(root, c.config.cardsDir), path.join(root, c.config.archiveDir)).cards.map((p) => p.card);
+      const card = all.find((x) => x.id === id);
+      if (!card) fail(cardMissing(c, id));
+      // Every file below tests/, `/` separators; a directory link is neither a directory nor a file here, so it is not followed.
+      const walk = (dir: string): string[] => readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(`${dir}/${d.name}`) : d.isFile() ? [`${dir}/${d.name}`] : []));
+      // A read that fails (a `tests` entry that is a file) throws before any output: the catch of main prints it and exits 1.
+      // A `tests` entry that is itself a link is not followed either (R3 decision 1, F1): lstat does not resolve it.
+      const top = lstatSync(path.join(root, 'tests'), { throwIfNoEntry: false });
+      const files = !top || top.isSymbolicLink() ? [] : walk('tests');
+      const entries = cardImpact(card, all, {
+        testFiles: () => files,
+        text: (f) => readFileSync(path.join(root, f), 'utf8'),
+        kind: (p) => {
+          const s = statSync(path.join(root, p), { throwIfNoEntry: false });
+          return !s ? 'missing' : s.isDirectory() ? 'directory' : 'file';
+        },
+      });
+      const testFiles = files.filter((f) => f.endsWith('.ts')).length;
+      out(c, { card: id, checkout: root, complete: false, testFiles, entries }, () => [
+        `impact ${id} in ${root}: candidates read from the text of ${testFiles} test files, not a complete list`,
+        ...entries.flatMap((e) => [`${e.path} [${e.kind}]`, ...(['references', 'mentions', 'cards'] as const).filter((k) => e[k].length > 0).map((k) => `  ${k} ${e[k].length}: ${e[k].join(', ')}`)]),
+      ].join('\n'));
+    });
+  cards
     .command('project')
     .description('render draft cards from a plan\'s task-split table (prints unless --write; human sign-off owns the registry)')
     .requiredOption('--plan <file>')
@@ -1341,8 +1395,14 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         return;
       }
       c.controller.writeBoard(goalRec);
-      const summary = { outcome: r.classified.outcome, mergeBlocking: r.classified.mergeBlocking, runStatus: r.classified.runStatus, decisions: r.run.review.substantiveDecisions, blocks: r.run.review.substantiveBlocks, reviewer: r.reviewer, durationMs: r.durationMs, reasons: r.classified.reasons, advisory: r.advisory, verdictRef: r.verdictRef, logRef: r.logRef, state: r.run.state };
-      out(c, summary, () => `formal review ${summary.reviewer}: ${summary.outcome} (${summary.runStatus}, ${summary.durationMs} ms); decisions ${summary.decisions}/2, blocks ${summary.blocks}\n${summary.reasons.map((x) => `  - ${x}`).join('\n') || '  no findings'}${summary.advisory.length ? `\n  advisory: ${summary.advisory.join(' | ')}` : ''}\nstate=${summary.state}; next: \`aidlc card next ${cardId}\``);
+      // A decided review groups its reasons by review area (card T0-REVIEW-R3-AREAS), from the dimension each reason names; a reason the advisory list holds is in no area.
+      const decided = r.classified.outcome === 'pass' || r.classified.outcome === 'block-defect' || r.classified.outcome === 'block-advisory';
+      const areas = decided ? areaReport(r.classified.reasons.filter((x) => !r.advisory.includes(x))) : undefined;
+      const summary = { outcome: r.classified.outcome, mergeBlocking: r.classified.mergeBlocking, runStatus: r.classified.runStatus, decisions: r.run.review.substantiveDecisions, blocks: r.run.review.substantiveBlocks, reviewer: r.reviewer, durationMs: r.durationMs, reasons: r.classified.reasons, advisory: r.advisory, ...(areas ? { areas: areas.map((a) => ({ area: a.area, findings: a.reasons.length })) } : {}), verdictRef: r.verdictRef, logRef: r.logRef, state: r.run.state };
+      const findingLines = areas
+        ? areas.filter((a) => a.area !== UNCLASSIFIED_AREA || a.reasons.length).map((a) => `  ${a.area}: ${a.reasons.length ? [a.reasons.length, ...a.reasons.map((x) => `    - ${x}`)].join('\n') : 'No findings reported'}`).join('\n')
+        : summary.reasons.map((x) => `  - ${x}`).join('\n') || '  no findings';
+      out(c, summary, () => `formal review ${summary.reviewer}: ${summary.outcome} (${summary.runStatus}, ${summary.durationMs} ms); decisions ${summary.decisions}/2, blocks ${summary.blocks}\n${findingLines}${summary.advisory.length ? `\n  advisory: ${summary.advisory.join(' | ')}` : ''}\nstate=${summary.state}; next: \`aidlc card next ${cardId}\``);
     });
   review
     .command('findings <cardId>')

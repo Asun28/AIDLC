@@ -61,7 +61,7 @@ function setup(steps: ShipStep[] = []) {
     return script(command, args, options);
   };
   const ship = new StepShipPath(steps);
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: recording });
+  const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: recording });
   writeCard(fx, { id: 'T0-DRA', title: 'dispute and running attempt', allowPaths: ['src/t0-dra.ts'] });
   const goal = fx.controller.createGoal({ text: 'implement T0-DRA', source: 'card', ref: 'T0-DRA', affectedSurfaces: [] }, { cards: ['T0-DRA'] });
   fx.controller.next(goal.id);

@@ -50,3 +50,24 @@ export function hookWiringReport(root: string): string {
   const working = candidates.find((command) => startsFile(root, command));
   return working === undefined ? `FAILED: every guard is off until this command runs: ${candidates[0]}` : `ok: ${working}`;
 }
+
+/** The heartbeat marker of a session as doctor read it: its text, `null` when absent, or the code of a read error. */
+export type HookMarker = { text: string } | { code: string } | null;
+
+/**
+ * Doctor's `hookActivity` (card T0-DOCTOR-HOOK-ACTIVITY): whether a hook event of `session` reached the hook entry in the
+ * current or the previous minute window, from the heartbeat marker the hook entry writes before it chooses the guards.
+ * It is evidence that an event arrived, not that a guard ran; the caller reads the marker, so this module reads no state.
+ */
+export function hookActivityReport(o: { session: string | undefined; hasLeases: boolean; marker: HookMarker; now: string; windowMs: number }): string {
+  if (!o.session) return 'unavailable: not a Claude Code session';
+  if (!o.hasLeases) return 'unavailable: no lease directory yet';
+  if (o.marker === null) return 'none: no hook event recorded for this session';
+  if ('code' in o.marker) return `unreadable: ${o.marker.code}`;
+  const w = Number(o.marker.text);
+  if (!/^\d+$/.test(o.marker.text) || w > Number.MAX_SAFE_INTEGER) return 'invalid: the marker holds no minute window';
+  const c = Math.floor(Date.parse(o.now) / o.windowMs);
+  if (w > c) return 'invalid: the marker is later than now';
+  if (w >= c - 1) return 'recent: a hook event of this session reached the hook entry in the current or the previous minute; whether a guard ran for this call is not shown';
+  return `older: the recorded window of this session is ${c - w} minute windows behind the current one`;
+}

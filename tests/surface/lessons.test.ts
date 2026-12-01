@@ -59,6 +59,19 @@ describe('lessons artifact (T1-LOOP-LESSONS R6)', () => {
     assert.equal(readLessons(file).count, 2, 'a rejected entry writes nothing');
   });
 
+  test('the Format line of a created file, docs/LESSONS.md and templates/docs/LESSONS.md asks for one rule sentence and at most two evidence sentences (T0-STE-LESSON-LINE)', () => {
+    const ask = ' For a new entry, aim for one rule sentence of at most 25 words that keeps its necessary condition, then at most two evidence sentences of at most 25 words each, all on the one line.';
+    const formatLine = (text: string) => text.split('\n').find((l) => l.startsWith('Format: '));
+    const file = path.join(dir(), 'docs', 'LESSONS.md');
+    appendLesson(file, ENTRY);
+    assert.ok(formatLine(readFileSync(file, 'utf8'))?.endsWith('incident ref>)`' + ask), 'created file');
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+    for (const rel of ['docs/LESSONS.md', 'templates/docs/LESSONS.md']) {
+      const line10 = readFileSync(path.join(root, rel), 'utf8').split('\n')[9] ?? '';
+      assert.ok(line10.startsWith('Format: ') && line10.endsWith('incident ref>)`' + ask), `${rel} line 10: ${line10}`);
+    }
+  });
+
   test('existing bytes are never rewritten: the template placeholder stays above the first lesson and is not counted', () => {
     const file = path.join(dir(), 'LESSONS.md');
     const original = '# Lessons\n\nintro\n\n## Lessons\n- (none yet)\n';

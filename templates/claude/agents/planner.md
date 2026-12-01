@@ -55,6 +55,12 @@ not run):
   candidate, such as a pasted diff or a file list; an item asks for
   evidence of a run result, an external result or a fact the diff does
   not hold.
+- A requirement states one observable behaviour, with its condition first
+  where applicable, in one sentence of at most 40 words; a literal counts
+  as one word. An acceptance item names its proof and its requirement.
+  Shorten first. Split only behaviours that are verifiable apart, and keep
+  each condition and exception with the behaviour it qualifies.
+- The Deliverable section opens with the result in one sentence.
 - `depends_on` is acyclic (no circular dependency) and every
   `depends_on` and `plan_ref` resolves to an existing card or section.
 T1/T2 intake questions follow `.claude/skills/grilling/SKILL.md`

@@ -84,7 +84,7 @@ test('T0-PR-SUMMARY-ASK acceptance 1: the build directive of an R3 repair asks f
       'git diff': { stdout: 'diff --git a/src/t0-ps.ts b/src/t0-ps.ts\n+export const ps = 1;\n' },
       'fake-r3': () => ({ stdout: JSON.stringify({ verdict: 'block', reasons: [reason], axes: { spec: { verdict: 'block', reasons: [reason] }, standards: { verdict: 'pass', reasons: [] } } }) + '\n' }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T0-PS', title: 'summary instruction', allowPaths: ['src/t0-ps.ts'] });
     const goal = goalForCards(fx, ['T0-PS']);
     const card = fx.card('T0-PS');

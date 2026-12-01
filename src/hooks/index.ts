@@ -616,7 +616,12 @@ export function hookSession(event: HookEvent, env: NodeJS.ProcessEnv): string | 
 /** How long a heartbeat waits for a lease lock another process holds before it skips that lease. */
 const HEARTBEAT_LOCK_MS = 50;
 /** A session scans the lease files at most once per UTC window of this length: a scan of a few hundred files costs about as much as loading zod. */
-const HEARTBEAT_WINDOW_MS = 60 * 1000;
+export const HEARTBEAT_WINDOW_MS = 60 * 1000;
+
+/** The heartbeat marker of `session` under the state root `root`: `<root>/heartbeat/<sha256(session) first 16 hex>` (doctor's `hookActivity` reads it, card T0-DOCTOR-HOOK-ACTIVITY). */
+export function heartbeatMarkerPath(root: string, session: string): string {
+  return path.join(root, 'heartbeat', createHash('sha256').update(session).digest('hex').slice(0, 16));
+}
 
 /**
  * Card T0-CARD-LEASE-HEARTBEAT, R1 to R3: renew every card lease of the event's session on this host that is unreleased
@@ -639,7 +644,7 @@ export function renewSessionCardLeases(event: HookEvent, cwd: string, env: NodeJ
     const dir = paths.leases;
     const nowMs = Date.parse(now);
     if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
-    const marker = path.join(paths.root, 'heartbeat', createHash('sha256').update(session).digest('hex').slice(0, 16));
+    const marker = heartbeatMarkerPath(paths.root, session);
     const window = Math.floor(nowMs / HEARTBEAT_WINDOW_MS);
     let last = -Infinity;
     try {

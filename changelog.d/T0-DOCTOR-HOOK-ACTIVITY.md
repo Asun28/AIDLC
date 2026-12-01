@@ -1,0 +1,1 @@
+- T0-DOCTOR-HOOK-ACTIVITY: `aidlc doctor` prints `hookActivity`, whether a hook event of this session reached the hook entry in the current or the previous minute, read from the session's heartbeat marker; it shows that an event arrived, not that a guard ran.
