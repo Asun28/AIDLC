@@ -72,7 +72,7 @@ Only the dev-only bench in `bench/outcome/` changes. The loop, the CLI and the s
 The bench reads files only. The change adds no input, no network call and no secret.
 
 ### Tests and review
-A new test file runs the view through DuckDB with eleven cases. The ingest and summary tests gain the new columns and the view name. R3 reviews the candidate.
+A new test file runs the view through DuckDB with eleven cases. The ingest and summary tests gain the new columns and the view name. R3 decision 2 blocked on four weak tests, and the repair makes them stronger.
 
 ### Risk
 Low. The view is new, and `summary_review_convergence` is unchanged.
@@ -173,7 +173,7 @@ The same files run one at a time:
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `outcome-ingest.test.ts` acceptance 1 (g-b run: 2 amendments, 1 continuation; others 0 and 0) and acceptance 5 (view list) | pass; RED at aa475f05 |
-| 2 | `outcome-weekly.test.ts` tests 2a to 2k, one per case | 11 pass, 0 skipped; RED at aa475f05 |
+| 2 | `outcome-weekly.test.ts` tests 2a to 2k, one per case (2h and 2j extended in attempt 2) | 11 pass, 0 skipped; RED at aa475f05 |
 | 3 | `outcome-summary.test.ts` acceptance 2 (both view lists, empty `summary_review_by_week` rows on the state with no card run); `outcome-first-decision.test.ts` unchanged | 3 pass and 3 pass, 0 skipped |
 | 4 | DoD run above with DuckDB v1.5.6 on PATH | `# skipped 0` in each file |
 | 5 | `bench/outcome/README.md` `card_runs` row and `summary_review_by_week` item before `summary_review_convergence`; `changelog.d/T0-OUTCOME-WEEKLY.md`; `changelog-fragments.test.ts` | reviewer-verified; 4 pass |
@@ -200,3 +200,98 @@ Guard sweep (each guard loosened alone, its test file run, then restored; `git s
 | `ORDER BY week` | `ORDER BY week DESC` | weekly 2e, 2j, 2k |
 | `amendments: run.amendments.length` | `0` | ingest acceptance 1 |
 | `continuations: run.continuations.length` | `0` | ingest acceptance 1 |
+
+### Attempt 2: repair of R3 decision 2 (F1 to F4)
+
+Decision 1 passed; the second R3 pass (decision 2) blocked with four test-strength findings. The repair changes only `tests/surface/outcome-weekly.test.ts`; the view is unchanged.
+
+| Finding | Repair | Test |
+|---|---|---|
+| F1 timestamp-order-unpinned | run `T1-TS`: a pass at `2026-12-15T10:00:00+13:00` (earlier instant, later string) and a block at `2026-12-15T00:00:00Z`; first_pass_share 1 in week `2026-12-14` | weekly 2j |
+| F2 outcome-tiebreak-unpinned | `byWeek` writes `review_decisions.jsonl` in reverse sorted order, so a tied pass comes before its block in the file and only the view's `outcome` key places the block first | weekly 2j (and every weekly case reads the reversed file) |
+| F3 second-pass-false-untested | run `T1-B` holds a pass and a block with `secondPass` false; second_passes stays 1 and second_pass_blocks 1 | weekly 2h |
+| F4 fractional-average-untested | the same fixture has 5 entries over 2 runs; decisions_per_run 2.5 | weekly 2h |
+
+Input forms the repair hunks handle: `secondPass` true, false and absent (2h, 2c, the others); `requestedAt` with `Z` and with an offset inside one run (2j); tied `requestedAt` with file order opposite to the view order (2j).
+
+Added mutants (same method as the sweep above):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| `try_cast(requestedAt AS TIMESTAMPTZ)` order key | `requestedAt` (string order) | weekly 2j |
+| `outcome` order key | removed | weekly 2j |
+| `secondPass IS TRUE` | `IS NOT NULL` | weekly 2h |
+| `sum(entries) / count(*)` | `//` (integer division) | weekly 2a, 2b, 2c, 2d, 2f, 2h, 2i (2h: 2 against 2.5) |
+
+Every mutant of the first sweep, run again on this candidate, still fails its test (raw output: `sweep2.txt` in the lane's scratch folder).
+
+DoD run (`dod_command`) on the repair, exit 0. TAP summary of `npm run check:tree`, then of the six named test files:
+```
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2752.1401
+# tests 34
+# suites 0
+# pass 34
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5227.1095
+```
+
+The same files run one at a time:
+```
+== tests/surface/outcome-weekly.test.ts
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# duration_ms 1525.9736
+== tests/surface/outcome-ingest.test.ts
+# tests 10
+# pass 10
+# fail 0
+# skipped 0
+# duration_ms 4304.2832
+== tests/surface/outcome-summary.test.ts
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+# duration_ms 3419.9138
+== tests/surface/outcome-first-decision.test.ts
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+# duration_ms 1698.6607
+== tests/surface/outcome-duckdb.test.ts
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+# duration_ms 306.9943
+== tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 1120.7927
+```
+
+`git diff --numstat origin/main` without this card file (net 162 lines, budget 170):
+```
+2	1	bench/outcome/README.md
+2	2	bench/outcome/ingest.ts
+25	1	bench/outcome/views/10-cards.sql
+1	0	changelog.d/T0-OUTCOME-WEEKLY.md
+7	4	tests/surface/outcome-ingest.test.ts
+4	3	tests/surface/outcome-summary.test.ts
+110	0	tests/surface/outcome-weekly.test.ts
+```
