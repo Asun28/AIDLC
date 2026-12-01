@@ -1,7 +1,7 @@
 ---
 id: T0-R3-SANDBOX-NOTE
 title: "Every review prompt says that a sandbox unable to run the DoD or a test is not, by that alone, a finding"
-status: todo
+status: merged
 branch: T0-R3-SANDBOX-NOTE
 worktree: D:\wt\AIDLC\T0-R3-SANDBOX-NOTE
 allow_paths:
