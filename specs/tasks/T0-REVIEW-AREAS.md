@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-AREAS
 title: "REVIEW.md names seven review areas with the dimensions of each, gains dimensions 18 and 19, and the policy version moves to REVIEW.md@9"
-status: todo
+status: merged
 branch: T0-REVIEW-AREAS
 worktree: D:\wt\AIDLC\T0-REVIEW-AREAS
 allow_paths:
