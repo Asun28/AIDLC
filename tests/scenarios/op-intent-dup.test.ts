@@ -54,7 +54,7 @@ function open(): Ctx {
   writeCard(fx, { id: CARD, title: 'op intent dup', allowPaths: ['src/t0-oid.ts'] });
   const goalId = goalForCards(fx, [CARD]).id;
   const card = fx.card(CARD);
-  const cardRunner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner });
+  const cardRunner = new CardRunner({ ...fx.deps, shipPath: ship, runner });
   const g = () => fx.goal(goalId);
   let r = cardRunner.next(g(), card, fx.controller.ensureCardRun(g(), CARD));
   assert.equal(r.directive.kind, 'prepare', r.directive.narration);

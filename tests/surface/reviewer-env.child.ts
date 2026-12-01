@@ -92,7 +92,7 @@ test('T0-REVIEWER-UTF8 acceptance 4: through the card runner an R2 round on a di
     });
     const reviewer = pythonLikeReviewer('py-reviewer');
     const runner: SyncRunner = (command, args, options) => (command === 'py-reviewer' ? reviewer : git)(command, args, options);
-    const cards = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner });
+    const cards = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner });
     writeCard(fx, { id: 'T0-RU', title: 'a diff with CJK text', allowPaths: ['src/t0-ru.ts'] });
     const goal = fx.controller.createGoal({ text: 'implement T0-RU', source: 'card', ref: 'T0-RU', affectedSurfaces: [] }, { cards: ['T0-RU'] });
     fx.controller.next(goal.id);

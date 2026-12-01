@@ -27,7 +27,7 @@ async function repairAfterBlock(reason: string) {
     'git diff': { stdout: 'diff --git a/src/t0-rc.ts b/src/t0-rc.ts\n+export const rc = 1;\n' },
     'fake-r3': () => ({ stdout: JSON.stringify({ verdict: 'block', reasons: [reason], axes: { spec: { verdict: 'block', reasons: [reason] }, standards: { verdict: 'pass', reasons: [] } } }) + '\n' }),
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   writeCard(fx, { id: 'T0-RC', title: 'repair check', allowPaths: ['src/t0-rc.ts'] });
   const goal = fx.controller.createGoal({ text: 'implement T0-RC', source: 'card', ref: 'T0-RC', affectedSurfaces: [] }, { cards: ['T0-RC'] });
   fx.controller.next(goal.id);

@@ -17,7 +17,7 @@ test('T0-R2-BILLING-HOLD acceptance 3: a pre-reviewer that answers 402 Insuffici
       'git diff': { stdout: 'diff --git a/src/t1-gate.ts b/src/t1-gate.ts\n+export const gate = 1;\n' },
       'fake-reviewer': () => outputs.shift() ?? { stdout: '{"verdict":"pass","reasons":[]}\n' },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-GATE', title: 'gate the ship' });
     const goal = fx.controller.createGoal({ text: 'implement T1-GATE', source: 'card', ref: 'T1-GATE', affectedSurfaces: [] }, { cards: ['T1-GATE'] });
     fx.controller.next(goal.id);

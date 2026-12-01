@@ -346,7 +346,7 @@ async function promptAfterRepro(beforeRepair: boolean): Promise<string[]> {
         return { stdout: r3.shift() ?? PASS };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged', 'merged']), runner: script });
     writeCard(fx, { id: 'T1-RP', title: 'repro prompt', allowPaths: ['src/t1-rp.ts'] });
     const goal = goalForCards(fx, ['T1-RP']);
     const g = () => fx.goal(goal.id);

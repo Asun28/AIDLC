@@ -55,7 +55,7 @@ test('acceptance 2: the directive of a pending pre-review block carries both nam
       'git diff': { stdout: 'diff --git a/web/app.ts b/web/app.ts\n+export const app = 1;\n' },
       'fake-reviewer': () => ({ stdout: verdicts.shift() ?? '{"verdict":"pass","reasons":[]}\n' }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const { goal, card } = webCard(fx, 'T1-WEBPRE');
     let r = runner.next(goal, card, fx.controller.ensureCardRun(goal, card.id));
     const run = runner.recordAttempt(fx.goal(goal.id), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-1' });
@@ -87,7 +87,7 @@ test('acceptance 3: the review-fix directive carries both names', async () => {
       'fake-r2': () => ({ stdout: PASS }),
       'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const { goal, card } = webCard(fx, 'T1-WEBFIX');
     let r = runner.next(goal, card, fx.controller.ensureCardRun(goal, card.id));
     const run = runner.recordAttempt(fx.goal(goal.id), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-1' });

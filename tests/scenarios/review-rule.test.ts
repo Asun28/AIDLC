@@ -55,7 +55,7 @@ async function stopped(fx: ReturnType<typeof makeFixture>) {
     'git diff': { stdout: `diff --git a/${FILE} b/${FILE}\n+export const x = 1;\n` },
     'fake-r3': () => { during?.(); return { stdout: verdicts.shift()! }; },
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   writeCard(fx, { id: 'T1-RR', title: 'review rule', allowPaths: [FILE] });
   const goal = goalForCards(fx, ['T1-RR']);
   const card = fx.card('T1-RR');

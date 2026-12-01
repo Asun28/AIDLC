@@ -84,7 +84,7 @@ function shipBlock(reasons: string[], options: { throwOnRead?: boolean; prepare?
   const candidate = repoWithCandidate(fx, 'S');
   options.prepare?.(fx, candidate);
   const ship = new DryRunShipPath(['review-blocked'], { ...blockOf(reasons), sha: candidate, run_status: 'success' });
-  const cards = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: realGit(options.throwOnRead) });
+  const cards = new CardRunner({ ...fx.deps, shipPath: ship, runner: realGit(options.throwOnRead) });
   const { goalId, after } = attempt(fx, cards, candidate);
   return { run: fx.store.getCardRun(goalId, CARD)!, directive: after.directive.kind, fx };
 }

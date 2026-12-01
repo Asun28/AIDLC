@@ -78,7 +78,7 @@ function setup(fx: ReturnType<typeof makeFixture>, ids: string[] = [CARD]) {
     'fake-r3': () => { reviews.count += 1; during.fn?.(); return { stdout: verdicts.shift()! }; },
   });
   const ship = new DryRunShipPath(ids.map(() => 'merged' as const));
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
   for (const id of ids) writeCard(fx, { id, title: `review rule goal ${id}`, allowPaths: [fileOf(id)] });
   const goal = goalForCards(fx, ids);
   const g = () => fx.goal(goal.id);

@@ -331,7 +331,7 @@ test('T1-GOAL-OWED acceptance 1: a ruling and a continuation append an owed GOAL
       // Decision 2 re-raises the disputed F1, so R3 stops the card.
       const verdicts = [reasons, ['[spec] 6 tests @ src/a.ts:1: still no RED (re:F1) -> add one']].map((r) => JSON.stringify({ verdict: 'block', reasons: r, axes: { spec: { verdict: 'block', reasons: r }, standards: { verdict: 'pass', reasons: [] } } }) + '\n');
       const script = scriptedRunner({ 'git diff --name-only': () => ({ stdout: 'src/a.ts\u0000' }), 'git diff': () => ({ stdout: 'diff --git a/src/a.ts b/src/a.ts\n+export const x = 1;\n' }), 'fake-r3': () => ({ stdout: verdicts.shift()! }) });
-      const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+      const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
       const run = () => fx.store.getCardRun(id, CARD)!;
       let r = runner.next(fx.goal(id), card, fx.controller.ensureCardRun(fx.goal(id), CARD));
       for (const n of [1, 2]) {

@@ -53,7 +53,7 @@ function open(): Ctx {
   const ship = new DryRunShipPath(['merged']);
   for (const id of [Y, Z]) writeCard(fx, { id, title: `review admit foreign ${id}`, allowPaths: ['src/t1-yz.ts'] });
   const goalId = goalForCards(fx, [Y, Z]).id;
-  const cardRunner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner });
+  const cardRunner = new CardRunner({ ...fx.deps, shipPath: ship, runner });
   const g = () => fx.goal(goalId);
   for (const id of [Y, Z]) {
     let r = cardRunner.next(g(), fx.card(id), fx.controller.ensureCardRun(g(), id));

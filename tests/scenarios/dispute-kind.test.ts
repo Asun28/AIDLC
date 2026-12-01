@@ -20,7 +20,7 @@ test('acceptance 3: CardRunner.disputeFinding stores the given kind, wrong when 
       'git diff': { stdout: 'diff --git a/src/t1-dk.ts b/src/t1-dk.ts\n+export const dk = 1;\n' },
       'fake-r2': () => ({ stdout: '{"verdict":"block","reasons":["[spec] 6 tests @ src/t1-dk.ts:1: no RED -> add a failing test first","[standards] 9 naming @ src/t1-dk.ts:2: unclear name -> rename"]}\n' }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-DK', title: 'dispute kinds' });
     const goal = goalForCards(fx, ['T1-DK']);
     const card = fx.card('T1-DK');
