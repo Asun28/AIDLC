@@ -17,6 +17,7 @@ import { runSync, type SyncRunner } from '../../src/probes/exec.ts';
 import { setActorForTests } from '../../src/state/journal.ts';
 import { hostName, shortKey } from '../../src/state/paths.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
+import { git } from '../infra/helpers.ts';
 
 // T0-WORKTREE-RECLAIM-2: the sweep removes the clean worktrees of finished cards and keeps every branch. Each test runs on a
 // real temporary repository, because what is at stake is what git lists, refuses and deletes.
@@ -28,12 +29,6 @@ const VERDICT = '{"verdict":"pass"}\n';
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 
 type Ending = 'review' | 'cancelled' | 'done';
-
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
 
 /** A repository at `fx.tmp` with one branch per card. */
 function repository(fx: Fixture, cards: string[] = [CARD]): void {

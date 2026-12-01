@@ -4,12 +4,12 @@
  * a temporary repository and a scripted reviewer.
  */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs, { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 import { makeFixture, writeCard, type Fixture } from './_harness.ts';
+import { git } from '../infra/helpers.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import type { CardRun } from '../../src/core/types.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
@@ -34,12 +34,6 @@ const OLD_RULE = '- 2026-01-01 T1-OLD-MATCH: ALWAYS check `export const v` befor
 /** The base commit's subject is `base` and it adds the card's file, so this rule matches by path alone: its text names no term of the diff. */
 const PATH_RULE = '- 2026-01-02 base: ALWAYS keep the path rule first (source: PR 1)';
 const newerRules = Array.from({ length: 30 }, (_, i) => `- 2026-02-${String((i % 28) + 1).padStart(2, '0')} T1-NEW-${i}: ALWAYS keep unrelated rule ${i} ${'z'.repeat(200)} (source: PR 2)`);
-
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
 
 function commitCandidate(fx: Fixture, n: number): string {
   mkdirSync(path.join(fx.tmp, 'src'), { recursive: true });

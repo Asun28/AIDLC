@@ -11,7 +11,7 @@ import { Journal } from '../../src/state/journal.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { EvidenceStore } from '../../src/audit/manifest.ts';
 import { runSync, type SyncRunner } from '../../src/probes/exec.ts';
-import { cleanup } from '../infra/helpers.ts';
+import { cleanup, git } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
 // T0-CLOSE-CLEANUP-2: `aidlc card close` does the cleanup and metadata steps it records. The card reaches CLOSE on the
@@ -20,12 +20,6 @@ import { changelogSince010 } from '../infra/changelog.ts';
 const CARD = 'T0-CLOSING';
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 const TRACKED = 'tracked.txt';
-
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
 
 /** The card driven to CLOSE: merge verified, all seven closure steps missing. */
 function atClose(fx: Fixture) {
