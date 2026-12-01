@@ -1,15 +1,18 @@
 /**
  * The hook entry's early repository lookup (card T0-PREFETCH-TIMEOUT, issue 456): a git that does not exit is ended at the
- * bound of the synchronous lookup, and the lookup settles as not answered, so `resolveRepoIdentity` asks git itself.
+ * bound of the synchronous lookup. Since card T0-HOOK-GIT-ONCE the timeout is kept for that directory, as is a timeout of
+ * the synchronous lookup, so `resolveRepoIdentity` throws it again and asks git no more; T0-PREFETCH-TIMEOUT asked git again.
  */
 import { describe, test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import cp, { spawn, spawnSync, type ChildProcess, type SpawnOptions, type SpawnSyncOptions } from 'node:child_process';
 import { renameSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import {
   canonical,
+  GIT_LOOKUP_TIMEOUT_MS,
   prefetchRepoIdentity,
   resetRepoIdentityForTests,
   resolveRepoIdentity,
@@ -80,8 +83,35 @@ async function withRepo(body: (dir: string, expected: RepoIdentity, children: Ch
   }
 }
 
+/**
+ * Card T0-HOOK-GIT-ONCE R1: after a timeout of `dir` (with `hang`, the first call's: a stand-in `spawnSync` gives its bound's
+ * result) each call throws its message and asks git nothing; another directory asks git; after the reset `dir` is asked again.
+ */
+function assertTimeoutKept(dir: string, expected: RepoIdentity, ms: number, hang: boolean): void {
+  const [asked, real] = [[] as string[], cp.spawnSync];
+  cp.spawnSync = ((command: string, args: readonly string[], options: SpawnSyncOptions) => {
+    if (command === 'git') asked.push(String(options.cwd));
+    if (command === 'git' && hang && options.cwd === dir) return { pid: 0, output: [], stdout: '', stderr: '', status: null, signal: 'SIGTERM', error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
+    return real(command, args, options);
+  }) as typeof cp.spawnSync;
+  syncBuiltinESMExports();
+  try {
+    const first = hang ? [dir] : [];
+    for (const _ of [1, 2, 3]) assert.throws(() => resolveRepoIdentity(dir), { message: `git rev-parse --git-common-dir --show-toplevel did not exit within ${ms} ms in ${dir}` });
+    const outside = tmpDir('aidlc-git-once-');
+    assert.deepEqual(asked, first, 'git is asked at most by the first call');
+    assert.equal(resolveRepoIdentity(outside).isGit, false, 'a directory outside git');
+    resetRepoIdentityForTests();
+    hang = false;
+    assert.deepEqual([resolveRepoIdentity(dir), asked], [expected, [...first, outside, dir]]);
+  } finally {
+    cp.spawnSync = real;
+    syncBuiltinESMExports();
+  }
+}
+
 describe('prefetchRepoIdentity bound (card T0-PREFETCH-TIMEOUT)', () => {
-  test('acceptance 1: a git that never exits is ended at the bound and the lookup is not answered', { timeout: 20_000 }, async () => {
+  test('acceptance 1: a git that never exits is ended at the bound, and the timeout is kept (T0-HOOK-GIT-ONCE)', { timeout: 20_000 }, async () => {
     await withRepo(async (dir, expected, children) => {
       resetRepoIdentityForTests();
       const started = performance.now();
@@ -91,7 +121,7 @@ describe('prefetchRepoIdentity bound (card T0-PREFETCH-TIMEOUT)', () => {
       assert.equal(children.length, 1);
       await exited(children[0]!);
       assert.ok(elapsed < 9_000, `settled after ${Math.round(elapsed)} ms, not at the 500 ms bound`);
-      assert.deepEqual(resolveRepoIdentity(dir), expected);
+      assertTimeoutKept(dir, expected, 500, false);
     });
   });
 
@@ -113,7 +143,7 @@ describe('prefetchRepoIdentity bound (card T0-PREFETCH-TIMEOUT)', () => {
         mock.timers.reset();
       }
       await exited(children[0]!);
-      assert.deepEqual(resolveRepoIdentity(dir), expected);
+      assertTimeoutKept(dir, expected, GIT_LOOKUP_TIMEOUT_MS, false);
     });
   });
 
@@ -133,6 +163,13 @@ describe('prefetchRepoIdentity bound (card T0-PREFETCH-TIMEOUT)', () => {
       } finally {
         mock.timers.reset();
       }
+    });
+  });
+
+  test('T0-HOOK-GIT-ONCE acceptance 3: a synchronous lookup that times out is kept for its directory alone', async () => {
+    await withRepo(async (dir, expected) => {
+      resetRepoIdentityForTests();
+      assertTimeoutKept(dir, expected, GIT_LOOKUP_TIMEOUT_MS, true);
     });
   });
 });

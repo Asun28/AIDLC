@@ -19,11 +19,11 @@ function readStdin() {
   });
 }
 
-/** Reads the hook event from stdin; sets exit code 2 and returns when it is PreToolUse, else rethrows `err`. */
-export async function failHookLoad(err) {
+/** Reads the hook event from `text`, else stdin; sets exit code 2 and returns when it is PreToolUse, else rethrows `err`. */
+export async function failHookLoad(err, text) {
   let name;
   try {
-    name = JSON.parse(await readStdin())?.hook_event_name;
+    name = JSON.parse(text ?? (await readStdin()))?.hook_event_name;
   } catch {
     /* no event: the process ends as before */
   }

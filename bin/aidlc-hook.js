@@ -12,11 +12,21 @@ const dist = path.join(here, '..', 'dist', 'hooks', 'entry.js');
 const src = path.join(here, '..', 'src', 'hooks', 'entry.ts');
 const chosen = resolveEntry({ dist, src, srcRoot: path.join(here, '..', 'src') });
 if (process.env['AIDLC_ENTRY_DEBUG']) process.stderr.write(`[aidlc entry] target=${chosen.target} reason=${chosen.reason}\n`);
-// The repository lookup of the guards starts now and runs while the entry modules load (card T0-HOOK-GIT-PREFETCH). A
-// package whose state/paths beside the entry cannot be imported starts nothing and runs as before.
+// The event, read to its end by the rule of readStdin in src/hooks/entry.ts; main and failHookLoad take it, so neither reads stdin again.
+const text = await new Promise((resolve) => {
+  if (process.stdin.isTTY) return resolve('{}');
+  const chunks = [];
+  const done = () => resolve(Buffer.concat(chunks).toString('utf8'));
+  process.stdin.on('data', (d) => chunks.push(d));
+  process.stdin.on('end', done);
+  process.stdin.on('error', done);
+});
+// The guards' repository lookup starts now, in the event's string cwd else the process directory, while the entry modules
+// load (cards T0-HOOK-GIT-PREFETCH, T0-HOOK-GIT-ONCE). A state/paths that cannot be imported, or a gone directory, starts none.
 try {
+  const cwd = (() => { try { return JSON.parse(text)?.cwd; } catch { return undefined; } })();
   const paths = await import(pathToFileURL(path.join(path.dirname(chosen.target), '..', 'state', `paths${path.extname(chosen.target)}`)).href);
-  paths.prefetchRepoIdentity(process.cwd());
+  paths.prefetchRepoIdentity(typeof cwd === 'string' ? cwd : process.cwd());
 } catch {
   /* no lookup started: the guards ask git when they need the root */
 }
@@ -26,6 +36,6 @@ let mod;
 try {
   mod = await import(pathToFileURL(chosen.target).href);
 } catch (err) {
-  await (await import('./hook-load-failure.js')).failHookLoad(err);
+  await (await import('./hook-load-failure.js')).failHookLoad(err, text);
 }
-if (mod) await mod.main();
+if (mod) await mod.main(text);
