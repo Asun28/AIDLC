@@ -13,6 +13,7 @@ import { canonical, fixTaskMarkerPath, resolveRepoIdentity, resolveStatePaths, t
 import { GoalStore } from '../state/goal-store.ts';
 import { readErrorCode, workingTreeReport } from '../state/claims.ts';
 import { PLAIN_ID, readWatch, renderWatch, watchRegistry, type WatchReads } from '../state/board.ts';
+import { statusRows } from '../state/status.ts';
 import { GitProbe, oneLine } from '../probes/git.ts';
 import { sweepWorktrees } from '../loop/worktree-reclaim.ts';
 import { baseSyncReport } from '../probes/base-sync.ts';
@@ -84,6 +85,16 @@ function ctx(opts: { json?: boolean; cwd?: string }): Ctx {
   const json = opts.json ?? !process.stdout.isTTY;
   let controller: GoalController | undefined; // built on first use, so `board --watch` never constructs it (card T1-BOARD-WATCH)
   return { root: repo.mainRoot, repo, config, configFound: found, paths, store, json, get controller() { return (controller ??= new GoalController({ paths, repo, config, store, boardMirror: path.join(repo.mainRoot, '_local', 'aidlc-board.md') })); } };
+}
+
+/** The record accessors of `board --watch` and `status` for one goal: reads only, no controller, session, journal or board file. */
+function recordReads(c: Ctx, id: string): Omit<WatchReads, 'registry'> {
+  const leases = new LeaseStore(c.paths.leases);
+  return {
+    goal: () => c.store.getGoal(id),
+    run: (cardId) => c.store.getCardRun(id, cardId),
+    lease: (label) => leases.read(label === 'goal' ? resourceKeys.goal(c.repo.key, id) : resourceKeys.card(c.repo.key, label)),
+  };
 }
 
 /** A line for the operator, written synchronously: a stderr that cannot take it fails here and reaches no caller. */
@@ -693,13 +704,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         if (!PLAIN_ID.test(id)) fail('board --watch: INVALID_GOAL_ID');
         if (!existsSync(c.store.goalFile(id))) fail(`unknown goal ${id}`);
         // Read-only accessors only (R2): no controller, no session, no journal, no board file.
-        const leases = new LeaseStore(c.paths.leases);
-        const reads: WatchReads = {
-          goal: () => c.store.getGoal(id),
-          run: (cardId) => c.store.getCardRun(id, cardId),
-          lease: (label) => leases.read(label === 'goal' ? resourceKeys.goal(c.repo.key, id) : resourceKeys.card(c.repo.key, label)),
-          registry: () => watchRegistry(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards),
-        };
+        const reads: WatchReads = { ...recordReads(c, id), registry: () => watchRegistry(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards) };
         const stop = new AbortController();
         process.once('SIGINT', () => stop.abort());
         const error = await watchLoop(() => renderWatch(readWatch(id, reads), nowIso()), process.stdout, Number(o.interval ?? 5) * 1000, stop.signal);
@@ -710,6 +715,27 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       // One render from one registry load: the text the board file gets is the text the command prints.
       const text = c.controller.writeBoard(goalRec);
       process.stdout.write(text + '\n');
+    });
+
+  program
+    .command('status')
+    .description('one row per card of every open goal from the stored records (view only; no next step is computed)')
+    .action(() => {
+      const c = ctx(g());
+      let goals: Goal[];
+      try { goals = c.store.listGoals().filter((x) => !x.terminal); } catch (err) { fail(`status: ${readErrorCode(err)}`); }
+      const at = nowIso();
+      // Card T0-STATUS-CMD: the accessors of `board --watch`; statusRows reads no registry, so none is loaded.
+      const rows = goals.flatMap((x) => statusRows(readWatch(x.id, { ...recordReads(c, x.id), registry: () => new Set<string>() }), at)).map((r) => ({
+        ...r,
+        command: !PLAIN_ID.test(r.goal) || (r.card !== null && !PLAIN_ID.test(r.card)) ? null : r.card === null ? `aidlc goal status ${r.goal}` : `aidlc card status ${r.card} --goal ${r.goal}`,
+      }));
+      const shown = (id: string): string => (PLAIN_ID.test(id) ? id : asciiJson(id));
+      const line = (r: (typeof rows)[number]): string => [
+        shown(r.goal), r.card === null ? '-' : shown(r.card), r.error ? `unreadable:${r.error}` : (r.recordedState ?? '-'), `stop=${r.stop ?? '-'}`, `lease=${r.leaseStatus}`,
+        ...(r.holder !== null ? [`holder=${shown(r.holder)}`, `until=${r.expiresAt}`] : []), `actor=${r.nextActor}`, `age=${r.ageSeconds === null ? '-' : `${r.ageSeconds}s`}`, ':', r.command ?? '-',
+      ].join(' ');
+      out(c, { at, rows }, () => [`aidlc status at ${at}: stored records of ${goals.length} open goals (view only; no next step is computed)`, ...(rows.length ? rows.map(line) : ['(none)'])].join('\n'));
     });
 
   program
