@@ -156,6 +156,22 @@ test('acceptance 3: --max 1 with no evidence on a pool at 3 with two running kee
   });
 });
 
+test('R3 decision 1 F1: at limit 1 an omitted evidence leaves none, and an empty or white-space-only evidence is stored as given, through the command and setPoolLimit [R2] [R5]', async () => {
+  await withFixture(async (fx) => {
+    for (const [pool, evidence] of [['omitted', undefined], ['empty', ''], ['blank', '  '], ['text', 'one slot again']] as Array<[string, string | undefined]>) {
+      const r = await limit(fx, '1', evidence, pool);
+      assert.equal(r.status, 0, r.stderr);
+      const stored = fx.queue.pool(pool).limit!;
+      assert.deepEqual(Object.hasOwn(stored, 'evidence') ? stored.evidence : 'absent', evidence ?? 'absent', `${pool}: the command`);
+      const status = await cli(fx, ['--no-json', 'review', 'status', '--pool', pool]);
+      assert.equal(status.stdout.split('\n')[0], `pool ${pool}: active=0/1 resetAt=- limit set ${stored.at} by ${SESSION} (${evidence ?? '-'})`);
+      const direct = fx.queue.setPoolLimit(`${pool}-direct`, 1, evidence).limit!;
+      assert.deepEqual(Object.hasOwn(direct, 'evidence') ? direct.evidence : 'absent', evidence ?? 'absent', `${pool}: setPoolLimit`);
+      assert.deepEqual(fx.queue.pool(`${pool}-direct`).limit, direct, `${pool}: setPoolLimit stores what it returns`);
+    }
+  });
+});
+
 test('acceptance 4: review status ends its first line with the limit, (-) without evidence, the line of main without a limit; every later write keeps the member [R2] [R5]', async () => {
   await withFixture(async (fx) => {
     const status = async (pool = POOL) => {

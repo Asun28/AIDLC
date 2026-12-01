@@ -125,8 +125,8 @@ export class ReviewQueue {
   }
 
   /**
-   * Set how many requests `pool` admits at once, in one section, and keep in `limit` the evidence when it holds a character
-   * outside white space, the actor and the time. A refusal of `poolLimitRefusal` throws its rule before any write. Requests
+   * Set how many requests `pool` admits at once, in one section, and keep in `limit` the evidence when one is given, empty or
+   * white space only included, the actor and the time. A refusal of `poolLimitRefusal` throws its rule before any write. Requests
    * already running are left alone when the limit drops. `options.before` runs in the section with the record as stored,
    * before the write; it must not call this queue's mutations.
    */
@@ -138,7 +138,7 @@ export class ReviewQueue {
     return this.section(() => {
       const current = this.pool(pool, now);
       options.before?.(current);
-      const p: ReviewPool = { ...current, maxConcurrent, updatedAt: now, limit: { ...(evidence !== undefined && /\S/.test(evidence) ? { evidence } : {}), by, at: now } };
+      const p: ReviewPool = { ...current, maxConcurrent, updatedAt: now, limit: { ...(evidence === undefined ? {} : { evidence }), by, at: now } };
       this.writePool(p);
       return p;
     });
