@@ -40,7 +40,7 @@ async function scenario(verdicts: string[], body: (s: S) => Promise<void> | void
 }
 function setup(fx: ReturnType<typeof makeFixture>, verdicts: string[], ship: InjectedShipPath, r2: string[] = []) {
   const script = scriptedRunner({ 'git diff --name-only': { stdout: `${FILE}\u0000` }, 'git diff': { stdout: `diff --git a/${FILE} b/${FILE}\n+export const x = 1;\n` }, 'fake-r3': () => ({ stdout: verdicts.shift()! }), 'fake-r2': () => ({ stdout: r2.shift()! }) });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
   writeCard(fx, SPEC);
   const goal = goalForCards(fx, [CARD]);
   let card = fx.card(CARD);

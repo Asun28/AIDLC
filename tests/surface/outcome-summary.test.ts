@@ -99,21 +99,22 @@ test('T1-OUTCOME-SUMMARY acceptance 2: run.ts --summary writes the document afte
   assert.deepEqual(Object.keys(doc), ['commit', 'ranAt', 'tables', 'views']);
   assert.deepEqual(Object.entries(doc.tables), [['cards', 1], ['card_runs', 1], ['review_decisions', 0], ['findings', 0], ['state_spans', 0], ['attempts', 0], ['ingest_errors', 0]]);
   const printed = r.stdout.trim().split('\n').map((line) => JSON.parse(line) as { view: string; rows: unknown[] }).map((v) => [v.view, v.rows]);
-  assert.deepEqual(printed.map(([view]) => view), ['summary_lead_time', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
+  assert.deepEqual(printed.map(([view]) => view), ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
   assert.deepEqual(Object.entries(doc.views), printed);
   const head = spawnSync('git', ['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: resolveRepoIdentity(root).mainRoot, encoding: 'utf8', windowsHide: true });
   assert.equal(head.status, 0, head.stderr);
   assert.equal(doc.commit, head.stdout.trim());
   assert.match(doc.ranAt, RAN_AT);
 
-  // A state with no card run: summary_successor_rate divides 0 by 0 and fails after three views have printed.
+  // A state with no card run: summary_successor_rate divides 0 by 0 and fails after four views have printed.
   const dir = tempDir();
   const keep = put(path.join(dir, 'keep.json'), 'old\n');
   mkdirSync(path.join(dir, 'state'));
   mkdirSync(path.join(dir, 'tasks'));
   const failed = runOutcome(['--state', path.join(dir, 'state'), '--cards', path.join(dir, 'tasks'), '--out', path.join(dir, 'out'), '--duckdb', duckdb!, '--summary', keep]);
   assert.equal(failed.status, 1, failed.stderr);
-  assert.deepEqual(failed.stdout.trim().split('\n').map((line) => (JSON.parse(line) as { view: string }).view), ['summary_lead_time', 'summary_review_convergence', 'summary_stop_reasons']);
+  assert.deepEqual(failed.stdout.trim().split('\n').map((line) => (JSON.parse(line) as { view: string }).view), ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons']);
+  assert.deepEqual((JSON.parse(failed.stdout.trim().split('\n')[1]!) as { rows: unknown[] }).rows, [], 'summary_review_by_week has no row');
   assert.equal(readFileSync(keep, 'utf8'), 'old\n');
 });
 

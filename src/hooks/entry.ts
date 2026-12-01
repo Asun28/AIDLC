@@ -119,12 +119,12 @@ export function readStdin(stream: NodeJS.ReadableStream & { isTTY?: boolean } = 
   });
 }
 
-/** Process entry used by `bin/aidlc-hook.js`: never throws, exit code carries the decision. */
-export async function main(): Promise<void> {
+/** Process entry used by `bin/aidlc-hook.js`, which passes the event it read (card T0-HOOK-GIT-ONCE): never throws, exit code carries the decision. */
+export async function main(text?: string): Promise<void> {
   let result: HookResult;
   let event: HookEvent | undefined;
   try {
-    event = readStdinJson(await readStdin());
+    event = readStdinJson(text ?? (await readStdin()));
     // The repository lookup the bin entry started (card T0-HOOK-GIT-PREFETCH); the guards of an event no guard handles and
     // no lease heartbeat reads (card T0-CARD-LEASE-HEARTBEAT) do not wait for its answer, but the process still ends only
     // when the lookup has ended, since `main` sets the exit code and returns (card T0-HOOK-EXIT-AFTER-LOOKUP).

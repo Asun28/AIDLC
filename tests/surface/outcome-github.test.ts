@@ -478,7 +478,7 @@ test('T1-OUTCOME-GITHUB acceptance 6, 9 and 10: run.ts prints the PR success rat
   const off = outcome(['--duckdb', duckdb!, '--no-github']);
   assert.equal(off.status, 0, off.stderr);
   assert.deepEqual(GITHUB_FILES.filter((name) => existsSync(path.join(off.out, name))), []);
-  assert.deepEqual([...views(off.stdout).keys()], ['summary_lead_time', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
+  assert.deepEqual([...views(off.stdout).keys()], ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
   assert.deepEqual(off.ghCalls, []);
 });
 
@@ -528,7 +528,7 @@ test('T1-OUTCOME-GITHUB-2 acceptance 14: on a merge commit a required check canc
 });
 
 const USAGE_FILES = ['usage.jsonl', 'usage_errors.jsonl'];
-const CARD_VIEWS = ['summary_lead_time', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate'];
+const CARD_VIEWS = ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate'];
 const GITHUB_VIEWS = ['summary_ci', 'summary_escaped', 'summary_lead_time_pr', 'summary_pr_success', 'summary_reconcile'];
 const COST_VIEWS = ['summary_cache_share', 'summary_cost_by_stage', 'summary_cost_per_card', 'summary_superseded_spend', 'summary_unattributed'];
 

@@ -40,7 +40,10 @@ function fixture(): { stateDir: string; cardsDir: string } {
   put(path.join(cardsDir, '_TEMPLATE.md'), 'not a card');
   const round = { round: 1, cycle: 0, reviewer: 'deepseek', candidateDigest: 'd0', candidateSha: 'sha0', requestedAt: '2026-01-01T01:00:00Z', outcome: 'block', perspectives: [{ name: 'bugs', outcome: 'pass' }, { name: 'security', outcome: 'block' }, { name: 'compliance', outcome: 'pass' }] };
   put(path.join(stateDir, 'cards', 'g-a', 'T1-MERGED.json'), JSON.stringify(run('g-a', 'T1-MERGED', 'BUILD', '2026-01-01T00:00:00Z', { preReview: { rounds: [round] } })));
-  put(path.join(stateDir, 'cards', 'g-b', 'T1-MERGED.json'), JSON.stringify(run('g-b', 'T1-MERGED', 'DONE', '2026-01-02T00:00:00Z', { mergeVerified: true, pr: { number: 7, state: 'MERGED' }, review: { substantiveDecisions: 1, invocations: [formal(1, 'pass', { requestedAt: '2026-01-02T03:00:00Z', secondPass: true })] } })));
+  // Card T0-OUTCOME-WEEKLY: two amendments and one continuation on this run; the other runs carry neither array.
+  const amendment = { at: '2026-01-02T01:00:00Z', by: 'owner', reason: 'r', revision: 1, changed: ['budget'], invalidated: [] };
+  const continuation = { at: '2026-01-02T02:00:00Z', by: 'owner', reason: 'r', stop: { reason: 'review', detail: 'd', at: '2026-01-02T01:30:00Z' } };
+  put(path.join(stateDir, 'cards', 'g-b', 'T1-MERGED.json'), JSON.stringify(run('g-b', 'T1-MERGED', 'DONE', '2026-01-02T00:00:00Z', { amendments: [amendment, amendment], continuations: [continuation], mergeVerified: true, pr: { number: 7, state: 'MERGED' }, review: { substantiveDecisions: 1, invocations: [formal(1, 'pass', { requestedAt: '2026-01-02T03:00:00Z', secondPass: true })] } })));
   const findings = [
     { id: 'F1', stage: 'formal', round: 1, reason: 'first @ src/x.ts:3', file: 'src/x.ts', class: 'off-by-one', candidateSha: 'sha1', raisedAt: '2026-01-03T01:10:00Z', resolvedAt: '2026-01-03T02:10:00Z' },
     { id: 'F2', stage: 'formal', round: 1, reason: 'second', raisedAt: '2026-01-03T01:10:00Z', disposition: 'disputed', disputes: [{ at: '2026-01-03T01:30:00Z', note: 'intended' }], advisory: true },
@@ -65,10 +68,10 @@ test('T1-OUTCOME-INGEST acceptance 1: ingestState returns the card, card-run, re
     { id: 'T1-MERGED', status: 'merged', superseded_by: null, depends_on: [], tdd: true, budget: null, diagnosis: false, mentions: [] },
     { id: 'T1-STOPPED', status: 'todo', superseded_by: 'T1-MERGED', depends_on: ['T1-MERGED'], tdd: false, budget: 120, diagnosis: true, mentions: ['T1-OLD'] },
   ]);
-  const cardRun = (goalId: string, cardId: string, state: string, startedAt: string, rest: Row): Row => ({ goalId, cardId, startedAt, state, mergeVerified: false, prNumber: null, stopReason: null, stopDetail: null, substantiveDecisions: 0, substantiveBlocks: 0, updatedAt: '2026-01-04T00:00:00Z', ...rest });
+  const cardRun = (goalId: string, cardId: string, state: string, startedAt: string, rest: Row): Row => ({ goalId, cardId, startedAt, state, mergeVerified: false, prNumber: null, stopReason: null, stopDetail: null, substantiveDecisions: 0, substantiveBlocks: 0, updatedAt: '2026-01-04T00:00:00Z', amendments: 0, continuations: 0, ...rest });
   assert.deepEqual(t.card_runs, [
     cardRun('g-a', 'T1-MERGED', 'BUILD', '2026-01-01T00:00:00Z', {}),
-    cardRun('g-b', 'T1-MERGED', 'DONE', '2026-01-02T00:00:00Z', { mergeVerified: true, prNumber: 7, substantiveDecisions: 1 }),
+    cardRun('g-b', 'T1-MERGED', 'DONE', '2026-01-02T00:00:00Z', { mergeVerified: true, prNumber: 7, substantiveDecisions: 1, amendments: 2, continuations: 1 }),
     cardRun('g-c', 'T1-STOPPED', 'STOP', '2026-01-03T00:00:00Z', { stopReason: 'card', stopDetail: 'review stopped for a ruling', substantiveDecisions: 2, substantiveBlocks: 2 }),
   ]);
   assert.deepEqual(t.review_decisions, [
@@ -156,7 +159,7 @@ test('T1-OUTCOME-INGEST acceptance 5: run.ts prints the successor rate, the revi
   const r = runOutcome(duckdb!);
   assert.equal(r.status, 0, r.stderr);
   const views = new Map(r.stdout.trim().split('\n').map((line) => JSON.parse(line) as { view: string; rows: Row[] }).map((v) => [v.view, v.rows]));
-  assert.deepEqual([...views.keys()], ['summary_lead_time', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
+  assert.deepEqual([...views.keys()], ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
   assert.deepEqual(views.get('summary_successor_rate'), [{ card_attempts: 2, failed: 1, merged: 1, successor_rate: 0.5 }]);
   assert.deepEqual(views.get('summary_review_convergence'), [{ cards: 2, first_decision_pass_share: 0, two_or_more_blocks_share: 0.5, mean_decisions_to_pass: null, stop_review_share: 0.5 }]);
   assert.deepEqual(views.get('summary_lead_time'), [

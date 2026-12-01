@@ -93,7 +93,7 @@ async function stopped(fx: ReturnType<typeof makeFixture>, blocks: string[][], d
     // The pre-reviewer, when a test configures one, blocks every round.
     'fake-r2': () => { reviews.pre += 1; return { stdout: block([`r2 round ${reviews.pre} -> repair`]) }; },
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
   writeCard(fx, { id: 'T1-RS', title: 'review rule ship', allowPaths: [FILE] });
   const goal = goalForCards(fx, ['T1-RS']);
   const card = fx.card('T1-RS');

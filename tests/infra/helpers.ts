@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
@@ -163,4 +165,11 @@ export function failingFs<T>(name: 'readFileSync' | 'readdirSync', target: strin
 /** An error of a row: its message, and its code unless the row has none. */
 export function fsError(code: string | undefined, message: string): Error {
   return code === undefined ? new Error(message) : Object.assign(new Error(message), { code });
+}
+
+/** Runs git in `cwd` with a fixed test identity and signing off, asserts exit 0, and returns its trimmed stdout. */
+export function git(cwd: string, args: string[]): string {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
 }

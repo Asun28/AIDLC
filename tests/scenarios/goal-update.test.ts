@@ -86,7 +86,7 @@ async function stoppedForReview(fx: Fixture): Promise<Goal> {
   const goal = running(fx);
   const verdicts = [block(['no RED -> add one']), block(['still no RED (re:F1) -> add one', 'no doc row -> add one'])];
   const script = scriptedRunner({ 'git diff --name-only': () => ({ stdout: 'src/a.ts\u0000' }), 'git diff': () => ({ stdout: 'diff --git a/src/a.ts b/src/a.ts\n+export const x = 1;\n' }), 'fake-r3': () => ({ stdout: verdicts.shift()! }) });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   runners.set(fx.store, runner);
   const card = fx.card(CARD);
   const run = () => fx.store.getCardRun(goal.id, CARD)!;

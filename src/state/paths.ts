@@ -42,13 +42,17 @@ export interface RepoIdentity {
  */
 export const GIT_LOOKUP_TIMEOUT_MS = 120_000;
 
+/** A git that did not exit within its bound; `resolveRepoIdentity` keeps its message for the directory (card T0-HOOK-GIT-ONCE). */
+class GitTimeoutError extends Error {}
+const notExited = (args: string[], timeoutMs: number, cwd: string): string => `git ${args.join(' ')} did not exit within ${timeoutMs} ms in ${cwd}`;
+
 /**
  * Runs git through `spawner` (a test seam) and returns its trimmed stdout on exit 0, else undefined. A git that does not exit
- * within `timeoutMs` is ended by `spawnSync` and throws an error that names the command, the bound and the directory.
+ * within `timeoutMs` is ended by `spawnSync` and throws a `GitTimeoutError` that names the command, the bound and the directory.
  */
 export function gitOut(args: string[], cwd: string, spawner: typeof spawnSync = spawnSync, timeoutMs: number = GIT_LOOKUP_TIMEOUT_MS): string | undefined {
   const res = spawner('git', args, { cwd, encoding: 'utf8', windowsHide: true, timeout: timeoutMs });
-  if ((res.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') throw new Error(`git ${args.join(' ')} did not exit within ${timeoutMs} ms in ${cwd}`);
+  if ((res.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') throw new GitTimeoutError(notExited(args, timeoutMs, cwd));
   if (res.status !== 0) return undefined;
   return res.stdout.trim();
 }
@@ -60,6 +64,8 @@ export function gitOut(args: string[], cwd: string, spawner: typeof spawnSync = 
  * reset it, through `resetRepoIdentityForTests`.
  */
 const identityCache = new Map<string, RepoIdentity>();
+/** A timed-out lookup's message by key: later lookups of that key throw it and start no git (card T0-HOOK-GIT-ONCE, issue 667). */
+const timeouts = new Map<string, string>();
 
 /** One spawn for both refs: git prints them in argument order. */
 const IDENTITY_ARGS = ['rev-parse', '--git-common-dir', '--show-toplevel'];
@@ -79,7 +85,16 @@ export function resolveRepoIdentity(cwd: string = process.cwd()): RepoIdentity {
   const key = path.resolve(cwd);
   const cached = identityCache.get(key);
   if (cached) return cached;
-  const identity = identityFrom(cwd, gitOut(IDENTITY_ARGS, cwd));
+  const timeout = timeouts.get(key);
+  if (timeout !== undefined) throw new Error(timeout);
+  let out: string | undefined;
+  try {
+    out = gitOut(IDENTITY_ARGS, cwd);
+  } catch (err) {
+    if (err instanceof GitTimeoutError) timeouts.set(key, err.message);
+    throw err;
+  }
+  const identity = identityFrom(cwd, out);
   identityCache.set(key, identity);
   return identity;
 }
@@ -91,7 +106,7 @@ const MAX_OUTPUT = 1024 * 1024;
  * A finished lookup: `answered` when git ran, with its output read as `gitOut` reads it; not answered when the spawn itself
  * failed (a throw, an `error` event, no output streams), which caches nothing (R3 decision 1).
  */
-type Lookup = { answered: true; out: string | undefined } | { answered: false };
+type Lookup = { answered: true; out: string | undefined } | { answered: false; timeout?: string };
 
 /** The lookup `prefetchRepoIdentity` started, for the one cwd it was started in. */
 let prefetch: { key: string; lookup: Promise<Lookup> } | undefined;
@@ -99,6 +114,7 @@ let prefetch: { key: string; lookup: Promise<Lookup> } | undefined;
 /** Tests only (the in-process CLI helper): empties the identity cache and drops a pending prefetch, whose git child still runs to its end. */
 export function resetRepoIdentityForTests(): void {
   identityCache.clear();
+  timeouts.clear();
   prefetch = undefined;
 }
 
@@ -121,9 +137,8 @@ function endChild(steps: (() => void)[]): void {
  * bytes stay buffered). A failed read of a stream leaves the exit status and the bytes read, as it does for `spawnSync`. A
  * spawn that fails in any way is no lookup, so the identity is then asked of git synchronously as before. Every outcome is
  * settled before any cleanup, so a kill that errors or throws cannot change it or leave it pending (R3 decision 2). A git
- * still running at `timeoutMs` (`GIT_LOOKUP_TIMEOUT_MS` by default) is no lookup either: the lookup settles as not answered,
- * then the child is ended, so the identity is asked of git synchronously through `gitOut`, which has the same bound (card
- * T0-PREFETCH-TIMEOUT, issue 456). `spawner` is a test seam.
+ * still running at `timeoutMs` (`GIT_LOOKUP_TIMEOUT_MS` by default) settles with its timeout, then the child is ended
+ * (card T0-PREFETCH-TIMEOUT, issue 456); `settleRepoIdentity` keeps that timeout (card T0-HOOK-GIT-ONCE). `spawner` is a test seam.
  */
 export function prefetchRepoIdentity(cwd: string, spawner: typeof spawn = spawn, timeoutMs: number = GIT_LOOKUP_TIMEOUT_MS): void {
   if (prefetch) return;
@@ -168,9 +183,9 @@ export function prefetchRepoIdentity(cwd: string, spawner: typeof spawn = spawn,
         stopTimer();
         resolve({ answered: true, out: code === 0 ? Buffer.concat(chunks).toString('utf8').trim() : undefined });
       });
-      /** Past the bound the lookup is settled as not answered, then the child is ended; the timer alone keeps no process alive. */
+      /** Past the bound the lookup is settled with its timeout, then the child is ended; the timer alone keeps no process alive. */
       timer = setTimeout(() => {
-        unanswered();
+        resolve({ answered: false, timeout: notExited(IDENTITY_ARGS, timeoutMs, cwd) });
         endChild([() => child.kill(), () => stdout.destroy(), () => stderr.destroy()]);
       }, timeoutMs);
       timer.unref();
@@ -184,13 +199,14 @@ export function prefetchRepoIdentity(cwd: string, spawner: typeof spawn = spawn,
 
 /**
  * Waits for the lookup `prefetchRepoIdentity` started and caches its identity when `cwd` resolves to the directory it ran
- * in and git answered, so `resolveRepoIdentity(cwd)` spawns nothing; for any other cwd, a spawn that failed, or with no
+ * in and git answered, or keeps its timeout, so `resolveRepoIdentity(cwd)` spawns nothing; for any other cwd, a spawn that failed, or with no
  * lookup started, nothing changes and the identity is asked of git synchronously as before.
  */
 export async function settleRepoIdentity(cwd: string): Promise<void> {
   if (!prefetch || prefetch.key !== path.resolve(cwd) || identityCache.has(prefetch.key)) return;
   const lookup = await prefetch.lookup;
   if (lookup.answered) identityCache.set(prefetch.key, identityFrom(cwd, lookup.out));
+  else if (lookup.timeout !== undefined) timeouts.set(prefetch.key, lookup.timeout);
 }
 
 /** Canonical filesystem path (resolves 8.3 short names, symlinks and drive-letter case) when it exists. */
