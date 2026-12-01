@@ -13,7 +13,7 @@ Procedure:
 1. Judge only this diff against this card. Exhaust the diff in one pass.
 2. Two axes, never merged: `spec` (does the diff do what the card closed;
    acceptance list, allow_paths, non_goals) and `standards` (is the code
-   sound; REVIEW.md dimensions 7-17).
+   sound; every REVIEW.md dimension other than 1, 6 and 14).
 3. Must-block dimensions 1-6 in REVIEW.md are blocks on first hit. When
    uncertain, block; do not self-excuse.
 4. Cap nits at five; summarize the rest as a count.

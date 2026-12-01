@@ -232,13 +232,13 @@ describe('templates (Q14 packaging)', () => {
     assert.match(operations, /GoalStore.updateCardRun/, 'OPERATIONS.md documents the card-run lock');
   });
 
-  test('T1-REVIEW-INPUTS acceptance 4 and 5: REVIEW.md names the advisory tags, both configs carry the current policy version (REVIEW.md@8 since T0-REVIEW-REPORT-SCRIPTS), and the docs record the cap refusal, the policy hash, the delta and the tags', () => {
+  test('T1-REVIEW-INPUTS acceptance 4 and 5: REVIEW.md names the advisory tags, both configs carry the current policy version (REVIEW.md@9 since T0-REVIEW-AREAS), and the docs record the cap refusal, the policy hash, the delta and the tags', () => {
     for (const file of [path.join(tpl, 'REVIEW.md'), path.join(root, 'REVIEW.md')]) {
       const review = readFileSync(file, 'utf8');
       assert.match(review, /\[question\][^\n]*\[suggestion\][^\n]*(advisory|never block)/i, `${file} names the tags and says they never block`);
     }
     for (const file of [path.join(tpl, 'aidlc.config.json'), path.join(root, 'aidlc.config.json')]) {
-      assert.equal((JSON.parse(readFileSync(file, 'utf8')) as { reviewPolicyVersion: string }).reviewPolicyVersion, 'REVIEW.md@8', `${file} policy version`);
+      assert.equal((JSON.parse(readFileSync(file, 'utf8')) as { reviewPolicyVersion: string }).reviewPolicyVersion, 'REVIEW.md@9', `${file} policy version`);
     }
     const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8');
     assert.match(operations, /maxDiffBytes[^\n]*refus/i, 'OPERATIONS.md records the cap refusal');
@@ -629,7 +629,7 @@ describe('defect classes in the policy, the reviewer agent and the docs (T1-REVI
   const ARCHITECTURE = 'findings (ids, dispositions, re-raises, revisions), their defect class (`ReviewFinding.class`) and their first-round misses (`outsideDelta`)';
   const unreleasedOf = (changelog: string) => changelogSince010(changelog);
 
-  test('acceptance 10: both REVIEW.md copies carry the class sentence in the output contract with the JSON example and reason-format lines as on main, both reviewer agents the class step, both configs the current version REVIEW.md@8 [R12]', () => {
+  test('acceptance 10: both REVIEW.md copies carry the class sentence in the output contract with the JSON example and reason-format lines as on main, both reviewer agents the class step, both configs the current version REVIEW.md@9 [R12]', () => {
     for (const file of [path.join(tpl, 'REVIEW.md'), path.join(root, 'REVIEW.md')]) {
       const review = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
       const contract = review.slice(review.indexOf('## Output contract'));
@@ -643,15 +643,15 @@ describe('defect classes in the policy, the reviewer agent and the docs (T1-REVI
       assert.ok(reviewer.indexOf(REVIEWER_STEP) > reviewer.indexOf('8. End your turn'), `${file}: the class step follows step 8`);
     }
     for (const file of [path.join(tpl, 'aidlc.config.json'), path.join(root, 'aidlc.config.json')]) {
-      assert.equal((JSON.parse(readFileSync(file, 'utf8')) as { reviewPolicyVersion: string }).reviewPolicyVersion, 'REVIEW.md@8', `${file} policy version`);
+      assert.equal((JSON.parse(readFileSync(file, 'utf8')) as { reviewPolicyVersion: string }).reviewPolicyVersion, 'REVIEW.md@9', `${file} policy version`);
     }
   });
 
-  test('acceptance 11: OPERATIONS.md carries the class paragraph whole and the current version REVIEW.md@8, ARCHITECTURE.md the finding class, and the CHANGELOG Unreleased section the entry; removing any one sentence fails the check [R21]', () => {
+  test('acceptance 11: OPERATIONS.md carries the class paragraph whole and the current version REVIEW.md@9, ARCHITECTURE.md the finding class, and the CHANGELOG Unreleased section the entry; removing any one sentence fails the check [R21]', () => {
     const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
     const architecture = readFileSync(path.join(root, 'docs', 'ARCHITECTURE.md'), 'utf8').replace(/\r\n/g, '\n');
     const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-    const opsHolds = (text: string) => text.includes(OPERATIONS.join(' ')) && text.includes('`reviewPolicyVersion` is `REVIEW.md@8` in both configs');
+    const opsHolds = (text: string) => text.includes(OPERATIONS.join(' ')) && text.includes('`reviewPolicyVersion` is `REVIEW.md@9` in both configs');
     const changelogHolds = (text: string) => unreleasedOf(text).includes(CHANGELOG.join(' '));
     assert.ok(opsHolds(operations), 'OPERATIONS.md carries the class paragraph and the policy version');
     assert.ok(architecture.includes(ARCHITECTURE), 'ARCHITECTURE.md names the finding class in the persisted-state table');
@@ -746,7 +746,7 @@ describe('the [pre-existing] tag in the policy and the docs (T1-REVIEW-PRE-EXIST
   };
   const unreleasedOf = (changelog: string) => changelogSince010(changelog);
 
-  test('acceptance 11: both REVIEW.md copies carry the pre-existing line after the [question] and [suggestion] line of the output contract, and both configs REVIEW.md@8 [R12] [R13]', () => {
+  test('acceptance 11: both REVIEW.md copies carry the pre-existing line after the [question] and [suggestion] line of the output contract, and both configs REVIEW.md@9 [R12] [R13]', () => {
     for (const file of [path.join(tpl, 'REVIEW.md'), path.join(root, 'REVIEW.md')]) {
       const contract = lf(readFileSync(file, 'utf8')).split('\n## Output contract\n')[1]?.split('\n## ')[0] ?? '';
       const lines = contract.split('\n');
@@ -755,7 +755,7 @@ describe('the [pre-existing] tag in the policy and the docs (T1-REVIEW-PRE-EXIST
       assert.equal(lines.indexOf(REVIEW_PRE_EXISTING), tags + 1, `${file}: the pre-existing line follows it`);
     }
     for (const file of [path.join(tpl, 'aidlc.config.json'), path.join(root, 'aidlc.config.json')]) {
-      assert.equal((JSON.parse(readFileSync(file, 'utf8')) as { reviewPolicyVersion: string }).reviewPolicyVersion, 'REVIEW.md@8', `${file} policy version`);
+      assert.equal((JSON.parse(readFileSync(file, 'utf8')) as { reviewPolicyVersion: string }).reviewPolicyVersion, 'REVIEW.md@9', `${file} policy version`);
     }
   });
 
@@ -763,7 +763,7 @@ describe('the [pre-existing] tag in the policy and the docs (T1-REVIEW-PRE-EXIST
     const operations = lf(readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8'));
     const architecture = lf(readFileSync(path.join(root, 'docs', 'ARCHITECTURE.md'), 'utf8'));
     const changelog = lf(readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'));
-    const preReviewHolds = (text: string) => sectionOf(text, '## Pre-review (R2)').includes(PRE_REVIEW.join(' ')) && text.includes('`reviewPolicyVersion` is `REVIEW.md@8` in both configs');
+    const preReviewHolds = (text: string) => sectionOf(text, '## Pre-review (R2)').includes(PRE_REVIEW.join(' ')) && text.includes('`reviewPolicyVersion` is `REVIEW.md@9` in both configs');
     const statsHold = (text: string) => sectionOf(text, '### Review statistics').includes(STATS.join(' '));
     const changelogHolds = (text: string) => unreleasedOf(text).includes(CHANGELOG.join(' '));
     assert.ok(preReviewHolds(operations), 'OPERATIONS.md Pre-review carries the pre-existing paragraph and the policy version');
@@ -774,7 +774,7 @@ describe('the [pre-existing] tag in the policy and the docs (T1-REVIEW-PRE-EXIST
     for (const sentence of PRE_REVIEW) assert.equal(preReviewHolds(operations.replace(sentence, '')), false, `removing this sentence still passes: ${sentence}`);
     for (const sentence of STATS) assert.equal(statsHold(operations.replace(sentence, '')), false, `removing this sentence still passes: ${sentence}`);
     for (const sentence of CHANGELOG) assert.equal(changelogHolds(changelog.replace(sentence, '')), false, `removing this sentence still passes: ${sentence}`);
-    assert.equal(preReviewHolds(operations.replace('`reviewPolicyVersion` is `REVIEW.md@8` in both configs', '')), false, 'removing the version sentence fails');
+    assert.equal(preReviewHolds(operations.replace('`reviewPolicyVersion` is `REVIEW.md@9` in both configs', '')), false, 'removing the version sentence fails');
   });
 });
 
@@ -818,16 +818,17 @@ describe('the impact bar and the axes text of REVIEW.md (T0-REVIEW-IMPACT-BAR)',
     }
   });
 
-  test('acceptance 3: OPERATIONS.md names REVIEW.md@8 as the current version with every move before it, and names no earlier version as current; removing a move fails [R2]', () => {
+  test('acceptance 3: OPERATIONS.md names REVIEW.md@9 as the current version with every move before it, and names no earlier version as current; removing a move fails [R2]', () => {
     const operations = lf(readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8'));
     const HISTORY = [
-      '(card T0-REVIEW-REPORT-SCRIPTS added the report scripts section;', ' T1-REVIEW-SEVERITY moved it to `REVIEW.md@7` with the severity section;',
+      '(card T0-REVIEW-AREAS added the review areas section and dimensions 18 and 19;',
+      ' T0-REVIEW-REPORT-SCRIPTS moved it to `REVIEW.md@8` with the report scripts section;', ' T1-REVIEW-SEVERITY moved it to `REVIEW.md@7` with the severity section;',
       ' T0-REVIEW-IMPACT-BAR moved it to `REVIEW.md@6` with the impact bar;',
       ' T1-REVIEW-PRE-EXISTING moved it to `REVIEW.md@5` with the `[pre-existing]` tag;',
       ' T1-REVIEW-CLASS-SWEEP to `REVIEW.md@4` with the class tag,',
       ' T1-REVIEW-INPUTS to `REVIEW.md@3`)',
     ];
-    const holds = (text: string) => text.includes('`reviewPolicyVersion` is `REVIEW.md@8` in both configs ' + HISTORY.join(''));
+    const holds = (text: string) => text.includes('`reviewPolicyVersion` is `REVIEW.md@9` in both configs ' + HISTORY.join(''));
     assert.ok(holds(operations), 'the current version and every move before it');
     for (const clause of HISTORY) assert.equal(holds(operations.replace(clause, '')), false, `removing this clause still passes: ${clause}`);
     assert.equal(operations.includes('`reviewPolicyVersion` is `REVIEW.md@5`'), false, 'the version before it is not named as current');
@@ -1167,6 +1168,67 @@ describe('the web-devtools skill and the verifier and ui-verify pointers (T1-WEB
   test('acceptance 9: both copies of verifier.md hold .claude/skills/web-devtools/SKILL.md [R24]', () => {
     for (const file of [path.join(tpl, 'claude', 'agents', 'verifier.md'), path.join(root, '.claude', 'agents', 'verifier.md')]) {
       assert.ok(readFileSync(file, 'utf8').includes('.claude/skills/web-devtools/SKILL.md'), `${file} points at the web-devtools skill`);
+    }
+  });
+});
+
+describe('the review areas and dimensions 18 and 19 of REVIEW.md (T0-REVIEW-AREAS)', () => {
+  const copies = [path.join(tpl, 'REVIEW.md'), path.join(root, 'REVIEW.md')];
+  const lf = (text: string) => text.replace(/\r\n/g, '\n');
+  const AREAS = [
+    '## Review areas',
+    'The three passes together cover seven areas. An area is a reporting group: it changes no rule of a dimension, and each dimension reports under one area. Report a defect once, under the dimension it breaks.',
+    '- Security and data privacy: dimension 2.',
+    '- Code quality and maintainability: dimensions 8 and 16.',
+    '- Architecture and system design, separation and backward compatibility included: dimensions 3, 13 and 15.',
+    '- Testing and verification: dimensions 6 and 11.',
+    '- Performance and scalability: dimension 18.',
+    '- Reliability and observability, supported concurrent runs and interrupted operations included: dimensions 9, 10, 12, 17 and 19.',
+    '- PR hygiene and documentation (including scope): dimensions 1, 4, 5, 7 and 14.',
+  ];
+  const DIMENSIONS = [
+    "18. Performance and resource lifetime: growth of work or memory that causes a demonstrated failure or timeout on a normal-run input; unintended retention of a process, lock, file handle or temporary file beyond its intended lifetime that causes a named normal-run failure. A slower path with no failure is a `[suggestion]`, unless the card's requirements or `forbid:` name it; Security findings and the Report scripts section keep their rules.",
+    '19. State recovery: a reachable interruption or failed partial write that leaves persisted state inconsistent or unrecoverable. Name the failed recovery path and its consequence, considering restoration and forward completion. Dimension 13 covers data design and migration compatibility.',
+  ];
+  const BUGS = '- Bugs: logic errors, broken edge cases, subtle regressions, failures under supported concurrent runs and interrupted operations.';
+  const REVIEWER_LINE = '   sound; every REVIEW.md dimension other than 1, 6 and 14).';
+  const areasHold = (text: string) => {
+    const lines = text.split('\n');
+    const at = lines.findIndex((l) => l.startsWith('19. State recovery'));
+    const after = lines.slice(at + 1, at + AREAS.length + 4);
+    return at >= 0 && after.join('\n') === ['', ...AREAS, '', '## What Important means here'].join('\n');
+  };
+  const dimensionsHold = (text: string) => {
+    const lines = text.split('\n');
+    const at = lines.findIndex((l) => l.startsWith('17. Bugfix root cause'));
+    const passes = lines.indexOf('Run three passes and tag each finding with its pass:');
+    return at >= 0 && lines[at + 1] === DIMENSIONS[0] && lines[at + 2] === DIMENSIONS[1] && passes >= 0 && lines[passes + 1] === BUGS;
+  };
+
+  test('acceptance 1: both copies hold the review areas section between dimension 19 and What Important means here; removing a line or moving the section fails [R1]', () => {
+    for (const file of copies) {
+      const text = lf(readFileSync(file, 'utf8'));
+      assert.ok(areasHold(text), `${file}: the review areas section`);
+      for (const line of AREAS) assert.equal(areasHold(text.replace(`${line}\n`, '')), false, `${file}: removing this line still passes: ${line}`);
+      const section = `${AREAS.join('\n')}\n\n`;
+      assert.equal(areasHold(text.replace(section, '').replace('## Do not report\n', `${section}## Do not report\n`)), false, `${file}: the section moved below Cap the nits still passes`);
+    }
+  });
+
+  test('acceptance 2: both copies hold dimensions 18 and 19 after dimension 17 and the Bugs line of the passes; removing a dimension or restoring the old Bugs line fails [R2] [R3]', () => {
+    for (const file of copies) {
+      const text = lf(readFileSync(file, 'utf8'));
+      assert.ok(dimensionsHold(text), `${file}: dimensions 18 and 19 and the Bugs line`);
+      for (const line of DIMENSIONS) assert.equal(dimensionsHold(text.replace(`${line}\n`, '')), false, `${file}: removing this dimension still passes: ${line}`);
+      assert.equal(dimensionsHold(text.replace(BUGS, '- Bugs: logic errors, broken edge cases, subtle regressions.')), false, `${file}: the old Bugs line still passes`);
+    }
+  });
+
+  test('acceptance 5: both reviewer agent copies name every dimension other than 1, 6 and 14 on line 16 and no longer name dimensions 7-17 [R5]', () => {
+    for (const file of [path.join(tpl, 'claude', 'agents', 'reviewer.md'), path.join(root, '.claude', 'agents', 'reviewer.md')]) {
+      const text = lf(readFileSync(file, 'utf8'));
+      assert.equal(text.split('\n')[15], REVIEWER_LINE, `${file}: line 16`);
+      assert.equal(text.includes('dimensions 7-17'), false, `${file}: the old range`);
     }
   });
 });
