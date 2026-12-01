@@ -49,8 +49,8 @@ function readOpenedSources(resolved: string[]): string[] {
     try {
       const shell = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
       const encoded = execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command', windowsRead], { input: JSON.stringify(resolved), encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
-      const lines = encoded.split(/\r?\n/).slice(0, -1);
-      if (lines.length !== resolved.length) throw new Error('one line per source');
+      const lines = encoded.split(/\r?\n/);
+      if (lines.pop() !== '' || lines.length !== resolved.length) throw new Error('one line per source');
       return lines.map((line) => Buffer.from(line, 'base64').toString('utf8'));
     } catch (error) {
       const failure = error as { status?: number; code?: string };
