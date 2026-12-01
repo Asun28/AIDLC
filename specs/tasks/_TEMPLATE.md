@@ -24,6 +24,9 @@ acceptance:            # CLOSED numbered list the reviewer judges against; requi
   # A requirement that asks for documentation lists each statement the text must make, as (a), (b) and so on; a reference to another requirement may follow a statement and never replaces the list. Ask for exact wording only where a program or a person reads that wording as an interface.
   # A changelog requirement asks for one line that states the deliverable.
   # No item asks for output the reviewer can derive from the candidate, such as a pasted diff or a file list; ask for evidence of a run result, an external result or a fact the diff does not hold.
+  # A requirement states one observable behaviour, with its condition first where applicable, in one sentence of at most 40 words; a literal counts as one word. An acceptance item names its proof and its requirement.
+  # Shorten an item first. Split only behaviours that are verifiable apart, and keep each condition and exception with the behaviour it qualifies.
+  # The Deliverable section opens with the result in one sentence.
   - 1. <one fact that means done, naming the assertion that covers it>. [dod arm 1]
   - 2. <the next one; a gap outside this list is [FOLLOW-UP], not a block>. [dod arm 2]
 # ------- Optional below. Absent is silent; no gate asks for any of these.
