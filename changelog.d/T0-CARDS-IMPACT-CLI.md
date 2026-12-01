@@ -1,0 +1,1 @@
+- T0-CARDS-IMPACT-CLI: `aidlc cards impact <id>` prints the test files and the open cards that touch the files a card may change, as candidates and never as a complete list.

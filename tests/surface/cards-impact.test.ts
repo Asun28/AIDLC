@@ -35,13 +35,14 @@ function fixture(tests: 'dirs' | 'file' | 'none' = 'dirs') {
     assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
   };
   git(main, ['init', '-q']);
-  writeAt(main, `${CONFIG.cardsDir}/${ID}.md`, card(ID, ['src/target.ts', 'docs/manual.md']));
+  writeAt(main, `${CONFIG.cardsDir}/${ID}.md`, card(ID, ['src/target.ts', 'docs/manual.md', 'docs', 'src/later.ts']));
   writeAt(main, `${CONFIG.cardsDir}/T0-OTHER.md`, card('T0-OTHER', ['src/target.ts']));
   writeAt(main, 'src/target.ts', 'export const x = 1;\n');
   writeAt(main, 'docs/manual.md', '# manual\n');
   if (tests === 'dirs') {
     writeAt(main, 'tests/core/deep/target.test.ts', "import '../../../src/target.ts';\n");
     writeAt(main, 'tests/surface/manual.test.ts', "const doc = 'docs/manual.md';\n");
+    writeAt(main, 'tests/README.md', 'docs/manual.md is not counted: the name does not end in .ts\n');
   } else if (tests === 'file') writeAt(main, 'tests', 'not a directory\n');
   const worktree = realpathSync.native(tmpDir('aidlc-impact-wt-'));
   for (const args of [['add', '-A'], ['commit', '-q', '-m', 'base'], ['worktree', 'add', '-q', '-b', 'side', worktree]]) git(main, args);
@@ -59,13 +60,15 @@ interface Entry { path: string; kind: string; references: string[]; mentions: st
 interface Report { card: string; checkout: string; complete: boolean; testFiles: number; entries: Entry[] }
 
 const entry = (p: string, references: string[], mentions: string[], cards: string[]): Entry => ({ path: p, kind: 'file', references, mentions, cards });
+/** The directory and the file that does not exist yet, named with their kind and not searched. */
+const UNSEARCHED: Entry[] = [{ path: 'docs', kind: 'not-expanded', references: [], mentions: [], cards: [] }, { path: 'src/later.ts', kind: 'missing', references: [], mentions: [], cards: [] }];
 const json = (stdout: string): Report => JSON.parse(stdout) as Report;
 
 test('acceptance 1: from the main checkout the JSON holds card, checkout, complete false, testFiles and the three lists [R1] [R2]', async () => {
   const { main, cli } = fixture();
   const r = await cli(['cards', 'impact', ID], main);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 2, entries: [entry('src/target.ts', ['tests/core/deep/target.test.ts'], [], ['T0-OTHER']), entry('docs/manual.md', [], ['tests/surface/manual.test.ts'], [])] });
+  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 2, entries: [entry('src/target.ts', ['tests/core/deep/target.test.ts'], [], ['T0-OTHER']), entry('docs/manual.md', [], ['tests/surface/manual.test.ts'], []), ...UNSEARCHED] });
 });
 
 test('acceptance 1: the --no-json output is the lines of R3 for the same report [R3]', async () => {
@@ -79,6 +82,8 @@ test('acceptance 1: the --no-json output is the lines of R3 for the same report 
     '  cards 1: T0-OTHER',
     'docs/manual.md [file]',
     '  mentions 1: tests/surface/manual.test.ts',
+    'docs [not-expanded]',
+    'src/later.ts [missing]',
     '',
   ].join('\n'));
 });
@@ -96,7 +101,7 @@ test('acceptance 2: --worktree from the worktree reads its cards and tests and n
   const { worktree, cli } = diverged();
   const r = await cli(['cards', 'impact', ID, '--worktree'], worktree);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(json(r.stdout), { card: ID, checkout: worktree, complete: false, testFiles: 3, entries: [entry('src/target.ts', ['tests/core/deep/target.test.ts'], [], ['T0-OTHER']), entry('docs/manual.md', [], ['tests/surface/manual.test.ts', 'tests/wt.test.ts'], ['T0-OTHER'])] });
+  assert.deepEqual(json(r.stdout), { card: ID, checkout: worktree, complete: false, testFiles: 3, entries: [entry('src/target.ts', ['tests/core/deep/target.test.ts'], [], ['T0-OTHER']), entry('docs/manual.md', [], ['tests/surface/manual.test.ts', 'tests/wt.test.ts'], ['T0-OTHER']), ...UNSEARCHED] });
 });
 
 test('acceptance 2: without --worktree from the worktree the report is that of the main checkout [R1]', async () => {
@@ -133,7 +138,7 @@ test('acceptance 3: a checkout with no tests entry exits 0 with testFiles 0 and 
   const { main, cli } = fixture('none');
   const r = await cli(['cards', 'impact', ID], main);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 0, entries: [entry('src/target.ts', [], [], ['T0-OTHER']), entry('docs/manual.md', [], [], [])] });
+  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 0, entries: [entry('src/target.ts', [], [], ['T0-OTHER']), entry('docs/manual.md', [], [], []), ...UNSEARCHED] });
 });
 
 test('acceptance 3: a .ts file two directories below tests/ is counted and is a reference [R1] [R2]', async () => {
@@ -148,7 +153,8 @@ test('acceptance 3: a directory link under tests/ is not followed [R1]', async (
   const { main, cli } = fixture();
   const outside = realpathSync.native(tmpDir('aidlc-impact-linked-'));
   writeAt(outside, 'linked.test.ts', "const doc = 'docs/manual.md';\n");
-  symlinkSync(outside, path.join(main, 'tests', 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+  // Named like a test file, so the link itself is not counted as one either.
+  symlinkSync(outside, path.join(main, 'tests', 'linked.ts'), process.platform === 'win32' ? 'junction' : 'dir');
   const report = json((await cli(['cards', 'impact', ID], main)).stdout);
   assert.equal(report.testFiles, 2);
   assert.deepEqual(report.entries[1]!.mentions, ['tests/surface/manual.test.ts']);
