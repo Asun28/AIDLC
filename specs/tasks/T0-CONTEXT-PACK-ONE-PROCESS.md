@@ -1,7 +1,7 @@
 ---
 id: T0-CONTEXT-PACK-ONE-PROCESS
 title: "On Windows one helper process reads every source of a context pack"
-status: todo
+status: merged
 branch: T0-CONTEXT-PACK-ONE-PROCESS
 worktree: D:\wt\AIDLC\T0-CONTEXT-PACK-ONE-PROCESS
 allow_paths:
