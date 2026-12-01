@@ -55,3 +55,241 @@ Issue 573, its proposed form: the pure glob matcher moves unchanged into core, t
 
 ## Acceptance
 The `dod_command` above; expected exit code 0.
+
+## PR summary
+
+### What
+The `allow_paths` glob matcher `pathAllowed` moves unchanged from `src/review/pre-review.ts` to `src/core/path-match.ts`. The two effort selectors use it as the default matcher, so the R2, R3 and bench effort calls pass no matcher.
+
+### Why / Intent
+Issue 573: core could not import the matcher, so each caller passed it to the selectors. We did not remove the `matches` parameter, because the issue keeps it and tests still pass other matchers.
+
+### How / Behaviour
+Read in this order: `src/core/path-match.ts`, `src/core/review-effort.ts`, `src/loop/card-runner.ts`, `src/review/bench.ts`, `src/review/pre-review.ts`. The selectors give `matches` the default `pathAllowed`. A matcher that a caller passes still decides. The scope gate imports the matcher from core.
+
+### System impact
+No scope result and no effort level changes, because the matcher text is the same byte for byte.
+CLI/API/state compatibility: Not applicable: no command, option, exit code, configuration key or stored record changes.
+Performance and resource lifetime: Not applicable: the change starts no process and reads or writes no file.
+Concurrency and locking: Not applicable: the change takes no lock and adds no state.
+
+### Security
+The scope gate keeps the same matcher, so the same paths pass and fail.
+Permissions and trust boundaries: Not applicable: no new path runs, reads, writes or starts anything.
+Untrusted input: Not applicable: the change adds no input.
+Secrets and personal data: Not applicable: the change writes no log, error or record.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+The new `tests/surface/path-match-core.test.ts` proves the default matcher, a matcher passed in, the single definition and the calls without a matcher. The old matcher tests pass with only their import line changed.
+Failure cases: a backslash path, a `./` prefix and a `*` that stops at a slash each have a test.
+Evidence and verification limits: the DoD result, its commit and the guard sweep are in the card's Attempt evidence; it ran on Windows. CI runs the full suite and the build.
+
+### Risk
+Low: the matcher text does not change, and the old matcher tests pass.
+Failure and detection: a different default matcher fails `path-match-core.test.ts` and gives a different `{effort}` level.
+Rollback and state recovery: revert the merge commit; the change leaves no stored state.
+
+### Ownership
+Card T0-PATH-MATCH-CORE, goal g-20261201205421-a47c59, issue 573.
+
+### Docs
+`docs/ARCHITECTURE.md`, core paragraph, names `path-match.ts` and the two gates that share it. `changelog.d/T0-PATH-MATCH-CORE.md` records the change.
+
+## Attempt evidence
+
+Attempt 1, base origin/main 9f750a3d (src, tests and docs of the card's files equal to ba31095f there: `git diff --stat ba31095f 9f750a3d` names none of them). RED commit bfd90673 (the new test only); GREEN commit a358f603. Windows 11, Node 22.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED at bfd90673 and the DoD, `path-match-core.test.ts` test 1 | RED `'matches is not a function'`; now pass |
+| 2 | `path-match-core.test.ts` test 2; guard sweep d | passes on main and now; the wrapper that drops the matcher fails it |
+| 3 | `path-match-core.test.ts` test 3 | RED (`'pathAllowed' in review` was true); now pass |
+| 4 | `path-match-core.test.ts` test 4 | RED (card-runner.ts calls had 4 arguments); now pass |
+| 5 | `git diff 9f750a3d a358f603 -- tests/core/review-effort.test.ts tests/surface/pre-review.test.ts`: only import lines change; per-file runs below | review-effort 26/26, pre-review 76/76, t0-flow 111/111, r3-fallback 38/38, r2-fallback 31/31, base-sync-review 11/11, both bench files 37/37 and 3/3 |
+| 6 | `git diff --no-index` of main ba31095f `pre-review.ts:383-407` and `src/core/path-match.ts`; layers and module-map runs | no output, exit 0; layers 12/12, module-map 3/3 |
+| 7 | `docs/ARCHITECTURE.md:12` and the changelog line (diff) | reviewer-verified |
+| 8 | DoD arms 1 and 2 | typecheck exit 0, no error; check:tree 102/102 |
+
+Guard sweep. The change adds one guard: the default `matches = pathAllowed` of each selector. Each loosened form was put in `src/core/review-effort.ts`, `path-match-core.test.ts` run, the file restored (`git diff --stat` after: the GREEN text).
+- a. `selectReviewEffort` default `() => false`: test 1 fails. `() => true`: test 1 fails.
+- b. `selectReviewEffortFromDiff` default `() => false`: test 1 fails.
+- c. Either default a prefix matcher `(p, g) => g.some((x) => p.startsWith(x.replace('**', '')))`: test 1 fails (the backslash path; the FromDiff backslash assertion was added for this mutant, before GREEN was committed).
+- d. `selectReviewEffortFromDiff` forwards no matcher to `selectReviewEffort`: test 2 fails.
+- equivalent: `selectReviewEffortFromDiff` with `matches?: PathMatcher` (no default). It forwards `undefined`, and `selectReviewEffort` then applies the same default `pathAllowed`, so no input tells the two apart.
+
+RED, `node --test tests/surface/path-match-core.test.ts` at bfd90673, exit 1:
+```
+not ok 1 - without a matcher the selectors match paths as the scope gate does [R2]
+  error: 'matches is not a function'
+ok 2 - a matcher passed in still decides, through both selectors [R2]
+not ok 3 - the matcher is defined only in src/core/path-match.ts and exported by neither module [R1]
+not ok 4 - the production calls pass no matcher and the core test imports no review module [R3]
+# tests 4
+# pass 1
+# fail 3
+# skipped 0
+# duration_ms 471.0259
+```
+
+Item 6, byte check, exit 0 and no output:
+```
+git show ba31095f:src/review/pre-review.ts | sed -n 383,407p > main-383-407.ts
+git diff --no-index main-383-407.ts src/core/path-match.ts
+```
+
+`git diff --numstat 9f750a3d a358f603` (129 lines, card file not in it; budget 140):
+```
+1	0	changelog.d/T0-PATH-MATCH-CORE.md
+1	1	docs/ARCHITECTURE.md
+25	0	src/core/path-match.ts
+4	3	src/core/review-effort.ts
+5	4	src/loop/card-runner.ts
+2	2	src/review/bench.ts
+0	26	src/review/pre-review.ts
+1	1	tests/core/review-effort.test.ts
+1	1	tests/scenarios/web-card-skills.test.ts
+48	0	tests/surface/path-match-core.test.ts
+2	1	tests/surface/pre-review.test.ts
+ 11 files changed, 90 insertions(+), 39 deletions(-)
+```
+
+DoD at a358f603, exit 0, 186 s. Typecheck printed only `> tsc -p tsconfig.test.json --noEmit`. Raw summaries:
+```
+check:tree
+1..30
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3738.448
+
+arm 3 (twelve files)
+1..371
+# tests 435
+# suites 21
+# pass 435
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 173714.6805
+```
+
+Each file alone at a358f603, raw:
+```
+node --test tests/surface/path-match-core.test.ts
+exit 0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 365.8096
+node --test tests/core/review-effort.test.ts
+exit 0
+# tests 26
+# pass 26
+# fail 0
+# skipped 0
+# duration_ms 275.0521
+node --test tests/surface/pre-review.test.ts
+exit 0
+# tests 76
+# pass 76
+# fail 0
+# skipped 0
+# duration_ms 2168.7747
+node --test tests/scenarios/web-card-skills.test.ts
+exit 0
+# tests 42
+# pass 42
+# fail 0
+# skipped 0
+# duration_ms 2523.857
+node --test tests/scenarios/r3-fallback.test.ts
+exit 0
+# tests 38
+# pass 38
+# fail 0
+# skipped 0
+# duration_ms 16791.7246
+node --test tests/scenarios/r2-fallback.test.ts
+exit 0
+# tests 31
+# pass 31
+# fail 0
+# skipped 0
+# duration_ms 9039.028
+node --test tests/scenarios/base-sync-review.test.ts
+exit 0
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# duration_ms 15384.3109
+node --test tests/scenarios/t0-flow.test.ts
+exit 0
+# tests 111
+# pass 111
+# fail 0
+# skipped 0
+# duration_ms 49159.8992
+node --test tests/surface/review-bench.test.ts
+exit 0
+# tests 37
+# pass 37
+# fail 0
+# skipped 0
+# duration_ms 151992.6302
+node --test tests/surface/review-bench-formal-command.test.ts
+exit 0
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+# duration_ms 6722.4567
+node --test tests/surface/config.test.ts
+exit 0
+# tests 52
+# pass 52
+# fail 0
+# skipped 0
+# duration_ms 3461.4389
+node --test tests/surface/changelog-fragments.test.ts
+exit 0
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 1272.1758
+node --test tests/surface/layers.test.ts
+exit 0
+# tests 12
+# pass 12
+# fail 0
+# skipped 0
+# duration_ms 2089.8506
+node --test tests/surface/module-map.test.ts
+exit 0
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+# duration_ms 217.5804
+```
+
+The 38 test files that read `docs/ARCHITECTURE.md` (`git grep -l ARCHITECTURE.md -- tests`), one run at a358f603, exit 0:
+```
+1..538
+# tests 1094
+# suites 105
+# pass 1085
+# fail 0
+# cancelled 0
+# skipped 9
+# todo 0
+# duration_ms 230413.082
+```
