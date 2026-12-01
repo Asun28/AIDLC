@@ -44,7 +44,7 @@ function setup(fx: ReturnType<typeof makeFixture>, ids: string[] = [CARD]) {
   const verdicts: string[] = [];
   let file = '';
   const script = scriptedRunner({ 'git diff --name-only': () => ({ stdout: `${file}\u0000` }), 'git diff': () => ({ stdout: `diff --git a/${file} b/${file}\n+export const x = 1;\n` }), 'fake-r3': () => ({ stdout: verdicts.shift()! }) });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   for (const id of ids) writeCard(fx, { id, title: `card continue goal ${id}`, allowPaths: [`src/${id.toLowerCase()}.ts`] });
   const goal = goalForCards(fx, ids);
   // The CLI reads the configuration from the main root: the command reviewer of the fixture.

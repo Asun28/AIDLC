@@ -1,0 +1,1 @@
+- T0-HARNESS-DEPS-2 (tests): the 44 `CardRunner` literals in 40 more scenario and surface test files that gave all eight `FixtureDeps` fields as `<k>: fx.<k>` spread `fx.deps` in their place; `CONVERTED` in `tests/surface/harness-deps.test.ts` lists those files.

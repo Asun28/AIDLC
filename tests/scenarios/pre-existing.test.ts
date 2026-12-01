@@ -31,7 +31,7 @@ async function commandCard(id: string, file: string, r2: string[], r3: string[])
     'fake-r2': () => ({ stdout: r2.shift() ?? PASS }),
     'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   writeCard(fx, { id, title: 'pre-existing tag', allowPaths: [file] });
   const goal = fx.controller.createGoal({ text: `implement ${id}`, source: 'card', ref: id, affectedSurfaces: [] }, { cards: [id] });
   fx.controller.next(goal.id);
@@ -141,7 +141,7 @@ function shipRun(reason: string, script: Record<string, Partial<ExecReceipt>>, c
   const verdict: Verdict = { verdict: 'block', reasons: [reason], axes: { spec: { verdict: 'block', reasons: [reason] }, standards: { verdict: 'pass', reasons: [] } }, sha: candidateShaFor('T1-HELLO'), run_status: 'success' };
   const calls: string[] = [];
   const scripted = scriptedRunner(script);
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['review-blocked', 'review-blocked'], verdict), now: fx.now, runner: (c, a, o) => (calls.push([c, ...a].join(' ')), scripted(c, a, o)) });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['review-blocked', 'review-blocked'], verdict), runner: (c, a, o) => (calls.push([c, ...a].join(' ')), scripted(c, a, o)) });
   const card = fx.card('T1-HELLO');
   const g = () => fx.goal(goal.id);
   let r = runner.next(g(), card, fx.controller.ensureCardRun(g(), 'T1-HELLO'));

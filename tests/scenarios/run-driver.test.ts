@@ -182,7 +182,7 @@ test('a driver-scoped card runner refuses shipping before the adapter and merge 
     let ships = 0;
     const original = shipPath.ship.bind(shipPath);
     shipPath.ship = (...args) => { ships++; return original(...args); };
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath, now: fx.now, allowShip: false });
+    const runner = new CardRunner({ ...fx.deps, shipPath, allowShip: false });
     let r = runner.next(fx.goal(goal.id), card, fx.controller.ensureCardRun(fx.goal(goal.id), card.id));
     r = runner.next(fx.goal(goal.id), card, r.run);
     const ready = runner.recordAttempt(fx.goal(goal.id), card, r.run, { outcome: 'success', dodReceipt: 'dod', redReceipt: 'red', candidateSha: 'a' });
@@ -411,7 +411,7 @@ test('scripted provider drives plan, projection, card, verification and closure 
       if (directive.kind === 'run-card') {
         const shipPath = new DryRunShipPath(['merged']);
         shipPath.ship = (...args) => { workerShips++; return new DryRunShipPath(['merged']).ship(...args); };
-        const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath, now: fx.now, allowShip: false });
+        const runner = new CardRunner({ ...fx.deps, shipPath, allowShip: false });
         const card = fx.card('T1-ONE');
         let r = runner.next(fx.goal(goal.id), card, fx.controller.ensureCardRun(fx.goal(goal.id), card.id));
         r = runner.next(fx.goal(goal.id), card, r.run);

@@ -34,7 +34,7 @@ function setup(fx: ReturnType<typeof makeFixture>, r3: string[], r2: string[]) {
     'fake-r3': (args) => { prompts.push({ stage: 'formal', text: args[0] ?? '' }); return { stdout: r3.shift() ?? PASS }; },
     'fake-r2': (args) => { prompts.push({ stage: 'pre', text: args[0] ?? '' }); return { stdout: r2.shift() ?? '{"verdict":"pass","reasons":[]}\n' }; },
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new InjectedShipPath(['merged'], ''), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new InjectedShipPath(['merged'], ''), runner: script });
   writeCard(fx, SPEC);
   const goal = goalForCards(fx, [CARD]);
   let card = fx.card(CARD);

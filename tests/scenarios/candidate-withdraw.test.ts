@@ -68,7 +68,7 @@ function setup(preReview?: { onExhausted: 'stop' | 'ship'; rounds: number }) {
     'fake-r2': () => ({ stdout: r2.shift() ?? PASS }),
     'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   writeCard(fx, { id: CARD, title: 'candidate withdrawal', allowPaths: ['src/t0-cw.ts'] });
   const goal = fx.controller.createGoal({ text: `implement ${CARD}`, source: 'card', ref: CARD, affectedSurfaces: [] }, { cards: [CARD] });
   fx.controller.next(goal.id);

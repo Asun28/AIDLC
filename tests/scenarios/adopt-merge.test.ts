@@ -334,7 +334,7 @@ test('T0-ADOPT-EXTERNAL-MERGE acceptance 10: a ship whose gates passed before an
     writeCard(fx, { id: SHIPPED, title: 'shipped outside the loop' });
     const goalId = goalForCards(fx, [SHIPPED]).id;
     const shipPath = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, runner: probes(SHIPPED), shipPath });
+    const runner = new CardRunner({ ...fx.deps, runner: probes(SHIPPED), shipPath });
     let r = runner.next(fx.goal(goalId), fx.card(SHIPPED), fx.controller.ensureCardRun(fx.goal(goalId), SHIPPED));
     r = runner.next(fx.goal(goalId), fx.card(SHIPPED), r.run);
     assert.equal(r.directive.kind, 'build', r.directive.narration);

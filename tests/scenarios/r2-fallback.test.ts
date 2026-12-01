@@ -81,7 +81,7 @@ function setup(options: Options = {}) {
     if (command.endsWith('-reviewer')) spawned.push({ command, shell: spawnOptions?.shell, timeoutMs: spawnOptions?.timeoutMs, env: spawnOptions?.env });
     return script(command, args, spawnOptions);
   };
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: recording });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: recording });
   writeCard(fx, { id: 'T1-GATE', title: 'gate the ship', allowPaths: [changedPath] });
   const goal = fx.controller.createGoal({ text: 'implement T1-GATE', source: 'card', ref: 'T1-GATE', affectedSurfaces: [] }, { cards: ['T1-GATE'] });
   fx.controller.next(goal.id);

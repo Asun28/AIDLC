@@ -134,7 +134,7 @@ function reviewed(rounds?: number) {
     'fake-r2': () => ({ stdout: r2.shift() ?? PASS }),
     'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   writeCard(fx, { id: 'T0-NQ', title: 'narration quote', allowPaths: ['src/t0-nq.ts'] });
   const goal = goalForCards(fx, ['T0-NQ']);
   const card = fx.card('T0-NQ');
@@ -420,7 +420,7 @@ test('T0-NARRATION-QUOTE acceptance 1: the advisory notes of a ship-path refusal
     const verdict: Verdict = { verdict: 'block', reasons: [reason], axes: { spec: { verdict: 'block', reasons: [reason] }, standards: { verdict: 'pass', reasons: [] } }, sha: candidateShaFor('T1-HELLO'), run_status: 'success' };
     const diff = 'diff --git a/src/hello.ts b/src/hello.ts\nindex 1111111..2222222 100644\n--- a/src/hello.ts\n+++ b/src/hello.ts\n@@ -1,2 +1,3 @@\n a\n+b\n c\n';
     const script = scriptedRunner({ 'git diff --name-only': { stdout: 'src/hello.ts\u0000' }, 'git diff': { stdout: diff } });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['review-blocked', 'review-blocked'], verdict), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['review-blocked', 'review-blocked'], verdict), runner: script });
     const card = fx.card('T1-HELLO');
     const g = () => fx.goal(goal.id);
     let r = runner.next(g(), card, fx.controller.ensureCardRun(g(), 'T1-HELLO'));
