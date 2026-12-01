@@ -62,7 +62,7 @@ import { readStdinJson, renewSessionCardLeases, runHook, type HookName } from '.
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
 import { Goal, OperationKind, nowIso, type CardRun, type DeliveryTarget, type DisputeKind, type RequestSize, type RoundCoverage } from '../core/types.ts';
-import { disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument } from '../core/review-policy.ts';
+import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
 interface Ctx {
   root: string;
@@ -1341,8 +1341,14 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         return;
       }
       c.controller.writeBoard(goalRec);
-      const summary = { outcome: r.classified.outcome, mergeBlocking: r.classified.mergeBlocking, runStatus: r.classified.runStatus, decisions: r.run.review.substantiveDecisions, blocks: r.run.review.substantiveBlocks, reviewer: r.reviewer, durationMs: r.durationMs, reasons: r.classified.reasons, advisory: r.advisory, verdictRef: r.verdictRef, logRef: r.logRef, state: r.run.state };
-      out(c, summary, () => `formal review ${summary.reviewer}: ${summary.outcome} (${summary.runStatus}, ${summary.durationMs} ms); decisions ${summary.decisions}/2, blocks ${summary.blocks}\n${summary.reasons.map((x) => `  - ${x}`).join('\n') || '  no findings'}${summary.advisory.length ? `\n  advisory: ${summary.advisory.join(' | ')}` : ''}\nstate=${summary.state}; next: \`aidlc card next ${cardId}\``);
+      // A decided review groups its reasons by review area (card T0-REVIEW-R3-AREAS), from the dimension each reason names; a reason the advisory list holds is in no area.
+      const decided = r.classified.outcome === 'pass' || r.classified.outcome === 'block-defect' || r.classified.outcome === 'block-advisory';
+      const areas = decided ? areaReport(r.classified.reasons.filter((x) => !r.advisory.includes(x))) : undefined;
+      const summary = { outcome: r.classified.outcome, mergeBlocking: r.classified.mergeBlocking, runStatus: r.classified.runStatus, decisions: r.run.review.substantiveDecisions, blocks: r.run.review.substantiveBlocks, reviewer: r.reviewer, durationMs: r.durationMs, reasons: r.classified.reasons, advisory: r.advisory, ...(areas ? { areas: areas.map((a) => ({ area: a.area, findings: a.reasons.length })) } : {}), verdictRef: r.verdictRef, logRef: r.logRef, state: r.run.state };
+      const findingLines = areas
+        ? areas.filter((a) => a.area !== UNCLASSIFIED_AREA || a.reasons.length).map((a) => `  ${a.area}: ${a.reasons.length ? [a.reasons.length, ...a.reasons.map((x) => `    - ${x}`)].join('\n') : 'No findings reported'}`).join('\n')
+        : summary.reasons.map((x) => `  - ${x}`).join('\n') || '  no findings';
+      out(c, summary, () => `formal review ${summary.reviewer}: ${summary.outcome} (${summary.runStatus}, ${summary.durationMs} ms); decisions ${summary.decisions}/2, blocks ${summary.blocks}\n${findingLines}${summary.advisory.length ? `\n  advisory: ${summary.advisory.join(' | ')}` : ''}\nstate=${summary.state}; next: \`aidlc card next ${cardId}\``);
     });
   review
     .command('findings <cardId>')
