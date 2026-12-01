@@ -53,3 +53,150 @@ doc_sync: none
 npm run typecheck && npm run check:tree && node --test tests/surface/outcome-weekly.test.ts tests/surface/outcome-ingest.test.ts tests/surface/outcome-summary.test.ts tests/surface/outcome-first-decision.test.ts tests/surface/outcome-duckdb.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+The outcome bench prints a new view, `summary_review_by_week`. The `card_runs` table gains the columns `amendments` and `continuations`.
+
+### Why / Intent
+On 2026-11-30 the owner asked for the review numbers of the last one to two weeks. No command gave them.
+
+### How / Behaviour
+The view groups formal pass and block entries per card run. It counts each run in the UTC Monday week of its first entry. It joins `card_runs` after it aggregates the entries.
+
+### System impact
+Only the dev-only bench in `bench/outcome/` changes. The loop, the CLI and the state files do not change.
+
+### Security
+The bench reads files only. The change adds no input, no network call and no secret.
+
+### Tests and review
+A new test file runs the view through DuckDB with eleven cases. The ingest and summary tests gain the new columns and the view name. R3 reviews the candidate.
+
+### Risk
+Low. The view is new, and `summary_review_convergence` is unchanged.
+
+### Ownership
+The aidlc maintainers own `bench/outcome/`.
+
+### Docs
+`bench/outcome/README.md` describes the two columns and the view. A changelog fragment records the change.
+
+## Attempt evidence
+
+Attempt 1. RED commit aa475f05 (tests only, on base 30a840b6). DuckDB on PATH: `duckdb --version` gives `v1.5.6 (Variegata) 069cc9f9b5`.
+
+RED run, `node --test tests/surface/outcome-weekly.test.ts tests/surface/outcome-ingest.test.ts tests/surface/outcome-summary.test.ts` at aa475f05, exit 1:
+```
+# tests 24
+# suites 0
+# pass 10
+# fail 14
+# cancelled 0
+# skipped 0
+# todo 0
+```
+Failure reasons: each weekly test `Catalog Error: Table with name summary_review_by_week does not exist!`; ingest acceptance 1 lacks `amendments` and `continuations`; ingest acceptance 5 and summary acceptance 2 lack `summary_review_by_week` in the printed views.
+
+DoD run (`dod_command`), exit 0. TAP summary of `npm run check:tree`, then of the six named test files:
+```
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3700.1866
+# tests 34
+# suites 0
+# pass 34
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5694.6269
+```
+
+The same files run one at a time:
+```
+== tests/surface/outcome-weekly.test.ts
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# duration_ms 1394.754
+== tests/surface/outcome-ingest.test.ts
+# tests 10
+# pass 10
+# fail 0
+# skipped 0
+# duration_ms 4260.357
+== tests/surface/outcome-summary.test.ts
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+# duration_ms 3732.8371
+== tests/surface/outcome-first-decision.test.ts
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+# duration_ms 1806.1244
+== tests/surface/outcome-duckdb.test.ts
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+# duration_ms 455.7978
+== tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 1163.6377
+```
+
+`git diff --numstat origin/main` without this card file (net 156 lines, budget 170):
+```
+2	1	bench/outcome/README.md
+2	2	bench/outcome/ingest.ts
+25	1	bench/outcome/views/10-cards.sql
+1	0	changelog.d/T0-OUTCOME-WEEKLY.md
+7	4	tests/surface/outcome-ingest.test.ts
+4	3	tests/surface/outcome-summary.test.ts
+104	0	tests/surface/outcome-weekly.test.ts
+```
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `outcome-ingest.test.ts` acceptance 1 (g-b run: 2 amendments, 1 continuation; others 0 and 0) and acceptance 5 (view list) | pass; RED at aa475f05 |
+| 2 | `outcome-weekly.test.ts` tests 2a to 2k, one per case | 11 pass, 0 skipped; RED at aa475f05 |
+| 3 | `outcome-summary.test.ts` acceptance 2 (both view lists, empty `summary_review_by_week` rows on the state with no card run); `outcome-first-decision.test.ts` unchanged | 3 pass and 3 pass, 0 skipped |
+| 4 | DoD run above with DuckDB v1.5.6 on PATH | `# skipped 0` in each file |
+| 5 | `bench/outcome/README.md` `card_runs` row and `summary_review_by_week` item before `summary_review_convergence`; `changelog.d/T0-OUTCOME-WEEKLY.md`; `changelog-fragments.test.ts` | reviewer-verified; 4 pass |
+| 6 | `npm run typecheck`, `npm run check:tree` | exit 0; 102 pass |
+
+Guard sweep (each guard loosened alone, its test file run, then restored; `git status` clean after):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| `stage = 'formal'` | removed | weekly 2g |
+| `outcome IN ('pass', 'block')` | removed | weekly 2d |
+| `try_cast(requestedAt AS TIMESTAMPTZ) IS NOT NULL` | removed | weekly 2i |
+| `decision NULLS LAST` | `NULLS FIRST` | weekly 2j |
+| `decision` order key | removed | weekly 2j |
+| `outcome` order key | `outcome DESC` | weekly 2j |
+| `secondPass IS TRUE` | `IS NOT FALSE` | weekly 2a, 2b, 2d, 2f, 2h, 2i |
+| `second AND outcome = 'block'` | `second` | weekly 2c |
+| `place = 1` in `first_passed` | removed | weekly 2b, 2h, 2j |
+| `timezone('UTC', ...)` | session-time cast `::TIMESTAMP` | weekly 2e, 2f, 2k |
+| `min(...)` for the first entry time | `max(...)` | weekly 2f |
+| `c.amendments > 0` | `>= 0` | weekly 2a, 2h |
+| `c.continuations > 0` | `>= 0` | weekly 2a, 2b, 2h |
+| join on `goalId` and `cardId` | `cardId` only | weekly 2a |
+| `ORDER BY week` | `ORDER BY week DESC` | weekly 2e, 2j, 2k |
+| `amendments: run.amendments.length` | `0` | ingest acceptance 1 |
+| `continuations: run.continuations.length` | `0` | ingest acceptance 1 |
