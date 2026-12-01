@@ -856,19 +856,15 @@ describe('review areas (T0-REVIEW-AREA-TABLE)', () => {
 
   test('findingIdentity keeps the dimension as written: 06 and 6 keep the identities they had', () => {
     const read = () => ['const a = 1;'];
-    const zero = findingIdentity('[spec] 06 tests @ src/a.ts:3: x', read);
-    const plain = findingIdentity('[spec] 6 tests @ src/a.ts:3: x', read);
-    assert.deepEqual([zero, plain], ['be9689ccf94e614f', 'd554bf65538efe78']);
+    const ids = ['06', '6'].map((d) => findingIdentity(`[spec] ${d} tests @ src/a.ts:3: x`, read));
+    assert.deepEqual(ids, ['be9689ccf94e614f', 'd554bf65538efe78']);
   });
 
   test('findingArea maps each dimension 1 to 19 to its area and anything else to unclassified', () => {
+    const [PR, SEC, ARCH, CODE, REL] = ['PR hygiene and documentation (including scope)', 'Security and data privacy', 'Architecture and system design', 'Code quality and maintainability', 'Reliability and observability'];
     const expected: Record<number, string> = {
-      1: 'PR hygiene and documentation (including scope)', 2: 'Security and data privacy', 3: 'Architecture and system design',
-      4: 'PR hygiene and documentation (including scope)', 5: 'PR hygiene and documentation (including scope)', 6: TESTING,
-      7: 'PR hygiene and documentation (including scope)', 8: 'Code quality and maintainability', 9: 'Reliability and observability',
-      10: 'Reliability and observability', 11: TESTING, 12: 'Reliability and observability', 13: 'Architecture and system design',
-      14: 'PR hygiene and documentation (including scope)', 15: 'Architecture and system design', 16: 'Code quality and maintainability',
-      17: 'Reliability and observability', 18: 'Performance and scalability', 19: 'Reliability and observability',
+      1: PR, 2: SEC, 3: ARCH, 4: PR, 5: PR, 6: TESTING, 7: PR, 8: CODE, 9: REL, 10: REL,
+      11: TESTING, 12: REL, 13: ARCH, 14: PR, 15: ARCH, 16: CODE, 17: REL, 18: 'Performance and scalability', 19: REL,
     };
     for (let n = 1; n <= 19; n++) assert.equal(policy.findingArea(`${n} x @ src/a.ts:1: y`), expected[n], `dimension ${n}`);
     assert.equal(policy.findingArea('[spec] 06 tests @ src/a.ts:3: x'), TESTING);
