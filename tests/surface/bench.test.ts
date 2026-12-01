@@ -18,13 +18,7 @@ const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8')
 
 /** The child environment, built at each call without any variable the loop reads or that changes what Node loads, in every letter case. */
 function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    const upper = k.toUpperCase();
-    if (upper.startsWith('AIDLC_') || ['CLAUDE_CODE_SESSION_ID', 'RELEASE_APPROVAL', 'NODE_OPTIONS', 'NODE_COMPILE_CACHE'].includes(upper)) continue;
-    env[k] = v;
-  }
-  return { ...env, ...extra };
+  return benchEnv(process.env, extra);
 }
 
 function withTemp<T>(fn: (dir: string) => T): T {
