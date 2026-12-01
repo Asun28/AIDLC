@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-DRIFT-CORE
 title: "cardDrift names the allow_paths files that changed on the base since the last commit of the card file, through two read-only git probe methods"
-status: todo
+status: merged
 branch: T0-CARD-DRIFT-CORE
 worktree: D:\wt\AIDLC\T0-CARD-DRIFT-CORE
 allow_paths:
