@@ -583,9 +583,20 @@ export class CardRunner {
     return last.candidateSha;
   }
 
-  /** The delta since the candidate the stage last reviewed (R9): the same commit gives an empty delta, another commit its committed diff under the candidate diff's cap. */
+  /**
+   * The delta since the candidate the stage last reviewed (R9): the same commit gives an empty delta, another commit its committed diff
+   * under the candidate diff's cap. In a git repository only a merge count of exactly 0 for the interval permits it (card
+   * T0-DELTA-NO-MERGE): a merge, or a probe that fails, times out or prints no count, omits it with the reason.
+   */
   private collectDelta(cwd: string, sinceSha: string, candidateSha: string, maxBytes: number, cap: string): ReviewDelta {
     if (sinceSha === candidateSha) return { sinceSha, changedPaths: [], diff: '' };
+    if (this.repo.isGit) {
+      // Bounded as the collector's reads (60 s, tree cleanup).
+      const probe = this.runner('git', ['rev-list', '--min-parents=2', '--count', `${sinceSha}..${candidateSha}`], { cwd, timeoutMs: 60_000, killTree: true });
+      const count = probe.stdout.trim();
+      const omitted = probe.timedOut ? 'the merge probe timed out' : probe.exitCode !== 0 ? `the merge probe failed (exit ${probe.exitCode})` : count === '0' ? undefined : /^[1-9]\d*$/.test(count) ? `the interval holds ${count} merge commit(s), so it carries changes of other branches` : 'the merge probe printed no count';
+      if (omitted) return { sinceSha, omitted };
+    }
     const { changedPaths, diff } = collectCandidateDiff(this.runner, cwd, sinceSha, maxBytes, this.repo.isGit ? candidateSha : 'HEAD', cap);
     return { sinceSha, changedPaths, diff };
   }

@@ -1,0 +1,1 @@
+- T0-DELTA-NO-MERGE: a review delta is sent only when `git rev-list --min-parents=2 --count` counts no merge since the last reviewed candidate; a merge or a failed probe omits it, says why in the prompt and marks no finding outside a delta (docs/OPERATIONS.md).
