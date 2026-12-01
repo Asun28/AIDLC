@@ -7,11 +7,14 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkS
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actor, cleanup } from '../infra/helpers.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { EvidenceStore } from '../../src/audit/manifest.ts';
 import { makeFixture, writeCard, goalForCards, T0, type Fixture } from './_harness.ts';
 
-/** The CLI from the sources, never a compiled build that may be stale. */
+/** The CLI from the sources for the preload case, never a compiled build that may be stale. */
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
+/** The installed entry of the one child-process case kept for each command (card T0-SEAL-BINDING-INPROC, R2). */
+const BIN = fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url));
 const PRELOAD = new URL('./seal-binding.preload.ts', import.meta.url).href;
 const ACTOR = actor('seal-binding');
 const BLANK = 'aidlc: --final-digest is blank; name the final candidate digest';
@@ -19,7 +22,7 @@ const unboundText = (goalId: string, ids: string) => `aidlc: manifest of ${goalI
 const RETAIN_AGAIN = 'retain each again with --candidate <digest>, then seal';
 const SEALED_ALREADY = 'this sealed manifest cannot accept replacement evidence; its audit level remains at most traceable';
 
-/** The environment of a child CLI: no git or Node variable of the caller, git confined to the fixture, its own state directory. */
+/** The environment of a CLI run, child or in-process: no git or Node variable of the caller, git confined to the fixture, its own state directory. */
 function childEnv(fx: Fixture, extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
@@ -48,8 +51,13 @@ function goal(t: TestContext) {
   writeCard(fx, { id: 'T0-A', title: 'binds its evidence' });
   const goalId = goalForCards(fx, ['T0-A']).id;
   const ev = new EvidenceStore(fx.paths.evidence, goalId);
-  const run = (args: string[], options: { extra?: Record<string, string>; preload?: boolean; goal?: string } = {}) =>
-    spawnSync(process.execPath, [...(options.preload ? ['--import', PRELOAD] : []), MAIN, ...args, '--goal', options.goal ?? goalId, '--json'], { cwd: fx.tmp, env: childEnv(fx, options.extra ?? {}), encoding: 'utf8', timeout: 60_000, windowsHide: true });
+  const run = async (args: string[], options: { extra?: Record<string, string>; preload?: boolean; goal?: string; child?: boolean } = {}) => {
+    const argv = [...args, '--goal', options.goal ?? goalId, '--json'];
+    const env = childEnv(fx, options.extra ?? {});
+    // Child process: R3, the preload of --import on the source entry; R2, the bin/aidlc.js case of its command. Else in-process (R1).
+    if (options.preload || options.child) return spawnSync(process.execPath, [...(options.preload ? ['--import', PRELOAD, MAIN] : [BIN]), ...argv], { cwd: fx.tmp, env, encoding: 'utf8', timeout: 60_000, windowsHide: true });
+    return runCliInProcess(argv, { cwd: fx.tmp, env });
+  };
   const state = () => ({ manifest: bytes(ev.manifestFile()), journal: bytes(fx.journal(goalId).file), evidence: files(ev.dir) });
   return {
     fx,
@@ -70,11 +78,12 @@ function goal(t: TestContext) {
 type Report = { level: string; findings: Array<{ severity: string; code: string; detail: string }> };
 const report = (stdout: string): Report => (JSON.parse(stdout) as Report[])[0]!;
 
-test('T0-AUDIT-BINDING: aidlc audit verify exits 0 with the two warnings and 1 with a stale entry of an unsealed manifest', (t) => {
+test('T0-AUDIT-BINDING: aidlc audit verify exits 0 with the two warnings and 1 with a stale entry of an unsealed manifest', async (t) => {
   const unbound = goal(t);
   unbound.retain('dod', 'dod-receipt');
   unbound.librarySeal();
-  const warned = unbound.run(['audit', 'verify']);
+  // Child process (R2): the bin/aidlc.js case of audit verify.
+  const warned = await unbound.run(['audit', 'verify'], { child: true });
   assert.equal(warned.status, 0, warned.stderr);
   const warnings = report(warned.stdout);
   assert.equal(warnings.level, 'traceable', JSON.stringify(warnings.findings));
@@ -84,21 +93,21 @@ test('T0-AUDIT-BINDING: aidlc audit verify exits 0 with the two warnings and 1 w
   merged.fx.journal(merged.goalId).append({ type: 'OPERATION_INTENT', goalId: merged.goalId, cardId: 'T0-A', data: { operationId: 'op1', kind: 'merge', candidateDigest: 'dA' }, actor: ACTOR, ts: T0 });
   merged.fx.journal(merged.goalId).append({ type: 'OPERATION_RESULT', goalId: merged.goalId, cardId: 'T0-A', data: { operationId: 'op1', status: 'succeeded' }, actor: ACTOR, ts: T0 });
   merged.retain('dod-T0-A', 'dod-receipt', 'dX', 'T0-A');
-  const blocked = merged.run(['audit', 'verify']);
+  const blocked = await merged.run(['audit', 'verify']);
   assert.equal(blocked.status, 1, blocked.stderr);
   assert.equal(report(blocked.stdout).findings.find((f) => f.code === 'EVIDENCE_STALE_CANDIDATE')?.severity, 'block');
 });
 
-test('T0-AUDIT-BINDING: aidlc audit seal requires a final digest that is not blank, refused before anything else is read', (t) => {
+test('T0-AUDIT-BINDING: aidlc audit seal requires a final digest that is not blank, refused before anything else is read', async (t) => {
   const g = goal(t);
   g.retain('a', 'dod-receipt', 'cand-1');
   const before = g.state();
-  const missing = g.seal();
+  const missing = await g.seal();
   assert.equal(missing.status, 1, missing.stderr);
   assert.ok(missing.stderr.includes("error: required option '--final-digest <digest>' not specified"), missing.stderr);
   assert.deepEqual(g.state(), before);
   for (const blank of ['', '   ', '\t', ' ', '　', '﻿']) {
-    const r = g.seal(blank);
+    const r = await g.seal(blank);
     assert.equal(r.status, 1, JSON.stringify(blank));
     assert.ok(r.stderr.includes(BLANK), `${JSON.stringify(blank)}: ${r.stderr}`);
     assert.deepEqual(g.state(), before, JSON.stringify(blank));
@@ -113,7 +122,7 @@ test('T0-AUDIT-BINDING: aidlc audit seal requires a final digest that is not bla
   writeFileSync(path.join(config.fx.tmp, 'aidlc.config.json'), '{', 'utf8');
   for (const [name, row, goalId] of [['a manifest that does not parse', unreadable, undefined], ['a goal that does not exist', lookup, 'g-missing'], ['a configuration that does not parse', config, undefined]] as const) {
     const held = row.state();
-    const r = row.run(['audit', 'seal', '--final-digest', ''], { goal: goalId });
+    const r = await row.run(['audit', 'seal', '--final-digest', ''], { goal: goalId });
     assert.equal(r.status, 1, name);
     assert.ok(r.stderr.includes(BLANK), `${name}: ${r.stderr}`);
     assert.deepEqual(row.state(), held, name);
@@ -122,25 +131,27 @@ test('T0-AUDIT-BINDING: aidlc audit seal requires a final digest that is not bla
 
   const spaced = goal(t);
   spaced.retain('a', 'dod-receipt', 'cand-1');
-  const r = spaced.seal(' cand-1 ');
+  // Child process (R2): the bin/aidlc.js case of audit seal; the spaces of the digest pass through a real command line.
+  const r = await spaced.run(['audit', 'seal', '--final-digest', ' cand-1 '], { child: true });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(spaced.sealed().at(-1)?.data['finalCandidateDigest'], ' cand-1 ');
   assert.equal(spaced.ev.load(spaced.goalId, 0, 0, T0).finalCandidateDigest, ' cand-1 ');
 });
 
-test('T0-AUDIT-BINDING: aidlc audit seal refuses unbound evidence, naming the ids, before anything is written or journaled', (t) => {
+test('T0-AUDIT-BINDING: aidlc audit seal refuses unbound evidence, naming the ids, before anything is written or journaled', async (t) => {
   const g = goal(t);
-  const retain = (id: string, kind: string, ...candidate: string[]) => {
-    const r = g.run(['evidence', 'retain', '--id', id, '--kind', kind, '--content', id, ...(candidate.length ? ['--candidate', candidate[0]!] : [])]);
+  const retain = async (id: string, kind: string, ...candidate: string[]) => {
+    // Child process (R2) for id a: the bin/aidlc.js case of evidence retain.
+    const r = await g.run(['evidence', 'retain', '--id', id, '--kind', kind, '--content', id, ...(candidate.length ? ['--candidate', candidate[0]!] : [])], { child: id === 'a' });
     assert.equal(r.status, 0, r.stderr);
   };
-  retain('a', 'dod-receipt', 'cand-1');
-  retain('b', 'review-verdict');
-  retain('c', 'artifact');
-  retain('d', 'ci-run', '');
-  retain('e', 'health');
+  await retain('a', 'dod-receipt', 'cand-1');
+  await retain('b', 'review-verdict');
+  await retain('c', 'artifact');
+  await retain('d', 'ci-run', '');
+  await retain('e', 'health');
   const before = g.state();
-  const refused = g.seal('cand-1');
+  const refused = await g.seal('cand-1');
   assert.equal(refused.status, 1, refused.stderr);
   assert.ok(refused.stderr.includes(unboundText(g.goalId, 'b, d, e') + RETAIN_AGAIN), refused.stderr);
   assert.deepEqual(g.state(), before);
@@ -150,17 +161,17 @@ test('T0-AUDIT-BINDING: aidlc audit seal refuses unbound evidence, naming the id
     const one = goal(t);
     one.retain('u', kind);
     const held = one.state();
-    const r = one.seal('cand-1');
+    const r = await one.seal('cand-1');
     assert.equal(r.status, 1, kind);
     assert.ok(r.stderr.includes(unboundText(one.goalId, 'u') + RETAIN_AGAIN), `${kind}: ${r.stderr}`);
     assert.deepEqual(one.state(), held, kind);
   }
 
-  for (const [id, kind] of [['b', 'review-verdict'], ['d', 'ci-run'], ['e', 'health']]) retain(id!, kind!, 'cand-1');
-  const accepted = g.seal('cand-1');
+  for (const [id, kind] of [['b', 'review-verdict'], ['d', 'ci-run'], ['e', 'health']]) await retain(id!, kind!, 'cand-1');
+  const accepted = await g.seal('cand-1');
   assert.equal(accepted.status, 0, accepted.stderr);
   assert.equal(g.sealed().at(-1)?.data['finalCandidateDigest'], 'cand-1');
-  const verified = g.run(['audit', 'verify']);
+  const verified = await g.run(['audit', 'verify']);
   assert.equal(verified.status, 0, verified.stderr);
   assert.equal(report(verified.stdout).level, 'independently-verified', verified.stdout);
 
@@ -168,7 +179,7 @@ test('T0-AUDIT-BINDING: aidlc audit seal refuses unbound evidence, naming the id
   sealed.retain('u', 'dod-receipt');
   sealed.librarySeal();
   const held = sealed.state();
-  const again = sealed.seal('cand-1');
+  const again = await sealed.seal('cand-1');
   assert.equal(again.status, 1, again.stderr);
   assert.ok(again.stderr.includes(unboundText(sealed.goalId, 'u') + SEALED_ALREADY), again.stderr);
   assert.deepEqual(sealed.state(), held);
@@ -176,7 +187,7 @@ test('T0-AUDIT-BINDING: aidlc audit seal refuses unbound evidence, naming the id
   const reseal = goal(t);
   reseal.retain('a', 'dod-receipt', 'cand-1');
   reseal.librarySeal();
-  const resealed = reseal.seal('cand-1');
+  const resealed = await reseal.seal('cand-1');
   assert.equal(resealed.status, 0, resealed.stderr);
   assert.equal(reseal.ev.load(reseal.goalId, 0, 0, T0).finalCandidateDigest, 'cand-1');
 
@@ -189,16 +200,17 @@ test('T0-AUDIT-BINDING: aidlc audit seal refuses unbound evidence, naming the id
   for (const [name, entries] of rows) {
     const row = goal(t);
     for (const [id, kind, digest] of entries) row.retain(id, kind, digest);
-    const r = row.seal('cand-1');
+    const r = await row.seal('cand-1');
     assert.equal(r.status, 0, `${name}: ${r.stderr}`);
   }
 });
 
-test('T0-AUDIT-BINDING: the seal checks the manifest of its lock section', (t) => {
+test('T0-AUDIT-BINDING: the seal checks the manifest of its lock section', async (t) => {
   const g = goal(t);
   g.retain('a', 'dod-receipt', 'cand-1');
   const journal = g.state().journal;
-  const r = g.run(['audit', 'seal', '--final-digest', 'cand-1'], { extra: { AIDLC_TEST_RETAIN_BEFORE_SEAL: 'late' }, preload: true });
+  // Child process (R3): the preload wraps the EvidenceStore of src/, so this call runs src/cli/main.ts with --import.
+  const r = await g.run(['audit', 'seal', '--final-digest', 'cand-1'], { extra: { AIDLC_TEST_RETAIN_BEFORE_SEAL: 'late' }, preload: true });
   assert.equal(r.status, 1, r.stderr);
   assert.ok(r.stderr.includes(unboundText(g.goalId, 'late') + RETAIN_AGAIN), r.stderr);
   const stored = g.ev.load(g.goalId, 0, 0, T0);
@@ -214,7 +226,8 @@ test('T0-AUDIT-BINDING: the seal checks the manifest of its lock section', (t) =
   t.after(() => {
     if (existsSync(lock)) unlinkSync(lock);
   });
-  const refused = locked.seal('cand-1');
+  // In-process (R5): the lock names this process, which is running, as the child's parent was on main.
+  const refused = await locked.seal('cand-1');
   unlinkSync(lock);
   assert.equal(refused.status, 1, refused.stderr);
   assert.match(refused.stderr, /LOCKED/);
