@@ -20,6 +20,9 @@ acceptance:            # CLOSED numbered list the reviewer judges against; requi
   # A card for a report script under `bench/` names its input-producing commands, any other input it explicitly supports, and the results it publishes; a required refusal covers a failure one of those commands can produce or an explicit owner requirement, and more input validation is a non-goal.
   # The directive that asks for cards (`plan`, `project-cards`) carries the most recent lessons of `docs/LESSONS.md`; check this card against them before it is registered.
   # State each behaviour once: an item names its proof and its requirement; unique edge cases and rationale stay; fixtures and implementation instructions are not repeated.
+  # A requirement that asks for documentation lists each statement the text must make, as (a), (b) and so on; a reference to another requirement may follow a statement and never replaces the list. Ask for exact wording only where a program or a person reads that wording as an interface.
+  # A changelog requirement asks for one line that states the deliverable.
+  # No item asks for output the reviewer can derive from the candidate, such as a pasted diff or a file list; ask for evidence of a run result, an external result or a fact the diff does not hold.
   - 1. <one fact that means done, naming the assertion that covers it>. [dod arm 1]
   - 2. <the next one; a gap outside this list is [FOLLOW-UP], not a block>. [dod arm 2]
 # ------- Optional below. Absent is silent; no gate asks for any of these.
