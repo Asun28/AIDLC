@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { renewSessionCardLeases, type HookEvent } from '../../src/hooks/index.ts';
 import { hookActivityReport, type HookMarker } from '../../src/probes/hook-wiring.ts';
@@ -92,6 +92,8 @@ async function doctorActivity(sessionEnv: NodeJS.ProcessEnv): Promise<string> {
   const cwd = tmpDir('aidlc-activity-');
   const state = path.join(cwd, 'state');
   mkdirSync(path.join(state, 'leases'), { recursive: true });
+  // The default identity a used state holds: without it, doctor's `session` line (as on main) writes it on the first call with no session variable.
+  writeFileSync(path.join(state, 'session-default'), 'default-0123abcd\n');
   try {
     const event: HookEvent = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git status' }, session_id: 's1' };
     renewSessionCardLeases(event, cwd, { AIDLC_STATE_DIR: state });

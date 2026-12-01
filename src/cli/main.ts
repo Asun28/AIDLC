@@ -17,7 +17,7 @@ import { statusRows } from '../state/status.ts';
 import { GitProbe, oneLine } from '../probes/git.ts';
 import { sweepWorktrees } from '../loop/worktree-reclaim.ts';
 import { baseSyncReport } from '../probes/base-sync.ts';
-import { hookWiringReport } from '../probes/hook-wiring.ts';
+import { hookActivityReport, hookWiringReport, type HookMarker } from '../probes/hook-wiring.ts';
 import { strayProcessesReport } from '../probes/processes.ts';
 import { toolchainReport } from '../probes/toolchain.ts';
 import { GhProbe } from '../probes/gh.ts';
@@ -59,7 +59,7 @@ import { CANDIDATE_BOUND_KINDS, EvidenceStore } from '../audit/manifest.ts';
 import { staleCandidateRefusal, verifyAudit } from '../audit/verifier.ts';
 import { evaluateBands, parseBandsYaml, type Sample } from '../maintain/bands.ts';
 import { IncidentLedger, intentFromBreach, writeIncidentIntent } from '../maintain/incident.ts';
-import { readStdinJson, renewSessionCardLeases, runHook, type HookName } from '../hooks/index.ts';
+import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCardLeases, runHook, type HookName } from '../hooks/index.ts';
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
 import { Goal, OperationKind, nowIso, type CardRun, type DeliveryTarget, type DisputeKind, type RequestSize, type RoundCoverage } from '../core/types.ts';
@@ -177,6 +177,27 @@ export function watchLoop(screen: () => string, out: NodeJS.WritableStream & { i
     const timer = setInterval(tick, ms);
     tick();
   });
+}
+
+/** Doctor's `hookActivity` (card T0-DOCTOR-HOOK-ACTIVITY): the heartbeat marker of the session `AIDLC_SESSION` names, else `CLAUDE_CODE_SESSION_ID`, read and never written. */
+function doctorHookActivity(paths: StatePaths): string {
+  const session = process.env['AIDLC_SESSION'] || process.env['CLAUDE_CODE_SESSION_ID'] || undefined;
+  let marker: HookMarker = null;
+  let hasLeases = false;
+  try {
+    hasLeases = statSync(paths.leases).isDirectory();
+  } catch {
+    /* no leases directory */
+  }
+  if (session && hasLeases) {
+    try {
+      marker = { text: readFileSync(heartbeatMarkerPath(paths.root, session), 'utf8') };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') marker = { code: code ?? String(err) };
+    }
+  }
+  return hookActivityReport({ session, hasLeases, marker, now: nowIso(), windowMs: HEARTBEAT_WINDOW_MS });
 }
 
 /** Doctor's `workingTree` (card T0-PLANNING-CLAIMS): `workingTreeReport` over the main checkout's git status, goals, plans and goal leases. */
@@ -453,6 +474,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         workingTree: doctorWorkingTree(c),
         baseSync: baseSyncReport({ isGit: c.repo.isGit, cwd: c.repo.mainRoot, base: c.config.base }),
         hookCommand: hookWiringReport(c.repo.worktreeRoot),
+        hookActivity: doctorHookActivity(c.paths),
         lessonRetirements: { entries: retirements.entries, problems: retirements.problems },
       };
       const shown = { ...checks, lessonRetirements: !retirements.present ? 'none' : retirements.problems.length === 0 ? `ok (${retirements.entries} entries)` : `PROBLEMS: ${retirements.problems.map((p) => `entry ${p.line}: ${p.check}`).join('; ')}` };
