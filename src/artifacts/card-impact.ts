@@ -26,12 +26,18 @@ export interface ImpactEntry {
   cards: string[];
 }
 
+const slashed = (item: string): string => item.replace(/\\/g, '/');
 /** An item with backslashes read as slashes and one leading `./` removed. */
-const readItem = (item: string): string => item.replace(/\\/g, '/').replace(/^\.\//, '');
+const readItem = (item: string): string => slashed(item).replace(/^\.\//, '');
 
-/** An item that is absolute, holds a `..` segment, ends in `/` or holds a pattern character: not searched. */
-const lexicallyExcluded = (p: string): boolean =>
-  path.win32.isAbsolute(p) || p.split('/').includes('..') || p.endsWith('/') || /[*?[]/.test(p);
+/**
+ * An item that is absolute, holds a `..` segment, ends in `/` or holds a pattern character: not searched. It reads the item
+ * before the leading `./` is removed, so `./` stays an item that ends in `/` (R3 decision 1, F1).
+ */
+const lexicallyExcluded = (item: string): boolean => {
+  const p = slashed(item);
+  return path.win32.isAbsolute(p) || p.split('/').includes('..') || p.endsWith('/') || /[*?[]/.test(p);
+};
 
 /** Quoted strings on one line that start with `./` or `../`; the closing quote is the opening one. */
 const RELATIVE_STRING = /'(\.\.?\/[^'\r\n]*)'|"(\.\.?\/[^"\r\n]*)"|`(\.\.?\/[^`\r\n]*)`/g;
@@ -58,7 +64,7 @@ export function cardImpact(card: ImpactCard, cards: readonly ImpactCard[], reade
   const open = cards.filter((c) => c.id !== card.id && c.status === 'todo' && c.superseded_by === undefined);
   return card.allow_paths.map((item) => {
     const p = readItem(item);
-    const read = lexicallyExcluded(p) ? 'directory' : readers.kind(p);
+    const read = lexicallyExcluded(item) ? 'directory' : readers.kind(p);
     const kind = read === 'directory' ? 'not-expanded' : read;
     const listing = uniqSorted(open.filter((c) => c.allow_paths.some((a) => readItem(a) === p)).map((c) => c.id));
     if (kind !== 'file') return { path: p, kind, references: [], mentions: [], cards: listing };

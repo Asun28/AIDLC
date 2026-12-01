@@ -30,6 +30,11 @@ const ments = (path: string, files: Record<string, string>) => impact([path], fi
 test('an item the reader reports as a file is a file entry', () => assert.deepEqual(kinds(['src/a.ts']), ['file']));
 test('an item the reader reports as a directory is not expanded', () => assert.deepEqual(kinds(['src/lib'], { 'src/lib': 'directory' }), ['not-expanded']));
 test('an item ending in a slash is not expanded', () => assert.deepEqual(kinds(['src/lib/']), ['not-expanded']));
+test('the items ./ and .\\ end in a slash before the leading ./ is removed, so they are not expanded and read nothing', () => {
+  const { r, calls } = readers({ 'tests/a.test.ts': "import './a.ts';" });
+  const out = cardImpact(card('T0-SELF', ['./', '.\\']), [], r);
+  assert.deepEqual([out.map((e) => [e.kind, e.references, e.mentions]), calls.filter((c) => c !== 'list')], [[['not-expanded', [], []], ['not-expanded', [], []]], []]);
+});
 test('an item holding * is not expanded', () => assert.deepEqual(kinds(['src/*.ts']), ['not-expanded']));
 test('an item holding ? is not expanded', () => assert.deepEqual(kinds(['src/a?.ts']), ['not-expanded']));
 test('an item holding [ is not expanded', () => assert.deepEqual(kinds(['src/[ab].ts']), ['not-expanded']));
