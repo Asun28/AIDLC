@@ -185,3 +185,36 @@ failHookLoad reads stdin again (tests/surface/hook-load-fail-closed.test.ts): ex
   not ok 3 - acceptance 3: other events and other stdin exit 1 through each entry, and a command other than hook never reads stdin [R2]
   not ok 4 - a PreToolUse event that arrives in two parts 3 s apart still blocks through each entry (R3 decision 1) [R1]
 ```
+
+DoD at 41f8ee53, Windows, Node 22.23.1, exit 0, 60 s; `aidlc card attempt` reruns it on the commit that adds this paragraph. Raw summaries (check:tree, then arm 3):
+```
+> tsc -p tsconfig.test.json --noEmit
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3421.8086
+# tests 471
+# suites 19
+# pass 461
+# fail 0
+# cancelled 0
+# skipped 10
+# todo 0
+# duration_ms 41383.1864
+```
+Hygiene before the first R3, at 41f8ee53: `npm run check` exit 0, 780 s, raw summary:
+```
+ℹ tests 6770
+ℹ suites 366
+ℹ pass 6728
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 42
+ℹ todo 0
+ℹ duration_ms 775484.3827
+```
+`npm run build` exit 0, then `npm run bench -- --check` exit 0: `bench: every count within its ceiling (6 journeys)`.
