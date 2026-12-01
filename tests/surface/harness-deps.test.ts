@@ -39,7 +39,17 @@ test('fx.deps holds the eight shared fields, each the fixture\'s own value [R1]'
 test('the scan finds the eight fields on one line or several, not a spread or an override [R5]', () => {
   const all = SHARED.map((k) => `${k}: f.${k}`).join(', ');
   assert.deepEqual(restatements('x.ts', `new CardRunner({ ${all}, runner });\nnew CardRunner({\n  ${all.replaceAll(', ', ',\n  ')},\n});`), ['x.ts:1', 'x.ts:2']);
-  assert.deepEqual(restatements('x.ts', `new CardRunner({ ...f.deps, runner });\nnew CardRunner({ ${all.replace('config: f.config', 'config: { ...f.config }')} });`), []);
+  const none = [
+    'new CardRunner({ ...f.deps, runner });',
+    `new CardRunner({ ${all.replace('config: f.config', 'config: { ...f.config }')}, shipPath: f.shipPath });`,
+    `new GoalController({ ${all} });`,
+    'new CardRunner(f.deps);',
+    `new CardRunner({ ${all.replace('paths: f.paths', "'paths': f.paths")} });`,
+    `new CardRunner({ ${all.replaceAll(': f.', ': f.x.')} });`,
+    `new CardRunner({ ${all.replace('now: f.now', 'now: f.clock')} });`,
+    `new CardRunner({ ${all.replace('now: f.now', 'now: g.now')} });`,
+  ];
+  assert.deepEqual(restatements('x.ts', none.join('\n')), []);
 });
 
 test('no converted file restates the eight fields [R3] [R5]', () => {

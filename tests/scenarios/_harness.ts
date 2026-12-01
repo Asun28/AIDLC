@@ -14,7 +14,7 @@ import { LeaseStore } from '../../src/coordination/lease.ts';
 import { ReviewQueue } from '../../src/coordination/review-queue.ts';
 import { OperationLedger } from '../../src/coordination/reconcile.ts';
 import { GoalController } from '../../src/loop/controller.ts';
-import { CardRunner } from '../../src/loop/card-runner.ts';
+import { CardRunner, type CardRunnerDeps } from '../../src/loop/card-runner.ts';
 import { loadCardRegistry, renderCard, type CardRegistry, type NewCardInput } from '../../src/artifacts/card.ts';
 import { DryRunShipPath, type ShipPath, type ShipOutcomeClass, type ShipRequest, type ShipResult } from '../../src/delivery/ship.ts';
 import { DeliveryOpsConfig, type OpsLoad } from '../../src/delivery/ops.ts';
@@ -24,6 +24,9 @@ import { addMs, type ActorIdentity, type Attempt, type Card, type CardRun, type 
 export const T0 = '2026-09-11T00:00:00.000Z';
 export const actorA: ActorIdentity = { session: 'win-A', pid: 1, processStart: T0, host: 'h' };
 export const actorB: ActorIdentity = { session: 'win-B', pid: 2, processStart: T0, host: 'h' };
+
+/** The eight `CardRunnerDeps` fields every runner of one fixture shares; a test spreads `fx.deps` and adds its own (issue 579). */
+export type FixtureDeps = Required<Pick<CardRunnerDeps, 'paths' | 'repo' | 'config' | 'store' | 'leases' | 'queue' | 'ops' | 'now'>>;
 
 export interface Fixture {
   tmp: string;
@@ -38,6 +41,7 @@ export interface Fixture {
   clock: { now: string };
   now: () => string;
   advance: (ms: number) => string;
+  deps: FixtureDeps;
   controller: GoalController;
   registry: () => CardRegistry;
   card: (id: string) => Card;
@@ -63,6 +67,7 @@ export function makeFixture(options: { config?: Record<string, unknown>; actor?:
   const queue = new ReviewQueue(paths.reviewQueue);
   const ops = new OperationLedger(paths.operations);
   const registry = () => loadCardRegistry(cardsDir);
+  const deps: FixtureDeps = { paths, repo, config, store, leases, queue, ops, now };
   const controller = new GoalController({ paths, repo, config, store, leases, queue, ops, now, cards: registry });
   const fx: Fixture = {
     tmp,
@@ -80,6 +85,7 @@ export function makeFixture(options: { config?: Record<string, unknown>; actor?:
       clock.now = addMs(clock.now, ms);
       return clock.now;
     },
+    deps,
     controller,
     registry,
     card: (id: string) => {
@@ -87,7 +93,7 @@ export function makeFixture(options: { config?: Record<string, unknown>; actor?:
       if (!hit) throw new Error(`card ${id} not in fixture registry`);
       return hit.card;
     },
-    runner: (shipPath?: ShipPath) => new CardRunner({ paths, repo, config, store, leases, queue, ops, shipPath: shipPath ?? new DryRunShipPath(['merged']), now }),
+    runner: (shipPath?: ShipPath) => new CardRunner({ ...deps, shipPath: shipPath ?? new DryRunShipPath(['merged']) }),
     journal: (goalId: string) => Journal.forGoal(paths.journal, goalId),
     events: (goalId: string) => Journal.forGoal(paths.journal, goalId).readAll(),
     goal: (goalId: string) => controller.mustGoal(goalId),
