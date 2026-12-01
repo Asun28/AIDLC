@@ -1,0 +1,1 @@
+- T0-PATH-MATCH-CORE: `pathAllowed`, the `allow_paths` glob matcher, moves unchanged from `src/review/pre-review.ts` to `src/core/path-match.ts`; `selectReviewEffort` and `selectReviewEffortFromDiff` take it as the default of their matcher parameter, so the R2, R3 and bench effort calls pass none; no scope or effort result changes.

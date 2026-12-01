@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { countDiffLines, selectReviewEffort, selectReviewEffortFromDiff } from '../../src/core/review-effort.ts';
 import * as effortModule from '../../src/core/review-effort.ts';
-import { pathAllowed } from '../../src/review/pre-review.ts';
+import { pathAllowed } from '../../src/core/path-match.ts';
 import type { ReviewEffortPolicy } from '../../src/core/types.ts';
 import { ReviewEffortPolicy as ReviewEffortPolicySchema } from '../../src/core/types.ts';
 import { ZodError } from 'zod';

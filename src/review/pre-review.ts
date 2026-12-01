@@ -380,32 +380,6 @@ export function expandCommand(command: string[], vars: Record<string, string>): 
   return { argv, promptInArgv };
 }
 
-/**
- * Deterministic scope gate (REVIEW.md dimension 1, no model call): a changed path is allowed when an
- * `allow_paths` entry equals it, is a directory prefix (`dir/` or `dir/...`) or a glob (`*`, `**`, `?`).
- */
-export function pathAllowed(changedPath: string, allowPaths: string[]): boolean {
-  const norm = changedPath.replace(/\\/g, '/').replace(/^\.\//, '');
-  return allowPaths.some((entry) => {
-    const e = entry.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/\.\.\.$/, '/').trim();
-    if (!e) return false;
-    if (e === norm) return true;
-    if (e.endsWith('/')) return norm.startsWith(e);
-    if (/[*?]/.test(e)) {
-      const escaped = e.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-      const source = escaped
-        .replace(/\*\*\//g, '<<DIRS>>') // any directories, possibly none
-        .replace(/\*\*/g, '<<ANY>>') // terminal **: anything, slashes included
-        .replace(/\*/g, '[^/]*')
-        .replace(/\?/g, '[^/]')
-        .replace(/<<DIRS>>/g, '(?:.*/)?')
-        .replace(/<<ANY>>/g, '.*');
-      return new RegExp('^' + source + '$').test(norm);
-    }
-    return false;
-  });
-}
-
 /** Built-in guidance for the three REVIEW.md passes; an unknown perspective name gets a generic focus line. */
 export const PERSPECTIVES: Record<string, string> = {
   bugs: 'Bugs pass (REVIEW.md pass 1): logic errors, broken edge cases, subtle regressions, error handling that swallows failures or reports success on failure, determinism (time, randomness, ordering, environment leakage). Trace bad inputs, retries, concurrent actions and partially completed operations through the code.',

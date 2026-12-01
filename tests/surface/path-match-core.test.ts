@@ -21,6 +21,7 @@ test('without a matcher the selectors match paths as the scope gate does [R2]', 
   assert.equal(selectReviewEffort(POLICY, at('src/loop/x.ts')), 'medium');
   assert.equal(selectReviewEffortFromDiff(POLICY, diffOf('src/core/x.ts'), ['src/core/x.ts']), 'high');
   assert.equal(selectReviewEffortFromDiff(POLICY, diffOf('src/loop/x.ts'), ['src/loop/x.ts']), 'medium');
+  assert.equal(selectReviewEffortFromDiff(POLICY, diffOf('src/core/x.ts'), [String.raw`src\core\x.ts`]), 'high', 'a backslash is a slash');
 });
 
 test('a matcher passed in still decides, through both selectors [R2]', () => {
