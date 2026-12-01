@@ -243,3 +243,23 @@ Hygiene before the first R3, at 41f8ee53: `npm run check` exit 0, 780 s, raw sum
 `npm run build` exit 0, then `npm run bench -- --check` exit 0: `bench: every count within its ceiling (6 journeys)`.
 
 Attempt 2 (R3 decision 1, F1 `required-sweep-row-unverified` at line 149): the repair changes this card's evidence only, no code or test. It adds the bin `Read` row run alone with the throwing-settlement mutant and restored (above), and the raw failure locations of the two `git-prefetch-timeout.test.ts` rows (`:103` other directory, `:106` reset). Other sites of the class: every other sweep row now shows the row the card names in its raw output (CLI row `hook auto`, bin rows, the PreToolUse row `bin production-gate`, `:103`, `:106`, `hook-load-fail-closed` acceptance 2). Input forms and failure paths of the repair hunks: none, as no code changes. The DoD reruns on the attempt-2 commit through `aidlc card attempt`.
+
+Attempt 3 (ship base sync, `SHIP-BASE-SYNC-CONFLICT`): merge 7fc28a81 of origin/main 2f90032d. One conflict, `docs/ARCHITECTURE.md` line 14: this card rewrote the `prefetchRepoIdentity` clause, and main (T0-STATUS-ROWS) appended a `status.ts` sentence to the same line. Resolution: this card's line with main's appended sentence, word for word; `git diff origin/main...HEAD -U0 -- docs/` still shows hunks 14, 93 and 449 only. The code and test diff stays 152 added, 33 deleted (185). DoD at 7fc28a81, Windows, exit 0, 163 s, raw summaries (check:tree, then arm 3):
+```
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5474.5497
+# tests 471
+# suites 19
+# pass 461
+# fail 0
+# cancelled 0
+# skipped 10
+# todo 0
+# duration_ms 149996.4778
+```
