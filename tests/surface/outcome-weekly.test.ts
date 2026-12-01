@@ -42,8 +42,8 @@ const W = '2026-11-23';
 const row = (week: string, reviewed_runs: number, first_pass_share: number, decisions_per_run: number, second_passes = 0, second_pass_blocks = 0, amended_runs = 0, continued_runs = 0): Row =>
   ({ week, reviewed_runs, first_pass_share, decisions_per_run, second_passes, second_pass_blocks, amended_runs, continued_runs });
 
-test('T0-OUTCOME-WEEKLY acceptance 2a: two runs of one card in two goals are two reviewed runs [R2] [R3]', { skip }, () => {
-  assert.deepEqual(byWeek([entry('g-1', 'T1-A', 'pass', '2026-11-24T00:00:00Z'), entry('g-2', 'T1-A', 'block', '2026-11-25T00:00:00Z')]), [row(W, 2, 0.5, 1)]);
+test('T0-OUTCOME-WEEKLY acceptance 2a: two runs of one card in two goals are two reviewed runs, each with its own card_runs row [R2] [R3]', { skip }, () => {
+  assert.deepEqual(byWeek([entry('g-1', 'T1-A', 'pass', '2026-11-24T00:00:00Z'), entry('g-2', 'T1-A', 'block', '2026-11-25T00:00:00Z')], [cardRun('g-1', 'T1-A', 1, 0), cardRun('g-2', 'T1-A', 0, 0)]), [row(W, 2, 0.5, 1, 0, 0, 1, 0)]);
 });
 
 test('T0-OUTCOME-WEEKLY acceptance 2b: a run with three entries and two amendments counts 1 amended run and 3 entries [R3]', { skip }, () => {
