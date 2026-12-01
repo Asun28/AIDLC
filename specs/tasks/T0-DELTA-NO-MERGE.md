@@ -76,12 +76,75 @@ The aidlc review loop (`src/loop/card-runner.ts`, `src/review/pre-review.ts`).
 `docs/OPERATIONS.md` (review inputs, base-sync decision), `docs/ARCHITECTURE.md` and `changelog.d/T0-DELTA-NO-MERGE.md`.
 
 ## Attempt evidence
-RED at 48a16fc6 (the new test file on main's code), Windows, Node 22.23.1: `node --test tests/scenarios/delta-no-merge.test.ts` exit 1, `# tests 9 # pass 0 # fail 9`. Rows 1-8 fail on the missing omitted-delta line after `## Candidate`; row 9 fails only on `the ship binding and the decision each probe once`.
-DoD at 4ba6ba89 (merged with origin/main e224a09c), Windows, exit 0, 242 s, raw summaries:
+RED at 48a16fc6 (the new test file on main's code), Windows, Node 22.23.1: `node --test tests/scenarios/delta-no-merge.test.ts` exit 1, `# tests 9 # pass 0 # fail 9`. Rows 1-8 fail on the missing omitted-delta line after `## Candidate`; row 9 fails only on `the ship binding and the decision each probe once`. Raw RED summary (9 rows; the two sweep rows `2 1` and `01` were added after RED and pass only with the anchored regex):
+```
+# tests 9
+# suites 0
+# pass 0
+# fail 9
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 25979.816
+```
+Green, each card test file alone at 4389c8af, raw summaries:
+```
+node --test tests/scenarios/delta-no-merge.test.ts   (exit 0)
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# duration_ms 103199.6955
+node --test tests/scenarios/base-sync-review.test.ts (exit 0)
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# duration_ms 29217.2584
+```
+DoD at 4ba6ba89 (merged with origin/main e224a09c), Windows, exit 0, 242 s; `aidlc card attempt` reran it at 4389c8af, exit 0, 242334 ms. Raw summaries (check:tree, then arm 3):
 ```
 > tsc -p tsconfig.test.json --noEmit
-check:tree: # tests 102  # pass 102  # fail 0  # cancelled 0  # skipped 0
-arm 3:      # tests 964  # pass 961  # fail 0  # cancelled 0  # skipped 3  # duration_ms 234110.3722
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3039.9847
+# tests 964
+# suites 34
+# pass 961
+# fail 0
+# cancelled 0
+# skipped 3
+# todo 0
+# duration_ms 234110.3722
+```
+`git diff --stat origin/main...HEAD` at 4389c8af:
+```
+ changelog.d/T0-DELTA-NO-MERGE.md         |   1 +
+ docs/ARCHITECTURE.md                     |   2 +-
+ docs/OPERATIONS.md                       |   4 +-
+ specs/tasks/T0-DELTA-NO-MERGE.md         |  60 +++++++++++++++++
+ src/loop/card-runner.ts                  |  13 +++-
+ src/review/pre-review.ts                 |  12 ++--
+ tests/scenarios/base-sync-review.test.ts |   2 +-
+ tests/scenarios/delta-no-merge.test.ts   | 110 +++++++++++++++++++++++++++++++
+ 8 files changed, 192 insertions(+), 12 deletions(-)
+```
+Without the card file: 132 lines changed.
+`npm run check` at 4389c8af (the hygiene run before R3), exit 0, 537 s, raw summary:
+```
+ℹ tests 6759
+ℹ suites 366
+ℹ pass 6717
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 42
+ℹ todo 0
+ℹ duration_ms 532894.101
 ```
 
 | Item | Proof | Result |
@@ -106,3 +169,32 @@ Guard sweep (each mutation alone in `src/loop/card-runner.ts`, then restored):
 | count regex `$` | `/^[1-9]\d*/` | row `a probe count with trailing text` |
 | count regex `[1-9]` | `/^\d\d*$/` | row `a probe count with a leading zero` |
 | `isGit` guard | `if (true)` | `t0-flow.test.ts` T1-REVIEW-INPUTS acceptance 2-4 and R3 decision 2 (F5 re-raised) |
+
+Raw sweep output (`node --test` of the named file per mutation; the first five ran before the rows `2 1` and `01` were added, the regex rows after):
+```
+Number(count) === 0: exit 1 # pass 8 # fail 1
+  not ok 7 - acceptance 1: no probe output omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+parseInt(count) === 0: exit 1 # pass 8 # fail 1
+  not ok 8 - acceptance 1: a probe non-count omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+no timedOut check: exit 1 # pass 8 # fail 1
+  not ok 6 - acceptance 1: a probe timeout with exit 0 omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+probe after the delta read: exit 1 # pass 1 # fail 8
+  not ok 1 - acceptance 1: R2, a merge omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+  not ok 2 - acceptance 1: R3, a merge omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+  not ok 3 - acceptance 1: a probe count of 2 omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+no isGit guard: exit 1 # pass 109 # fail 2
+  not ok 67 - T1-REVIEW-INPUTS acceptance 2-4: every round and decision records the policy hash and names it in the prompt with the rule files the candidate changes; a later round receives the delta and marks a finding outside it as a first-round miss; the unchanged candidate gets the no-change note; tagged reasons are advisory and the pre-review notes reach R3
+  not ok 71 - T1-REVIEW-INPUTS R3 decision 2 (F5 re-raised): the hand-off is recorded only after the last cap check; a decision landing during the hand-off write refuses in the reservation lock, and the delta the refused review then recollects is capped before any hand-off
+regex without anchors: exit 1 # pass 8 # fail 3
+  not ok 8 - acceptance 1: a probe non-count omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+  not ok 9 - acceptance 1: a probe count with trailing text omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+  not ok 10 - acceptance 1: a probe count with a leading zero omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+regex without ^: exit 1 # pass 8 # fail 3
+  not ok 8 - acceptance 1: a probe non-count omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+  not ok 9 - acceptance 1: a probe count with trailing text omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+  not ok 10 - acceptance 1: a probe count with a leading zero omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+regex without $: exit 1 # pass 10 # fail 1
+  not ok 9 - acceptance 1: a probe count with trailing text omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+regex [1-9] widened to \d: exit 1 # pass 10 # fail 1
+  not ok 10 - acceptance 1: a probe count with a leading zero omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]
+```
