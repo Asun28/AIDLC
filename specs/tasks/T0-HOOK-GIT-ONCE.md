@@ -56,3 +56,132 @@ Issue 667, point 1: when git does not answer, a hook process waits one 120 s bou
 
 ## Acceptance
 The `dod_command` above; expected exit code 0.
+
+## PR summary
+### What
+A hook process asks git for the repository once. When git does not exit in 120 s, every later lookup of that directory reuses the timeout.
+
+### Why / Intent
+Issue 667, point 1. Only answers were kept, so the lease renewal and the config load each asked git again. A hook then waited two or three 120 s bounds.
+
+### How / Behaviour
+`resolveRepoIdentity` keeps a timeout message for its directory and throws it again without git. The early lookup's timer keeps its timeout through `settleRepoIdentity`. `bin/aidlc-hook.js` reads the event first and starts the lookup in the event's string `cwd`, else the process directory.
+
+### System impact
+Exit codes and output of every hook entry stay as on main. Answers and failed spawns stay as on main. `bin/aidlc.js` does not change.
+
+### Security
+No new input, secret or network call. The git command stays an argv array with the same 120 s bound.
+
+### Tests and review
+`hook-git-prefetch.test.ts` checks one git call per entry and event with a stand-in git that never exits. `git-prefetch-timeout.test.ts` checks both timeout forms, another directory and the reset. R3 reviews the candidate.
+
+### Risk
+Low. A timeout is kept per directory and per process only, so the next hook process asks git again.
+
+### Ownership
+The aidlc hooks and state paths (`src/state/paths.ts`, `src/hooks/entry.ts`, `bin/aidlc-hook.js`).
+
+### Docs
+`docs/OPERATIONS.md`, `docs/ARCHITECTURE.md` and `changelog.d/T0-HOOK-GIT-ONCE.md`.
+
+## Attempt evidence
+RED receipt `fb9a411f` (the two test files on main's code), Windows, Node 22.23.1: `node --test tests/surface/hook-git-prefetch.test.ts tests/infra/git-prefetch-timeout.test.ts` exit 1. Failing tests: `T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook entry asks git once, in its directory, with the output of main [R1] [R2] [R3]` (bin `production-gate` row: three calls, the first a `spawn` in the process directory before `stdin-end`, then two `spawnSync` in the event `cwd`); `T0-HOOK-GIT-PREFETCH acceptance 1 ...` and `F3 ... on both paths` (the `[1, 0]` contract change of acceptance 4: got 1 call in the process directory, expected 0 there); `T0-HOOK-GIT-ONCE acceptance 3: a synchronous lookup that times out is kept for its directory alone` (git asked again for `dir`); `acceptance 1: a git that never exits is ended at the bound, and the timeout is kept` and `acceptance 2: the default bound ...` (`Missing expected exception`: the second lookup asked git and did not throw). Raw RED summary:
+```
+# tests 14
+# suites 1
+# pass 8
+# fail 6
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 27028.9502
+```
+Green, each card test file alone at 1263e858 (4a9700ae merged with origin/main b57b6c8f), raw summaries:
+```
+node --test tests/surface/hook-git-prefetch.test.ts (exit 0)
+# tests 10
+# pass 10
+# fail 0
+# skipped 0
+# duration_ms 108626.3636
+node --test tests/infra/git-prefetch-timeout.test.ts (exit 0)
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 4291.6192
+```
+`git diff --numstat $(git merge-base origin/main HEAD) HEAD -- . ':!specs/tasks/T0-HOOK-GIT-ONCE.md'` at 1263e858 (152 added, 33 deleted, 185 lines, the card's `budget` and `size_exception`):
+```
+15	5	bin/aidlc-hook.js
+3	3	bin/hook-load-failure.js
+1	0	changelog.d/T0-HOOK-GIT-ONCE.md
+1	1	docs/ARCHITECTURE.md
+2	2	docs/OPERATIONS.md
+3	3	src/hooks/entry.ts
+26	10	src/state/paths.ts
+42	5	tests/infra/git-prefetch-timeout.test.ts
+59	4	tests/surface/hook-git-prefetch.test.ts
+```
+`git diff origin/main...HEAD -U0 -- docs/` hunks: `@@ -14 +14 @@` (ARCHITECTURE.md), `@@ -93 +93 @@` and `@@ -449 +449 @@` (OPERATIONS.md; the card's `:439` moved to 449 with the 43 main commits merged).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `hook-git-prefetch.test.ts` `T0-HOOK-GIT-ONCE acceptance 1 and 2 ...`, the three entries on PreToolUse Bash, Stop and UserPromptSubmit | RED at fb9a411f; pass |
+| 2 | same test, the `-C <dir>` rows, bin PreToolUse `Read`, Stop with no `cwd`, `cwd` `{}` | RED at fb9a411f; pass |
+| 3 | `git-prefetch-timeout.test.ts` `acceptance 1` (`:94` form), `acceptance 2` (`:116` form), `T0-HOOK-GIT-ONCE acceptance 3` (the `gitOut` form) | RED at fb9a411f; pass |
+| 4 | `hook-git-prefetch.test.ts` `T0-HOOK-GIT-PREFETCH acceptance 1` and `F3 ... on both paths` give `[1, 0]`; the other DoD files unchanged | RED at fb9a411f; pass in the DoD |
+| 5 | guard sweep below | each loosened form fails a test |
+| 6 | docs hunks above; `changelog.d/T0-HOOK-GIT-ONCE.md` | checked |
+| 7 | `npm run typecheck`, `npm run check:tree` in the DoD | pass |
+
+Guard sweep (each mutation alone in a scratch worktree at 1263e858, the named file run, then restored):
+
+| Guard | Loosened form | Failing test (first failing assertion) |
+|---|---|---|
+| `gitOut` timeout kept | the `timeouts.set` in `resolveRepoIdentity`'s catch removed | `T0-HOOK-GIT-ONCE acceptance 1 and 2`, CLI row `bin/aidlc.js hook auto: one lookup` |
+| timer keeps its timeout | timer calls `unanswered()` | same test, bin row `bin production-gate: one lookup ...` |
+| bin lookup in the event `cwd` | `prefetchRepoIdentity(process.cwd())` | same test (bin row), `T0-HOOK-GIT-PREFETCH acceptance 1`, `F3 ... on both paths` |
+| timeout kept as a timeout | kept as `identityFrom(cwd, undefined)` in both places | same test, PreToolUse row `bin production-gate` (exit and output) |
+| timeout per key | `[...timeouts.values()][0]` for every key | `git-prefetch-timeout.test.ts` acceptance 3 at `:103` (the other directory throws) and acceptance 1, 2 |
+| clear on reset | `timeouts.clear()` removed | `git-prefetch-timeout.test.ts` acceptance 3 at `:106` (the reset row) and acceptance 1, 2 |
+| `settleRepoIdentity` does not throw | `throw new Error(lookup.timeout)` in its place | `T0-HOOK-GIT-ONCE acceptance 1 and 2`, bin Stop row `bin verify-before-done: one lookup ...`; the test stops there, before the bin `Read` row the card names |
+| `failHookLoad` takes the text | `JSON.parse(await readStdin())` | `hook-load-fail-closed` acceptance 2, 3 and the two-part row (unsettled top-level await) |
+
+Raw sweep output:
+```
+gitOut timeout not kept (tests/surface/hook-git-prefetch.test.ts): exit 1 # pass 9 # fail 1
+  not ok 2 - T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook entry asks git once, in its directory, with the output of main [R1] [R2] [R3]
+    error: <sweep>\bin\aidlc.js hook auto: one lookup
+timer settles unanswered (tests/surface/hook-git-prefetch.test.ts): exit 1 # pass 9 # fail 1
+  not ok 2 - T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook entry asks git once, in its directory, with the output of main [R1] [R2] [R3]
+    error: bin production-gate: one lookup, after stdin ended and before the entry loaded
+bin lookup in process.cwd() (tests/surface/hook-git-prefetch.test.ts): exit 1 # pass 7 # fail 3
+  not ok 1 - T0-HOOK-GIT-PREFETCH acceptance 1: the hook entry starts git before its modules load, in the event directory since T0-HOOK-GIT-ONCE [R1] [R2] [R3]
+  not ok 2 - T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook entry asks git once, in its directory, with the output of main [R1] [R2] [R3]
+  not ok 4 - T0-HOOK-GIT-PREFETCH F3: a lookup counts stdout and stderr together against the 1 MiB of spawnSync, and over it reads as no output, on both paths [R1] [R3]
+    error: the lookup runs in the event directory (T0-HOOK-GIT-ONCE)
+    error: bin production-gate: one lookup, after stdin ended and before the entry loaded
+    error: mixed: the guard, prefetched in the event directory
+timeout kept as identityFrom(cwd, undefined) (tests/surface/hook-git-prefetch.test.ts): exit 1 # pass 9 # fail 1
+  not ok 2 - T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook entry asks git once, in its directory, with the output of main [R1] [R2] [R3]
+    error: bin production-gate
+one timeout for every key (tests/infra/git-prefetch-timeout.test.ts): exit 1 # pass 1 # fail 3
+  not ok 1 - acceptance 1: a git that never exits is ended at the bound, and the timeout is kept (T0-HOOK-GIT-ONCE)
+  not ok 2 - acceptance 2: the default bound is GIT_LOOKUP_TIMEOUT_MS, with the arguments and options of main
+  not ok 4 - T0-HOOK-GIT-ONCE acceptance 3: a synchronous lookup that times out is kept for its directory alone
+  not ok 1 - prefetchRepoIdentity bound (card T0-PREFETCH-TIMEOUT)
+no clear on reset (tests/infra/git-prefetch-timeout.test.ts): exit 1 # pass 1 # fail 3
+  not ok 1 - acceptance 1: a git that never exits is ended at the bound, and the timeout is kept (T0-HOOK-GIT-ONCE)
+  not ok 2 - acceptance 2: the default bound is GIT_LOOKUP_TIMEOUT_MS, with the arguments and options of main
+  not ok 4 - T0-HOOK-GIT-ONCE acceptance 3: a synchronous lookup that times out is kept for its directory alone
+  not ok 1 - prefetchRepoIdentity bound (card T0-PREFETCH-TIMEOUT)
+settleRepoIdentity throwing (tests/surface/hook-git-prefetch.test.ts): exit 1 # pass 9 # fail 1
+  not ok 2 - T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook entry asks git once, in its directory, with the output of main [R1] [R2] [R3]
+    error: bin verify-before-done: one lookup, after stdin ended and before the entry loaded
+failHookLoad reads stdin again (tests/surface/hook-load-fail-closed.test.ts): exit 1 # pass 2 # fail 3
+  not ok 2 - acceptance 2: bin/aidlc-hook.js exits 2 on a PreToolUse event when its entry module fails to load [R1]
+  not ok 3 - acceptance 3: other events and other stdin exit 1 through each entry, and a command other than hook never reads stdin [R2]
+  not ok 4 - a PreToolUse event that arrives in two parts 3 s apart still blocks through each entry (R3 decision 1) [R1]
+```
