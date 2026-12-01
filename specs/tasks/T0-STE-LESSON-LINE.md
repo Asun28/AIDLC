@@ -57,3 +57,132 @@ For a new entry, aim for one rule sentence of at most 25 words that keeps its ne
 npm run typecheck && npm run check:tree && node --test tests/surface/lessons.test.ts tests/surface/lesson-match.test.ts tests/surface/lesson-retire.test.ts tests/surface/lesson-retire-data.test.ts tests/surface/lesson-retired.test.ts tests/scenarios/lesson-dup.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+The `Format:` line of the lessons header now asks for a short entry. It asks for one rule sentence and at most two evidence sentences of at most 25 words each.
+
+### Why / Intent
+Lesson lines average 76 words. Shorter lines let more lessons fit in PREPARE directives and review prompts.
+
+### How / Behaviour
+The text goes on the end of the existing `Format:` line in `HEADER`, `docs/LESSONS.md` and `templates/docs/LESSONS.md`. No line is added, so each lesson keeps its line number.
+
+### System impact
+`appendLesson` writes the longer `Format:` line into a new lessons file. Parsers and the lesson line format do not change.
+
+### Security
+No security impact. The change is header text only.
+
+### Tests and review
+A new test in `tests/surface/lessons.test.ts` reads the `Format:` line of a created file and of line 10 of both documents. The retirement line-number test passes unchanged.
+
+### Risk
+Low. Only one line changes in each of three files.
+
+### Ownership
+Card T0-STE-LESSON-LINE, goal g-20261201201751-cf6d68.
+
+### Docs
+`docs/LESSONS.md` and `templates/docs/LESSONS.md` carry the new text. The changelog fragment records the change.
+
+## Attempt evidence
+
+Attempt 1. RED at cc810292 (`tests/surface/lessons.test.ts`, test "the Format line of a created file, ... (T0-STE-LESSON-LINE)"), run on main code before the fix:
+
+```
+    not ok 1 - the Format line of a created file, docs/LESSONS.md and templates/docs/LESSONS.md asks for one rule sentence and at most two evidence sentences (T0-STE-LESSON-LINE)
+      error: 'created file'
+      name: 'AssertionError'
+# tests 1
+# pass 0
+# fail 1
+```
+
+GREEN. `git diff --numstat 0b0cf556` (card file excluded):
+
+```
+1	0	changelog.d/T0-STE-LESSON-LINE.md
+1	1	docs/LESSONS.md
+1	1	src/artifacts/lessons.ts
+1	1	templates/docs/LESSONS.md
+13	0	tests/surface/lessons.test.ts
+ 5 files changed, 17 insertions(+), 3 deletions(-)
+```
+
+20 lines on a budget of 30. `npm run typecheck` exit 0; `npm run check:tree` exit 0 (`# tests 102`, `# pass 102`, `# fail 0`). Per-file runs of the DoD tests on the candidate code:
+
+```
+== tests/surface/lessons.test.ts
+# tests 14
+# pass 14
+# fail 0
+# skipped 0
+# duration_ms 12121.5645
+== tests/surface/lesson-match.test.ts
+# tests 17
+# pass 16
+# fail 0
+# skipped 1
+# duration_ms 4507.022
+== tests/surface/lesson-retire.test.ts
+# tests 10
+# pass 10
+# fail 0
+# skipped 0
+# duration_ms 22227.5471
+== tests/surface/lesson-retire-data.test.ts
+# tests 1
+# pass 1
+# fail 0
+# skipped 0
+# duration_ms 199.4588
+== tests/surface/lesson-retired.test.ts
+# tests 6
+# pass 6
+# fail 0
+# skipped 0
+# duration_ms 3050.0319
+== tests/scenarios/lesson-dup.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 3193.222
+== tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 2062.1804
+```
+
+The one skip in `lesson-match.test.ts` is its existing win32 skip at line 162 (NTFS refuses a tab or a quote in a name); this card does not touch it.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/lessons.test.ts`, the T0-STE-LESSON-LINE test, created-file assertion; RED above at cc810292 | pass (14/14) |
+| 2 | same test, line 10 of `docs/LESSONS.md` and `templates/docs/LESSONS.md` | pass (14/14) |
+| 3 | numstat above: one changed line in each of the three files; the new text follows the old text after one space | reviewer-verified |
+| 4 | `tests/surface/lesson-retire-data.test.ts`, no line changed | pass (1/1) |
+| 5 | the other DoD tests, no line changed | pass (see runs above) |
+| 6 | `tests/surface/changelog-fragments.test.ts` | pass (4/4) |
+| 7 | `npm run typecheck`, `npm run check:tree` | exit 0 |
+
+Guard sweep. The change adds no guard to `src/`: it appends text to one string literal. `equivalent:` no bound, regex, early return or filter exists to loosen. Mutation check of each changed line instead: restoring each file in turn to its main text made the new test fail.
+
+```
+== reverted src/artifacts/lessons.ts
+      error: 'created file'
+# pass 0
+# fail 1
+== reverted docs/LESSONS.md
+      error: 'docs/LESSONS.md line 10: Format: `- YYYY-MM-DD <card or incident>: NEVER|ALWAYS|NOTE <rule> (source: <verdict, PR or incident ref>)`'
+# pass 0
+# fail 1
+== reverted templates/docs/LESSONS.md
+      error: 'templates/docs/LESSONS.md line 10: Format: `- YYYY-MM-DD <card or incident>: NEVER|ALWAYS|NOTE <rule> (source: <verdict, PR or incident ref>)`'
+# pass 0
+# fail 1
+```
