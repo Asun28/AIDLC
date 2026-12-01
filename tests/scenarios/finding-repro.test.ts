@@ -14,9 +14,12 @@ import { scriptedRunner } from '../../src/probes/exec.ts';
 import { CardRun, ReviewFinding, type Verdict } from '../../src/core/types.ts';
 // Namespace import: the module is new, so each test fails at its first use rather than at link time.
 import * as repro from '../../src/review/repro.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 
-/** The CLI from the sources, never a compiled build that may be stale. */
-const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
+/** bin/aidlc.js, which runs the sources unless dist/ is at least as new as every one of them. */
+const BIN = fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url));
+// R2 of T0-TEST-INPROC-608-REST: the first `review repro` of this file runs bin/aidlc.js as a child; the others run in-process.
+let childRan = false;
 
 /** The R6 sentence as the card states it, written out here so the shared constant is checked against an independent copy. */
 const R6_SENTENCE =
@@ -97,16 +100,20 @@ function setup() {
   delete env['AIDLC_SESSION'];
   // A nested `node --test` that inherits this runner's context reports to it and exits 0 whatever its tests do.
   delete env['NODE_TEST_CONTEXT'];
-  const cli = (...args: string[]) => spawnSync(process.execPath, [MAIN, '--json', ...args], { cwd: repo.dir, env, encoding: 'utf8', timeout: 120_000, windowsHide: true });
+  const cli = async (...args: string[]) => {
+    if (childRan) return runCliInProcess(['--json', ...args], { cwd: repo.dir, env });
+    childRan = true;
+    return spawnSync(process.execPath, [BIN, '--json', ...args], { cwd: repo.dir, env, encoding: 'utf8', timeout: 120_000, windowsHide: true });
+  };
   const worktrees = () => git(repo.dir, 'worktree', 'list', '--porcelain').split(/\r?\n/).filter((l) => l.startsWith('worktree '));
   return { fx, goal, repo, cli, worktrees };
 }
 
-test('acceptance 1: review repro with --files naming the repair\'s test records a non-zero exit at the reviewed sha, 0 at the repair and reproduced, leaves no temporary checkout, and a later repro replaces the record [R2] [R3]', () => {
+test('acceptance 1: review repro with --files naming the repair\'s test records a non-zero exit at the reviewed sha, 0 at the repair and reproduced, leaves no temporary checkout, and a later repro replaces the record [R2] [R3]', async () => {
   const { fx, goal, repo, cli, worktrees } = setup();
   try {
     const argv = [process.execPath, '--test', 'tests/sum.test.mjs'];
-    const r = cli('review', 'repro', 'T1-REPRO', 'F1', '--argv', JSON.stringify(argv), '--files', 'tests/sum.test.mjs', '--goal', goal.id);
+    const r = await cli('review', 'repro', 'T1-REPRO', 'F1', '--argv', JSON.stringify(argv), '--files', 'tests/sum.test.mjs', '--goal', goal.id);
     assert.equal(r.status, 0, r.stderr);
     const f1 = fx.store.getCardRun(goal.id, 'T1-REPRO')!.findings.find((f) => f.id === 'F1')!;
     assert.ok(f1.repro, 'the finding carries a repro record');
@@ -123,7 +130,7 @@ test('acceptance 1: review repro with --files naming the repair\'s test records 
 
     // A check that passes on both commits is recorded with its exits and reproduced false, replacing the first record.
     const both = [process.execPath, '-e', 'process.exit(0)'];
-    const again = cli('review', 'repro', 'T1-REPRO', 'f1', '--argv', JSON.stringify(both), '--goal', goal.id);
+    const again = await cli('review', 'repro', 'T1-REPRO', 'f1', '--argv', JSON.stringify(both), '--goal', goal.id);
     assert.equal(again.status, 0, again.stderr);
     const replaced = fx.store.getCardRun(goal.id, 'T1-REPRO')!.findings.find((f) => f.id === 'F1')!.repro!;
     assert.deepEqual(replaced.argv, both);
@@ -139,7 +146,7 @@ test('acceptance 1: review repro with --files naming the repair\'s test records 
   }
 });
 
-test('acceptance 2 and 10: each refusal of R1 exits 1 before any run and writes nothing to the card run [R1] [R7]', () => {
+test('acceptance 2 and 10: each refusal of R1 exits 1 before any run and writes nothing to the card run [R1] [R7]', async () => {
   const { fx, goal, repo, cli, worktrees } = setup();
   try {
     const marker = path.join(fx.tmp, 'ran.txt');
@@ -167,7 +174,7 @@ test('acceptance 2 and 10: each refusal of R1 exits 1 before any run and writes 
       ['a symbolic link in the current candidate', ['T1-REPRO', 'F1', '--argv', argv, '--files', 'tests/link.mjs']],
     ];
     for (const [label, args] of cases) {
-      const r = cli('review', 'repro', ...args, '--goal', goal.id);
+      const r = await cli('review', 'repro', ...args, '--goal', goal.id);
       assert.equal(r.status, 1, `${label}: exit 1 (${r.stderr})`);
       assert.match(r.stderr, /^aidlc: /, `${label}: the refusal is reported: ${r.stderr}`);
       assert.equal(existsSync(marker), false, `${label}: the argv never ran`);
@@ -182,7 +189,7 @@ test('acceptance 2 and 10: each refusal of R1 exits 1 before any run and writes 
   }
 });
 
-test('T0-REPRO-SAME-SHA acceptance 1: a current candidate that is the finding\'s reviewed commit (full or abbreviated), or a sha that names no commit, is refused with exit 1 before any run [R1]', () => {
+test('T0-REPRO-SAME-SHA acceptance 1: a current candidate that is the finding\'s reviewed commit (full or abbreviated), or a sha that names no commit, is refused with exit 1 before any run [R1]', async () => {
   const fx = makeFixture();
   try {
     const repo = makeRepo(fx);
@@ -208,7 +215,7 @@ test('T0-REPRO-SAME-SHA acceptance 1: a current candidate that is the finding\'s
       const file = fx.store.cardFile(goal.id, cardId);
       const bytes = readFileSync(file);
       const dirs = reproDirs();
-      const r = spawnSync(process.execPath, [MAIN, '--json', 'review', 'repro', cardId, 'F1', '--argv', argv, '--goal', goal.id], { cwd: repo.dir, env, encoding: 'utf8', timeout: 120_000, windowsHide: true });
+      const r = await runCliInProcess(['--json', 'review', 'repro', cardId, 'F1', '--argv', argv, '--goal', goal.id], { cwd: repo.dir, env });
       assert.equal(r.status, 1, `${cardId}: exit 1 (${r.stderr})`);
       for (const m of messages) assert.match(r.stderr, m, `${cardId}: the refusal says ${m}`);
       assert.equal(existsSync(marker), false, `${cardId}: the argv never ran`);
@@ -299,13 +306,13 @@ test('acceptance 10: each run sees AIDLC_STATE_DIR naming a new empty directory 
   }
 });
 
-test('acceptance 5: the run\'s state, substantiveDecisions, attempts and receipts are equal before and after a repro, and the finding keeps its disposition and revision [R7]', () => {
+test('acceptance 5: the run\'s state, substantiveDecisions, attempts and receipts are equal before and after a repro, and the finding keeps its disposition and revision [R7]', async () => {
   const { fx, goal, cli } = setup();
   try {
     const pick = (run: CardRun) => ({ state: run.state, review: run.review, effort: run.effort, redReceipt: run.redReceipt, dodReceipt: run.dodReceipt, blockedReceipt: run.blockedReceipt, candidate: run.candidate, stop: run.stop, journalOwed: run.journalOwed, f1: { ...run.findings.find((f) => f.id === 'F1')!, repro: undefined }, f2: run.findings.find((f) => f.id === 'F2') });
     const before = pick(fx.store.getCardRun(goal.id, 'T1-REPRO')!);
     const events = fx.events(goal.id);
-    const r = cli('review', 'repro', 'T1-REPRO', 'F1', '--argv', JSON.stringify([process.execPath, '-e', 'process.exit(1)']), '--goal', goal.id);
+    const r = await cli('review', 'repro', 'T1-REPRO', 'F1', '--argv', JSON.stringify([process.execPath, '-e', 'process.exit(1)']), '--goal', goal.id);
     assert.equal(r.status, 0, r.stderr);
     const after = fx.store.getCardRun(goal.id, 'T1-REPRO')!;
     assert.ok(after.findings.find((f) => f.id === 'F1')?.repro, 'the repro is recorded');
