@@ -2,6 +2,7 @@
 id: T0-CHILDENV-HOOK-REST
 title: "The seven hook test files build the child environment through benchEnv, and the scan's list keeps only benchEnv"
 status: todo
+superseded_by: T0-CHILDENV-HOOK-REST-2
 branch: T0-CHILDENV-HOOK-REST
 worktree: D:\wt\AIDLC\T0-CHILDENV-HOOK-REST
 allow_paths:
