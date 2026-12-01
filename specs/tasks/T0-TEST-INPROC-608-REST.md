@@ -1,7 +1,7 @@
 ---
 id: T0-TEST-INPROC-608-REST
 title: "lessons, card-terminal-goal and finding-repro tests run 60 of 88 CLI calls in-process; one bin/aidlc.js child per command and the 9 preload children stay"
-status: todo
+status: merged
 branch: T0-TEST-INPROC-608-REST
 worktree: D:\wt\AIDLC\T0-TEST-INPROC-608-REST
 allow_paths:
