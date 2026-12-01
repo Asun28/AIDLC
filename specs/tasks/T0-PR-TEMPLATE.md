@@ -302,3 +302,57 @@ Guard sweep (each guard loosened in turn, the test file run, then restored):
 | probe applies with `--force` | `!options.force &&` added | acceptance 3, existing template rows with `--force` |
 | `PR_SUMMARY_MAX = 6000` | 6001 | pr-summary.test.ts acceptance 2 (6001 characters) |
 | `PR_SUMMARY_MAX = 6000` | 5999 | pr-summary.test.ts acceptance 1 (6000 characters) and acceptance 2 |
+
+Attempt 2 (CI repair, after the owner's ruling 2 of 2026-12-02 and `card continue`). CI run 46656729755 of candidate c86f5bd6 (PR 723) failed one test: `tests/surface/readme.test.ts:152`, T1-INIT-SURFACE acceptance 2, `- '.github/pull_request_template.md'` and `- 'PR-TEMPLATE.md'` missing from the Setup path list of `docs/OPERATIONS.md`. Cause: that test was not in the DoD, and the card's sweep did not grep the list. Repair: merge of origin/main 89843ef2 (`dfb524c2`, no conflict), then commit `24c6bd28` adds the two paths to the list. `git diff --stat dfb524c2 24c6bd28`:
+
+```
+ docs/OPERATIONS.md | 2 ++
+ 1 file changed, 2 insertions(+)
+```
+
+`node --test tests/surface/readme.test.ts`, exit 0:
+
+```
+# tests 22
+# pass 22
+# fail 0
+# skipped 0
+# duration_ms 373.1841
+```
+
+`node --test` of every test file that names `OPERATIONS.md` (`grep -rl "OPERATIONS.md" tests`, 86 files) plus `pr-template`, `pr-summary`, `pr-summary-ask`, `build-red-narration`, `changelog-fragments` and `mirror`, exit 0:
+
+```
+# tests 2376
+# pass 2360
+# fail 0
+# skipped 16
+# duration_ms 516508.8854
+```
+
+The 16 skips are platform skips on Windows (case folding, symbolic links, POSIX-only rows, chmod, a git feature).
+
+DoD command, exit 0, on `24c6bd28`:
+
+```
+npm run check:tree:
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3371.2135
+node --test (the eight files of the DoD):
+# tests 104
+# suites 10
+# pass 104
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 32977.8517
+```
+
+The repair adds no guard and changes no code, so the guard sweep above stands. Acceptance item 8 now also rests on `readme.test.ts` for the Setup path list.
