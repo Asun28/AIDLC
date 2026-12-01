@@ -1,7 +1,7 @@
 ---
 id: T0-CARDS-IMPACT-CORE
 title: "cardImpact lists, for each file of a card's allow_paths, the test files that refer to it, the test files that name it as text and the other todo cards that list it"
-status: todo
+status: merged
 branch: T0-CARDS-IMPACT-CORE
 worktree: D:\wt\AIDLC\T0-CARDS-IMPACT-CORE
 allow_paths:
