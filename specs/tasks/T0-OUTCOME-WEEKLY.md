@@ -1,7 +1,7 @@
 ---
 id: T0-OUTCOME-WEEKLY
 title: "The outcome bench reports the reviewed card runs of each week: first-entry pass share, formal entries per run, second passes and their blocks, and the runs with an amendment or a continuation"
-status: todo
+status: merged
 branch: T0-OUTCOME-WEEKLY
 worktree: D:\wt\AIDLC\T0-OUTCOME-WEEKLY
 allow_paths:
