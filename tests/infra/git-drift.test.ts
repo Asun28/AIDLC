@@ -54,10 +54,9 @@ test('changedBetween returns a name with a space unquoted', () => assert.deepEqu
 test('changedBetween reads [a].md literally', () => assert.deepEqual(between(['[a].md']), []));
 test('changedBetween gives nothing for an id git does not know', () => assert.equal(between(['chg.md'], 'f'.repeat(40)), undefined));
 test('changedBetween returns a renamed file under its old and its new name when diff.renames is true', () => {
-  const R = repo(['diff.renames', 'true']);
-  const from = R.commit({ 'old.md': 'line one\nline two\nline three\n' });
-  const to = R.commit({ 'old.md': null, 'new.md': 'line one\nline two\nline three\n' });
-  assert.deepEqual(probe().p.changedBetween(R.dir, from, to, ['old.md', 'new.md']), ['new.md', 'old.md']);
+  const [R, text] = [repo(['diff.renames', 'true']), 'line one\nline two\nline three\n'];
+  const from = R.commit({ 'old.md': text });
+  assert.deepEqual(probe().p.changedBetween(R.dir, from, R.commit({ 'old.md': null, 'new.md': text }), ['old.md', 'new.md']), ['new.md', 'old.md']);
 });
 test('changedBetween of no files returns an empty list and calls git not at all', () => {
   const { p, calls } = probe();
@@ -67,10 +66,8 @@ test('changedBetween of no files returns an empty list and calls git not at all'
 // Acceptance 4 [R1] [R2]
 test('the two reads hand git exactly the arguments of R1 and R2', () => {
   const { p, calls } = probe();
-  p.lastCommitOf(L.dir, L3, 'a.md');
-  p.changedBetween(D.dir, D1, D3, ['chg.md', 'a b.md']);
-  assert.deepEqual(calls, [
+  assert.deepEqual([p.lastCommitOf(L.dir, L3, 'a.md'), p.changedBetween(D.dir, D1, D3, ['chg.md', 'a b.md']), calls], [L2, ['a b.md', 'chg.md'], [
     ['--literal-pathspecs', 'log', '-1', '--format=%H', L3, '--', 'a.md'],
     ['--literal-pathspecs', 'diff', '--name-only', '-z', '--no-renames', D1, D3, '--', 'chg.md', 'a b.md'],
-  ]);
+  ]]);
 });

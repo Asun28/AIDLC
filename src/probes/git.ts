@@ -223,6 +223,18 @@ export class GitProbe {
     return this.answer(cwd, ['rev-parse', `${oid}^{tree}`]);
   }
 
+  /** The newest commit reachable from `tip` that changes `file`, read with literal pathspecs; undefined when git prints no id or fails. */
+  lastCommitOf(cwd: string, tip: string, file: string): string | undefined {
+    return this.answer(cwd, ['--literal-pathspecs', 'log', '-1', '--format=%H', tip, '--', file]) || undefined;
+  }
+
+  /** The names among `files` that differ between two commits (literal pathspecs; `-z`, `--no-renames` as `changedPaths`); undefined when git fails. */
+  changedBetween(cwd: string, from: string, to: string, files: readonly string[]): string[] | undefined {
+    if (files.length === 0) return [];
+    const r = this.git(cwd, ['--literal-pathspecs', 'diff', '--name-only', '-z', '--no-renames', from, to, '--', ...files]);
+    return r.exitCode === 0 ? nulList(r.stdout) : undefined;
+  }
+
   private answer(cwd: string, args: string[]): string | undefined {
     const r = this.git(cwd, args);
     return r.exitCode === 0 ? r.stdout.trim() : undefined;

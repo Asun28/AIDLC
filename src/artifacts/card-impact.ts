@@ -73,3 +73,22 @@ export function cardImpact(card: ImpactCard, cards: readonly ImpactCard[], reade
     return { path: p, kind, references, mentions, cards: listing };
   });
 }
+
+/** The two git reads of `cardDrift` (`GitProbe.lastCommitOf` and `changedBetween` bound to a checkout); undefined is no answer. */
+export interface DriftReader {
+  lastCommitOf: (tip: string, file: string) => string | undefined;
+  changedBetween: (from: string, to: string, files: readonly string[]) => string[] | undefined;
+}
+
+export type CardDrift = { status: 'unknown'; reason: 'base' | 'card' | 'compare' } | { status: 'compared'; base: string; basis: string; changed: string[]; notCompared: string[] };
+
+/** Card T0-CARD-DRIFT-CORE: the literal `allow_paths` items changed between the last commit of `cardFile` (`/` separators) on `base` and `base`. */
+export function cardDrift(cardFile: string, allowPaths: readonly string[], base: string | undefined, reader: DriftReader): CardDrift {
+  if (base === undefined) return { status: 'unknown', reason: 'base' };
+  const basis = reader.lastCommitOf(base, cardFile);
+  if (basis === undefined) return { status: 'unknown', reason: 'card' };
+  const notCompared = allowPaths.filter(lexicallyExcluded).map(readItem);
+  const changed = reader.changedBetween(basis, base, allowPaths.filter((item) => !lexicallyExcluded(item)).map(readItem));
+  if (changed === undefined) return { status: 'unknown', reason: 'compare' };
+  return { status: 'compared', base, basis, changed: uniqSorted(changed).filter((name) => name !== cardFile), notCompared };
+}
