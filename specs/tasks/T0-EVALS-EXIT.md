@@ -1,7 +1,7 @@
 ---
 id: T0-EVALS-EXIT
 title: "aidlc evals run flushes stdout and stderr after its report and ends its process with its exit code"
-status: todo
+status: merged
 branch: T0-EVALS-EXIT
 worktree: D:\wt\AIDLC\T0-EVALS-EXIT
 allow_paths:
