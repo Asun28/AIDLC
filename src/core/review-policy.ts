@@ -16,7 +16,7 @@
  */
 import { createHash } from 'node:crypto';
 import { detectQuotaHold, quotaOutput } from './parse-guard.ts';
-import { DisputeKind, FINDING_CLASS_MAX, FINDING_CLASS_PATTERN, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, type CardRun, type FindingDisposition, type FindingRuling, type FindingSeverity, type FindingStage, type ReviewFinding, type ReviewInvocation, type ReviewLedger, type Verdict } from './types.ts';
+import { DisputeKind, FINDING_CLASS_MAX, FINDING_CLASS_PATTERN, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, RunStatus, type CardRun, type PreReviewOutcome, type ProjectTier, type FindingDisposition, type FindingRuling, type FindingSeverity, type FindingStage, type ReviewFinding, type ReviewInvocation, type ReviewLedger, type Verdict } from './types.ts';
 
 export type ReviewOutcomeClass = 'pass' | 'block-defect' | 'block-advisory' | 'no-verdict' | 'quota-hold' | 'routed-skip';
 
@@ -33,7 +33,7 @@ export interface ClassifyOptions {
   /** HEAD sha of the candidate that was supposed to be reviewed. */
   candidateSha?: string;
   /** Project tier of the card; only Tier S spec blocks are merge-blocking in advisory mode. */
-  tier?: 'S' | '1' | '0';
+  tier?: ProjectTier;
   /** ReviewGate 'required' makes every block merge-blocking. */
   gateRequired?: boolean;
   /** The receipt of the reviewer process, read for a verified quota hold by the stream rule of `quotaOutput`. */
@@ -61,7 +61,7 @@ export function parseVerdict(raw: unknown): Verdict | undefined {
   const out: Verdict = { verdict: v['verdict'], reasons };
   if (typeof v['sha'] === 'string') out.sha = v['sha'];
   if (typeof v['branch'] === 'string') out.branch = v['branch'];
-  if (typeof v['run_status'] === 'string' && ['success', 'timeout', 'no_output', 'malformed', 'tool_error'].includes(v['run_status'])) {
+  if (typeof v['run_status'] === 'string' && RunStatus.safeParse(v['run_status']).success) {
     out.run_status = v['run_status'] as Verdict['run_status'];
   }
   const axes = v['axes'];
@@ -445,7 +445,7 @@ export interface RecordFindingsInput {
   candidateSha?: string;
   at: string;
   /** A decided outcome (pass or block) resolves the stage's open findings the round did not re-raise; anything else records nothing. */
-  outcome: 'pass' | 'block' | 'no-verdict' | 'quota-hold';
+  outcome: PreReviewOutcome;
   /** The cited block reasons, as the aggregated verdict carries them (a panel tags each with ` (<perspective>)`). */
   reasons: string[];
   /** Panel angle names: a trailing `(<name>)` on a reason is the angle that raised it. */

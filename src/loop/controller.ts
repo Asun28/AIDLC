@@ -43,6 +43,7 @@ import {
   MAX_INTEGRATION_REPAIR_CYCLES,
   MAX_PLANNING_INVOCATIONS,
   ReleaseAttempt,
+  Role,
   StopReason,
   addMs,
   nowIso,
@@ -192,7 +193,7 @@ export class GoalController {
     // A standalone release keeps the one-card limit only without an explicit T1 or T2 (R3 decision 1).
     const deadlines = computeGoalDeadlines(now, { cardCount, standaloneRelease: routing.kind === 'release' && !arcBySize, userLimitMs: options.userLimitMs ?? this.config.userLimitMs });
     const id = `g-${now.replace(/[-:.TZ]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}`;
-    const roleProfiles = (['planner', 'implementer', 'investigator', 'reviewer', 'release-specialist'] as const).map((role) => resolveRoleProfile({ role, family: this.config.family }));
+    const roleProfiles = Role.options.map((role) => resolveRoleProfile({ role, family: this.config.family }));
     const authorizations: AuthorizationRecord[] = [
       {
         id: `auth-dev-${id}`,

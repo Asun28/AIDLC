@@ -11,7 +11,7 @@ import path from 'node:path';
 import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { normaliseCause } from '../core/effort.ts';
 import { parseVerdictDocument } from '../core/review-policy.ts';
-import type { Verdict } from '../core/types.ts';
+import type { ShipMode, Verdict } from '../core/types.ts';
 
 export type ShipOutcomeClass =
   | 'merged'
@@ -52,7 +52,7 @@ export interface ShipResult {
 export interface ShipRequest {
   cardId: string;
   base: string;
-  mode: 'local' | 'remote';
+  mode: ShipMode;
   skipRed?: boolean;
   noAutoMerge?: boolean;
   timeoutMs?: number;
