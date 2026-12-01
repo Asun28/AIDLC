@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 import YAML from 'yaml';
 import { compare, GATED, median, ratchet, type Baseline, type Measured, type Metric } from '../../bench/ratchet.ts';
 import { benchEnv, JOURNEYS, runJourney, timeJourney } from '../../bench/journeys.ts';
@@ -155,6 +156,42 @@ test('T0-LOOP-BENCH acceptance 3: the child environment drops the loop, session 
     { AIDLC_STATE_DIR: 'bench-state', AIDLC_SESSION: 'bench' },
   );
   assert.deepEqual(env, { PATH: 'p', AIDLC_STATE_DIR: 'bench-state', AIDLC_SESSION: 'bench' });
+});
+
+/** Card T0-CHILDENV-BENCHENV: benchEnv and the copies of its loop that stay until issue 578 converts them, as `file#top-level function`. */
+const LOOP_COPIES = [
+  'bench/journeys.ts#benchEnv',
+  'tests/surface/hook-cwd-fail-closed.test.ts#childEnv',
+  'tests/surface/hook-entry-fail-closed.test.ts#childEnv',
+  'tests/surface/hook-exit-after-lookup.test.ts#childEnv',
+  'tests/surface/hook-git-prefetch.test.ts#childEnv',
+  'tests/surface/hook-load-fail-closed.test.ts#childEnv',
+  'tests/surface/hook-name-fail-closed.test.ts#childEnv',
+  'tests/surface/hook-stdin-eof.test.ts#childEnv',
+];
+
+test('T0-CHILDENV-BENCHENV: under bench/ and tests/ only benchEnv and the listed copies hold an array of its four excluded names [R3]', () => {
+  const names = 'CLAUDE_CODE_SESSION_ID RELEASE_APPROVAL NODE_OPTIONS NODE_COMPILE_CACHE'.split(' ');
+  const found: string[] = [];
+  for (const dir of ['bench', 'tests']) {
+    for (const rel of readdirSync(path.join(root, dir), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'))) {
+      const file = `${dir}/${rel.replaceAll('\\', '/')}`;
+      const text = readFileSync(path.join(root, file), 'utf8');
+      if (!names.every((n) => text.includes(n))) continue;
+      const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node): void => {
+        const texts = ts.isArrayLiteralExpression(node) ? node.elements.flatMap((e) => (ts.isStringLiteralLike(e) ? [e.text] : [])) : [];
+        if (names.every((n) => texts.includes(n))) {
+          let top = node;
+          while (top.parent !== sf) top = top.parent;
+          found.push(`${file}#${ts.isFunctionDeclaration(top) && top.name ? top.name.text : `line ${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1}`}`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+  }
+  assert.deepEqual(found.sort(), [...LOOP_COPIES].sort());
 });
 
 test('T0-LOOP-BENCH acceptance 4: bench/run.ts reports every journey against bench/baseline.json, and --check fails over a zero baseline [R4] [R5]', () => {
