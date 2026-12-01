@@ -1675,6 +1675,13 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const stateDirs: Array<[string, string]> = [[c.paths.root, 'the state directory'], [path.join(c.root, '.aidlc'), "the repository's .aidlc"]];
       for (const [p, name] of stateDirs) if (resolvesInside(p, dir)) fail(`evals run: --dir ${JSON.stringify(dir)} is inside ${name} ${JSON.stringify(p)}`);
       const cases = loadEvals(dir, { protectedDirs: stateDirs.map(([p]) => p) });
+      // Card T0-EVALS-EXIT: after the report, stdout and stderr are flushed and the process ends with the exit code, so a
+      // timer a provider left running (the SDK wait between two claude-api attempts) does not hold it; a failed flush exits 1.
+      const end = async (code: number): Promise<never> => {
+        const flushed = (s: NodeJS.WriteStream) => new Promise<boolean>((resolve) => s.write('', (err) => resolve(!err)));
+        const ok = (await Promise.all([flushed(process.stdout), flushed(process.stderr)])).every(Boolean);
+        process.exit(ok ? code : 1);
+      };
       if (o.variant !== undefined || o.trials !== undefined) {
         // No threshold gate: exit 0 for any verdict, 1 when a temporary checkout could not be created.
         let report: EvalTrialsReport;
@@ -1684,12 +1691,11 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
           return fail(`evals run: ${(err as Error).message}`);
         }
         out(c, report, () => formatTrials(report));
-        if (report.checkoutError !== undefined) process.exitCode = 1;
-        return;
+        return end(report.checkoutError !== undefined ? 1 : 0);
       }
       const suite = await runSuite(cases, providerFor(o.provider, c.config), { cwd: worktree, threshold: Number(o.threshold), skipModel: o.skipModel });
       out(c, suite, () => [...suite.results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.id} (${r.dimension}) ${r.checks.filter((x) => !x.ok).map((x) => `${x.check}: ${x.detail}`).join('; ')}${r.detail ? ` [${r.detail}]` : ''}`), `evals: ${suite.gate.toUpperCase()} ${suite.passed}/${suite.total} (threshold ${suite.threshold})`].join('\n'));
-      if (suite.gate === 'fail') process.exitCode = 1;
+      return end(suite.gate === 'fail' ? 1 : 0);
     });
   const audit = program.command('audit').description('evidence manifest and independent verification');
   audit
