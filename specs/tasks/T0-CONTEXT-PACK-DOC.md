@@ -1,7 +1,7 @@
 ---
 id: T0-CONTEXT-PACK-DOC
 title: "docs/OPERATIONS.md states that on Windows one helper process reads every source of a context pack, under limits the sources share"
-status: todo
+status: merged
 branch: T0-CONTEXT-PACK-DOC
 worktree: D:\wt\AIDLC\T0-CONTEXT-PACK-DOC
 allow_paths:
