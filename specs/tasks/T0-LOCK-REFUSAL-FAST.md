@@ -53,3 +53,46 @@ Issue 605, its Recommended fix. The tests (main dafc48b1, line of the test, refu
 
 ## Acceptance
 The `dod_command` above; expected exit code 0.
+
+## PR summary
+### What
+Fourteen scenario tests expect 22 lock refusals. Each refused call now waits 30 ms for the lock, not 2 s.
+### Why / Intent
+Issue 605. The 22 waits took about 44 s of each full suite run and proved nothing more than a 30 ms wait.
+### How / Behaviour
+The actor of each refused call gets a `GoalStore` with `lockTimeoutMs: 30`, or a `LeaseStore` with `timeoutMs: 30` in adopt-merge. Lock holders keep the fixture stores. No assert line changes.
+### System impact
+Tests only. `src/` and `tests/scenarios/_harness.ts` do not change.
+### Security
+No change.
+### Tests and review
+Each file passes alone with the test names and count of main. A load hook logged 22 LOCKED refusals at 30 ms and no other lock wait. R3 reviews the candidate.
+### Risk
+Low. A refused call that becomes a wait for a real holder would show as a test failure.
+### Ownership
+The aidlc loop maintainers.
+### Docs
+None. No behaviour changes, so there is no changelog fragment.
+
+## Attempt evidence
+Attempt 1, candidate 68209326 on base abd512a1. Logs and TAP files: the card's scratch folder (`cand-waits-*`, `t2main-*`, `t2cand-*`, `sweep-*`).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | Each file alone (`node --test --test-reporter=tap`), candidate: review-rule-goal 10/10, t0-flow 111/111, review-block 23/23, r3-fallback 38/38, second-pass 18/18, base-sync-review 11/11, adopt-merge 8/8, fail 0 each. `diff` of the sorted top-level `ok - <name>` lists, main against candidate: empty for all seven. | pass |
+| 2 | `git diff origin/main --stat`: the seven test files and this card. `git diff origin/main -U0 -- tests/` adds or removes no line that holds `assert`. | pass |
+| 3 | Hook `hook-loader-waits.mjs` through `NODE_OPTIONS`. Main: 22 LOCKED, `timeoutMs` default, 2,000 to 2,045 ms. Candidate: 22 LOCKED, `timeoutMs` 30, 30 to 46 ms, the same tests; no other wait. Per file: review-rule-goal 9 (goal lock), t0-flow 6, review-block 2, r3-fallback 2, second-pass 1, base-sync-review 1 (card-run lock), adopt-merge 1 (`leases` lock). | pass |
+| 4 | One machine, main then candidate for each file, wall s: review-rule-goal 69.6/51.8, t0-flow 149.0/98.0, review-block 17.0/11.8, r3-fallback 20.7/16.9, second-pass 82.2/57.9, base-sync-review 15.0/12.3, adopt-merge 9.0/7.6. The 14 listed tests: 68.9 s on main, 22.3 s on the candidate, a drop of 46.6 s. The logged waits drop by 43.5 s (44.3 to 0.8). The 3.1 s gap and the larger wall drops come from load: other lanes ran on the machine, and main's t0-flow took 149 s here against 90 s in the drafter's run. | pass |
+| 5 | Wiring, candidate lines below. | pass |
+| 6 | `npm run typecheck` clean; `npm run check:tree` passes (DoD below). | pass |
+
+Wiring (actor, line, store); every other dep is the object the test passed on main:
+- review-rule-goal: `impatient(fx)` (:26) gives a fixture copy with a 30 ms `GoalStore` and a `GoalController` on it. Refused: `land(slow, ...)` :336, `s.rule(..., slow)` :378 through `controller` of `rule` :120, `land(slow, ...)` :406. Holders keep `fx.controller`: :344, :379, :407.
+- t0-flow: `mk('ship', 30 ms store)` :1152 (`strict` keeps `fx.store`); `runner` :2397, `runner` and `empty` :2440 and :2464, `runner` :2512.
+- review-block: `impatientRunner` :26, used at :593 and :687.
+- r3-fallback: `atReview(..., { lockTimeoutMs: 30 })` only in `retainedHigh` :480. base-sync-review: `atBaseSync({ lockTimeoutMs: 30 })` :294. second-pass: `runnerFor(..., 30 ms store)` :264.
+- adopt-merge: row "R3 the card lease section is held" :167, `leases: new LeaseStore(fx.paths.leases, { timeoutMs: 30 })`, through `adopt` :101 and `runnerWith` :66.
+
+Guard sweep:
+- `opts.lockTimeoutMs === undefined ? fx.store : new GoalStore(...)` (r3-fallback, base-sync-review). Loosened to `fx.store`: both files pass, and the item 3 log shows the 3 refusals at the 2 s default; no test catches it, the log does. Loosened to 30 ms always: `equivalent:` the files make no other lock wait, so no input tells a 30 ms store from a 2 s one there.
+- The defaults `store = fx.store`, `leases = fx.leases`, `controller = fx.controller`: the same two loosenings, the same result by the same log.
