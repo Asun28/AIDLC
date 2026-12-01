@@ -47,6 +47,41 @@ Issue 576, Proposed work: one surface test that reads both sides of three CI fac
 ## Acceptance
 The `dod_command` above; expected exit code 0.
 
+## Attempt evidence
+
+Attempt 1, base d0505e92, Windows 11. tdd: false (card hygiene), so no RED receipt.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `ci-facts.test.ts` acceptance 1 | ok |
+| 2 | `ci-facts.test.ts` acceptance 2, six rows | ok |
+| 3 | `ci-facts.test.ts` acceptance 3 | ok |
+| 4 | sweep output below | each change failed a test; each mutant failed acceptance 1 |
+| 5 | `git diff origin/main...HEAD --stat`, `git status --short --untracked-files=all` | reviewer-verified |
+| 6 | `changelog-fragments.test.ts` in the DoD | ok |
+| 7 | DoD: typecheck, `check:tree` | ok |
+
+DoD (`dod_command`): exit 0 in 77 s; `check:tree` tests 102 pass 102 fail 0; the four files tests 18 pass 18 fail 0; typecheck no errors.
+
+Guard sweep, each change alone in `tests/surface/ci-facts.test.ts`, then restored (raw output):
+```
+no matrix expansion: exit 1; not ok 1 (acceptance 1), not ok 2 (acceptance 2), not ok 3 (acceptance 3)
+only the first value of each matrix key: exit 1; ok 1 (acceptance 1), ok 2 (acceptance 2), not ok 3 (acceptance 3)
+name ignored: exit 1; not ok 1 (acceptance 1), not ok 2 (acceptance 2), ok 3 (acceptance 3)
+aidlc-ci comparison dropped: exit 1; ok 1 (acceptance 1), not ok 2 (acceptance 2), ok 3 (acceptance 3)
+docs-check comparison dropped: exit 1; ok 1 (acceptance 1), not ok 2 (acceptance 2), ok 3 (acceptance 3)
+no-test-file problem dropped: exit 1; ok 1 (acceptance 1), not ok 2 (acceptance 2), ok 3 (acceptance 3)
+existence check dropped: exit 1; ok 1 (acceptance 1), not ok 2 (acceptance 2), ok 3 (acceptance 3)
+requiredChecks not read: exit 1; ok 1 (acceptance 1), not ok 2 (acceptance 2), ok 3 (acceptance 3)
+```
+Issue mutants, each on a copy of the repository files, `--test-name-pattern "acceptance 1"` (raw output):
+```
+MUTANT rename-build-test: exit 1 not ok 1 - T0-CI-FACTS-TEST acceptance 1
+MUTANT drop-specs-docs: exit 1 not ok 1 - T0-CI-FACTS-TEST acceptance 1
+MUTANT drop-specs-aidlc: exit 1 not ok 1 - T0-CI-FACTS-TEST acceptance 1
+MUTANT missing-test-file: exit 1 not ok 1 - T0-CI-FACTS-TEST acceptance 1
+```
+
 ## PR summary
 
 ### What
