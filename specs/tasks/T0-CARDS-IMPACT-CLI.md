@@ -30,7 +30,8 @@ acceptance:
   - 6. `docs/OPERATIONS.md` holds the paragraph of R6 with its six statements and no other sentence of the file changed (reviewer-verified against the diff), and the changelog fragment holds its one line. [R6] [R7] [dod arm 3]
   - 7. The typecheck is clean and `npm run check:tree` passes. [dod arm 1] [dod arm 2]
 depends_on: [T0-CARDS-IMPACT-CORE, T0-CARDS-VALIDATE-WORKTREE]
-budget: 140
+budget: 220
+size_exception: "Owner, in session 2026-12-02 (ruling 1A): approved at the size Codex estimated before intake (about 220: about 160 test lines for the output, checkout and failure cases plus about 60 implementation and docs lines); the source-card cap is 150."
 tdd: true
 sweep: "Main at 94c90d9e. The `cards` group (`src/cli/main.ts:973`) has `validate` and `project`; `cardMissing` (`:221`) gives the message `card <id> not found in <cardsDir>` and `fail` (`:124`) prints `aidlc: <message>` on stderr and exits 1. `cardImpact` comes from card T0-CARDS-IMPACT-CORE and the `--worktree` reading of a checkout from card T0-CARDS-VALIDATE-WORKTREE, whose OPERATIONS paragraph is the anchor of R6. The import of `src/artifacts/card-impact.ts` adds one module to the CLI start: the `cli.start` journey of `npm run bench` counts 260 modules on main with the source entry against a ceiling of 254 plus 5% and 10, and CI runs that check."
 forbid: [network, "a new package dependency"]
