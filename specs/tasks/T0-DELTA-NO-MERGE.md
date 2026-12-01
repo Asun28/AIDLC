@@ -1,7 +1,7 @@
 ---
 id: T0-DELTA-NO-MERGE
 title: "A review delta is sent only when git counts no merge since the last reviewed candidate"
-status: todo
+status: merged
 branch: T0-DELTA-NO-MERGE
 worktree: D:\wt\AIDLC\T0-DELTA-NO-MERGE
 allow_paths:
