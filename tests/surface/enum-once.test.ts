@@ -67,3 +67,9 @@ test('T0-TYPES-ENUM-ONCE: a new goal holds one role profile for each role, in th
     assert.deepEqual(goal.roleProfiles.map((p) => p.role), ['planner', 'implementer', 'investigator', 'reviewer', 'release-specialist']);
   } finally { fx.cleanup(); }
 });
+
+test('T0-TYPES-ENUM-ONCE-2: the CLI, the card runner and the GitHub ship path list none of these enumerations', () => {
+  for (const file of ['src/cli/main.ts', 'src/loop/card-runner.ts', 'src/delivery/github-ship.ts']) {
+    for (const [members] of SCAN) assert.equal(read(file).match(listOf(members))?.length ?? 0, 0, `${file}: ${members.join(', ')}`);
+  }
+});
