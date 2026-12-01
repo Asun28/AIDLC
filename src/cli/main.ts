@@ -53,7 +53,7 @@ import { MockProvider } from '../providers/mock.ts';
 import { ClaudeApiProvider } from '../providers/claude-api.ts';
 import { ClaudeCodeProvider } from '../providers/claude-code.ts';
 import type { ModelProvider } from '../providers/types.ts';
-import { CANDIDATE_BOUND_KINDS, EvidenceStore, Manifest } from '../audit/manifest.ts';
+import { CANDIDATE_BOUND_KINDS, EvidenceStore } from '../audit/manifest.ts';
 import { staleCandidateRefusal, verifyAudit } from '../audit/verifier.ts';
 import { evaluateBands, parseBandsYaml, type Sample } from '../maintain/bands.ts';
 import { IncidentLedger, intentFromBreach, writeIncidentIntent } from '../maintain/incident.ts';
@@ -1690,7 +1690,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const probes = { git, gh: new GhProbe(), cwd: c.root, repository: c.config.repository, base: git.resolveBase(c.root, c.config.base)?.ref ?? c.config.base };
       const reports = ids.map((id) => {
         const ev = new EvidenceStore(c.paths.evidence, id);
-        const mf = existsSync(ev.manifestFile()) ? Manifest.parse(JSON.parse(readFileSync(ev.manifestFile(), 'utf8'))) : undefined;
+        const mf = ev.read();
         return verifyAudit({ goalId: id, journal: Journal.forGoal(c.paths.journal, id), operations: new OperationLedger(c.paths.operations), evidence: ev, manifest: mf, hostCaptureBoundary: o.claimFull ? { present: Boolean(o.captureBoundary), detail: o.captureBoundary ? 'asserted by operator' : 'no host capture boundary asserted' } : undefined, finalCandidateDigest: mf?.finalCandidateDigest, probes, now: new Date().toISOString() });
       });
       out(c, reports, () => reports.map((r) => [`${r.goalId}: level=${r.level} journal=${r.journal.events} events chain=${r.journal.ok ? 'ok' : 'BROKEN'}${r.manifest ? ` manifest=${r.manifest.sealed ? (r.manifest.sealOk ? 'sealed' : 'SEAL BROKEN') : 'unsealed'}` : ''} fully-audited=${r.fullyAuditedStatus}${r.prerequisite ? ` (${r.prerequisite})` : ''}`, ...r.findings.map((f) => `  ${f.severity === 'block' ? 'BLOCK' : 'warn '} ${f.code} ${f.detail}`)].join('\n')).join('\n'));
