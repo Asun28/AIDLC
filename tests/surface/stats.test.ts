@@ -120,6 +120,14 @@ function respondedRun(): CardRun {
 
 const NO_COVERAGE = { roundsRequested: 0, roundsComplete: 0, unaccounted: 0, conflicted: 0, inconsistent: 0, r3SpecFindingsAfterIncomplete: 0 };
 
+/** The members of `findings.byArea` (card T0-REVIEW-STATS-AREAS): the seven areas of REVIEW.md in its order, then `unclassified`. */
+const AREAS = ['Security and data privacy', 'Code quality and maintainability', 'Architecture and system design', 'Testing and verification', 'Performance and scalability', 'Reliability and observability', 'PR hygiene and documentation (including scope)', 'unclassified'] as const;
+type AreaCounts = { total: number; fixed: number; wrong: number; intentional: number; notWorthFixing: number; open: number };
+/** An expected `byArea`: every count 0 except those given. */
+const byArea = (counts: Partial<Record<(typeof AREAS)[number], Partial<AreaCounts>>> = {}) => Object.fromEntries(AREAS.map((name) => [name, { total: 0, fixed: 0, wrong: 0, intentional: 0, notWorthFixing: 0, open: 0, ...counts[name] }]));
+/** The `byArea` of one card run's summary, read without its type so that a missing member fails an assertion, not the typecheck. */
+const areasOf = (findings: unknown) => (findings as Record<string, unknown> | undefined)?.['byArea'] as Record<string, AreaCounts> | undefined;
+
 describe('review statistics (R11, R12)', () => {
   test('summarizeReviews reports the R2 rounds, the R3 decisions, the findings by disposition and the wall time of one card', () => {
     const [summary, ...rest] = stats.summarizeReviews([reviewedRun()], []);
@@ -128,7 +136,7 @@ describe('review statistics (R11, R12)', () => {
     assert.deepEqual(summary?.r2, { rounds: 3, blocks: 1, noVerdict: 0, quotaHolds: 1, durationMs: 90_000, blocksByPerspective: { bugs: 1 } });
     // 15:00 - 10:00 for the blocked decision, 33:00 - 30:00 for the passing one.
     assert.deepEqual(summary?.r3, { decisions: 2, blocks: 1, durationMs: 8 * MIN, secondPasses: 0, secondPassBlocks: 0 });
-    assert.deepEqual(summary?.findings, { total: 4, pre: 3, formal: 1, open: 1, disputed: 1, reraised: 1, firstRoundMiss: 1, resolved: 2, responses: { fixed: 2, wrong: 1, intentional: 0, notWorthFixing: 0, open: 1 }, preExistingAdvisory: 0, bySeverity: { P0: 0, P1: 0, P2: 0, none: 1 }, withIdentity: 0, repeatByIdentity: 0 });
+    assert.deepEqual(summary?.findings, { total: 4, pre: 3, formal: 1, open: 1, disputed: 1, reraised: 1, firstRoundMiss: 1, resolved: 2, responses: { fixed: 2, wrong: 1, intentional: 0, notWorthFixing: 0, open: 1 }, preExistingAdvisory: 0, bySeverity: { P0: 0, P1: 0, P2: 0, none: 1 }, byArea: byArea({ 'Testing and verification': { total: 1, fixed: 1 } }), withIdentity: 0, repeatByIdentity: 0 });
     // First request at 00:00, last pass decided at 33:00.
     assert.equal(summary?.wallMs, 33 * MIN);
   });
@@ -138,7 +146,7 @@ describe('review statistics (R11, R12)', () => {
     assert.equal(summary?.cardId, 'T1-QUIET');
     assert.deepEqual(summary?.r2, { rounds: 0, blocks: 0, noVerdict: 0, quotaHolds: 0, durationMs: 0, blocksByPerspective: {} });
     assert.deepEqual(summary?.r3, { decisions: 0, blocks: 0, durationMs: 0, secondPasses: 0, secondPassBlocks: 0 });
-    assert.deepEqual(summary?.findings, { total: 0, pre: 0, formal: 0, open: 0, disputed: 0, reraised: 0, firstRoundMiss: 0, resolved: 0, responses: { fixed: 0, wrong: 0, intentional: 0, notWorthFixing: 0, open: 0 }, preExistingAdvisory: 0, bySeverity: { P0: 0, P1: 0, P2: 0, none: 0 }, withIdentity: 0, repeatByIdentity: 0 });
+    assert.deepEqual(summary?.findings, { total: 0, pre: 0, formal: 0, open: 0, disputed: 0, reraised: 0, firstRoundMiss: 0, resolved: 0, responses: { fixed: 0, wrong: 0, intentional: 0, notWorthFixing: 0, open: 0 }, preExistingAdvisory: 0, bySeverity: { P0: 0, P1: 0, P2: 0, none: 0 }, byArea: byArea(), withIdentity: 0, repeatByIdentity: 0 });
     assert.equal(summary?.wallMs, 0);
     assert.equal(summary?.family, undefined, 'a card that supersedes nothing reports no family');
   });
@@ -174,7 +182,7 @@ describe('review statistics (R11, R12)', () => {
     // The round that blocked carries no panel record, so the block counts under the reviewer that decided it.
     assert.deepEqual(family?.totals.r2, { rounds: 3, blocks: 1, noVerdict: 0, quotaHolds: 0, durationMs: 60_000, blocksByPerspective: { deepseek: 1 } });
     assert.deepEqual(family?.totals.r3, { decisions: 1, blocks: 0, durationMs: 2 * MIN, secondPasses: 0, secondPassBlocks: 0 });
-    assert.deepEqual(family?.totals.findings, { total: 2, pre: 1, formal: 1, open: 1, disputed: 0, reraised: 0, firstRoundMiss: 0, resolved: 1, responses: { fixed: 1, wrong: 0, intentional: 0, notWorthFixing: 0, open: 1 }, preExistingAdvisory: 0, bySeverity: { P0: 0, P1: 0, P2: 0, none: 1 }, withIdentity: 0, repeatByIdentity: 0 });
+    assert.deepEqual(family?.totals.findings, { total: 2, pre: 1, formal: 1, open: 1, disputed: 0, reraised: 0, firstRoundMiss: 0, resolved: 1, responses: { fixed: 1, wrong: 0, intentional: 0, notWorthFixing: 0, open: 1 }, preExistingAdvisory: 0, bySeverity: { P0: 0, P1: 0, P2: 0, none: 1 }, byArea: byArea({ 'Testing and verification': { total: 1, fixed: 1 } }), withIdentity: 0, repeatByIdentity: 0 });
     // 10s on the first card, 3 min on the second, 30s on the third.
     assert.equal(family?.totals.wallMs, 220_000);
     assert.equal(summaries.find((s) => s.cardId === 'T1-A')?.family, undefined, 'the oldest card of a family supersedes nothing');
@@ -546,7 +554,7 @@ function preExistingRun(overrides: Record<string, unknown> = {}): CardRun {
 describe('pre-existing advisory reasons in the review statistics (T1-REVIEW-PRE-EXISTING)', () => {
   test('acceptance 9: findings.preExistingAdvisory counts the tagged advisory reasons of every decided R2 round and R3 decision, outside total, per card and in the family totals [R9]', () => {
     const [summary] = stats.summarizeReviews([preExistingRun()], []);
-    assert.deepEqual(summary?.findings, { total: 1, pre: 1, formal: 0, open: 1, disputed: 0, reraised: 0, firstRoundMiss: 0, resolved: 0, responses: { fixed: 0, wrong: 0, intentional: 0, notWorthFixing: 0, open: 1 }, preExistingAdvisory: 3, bySeverity: { P0: 0, P1: 0, P2: 0, none: 0 }, withIdentity: 0, repeatByIdentity: 0 });
+    assert.deepEqual(summary?.findings, { total: 1, pre: 1, formal: 0, open: 1, disputed: 0, reraised: 0, firstRoundMiss: 0, resolved: 0, responses: { fixed: 0, wrong: 0, intentional: 0, notWorthFixing: 0, open: 1 }, preExistingAdvisory: 3, bySeverity: { P0: 0, P1: 0, P2: 0, none: 0 }, byArea: byArea(), withIdentity: 0, repeatByIdentity: 0 });
     assert.equal(stats.summarizeReviews([reviewedRun()], [])[0]?.findings.preExistingAdvisory, 0, 'a run with no advisory reason counts none');
     // A round that decided nothing (no verdict, still reserved) adds nothing, whatever notes it carries.
     const decided = preExistingRun();
@@ -674,5 +682,64 @@ describe('repeat findings by identity in the review statistics (T1-FINDING-IDENT
     const registry = [{ id: 'T1-ID', superseded_by: 'T1-ID-2' }, { id: 'T1-ID-2' }];
     const family = stats.summarizeReviews([repeated('T1-ID'), repeated('T1-ID-2')], registry).find((s) => s.cardId === 'T1-ID-2')?.family;
     assert.deepEqual(counts(family?.totals.findings), { withIdentity: 8, repeatByIdentity: 2 }, 'the family totals add both members');
+  });
+});
+
+describe('formal findings by review area in the review statistics (T0-REVIEW-STATS-AREAS)', () => {
+  const dispute = (kind: string) => ({ at: at(5 * MIN), note: 'the author answers', afterReraises: 0, kind });
+  const finding = (id: string, stage: 'pre' | 'formal', reason: string, over: Record<string, unknown> = {}) => ({ id, stage, round: 1, ...(stage === 'pre' ? { cycle: 0 } : {}), reason, raisedAt: at(MIN), disposition: 'open', ...over });
+  /**
+   * F1 dimension 2 disputed `wrong`; F2 dimension 6 resolved (fixed); F3 dimension 6 disputed `intentional`;
+   * F4 dimension 14 disputed `not-worth-fixing`; F5 dimension 99 (no area) open; F6 no leading number, open; F7, F8 R2 on dimension 6.
+   */
+  const areaRun = (cardId = 'T0-AREAS') => run({
+    cardId,
+    findings: [
+      finding('F1', 'formal', '[spec] 2 @ src/a.ts:1: unchecked -> check', { disposition: 'disputed', disputes: [dispute('wrong')] }),
+      finding('F2', 'formal', '[spec] 6 @ src/a.ts:2: untested -> add the test', { resolvedAt: at(20 * MIN) }),
+      finding('F3', 'formal', '[spec] 6 @ src/a.ts:3: untested -> add the test', { disposition: 'disputed', disputes: [dispute('intentional')] }),
+      finding('F4', 'formal', '[standards] 14 @ src/a.ts:4: scope -> split', { disposition: 'disputed', disputes: [dispute('not-worth-fixing')] }),
+      finding('F5', 'formal', '[spec] 99 @ src/a.ts:5: odd -> even'),
+      finding('F6', 'formal', '[spec] @ src/a.ts:6: no dimension -> name one'),
+      finding('F7', 'pre', '[spec] 6 @ src/a.ts:7: untested -> add the test'),
+      finding('F8', 'pre', '[spec] 6 @ src/a.ts:8: untested -> add the test', { resolvedAt: at(20 * MIN) }),
+    ],
+  });
+  const summarize = (r: CardRun) => stats.summarizeReviews([r], [])[0]?.findings;
+
+  test('acceptance 1: byArea counts each formal finding in the area its dimension names with its response, in order, and no R2 finding [R1] [R2]', () => {
+    const areas = areasOf(summarize(areaRun()));
+    assert.deepEqual(Object.keys(areas ?? {}), [...AREAS], 'the seven areas in order, then unclassified');
+    assert.deepEqual(areas, byArea({
+      'Security and data privacy': { total: 1, wrong: 1 },
+      'Testing and verification': { total: 2, fixed: 1, intentional: 1 },
+      'PR hygiene and documentation (including scope)': { total: 1, notWorthFixing: 1 },
+      unclassified: { total: 2, open: 2 },
+    }));
+  });
+
+  test('acceptance 2: the area totals sum to formal and the five responses of each area to its total [R2]', () => {
+    for (const r of [areaRun(), reviewedRun(), coveredRun(), respondedRun(), preExistingRun(), run({ cardId: 'T1-QUIET' })]) {
+      const findings = summarize(r);
+      const areas = Object.values(areasOf(findings) ?? {});
+      assert.equal(areas.length, 8, `${r.cardId}: eight members`);
+      assert.equal(areas.reduce((n, a) => n + a.total, 0), findings?.formal, `${r.cardId}: the totals sum to formal`);
+      for (const a of areas) assert.equal(a.fixed + a.wrong + a.intentional + a.notWorthFixing + a.open, a.total, `${r.cardId}: the responses sum to the total`);
+    }
+  });
+
+  test('acceptance 3: the family total adds each of the 48 counts, and a run with no finding reports 48 zeros [R3]', () => {
+    const registry = [{ id: 'T0-AREAS', superseded_by: 'T0-AREAS-2' }, { id: 'T0-AREAS-2' }];
+    const second = CardRun.parse({ ...reviewedRun(), cardId: 'T0-AREAS-2' });
+    const family = stats.summarizeReviews([areaRun(), second], registry).find((s) => s.cardId === 'T0-AREAS-2')?.family;
+    assert.deepEqual(areasOf(family?.totals.findings), byArea({
+      'Security and data privacy': { total: 1, wrong: 1 },
+      'Testing and verification': { total: 3, fixed: 2, intentional: 1 },
+      'PR hygiene and documentation (including scope)': { total: 1, notWorthFixing: 1 },
+      unclassified: { total: 2, open: 2 },
+    }));
+    const quiet = areasOf(summarize(run({ cardId: 'T1-QUIET' })));
+    assert.equal(Object.values(quiet ?? {}).flatMap((a) => Object.values(a)).length, 48);
+    assert.deepEqual(quiet, byArea(), 'every count 0');
   });
 });
