@@ -186,6 +186,15 @@ test('T0-STATUS-CMD 3: a goal id that is not a plain identifier has a null comma
   });
 });
 
+test('T0-STATUS-CMD 3: a card id longer than a plain identifier has a null command and is printed as escaped ASCII JSON [R2] [R4]', async () => {
+  await withFx(async (fx) => {
+    const card = `T1-${'A'.repeat(70)}`;
+    putGoal(fx, makeGoal('g-1', { cards: [card] }));
+    assert.equal((await json(fx)).rows[0]!['command'], null);
+    assert.deepEqual((await text(fx)).slice(1), [`g-1 "${card}" todo stop=- lease=absent actor=unknown age=- : -`, '']);
+  });
+});
+
 test('T0-STATUS-CMD 4: a goal record that is not JSON exits 1 with the store error code and prints no row [R5]', async () => {
   await withFx(async (fx) => {
     putGoal(fx, makeGoal('g-1'));

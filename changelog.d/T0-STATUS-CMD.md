@@ -1,0 +1,1 @@
+- T0-STATUS-CMD: `aidlc status` prints one row per card of every open goal from the stored records, and computes no next step.
