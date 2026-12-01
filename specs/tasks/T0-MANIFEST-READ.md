@@ -1,7 +1,7 @@
 ---
 id: T0-MANIFEST-READ
 title: "EvidenceStore.read returns the stored evidence manifest or undefined, and load and aidlc audit verify read through it"
-status: todo
+status: merged
 branch: T0-MANIFEST-READ
 worktree: D:\wt\AIDLC\T0-MANIFEST-READ
 allow_paths:
