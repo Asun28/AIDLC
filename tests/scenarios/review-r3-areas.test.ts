@@ -24,7 +24,8 @@ const MAIN_MEMBERS = ['outcome', 'mergeBlocking', 'runStatus', 'decisions', 'blo
 const R6A = `[spec] [P0] 6 tests (class: no-red) @ ${FILE}:1: no failing test first -> add one`;
 const R6B = `[spec] [P1] 6 tests (class: fake-red) @ ${FILE}:1: the test recomputes the value -> use a literal`;
 const R14 = `[spec] [P2] 14 scope (class: extra-flag) @ ${FILE}:1: a flag the card does not name -> remove it`;
-const UNCITED = '[spec] [P0] 6 tests: a reason with no location -> cite it';
+const NODIM = `[standards] [P2] @ ${FILE}:1: a name the code does not use -> rename it`;
+const UNCITED ='[spec] [P0] 6 tests: a reason with no location -> cite it';
 const block = (reasons: string[]) => JSON.stringify({ verdict: 'block', reasons, axes: { spec: { verdict: 'block', reasons }, standards: { verdict: 'pass', reasons: [] } } });
 const PASS = JSON.stringify({ verdict: 'pass', reasons: [], axes: { spec: { verdict: 'pass', reasons: [] }, standards: { verdict: 'pass', reasons: [] } } });
 
@@ -117,6 +118,14 @@ describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R
     const r = await json(PASS);
     assert.deepEqual(r['areas'], [...AREAS, 'unclassified'].map((area) => ({ area, findings: 0 })));
     mainMembers(r, { outcome: 'pass', mergeBlocking: false, blocks: 0, reasons: [], advisory: [], state: 'SHIP' });
+  });
+
+  it('acceptance 2 and 3: an advisory block counts its reason with no dimension under unclassified, which the line form then lists [R1] [R2]', async () => {
+    const verdict = JSON.stringify({ verdict: 'block', reasons: [NODIM], axes: { spec: { verdict: 'pass', reasons: [] }, standards: { verdict: 'block', reasons: [NODIM] } } });
+    const r = await json(verdict);
+    assert.deepEqual(r['areas'], [...AREAS, 'unclassified'].map((area, i) => ({ area, findings: i === 7 ? 1 : 0 })));
+    mainMembers(r, { outcome: 'block-advisory', mergeBlocking: false, blocks: 0, reasons: [NODIM], advisory: [], state: 'SHIP' });
+    assert.deepEqual(body((await reviewed(verdict, false)).stdout), [...AREAS.map((a) => `  ${a}: No findings reported`), '  unclassified: 1', `    - ${NODIM}`]);
   });
 
   it('acceptance 4: an uncited reason stays in advisory as written and is in no area count or area entry [R1] [R2]', async () => {
