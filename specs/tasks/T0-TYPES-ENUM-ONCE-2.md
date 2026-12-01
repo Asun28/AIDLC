@@ -74,8 +74,8 @@ Secrets and personal data: Not applicable: no new output.
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-One new test in `tests/surface/enum-once.test.ts` scans the three files for every list of its `SCAN` table. Mutants are in the attempt evidence.
-Failure cases: each of the four sites, set back to its written list, fails the new test with its file and list.
+One new test in `tests/surface/enum-once.test.ts` scans the three files for every list of its `SCAN` table. It also checks that the R3 envelope recovery refuses an outcome outside `PreReviewOutcome`. Mutants are in the attempt evidence.
+Failure cases: each of the four sites, set back to its written list, fails the new test with its file and list. Envelopes with the outcomes `pending`, `unknown` and `7` are refused; `no-verdict` is recovered.
 Evidence and verification limits: the card's DoD, exit 0, on Windows with Node v22.23.1. CI runs the full suite.
 
 ### Risk
@@ -152,7 +152,7 @@ Last arm (the four files):
 |---|---|---|
 | 1 | `enum-once.test.ts` test 5 | RED on base (`src/cli/main.ts: low, medium, high, xhigh, max`), pass at candidate |
 | 2 | mutants below | each fails test 5 with its file and list |
-| 3 | DoD last arm 197 pass; tests 1 to 4 of `enum-once.test.ts` pass; `git diff origin/main...HEAD -- tests/` adds 6 lines to `enum-once.test.ts` and deletes none | pass |
+| 3 | DoD last arm 197 pass; tests 1 to 4 of `enum-once.test.ts` pass; `git diff origin/main...HEAD -- tests/` adds 30 lines to `enum-once.test.ts` and deletes none (attempt 2) | pass |
 | 4 | `git diff origin/main...HEAD` touches allow_paths only and not `src/core/types.ts`; guard sweep below | reviewer |
 | 5 | DoD arms 1 and 2 | pass |
 | 6 | CI `check` jobs of the candidate | pending CI |
@@ -210,4 +210,81 @@ not ok 64 - T1-REVIEW-FINDINGS-4 R3 decision 2 (findings 6, 12, 13, 14): a retai
 # fail 0
 ```
 
-G2 and G3 survive. The membership half of this check has no test on the base either: G3 sets the same condition to `false`, and the base has the same `typeof outcome !== 'string' || ...` form. R3 of this card forbids a change to another test file, so no assertion is added here. Follow-up: a `t0-flow.test.ts` case for an envelope with an outcome outside the four.
+G2 and G3 survive at attempt 1. R3 decision 1 blocked on this (`outcome-rejection-untested`, `card-runner.ts:2922`); attempt 2 repairs it.
+
+### Attempt 2: repair of R3 decision 1
+
+Owner amendment revision 1 (ruling 3, main f9110898): budget 45. Branch merged with `origin/main` f9110898 (merge commit 520112f2, merge-based). Windows, Node v22.23.1.
+
+Repair: the test appended by attempt 1 (test 5) now also reserves an R3 invocation and writes an otherwise complete envelope (`runStatus: 'malformed'`) for each outcome. `pending`, `unknown` and `7` are refused (`formalReview` rejects with "in flight"); `no-verdict` is recovered as the control. Imports are appended after line 70; no line that exists on the base changes. Row 3 of the table above now reads: `git diff origin/main...HEAD -- tests/` adds 30 lines to `enum-once.test.ts` and deletes none.
+
+`git diff origin/main --numstat -- src tests` (merge base f9110898; 37 + 8 = 45 lines, budget 45):
+
+```
+2	2	src/cli/main.ts
+2	2	src/delivery/github-ship.ts
+3	4	src/loop/card-runner.ts
+30	0	tests/surface/enum-once.test.ts
+ 4 files changed, 37 insertions(+), 8 deletions(-)
+```
+
+DoD (the card's `dod_command`) on the merged tree, exit 0. Typecheck exit 0. `check:tree`:
+
+```
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3182.8955
+```
+
+Last arm (the four files):
+
+```
+# tests 197
+# suites 10
+# pass 197
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 56208.6113
+```
+
+Mutants of item 2, each alone, then restored, `node --test tests/surface/enum-once.test.ts`:
+
+```
+## M1 main.ts:825: exit 1
+    src/cli/main.ts: low, medium, high, xhigh, max
+# fail 1
+## M2 card-runner.ts:83: exit 1
+    src/loop/card-runner.ts: local, remote
+# fail 1
+## M3 card-runner.ts:2922: exit 1
+    src/loop/card-runner.ts: pass, block, no-verdict, quota-hold
+# fail 1
+## M4 github-ship.ts:621: exit 1
+    src/delivery/github-ship.ts: local, remote
+# fail 1
+## M3-exact main form at :2908/:2922 (tests/surface/enum-once.test.ts): exit 1
+    src/loop/card-runner.ts: pass, block, no-verdict, quota-hold
+# fail 1
+```
+
+Guard sweep of the envelope outcome check, each alone, then restored, `node --test tests/surface/enum-once.test.ts`:
+
+```
+## G1 tightened: quota-hold dropped (tests/surface/enum-once.test.ts): exit 0
+# fail 0
+## G2 loosened: pending accepted (tests/surface/enum-once.test.ts): exit 1
+  error: 'Missing expected rejection: outcome pending is not recovered'
+# fail 1
+## G3 loosened: any string accepted (tests/surface/enum-once.test.ts): exit 1
+  error: 'Missing expected rejection: outcome pending is not recovered'
+# fail 1
+```
+
+G1 passes this file and fails three tests of `t0-flow.test.ts` (attempt 1 output above), which is in the DoD. Every form of the guard now fails a DoD test.
