@@ -7,10 +7,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import { mock, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ReviewBenchCase, ReviewFinding, ReviewLedger, type CardRun } from '../../src/core/types.ts';
 import { runSync, type SyncRunner } from '../../src/probes/exec.ts';
@@ -57,9 +57,8 @@ interface Repo {
   cleanup: () => void;
 }
 
-function repo(): Repo {
-  const dir = tmpDir('aidlc-bench-export-');
-  const root = path.join(dir, 'repo');
+/** The fixture repository, built once: main at the base, a no-card branch, the card branch and an empty case directory. */
+function buildTemplate(root: string): Pick<Repo, 'base' | 'candidate' | 'noCard'> {
   mkdirSync(path.join(root, 'src'), { recursive: true });
   git(root, ['init', '-q', '-b', 'main']);
   const lines = Array.from({ length: 45 }, (_, i) => `export const v${i + 1} = ${i + 1};`);
@@ -74,9 +73,24 @@ function repo(): Repo {
   writeFileSync(path.join(root, 'src', 'calc.ts'), lines.join('\n') + '\nexport const v46 = 47;\n');
   const candidate = commitAll(root, 'candidate');
   git(root, ['checkout', '-q', 'main']);
+  mkdirSync(path.join(root, 'evals', 'review'), { recursive: true });
+  return { base, candidate, noCard };
+}
+
+let template = { dir: '', root: '', base: '', candidate: '', noCard: '' };
+before(() => {
+  const dir = tmpDir('aidlc-bench-export-template-');
+  const root = path.join(dir, 'repo');
+  template = { dir, root, ...buildTemplate(root) };
+});
+after(() => rmSync(template.dir, { recursive: true, force: true }));
+
+function repo(): Repo {
+  const dir = tmpDir('aidlc-bench-export-');
+  const root = path.join(dir, 'repo');
+  cpSync(template.root, root, { recursive: true });
   const caseDir = path.join(root, 'evals', 'review');
-  mkdirSync(caseDir, { recursive: true });
-  return { dir, root, caseDir, base, candidate, noCard, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, root, caseDir, base: template.base, candidate: template.candidate, noCard: template.noCard, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const finding = (id: string, reason: string, candidateSha: string | undefined, over: Record<string, unknown> = {}): ReviewFinding => ReviewFinding.parse({ id, stage: 'formal', round: 1, reason, raisedAt: AT, candidateSha, ...over });
