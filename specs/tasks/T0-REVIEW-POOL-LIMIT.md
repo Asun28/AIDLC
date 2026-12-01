@@ -35,7 +35,7 @@ acceptance:
 depends_on: []
 budget: 150
 tdd: true
-sweep: "Main abd512a1, the cited files unchanged since dafc48b1. `git grep -n -E 'setPoolLimit|maxConcurrent' -- src tests docs` gives review-queue.ts:88, :108-115, :201, :223; types.ts:1229; cli/main.ts:1188; controller.ts:419 (reads the limit of the goal's pool and never passes `true`); review-queue.test.ts:173-176 and :223-350; t0-flow.test.ts:528 and :4190; OPERATIONS.md:320."
+sweep: "Main bdbdbf8b. `git grep -n -E 'setPoolLimit|maxConcurrent' -- src tests docs` gives review-queue.ts:88, :108, :109, :111, :201 and :223; types.ts:1229; cli/main.ts:1187; controller.ts:419 (reads the limit of the goal's pool and never passes `true`); review-queue.test.ts:173-176, :223, :232, :242, :279 and :350; review-queue-lock-wait.test.ts:34; store.test.ts:227; review-r3-wait.test.ts:32; review-release.test.ts:255, :270, :304, :305, :356, :380 and :381; t0-flow.test.ts:529 and :4198; OPERATIONS.md:320."
 forbid: [network, credentials]
 non_goals:
   - "a default above 1, a configuration key for the limit, or a change of the pool a request queues in"
@@ -52,7 +52,9 @@ Issue 603, alternative B. The owner sets the limit of a review pool. `ReviewQueu
 
 Why now. Every pool admits one request. The queue records of November 2026 hold 1.4 hours of waiting in `default/codex` (631 completed formal reviews for 347 cards, 36 waited over 1 minute) and 23.1 hours in `default`, the ship's slot (352 ships, 85 waited). A requeue replaces the times of a request, so these are the waits the records still hold. A probe of 2026-12-01 (codex-cli 0.170.0, ChatGPT login) ran 8 `codex exec` sessions at once, each with sandboxed commands in this repository. All 8 exited 0 in 38 s, against 25 s for 4 at once, and none printed a rate-limit text. That is 8 sessions observed, not a provider maximum.
 
-After the merge, on the owner's instruction only, a trial: `aidlc review limit --pool default/codex --max 3 --evidence "<the probe>"`. Read the overlapping formal reviews and the quota holds after it, and set the pool back to 1 if they get worse. The limit of `default` decides whether two ships run at once. It stays the owner's decision under issue 603.
+The owner's decision of 2026-12-01, given in the session, answers the first check of issue 603: one ship at a time stays, and the formal reviews of different goals may run at once. So `default`, the ship's pool, keeps the limit 1, and this card gives the command that raises `default/codex`.
+
+After the merge, on the owner's instruction only, a trial: `aidlc review limit --pool default/codex --max 3 --evidence "<the probe>"`. Read the overlapping formal reviews and the quota holds after it, and set the pool back to 1 if they get worse.
 
 ## Operating facts
 `docs/OPERATIONS.md` states each one (R6).

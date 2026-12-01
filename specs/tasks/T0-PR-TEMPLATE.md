@@ -32,7 +32,7 @@ requirements:
   - R5. `aidlc init` shall write `.github/pull_request_template.md` only when the target holds no pull request template that GitHub reads, with `--force` as without it, and otherwise adds `.github/pull_request_template.md (a pull request template exists)` to `skipped` and preserves every existing pull request template.
   - R6. `PR_SUMMARY_ASK` (`src/loop/card-runner.ts:189`) shall read text C.
   - R7. `PR_SUMMARY_MAX` (`github-ship.ts:242`) shall be 6000, and `prBody` accepts and refuses every other section as on main, so no gate reads a labelled line.
-  - R8. `docs/OPERATIONS.md` shall name the two files in the Setup sentence of line 13, qualify the `--force` sentence of that line so that it leaves out an existing pull request template, quote text C at line 513, and at line 824 give 6000, `over 6000 characters`, and one sentence that names `PR-TEMPLATE.md` and its labelled lines as author guidance no gate reads; `changelog.d/T0-PR-TEMPLATE.md` states R1 to R7 in the form of `changelog.d/README.md`.
+  - R8. `docs/OPERATIONS.md` shall name the two files in the Setup sentence of line 13, qualify the `--force` sentence of that line so that it leaves out an existing pull request template, quote text C at line 513, and at line 826 give 6000, `over 6000 characters`, and one sentence that names `PR-TEMPLATE.md` and its labelled lines as author guidance no gate reads; `changelog.d/T0-PR-TEMPLATE.md` states R1 to R7 in the form of `changelog.d/README.md`.
 acceptance:
   - 1. `tests/surface/pr-template.test.ts`, new. Each pair of R1 and R3 is byte-identical. `prBody` of a card text that holds the `## PR summary` section of text A returns the trimmed content of the section without its heading line, then the separator and the `Card` line of main, with no `reason`. The labels of text A are the eleven of section Exact text under their four headings, and the headings and labels of text B equal those of text A in order. Fails on main for the missing files. [R1] [R2] [R3] [dod arm 3]
   - 2. `tests/infra/init.test.ts`. `init` into an empty target creates both files with the template bytes, a second run skips both, `--dry-run` reports both and writes neither, and `--cards-dir docs/cards` writes them at the same two paths. Fails on main. [R4] [R5] [dod arm 3]
@@ -46,13 +46,13 @@ acceptance:
 depends_on: []
 budget: 150
 tdd: true
-sweep: "Main abd512a1, the cited files unchanged since dafc48b1. `git grep -n -F 'one to three short sentences under each'` gives card-runner.ts:189, pr-summary-ask.test.ts:9, build-red-narration.test.ts:14, dispute-running-attempt.test.ts:426, OPERATIONS.md:513. `git grep -n -E '4000|PR_SUMMARY_MAX' -- src/delivery tests/infra/pr-summary.test.ts docs` gives github-ship.ts:242 and :265, pr-summary.test.ts:67-69, :88 and :92, OPERATIONS.md:513 and :824 (twice). `git grep -n -F 'REVIEW.md' -- src/scaffold tests/infra/init.test.ts tests/surface/mirror.test.ts` gives init.ts:141, init.test.ts:83 and :168, mirror.test.ts:72-73."
+sweep: "Main bdbdbf8b. `git grep -n -F 'one to three short sentences under each' -- src tests docs` gives card-runner.ts:189, pr-summary-ask.test.ts:9, build-red-narration.test.ts:14, dispute-running-attempt.test.ts:426, OPERATIONS.md:513. `git grep -n -E '4000|PR_SUMMARY_MAX' -- src/delivery tests/infra/pr-summary.test.ts docs/OPERATIONS.md` gives github-ship.ts:242 and :265, pr-summary.test.ts:67-69, :88 and :92, OPERATIONS.md:513 and :826 (twice). `git grep -n -F 'REVIEW.md' -- src/scaffold tests/infra/init.test.ts tests/surface/mirror.test.ts` gives init.ts:141, init.test.ts:29, :83 and :168, mirror.test.ts:72-73."
 forbid: [network, credentials]
 non_goals:
   - "a gate, a parser or a refusal that reads a labelled line; if the lines drift, a later card starts with a message to the author"
   - "a tenth heading, a change of `REVIEW.md` or of the review policy version, and reviewer text in a pull request (issue 629)"
   - "a `## PR summary` skeleton in the card template, and a change to the text of an open or merged pull request"
-doc_sync: "docs/OPERATIONS.md lines 13, 513 and 824"
+doc_sync: "docs/OPERATIONS.md lines 13, 513 and 826"
 ---
 
 # T0-PR-TEMPLATE
