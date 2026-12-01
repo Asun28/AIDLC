@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-R3-AREAS
 title: "aidlc review r3 lists the reasons of a decided review under the seven review areas, and its JSON gives the count of each area"
-status: todo
+status: merged
 branch: T0-REVIEW-R3-AREAS
 worktree: D:\wt\AIDLC\T0-REVIEW-R3-AREAS
 allow_paths:
