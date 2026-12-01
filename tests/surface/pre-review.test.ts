@@ -415,7 +415,7 @@ function renameAtGate(stage: 'pre' | 'formal', from: string, to: string) {
   fx.controller.next(goalId);
   fx.controller.report({ goalId, generation: 0, result: 'cards-projected', data: { cards: ['T1-MOVE'] } });
   const card = fx.card('T1-MOVE');
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   const opened = runner.next(fx.goal(goalId), card, fx.controller.ensureCardRun(fx.goal(goalId), card.id));
   const r = runner.next(fx.goal(goalId), card, runner.recordAttempt(fx.goal(goalId), card, opened.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-move' }));
   assert.equal(r.directive.kind, stage === 'pre' ? 'pre-review' : 'review', r.directive.narration);

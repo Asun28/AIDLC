@@ -254,7 +254,7 @@ test('acceptance 5: in a pool at 2 with the first card\'s formal request running
     });
     for (const id of [Y, Z]) writeCard(fx, { id, title: `review limit ${id}`, allowPaths: ['src/t1-lyz.ts'] });
     const goalId = goalForCards(fx, [Y, Z]).id;
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: exec });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: exec });
     for (const id of [Y, Z]) {
       let r = runner.next(fx.goal(goalId), fx.card(id), fx.controller.ensureCardRun(fx.goal(goalId), id));
       assert.equal(r.directive.kind, 'prepare', r.directive.narration);

@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cardImpact, type ImpactCard, type ImpactReaders, type PathKind } from '../../src/artifacts/card-impact.ts';
+import { cardDrift, type DriftReader } from '../../src/artifacts/card-impact.ts';
 
 const card = (id: string, allow_paths: string[], extra: Partial<ImpactCard> = {}): ImpactCard => ({ id, status: 'todo', allow_paths, ...extra });
 
@@ -141,3 +142,41 @@ test('the readers are called for the list once, one text per test file at most a
     [1, 1, 1, 0, ['kind src/a.ts', 'kind src/a.ts', 'kind src/b.ts', 'kind src/d']],
   );
 });
+
+// Card T0-CARD-DRIFT-CORE: cardDrift with a drift reader held in memory.
+const [BASE, BASIS, CARD_FILE] = ['b'.repeat(40), 'a'.repeat(40), 'specs/tasks/T0-SELF.md'];
+/** A drift reader: `basis` answers lastCommitOf and `changed` answers changedBetween; every call is recorded. */
+function driftReader(basis: string | undefined, changed: string[] | undefined) {
+  const calls: unknown[][] = [];
+  const r: DriftReader = {
+    lastCommitOf: (tip, file) => (calls.push(['last', tip, file]), basis),
+    changedBetween: (from, to, files) => (calls.push(['between', from, to, [...files]]), changed),
+  };
+  return { r, calls };
+}
+const drift = (paths: string[], basis: string | undefined, changed: string[] | undefined, base: string | undefined) => cardDrift(CARD_FILE, paths, base, driftReader(basis, changed).r);
+/** The reader calls of a compared run over `paths`. */
+const driftCalls = (paths: string[]) => { const { r, calls } = driftReader(BASIS, []); cardDrift(CARD_FILE, paths, BASE, r); return calls; };
+
+// Acceptance 3 [R3] [R4]
+test('cardDrift given no base id is unknown for the reason base', () => assert.deepEqual(drift(['src/a.ts'], BASIS, [], undefined), { status: 'unknown', reason: 'base' }));
+test('cardDrift is unknown for the reason card when the card file has no commit on the base', () => assert.deepEqual(drift(['src/a.ts'], undefined, [], BASE), { status: 'unknown', reason: 'card' }));
+test('cardDrift is unknown for the reason compare when the comparison gives no answer', () => assert.deepEqual(drift(['src/a.ts'], BASIS, undefined, BASE), { status: 'unknown', reason: 'compare' }));
+test('a compared answer lists each changed name once, sorted by code unit, without the card file', () =>
+  assert.deepEqual(drift(['src/b.ts', 'src/a.ts', 'src/B.ts', CARD_FILE], BASIS, ['src/b.ts', CARD_FILE, 'src/a.ts', 'src/B.ts', 'src/b.ts'], BASE), {
+    status: 'compared', base: BASE, basis: BASIS, changed: ['src/B.ts', 'src/a.ts', 'src/b.ts'], notCompared: [],
+  }));
+test('absolute, .. , trailing-slash and pattern items are not compared and none reaches the reader', () => {
+  const items = ['/abs.ts', 'C:\\abs.ts', 'src/../e.ts', 'src/f/', './', '.\\', 'src/*.ts', 'src/?.ts', 'src/[g].ts'];
+  const { r, calls } = driftReader(BASIS, []);
+  const out = cardDrift(CARD_FILE, [...items, 'src/a.ts'], BASE, r);
+  assert.deepEqual([out.status === 'compared' && out.notCompared, calls.filter((c) => c[0] === 'between')], [
+    ['/abs.ts', 'C:/abs.ts', 'src/../e.ts', 'src/f/', '', '', 'src/*.ts', 'src/?.ts', 'src/[g].ts'],
+    [['between', BASIS, BASE, ['src/a.ts']]],
+  ]);
+});
+test('the item .\\src\\a.ts is compared as src/a.ts', () => assert.deepEqual(driftCalls(['.\\src\\a.ts'])[1], ['between', BASIS, BASE, ['src/a.ts']]));
+test('a basis equal to the base gives a compared answer with no changed name', () =>
+  assert.deepEqual(drift(['src/a.ts'], BASE, [], BASE), { status: 'compared', base: BASE, basis: BASE, changed: [], notCompared: [] }));
+test('cardDrift asks for the last commit of the card file once, on the base id', () =>
+  assert.deepEqual(driftCalls(['src/a.ts', 'src/b.ts']).filter((c) => c[0] === 'last'), [['last', BASE, CARD_FILE]]));

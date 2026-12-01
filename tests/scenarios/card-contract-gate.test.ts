@@ -40,7 +40,7 @@ function setup(fx: ReturnType<typeof makeFixture>) {
   const during: { diff?: () => void } = {};
   const ship = new DryRunShipPath(['merged']);
   const script = scriptedRunner({ 'git diff --name-only': () => ({ stdout: `${FILE}\u0000` }), 'git diff': () => { const write = during.diff; during.diff = undefined; write?.(); return { stdout: `diff --git a/${FILE} b/${FILE}\n+export const x = 1;\n` }; }, 'fake-r3': () => { calls.r3 += 1; return { stdout: verdicts.shift()! }; }, 'fake-r2': () => { calls.r2 += 1; return { stdout: r2.shift()! }; } });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
   writeCard(fx, SPEC);
   const goal = goalForCards(fx, [CARD]);
   const g = () => fx.goal(goal.id);

@@ -862,7 +862,7 @@ async function commandPathClassRun(tagged: boolean, pendingGate = false) {
         return { stdout: r3.shift() ?? PASS };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged', 'merged']), runner: script });
     writeCard(fx, { id: 'T1-CLS', title: 'class sweep', allowPaths: ['src/t1-cls.ts', 'src/t1-cls2.ts'] });
     const goal = fx.controller.createGoal({ text: 'implement T1-CLS', source: 'card', ref: 'T1-CLS', affectedSurfaces: [] }, { cards: ['T1-CLS'] });
     fx.controller.next(goal.id);

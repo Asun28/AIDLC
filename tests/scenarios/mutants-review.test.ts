@@ -59,7 +59,7 @@ function setup(): Setup {
     },
   });
   const ship = new DryRunShipPath(['merged']);
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
   writeCard(fx, { id: CARD, title: 'a card with a mutant report' });
   const goal = fx.controller.createGoal({ text: `implement ${CARD}`, source: 'card', ref: CARD, affectedSurfaces: [] }, { cards: [CARD] });
   fx.controller.next(goal.id);

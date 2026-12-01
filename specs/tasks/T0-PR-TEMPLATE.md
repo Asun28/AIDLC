@@ -44,7 +44,8 @@ acceptance:
   - 8. The docs state R8 and the changelog R1 to R7 (reviewer-verified against the diff, the Setup sentence by item 4). [R8] [dod arm 3]
   - 9. The typecheck is clean and `npm run check:tree` passes. [dod arm 1] [dod arm 2]
 depends_on: []
-budget: 150
+budget: 415
+size_exception: "Owner, in session 2026-12-02 (ruling 2): accepted the 413-line diff of candidate c86f5bd6 plus the two docs/OPERATIONS.md Setup lines its CI repair adds. 22 lines are code; most of the rest is the template text the card requires verbatim."
 tdd: true
 sweep: "Main 51485a2b. `git grep -n -F 'one to three short sentences under each' -- src tests docs` gives card-runner.ts:189, pr-summary-ask.test.ts:9, build-red-narration.test.ts:14, dispute-running-attempt.test.ts:426, OPERATIONS.md:523. `git grep -n -E '4000|PR_SUMMARY_MAX' -- src/delivery tests/infra/pr-summary.test.ts docs/OPERATIONS.md` gives github-ship.ts:242 and :265, pr-summary.test.ts:67-69, :88 and :92, OPERATIONS.md:523 and :836 (twice). `git grep -n -F 'REVIEW.md' -- src/scaffold tests/infra/init.test.ts tests/surface/mirror.test.ts` gives init.ts:141, init.test.ts:29, :83 and :168, mirror.test.ts:72-73."
 forbid: [network, credentials]

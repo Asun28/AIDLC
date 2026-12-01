@@ -1,7 +1,8 @@
 import { describe, test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { detectQuotaHold } from '../../src/core/parse-guard.ts';
-import { classifyVerdict, findingMarker, parseVerdict, recordReviewOutcome, reviewRequestKey } from '../../src/core/review-policy.ts';
+import { classifyVerdict, findingIdentity, findingMarker, parseVerdict, recordReviewOutcome, reviewRequestKey } from '../../src/core/review-policy.ts';
 // Namespace import for the finding bookkeeping (T1-REVIEW-FINDINGS): on the baseline the functions are absent and each
 // test fails at its first call, so the RED is the behaviour, not a link error that aborts the file.
 import * as policy from '../../src/core/review-policy.ts';
@@ -817,5 +818,67 @@ describe('recordReviewOutcome with an admitted count (card T1-CONTINUE-CORE)', (
       const without = recordReviewOutcome(seeded(n - 1), inv(`s${n}`), c, specBlock, 0);
       assert.deepEqual(recordReviewOutcome(seeded(n - 1), inv(`s${n}`), c, specBlock, 0, undefined, 9), without, `ship-path block on decision ${n}`);
     }
+  });
+});
+
+describe('review areas (T0-REVIEW-AREA-TABLE)', () => {
+  const TESTING = 'Testing and verification';
+  /** The bullets of `## Review areas` in a REVIEW.md copy: the name before the colon cut at the first comma, and the numbers after it. */
+  const sectionAreas = (rel: string) => {
+    const text = readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const section = text.split('\n## Review areas\n')[1]!.split('\n## ')[0]!;
+    return section.split('\n').filter((l) => l.startsWith('- ')).map((l) => {
+      const [head, tail] = [l.slice(2, l.indexOf(':')), l.slice(l.indexOf(':') + 1)];
+      return { name: head.split(',')[0]!, dimensions: (tail.match(/\d+/g) ?? []).map(Number) };
+    });
+  };
+
+  test('REVIEW_AREAS holds the seven areas of both REVIEW.md copies in order, each dimension 1 to 19 in one area', () => {
+    for (const rel of ['REVIEW.md', 'templates/REVIEW.md']) assert.deepEqual(policy.REVIEW_AREAS, sectionAreas(rel), rel);
+    assert.equal(policy.REVIEW_AREAS.length, 7);
+    assert.equal(policy.REVIEW_AREAS[6]!.name, 'PR hygiene and documentation (including scope)');
+    const all = policy.REVIEW_AREAS.flatMap((a) => a.dimensions).sort((a, b) => a - b);
+    assert.deepEqual(all, Array.from({ length: 19 }, (_, i) => i + 1));
+  });
+
+  test('findingDimension is the leading digit string after the opening tags and before the location', () => {
+    const full = '[spec] [P0] 6 tests (class: a-b) @ src/a.ts:3: why -> fix';
+    for (const r of [full, '[spec] 6 tests (class: a-b) @ src/a.ts:3: why -> fix', '[P0] 6 tests (class: a-b) @ src/a.ts:3: why -> fix', '[standards] [P0] 6 tests (class: a-b) @ src/a.ts:3: why -> fix']) {
+      assert.equal(policy.findingDimension(r), '6', r);
+    }
+    assert.equal(policy.findingDimension('14 scope @ src/a.ts:1: x'), '14');
+    assert.equal(policy.findingDimension('[spec] 06 tests @ src/a.ts:3: x'), '06');
+    assert.equal(policy.findingDimension('[spec] 6 tests missing'), '6');
+    for (const r of ['[spec] tests 6 missing @ src/a.ts:3: x', '[question] is 6 right @ src/a.ts:1', '[spec] tests @ src/a.ts:3: 6 missing']) {
+      assert.equal(policy.findingDimension(r), undefined, r);
+    }
+  });
+
+  test('findingIdentity keeps the dimension as written: 06 and 6 keep the identities they had', () => {
+    const read = () => ['const a = 1;'];
+    const ids = ['06', '6'].map((d) => findingIdentity(`[spec] ${d} tests @ src/a.ts:3: x`, read));
+    assert.deepEqual(ids, ['be9689ccf94e614f', 'd554bf65538efe78']);
+  });
+
+  test('findingArea maps each dimension 1 to 19 to its area and anything else to unclassified', () => {
+    const [PR, SEC, ARCH, CODE, REL] = ['PR hygiene and documentation (including scope)', 'Security and data privacy', 'Architecture and system design', 'Code quality and maintainability', 'Reliability and observability'];
+    const expected: Record<number, string> = {
+      1: PR, 2: SEC, 3: ARCH, 4: PR, 5: PR, 6: TESTING, 7: PR, 8: CODE, 9: REL, 10: REL,
+      11: TESTING, 12: REL, 13: ARCH, 14: PR, 15: ARCH, 16: CODE, 17: REL, 18: 'Performance and scalability', 19: REL,
+    };
+    for (let n = 1; n <= 19; n++) assert.equal(policy.findingArea(`${n} x @ src/a.ts:1: y`), expected[n], `dimension ${n}`);
+    assert.equal(policy.findingArea('[spec] 06 tests @ src/a.ts:3: x'), TESTING);
+    for (const r of ['0 x @ src/a.ts:1: y', '20 x @ src/a.ts:1: y', '99 x @ src/a.ts:1: y', 'naming @ src/a.ts:1: y']) {
+      assert.equal(policy.findingArea(r), 'unclassified', r);
+    }
+  });
+
+  test('areaReport lists the seven areas then unclassified, each with its reasons in the order given', () => {
+    const names = [...policy.REVIEW_AREAS.map((a) => a.name), 'unclassified'];
+    const reasons = ['6 a @ src/a.ts:1: x', '2 b @ src/a.ts:1: x', '[spec] 6 c', '99 d', 'naming'];
+    const report = policy.areaReport(reasons);
+    assert.deepEqual(report.map((e) => e.area), names);
+    assert.deepEqual(report.map((e) => e.reasons), [[reasons[1]], [], [], [reasons[0], reasons[2]], [], [], [], [reasons[3], reasons[4]]]);
+    assert.deepEqual(policy.areaReport([]), names.map((area) => ({ area, reasons: [] })));
   });
 });
