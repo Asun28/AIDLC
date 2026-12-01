@@ -61,7 +61,8 @@ test('T0-CONTEXT-PACK-ONE-PROCESS acceptance 2: on win32 the one call names the 
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   const texts = new Map(files.map((file, i) => [file, [PLAN, LESSONS, RETIRED][i]!]));
   let lines = (paths: string[]) => paths;
-  const helper = recordHelper((paths) => lines(paths).map((p) => `${Buffer.from(texts.get(p)!).toString('base64')}\r\n`).join(''));
+  let extra = '';
+  const helper = recordHelper((paths) => lines(paths).map((p) => `${Buffer.from(texts.get(p)!).toString('base64')}\r\n`).join('') + extra);
   Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
   try {
     assert.deepEqual(JSON.parse(loadContextPack(card, fx.tmp, [])).lessons, [N]);
@@ -74,6 +75,9 @@ test('T0-CONTEXT-PACK-ONE-PROCESS acceptance 2: on win32 the one call names the 
       lines = wrong;
       assert.throws(() => loadContextPack(card, fx.tmp, []), /^Error: Opened context source helper failed \(unavailable\)$/);
     }
+    lines = (paths) => paths;
+    extra = Buffer.from(PLAN).toString('base64');
+    assert.throws(() => loadContextPack(card, fx.tmp, []), /^Error: Opened context source helper failed \(unavailable\)$/, 'an unterminated extra line');
   } finally { Object.defineProperty(process, 'platform', platform); helper.restore(); fx.cleanup(); }
 });
 
