@@ -152,17 +152,8 @@ test('T0-LOOP-BENCH acceptance 3: the child environment drops the loop, session 
   assert.deepEqual(env, { PATH: 'p', AIDLC_STATE_DIR: 'bench-state', AIDLC_SESSION: 'bench' });
 });
 
-/** Card T0-CHILDENV-BENCHENV: benchEnv and the copies of its loop that stay until issue 578 converts them, as `file#top-level function`. */
-const LOOP_COPIES = [
-  'bench/journeys.ts#benchEnv',
-  'tests/surface/hook-cwd-fail-closed.test.ts#childEnv',
-  'tests/surface/hook-entry-fail-closed.test.ts#childEnv',
-  'tests/surface/hook-exit-after-lookup.test.ts#childEnv',
-  'tests/surface/hook-git-prefetch.test.ts#childEnv',
-  'tests/surface/hook-load-fail-closed.test.ts#childEnv',
-  'tests/surface/hook-name-fail-closed.test.ts#childEnv',
-  'tests/surface/hook-stdin-eof.test.ts#childEnv',
-];
+/** Cards T0-CHILDENV-BENCHENV and T0-CHILDENV-HOOK-REST: the only function that holds benchEnv's loop, as `file#top-level function`. */
+const LOOP_COPIES = ['bench/journeys.ts#benchEnv'];
 
 test('T0-CHILDENV-BENCHENV: under bench/ and tests/ only benchEnv and the listed copies hold an array of its four excluded names [R3]', () => {
   const names = 'CLAUDE_CODE_SESSION_ID RELEASE_APPROVAL NODE_OPTIONS NODE_COMPILE_CACHE'.split(' ');
