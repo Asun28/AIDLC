@@ -1,7 +1,7 @@
 ---
 id: T0-HARNESS-DEPS-2
 title: "40 more test files spread fx.deps in place of the eight CardRunner fields"
-status: todo
+status: merged
 branch: T0-HARNESS-DEPS-2
 worktree: D:\wt\AIDLC\T0-HARNESS-DEPS-2
 allow_paths:
