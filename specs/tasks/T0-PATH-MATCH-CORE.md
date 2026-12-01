@@ -62,18 +62,18 @@ The `dod_command` above; expected exit code 0.
 ## PR summary
 
 ### What
-The `allow_paths` glob matcher `pathAllowed` moves unchanged from `src/review/pre-review.ts` to `src/core/path-match.ts`. The two effort selectors use it as the default matcher, so the R2, R3 and bench effort calls pass no matcher.
+The `allow_paths` glob matcher `pathAllowed` moves unchanged from `src/review/pre-review.ts` to `src/core/path-match.ts`. The two effort selectors use it as the default matcher, so the R2, R3 and bench effort calls pass no matcher. The `startFsCalls` ceiling of the six bench journeys goes from 113 to 114.
 
 ### Why / Intent
 Issue 573: core could not import the matcher, so each caller passed it to the selectors. We did not remove the `matches` parameter, because the issue keeps it and tests still pass other matchers.
 
 ### How / Behaviour
-Read in this order: `src/core/path-match.ts`, `src/core/review-effort.ts`, `src/loop/card-runner.ts`, `src/review/bench.ts`, `src/review/pre-review.ts`. The selectors give `matches` the default `pathAllowed`. A matcher that a caller passes still decides. The scope gate imports the matcher from core.
+Read in this order: `src/core/path-match.ts`, `src/core/review-effort.ts`, `src/loop/card-runner.ts`, `src/review/bench.ts`, `src/review/pre-review.ts`, `bench/baseline.json`. The selectors give `matches` the default `pathAllowed`. A matcher that a caller passes still decides. The scope gate imports the matcher from core.
 
 ### System impact
 No scope result and no effort level changes, because the matcher text is the same byte for byte.
 CLI/API/state compatibility: Not applicable: no command, option, exit code, configuration key or stored record changes.
-Performance and resource lifetime: Not applicable: the change starts no process and reads or writes no file.
+Performance and resource lifetime: the new source file adds one file call at start, because the entry resolver stats each file under `src/`. Main already used the full bench allowance (138 of 113 plus 25), so the bench failed at 139. The owner ruled on 2026-12-02 to raise the six `startFsCalls` ceilings in `bench/baseline.json` from 113 to 114 by hand (docs/OPERATIONS.md:794 allows this with the reason in the pull request).
 Concurrency and locking: Not applicable: the change takes no lock and adds no state.
 
 ### Security
@@ -89,7 +89,7 @@ Failure cases: a backslash path, a `./` prefix and a `*` that stops at a slash e
 Evidence and verification limits: the DoD result, its commit and the guard sweep are in the card's Attempt evidence; it ran on Windows. CI runs the full suite and the build.
 
 ### Risk
-Low: the matcher text does not change, and the old matcher tests pass.
+Low: the matcher text does not change, and the old matcher tests pass. The bench ceiling rises by one file call only.
 Failure and detection: a different default matcher fails `path-match-core.test.ts` and gives a different `{effort}` level.
 Rollback and state recovery: revert the merge commit; the change leaves no stored state.
 
