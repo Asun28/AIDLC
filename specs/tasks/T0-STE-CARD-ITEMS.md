@@ -1,7 +1,7 @@
 ---
 id: T0-STE-CARD-ITEMS
 title: "The planner and both card templates state the STE-inspired targets for a requirement and an acceptance item"
-status: todo
+status: merged
 branch: T0-STE-CARD-ITEMS
 worktree: D:\wt\AIDLC\T0-STE-CARD-ITEMS
 allow_paths:
