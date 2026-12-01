@@ -1,7 +1,7 @@
 ---
 id: T0-STE-LESSON-LINE
 title: "The lessons header asks a new entry for one rule sentence and at most two evidence sentences of at most 25 words each"
-status: todo
+status: merged
 branch: T0-STE-LESSON-LINE
 worktree: D:\wt\AIDLC\T0-STE-LESSON-LINE
 allow_paths:
