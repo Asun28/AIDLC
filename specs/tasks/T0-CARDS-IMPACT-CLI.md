@@ -1,7 +1,7 @@
 ---
 id: T0-CARDS-IMPACT-CLI
 title: "aidlc cards impact <id> prints the test files and the open cards that touch the files a card may change, as candidates and never as a complete list"
-status: todo
+status: merged
 branch: T0-CARDS-IMPACT-CLI
 worktree: D:\wt\AIDLC\T0-CARDS-IMPACT-CLI
 allow_paths:
