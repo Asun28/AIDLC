@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-GIT-ONCE
 title: "A hook process asks git for the repository once and reuses the answer or the timeout"
-status: todo
+status: merged
 branch: T0-HOOK-GIT-ONCE
 worktree: D:\wt\AIDLC\T0-HOOK-GIT-ONCE
 allow_paths:
