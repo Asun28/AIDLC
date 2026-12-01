@@ -205,3 +205,99 @@ Card T0-PR-TEMPLATE, goal g-20261201125449-5ff6e0, the owner's request of 2026-1
 
 ### Docs
 `docs/OPERATIONS.md` Setup, PR summary instruction and Pull request text; `changelog.d/T0-PR-TEMPLATE.md`.
+
+## Attempt evidence
+
+Attempt 1. RED commit `eb29526f` (tests only, on base 05dd6c16): `node --test` of the six changed test files gave `# tests 65`, `# pass 39`, `# fail 26`. The failures: ENOENT on `PR-TEMPLATE.md` and `templates/PR-TEMPLATE.md` (pr-template.test.ts), `PR-TEMPLATE.md created` and `./pull_request_template.md force=false: skipped holds the R5 text` (init.test.ts), the Setup sentence (init.test.ts acceptance 4), the 6000 sizes (pr-summary.test.ts), and the text C narration in pr-summary-ask, build-red-narration and dispute-running-attempt. None failed on an import.
+
+GREEN commit `c4fedde9`. DoD command (`dod_command` of this card), exit 0, raw TAP summary lines:
+
+```
+npm run check:tree:
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5745.0522
+node --test (the eight files of the DoD):
+# tests 104
+# suites 10
+# pass 104
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 34351.3985
+```
+
+Per file, `node --test <file>`, each exit 0:
+
+```
+tests/surface/pr-template.test.ts: # tests 3 # pass 3 # fail 0 # skipped 0 # duration_ms 575.2111
+tests/infra/init.test.ts: # tests 17 # pass 17 # fail 0 # skipped 0 # duration_ms 9825.2946
+tests/infra/pr-summary.test.ts: # tests 14 # pass 14 # fail 0 # skipped 0 # duration_ms 1093.9049
+tests/scenarios/pr-summary-ask.test.ts: # tests 4 # pass 4 # fail 0 # skipped 0 # duration_ms 2168.0007
+tests/scenarios/build-red-narration.test.ts: # tests 4 # pass 4 # fail 0 # skipped 0 # duration_ms 1386.3704
+tests/scenarios/dispute-running-attempt.test.ts: # tests 24 # pass 24 # fail 0 # skipped 0 # duration_ms 15208.8504
+tests/scenarios/fault-points.test.ts: # tests 34 # pass 34 # fail 0 # skipped 0 # duration_ms 31559.496
+tests/surface/changelog-fragments.test.ts: # tests 4 # pass 4 # fail 0 # skipped 0 # duration_ms 2395.0584
+tests/surface/mirror.test.ts: # tests 11 # pass 11 # fail 0 # skipped 0 # duration_ms 623.5577
+tests/surface/templates.test.ts: # tests 91 # pass 91 # fail 0 # skipped 0 # duration_ms 744.0203
+```
+
+`git diff --stat 05dd6c16 c4fedde9`:
+
+```
+ .github/pull_request_template.md                | 30 ++++++++
+ PR-TEMPLATE.md                                  | 57 +++++++++++++++
+ changelog.d/T0-PR-TEMPLATE.md                   |  1 +
+ docs/OPERATIONS.md                              |  6 +-
+ specs/tasks/T0-PR-TEMPLATE.md                   | 40 +++++++++++
+ src/delivery/github-ship.ts                     |  2 +-
+ src/loop/card-runner.ts                         |  2 +-
+ src/scaffold/init.ts                            | 18 +++++
+ templates/PR-TEMPLATE.md                        | 57 +++++++++++++++
+ templates/github/pull_request_template.md       | 30 ++++++++
+ tests/infra/init.test.ts                        | 96 ++++++++++++++++++++++++-
+ tests/infra/pr-summary.test.ts                  | 10 +--
+ tests/scenarios/build-red-narration.test.ts     |  2 +-
+ tests/scenarios/dispute-running-attempt.test.ts |  2 +-
+ tests/scenarios/pr-summary-ask.test.ts          |  2 +-
+ tests/surface/pr-template.test.ts               | 72 +++++++++++++++++++
+ 16 files changed, 413 insertions(+), 14 deletions(-)
+```
+
+Code is 22 lines; the four template files (174 lines) are the card's Exact text, and the template bytes equal the card's texts A and B with the indent removed (checked by diff).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/pr-template.test.ts`, 3 tests | pass 3, fail 0 |
+| 2 | `tests/infra/init.test.ts`, T0-PR-TEMPLATE acceptance 2 (three tests, and the dry run over a file `docs` or `.github`) | pass |
+| 3 | `tests/infra/init.test.ts`, T0-PR-TEMPLATE acceptance 3 (15 rows times two `--force` values; two non-template names in three places) | pass |
+| 4 | constants of `pr-summary-ask.test.ts:9`, `build-red-narration.test.ts:14`, `dispute-running-attempt.test.ts:426` read text C; `pr-summary.test.ts:67-69` 6000, `:88` and `:92` 6001 and `over 6000 characters`; `init.test.ts` SETUP matches line 13 | pass (per file above) |
+| 5 | RED commit `eb29526f`: 26 failures on missing files, the rule, the text and the number, none on an import | as stated above |
+| 6 | `tests/surface/mirror.test.ts` with no new `MIRROR_EXCEPTIONS` entry | pass 11, fail 0 |
+| 7 | verify-card-run-writes: `card-runner.ts` changes the constant `PR_SUMMARY_ASK` only, no write; `node --test tests/scenarios/fault-points.test.ts` passes | in sync |
+| 8 | `docs/OPERATIONS.md` lines 13, 523, 836; `changelog.d/T0-PR-TEMPLATE.md` | reviewer-verified |
+| 9 | `npm run typecheck` exit 0; `npm run check:tree` pass 102 | pass |
+
+Guard sweep (each guard loosened in turn, the test file run, then restored):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| `^` of `/^pull_request_template(\.\|$)/` | no `^` | init.test.ts acceptance 3, non-template names (`old_pull_request_template.md`) |
+| `(\.\|$)` | removed | acceptance 3, non-template names (`pull_request_template_notes.md`) |
+| `\.` | `.` | acceptance 3, non-template names |
+| `\|$` | `\.` only | acceptance 3, existing template rows (bare `pull_request_template`) |
+| `name.toLowerCase()` | `name` | acceptance 3, existing template rows (upper case) |
+| directory `''` (root) | dropped | acceptance 3, existing template rows |
+| directory `docs` | dropped | acceptance 3, existing template rows |
+| directory `.github` | dropped | acceptance 2 (second run) and acceptance 3 |
+| `existsSync(abs)` | dropped | 14 init tests (ENOENT on a missing `docs/`) |
+| `statSync(abs).isDirectory()` | dropped | acceptance 2, dry run over a file `docs` or `.github` |
+| probe applies with `--force` | `!options.force &&` added | acceptance 3, existing template rows with `--force` |
+| `PR_SUMMARY_MAX = 6000` | 6001 | pr-summary.test.ts acceptance 2 (6001 characters) |
+| `PR_SUMMARY_MAX = 6000` | 5999 | pr-summary.test.ts acceptance 1 (6000 characters) and acceptance 2 |
