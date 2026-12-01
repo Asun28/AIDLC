@@ -1,7 +1,7 @@
 ---
 id: T0-STATUS-CMD
 title: "aidlc status prints one row per card of every open goal from the stored records, and computes no next step"
-status: todo
+status: merged
 branch: T0-STATUS-CMD
 worktree: D:\wt\AIDLC\T0-STATUS-CMD
 allow_paths:
