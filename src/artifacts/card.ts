@@ -245,6 +245,10 @@ export function loadCardRegistry(dir: string, archiveDir?: string, options: Card
   return { dir, archiveDir, cards, errors };
 }
 
+export function findRegistryCard(dir: string, archiveDir: string | undefined, id: string): ParsedCard | undefined {
+  return loadCardRegistry(dir, archiveDir).cards.find((p) => p.card.id === id);
+}
+
 /** The first `(replaces <id>` of a card title; the id is the longest text there that matches CARD_ID_REGEX (card T0-REPLACES-LINK). */
 const REPLACES_IN_TITLE = new RegExp(`\\(replaces (${CARD_ID_REGEX.source.replace(/^\^|\$$/g, '')})`);
 
