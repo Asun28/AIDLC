@@ -55,7 +55,7 @@ npm run typecheck && npm run check:tree && node --test tests/surface/bench.test.
 - Expected exit code: 0
 
 ## History
-- 2026-12-02: this card carries the candidate of T0-CHILDENV-HOOK-REST (owner ruling 4 of 2026-12-02). Its attempt evidence is in `specs/tasks/T0-CHILDENV-HOOK-REST.md`, `## Attempt evidence`, on this branch: RED commit c36bf39b (the list change; the scan failed with exactly the seven `#childEnv` entries), GREEN commit 30250064, evidence commit 6481f9c8; DoD exit 0 (check:tree 102 pass; the eight files 91 tests, 86 pass, 0 fail, 5 skipped); equivalence 25 of 25 `same`; guard sweep 2 of 2 fail as stated; R3 decision 1 and the second pass passed. Its ship stopped when `gh pr create` returned a GitHub GraphQL server error (request 05E3:C780:10530:190F9:6B0EDB9C). This branch merges origin/main into 6481f9c8 (merges 71dde76d and 0362e126); the new run records its own DoD receipt and R3 decisions below.
+- 2026-12-02: this card carries the candidate of T0-CHILDENV-HOOK-REST (owner ruling 4 of 2026-12-02). Its attempt evidence was committed in that card at 6481f9c8; this branch restores that card to origin/main (R3 decision 1 of this card, F1) and carries the raw evidence below, under "Inherited evidence": RED commit c36bf39b (the list change; the scan failed with exactly the seven `#childEnv` entries), GREEN commit 30250064, evidence commit 6481f9c8; DoD exit 0 (check:tree 102 pass; the eight files 91 tests, 86 pass, 0 fail, 5 skipped); equivalence 25 of 25 `same`; guard sweep 2 of 2 fail as stated; R3 decision 1 and the second pass passed. Its ship stopped when `gh pr create` returned a GitHub GraphQL server error (request 05E3:C780:10530:190F9:6B0EDB9C). This branch merges origin/main into 6481f9c8 (merges 71dde76d and 0362e126); the new run records its own DoD receipt and R3 decisions below.
 
 ## PR summary
 
@@ -88,15 +88,17 @@ No doc change. The change has no behaviour change, so it has no changelog fragme
 
 ## Attempt evidence
 
-Attempt 1 of this card, base origin/main 7fab45db. The test change is the one of T0-CHILDENV-HOOK-REST (commits c36bf39b and 30250064); `git diff --stat e4955567 origin/main -- tests/surface/bench.test.ts 'tests/surface/hook-*.test.ts' bench/journeys.ts` prints nothing, so main's text of the eight files and of `benchEnv` is the same as in that run, and its items 1, 2 and 5 evidence holds unchanged (by reference, see History). `git grep -n NODE_COMPILE_CACHE -- tests bench src scripts bin` on this branch: `bench/journeys.ts:52`, `bench/journeys.ts:59`, `tests/surface/bench.test.ts:159` only.
+Attempt 2 of this card (repair of R3 decision 1, F1, class extra-card-diff), base origin/main 7fab45db. Repair: `specs/tasks/T0-CHILDENV-HOOK-REST.md` restored to origin/main (the 189 evidence lines removed); its raw evidence moved here, under "Inherited evidence". Sites of the class: the only card file other than this one in `git diff --name-only origin/main...HEAD` was that one; after the repair the diff lists the eight test files and this card only. The repair hunks touch no test file, so the DoD and test name results of attempt 1 below are of the same test text.
+
+The test change is the one of T0-CHILDENV-HOOK-REST (commits c36bf39b and 30250064); `git diff --stat e4955567 origin/main -- tests/surface/bench.test.ts 'tests/surface/hook-*.test.ts' bench/journeys.ts` prints nothing, so main's text of the eight files and of `benchEnv` is the same as in that run, and the inherited evidence of items 1, 2 and 5 holds unchanged. `git grep -n NODE_COMPILE_CACHE -- tests bench src scripts bin` on this branch: `bench/journeys.ts:52`, `bench/journeys.ts:59`, `tests/surface/bench.test.ts:159` only.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | RED c36bf39b, `node --test --test-name-pattern T0-CHILDENV-BENCHENV tests/surface/bench.test.ts` (T0-CHILDENV-HOOK-REST evidence); this run: bench.test.ts alone at the merged tree | RED exit 1 with the seven `#childEnv` entries; now 8 pass, 0 fail |
-| 2 | equivalence script of T0-CHILDENV-HOOK-REST; main's seven bodies and `benchEnv` unchanged since | 25 of 25 `same` |
+| 1 | RED c36bf39b, `node --test --test-name-pattern T0-CHILDENV-BENCHENV tests/surface/bench.test.ts` (raw under "Inherited evidence"); this run: bench.test.ts alone at the merged tree | RED exit 1 with the seven `#childEnv` entries; now 8 pass, 0 fail |
+| 2 | equivalence script of T0-CHILDENV-HOOK-REST (raw under "Inherited evidence"); main's seven bodies and `benchEnv` unchanged since | 25 of 25 `same` |
 | 3 | DoD arm 3 at the merged tree; sorted names against main's arm 3 names | 91 tests, 86 pass, 0 fail, 5 skipped; `diff` exit 0, sha256 4e0af7a8... both |
-| 4 | `git diff --numstat origin/main...HEAD` (below); `+`/`-` lines of the test files that hold `assert` | eight test files and the two card files; 0 `assert` lines |
-| 5 | guard sweep of T0-CHILDENV-HOOK-REST (a: hook-stdin-eof put back, b: its entry put back in the list) | 2 of 2 fail as stated |
+| 4 | `git diff --numstat origin/main...HEAD` (below); `+`/`-` lines of the test files that hold `assert` | eight test files and this card; 0 `assert` lines |
+| 5 | guard sweep of T0-CHILDENV-HOOK-REST, a: hook-stdin-eof put back, b: its entry put back in the list (raw under "Inherited evidence") | 2 of 2 fail as stated |
 | 6 | DoD arms 1 and 2 | typecheck exit 0, no error; check:tree 102 pass, 0 fail |
 
 DoD at the merged tree (test files as at 0362e126), each arm exit 0, 251 s. Typecheck printed only its header (`> tsc -p tsconfig.test.json --noEmit`). Raw summaries:
@@ -187,9 +189,8 @@ The five skips are hook-cwd-fail-closed's removed-directory tests (`# SKIP` on w
 
 Name comparison (item 3): `ok N - <name>` lines of arm 3, `# SKIP` suffix removed, sorted; 91 names, 0 `not ok` lines; `diff` against main's list exit 0; sha256 `4e0af7a82d24a069960ae4a03b1f641f22a3b9e093baab93b73bd2ec58a24fb8` for both.
 
-Diff (item 4), `git diff --numstat origin/main...HEAD` before this evidence commit (test files 76 lines, budget 90; card files outside the budget):
+Diff (item 4), `git diff --numstat origin/main...HEAD` after the repair, test files (76 lines, budget 90); the only other line is this card, outside the budget:
 ```
-189	0	specs/tasks/T0-CHILDENV-HOOK-REST.md
 2	11	tests/surface/bench.test.ts
 2	7	tests/surface/hook-cwd-fail-closed.test.ts
 2	7	tests/surface/hook-entry-fail-closed.test.ts
@@ -201,4 +202,65 @@ Diff (item 4), `git diff --numstat origin/main...HEAD` before this evidence comm
 ```
 `git diff origin/main...HEAD -- tests | grep -E '^[+-][^+-]' | grep -c assert`: `0`.
 
-Guard sweep: the change adds no guard beyond the scan list. Its two loosened forms (a file put back to main's text; an entry put back in the list) each failed the scan in the T0-CHILDENV-HOOK-REST run, raw output in that card. The seven bodies are calls and add no condition.
+Guard sweep: the change adds no guard beyond the scan list. Its two loosened forms (a file put back to main's text; an entry put back in the list) each failed the scan in the T0-CHILDENV-HOOK-REST run, raw output under "Inherited evidence". The seven bodies are calls and add no condition. The repair of attempt 2 changes card text only and adds no guard.
+
+### Inherited evidence (T0-CHILDENV-HOOK-REST attempt 1, committed there at 6481f9c8)
+
+Base e4955567. RED commit c36bf39b (list change only), GREEN commit 30250064.
+
+RED at c36bf39b (item 1), raw, exit 1:
+```
+  expected:
+    0: 'bench/journeys.ts#benchEnv'
+  actual:
+    0: 'bench/journeys.ts#benchEnv'
+    1: 'tests/surface/hook-cwd-fail-closed.test.ts#childEnv'
+    2: 'tests/surface/hook-entry-fail-closed.test.ts#childEnv'
+    3: 'tests/surface/hook-exit-after-lookup.test.ts#childEnv'
+    4: 'tests/surface/hook-git-prefetch.test.ts#childEnv'
+    5: 'tests/surface/hook-load-fail-closed.test.ts#childEnv'
+    6: 'tests/surface/hook-name-fail-closed.test.ts#childEnv'
+    7: 'tests/surface/hook-stdin-eof.test.ts#childEnv'
+# tests 1
+# pass 0
+# fail 1
+# skipped 0
+# duration_ms 853.2921
+```
+
+Equivalence (item 2), `node equiv.mjs <main e4955567 copies of the seven files> D:/wt/AIDLC/T0-CHILDENV-HOOK-REST`, exit 0. Before each comparison `process.env` holds `aidlc_fix_task`, `Aidlc_Session`, `Claude_Code_Session_Id`, `release_approval`, `node_options`, `NODE_COMPILE_CACHE` and `KEEP_ME`; each line compares `JSON.stringify(Object.entries(...))`; `keys` is the entry count:
+```
+same hook-git-prefetch keys=83 extra={}
+same hook-git-prefetch keys=87 extra={"AIDLC_STATE_DIR":"state","AIDLC_SESSION":"prefetch","PROBE_OUT":"o","PROBE_MODE":"m"}
+same hook-git-prefetch keys=85 extra={"PROBE_OUT":"o","PROBE_MODE":"timeout"}
+same hook-git-prefetch keys=85 extra={"PROBE_OUT":"o","PROBE_MODE":"m"}
+same hook-git-prefetch keys=83 extra={"PATH":"override","KEEP_ME":"changed"}
+same hook-load-fail-closed keys=83 extra={}
+same hook-load-fail-closed keys=85 extra={"AIDLC_STATE_DIR":"state","AIDLC_SESSION":"hook-load"}
+same hook-load-fail-closed keys=84 extra={"AIDLC_STATE_DIR":"state"}
+same hook-load-fail-closed keys=83 extra={"PATH":"override","KEEP_ME":"changed"}
+same hook-cwd-fail-closed keys=83 extra={}
+same hook-cwd-fail-closed keys=85 extra={"AIDLC_STATE_DIR":"state","AIDLC_SESSION":"hook-cwd"}
+same hook-cwd-fail-closed keys=85 extra={"AIDLC_STATE_DIR":"state","AIDLC_SESSION":"hook-cwd","PWD":"no-such-pwd"}
+same hook-cwd-fail-closed keys=83 extra={"PATH":"override","KEEP_ME":"changed"}
+same hook-entry-fail-closed keys=83 extra={}
+same hook-entry-fail-closed keys=85 extra={"AIDLC_STATE_DIR":"state","AIDLC_SESSION":"hook-entry"}
+same hook-entry-fail-closed keys=83 extra={"PATH":"override","KEEP_ME":"changed"}
+same hook-exit-after-lookup keys=83 extra={}
+same hook-exit-after-lookup keys=86 extra={"AIDLC_STATE_DIR":"state","AIDLC_SESSION":"hook-exit","EXIT_MARKER":"marker"}
+same hook-exit-after-lookup keys=83 extra={"PATH":"override","KEEP_ME":"changed"}
+same hook-name-fail-closed keys=83 extra={}
+same hook-name-fail-closed keys=85 extra={"AIDLC_STATE_DIR":"state","AIDLC_SESSION":"hook-name"}
+same hook-name-fail-closed keys=83 extra={"PATH":"override","KEEP_ME":"changed"}
+same hook-stdin-eof keys=83 extra={}
+same hook-stdin-eof keys=85 extra={"AIDLC_STATE_DIR":"state","AIDLC_SESSION":"hook-stdin"}
+same hook-stdin-eof keys=83 extra={"PATH":"override","KEEP_ME":"changed"}
+dropped-variables-present=0 KEEP_ME=k diffs=0
+```
+Pairs with the same keys in the same order share one case: hook-git-prefetch `:184` with `:305` and `:274` with `:316`, hook-load-fail-closed `:104` with `:124`, hook-cwd-fail-closed `:44` with `:81`. Import of `bench/journeys.ts` with `process.cwd` replaced by a function that throws: `import ok, process.cwd calls=0`.
+
+Guard sweep (item 5), each case alone, `node --test --test-name-pattern T0-CHILDENV-BENCHENV tests/surface/bench.test.ts`, then restored; `git status --short` empty after:
+- a. `git show origin/main:tests/surface/hook-stdin-eof.test.ts > tests/surface/hook-stdin-eof.test.ts`: exit 1, `+   'tests/surface/hook-stdin-eof.test.ts#childEnv'` (actual only); `# tests 1`, `# pass 0`, `# fail 1`.
+- b. list set to `['bench/journeys.ts#benchEnv', 'tests/surface/hook-stdin-eof.test.ts#childEnv']`: exit 1, `-   'tests/surface/hook-stdin-eof.test.ts#childEnv'` (expected only); `# tests 1`, `# pass 0`, `# fail 1`.
+
+DoD at 30250064, exit 0 in 156 s: check:tree `# tests 102`, `# pass 102`, `# fail 0`; arm 3 `# tests 91`, `# pass 86`, `# fail 0`, `# skipped 5`, `# duration_ms 95660.8414`. Arm 3 on main's eight files: `# tests 91`, `# pass 86`, `# fail 0`, `# skipped 5`, `# duration_ms 43916.4046`.
