@@ -2,7 +2,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeTables, type Row } from '../../bench/outcome/ingest.ts';
@@ -31,6 +31,9 @@ function byWeek(decisions: Row[], runs: Row[] = [], timeZone?: string): Row[] {
   const out = tmpDir('aidlc-weekly-');
   temps.push(out);
   writeTables({ cards: [], card_runs: runs, review_decisions: decisions, findings: [], state_spans: [], attempts: [], ingest_errors: [] }, out);
+  // Repair of R3 decision 2 (F2): writeTables sorts a tied block before its pass; the file is reversed so that only the view orders entries.
+  const file = path.join(out, 'review_decisions.jsonl');
+  writeFileSync(file, readFileSync(file, 'utf8').split('\n').filter(Boolean).reverse().map((line) => `${line}\n`).join(''));
   const sql = readFileSync(path.join(root, 'bench', 'outcome', 'views', '10-cards.sql'), 'utf8');
   const zone = timeZone === undefined ? '' : `SET TimeZone = '${timeZone}';\n`;
   const r = spawnSync(duckdb!, ['-json', '-bail'], { cwd: out, input: `${zone}${sql}\nSELECT * FROM summary_review_by_week;\n`, encoding: 'utf8', windowsHide: true });
@@ -76,12 +79,13 @@ test('T0-OUTCOME-WEEKLY acceptance 2g: tables with no formal entry give no row [
   assert.deepEqual(byWeek([entry('g', 'T1-A', 'pass', '2026-11-24T00:00:00Z', { stage: 'pre', round: 1, cycle: 0 })], [cardRun('g', 'T1-A', 1, 1)]), []);
 });
 
-test('T0-OUTCOME-WEEKLY acceptance 2h: a blocked second pass and a continued run give all eight columns of their row [R3]', { skip }, () => {
+test('T0-OUTCOME-WEEKLY acceptance 2h: a blocked second pass, entries with secondPass false and a continued run give all eight columns of their row [R3]', { skip }, () => {
   const entries = [
     entry('g', 'T1-A', 'block', '2026-11-24T01:00:00Z', { decision: 1 }), entry('g', 'T1-A', 'block', '2026-11-24T02:00:00Z', { decision: 2, secondPass: true }),
-    entry('g', 'T1-A', 'pass', '2026-11-24T03:00:00Z', { decision: 3 }), entry('g', 'T1-B', 'pass', '2026-11-25T00:00:00Z', { decision: 1 }),
+    entry('g', 'T1-A', 'pass', '2026-11-24T03:00:00Z', { decision: 3 }), entry('g', 'T1-B', 'pass', '2026-11-25T00:00:00Z', { decision: 1, secondPass: false }),
+    entry('g', 'T1-B', 'block', '2026-11-25T01:00:00Z', { decision: 2, secondPass: false }),
   ];
-  assert.deepEqual(byWeek(entries, [cardRun('g', 'T1-A', 0, 1), cardRun('g', 'T1-B', 1, 0)]), [row(W, 2, 0.5, 2, 1, 1, 1, 1)]);
+  assert.deepEqual(byWeek(entries, [cardRun('g', 'T1-A', 0, 1), cardRun('g', 'T1-B', 1, 0)]), [row(W, 2, 0.5, 2.5, 1, 1, 1, 1)]);
 });
 
 test('T0-OUTCOME-WEEKLY acceptance 2i: a row whose requestedAt is no timestamp is no entry [R2]', { skip }, () => {
@@ -89,14 +93,16 @@ test('T0-OUTCOME-WEEKLY acceptance 2i: a row whose requestedAt is no timestamp i
   assert.deepEqual(byWeek(entries), [row(W, 1, 0, 1)]);
 });
 
-test('T0-OUTCOME-WEEKLY acceptance 2j: entries of one run with equal requestedAt are placed by decision, absent last, then by outcome [R2]', { skip }, () => {
+test('T0-OUTCOME-WEEKLY acceptance 2j: entries of one run are placed by requestedAt as a timestamp, then, when equal, by decision, absent last, then by outcome [R2]', { skip }, () => {
   const at = (day: string): string => `2026-${day}T00:00:00Z`;
   const entries = [
     entry('g', 'T1-NUM', 'block', at('11-24'), { decision: 2 }), entry('g', 'T1-NUM', 'pass', at('11-24'), { decision: 1 }),
     entry('g', 'T1-NULL', 'block', at('12-01')), entry('g', 'T1-NULL', 'pass', at('12-01'), { decision: 1 }),
     entry('g', 'T1-OUT', 'pass', at('12-08'), { decision: 1 }), entry('g', 'T1-OUT', 'block', at('12-08'), { decision: 1 }),
+    // The pass is the earlier timestamp (2026-12-14T21:00Z) and the later string.
+    entry('g', 'T1-TS', 'pass', '2026-12-15T10:00:00+13:00'), entry('g', 'T1-TS', 'block', '2026-12-15T00:00:00Z'),
   ];
-  assert.deepEqual(pick(byWeek(entries), 'week', 'first_pass_share'), [[W, 1], ['2026-11-30', 1], ['2026-12-07', 0]]);
+  assert.deepEqual(pick(byWeek(entries), 'week', 'first_pass_share'), [[W, 1], ['2026-11-30', 1], ['2026-12-07', 0], ['2026-12-14', 1]]);
 });
 
 test('T0-OUTCOME-WEEKLY acceptance 2k: the cases of 2e give the same weeks in a session whose time zone is Pacific/Auckland [R3]', { skip }, () => {
