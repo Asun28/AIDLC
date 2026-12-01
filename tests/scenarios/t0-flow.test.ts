@@ -13,6 +13,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { CardRunner, hasConflictDiagnostic } from '../../src/loop/card-runner.ts';
+import { GoalStore } from '../../src/state/goal-store.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import { GitProbe } from '../../src/probes/git.ts';
 import * as cli from '../../src/cli/main.ts';
@@ -1141,13 +1142,14 @@ test('T1-REVIEW-FINDINGS: an R2 block records findings, the unchanged candidate 
         return { stdout: verdicts.shift() ?? PASS };
       },
     });
-    const mk = (onExhausted: 'stop' | 'ship') =>
-      new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, preReview: { ...fx.config.preReview, onExhausted } }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const mk = (onExhausted: 'stop' | 'ship', store = fx.store) =>
+      new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, preReview: { ...fx.config.preReview, onExhausted } }, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
     writeCard(fx, { id: 'T1-FIND', title: 'review findings' });
     const goal = fx.controller.createGoal({ text: 'implement T1-FIND', source: 'card', ref: 'T1-FIND', affectedSurfaces: [] }, { cards: ['T1-FIND'] });
     fx.controller.next(goal.id);
     fx.controller.report({ goalId: goal.id, generation: 0, result: 'cards-projected', data: { cards: ['T1-FIND'] } });
-    const runner = mk('ship');
+    // The refused acceptFinding below waits 30 ms on the held lock, not the 2 s default (issue 605).
+    const runner = mk('ship', new GoalStore(fx.paths, { lockTimeoutMs: 30 }));
     const card = fx.card('T1-FIND');
     const g = () => fx.goal(goal.id);
     let r = runner.next(g(), card, fx.controller.ensureCardRun(g(), 'T1-FIND'));
@@ -2390,7 +2392,9 @@ test('T1-REVIEW-FINDINGS-3 R3 decision 1: a formal result whose commit lost the 
       'fake-r2': () => ({ stdout: R2_PASS }),
       'fake-r3': () => { dispatched += 1; onDispatch?.(); return { stdout: r3Block('src/t1-lk.ts') }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    // A commit this runner makes on a held lock is refused after 30 ms, not the 2 s default (issue 605).
+    const store = new GoalStore(fx.paths, { lockTimeoutMs: 30 });
+    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
     const s = cardAtShip(fx, runner, 'T1-LK');
     const { card, g, goal } = s;
     let r = runner.next(g(), card, (await runner.preReview(g(), card, s.run)).run);
@@ -2431,7 +2435,9 @@ test('T1-REVIEW-FINDINGS-3 R2 cycle 1 round 1: a formal dispatch that fails neve
       'fake-r2': () => ({ stdout: R2_PASS }),
       'fake-r3': () => { dispatched += 1; onDispatch?.(); return { stdout: R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    // A commit this runner makes on a held lock is refused after 30 ms, not the 2 s default (issue 605).
+    const store = new GoalStore(fx.paths, { lockTimeoutMs: 30 });
+    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
     const s = cardAtShip(fx, runner, 'T1-TH');
     const { card, g, goal } = s;
     const r = runner.next(g(), card, (await runner.preReview(g(), card, s.run)).run);
@@ -2455,7 +2461,7 @@ test('T1-REVIEW-FINDINGS-3 R2 cycle 1 round 1: a formal dispatch that fails neve
     assert.equal(persisted.review.noVerdictRetriesUsed, 1);
     // (2) The dispatch fails before any receipt exists (an empty review command) and the lock is held again when the failure
     // is retained: the reservation cannot be released at once; the next command releases it from the retained failure.
-    const empty = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, formalReview: { ...fx.config.formalReview, command: [''] } }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const empty = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, formalReview: { ...fx.config.formalReview, command: [''] } }, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
     const realWrite = fs.writeFileSync;
     (fs as unknown as Record<string, unknown>)['writeFileSync'] = ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
       if (String(file).endsWith('.failed.json')) held();
@@ -2501,7 +2507,9 @@ test('T1-REVIEW-FINDINGS-3 R2 cycle 1 round 2: a retained formal result is commi
         return out.includes('429') ? { stderr: out, exitCode: 1 } : { stdout: out }; // a held reviewer reports the hold on stderr
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    // A commit this runner makes on a held lock is refused after 30 ms, not the 2 s default (issue 605).
+    const store = new GoalStore(fx.paths, { lockTimeoutMs: 30 });
+    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
     const s = cardAtShip(fx, runner, 'T1-RT');
     const { card, g, goal } = s;
     const lock = `${fx.store.cardFile(goal.id, 'T1-RT')}.lock`;

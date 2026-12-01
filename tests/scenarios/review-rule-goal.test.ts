@@ -10,6 +10,8 @@ import { makeFixture, writeCard, goalForCards, driveCardToDone, candidateShaFor,
 import * as aidlc from '../../src/cli/main.ts';
 import { verifyAudit } from '../../src/audit/verifier.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
+import { GoalController } from '../../src/loop/controller.ts';
+import { GoalStore } from '../../src/state/goal-store.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { Journal } from '../../src/state/journal.ts';
@@ -20,6 +22,11 @@ const CARD = 'T1-RG';
 const SECOND = 'T1-RH';
 const REASON = 'the row is tests/t1-rg.test.ts:9';
 const CONFIG = { config: { gateRequired: true, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false, secondPass: true } } };
+/** The fixture with a goal store that waits 30 ms for a lock, not the 2 s default, and a controller on it: the actor of a call the test expects to be refused with LOCKED (issue 605). */
+const impatient = (fx: ReturnType<typeof makeFixture>): ReturnType<typeof makeFixture> => {
+  const store = new GoalStore(fx.paths, { lockTimeoutMs: 30 });
+  return { ...fx, store, controller: new GoalController({ paths: fx.paths, repo: fx.repo, config: fx.config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, cards: fx.registry }) };
+};
 type Stored = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const fileOf = (id: string) => `src/${id.toLowerCase()}.ts`;
 const block = (file: string, texts: string[]): string => {
@@ -110,7 +117,7 @@ function setup(fx: ReturnType<typeof makeFixture>, ids: string[] = [CARD]) {
   const cli = (...args: string[]) => spawnSync(process.execPath, [MAIN, ...args, '--goal', goal.id], { cwd: fx.tmp, env, encoding: 'utf8', timeout: 60_000, windowsHide: true });
   const ruleCli = (finding: string, by: string, ...flags: string[]) => cli('review', 'rule', CARD, finding, ...(flags.length ? flags : ['--reject']), '--by', by, '--reason', REASON);
   /** `GoalController.ruleFinding`, the method `aidlc review rule` calls, with the fixture clock. */
-  const rule = (finding: string, by: string, id = CARD, decision: 'rejected' | 'deferred' = 'rejected') => fx.controller.ruleFinding(runner, goal.id, fx.card(id), finding, { decision, by, reason: REASON });
+  const rule = (finding: string, by: string, id = CARD, decision: 'rejected' | 'deferred' = 'rejected', controller = fx.controller) => controller.ruleFinding(runner, goal.id, fx.card(id), finding, { decision, by, reason: REASON });
   /** `card next` through the runner, with the fixture clock and the dry-run ship path. */
   const next = (id = CARD) => runner.next(g(), fx.card(id), persisted(id));
   /** `aidlc next` after a re-admission: a wait on the card in SHIP, the goal out of STOP, and no second dispatch of any card. */
@@ -320,12 +327,13 @@ test('R3 decision 1, F1: another command that runs between the ruling\'s card-ru
       s.stopGoal();
       s.rule('F1', 'a lead');
       const was = s.goalRec();
+      const slow = impatient(fx);
       let landed = 'not run';
       const racing = {
         ruleFinding: (...args: Parameters<CardRunner['ruleFinding']>) => {
           const run = s.runner.ruleFinding(...args);
           try {
-            land(fx, s.goal.id);
+            land(slow, s.goal.id);
             landed = 'completed';
           } catch (err) {
             landed = (err as Error).message;
@@ -366,7 +374,8 @@ test('R3 decision 1, F2: a recovery call that overlaps another, after its journa
     const s = await awaitingRecovery(fx);
     // Recovery A scans the journal; recovery B runs whole at that point, before A appends.
     let second = 'not run';
-    Object.assign(overlap, { at: s.journalFile, nth: 1, run: () => { try { second = `completed: ${s.rule('F2', 'the owner').goal.state}`; } catch (err) { second = (err as Error).message; } } });
+    const slow = impatient(fx).controller;
+    Object.assign(overlap, { at: s.journalFile, nth: 1, run: () => { try { second = `completed: ${s.rule('F2', 'the owner', CARD, 'rejected', slow).goal.state}`; } catch (err) { second = (err as Error).message; } } });
     const first = s.rule('F1', 'the owner');
     assert.match(second, /locked/i, 'the overlapping ruling waits on the goal lock and is refused');
     assert.deepEqual([first.readmitted, s.g().state, s.readmissions()], [true, 'CARDS', [readmission(CARD, 'the owner')]]);
@@ -393,7 +402,8 @@ test('R3 decision 2, F1: another command that runs inside the re-admission secti
     try {
       const s = await awaitingRecovery(fx);
       let second = 'not run';
-      Object.assign(overlap, { at: s[file], nth, run: () => { try { land(fx, s.goal.id); second = 'completed'; } catch (err) { second = (err as Error).message; } } });
+      const slow = impatient(fx);
+      Object.assign(overlap, { at: s[file], nth, run: () => { try { land(slow, s.goal.id); second = 'completed'; } catch (err) { second = (err as Error).message; } } });
       const first = s.rule('F1', 'the owner');
       assert.match(second, /locked/i, `${name}: the other command is refused`);
       assert.deepEqual([first.readmitted, s.g().state, s.g().generation, s.g().deadlines.extensions.length], [true, 'CARDS', 0, 0], name);
@@ -407,7 +417,7 @@ test('R3 decision 2, F1: another command that runs inside the re-admission secti
 
 const GUIDANCE = ['aidlc review rule', '--reject', '--defer', "the owner's"];
 test('R3 decision 1, F3 and F4: the stop of a recorded R3 block decision names the ruling on every path that makes it: a decision that landed as history behind a newer candidate, and a ship-path block; a stop with no verdict keeps its text [R5]', async () => {
-  // F3. While decision 2 runs, another window records a newer candidate (the store update of tests/scenarios/t0-flow.test.ts:1995): the
+  // F3. While decision 2 runs, another window records a newer candidate (the store update of tests/scenarios/t0-flow.test.ts:2000): the
   // decision is committed as history, and the next `card next` materializes its stop from the recorded `stopReview`.
   const fx = makeFixture(CONFIG);
   try {

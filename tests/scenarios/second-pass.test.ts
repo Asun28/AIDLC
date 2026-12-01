@@ -13,6 +13,7 @@ import { makeFixture, writeCard, type Fixture } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import type { CardRun } from '../../src/core/types.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
+import { GoalStore } from '../../src/state/goal-store.ts';
 import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { formatReviewStats, summarizeReviews } from '../../src/review/stats.ts';
 
@@ -70,8 +71,8 @@ interface Hooks {
   onGit?: (args: string[]) => void;
 }
 
-/** `replies` is what `fake-r3` answers, one entry per call; the last repeats. Every prompt it receives lands in `prompts`. */
-function runnerFor(fx: Fixture, replies: Reply[], hooks: Hooks = {}): { runner: CardRunner; prompts: string[] } {
+/** `replies` is what `fake-r3` answers, one entry per call; the last repeats. Every prompt it receives lands in `prompts`. `store` is the runner's goal store. */
+function runnerFor(fx: Fixture, replies: Reply[], hooks: Hooks = {}, store = fx.store): { runner: CardRunner; prompts: string[] } {
   const prompts: string[] = [];
   const left = [...replies];
   const reviewers = scriptedRunner({
@@ -90,7 +91,7 @@ function runnerFor(fx: Fixture, replies: Reply[], hooks: Hooks = {}): { runner: 
     return command === 'git' ? runSync(command, args, options) : reviewers(command, args, options);
   };
   const repo = { ...fx.repo, isGit: true };
-  return { runner: new CardRunner({ paths: fx.paths, repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged']), now: fx.now, runner }), prompts };
+  return { runner: new CardRunner({ paths: fx.paths, repo, config: fx.config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged']), now: fx.now, runner }), prompts };
 }
 
 function start(fx: Fixture, runner: CardRunner): { goalId: string; run: CardRun } {
@@ -259,7 +260,8 @@ test('T1-R3-SECOND-PASS acceptance 3: a second pass recorded by another window w
 test('T1-R3-SECOND-PASS acceptance 3: a second-pass verdict committed later from its retained result keeps secondPass [R3] [R4]', async () => {
   await withRepo(ON, async (fx) => {
     let hold: (() => void) | undefined;
-    const { runner, prompts } = runnerFor(fx, [PASS], { onReview: () => hold?.() });
+    // The refused review below waits 30 ms on the held lock, not the 2 s default (issue 605).
+    const { runner, prompts } = runnerFor(fx, [PASS], { onReview: () => hold?.() }, new GoalStore(fx.paths, { lockTimeoutMs: 30 }));
     const { goalId, run } = start(fx, runner);
     const first = await decide(fx, runner, goalId, run, commitCandidate(fx, 1), 1);
     const due = next(fx, runner, goalId, first.run);

@@ -11,7 +11,7 @@ import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { makeStop } from '../../src/core/stop.ts';
 import { CardRun } from '../../src/core/types.ts';
 import { adoptMergeReport } from '../../src/cli/main.ts';
-import { resourceKeys } from '../../src/coordination/lease.ts';
+import { LeaseStore, resourceKeys } from '../../src/coordination/lease.ts';
 import { scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { setActorForTests } from '../../src/state/journal.ts';
 import { actorA, actorB, makeFixture, writeCard, goalForCards, T0, type Fixture } from './_harness.ts';
@@ -63,7 +63,7 @@ function probes(branch: string, o: Probe = {}): SyncRunner {
     },
   });
 }
-const runnerWith = (fx: Fixture, exec: SyncRunner, config: Record<string, unknown> = {}) => new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, ...config }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, runner: exec });
+const runnerWith = (fx: Fixture, exec: SyncRunner, config: Record<string, unknown> = {}, leases = fx.leases) => new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, ...config }, store: fx.store, leases, queue: fx.queue, ops: fx.ops, now: fx.now, runner: exec });
 
 /** The goal of issue 358: two cards with registry status merged, one run stopped for good, one left in SHIP. */
 function setup() {
@@ -98,7 +98,7 @@ function foreignLease(fx: Fixture): void {
     setActorForTests(actorA);
   }
 }
-const adopt = (fx: Fixture, goalId: string, id: string, exec: SyncRunner = probes(id), config: Record<string, unknown> = {}) => runnerWith(fx, exec, config).adoptMerge(fx.goal(goalId), fx.card(id), fx.store.getCardRun(goalId, id)!, PR);
+const adopt = (fx: Fixture, goalId: string, id: string, exec: SyncRunner = probes(id), config: Record<string, unknown> = {}, leases = fx.leases) => runnerWith(fx, exec, config, leases).adoptMerge(fx.goal(goalId), fx.card(id), fx.store.getCardRun(goalId, id)!, PR);
 const adopted = (fx: Fixture, goalId: string) => fx.events(goalId).filter((e) => e.type === 'MERGE_ADOPTED');
 
 test('T0-ADOPT-EXTERNAL-MERGE acceptance 1: issue 358 - a goal in CLOSE reaches DONE after each card merged outside the loop is adopted [R3] [R5] [R6]', () => {
@@ -131,7 +131,7 @@ test('T0-ADOPT-EXTERNAL-MERGE acceptance 1: issue 358 - a goal in CLOSE reaches 
 });
 
 test('T0-ADOPT-EXTERNAL-MERGE acceptance 2: every refusal of adopt-merge leaves the run and the journal as they were [R2] [R3]', () => {
-  type Row = { name: string; card?: string; noBranch?: boolean; mutatesRun?: boolean; exec?: (fx: Fixture, goalId: string) => SyncRunner; config?: Record<string, unknown>; arrange?: (fx: Fixture, goalId: string) => string[] | void; message: RegExp };
+  type Row = { name: string; card?: string; noBranch?: boolean; mutatesRun?: boolean; exec?: (fx: Fixture, goalId: string) => SyncRunner; config?: Record<string, unknown>; arrange?: (fx: Fixture, goalId: string) => string[] | void; leases?: (fx: Fixture) => LeaseStore; message: RegExp };
   /** The run as the concurrent writer of the merge-verified row left it. */
   let meanwhile: string | undefined;
   const oids = [['short', 'a'.repeat(39)], ['long', 'a'.repeat(41)], ['non-hex', `g${'a'.repeat(39)}`], ['uppercase', 'A'.repeat(40)]] as const;
@@ -163,7 +163,8 @@ test('T0-ADOPT-EXTERNAL-MERGE acceptance 2: every refusal of adopt-merge leaves 
     { name: '(i) the merge commit is not on the base', exec: () => probes(SHIPPED, { containsExit: 1 }), message: /PR #41.*not on origin\/main/ },
     { name: '(i) no tree', exec: () => probes(SHIPPED, { noTree: true }), message: /PR #41.*tree/ },
     // A section another writer holds: the write waits on the card lease's lock and gives up, so it is made inside that section.
-    { name: 'R3 the card lease section is held', arrange: (fx) => void writeFileSync(`${fx.leases.file(resourceKeys.card(fx.repo.key, SHIPPED))}.lock`, `pid=${process.pid} at=${T0} nonce=test`), message: /LOCKED: locked by another writer.*leases/ },
+    // Its lease store waits 30 ms for the lock, not the 2 s default (issue 605).
+    { name: 'R3 the card lease section is held', leases: (fx) => new LeaseStore(fx.paths.leases, { timeoutMs: 30 }), arrange: (fx) => void writeFileSync(`${fx.leases.file(resourceKeys.card(fx.repo.key, SHIPPED))}.lock`, `pid=${process.pid} at=${T0} nonce=test`), message: /LOCKED: locked by another writer.*leases/ },
     { name: 'R3 a merge verified while gh and git are asked', mutatesRun: true, exec: (fx, goalId) => probes(SHIPPED, { during: () => void (meanwhile = JSON.stringify(fx.store.saveCardRun({ ...fx.store.getCardRun(goalId, SHIPPED)!, mergeVerified: true }))) }), message: /merge is already verified/ },
   ];
   for (const row of rows) {
@@ -175,7 +176,7 @@ test('T0-ADOPT-EXTERNAL-MERGE acceptance 2: every refusal of adopt-merge leaves 
       const before = JSON.stringify(fx.store.getCardRun(goalId, id));
       const events = fx.events(goalId).length;
       const exec = row.exec?.(fx, goalId) ?? probes(id);
-      const call = row.noBranch ? () => runnerWith(fx, exec).adoptMerge(fx.goal(goalId), { ...fx.card(id), branch: '' }, fx.store.getCardRun(goalId, id)!, PR) : () => adopt(fx, goalId, id, exec, row.config);
+      const call = row.noBranch ? () => runnerWith(fx, exec).adoptMerge(fx.goal(goalId), { ...fx.card(id), branch: '' }, fx.store.getCardRun(goalId, id)!, PR) : () => adopt(fx, goalId, id, exec, row.config, row.leases?.(fx));
       let thrown: Error | undefined;
       assert.throws(call, (e: unknown) => ((thrown = e as Error), true), row.name);
       assert.match(thrown!.message, row.message, row.name);
