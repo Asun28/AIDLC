@@ -64,9 +64,9 @@ describe('T0-PR-SUMMARY: prBody', () => {
     assert.deepEqual(prBody(card(swap('### Risk', ['### Risk  '])), 'T1-A', true), { body: `${swap('### Risk', ['### Risk  ']).join('\n')}\n\n---\n${PASS}` }, 'a heading with trailing white space is that heading');
     const detail = swap('Card T1-A.', ['Card T1-A.', '#### Detail', '###x']);
     assert.deepEqual(prBody(card(detail), 'T1-A', true), { body: `${detail.join('\n')}\n\n---\n${PASS}` }, 'a line that starts with four hashes, or with three and no space, is text');
-    const full = sized(4000);
-    assert.equal(full.join('\n').length, 4000);
-    assert.deepEqual(prBody(card(full), 'T1-A', true), { body: `${full.join('\n')}\n\n---\n${PASS}` }, '4000 characters are within the limit');
+    const full = sized(6000);
+    assert.equal(full.join('\n').length, 6000);
+    assert.deepEqual(prBody(card(full), 'T1-A', true), { body: `${full.join('\n')}\n\n---\n${PASS}` }, '6000 characters are within the limit');
   });
 
   test('acceptance 2: each other text gets the fixed line and the first reason that applies [R2]', () => {
@@ -85,11 +85,11 @@ describe('T0-PR-SUMMARY: prBody', () => {
       ['a heading in another case', card(swap('### Risk', ['### risk'])), 'the headings are not the nine in order'],
       ['only blank lines under Security', card(noSecurityText), 'no text under a heading'],
       ['Docs ends the summary', card(LINES.slice(0, -1)), 'no text under a heading'],
-      ['4001 characters', card(sized(4001)), 'over 4000 characters'],
+      ['6001 characters', card(sized(6001)), 'over 6000 characters'],
       ['the character @', card(swap('Card T1-A.', ['Card T1-A, by @someone.'])), 'the character @'],
       ['exchanged headings, no text under one and the character @', card(swap('Card T1-A.', ['@someone'], exchanged).slice(0, -1)), 'the headings are not the nine in order'],
       ['no text under Security and 4001 characters', card([...noSecurityText, 'x'.repeat(4001)]), 'no text under a heading'],
-      ['4001 characters and the character @', card(sized(4001, '@')), 'over 4000 characters'],
+      ['6001 characters and the character @', card(sized(6001, '@')), 'over 6000 characters'],
       ['a NUL character', card(swap('Card T1-A.', ['Card T1-A.\0'])), 'a NUL character'],
       ['the character @ and a NUL character', card(swap('Card T1-A.', ['\0 by @someone.'])), 'the character @'],
     ];

@@ -165,7 +165,7 @@ describe('T0-INIT-REVIEW-IGNORE: init ignores .review/', () => {
 
   /** The Setup list sentence and its sentence on `.review/`, then the upgrade paragraph, one sentence each. */
   const SETUP = [
-    '`init` copies `templates/` into the repository: `.claude/skills/aidlc-loop/*`, `.claude/skills/{secure-api-review,ui-verify}`, `.claude/skills/{tdd,diagnose,grilling,merge-conflicts}` (companion skills), `.claude/skills/{web-guidance,web-devtools}` (web platform tools), `.claude/agents/*`, a merged `.claude/settings.json`, `REVIEW.md`, `bands.yaml`, `intent/`, `specs/README.md` and `specs/_SPEC-TEMPLATE.md`, `plans/`, `<cardsDir>/_TEMPLATE.md`, `evals/`, `.github/workflows/agent-evals.yml`, `aidlc-ci.yml` and `security-scanners.yml`, `docs/DELIVERY-OPS.md`, `docs/LESSONS.md`, `docs/THIRD-PARTY-NOTICES.md`, `aidlc.config.json`, `aidlc.ops.example.json`, an appended `## AI-native SDLC (aidlc)` section in `CLAUDE.md`, and `.aidlc/`, `_local/` and `.review/` in `.gitignore`.',
+    '`init` copies `templates/` into the repository: `.claude/skills/aidlc-loop/*`, `.claude/skills/{secure-api-review,ui-verify}`, `.claude/skills/{tdd,diagnose,grilling,merge-conflicts}` (companion skills), `.claude/skills/{web-guidance,web-devtools}` (web platform tools), `.claude/agents/*`, a merged `.claude/settings.json`, `REVIEW.md`, `PR-TEMPLATE.md`, `bands.yaml`, `intent/`, `specs/README.md` and `specs/_SPEC-TEMPLATE.md`, `plans/`, `<cardsDir>/_TEMPLATE.md`, `evals/`, `.github/workflows/agent-evals.yml`, `aidlc-ci.yml` and `security-scanners.yml`, `.github/pull_request_template.md` where the repository holds no pull request template, `docs/DELIVERY-OPS.md`, `docs/LESSONS.md`, `docs/THIRD-PARTY-NOTICES.md`, `aidlc.config.json`, `aidlc.ops.example.json`, an appended `## AI-native SDLC (aidlc)` section in `CLAUDE.md`, and `.aidlc/`, `_local/` and `.review/` in `.gitignore`.',
     '`.review/` holds what R2 and R3 write into the review checkout (the card worktree, or the main checkout for a run without one): verdicts, logs, failure markers, reservations and the verdict schema, files that would otherwise stay untracked and make the next review refuse that checkout as dirty.',
   ];
   const UPGRADE = [
@@ -270,5 +270,99 @@ describe('T0-INIT-REVIEW-IGNORE: init ignores .review/', () => {
     const target = seedSettings(tempTarget(), { permissions: { deny: [] } });
     initCli(target, '--no-hooks');
     assert.deepEqual(settingsOf(target), { permissions: { deny: TEMPLATE_DENY } });
+  });
+});
+
+describe('T0-PR-TEMPLATE: init writes PR-TEMPLATE.md and a GitHub pull request template', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  const target = () => {
+    const dir = tmpDir('aidlc-init-pr-');
+    dirs.push(dir);
+    return dir;
+  };
+  const GH = '.github/pull_request_template.md';
+  const EXISTS = `${GH} (a pull request template exists)`;
+  const templateBytes = (rel: string) => readFileSync(path.join(ROOT, 'templates', rel));
+  /** The entries of `dir` under `target` whose lower-case name is a pull request template name. */
+  const templatesIn = (t: string, dir: string) => {
+    const abs = path.join(t, dir);
+    return existsSync(abs) ? readdirSync(abs).filter((n) => /^pull_request_template(\.|$)/.test(n.toLowerCase())) : [];
+  };
+
+  test('acceptance 2: init creates both files with the template bytes, a second run skips both [R4] [R5]', () => {
+    const t = target();
+    const first = initProject({ target: t, shipPath: 'dry-run' });
+    for (const rel of ['PR-TEMPLATE.md', GH]) assert.ok(first.created.includes(rel), `${rel} created`);
+    assert.ok(readFileSync(path.join(t, 'PR-TEMPLATE.md')).equals(templateBytes('PR-TEMPLATE.md')));
+    assert.ok(readFileSync(path.join(t, GH)).equals(templateBytes('github/pull_request_template.md')));
+    const second = initProject({ target: t, shipPath: 'dry-run' });
+    assert.ok(second.skipped.includes('PR-TEMPLATE.md'), 'PR-TEMPLATE.md skipped');
+    assert.ok(second.skipped.includes(EXISTS), 'the GitHub template skipped with the R5 text');
+    assert.ok(!second.created.includes(GH));
+  });
+
+  test('acceptance 2: --dry-run reports both and writes neither [R4] [R5]', () => {
+    const t = target();
+    const report = initProject({ target: t, dryRun: true });
+    for (const rel of ['PR-TEMPLATE.md', GH]) {
+      assert.ok(report.created.includes(rel), `${rel} reported`);
+      assert.ok(!existsSync(path.join(t, rel)), `${rel} not written`);
+    }
+  });
+
+  test('acceptance 2: --cards-dir docs/cards writes both at the same two paths [R4] [R5]', () => {
+    const t = target();
+    const report = initProject({ target: t, cardsDir: 'docs/cards', shipPath: 'dry-run' });
+    for (const rel of ['PR-TEMPLATE.md', GH]) {
+      assert.ok(report.created.includes(rel), `${rel} created`);
+      assert.ok(existsSync(path.join(t, rel)), `${rel} written`);
+    }
+  });
+
+  test('acceptance 3: an existing pull request template in the root, docs/ or .github/ is kept and none is added, with and without --force [R5]', () => {
+    for (const dir of ['', 'docs', '.github']) {
+      for (const name of ['pull_request_template.md', 'PULL_REQUEST_TEMPLATE.MD', 'pull_request_template.txt', 'pull_request_template', 'PULL_REQUEST_TEMPLATE/']) {
+        for (const force of [false, true]) {
+          const row = `${dir || '.'}/${name} force=${force}`;
+          const t = target();
+          const isDir = name.endsWith('/');
+          const entry = path.join(t, dir, name.replace(/\/$/, ''));
+          const file = isDir ? path.join(entry, 'feature.md') : entry;
+          mkdirSync(path.dirname(file), { recursive: true });
+          writeFileSync(file, `existing ${row}\n`);
+          const report = initProject({ target: t, shipPath: 'dry-run', force });
+          assert.equal(readFileSync(file, 'utf8'), `existing ${row}\n`, `${row}: the existing template keeps its bytes`);
+          assert.ok(!report.created.includes(GH), `${row}: no GitHub template created`);
+          assert.deepEqual(templatesIn(t, '.github'), dir === '.github' ? [name.replace(/\/$/, '')] : [], `${row}: no template beside it in .github/`);
+          assert.ok(report.skipped.includes(EXISTS), `${row}: skipped holds the R5 text`);
+        }
+      }
+    }
+  });
+
+  test('acceptance 3: a file pull_request_template_notes.md, or a name that only ends with the template name, is no template, so the GitHub template is created [R5]', () => {
+    for (const name of ['pull_request_template_notes.md', 'old_pull_request_template.md']) {
+      for (const dir of ['', 'docs', '.github']) {
+        const t = target();
+        mkdirSync(path.join(t, dir), { recursive: true });
+        writeFileSync(path.join(t, dir, name), 'notes\n');
+        const report = initProject({ target: t, shipPath: 'dry-run' });
+        assert.ok(report.created.includes(GH), `${dir || '.'}/${name}: GitHub template created`);
+        assert.ok(readFileSync(path.join(t, GH)).equals(templateBytes('github/pull_request_template.md')));
+        assert.ok(!report.skipped.includes(EXISTS));
+      }
+    }
+  });
+
+  test('acceptance 2: --dry-run over a target whose docs or .github is a file reports the GitHub template [R5]', () => {
+    for (const dir of ['docs', '.github']) {
+      const t = target();
+      writeFileSync(path.join(t, dir), 'a file\n');
+      const report = initProject({ target: t, dryRun: true });
+      assert.ok(report.created.includes(GH), `${dir} as a file: GitHub template reported`);
+    }
   });
 });
