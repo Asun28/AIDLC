@@ -44,6 +44,17 @@ not run):
 - A card states each behaviour once: an acceptance item names its proof
   and its requirement; unique edge cases and rationale stay; fixtures and
   implementation instructions are not repeated.
+- A requirement that asks for documentation lists each statement the
+  text must make, as (a), (b) and so on; a reference such as `[R1]` may
+  follow a statement and never replaces the list. It asks for exact
+  wording only where a program or a person reads that wording as an
+  interface.
+- A changelog requirement asks for one line that states the
+  deliverable.
+- No acceptance item asks for output the reviewer can derive from the
+  candidate, such as a pasted diff or a file list; an item asks for
+  evidence of a run result, an external result or a fact the diff does
+  not hold.
 - `depends_on` is acyclic (no circular dependency) and every
   `depends_on` and `plan_ref` resolves to an existing card or section.
 T1/T2 intake questions follow `.claude/skills/grilling/SKILL.md`
