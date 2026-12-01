@@ -77,6 +77,12 @@ The aidlc review loop (`src/loop/card-runner.ts`, `src/review/pre-review.ts`).
 
 ## Attempt evidence
 RED at 48a16fc6 (the new test file on main's code), Windows, Node 22.23.1: `node --test tests/scenarios/delta-no-merge.test.ts` exit 1, `# tests 9 # pass 0 # fail 9`. Rows 1-8 fail on the missing omitted-delta line after `## Candidate`; row 9 fails only on `the ship binding and the decision each probe once`.
+DoD at 4ba6ba89 (merged with origin/main e224a09c), Windows, exit 0, 242 s, raw summaries:
+```
+> tsc -p tsconfig.test.json --noEmit
+check:tree: # tests 102  # pass 102  # fail 0  # cancelled 0  # skipped 0
+arm 3:      # tests 964  # pass 961  # fail 0  # cancelled 0  # skipped 3  # duration_ms 234110.3722
+```
 
 | Item | Proof | Result |
 |---|---|---|
