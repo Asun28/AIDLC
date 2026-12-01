@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { benchEnv } from '../../bench/journeys.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
@@ -15,13 +16,7 @@ const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8')
 
 /** The child environment, built at each call without any variable the loop reads or that changes what Node loads, in every letter case. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    const upper = k.toUpperCase();
-    if (upper.startsWith('AIDLC_') || ['CLAUDE_CODE_SESSION_ID', 'RELEASE_APPROVAL', 'NODE_OPTIONS', 'NODE_COMPILE_CACHE'].includes(upper)) continue;
-    env[k] = v;
-  }
-  return { ...env, ...extra };
+  return benchEnv(process.env, extra);
 }
 
 function withTemp<T>(fn: (dir: string) => T, prefix = 'aidlc-git-prefetch-'): T {

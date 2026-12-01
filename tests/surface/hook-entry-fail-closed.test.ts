@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { benchEnv } from '../../bench/journeys.ts';
 import { dispatchHook } from '../../src/hooks/entry.ts';
 import type { HookEvent } from '../../src/hooks/index.ts';
 import { tmpDir } from '../infra/helpers.ts';
@@ -34,13 +35,7 @@ function withDir<T>(fn: (dir: string) => T): T {
 
 /** The child environment without any variable the loop reads or that changes what Node loads. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    const upper = k.toUpperCase();
-    if (upper.startsWith('AIDLC_') || ['CLAUDE_CODE_SESSION_ID', 'RELEASE_APPROVAL', 'NODE_OPTIONS', 'NODE_COMPILE_CACHE'].includes(upper)) continue;
-    env[k] = v;
-  }
-  return { ...env, ...extra };
+  return benchEnv(process.env, extra);
 }
 
 function runEntry(args: string[], cwd: string, state: string, stdin: string) {

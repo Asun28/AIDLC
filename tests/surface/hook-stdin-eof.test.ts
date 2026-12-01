@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { benchEnv } from '../../bench/journeys.ts';
 import { readStdin } from '../../src/hooks/entry.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
@@ -16,13 +17,7 @@ const DELAY_MS = 3_000;
 
 /** The child environment without any variable the loop reads or that changes what Node loads, in every letter case. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    const upper = k.toUpperCase();
-    if (upper.startsWith('AIDLC_') || ['CLAUDE_CODE_SESSION_ID', 'RELEASE_APPROVAL', 'NODE_OPTIONS', 'NODE_COMPILE_CACHE'].includes(upper)) continue;
-    env[k] = v;
-  }
-  return { ...env, ...extra };
+  return benchEnv(process.env, extra);
 }
 
 /** A temporary git repository, a state directory and a preload that prints MARK on stderr once a stdin reader is attached. */
