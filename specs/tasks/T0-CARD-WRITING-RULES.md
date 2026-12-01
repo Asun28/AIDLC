@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-WRITING-RULES
 title: "The planner and both card templates say that a documentation requirement lists its statements, a changelog requirement asks for one line, and no acceptance item asks for output the reviewer can derive from the candidate"
-status: todo
+status: merged
 branch: T0-CARD-WRITING-RULES
 worktree: D:\wt\AIDLC\T0-CARD-WRITING-RULES
 allow_paths:
