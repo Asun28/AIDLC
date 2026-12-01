@@ -1,7 +1,7 @@
 ---
 id: T0-STE-WRITING-RULE
 title: "The Writing density section of both CLAUDE.md copies states STE-inspired targets for new prose in cards and docs"
-status: todo
+status: merged
 branch: T0-STE-WRITING-RULE
 worktree: D:\wt\AIDLC\T0-STE-WRITING-RULE
 allow_paths:
