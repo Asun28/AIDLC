@@ -1,7 +1,7 @@
 ---
 id: T0-CI-FACTS-TEST
 title: "A surface test checks that the workflows produce each required check, the three push path lists agree and the docs test files exist"
-status: todo
+status: merged
 branch: T0-CI-FACTS-TEST
 worktree: D:\wt\AIDLC\T0-CI-FACTS-TEST
 allow_paths:
