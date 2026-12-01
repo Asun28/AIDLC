@@ -171,6 +171,8 @@ $ git diff origin/main --stat
  4 files changed, 102 insertions(+), 50 deletions(-)
 ```
 
+The stat ran with the PR summary written and before this evidence section; only the card's count grows after it.
+
 ### 3. Call tally
 
 The tally copy replaces each `runCliInProcess(` with `__inproc(` and each `spawnSync(process.execPath, ` with `__spawn(process.execPath, `, on the same line. `__spawn` names the route from the argv that runs: `child-preload` only when the first argument is `--import`, `child-bin` only when it ends in `bin/aidlc.js`, `child-main` when it ends in `src/cli/main.ts`. Each line names the command and the stack lines in the file. `env=main` means the call's env has exactly the keys and values that main gives that call, built in the copy from `process.env` and the running test's fixture: lessons drops `AIDLC_RUN_NO_SHIP` in any case and sets `AIDLC_STATE_DIR=<tmp>/state`; card-terminal-goal sets `AIDLC_STATE_DIR` and `AIDLC_SESSION=win-A` (preload adds `AIDLC_TEST_CALL_LOG`); finding-repro sets `AIDLC_STATE_DIR` and deletes `CLAUDE_CODE_SESSION_ID`, `AIDLC_SESSION` and `NODE_TEST_CONTEXT`. `cwd=main` means the cwd is `tmp`, `fx.tmp` or `<fx.tmp>/repo` (`repo.dir`) of the running fixture. Otherwise the line names the differing keys only (no values).
