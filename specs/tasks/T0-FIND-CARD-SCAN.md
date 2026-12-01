@@ -119,16 +119,43 @@ Timing, `specs/tasks` of this worktree at base ce75dcb4 (580 files, no archive),
 
 | Item | Proof | Result |
 | --- | --- | --- |
-| 1 | `tests/surface/card-find.test.ts` tests 1-8 | DOD_ITEM1 |
-| 2 | `tests/surface/card-find.test.ts` test 9 | DOD_ITEM2 |
-| 3 | `tests/surface/card-find.test.ts` test 10 | DOD_ITEM3 |
-| 4 | the other DoD files; `git diff origin/main --stat -- tests/`: `tests/surface/card-find.test.ts | 106 +` only | DOD_ITEM4 |
+| 1 | `tests/surface/card-find.test.ts` tests 1-8 (DoD TAP 406-413) | pass |
+| 2 | `tests/surface/card-find.test.ts` test 9 (DoD TAP 414) | pass |
+| 3 | `tests/surface/card-find.test.ts` test 10 (DoD TAP 415) | pass |
+| 4 | the other 32 DoD files, `web-guidance.test.ts` included; `git diff origin/main --stat -- tests/` lists only `tests/surface/card-find.test.ts` (106 insertions) | pass |
 | 5 | guard sweep table above | each guard fails a test |
 | 6 | timing above: loader's find median 740.4 ms, scan 31.9 ms, 580 of 580 ids identical | recorded |
-| 7 | `changelog.d/T0-FIND-CARD-SCAN.md`; `changelog-fragments.test.ts` | DOD_ITEM7 |
-| 8 | `npm run typecheck`, `npm run check:tree` | DOD_ITEM8 |
+| 7 | `changelog.d/T0-FIND-CARD-SCAN.md`; `changelog-fragments.test.ts` in the DoD | pass |
+| 8 | `npm run typecheck`, `npm run check:tree` in the DoD | pass |
 
-DoD:
+DoD on 2ad9d2b4 (the `dod_command`), exit 0 in 150 s:
 ```
-DOD_OUTPUT
+> aidlc@0.2.0 typecheck
+> tsc -p tsconfig.test.json --noEmit
+> aidlc@0.2.0 check:tree
+> node --test tests/core/parse-guard.test.ts tests/infra/update-json.test.ts tests/surface/layers.test.ts tests/surface/mirror.test.ts tests/surface/module-map.test.ts tests/surface/prose.test.ts tests/surface/test-audit.test.ts tests/surface/test-temp.test.ts
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+ok 406 - findRegistryCard equals the loader's find: the canonical file after a card naming the id in a second front-matter id line and its body [R1] [R2]
+ok 407 - findRegistryCard equals the loader's find: an earlier file with the same id [R1] [R2]
+ok 408 - findRegistryCard equals the loader's find: a file whose name differs from its id [R1] [R2]
+ok 409 - findRegistryCard equals the loader's find: a file that fails to parse before the match [R1] [R2]
+ok 410 - findRegistryCard equals the loader's find: an unreadable later file [R1] [R2]
+ok 411 - findRegistryCard equals the loader's find: an archived card [R1] [R2]
+ok 412 - findRegistryCard equals the loader's find: an unknown id [R1] [R2]
+ok 413 - findRegistryCard equals the loader's find: an archive read failure after an active match [R1] [R2]
+ok 414 - findRegistryCard reads what the loader reads, in its order, files after the match included [R1]
+ok 415 - card commands find their card through the scan: one parse for a three-card registry [R3]
+# tests 782
+# suites 32
+# pass 776
+# fail 0
+# cancelled 0
+# skipped 6
+# todo 0
 ```
