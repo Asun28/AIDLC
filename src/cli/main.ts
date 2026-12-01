@@ -3,7 +3,7 @@
  * `--json` (default when stdout is not a TTY) so an agent can consume it as the only next move.
  */
 import { Command, CommanderError } from 'commander';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,7 @@ import { CardRunner, ReviewPoolWaitError } from '../loop/card-runner.ts';
 import { ReleaseRunner } from '../loop/release-runner.ts';
 import { ReportInput } from '../loop/directive.ts';
 import { findRegistryCard, loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
+import { cardImpact } from '../artifacts/card-impact.ts';
 import { parseIntent, renderIntent, slugify } from '../artifacts/intent.ts';
 import { parseSpec } from '../artifacts/spec.ts';
 import { lessonsPath, retireLesson, retirementsReport } from '../artifacts/lessons.ts';
@@ -1098,6 +1099,37 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const ok = blocking.length === 0 && errors.length === 0;
       out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries), ...(o.worktree ? { checkout: root } : {}) }, () => [...(o.worktree ? [`checkout: ${root}`] : []), ...missing, ...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
       if (!ok) process.exitCode = 1;
+    });
+  cards
+    .command('impact <id>')
+    .description('test files and open cards that touch the files a card may change: candidates read from text, never a complete list')
+    .option('--worktree', 'read the cards and the tests of the checkout the command runs in')
+    .action((id: string, o: { worktree?: boolean }) => {
+      const c = ctx(g());
+      // Card T0-CARDS-IMPACT-CLI: the registry and the tests of one checkout, main's unless --worktree.
+      const root = o.worktree ? c.repo.worktreeRoot : c.root;
+      const all = loadCardRegistry(path.join(root, c.config.cardsDir), path.join(root, c.config.archiveDir)).cards.map((p) => p.card);
+      const card = all.find((x) => x.id === id);
+      if (!card) fail(cardMissing(c, id));
+      // Every file below tests/, `/` separators; a directory link is neither a directory nor a file here, so it is not followed.
+      const walk = (dir: string): string[] => readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(`${dir}/${d.name}`) : d.isFile() ? [`${dir}/${d.name}`] : []));
+      // A read that fails (a `tests` entry that is a file) throws before any output: the catch of main prints it and exits 1.
+      // A `tests` entry that is itself a link is not followed either (R3 decision 1, F1): lstat does not resolve it.
+      const top = lstatSync(path.join(root, 'tests'), { throwIfNoEntry: false });
+      const files = !top || top.isSymbolicLink() ? [] : walk('tests');
+      const entries = cardImpact(card, all, {
+        testFiles: () => files,
+        text: (f) => readFileSync(path.join(root, f), 'utf8'),
+        kind: (p) => {
+          const s = statSync(path.join(root, p), { throwIfNoEntry: false });
+          return !s ? 'missing' : s.isDirectory() ? 'directory' : 'file';
+        },
+      });
+      const testFiles = files.filter((f) => f.endsWith('.ts')).length;
+      out(c, { card: id, checkout: root, complete: false, testFiles, entries }, () => [
+        `impact ${id} in ${root}: candidates read from the text of ${testFiles} test files, not a complete list`,
+        ...entries.flatMap((e) => [`${e.path} [${e.kind}]`, ...(['references', 'mentions', 'cards'] as const).filter((k) => e[k].length > 0).map((k) => `  ${k} ${e[k].length}: ${e[k].join(', ')}`)]),
+      ].join('\n'));
     });
   cards
     .command('project')
