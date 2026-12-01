@@ -79,12 +79,22 @@ Attempt 1: test commit 68209326 (base abd512a1), merged with origin/main ea3f4a0
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | Each file alone (`node --test --test-reporter=tap`), candidate: review-rule-goal 10/10, t0-flow 111/111, review-block 23/23, r3-fallback 38/38, second-pass 18/18, base-sync-review 11/11, adopt-merge 8/8, fail 0 each. `diff` of the sorted top-level `ok - <name>` lists, main against candidate: empty for all seven. | pass |
+| 1 | Each file alone, main then candidate: `node --test --test-reporter=tap tests/scenarios/<file>.test.ts`. TAP summary of every run (both sides alike): `tests N suites 0 pass N fail 0 cancelled 0 skipped 0 todo 0`, N in the table below. Names: `node tapnames.mjs <tap>` (top-level status and name) piped to `cut -f1,3` and `sort` per side, then `diff`: 0 lines for all seven. | pass |
 | 2 | `git diff origin/main --stat`: the seven test files and this card. `git diff origin/main -U0 -- tests/` adds or removes no line that holds `assert`. | pass |
 | 3 | Hook `hook-loader-waits.mjs` through `NODE_OPTIONS`. Main: 22 LOCKED, `timeoutMs` default, 2,000 to 2,045 ms. Candidate: 22 LOCKED, `timeoutMs` 30, 30 to 46 ms, the same tests; no other wait. Per file: review-rule-goal 9 (goal lock), t0-flow 6, review-block 2, r3-fallback 2, second-pass 1, base-sync-review 1 (card-run lock), adopt-merge 1 (`leases` lock). | pass |
-| 4 | One machine, main then candidate for each file, wall s: review-rule-goal 69.6/51.8, t0-flow 149.0/98.0, review-block 17.0/11.8, r3-fallback 20.7/16.9, second-pass 82.2/57.9, base-sync-review 15.0/12.3, adopt-merge 9.0/7.6. The 14 listed tests: 68.9 s on main, 22.3 s on the candidate, a drop of 46.6 s. The logged waits drop by 43.5 s (44.3 to 0.8). The 3.1 s gap and the larger wall drops come from load: other lanes ran on the machine, and main's t0-flow took 149 s here against 90 s in the drafter's run. | pass |
+| 4 | One machine, main then candidate for each file; table below. The 14 listed tests drop by 46.6 s (68.9 to 22.3); the logged waits drop by 43.5 s (44.3 to 0.8). The 3.1 s gap and the larger wall drops come from load: other lanes ran on the machine, and main's t0-flow took 149 s here against 90 s in the drafter's run. | pass |
 | 5 | Wiring, candidate lines below. | pass |
-| 6 | `npm run typecheck` clean; `npm run check:tree` passes (DoD below). | pass |
+| 6 | DoD at 0046df4f: exit 0; typecheck clean; check:tree 102/102 pass; the seven files 219/219 pass, 0 fail; 71 s (main 116.5 s). | pass |
+
+| File | TAP tests = pass (main, cand) | Name diff | Wall s main / cand | Listed `duration_ms` sum, s, main / cand |
+|---|---|---|---|---|
+| review-rule-goal | 10, 10 | 0 lines | 69.6 / 51.8 | 29.3 / 10.1 |
+| t0-flow | 111, 111 | 0 lines | 149.0 / 98.0 | 16.8 / 3.1 |
+| review-block | 23, 23 | 0 lines | 17.0 / 11.8 | 4.8 / 0.8 |
+| r3-fallback | 38, 38 | 0 lines | 20.7 / 16.9 | 4.6 / 0.7 |
+| second-pass | 18, 18 | 0 lines | 82.2 / 57.9 | 4.5 / 2.4 |
+| base-sync-review | 11, 11 | 0 lines | 15.0 / 12.3 | 3.4 / 1.3 |
+| adopt-merge | 8, 8 | 0 lines | 9.0 / 7.6 | 5.4 / 3.9 |
 
 Wiring (actor, line, store); every other dep is the object the test passed on main:
 - review-rule-goal: `impatient(fx)` (:26) gives a fixture copy with a 30 ms `GoalStore` and a `GoalController` on it. Refused: `land(slow, ...)` :336, `s.rule(..., slow)` :378 through `controller` of `rule` :120, `land(slow, ...)` :406. Holders keep `fx.controller`: :344, :379, :407.
