@@ -1070,8 +1070,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const blocking = [...(notFound ? [`${o.card}: [CARD-NOT-FOUND] no card has this id`] : []), ...entries.flatMap(([id, fs]) => fs.filter((f) => f.severity === 'block').map((f) => `${id}: ${f.sentinel} ${f.message}`))];
       const errors = registry.errors.map((e) => `${path.basename(e.file)}: ${e.error} ${e.findings.map((f) => f.sentinel).join(' ')}`);
       const ok = blocking.length === 0 && errors.length === 0;
-      const named = o.worktree ? { checkout: root } : {};
-      out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries), ...named }, () => [...(o.worktree ? [`checkout: ${root}`] : []), ...missing, ...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
+      out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries), ...(o.worktree ? { checkout: root } : {}) }, () => [...(o.worktree ? [`checkout: ${root}`] : []), ...missing, ...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
       if (!ok) process.exitCode = 1;
     });
   cards
