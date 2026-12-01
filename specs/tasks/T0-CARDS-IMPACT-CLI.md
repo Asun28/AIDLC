@@ -79,7 +79,7 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 `tests/surface/cards-impact.test.ts` runs the CLI in a temporary repository with a linked worktree. It checks the JSON and text forms, `--worktree`, and the failure cases. Every call checks that `git status` of each checkout stays the same.
-Failure cases: an unknown id, an id only the main checkout has under `--worktree`, a `tests` entry that is a file, no `tests` entry, and a directory link under `tests/`.
+Failure cases: an unknown id, an id only the main checkout has under `--worktree`, a `tests` entry that is a file, no `tests` entry, a directory link under `tests/`, and a `tests` entry that is itself a directory link.
 Evidence and verification limits: the DoD passed on Windows with Node 22; see Attempt evidence. CI runs the full suite and the bench on Linux.
 
 ### Risk
@@ -186,7 +186,8 @@ Guard sweep (each mutant applied alone to `src/cli/main.ts`, anchor count 1, `no
 | recurse on `isDirectory()` | no recursion | fail 5: acceptance 1 and others |
 | directory link not followed | `isDirectory() \|\| isSymbolicLink()` | fail 1: acceptance 3, directory link |
 | only `isFile()` entries listed | every entry listed | fail 1: acceptance 3, directory link (named `linked.ts`) |
-| `existsSync(tests)` | always walk | fail 1: acceptance 3, no tests entry |
+| `lstat(tests)` absent gives no files | always walk (attempt 2 form: `top!.isSymbolicLink()`) | fail 1: acceptance 3, no tests entry |
+| `tests` itself a link gives no files (attempt 2, F1) | only an absent entry gives no files | fail 1: acceptance 3, tests entry that is itself a directory link |
 | testFiles counts `.ts` names only | all files counted | fail 5: acceptance 1 (`tests/README.md`) |
 | text lists only when not empty | every list printed | fail 1: acceptance 1, text form |
 | kind `missing` | read as file | fail 4: acceptance 1 (`src/later.ts`) |
@@ -198,8 +199,56 @@ A try/catch around the reads was removed before the commit: its loosened form (n
 |---|---|---|
 | 1 | cards-impact.test.ts, acceptance 1 tests (JSON, text) | pass |
 | 2 | cards-impact.test.ts, acceptance 2 tests (--worktree, without option) | pass |
-| 3 | cards-impact.test.ts, six acceptance 3 tests | pass |
+| 3 | cards-impact.test.ts, seven acceptance 3 tests | pass |
 | 4 | `cli` wrapper in cards-impact.test.ts asserts `git status --porcelain` of both checkouts on every call | pass |
 | 5 | card-impact, cards-validate-one, cli-inprocess test files, unchanged | pass (47, 13, 13) |
 | 6 | OPERATIONS.md paragraph after "Cards of a worktree"; changelog-fragments.test.ts | pass (4); paragraph reviewer-verified |
 | 7 | `npm run typecheck`, `npm run check:tree` | exit 0 |
+
+Attempt 2 (repair of R3 decision 1, F1, class tests-root-link-followed). `existsSync(tests)` followed a `tests` entry that is itself a directory link. The repair reads the entry with `lstatSync` and lists no file when it is absent or a link. Removing code alone does not fix it: without a check of the root, the walk reads the link target. Other sites of the class in allow_paths: the walk below `tests/` already skips every link (Dirent `isDirectory()` and `isFile()` are false for a link); the `kind` reader reads `allow_paths` items, not the test tree, so R1 does not apply to it.
+
+Input forms of the repair hunk, each with its test in `tests/surface/cards-impact.test.ts`:
+- no `tests` entry: "a checkout with no tests entry exits 0 ..." (testFiles 0).
+- `tests` a directory link (junction on Windows): "a tests entry that is itself a directory link is not followed" (testFiles 0, no reference, no mention).
+- `tests` a file: lstat gives a file, the walk throws ENOTDIR: "a tests entry that is a file exits 1 and prints no report".
+- `tests` a directory: acceptance 1 and 2 tests.
+
+RED of the repair at 9c526e69's parent (test added, fix not applied):
+```
+not ok 1 - acceptance 3: a tests entry that is itself a directory link is not followed (R3 decision 1, F1) [R1]
+    +   testFiles: 1
+    -   testFiles: 0
+```
+DoD at 9c526e69, exit 0 (check:tree, then the card's tests):
+```
+# tests 102
+# pass 102
+# fail 0
+# skipped 0
+# duration_ms 2843.6727
+# tests 88
+# pass 88
+# fail 0
+# skipped 0
+# duration_ms 19899.4696
+```
+`tests/surface/cards-impact.test.ts` alone:
+```
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# duration_ms 5942.5994
+```
+Bench at 9c526e69, exit 0:
+```
+ok   cli.start            [dist] modules 262/254  depBytes 1.27M/1.27M  startFsCalls 138/113  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+```
+`git diff --numstat 21e361f2 9c526e69` (net 208 of 220, card file excluded):
+```
+1	0	changelog.d/T0-CARDS-IMPACT-CLI.md
+2	0	docs/OPERATIONS.md
+33	1	src/cli/main.ts
+171	0	tests/surface/cards-impact.test.ts
+```
