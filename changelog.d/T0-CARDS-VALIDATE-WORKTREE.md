@@ -1,0 +1,1 @@
+- T0-CARDS-VALIDATE-WORKTREE: `aidlc cards validate --worktree` validates the card files of the checkout it runs in and names that checkout.
