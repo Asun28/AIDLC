@@ -37,11 +37,13 @@ node bin/aidlc.js doctor
 .claude/skills/ui-verify/SKILL.md
 .claude/skills/web-devtools/SKILL.md
 .claude/skills/web-guidance/SKILL.md
+.github/pull_request_template.md
 .github/workflows/agent-evals.yml
 .github/workflows/aidlc-ci.yml
 .github/workflows/security-scanners.yml
 .gitignore
 CLAUDE.md
+PR-TEMPLATE.md
 REVIEW.md
 aidlc.config.json
 aidlc.ops.example.json
