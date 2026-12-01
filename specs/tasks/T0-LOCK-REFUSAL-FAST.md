@@ -75,7 +75,7 @@ The aidlc loop maintainers.
 None. No behaviour changes, so there is no changelog fragment.
 
 ## Attempt evidence
-Attempt 1, candidate 68209326 on base abd512a1. Logs and TAP files: the card's scratch folder (`cand-waits-*`, `t2main-*`, `t2cand-*`, `sweep-*`).
+Attempt 1: test commit 68209326 (base abd512a1), merged with origin/main ea3f4a0b, which adds only card files. Logs and TAP files: the card's scratch folder (`cand-waits-*`, `t2main-*`, `t2cand-*`, `sweep-*`).
 
 | Item | Proof | Result |
 |---|---|---|
