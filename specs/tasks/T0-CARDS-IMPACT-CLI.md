@@ -53,3 +53,153 @@ doc_sync: none
 npm run typecheck && npm run check:tree && node --test tests/surface/cards-impact.test.ts tests/surface/card-impact.test.ts tests/surface/cards-validate-one.test.ts tests/infra/cli-inprocess.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+New command `aidlc cards impact <id>`. Before, `cards` had no `impact` command. After, it prints for each literal file of the card's `allow_paths` the test files that refer to or name it and the other todo cards that list it. The output says it is never a complete list.
+
+### Why / Intent
+Card writers searched the tests by hand for files a card may change (lessons of 2026-11-26 and 2026-11-28). This command does that search from the card text. It is not an import graph, so it gives candidates only.
+
+### How / Behaviour
+The action in `src/cli/main.ts` loads the registry of one checkout and finds the card. It lists files under `tests/` without following directory links, and calls `cardImpact` from `src/artifacts/card-impact.ts` with readers over that checkout. It exits 0 after a report, and 1 for an unknown id or a failed read.
+
+### System impact
+Operators get one new read-only command. Stored state does not change.
+CLI/API/state compatibility: one new subcommand with the option `--worktree`; no other command changes. An older version refuses it with "unknown command".
+Performance and resource lifetime: it reads every file under `tests/` once and starts no process. The CLI start loads one more module (bench `cli.start` 262 of a ceiling of 266).
+Concurrency and locking: it takes no lock and writes nothing, so concurrent runs do not interact.
+
+### Security
+Permissions and trust boundaries: it reads files inside one checkout only, and it writes nothing.
+Untrusted input: the card id selects a registry card; `allow_paths` items with `..`, absolute paths or patterns are not read (`cardImpact` rule).
+Secrets and personal data: Not applicable: the output holds file paths and card ids only.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/cards-impact.test.ts` runs the CLI in a temporary repository with a linked worktree. It checks the JSON and text forms, `--worktree`, and the failure cases. Every call checks that `git status` of each checkout stays the same.
+Failure cases: an unknown id, an id only the main checkout has under `--worktree`, a `tests` entry that is a file, no `tests` entry, and a directory link under `tests/`.
+Evidence and verification limits: the DoD passed on Windows with Node 22; see Attempt evidence. CI runs the full suite and the bench on Linux.
+
+### Risk
+Low. The change adds one read-only command and changes no existing path.
+Failure and detection: a failed read exits 1 with `aidlc: <message>` on stderr and prints no report.
+Rollback and state recovery: revert the commit. The command leaves no state behind.
+
+### Ownership
+Card T0-CARDS-IMPACT-CLI, goal g-20261201212828-d4382c. It builds on cards T0-CARDS-IMPACT-CORE and T0-CARDS-VALIDATE-WORKTREE.
+
+### Docs
+`docs/OPERATIONS.md`, Setup section: new paragraph "Card impact" after "Cards of a worktree". Changelog fragment `changelog.d/T0-CARDS-IMPACT-CLI.md`.
+
+## Attempt evidence
+
+Attempt 1. RED commit bed524da (test only, on base 21e361f2): `node --test tests/surface/cards-impact.test.ts` failed 10 of 10 with `error: unknown command 'impact'`:
+```
+# tests 10
+# pass 0
+# fail 10
+```
+GREEN commit 7314da9f. DoD command, exit 0 (the two summaries are the check:tree run and the card's test run):
+```
+# tests 102
+# pass 102
+# fail 0
+# skipped 0
+# duration_ms 3043.6837
+# tests 87
+# pass 87
+# fail 0
+# skipped 0
+# duration_ms 19847.173
+```
+Per file:
+```
+== tests/surface/cards-impact.test.ts
+# tests 10
+# pass 10
+# fail 0
+# skipped 0
+# duration_ms 5416.1679
+== tests/surface/card-impact.test.ts
+# tests 47
+# pass 47
+# fail 0
+# skipped 0
+# duration_ms 141.7897
+== tests/surface/cards-validate-one.test.ts
+# tests 13
+# pass 13
+# fail 0
+# skipped 0
+# duration_ms 6085.2172
+== tests/infra/cli-inprocess.test.ts
+# tests 13
+# pass 13
+# fail 0
+# skipped 0
+# duration_ms 19045.4144
+== tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 1128.6862
+```
+Every test file that reads `docs/OPERATIONS.md` (hygiene), at the docs edit:
+```
+# tests 2336
+# pass 2320
+# fail 0
+# skipped 16
+# duration_ms 292414.3468
+```
+`npm run check` at 7314da9f (full suite, spec reporter), exit 0:
+```
+ℹ tests 6957
+ℹ pass 6915
+ℹ fail 0
+ℹ skipped 42
+ℹ duration_ms 535130.5248
+```
+`npm run build && npm run bench -- --check` at 7314da9f, exit 0:
+```
+ok   cli.start            [dist] modules 262/254  depBytes 1.27M/1.27M  startFsCalls 138/113  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+```
+`git diff --numstat 21e361f2 7314da9f` (net 196 of a budget of 220, card file excluded):
+```
+1	0	changelog.d/T0-CARDS-IMPACT-CLI.md
+2	0	docs/OPERATIONS.md
+31	1	src/cli/main.ts
+161	0	tests/surface/cards-impact.test.ts
+```
+
+Guard sweep (each mutant applied alone to `src/cli/main.ts`, anchor count 1, `node --test tests/surface/cards-impact.test.ts`, then restored):
+
+| Guard | Loosened form | Result |
+|---|---|---|
+| checkout `o.worktree ? worktreeRoot : root` | always the worktree root | fail 1: acceptance 2, without --worktree |
+| same | always the main root | fail 2: acceptance 2, --worktree |
+| `if (!card) fail(cardMissing)` | removed | fail 2: acceptance 3, R4 message |
+| recurse on `isDirectory()` | no recursion | fail 5: acceptance 1 and others |
+| directory link not followed | `isDirectory() \|\| isSymbolicLink()` | fail 1: acceptance 3, directory link |
+| only `isFile()` entries listed | every entry listed | fail 1: acceptance 3, directory link (named `linked.ts`) |
+| `existsSync(tests)` | always walk | fail 1: acceptance 3, no tests entry |
+| testFiles counts `.ts` names only | all files counted | fail 5: acceptance 1 (`tests/README.md`) |
+| text lists only when not empty | every list printed | fail 1: acceptance 1, text form |
+| kind `missing` | read as file | fail 4: acceptance 1 (`src/later.ts`) |
+| kind `directory` | read as file | fail 4: acceptance 1 (`docs`) |
+
+A try/catch around the reads was removed before the commit: its loosened form (no catch) passed, because the catch of `main` already prints `aidlc: <message>` and exits 1, so the two cannot be told apart.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | cards-impact.test.ts, acceptance 1 tests (JSON, text) | pass |
+| 2 | cards-impact.test.ts, acceptance 2 tests (--worktree, without option) | pass |
+| 3 | cards-impact.test.ts, six acceptance 3 tests | pass |
+| 4 | `cli` wrapper in cards-impact.test.ts asserts `git status --porcelain` of both checkouts on every call | pass |
+| 5 | card-impact, cards-validate-one, cli-inprocess test files, unchanged | pass (47, 13, 13) |
+| 6 | OPERATIONS.md paragraph after "Cards of a worktree"; changelog-fragments.test.ts | pass (4); paragraph reviewer-verified |
+| 7 | `npm run typecheck`, `npm run check:tree` | exit 0 |
