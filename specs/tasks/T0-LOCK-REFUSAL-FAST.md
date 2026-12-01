@@ -1,7 +1,7 @@
 ---
 id: T0-LOCK-REFUSAL-FAST
 title: "The 22 expected LOCKED refusals of seven scenario files wait 30 ms, not 2 s"
-status: todo
+status: merged
 branch: T0-LOCK-REFUSAL-FAST
 worktree: D:\wt\AIDLC\T0-LOCK-REFUSAL-FAST
 allow_paths:
