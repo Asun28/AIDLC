@@ -146,7 +146,7 @@ Guard sweep (each mutation alone in a scratch worktree at 1263e858, the named fi
 | timeout kept as a timeout | kept as `identityFrom(cwd, undefined)` in both places | same test, PreToolUse row `bin production-gate` (exit and output) |
 | timeout per key | `[...timeouts.values()][0]` for every key | `git-prefetch-timeout.test.ts` acceptance 3 at `:103` (the other directory throws) and acceptance 1, 2 |
 | clear on reset | `timeouts.clear()` removed | `git-prefetch-timeout.test.ts` acceptance 3 at `:106` (the reset row) and acceptance 1, 2 |
-| `settleRepoIdentity` does not throw | `throw new Error(lookup.timeout)` in its place | `T0-HOOK-GIT-ONCE acceptance 1 and 2`, bin Stop row `bin verify-before-done: one lookup ...`; the test stops there, before the bin `Read` row the card names |
+| `settleRepoIdentity` does not throw | `throw new Error(lookup.timeout)` in its place | `T0-HOOK-GIT-ONCE acceptance 1 and 2`, bin Stop row `bin verify-before-done: one lookup ...` in the full run; the bin `Read` row alone (R3 decision 1 repair, below): exit 2 with the block line where 0 and no output are expected, and it passes restored |
 | `failHookLoad` takes the text | `JSON.parse(await readStdin())` | `hook-load-fail-closed` acceptance 2, 3 and the two-part row (unsettled top-level await) |
 
 Raw sweep output:
@@ -172,11 +172,13 @@ one timeout for every key (tests/infra/git-prefetch-timeout.test.ts): exit 1 # p
   not ok 2 - acceptance 2: the default bound is GIT_LOOKUP_TIMEOUT_MS, with the arguments and options of main
   not ok 4 - T0-HOOK-GIT-ONCE acceptance 3: a synchronous lookup that times out is kept for its directory alone
   not ok 1 - prefetchRepoIdentity bound (card T0-PREFETCH-TIMEOUT)
+    acceptance 3 at assertTimeoutKept (tests/infra/git-prefetch-timeout.test.ts:103:18): 'git rev-parse --git-common-dir --show-toplevel did not exit within 120000 ms in <tmp>\aidlc-prefetch-timeout-sZGvhU'
 no clear on reset (tests/infra/git-prefetch-timeout.test.ts): exit 1 # pass 1 # fail 3
   not ok 1 - acceptance 1: a git that never exits is ended at the bound, and the timeout is kept (T0-HOOK-GIT-ONCE)
   not ok 2 - acceptance 2: the default bound is GIT_LOOKUP_TIMEOUT_MS, with the arguments and options of main
   not ok 4 - T0-HOOK-GIT-ONCE acceptance 3: a synchronous lookup that times out is kept for its directory alone
   not ok 1 - prefetchRepoIdentity bound (card T0-PREFETCH-TIMEOUT)
+    acceptance 3 at assertTimeoutKept (tests/infra/git-prefetch-timeout.test.ts:106:23): 'git rev-parse --git-common-dir --show-toplevel did not exit within 120000 ms in <tmp>\aidlc-prefetch-timeout-RR7JYS'
 settleRepoIdentity throwing (tests/surface/hook-git-prefetch.test.ts): exit 1 # pass 9 # fail 1
   not ok 2 - T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook entry asks git once, in its directory, with the output of main [R1] [R2] [R3]
     error: bin verify-before-done: one lookup, after stdin ended and before the entry loaded
@@ -184,6 +186,27 @@ failHookLoad reads stdin again (tests/surface/hook-load-fail-closed.test.ts): ex
   not ok 2 - acceptance 2: bin/aidlc-hook.js exits 2 on a PreToolUse event when its entry module fails to load [R1]
   not ok 3 - acceptance 3: other events and other stdin exit 1 through each entry, and a command other than hook never reads stdin [R2]
   not ok 4 - a PreToolUse event that arrives in two parts 3 s apart still blocks through each entry (R3 decision 1) [R1]
+```
+The bin `Read` row alone (R3 decision 1, finding `required-sweep-row-unverified`), in a scratch worktree at 16aef115: a scratch copy of `hook-git-prefetch.test.ts` whose event loop and `-C` loop iterate nothing and which returns after the `Read` row, run with `--test-name-pattern "T0-HOOK-GIT-ONCE acceptance 1 and 2"`, first with the throwing-settlement mutant, then with `paths.ts` restored. The committed test is unchanged. Raw output:
+```
+mutant (settleRepoIdentity throws), Read row alone: exit 1
+not ok 1 - T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook entry asks git once, in its directory, with the output of main [R1] [R2] [R3]
+  error: |-
+    + actual - expected
+    +     2,
+    -     0,
+    +     '[aidlc hook] the hook could not decide; the tool call is blocked: git rev-parse --git-common-dir --show-toplevel did not exit within 120000 ms in <tmp>\\other\n'
+    -     ''
+# tests 1
+# pass 0
+# fail 1
+# skipped 0
+restored, Read row alone: exit 0
+ok 1 - T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook entry asks git once, in its directory, with the output of main [R1] [R2] [R3]
+# tests 1
+# pass 1
+# fail 0
+# skipped 0
 ```
 
 DoD at 41f8ee53, Windows, Node 22.23.1, exit 0, 60 s; `aidlc card attempt` reruns it on the commit that adds this paragraph. Raw summaries (check:tree, then arm 3):
@@ -218,3 +241,5 @@ Hygiene before the first R3, at 41f8ee53: `npm run check` exit 0, 780 s, raw sum
 ℹ duration_ms 775484.3827
 ```
 `npm run build` exit 0, then `npm run bench -- --check` exit 0: `bench: every count within its ceiling (6 journeys)`.
+
+Attempt 2 (R3 decision 1, F1 `required-sweep-row-unverified` at line 149): the repair changes this card's evidence only, no code or test. It adds the bin `Read` row run alone with the throwing-settlement mutant and restored (above), and the raw failure locations of the two `git-prefetch-timeout.test.ts` rows (`:103` other directory, `:106` reset). Other sites of the class: every other sweep row now shows the row the card names in its raw output (CLI row `hook auto`, bin rows, the PreToolUse row `bin production-gate`, `:103`, `:106`, `hook-load-fail-closed` acceptance 2). Input forms and failure paths of the repair hunks: none, as no code changes. The DoD reruns on the attempt-2 commit through `aidlc card attempt`.
