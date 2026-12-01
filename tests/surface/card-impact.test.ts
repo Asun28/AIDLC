@@ -106,6 +106,11 @@ test('entries follow the card order and every list is sorted by code unit', () =
     ['src/a.ts', [], [], []],
   ]);
 });
+test('a file the reader lists twice is listed once', () => {
+  const files = { 'tests/x/r.test.ts': "import '../../src/a.ts';", 'tests/m.test.ts': 'src/a.ts' };
+  const out = cardImpact(card('T0-SELF', ['src/a.ts']), [], readers(files, {}, ['tests/x/r.test.ts', 'tests/m.test.ts', 'tests/x/r.test.ts', 'tests/m.test.ts']).r);
+  assert.deepEqual([out[0]!.references, out[0]!.mentions], [['tests/x/r.test.ts'], ['tests/m.test.ts']]);
+});
 const boom = new Error('reader failed');
 test('a reader that throws for the file names makes the call throw that error', () => {
   const { r } = readers({});
