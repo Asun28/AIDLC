@@ -1233,6 +1233,8 @@ export const ReviewPool = z.object({
   nextSeq: z.number().int().nonnegative().default(0),
   usageKnown: z.boolean().default(false),
   updatedAt: IsoTimestamp,
+  /** The last `ReviewQueue.setPoolLimit` (`aidlc review limit`): its evidence when one was given, who set it and when. */
+  limit: z.object({ evidence: z.string().optional(), by: ActorIdentity, at: IsoTimestamp }).optional(),
 });
 export type ReviewPool = z.infer<typeof ReviewPool>;
 

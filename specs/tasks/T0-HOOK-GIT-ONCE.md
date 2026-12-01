@@ -33,7 +33,8 @@ acceptance:
   - 6. The docs state R4, `git diff origin/main...HEAD -U0 -- docs/` showing only `OPERATIONS.md:93`, `:439` and `ARCHITECTURE.md:14`; the changelog line states R5 (reviewer-verified). [R4] [R5] [dod arm 3]
   - 7. The typecheck is clean and `npm run check:tree` passes. [dod arm 1] [dod arm 2]
 depends_on: []
-budget: 150
+budget: 185
+size_exception: "Owner, in session 2026-12-02: one-time approval for this card only. The candidate 4a9700ae changes 185 lines (152 added, 33 deleted) against the 150 cap; acceptance items 1 to 4 mandate the test scope and compaction does not reach 150 (Codex consult of 2026-12-01). The owner was quoted about 175; the recorded figure is the measured diff."
 tdd: true
 diagnosis:
   root_cause: "Only answers are kept: a `gitOut` timeout throws before `resolveRepoIdentity` caches (`paths.ts:82-84`), and the early lookup's timer settles `unanswered` (`:173`), which settlement skips (`:193`). So the lease renewal (`index.ts:638`, with a session) and the config load (`:191`) each ask git again, 120 s each, and the bin's lookup runs in `process.cwd()` (`bin/aidlc-hook.js:19`), unused for an event `cwd` elsewhere."

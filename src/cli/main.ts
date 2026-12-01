@@ -28,7 +28,7 @@ import { runGoal } from '../loop/run-driver.ts';
 import { CardRunner, ReviewPoolWaitError } from '../loop/card-runner.ts';
 import { ReleaseRunner } from '../loop/release-runner.ts';
 import { ReportInput } from '../loop/directive.ts';
-import { loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
+import { findRegistryCard, loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
 import { parseIntent, renderIntent, slugify } from '../artifacts/intent.ts';
 import { parseSpec } from '../artifacts/spec.ts';
 import { lessonsPath, retireLesson, retirementsReport } from '../artifacts/lessons.ts';
@@ -38,7 +38,7 @@ import { formatStop } from '../core/stop.ts';
 import { doneGoalTakeover, resolveCardGoal, terminalGoalRefusal } from '../core/card-goal.ts';
 import { classifyCiFailure } from '../core/ci-policy.ts';
 import { detectDataImpact, buildMigrationPlan, checkMigrationOrdering, assessRecovery } from '../core/migrate.ts';
-import { ReviewQueue } from '../coordination/review-queue.ts';
+import { ReviewQueue, poolLimitRefusal } from '../coordination/review-queue.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
 import { LeaseStore, resourceKeys, type ReconcileReport } from '../coordination/lease.ts';
 import { loadDeliveryOps, lookupOperation, resolveRoles } from '../delivery/ops.ts';
@@ -53,7 +53,7 @@ import { MockProvider } from '../providers/mock.ts';
 import { ClaudeApiProvider } from '../providers/claude-api.ts';
 import { ClaudeCodeProvider } from '../providers/claude-code.ts';
 import type { ModelProvider } from '../providers/types.ts';
-import { CANDIDATE_BOUND_KINDS, EvidenceStore, Manifest } from '../audit/manifest.ts';
+import { CANDIDATE_BOUND_KINDS, EvidenceStore } from '../audit/manifest.ts';
 import { staleCandidateRefusal, verifyAudit } from '../audit/verifier.ts';
 import { evaluateBands, parseBandsYaml, type Sample } from '../maintain/bands.ts';
 import { IncidentLedger, intentFromBreach, writeIncidentIntent } from '../maintain/incident.ts';
@@ -215,8 +215,7 @@ function parseData(raw: string | undefined): Record<string, unknown> {
 
 /** The card from the registry, or nothing: a lookup that never exits, for a caller that holds a lock. */
 function findCard(c: Ctx, cardId: string): ParsedCard | undefined {
-  const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir));
-  return registry.cards.find((p) => p.card.id === cardId);
+  return findRegistryCard(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir), cardId);
 }
 
 const cardMissing = (c: Ctx, cardId: string): string => `card ${cardId} not found in ${c.config.cardsDir}`;
@@ -1185,7 +1184,23 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const c = ctx(g());
       const q = new ReviewQueue(c.paths.reviewQueue);
       const pool = o.pool ?? c.config.reviewPool;
-      out(c, { pool: q.pool(pool), requests: q.list(pool) }, () => `pool ${pool}: active=${q.pool(pool).active.length}/${q.pool(pool).maxConcurrent} resetAt=${q.pool(pool).resetAt ?? '-'}\n${q.list(pool).map((r) => `  ${r.seq} ${r.state.padEnd(11)} ${r.candidateDigest.slice(0, 12)} ${r.requesters.join('+')}`).join('\n') || '  (empty)'}`);
+      const record = q.pool(pool);
+      const limit = record.limit ? ` limit set ${record.limit.at} by ${record.limit.by.session} (${record.limit.evidence ?? '-'})` : '';
+      out(c, { pool: record, requests: q.list(pool) }, () => `pool ${pool}: active=${record.active.length}/${record.maxConcurrent} resetAt=${record.resetAt ?? '-'}${limit}\n${q.list(pool).map((r) => `  ${r.seq} ${r.state.padEnd(11)} ${r.candidateDigest.slice(0, 12)} ${r.requesters.join('+')}`).join('\n') || '  (empty)'}`);
+    });
+  review
+    .command('limit')
+    .description('set how many requests a review pool admits at once; above 1 only on the owner\'s instruction, with the evidence for it')
+    .requiredOption('--pool <name>', 'the review pool, as `aidlc review status` names it')
+    .requiredOption('--max <n>', 'the limit: decimal digits, 1 or more')
+    .option('--evidence <text>', 'why the pool can take this many at once; required above 1, one line of at most 500 characters')
+    .action((o: { pool: string; max: string; evidence?: string }) => {
+      const refusal = /\S/.test(o.pool) && !/^[0-9]+$/.test(o.max) ? { option: 'max', rule: 'the limit must be decimal digits only' } : poolLimitRefusal(o.pool, Number(o.max), o.evidence);
+      if (refusal) return fail(`review limit --${refusal.option}: ${refusal.rule}`);
+      const c = ctx(g());
+      let was = 1;
+      const record = new ReviewQueue(c.paths.reviewQueue).setPoolLimit(o.pool, Number(o.max), o.evidence, { before: (current) => (was = current.maxConcurrent) });
+      out(c, record, () => `pool ${o.pool} limit ${record.maxConcurrent} (was ${was})`);
     });
   review
     .command('release <key>')
@@ -1660,6 +1675,13 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const stateDirs: Array<[string, string]> = [[c.paths.root, 'the state directory'], [path.join(c.root, '.aidlc'), "the repository's .aidlc"]];
       for (const [p, name] of stateDirs) if (resolvesInside(p, dir)) fail(`evals run: --dir ${JSON.stringify(dir)} is inside ${name} ${JSON.stringify(p)}`);
       const cases = loadEvals(dir, { protectedDirs: stateDirs.map(([p]) => p) });
+      // Card T0-EVALS-EXIT: after the report, stdout and stderr are flushed and the process ends with the exit code, so a
+      // timer a provider left running (the SDK wait between two claude-api attempts) does not hold it; a failed flush exits 1.
+      const end = async (code: number): Promise<never> => {
+        const flushed = (s: NodeJS.WriteStream) => new Promise<boolean>((resolve) => s.write('', (err) => resolve(!err)));
+        const ok = (await Promise.all([flushed(process.stdout), flushed(process.stderr)])).every(Boolean);
+        process.exit(ok ? code : 1);
+      };
       if (o.variant !== undefined || o.trials !== undefined) {
         // No threshold gate: exit 0 for any verdict, 1 when a temporary checkout could not be created.
         let report: EvalTrialsReport;
@@ -1669,12 +1691,11 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
           return fail(`evals run: ${(err as Error).message}`);
         }
         out(c, report, () => formatTrials(report));
-        if (report.checkoutError !== undefined) process.exitCode = 1;
-        return;
+        return end(report.checkoutError !== undefined ? 1 : 0);
       }
       const suite = await runSuite(cases, providerFor(o.provider, c.config), { cwd: worktree, threshold: Number(o.threshold), skipModel: o.skipModel });
       out(c, suite, () => [...suite.results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.id} (${r.dimension}) ${r.checks.filter((x) => !x.ok).map((x) => `${x.check}: ${x.detail}`).join('; ')}${r.detail ? ` [${r.detail}]` : ''}`), `evals: ${suite.gate.toUpperCase()} ${suite.passed}/${suite.total} (threshold ${suite.threshold})`].join('\n'));
-      if (suite.gate === 'fail') process.exitCode = 1;
+      return end(suite.gate === 'fail' ? 1 : 0);
     });
   const audit = program.command('audit').description('evidence manifest and independent verification');
   audit
@@ -1691,7 +1712,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const probes = { git, gh: new GhProbe(), cwd: c.root, repository: c.config.repository, base: git.resolveBase(c.root, c.config.base)?.ref ?? c.config.base };
       const reports = ids.map((id) => {
         const ev = new EvidenceStore(c.paths.evidence, id);
-        const mf = existsSync(ev.manifestFile()) ? Manifest.parse(JSON.parse(readFileSync(ev.manifestFile(), 'utf8'))) : undefined;
+        const mf = ev.read();
         return verifyAudit({ goalId: id, journal: Journal.forGoal(c.paths.journal, id), operations: new OperationLedger(c.paths.operations), evidence: ev, manifest: mf, hostCaptureBoundary: o.claimFull ? { present: Boolean(o.captureBoundary), detail: o.captureBoundary ? 'asserted by operator' : 'no host capture boundary asserted' } : undefined, finalCandidateDigest: mf?.finalCandidateDigest, probes, now: new Date().toISOString() });
       });
       out(c, reports, () => reports.map((r) => [`${r.goalId}: level=${r.level} journal=${r.journal.events} events chain=${r.journal.ok ? 'ok' : 'BROKEN'}${r.manifest ? ` manifest=${r.manifest.sealed ? (r.manifest.sealOk ? 'sealed' : 'SEAL BROKEN') : 'unsealed'}` : ''} fully-audited=${r.fullyAuditedStatus}${r.prerequisite ? ` (${r.prerequisite})` : ''}`, ...r.findings.map((f) => `  ${f.severity === 'block' ? 'BLOCK' : 'warn '} ${f.code} ${f.detail}`)].join('\n')).join('\n'));

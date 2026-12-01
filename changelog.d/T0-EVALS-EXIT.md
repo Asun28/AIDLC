@@ -1,0 +1,1 @@
+- T0-EVALS-EXIT (issue 666): `aidlc evals run` ends its process once its report is written: it waits until stdout and stderr have taken the output, then exits with its exit code, 1 also when either stream reports a write error, so a timer still running in the process, such as an SDK wait between two `claude-api` attempts after the call's deadline, no longer keeps it alive.

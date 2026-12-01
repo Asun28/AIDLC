@@ -29,7 +29,7 @@ acceptance:
 depends_on: []
 budget: 120
 tdd: true
-sweep: "Main at 94c90d9e. `cards validate` (`src/cli/main.ts:975`) loads the registry at `:979` from `c.root`, which is `repo.mainRoot` (`:86`); `repo.worktreeRoot` is what `doctor` hands to `hookWiringReport` (`:360`). `git grep -n -- \"'--worktree\" -- src` is empty. `loadCardRegistry` is also called at `:218` (`findCard`), `:330` (doctor) and `:1319` (review stats); this card leaves those on the main checkout. The anchor paragraph `One card (card T0-VALIDATE-ONE-CARD).` is `docs/OPERATIONS.md:85`."
+sweep: "Main at 51485a2b. `cards validate` (`src/cli/main.ts:1057`) loads the registry at `:1061` from `c.root`, which is `repo.mainRoot` (`:86`); `repo.worktreeRoot` is what `doctor` hands to `hookWiringReport` (`:443`). `git grep -n -- \"'--worktree\" -- src` is empty. `loadCardRegistry` is also called at `:218` (`findCard`), `:413` (doctor), `:701` (board --watch) and `:1417` (review stats); this card leaves those on the main checkout. The anchor paragraph `One card (card T0-VALIDATE-ONE-CARD).` is `docs/OPERATIONS.md:87`."
 forbid: [network, "a change of what the command prints or returns without --worktree"]
 non_goals:
   - "the checkout any other command reads (`card next`, `doctor`, `review stats`, `cards project`)"
