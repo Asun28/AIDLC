@@ -1,7 +1,7 @@
 ---
 id: T0-HARNESS-DEPS-3
 title: "The last three CardRunner literals spread fx.deps, and harness-deps scans all of tests/"
-status: todo
+status: merged
 branch: T0-HARNESS-DEPS-3
 worktree: D:\wt\AIDLC\T0-HARNESS-DEPS-3
 allow_paths:
