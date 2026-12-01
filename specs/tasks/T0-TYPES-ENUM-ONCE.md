@@ -1,7 +1,7 @@
 ---
 id: T0-TYPES-ENUM-ONCE
 title: "Each enumeration of core/types.ts is written once; its users take the schema"
-status: todo
+status: merged
 branch: T0-TYPES-ENUM-ONCE
 worktree: D:\wt\AIDLC\T0-TYPES-ENUM-ONCE
 allow_paths:
