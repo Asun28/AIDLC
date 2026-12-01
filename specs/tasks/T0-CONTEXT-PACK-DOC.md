@@ -39,3 +39,83 @@ doc_sync: docs/OPERATIONS.md
 
 ## Deliverable
 Issue 609, the deferred doc sync of T0-CONTEXT-PACK-ONE-PROCESS (PR 731, its `doc_sync` field). One line of `docs/OPERATIONS.md` changes. On Windows one helper process reads every source of a pack, and the sources share its timeout and output limit. No code and no test changes.
+
+## PR summary
+
+### What
+One line of `docs/OPERATIONS.md` changes. It states that one Windows helper process reads every source of a context pack.
+
+### Why / Intent
+Issue 609 is the deferred doc sync of PR 731. The old text read as one helper and one limit for each source.
+
+### How / Behaviour
+The card replaces two sentences of the paragraph on checked source reads. No other text changes.
+
+### System impact
+None. No code, test or configuration changes.
+
+### Security
+No change. The text still states the opened-path check and the refusal of an unchecked read.
+
+### Tests and review
+The card DoD passes: typecheck, `check:tree`, and the 80 test files that read the file. R3 reviews the diff.
+
+### Risk
+Low. Documentation only.
+
+### Ownership
+The aidlc maintainers own `docs/OPERATIONS.md`.
+
+### Docs
+This change is the doc sync. No other document states the Windows source read.
+
+## Attempt evidence
+
+Attempt 1. Docs only (`tdd: false`), no RED. Guard sweep: the change adds no guard (no code).
+Each new sentence was read against `src/loop/context-pack.ts:22-63` and `:137`: `readOpenedSources` makes one `execFileSync` call with all resolved paths, only when `resolved.length` is non-zero, with `timeout: 60000` and `maxBuffer: 16 * 1024 * 1024`; the helper runs `ContextFile.Read` (handle-path check, then read of the same handle) for each path in order.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `git diff origin/main...HEAD -U0 -- docs/OPERATIONS.md` below: the four R1 sentences in order; the old Windows sentence removed | pass |
+| 2 | same hunk: the two R2 sentences; the old limit sentence removed | pass |
+| 3 | hunk and `--stat` below: one hunk replaces line 121; stat lists this file and the card only | pass |
+| 4 | DoD `node --test` of the 80 files (78 listed + `check:tree`): 2196 pass, 0 fail, 17 skipped | pass |
+| 5 | DoD `npm run typecheck` clean; `npm run check:tree` 102 pass, 0 fail | pass |
+
+DoD (exit 0), raw TAP summary lines, `check:tree` run then the `node --test` run:
+
+```
+# tests 102
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# duration_ms 3035.7322
+# tests 2213
+# pass 2196
+# fail 0
+# cancelled 0
+# skipped 17
+# duration_ms 278623.5036
+exit 0
+```
+
+`git diff origin/main...HEAD -U0 -- docs/OPERATIONS.md`:
+
+```
+diff --git a/docs/OPERATIONS.md b/docs/OPERATIONS.md
+index 6b964e7f..5d0b3eac 100644
+--- a/docs/OPERATIONS.md
++++ b/docs/OPERATIONS.md
+@@ -121 +121 @@ Plan sources must be `.md` files under configured `plansDir` (default `plans/`)
+-Before reading, the opened file's path must still equal the validated path. Native canonicalization expands Windows short names before comparison. Windows uses the native handle-path API through system Windows PowerShell and reads that same handle; Linux checks `/proc/self/fd` and reads that descriptor. On any other platform, macOS included, the reader opens the file without following a final link, requires that the validated path still resolves to itself, requires the device and inode of the opened descriptor to equal those of the path, and reads that descriptor (card T1-CONTEXT-PACK-POSIX). This prevents a concurrent directory-link swap from redirecting the read. Missing handle-path support, or a Windows helper failure refuse loading rather than falling back to an unchecked path read. Only a missing requested source is classified as missing; failures after resolution propagate. Windows source reads have a 60-second helper timeout for cold startup and a 16 MiB encoded-output limit. A path mismatch has a distinct error; helper failures report timeout, output limit, exit status or unavailability without subprocess output or source content.
++Before reading, the opened file's path must still equal the validated path. Native canonicalization expands Windows short names before comparison. On Windows, one system Windows PowerShell helper process reads every existing source of one pack. For each source, that process checks the opened path through the native handle-path API and reads that same handle. No helper process starts when no source exists. Linux checks `/proc/self/fd` and reads that descriptor. On any other platform, macOS included, the reader opens the file without following a final link, requires that the validated path still resolves to itself, requires the device and inode of the opened descriptor to equal those of the path, and reads that descriptor (card T1-CONTEXT-PACK-POSIX). This prevents a concurrent directory-link swap from redirecting the read. Missing handle-path support, or a Windows helper failure refuse loading rather than falling back to an unchecked path read. Only a missing requested source is classified as missing; failures after resolution propagate. The Windows helper process has a 60-second timeout for cold startup and a 16 MiB encoded-output limit. All sources of one pack share both limits. A path mismatch has a distinct error; helper failures report timeout, output limit, exit status or unavailability without subprocess output or source content.
+```
+
+`git diff origin/main...HEAD --stat` (after the card evidence commit):
+
+```
+ docs/OPERATIONS.md                 |  2 +-
+ specs/tasks/T0-CONTEXT-PACK-DOC.md | 72 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 73 insertions(+), 1 deletion(-)
+```
