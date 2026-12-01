@@ -1,7 +1,7 @@
 ---
 id: T0-TEST-GIT-HELPER
 title: "tests/infra/helpers.ts exports the git(cwd, args) helper that seven test files copy; a scan lists the top-level git helpers that differ"
-status: todo
+status: merged
 branch: T0-TEST-GIT-HELPER
 worktree: D:\wt\AIDLC\T0-TEST-GIT-HELPER
 allow_paths:
