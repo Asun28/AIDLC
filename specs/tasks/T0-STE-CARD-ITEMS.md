@@ -28,7 +28,7 @@ acceptance:
 depends_on: [T0-STE-WRITING-RULE, T0-CARD-WRITING-RULES]
 budget: 20
 tdd: false
-sweep: "Main at fb4e463e, after T0-CARD-WRITING-RULES merged (PR 719). Its last planner item is `.claude/agents/planner.md:54-57`, starting `- No acceptance item asks for output` and ending `not hold.`; the next item is the `depends_on` item. Its last template line is `specs/tasks/_TEMPLATE.md:26` and `templates/cards/_TEMPLATE.md:25`, starting `  # No item asks for output`. The planner copies are byte-equal (3,766 bytes) and `tests/surface/mirror.test.ts` compares them. `tests/surface/templates.test.ts:887-896` pins the report-script line by the line before it in the templates and by the line after it under `Rules:` in the planner; neither moves."
+sweep: "Main at 76e74ee3 (refreshed before intake; the cited lines are unchanged since fb4e463e, after T0-CARD-WRITING-RULES merged in PR 719). Its last planner item is `.claude/agents/planner.md:54-57`, starting `- No acceptance item asks for output` and ending `not hold.`; the next item is the `depends_on` item. Its last template line is `specs/tasks/_TEMPLATE.md:26` and `templates/cards/_TEMPLATE.md:25`, starting `  # No item asks for output`. The planner copies are byte-equal (3,766 bytes) and `tests/surface/mirror.test.ts` compares them. `tests/surface/templates.test.ts:887-896` pins the report-script line by the line before it in the templates and by the line after it under `Rules:` in the planner; neither moves."
 forbid: [network]
 non_goals:
   - "a rewrite of an existing template line, planner item or card"
