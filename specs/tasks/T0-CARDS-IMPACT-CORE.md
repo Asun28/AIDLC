@@ -70,7 +70,7 @@ No command uses the function yet; card T0-CARDS-IMPACT-CLI adds the command. The
 The function reads only through three injected readers and writes nothing. It adds no input, secret, process or network call.
 
 ### Tests and review
-`tests/surface/card-impact.test.ts` has 38 tests with readers in memory. A guard sweep loosened each rule in turn and saw a test fail. R3 reviews the candidate.
+`tests/surface/card-impact.test.ts` has 39 tests with readers in memory. A guard sweep loosened each rule in turn and saw a test fail. R3 reviews the candidate.
 
 ### Risk
 Low. The module is new and nothing calls it outside its test.
@@ -96,7 +96,25 @@ not ok 1 - tests\\surface\\card-impact.test.ts
 # todo 0
 # duration_ms 426.1907
 ```
-DoD at 2e10c071, exit 0. Raw output lines (typecheck, then `npm run check:tree`, then arm 3):
+Attempt 2, repair of R3 decision 1, F1 (`trailing-slash-erased`): the lexical rules of R1 read the item after the leading `./` was removed, so `./` became the empty path, a `file` or `missing` entry with a kind-reader call. RED at the attempt-1 code with the new test `the items ./ and .\ end in a slash before the leading ./ is removed, so they are not expanded and read nothing`: `node --test tests/surface/card-impact.test.ts` exit 1; the failure shows `'file'` for `'not-expanded'`, the mention `tests/a.test.ts`, and the calls `kind `, `text tests/a.test.ts`, `kind `. Raw summary:
+```
+not ok 4 - the items ./ and .\\ end in a slash before the leading ./ is removed, so they are not expanded and read nothing
+# tests 39
+# suites 0
+# pass 38
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 494.1696
+```
+The repair (ac84264b) makes `lexicallyExcluded` read the item with backslashes as slashes and the leading `./` still there; `path` keeps the R1 reading. Input forms the repair hunks handle, each with its test:
+- `./` and `.\`: not expanded, no kind or text call: the new test above.
+- `src/lib/`, `src/*.ts`, `src/a?.ts`, `src/[ab].ts`, `/etc/a.ts`, `C:\src\a.ts`, `src/../a.ts`: not expanded: the Acceptance 1 tests of each.
+- `.\src\b.ts` and `src/a.ts`: one kind call each with the path read as in R1: `the readers are called for the list once, ...`; `.\src\a.ts` read as `src/a.ts`: `backslashes read as slashes and one leading ./ is removed`.
+- The lexical rules of other cards' items are not read (R4 compares paths only): `another card item .\src\a.ts matches src/a.ts`.
+
+DoD at ac84264b, exit 0. Raw output lines (typecheck, then `npm run check:tree`, then arm 3):
 ```
 > tsc -p tsconfig.test.json --noEmit
 # tests 102
@@ -106,26 +124,32 @@ DoD at 2e10c071, exit 0. Raw output lines (typecheck, then `npm run check:tree`,
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 6991.88
-# tests 38
+# duration_ms 9556.9593
+# tests 39
 # suites 0
-# pass 38
+# pass 39
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 330.8697
+# duration_ms 412.8257
 ```
-`git diff --stat d9876ff9...2e10c071`:
+`git diff --stat d9876ff9...ac84264b -- src tests docs`:
 ```
  docs/ARCHITECTURE.md              |   2 +-
- src/artifacts/card-impact.ts      |  69 +++++++++++++++++++
- tests/surface/card-impact.test.ts | 138 ++++++++++++++++++++++++++++++++++++++
- 3 files changed, 208 insertions(+), 1 deletion(-)
+ src/artifacts/card-impact.ts      |  75 ++++++++++++++++++++
+ tests/surface/card-impact.test.ts | 143 ++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 219 insertions(+), 1 deletion(-)
 ```
-The 138 test lines hold the 38 cases acceptance items 1 to 5 name; `src/` changes 69 lines.
+`git diff --stat 96b9b7cf ac84264b` (the repair):
+```
+ src/artifacts/card-impact.ts      | 16 +++++++++++-----
+ tests/surface/card-impact.test.ts |  5 +++++
+ 2 files changed, 16 insertions(+), 5 deletions(-)
+```
+The 143 test lines hold the 39 cases acceptance items 1 to 5 name; `src/` changes 75 lines.
 
-ARCHITECTURE readers (lesson of 2026-11-11): every test file under `tests/` that reads `docs/ARCHITECTURE.md`, run together at 2e10c071. Raw summary:
+ARCHITECTURE readers (lesson of 2026-11-11): every test file under `tests/` that reads `docs/ARCHITECTURE.md`, run together at 2e10c071; the repair leaves `docs/` unchanged. Raw summary:
 ```
 # tests 1091
 # pass 1082
@@ -137,7 +161,7 @@ ARCHITECTURE readers (lesson of 2026-11-11): every test file under `tests/` that
 ### Acceptance table
 | Item | Proof | Result |
 |---|---|---|
-| 1 [R1] | `card-impact.test.ts`, the 10 tests under `Acceptance 1` (file, directory by reader, trailing `/`, `*`, `?`, `[`, absolute, `..` segment, absent, `.\src\a.ts`) | pass (RED at 4bcd34f1) |
+| 1 [R1] | `card-impact.test.ts`, the 11 tests under `Acceptance 1` (file, directory by reader, trailing `/`, `./` and `.\`, `*`, `?`, `[`, absolute, `..` segment, absent, `.\src\a.ts`) | pass (RED at 4bcd34f1; `./` RED in attempt 2) |
 | 2 [R2] [R5] | the 12 tests under `Acceptance 2` | pass |
 | 3 [R3] | the 4 tests under `Acceptance 3` | pass |
 | 4 [R4] [R5] | the 6 tests under `Acceptance 4` | pass |
@@ -147,20 +171,21 @@ ARCHITECTURE readers (lesson of 2026-11-11): every test file under `tests/` that
 | 8 | DoD arms 1 and 2 | exit 0 |
 
 ### Guard sweep
-Each rule loosened in `src/artifacts/card-impact.ts`, `node --test tests/surface/card-impact.test.ts` run, file restored (script output, verbatim):
+At ac84264b, each rule loosened in `src/artifacts/card-impact.ts`, `node --test tests/surface/card-impact.test.ts` run, file restored (script output, verbatim):
 
 | Rule loosened | Tests that failed | Result |
 |---|---|---|
-| R1 backslash read as slash | backslashes read as slashes and one leading ./ is removed; another card item .\\src\\a.ts matches src/a.ts; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 3 |
+| R1 backslash read as slash | the items ./ and .\\ end in a slash before the leading ./ is removed, so they are not expanded and read nothing; backslashes read as slashes and one leading ./ is removed; another card item .\\src\\a.ts matches src/a.ts; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 4 |
 | R1 one leading ./ removed | backslashes read as slashes and one leading ./ is removed; another card item .\\src\\a.ts matches src/a.ts; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 3 |
 | R1 absolute | an absolute item is not expanded; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 2 |
 | R1 .. segment | an item with a .. segment is not expanded, a name that starts with .. is not such a segment; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 2 |
-| R1 ends in / | an item ending in a slash is not expanded; cards is filled for missing and not-expanded entries, whose references and mentions are empty; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 3 |
+| R1 ends in / | an item ending in a slash is not expanded; the items ./ and .\\ end in a slash before the leading ./ is removed, so they are not expanded and read nothing; cards is filled for missing and not-expanded entries, whose references and mentions are empty; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 4 |
 | R1 holds * | an item holding * is not expanded; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 2 |
 | R1 holds ? | an item holding ? is not expanded; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 2 |
 | R1 holds [ | an item holding [ is not expanded; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 2 |
 | R1 directory by reader | an item the reader reports as a directory is not expanded | exit 1, # fail 1 |
-| R6 no kind call for a lexically excluded item | the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 1 |
+| R6 no kind call for a lexically excluded item | the items ./ and .\\ end in a slash before the leading ./ is removed, so they are not expanded and read nothing; the readers are called for the list once, one text per test file at most and one kind per item no lexical rule excludes | exit 1, # fail 2 |
+| R1 lexical rules read the item before ./ removal (F1) | the items ./ and .\\ end in a slash before the leading ./ is removed, so they are not expanded and read nothing | exit 1, # fail 1 |
 | R2 ${ exclusion | a string holding ${ is not a reference | exit 1, # fail 1 |
 | R2 start ./ or ../ | a string that starts with neither ./ nor ../ is not a reference | exit 1, # fail 1 |
 | R2 end .ts | a string ending in .tsx is not a reference | exit 1, # fail 1 |
