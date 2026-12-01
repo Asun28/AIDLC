@@ -21,7 +21,9 @@ Writing density (R1). `CLAUDE.md` ends with `templates/CLAUDE.aidlc.md` verbatim
 (`tests/surface/mirror.test.ts:76`, `tests/infra/stray-processes.test.ts:644`). The section
 `### Writing density` is the last section of both files. One paragraph goes at its end,
 after the line `find it in text you are editing.`, with one blank line before it. `CLAUDE.md`
-has 192 lines at b57b6c8f; the paragraph has 6 lines, so the file has 199. Every session
+has 192 lines at b57b6c8f; the paragraph has 5 lines, so the file has 198, below the
+199 that `tests/surface/claude-md-dupes.test.ts:40` refuses (owner amendment of
+T0-STE-WRITING-RULE, 2026-12-02). Every session
 and subagent loads `CLAUDE.md`, so this one paragraph reaches every writer of a card or doc.
 
 Card items (R2). Both planner copies get two items in the `Ready check` list. Both card
