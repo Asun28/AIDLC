@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { makeFixture, writeCard } from './_harness.ts';
 import { git, tmpDir } from '../infra/helpers.ts';
@@ -31,9 +31,11 @@ const PASS = JSON.stringify({ verdict: 'pass', reasons: [], axes: { spec: { verd
 
 /**
  * A git repository with card T0-RA at BUILD and a successful attempt, its formal reviewer printing `verdict`, and a goal;
- * every `aidlc` call runs in this process; runs `aidlc review r3` once, in its JSON or line form, and returns its result.
+ * every `aidlc` call runs in this process; runs `aidlc review r3` once, in its JSON or line form, and returns its result
+ * with the result envelope that invocation published under `.review/` and whether each file it names exists, both read
+ * before the repository is removed.
  */
-async function reviewed(verdict: string, json: boolean): Promise<{ status: number | null; stdout: string; stderr: string }> {
+async function reviewed(verdict: string, json: boolean): Promise<{ status: number | null; stdout: string; stderr: string; envelope: Record<string, any>; present: Record<string, boolean> }> {
   const [repo, state] = [tmpDir('aidlc-areas-repo-'), tmpDir('aidlc-areas-state-')];
   try {
     const local = path.join(repo, '_local');
@@ -72,13 +74,30 @@ async function reviewed(verdict: string, json: boolean): Promise<{ status: numbe
     await cli('card', 'attempt', CARD, '--goal', goalId, '--outcome', 'success', '--dod-receipt', 'dod:cli', '--red-receipt', 'red:cli', '--candidate-sha', sha);
     const r = await run('review', 'r3', CARD, '--goal', goalId, json ? '--json' : '--no-json');
     assert.equal(r.status, 0, `review r3: ${r.stderr}\n${r.stdout}`);
-    return r;
+    const envelopes = readdirSync(path.join(repo, '.review')).filter((f) => f.endsWith('.result.json'));
+    assert.equal(envelopes.length, 1, envelopes.join(', '));
+    const envelope = JSON.parse(readFileSync(path.join(repo, '.review', envelopes[0]!), 'utf8')) as Record<string, any>;
+    const present = Object.fromEntries(['verdictRef', 'logRef'].map((k) => [k, typeof envelope[k] === 'string' && existsSync(envelope[k])]));
+    return { ...r, envelope, present };
   } finally {
     for (const d of [repo, state]) rmSync(d, { recursive: true, force: true });
   }
 }
 
-const json = async (verdict: string) => JSON.parse((await reviewed(verdict, true)).stdout) as Record<string, any>;
+/** The JSON of one review with the variable members checked against that invocation's result envelope. */
+const json = async (verdict: string) => {
+  const { stdout, envelope, present } = await reviewed(verdict, true);
+  const r = JSON.parse(stdout) as Record<string, any>;
+  assert.deepEqual({ durationMs: r['durationMs'], verdictRef: r['verdictRef'], logRef: r['logRef'] }, { durationMs: envelope['durationMs'], verdictRef: envelope['verdictRef'], logRef: envelope['logRef'] });
+  assert.deepEqual(present, { verdictRef: true, logRef: true });
+  return r;
+};
+/** The line form of one review; its first line's duration is checked against that invocation's result envelope. */
+const lineForm = async (verdict: string, first: string) => {
+  const { stdout, envelope } = await reviewed(verdict, false);
+  assert.equal(stdout.split(/\r?\n/)[0], first.replace('<ms>', String(envelope['durationMs'])));
+  return stdout;
+};
 /** The lines of the line form between its first line and its `state=` line. */
 const body = (stdout: string) => {
   const lines = stdout.split(/\r?\n/).filter((l) => l !== '');
@@ -86,13 +105,11 @@ const body = (stdout: string) => {
   assert.ok(end > 0, `a state= line: ${stdout}`);
   return lines.slice(1, end);
 };
-/** The JSON members of main, checked against the fixture: variable members only by type and existence. */
-function mainMembers(r: Record<string, any>, expected: { outcome: string; mergeBlocking: boolean; blocks: number; reasons: string[]; advisory: string[]; state: string }): void {
+/** The JSON members of main with their literal values (`json` checks the variable ones against the invocation's envelope). */
+function mainMembers(r: Record<string, any>, expected: { outcome: string; mergeBlocking: boolean; blocks: number; reasons: string[]; advisory: string[]; state: string; runStatus?: string; decisions?: number }): void {
   assert.deepEqual(Object.keys(r).filter((k) => k !== 'areas').sort(), [...MAIN_MEMBERS].sort(), JSON.stringify(r));
   const { outcome, mergeBlocking, runStatus, decisions, blocks, reviewer, reasons, advisory, state } = r;
-  assert.deepEqual({ outcome, mergeBlocking, runStatus, decisions, blocks, reviewer, reasons, advisory, state }, { ...expected, runStatus: 'success', decisions: 1, reviewer: 'r3' });
-  assert.equal(typeof r['durationMs'], 'number');
-  for (const ref of ['verdictRef', 'logRef']) assert.equal(typeof r[ref], 'string', ref);
+  assert.deepEqual({ outcome, mergeBlocking, runStatus, decisions, blocks, reviewer, reasons, advisory, state }, { runStatus: 'success', decisions: 1, ...expected, reviewer: 'r3' });
 }
 
 describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R2]', () => {
@@ -103,9 +120,8 @@ describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R
   });
 
   it('acceptance 3: the line form of that block lists the seven areas with their reasons and no unclassified entry [R2]', async () => {
-    const r = await reviewed(block([R6A, R6B, R14]), false);
-    assert.match(r.stdout.split(/\r?\n/)[0]!, /^formal review r3: block-defect \(success, \d+ ms\); decisions 1\/2, blocks 1$/);
-    assert.deepEqual(body(r.stdout), [
+    const stdout = await lineForm(block([R6A, R6B, R14]), 'formal review r3: block-defect (success, <ms> ms); decisions 1/2, blocks 1');
+    assert.deepEqual(body(stdout), [
       ...AREAS.slice(0, 3).map((a) => `  ${a}: No findings reported`),
       '  Testing and verification: 2', `    - ${R6A}`, `    - ${R6B}`,
       ...AREAS.slice(4, 6).map((a) => `  ${a}: No findings reported`),
@@ -114,7 +130,7 @@ describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R
   });
 
   it('acceptance 3: a pass prints seven No findings reported entries and its JSON counts 0 in each area [R1] [R2]', async () => {
-    assert.deepEqual(body((await reviewed(PASS, false)).stdout), AREAS.map((a) => `  ${a}: No findings reported`));
+    assert.deepEqual(body(await lineForm(PASS, 'formal review r3: pass (success, <ms> ms); decisions 1/2, blocks 0')), AREAS.map((a) => `  ${a}: No findings reported`));
     const r = await json(PASS);
     assert.deepEqual(r['areas'], [...AREAS, 'unclassified'].map((area) => ({ area, findings: 0 })));
     mainMembers(r, { outcome: 'pass', mergeBlocking: false, blocks: 0, reasons: [], advisory: [], state: 'SHIP' });
@@ -125,7 +141,7 @@ describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R
     const r = await json(verdict);
     assert.deepEqual(r['areas'], [...AREAS, 'unclassified'].map((area, i) => ({ area, findings: i === 7 ? 1 : 0 })));
     mainMembers(r, { outcome: 'block-advisory', mergeBlocking: false, blocks: 0, reasons: [NODIM], advisory: [], state: 'SHIP' });
-    assert.deepEqual(body((await reviewed(verdict, false)).stdout), [...AREAS.map((a) => `  ${a}: No findings reported`), '  unclassified: 1', `    - ${NODIM}`]);
+    assert.deepEqual(body(await lineForm(verdict, 'formal review r3: block-advisory (success, <ms> ms); decisions 1/2, blocks 0')), [...AREAS.map((a) => `  ${a}: No findings reported`), '  unclassified: 1', `    - ${NODIM}`]);
   });
 
   it('acceptance 4: an uncited reason stays in advisory as written and is in no area count or area entry [R1] [R2]', async () => {
@@ -133,7 +149,7 @@ describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R
     const r = await json(verdict);
     assert.deepEqual(r['areas'], [...AREAS, 'unclassified'].map((area, i) => ({ area, findings: i === 3 ? 1 : 0 })));
     mainMembers(r, { outcome: 'block-defect', mergeBlocking: true, blocks: 1, reasons: [R6A], advisory: [UNCITED], state: 'REVIEW_FIX' });
-    const lines = body((await reviewed(verdict, false)).stdout);
+    const lines = body(await lineForm(verdict, 'formal review r3: block-defect (success, <ms> ms); decisions 1/2, blocks 1'));
     assert.deepEqual(lines.slice(3, 5), ['  Testing and verification: 1', `    - ${R6A}`]);
     assert.equal(lines.at(-1), `  advisory: ${UNCITED}`);
     assert.equal(lines.filter((l) => l.includes(UNCITED)).length, 1, lines.join('\n'));
@@ -142,11 +158,11 @@ describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R
 
 describe('T0-REVIEW-R3-AREAS: other outcomes print as on main [R3]', () => {
   it('acceptance 5: a review with no verdict prints its reason list and the JSON of main, with no areas member and no area entry [R3]', async () => {
+    // The values main prints for a reviewer whose last line is no verdict (`classifyVerdict`, missing verdict).
     const r = await json('no verdict here');
-    assert.equal(r['outcome'], 'no-verdict', JSON.stringify(r));
-    assert.deepEqual(Object.keys(r).sort(), [...MAIN_MEMBERS].sort());
-    const lines = body((await reviewed('no verdict here', false)).stdout);
-    assert.deepEqual(lines, (r['reasons'] as string[]).map((x) => `  - ${x}`));
-    assert.ok(lines.length > 0 && !lines.some((l) => AREAS.some((a) => l.includes(a))), lines.join('\n'));
+    assert.deepEqual(Object.keys(r).sort(), [...MAIN_MEMBERS].sort(), 'no areas member');
+    mainMembers(r, { outcome: 'no-verdict', mergeBlocking: false, runStatus: 'malformed', decisions: 0, blocks: 0, reasons: ['missing or malformed verdict; never pass'], advisory: [], state: 'SHIP' });
+    const stdout = await lineForm('no verdict here', 'formal review r3: no-verdict (malformed, <ms> ms); decisions 0/2, blocks 0');
+    assert.deepEqual(stdout.split(/\r?\n/).slice(1), ['  - missing or malformed verdict; never pass', `state=SHIP; next: \`aidlc card next ${CARD}\``, '']);
   });
 });
