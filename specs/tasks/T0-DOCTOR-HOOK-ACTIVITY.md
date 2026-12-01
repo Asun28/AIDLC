@@ -1,7 +1,7 @@
 ---
 id: T0-DOCTOR-HOOK-ACTIVITY
 title: "aidlc doctor prints hookActivity, whether a hook event of this session reached the hook entry in the current or the previous minute"
-status: todo
+status: merged
 branch: T0-DOCTOR-HOOK-ACTIVITY
 worktree: D:\wt\AIDLC\T0-DOCTOR-HOOK-ACTIVITY
 allow_paths:
