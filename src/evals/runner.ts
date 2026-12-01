@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { EffortLevel, Role } from '../core/types.ts';
 import { runSync, type SyncRunner } from '../probes/exec.ts';
 import type { CompletionResult, ModelProvider, ToolCall } from '../providers/types.ts';
 import { resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
@@ -38,8 +39,8 @@ export const EvalCase = z.object({
   dimension: z.enum(['functional', 'security', 'frontend-behavior', 'backend-mcp', 'policy', 'regression']).default('functional'),
   prompt: z.string().min(1),
   allowedTools: z.array(z.string()).default(['Read', 'Edit', 'Bash(npm test)']),
-  role: z.enum(['planner', 'implementer', 'investigator', 'reviewer', 'release-specialist']).default('implementer'),
-  effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
+  role: Role.default('implementer'),
+  effort: EffortLevel.default('medium'),
   checks: z.array(EvalCheck).min(1),
   /** Incident or finding this eval was created from. */
   origin: z.string().optional(),

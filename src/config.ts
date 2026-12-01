@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { ReviewEffortPolicy } from './core/types.ts';
+import { ReviewEffortPolicy, ShipMode } from './core/types.ts';
 import { DEFAULT_SCAN_SETUP_STEPS, DEFAULT_TRANSIENT_STEPS } from './core/ci-policy.ts';
 import { envValue } from './core/env-name.ts';
 
@@ -125,7 +125,7 @@ export const ProjectConfig = z.object({
   evalsDir: nonBlank.default('evals'),
   worktreeRoot: z.string().regex(/^$|\S/, 'must be empty or not blank').default(''),
   base: nonBlank.default('main'),
-  mode: z.enum(['local', 'remote']).default('remote'),
+  mode: ShipMode.default('remote'),
   shipPath: z.enum(['scaffold', 'github', 'dry-run']).default('dry-run'),
   reviewPool: nonBlank.default('default'),
   reviewPolicyVersion: nonBlank.default('review-v1'),

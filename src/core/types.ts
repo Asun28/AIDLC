@@ -268,7 +268,7 @@ export const PreReviewOutcome = z.enum(['pass', 'block', 'no-verdict', 'quota-ho
 export type PreReviewOutcome = z.infer<typeof PreReviewOutcome>;
 
 /** A round record's outcome: the decided outcomes, or `pending` while the round is in flight (reserved before dispatch). */
-export const PreReviewRoundOutcome = z.enum(['pass', 'block', 'no-verdict', 'quota-hold', 'pending']);
+export const PreReviewRoundOutcome = z.enum([...PreReviewOutcome.options, 'pending']);
 export type PreReviewRoundOutcome = z.infer<typeof PreReviewRoundOutcome>;
 
 export const EffortLevel = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -315,7 +315,7 @@ export const ReviewInvocation = z.object({
   policyVersion: z.string().min(1),
   reviewer: z.string().min(1),
   requestedAt: IsoTimestamp,
-  outcome: z.enum(['pass', 'block', 'no-verdict', 'quota-hold', 'pending']),
+  outcome: PreReviewRoundOutcome,
   runStatus: RunStatus.optional(),
   verdictRef: z.string().optional(),
   /** Quota hold reported by a command-run reviewer: no new decision before this time. */
@@ -936,6 +936,10 @@ export type ContractField = z.infer<typeof ContractField>;
 export const CardAmendment = z.object({ at: IsoTimestamp, by: z.string().min(1), reason: z.string().min(1), revision: z.number().int().nonnegative(), changed: z.array(ContractField), invalidated: z.array(z.enum(['dod', 'review'])) });
 export type CardAmendment = z.infer<typeof CardAmendment>;
 
+/** Where a card's base is read and shipped: the local branch (`local`) or the origin remote (`remote`). */
+export const ShipMode = z.enum(['local', 'remote']);
+export type ShipMode = z.infer<typeof ShipMode>;
+
 export const CardRun = z.object({
   goalId: z.string().min(1),
   cardId: CardId,
@@ -951,7 +955,7 @@ export const CardRun = z.object({
   worktree: z.string().optional(),
   branch: z.string().optional(),
   base: z.object({ ref: z.string(), oid: z.string().optional() }).optional(),
-  mode: z.enum(['local', 'remote']).default('remote'),
+  mode: ShipMode.default('remote'),
   candidate: CandidateInfo.optional(),
   pr: PrInfo.optional(),
   review: ReviewLedger.prefault({}),
