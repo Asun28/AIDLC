@@ -1,7 +1,7 @@
 ---
 id: T0-FIND-CARD-SCAN
 title: "A card command parses only the card files whose front-matter id is its card's id, not the whole registry"
-status: todo
+status: merged
 branch: T0-FIND-CARD-SCAN
 worktree: D:\wt\AIDLC\T0-FIND-CARD-SCAN
 allow_paths:
