@@ -97,6 +97,10 @@ export class EvidenceStore {
     return path.join(this.dir, 'manifest.json');
   }
 
+  read(): Manifest | undefined {
+    return this.load('', 0, 0, '');
+  }
+
   load(goalId: string, generation: number, revision: number, now: string): Manifest {
     const f = this.manifestFile();
     if (existsSync(f)) return Manifest.parse(JSON.parse(readFileSync(f, 'utf8')));
