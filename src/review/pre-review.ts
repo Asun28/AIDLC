@@ -252,6 +252,10 @@ const CLASS_LINE =
 const PRE_EXISTING_LINE =
   'A reason tagged [pre-existing], in the positions [question] and [suggestion] take, reports a defect the candidate did not introduce: it is advisory in both stages only when it cites a file with a line or a line range and no cited line falls inside a changed hunk of the diff (context lines included); a [pre-existing] reason on a changed line, without a line, or on a file the candidate deletes or renames blocks exactly as it would without the tag.';
 
+/** The line every review prompt carries right after the class line: a sandbox that cannot run a process is not by that alone a finding (card T0-R3-SANDBOX-NOTE). */
+const SANDBOX_LINE =
+  "If your sandbox cannot run the card's `dod_command`, a test or any other process, that inability alone is not a finding: do not report it in the verdict, as a [question] or [suggestion] either, and state it in your prose before the verdict line if you need to. The author runs the `dod_command` and records the DoD receipt the ship requires; that receipt is not in this prompt. A failure you can show from the code, or a test that is missing or fake (dimension 6), stays a finding.";
+
 /** The history a line carries after its instruction: the latest re-raise reason and every author note, quoted. */
 function history(f: PriorFinding): string {
   const parts: string[] = [];
@@ -444,7 +448,7 @@ export function buildReviewPrompt(i: ReviewPromptInput): string {
   lines.push('A pass that carries notes lists each note once, in the top-level `reasons`, and leaves the `reasons` of both axes empty, so the verdict line stays short.', 'Before you send the verdict line, check that it is one complete JSON document: every `{` and `[` is closed by its `}` or `]`, and the line ends with the `}` that closes the document. A line one closing brace short does not parse and returns no verdict.');
   // One class per block reason (card T1-REVIEW-CLASS-SWEEP, R12): the repair is asked for every site of the class, and the
   // tag sits before the location so the advisory tag, the citation and the location read the reason as they read it without one.
-  lines.push(PRE_EXISTING_LINE, CLASS_LINE);
+  lines.push(PRE_EXISTING_LINE, CLASS_LINE, SANDBOX_LINE);
   if (i.perspective) {
     lines.push('', `## This pass: ${i.perspective}`, PERSPECTIVES[i.perspective] ?? `Focus: ${i.perspective}. Report every finding of this angle; other angles are covered by concurrent passes.`, 'Findings outside this angle are welcome only when they hit a must-block dimension.');
     if (coverage) {
