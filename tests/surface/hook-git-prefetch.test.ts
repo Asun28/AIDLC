@@ -257,7 +257,7 @@ test('T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook ent
   });
 });
 
-/** The identity key the rule states:the first 16 hex characters of the sha256 of the path, lower-cased with forward slashes. */
+/** The identity key the rule states: the first 16 hex characters of the sha256 of the path, lower-cased with forward slashes. */
 const keyOf = (p: string): string => createHash('sha256').update(p.replace(/\\/g, '/').toLowerCase()).digest('hex').slice(0, 16);
 
 test('T0-HOOK-GIT-PREFETCH acceptance 2: a settled lookup gives the identity git gives, with no synchronous call, and only for the directory it ran in [R1]', () => {

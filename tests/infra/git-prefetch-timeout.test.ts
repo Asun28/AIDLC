@@ -84,31 +84,26 @@ async function withRepo(body: (dir: string, expected: RepoIdentity, children: Ch
 }
 
 /**
- * Card T0-HOOK-GIT-ONCE R1: a timed-out lookup of `dir` is kept, so two `resolveRepoIdentity(dir)` calls throw its message and
- * ask git nothing; another directory still asks git, and after `resetRepoIdentityForTests` `dir` is asked again. A stand-in
- * `spawnSync` records the directories git is asked in; with `hang` it first gives the result spawnSync gives at its bound.
+ * Card T0-HOOK-GIT-ONCE R1: after a timeout of `dir` (with `hang`, the first call's: a stand-in `spawnSync` gives its bound's
+ * result) each call throws its message and asks git nothing; another directory asks git; after the reset `dir` is asked again.
  */
 function assertTimeoutKept(dir: string, expected: RepoIdentity, ms: number, hang: boolean): void {
-  const asked: string[] = [];
-  const real = cp.spawnSync;
+  const [asked, real] = [[] as string[], cp.spawnSync];
   cp.spawnSync = ((command: string, args: readonly string[], options: SpawnSyncOptions) => {
-    if (command !== 'git') return real(command, args, options);
-    asked.push(String(options.cwd));
-    if (hang && options.cwd === dir) return { pid: 0, output: [], stdout: '', stderr: '', status: null, signal: 'SIGTERM', error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
+    if (command === 'git') asked.push(String(options.cwd));
+    if (command === 'git' && hang && options.cwd === dir) return { pid: 0, output: [], stdout: '', stderr: '', status: null, signal: 'SIGTERM', error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
     return real(command, args, options);
   }) as typeof cp.spawnSync;
   syncBuiltinESMExports();
   try {
-    const message = `git rev-parse --git-common-dir --show-toplevel did not exit within ${ms} ms in ${dir}`;
-    for (const _ of [1, 2, 3]) assert.throws(() => resolveRepoIdentity(dir), { message });
     const first = hang ? [dir] : [];
-    assert.deepEqual(asked, first, 'git is asked at most once, by the first call');
+    for (const _ of [1, 2, 3]) assert.throws(() => resolveRepoIdentity(dir), { message: `git rev-parse --git-common-dir --show-toplevel did not exit within ${ms} ms in ${dir}` });
     const outside = tmpDir('aidlc-git-once-');
+    assert.deepEqual(asked, first, 'git is asked at most by the first call');
     assert.equal(resolveRepoIdentity(outside).isGit, false, 'a directory outside git');
     resetRepoIdentityForTests();
     hang = false;
-    assert.deepEqual(resolveRepoIdentity(dir), expected);
-    assert.deepEqual(asked, [...first, outside, dir]);
+    assert.deepEqual([resolveRepoIdentity(dir), asked], [expected, [...first, outside, dir]]);
   } finally {
     cp.spawnSync = real;
     syncBuiltinESMExports();
