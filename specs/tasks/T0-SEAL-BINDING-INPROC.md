@@ -1,7 +1,7 @@
 ---
 id: T0-SEAL-BINDING-INPROC
 title: "seal-binding.test.ts runs 31 of its 35 CLI calls in-process; one bin/aidlc.js child per command and the preload child stay"
-status: todo
+status: merged
 branch: T0-SEAL-BINDING-INPROC
 worktree: D:\wt\AIDLC\T0-SEAL-BINDING-INPROC
 allow_paths:
