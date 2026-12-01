@@ -69,7 +69,7 @@ Pack text, missing-source entries and their order do not change. The 16 MiB help
 A path check that fails now stops the load before the loader reads any source. A path swap after the check still throws `Opened context source path changed`. A reply without one line for each source fails closed.
 
 ### Tests and review
-The new file `tests/scenarios/context-pack-one-process.test.ts` checks the call count, the paths and the bounds, and the line count check. It also checks a refusal before any read and a parent swap. The existing context pack tests pass with no change. R3 reviews the candidate.
+The new file `tests/scenarios/context-pack-one-process.test.ts` checks the call count, the paths and the bounds, and the line count check. A reply with an unterminated extra line also fails. It also checks a refusal before any read and a parent swap. The existing context pack tests pass with no change. R3 reviews the candidate.
 
 ### Risk
 With two faulty sources, the first error can differ from main. All encoded sources must fit in 16 MiB together.
@@ -217,13 +217,139 @@ MUTANT a helper start when no source exists: exit 1 | # tests 27 | # pass 25 | #
 ```
 The mutants: one `readOpenedSources([p])` call for each present path; the script reads paths after the first with `[IO.File]::ReadAllBytes` and no handle check; `docs/LESSONS.md` resolved as required (listed at its check) with the later entry removed; texts unpacked as `[...texts, '', '', '']`; `encoded.trim().split(...)`; `lines.length < resolved.length`; the count check removed; `&& resolved.length` removed from the win32 branch.
 
+### Attempt 2 (repair of R3 decision 1, finding 1)
+Finding: `[spec] [P2] 14 scope fidelity (class: helper-trailing-line-discard) @ src/loop/context-pack.ts:53`: `slice(0, -1)` dropped an extra unterminated base64 line, so three terminated lines and a fourth unterminated one returned a pack. Repair: the split output must end with an empty element (`lines.pop() !== ''` throws), then the count check runs.
+
+RED commit 9f8d20ab (acceptance 2 gains the reply of three terminated lines plus an unterminated fourth line; `src/` as at attempt 1): `node --test tests/scenarios/context-pack-one-process.test.ts`, exit 1:
+```
+# tests 4
+# pass 3
+# fail 1
+# skipped 0
+# duration_ms 3661.7833
+```
+Failure: acceptance 2, `Missing expected exception: an unterminated extra line`.
+
+Fix commit 1495137c. `git diff --numstat origin/main` (card file excluded, 148 lines in a budget of 150):
+```
+1	0	changelog.d/T0-CONTEXT-PACK-ONE-PROCESS.md
+21	9	src/loop/context-pack.ts
+117	0	tests/scenarios/context-pack-one-process.test.ts
+```
+DoD at 1495137c (the full `dod_command`), exit 0. typecheck clean; check:tree:
+```
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2607.8582
+```
+The nine DoD test files together:
+```
+# tests 208
+# suites 0
+# pass 207
+# fail 0
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 61295.3172
+```
+Per file, each run alone, all exit 0:
+```
+== tests/scenarios/context-pack-one-process.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 2503.6287
+== tests/scenarios/context-pack.test.ts
+# tests 17
+# pass 16
+# fail 0
+# skipped 1
+# duration_ms 8676.1969
+== tests/surface/lesson-retired.test.ts
+# tests 6
+# pass 6
+# fail 0
+# skipped 0
+# duration_ms 1645.9166
+== tests/core/context-pack.test.ts
+# tests 5
+# pass 5
+# fail 0
+# skipped 0
+# duration_ms 262.5046
+== tests/scenarios/run-driver.test.ts
+# tests 38
+# pass 38
+# fail 0
+# skipped 0
+# duration_ms 9987.3699
+== tests/scenarios/t0-flow.test.ts
+# tests 111
+# pass 111
+# fail 0
+# skipped 0
+# duration_ms 41796.2108
+== tests/scenarios/second-pass.test.ts
+# tests 18
+# pass 18
+# fail 0
+# skipped 0
+# duration_ms 56824.1487
+== tests/scenarios/card-writer-lessons.test.ts
+# tests 5
+# pass 5
+# fail 0
+# skipped 0
+# duration_ms 2946.549
+== tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 1099.3331
+```
+Guard sweep at 1495137c, same three files, each mutant alone, file restored after (`git diff --stat` empty). Raw output:
+```
+MUTANT a helper start per source: exit 1 | # tests 27 | # pass 24 | # fail 2
+  not ok 1 - T0-CONTEXT-PACK-ONE-PROCESS acceptance 1: one helper process reads every present source a
+  not ok 2 - T0-CONTEXT-PACK-ONE-PROCESS acceptance 2: on win32 the one call names the present sources
+MUTANT the script handle check for the first path only: exit 1 | # tests 27 | # pass 25 | # fail 1
+  not ok 4 - T0-CONTEXT-PACK-ONE-PROCESS acceptance 4: a parent swap of the later sources while the pl
+MUTANT docs/LESSONS.md listed missing at its path check: exit 1 | # tests 27 | # pass 24 | # fail 2
+  not ok 7 - missing plan files, anchors and lesson files are explicit and outside references are refu
+  not ok 8 - plan section extraction ignores headings in fenced code and reports an empty missing anch
+MUTANT texts taken in order without the gaps of missing sources: exit 1 | # tests 27 | # pass 22 | # fail 4
+  not ok 1 - T0-CONTEXT-PACK-ONE-PROCESS acceptance 1: one helper process reads every present source a
+  not ok 2 - T0-CONTEXT-PACK-ONE-PROCESS acceptance 2: on win32 the one call names the present sources
+  not ok 16 - a case-insensitive filesystem accepts the same LESSONS file under its canonical casing
+  not ok 25 - T0-LESSON-ACTIVE-VIEW acceptance 2: loadContextPack leaves out the retired lines and a m
+MUTANT the output trimmed before the split: exit 1 | # tests 27 | # pass 25 | # fail 1
+  not ok 1 - T0-CONTEXT-PACK-ONE-PROCESS acceptance 1: one helper process reads every present source a
+MUTANT a count check for a short reply only: exit 1 | # tests 27 | # pass 25 | # fail 1
+  not ok 2 - T0-CONTEXT-PACK-ONE-PROCESS acceptance 2: on win32 the one call names the present sources
+MUTANT no count check: exit 1 | # tests 27 | # pass 25 | # fail 1
+  not ok 2 - T0-CONTEXT-PACK-ONE-PROCESS acceptance 2: on win32 the one call names the present sources
+MUTANT a trailing element dropped unchecked: exit 1 | # tests 27 | # pass 25 | # fail 1
+  not ok 2 - T0-CONTEXT-PACK-ONE-PROCESS acceptance 2: on win32 the one call names the present sources
+MUTANT a helper start when no source exists: exit 1 | # tests 27 | # pass 25 | # fail 1
+  not ok 1 - T0-CONTEXT-PACK-ONE-PROCESS acceptance 1: one helper process reads every present source a
+```
+Mutant forms at 1495137c: the trimmed output is `encoded.trim().split(/\r?\n/).concat('')`; no count check keeps only `lines.pop() !== ''`; the new guard loosened is `(lines.pop(), false) || ...` (the trailing element dropped without the check, as at attempt 1). The others are as at attempt 1.
+
 | Item | Proof | Result |
 | --- | --- | --- |
 | 1 | `context-pack-one-process.test.ts` acceptance 1 (real helper on Windows: 3 calls, paths [all three], [all three], [plan, retired]) | pass; RED on main (8 calls) |
-| 2 | `context-pack-one-process.test.ts` acceptance 2 (win32 recorder: input, argv, options, short and long reply) | pass; RED on main |
+| 2 | `context-pack-one-process.test.ts` acceptance 2 (win32 recorder: input, argv, options, short and long reply, an unterminated extra line) | pass; RED on main; the unterminated line RED at 9f8d20ab |
 | 3 | `context-pack-one-process.test.ts` acceptance 3 (junction to a repository folder: exact error, 0 helper calls, 0 opens) | pass; RED on main (`[2, 0]`) |
 | 4 | `context-pack-one-process.test.ts` acceptance 4 (parent swap of `docs/`: exact error) | pass, as on main |
 | 5 | the eight other DoD files, per-file output above; their `git diff origin/main` is empty | pass |
-| 6 | guard sweep above, 8 mutants, each failing at least one DoD test | pass |
+| 6 | guard sweep of attempt 2 above, 9 mutants, each failing at least one DoD test | pass |
 | 7 | `changelog.d/T0-CONTEXT-PACK-ONE-PROCESS.md` states R1 and the shared buffer; `changelog-fragments.test.ts` 4/4 | pass (reviewer to verify the text) |
 | 8 | typecheck clean; `npm run check:tree` 102/102 | pass |
