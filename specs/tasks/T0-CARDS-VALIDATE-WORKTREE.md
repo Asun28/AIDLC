@@ -1,7 +1,7 @@
 ---
 id: T0-CARDS-VALIDATE-WORKTREE
 title: "aidlc cards validate --worktree validates the card files of the checkout it runs in and names that checkout"
-status: todo
+status: merged
 branch: T0-CARDS-VALIDATE-WORKTREE
 worktree: D:\wt\AIDLC\T0-CARDS-VALIDATE-WORKTREE
 allow_paths:
