@@ -53,3 +53,152 @@ Issue 578, the rest of its first point: the seven remaining copies of `benchEnv`
 npm run typecheck && npm run check:tree && node --test tests/surface/bench.test.ts tests/surface/hook-git-prefetch.test.ts tests/surface/hook-load-fail-closed.test.ts tests/surface/hook-cwd-fail-closed.test.ts tests/surface/hook-entry-fail-closed.test.ts tests/surface/hook-exit-after-lookup.test.ts tests/surface/hook-name-fail-closed.test.ts tests/surface/hook-stdin-eof.test.ts
 ```
 - Expected exit code: 0
+
+## History
+- 2026-12-02: this card carries the candidate of T0-CHILDENV-HOOK-REST (owner ruling 4 of 2026-12-02). Its attempt evidence is in `specs/tasks/T0-CHILDENV-HOOK-REST.md`, `## Attempt evidence`, on this branch: RED commit c36bf39b (the list change; the scan failed with exactly the seven `#childEnv` entries), GREEN commit 30250064, evidence commit 6481f9c8; DoD exit 0 (check:tree 102 pass; the eight files 91 tests, 86 pass, 0 fail, 5 skipped); equivalence 25 of 25 `same`; guard sweep 2 of 2 fail as stated; R3 decision 1 and the second pass passed. Its ship stopped when `gh pr create` returned a GitHub GraphQL server error (request 05E3:C780:10530:190F9:6B0EDB9C). This branch merges origin/main into 6481f9c8 (merges 71dde76d and 0362e126); the new run records its own DoD receipt and R3 decisions below.
+
+## PR summary
+
+### What
+The `childEnv` helpers of seven hook test files now return `benchEnv(process.env, extra)`. The scan's list in `bench.test.ts` now holds only `benchEnv`.
+
+### Why / Intent
+Issue 578 asks for one source of the child environment. This card converts the last seven copies of the loop.
+
+### How / Behaviour
+Each body is one call to the `benchEnv` export of `bench/journeys.ts`. Each file gets one import line. Signatures, doc comments and calls do not change.
+
+### System impact
+Only eight test files change. No source, bench or configuration file changes.
+
+### Security
+No change. Each child process gets the same environment as before.
+
+### Tests and review
+The shorter list failed the scan on main and named the seven copies. A script showed the same entries, in the same order, for 25 cases. R3 reviews the candidate.
+
+### Risk
+Low. A new copy of the loop under `bench/` or `tests/` now fails the scan.
+
+### Ownership
+The loop maintainers own the bench and hook tests.
+
+### Docs
+No doc change. The change has no behaviour change, so it has no changelog fragment.
+
+## Attempt evidence
+
+Attempt 1 of this card, base origin/main 7fab45db. The test change is the one of T0-CHILDENV-HOOK-REST (commits c36bf39b and 30250064); `git diff --stat e4955567 origin/main -- tests/surface/bench.test.ts 'tests/surface/hook-*.test.ts' bench/journeys.ts` prints nothing, so main's text of the eight files and of `benchEnv` is the same as in that run, and its items 1, 2 and 5 evidence holds unchanged (by reference, see History). `git grep -n NODE_COMPILE_CACHE -- tests bench src scripts bin` on this branch: `bench/journeys.ts:52`, `bench/journeys.ts:59`, `tests/surface/bench.test.ts:159` only.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED c36bf39b, `node --test --test-name-pattern T0-CHILDENV-BENCHENV tests/surface/bench.test.ts` (T0-CHILDENV-HOOK-REST evidence); this run: bench.test.ts alone at the merged tree | RED exit 1 with the seven `#childEnv` entries; now 8 pass, 0 fail |
+| 2 | equivalence script of T0-CHILDENV-HOOK-REST; main's seven bodies and `benchEnv` unchanged since | 25 of 25 `same` |
+| 3 | DoD arm 3 at the merged tree; sorted names against main's arm 3 names | 91 tests, 86 pass, 0 fail, 5 skipped; `diff` exit 0, sha256 4e0af7a8... both |
+| 4 | `git diff --numstat origin/main...HEAD` (below); `+`/`-` lines of the test files that hold `assert` | eight test files and the two card files; 0 `assert` lines |
+| 5 | guard sweep of T0-CHILDENV-HOOK-REST (a: hook-stdin-eof put back, b: its entry put back in the list) | 2 of 2 fail as stated |
+| 6 | DoD arms 1 and 2 | typecheck exit 0, no error; check:tree 102 pass, 0 fail |
+
+DoD at the merged tree (test files as at 0362e126), each arm exit 0, 251 s. Typecheck printed only its header (`> tsc -p tsconfig.test.json --noEmit`). Raw summaries:
+```
+check:tree
+1..30
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17707.2919
+
+arm 3 (the eight files)
+1..91
+# tests 91
+# suites 0
+# pass 86
+# fail 0
+# cancelled 0
+# skipped 5
+# todo 0
+# duration_ms 152879.7391
+```
+
+Each file alone, raw:
+```
+node --test tests/surface/bench.test.ts
+exit 0
+# tests 8
+# pass 8
+# fail 0
+# skipped 0
+# duration_ms 62945.2477
+node --test tests/surface/hook-git-prefetch.test.ts
+exit 0
+# tests 10
+# pass 10
+# fail 0
+# skipped 0
+# duration_ms 33574.5044
+node --test tests/surface/hook-load-fail-closed.test.ts
+exit 0
+# tests 5
+# pass 5
+# fail 0
+# skipped 0
+# duration_ms 9852.2012
+node --test tests/surface/hook-cwd-fail-closed.test.ts
+exit 0
+# tests 27
+# pass 22
+# fail 0
+# skipped 5
+# duration_ms 1094.9099
+node --test tests/surface/hook-entry-fail-closed.test.ts
+exit 0
+# tests 5
+# pass 5
+# fail 0
+# skipped 0
+# duration_ms 2324.3138
+node --test tests/surface/hook-exit-after-lookup.test.ts
+exit 0
+# tests 6
+# pass 6
+# fail 0
+# skipped 0
+# duration_ms 10852.6801
+node --test tests/surface/hook-name-fail-closed.test.ts
+exit 0
+# tests 17
+# pass 17
+# fail 0
+# skipped 0
+# duration_ms 2307.1183
+node --test tests/surface/hook-stdin-eof.test.ts
+exit 0
+# tests 13
+# pass 13
+# fail 0
+# skipped 0
+# duration_ms 28369.2326
+```
+The five skips are hook-cwd-fail-closed's removed-directory tests (`# SKIP` on win32).
+
+Name comparison (item 3): `ok N - <name>` lines of arm 3, `# SKIP` suffix removed, sorted; 91 names, 0 `not ok` lines; `diff` against main's list exit 0; sha256 `4e0af7a82d24a069960ae4a03b1f641f22a3b9e093baab93b73bd2ec58a24fb8` for both.
+
+Diff (item 4), `git diff --numstat origin/main...HEAD` before this evidence commit (test files 76 lines, budget 90; card files outside the budget):
+```
+189	0	specs/tasks/T0-CHILDENV-HOOK-REST.md
+2	11	tests/surface/bench.test.ts
+2	7	tests/surface/hook-cwd-fail-closed.test.ts
+2	7	tests/surface/hook-entry-fail-closed.test.ts
+2	7	tests/surface/hook-exit-after-lookup.test.ts
+2	7	tests/surface/hook-git-prefetch.test.ts
+2	7	tests/surface/hook-load-fail-closed.test.ts
+2	7	tests/surface/hook-name-fail-closed.test.ts
+2	7	tests/surface/hook-stdin-eof.test.ts
+```
+`git diff origin/main...HEAD -- tests | grep -E '^[+-][^+-]' | grep -c assert`: `0`.
+
+Guard sweep: the change adds no guard beyond the scan list. Its two loosened forms (a file put back to main's text; an entry put back in the list) each failed the scan in the T0-CHILDENV-HOOK-REST run, raw output in that card. The seven bodies are calls and add no condition.
