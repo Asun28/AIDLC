@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { makeFixture, writeCard, type Fixture } from './_harness.ts';
-import { cleanup, tmpDir } from '../infra/helpers.ts';
+import { cleanup, git, tmpDir } from '../infra/helpers.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import type { CardRun, ReviewFinding } from '../../src/core/types.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
@@ -31,12 +31,6 @@ const realGit = (throwOnRead = false): SyncRunner => (command, args, options) =>
   if (throwOnRead && (args.includes('cat-file') || args.includes('show'))) throw new Error('injected runner failure');
   return runSync(command, args, options);
 };
-
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
 
 /** A repository whose candidate commit changes FILE, deletes GONE and adds the gitlink SUB to the base commit (an object the repository holds); returns the candidate sha. */
 function repoWithCandidate(fx: Fixture, tier?: 'S'): string {
@@ -90,7 +84,7 @@ function shipBlock(reasons: string[], options: { throwOnRead?: boolean; prepare?
   const candidate = repoWithCandidate(fx, 'S');
   options.prepare?.(fx, candidate);
   const ship = new DryRunShipPath(['review-blocked'], { ...blockOf(reasons), sha: candidate, run_status: 'success' });
-  const cards = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: realGit(options.throwOnRead) });
+  const cards = new CardRunner({ ...fx.deps, shipPath: ship, runner: realGit(options.throwOnRead) });
   const { goalId, after } = attempt(fx, cards, candidate);
   return { run: fx.store.getCardRun(goalId, CARD)!, directive: after.directive.kind, fx };
 }

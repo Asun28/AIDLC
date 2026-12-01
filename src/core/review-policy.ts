@@ -16,7 +16,7 @@
  */
 import { createHash } from 'node:crypto';
 import { detectQuotaHold, quotaOutput } from './parse-guard.ts';
-import { DisputeKind, FINDING_CLASS_MAX, FINDING_CLASS_PATTERN, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, type CardRun, type FindingDisposition, type FindingRuling, type FindingSeverity, type FindingStage, type ReviewFinding, type ReviewInvocation, type ReviewLedger, type Verdict } from './types.ts';
+import { DisputeKind, FINDING_CLASS_MAX, FINDING_CLASS_PATTERN, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, RunStatus, type CardRun, type PreReviewOutcome, type ProjectTier, type FindingDisposition, type FindingRuling, type FindingSeverity, type FindingStage, type ReviewFinding, type ReviewInvocation, type ReviewLedger, type Verdict } from './types.ts';
 
 export type ReviewOutcomeClass = 'pass' | 'block-defect' | 'block-advisory' | 'no-verdict' | 'quota-hold' | 'routed-skip';
 
@@ -33,7 +33,7 @@ export interface ClassifyOptions {
   /** HEAD sha of the candidate that was supposed to be reviewed. */
   candidateSha?: string;
   /** Project tier of the card; only Tier S spec blocks are merge-blocking in advisory mode. */
-  tier?: 'S' | '1' | '0';
+  tier?: ProjectTier;
   /** ReviewGate 'required' makes every block merge-blocking. */
   gateRequired?: boolean;
   /** The receipt of the reviewer process, read for a verified quota hold by the stream rule of `quotaOutput`. */
@@ -61,7 +61,7 @@ export function parseVerdict(raw: unknown): Verdict | undefined {
   const out: Verdict = { verdict: v['verdict'], reasons };
   if (typeof v['sha'] === 'string') out.sha = v['sha'];
   if (typeof v['branch'] === 'string') out.branch = v['branch'];
-  if (typeof v['run_status'] === 'string' && ['success', 'timeout', 'no_output', 'malformed', 'tool_error'].includes(v['run_status'])) {
+  if (typeof v['run_status'] === 'string' && RunStatus.safeParse(v['run_status']).success) {
     out.run_status = v['run_status'] as Verdict['run_status'];
   }
   const axes = v['axes'];
@@ -356,10 +356,45 @@ export function findingIdentity(reason: string, readLines: (file: string, from: 
   if (!lines) return undefined;
   const text = lines.map((l) => l.trim().replace(/\s+/g, ' ')).filter((l) => l.length > 0).join('\n');
   if (!text) return undefined;
-  const head = reason.slice(0, m.index);
-  const dimension = /^\s*(\d+)/.exec(head.slice(LEADING_TAGS.exec(head)?.[0].length ?? 0))?.[1];
-  const category = findingClass(reason) ?? dimension ?? '';
+  const category = findingClass(reason) ?? findingDimension(reason) ?? '';
   return createHash('sha256').update(`${file}\n${category}\n${text}`).digest('hex').slice(0, 16);
+}
+
+/**
+ * The dimension a reason names (card T0-REVIEW-AREA-TABLE): the leading digit string of the text between the opening tags
+ * (`LEADING_TAGS`) and the first location, or the end of the reason; undefined otherwise. Kept as written: `06` keeps its identity.
+ */
+export function findingDimension(reason: string): string | undefined {
+  const head = reason.slice(0, FINDING_LOCATION.exec(reason)?.index);
+  return /^\s*(\d+)/.exec(head.slice(LEADING_TAGS.exec(head)?.[0].length ?? 0))?.[1];
+}
+
+/** One area of the `## Review areas` section of REVIEW.md: its name and the dimensions that report under it. */
+export interface ReviewArea { name: string; dimensions: readonly number[] }
+
+/** The seven review areas of REVIEW.md in its order; `tests/core/review-policy.test.ts` holds this table equal to both copies. */
+export const REVIEW_AREAS: readonly ReviewArea[] = [
+  { name: 'Security and data privacy', dimensions: [2] },
+  { name: 'Code quality and maintainability', dimensions: [8, 16] },
+  { name: 'Architecture and system design', dimensions: [3, 13, 15] },
+  { name: 'Testing and verification', dimensions: [6, 11] },
+  { name: 'Performance and scalability', dimensions: [18] },
+  { name: 'Reliability and observability', dimensions: [9, 10, 12, 17, 19] },
+  { name: 'PR hygiene and documentation (including scope)', dimensions: [1, 4, 5, 7, 14] },
+];
+
+/** The area of a reason without a dimension, or with one no area holds. */
+export const UNCLASSIFIED_AREA = 'unclassified';
+
+/** The name of the area whose dimensions hold the base-10 number of `findingDimension`, else `unclassified`. */
+export function findingArea(reason: string): string {
+  const n = Number(findingDimension(reason)); // a digit string reads in base 10; no digit string reads as NaN, which no area holds
+  return REVIEW_AREAS.find((a) => a.dimensions.includes(n))?.name ?? UNCLASSIFIED_AREA;
+}
+
+/** The reasons of a decision by area: the seven areas in order, then `unclassified`, each with its reasons in the order given. */
+export function areaReport(reasons: readonly string[]): { area: string; reasons: string[] }[] {
+  return [...REVIEW_AREAS.map((a) => a.name), UNCLASSIFIED_AREA].map((area) => ({ area, reasons: reasons.filter((r) => findingArea(r) === area) }));
 }
 
 /** The `file:line` a reason cites: the normalised file of `findingLocation` with the line range the reason gives. */
@@ -410,7 +445,7 @@ export interface RecordFindingsInput {
   candidateSha?: string;
   at: string;
   /** A decided outcome (pass or block) resolves the stage's open findings the round did not re-raise; anything else records nothing. */
-  outcome: 'pass' | 'block' | 'no-verdict' | 'quota-hold';
+  outcome: PreReviewOutcome;
   /** The cited block reasons, as the aggregated verdict carries them (a panel tags each with ` (<perspective>)`). */
   reasons: string[];
   /** Panel angle names: a trailing `(<name>)` on a reason is the angle that raised it. */

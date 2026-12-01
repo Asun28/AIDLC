@@ -5,11 +5,11 @@
  * reviewer and the dry-run ship path, which merges whatever it is handed, so a ship on main is observable as a merge.
  */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { makeFixture, writeCard, type Fixture } from './_harness.ts';
+import { git } from '../infra/helpers.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import type { CardRun } from '../../src/core/types.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
@@ -30,12 +30,6 @@ const CONFIG = {
   gateRequired: false,
   formalReview: { command: ['fake-r3', '--schema', '{schema}', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false },
 };
-
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
 
 /** The next commit of the card branch. */
 function commit(fx: Fixture, n: number): string {

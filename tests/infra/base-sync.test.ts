@@ -6,7 +6,7 @@ import path from 'node:path';
 import { baseSyncReport } from '../../src/probes/base-sync.ts';
 import { pathToFileURL } from 'node:url';
 import { runSync, scriptedRunner, type ExecReceipt, type SyncRunner } from '../../src/probes/exec.ts';
-import { tmpDir } from './helpers.ts';
+import { git, tmpDir } from './helpers.ts';
 
 const GIT_OK = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true }).status === 0;
 // Whether this git knows --no-lazy-fetch (git 2.45 or newer), decided by running it, never from a version number.
@@ -20,12 +20,6 @@ const AHEAD_2 = 'ahead 2 of origin/main: unpublished commits on main; push them 
 const BEHIND_1 = 'behind 1 of origin/main: on main, git merge --ff-only origin/main';
 const DIVERGED_2_1 = 'diverged from origin/main (ahead 2, behind 1): on main, git merge origin/main, resolve, then git push origin main';
 const NOT_PLAIN = 'n/a (base is not a plain branch name)';
-
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
 
 const commit = (cwd: string, message: string): string => git(cwd, ['commit', '-q', '--allow-empty', '-m', message]);
 

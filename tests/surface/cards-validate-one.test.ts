@@ -100,3 +100,111 @@ test('acceptance 2: a registry parse error is printed and fails the valid id, a 
     for (const e of errors) assert.ok(text.stdout.split('\n').includes(`ERROR ${e}`), `--no-json ${argv.join(' ')}: ${text.stdout}`);
   }
 });
+
+// T0-CARDS-VALIDATE-WORKTREE: `--worktree` reads and names the checkout it runs in (R1, R2); without it, main as before (R3).
+
+const WT_CARD = 'T0-A';
+const CONFIG = ProjectConfig.parse({});
+
+/**
+ * A repository with one commit holding card T0-A, and a linked worktree whose copy of T0-A has a no-op `dod_command`.
+ * `cli` runs one call and asserts that `git status --porcelain` of each checkout prints after it what it printed before (acceptance 3).
+ */
+function linkedWorktree(): { main: string; worktree: string; cli: (argv: string[], cwd: string) => ReturnType<typeof runCliInProcess> } {
+  const { repo: main, env } = repository();
+  const run = (cwd: string, args: string[]): void => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  };
+  writeFileSync(path.join(main, CONFIG.cardsDir, `${WT_CARD}.md`), cardText(WT_CARD));
+  const worktree = realpathSync.native(tmpDir('aidlc-validate-wt-'));
+  for (const args of [['add', '-A'], ['commit', '-q', '-m', 'cards'], ['worktree', 'add', '-q', '-b', 'side', worktree]]) run(main, args);
+  writeFileSync(path.join(worktree, CONFIG.cardsDir, `${WT_CARD}.md`), renderCard({ id: WT_CARD, title: `card ${WT_CARD}`, allowPaths: ['src/t0-a.ts'], dodCommand: 'echo', acceptance: [`1. ${WT_CARD} holds. [dod arm 1]`], deliverable: WT_CARD }));
+  const roots = [realpathSync.native(main), worktree];
+  const status = (): string[] => roots.map((cwd) => {
+    const s = spawnSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
+    assert.equal(s.status, 0, s.stderr);
+    return s.stdout;
+  });
+  const cli = async (argv: string[], cwd: string): ReturnType<typeof runCliInProcess> => {
+    const before = status();
+    const r = await runCliInProcess(argv, { cwd, env });
+    assert.deepEqual(status(), before, `git status of each checkout after ${argv.join(' ')} in ${cwd}`);
+    return r;
+  };
+  return { main: roots[0]!, worktree, cli };
+}
+
+test('T0-CARDS-VALIDATE-WORKTREE acceptance 1: from the worktree, cards validate reads the main checkout and exits 0 [R3]', async () => {
+  const { worktree, cli } = linkedWorktree();
+  const r = await cli(['cards', 'validate'], worktree);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal('checkout' in JSON.parse(r.stdout), false, r.stdout);
+});
+
+test('T0-CARDS-VALIDATE-WORKTREE acceptance 1: from the worktree, cards validate --worktree exits 1 with the CARD-DOD-NOOP block of T0-A [R1]', async () => {
+  const { worktree, cli } = linkedWorktree();
+  const r = await cli(['cards', 'validate', '--worktree'], worktree);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.ok((JSON.parse(r.stdout) as Report).blocking.includes(`${WT_CARD}: [CARD-DOD-NOOP] dod_command is a no-op`), r.stdout);
+});
+
+test('T0-CARDS-VALIDATE-WORKTREE acceptance 1: from the main checkout, cards validate exits 0 [R3]', async () => {
+  const { main, cli } = linkedWorktree();
+  const r = await cli(['cards', 'validate'], main);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('T0-CARDS-VALIDATE-WORKTREE acceptance 1: from the main checkout, cards validate --worktree exits 0 [R1]', async () => {
+  const { main, cli } = linkedWorktree();
+  const r = await cli(['cards', 'validate', '--worktree'], main);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('T0-CARDS-VALIDATE-WORKTREE acceptance 2: the JSON of --worktree holds checkout, the worktree root [R2]', async () => {
+  const { worktree, cli } = linkedWorktree();
+  const r = await cli(['cards', 'validate', '--worktree'], worktree);
+  assert.equal((JSON.parse(r.stdout) as { checkout?: string }).checkout, worktree, r.stdout);
+});
+
+test('T0-CARDS-VALIDATE-WORKTREE acceptance 2: the text of --worktree begins with the line checkout: <worktree root> [R2]', async () => {
+  const { worktree, cli } = linkedWorktree();
+  const r = await cli(['--no-json', 'cards', 'validate', '--worktree'], worktree);
+  assert.equal(r.stdout.split('\n')[0], `checkout: ${worktree}`, r.stdout);
+  const plain = await cli(['--no-json', 'cards', 'validate'], worktree);
+  assert.equal(plain.stdout.includes('checkout:'), false, plain.stdout);
+});
+
+test('T0-CARDS-VALIDATE-WORKTREE acceptance 2: a card file only the worktree has is counted in cards [R1]', async () => {
+  const { worktree, cli } = linkedWorktree();
+  writeFileSync(path.join(worktree, CONFIG.cardsDir, 'T0-WT-ONLY.md'), cardText('T0-WT-ONLY'));
+  const r = await cli(['cards', 'validate', '--worktree'], worktree);
+  const report = JSON.parse(r.stdout) as Report;
+  assert.equal(report.cards, 4, r.stdout);
+  assert.ok('T0-WT-ONLY' in report.findings, r.stdout);
+});
+
+test('T0-CARDS-VALIDATE-WORKTREE acceptance 2: --card with an id only the main checkout has gives CARD-NOT-FOUND and exit 1 [R2]', async () => {
+  const { main, worktree, cli } = linkedWorktree();
+  writeFileSync(path.join(main, CONFIG.cardsDir, 'T0-MAIN-ONLY.md'), cardText('T0-MAIN-ONLY'));
+  const r = await cli(['cards', 'validate', '--worktree', '--card', 'T0-MAIN-ONLY'], worktree);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { ok: false, cards: 0, blocking: ['T0-MAIN-ONLY: [CARD-NOT-FOUND] no card has this id'], errors: [], findings: {}, checkout: worktree });
+});
+
+test('T0-CARDS-VALIDATE-WORKTREE acceptance 2: depends_on naming a card of the worktree archive gets no CARD-REF-DANGLING [R1]', async () => {
+  const { worktree, cli } = linkedWorktree();
+  writeFileSync(path.join(worktree, CONFIG.archiveDir, 'T0-WT-ARCHIVED.md'), cardText('T0-WT-ARCHIVED'));
+  writeFileSync(path.join(worktree, CONFIG.cardsDir, 'T0-WT-DEP.md'), renderCard({ id: 'T0-WT-DEP', title: 'card T0-WT-DEP', allowPaths: ['src/t0-wt-dep.ts'], dodCommand: 'node --test tests/t0-wt-dep.test.ts', acceptance: ['1. T0-WT-DEP holds. [dod arm 1]'], deliverable: 'T0-WT-DEP', dependsOn: ['T0-WT-ARCHIVED'] }));
+  const r = await cli(['cards', 'validate', '--worktree', '--card', 'T0-WT-DEP'], worktree);
+  // An absent T0-WT-DEP leaves `undefined`, not [], so this also proves the card was read.
+  assert.deepEqual((JSON.parse(r.stdout) as { findings: Record<string, Array<{ sentinel: string }>> }).findings['T0-WT-DEP']?.filter((f) => f.sentinel === '[CARD-REF-DANGLING]'), [], r.stdout);
+});
+
+test('T0-CARDS-VALIDATE-WORKTREE acceptance 2: a card file of the worktree that does not parse is a registry error and exit 1 [R2]', async () => {
+  const { worktree, cli } = linkedWorktree();
+  writeFileSync(path.join(worktree, CONFIG.cardsDir, 'T0-WT-BROKEN.md'), 'this file has no front matter\n');
+  const r = await cli(['cards', 'validate', '--worktree', '--card', 'T0-ONE-VALID'], worktree);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.deepEqual((JSON.parse(r.stdout) as Report).errors.map((e) => e.split(': ')[0]), ['T0-WT-BROKEN.md'], r.stdout);
+});

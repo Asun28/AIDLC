@@ -60,6 +60,7 @@ function removeTemp(dir: string): void {
  * `nostreams-enosys` is `nostreams` with that throw (`killed` records the call), `nostreams-silent` is `nostreams` with no
  * `error` event. `read-error-out` and `read-error-err` run real git and fail the read of that stream, `stdin-error` fails
  * the write stream, and `exit-1` prints git's real answer and exits 1.
+ * `timeout` (card T0-HOOK-GIT-ONCE): `spawnSync` gives its bound's result, `spawn` never exits, a 120000 ms timer fires at 200 ms; `calls` records them in order.
  */
 const PROBE = `import cp from 'node:child_process';
 import { EventEmitter } from 'node:events';
@@ -104,6 +105,7 @@ cp.spawn = function (cmd, args, options) {
   if (cmd !== 'git') return realSpawn.call(this, cmd, args, options);
   counts.spawn++;
   if (!spawnedAt) spawnedAt = ++seq;
+  if (mode === 'timeout') return counts.calls.push({ kind: 'spawn', cwd: options.cwd }), realSpawn.call(this, process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], options);
   if (mode === 'throw') throw Object.assign(new Error('spawn git E2BIG'), { code: 'E2BIG' });
   if (mode.startsWith('nostreams')) {
     const child = new EventEmitter();
@@ -118,11 +120,18 @@ cp.spawn = function (cmd, args, options) {
 cp.spawnSync = function (cmd, args, options) {
   if (cmd !== 'git') return realSync.call(this, cmd, args, options);
   counts.spawnSync++;
+  if (mode === 'timeout') return counts.calls.push({ kind: 'spawnSync', cwd: options.cwd, timeout: options.timeout }), { pid: 0, output: [null, '', ''], stdout: '', stderr: '', status: null, signal: 'SIGTERM', error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
   if (VERBOSE[mode]) return realSync.call(this, process.execPath, ['-e', VERBOSE[mode]], options);
   return realSync.call(this, cmd, args, options);
 };
 syncBuiltinESMExports();
-registerHooks({ load(url, context, next) { if (!entryAt && /\\/hooks\\/entry\\.(js|ts)$/.test(url)) entryAt = ++seq; return next(url, context); } });
+if (mode === 'timeout') {
+  counts.calls = [];
+  process.stdin.on('end', () => counts.calls.push({ kind: 'stdin-end' }));
+  const realTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...rest) => (ms === 120000 && counts.calls.push({ kind: 'timer' }), realTimeout(fn, ms === 120000 ? 200 : ms, ...rest));
+}
+registerHooks({ load(url, context, next) { if (!entryAt && /\\/hooks\\/entry\\.(js|ts)$/.test(url)) entryAt = ++seq, counts.calls?.push({ kind: 'entry' }); return next(url, context); } });
 process.on('exit', () => { counts.spawnBeforeEntry = spawnedAt > 0 && entryAt > 0 && spawnedAt < entryAt; write(process.env.PROBE_OUT, JSON.stringify(counts)); });
 `;
 
@@ -133,6 +142,7 @@ interface Counts {
   delivered?: number;
   exitSignal?: string | null;
   killed?: boolean;
+  calls?: { kind: string; cwd?: string; timeout?: number }[];
 }
 
 /** A git repository freezing `contracts/`, a subdirectory, a linked worktree whose own config copy freezes nothing, and a directory outside git. */
@@ -160,7 +170,7 @@ function fixture(dir: string): { repo: string; sub: string; worktree: string; ou
 const FROZEN = 'FROZEN: this path is a frozen contract/schema (aidlc.config.json hooks.frozenPaths). Changes go through version review, not in-place edits. Stop and ask the user how to proceed.';
 const DENIED = `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: FROZEN } })}\n`;
 
-test('T0-HOOK-GIT-PREFETCH acceptance 1: the hook entry starts git before its modules load and asks git again only for another directory [R1] [R2] [R3]', () => {
+test('T0-HOOK-GIT-PREFETCH acceptance 1: the hook entry starts git before its modules load, in the event directory since T0-HOOK-GIT-ONCE [R1] [R2] [R3]', () => {
   withTemp((dir) => {
     const f = fixture(dir);
     let n = 0;
@@ -184,7 +194,7 @@ test('T0-HOOK-GIT-PREFETCH acceptance 1: the hook entry starts git before its mo
     assert.deepEqual(same.counts, { spawn: 1, spawnSync: 0, spawnBeforeEntry: true }, 'one lookup, started before the entry loaded');
     const sub = hook(f.repo, edit(f.sub));
     assert.deepEqual([sub.status, sub.stdout, sub.stderr], [0, DENIED, ''], 'a subdirectory reads the main checkout config');
-    assert.deepEqual([sub.counts.spawn, sub.counts.spawnSync], [1, 1], 'another directory asks git as before');
+    assert.deepEqual([sub.counts.spawn, sub.counts.spawnSync], [1, 0], 'the lookup runs in the event directory (T0-HOOK-GIT-ONCE)');
     const linked = hook(f.worktree, edit(f.worktree));
     assert.deepEqual([linked.status, linked.stdout, linked.stderr], [0, DENIED, ''], 'a linked worktree reads the main checkout config, not its own copy');
     assert.deepEqual([linked.counts.spawn, linked.counts.spawnSync], [1, 0]);
@@ -199,6 +209,51 @@ test('T0-HOOK-GIT-PREFETCH acceptance 1: the hook entry starts git before its mo
       assert.deepEqual([failed.status, failed.stdout, failed.stderr], [0, DENIED, ''], `${mode}: the guards run`);
       assert.deepEqual([failed.counts.spawn, failed.counts.spawnSync], [1, 1], `${mode}: git is asked synchronously`);
     }
+  });
+});
+
+test('T0-HOOK-GIT-ONCE acceptance 1 and 2: when git does not exit, each hook entry asks git once, in its directory, with the output of main [R1] [R2] [R3]', () => {
+  withTemp((dir) => {
+    const probe = path.join(dir, 'probe.mjs');
+    writeFileSync(probe, PROBE);
+    const made = (d: string) => (mkdirSync(path.join(dir, d)), realpathSync.native(path.join(dir, d)));
+    const [proc, other, cdir] = [made('proc'), made('other'), made('c')];
+    let n = 0;
+    const run = (argv: string[], event: Record<string, unknown>) => {
+      const out = path.join(dir, `once-${++n}.json`);
+      const r = spawnSync(process.execPath, ['--import', pathToFileURL(probe).href, ...argv], { cwd: proc, input: JSON.stringify({ session_id: 'once', ...event }), env: childEnv({ PROBE_OUT: out, PROBE_MODE: 'timeout' }), encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+      return { seen: [r.status, r.stdout, r.stderr], calls: (JSON.parse(readFileSync(out, 'utf8')) as Counts).calls! };
+    };
+    const bin = [path.join(root, 'bin', 'aidlc-hook.js')];
+    const cli = (...args: string[]) => [path.join(root, 'bin', 'aidlc.js'), ...args];
+    const msg = (cwd: string) => `git rev-parse --git-common-dir --show-toplevel did not exit within 120000 ms in ${cwd}`;
+    const blocked = (text: string, who = 'the hook') => `[aidlc hook] ${who} could not decide; the tool call is blocked: ${text}\n`;
+    const binCalls = (cwd: string) => [{ kind: 'stdin-end' }, { kind: 'spawn', cwd }, { kind: 'timer' }, { kind: 'entry' }];
+    const git = (calls: Counts['calls']) => calls!.filter((c) => c.kind.startsWith('spawn'));
+    const sync = (cwd: string) => [{ kind: 'spawnSync', cwd, timeout: 120000 }];
+    const bash = (cwd: unknown) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd });
+    const events: [Record<string, unknown>, string][] = [[bash(other), 'production-gate'], [{ hook_event_name: 'Stop', cwd: other }, 'verify-before-done'], [{ hook_event_name: 'UserPromptSubmit', prompt: 'add a parser module', cwd: other }, 'route-new-work']];
+    for (const [event, guard] of events) {
+      const pre = event['hook_event_name'] === 'PreToolUse';
+      const b = run(bin, event);
+      assert.deepEqual(b.seen, pre ? [2, '', blocked(msg(other))] : [0, '', `[aidlc hook] ${msg(other)}\n`], `bin ${guard}`);
+      assert.deepEqual(b.calls, binCalls(other), `bin ${guard}: one lookup, after stdin ended and before the entry loaded`);
+      for (const [argv, who] of [[cli('hook', 'auto'), 'the hook'], [cli('hook', guard), guard]] as const) {
+        const c = run(argv, event);
+        assert.deepEqual(c.seen, pre ? [2, '', blocked(msg(other), who)] : [1, '', `aidlc: ${msg(other)}\n`], argv.join(' '));
+        assert.deepEqual(git(c.calls), sync(other), `${argv.join(' ')}: one lookup`);
+      }
+    }
+    for (const [guard, who] of [['auto', 'the hook'], ['production-gate', 'production-gate']] as const) {
+      const c = run(cli('-C', cdir, 'hook', guard), bash(other));
+      assert.deepEqual([c.seen, git(c.calls)], [[2, '', blocked(msg(cdir), who)], sync(cdir)], `-C hook ${guard}`);
+    }
+    const read = run(bin, { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: 'a' }, cwd: other });
+    assert.deepEqual([read.seen, read.calls], [[0, '', ''], binCalls(other)], 'bin, an event no guard handles');
+    const stop = run(bin, { hook_event_name: 'Stop' });
+    assert.deepEqual([stop.seen, stop.calls], [[0, '', `[aidlc hook] ${msg(proc)}\n`], binCalls(proc)], 'bin, no event cwd');
+    const odd = run(bin, bash({}));
+    assert.deepEqual([odd.seen, odd.calls], [[2, '', blocked('The "paths[0]" argument must be of type string. Received an instance of Object')], binCalls(proc)], 'bin, cwd {}');
   });
 });
 
@@ -282,7 +337,7 @@ test('T0-HOOK-GIT-PREFETCH F3: a lookup counts stdout and stderr together agains
     assert.deepEqual(hook(f.worktree, f.worktree, 'limit').seen, [0, DENIED, '', 1, 0], 'the guard reads an accepted identity');
     for (const mode of ['mixed', 'over']) {
       assert.deepEqual(hook(f.worktree, f.worktree, mode).seen, [0, '', '', 1, 0], `${mode}: the guard, prefetched`);
-      assert.deepEqual(hook(f.repo, f.worktree, mode).seen, [0, '', '', 1, 1], `${mode}: the guard, synchronous`);
+      assert.deepEqual(hook(f.repo, f.worktree, mode).seen, [0, '', '', 1, 0], `${mode}: the guard, prefetched in the event directory`);
     }
   });
 });

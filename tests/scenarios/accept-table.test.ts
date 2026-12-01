@@ -63,7 +63,7 @@ test('T0-ACCEPT-TABLE acceptance 1: the build directive of an R3 repair carries 
       'git diff': { stdout: 'diff --git a/src/t0-at.ts b/src/t0-at.ts\n+export const at = 1;\n' },
       'fake-r3': () => ({ stdout: JSON.stringify({ verdict: 'block', reasons: [reason], axes: { spec: { verdict: 'block', reasons: [reason] }, standards: { verdict: 'pass', reasons: [] } } }) + '\n' }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T0-AT', title: 'acceptance table', allowPaths: ['src/t0-at.ts'] });
     const goal = goalForCards(fx, ['T0-AT']);
     const card = fx.card('T0-AT');
