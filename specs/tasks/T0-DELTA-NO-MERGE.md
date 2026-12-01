@@ -1,0 +1,48 @@
+---
+id: T0-DELTA-NO-MERGE
+title: "A review delta is sent only when git counts no merge since the last reviewed candidate"
+status: todo
+branch: T0-DELTA-NO-MERGE
+worktree: D:\wt\AIDLC\T0-DELTA-NO-MERGE
+allow_paths:
+  - src/loop/card-runner.ts
+  - src/review/pre-review.ts
+  - tests/scenarios/delta-no-merge.test.ts
+  - tests/scenarios/base-sync-review.test.ts
+  - docs/OPERATIONS.md
+  - docs/ARCHITECTURE.md
+  - changelog.d/T0-DELTA-NO-MERGE.md
+  - specs/tasks/T0-DELTA-NO-MERGE.md
+dod_command: npm run typecheck && npm run check:tree && node --test tests/scenarios/delta-no-merge.test.ts tests/scenarios/base-sync-review.test.ts tests/scenarios/accept-table.test.ts tests/scenarios/advisory-withdraw.test.ts tests/scenarios/amend-delta.test.ts tests/scenarios/base-sync-committed.test.ts tests/scenarios/candidate-pins.test.ts tests/scenarios/candidate-withdraw.test.ts tests/scenarios/card-amend-command.test.ts tests/scenarios/card-amend-continue.test.ts tests/scenarios/card-amend.test.ts tests/scenarios/card-continue-auth.test.ts tests/scenarios/card-continue-ci.test.ts tests/scenarios/card-continue-command.test.ts tests/scenarios/card-continue-goal.test.ts tests/scenarios/card-continue.test.ts tests/scenarios/card-contract-gate.test.ts tests/scenarios/card-goal.test.ts tests/scenarios/card-terminal-goal.test.ts tests/scenarios/dirty-success.test.ts tests/scenarios/dispute-kind.test.ts tests/scenarios/dispute-running-attempt.test.ts tests/scenarios/fault-points.test.ts tests/scenarios/finding-identity.test.ts tests/scenarios/finding-repro.test.ts tests/scenarios/goal-owed.test.ts tests/scenarios/goal-update.test.ts tests/scenarios/journal-owed.test.ts tests/scenarios/mutants-review.test.ts tests/scenarios/narration-quote.test.ts tests/scenarios/op-intent-dup.test.ts tests/scenarios/pr-summary-ask.test.ts tests/scenarios/pre-existing.test.ts tests/scenarios/r2-billing-hold.test.ts tests/scenarios/r2-fallback.test.ts tests/scenarios/r3-fallback.test.ts tests/scenarios/r3-reserve-fence.test.ts tests/scenarios/repair-check.test.ts tests/scenarios/review-admit-foreign.test.ts tests/scenarios/review-admit-strand.test.ts tests/scenarios/review-block.test.ts tests/scenarios/review-no-run.test.ts tests/scenarios/review-r3-wait.test.ts tests/scenarios/review-rule-goal.test.ts tests/scenarios/review-rule-ship.test.ts tests/scenarios/review-rule.test.ts tests/scenarios/second-pass.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/two-windows.test.ts tests/scenarios/web-card-skills.test.ts tests/surface/changelog-fragments.test.ts tests/surface/edge-scope.test.ts tests/surface/lesson-match.test.ts tests/surface/pre-review.test.ts tests/surface/r2-pass-notes.test.ts tests/surface/r3-sandbox-note.test.ts tests/surface/review-bench-rounds.test.ts tests/surface/review-bench.test.ts tests/surface/review-diff-delete.test.ts tests/surface/reviewer-env.test.ts tests/surface/test-temp-cleanup.test.ts tests/surface/review-git-bounds.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. For two different shas in a git repository, `collectDelta` (`src/loop/card-runner.ts:586-591`) shall first run `git rev-list --min-parents=2 --count <since>..<candidate>` through `this.runner` in its `cwd`, with `timeoutMs: 60000` and `killTree: true` like the collector's reads (`src/review/pre-review.ts:1001`). Only exit 0, no timeout and a trimmed stdout of exactly `0` permit the delta, then collected as on main.
+  - R2. Any other result shall return `{ sinceSha, omitted: <reason> }` with no delta read and no `changedPaths` (`ReviewDelta`, `pre-review.ts:78-83`), the reason chosen in this order: a timeout, `the merge probe timed out`; an exit other than 0, `the merge probe failed (exit <code>)`; a stdout matching `^[1-9]\d*$`, `the interval holds <n> merge commit(s), so it carries changes of other branches`; else `the merge probe printed no count`. The ship bindings (`:2033`), R3 (`:2585`, recollection `:2590`) and R2 (`:3232`) then bind undefined delta paths, so `src/core/review-policy.ts:519` marks no `outsideDelta`. No call site argument changes.
+  - R3. `buildReviewPrompt` shall render an omitted delta as one line after the `## Candidate` lines (`pre-review.ts:497`), `- no delta since the last reviewed candidate <since>: <reason>; review the whole diff below.`, with no `## Delta since the last reviewed candidate` section and the full diff as on main. Every prompt without an omitted delta stays byte-identical to main; `SANDBOX_LINE` (`:256`, `:451`) is untouched.
+  - R4. These shall stay as on main: the same sha gives `changedPaths: []` and the no-change note; a non-git checkout runs no probe and diffs to `HEAD`; a failure of the candidate diff or of a permitted delta read throws.
+  - R5. `docs/OPERATIONS.md` shall state R1 to R3 in the line 481 paragraph, after the sentence that renders `## Delta since the last reviewed candidate`, and in the line 618 paragraph replace `The prompt carries the delta since the candidate the last decision reviewed and says that the base moved;` with `The prompt says that the base moved and, in a git repository, carries no delta, since the interval from the candidate the last decision reviewed holds the merge (card T0-DELTA-NO-MERGE);`. `docs/ARCHITECTURE.md:46` adds to `the delta since the last reviewed candidate on later rounds` that an omitted one is a line naming why. `changelog.d/T0-DELTA-NO-MERGE.md` states R1 and R2 in the form of `changelog.d/README.md`.
+acceptance:
+  - 1. `tests/scenarios/delta-no-merge.test.ts`, new, real git in a temp repository, scripted reviewers on stdin. Decision 1 blocks on c1 (src/a.ts, src/c.ts); main's change to src/b.ts is merged in; decision 2 on the repair c2 (src/a.ts) blocks on src/c.ts. For R2 and for R3: no delta section, the R3 line with `the interval holds 1 merge commit(s), ...`, the full diff, no git read of `<c1>...<c2>`, decision 2's src/c.ts finding recorded without `outsideDelta`; for R3 `shipBindings(...).deltaPaths` undefined. RED on main. [R1] [R2] [R3] [dod arm 3]
+  - 2. Same file, R3 without a merge, the probe answered by a scripted receipt: stdout `2`; exit 128; exit 128 with stdout `2` (a failure, not a count); `timedOut` with exit 0 and stdout `0`; empty stdout; `0 1`. Each gives item 1's results with its R2 reason. RED on main. [R1] [R2] [dod arm 3]
+  - 3. Same file, R3 without a merge, real git: the delta section with `- since: <c1>` and `src/a.ts` as on main, `deltaPaths` `['src/a.ts']`, the src/c.ts finding `outsideDelta`, and two probes (ship binding, decision), each `rev-list --min-parents=2 --count <c1>..<c2>` with 60000 ms and `killTree`. RED on main only on the probes. [R1] [R4] [dod arm 3]
+  - 4. Named contract change: `tests/scenarios/base-sync-review.test.ts:281` pins the R5 sentence, no other line of it changes. Every other DoD file passes unchanged: non-git fixtures (`t0-flow.test.ts:3373`, `base-sync-review.test.ts:161`, `amend-delta.test.ts`) probe nothing; no isGit fixture with a scripted runner reaches a probe; the real-git fixtures of `second-pass` (`:172` keeps its delta), `advisory-withdraw`, `candidate-pins` and `review-rule-ship` get `0`; `pre-review.test.ts` prompt hashes stay. [R3] [R4] [dod arm 3]
+  - 5. Guard sweep in the attempt evidence, each alone failing a row: `Number(count) === 0`; `parseInt(count) === 0`; no `timedOut` check; the probe after the delta read; no `isGit` guard (fails `t0-flow.test.ts:3373`). [R1] [R2] [R4] [dod arm 3]
+  - 6. The docs state R5 and the changelog line R1 and R2 (reviewer-verified); `git diff origin/main...HEAD -U0 -- docs/` shows OPERATIONS.md lines 481 and 618 and ARCHITECTURE.md line 46 only. [R5] [dod arm 3]
+  - 7. The typecheck is clean and `npm run check:tree` passes. [dod arm 1] [dod arm 2]
+depends_on: []
+budget: 150
+tdd: true
+sweep: "Main 5791a49e. `collectDelta`: `card-runner.ts:587`, `:2033`, `:2585`, `:2590`, `:3232`. `ReviewDelta`: `card-runner.ts:40`, `pre-review.ts:56`, `:79`, `:498-509`. DoD: `git grep -lE '\\.preReview\\(|\\.formalReview\\(|shipBindings|buildReviewPrompt|buildPreReviewPrompt|review (r3|pre) ' -- tests` less `agent-text-audit` and `stats` (name only) and `prose` (in check:tree), plus `reviewer-env`, `changelog-fragments`, `review-git-bounds`. Doc pins of the edited sentences: only `base-sync-review.test.ts:281`."
+forbid: [network, credentials]
+non_goals:
+  - "filtering the delta by the candidate's paths, or `git range-diff` (issue 611, alternatives A and B)"
+  - "the full candidate diff, its cap and its errors"
+  - "`src/core/review-policy.ts` (card T0-REVIEW-AREA-TABLE owns its next edit) and the constants of `card-runner.ts`"
+hygiene: "No real sleep; the new file (9 real-git tests) took 22 s. The DoD without it and review-git-bounds took 409 s on main 5791a49e, 0 fail. Prototype: 142 changed lines. Run `npm run check` before the first R3 (84 test files read OPERATIONS.md)."
+doc_sync: "docs/OPERATIONS.md lines 481 and 618, docs/ARCHITECTURE.md line 46"
+---
+
+# T0-DELTA-NO-MERGE
+
+Issue 611: after a base merge, `<since>...<candidate>` holds every file the base changed, and `pre-review.ts:504` calls a finding in it a regression of the repair.
