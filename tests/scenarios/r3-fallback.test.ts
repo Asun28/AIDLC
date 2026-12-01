@@ -5,6 +5,7 @@ import path from 'node:path';
 import { makeFixture, writeCard } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
+import { GoalStore } from '../../src/state/goal-store.ts';
 import { scriptedRunner, type ExecReceipt, type SyncRunner } from '../../src/probes/exec.ts';
 import { reviewerEnv } from '../../src/review/pre-review.ts';
 import { RECONCILE_GRACE_MS, addMs, type CardRun, type ReviewInvocation, type Verdict } from '../../src/core/types.ts';
@@ -33,7 +34,7 @@ class RawShipPath extends DryRunShipPath {
 }
 
 /** A card at the R3 review directive with a primary (`fake-p`) and a fallback (`fake-b`) formal reviewer, each fed from its own queue. */
-async function atReview(withFallback = true, opts: { gateRequired?: boolean; shipVerdict?: Verdict; formalReview?: Record<string, unknown>; fallback?: Record<string, unknown>; diff?: string; script?: Record<string, Partial<ExecReceipt> | ((args: string[]) => Partial<ExecReceipt>)>; allowPaths?: string[] } = {}) {
+async function atReview(withFallback = true, opts: { gateRequired?: boolean; shipVerdict?: Verdict; formalReview?: Record<string, unknown>; fallback?: Record<string, unknown>; diff?: string; script?: Record<string, Partial<ExecReceipt> | ((args: string[]) => Partial<ExecReceipt>)>; allowPaths?: string[]; lockTimeoutMs?: number } = {}) {
   const fx = makeFixture({
     config: {
       gateRequired: opts.gateRequired ?? true,
@@ -76,7 +77,9 @@ async function atReview(withFallback = true, opts: { gateRequired?: boolean; shi
     return script(command, args, options);
   };
   const ship = new RawShipPath(['merged', 'merged', 'merged', 'merged'], opts.shipVerdict);
-  const makeRunner = (config = fx.config, repo = fx.repo) => new CardRunner({ paths: fx.paths, repo, config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: recording });
+  // `lockTimeoutMs` for a runner whose call the test expects to be refused with LOCKED (issue 605).
+  const store = opts.lockTimeoutMs === undefined ? fx.store : new GoalStore(fx.paths, { lockTimeoutMs: opts.lockTimeoutMs });
+  const makeRunner = (config = fx.config, repo = fx.repo) => new CardRunner({ paths: fx.paths, repo, config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: recording });
   const runner = makeRunner();
   /** Open a card of its own goal and bring it to the review directive; every card reviews the same stubbed diff. */
   const open = async (id: string, sha: string) => {
@@ -474,7 +477,7 @@ function reviewDirOf(fx: { repo: { mainRoot: string } }, run: CardRun): string {
 
 /** Dispatch the primary while a live writer holds the card-run lock at commit time: the result is retained, the reservation stays. */
 async function retainedHigh() {
-  const s = await atReview(false, { formalReview: EFFORT_PRIMARY, diff: THRESHOLD_DIFF });
+  const s = await atReview(false, { formalReview: EFFORT_PRIMARY, diff: THRESHOLD_DIFF, lockTimeoutMs: 30 });
   const lock = `${s.fx.store.cardFile(s.goalId, s.card.id)}.lock`;
   // The caller cleans the fixture once it has the result; a failure here cleans it (and the lock) before it propagates.
   let handedOver = false;
