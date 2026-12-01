@@ -104,6 +104,20 @@ function defaultBranch(target: string): string {
   return remote || branchIn(path.join(gitDir, 'HEAD'), 'refs/heads/');
 }
 
+/** Where init writes the GitHub pull request template (card T0-PR-TEMPLATE). */
+const PR_TEMPLATE_GITHUB = '.github/pull_request_template.md';
+
+/**
+ * Whether `target` holds a pull request template GitHub reads: an entry, file or directory, in the root, `docs/` or `.github/`
+ * whose lower-case name is `pull_request_template` or starts with `pull_request_template.`.
+ */
+function holdsPullRequestTemplate(target: string): boolean {
+  return ['', 'docs', '.github'].some((dir) => {
+    const abs = path.join(target, dir);
+    return existsSync(abs) && statSync(abs).isDirectory() && readdirSync(abs).some((name) => /^pull_request_template(\.|$)/.test(name.toLowerCase()));
+  });
+}
+
 export function initProject(options: InitOptions): InitReport {
   const tpl = templatesDir();
   const report: InitReport = { created: [], skipped: [], merged: [], templatesDir: tpl };
@@ -139,6 +153,7 @@ export function initProject(options: InitOptions): InitReport {
   copyTree('claude/agents', '.claude/agents');
   mergeSettings(target, path.join(tpl, 'claude', 'settings.json'), report, options);
   write('REVIEW.md', readFileSync(path.join(tpl, 'REVIEW.md')));
+  write('PR-TEMPLATE.md', readFileSync(path.join(tpl, 'PR-TEMPLATE.md')));
   write('bands.yaml', readFileSync(path.join(tpl, 'bands.yaml')));
   copyTree('intent', 'intent');
   for (const name of ['README.md', '_TEMPLATE.md']) {
@@ -149,6 +164,9 @@ export function initProject(options: InitOptions): InitReport {
   write(`${cardsDir}/_TEMPLATE.md`, readFileSync(path.join(tpl, 'cards', '_TEMPLATE.md')));
   copyTree('evals', 'evals');
   copyTree('github/workflows', '.github/workflows');
+  // With or without --force, a pull request template GitHub already reads stays the only one (card T0-PR-TEMPLATE).
+  if (holdsPullRequestTemplate(target)) report.skipped.push(`${PR_TEMPLATE_GITHUB} (a pull request template exists)`);
+  else write(PR_TEMPLATE_GITHUB, readFileSync(path.join(tpl, 'github', 'pull_request_template.md')));
   copyTree('docs', 'docs');
   // config
   const cfgSrc = path.join(tpl, 'aidlc.config.json');

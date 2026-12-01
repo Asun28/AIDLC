@@ -165,3 +165,43 @@ A repository installed before this card has no `PR-TEMPLATE.md`, and the rest of
 
 ## Acceptance
 The `dod_command` above; expected exit code 0.
+
+## PR summary
+
+### What
+Every pull request now has one structure. `PR-TEMPLATE.md` gives the nine sections and eleven labelled lines, and `aidlc init` installs it with a GitHub pull request template.
+
+### Why / Intent
+The owner asked on 2026-12-01 for one template, with the review areas of an enterprise checklist. A tenth heading was not taken, because `prBody` accepts exactly nine.
+
+### How / Behaviour
+`initProject` writes `PR-TEMPLATE.md` as it writes `REVIEW.md`. It writes `.github/pull_request_template.md` only when no template that GitHub reads exists. The build narration asks for the labelled lines, and the summary limit is 6000 characters.
+Read in this order: `templates/PR-TEMPLATE.md`, `templates/github/pull_request_template.md`, `src/scaffold/init.ts`, `src/loop/card-runner.ts`, `src/delivery/github-ship.ts`.
+
+### System impact
+Downstream repositories get two new files from `aidlc init`.
+CLI/API/state compatibility: `aidlc init` adds one created path and one skipped text. A summary of 4001 to 6000 characters now becomes the pull request text. No stored record changes.
+Performance and resource lifetime: init reads three directory listings more. It starts no process.
+Concurrency and locking: Not applicable: init takes no lock, and a repeated run skips both files.
+
+### Security
+Permissions and trust boundaries: Not applicable: init writes only in the target, as before.
+Untrusted input: entry names of the target directories; init compares them in lower case only and never opens them.
+Secrets and personal data: Not applicable: the templates hold no data.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/pr-template.test.ts` proves the copies, the `prBody` acceptance and the labels. `tests/infra/init.test.ts` proves the install rule.
+Failure cases: each existing template form in the root, `docs/` and `.github/`, with and without `--force`; names that are no template; `docs` or `.github` as a file in a dry run.
+Evidence and verification limits: the DoD result is in Attempt evidence. The full suite runs in CI only.
+
+### Risk
+Low. The change adds files and a text; no gate reads a labelled line.
+Failure and detection: a wrong probe shows as a second template in `.github/`, or as the R5 text in the `skipped` list of `aidlc init --json`.
+Rollback and state recovery: revert the commit. Delete the two installed files by hand; init leaves no other state.
+
+### Ownership
+Card T0-PR-TEMPLATE, goal g-20261201125449-5ff6e0, the owner's request of 2026-12-01.
+
+### Docs
+`docs/OPERATIONS.md` Setup, PR summary instruction and Pull request text; `changelog.d/T0-PR-TEMPLATE.md`.

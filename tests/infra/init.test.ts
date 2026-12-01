@@ -343,15 +343,26 @@ describe('T0-PR-TEMPLATE: init writes PR-TEMPLATE.md and a GitHub pull request t
     }
   });
 
-  test('acceptance 3: a file pull_request_template_notes.md is no template, so the GitHub template is created [R5]', () => {
-    for (const dir of ['', 'docs', '.github']) {
+  test('acceptance 3: a file pull_request_template_notes.md, or a name that only ends with the template name, is no template, so the GitHub template is created [R5]', () => {
+    for (const name of ['pull_request_template_notes.md', 'old_pull_request_template.md']) {
+      for (const dir of ['', 'docs', '.github']) {
+        const t = target();
+        mkdirSync(path.join(t, dir), { recursive: true });
+        writeFileSync(path.join(t, dir, name), 'notes\n');
+        const report = initProject({ target: t, shipPath: 'dry-run' });
+        assert.ok(report.created.includes(GH), `${dir || '.'}/${name}: GitHub template created`);
+        assert.ok(readFileSync(path.join(t, GH)).equals(templateBytes('github/pull_request_template.md')));
+        assert.ok(!report.skipped.includes(EXISTS));
+      }
+    }
+  });
+
+  test('acceptance 2: --dry-run over a target whose docs or .github is a file reports the GitHub template [R5]', () => {
+    for (const dir of ['docs', '.github']) {
       const t = target();
-      mkdirSync(path.join(t, dir), { recursive: true });
-      writeFileSync(path.join(t, dir, 'pull_request_template_notes.md'), 'notes\n');
-      const report = initProject({ target: t, shipPath: 'dry-run' });
-      assert.ok(report.created.includes(GH), `${dir || '.'}: GitHub template created`);
-      assert.ok(readFileSync(path.join(t, GH)).equals(templateBytes('github/pull_request_template.md')));
-      assert.ok(!report.skipped.includes(EXISTS));
+      writeFileSync(path.join(t, dir), 'a file\n');
+      const report = initProject({ target: t, dryRun: true });
+      assert.ok(report.created.includes(GH), `${dir} as a file: GitHub template reported`);
     }
   });
 });

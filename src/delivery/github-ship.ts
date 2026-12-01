@@ -239,7 +239,7 @@ function checksJson(runs: Array<{ name: string; status?: string; conclusion: str
 
 /** The headings of a card's `## PR summary`, in order, and the largest summary in characters (card T0-PR-SUMMARY). */
 const PR_SUMMARY_HEADINGS = ['What', 'Why / Intent', 'How / Behaviour', 'System impact', 'Security', 'Tests and review', 'Risk', 'Ownership', 'Docs'].map((h) => `### ${h}`);
-const PR_SUMMARY_MAX = 4000;
+const PR_SUMMARY_MAX = 6000;
 
 /**
  * The text of a new pull request (card T0-PR-SUMMARY): the `## PR summary` section of the card file, which the author
