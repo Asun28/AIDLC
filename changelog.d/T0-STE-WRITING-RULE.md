@@ -1,0 +1,1 @@
+- T0-STE-WRITING-RULE: The Writing density section of both CLAUDE.md copies states STE-inspired targets for new prose in cards and docs.

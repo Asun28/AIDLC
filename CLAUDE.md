@@ -190,3 +190,9 @@ as "a dial worth turning" for "a parameter worth varying". It makes the
 reader work harder and carries connotations the writer did not choose. When
 a literal phrase is available, use it. Remove mannered prose wherever you
 find it in text you are editing.
+
+New card/doc prose, not chat/console output: STE-inspired targets. Result
+first. One action or fact per sentence. At most 25 words a sentence (literal
+= 1); 40 per EARS requirement. Name actors in active voice. One term per
+thing. No openers or recaps. Keep needed conditions, exceptions and exact
+terms over brevity. Targets, not gates or reason to rewrite old prose.
