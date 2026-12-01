@@ -1,7 +1,7 @@
 ---
 id: T0-OUTCOME-VIEW-LIST
 title: "The view lists of the GitHub and usage outcome tests hold summary_review_by_week, which run.ts prints since T0-OUTCOME-WEEKLY"
-status: todo
+status: merged
 branch: T0-OUTCOME-VIEW-LIST
 worktree: D:\wt\AIDLC\T0-OUTCOME-VIEW-LIST
 allow_paths:
