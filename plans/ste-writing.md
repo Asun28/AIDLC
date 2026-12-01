@@ -27,13 +27,13 @@ none this version (no new file outside `changelog.d/`)
 ## 4.5 Module design
 - `CLAUDE.md` and `templates/CLAUDE.aidlc.md`: one paragraph at the end of `### Writing density`.
 - Both planner copies: two `Ready check` items. Both card templates: three `acceptance:` comment lines.
-- `src/artifacts/lessons.ts` `HEADER`, `docs/LESSONS.md`, `templates/docs/LESSONS.md`: one header paragraph.
+- `src/artifacts/lessons.ts` `HEADER`, `docs/LESSONS.md`, `templates/docs/LESSONS.md`: the guidance ends the `Format:` line; no line is added.
 
 ## 5. Data model and state machine
 none this version
 
 ## 6. Contracts and core interfaces
-A new lessons file gets one more header paragraph. Lesson lines and parsers keep their shape.
+The `Format:` line of a new lessons file ends with the guidance. Lesson lines and parsers keep their shape.
 
 ## Files that change
 - CLAUDE.md

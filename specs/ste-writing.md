@@ -34,14 +34,14 @@ requirement sentence. It is an initial advisory value, not a measured optimum.
 
 Lessons header (R3). `HEADER` in `src/artifacts/lessons.ts:39` is the header that
 `appendLesson` writes into a new lessons file. `docs/LESSONS.md` and
-`templates/docs/LESSONS.md` hold the same header text. One paragraph goes after the
-`Format:` line in all three. No test pins the header text (grep of 2026-12-02 for
-`Durable rules this repository`, `PREPARE reads this` and `once per card` in `tests/`).
-Retirement entries key a lesson by its sha256, not by a line number, so two header lines
-move no retirement.
+`templates/docs/LESSONS.md` hold the same header text. The guidance ends the existing
+`Format:` line in all three, and no line is added. No test pins the `Format:` line.
+Retirement entries match a lesson by its sha256, but
+`tests/surface/lesson-retire-data.test.ts:22` asserts their resolved line numbers, so an
+added header line would break it.
 
 ## Interfaces and contracts
-- A new lessons file gets the new header paragraph. Lesson lines, `LESSON_LINE` and the
+- The `Format:` line of a new lessons file ends with the guidance. Lesson lines, `LESSON_LINE` and the
   parsers keep their shape.
 - `aidlc init` writes the changed templates only into files and a `CLAUDE.md` section it
   creates. It skips an existing file unless forced (`src/scaffold/init.ts:116`) and keeps
@@ -61,4 +61,4 @@ none
 ## Acceptance
 - 1. Both `CLAUDE.md` copies hold the targets paragraph, and `CLAUDE.md` has at most 200 lines. [R1] [R4]
 - 2. Both planner copies and both card templates hold the item text. [R2] [R4]
-- 3. A new lessons file and both lessons docs hold the header paragraph. [R3] [R4]
+- 3. The `Format:` line of a new lessons file and of both lessons docs ends with the guidance, and no lesson moves. [R3] [R4]
