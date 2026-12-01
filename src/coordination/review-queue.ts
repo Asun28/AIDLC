@@ -45,6 +45,25 @@ export interface ReleaseOptions {
 /** The largest pid `process.kill` accepts; above it a signal throws, which would read as a process that is gone. */
 const MAX_PID = 2 ** 31 - 1;
 
+/** The longest evidence `setPoolLimit` accepts for a limit above 1, in characters. */
+const MAX_LIMIT_EVIDENCE = 500;
+
+/**
+ * Why `setPoolLimit` refuses a call, checked in this order, or undefined: a pool name with no character outside white space;
+ * a limit that is not a safe integer of 1 or more; for a limit above 1, evidence with no character outside white space, with
+ * a control character, or longer than 500 characters. `option` names the `aidlc review limit` option the rule is about.
+ */
+export function poolLimitRefusal(pool: string, maxConcurrent: number, evidence: string | undefined): { option: 'pool' | 'max' | 'evidence'; rule: string } | undefined {
+  if (!/\S/.test(pool)) return { option: 'pool', rule: 'the pool name must hold a character that is not white space' };
+  if (!Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1) return { option: 'max', rule: 'the limit must be a safe integer of 1 or more' };
+  if (maxConcurrent === 1) return undefined;
+  const text = evidence ?? '';
+  if (!/\S/.test(text)) return { option: 'evidence', rule: 'raising the pool limit above one requires provider/project evidence' };
+  if (/\p{Cc}/u.test(text)) return { option: 'evidence', rule: 'the evidence must hold no control character' };
+  if ([...text].length > MAX_LIMIT_EVIDENCE) return { option: 'evidence', rule: `the evidence must be at most ${MAX_LIMIT_EVIDENCE} characters` };
+  return undefined;
+}
+
 /** The record whose lock is the queue's one lock. It holds nothing and is never written; only its `.lock` file ever exists. */
 const LOCK_RECORD = '_queue.json';
 
@@ -105,10 +124,21 @@ export class ReviewQueue {
     atomicWriteJson(this.poolFile(p.pool), p);
   }
 
-  setPoolLimit(pool: string, maxConcurrent: number, evidence: string): ReviewPool {
-    if (maxConcurrent > 1 && !evidence.trim()) throw new Error('raising the pool limit above one requires provider/project evidence');
+  /**
+   * Set how many requests `pool` admits at once, in one section, and keep in `limit` the evidence when it holds a character
+   * outside white space, the actor and the time. A refusal of `poolLimitRefusal` throws its rule before any write. Requests
+   * already running are left alone when the limit drops. `options.before` runs in the section with the record as stored,
+   * before the write; it must not call this queue's mutations.
+   */
+  setPoolLimit(pool: string, maxConcurrent: number, evidence?: string, options: { now?: string; actor?: ActorIdentity; before?: (current: ReviewPool) => void } = {}): ReviewPool {
+    const refusal = poolLimitRefusal(pool, maxConcurrent, evidence);
+    if (refusal) throw new Error(refusal.rule);
+    const now = options.now ?? nowIso();
+    const by = options.actor ?? currentActor();
     return this.section(() => {
-      const p = { ...this.pool(pool), maxConcurrent, updatedAt: nowIso() };
+      const current = this.pool(pool, now);
+      options.before?.(current);
+      const p: ReviewPool = { ...current, maxConcurrent, updatedAt: now, limit: { ...(evidence !== undefined && /\S/.test(evidence) ? { evidence } : {}), by, at: now } };
       this.writePool(p);
       return p;
     });

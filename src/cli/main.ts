@@ -38,7 +38,7 @@ import { formatStop } from '../core/stop.ts';
 import { doneGoalTakeover, resolveCardGoal, terminalGoalRefusal } from '../core/card-goal.ts';
 import { classifyCiFailure } from '../core/ci-policy.ts';
 import { detectDataImpact, buildMigrationPlan, checkMigrationOrdering, assessRecovery } from '../core/migrate.ts';
-import { ReviewQueue } from '../coordination/review-queue.ts';
+import { ReviewQueue, poolLimitRefusal } from '../coordination/review-queue.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
 import { LeaseStore, resourceKeys, type ReconcileReport } from '../coordination/lease.ts';
 import { loadDeliveryOps, lookupOperation, resolveRoles } from '../delivery/ops.ts';
@@ -1184,7 +1184,23 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const c = ctx(g());
       const q = new ReviewQueue(c.paths.reviewQueue);
       const pool = o.pool ?? c.config.reviewPool;
-      out(c, { pool: q.pool(pool), requests: q.list(pool) }, () => `pool ${pool}: active=${q.pool(pool).active.length}/${q.pool(pool).maxConcurrent} resetAt=${q.pool(pool).resetAt ?? '-'}\n${q.list(pool).map((r) => `  ${r.seq} ${r.state.padEnd(11)} ${r.candidateDigest.slice(0, 12)} ${r.requesters.join('+')}`).join('\n') || '  (empty)'}`);
+      const record = q.pool(pool);
+      const limit = record.limit ? ` limit set ${record.limit.at} by ${record.limit.by.session} (${record.limit.evidence ?? '-'})` : '';
+      out(c, { pool: record, requests: q.list(pool) }, () => `pool ${pool}: active=${record.active.length}/${record.maxConcurrent} resetAt=${record.resetAt ?? '-'}${limit}\n${q.list(pool).map((r) => `  ${r.seq} ${r.state.padEnd(11)} ${r.candidateDigest.slice(0, 12)} ${r.requesters.join('+')}`).join('\n') || '  (empty)'}`);
+    });
+  review
+    .command('limit')
+    .description('set how many requests a review pool admits at once; above 1 only on the owner\'s instruction, with the evidence for it')
+    .requiredOption('--pool <name>', 'the review pool, as `aidlc review status` names it')
+    .requiredOption('--max <n>', 'the limit: decimal digits, 1 or more')
+    .option('--evidence <text>', 'why the pool can take this many at once; required above 1, one line of at most 500 characters')
+    .action((o: { pool: string; max: string; evidence?: string }) => {
+      const refusal = /\S/.test(o.pool) && !/^[0-9]+$/.test(o.max) ? { option: 'max', rule: 'the limit must be decimal digits only' } : poolLimitRefusal(o.pool, Number(o.max), o.evidence);
+      if (refusal) return fail(`review limit --${refusal.option}: ${refusal.rule}`);
+      const c = ctx(g());
+      let was = 1;
+      const record = new ReviewQueue(c.paths.reviewQueue).setPoolLimit(o.pool, Number(o.max), o.evidence, { before: (current) => (was = current.maxConcurrent) });
+      out(c, record, () => `pool ${o.pool} limit ${record.maxConcurrent} (was ${was})`);
     });
   review
     .command('release <key>')
