@@ -1,7 +1,7 @@
 -- Card T1-OUTCOME-INGEST: the tables of bench/outcome/ingest.ts as views over their JSONL files (read from the working
 -- directory, with explicit columns so an empty file still has them), then the card and review views.
 CREATE OR REPLACE VIEW cards AS SELECT * FROM read_json('cards.jsonl', format = 'newline_delimited', columns = {id: 'VARCHAR', status: 'VARCHAR', superseded_by: 'VARCHAR', depends_on: 'VARCHAR[]', tdd: 'BOOLEAN', budget: 'BIGINT', diagnosis: 'BOOLEAN', mentions: 'VARCHAR[]'});
-CREATE OR REPLACE VIEW card_runs AS SELECT * FROM read_json('card_runs.jsonl', format = 'newline_delimited', columns = {goalId: 'VARCHAR', cardId: 'VARCHAR', startedAt: 'VARCHAR', state: 'VARCHAR', mergeVerified: 'BOOLEAN', prNumber: 'BIGINT', stopReason: 'VARCHAR', stopDetail: 'VARCHAR', substantiveDecisions: 'BIGINT', substantiveBlocks: 'BIGINT', updatedAt: 'VARCHAR'});
+CREATE OR REPLACE VIEW card_runs AS SELECT * FROM read_json('card_runs.jsonl', format = 'newline_delimited', columns = {goalId: 'VARCHAR', cardId: 'VARCHAR', startedAt: 'VARCHAR', state: 'VARCHAR', mergeVerified: 'BOOLEAN', prNumber: 'BIGINT', stopReason: 'VARCHAR', stopDetail: 'VARCHAR', substantiveDecisions: 'BIGINT', substantiveBlocks: 'BIGINT', updatedAt: 'VARCHAR', amendments: 'BIGINT', continuations: 'BIGINT'});
 CREATE OR REPLACE VIEW review_decisions AS SELECT * FROM read_json('review_decisions.jsonl', format = 'newline_delimited', columns = {goalId: 'VARCHAR', cardId: 'VARCHAR', stage: 'VARCHAR', outcome: 'VARCHAR', mergeBlocking: 'BOOLEAN', reviewer: 'VARCHAR', requestedAt: 'VARCHAR', candidateSha: 'VARCHAR', secondPass: 'BOOLEAN', baseSync: 'BOOLEAN', stopReview: 'BOOLEAN', decision: 'BIGINT', round: 'BIGINT', cycle: 'BIGINT', angles: 'STRUCT(angle VARCHAR, outcome VARCHAR)[]'});
 CREATE OR REPLACE VIEW findings AS SELECT * FROM read_json('findings.jsonl', format = 'newline_delimited', columns = {goalId: 'VARCHAR', cardId: 'VARCHAR', id: 'VARCHAR', stage: 'VARCHAR', round: 'BIGINT', cycle: 'BIGINT', perspective: 'VARCHAR', file: 'VARCHAR', class: 'VARCHAR', candidateSha: 'VARCHAR', raisedAt: 'VARCHAR', disposition: 'VARCHAR', disputes: 'BIGINT', reraises: 'BIGINT', resolvedAt: 'VARCHAR', advisory: 'BOOLEAN', outsideDelta: 'BOOLEAN', reason: 'VARCHAR'});
 CREATE OR REPLACE VIEW state_spans AS SELECT * FROM read_json('state_spans.jsonl', format = 'newline_delimited', columns = {goalId: 'VARCHAR', cardId: 'VARCHAR', state: 'VARCHAR', startTs: 'VARCHAR', endTs: 'VARCHAR'});
@@ -31,6 +31,30 @@ CREATE OR REPLACE VIEW summary_successor_rate AS
 SELECT count(*) AS card_attempts, count(*) FILTER (WHERE failed) AS failed, count(*) FILTER (WHERE merged) AS merged,
   count(*) FILTER (WHERE failed) / count(*) AS successor_rate
 FROM card_attempts;
+
+-- Card T0-OUTCOME-WEEKLY. An entry is a formal pass or block whose requestedAt reads as a timestamp; a run is one goalId
+-- and cardId with an entry; its first entry is the first in the order requestedAt, decision (absent last), outcome. One
+-- row per week (the Monday, in UTC, of a run's first entry) over the runs first reviewed in it, with all of their entries.
+-- The entries are aggregated per run before card_runs is joined, so no join multiplies a run by its entries.
+CREATE OR REPLACE VIEW summary_review_by_week AS
+WITH entries AS (
+  SELECT goalId, cardId, outcome, secondPass IS TRUE AS second,
+    row_number() OVER (PARTITION BY goalId, cardId ORDER BY try_cast(requestedAt AS TIMESTAMPTZ), decision NULLS LAST, outcome) AS place,
+    min(try_cast(requestedAt AS TIMESTAMPTZ)) OVER (PARTITION BY goalId, cardId) AS first_at
+  FROM review_decisions
+  WHERE stage = 'formal' AND outcome IN ('pass', 'block') AND try_cast(requestedAt AS TIMESTAMPTZ) IS NOT NULL
+),
+runs AS (
+  SELECT goalId, cardId, strftime(date_trunc('week', timezone('UTC', any_value(first_at))), '%Y-%m-%d') AS week,
+    bool_or(place = 1 AND outcome = 'pass') AS first_passed, count(*) AS entries,
+    count(*) FILTER (WHERE second) AS second_passes, count(*) FILTER (WHERE second AND outcome = 'block') AS second_pass_blocks
+  FROM entries GROUP BY goalId, cardId
+)
+SELECT week, count(*) AS reviewed_runs, avg(first_passed::INT) AS first_pass_share, sum(entries) / count(*) AS decisions_per_run,
+  sum(second_passes)::BIGINT AS second_passes, sum(second_pass_blocks)::BIGINT AS second_pass_blocks,
+  count(*) FILTER (WHERE c.amendments > 0) AS amended_runs, count(*) FILTER (WHERE c.continuations > 0) AS continued_runs
+FROM runs r LEFT JOIN card_runs c ON c.goalId = r.goalId AND c.cardId = r.cardId
+GROUP BY week ORDER BY week;
 
 -- Over cards with at least one formal entry whose outcome is pass or block (cards). A block with mergeBlocking absent is
 -- merge-blocking; two_or_more_blocks_share and stop_review_share count every such entry. A decision is a formal pass or

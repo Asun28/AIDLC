@@ -1,0 +1,1 @@
+- T0-OUTCOME-WEEKLY: the outcome bench prints `summary_review_by_week`, the reviewed card runs of each week with their first-entry pass share, formal entries per run, second passes and their blocks, and the runs with an amendment or a continuation; `card_runs` gains `amendments` and `continuations`.
