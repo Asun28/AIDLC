@@ -1,7 +1,7 @@
 ---
 id: T0-PR-TEMPLATE
 title: "PR-TEMPLATE.md defines the nine sections of a pull request text with eleven labelled lines, aidlc init installs it with a GitHub pull request template, and the build narration asks for the lines"
-status: todo
+status: merged
 branch: T0-PR-TEMPLATE
 worktree: D:\wt\AIDLC\T0-PR-TEMPLATE
 allow_paths:
