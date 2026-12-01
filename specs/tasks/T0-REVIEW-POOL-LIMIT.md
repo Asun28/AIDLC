@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-POOL-LIMIT
 title: "aidlc review limit sets how many requests a review pool admits at once and keeps the evidence, the actor and the time in the pool record"
-status: todo
+status: merged
 branch: T0-REVIEW-POOL-LIMIT
 worktree: D:\wt\AIDLC\T0-REVIEW-POOL-LIMIT
 allow_paths:
