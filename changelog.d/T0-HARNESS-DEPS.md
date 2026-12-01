@@ -1,0 +1,1 @@
+- T0-HARNESS-DEPS (tests): the scenario fixture exposes `fx.deps`, the eight `CardRunnerDeps` fields its runners share (`paths`, `repo`, `config`, `store`, `leases`, `queue`, `ops`, `now`); `fx.runner` and the 37 `CardRunner` literals of `tests/scenarios/t0-flow.test.ts` that gave all eight as `<k>: fx.<k>` spread it.
