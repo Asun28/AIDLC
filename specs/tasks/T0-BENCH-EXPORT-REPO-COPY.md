@@ -1,7 +1,7 @@
 ---
 id: T0-BENCH-EXPORT-REPO-COPY
 title: "review-bench-export.test.ts builds its git repository once and copies it into each test, not 13 git processes per test"
-status: todo
+status: merged
 branch: T0-BENCH-EXPORT-REPO-COPY
 worktree: D:\wt\AIDLC\T0-BENCH-EXPORT-REPO-COPY
 allow_paths:
