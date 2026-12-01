@@ -72,6 +72,9 @@ describe('statusRows: one row per card of a goal from the records readWatch read
     it('is released for a released record, whatever its expiry', () => {
       assert.deepEqual(leased(lease('win-R', '2026-09-11T13:00:00.000Z', true)), ['released', 'win-R', '2026-09-11T13:00:00.000Z']);
     });
+    it('is released, not expired, for a released record whose expiry has passed', () => {
+      assert.deepEqual(leased(lease('win-R', '2026-09-11T11:00:00.000Z', true)), ['released', 'win-R', '2026-09-11T11:00:00.000Z']);
+    });
     it('is live for a record that expires at now', () => {
       assert.deepEqual(leased(lease('win-L', now)), ['live', 'win-L', now]);
     });
@@ -87,15 +90,16 @@ describe('statusRows: one row per card of a goal from the records readWatch read
       released: lease('win-R', '2026-09-11T12:10:00.000Z', true),
       absent: undefined,
     };
+    const an = (kind: string) => (/^[aeiou]/.test(kind) ? `an ${kind}` : `a ${kind}`);
     const actor = (state: CardState | 'todo', kind: string) =>
       only(snapshot({ 'T1-A': state === 'todo' ? undefined : run('T1-A', { state }) }, { 'T1-A': leases[kind] })).nextActor;
     for (const kind of Object.keys(leases)) {
-      it(`STOP with a ${kind} lease names no actor`, () => assert.equal(actor('STOP', kind), 'unknown'));
+      it(`STOP with ${an(kind)} lease names no actor`, () => assert.equal(actor('STOP', kind), 'unknown'));
     }
     for (const state of ['PREPARE', 'BUILD', 'SHIP', 'REVIEW_FIX', 'CLOSE'] as const) {
       it(`${state} with a live lease names the session`, () => assert.equal(actor(state, 'live'), 'session'));
       for (const kind of ['expired', 'released', 'absent']) {
-        it(`${state} with a ${kind} lease names no actor`, () => assert.equal(actor(state, kind), 'unknown'));
+        it(`${state} with ${an(kind)} lease names no actor`, () => assert.equal(actor(state, kind), 'unknown'));
       }
     }
     it('DONE names none', () => assert.equal(actor('DONE', 'absent'), 'none'));
