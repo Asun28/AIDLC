@@ -69,7 +69,7 @@ Budgets: 20, 30 and 20 changed lines. Cards 2 and 3 share no allowed path.
 - T0-CARD-WRITING-RULES is in a run and edits the planner and card templates. Card 3 waits
   for its merge and anchors on its last added line; if its text changes in review, card 3
   reads the anchor again at PREPARE.
-- `CLAUDE.md` reaches 199 of 200 lines. A later card that adds a line to `CLAUDE.md` must
+- `CLAUDE.md` reaches 198 lines: 200 is the cap of claude-md-size.test.ts and claude-md-dupes.test.ts requires fewer than 199 (owner amendment of T0-STE-WRITING-RULE, 2026-12-02). A later card that adds a line to `CLAUDE.md` must
   cut one. A trim is a separate card.
 - The targets are prose. An agent may ignore them. The measure after 30 new cards decides
   whether prose is enough; a gate stays out of scope.

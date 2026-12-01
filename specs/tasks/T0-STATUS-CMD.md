@@ -30,7 +30,8 @@ acceptance:
   - 6. `docs/OPERATIONS.md` holds the paragraph of R6 with its seven statements and no other sentence of the file changed (reviewer-verified against the diff), and the changelog fragment holds its one line. [R6] [R7] [dod arm 3]
   - 7. The typecheck is clean and `npm run check:tree` passes. [dod arm 1] [dod arm 2]
 depends_on: [T0-STATUS-ROWS]
-budget: 140
+budget: 248
+size_exception: "Owner, in session 2026-12-02 (ruling 1A): one-time approval at the measured size. The built candidate c16ab270 changes 248 lines (241 added, 7 deleted): 40 in src/cli/main.ts, 205 in the 13 one-per-case tests the acceptance requires, 3 in docs and changelog."
 tdd: true
 sweep: "Main at c0bc7709. `aidlc goal status` (`src/cli/main.ts:471`) prints one goal record, `aidlc goal list` (`:479`) every goal, and `aidlc board --watch` (`:681-709`) one goal through `readWatch` with accessors that build no controller (the `controller` of the context is made on first use, `:85-86`). `PLAIN_ID` is exported by `src/state/board.ts:130` and `asciiJson` by `src/state/bounds.ts`. No top-level `status` command exists (`goal status`, `card status` and `review status` are nested). The section `Watching a goal` ends with the table of exit codes of the watch (`docs/OPERATIONS.md:361-370`); `git grep -n 'Watching a goal' -- tests` is empty. The import of `src/state/status.ts` adds one module to the CLI start, inside the slack of the `cli.start` ceiling that CI checks."
 forbid: [network, "a call of the goal controller, of `next` or of the journal", "a write to the state directory"]

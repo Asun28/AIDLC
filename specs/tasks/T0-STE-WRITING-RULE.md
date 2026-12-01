@@ -9,16 +9,16 @@ allow_paths:
   - templates/CLAUDE.aidlc.md
   - changelog.d/T0-STE-WRITING-RULE.md
   - specs/tasks/T0-STE-WRITING-RULE.md
-dod_command: npm run typecheck && npm run check:tree && node --test tests/surface/claude-md-size.test.ts tests/surface/templates.test.ts tests/infra/init-cli-path.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && npm run check:tree && node --test tests/surface/claude-md-size.test.ts tests/surface/claude-md-dupes.test.ts tests/surface/templates.test.ts tests/infra/init-cli-path.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
-  - R1. `CLAUDE.md` and `templates/CLAUDE.aidlc.md` shall each end with one empty line and the six lines of the section `Rule text`, after the line `find it in text you are editing.`.
+  - R1. `CLAUDE.md` and `templates/CLAUDE.aidlc.md` shall each end with one empty line and the five lines of the section `Rule text`, after the line `find it in text you are editing.`.
   - R2. Every other line of the two files shall stay as on main.
   - R3. `changelog.d/T0-STE-WRITING-RULE.md` shall hold one line in the form of `changelog.d/README.md` that states the deliverable of the title.
 acceptance:
   - 1. Both files end with the lines of R1, character for character, and the candidate changes them by insertions only (reviewer-verified against the diff). [R1] [R2]
-  - 2. `tests/surface/claude-md-size.test.ts` passes with no line changed, so `CLAUDE.md` has at most 200 lines. [R1] [dod arm 3]
+  - 2. `tests/surface/claude-md-size.test.ts` passes with no line changed, so `CLAUDE.md` has at most 200 lines, and `tests/surface/claude-md-dupes.test.ts` passes with no line changed, so `CLAUDE.md` has fewer than 199 lines (198 after this card). [R1] [dod arm 3]
   - 3. `tests/surface/mirror.test.ts` and `tests/surface/prose.test.ts` pass inside `npm run check:tree`, so `CLAUDE.md` ends with the template and holds no banned character. [R1] [dod arm 2]
   - 4. The changelog fragment holds its one line. [R3] [dod arm 3]
   - 5. The typecheck is clean. [dod arm 1]
@@ -41,19 +41,18 @@ doc_sync: none
 Both `CLAUDE.md` copies state STE-inspired targets for new prose in cards and docs. Every session and subagent loads `CLAUDE.md`, so the targets reach every writer.
 
 ## Rule text
-The six lines, after one empty line at the end of `### Writing density` in both files:
+The five lines, after one empty line at the end of `### Writing density` in both files:
 
 ```
-For new prose in cards and docs, not chat or console output, follow these
-STE-inspired targets: the result first; one action or one fact a sentence;
-at most 25 words a sentence, a literal counting as one, and 40 for one EARS
-requirement; active voice that names the actor; one term for one thing; no
-openers or recaps. Keep needed conditions, exceptions and exact terms over
-shortness. These are targets, not gates, and no reason to rewrite old prose.
+New card/doc prose, not chat/console output: STE-inspired targets. Result
+first. One action or fact per sentence. At most 25 words a sentence (literal
+= 1); 40 per EARS requirement. Name actors in active voice. One term per
+thing. No openers or recaps. Keep needed conditions, exceptions and exact
+terms over brevity. Targets, not gates or reason to rewrite old prose.
 ```
 
 ## Acceptance
 ```powershell
-npm run typecheck && npm run check:tree && node --test tests/surface/claude-md-size.test.ts tests/surface/templates.test.ts tests/infra/init-cli-path.test.ts tests/surface/changelog-fragments.test.ts
+npm run typecheck && npm run check:tree && node --test tests/surface/claude-md-size.test.ts tests/surface/claude-md-dupes.test.ts tests/surface/templates.test.ts tests/infra/init-cli-path.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
