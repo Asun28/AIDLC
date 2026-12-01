@@ -67,7 +67,7 @@ Only `cards validate` changes. Without the option, the command prints and exits 
 The command only reads card files. It writes nothing and adds no network access.
 
 ### Tests and review
-`tests/surface/cards-validate-one.test.ts` has 11 new tests in a real linked worktree. A guard sweep loosened each new guard, and a test failed for each one.
+`tests/surface/cards-validate-one.test.ts` has 10 new tests in a real linked worktree. Each call checks that `git status` of both checkouts does not change. A guard sweep loosened each new guard, and a test failed for each one.
 
 ### Risk
 Low. The change is an opt-in option. The existing tests of the file pass with no line changed.
@@ -185,7 +185,7 @@ Self-check in this worktree: `node bin/aidlc.js --no-json cards validate --workt
 |---|---|---|
 | 1 | the four `T0-CARDS-VALIDATE-WORKTREE acceptance 1:` tests (worktree and main checkout, with and without `--worktree`) | pass |
 | 2 | the six `T0-CARDS-VALIDATE-WORKTREE acceptance 2:` tests (JSON `checkout`, text first line, worktree-only card counted, main-only `--card` refused, archive `depends_on` not dangling, parse error) | pass |
-| 3 | `T0-CARDS-VALIDATE-WORKTREE acceptance 3: git status of each checkout is the same after the calls as before` | pass |
+| 3 | since repair 1: the `cli` call of `linkedWorktree`, used by every item 1 and item 2 test, compares `git status --porcelain` of both checkouts (exit 0 asserted) before and after the call, after the test has written its fixture files (see Repair 1) | pass |
 | 4 | the three tests the file had on main, no line changed (diff hunk above); `cli-inprocess`, `card`, `registry-per-call` pass (TAP above) | pass |
 | 5 | `docs/OPERATIONS.md` paragraph `Cards of a worktree (card T0-CARDS-VALIDATE-WORKTREE).` directly after `One card (card T0-VALIDATE-ONE-CARD).`, statements (a) to (e); `changelog.d/T0-CARDS-VALIDATE-WORKTREE.md` one line, `changelog-fragments.test.ts` pass | pass, reviewer to verify |
 | 6 | `npm run typecheck` clean, `npm run check:tree` 102 pass | pass |
@@ -203,3 +203,89 @@ Each mutant alone on `src/cli/main.ts` at e71d71bd, then `node --test tests/surf
 | same | key never present | 8, 11 |
 | `...(o.worktree ? [\`checkout: ${root}\`] : [])` | line always printed | 1, 2, 9 |
 | same | line never printed | 9 |
+
+## Repair 1 (R3 decision 1, block-defect)
+
+Finding: "[spec] [P0] 6 tests missing (class: incomplete-status-coverage) @ tests/surface/cards-validate-one.test.ts:202": the item 3 test used only the basic fixture, so the worktree-only card, main-only card, archive dependency and parse-error cases had no status check, and `git status` success was not asserted.
+
+Repair at 5a4a200f: `linkedWorktree` returns `cli(argv, cwd)` in place of `env`. It runs `git status --porcelain` in both checkouts (asserting exit 0), makes the call through `runCliInProcess`, and asserts both outputs are unchanged. Each item 1 and item 2 test makes its calls through `cli`, after it has written its own fixture files. The separate item 3 test is removed, because each call now checks it. No assertion of items 1 and 2 changed; the three tests the file had on main are unchanged.
+
+Class sweep (incomplete status coverage): every `runCliInProcess` call that the new tests make now goes through `cli`; `grep -c "runCliInProcess(" tests/surface/cards-validate-one.test.ts` prints 8: the 7 calls of the three old tests plus the one in `cli`.
+
+Check of the check, each mutant alone after the `loadCardRegistry` line of `cards validate`, then the file restored from the index (`git status --porcelain -- src/cli/main.ts` empty after):
+
+| Mutant | Failing tests |
+|---|---|
+| the call writes `stray.txt` into the checkout it reads | 4 to 13 (all 10 new tests) |
+| the call writes `stray.txt` into the main checkout | 4 to 13 (all 10 new tests) |
+
+DoD, the exact `dod_command` at 5a4a200f, exit 0. `npm run typecheck` printed no error. `npm run check:tree`:
+
+```
+# tests 102
+# pass 102
+# fail 0
+# skipped 0
+# duration_ms 3527.0268
+```
+
+The five DoD test files in one run:
+
+```
+# tests 84
+# pass 84
+# fail 0
+# skipped 0
+# duration_ms 23785.6787
+```
+
+Per file, each alone at 5a4a200f:
+
+```
+== tests/surface/cards-validate-one.test.ts
+# tests 13
+# pass 13
+# fail 0
+# skipped 0
+# duration_ms 7054.4419
+== tests/infra/cli-inprocess.test.ts
+# tests 13
+# pass 13
+# fail 0
+# skipped 0
+# duration_ms 22014.5617
+== tests/surface/card.test.ts
+# tests 36
+# pass 36
+# fail 0
+# skipped 0
+# duration_ms 2098.6067
+== tests/scenarios/registry-per-call.test.ts
+# tests 18
+# pass 18
+# fail 0
+# skipped 0
+# duration_ms 3070.6894
+== tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 1153.9733
+```
+
+`git diff --stat 89a46139..HEAD -- . ':!specs'` and `--numstat` at 5a4a200f (net 120 lines, budget 120):
+
+```
+ changelog.d/T0-CARDS-VALIDATE-WORKTREE.md |   1 +
+ docs/OPERATIONS.md                        |   2 +
+ src/cli/main.ts                           |   9 ++-
+ tests/surface/cards-validate-one.test.ts  | 108 ++++++++++++++++++++++++++++++
+ 4 files changed, 117 insertions(+), 3 deletions(-)
+1	0	changelog.d/T0-CARDS-VALIDATE-WORKTREE.md
+2	0	docs/OPERATIONS.md
+6	3	src/cli/main.ts
+108	0	tests/surface/cards-validate-one.test.ts
+```
+
+Hunks of `git diff 89a46139..HEAD -U0 -- tests/surface/cards-validate-one.test.ts docs/OPERATIONS.md`: `@@ -102,0 +103,108 @@` and `@@ -88,0 +89,2 @@`, no existing line removed or changed. The guard sweep table above still holds: `src/cli/main.ts` is unchanged since e71d71bd, and the tests it names are now numbered 4 to 13 with the item 3 test removed.
