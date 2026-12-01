@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-AREA-TABLE
 title: "review-policy exports the seven review areas of REVIEW.md, the dimension and the area of a reason, and the reasons of a decision by area"
-status: todo
+status: merged
 branch: T0-REVIEW-AREA-TABLE
 worktree: D:\wt\AIDLC\T0-REVIEW-AREA-TABLE
 allow_paths:
