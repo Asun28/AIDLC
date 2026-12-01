@@ -3,7 +3,7 @@
  * `--json` (default when stdout is not a TTY) so an agent can consume it as the only next move.
  */
 import { Command, CommanderError } from 'commander';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1114,7 +1114,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       // Every file below tests/, `/` separators; a directory link is neither a directory nor a file here, so it is not followed.
       const walk = (dir: string): string[] => readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(`${dir}/${d.name}`) : d.isFile() ? [`${dir}/${d.name}`] : []));
       // A read that fails (a `tests` entry that is a file) throws before any output: the catch of main prints it and exits 1.
-      const files = existsSync(path.join(root, 'tests')) ? walk('tests') : [];
+      // A `tests` entry that is itself a link is not followed either (R3 decision 1, F1): lstat does not resolve it.
+      const top = lstatSync(path.join(root, 'tests'), { throwIfNoEntry: false });
+      const files = !top || top.isSymbolicLink() ? [] : walk('tests');
       const entries = cardImpact(card, all, {
         testFiles: () => files,
         text: (f) => readFileSync(path.join(root, f), 'utf8'),

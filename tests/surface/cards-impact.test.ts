@@ -159,3 +159,13 @@ test('acceptance 3: a directory link under tests/ is not followed [R1]', async (
   assert.equal(report.testFiles, 2);
   assert.deepEqual(report.entries[1]!.mentions, ['tests/surface/manual.test.ts']);
 });
+
+test('acceptance 3: a tests entry that is itself a directory link is not followed (R3 decision 1, F1) [R1]', async () => {
+  const { main, cli } = fixture('none');
+  const outside = realpathSync.native(tmpDir('aidlc-impact-linked-root-'));
+  writeAt(outside, 'linked.test.ts', "import '../src/target.ts';\nconst doc = 'docs/manual.md';\n");
+  symlinkSync(outside, path.join(main, 'tests'), process.platform === 'win32' ? 'junction' : 'dir');
+  const r = await cli(['cards', 'impact', ID], main);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 0, entries: [entry('src/target.ts', [], [], ['T0-OTHER']), entry('docs/manual.md', [], [], []), ...UNSEARCHED] });
+});
