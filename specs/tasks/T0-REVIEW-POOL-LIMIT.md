@@ -9,6 +9,7 @@ allow_paths:
   - src/coordination/review-queue.ts
   - src/core/types.ts
   - tests/scenarios/review-limit.test.ts
+  - tests/infra/review-queue.test.ts
   - docs/OPERATIONS.md
   - changelog.d/T0-REVIEW-POOL-LIMIT.md
   - specs/tasks/T0-REVIEW-POOL-LIMIT.md
@@ -28,7 +29,7 @@ acceptance:
   - 3. Same file. On a pool at 3 with two requests running, `--max 1` with no `--evidence` stores 1 and a `limit` without evidence; both requests stay `running`, `admit` answers `busy` while two and while one are active, and the next request is admitted after both complete. [R2] [R3] [dod arm 3]
   - 4. Same file. `review status --pool <name>` prints the R5 ending for a record with `limit` and the exact line of main for a record written without it; after `--max 1` with no evidence the ending reads `(-)`; an enqueue, an admission, a completion, a quota hold and a release after `review limit` each leave `limit` in the record. [R2] [R5] [dod arm 3]
   - 5. Same file, three tests of a pool at 2 that pass on main once the limit is set through `setPoolLimit`, and here through the command. A quota hold on one of two running requests removes only its own slot, the other stays `running`, no request is admitted before the reset, and a second hold with an earlier time keeps the later reset. `review release` of one of two running requests whose owner is gone leaves the other in `active`. In the scenario harness, with the first card's formal request `running`, `CardRunner.formalReview` of a second card is admitted and decided, and a second direct call to `CardRunner.formalReview` for the first card's candidate rejects with a `ReviewPoolWaitError` of status `running`. [R1] [dod arm 3]
-  - 6. `tests/infra/review-queue.test.ts` (its `setPoolLimit` rows at lines 173 to 176 among them) and the other DoD files pass unchanged. [R1] [R2] [dod arm 3]
+  - 6. `tests/infra/review-queue.test.ts` (its `setPoolLimit` rows at lines 173 to 176 among them) passes with one change: `build` (line 279) and `buildTable` (line 350) pass a fixed time to `setPoolLimit`, since `limit.at` is the time of the call and those rows compare two built queues byte for byte; every assertion stays as it is. The other DoD files pass unchanged. [R1] [R2] [dod arm 3]
   - 7. RED is behavioural. Items 1 to 4 fail on main on the missing command or member, not on an import. [dod arm 3]
   - 8. The docs state R6 and the changelog R1 and R2 (reviewer-verified against the diff). [R6] [dod arm 3]
   - 9. The typecheck is clean and `npm run check:tree` passes. [dod arm 1] [dod arm 2]
