@@ -46,3 +46,57 @@ doc_sync: "docs/OPERATIONS.md lines 481 and 618, docs/ARCHITECTURE.md line 46"
 # T0-DELTA-NO-MERGE
 
 Issue 611: after a base merge, `<since>...<candidate>` holds every file the base changed, and `pre-review.ts:504` calls a finding in it a regression of the repair.
+
+## PR summary
+### What
+A repair review sends a delta only when git counts no merge since the last reviewed candidate. Otherwise the prompt names why it sends no delta.
+
+### Why / Intent
+Issue 611. After a base merge, the delta held every file the base changed. The prompt then called a finding in those files a regression of the repair.
+
+### How / Behaviour
+`collectDelta` runs `git rev-list --min-parents=2 --count <since>..<candidate>` first, bounded at 60 s with tree cleanup. Only exit 0 and the output `0` permit the delta. Any other result omits it with a reason, and the prompt shows one line in place of the delta section.
+
+### System impact
+R2, R3 and the ship bindings bind no delta paths for an omitted delta. So no finding is marked outside a delta. Non-git checkouts run no probe.
+
+### Security
+No new input, secret or network call. The probe is an argv array with two commit ids.
+
+### Tests and review
+`tests/scenarios/delta-no-merge.test.ts` covers a real merge, scripted probe results and the no-merge path. One doc pin in `base-sync-review.test.ts` follows the changed sentence. R3 reviews the candidate.
+
+### Risk
+Low. A failed probe only removes the delta; the reviewer still reads the whole diff.
+
+### Ownership
+The aidlc review loop (`src/loop/card-runner.ts`, `src/review/pre-review.ts`).
+
+### Docs
+`docs/OPERATIONS.md` (review inputs, base-sync decision), `docs/ARCHITECTURE.md` and `changelog.d/T0-DELTA-NO-MERGE.md`.
+
+## Attempt evidence
+RED at 48a16fc6 (the new test file on main's code), Windows, Node 22.23.1: `node --test tests/scenarios/delta-no-merge.test.ts` exit 1, `# tests 9 # pass 0 # fail 9`. Rows 1-8 fail on the missing omitted-delta line after `## Candidate`; row 9 fails only on `the ship binding and the decision each probe once`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `delta-no-merge.test.ts` rows `R2, a merge ...` and `R3, a merge ...` (real git, merged main) | RED on main; pass |
+| 2 | same file, scripted probe rows: count 2, exit 128, exit 128 with stdout 2, timeout with exit 0, empty stdout, `0 1`, plus `2 1` and `01` from the guard sweep | RED on main; pass |
+| 3 | same file, `acceptance 2: with no merge the bounded probe permits the delta ...` | RED on main only on the probes; pass |
+| 4 | `base-sync-review.test.ts` docs pin (line 281 only); the other DoD files unchanged | pass in the DoD |
+| 5 | guard sweep below | each loosened form fails a row |
+| 6 | `git diff origin/main...HEAD -U0 -- docs/` shows OPERATIONS.md 481 and 618, ARCHITECTURE.md 46 only; changelog fragment | checked |
+| 7 | `npm run typecheck`, `npm run check:tree` in the DoD | pass |
+
+Guard sweep (each mutation alone in `src/loop/card-runner.ts`, then restored):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| exact `0` count | `Number(count) === 0` | `delta-no-merge` row `no probe output` |
+| exact `0` count | `parseInt(count) === 0` | `delta-no-merge` row `a probe non-count` |
+| timeout check | no `timedOut` check | `delta-no-merge` row `a probe timeout with exit 0` |
+| probe before the delta read | probe after `collectCandidateDiff` | `delta-no-merge` 8 rows (`R2, a merge ...` first) |
+| count regex `^` | `/[1-9]\d*$/` | rows `a probe non-count`, `a probe count with trailing text`, `a probe count with a leading zero` |
+| count regex `$` | `/^[1-9]\d*/` | row `a probe count with trailing text` |
+| count regex `[1-9]` | `/^\d\d*$/` | row `a probe count with a leading zero` |
+| `isGit` guard | `if (true)` | `t0-flow.test.ts` T1-REVIEW-INPUTS acceptance 2-4 and R3 decision 2 (F5 re-raised) |

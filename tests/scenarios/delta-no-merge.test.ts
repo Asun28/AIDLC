@@ -88,6 +88,8 @@ const CASES: Array<[string, 'pre' | 'formal', { merge?: boolean; probe?: Partial
   ['a probe timeout with exit 0', 'formal', { probe: { timedOut: true, stdout: '0\n' } }, 'the merge probe timed out'],
   ['no probe output', 'formal', { probe: { stdout: '' } }, 'the merge probe printed no count'],
   ['a probe non-count', 'formal', { probe: { stdout: '0 1\n' } }, 'the merge probe printed no count'],
+  ['a probe count with trailing text', 'formal', { probe: { stdout: '2 1\n' } }, 'the merge probe printed no count'],
+  ['a probe count with a leading zero', 'formal', { probe: { stdout: '01\n' } }, 'the merge probe printed no count'],
 ];
 for (const [name, stage, opts, reason] of CASES) {
   test(`acceptance 1: ${name} omits the delta with its reason, keeps the full diff and marks no finding outside a delta [R1] [R2]`, async () => {
