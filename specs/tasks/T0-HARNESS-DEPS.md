@@ -1,7 +1,7 @@
 ---
 id: T0-HARNESS-DEPS
 title: "The scenario fixture exposes fx.deps, and t0-flow.test.ts spreads it"
-status: todo
+status: merged
 branch: T0-HARNESS-DEPS
 worktree: D:\wt\AIDLC\T0-HARNESS-DEPS
 allow_paths:
