@@ -28,9 +28,10 @@ acceptance:
   - 7. The docs state R4 and the changelog R1 to R3 (reviewer-verified against the diff). [R4] [dod arm 3]
   - 8. The typecheck is clean and `npm run check:tree` passes. [dod arm 1] [dod arm 2]
 depends_on: [T0-REVIEW-R3-AREAS]
-budget: 130
+budget: 180
+size_exception: "Owner, in session 2026-12-02 (ruling 2): approved at the size Codex estimated before intake (about 180: about 130 test lines for the 48 counters, existing-fixture conservation, family and zero cases and the four expectation replacements, about 40 source and 10 docs and changelog lines); the source-card cap is 150."
 tdd: true
-sweep: "Main b9c33cea, the cited files unchanged since c12a0237 except tests/scenarios/card-terminal-goal.test.ts. `git grep -n -F 'bySeverity' -- src tests docs` gives `src/review/stats.ts:54,174,300,458`, `tests/surface/stats.test.ts:131,141,177,549,644-646`, `docs/OPERATIONS.md:594` and `docs/ARCHITECTURE.md:210`; `byArea` follows it at the same four places of `stats.ts`. `git grep -n -E 'deepEqual\\((summary|family)\\?\\.(findings|totals\\.findings)' -- tests/surface/stats.test.ts` gives lines 131, 141, 177 and 549. The line form (`statsLine`, `findingsText`) does not print `bySeverity` and stays."
+sweep: "Main f9110898 (refreshed before intake; docs/OPERATIONS.md moved, the other cited files are unchanged). T0-REVIEW-AREA-TABLE (c1cd583d) and T0-REVIEW-R3-AREAS (b42092e1) merged: `REVIEW_AREAS`, `findingArea` and `areaReport` are `src/core/review-policy.ts:376-397`, and `review r3` drops decision advisories before `areaReport` (`src/cli/main.ts:1400`); stats counts stored formal findings whatever their tags. The Review statistics section is `docs/OPERATIONS.md:694`. `git grep -n -F 'bySeverity' -- src tests docs` gives `src/review/stats.ts:54,174,300,458`, `tests/surface/stats.test.ts:131,141,177,549,644-646`, `docs/OPERATIONS.md:614` and `docs/ARCHITECTURE.md:210`; `byArea` follows it at the same four places of `stats.ts`. `git grep -n -E 'deepEqual\\((summary|family)\\?\\.(findings|totals\\.findings)' -- tests/surface/stats.test.ts` gives lines 131, 141, 177 and 549. The line form (`statsLine`, `findingsText`) does not print `bySeverity` and stays."
 forbid: [network, credentials]
 non_goals:
   - "a change to the line form of `aidlc review stats`, and a total over the listed cards: a reader sums the JSON"
