@@ -29,7 +29,7 @@ acceptance:
 depends_on: [T0-REVIEW-AREAS]
 budget: 110
 tdd: true
-sweep: "Main b9c33cea, the cited files unchanged since c12a0237 except tests/scenarios/card-terminal-goal.test.ts. The dimension is read at `src/core/review-policy.ts:360` inside `findingIdentity` (`:348`), as a digit string that enters the hash unchanged (`:361-362`); `LEADING_TAGS` is `:337`. `git grep -n -E 'REVIEW_AREAS|findingDimension|findingArea|areaReport' -- src tests docs` finds nothing on main. The section this card reads, `## Review areas`, is on main once card T0-REVIEW-AREAS has merged."
+sweep: "Main 495a6087 (refreshed before intake; the cited lines hold there). The dimension is read at `src/core/review-policy.ts:360` inside `findingIdentity` (`:348`), as a digit string that enters the hash unchanged (`:361-362`); `LEADING_TAGS` is `:337`. `git grep -n -E 'REVIEW_AREAS|findingDimension|findingArea|areaReport' -- src tests docs` finds nothing on main. The section this card reads, `## Review areas`, is on main: card T0-REVIEW-AREAS merged as a76e0437 (policy REVIEW.md@9), and both `## Review areas` sections exist."
 forbid: [network, credentials]
 non_goals:
   - "a change to the output of a command: card T0-REVIEW-R3-AREAS shows the areas and documents them"
