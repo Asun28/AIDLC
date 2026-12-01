@@ -82,7 +82,7 @@ Attempt 1. RED commit bf49506f (scan test only), GREEN commit 133cec17.
 |---|---|---|
 | 1 | `node --test --test-name-pattern T0-CHILDENV-BENCHENV tests/surface/bench.test.ts` at bf49506f | exit 1; `actual` has the 8 listed entries plus `tests/surface/bench.test.ts#childEnv` and `tests/surface/hook-lazy.test.ts#childEnv`, nothing else; passes at 133cec17 |
 | 2 | equivalence script (output below), run against the worktree's `bench/journeys.ts` | 5 of 5 `same` |
-| 3 | DoD arm 3 at 133cec17 | bench.test.ts 8 tests (main's 7 plus the R3 test), hook-lazy.test.ts 6; 14 pass, 0 fail; names unchanged |
+| 3 | each file run alone at 133cec17 (TAP below) | bench.test.ts 8 pass (main's 7 plus the R3 test), hook-lazy.test.ts 6 pass; names unchanged |
 | 4 | `git diff origin/main...HEAD --stat`: bench.test.ts +38 -7, hook-lazy.test.ts +2 -7, this card | for the reviewer |
 | 5 | guard sweep (below) | 4 of 4 as the card states |
 | 6 | DoD arms 1 and 2 | typecheck clean; check:tree 102 pass, 0 fail |
@@ -104,4 +104,82 @@ Guard sweep, each case alone in `tests/surface/zz-sweep.ts` or the list, then re
 - d. new file with `'NODE_COMPILE_CACHE'` in a separate string and an array of the other three: parsed, not reported, passes.
 - equivalent: the text check before parsing; the array check is stricter, so removing it changes only the time (0.7 s against 11 s in the prototype).
 
-DoD at 133cec17 (`npm run typecheck && npm run check:tree && node --test tests/surface/bench.test.ts tests/surface/hook-lazy.test.ts`): exit 0 in 190 s; check:tree `# tests 102 # pass 102 # fail 0`; the two files `# tests 14 # pass 14 # fail 0`.
+RED at bf49506f (item 1), raw `actual` and summary, exit 1:
+```
+  actual:
+    0: 'bench/journeys.ts#benchEnv'
+    1: 'tests/surface/bench.test.ts#childEnv'
+    2: 'tests/surface/hook-cwd-fail-closed.test.ts#childEnv'
+    3: 'tests/surface/hook-entry-fail-closed.test.ts#childEnv'
+    4: 'tests/surface/hook-exit-after-lookup.test.ts#childEnv'
+    5: 'tests/surface/hook-git-prefetch.test.ts#childEnv'
+    6: 'tests/surface/hook-lazy.test.ts#childEnv'
+    7: 'tests/surface/hook-load-fail-closed.test.ts#childEnv'
+    8: 'tests/surface/hook-name-fail-closed.test.ts#childEnv'
+    9: 'tests/surface/hook-stdin-eof.test.ts#childEnv'
+# tests 1
+# pass 0
+# fail 1
+```
+
+TAP summaries at 133cec17 (item 3), each file run alone, exit 0 each:
+```
+node --test tests/surface/bench.test.ts
+ok 1 - T0-LOOP-BENCH acceptance 1: the counter counts modules, dependency bytes, fs calls, bytes read and spawns, the same on every run [R1]
+ok 2 - T0-LOOP-BENCH acceptance 2: compare fails above ceiling plus slack and skips startFsCalls across entries; ratchet only lowers [R3]
+ok 3 - T0-LOOP-BENCH acceptance 3: a journey gives the same counts on every run, in its own state directory, removed after it [R2]
+ok 4 - T0-LOOP-BENCH acceptance 3: the child environment drops the loop, session and loader variables in any letter case [R2]
+ok 5 - T0-CHILDENV-BENCHENV: under bench/ and tests/ only benchEnv and the listed copies hold an array of its four excluded names [R3]
+ok 6 - T0-LOOP-BENCH acceptance 4: bench/run.ts reports every journey against bench/baseline.json, and --check fails over a zero baseline [R4] [R5]
+ok 7 - T0-LOOP-BENCH acceptance 5: a bench CI job builds then checks; nothing under src/ imports bench/; npm run check runs no bench [R6]
+ok 8 - T0-LOOP-BENCH acceptance 6: the docs carry every loop benchmark sentence, and removing any one of them fails [R7]
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+
+node --test tests/surface/hook-lazy.test.ts
+ok 1 - T0-HOOK-LAZY-2 acceptance 1: a PreToolUse Bash, a PreToolUse Edit and a Stop event each load exactly zod, with no output [R1] [R2]
+ok 2 - T0-HOOK-LAZY-2 acceptance 2: each lazy module is a source file loaded as the one instance import() gives, and the hook modules reach no package but zod statically [R1]
+ok 3 - T0-HOOK-LAZY-2 acceptance 4: bench/baseline.json holds the hook journeys at zod's 853346 dependency bytes at most [R3]
+ok 4 - T0-HOOK-FAIL-CLOSED acceptance 1 (was T0-HOOK-LAZY-2 acceptance 7): a module that fails to load reaches the hook entry through every guard catch; a PreToolUse guard then blocks (exit 2) and a Stop exits 0, each naming it on stderr [R1] [R2]
+ok 5 - T0-HOOK-FAIL-CLOSED acceptance 2: with the goal store broken, a PreToolUse Bash `git status` loads no goal store and is not blocked [R3]
+ok 6 - T0-HOOK-LAZY-2 acceptance 5: the docs carry every sentence this card adds, and removing any one of them fails [R4]
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+```
+
+DoD at 133cec17 (`npm run typecheck && npm run check:tree && node --test tests/surface/bench.test.ts tests/surface/hook-lazy.test.ts`), exit 0 in 190 s; typecheck printed no error; raw summaries (items 3 and 6):
+```
+check:tree
+1..30
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+
+the two files
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+```
+
+Attempt 2 (R3 F1, missing-raw-tap-evidence): the raw RED output, per-file TAP summaries and check:tree summary above replace condensed counts at every site in this section. The repair changes only this card; no input form or failure path is added.
