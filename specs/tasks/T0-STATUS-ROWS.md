@@ -1,7 +1,7 @@
 ---
 id: T0-STATUS-ROWS
 title: "statusRows turns the stored records of one goal into one row per card: recorded state, stop reason, lease status and holder, who acts next where the records show it, and the age of the last saved update"
-status: todo
+status: merged
 branch: T0-STATUS-ROWS
 worktree: D:\wt\AIDLC\T0-STATUS-ROWS
 allow_paths:
