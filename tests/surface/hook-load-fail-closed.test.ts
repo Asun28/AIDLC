@@ -6,19 +6,14 @@ import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { benchEnv } from '../../bench/journeys.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /** The child environment without any variable the loop reads or that changes what Node loads, in every letter case. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    const upper = k.toUpperCase();
-    if (upper.startsWith('AIDLC_') || ['CLAUDE_CODE_SESSION_ID', 'RELEASE_APPROVAL', 'NODE_OPTIONS', 'NODE_COMPILE_CACHE'].includes(upper)) continue;
-    env[k] = v;
-  }
-  return { ...env, ...extra };
+  return benchEnv(process.env, extra);
 }
 
 /** A copy of src/, bin/ and package.json in a temporary directory (no dist/, so the entries load the sources), a working directory and a state directory. */
