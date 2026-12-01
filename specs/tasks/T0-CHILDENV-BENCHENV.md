@@ -44,3 +44,64 @@ Issue 578, part of its first point: two of the nine copies of `benchEnv`'s loop 
 
 ## Acceptance
 The `dod_command` above; expected exit code 0.
+
+## PR summary
+
+### What
+The `childEnv` helpers in `bench.test.ts` and `hook-lazy.test.ts` now return `benchEnv(process.env, extra)`. A new scan test lists the copies of the loop that stay.
+
+### Why / Intent
+Issue 578 asks for one source of the child environment. This card converts two of the nine copies and stops new copies.
+
+### How / Behaviour
+Each body is one call to the `benchEnv` export of `bench/journeys.ts`. The scan parses each `.ts` file under `bench/` and `tests/` that holds the four names, and compares the reports with a fixed list.
+
+### System impact
+Only two test files change. No source, bench or configuration file changes.
+
+### Security
+No change. The child processes get the same environment as before.
+
+### Tests and review
+The scan test failed on main and named the two copies. A script showed the same keys, values and order for five cases. R3 reviews the candidate.
+
+### Risk
+Low. A new copy of the loop under `bench/` or `tests/` now fails the scan until the list names it.
+
+### Ownership
+The loop maintainers own the bench and hook tests.
+
+### Docs
+No doc change. The change has no behaviour change, so it has no changelog fragment.
+
+## Attempt evidence
+
+Attempt 1. RED commit bf49506f (scan test only), GREEN commit 133cec17.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test --test-name-pattern T0-CHILDENV-BENCHENV tests/surface/bench.test.ts` at bf49506f | exit 1; `actual` has the 8 listed entries plus `tests/surface/bench.test.ts#childEnv` and `tests/surface/hook-lazy.test.ts#childEnv`, nothing else; passes at 133cec17 |
+| 2 | equivalence script (output below), run against the worktree's `bench/journeys.ts` | 5 of 5 `same` |
+| 3 | DoD arm 3 at 133cec17 | bench.test.ts 8 tests (main's 7 plus the R3 test), hook-lazy.test.ts 6; 14 pass, 0 fail; names unchanged |
+| 4 | `git diff origin/main...HEAD --stat`: bench.test.ts +38 -7, hook-lazy.test.ts +2 -7, this card | for the reviewer |
+| 5 | guard sweep (below) | 4 of 4 as the card states |
+| 6 | DoD arms 1 and 2 | typecheck clean; check:tree 102 pass, 0 fail |
+
+Equivalence output (`node equiv.mjs D:/wt/AIDLC/T0-CHILDENV-BENCHENV`, exit 0):
+```
+same keys=83 extra={}
+same keys=84 extra={"AIDLC_BENCH_OUT":"out.json"}
+same keys=86 extra={"AIDLC_STATE_DIR":"state","AIDLC_SESSION":"hook-lazy","AIDLC_BENCH_OUT":"out.json"}
+same keys=86 extra={"AIDLC_STATE_DIR":"state","AIDLC_SESSION":"hook-lazy","AIDLC_HOOK_EXTRA":"1"}
+same keys=83 extra={"PATH":"override","KEEP_ME":"changed"}
+dropped-variables-present=0 KEEP_ME=k
+```
+
+Guard sweep, each case alone in `tests/surface/zz-sweep.ts` or the list, then restored (`git status` clean after):
+- a. main's body copied in a new file: fails, `actual` adds `tests/surface/zz-sweep.ts#childEnv`.
+- b. the same copy, names reordered and in double quotes: fails, same extra report.
+- c. list entry `hook-stdin-eof.test.ts#childEnv` dropped: fails, `actual` has it and `expected` does not.
+- d. new file with `'NODE_COMPILE_CACHE'` in a separate string and an array of the other three: parsed, not reported, passes.
+- equivalent: the text check before parsing; the array check is stricter, so removing it changes only the time (0.7 s against 11 s in the prototype).
+
+DoD at 133cec17 (`npm run typecheck && npm run check:tree && node --test tests/surface/bench.test.ts tests/surface/hook-lazy.test.ts`): exit 0 in 190 s; check:tree `# tests 102 # pass 102 # fail 0`; the two files `# tests 14 # pass 14 # fail 0`.
