@@ -1,7 +1,7 @@
 ---
 id: T0-CHILDENV-BENCHENV
 title: "bench.test.ts and hook-lazy.test.ts build the child environment through benchEnv; a scan lists the copies of its loop that stay"
-status: todo
+status: merged
 branch: T0-CHILDENV-BENCHENV
 worktree: D:\wt\AIDLC\T0-CHILDENV-BENCHENV
 allow_paths:
