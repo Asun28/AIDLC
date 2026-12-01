@@ -316,7 +316,7 @@ test('T1-OUTCOME-USAGE acceptance 8, 10 and 11: run.ts writes the list-price cos
 
   const noUsage = spawnRun(path.join(dir, 'out-no-usage'), '--no-usage');
   assert.equal(noUsage.status, 0, noUsage.stderr);
-  assert.deepEqual([...noUsage.views.keys()], ['summary_lead_time', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
+  assert.deepEqual([...noUsage.views.keys()], ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
   assert.deepEqual(['cards.jsonl', 'usage.jsonl', 'usage_errors.jsonl'].map((name) => existsSync(path.join(dir, 'out-no-usage', name))), [true, false, false]);
   const refused = spawnRun(path.join(claudeDir, 'out'));
   assert.equal(refused.status, 1, refused.stderr);

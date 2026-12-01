@@ -1033,7 +1033,7 @@ test("T1-STORE-CAS-2 acceptance 5: a stop saved between the takeover's run read 
         return { stdout: '{"verdict":"pass","reasons":[]}\n' };
       },
     });
-    const runner = () => new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = () => new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     // window A prepares both cards and records the candidate of T1-REVIEW
     for (const id of ids) assert.equal(runner().next(fx.goal(goal.id), fx.card(id), fx.controller.ensureCardRun(fx.goal(goal.id), id)).directive.kind, 'prepare');
     const build = runner().next(fx.goal(goal.id), fx.card('T1-REVIEW'), current('T1-REVIEW'));

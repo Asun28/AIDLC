@@ -406,7 +406,7 @@ test('formal review (R3) command: R2 pass first, then a review directive; a bloc
         return { stderr: out, exitCode: 1 }; // a held reviewer reports the hold on stderr and exits non-zero
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged', 'merged']), runner: script });
     writeCard(fx, { id: 'T1-R3', title: 'formal review command' });
     const goal = fx.controller.createGoal({ text: 'implement T1-R3', source: 'card', ref: 'T1-R3', affectedSurfaces: [] }, { cards: ['T1-R3'] });
     fx.controller.next(goal.id);
@@ -498,7 +498,7 @@ test('formal review guards: an advisory block proceeds, a hold blocks the comman
     });
     // What the ship path re-reads: the published advisory document, a consistent pass with the findings under advisory.
     const PUBLISHED: Verdict = { verdict: 'pass', reasons: [], axes: { spec: { verdict: 'pass', reasons: [] }, standards: { verdict: 'pass', reasons: [] } }, sha: 'sha-1', run_status: 'success' };
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged', 'merged'], PUBLISHED), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged', 'merged', 'merged'], PUBLISHED), runner: script });
     writeCard(fx, { id: 'T1-GUARD', title: 'review guards' });
     const goal = fx.controller.createGoal({ text: 'implement T1-GUARD', source: 'card', ref: 'T1-GUARD', affectedSurfaces: [] }, { cards: ['T1-GUARD'] });
     fx.controller.next(goal.id);
@@ -615,7 +615,7 @@ test('review panel: perspectives run concurrently in R2 and R3, any block blocks
         return { stdout: out };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-PANEL', title: 'review panel' });
     const goal = fx.controller.createGoal({ text: 'implement T1-PANEL', source: 'card', ref: 'T1-PANEL', affectedSurfaces: [] }, { cards: ['T1-PANEL'] });
     fx.controller.next(goal.id);
@@ -675,7 +675,7 @@ test('review panel: perspectives run concurrently in R2 and R3, any block blocks
     assert.ok(!f.run.review.invocations.some((i) => i.outcome === 'pending'));
     // The scope gate blocks an R2 round and refuses an R3 dispatch with no reviewer process at all.
     let spawns = 0;
-    const scoped = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-panel.ts\u0000src/outside.ts\u0000' }, 'git diff': { stdout: 'diff\n' }, 'fake-r2': () => { spawns += 1; return { stdout: PASS }; }, 'fake-r3': () => { spawns += 1; return { stdout: PASS }; } }) });
+    const scoped = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-panel.ts\u0000src/outside.ts\u0000' }, 'git diff': { stdout: 'diff\n' }, 'fake-r2': () => { spawns += 1; return { stdout: PASS }; }, 'fake-r3': () => { spawns += 1; return { stdout: PASS }; } }) });
     const outside = rewindCardRun(fx, { ...stopDuringReview, state: 'BUILD', stop: undefined, candidate: { sha: 'sha-4', dirty: false, untracked: [], digest: 'sha-4' }, dodReceipt: 'dod:4' });
     const gated = await scoped.preReview(fx.goal(goal.id), card, outside);
     assert.equal(gated.result.outcome, 'block');
@@ -1087,7 +1087,7 @@ test('R11: an R3 command block on the escalated success reopens the episode and 
     const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n';
     const BLOCK = '{"verdict":"block","reasons":["[spec] 6 tests @ src/t1-up.ts:1: no RED -> add a failing test"],"axes":{"spec":{"verdict":"block","reasons":["tests"]},"standards":{"verdict":"pass","reasons":[]}}}\n';
     const script = scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-up.ts\u0000' }, 'git diff': { stdout: 'diff --git a/src/t1-up.ts b/src/t1-up.ts\n+export const up = 1;\n' }, 'fake-r2': { stdout: PASS }, 'fake-r3': { stdout: BLOCK } });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-UP', title: 'escalated success blocked by the R3 command' });
     const goal = fx.controller.createGoal({ text: 'implement T1-UP', source: 'card', ref: 'T1-UP', affectedSurfaces: [] }, { cards: ['T1-UP'] });
     fx.controller.next(goal.id);
@@ -1289,7 +1289,7 @@ test('T1-REVIEW-FINDINGS: an R3 block on the same candidate is re-decided only w
         return { stdout: r3.shift() ?? PASS };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-FR3', title: 'formal review findings' });
     const goal = fx.controller.createGoal({ text: 'implement T1-FR3', source: 'card', ref: 'T1-FR3', affectedSurfaces: [] }, { cards: ['T1-FR3'] });
     fx.controller.next(goal.id);
@@ -1358,7 +1358,7 @@ test('T1-REVIEW-FINDINGS: accept withdraws a dispute, the finding stays open and
       'git diff': { stdout: 'diff --git a/src/t1-acc.ts b/src/t1-acc.ts\n+export const acc = 1;\n' },
       'fake-r2': () => ({ stdout: verdicts.shift() ?? '{"verdict":"pass","reasons":[]}\n' }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-ACC', title: 'accept a finding' });
     const goal = fx.controller.createGoal({ text: 'implement T1-ACC', source: 'card', ref: 'T1-ACC', affectedSurfaces: [] }, { cards: ['T1-ACC'] });
     fx.controller.next(goal.id);
@@ -1399,7 +1399,7 @@ test('T1-REVIEW-FINDINGS: a routed skip is not a decision on the findings: an op
       'fake-r2': () => ({ stdout: PASS }),
       'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-SKIP', title: 'routed skip' });
     const goal = fx.controller.createGoal({ text: 'implement T1-SKIP', source: 'card', ref: 'T1-SKIP', affectedSurfaces: [] }, { cards: ['T1-SKIP'] });
     fx.controller.next(goal.id);
@@ -1440,7 +1440,7 @@ test('T1-REVIEW-FINDINGS acceptance 5: a finding that reached two non-acceptance
       'fake-r2': () => ({ stdout: r2.shift() ?? PASS }),
       'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-DL', title: 'deadlock across stages' });
     const goal = fx.controller.createGoal({ text: 'implement T1-DL', source: 'card', ref: 'T1-DL', affectedSurfaces: [] }, { cards: ['T1-DL'] });
     fx.controller.next(goal.id);
@@ -1497,7 +1497,7 @@ test('T1-REVIEW-FINDINGS-2: review r3 on exhausted R2 rounds journals the residu
       'fake-r2': () => ({ stdout: r2.shift() ?? PASS }),
       'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-HO', title: 'hand-off once', tier: '1' });
     const goal = fx.controller.createGoal({ text: 'implement T1-HO', source: 'card', ref: 'T1-HO', affectedSurfaces: [] }, { cards: ['T1-HO'] });
     fx.controller.next(goal.id);
@@ -1563,7 +1563,7 @@ test('T1-REVIEW-FINDINGS-2 acceptance 4: the DoD receipt restored for a disputed
     });
     // The ship reports a red CI run with code-defect evidence: the card returns to BUILD with its receipts cleared.
     const ship = new InjectedShipPath(['ci-red', 'merged'], 'FAIL tests/drop.test.ts\nAssertionError: expected 1 to equal 2');
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     writeCard(fx, { id: 'T1-DROP', title: 'drop the restored receipt' });
     const goal = fx.controller.createGoal({ text: 'implement T1-DROP', source: 'card', ref: 'T1-DROP', affectedSurfaces: [] }, { cards: ['T1-DROP'] });
     fx.controller.next(goal.id);
@@ -1599,7 +1599,7 @@ test('T1-REVIEW-FINDINGS-2 acceptance 7: a write computed from a stale read neve
       'git diff': { stdout: 'diff --git a/src/t1-stale.ts b/src/t1-stale.ts\n+export const stale = 1;\n' },
       'fake-r2': () => ({ stdout: '{"verdict":"pass","reasons":[]}\n' }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-STALE', title: 'stale writer' });
     const goal = fx.controller.createGoal({ text: 'implement T1-STALE', source: 'card', ref: 'T1-STALE', affectedSurfaces: [] }, { cards: ['T1-STALE'] });
     fx.controller.next(goal.id);
@@ -1658,7 +1658,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: a single-angle panel names its angle o
       'git diff': { stdout: 'diff --git a/src/t1-ax.ts b/src/t1-ax.ts\n+export const ax = 1;\n' },
       'fake-r2': () => ({ stdout: '{"verdict":"block","reasons":["[spec] 6 tests @ src/t1-ax.ts:1: no RED -> add one"],"axes":{"spec":{"verdict":"block","reasons":["[spec] 6 tests @ src/t1-ax.ts:1: no RED -> add one"]},"standards":{"verdict":"block","reasons":["[standards] 9 error handling @ src/t1-ax.ts:9: swallowed -> rethrow"]}}}\n' }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-AX');
     assert.equal(s.directive.kind, 'pre-review', s.directive.narration);
     const round = await runner.preReview(s.g(), s.card, s.run);
@@ -1716,7 +1716,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: R2 and R3 re-check the same-candidate 
       'fake-r2': () => { dispatched += 1; return { stdout: r2.shift() ?? R2_PASS }; },
       'fake-r3': () => { dispatched += 1; return { stdout: r3.shift() ?? R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-RC');
     const { card, g, goal } = s;
     /** Between the command's first read and its reservation another window withdraws the dispute of `id`. */
@@ -1773,7 +1773,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: a failed attempt drops the retained re
       'git diff': { stdout: 'diff --git a/src/t1-fs.ts b/src/t1-fs.ts\n+export const fs = 1;\n' },
       'fake-r2': () => { onDispatch?.(); return { stdout: verdicts.shift() ?? R2_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-FS');
     const { card, g, goal } = s;
     verdicts.push(r2Block('src/t1-fs.ts'));
@@ -1822,7 +1822,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: a result for a superseded candidate is
       'git diff': { stdout: 'diff --git a/src/t1-sup.ts b/src/t1-sup.ts\n+export const sup = 1;\n' },
       'fake-r2': () => { onDispatch?.(); return { stdout: verdicts.shift() ?? R2_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-SUP');
     const { card, g, goal } = s;
     // While sha-1 is reviewed, the author records sha-2 with its own DoD; sha-1's block is history and leaves sha-2 alone.
@@ -1873,7 +1873,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: the gate abandons a round only when it
       'git diff': { stdout: 'diff --git a/src/t1-gate.ts b/src/t1-gate.ts\n+export const gate = 1;\n' },
       'fake-r2': () => ({ stdout: r2Block('src/t1-gate.ts') }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-GATE');
     const { card, g, goal } = s;
     const blocked = (await runner.preReview(g(), card, s.run)).run;
@@ -1902,7 +1902,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: the R3 counters and the action are com
       'fake-r2': () => ({ stdout: R2_PASS }),
       'fake-r3': () => { onDispatch?.(); return { stdout: r3Block('src/t1-cc.ts') }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const otherBlock = (sha: string) => ({ invocationId: `r3:other-${sha}`, candidateDigest: sha, candidateSha: sha, base: 'main', policyVersion: fx.config.reviewPolicyVersion, reviewer: 'fake-r3', requestedAt: fx.now(), outcome: 'block' as const, runStatus: 'success' as const, mergeBlocking: true });
     /** Another window's decision on the same candidate lands in the store now (computed from the current record). */
     const landOtherBlock = (goalId: string, cardId: string, sha: string) => {
@@ -1975,7 +1975,7 @@ async function atDecisionTwo(id: string, opts: { gateRequired?: boolean; first?:
     'fake-r2': () => ({ stdout: R2_PASS }),
     'fake-r3': (args) => { hooks.onDispatch?.(args); return { stdout: r3.shift() ?? R2_PASS }; },
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   const s = cardAtShip(fx, runner, id, 'sha-1', [file]);
   let r = runner.next(s.g(), s.card, (await runner.preReview(s.g(), s.card, s.run)).run);
   assert.equal(r.directive.kind, 'review', r.directive.narration);
@@ -2207,7 +2207,7 @@ test('T1-REVIEW-FINDINGS-2 R2 cycle 1 round 2: a candidate recorded between the 
       'fake-r2': () => { dispatched += 1; return { stdout: R2_PASS }; },
       'fake-r3': () => { dispatched += 1; return { stdout: R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-MV');
     const { card, g, goal } = s;
     /** Between the command's first read and its reservation the author records a new candidate in another window. */
@@ -2257,7 +2257,7 @@ test('T1-REVIEW-FINDINGS-3 acceptance 11: one pre-review round and one formal re
       'fake-r2': () => { dispatched += 1; return { stdout: R2_PASS }; },
       'fake-r3': () => { dispatched += 1; return { stdout: R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-ONE');
     const { card, g, goal } = s;
     // Another window reserved a round for sha-1; this window holds sha-2 with its own receipt.
@@ -2362,7 +2362,7 @@ test('T1-REVIEW-FINDINGS-3 R3 decision 1: a stop persisted before the gate reloa
   const fx = makeFixture({ config: { preReview: { command: ['fake-r2'], reviewer: 'fake-r2', rounds: 3, timeoutMs: 1000, onExhausted: 'ship', shell: false } } });
   try {
     const ship = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-rv.ts\u0000' }, 'git diff': { stdout: 'diff\n' }, 'fake-r2': { stdout: R2_PASS } }) });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-rv.ts\u0000' }, 'git diff': { stdout: 'diff\n' }, 'fake-r2': { stdout: R2_PASS } }) });
     const s = cardAtShip(fx, runner, 'T1-RV');
     const { card, g, goal } = s;
     // A round reserved by another window expires; this window still holds the snapshot with the reservation and no stop.
@@ -2576,7 +2576,7 @@ test('T1-REVIEW-FINDINGS-4 acceptance 15: a formal result is recovered only from
         return out.includes('429') ? { stderr: out, exitCode: 1 } : { stdout: out }; // a held reviewer reports the hold on stderr
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-ENV');
     const { card, g, goal } = s;
     const reviewDir = path.join(fx.repo.mainRoot, '.review');
@@ -2673,7 +2673,7 @@ test('T1-REVIEW-FINDINGS-4 acceptance 15: a second completion of an already-deci
       'fake-r3': () => { onDispatch?.(); return { stdout: r3Block('src/t1-dbl.ts') }; },
     });
     const ship = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     const s = cardAtShip(fx, runner, 'T1-DBL');
     const { card, g, goal } = s;
     // Three blocks are already on the ledger: the decision in flight is the fourth, the one that stops (T1-EFF-R3-PROGRESS).
@@ -2725,7 +2725,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 1: an envelope is recovered only when com
       'fake-r2': () => ({ stdout: R2_PASS }),
       'fake-r3': () => { dispatched += 1; return { stdout: R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-ENV2');
     const { card, g, goal } = s;
     const reviewDir = path.join(fx.repo.mainRoot, '.review');
@@ -2790,7 +2790,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 1: the gate re-validates after the hand-o
       'fake-r3': () => ({ stdout: R3_PASS }),
     });
     const ship = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     const s = cardAtShip(fx, runner, 'T1-HO2');
     const { card, g, goal } = s;
     // (1) The only round blocks; the exhausted cycle hands the residual to R3. Between card next's own writes and the
@@ -2888,7 +2888,7 @@ test('T1-REVIEW-FINDINGS-4 R2 cycle 1 round 1: the envelope carries the verdict 
       'fake-r2': () => ({ stdout: R2_PASS }),
       'fake-r3': () => { dispatched += 1; return { stdout: R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-ENV3');
     const { card, g, goal } = s;
     const reviewDir = path.join(fx.repo.mainRoot, '.review');
@@ -3022,7 +3022,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 2 (finding 4): the locked re-read before 
       'fake-r3': () => ({ stdout: R3_PASS }),
     });
     const ship = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     const s = cardAtShip(fx, runner, 'T1-CY');
     const { card, g, goal } = s;
     // The only round blocks; the exhausted cycle 0 hands the residual to R3, which passes: the candidate is admitted to the ship
@@ -3136,7 +3136,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 2 (finding 11): an advisory block is a pu
       'fake-r3': () => ({ stdout: `${JSON.stringify({ verdict: 'block', reasons: [reason], axes: { spec: { verdict: 'pass', reasons: [] }, standards: { verdict: 'block', reasons: [reason] } } })}\n` }),
     });
     const ship = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     // A tier 1 card without a required gate: a standards block is advisory.
     writeCard(fx, { id: 'T1-ADV3', title: 'advisory canonical', tier: '1' });
     const goal = fx.controller.createGoal({ text: 'implement T1-ADV3', source: 'card', ref: 'T1-ADV3', affectedSurfaces: [] }, { cards: ['T1-ADV3'] });
@@ -3187,7 +3187,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 2 (findings 6, 12, 13, 14): a retained re
         return { stdout: R3_PASS };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-REC');
     const { card, g, goal } = s;
     const reviewDir = path.join(fx.repo.mainRoot, '.review');
@@ -3397,7 +3397,7 @@ test('T1-REVIEW-INPUTS acceptance 2-4: every round and decision records the poli
         return { stdout: r3.shift() ?? PASS };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-IN', title: 'review inputs', allowPaths: ['src/t1-in.ts', 'src/t1-in2.ts', 'REVIEW.md'] });
     const goal = fx.controller.createGoal({ text: 'implement T1-IN', source: 'card', ref: 'T1-IN', affectedSurfaces: [] }, { cards: ['T1-IN'] });
     fx.controller.next(goal.id);
@@ -3547,7 +3547,7 @@ test('T1-REVIEW-INPUTS R3 decision 1 (F9): a result envelope whose policy hash c
   const fx = makeFixture({ config: { gateRequired: true, preReview: { command: ['fake-r2'], reviewer: 'fake-r2', rounds: 3, timeoutMs: 1000, onExhausted: 'stop', shell: false }, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
   try {
     const script = scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-env3.ts\u0000' }, 'git diff': { stdout: 'diff --git a/src/t1-env3.ts b/src/t1-env3.ts\n+export const env3 = 1;\n' }, 'fake-r2': () => ({ stdout: R2_PASS }), 'fake-r3': () => ({ stdout: R3_PASS }) });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-ENV3');
     const { card, g, goal } = s;
     const reviewDir = path.join(fx.repo.mainRoot, '.review');
@@ -3628,7 +3628,7 @@ test('T1-REVIEW-INPUTS R3 decision 2 (F6 re-raised, F10): a ship-path decision w
     // The ship path's own reviewer wrote a block on the same sha the command decision passed: another document, a second decision.
     const reason = '[standards] 9 error handling @ src/t1-sd.ts:9: swallowed error -> rethrow';
     const shipDoc: Verdict = { verdict: 'block', reasons: [reason], axes: { spec: { verdict: 'pass', reasons: [] }, standards: { verdict: 'block', reasons: [reason] } }, run_status: 'success' };
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['review-blocked'], shipDoc), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['review-blocked'], shipDoc), runner: script });
     const s = cardAtShip(fx, runner, 'T1-SD');
     const { card, g, goal } = s;
     let r = runner.next(g(), card, (await runner.preReview(g(), card, s.run)).run);
@@ -3696,7 +3696,7 @@ test('T1-REVIEW-INVARIANTS acceptance 3: the lessons of the main checkout reach 
       }) as unknown;
     }
     syncBuiltinESMExports();
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-INV', title: 'learned invariants' });
     const goal = fx.controller.createGoal({ text: 'implement T1-INV', source: 'card', ref: 'T1-INV', affectedSurfaces: [] }, { cards: ['T1-INV'] });
     fx.controller.next(goal.id);
@@ -3768,15 +3768,8 @@ test('T1-REVIEW-COVERAGE acceptance 5: in shadow the decided round, its journal 
       'fake-r3': { stdout: plain + '\n' },
     });
     const runner = new CardRunner({
-      paths: fx.paths,
-      repo: fx.repo,
-      config: fx.config,
-      store: fx.store,
-      leases: fx.leases,
-      queue: fx.queue,
-      ops: fx.ops,
+      ...fx.deps,
       shipPath: new DryRunShipPath(['merged']),
-      now: fx.now,
       // The reviewer process is the boundary: the prompt it receives is what the loop sent it.
       runner: (command, args, options) => {
         if (command !== 'git') prompts[[command, ...args].join(' ')] = String(options?.input ?? '');
@@ -4139,7 +4132,7 @@ test('T0-R2-ANSWER-MARKER acceptance 4: a pre-review round with the answer marke
         },
         'fake-r3': () => ({ stdout: fenced }),
       });
-      const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+      const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
       writeCard(fx, { id: 'T0-MARK', title: 'answer marker' });
       const goal = goalForCards(fx, ['T0-MARK']);
       const card = fx.card('T0-MARK');
@@ -4316,7 +4309,7 @@ test('T0-BASE-SYNC-CHANGELOG acceptance 3: a CHANGELOG base-sync merge is a new 
       'fake-r3': { stdout: PASS },
     });
     const ship = new ChangelogMergeShipPath(2);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     writeCard(fx, { id: 'T0-BS', title: 'base-sync changelog merge', allowPaths: ['src/t0-bs.ts'] });
     const goal = fx.controller.createGoal({ text: 'implement T0-BS', source: 'card', ref: 'T0-BS', affectedSurfaces: [] }, { cards: ['T0-BS'] });
     fx.controller.next(goal.id);

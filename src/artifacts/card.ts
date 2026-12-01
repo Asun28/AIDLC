@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { Card, CARD_ID_REGEX, type ProjectTier } from '../core/types.ts';
+import { Card, CARD_ID_REGEX, ProjectTier } from '../core/types.ts';
 import { blockList, flowItems, hasKey, referenceCuts, renderFrontMatter, scalar, scalarRange, splitFrontMatter, stripComment } from './frontmatter.ts';
 
 export interface CardFinding {
@@ -135,7 +135,7 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
   } satisfies Record<Exclude<keyof Card, 'diagnosis'>, unknown>;
   if (rawCard.forbid && rawCard.forbid.length === 0) rawCard.forbid = undefined;
   if (rawCard.non_goals && rawCard.non_goals.length === 0) rawCard.non_goals = undefined;
-  if (rawCard.tier && !['S', '1', '0'].includes(rawCard.tier)) {
+  if (rawCard.tier && !ProjectTier.safeParse(rawCard.tier).success) {
     findings.push({ sentinel: '[CARD-TIER-BADVALUE]', severity: 'block', message: `tier "${rawCard.tier}" is not S, 1 or 0` });
     rawCard.tier = undefined;
   }

@@ -18,7 +18,7 @@ function mentionsOf(own: string, diagnosis: { root_cause: string; same_class?: s
 /** Every table with its columns, in the key order `writeTables` writes. */
 export const COLUMNS = {
   cards: ['id', 'status', 'superseded_by', 'depends_on', 'tdd', 'budget', 'diagnosis', 'mentions'],
-  card_runs: ['goalId', 'cardId', 'startedAt', 'state', 'mergeVerified', 'prNumber', 'stopReason', 'stopDetail', 'substantiveDecisions', 'substantiveBlocks', 'updatedAt'],
+  card_runs: ['goalId', 'cardId', 'startedAt', 'state', 'mergeVerified', 'prNumber', 'stopReason', 'stopDetail', 'substantiveDecisions', 'substantiveBlocks', 'updatedAt', 'amendments', 'continuations'],
   review_decisions: ['goalId', 'cardId', 'stage', 'outcome', 'mergeBlocking', 'reviewer', 'requestedAt', 'candidateSha', 'secondPass', 'baseSync', 'stopReview', 'decision', 'round', 'cycle', 'angles'],
   findings: ['goalId', 'cardId', 'id', 'stage', 'round', 'cycle', 'perspective', 'file', 'class', 'candidateSha', 'raisedAt', 'disposition', 'disputes', 'reraises', 'resolvedAt', 'advisory', 'outsideDelta', 'reason'],
   state_spans: ['goalId', 'cardId', 'state', 'startTs', 'endTs'],
@@ -121,7 +121,7 @@ export function ingestState(input: { stateDir: string; cardsDir: string }): Tabl
 /** The card-run row, then one review row per formal invocation and per pre round, then one row per finding. */
 function addRun(t: Tables, run: CardRun): void {
   const { goalId, cardId } = run;
-  t.card_runs.push({ goalId, cardId, startedAt: run.startedAt, state: run.state, mergeVerified: run.mergeVerified, prNumber: orNull(run.pr?.number), stopReason: orNull(run.stop?.reason), stopDetail: orNull(run.stop?.detail), substantiveDecisions: run.review.substantiveDecisions, substantiveBlocks: run.review.substantiveBlocks, updatedAt: run.updatedAt });
+  t.card_runs.push({ goalId, cardId, startedAt: run.startedAt, state: run.state, mergeVerified: run.mergeVerified, prNumber: orNull(run.pr?.number), stopReason: orNull(run.stop?.reason), stopDetail: orNull(run.stop?.detail), substantiveDecisions: run.review.substantiveDecisions, substantiveBlocks: run.review.substantiveBlocks, updatedAt: run.updatedAt, amendments: run.amendments.length, continuations: run.continuations.length });
   for (const i of run.review.invocations) {
     t.review_decisions.push({ goalId, cardId, stage: 'formal', outcome: i.outcome, mergeBlocking: orNull(i.mergeBlocking), reviewer: i.reviewer, requestedAt: i.requestedAt, candidateSha: orNull(i.candidateSha), secondPass: orNull(i.secondPass), baseSync: orNull(i.baseSync), stopReview: i.stopReview !== undefined, decision: orNull(i.decision), round: null, cycle: null, angles: [] });
   }
