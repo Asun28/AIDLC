@@ -28,7 +28,7 @@ import { runGoal } from '../loop/run-driver.ts';
 import { CardRunner, ReviewPoolWaitError } from '../loop/card-runner.ts';
 import { ReleaseRunner } from '../loop/release-runner.ts';
 import { ReportInput } from '../loop/directive.ts';
-import { loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
+import { findRegistryCard, loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
 import { parseIntent, renderIntent, slugify } from '../artifacts/intent.ts';
 import { parseSpec } from '../artifacts/spec.ts';
 import { lessonsPath, retireLesson, retirementsReport } from '../artifacts/lessons.ts';
@@ -215,8 +215,7 @@ function parseData(raw: string | undefined): Record<string, unknown> {
 
 /** The card from the registry, or nothing: a lookup that never exits, for a caller that holds a lock. */
 function findCard(c: Ctx, cardId: string): ParsedCard | undefined {
-  const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir));
-  return registry.cards.find((p) => p.card.id === cardId);
+  return findRegistryCard(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir), cardId);
 }
 
 const cardMissing = (c: Ctx, cardId: string): string => `card ${cardId} not found in ${c.config.cardsDir}`;

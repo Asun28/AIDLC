@@ -245,8 +245,31 @@ export function loadCardRegistry(dir: string, archiveDir?: string, options: Card
   return { dir, archiveDir, cards, errors };
 }
 
+/**
+ * What `loadCardRegistry(dir, archiveDir).cards.find` returns for `id`, with the loader's read errors (card
+ * T0-FIND-CARD-SCAN): every file the loader reads is read, but only a file whose first front-matter `id` is `id` is
+ * parsed, up to the first that parses.
+ */
 export function findRegistryCard(dir: string, archiveDir: string | undefined, id: string): ParsedCard | undefined {
-  return loadCardRegistry(dir, archiveDir).cards.find((p) => p.card.id === id);
+  let hit: ParsedCard | undefined;
+  const read = (d: string, archived: boolean) => {
+    if (!existsSync(d)) return;
+    for (const name of readdirSync(d).sort()) {
+      if (!name.endsWith('.md') || name.startsWith('_')) continue;
+      const file = path.join(d, name);
+      const text = readFileSync(file, 'utf8');
+      const doc = hit ? undefined : splitFrontMatter(text);
+      if (!doc || scalar(doc.frontMatter, 'id') !== id) continue;
+      const result = parseCardText(text, file);
+      if ('error' in result) continue;
+      if (archived) result.findings = [];
+      result.archived = archived;
+      hit = result;
+    }
+  };
+  read(dir, false);
+  if (archiveDir) read(archiveDir, true);
+  return hit;
 }
 
 /** The first `(replaces <id>` of a card title; the id is the longest text there that matches CARD_ID_REGEX (card T0-REPLACES-LINK). */
