@@ -25,7 +25,7 @@ acceptance:
   - 5. The typecheck is clean and `npm run check:tree` passes. [dod arm 1] [dod arm 2]
   - 6. Issue 571's `npm run check`: before closure the candidate's CI `check` jobs are green (they run the typecheck and the full suite, `.github/workflows/ci.yml:39-40`); a local full run, where one is made, has each failing test failing at the base on the same machine as well (both summaries pasted). [R2] [R3]
 depends_on: []
-budget: 35
+budget: 45
 tdd: true
 sweep: "Main 0c288616, the `listOf` regex of `enum-once.test.ts` for the six `SCAN` lists over every `.ts` file under src: outside `types.ts` only `cli/main.ts:825`, `loop/card-runner.ts:83` and `:2908`, `delivery/github-ship.ts:621` and the claude ladder `core/effort.ts:244`. At the prototype only `effort.ts:244` remains. The four lists are whole copies in the schema's order; none is a subset or a reorder, so none is left out."
 forbid: [network, changing an accepted value or default, changing an existing test]

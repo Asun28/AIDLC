@@ -10,6 +10,7 @@ allow_paths:
   - src/review/pre-review.ts
   - src/loop/card-runner.ts
   - src/review/bench.ts
+  - bench/baseline.json
   - tests/surface/path-match-core.test.ts
   - tests/core/review-effort.test.ts
   - tests/surface/pre-review.test.ts
@@ -26,6 +27,7 @@ requirements:
   - R3. The four production effort calls (`src/loop/card-runner.ts:2592`, `:3240`, `:3249`, `src/review/bench.ts:419`) shall pass no matcher; the scope gate calls (`card-runner.ts:2616`, `:3288`) import `pathAllowed` from `path-match.ts`; test files that import the matcher change only that import, so no test call expression changes.
   - R4. `docs/ARCHITECTURE.md`, core paragraph (`:12`), shall state (a) that `path-match.ts` holds `pathAllowed`, (b) that the scope gate and the effort path rule share it, naming this card.
   - R5. `changelog.d/T0-PATH-MATCH-CORE.md` shall state R1 to R3 in one line, in the form of `changelog.d/README.md`.
+  - R6. `bench/baseline.json` shall raise the `startFsCalls` ceiling of each of its six journeys from 113 to 114, and the PR summary shall give the reason: the new source file adds one file call at start (docs/OPERATIONS.md:794).
 acceptance:
   - 1. `tests/surface/path-match-core.test.ts`, new. Without a matcher, under paths `src/core/**`, `docs/`, `tests/*.ts`: `src/core/x.ts`, `src\core\x.ts` and `./docs/adr/1.md` select `high`; `tests/a/b.ts` and `src/loop/x.ts` select `medium`; `selectReviewEffortFromDiff` on a one-line diff gives `high` for `src/core/x.ts`, `medium` for `src/loop/x.ts`. RED on main with `matches is not a function`. [R2] [dod arm 3]
   - 2. Same file: a matcher passed in decides through both selectors, each on a one-line diff below the line threshold: `() => false` gives `medium` on `src/core/x.ts`, `() => true` gives `high` on `src/loop/x.ts`, for `selectReviewEffort` and for `selectReviewEffortFromDiff`. Passes on main; fails a wrapper that drops the matcher. [R2] [dod arm 3]
@@ -35,8 +37,9 @@ acceptance:
   - 6. `path-match.ts` equals `pre-review.ts:383-407` of main ba31095f byte for byte, shown by `git diff --no-index` of the two texts in the attempt evidence; `layers.test.ts` and `module-map.test.ts` pass. [R1] [dod arm 2]
   - 7. ARCHITECTURE states R4 and the changelog line states R5 (reviewer-verified against the diff). [R4] [R5] [dod arm 3]
   - 8. The typecheck is clean and `npm run check:tree` passes. [dod arm 1] [dod arm 2]
+  - 9. `npm run build && npm run bench -- --check` exits 0, its output pasted in the Attempt evidence, and the six `startFsCalls` ceilings read 114 (reviewer-verified against the diff). [R6]
 depends_on: []
-budget: 140
+budget: 150
 tdd: true
 sweep: "Main ba31095f, `git grep -n`. `pathAllowed` in src: `pre-review.ts:387` (definition), `card-runner.ts:40`, `:2592`, `:2616`, `:3240`, `:3249`, `:3288`, `:4230` (comment), `bench.ts:31`, `:419`. In tests: `core/review-effort.test.ts:5` and its calls, `surface/pre-review.test.ts:7`, `:352-376`, `scenarios/web-card-skills.test.ts:215` (comment naming pre-review.ts). docs: none. `<<DIRS>>`: only `pre-review.ts:397`, `:401`. `src/index.ts`: neither module."
 forbid: [network]
