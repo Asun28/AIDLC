@@ -1,7 +1,7 @@
 ---
 id: T0-TYPES-ENUM-ONCE-2
 title: "The CLI, the card runner and the GitHub ship path take the enumerations of core/types.ts"
-status: todo
+status: merged
 branch: T0-TYPES-ENUM-ONCE-2
 worktree: D:\wt\AIDLC\T0-TYPES-ENUM-ONCE-2
 allow_paths:
