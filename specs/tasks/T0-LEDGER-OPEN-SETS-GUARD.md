@@ -84,3 +84,173 @@ npm run typecheck && node --test tests/surface/ledger-open-sets.test.ts tests/sc
 ```
 - Expected exit code: 0
 - Assertion: the new tests pass, the typecheck runs them through `check:tree`, and the other files pass with no line changed.
+
+## PR summary
+
+### What
+The three open-status checks of `src/loop/release-runner.ts` read `OPEN_OPERATION_STATUSES` or `OPEN_PAST_INTENT_STATUSES`. A `check:tree` test now fails when a `.ts` file under `src/` writes either set inline.
+
+### Why / Intent
+Issue 536, part 1, second of two cards. T0-LEDGER-OPEN-SETS (PR 761) exported the sets and changed seven sites. This card changes the last three and adds the scan the issue asks for.
+
+### How / Behaviour
+The scan matches each array literal of string literals over the whole file text. The TypeScript parser keeps a match only where an array literal expression starts, and gives its decoded values. The scan compares the sorted values with each set and reports the line of the `[`.
+Read `src/loop/release-runner.ts`, then `tests/surface/ledger-open-sets.test.ts`, then `package.json` and `tests/surface/check-tree.test.ts`.
+
+### System impact
+No behaviour changes: each site keeps its members.
+CLI/API/state compatibility: Not applicable: no command, option, export or stored record changes.
+Performance and resource lifetime: `npm run typecheck` reads each `.ts` file under `src/` once more, and parses a file only when the text matches. No process stays open.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no boundary changes.
+Untrusted input: Not applicable: the scan reads only repository source files.
+Secrets and personal data: Not applicable: none is read or written.
+Dependency changes: Not applicable: no package changes. The test imports `typescript`, a devDependency already.
+
+### Tests and review
+Test 2 checks the scan on a CRLF fixture: order, quotes, line breaks, spacing, a trailing comma, a subset, a superset and a comma inside a member. Test 2 also checks escaped members, `as const`, a nested array, and a set in a string, a comment or a tuple type. Test 3 scans `src/` and finds only the two declarations.
+Failure cases: on the base, test 3 fails on the three sites. Each loosened scan fails test 2.
+Evidence and verification limits: the DoD passed on Windows with Node 22.23.1. The full suite and the build run in CI. The diff is 160 added+deleted lines against budget 150 (src 8; test 44 vs 31 estimated; card sections 103 vs 90). After the R3 repairs it is 253.
+
+### Risk
+Low. Each changed `src/` line differs only by a constant name or an import name.
+Failure and detection: a wrong set at `:273` or `:508` fails the test file that the Sites table names. A new inline set fails test 3 with its file and line.
+Rollback and state recovery: revert the commit. The change leaves no state.
+
+### Ownership
+Card T0-LEDGER-OPEN-SETS-GUARD, goal g-20261202104959-63f360, issue 536.
+
+### Docs
+Not applicable: the card sets `doc_sync: none`, and no changelog fragment is due (non-goal 4).
+
+## Attempt evidence
+
+Attempt 1. RED commit eea00136, GREEN commit a839514a, base af575e7b. RED, `node --test tests/surface/ledger-open-sets.test.ts` on the base `src/` (test 3 assertion):
+```
+    +   'src/loop/release-runner.ts:273',
+    +   'src/loop/release-runner.ts:308',
+    +   'src/loop/release-runner.ts:508'
+# tests 3
+# pass 2
+# fail 1
+# skipped 0
+# duration_ms 366.3886
+```
+DoD on the tree of a839514a, exit 0. Arm 1, `npm run typecheck` (check:tree), then arm 2, the six files in one run:
+```
+# tests 193
+# pass 193
+# fail 0
+# skipped 0
+# duration_ms 7887.5963
+# tests 111
+# pass 108
+# fail 0
+# skipped 3
+# duration_ms 38437.0672
+```
+Also passed: the 17 other test files that read `package.json` scripts or `release-runner.ts` (236 tests, 0 fail).
+
+Budget: 160 added+deleted lines against budget 150 (src 8; test 44 vs 31 estimated; card sections 103 vs 90); the coordinator accepted it. `git diff --numstat af575e7b a839514a`:
+```
+1	1	package.json
+4	4	src/loop/release-runner.ts
+2	1	tests/surface/check-tree.test.ts
+44	0	tests/surface/ledger-open-sets.test.ts
+```
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | test 2 in DoD arm 2 | pass |
+| 2 | test 3 in DoD arm 2; fails on the base with the three sites (RED above) | pass |
+| 3 | Guard sweep below | pass |
+| 4 | Scan sweep below | pass |
+| 5 | DoD arm 2; numstat names only the two test files under `tests` | pass |
+| 6 | `git diff af575e7b a839514a -- src`: three constant swaps, one import line | reviewer to verify |
+| 7 | DoD arm 1 runs tests 2 and 3 and check-tree acceptance 1 and 4 | pass |
+
+Guard sweep: each site's constant swapped for the other, the named file run alone, then restored.
+
+| Site | Swap | File: result |
+|---|---|---|
+| `:273` | OPERATION to PAST_INTENT | release-lease.test.ts: exit 1, # fail 3 |
+| `:508` | OPERATION to PAST_INTENT | release-reissue.test.ts: exit 1, # fail 2 |
+| `:308` | PAST_INTENT to OPERATION | equivalent: release, release-lease, release-reissue exit 0; an `intended` record has no `providerOperationId`, and `:311` skips it |
+
+Scan sweep: each row alone in a scratch copy of the test, `--test-name-pattern "R2: the scan"`. The unedited copy passes (# pass 1).
+
+| Loosened scan | Result |
+|---|---|
+| `[ \t]*` in place of each `\s*` | exit 1, # fail 1 |
+| single-quoted strings only | exit 1, # fail 1 |
+| no optional `,` before `]` | exit 1, # fail 1 |
+| members and sets compared in order, not sorted | exit 1, # fail 1 |
+| members joined by commas in place of `JSON.stringify` (attempt 2) | exit 1, # fail 1 |
+
+Attempt 2, R3 F1 (set-member-serialization-collision). Repair commit a278a07a. Both sites of the class, `SETS` and `members`, now compare `JSON.stringify` of the sorted members. RED, the two collision fixtures `g` and `h` added to test 2 before the repair:
+```
+    +   'f.ts:10',
+    +   'f.ts:11'
+# tests 3
+# pass 2
+# fail 1
+# skipped 0
+# duration_ms 269.1305
+```
+DoD on the tree of a278a07a, exit 0, arm 1 then arm 2:
+```
+# tests 193
+# pass 193
+# fail 0
+# skipped 0
+# duration_ms 6629.316
+# tests 111
+# pass 108
+# fail 0
+# skipped 3
+# duration_ms 23880.11
+```
+Input forms of the repair hunks: a member with a comma that joins to the three-status set (`g`) or the four-status set (`h`), test 2. Members hold no quote or backslash, because `MEMBER` excludes quotes and a backslash is escaped by JSON on both sides. The scan sweep reran on a278a07a with the same results.
+Budget after attempt 2: 189 added+deleted lines (code 59: test 46, src 8, lists 5; card sections 130). `git diff --numstat af575e7b a278a07a -- tests` changes only `46	0	tests/surface/ledger-open-sets.test.ts` and `2	1	tests/surface/check-tree.test.ts`.
+
+Attempt 3, R3 F2 (undecoded-status-literals) and F3 (non-array-source-matches). RED commit d4bea6c9, repair commit d225f151. The text scan and its Scan sweep stay. `arrayAt` keeps a match only where the TypeScript parser finds an array literal expression starting at its `[`, and returns the decoded `StringLiteral.text` values. RED, the seven cases of test 2 on the attempt 2 scan, each printed by a scratch copy:
+```
+# CASE "const i = ['\\\\x69ssued', 'running', 'UNKNOWN'];" expected ["f.ts:1"] actual []
+# CASE "const u = ['\\\\u0069ssued', '\\\\u{72}unning', 'UNKNOWN'];" expected ["f.ts:1"] actual []
+# CASE "const s = \\"['issued', 'running', 'UNKNOWN']\\";" expected [] actual ["f.ts:1"]
+# CASE "// ['issued', 'running', 'UNKNOWN']" expected [] actual ["f.ts:1"]
+# CASE "type T = ['issued', 'running', 'UNKNOWN'];" expected [] actual ["f.ts:1"]
+# CASE "const k = ['issued', 'running', 'UNKNOWN'] as const;" expected ["f.ts:1"] actual ["f.ts:1"]
+# CASE "const n = [\\n  ['intended', 'issued', 'running', 'UNKNOWN'],\\n];" expected ["f.ts:2"] actual ["f.ts:2"]
+# tests 3
+# pass 2
+# fail 1
+# skipped 0
+# duration_ms 399.853
+```
+DoD on the tree of d225f151, exit 0, arm 1 then arm 2:
+```
+# tests 193
+# pass 193
+# fail 0
+# skipped 0
+# duration_ms 8082.3048
+# tests 111
+# pass 108
+# fail 0
+# skipped 3
+# duration_ms 48382.7787
+```
+Other spellings: hex, `i` and `\u{72}` escapes are cases `i` and `u`. `as const` (`satisfies` and parentheses give the same node) is case `k`, and a nested array is case `n`. A template literal or a spread is outside R2 (not a string literal; non-goal 3), and `ARRAY` does not match it. A text match cannot hide a real set array that starts inside it: a member stops at the next quote, which is the first quote of that array, and a status letter then follows in place of `,` or `]`.
+Scan sweep on d225f151, each row alone, control copy # pass 1. The five rows above: exit 1, # fail 1 each. Repair guards:
+
+| Loosened form | Result |
+|---|---|
+| raw text in place of `StringLiteral.text` (no decoding) | exit 1, # fail 1 |
+| no parser filter: members taken from the text match | exit 1, # fail 1 |
+| any array literal around the `[`, not one that starts there | exit 1, # fail 1 |
+| no `pos` range check in `arrayAt` | equivalent: exit 0; the check only skips subtrees, and `getStart === pos` still selects the same node |
+
+Budget after attempt 3: 253 added+deleted lines (code 83: test 70, src 8, lists 5; card sections 170). Under `tests`, the diff changes only `ledger-open-sets.test.ts` (70 0) and `check-tree.test.ts` (2 1).
