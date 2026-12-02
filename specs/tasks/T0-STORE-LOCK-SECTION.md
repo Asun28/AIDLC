@@ -93,3 +93,66 @@ npm run typecheck && node --test tests/infra/update-json.test.ts tests/infra/loc
 ```
 - Expected exit code: 0
 - Assertion: the three new tests pass, and every test that exists on the base passes with no line changed.
+
+## PR summary
+### What
+`src/state/store.ts` exports `withLock`, one section of the `<file>.lock` lock, and `updateJson` now runs inside it.
+### Why / Intent
+Issue 548: the journal and the review queue call `updateJson` on a record they never write, only to hold its lock; this card gives that lock a function of its own, and a second card moves them to it.
+### How / Behaviour
+`withLock` holds the lock create, the wait, the refusal and the owner-checked release that `updateJson` held, and returns or rethrows the outcome of `body`.
+### System impact
+CLI/API/state compatibility: the library gains the export `withLock`; no command, option, exit code, configuration key or stored record changes.
+Performance and resource lifetime: the file calls stay the same; the `fsCalls` of each bench journey are equal on the base and on the candidate.
+Concurrency and locking: the lock file name, the owner text, the deadline, the EPERM retry, the `LOCKED` and `LOCK_LOST` text and the lock order stay the same.
+### Security
+Permissions and trust boundaries: Not applicable: no new path to run or reach; the same process writes the same lock file.
+Untrusted input: Not applicable: `withLock` takes the same file path that `updateJson` took from its callers.
+Secrets and personal data: Not applicable: the owner text holds a process id, a time and a random nonce, as before.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`tests/infra/update-json.test.ts` adds three `withLock` tests: the owner text and lock path that `body` gets, the value and the error it returns, and the refusals before `body` runs.
+Failure cases: a live lock of another writer gives `LOCKED`, an unreadable lock gives its `EACCES`, and a throwing `body` releases the lock.
+Evidence and verification limits: the DoD and the bench ran on Windows 11 and Node 22; CI runs the full suite and the build.
+### Risk
+Low: the refactor moves code without a change of behaviour, and every existing lock test passes with no line changed.
+Failure and detection: a fault shows as a lock left behind (a `LOCKED` refusal naming the process id) or a failing lock test.
+Rollback and state recovery: revert the commit; the change writes no new state.
+### Ownership
+Card T0-STORE-LOCK-SECTION, goal g-20261202085640-110f8e, issue 548 (first of two cards).
+### Docs
+Not applicable: no behaviour changes; the second card changes the doc sentences on the journal and queue locks.
+
+## Attempt evidence
+
+Attempt 1, RED d350c9613044557437943e60019002399b87be7d (tests only), GREEN on the store.ts change, Windows 11, Node 22.
+```text
+RED `node --test tests/infra/update-json.test.ts` on d350c961 (3 fail: `withLock is not a function`), then DoD arm 1 (`npm run typecheck`), then DoD arm 2:
+# tests 24
+# pass 21
+# fail 3
+# skipped 0
+# duration_ms 1403.9238
+# tests 179
+# pass 179
+# fail 0
+# skipped 0
+# duration_ms 5695.4228
+# tests 204
+# pass 202
+# fail 0
+# skipped 2
+# duration_ms 21658.6175
+npm run build && npm run bench -- --check: exit 0, "bench: every count within its ceiling (6 journeys)"; git diff --numstat f3a99308 -- tests: "35	0	tests/infra/update-json.test.ts"
+fsCalls base f3a99308: hook.pre-bash=8 hook.pre-edit=9 hook.prompt=8 hook.stop=8 hook.stop.200-goals=208 cli.start=6
+fsCalls candidate:     hook.pre-bash=8 hook.pre-edit=9 hook.prompt=8 hook.stop=8 hook.stop.200-goals=208 cli.start=6
+```
+
+| Items | Proof | Result |
+|---|---|---|
+| 1-8 | `withLock (T0-STORE-LOCK-SECTION)` tests 1, 2 and 3 in DoD arm 2 | pass |
+| 10-12 | acceptance 13 and 14 of `update-json.test.ts`, the other DoD tests, numstat 0 deleted test lines | pass |
+| 14 | bench check and `--json` fsCalls, base and candidate | exit 0, equal |
+| 16 | `npm run typecheck` (with `check:tree`) | exit 0 |
+
+Guard sweep (`update-json.test.ts` run alone, store.ts restored after each): unconditional `unlinkSync(lock)` in the release fails acceptance 13 and the LOCK_LOST test; the release moved out of `finally` fails test 2; `body(owner, lock);` without `return` fails test 1 and 6 updateJson tests.
