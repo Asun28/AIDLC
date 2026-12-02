@@ -1,7 +1,7 @@
 ---
 id: T0-ARCH-DOC-SYNC
 title: "docs/ARCHITECTURE.md names docs/LESSONS-RETIRED.md as a context pack source and findings.byArea in the card-run row"
-status: todo
+status: merged
 branch: T0-ARCH-DOC-SYNC
 worktree: D:\wt\AIDLC\T0-ARCH-DOC-SYNC
 allow_paths:
