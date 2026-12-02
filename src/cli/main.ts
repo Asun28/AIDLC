@@ -62,7 +62,7 @@ import { IncidentLedger, intentFromBreach, writeIncidentIntent } from '../mainta
 import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCardLeases, runHook, type HookName } from '../hooks/index.ts';
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
-import { Goal, OperationKind, nowIso, type CardRun, type DeliveryTarget, type DisputeKind, type RequestSize, type RoundCoverage } from '../core/types.ts';
+import { Goal, OperationKind, nowIso, type CardRun, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
 import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
 interface Ctx {
@@ -822,7 +822,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .description('gather evidence, select the card state and perform its bounded action')
     .option('--goal <id>')
     .option('--effort <level>')
-    .action((cardId: string, o: { goal?: string; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' }) => {
+    .action((cardId: string, o: { goal?: string; effort?: EffortLevel }) => {
       const c = ctx(g());
       const { goalRec, parsed, run } = cardCtx(c, cardId, o.goal);
       const r = runnerFor(c).next(goalRec, parsed.card, run, { effort: o.effort });

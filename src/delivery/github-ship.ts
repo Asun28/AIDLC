@@ -21,7 +21,7 @@ import { GhProbe, type CheckRun, type JobStep } from '../probes/gh.ts';
 import { nulList } from '../core/parse-guard.ts';
 import { parseVerdictDocument } from '../core/review-policy.ts';
 import { classifyShipOutput, encodeUntrusted, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
-import { PrInfo, type Verdict } from '../core/types.ts';
+import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
 
 export interface GitHubShipOptions {
   mainRoot: string;
@@ -618,7 +618,7 @@ export class GitHubShipPath implements ShipPath {
    * `LC_ALL=C` so the diagnostic is the English line the runner matches. Returns the failure to report, or undefined
    * when the chain may continue.
    */
-  private baseSync(mode: 'local' | 'remote', base: string, wt: string, head: string, log: string[], fetchRunner: SyncRunner = this.runner): { sentinel: string; detail: string } | undefined {
+  private baseSync(mode: ShipMode, base: string, wt: string, head: string, log: string[], fetchRunner: SyncRunner = this.runner): { sentinel: string; detail: string } | undefined {
     const env = { ...process.env, LC_ALL: 'C' };
     const git = (args: string[]): ExecReceipt => this.runner('git', args, { cwd: wt, env, timeoutMs: 60_000 });
     const failed = (detail: string) => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail });
