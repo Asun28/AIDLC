@@ -154,7 +154,7 @@ tests/infra/github-ship-sentinels.test.ts(26,3): error TS2578: Unused '@ts-expec
 tests/infra/github-ship-sentinels.test.ts(28,3): error TS2578: Unused '@ts-expect-error' directive.
 tests/infra/github-ship-sentinels.test.ts(30,3): error TS2578: Unused '@ts-expect-error' directive.
 ```
-DoD on GREEN commit `b73e0c3d282518906055672cc54e823db1852563`, whose src, tests and changelog the candidate keeps unchanged; both arms exit 0. Below, unchanged, the TAP summary lines of arm 1 (`npm run typecheck`: tsc clean, then `check:tree`), then of arm 2 (the 14 files), then `git diff --numstat 2826fdb3` to this candidate:
+Attempt 2 repairs R3 decision 2 (F1, F2) in this section only; no code, test or input path changes. DoD on GREEN commit `b73e0c3d282518906055672cc54e823db1852563`, whose src, tests and changelog the candidate keeps unchanged; both arms exit 0. Below, unchanged, the TAP summary lines of arm 1 (`npm run typecheck`: tsc clean, then `check:tree`), then of arm 2 (the 14 files), then `git diff --numstat 2826fdb3` to this candidate:
 ```
 # tests 176
 # pass 176
@@ -167,7 +167,7 @@ DoD on GREEN commit `b73e0c3d282518906055672cc54e823db1852563`, whose src, tests
 # skipped 0
 # duration_ms 18994.6117
 1	0	changelog.d/T0-SHIP-SENTINEL-UNION.md
-91	0	specs/tasks/T0-SHIP-SENTINEL-UNION.md
+90	0	specs/tasks/T0-SHIP-SENTINEL-UNION.md
 20	6	src/delivery/github-ship.ts
 32	0	tests/infra/github-ship-sentinels.test.ts
 ```
@@ -194,4 +194,3 @@ Guard sweep in a scratch copy of the GREEN tree, each anchor found once, then re
 | list holds only printed names | `[SHIP-TYPO]` added | test 1 `not ok`, `error: '[SHIP-TYPO]'` |
 | three helper return types `SyncFailure` | each dropped | TS2322 in each (`:644`, `:692`, `:735`) |
 | `fail(sentinel: GitHubShipFailure)` | `string` | no test fails (tsc exit 0, 2 pass): `fail` is a closure inside `ship`; item 3 is its only check |
-Attempt 2, the repair of R3 decision 2 (F1, F2): this section only; no code, test or input path changes, so the repair hunks handle no input form.
