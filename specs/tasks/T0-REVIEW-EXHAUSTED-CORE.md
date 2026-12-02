@@ -108,6 +108,7 @@ Dependency changes: Not applicable: no package changes.
 `tests/core/review-exhausted.test.ts` compares the function with main's predicate, copied with its literals, on 6912 enumerated combinations. A second test checks eleven literal rows.
 Failure cases: both reviewer modes, the retry limit, the admitted count, and an active and a lifted recorded stop.
 Evidence and verification limits: the DoD passed on Windows with Node 22. The full suite and the build run in CI.
+Budget: 174 added plus deleted lines against budget 150, these two budget lines included. Source 18 as estimated, test 72 against 45, card sections 87. The test grew because the grid needs a run builder with an invocation fixture, seven nested loops and an eleven-row table.
 
 ### Risk
 Low. The test proves equal results on the enumerated combinations, and the scenario tests pass unchanged.
@@ -123,6 +124,7 @@ Not applicable: the card sets `doc_sync: none`; `docs/ARCHITECTURE.md:245` names
 ## Attempt evidence
 
 Attempt 1. Base 4481859d, RED commit 7b377022, GREEN commit 44f36d34.
+Budget: 174 added plus deleted lines against budget 150, these two budget lines included. Source 18 as estimated, test 72 against 45, card sections 87. The test grew because the grid needs a run builder with an invocation fixture, seven nested loops and an eleven-row table.
 
 | Item | Proof | Result |
 |---|---|---|
