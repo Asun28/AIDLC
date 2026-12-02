@@ -105,11 +105,12 @@ Dependency changes: Not applicable: no package is added, removed or updated.
 ### Tests and review
 Nine new tests in `tests/surface/cards-impact.test.ts` cover acceptance 1 to 5, and a tenth covers R3 decision 1. The four whole-report tests now expect `drift` as a literal.
 Failure cases: a card file not committed, a repository with no base ref, a lost tree object and a partial clone each give `unknown` with their reason. A `docs/` item is in `notCompared`.
+CI run 46843318686 failed `tests/surface/cli-cwd-paths.test.ts` on a `process.env` read in `src/cli/main.ts`; attempt 3 removes it.
 Evidence and verification limits: the DoD passed on Windows with Node 22, see Attempt evidence. The full suite and the build run in CI.
 
 ### Risk
 Low. The change adds one read-only key to one command.
-Size: 222 added and deleted lines against the budget of 150, of which 109 are card lines (113 without the card file). The tests took 101 lines against 62 estimated, and the card sections 109 against 62; on the GitHub ship path the budget is advisory.
+Size: 234 added and deleted lines against the budget of 150, of which 120 are card lines (114 without the card file). The tests took 101 lines against 62 estimated, and the card sections 120 against 62; on the GitHub ship path the budget is advisory.
 Failure and detection: a wrong base shows as a `base` id that differs from `git rev-parse` of the base ref. A git failure shows as `unknown`.
 Rollback and state recovery: revert the commit. The change leaves no state.
 
@@ -123,6 +124,7 @@ Card T0-CARD-DRIFT-REPORT, goal g-20261202075626-d65592.
 
 Attempt 1. RED commit ae55b744, GREEN commit 7ae623d1, base 89977b50.
 Attempt 2, the repair of R3 decision 1 (lazy fetch in a partial clone). RED commit b29a68ad, fix commit f881f7e7.
+Attempt 3, the repair of CI run 46843318686 on PR 754. RED: `the CLI changes neither the process directory nor the environment [R1] [R8]` of `tests/surface/cli-cwd-paths.test.ts` failed on 26b761d4 (rule c, `process.env` at `src/cli/main.ts:1153`) on ubuntu and Windows shard 2. Fix commit 5fe2a944.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -136,6 +138,7 @@ Attempt 2, the repair of R3 decision 1 (lazy fetch in a partial clone). RED comm
 | 8 | `docs/OPERATIONS.md` +2 lines after `Replaced cards`, changelog line | reviewer-verified; `changelog-fragments.test.ts` pass |
 | 9 | `npm run typecheck` with `check:tree` | pass (DoD arm 1) |
 | R3 decision 1 | `drift R3 decision 1: a partial clone ...` | pass; RED at b29a68ad |
+| CI 46843318686 | `tests/surface/cli-cwd-paths.test.ts` | pass at 5fe2a944; RED in CI on 26b761d4 |
 
 RED, `node --test tests/surface/cards-impact.test.ts` at ae55b744 (13 failures, each `drift` absent from the JSON):
 ```
@@ -155,13 +158,13 @@ RED of the repair, the partial-clone test at b29a68ad (git fetched the missing t
 # duration_ms 2545.4253
 ```
 
-DoD at f881f7e7, exit 0. Arm 1, `npm run typecheck`:
+DoD at 5fe2a944, exit 0. Arm 1, `npm run typecheck`:
 ```
 # tests 176
 # pass 176
 # fail 0
 # skipped 0
-# duration_ms 6473.119
+# duration_ms 5103.5532
 ```
 Arm 2, the eight files in one run:
 ```
@@ -169,7 +172,15 @@ Arm 2, the eight files in one run:
 # pass 123
 # fail 0
 # skipped 0
-# duration_ms 25134.0044
+# duration_ms 21596.738
+```
+`node --test tests/surface/cli-cwd-paths.test.ts` at 5fe2a944:
+```
+# tests 25
+# pass 22
+# fail 0
+# skipped 3
+# duration_ms 33338.5382
 ```
 
 Guard sweep (each mutant run against `tests/surface/cards-impact.test.ts`, then restored; each anchor found once):
@@ -179,11 +190,11 @@ Guard sweep (each mutant run against `tests/surface/cards-impact.test.ts`, then 
 - `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL` both removed: `drift R3 decision 1` fails.
 - equivalent: `GIT_NO_LAZY_FETCH` removed alone, or `GIT_ALLOW_PROTOCOL` removed alone. Each variable alone stops the fetch on git 2.56; the second covers a git that ignores the first.
 
-`git diff --numstat 89977b50 HEAD`, the card file left out (113 lines):
+`git diff --numstat 89977b50 HEAD`, the card file left out (114 lines):
 ```
 1	0	changelog.d/T0-CARD-DRIFT-REPORT.md
 2	0	docs/OPERATIONS.md
-7	2	src/cli/main.ts
+8	2	src/cli/main.ts
 95	6	tests/surface/cards-impact.test.ts
 ```
-Budget, on the card's basis: 222 added and deleted lines against 150, of which 109 are card lines (113 without the card file); the tests took 101 lines against 62 estimated and the card sections 109 against 62, and the coordinator ruled to proceed (advisory budget on the GitHub ship path).
+Budget, on the card's basis: 234 added and deleted lines against 150, of which 120 are card lines (114 without the card file); the tests took 101 lines against 62 estimated and the card sections 120 against 62, and the coordinator ruled to proceed (advisory budget on the GitHub ship path).
