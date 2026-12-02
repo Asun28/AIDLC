@@ -1,7 +1,7 @@
 ---
 id: T0-TYPECHECK-TREE
 title: "`npm run typecheck` also runs `npm run check:tree`, the list gains the twelve test files it lacks, and a test names a test file with the whole-tree call form that is outside the list"
-status: todo
+status: merged
 branch: T0-TYPECHECK-TREE
 worktree: D:\wt\AIDLC\T0-TYPECHECK-TREE
 allow_paths:
