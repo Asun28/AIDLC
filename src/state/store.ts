@@ -60,6 +60,16 @@ export function setLockClockForTests(now: (() => number) | undefined): void {
   lockClock = now;
 }
 
+/** The lock order, outermost first: a section takes no lock whose rank stands before the rank of a section it runs in. */
+export const LOCK_ORDER = ['goal lease', 'goal record', 'card run', 'card lease', 'journal'] as const;
+export interface HeldLock { file: string; rank?: (typeof LOCK_ORDER)[number] }
+let lockObserver: ((lock: HeldLock, held: readonly HeldLock[]) => void) | undefined;
+const heldLocks: HeldLock[] = [];
+/** Tests set it to see each lock before its first create, with the sections open in this process, outermost first; undefined turns it off. */
+export function setLockObserverForTests(observer: typeof lockObserver): void {
+  lockObserver = observer;
+}
+
 /** Rename codes Windows gives while another process holds the target open; repeated for up to `RENAME_RETRY_MS`. */
 const RENAME_REFUSED = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RENAME_RETRY_MS = 2_000;
@@ -212,7 +222,9 @@ export function createExclusive(file: string, text: string): boolean {
  * the goal record lock (card T1-GOAL-UPDATE), then the card-run lock, then the card lease lock (card T0-TAKEOVER-DONE-RACE:
  * `card takeover` runs inside a goal lease section), and the journal lock last.
  */
-export function withLock<R>(file: string, body: (owner: string, lock: string) => R, opts: { timeoutMs?: number } = {}): R {
+export function withLock<R>(file: string, body: (owner: string, lock: string) => R, opts: { timeoutMs?: number; rank?: HeldLock['rank'] } = {}): R {
+  const taken: HeldLock = { file, rank: opts.rank };
+  lockObserver?.(taken, [...heldLocks]);
   const lock = `${file}.lock`;
   const owner = `pid=${process.pid} at=${new Date().toISOString()} nonce=${randomBytes(4).toString('hex')}`;
   const deadline = Date.now() + (opts.timeoutMs ?? 2_000);
@@ -229,9 +241,11 @@ export function withLock<R>(file: string, body: (owner: string, lock: string) =>
     sleepSync(10);
     if (Date.now() >= deadline) throw refusal ? refusal.error : locked(file, lock);
   }
+  heldLocks.push(taken);
   try {
     return body(owner, lock);
   } finally {
+    heldLocks.pop();
     try {
       if (readLockOwner(lock) === owner) unlinkSync(lock);
     } catch {
@@ -246,7 +260,7 @@ export function withLock<R>(file: string, body: (owner: string, lock: string) =>
  * nothing, writes nothing. The write is ownership-checked (a writer whose lock changed hands refuses with `LOCK_LOST`) and
  * runs inside `within` when given, so a caller holds another lock until the record is on disk.
  */
-export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void } = {}): T | undefined {
+export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void; rank?: HeldLock['rank'] } = {}): T | undefined {
   return withLock(file, (owner, lock) => {
     const current = readJson(file, schema);
     const next = change(current);

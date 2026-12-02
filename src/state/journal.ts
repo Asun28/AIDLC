@@ -165,7 +165,7 @@ export class Journal {
       const hash = sha256(canonicalJson(body));
       event = JournalEvent.parse({ ...body, hash });
       appendFileSync(this.file, JSON.stringify(event) + '\n', 'utf8');
-    });
+    }, { rank: 'journal' });
     return event!;
   }
 
