@@ -1,0 +1,1 @@
+- T0-LEDGER-UPDATE-LOCK: each status change of an operation record after its intent is one locked update, and a lock held through the lock wait refuses it with `LOCKED`.
