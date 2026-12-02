@@ -89,3 +89,79 @@ Card T0-REVIEW-STATS-AREAS, goal g-20261201235510-b7ca99.
 
 ### Docs
 `docs/OPERATIONS.md`, Review statistics, has a new Review areas paragraph. `changelog.d/T0-REVIEW-STATS-AREAS.md` states the change.
+
+## Attempt evidence
+
+Attempt 1. RED commit 31a9e5a3 (tests only, on base 18c09892): `node --test tests/surface/stats.test.ts` gave `# tests 31`, `# pass 24`, `# fail 7`; all seven failures are `ERR_ASSERTION` on the missing `byArea` (the three new tests and the four whole-object expectations), none on an import or the typecheck, which passed. GREEN commit 79db771a.
+
+DoD (`npm run typecheck && npm run check:tree && node --test tests/surface/stats.test.ts tests/surface/templates.test.ts tests/surface/changelog-fragments.test.ts`), exit 0:
+
+```
+typecheck: tsc -p tsconfig.test.json --noEmit, no output
+check:tree
+# tests 102
+# pass 102
+# fail 0
+# skipped 0
+# duration_ms 4359.2654
+stats + templates + changelog-fragments (one run)
+# tests 129
+# pass 129
+# fail 0
+# skipped 0
+# duration_ms 9843.8108
+```
+
+Per file:
+
+```
+tests/surface/stats.test.ts
+# tests 31
+# pass 31
+# fail 0
+# skipped 0
+# duration_ms 8575.1882
+tests/surface/templates.test.ts
+# tests 94
+# pass 94
+# fail 0
+# skipped 0
+# duration_ms 897.4229
+tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 1631.9959
+```
+
+Diff against 18c09892 (`git diff --numstat`; 110 lines without this card file, budget 180):
+
+```
+1	0	changelog.d/T0-REVIEW-STATS-AREAS.md
+2	0	docs/OPERATIONS.md
+25	7	src/review/stats.ts
+71	4	tests/surface/stats.test.ts
+```
+
+| Item | Proof | Result |
+| --- | --- | --- |
+| 1 | stats.test.ts `acceptance 1: byArea counts each formal finding ...` | pass; failed at RED on `byArea` |
+| 2 | stats.test.ts `acceptance 2: the area totals sum to formal ...` (areaRun, reviewedRun, coveredRun, respondedRun, preExistingRun, an empty run) | pass; failed at RED |
+| 3 | stats.test.ts `acceptance 3: the family total adds each of the 48 counts ...` | pass; failed at RED |
+| 4 | stats.test.ts lines of the four `findings` expectations (reviewedRun: Testing 1 fixed; empty run: zeros; family T1-A-3: Testing 1 fixed; preExistingRun: zeros), values read from the fixtures by hand | pass; failed at RED |
+| 5 | `git diff 18c09892 HEAD -- tests/surface/templates.test.ts` is empty; 94 of 94 pass | pass |
+| 6 | RED run above: 7 `ERR_ASSERTION` failures, typecheck clean | pass |
+| 7 | docs/OPERATIONS.md Review statistics, paragraph `Review areas`; changelog.d/T0-REVIEW-STATS-AREAS.md | reviewer to verify |
+| 8 | typecheck and `npm run check:tree` in the DoD | pass |
+
+Guard sweep (each guard loosened alone, `node --test tests/surface/stats.test.ts`, then restored):
+
+| Guard | Loosened form | Tests that failed |
+| --- | --- | --- |
+| `if (f.stage !== 'pre')` (R2 findings stay out of `byArea`) | `if (true)` | 6, among them acceptance 1, 2, 3 |
+| `area[response] += 1` | `area.open += 1` | 4, among them acceptance 1, 3 |
+| `area.total += 1` | removed | 5, among them acceptance 1, 2, 3 |
+| `AREA_KEYS` order (areas, then `unclassified`) | `unclassified` first | 1: acceptance 1 (key order) |
+| family `into.total += from.total` | removed | 2: family test, acceptance 3 |
+| family response loop | removed | 2: family test, acceptance 3 |
