@@ -25,7 +25,7 @@ import { ActorIdentity, CardRun, type CardState, type FindingRuling, MAX_NO_VERD
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
 import { pathAllowed } from '../core/path-match.ts';
 import { LeaseStore, FencedError, resourceKeys, type ClaimResult } from '../coordination/lease.ts';
-import { OperationLedger } from '../coordination/reconcile.ts';
+import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
 import { ReviewQueue } from '../coordination/review-queue.ts';
 import { EvidenceStore } from '../audit/manifest.ts';
 import { removeLeftover, retireWorktree, sameDirectory } from './worktree-reclaim.ts';
@@ -797,7 +797,7 @@ export class CardRunner {
   private amendmentRefusal(card: Card, run: CardRun, by: string, reason: string): string | undefined {
     if (run.state === 'DONE') return `the card run of ${card.id} is DONE; a change to the card goes to a follow-up card`;
     if (run.mergeVerified) return 'the candidate is merged; a change to the card goes to a follow-up card';
-    const open = this.ops.list({ cardId: card.id }).filter((o) => ['intended', 'issued', 'running', 'UNKNOWN'].includes(o.status)).map((o) => o.id);
+    const open = this.ops.list({ cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
     if (open.length) return `operation(s) of this card are unresolved (${open.join(', ')}); reconcile them first`;
     const flight = this.inFlight(run, 'formal');
     if (flight) return `${flight}; amend after its verdict lands`;
@@ -1433,7 +1433,7 @@ export class CardRunner {
       completed = existing.owner.session === me.session && existing.owner.host === me.host;
       if (completed && stored.ownerGeneration === existing.generation) throw owns(existing.generation);
       const next = completed ? existing : this.leases.successor(key, existing, { operation: `card:${card.id}`, now });
-      const unresolved = this.ops.list({ cardId: card.id }).filter((o) => ['intended', 'issued', 'running', 'UNKNOWN'].includes(o.status)).map((o) => o.id);
+      const unresolved = this.ops.list({ cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
       if (unresolved.length) throw new Error(`takeover refused: old owner effects not reconciled (${unresolved.join(',')}); reconcile with \`aidlc ops reconcile\` first`);
       if (completed) {
         // The previous owner comes from the intent journaled before the lease write, when that write is the acquisition this
@@ -1803,7 +1803,7 @@ export class CardRunner {
     // the standing decision and refuses whatever invocation follows it.
     const decided = [...run.review.invocations].reverse().find((i) => i.candidateDigest === candidate.digest && (i.outcome === 'pass' || i.outcome === 'block'));
     if (this.ruledPass(run) || (decided && !(decided.outcome === 'block' && !this.invocationBlocking(run, card, decided)))) return `R3 decided candidate ${candidate.sha.slice(0, 12)}, so it cannot be withdrawn; ship it, repair a block, or take the defect to a follow-up card`;
-    const open = this.ops.list({ goalId: goal.id, cardId: card.id }).filter((o) => ['intended', 'issued', 'running', 'UNKNOWN'].includes(o.status)).map((o) => o.id);
+    const open = this.ops.list({ goalId: goal.id, cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
     return open.length ? `operation(s) of this card are unresolved (${open.join(', ')}); reconcile them first` : undefined;
   }
 
@@ -1872,7 +1872,7 @@ export class CardRunner {
       this.leases.update(cardKey, (lease) => {
         if (run.ownerGeneration !== undefined) this.leases.fence(cardKey, run.ownerGeneration, currentActor(), now);
         duplicate = this.ops.findDuplicate({ ...intent, timeoutMs: 1 });
-        if (!duplicate || !['issued', 'running', 'UNKNOWN'].includes(duplicate.status)) {
+        if (!duplicate || !OPEN_PAST_INTENT_STATUSES.includes(duplicate.status)) {
           // The earliest `intended` merge intent of this goal, card, target, candidate and owner generation is the one an earlier
           // ship recorded and never dispatched: this ship continues under it instead of recording a second one.
           op = this.ops
@@ -3822,7 +3822,7 @@ export class CardRunner {
         return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
       }
       if (claim.status === 'expired') {
-        const unresolved = this.ops.list({ goalId: goal.id, cardId: card.id }).filter((o) => ['issued', 'running', 'UNKNOWN'].includes(o.status)).map((o) => o.id);
+        const unresolved = this.ops.list({ goalId: goal.id, cardId: card.id }).filter((o) => OPEN_PAST_INTENT_STATUSES.includes(o.status)).map((o) => o.id);
         try {
           const taken = this.leases.takeover(key, () => ({ reconciled: unresolved.length === 0, unresolvedOperations: unresolved }), { operation: `card:${card.id}:close`, now });
           ownerGeneration = taken.lease.generation;
@@ -3880,7 +3880,7 @@ export class CardRunner {
       if (current.mergeVerified) refuse(verified);
       // Every goal's operations of the card. An `intended` one counts too: `ship` issues it later outside both locks, so only
       // refusing it keeps an admitted ship from issuing between this check and the write (R3).
-      const open = this.ops.list({ cardId: card.id }).filter((o) => ['intended', 'issued', 'running', 'UNKNOWN'].includes(o.status)).map((o) => o.id);
+      const open = this.ops.list({ cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
       if (open.length) refuse(`unresolved operation ${open.join(', ')}; reconcile with aidlc ops reconcile first`);
       if (lease && !lease.released && !(lease.owner.session === me.session && lease.owner.host === me.host) && Date.parse(lease.expiresAt) >= Date.parse(now)) refuse(`the card lease is held by session ${lease.owner.session} (generation ${lease.generation}) until ${lease.expiresAt}`);
     };
