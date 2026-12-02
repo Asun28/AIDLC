@@ -23,6 +23,7 @@ import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } 
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
 import { ActorIdentity, CardRun, type CardState, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, PreReviewOutcome, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
+import { pathAllowed } from '../core/path-match.ts';
 import { LeaseStore, FencedError, resourceKeys, type ClaimResult } from '../coordination/lease.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
 import { ReviewQueue } from '../coordination/review-queue.ts';
@@ -37,7 +38,7 @@ import { DryRunShipPath, ScaffoldShipPath, thrownText, type ShipPath, type ShipR
 import { GitHubShipPath } from '../delivery/github-ship.ts';
 import { dodCall, mutantsMarkerPath, mutantsReportPath } from '../review/mutants.ts';
 import { REPRO_REQUEST } from '../review/repro.ts';
-import { COVERAGE_ANGLE, MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, pathAllowed, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
+import { COVERAGE_ANGLE, MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { StoreError, atomicWriteJson, atomicWriteText } from '../state/store.ts';
@@ -2589,7 +2590,7 @@ export class CardRunner {
     // The effort level is an input like the diff and is counted from the pinned --text diff collected for the review (so a
     // file git treats as binary counts its shown hunks), with the dispatched reviewer's policy, before the first
     // mutation: a retry of the candidate on that reviewer runs at the same level, and a moved HEAD changes nothing.
-    const effort: ReviewEffortLevel | undefined = cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths, pathAllowed) : undefined;
+    const effort: ReviewEffortLevel | undefined = cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths) : undefined;
     // The delta since the candidate the stage last decided on (R9), collected before the lock and bound to that decision under it.
     let since = this.lastReviewedSha(persisted, 'formal');
     // A second pass reads the whole diff, so it is not a follow-up to the pass before it.
@@ -3236,7 +3237,7 @@ export class CardRunner {
     const changedLines = changedLineRanges(diff, changedPaths);
     // `{effort}` in the fallback's argv expands to the level its policy selects over the collected diff, as for R3; the primary
     // has no effort policy, and its argv is dispatched as before.
-    const effort = cfg.reviewer !== primary.reviewer && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths, pathAllowed) : undefined;
+    const effort = cfg.reviewer !== primary.reviewer && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths) : undefined;
     // The delta since the candidate the stage last decided on (R9), collected before the lock and bound to that decision under it.
     const since = this.lastReviewedSha(persisted, 'pre');
     const delta = since ? this.collectDelta(cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
@@ -3245,7 +3246,7 @@ export class CardRunner {
     // as before and nothing is refused.
     const fallbackCfg = cfg.reviewer === primary.reviewer ? preReviewFallbackSettings(primary) : undefined;
     const angleFallback = fallbackCfg && [diff, delta?.diff ?? ''].every((text) => Buffer.byteLength(text, 'utf8') <= fallbackCfg.maxDiffBytes) ? fallbackCfg : undefined;
-    const fallbackEffort = angleFallback?.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(angleFallback.effort, diff, changedPaths, pathAllowed) : undefined;
+    const fallbackEffort = angleFallback?.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(angleFallback.effort, diff, changedPaths) : undefined;
     const reviewDir = path.join(cwd, '.review');
     // Reserve the round under the card-run lock before dispatch: the guards are re-checked on the locked record (a dispute
     // withdrawn or a round recorded since the first read refuses here), the owner's lease is renewed and fenced in the same

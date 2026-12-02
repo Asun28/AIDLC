@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { tmpDir } from '../infra/helpers.ts';
 import path from 'node:path';
-import { aggregateVerdicts, citedReason, enforceCitations, pathAllowed, buildReviewPrompt, classifyPreReview, collectCandidateDiff, expandCommand, materialiseVerdictSchema, runReviewPanel, type PriorFinding } from '../../src/review/pre-review.ts';
+import { aggregateVerdicts, citedReason, enforceCitations, buildReviewPrompt, classifyPreReview, collectCandidateDiff, expandCommand, materialiseVerdictSchema, runReviewPanel, type PriorFinding } from '../../src/review/pre-review.ts';
+import { pathAllowed } from '../../src/core/path-match.ts';
 import { buildPreReviewPrompt, extractVerdict, runPreReview } from './_review-once.ts';
 // Namespace import for the T1-REVIEW-INPUTS helpers: absent on the baseline, so each test fails at its first call rather than at link time.
 import * as inputs from '../../src/review/pre-review.ts';

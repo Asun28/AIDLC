@@ -28,7 +28,7 @@ import { TrialSummary, compareTrials, trialRange, type TrialVerdict } from '../c
 import { FindingSeverity, MAX_SUBSTANTIVE_REVIEW_DECISIONS, ReviewBenchCase, ReviewEffortPolicy, RunStatus, type CardRun, type ReviewEffortLevel, type ReviewFinding } from '../core/types.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
 import { GitProbe, noHookOptions, oneLine } from '../probes/git.ts';
-import { COVERAGE_ANGLE, VERDICT_ORDERS, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, pathAllowed, policyHash, runReviewPanel, type PanelResult, type VerdictOrder } from './pre-review.ts';
+import { COVERAGE_ANGLE, VERDICT_ORDERS, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, type PanelResult, type VerdictOrder } from './pre-review.ts';
 
 const BenchOutcome = z.enum(['hit', 'miss', 'pass', 'false-block', 'no-verdict', 'error']);
 export type BenchOutcome = z.infer<typeof BenchOutcome>;
@@ -416,7 +416,7 @@ async function reviewIn(ctx: BenchContext, cases: ReviewBenchCase[], checkout: s
   if (cases.every((c) => unscorable(c) !== undefined)) return cases.map((c) => errorOf(c, unscorable(c)!));
   const includeDiff = !cfg.command.some((a) => a.includes('{instructions}'));
   const lessons = ctx.rules === 'matched' ? matchedLessons(lessonsPath(ctx.root), { changedPaths, diff, history: new GitProbe(ctx.git).commitFiles(checkout, base) }) : ctx.lessons;
-  const effort = !pre && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(ctx.config.formalReview.effort, diff, changedPaths, pathAllowed) : undefined;
+  const effort = !pre && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(ctx.config.formalReview.effort, diff, changedPaths) : undefined;
   const entry: BenchReviewInputs = { trial, cases: cases.filter((c) => unscorable(c) === undefined).map((c) => c.id), command: [...cfg.command], ...(effort ? { effort } : {}), lessonsSha256: sha256Of(lessons.lines.join('\n')), promptsSha256: [] };
   const render = (input: Parameters<typeof buildReviewPrompt>[0]): string => {
     const prompt = buildReviewPrompt(input);

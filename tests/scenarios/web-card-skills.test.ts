@@ -212,7 +212,7 @@ test('acceptance 9: a file named web.ts under src/delivery/ and tests/surface/we
   assert.deepEqual(webSkillsFor()(plainGoal, cardWith('bin/www')), [], 'a file name equal to a segment name is not a directory segment');
 });
 
-// R3 decision 1, F1: an entry is read the way pathAllowed (src/review/pre-review.ts) reads it: a backslash is a slash, a leading ./ is dropped.
+// R3 decision 1, F1: an entry is read the way pathAllowed (src/core/path-match.ts) reads it: a backslash is a slash, a leading ./ is dropped.
 const entryForms: Array<[string, string, string[]]> = [
   ['a directory segment under backslashes', 'web\\app.ts', WEB],
   ['a browser extension under backslashes', 'src\\ui\\page.tsx', WEB],
