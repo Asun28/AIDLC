@@ -50,3 +50,118 @@ Why. The areas of `REVIEW.md@9` add two dimensions that can block. The owner nee
 
 ## Acceptance
 The `dod_command` above; expected exit code 0.
+
+## PR summary
+
+### What
+`aidlc review stats` now reports `findings.byArea` for each card run and each family total. It counts the formal findings under each of the seven review areas and `unclassified`, with the author's response to each finding.
+
+### Why / Intent
+The owner needs the number of findings each review area raises, and how the author answered them, to decide if a dimension stays a block or becomes advisory. A stored area on each finding was not chosen: the area is read from the reason on each call, so older records count too.
+
+### How / Behaviour
+`countFindings` in `src/review/stats.ts` computes the response of a finding once and adds it to `responses`. For a formal finding it also adds it to the `byArea` member that `findingArea` reads from the reason. The family total adds the eight members count by count.
+
+### System impact
+The JSON form of `aidlc review stats` gains one field; the line form does not change.
+CLI/API/state compatibility: `FindingStats` gains `byArea`. No stored record changes, and a record written before this change is counted the same way.
+Performance and resource lifetime: Not applicable: the count is in memory over the findings that the command already reads.
+Concurrency and locking: Not applicable: the command reads state and writes nothing.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, command or permission.
+Untrusted input: the reason text of a stored finding; `findingArea` reads only its leading dimension number, and any other text gives `unclassified`.
+Secrets and personal data: Not applicable: the output holds counts only.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/stats.test.ts` adds three tests: the counts of each area with each response and no R2 finding, the sums of the counts over six fixtures, and the family total with the zero case. Four existing expectations of `findings` gain `byArea` with the counts their fixtures give.
+Failure cases: a reason with no dimension, a dimension that no area holds, and R2 findings each have a test.
+Evidence and verification limits: the DoD result is in the Attempt evidence section. CI runs the full suite and the build.
+
+### Risk
+Low: the change adds a reported count and no gate, allowance or rule reads it.
+Failure and detection: a wrong count shows in the JSON output; the sum checks of acceptance 2 fail on a lost or double count.
+Rollback and state recovery: revert the commit; no state is written.
+
+### Ownership
+Card T0-REVIEW-STATS-AREAS, goal g-20261201235510-b7ca99.
+
+### Docs
+`docs/OPERATIONS.md`, Review statistics, has a new Review areas paragraph. `changelog.d/T0-REVIEW-STATS-AREAS.md` states the change.
+
+## Attempt evidence
+
+Attempt 1. RED commit 31a9e5a3 (tests only, on base 18c09892): `node --test tests/surface/stats.test.ts` gave `# tests 31`, `# pass 24`, `# fail 7`; all seven failures are `ERR_ASSERTION` on the missing `byArea` (the three new tests and the four whole-object expectations), none on an import or the typecheck, which passed. GREEN commit 79db771a.
+
+DoD (`npm run typecheck && npm run check:tree && node --test tests/surface/stats.test.ts tests/surface/templates.test.ts tests/surface/changelog-fragments.test.ts`), exit 0:
+
+```
+typecheck: tsc -p tsconfig.test.json --noEmit, no output
+check:tree
+# tests 102
+# pass 102
+# fail 0
+# skipped 0
+# duration_ms 4359.2654
+stats + templates + changelog-fragments (one run)
+# tests 129
+# pass 129
+# fail 0
+# skipped 0
+# duration_ms 9843.8108
+```
+
+Per file:
+
+```
+tests/surface/stats.test.ts
+# tests 31
+# pass 31
+# fail 0
+# skipped 0
+# duration_ms 8575.1882
+tests/surface/templates.test.ts
+# tests 94
+# pass 94
+# fail 0
+# skipped 0
+# duration_ms 897.4229
+tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 1631.9959
+```
+
+Diff against 18c09892 (`git diff --numstat`; 110 lines without this card file, budget 180):
+
+```
+1	0	changelog.d/T0-REVIEW-STATS-AREAS.md
+2	0	docs/OPERATIONS.md
+25	7	src/review/stats.ts
+71	4	tests/surface/stats.test.ts
+```
+
+| Item | Proof | Result |
+| --- | --- | --- |
+| 1 | stats.test.ts `acceptance 1: byArea counts each formal finding ...` | pass; failed at RED on `byArea` |
+| 2 | stats.test.ts `acceptance 2: the area totals sum to formal ...` (areaRun, reviewedRun, coveredRun, respondedRun, preExistingRun, an empty run) | pass; failed at RED |
+| 3 | stats.test.ts `acceptance 3: the family total adds each of the 48 counts ...` | pass; failed at RED |
+| 4 | stats.test.ts lines of the four `findings` expectations (reviewedRun: Testing 1 fixed; empty run: zeros; family T1-A-3: Testing 1 fixed; preExistingRun: zeros), values read from the fixtures by hand | pass; failed at RED |
+| 5 | `git diff 18c09892 HEAD -- tests/surface/templates.test.ts` is empty; 94 of 94 pass | pass |
+| 6 | RED run above: 7 `ERR_ASSERTION` failures, typecheck clean | pass |
+| 7 | docs/OPERATIONS.md Review statistics, paragraph `Review areas`; changelog.d/T0-REVIEW-STATS-AREAS.md | reviewer to verify |
+| 8 | typecheck and `npm run check:tree` in the DoD | pass |
+
+Guard sweep (each guard loosened alone, `node --test tests/surface/stats.test.ts`, then restored):
+
+| Guard | Loosened form | Tests that failed |
+| --- | --- | --- |
+| `if (f.stage !== 'pre')` (R2 findings stay out of `byArea`) | `if (true)` | 6, among them acceptance 1, 2, 3 |
+| `area[response] += 1` | `area.open += 1` | 4, among them acceptance 1, 3 |
+| `area.total += 1` | removed | 5, among them acceptance 1, 2, 3 |
+| `AREA_KEYS` order (areas, then `unclassified`) | `unclassified` first | 1: acceptance 1 (key order) |
+| family `into.total += from.total` | removed | 2: family test, acceptance 3 |
+| family response loop | removed | 2: family test, acceptance 3 |

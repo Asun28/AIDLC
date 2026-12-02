@@ -9,7 +9,7 @@
  * first-round-miss label.
  */
 import type { CardRun, PreReviewRound, ReviewFinding, ReviewInvocation } from '../core/types.ts';
-import { disputeKindOf } from '../core/review-policy.ts';
+import { REVIEW_AREAS, UNCLASSIFIED_AREA, disputeKindOf, findingArea } from '../core/review-policy.ts';
 import { PRE_EXISTING_TAG } from './pre-review.ts';
 
 export interface R2Stats {
@@ -52,6 +52,8 @@ export interface FindingStats {
   preExistingAdvisory: number;
   /** The formal findings by stored severity, `none` for a finding recorded without one (card T1-REVIEW-SEVERITY). */
   bySeverity: { P0: number; P1: number; P2: number; none: number };
+  /** The formal findings by the review area `findingArea` reads from the reason: the seven areas of `REVIEW_AREAS` in order, then `unclassified`, each with its `total` and the five responses of its findings (card T0-REVIEW-STATS-AREAS). */
+  byArea: Record<string, AreaStats>;
   /** Formal findings that carry an identity (card T1-FINDING-IDENTITY). */
   withIdentity: number;
   /** Of those, the ones raised at decision 2 or later whose identity a formal finding of an earlier decision of the same card run carries: a repeat not marked with `re:F<n>`. */
@@ -70,6 +72,12 @@ export interface ResponseStats {
   notWorthFixing: number;
   open: number;
 }
+
+/** The formal findings of one review area: `total` and the five responses, which partition it. */
+export interface AreaStats extends ResponseStats { total: number }
+
+/** The members of `FindingStats.byArea` in order. */
+const AREA_KEYS = [...REVIEW_AREAS.map((a) => a.name), UNCLASSIFIED_AREA];
 
 /** The responses in the order the line form prints them. */
 const RESPONSE_KEYS = ['fixed', 'wrong', 'intentional', 'notWorthFixing', 'open'] as const;
@@ -171,7 +179,7 @@ function emptyCoverage(): CoverageStats {
 }
 
 function emptyFindings(): FindingStats {
-  return { total: 0, pre: 0, formal: 0, open: 0, disputed: 0, reraised: 0, firstRoundMiss: 0, resolved: 0, responses: { fixed: 0, wrong: 0, intentional: 0, notWorthFixing: 0, open: 0 }, preExistingAdvisory: 0, bySeverity: { P0: 0, P1: 0, P2: 0, none: 0 }, withIdentity: 0, repeatByIdentity: 0 };
+  return { total: 0, pre: 0, formal: 0, open: 0, disputed: 0, reraised: 0, firstRoundMiss: 0, resolved: 0, responses: { fixed: 0, wrong: 0, intentional: 0, notWorthFixing: 0, open: 0 }, preExistingAdvisory: 0, bySeverity: { P0: 0, P1: 0, P2: 0, none: 0 }, byArea: Object.fromEntries(AREA_KEYS.map((area) => [area, { total: 0, fixed: 0, wrong: 0, intentional: 0, notWorthFixing: 0, open: 0 }])), withIdentity: 0, repeatByIdentity: 0 };
 }
 
 /**
@@ -308,11 +316,15 @@ function countFindings(findings: readonly ReviewFinding[], into: FindingStats): 
     else if (f.disposition === 'disputed') into.disputed += 1;
     else into.open += 1;
     // The response: a disputed disposition (resolved or not) by its latest dispute's kind, else fixed when resolved, else open.
-    if (f.disposition === 'disputed') {
-      const kind = disputeKindOf(f.disputes.at(-1));
-      into.responses[kind === 'not-worth-fixing' ? 'notWorthFixing' : kind] += 1;
-    } else if (f.resolvedAt) into.responses.fixed += 1;
-    else into.responses.open += 1;
+    const kind = disputeKindOf(f.disputes.at(-1));
+    const response = f.disposition === 'disputed' ? (kind === 'not-worth-fixing' ? 'notWorthFixing' : kind) : f.resolvedAt ? 'fixed' : 'open';
+    into.responses[response] += 1;
+    // findingArea names only a member of AREA_KEYS, so the member always exists.
+    if (f.stage !== 'pre') {
+      const area = into.byArea[findingArea(f.reason)]!;
+      area.total += 1;
+      area[response] += 1;
+    }
     if (f.reraised.length) into.reraised += 1;
     if (f.outsideDelta) into.firstRoundMiss += 1;
   }
@@ -456,6 +468,12 @@ function totalsOf(summaries: readonly CardReviewStats[]): FamilyStats['totals'] 
     for (const key of RESPONSE_KEYS) findings.responses[key] += s.findings.responses[key];
     findings.preExistingAdvisory += s.findings.preExistingAdvisory;
     for (const key of SEVERITY_KEYS) findings.bySeverity[key] += s.findings.bySeverity[key];
+    for (const area of AREA_KEYS) {
+      const into = findings.byArea[area]!;
+      const from = s.findings.byArea[area]!;
+      into.total += from.total;
+      for (const key of RESPONSE_KEYS) into[key] += from[key];
+    }
     findings.withIdentity += s.findings.withIdentity;
     findings.repeatByIdentity += s.findings.repeatByIdentity;
     coverage.roundsRequested += s.coverage.roundsRequested;
