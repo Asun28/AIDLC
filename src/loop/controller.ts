@@ -261,12 +261,11 @@ export class GoalController {
     let goal = this.mustGoal(goalId);
     this.completeOwed(goal);
     const now = this.clock();
-    const base = (g: Goal) => ({ goalId: g.id, generation: g.generation, revision: g.revision, goalState: g.state, deadline: effectiveGoalDeadline(g.deadlines), skills: g.routing.skills ?? [] });
 
     if (goal.terminal || goal.state === 'DONE' || goal.state === 'STOP') {
       return goal.state === 'DONE'
-        ? Directive.parse({ kind: 'done', ...base(goal), evidence: { stages: goal.stages, cards: goal.cards }, narration: 'Goal is DONE. Return the existing result; perform no further task work.' })
-        : Directive.parse({ kind: 'stop', ...base(goal), stop: goal.stop ?? makeStop('cancelled', 'terminal', 'none', { at: now }), narration: 'Goal is terminal. Late wakeups do no new work.' });
+        ? Directive.parse({ kind: 'done', ...this.baseOf(goal), evidence: { stages: goal.stages, cards: goal.cards }, narration: 'Goal is DONE. Return the existing result; perform no further task work.' })
+        : Directive.parse({ kind: 'stop', ...this.baseOf(goal), stop: goal.stop ?? makeStop('cancelled', 'terminal', 'none', { at: now }), narration: 'Goal is terminal. Late wakeups do no new work.' });
     }
 
     // 1. Reconcile first.
@@ -275,16 +274,16 @@ export class GoalController {
       const admission = checkAdmission(effectiveGoalDeadline(goal.deadlines), now, goal.deadlines.graceMs);
       if (admission.phase === 'expired') {
         goal = this.persistStop(goal, makeStop('time', 'reconciliation grace expired with unresolved operations', 'hand off the exact environment and unresolved operation ids to the named owner', { at: now, unresolvedOperations: unresolved.map((o) => o.id) }));
-        return Directive.parse({ kind: 'stop', ...base(goal), stop: goal.stop, narration: 'Reconciliation grace expired.' });
+        return Directive.parse({ kind: 'stop', ...this.baseOf(goal), stop: goal.stop, narration: 'Reconciliation grace expired.' });
       }
-      return Directive.parse({ kind: 'wait', ...base(goal), on: `reconcile:${unresolved.map((o) => o.id).join(',')}`, until: admission.graceEndsAt, pollSeconds: 60, narration: unresolvedNarration(unresolved) });
+      return Directive.parse({ kind: 'wait', ...this.baseOf(goal), on: `reconcile:${unresolved.map((o) => o.id).join(',')}`, until: admission.graceEndsAt, pollSeconds: 60, narration: unresolvedNarration(unresolved) });
     }
 
     // 2. Deadline.
     const admission = checkAdmission(effectiveGoalDeadline(goal.deadlines), now, goal.deadlines.graceMs);
     if (admission.phase !== 'open') {
       goal = this.persistStop(goal, makeStop('time', `goal admission deadline ${effectiveGoalDeadline(goal.deadlines)} reached`, 'hand off with the existing branches/PRs and evidence; an extension must be explicit and recorded (aidlc goal extend)', { at: now, global: false }));
-      return Directive.parse({ kind: 'stop', ...base(goal), stop: goal.stop, narration: 'Admission deadline reached; no new planned work.' });
+      return Directive.parse({ kind: 'stop', ...this.baseOf(goal), stop: goal.stop, narration: 'Admission deadline reached; no new planned work.' });
     }
 
     // 3. Ownership: this step reads the goal lease and waits while another session holds it unreleased with `expiresAt`
@@ -292,7 +291,7 @@ export class GoalController {
     const lease = this.leases.read(resourceKeys.goal(this.repo.key, goal.id));
     const me = currentActor();
     if (lease && !lease.released && lease.owner.session !== me.session && Date.parse(lease.expiresAt) >= Date.parse(now)) {
-      return Directive.parse({ kind: 'wait', ...base(goal), on: `owner:${lease.owner.session}`, until: lease.expiresAt, pollSeconds: 120, narration: `Goal is coordinated by session ${lease.owner.session} (generation ${lease.generation}). Attach read-only, or take over after reconciliation with \`aidlc goal takeover\` once the lease expires.` });
+      return Directive.parse({ kind: 'wait', ...this.baseOf(goal), on: `owner:${lease.owner.session}`, until: lease.expiresAt, pollSeconds: 120, narration: `Goal is coordinated by session ${lease.owner.session} (generation ${lease.generation}). Attach read-only, or take over after reconciliation with \`aidlc goal takeover\` once the lease expires.` });
     }
 
     switch (goal.state) {
@@ -304,24 +303,26 @@ export class GoalController {
       case 'WAIT':
         return this.nextInRun(goal, now);
       case 'VERIFY_ARC':
-        return this.nextInVerifyArc(goal, now);
+        return this.nextInVerifyArc(goal);
       case 'DELIVER':
         return this.nextInDeliver(goal, now);
       case 'CLOSE':
         return this.nextInClose(goal, now);
       default:
-        return Directive.parse({ kind: 'wait', ...base(goal), on: 'unknown-state', narration: `unhandled goal state ${goal.state}` });
+        return Directive.parse({ kind: 'wait', ...this.baseOf(goal), on: 'unknown-state', narration: `unhandled goal state ${goal.state}` });
     }
   }
 
   /**
    * The lessons the `plan` and `project-cards` directives carry: the count and the ten most recent lines of
    * docs/LESSONS.md, and the narration sentence that names the count and the file. Lesson text goes in the field,
-   * never in the narration (card T1-CARD-WRITER-LESSONS).
+   * never in the narration (card T1-CARD-WRITER-LESSONS). The sentence after it asks for `aidlc cards impact` on
+   * each draft card (card T0-CARDS-IMPACT-WRITERS).
    */
   private cardWriterLessons(): { lessons: LessonsContext; checkLessons: string } {
     const lessons = readLessons(lessonsPath(this.repo.mainRoot), 10);
-    return { lessons, checkLessons: ` ${lessons.count} lessons so far in docs/LESSONS.md: check every card against the lessons of the \`lessons\` field before it is registered.` };
+    const impact = ' After each draft card file exists, read `aidlc cards impact <id>` (with `--worktree` for a card edited in a worktree): every listed test is in its DoD or was read and found unaffected, and every other listed card is ordered by `depends_on` or named in `sweep`.';
+    return { lessons, checkLessons: ` ${lessons.count} lessons so far in docs/LESSONS.md: check every card against the lessons of the \`lessons\` field before it is registered.${impact}` };
   }
 
   private nextInPlan(goal: Goal, now: string): Directive {
@@ -427,7 +428,7 @@ export class GoalController {
         goal = this.saveOwing(transitionGoal(goal, 'RUN', now), { type: 'GOAL_STATE', data: { from: 'WAIT', to: 'RUN', reason: 'required cards closed' } });
       }
       const next = this.saveOwing(transitionGoal(goal, 'VERIFY_ARC', now, { requiredCardsClosed: true }), { type: 'GOAL_STATE', data: { from: goal.state, to: 'VERIFY_ARC' } });
-      return this.nextInVerifyArc(next, now);
+      return this.nextInVerifyArc(next);
     }
     // The wait and the stop name only runs of projected cards, the set the arc decided on: a revision keeps the run of a
     // card it removed or superseded as evidence, and that run is not work this goal waits on or stops for.
@@ -471,11 +472,10 @@ export class GoalController {
     });
   }
 
-  private nextInVerifyArc(goal: Goal, now: string): Directive {
+  private nextInVerifyArc(goal: Goal): Directive {
     const base = this.baseOf(goal);
     const repairLeft = MAX_INTEGRATION_REPAIR_CYCLES - goal.counters.integrationRepairCycles;
     const checks = goal.cards.length > 1 ? ['integrated acceptance on the final integrated SHA', 'cross-card user workflows', 'relevant E2E / evals'] : ['requested outcome verified on the integrated candidate'];
-    void now;
     // A listed card that is not merged refuses arc-verified, so the narration names it (card T0-CARDS-PROJECTED-REENTRY R5).
     const unmerged = this.unmergedCards(goal);
     const narration = unmerged.length

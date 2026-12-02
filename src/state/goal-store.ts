@@ -74,7 +74,7 @@ export class GoalStore {
     return updateJson(this.goalFile(goalId), Goal, (persisted) => {
       const next = change(persisted);
       return next === persisted ? next : Goal.parse({ ...next, writes: persisted ? persisted.writes + 1 : 0, updatedAt: nowIso() });
-    }, { ...this.lock, within })!;
+    }, { ...this.lock, within, rank: 'goal record' })!;
   }
 
   getGoal(goalId: string): Goal | undefined {
@@ -120,7 +120,7 @@ export class GoalStore {
     return updateJson(this.cardFile(goalId, cardId), CardRun, (persisted) => {
       const next = change(persisted);
       return next === persisted ? next : CardRun.parse({ ...next, revision: persisted ? persisted.revision + 1 : 0, updatedAt: nowIso() });
-    }, { ...this.lock, within })!;
+    }, { ...this.lock, within, rank: 'card run' })!;
   }
 
   listCardRuns(goalId: string): CardRun[] {

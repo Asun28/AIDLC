@@ -326,10 +326,10 @@ export type VerdictOrder = 'verdict-first' | 'analysis-first';
 export const VERDICT_ORDERS: readonly VerdictOrder[] = ['verdict-first', 'analysis-first'];
 
 /** The line that follows the contract line under `analysis-first`. */
-export const REASONS_FIRST_LINE = 'Write the reasons before the verdict.';
+const REASONS_FIRST_LINE = 'Write the reasons before the verdict.';
 
 /** The output contract line: the frozen verdict document, with the coverage list appended for an angle asked to account for the acceptance items. */
-export function verdictContract(coverage = false, order: VerdictOrder = 'verdict-first'): string {
+function verdictContract(coverage = false, order: VerdictOrder = 'verdict-first'): string {
   const head = '{"verdict":"pass|block",';
   const doc = order === 'analysis-first' ? `{${VERDICT_CONTRACT.slice(head.length, -1)},"verdict":"pass|block"}` : VERDICT_CONTRACT;
   return coverage ? `${doc.slice(0, -1)},${COVERAGE_CONTRACT}}` : doc;
@@ -530,7 +530,7 @@ export function readVerdict(output: string): { verdict?: Verdict; rejected: Reje
  * A document with no list (or a `coverage` value that is not a list) has none; an entry that does not satisfy the
  * shape is dropped, and the item it meant stays unreported unless another entry covers it.
  */
-export function parseCoverage(document: unknown): { entries: CoverageEntryType[]; rejected: RejectedEntries } | undefined {
+function parseCoverage(document: unknown): { entries: CoverageEntryType[]; rejected: RejectedEntries } | undefined {
   if (!document || typeof document !== 'object') return undefined;
   const raw = (document as Record<string, unknown>)['coverage'];
   if (!Array.isArray(raw)) return undefined;
@@ -1031,7 +1031,7 @@ export interface ReviewRetentionOptions {
  * compared with their surrounding whitespace trimmed. A marker that is empty reads the whole output; an output with no
  * marker line has no answer (cut before it started), so it can never pass on a verdict its reasoning drafted.
  */
-export function answerSection(output: string, marker: string | undefined): string | undefined {
+function answerSection(output: string, marker: string | undefined): string | undefined {
   const wanted = marker?.trim();
   if (!wanted) return output;
   const lines = output.split('\n');

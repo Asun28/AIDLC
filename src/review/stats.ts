@@ -517,7 +517,7 @@ export function summarizeReviews(runs: readonly CardRun[], registry: readonly Re
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** A measured duration for a reader: seconds under a minute, minutes and seconds under an hour, then hours and minutes. */
-export function durationText(totalMs: number): string {
+function durationText(totalMs: number): string {
   if (totalMs < 60_000) return `${Number((totalMs / 1000).toFixed(1))}s`;
   if (totalMs < 3_600_000) return `${Math.floor(totalMs / 60_000)}m ${String(Math.floor((totalMs % 60_000) / 1000)).padStart(2, '0')}s`;
   return `${Math.floor(totalMs / 3_600_000)}h ${String(Math.floor((totalMs % 3_600_000) / 60_000)).padStart(2, '0')}m`;

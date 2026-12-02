@@ -176,6 +176,18 @@ export function recordReviewOutcome(
 }
 
 /**
+ * The review allowance of a card run is spent: an unlifted recorded stop, or the reviewer mode's counters at their limits.
+ * `admitted` is `admittedDecisions(run.continuations)` (card T0-REVIEW-EXHAUSTED-CORE).
+ */
+export function reviewExhausted(run: Pick<CardRun, 'review' | 'state'>, commandReviewer: boolean, admitted: number | undefined): boolean {
+  if (run.review.invocations.some((i) => i.stopReview && !i.stopLifted)) return true;
+  const { substantiveBlocks: blocks, substantiveDecisions: decisions, noVerdictRetriesUsed: retries } = run.review;
+  const fixing = run.state === 'REVIEW_FIX' && blocks > 0;
+  if (commandReviewer) return retries > MAX_NO_VERDICT_RETRIES || (fixing && decisions >= (admitted ?? MAX_R3_DECISIONS));
+  return blocks >= MAX_SUBSTANTIVE_REVIEW_DECISIONS || retries > MAX_NO_VERDICT_RETRIES || (fixing && decisions >= MAX_SUBSTANTIVE_REVIEW_DECISIONS);
+}
+
+/**
  * The decision a ship-path reviewer's standing invocation gives again when the same artifact is replayed: the rule of a fresh
  * recording applied to the stored ledger, with nothing recorded (card T0-SHIP-REPLAY-DECISION).
  */
@@ -217,7 +229,7 @@ function decideFromLedger(ledger: ReviewLedger, classified: ClassifiedVerdict, r
         }
         return { action: 'review-fix', remainingDecisions: cap - ledger.substantiveDecisions };
       }
-      if (ledger.substantiveBlocks >= 2) return { action: 'stop-review', detail: 'second substantive block' };
+      if (ledger.substantiveBlocks >= MAX_SUBSTANTIVE_REVIEW_DECISIONS) return { action: 'stop-review', detail: 'second substantive block' };
       if (ledger.substantiveDecisions >= MAX_SUBSTANTIVE_REVIEW_DECISIONS) {
         return { action: 'stop-review', detail: 'a further required review exceeds the two-decision allowance' };
       }

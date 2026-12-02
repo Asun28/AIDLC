@@ -2173,8 +2173,10 @@ test('R6: a replacement session reclaims the card lease in CLOSE once the old le
     assert.equal(early.directive.kind, 'stop', 'a live lease of another session is not taken');
     assert.equal(early.run.stop?.reason, 'ownership');
     fx.advance(DEFAULT_LEASE_TTL_MS + 1000);
+    const intended = fx.ops.recordIntent({ kind: 'merge', goalId: goal.id, cardId: 'T1-TAKE', target: 'main', candidateDigest: 'sha-take', ownerGeneration: 0, timeoutMs: 60_000, effects: ['merge'] }, fx.now());
     const taken = runner.next(fx.goal(goal.id), card, early.run);
     assert.equal(taken.directive.kind, 'close', `the ownership stop is reconciled once the blocking lease expired: ${taken.directive.narration}`);
+    fx.ops.markResult(intended.id, 'cancelled', {}, fx.now());
     assert.equal(taken.run.stop, undefined);
     assert.ok(taken.run.ownerGeneration !== undefined && before !== undefined && taken.run.ownerGeneration > before, 'the expired lease is taken over with a new generation');
     const closed = runner.markClosure(fx.goal(goal.id), card, taken.run, { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons: true, followups: true }, { skipped: 'the replacement session found no rule to record' });

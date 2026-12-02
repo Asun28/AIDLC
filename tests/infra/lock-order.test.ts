@@ -1,0 +1,45 @@
+// Card T0-LOCK-ORDER-TEST (issue 550): each lock section names its rank, and a test observer sees every lock with the sections open around it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import * as store from '../../src/state/store.ts';
+import { statePathsFromRoot } from '../../src/state/paths.ts';
+import { GoalStore } from '../../src/state/goal-store.ts';
+import { LeaseStore } from '../../src/coordination/lease.ts';
+import { Journal } from '../../src/state/journal.ts';
+import { actor, cleanup, ensureStatePaths, tmpDir } from './helpers.ts';
+
+/** A lock as the base name of its file and its rank, `-` for none. */
+const label = (h: store.HeldLock): string => `${path.basename(h.file)} ${h.rank ?? '-'}`;
+/** Each lock `body` takes in a temporary directory, with the labels of the open sections; the namespace import makes the base fail here, not at link. */
+function observed(body: (dir: string) => void): Array<[store.HeldLock, string[]]> {
+  const seen: Array<[store.HeldLock, string[]]> = [];
+  const dir = tmpDir('aidlc-lock-order-');
+  store.setLockObserverForTests((lock, held) => seen.push([lock, held.map(label)]));
+  try { body(dir); } finally { store.setLockObserverForTests(undefined); cleanup(dir); }
+  return seen;
+}
+
+test('the observer sees each lock before its first create, with the files and ranks of the open sections outermost first, and undefined turns it off [R2] [R3] [R4]', () => {
+  const seen = observed((dir) => {
+    const [a, b, c] = ['a', 'b', 'c'].map((n) => path.join(dir, n)) as [string, string, string];
+    store.createExclusive(`${c}.lock`, 'pid=1 at=2026-09-11T00:00:00.000Z nonce=held');
+    store.withLock(a, () => store.withLock(b, () => assert.throws(() => store.withLock(c, () => 0, { timeoutMs: 20, rank: 'journal' }), store.StoreError), { rank: 'card run' }), { rank: 'goal lease' });
+    assert.throws(() => store.withLock(b, () => { throw new Error('body'); }), /body/);
+    store.withLock(a, () => store.setLockObserverForTests(undefined));
+    store.withLock(b, () => 0);
+  });
+  assert.deepEqual(seen.map(([lock, held]) => [label(lock), held]), [['a goal lease', []], ['b card run', ['a goal lease']], ['c journal', ['a goal lease', 'b card run']], ['b -', []], ['a -', []]]);
+});
+
+test('LOCK_ORDER holds the five ranks; the goal, card-run, lease and journal sections take theirs, and a lease of another kind none [R1] [R5] [R6] [R7] [R8]', () => {
+  assert.deepEqual(store.LOCK_ORDER, ['goal lease', 'goal record', 'card run', 'card lease', 'journal']);
+  const seen = observed((dir) => {
+    const paths = ensureStatePaths(statePathsFromRoot(dir));
+    new GoalStore(paths).updateGoal('g', (g) => g!);
+    new GoalStore(paths).updateCardRun('g', 'T0-A', (r) => r!);
+    for (const key of ['goal:r:g', 'card:r:t0-a', 'env:prod']) new LeaseStore(paths.leases).update(key, (l) => l);
+    Journal.forGoal(paths.journal, 'g').append({ type: 'NOTE', actor: actor('lock-order') });
+  });
+  assert.deepEqual(seen.map(([lock]) => lock.rank), ['goal record', 'card run', 'goal lease', 'card lease', undefined, 'journal']);
+});

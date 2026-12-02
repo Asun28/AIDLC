@@ -16,7 +16,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { ActorIdentity, ReviewPool, ReviewRequest, nowIso } from '../core/types.ts';
 import { reviewRequestKey } from '../core/review-policy.ts';
-import { atomicWriteJson, listJsonFiles, processAlive, readJson, updateJson } from '../state/store.ts';
+import { atomicWriteJson, listJsonFiles, processAlive, readJson, withLock } from '../state/store.ts';
 import { currentActor } from '../state/journal.ts';
 import { hostName, shortKey } from '../state/paths.ts';
 
@@ -71,7 +71,7 @@ export class ReviewQueue {
   readonly dir: string;
   private readonly lock: { timeoutMs?: number };
 
-  /** `lock.timeoutMs` is the wait of each section for the queue's lock; left out, it is the default of `updateJson`. */
+  /** `lock.timeoutMs` is the wait of each section for the queue's lock; left out, it is the default of `withLock`. */
   constructor(dir: string, lock: { timeoutMs?: number } = {}) {
     this.dir = dir;
     this.lock = lock;
@@ -87,14 +87,15 @@ export class ReviewQueue {
 
   /**
    * One section of the queue's lock around `body`, which refuses with `LOCKED` after the queue's wait (the constructor's
-   * `timeoutMs`, else the default of `updateJson`). The change returns the record it received, so the lock itself writes
-   * nothing and every write is `body`'s.
+   * `timeoutMs`, else the default of `withLock`). The section reads the lock record, which is never written, so a file there
+   * that is not JSON refuses every mutation; every write is `body`'s.
    */
   private section<T>(body: () => T): T {
     let result: T;
-    updateJson(path.join(this.dir, LOCK_RECORD), z.unknown(), (current) => {
+    const record = path.join(this.dir, LOCK_RECORD);
+    withLock(record, () => {
+      readJson(record, z.unknown());
       result = body();
-      return current;
     }, this.lock);
     return result!;
   }

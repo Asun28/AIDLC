@@ -46,7 +46,7 @@ export class LeaseStore {
    * `within`, when given, runs the write and is `updateJson`'s: a caller does more after the write lands, still under the lock.
    */
   update(resourceKey: string, change: (existing: Lease | undefined) => Lease | undefined, within?: (write: () => void) => void): Lease | undefined {
-    return updateJson(this.file(resourceKey), Lease, change, within ? { ...this.lock, within } : this.lock);
+    return updateJson(this.file(resourceKey), Lease, change, { ...this.lock, within, rank: resourceKey.startsWith('goal:') ? 'goal lease' : resourceKey.startsWith('card:') ? 'card lease' : undefined });
   }
 
   file(resourceKey: string): string {

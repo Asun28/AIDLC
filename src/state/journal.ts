@@ -11,7 +11,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { ActorIdentity, JournalEvent, JournalEventType, nowIso } from '../core/types.ts';
-import { StoreError, canonicalJson, updateJson } from './store.ts';
+import { StoreError, canonicalJson, readJson, withLock } from './store.ts';
 import { hostName, resolveStatePaths } from './paths.ts';
 
 export const GENESIS_HASH = '0'.repeat(64);
@@ -133,21 +133,23 @@ export class Journal {
   }
 
   /**
-   * Read the head and append one event in one section of the journal lock (`<file>.append.lock`, through `updateJson` on the
+   * Read the head and append one event in one section of the journal lock (`<file>.append.lock`, through `withLock` on the
    * record path `<file>.append`, which is never written), so appenders in separate processes keep one chain. The actor is
    * resolved before the lock (it may write `session-default`); `ts` is the clock as read inside the section, recorded as
    * read even when the clock moved back, and an `input.ts` the caller passes is recorded as given. The journal lock is the
    * innermost lock: a caller takes any other lock first, and an append reached from inside another append waits and is
    * refused with `LOCKED`. A held lock refuses after the 2 s deadline with `LOCKED` (a lock file that cannot be read at that
    * moment gives its read error instead) and nothing is appended; an error of the head read or the append is rethrown once
-   * `updateJson` has ended the section as it ends any section that throws. A lock file left behind for any reason refuses
+   * `withLock` has ended the section as it ends any section that throws. A lock file left behind for any reason refuses
    * later appends until an operator removes it.
    */
   append(input: AppendInput): JournalEvent {
     mkdirSync(path.dirname(this.file), { recursive: true });
     const actor = input.actor ?? currentActor();
     let event: JournalEvent | undefined;
-    updateJson(`${this.file}.append`, z.unknown(), (current) => {
+    const record = `${this.file}.append`;
+    withLock(record, () => {
+      readJson(record, z.unknown()); // never written, and read so that a file there that is not JSON refuses the append
       const { seq, hash: prevHash } = this.head();
       const body = {
         seq: seq + 1,
@@ -163,8 +165,7 @@ export class Journal {
       const hash = sha256(canonicalJson(body));
       event = JournalEvent.parse({ ...body, hash });
       appendFileSync(this.file, JSON.stringify(event) + '\n', 'utf8');
-      return current;
-    });
+    }, { rank: 'journal' });
     return event!;
   }
 
