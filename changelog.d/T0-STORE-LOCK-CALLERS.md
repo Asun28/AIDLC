@@ -1,0 +1,1 @@
+- T0-STORE-LOCK-CALLERS (issue 548): the journal append and the review queue take their lock through `withLock`, not `updateJson`, and still read their never-written lock record, so a malformed one refuses as before.
