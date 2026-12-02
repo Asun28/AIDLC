@@ -4,7 +4,8 @@ import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
-import { tmpDir } from '../infra/helpers.ts';
+import { git, tmpDir } from '../infra/helpers.ts';
+import { chmodSync, unlinkSync } from 'node:fs';
 import { renderCard } from '../../src/artifacts/card.ts';
 import { ProjectConfig } from '../../src/config.ts';
 
@@ -34,7 +35,7 @@ function fixture(tests: 'dirs' | 'file' | 'none' = 'dirs') {
     const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
     assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
   };
-  git(main, ['init', '-q']);
+  git(main, ['init', '-q', '-b', 'main']);
   writeAt(main, `${CONFIG.cardsDir}/${ID}.md`, card(ID, ['src/target.ts', 'docs/manual.md', 'docs', 'src/later.ts']));
   writeAt(main, `${CONFIG.cardsDir}/T0-OTHER.md`, card('T0-OTHER', ['src/target.ts']));
   writeAt(main, 'src/target.ts', 'export const x = 1;\n');
@@ -68,7 +69,8 @@ test('acceptance 1: from the main checkout the JSON holds card, checkout, comple
   const { main, cli } = fixture();
   const r = await cli(['cards', 'impact', ID], main);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 2, entries: [entry('src/target.ts', ['tests/core/deep/target.test.ts'], [], ['T0-OTHER']), entry('docs/manual.md', [], ['tests/surface/manual.test.ts'], []), ...UNSEARCHED] });
+  const id = git(main, ['rev-parse', 'main']);
+  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 2, entries: [entry('src/target.ts', ['tests/core/deep/target.test.ts'], [], ['T0-OTHER']), entry('docs/manual.md', [], ['tests/surface/manual.test.ts'], []), ...UNSEARCHED], drift: { status: 'compared', base: id, basis: id, changed: [], notCompared: [] } });
 });
 
 test('acceptance 1: the --no-json output is the lines of R3 for the same report [R3]', async () => {
@@ -101,7 +103,8 @@ test('acceptance 2: --worktree from the worktree reads its cards and tests and n
   const { worktree, cli } = diverged();
   const r = await cli(['cards', 'impact', ID, '--worktree'], worktree);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(json(r.stdout), { card: ID, checkout: worktree, complete: false, testFiles: 3, entries: [entry('src/target.ts', ['tests/core/deep/target.test.ts'], [], ['T0-OTHER']), entry('docs/manual.md', [], ['tests/surface/manual.test.ts', 'tests/wt.test.ts'], ['T0-OTHER']), ...UNSEARCHED] });
+  const id = git(worktree, ['rev-parse', 'main']);
+  assert.deepEqual(json(r.stdout), { card: ID, checkout: worktree, complete: false, testFiles: 3, entries: [entry('src/target.ts', ['tests/core/deep/target.test.ts'], [], ['T0-OTHER']), entry('docs/manual.md', [], ['tests/surface/manual.test.ts', 'tests/wt.test.ts'], ['T0-OTHER']), ...UNSEARCHED], drift: { status: 'compared', base: id, basis: id, changed: [], notCompared: [] } });
 });
 
 test('acceptance 2: without --worktree from the worktree the report is that of the main checkout [R1]', async () => {
@@ -138,7 +141,8 @@ test('acceptance 3: a checkout with no tests entry exits 0 with testFiles 0 and 
   const { main, cli } = fixture('none');
   const r = await cli(['cards', 'impact', ID], main);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 0, entries: [entry('src/target.ts', [], [], ['T0-OTHER']), entry('docs/manual.md', [], [], []), ...UNSEARCHED] });
+  const id = git(main, ['rev-parse', 'main']);
+  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 0, entries: [entry('src/target.ts', [], [], ['T0-OTHER']), entry('docs/manual.md', [], [], []), ...UNSEARCHED], drift: { status: 'compared', base: id, basis: id, changed: [], notCompared: [] } });
 });
 
 test('acceptance 3: a .ts file two directories below tests/ is counted and is a reference [R1] [R2]', async () => {
@@ -167,5 +171,80 @@ test('acceptance 3: a tests entry that is itself a directory link is not followe
   symlinkSync(outside, path.join(main, 'tests'), process.platform === 'win32' ? 'junction' : 'dir');
   const r = await cli(['cards', 'impact', ID], main);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 0, entries: [entry('src/target.ts', [], [], ['T0-OTHER']), entry('docs/manual.md', [], [], []), ...UNSEARCHED] });
+  const id = git(main, ['rev-parse', 'main']);
+  assert.deepEqual(json(r.stdout), { card: ID, checkout: main, complete: false, testFiles: 0, entries: [entry('src/target.ts', [], [], ['T0-OTHER']), entry('docs/manual.md', [], [], []), ...UNSEARCHED], drift: { status: 'compared', base: id, basis: id, changed: [], notCompared: [] } });
+});
+
+// Card T0-CARD-DRIFT-REPORT: the JSON key `drift`, ids read with `git rev-parse`, never from a run of the command.
+const driftOf = (stdout: string): unknown => (JSON.parse(stdout) as { drift: unknown }).drift;
+const compared = (base: string, basis: string, changed: string[], notCompared: string[] = []) => ({ status: 'compared', base, basis, changed, notCompared });
+
+/** The fixture with a second commit on `main` that changes `src/target.ts`; the ids of both commits. */
+function moved() {
+  const f = fixture();
+  const first = git(f.main, ['rev-parse', 'HEAD']);
+  writeAt(f.main, 'src/target.ts', 'export const x = 2;\n');
+  git(f.main, ['commit', '-q', '-am', 'second']);
+  return { ...f, first, second: git(f.main, ['rev-parse', 'HEAD']) };
+}
+
+test('drift acceptance 1: a second commit on main that changes src/target.ts is compared from the card commit [R1]', async () => {
+  const { main, cli, first, second } = moved();
+  assert.deepEqual(driftOf((await cli(['cards', 'impact', ID], main)).stdout), compared(second, first, ['src/target.ts']));
+});
+
+test('drift acceptance 2: a card file that is not committed gives unknown with reason card [R1]', async () => {
+  const { main, cli } = fixture();
+  writeAt(main, `${CONFIG.cardsDir}/T0-NEW.md`, card('T0-NEW', ['src/target.ts']));
+  assert.deepEqual(driftOf((await cli(['cards', 'impact', 'T0-NEW'], main)).stdout), { status: 'unknown', reason: 'card' });
+});
+
+test('drift acceptance 2: a repository with neither main nor origin/main gives unknown with reason base [R1] [R3]', async () => {
+  const { main, cli } = fixture();
+  git(main, ['branch', '-m', 'main', 'trunk']);
+  assert.deepEqual(driftOf((await cli(['cards', 'impact', ID], main)).stdout), { status: 'unknown', reason: 'base' });
+});
+
+test('drift acceptance 2: a base commit whose src tree object is lost gives unknown with reason compare [R1]', async () => {
+  const { main, cli } = moved();
+  const tree = git(main, ['rev-parse', 'main:src']);
+  const object = path.join(main, '.git', 'objects', tree.slice(0, 2), tree.slice(2));
+  chmodSync(object, 0o644);
+  unlinkSync(object);
+  assert.deepEqual(driftOf((await cli(['cards', 'impact', ID], main)).stdout), { status: 'unknown', reason: 'compare' });
+});
+
+test('drift acceptance 3: a committed card whose allow_paths holds docs/ names it in notCompared [R1]', async () => {
+  const { main, cli } = fixture();
+  writeAt(main, `${CONFIG.cardsDir}/T0-DIR.md`, card('T0-DIR', ['docs/']));
+  git(main, ['add', '-A']);
+  git(main, ['commit', '-q', '-m', 'dir card']);
+  const id = git(main, ['rev-parse', 'HEAD']);
+  assert.deepEqual(driftOf((await cli(['cards', 'impact', 'T0-DIR'], main)).stdout), compared(id, id, [], ['docs/']));
+});
+
+/** `main` at the second commit, `origin/main` at the first, and the configuration given. */
+const configured = [
+  { config: { mode: 'local' }, base: 'second', changed: ['src/target.ts'] },
+  { config: { mode: 'remote' }, base: 'first', changed: [] },
+  { config: { mode: 'local', base: 'origin/main' }, base: 'first', changed: [] },
+] as const;
+for (const c of configured) {
+  test(`drift acceptance 4: ${JSON.stringify(c.config)} compares to the ${c.base} commit [R3]`, async () => {
+    const f = moved();
+    git(f.main, ['update-ref', 'refs/remotes/origin/main', f.first]);
+    writeAt(f.main, 'aidlc.config.json', JSON.stringify(c.config));
+    assert.deepEqual(driftOf((await f.cli(['cards', 'impact', ID], f.main)).stdout), compared(f[c.base], f.first, [...c.changed]));
+  });
+}
+
+test('drift acceptance 5: --cwd names the checkout whose git history drift reads, not the process directory [R2]', async () => {
+  const { main, cli } = fixture();
+  const other = realpathSync.native(tmpDir('aidlc-impact-other-'));
+  git(other, ['init', '-q', '-b', 'main']);
+  writeAt(other, 'src/target.ts', 'export const y = 1;\n');
+  git(other, ['add', '-A']);
+  git(other, ['commit', '-q', '-m', 'other']);
+  const id = git(main, ['rev-parse', 'HEAD']);
+  assert.deepEqual(driftOf((await cli(['--cwd', main, 'cards', 'impact', ID], other)).stdout), compared(id, id, []));
 });
