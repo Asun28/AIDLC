@@ -14,7 +14,7 @@ import { makeStop } from '../core/stop.ts';
 import { approvalPacket } from '../core/authorization.ts';
 import { OperationRecord, RECONCILE_GRACE_MS, ReleaseAttempt, addMs, type Goal, type HealthSignal, type Lease, type ReleaseState } from '../core/types.ts';
 import { executeOperation, healthReportOf, healthSignals, loadDeliveryOps, lookupOperation, operationCwd, resolveRoles, type OpsLoad, type OperationBinding } from '../delivery/ops.ts';
-import { OperationLedger } from '../coordination/reconcile.ts';
+import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
 import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
@@ -270,7 +270,7 @@ export class ReleaseRunner {
           this.leases.update(key, (lease) => {
             if (!this.ownLease(lease, attempt)) return lease;
             try {
-              open = this.strictLedger().filter((o) => ['intended', 'issued', 'running', 'UNKNOWN'].includes(o.status) && (releaseOperationOf(o, attempt) || leaseOf(resourceKeys.environment(o.target)) === leaseOf(key)));
+              open = this.strictLedger().filter((o) => OPEN_OPERATION_STATUSES.includes(o.status) && (releaseOperationOf(o, attempt) || leaseOf(resourceKeys.environment(o.target)) === leaseOf(key)));
             } catch (err) {
               ledgerError = err;
               return lease;
@@ -305,7 +305,7 @@ export class ReleaseRunner {
     if (attempt.state === 'DONE') return { attempt, directive: { kind: 'done', attemptId: attempt.id, disposition: attempt.disposition, narration: `Release attempt ${attempt.disposition}.` } };
 
     // Reconcile first.
-    const unresolved = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && ['issued', 'running', 'UNKNOWN'].includes(o.status));
+    const unresolved = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && OPEN_PAST_INTENT_STATUSES.includes(o.status));
     for (const op of unresolved) {
       const binding = this.binding(op.kind === 'deploy' ? 'deploy' : op.kind === 'rollback' ? 'recover' : op.kind === 'migrate' ? 'migration-apply' : 'status');
       if (!binding || !op.providerOperationId) continue;
@@ -505,7 +505,7 @@ export class ReleaseRunner {
       const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('audit', `ledger operation ${foreign.id} of kind ${foreign.kind} carries the key of release step ${stepName}, whose operation is of kind ${RELEASE_STEP_KINDS[stepName]}`, 'reconcile the ledger record by hand; the release step is not issued again', { at: now, global: false }), disposition: 'failed' });
       return { attempt: stopped, directive: { kind: 'stop', attemptId: stopped.id, stop: stopped.stop!, narration: stopped.stop!.detail } };
     }
-    const open = matches.filter((o) => ['intended', 'issued', 'running', 'UNKNOWN'].includes(o.status));
+    const open = matches.filter((o) => OPEN_OPERATION_STATUSES.includes(o.status));
     if (open.length) return this.unknownOutcome(attempt, open, now);
     const op = matches[matches.length - 1]!;
     const steps = [...attempt.steps.filter((s) => s.name !== stepName), { name: stepName, status: op.status === 'succeeded' ? ('succeeded' as const) : ('failed' as const), operationId: op.id }];
