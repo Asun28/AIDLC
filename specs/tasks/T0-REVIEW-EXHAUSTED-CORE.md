@@ -1,0 +1,82 @@
+---
+id: T0-REVIEW-EXHAUSTED-CORE
+title: "`reviewExhausted`, the review allowance predicate of the card runner, becomes a pure function of review-policy.ts that reads the allowance constants, with a unit test"
+status: todo
+branch: T0-REVIEW-EXHAUSTED-CORE
+worktree: D:\wt\AIDLC\T0-REVIEW-EXHAUSTED-CORE
+allow_paths:
+  - src/core/review-policy.ts
+  - src/loop/card-runner.ts
+  - tests/core/review-exhausted.test.ts
+  - changelog.d/T0-REVIEW-EXHAUSTED-CORE.md
+  - specs/tasks/T0-REVIEW-EXHAUSTED-CORE.md
+dod_command: npm run typecheck && node --test tests/core/review-exhausted.test.ts tests/core/card-machine.test.ts tests/core/review-policy.test.ts tests/scenarios/review-block.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/card-continue.test.ts tests/scenarios/r3-fallback.test.ts tests/scenarios/fault-points.test.ts tests/surface/changelog-fragments.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. `src/core/review-policy.ts` shall export the pure function `reviewExhausted` of the Function section, which returns the value of the predicate at `src/loop/card-runner.ts:1171-1174` on main for the same run, reviewer mode and admitted count.
+  - R2. WHEN the card runner builds its card evidence, it shall take `reviewExhausted` from the function of R1, with `formalReview.command` not empty as `commandReviewer` and `admittedDecisions(run.continuations)` as `admitted`.
+  - R3. Where the predicate on main compares a review counter with 2 or 1, the function of R1 shall compare it with `MAX_SUBSTANTIVE_REVIEW_DECISIONS` or `MAX_NO_VERDICT_RETRIES`, as the Function section names.
+  - R4. With the constants at their values on main (2, 1 and 4), every card state, directive, stop detail and journal event shall be byte-identical to main.
+  - R5. `changelog.d/T0-REVIEW-EXHAUSTED-CORE.md` shall state in one line that `reviewExhausted` moves to `src/core/review-policy.ts`, that the library exports it, and that no state or text changes.
+acceptance:
+  - 1. `tests/core/review-exhausted.test.ts`, new. `reviewExhausted` equals main's predicate, copied into the test with its literals, on every combination of the Input grid. The test reads the function from the module namespace, so on main it fails on an assertion, not on a link error. [R1] [dod arm 2]
+  - 2. Same file, one table of literal results; an input a row does not name is 0, SHIP, `admitted` undefined or no stop. Ship-path reviewer, SHIP: 2 blocks true; 1 block, 1 decision false. Command reviewer, REVIEW_FIX, 1 block: 2 decisions false; 4 decisions true; 4 decisions with `admitted` 6 false. Each mode: 2 retries true, 1 retry false. An active recorded stop true, a lifted one false. [R1] [dod arm 2]
+  - 3. The function reads the two constants where the Function section names them, and the lines removed from `card-runner.ts` hold no text but `'REVIEW_FIX'`, which the function keeps (reviewer-verified against the diff). [R2] [R3] [R4]
+  - 4. The other DoD test files pass with no line changed: `git diff --numstat <base> -- tests` names only the new file. They reach the predicate with each reviewer mode and with a continuation's admitted count. [R2] [R4] [dod arm 2]
+  - 5. Items 1 and 2 fail on main; the RED receipt quotes their failure lines. [dod arm 2]
+  - 6. The changelog line states R5 (reviewer-verified against the diff); `tests/surface/changelog-fragments.test.ts` passes. [R5] [dod arm 2]
+depends_on: []
+budget: 150
+tdd: true
+sweep: "Main 67b19790 (src/ as at fa5654eb apart from `src/loop/controller.ts`). Issue 564 cites fc3b8684, where the predicate was `:1150-1153`. The predicate is `src/loop/card-runner.ts:1171-1174`, its comment `:1167-1170`; `recordedStop` (`:1171`) is also read for `reviewStop` (`:1213`). `admittedDecisions` is `src/core/continuation.ts:94`; `recordReviewOutcome` already takes its value as an argument (`card-runner.ts:3032`). Constants: `src/core/types.ts:1351`, `:1353`, `:1354`; `card-runner.ts:24` already imports all three. `reviewExhausted` is read at `src/core/card-machine.ts:33`, `:109` and named without a location in `docs/ARCHITECTURE.md:245`, which stays true. `src/index.ts:13` re-exports review-policy, so the function is public. Tests that reach the predicate in the DoD: review-block (ship-path reviewer), t0-flow and r3-fallback (command reviewer), card-continue (admitted count). All nine DoD files passed on main 89977b50 (about 150 s, t0-flow 55 s)."
+forbid: [network, credentials]
+non_goals:
+  - "the other literals of issue 564 (`card-runner.ts:3656`, `:3668`, `src/state/bounds.ts:59`, `:61`, `review-policy.ts:220`) and the guard test: card T0-REVIEW-ALLOWANCE-CONST"
+  - "the denominator of `decisions N/2` (`src/cli/main.ts:1405`) and of the board review column (`src/state/board.ts:80`): issue 564 leaves it to an owner decision"
+  - "a new constant, a changed constant value, or a changed stop or narration text"
+  - "moving another review rule to `src/core/` (issue 564: a later decision)"
+hygiene: "Guard sweep, each row alone in a scratch copy, anchored on text that occurs once: flip each comparison of `reviewExhausted`, drop each disjunct, swap the two modes, and drop the lifted-stop check; each fails item 1. A constant put back as its literal survives by design: the values are equal."
+doc_sync: none
+---
+
+# T0-REVIEW-EXHAUSTED-CORE
+
+## Deliverable
+`reviewExhausted` is a pure function of `src/core/review-policy.ts` with the reviewer mode as an input, and the card runner calls it.
+
+## Why
+Issue 564 (audit index 532). The card runner restates the review allowance rule with bare numbers beside `MAX_SUBSTANTIVE_REVIEW_DECISIONS` and `MAX_NO_VERDICT_RETRIES` (`src/core/types.ts:1351`, `:1354`). A missed site still compiles, and the predicate has no unit test without a full fixture.
+
+This card is the first of two. T0-REVIEW-ALLOWANCE-CONST, which depends on it, changes the other literals and adds the guard test. The guard counts every number literal, 0 included, as the issue asks. The two `substantiveBlocks > 0` of the predicate leave `src/loop/` only with this card.
+
+## Function
+`reviewExhausted(run: Pick<CardRun, 'review' | 'state'>, commandReviewer: boolean, admitted: number | undefined): boolean` returns true when one of these holds:
+- an invocation of `run.review.invocations` holds `stopReview` and no `stopLifted`;
+- `commandReviewer`, and `noVerdictRetriesUsed > MAX_NO_VERDICT_RETRIES`, or the state is `REVIEW_FIX` with `substantiveBlocks > 0` and `substantiveDecisions >= (admitted ?? MAX_R3_DECISIONS)`;
+- not `commandReviewer`, and `substantiveBlocks >= MAX_SUBSTANTIVE_REVIEW_DECISIONS`, or `noVerdictRetriesUsed > MAX_NO_VERDICT_RETRIES`, or the state is `REVIEW_FIX` with `substantiveBlocks > 0` and `substantiveDecisions >= MAX_SUBSTANTIVE_REVIEW_DECISIONS`.
+
+The runner keeps `recordedStop` (`card-runner.ts:1171`) for `reviewStop` (`:1213`).
+
+## Input grid
+Item 1 compares the function with main's predicate on each combination: `commandReviewer` false and true; state `REVIEW_FIX` and `SHIP`; `substantiveBlocks` 0 to 3; `substantiveDecisions` 0 to 5; `noVerdictRetriesUsed` 0 to 2; `admitted` undefined, 1, 3 and 6; no recorded stop, a lifted one and an active one.
+
+## Budget
+Estimated added plus deleted lines of the lane. The card text committed before the lane does not count; the sections the lane adds to this file do.
+
+| Part | Lines |
+|---|---|
+| `src/core/review-policy.ts`: the function and a two-line comment | 12 |
+| `src/loop/card-runner.ts`: the call in place of `:1172-1174`, the import | 6 |
+| `tests/core/review-exhausted.test.ts`: oracle, grid test, row table | 45 |
+| Changelog fragment | 1 |
+| `## PR summary`, the size of the section in T0-TYPECHECK-TREE | 39 |
+| `## Attempt evidence`: the acceptance table (9), the TAP summary lines of the RED run and of both DoD arms (22), the guard-sweep table (7) | 38 |
+| Total | 141 |
+
+## Acceptance
+```powershell
+npm run typecheck && node --test tests/core/review-exhausted.test.ts tests/core/card-machine.test.ts tests/core/review-policy.test.ts tests/scenarios/review-block.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/card-continue.test.ts tests/scenarios/r3-fallback.test.ts tests/scenarios/fault-points.test.ts tests/surface/changelog-fragments.test.ts
+```
+- Expected exit code: 0
+- Assertion: the new test file passes, and the other files pass with no line changed.
