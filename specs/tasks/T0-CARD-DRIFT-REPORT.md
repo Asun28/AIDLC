@@ -117,3 +117,58 @@ Card T0-CARD-DRIFT-REPORT, goal g-20261202075626-d65592.
 
 ### Docs
 `docs/OPERATIONS.md` gains the paragraph `Card drift`. `changelog.d/T0-CARD-DRIFT-REPORT.md` holds the changelog line.
+
+## Attempt evidence
+
+Attempt 1. RED commit ae55b744, GREEN commit 7ae623d1, base 89977b50.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `drift acceptance 1` in `tests/surface/cards-impact.test.ts` | pass; RED on base |
+| 2 | `drift acceptance 2` (three tests: reason `card`, `base`, `compare`) | pass; RED on base |
+| 3 | `drift acceptance 3` | pass; RED on base |
+| 4 | `drift acceptance 4` (three tests: `local`, `remote`, `local` with `origin/main`) | pass; RED on base |
+| 5 | `drift acceptance 5` | pass; RED on base |
+| 6 | the four whole-report tests (`acceptance 1` JSON, `acceptance 2` worktree, `acceptance 3` no tests entry, `acceptance 3` tests link) | pass; RED on base |
+| 7 | text-form test and the six named files, unchanged; `cli` wrapper compares `git status --porcelain` | pass (DoD arm 2) |
+| 8 | `docs/OPERATIONS.md` +2 lines after `Replaced cards`, changelog line | reviewer-verified; `changelog-fragments.test.ts` pass |
+| 9 | `npm run typecheck` with `check:tree` | pass (DoD arm 1) |
+
+RED, `node --test tests/surface/cards-impact.test.ts` at ae55b744 (13 failures, each `drift` absent from the JSON):
+```
+# tests 20
+# pass 7
+# fail 13
+# skipped 0
+# duration_ms 13180.9066
+```
+
+DoD at 7ae623d1, exit 0. Arm 1, `npm run typecheck`:
+```
+# tests 176
+# pass 176
+# fail 0
+# skipped 0
+# duration_ms 6490.6402
+```
+Arm 2, the eight files in one run:
+```
+# tests 122
+# pass 122
+# fail 0
+# skipped 0
+# duration_ms 28455.338
+```
+
+Guard sweep (each mutant run against `tests/surface/cards-impact.test.ts`, then restored; each anchor found once):
+- `c.config.mode === 'local'` to `true`: `drift acceptance 4: {"mode":"remote"}` fails.
+- `c.config.mode === 'local'` to `false`: `drift acceptance 4: {"mode":"local"}` fails.
+- `resolveBase(root,`, `lastCommitOf(root,`, `changedBetween(root,` each to `process.cwd()`: `drift acceptance 5` fails.
+
+`git diff --numstat 89977b50 HEAD`, the card file left out (102 lines):
+```
+1	0	changelog.d/T0-CARD-DRIFT-REPORT.md
+2	0	docs/OPERATIONS.md
+6	2	src/cli/main.ts
+85	6	tests/surface/cards-impact.test.ts
+```
