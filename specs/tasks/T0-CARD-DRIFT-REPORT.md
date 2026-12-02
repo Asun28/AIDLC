@@ -88,7 +88,7 @@ The JSON of `aidlc cards impact <id>` gains the key `drift`. It names the `allow
 A card written days before its run can cite files that other merges have changed since. The card writer needs a list of those files to re-check the card. A fetch before the comparison was not taken: the command reads only local refs and writes nothing.
 
 ### How / Behaviour
-`src/cli/main.ts` resolves the base with `GitProbe.resolveBase` in the checkout whose cards it read, local branch first in `mode: local`. It passes that commit, the card file and `allow_paths` to `cardDrift` (card T0-CARD-DRIFT-CORE). `cardDrift` returns `compared` or `unknown` with the reason `base`, `card` or `compare`.
+`src/cli/main.ts` resolves the base with `GitProbe.resolveBase` in the checkout whose cards it read, local branch first in `mode: local`. It passes that commit, the card file and `allow_paths` to `cardDrift` (card T0-CARD-DRIFT-CORE). `cardDrift` returns `compared` or `unknown` with the reason `base`, `card` or `compare`. Each drift git read runs with `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`, so a partial clone never fetches a missing object.
 
 ### System impact
 Callers of the JSON form get one more key. The text form and the exit code do not change.
@@ -97,19 +97,19 @@ Performance and resource lifetime: the command starts up to four more `git` proc
 Concurrency and locking: Not applicable: the command takes no lock and writes no file or ref.
 
 ### Security
-Permissions and trust boundaries: the new reads run git in the checkout the command already reads, with no network.
+Permissions and trust boundaries: the new reads run git in the checkout the command already reads. Lazy fetch and every transport are off, so no read reaches a remote or asks for credentials.
 Untrusted input: the card id and `allow_paths` reach git as arguments after `--`, with `--literal-pathspecs`, never through a shell.
 Secrets and personal data: Not applicable: the output holds commit ids and repository paths only.
 Dependency changes: Not applicable: no package is added, removed or updated.
 
 ### Tests and review
-Nine new tests in `tests/surface/cards-impact.test.ts` cover acceptance 1 to 5. The four whole-report tests now expect `drift` as a literal.
-Failure cases: a card file not committed, a repository with no base ref, and a lost tree object each give `unknown` with their reason. A `docs/` item is in `notCompared`.
+Nine new tests in `tests/surface/cards-impact.test.ts` cover acceptance 1 to 5, and a tenth covers R3 decision 1. The four whole-report tests now expect `drift` as a literal.
+Failure cases: a card file not committed, a repository with no base ref, a lost tree object and a partial clone each give `unknown` with their reason. A `docs/` item is in `notCompared`.
 Evidence and verification limits: the DoD passed on Windows with Node 22, see Attempt evidence. The full suite and the build run in CI.
 
 ### Risk
 Low. The change adds one read-only key to one command.
-Size: 198 added and deleted lines against the budget of 150, of which 96 are card lines (102 without the card file). The tests took 91 lines against 62 estimated, and the card sections 96 against 62; on the GitHub ship path the budget is advisory.
+Size: 222 added and deleted lines against the budget of 150, of which 109 are card lines (113 without the card file). The tests took 101 lines against 62 estimated, and the card sections 109 against 62; on the GitHub ship path the budget is advisory.
 Failure and detection: a wrong base shows as a `base` id that differs from `git rev-parse` of the base ref. A git failure shows as `unknown`.
 Rollback and state recovery: revert the commit. The change leaves no state.
 
@@ -122,6 +122,7 @@ Card T0-CARD-DRIFT-REPORT, goal g-20261202075626-d65592.
 ## Attempt evidence
 
 Attempt 1. RED commit ae55b744, GREEN commit 7ae623d1, base 89977b50.
+Attempt 2, the repair of R3 decision 1 (lazy fetch in a partial clone). RED commit b29a68ad, fix commit f881f7e7.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -134,6 +135,7 @@ Attempt 1. RED commit ae55b744, GREEN commit 7ae623d1, base 89977b50.
 | 7 | text-form test and the six named files, unchanged; `cli` wrapper compares `git status --porcelain` | pass (DoD arm 2) |
 | 8 | `docs/OPERATIONS.md` +2 lines after `Replaced cards`, changelog line | reviewer-verified; `changelog-fragments.test.ts` pass |
 | 9 | `npm run typecheck` with `check:tree` | pass (DoD arm 1) |
+| R3 decision 1 | `drift R3 decision 1: a partial clone ...` | pass; RED at b29a68ad |
 
 RED, `node --test tests/surface/cards-impact.test.ts` at ae55b744 (13 failures, each `drift` absent from the JSON):
 ```
@@ -144,33 +146,44 @@ RED, `node --test tests/surface/cards-impact.test.ts` at ae55b744 (13 failures, 
 # duration_ms 13180.9066
 ```
 
-DoD at 7ae623d1, exit 0. Arm 1, `npm run typecheck`:
+RED of the repair, the partial-clone test at b29a68ad (git fetched the missing tree and gave `compared`):
+```
+# tests 1
+# pass 0
+# fail 1
+# skipped 0
+# duration_ms 2545.4253
+```
+
+DoD at f881f7e7, exit 0. Arm 1, `npm run typecheck`:
 ```
 # tests 176
 # pass 176
 # fail 0
 # skipped 0
-# duration_ms 6490.6402
+# duration_ms 6473.119
 ```
 Arm 2, the eight files in one run:
 ```
-# tests 122
-# pass 122
+# tests 123
+# pass 123
 # fail 0
 # skipped 0
-# duration_ms 28455.338
+# duration_ms 25134.0044
 ```
 
 Guard sweep (each mutant run against `tests/surface/cards-impact.test.ts`, then restored; each anchor found once):
 - `c.config.mode === 'local'` to `true`: `drift acceptance 4: {"mode":"remote"}` fails.
 - `c.config.mode === 'local'` to `false`: `drift acceptance 4: {"mode":"local"}` fails.
 - `resolveBase(root,`, `lastCommitOf(root,`, `changedBetween(root,` each to `process.cwd()`: `drift acceptance 5` fails.
+- `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL` both removed: `drift R3 decision 1` fails.
+- equivalent: `GIT_NO_LAZY_FETCH` removed alone, or `GIT_ALLOW_PROTOCOL` removed alone. Each variable alone stops the fetch on git 2.56; the second covers a git that ignores the first.
 
-`git diff --numstat 89977b50 HEAD`, the card file left out (102 lines):
+`git diff --numstat 89977b50 HEAD`, the card file left out (113 lines):
 ```
 1	0	changelog.d/T0-CARD-DRIFT-REPORT.md
 2	0	docs/OPERATIONS.md
-6	2	src/cli/main.ts
-85	6	tests/surface/cards-impact.test.ts
+7	2	src/cli/main.ts
+95	6	tests/surface/cards-impact.test.ts
 ```
-Budget, on the card's basis: 198 added and deleted lines against 150, of which 96 are card lines (102 without the card file); the tests took 91 lines against 62 estimated and the card sections 96 against 62, and the coordinator ruled to proceed (advisory budget on the GitHub ship path).
+Budget, on the card's basis: 222 added and deleted lines against 150, of which 109 are card lines (113 without the card file); the tests took 101 lines against 62 estimated and the card sections 109 against 62, and the coordinator ruled to proceed (advisory budget on the GitHub ship path).
