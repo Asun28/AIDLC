@@ -25,6 +25,7 @@ const FILES = [
   'tests/surface/path-match-core.test.ts',
   'tests/surface/prose.test.ts',
   'tests/surface/readme.test.ts',
+  'tests/surface/review-allowance-literals.test.ts',
   'tests/surface/task-ps1-argv.test.ts',
   'tests/surface/test-audit.test.ts',
   'tests/surface/test-git-helper.test.ts',
@@ -43,7 +44,7 @@ function unlisted(texts: Record<string, string>, listed: readonly string[]): str
   return Object.keys(texts).filter((p) => CALL_FORM.test(texts[p]!) && !listed.includes(p));
 }
 
-test('acceptance 1: check:tree runs the twenty test files, and each exists [R2]', () => {
+test('acceptance 1: check:tree runs the twenty-one test files, and each exists [R2]', () => {
   assert.equal(scripts()['check:tree'], `node --test ${FILES.join(' ')}`);
   for (const file of FILES) assert.ok(existsSync(path.join(root, file)), file);
 });

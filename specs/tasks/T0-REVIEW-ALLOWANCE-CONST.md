@@ -89,3 +89,108 @@ npm run typecheck && node --test tests/surface/review-allowance-literals.test.ts
 ```
 - Expected exit code: 0
 - Assertion: the new test passes, the typecheck runs `check:tree` with it, and the other files pass with no line changed.
+
+## PR summary
+
+### What
+Five review allowance checks read `MAX_SUBSTANTIVE_REVIEW_DECISIONS` or `MAX_NO_VERDICT_RETRIES` in place of `2` or `1`. A new test fails on a number literal beside a review counter outside `src/core/`.
+
+### Why / Intent
+Issue 564. The ship path and the bounds report restated the allowances with bare numbers. A change of an allowance could miss a site, and the code still compiled.
+
+### How / Behaviour
+`src/loop/card-runner.ts`, `src/state/bounds.ts` and `src/core/review-policy.ts` change one literal for each site of the Sites table. `bounds.ts` imports the two constants.
+`tests/surface/review-allowance-literals.test.ts` reads the TypeScript syntax tree of each file under `src/`. It joins `check:tree`.
+
+### System impact
+No behaviour changes: the constants hold 2 and 1, the values of the literals.
+CLI/API/state compatibility: Not applicable: no command, option, export or stored record changes.
+Performance and resource lifetime: `check:tree` parses `src/` once more, in under 1 s.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no boundary changes.
+Untrusted input: Not applicable: the test reads only files of this repository.
+Secrets and personal data: Not applicable: none is read or written.
+Dependency changes: Not applicable: the test uses the existing `typescript` package.
+
+### Tests and review
+The fixture test checks five flagged and five clean expressions. The tree test returns the four sites on the base and none after the change.
+Failure cases: reverse operand order, parentheses, the minus form, a bare identifier and each comparison operator.
+Evidence and verification limits: the DoD passed on Windows with Node 22. The full suite and the build run in CI.
+
+### Risk
+Low. Each changed `src/` line differs only by a constant name.
+Failure and detection: a new literal beside a counter fails `npm run typecheck` and names the file and line.
+Rollback and state recovery: revert the commit. The change leaves no state.
+Budget: 174 added plus deleted lines against 150; the coordinator ruled to proceed. Attempt evidence gives the parts.
+
+### Ownership
+Card T0-REVIEW-ALLOWANCE-CONST, goal g-20261202090149-8f5b2c, issue 564.
+
+### Docs
+Not applicable: the card sets `doc_sync: none`, and no command or behaviour changes.
+
+## Attempt evidence
+
+Attempt 1. RED commit 3455964f, GREEN commit a6cb1268, base 923f6bd5.
+
+Budget, counted the card's way: 174 added plus deleted lines against 150 (estimate 136). `src/` takes 12 lines (estimate 12). `package.json` and `check-tree.test.ts` take 5 (estimate 5). The new test takes 52 (estimate 40): the full operator set and a line for each fixture list. The card sections take 105 (estimate 79): the PR-TEMPLATE labelled lines under each PR summary heading, the raw numstat block and this note. The coordinator ruled to proceed with no trim and no amendment.
+
+RED, `node --test tests/surface/review-allowance-literals.test.ts` on the base `src/`:
+```
+    0: 'src/loop/card-runner.ts:3654 latest.review.substantiveBlocks >= 2'
+    1: 'src/loop/card-runner.ts:3666 2 - next.review.substantiveDecisions'
+    2: 'src/state/bounds.ts:59 r.review.substantiveDecisions >= 2'
+    3: 'src/state/bounds.ts:61 r.review.noVerdictRetriesUsed >= 1'
+# tests 2
+# pass 1
+# fail 1
+# skipped 0
+# duration_ms 1073.9063
+```
+
+DoD on a6cb1268, exit 0. Arm 1, `npm run typecheck` (the compiler, then the twenty-one files of `check:tree`):
+```
+# tests 178
+# pass 178
+# fail 0
+# skipped 0
+# duration_ms 7225.4751
+```
+Arm 2, the ten files in one run:
+```
+# tests 285
+# pass 285
+# fail 0
+# skipped 0
+# duration_ms 73065.7171
+```
+
+`git diff --numstat 923f6bd5 a6cb1268`:
+```
+1	1	package.json
+1	1	src/core/review-policy.ts
+2	2	src/loop/card-runner.ts
+3	3	src/state/bounds.ts
+2	1	tests/surface/check-tree.test.ts
+52	0	tests/surface/review-allowance-literals.test.ts
+```
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | review-allowance-literals.test.ts, acceptance 1 | pass |
+| 2 | review-allowance-literals.test.ts, acceptance 2; RED above quotes the four base expressions | pass |
+| 3 | `npm run typecheck` (check:tree with the file); check-tree.test.ts | pass |
+| 4 | DoD arm 2; numstat names under `tests` only the two test files | pass |
+| 5 | `git diff 923f6bd5 a6cb1268 -- src`: five constant swaps, one import line | reviewer to verify |
+
+Guard sweep: each row alone in a scratch copy, then `--test-name-pattern "acceptance 1"`.
+
+| Loosened form | Result | Fixture that failed |
+|---|---|---|
+| drop the reverse operand order | exit 1, # fail 1 | `2 <= x.substantiveDecisions` |
+| drop the parenthesis strip | exit 1, # fail 1 | `(x.noVerdictRetriesUsed) === 0` |
+| drop the minus form | exit 1, # fail 1 | `2 - x.substantiveDecisions` |
+| drop the identifier form | exit 1, # fail 1 | `noVerdictRetriesUsed > 1` |
+| limit the operators to `>=` | exit 1, # fail 1 | `2 <= x.substantiveDecisions` |
