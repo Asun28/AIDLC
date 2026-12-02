@@ -1,7 +1,7 @@
 ---
 id: T0-LEDGER-OPEN-SETS
 title: "`src/coordination/reconcile.ts` exports the two open-status sets of the operation ledger, and its own check and the six sites of `src/loop/card-runner.ts` read them"
-status: todo
+status: merged
 branch: T0-LEDGER-OPEN-SETS
 worktree: D:\wt\AIDLC\T0-LEDGER-OPEN-SETS
 allow_paths:
