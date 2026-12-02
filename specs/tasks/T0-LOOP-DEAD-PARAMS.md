@@ -1,7 +1,7 @@
 ---
 id: T0-LOOP-DEAD-PARAMS
 title: "The goal controller builds the directive base fields only in `baseOf`, and `nextInVerifyArc` and `defaultEnvironment` lose the unused parameters `now` and `fallback`"
-status: todo
+status: merged
 branch: T0-LOOP-DEAD-PARAMS
 worktree: D:\wt\AIDLC\T0-LOOP-DEAD-PARAMS
 allow_paths:
