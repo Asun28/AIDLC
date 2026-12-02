@@ -55,6 +55,11 @@ not run):
   candidate, such as a pasted diff or a file list; an item asks for
   evidence of a run result, an external result or a fact the diff does
   not hold.
+- `aidlc cards impact <id>` was read for every card (with `--worktree`
+  for a card edited in a worktree): each test file it lists is in the
+  card's DoD or was read and found unaffected, which does not say that
+  it passes, and each other card it lists is ordered with this one by
+  `depends_on` or named in `sweep`.
 - A requirement states one observable behaviour, with its condition first
   where applicable, in one sentence of at most 40 words; a literal counts
   as one word. An acceptance item names its proof and its requirement.

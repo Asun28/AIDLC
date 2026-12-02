@@ -317,11 +317,13 @@ export class GoalController {
   /**
    * The lessons the `plan` and `project-cards` directives carry: the count and the ten most recent lines of
    * docs/LESSONS.md, and the narration sentence that names the count and the file. Lesson text goes in the field,
-   * never in the narration (card T1-CARD-WRITER-LESSONS).
+   * never in the narration (card T1-CARD-WRITER-LESSONS). The sentence after it asks for `aidlc cards impact` on
+   * each draft card (card T0-CARDS-IMPACT-WRITERS).
    */
   private cardWriterLessons(): { lessons: LessonsContext; checkLessons: string } {
     const lessons = readLessons(lessonsPath(this.repo.mainRoot), 10);
-    return { lessons, checkLessons: ` ${lessons.count} lessons so far in docs/LESSONS.md: check every card against the lessons of the \`lessons\` field before it is registered.` };
+    const impact = ' After each draft card file exists, read `aidlc cards impact <id>` (with `--worktree` for a card edited in a worktree): every listed test is in its DoD or was read and found unaffected, and every other listed card is ordered by `depends_on` or named in `sweep`.';
+    return { lessons, checkLessons: ` ${lessons.count} lessons so far in docs/LESSONS.md: check every card against the lessons of the \`lessons\` field before it is registered.${impact}` };
   }
 
   private nextInPlan(goal: Goal, now: string): Directive {
