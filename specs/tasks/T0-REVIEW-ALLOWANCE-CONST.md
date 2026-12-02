@@ -123,6 +123,7 @@ Evidence and verification limits: the DoD passed on Windows with Node 22. The fu
 Low. Each changed `src/` line differs only by a constant name.
 Failure and detection: a new literal beside a counter fails `npm run typecheck` and names the file and line.
 Rollback and state recovery: revert the commit. The change leaves no state.
+Budget: 174 added plus deleted lines against 150; the coordinator ruled to proceed. Attempt evidence gives the parts.
 
 ### Ownership
 Card T0-REVIEW-ALLOWANCE-CONST, goal g-20261202090149-8f5b2c, issue 564.
@@ -133,6 +134,8 @@ Not applicable: the card sets `doc_sync: none`, and no command or behaviour chan
 ## Attempt evidence
 
 Attempt 1. RED commit 3455964f, GREEN commit a6cb1268, base 923f6bd5.
+
+Budget, counted the card's way: 174 added plus deleted lines against 150 (estimate 136). `src/` takes 12 lines (estimate 12). `package.json` and `check-tree.test.ts` take 5 (estimate 5). The new test takes 52 (estimate 40): the full operator set and a line for each fixture list. The card sections take 105 (estimate 79): the PR-TEMPLATE labelled lines under each PR summary heading, the raw numstat block and this note. The coordinator ruled to proceed with no trim and no amendment.
 
 RED, `node --test tests/surface/review-allowance-literals.test.ts` on the base `src/`:
 ```
