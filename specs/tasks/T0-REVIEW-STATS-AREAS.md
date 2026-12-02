@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-STATS-AREAS
 title: "aidlc review stats counts the formal findings of each card run by review area, with the author's response to each"
-status: todo
+status: merged
 branch: T0-REVIEW-STATS-AREAS
 worktree: D:\wt\AIDLC\T0-REVIEW-STATS-AREAS
 allow_paths:
