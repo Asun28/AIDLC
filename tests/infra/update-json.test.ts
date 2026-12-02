@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { StoreError, setLockClockForTests, updateJson } from '../../src/state/store.ts';
+import * as store from '../../src/state/store.ts';
 import { cleanup, tmpDir } from './helpers.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -565,5 +566,39 @@ describe('state/store updateJson: the absent-path EPERM retry (T0-LOCK-EPERM-RET
     expect('EPERM of close', fileF, closeRefusal, onLockFd(`${fileF}.lock`, 'closeSync', (real, args) => { real(...args); throw closeRefusal; }, () => traced(`${fileF}.lock`, () => {}, update(fileF))), ['create']);
     assert.match(textOf(`${fileF}.lock`) ?? '', new RegExp(`^pid=${process.pid} at=\\S+ nonce=[0-9a-f]{8}$`), 'the lock file with its owner text stays');
     unlinkSync(`${fileF}.lock`);
+  });
+});
+
+describe('withLock (T0-STORE-LOCK-SECTION)', () => {
+  const dir = tmpDir();
+  after(() => cleanup(dir));
+  // A namespace read, so the base fails these tests on the missing export and the rest of the file still runs.
+  const withLock = (store as Record<string, unknown>)['withLock'] as <R>(file: string, body: (owner: string, lock: string) => R, opts?: { timeoutMs?: number }) => R;
+  it('runs body once under <file>.lock holding the owner text body receives, returns its value and releases the lock [R1] [R2] [R4] [R10]', () => {
+    const file = path.join(dir, 'section.json');
+    const seen: { owner: string; lock: string; text: string | undefined }[] = [];
+    const value = withLock(file, (owner, lock) => { seen.push({ owner, lock, text: textOf(lock) }); return 'result'; });
+    assert.equal(seen.length, 1);
+    assert.match(seen[0]!.owner, new RegExp(`^pid=${process.pid} at=\\d{4}-\\d\\d-\\d\\dT\\S+Z nonce=[0-9a-f]{8}$`));
+    assert.equal(seen[0]!.text, seen[0]!.owner, 'the lock file holds the owner text');
+    assert.equal(seen[0]!.lock, `${file}.lock`);
+    assert.equal(value, 'result');
+    assert.equal(textOf(`${file}.lock`), undefined, 'the lock is released');
+  });
+  it('rethrows the error object body throws and releases the lock [R3] [R4]', () => {
+    const file = path.join(dir, 'throws.json');
+    const thrown = new Error('body refused');
+    assert.throws(() => withLock(file, () => { throw thrown; }), (err: unknown) => err === thrown);
+    assert.equal(textOf(`${file}.lock`), undefined, 'the lock is released');
+  });
+  it('refuses before body runs: LOCKED under a live lock of another writer, the read error when the lock cannot be read [R5]', () => {
+    const file = path.join(dir, 'held.json');
+    writeFileSync(`${file}.lock`, `pid=${process.pid} at=2026-12-02T00:00:00.000Z nonce=other`, 'utf8');
+    let runs = 0;
+    assert.throws(() => withLock(file, () => { runs++; }, { timeoutMs: 50 }), isCode('LOCKED'));
+    const unreadable = (real: (...args: unknown[]) => unknown, args: unknown[]) => { if (String(args[0]) === `${file}.lock`) throw errno('EACCES'); return real(...args); };
+    assert.throws(() => throughFs('readFileSync', unreadable, () => withLock(file, () => { runs++; }, { timeoutMs: 50 })), (err: unknown) => (err as NodeJS.ErrnoException).code === 'EACCES');
+    assert.equal(runs, 0, 'body never runs without the lock');
+    unlinkSync(`${file}.lock`);
   });
 });
