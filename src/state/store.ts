@@ -200,22 +200,19 @@ export function createExclusive(file: string, text: string): boolean {
 }
 
 /**
- * The one read-modify-write of a record: `change` receives the record as stored, parsed by `schema`, under an exclusive
- * lock file (`<file>.lock`, created with `wx` and naming its process), and the record it returns is written atomically;
- * a change that throws, or returns the record it received or nothing, writes nothing. The deadline (`timeoutMs`, default
- * 2 s) is checked after every wait and before the next create, so a wait that overran it never runs `change` on a lock
+ * One section of the exclusive lock file of `file` (`<file>.lock`, created with `wx` and naming its process): `body` runs
+ * under it, receives the owner text and the lock path, and its result or error is the section's. The deadline (`timeoutMs`, default
+ * 2 s) is checked after every wait and before the next create, so a wait that overran it never runs `body` on a lock
  * freed meanwhile. After a create reports a held lock, the waiter refuses with `LOCKED` at the deadline, unless reading the
  * lock owner fails. An exclusive create refused with EPERM while the lock path is absent is retried after the same wait at
  * most twice; the third such refusal, or one after whose wait the deadline has passed, is thrown as that EPERM, and any
  * other error of the create is thrown at once. No lock is ever removed but by the writer that created it: a lock whose owner process
- * is gone is refused like any other, naming the file and the process id for the operator. The write is ownership-checked
- * (a writer whose lock changed hands refuses with `LOCK_LOST`) and runs inside `within` when given, so a caller holds
- * another lock until the record is on disk. The release removes only this writer's lock, and neither it nor an unreadable
- * lock replaces the change's result or error. The lock is not reentrant: nested sections take the goal lease lock first, then
+ * is gone is refused like any other, naming the file and the process id for the operator. The release removes only this
+ * section's lock, and neither it nor an unreadable lock replaces the result or error of `body`. The lock is not reentrant: nested sections take the goal lease lock first, then
  * the goal record lock (card T1-GOAL-UPDATE), then the card-run lock, then the card lease lock (card T0-TAKEOVER-DONE-RACE:
  * `card takeover` runs inside a goal lease section), and the journal lock last.
  */
-export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void } = {}): T | undefined {
+export function withLock<R>(file: string, body: (owner: string, lock: string) => R, opts: { timeoutMs?: number } = {}): R {
   const lock = `${file}.lock`;
   const owner = `pid=${process.pid} at=${new Date().toISOString()} nonce=${randomBytes(4).toString('hex')}`;
   const deadline = Date.now() + (opts.timeoutMs ?? 2_000);
@@ -233,6 +230,24 @@ export function updateJson<T>(file: string, schema: ZodType<T>, change: (current
     if (Date.now() >= deadline) throw refusal ? refusal.error : locked(file, lock);
   }
   try {
+    return body(owner, lock);
+  } finally {
+    try {
+      if (readLockOwner(lock) === owner) unlinkSync(lock);
+    } catch {
+      /* the outcome of body stands; a lock left behind is refused with its process id named until the operator removes it */
+    }
+  }
+}
+
+/**
+ * The one read-modify-write of a record, in one `withLock` section of `file`: `change` receives the record as stored, parsed
+ * by `schema`, and the record it returns is written atomically; a change that throws, or returns the record it received or
+ * nothing, writes nothing. The write is ownership-checked (a writer whose lock changed hands refuses with `LOCK_LOST`) and
+ * runs inside `within` when given, so a caller holds another lock until the record is on disk.
+ */
+export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void } = {}): T | undefined {
+  return withLock(file, (owner, lock) => {
     const current = readJson(file, schema);
     const next = change(current);
     if (next === undefined || next === current) return current;
@@ -250,13 +265,7 @@ export function updateJson<T>(file: string, schema: ZodType<T>, change: (current
     if (opts.within) opts.within(write);
     else write();
     return next;
-  } finally {
-    try {
-      if (readLockOwner(lock) === owner) unlinkSync(lock);
-    } catch {
-      /* the change's outcome stands; a lock left behind is refused with its process id named until the operator removes it */
-    }
-  }
+  }, opts);
 }
 
 /**
