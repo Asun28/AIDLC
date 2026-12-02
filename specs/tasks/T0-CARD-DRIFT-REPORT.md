@@ -2,6 +2,7 @@
 id: T0-CARD-DRIFT-REPORT
 title: "The JSON of aidlc cards impact names the allow_paths files that changed on the base since the last commit of the card file"
 status: todo
+superseded_by: T0-CARD-DRIFT-REPORT-2
 branch: T0-CARD-DRIFT-REPORT
 worktree: D:\wt\AIDLC\T0-CARD-DRIFT-REPORT
 allow_paths:
