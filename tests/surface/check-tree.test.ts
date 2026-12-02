@@ -61,8 +61,9 @@ test('acceptance 3: the typecheck script runs the compiler and then check:tree [
 });
 
 test('acceptance 4: no test file with the whole-tree call form is outside check:tree [R4]', () => {
-  const form = "readdirSync(path.join(root, 'src'), { withFileTypes: true, recursive: true })";
-  assert.deepEqual(unlisted({ 'a.ts': form, 'b.ts': form, 'c.ts': "readdirSync(path.join(root, 'src'))" }, ['b.ts']), ['a.ts']);
+  const form = (dir: string) => `readdirSync(path.join(root, '${dir}'), { withFileTypes: true, recursive: true })`;
+  assert.deepEqual(unlisted({ 'a.ts': form('tests'), 'b.ts': form('src'), 'c.ts': "readdirSync(path.join(root, 'src'), {}); walk({ recursive: true })" }, ['b.ts']), ['a.ts']);
+  assert.deepEqual(unlisted({ 'd.ts': form('src'), 'e.ts': form('docs') }, []), ['d.ts']);
   const texts: Record<string, string> = {};
   for (const entry of readdirSync(path.join(root, 'tests'), { recursive: true })) {
     const rel = `tests/${String(entry).replace(/\\/g, '/')}`;
