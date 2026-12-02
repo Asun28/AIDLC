@@ -1,0 +1,1 @@
+- T0-SHIP-SENTINEL-UNION: The GitHub ship path exports its failure sentinel names as `GITHUB_SHIP_FAILURES` and their union type as `GitHubShipFailure`, so a name outside the list fails the typecheck.
