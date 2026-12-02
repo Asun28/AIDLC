@@ -706,7 +706,7 @@ export const Deadlines = z.object({
   extensions: z
     .array(z.object({ at: IsoTimestamp, by: z.string(), newDeadline: IsoTimestamp, reason: z.string() }))
     .default([]),
-  graceMs: z.number().int().nonnegative().default(5 * 60 * 1000),
+  graceMs: z.number().int().nonnegative().default(() => RECONCILE_GRACE_MS),
 });
 export type Deadlines = z.infer<typeof Deadlines>;
 

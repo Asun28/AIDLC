@@ -12,7 +12,7 @@ import { assertReleaseTransition, finalStateForTarget, nextAfterObserve, transit
 import { evaluateHealth, windowElapsed } from '../core/health.ts';
 import { makeStop } from '../core/stop.ts';
 import { approvalPacket } from '../core/authorization.ts';
-import { OperationRecord, ReleaseAttempt, addMs, type Goal, type HealthSignal, type Lease, type ReleaseState } from '../core/types.ts';
+import { OperationRecord, RECONCILE_GRACE_MS, ReleaseAttempt, addMs, type Goal, type HealthSignal, type Lease, type ReleaseState } from '../core/types.ts';
 import { executeOperation, healthReportOf, healthSignals, loadDeliveryOps, lookupOperation, operationCwd, resolveRoles, type OpsLoad, type OperationBinding } from '../delivery/ops.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
 import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
@@ -484,7 +484,7 @@ export class ReleaseRunner {
    * reconciliation grace (the attempt deadline plus 5 minutes) ends, then a saved STOP for time listing them.
    */
   private unknownOutcome(attempt: ReleaseAttempt, ops: OperationRecord[], now: string): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
-    const until = addMs(attempt.deadline, 5 * 60 * 1000);
+    const until = addMs(attempt.deadline, RECONCILE_GRACE_MS);
     if (Date.parse(now) > Date.parse(until)) {
       const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('time', 'reconciliation grace expired with UNKNOWN release operations', 'hand off environment and operation ids to the named owner', { at: now, unresolvedOperations: ops.map((o) => o.id) }), disposition: 'failed' });
       return { attempt: stopped, directive: { kind: 'stop', attemptId: stopped.id, stop: stopped.stop!, narration: stopped.stop!.detail } };
