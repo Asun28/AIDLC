@@ -1,7 +1,7 @@
 ---
 id: T0-LEDGER-OPEN-SETS-GUARD
 title: "The three open-status sites of `src/loop/release-runner.ts` read the ledger constants, and a `check:tree` test refuses either set written inline under `src/`"
-status: todo
+status: merged
 branch: T0-LEDGER-OPEN-SETS-GUARD
 worktree: D:\wt\AIDLC\T0-LEDGER-OPEN-SETS-GUARD
 allow_paths:
