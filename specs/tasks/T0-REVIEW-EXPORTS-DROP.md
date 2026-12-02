@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-EXPORTS-DROP
 title: "Eight values of the review modules that nothing imports lose their `export` keyword"
-status: todo
+status: merged
 branch: T0-REVIEW-EXPORTS-DROP
 worktree: D:\wt\AIDLC\T0-REVIEW-EXPORTS-DROP
 allow_paths:
