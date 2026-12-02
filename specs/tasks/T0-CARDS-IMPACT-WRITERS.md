@@ -1,7 +1,7 @@
 ---
 id: T0-CARDS-IMPACT-WRITERS
 title: "The planner's ready check and the plan and project-cards narrations tell the card writer to read aidlc cards impact for each card"
-status: todo
+status: merged
 branch: T0-CARDS-IMPACT-WRITERS
 worktree: D:\wt\AIDLC\T0-CARDS-IMPACT-WRITERS
 allow_paths:
