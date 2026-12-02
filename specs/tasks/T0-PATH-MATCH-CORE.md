@@ -101,6 +101,174 @@ Card T0-PATH-MATCH-CORE, goal g-20261201205421-a47c59, issue 573.
 
 ## Attempt evidence
 
+Attempt 2 (amendment revision 1, owner ruling 1 of 2026-12-02: R6, acceptance 9, budget 150). Cause of the CI stop of attempt 1: the `bench` job failed with `startFsCalls 139 > 113` on all six journeys. Main 9f750a3d measured 138, the limit (113 plus the allowance 25), and the new `src/core/path-match.ts` adds one file call. Repair: `git merge origin/main` (f9110898, merge commit eba788f2), the six ceilings set to 114 (f7baeeca). The source and test text of attempt 1 does not change, so the RED, the byte check and the guard sweep of attempt 1 below still hold. Windows 11, Node 22.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 to 4 | DoD arm 3 and `path-match-core.test.ts` alone at f7baeeca | 4/4 pass |
+| 5 | per-file runs at f7baeeca (below); the test diff is that of attempt 1 | review-effort 26/26, pre-review 76/76, t0-flow 111/111, r3-fallback 38/38, r2-fallback 31/31, base-sync-review 11/11, bench files 37/37 and 3/3 |
+| 6 | byte check of attempt 1 (`path-match.ts` unchanged since); layers and module-map at f7baeeca | layers 12/12, module-map 3/3 |
+| 7 | `docs/ARCHITECTURE.md:12` and the changelog line | reviewer-verified |
+| 8 | DoD arms 1 and 2 at f7baeeca | typecheck exit 0, no error; check:tree 102/102 |
+| 9 | `npm run build && npm run bench -- --check` (below); `bench/baseline.json` diff | exit 0, every count within its ceiling; six `startFsCalls` ceilings read 114 |
+
+Guard sweep, attempt 2: the change adds no guard. The six ceilings are data; the bench run below shows 139 within 114 plus 25, and attempt 1 showed 139 above 113 plus 25.
+
+`npm run build && npm run bench -- --check` at the tree of f7baeeca, exit 0:
+```
+> aidlc@0.2.0 build
+> node scripts/build.ts
+
+> aidlc@0.2.0 bench
+> node bench/run.ts --check
+
+ok   hook.pre-bash        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 139/114  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.pre-edit        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 139/114  fsCalls 9/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.prompt          [dist] modules 115/110  depBytes 854k/853k  startFsCalls 139/114  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 258/258  | deps zod 854k
+ok   hook.stop            [dist] modules 118/113  depBytes 854k/853k  startFsCalls 139/114  fsCalls 8/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.stop.200-goals  [dist] modules 118/113  depBytes 854k/853k  startFsCalls 139/114  fsCalls 208/409  fsBytesRead 310k/307k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   cli.start            [dist] modules 263/254  depBytes 1.27M/1.27M  startFsCalls 139/114  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+bench: 1 ceilings can go down: npm run build && npm run bench -- --ratchet
+```
+
+Attempt 1, CI bench job on c47c0f64 (job 143004333807), raw:
+```
+FAIL hook.pre-bash        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 139/113 ABOVE  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+bench: above the ceiling plus slack: hook.pre-bash startFsCalls 139 > 113; hook.pre-edit startFsCalls 139 > 113; hook.prompt startFsCalls 139 > 113; hook.stop startFsCalls 139 > 113; hook.stop.200-goals startFsCalls 139 > 113; cli.start startFsCalls 139 > 113
+```
+Main 9f750a3d (a `git archive` copy), same command: `startFsCalls 138/113` on each journey, `bench: every count within its ceiling (6 journeys)`.
+
+`git diff --numstat origin/main -- . ':!specs/tasks/T0-PATH-MATCH-CORE.md'` at f7baeeca (141 lines; budget 150):
+```
+6	6	bench/baseline.json
+1	0	changelog.d/T0-PATH-MATCH-CORE.md
+1	1	docs/ARCHITECTURE.md
+25	0	src/core/path-match.ts
+4	3	src/core/review-effort.ts
+5	4	src/loop/card-runner.ts
+2	2	src/review/bench.ts
+0	26	src/review/pre-review.ts
+1	1	tests/core/review-effort.test.ts
+1	1	tests/scenarios/web-card-skills.test.ts
+48	0	tests/surface/path-match-core.test.ts
+2	1	tests/surface/pre-review.test.ts
+ 12 files changed, 96 insertions(+), 45 deletions(-)
+```
+
+DoD at f7baeeca, exit 0, 222 s. Typecheck printed only `> tsc -p tsconfig.test.json --noEmit`. Raw summaries:
+```
+check:tree
+1..30
+# tests 102
+# suites 26
+# pass 102
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3555.7934
+
+arm 3 (twelve files)
+1..371
+# tests 435
+# suites 21
+# pass 435
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 203795.0239
+```
+
+Each file alone at f7baeeca, raw (every file: exit 0):
+```
+node --test tests/surface/path-match-core.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 318.7439
+node --test tests/core/review-effort.test.ts
+# tests 26
+# pass 26
+# fail 0
+# skipped 0
+# duration_ms 502.0999
+node --test tests/surface/pre-review.test.ts
+# tests 76
+# pass 76
+# fail 0
+# skipped 0
+# duration_ms 2105.8401
+node --test tests/scenarios/web-card-skills.test.ts
+# tests 42
+# pass 42
+# fail 0
+# skipped 0
+# duration_ms 2431.5804
+node --test tests/scenarios/r3-fallback.test.ts
+# tests 38
+# pass 38
+# fail 0
+# skipped 0
+# duration_ms 18637.2918
+node --test tests/scenarios/r2-fallback.test.ts
+# tests 31
+# pass 31
+# fail 0
+# skipped 0
+# duration_ms 9208.6792
+node --test tests/scenarios/base-sync-review.test.ts
+# tests 11
+# pass 11
+# fail 0
+# skipped 0
+# duration_ms 17879.9433
+node --test tests/scenarios/t0-flow.test.ts
+# tests 111
+# pass 111
+# fail 0
+# skipped 0
+# duration_ms 60639.1611
+node --test tests/surface/review-bench.test.ts
+# tests 37
+# pass 37
+# fail 0
+# skipped 0
+# duration_ms 170256.5924
+node --test tests/surface/review-bench-formal-command.test.ts
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+# duration_ms 10191.5504
+node --test tests/surface/config.test.ts
+# tests 52
+# pass 52
+# fail 0
+# skipped 0
+# duration_ms 4172.8092
+node --test tests/surface/changelog-fragments.test.ts
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+# duration_ms 1801.6232
+node --test tests/surface/layers.test.ts
+# tests 12
+# pass 12
+# fail 0
+# skipped 0
+# duration_ms 2760.7224
+node --test tests/surface/module-map.test.ts
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+# duration_ms 287.5379
+```
+
 Attempt 1, base origin/main 9f750a3d (src, tests and docs of the card's files equal to ba31095f there: `git diff --stat ba31095f 9f750a3d` names none of them). RED commit bfd90673 (the new test only); GREEN commit a358f603. Windows 11, Node 22.
 
 | Item | Proof | Result |
