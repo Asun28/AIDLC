@@ -84,3 +84,106 @@ npm run typecheck && node --test tests/surface/ledger-open-sets.test.ts tests/sc
 ```
 - Expected exit code: 0
 - Assertion: the new tests pass, the typecheck runs them through `check:tree`, and the other files pass with no line changed.
+
+## PR summary
+
+### What
+The three open-status checks of `src/loop/release-runner.ts` read `OPEN_OPERATION_STATUSES` or `OPEN_PAST_INTENT_STATUSES`. A `check:tree` test now fails when a `.ts` file under `src/` writes either set inline.
+
+### Why / Intent
+Issue 536, part 1, second of two cards. T0-LEDGER-OPEN-SETS (PR 761) exported the sets and changed seven sites. This card changes the last three and adds the scan the issue asks for.
+
+### How / Behaviour
+The scan matches each array literal of string literals over the whole file text. It compares the sorted members with each set and reports the line of the `[`.
+Read `src/loop/release-runner.ts`, then `tests/surface/ledger-open-sets.test.ts`, then `package.json` and `tests/surface/check-tree.test.ts`.
+
+### System impact
+No behaviour changes: each site keeps its members.
+CLI/API/state compatibility: Not applicable: no command, option, export or stored record changes.
+Performance and resource lifetime: `npm run typecheck` reads each `.ts` file under `src/` once more. No process stays open.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no boundary changes.
+Untrusted input: Not applicable: the scan reads only repository source files.
+Secrets and personal data: Not applicable: none is read or written.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Test 2 checks the scan on a CRLF fixture: order, quotes, line breaks, spacing, a trailing comma, a subset and a superset. Test 3 scans `src/` and finds only the two declarations.
+Failure cases: on the base, test 3 fails on the three sites. Each loosened scan fails test 2.
+Evidence and verification limits: the DoD passed on Windows with Node 22.23.1. The full suite and the build run in CI.
+
+### Risk
+Low. Each changed `src/` line differs only by a constant name or an import name.
+Failure and detection: a wrong set at `:273` or `:508` fails the test file that the Sites table names. A new inline set fails test 3 with its file and line.
+Rollback and state recovery: revert the commit. The change leaves no state.
+
+### Ownership
+Card T0-LEDGER-OPEN-SETS-GUARD, goal g-20261202104959-63f360, issue 536.
+
+### Docs
+Not applicable: the card sets `doc_sync: none`, and no changelog fragment is due (non-goal 4).
+
+## Attempt evidence
+
+Attempt 1. RED commit eea00136, GREEN commit a839514a, base af575e7b. RED, `node --test tests/surface/ledger-open-sets.test.ts` on the base `src/` (test 3 assertion):
+```
+    +   'src/loop/release-runner.ts:273',
+    +   'src/loop/release-runner.ts:308',
+    +   'src/loop/release-runner.ts:508'
+# tests 3
+# pass 2
+# fail 1
+# skipped 0
+# duration_ms 366.3886
+```
+DoD on the tree of a839514a, exit 0. Arm 1, `npm run typecheck` (check:tree), then arm 2, the six files in one run:
+```
+# tests 193
+# pass 193
+# fail 0
+# skipped 0
+# duration_ms 7887.5963
+# tests 111
+# pass 108
+# fail 0
+# skipped 3
+# duration_ms 38437.0672
+```
+Also passed: the 17 other test files that read `package.json` scripts or `release-runner.ts` (236 tests, 0 fail).
+
+`git diff --numstat af575e7b a839514a`:
+```
+1	1	package.json
+4	4	src/loop/release-runner.ts
+2	1	tests/surface/check-tree.test.ts
+44	0	tests/surface/ledger-open-sets.test.ts
+```
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | test 2 in DoD arm 2 | pass |
+| 2 | test 3 in DoD arm 2; fails on the base with the three sites (RED above) | pass |
+| 3 | Guard sweep below | pass |
+| 4 | Scan sweep below | pass |
+| 5 | DoD arm 2; numstat names only the two test files under `tests` | pass |
+| 6 | `git diff af575e7b a839514a -- src`: three constant swaps, one import line | reviewer to verify |
+| 7 | DoD arm 1 runs tests 2 and 3 and check-tree acceptance 1 and 4 | pass |
+
+Guard sweep: each site's constant swapped for the other, the named file run alone, then restored.
+
+| Site | Swap | File: result |
+|---|---|---|
+| `:273` | OPERATION to PAST_INTENT | release-lease.test.ts: exit 1, # fail 3 |
+| `:508` | OPERATION to PAST_INTENT | release-reissue.test.ts: exit 1, # fail 2 |
+| `:308` | PAST_INTENT to OPERATION | equivalent: release, release-lease, release-reissue exit 0; an `intended` record has no `providerOperationId`, and `:311` skips it |
+
+Scan sweep: each row alone in a scratch copy of the test, `--test-name-pattern "R2: the scan"`. The unedited copy passes (# pass 1).
+
+| Loosened scan | Result |
+|---|---|
+| `[ \t]*` in place of each `\s*` | exit 1, # fail 1 |
+| single-quoted strings only | exit 1, # fail 1 |
+| no optional `,` before `]` | exit 1, # fail 1 |
+| members and sets compared in order, not sorted | exit 1, # fail 1 |
