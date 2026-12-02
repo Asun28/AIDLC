@@ -1,7 +1,7 @@
 ---
 id: T0-LOCK-ORDER-TEST
 title: "`withLock` takes a rank from the new `LOCK_ORDER`, the goal, card-run, lease and journal sections pass theirs, and a test observer sees each lock with the sections open around it"
-status: todo
+status: merged
 branch: T0-LOCK-ORDER-TEST
 worktree: D:\wt\AIDLC\T0-LOCK-ORDER-TEST
 allow_paths:
