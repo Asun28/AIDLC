@@ -1,7 +1,7 @@
 ---
 id: T0-LEDGER-UPDATE-LOCK
 title: "`OperationLedger.update` changes an operation record in one `updateJson` section, so two writers keep both updates and an `<opId>.json.lock` held through the lock wait refuses with `LOCKED`"
-status: todo
+status: merged
 branch: T0-LEDGER-UPDATE-LOCK
 worktree: D:\wt\AIDLC\T0-LEDGER-UPDATE-LOCK
 allow_paths:
