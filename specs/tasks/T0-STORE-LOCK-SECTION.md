@@ -1,7 +1,7 @@
 ---
 id: T0-STORE-LOCK-SECTION
 title: "`withLock` in `src/state/store.ts` runs a callback in one section of the `<file>.lock` lock, and `updateJson` takes its lock through it"
-status: todo
+status: merged
 branch: T0-STORE-LOCK-SECTION
 worktree: D:\wt\AIDLC\T0-STORE-LOCK-SECTION
 allow_paths:
