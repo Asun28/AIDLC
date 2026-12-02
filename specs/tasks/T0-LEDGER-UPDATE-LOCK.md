@@ -111,7 +111,7 @@ Dependency changes: Not applicable: no package changes.
 ### Tests and review
 `tests/infra/ledger-update.test.ts` holds two tests that fail on the base and pass on the fix.
 Failure cases: a held lock and an abandoned lock refuse each update; two child processes with barriers keep both updates.
-Evidence and verification limits: the DoD and the bench check passed on Windows with Node 22; CI runs the full suite.
+Evidence and verification limits: the DoD and the bench check passed on Windows with Node 22; CI runs the full suite. The diff is 204 added+deleted lines against budget 150 (src 16; test 108 vs 69 budgeted, since the prototype was the older loop; card sections 75 vs 59).
 ### Risk
 Medium: four ledger calls and `reconcile` gain a lock wait and a new refusal.
 Failure and detection: a held lock gives `LOCKED` with the lock path, and `aidlc doctor` lists an abandoned lock.
@@ -123,7 +123,7 @@ Card T0-LEDGER-UPDATE-LOCK, goal g-20261202112157-727648, issue 537.
 
 ## Attempt evidence
 
-Attempt 1. RED commit 098710cb, GREEN commit e4e74bbd, base ff6ef518. Bench, `npm run build && npm run bench -- --check` on e4e74bbd: exit 0, last line `bench: 1 ceilings can go down: npm run build && npm run bench -- --ratchet`.
+Attempt 1. RED commit 098710cb, GREEN commit e4e74bbd, base ff6ef518. 204 added+deleted lines against budget 150 (src 16; test 108 vs 69 budgeted, since the prototype was the older loop; card sections 75 vs 59). Bench, `npm run build && npm run bench -- --check` on e4e74bbd: exit 0, last line `bench: 1 ceilings can go down: npm run build && npm run bench -- --ratchet`.
 
 RED on the base `src/` (`node --test tests/infra/ledger-update.test.ts`, run 1 of 6, each exit 1 with b lost), then DoD arm 1 and arm 2 on e4e74bbd, exit 0:
 ```
