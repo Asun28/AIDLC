@@ -47,6 +47,16 @@ test('test 2, R2: the scan finds either set in any order, quotes, spacing or lin
     "const h = ['UNKNOWN', 'intended,issued', 'running'];",
   ].join('\r\n');
   assert.deepEqual(scan('f.ts', fixture), ['f.ts:1', 'f.ts:2', 'f.ts:6']);
+  const cases: [string, string[]][] = [
+    ["const i = ['\\x69ssued', 'running', 'UNKNOWN'];", ['f.ts:1']],
+    ["const u = ['\\u0069ssued', '\\u{72}unning', 'UNKNOWN'];", ['f.ts:1']],
+    ["const s = \"['issued', 'running', 'UNKNOWN']\";", []],
+    ["// ['issued', 'running', 'UNKNOWN']", []],
+    ["type T = ['issued', 'running', 'UNKNOWN'];", []],
+    ["const k = ['issued', 'running', 'UNKNOWN'] as const;", ['f.ts:1']],
+    ["const n = [\n  ['intended', 'issued', 'running', 'UNKNOWN'],\n];", ['f.ts:2']],
+  ];
+  for (const [text, hits] of cases) assert.deepEqual(scan('f.ts', text), hits, text);
 });
 
 test('test 3, R1 R2: under src/, only the two declarations in reconcile.ts write either set as an array literal', () => {
