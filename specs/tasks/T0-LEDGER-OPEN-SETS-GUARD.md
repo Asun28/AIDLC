@@ -112,7 +112,7 @@ Dependency changes: Not applicable: no package changes.
 ### Tests and review
 Test 2 checks the scan on a CRLF fixture: order, quotes, line breaks, spacing, a trailing comma, a subset and a superset. Test 3 scans `src/` and finds only the two declarations.
 Failure cases: on the base, test 3 fails on the three sites. Each loosened scan fails test 2.
-Evidence and verification limits: the DoD passed on Windows with Node 22.23.1. The full suite and the build run in CI.
+Evidence and verification limits: the DoD passed on Windows with Node 22.23.1. The full suite and the build run in CI. The diff is 160 added+deleted lines against budget 150 (src 8; test 44 vs 31 estimated; card sections 103 vs 90).
 
 ### Risk
 Low. Each changed `src/` line differs only by a constant name or an import name.
@@ -153,7 +153,7 @@ DoD on the tree of a839514a, exit 0. Arm 1, `npm run typecheck` (check:tree), th
 ```
 Also passed: the 17 other test files that read `package.json` scripts or `release-runner.ts` (236 tests, 0 fail).
 
-`git diff --numstat af575e7b a839514a`:
+Budget: 160 added+deleted lines against budget 150 (src 8; test 44 vs 31 estimated; card sections 103 vs 90); the coordinator accepted it. `git diff --numstat af575e7b a839514a`:
 ```
 1	1	package.json
 4	4	src/loop/release-runner.ts
