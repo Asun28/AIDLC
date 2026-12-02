@@ -30,7 +30,7 @@ import { CardRunner, ReviewPoolWaitError } from '../loop/card-runner.ts';
 import { ReleaseRunner } from '../loop/release-runner.ts';
 import { ReportInput } from '../loop/directive.ts';
 import { findRegistryCard, loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
-import { cardImpact } from '../artifacts/card-impact.ts';
+import { cardDrift, cardImpact } from '../artifacts/card-impact.ts';
 import { parseIntent, renderIntent, slugify } from '../artifacts/intent.ts';
 import { parseSpec } from '../artifacts/spec.ts';
 import { lessonsPath, retireLesson, retirementsReport } from '../artifacts/lessons.ts';
@@ -1148,7 +1148,13 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         },
       });
       const testFiles = files.filter((f) => f.endsWith('.ts')).length;
-      out(c, { card: id, checkout: root, complete: false, testFiles, entries }, () => [
+      // Card T0-CARD-DRIFT-REPORT: the base of R3 from the local refs (no fetch), every git read in `root`.
+      // No lazy fetch and no transport (R3 decision 1): a missing object of a partial clone is `unknown`, never a remote read.
+      // `GitProbe` passes the process environment in `opts.env` on every call; main reads no `process.env` (cli-cwd-paths rule c).
+      const git = new GitProbe((cmd, args, opts) => runSync(cmd, args, { ...opts, env: { ...opts?.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }));
+      const base = git.resolveBase(root, c.config.base, c.config.mode === 'local')?.oid;
+      const drift = cardDrift(`${c.config.cardsDir}/${id}.md`, card.allow_paths, base, { lastCommitOf: (tip, f) => git.lastCommitOf(root, tip, f), changedBetween: (from, to, fs) => git.changedBetween(root, from, to, fs) });
+      out(c, { card: id, checkout: root, complete: false, testFiles, entries, drift }, () => [
         `impact ${id} in ${root}: candidates read from the text of ${testFiles} test files, not a complete list`,
         ...entries.flatMap((e) => [`${e.path} [${e.kind}]`, ...(['references', 'mentions', 'cards'] as const).filter((k) => e[k].length > 0).map((k) => `  ${k} ${e[k].length}: ${e[k].join(', ')}`)]),
       ].join('\n'));
