@@ -229,7 +229,7 @@ function decideFromLedger(ledger: ReviewLedger, classified: ClassifiedVerdict, r
         }
         return { action: 'review-fix', remainingDecisions: cap - ledger.substantiveDecisions };
       }
-      if (ledger.substantiveBlocks >= 2) return { action: 'stop-review', detail: 'second substantive block' };
+      if (ledger.substantiveBlocks >= MAX_SUBSTANTIVE_REVIEW_DECISIONS) return { action: 'stop-review', detail: 'second substantive block' };
       if (ledger.substantiveDecisions >= MAX_SUBSTANTIVE_REVIEW_DECISIONS) {
         return { action: 'stop-review', detail: 'a further required review exceeds the two-decision allowance' };
       }

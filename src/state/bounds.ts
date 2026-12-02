@@ -5,7 +5,7 @@
  * no snapshot across files.
  */
 import path from 'node:path';
-import { CardRun, Goal, MAX_INTEGRATION_REPAIR_CYCLES, MAX_PLANNING_INVOCATIONS, StopReason } from '../core/types.ts';
+import { CardRun, Goal, MAX_INTEGRATION_REPAIR_CYCLES, MAX_NO_VERDICT_RETRIES, MAX_PLANNING_INVOCATIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, StopReason } from '../core/types.ts';
 import { effectiveGoalDeadline } from '../core/deadlines.ts';
 import { listJsonFiles, readJson } from './store.ts';
 import { readErrorCode } from './claims.ts';
@@ -56,9 +56,9 @@ function runBounds(r: CardRun, g: Goal | undefined): Bound[] {
   return [
     timeStop(s, false) && g && ms(r.deadline) < ms(effectiveGoalDeadline(g.deadlines)) && 'Card admission',
     timeStop(s, true) && 'Reconciliation grace',
-    (r.review.substantiveDecisions >= 2 || (s?.reason === 'review' && latest?.outcome === 'block')) && 'Substantive review decisions',
+    (r.review.substantiveDecisions >= MAX_SUBSTANTIVE_REVIEW_DECISIONS || (s?.reason === 'review' && latest?.outcome === 'block')) && 'Substantive review decisions',
     // A review STOP with more than one retry used has also reached the allowance of one.
-    r.review.noVerdictRetriesUsed >= 1 && 'No-verdict retry',
+    r.review.noVerdictRetriesUsed >= MAX_NO_VERDICT_RETRIES && 'No-verdict retry',
     (r.ci.reruns.some((x) => x.outcome !== 'cancelled') || (s?.reason === 'ci' && r.ci.reruns.some((x) => x.candidate === r.candidate?.digest))) && 'Transient CI rerun',
     r.effort && (r.effort.escalationUsed || (s?.reason === 'card' && TERMINAL_EFFORT.has(r.effort.terminal ?? ''))) && 'Implementation attempts',
   ].filter((b): b is Bound => Boolean(b));
