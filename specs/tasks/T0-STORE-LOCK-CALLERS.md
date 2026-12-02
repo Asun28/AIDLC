@@ -1,7 +1,7 @@
 ---
 id: T0-STORE-LOCK-CALLERS
 title: "`Journal.append` and the review queue take their lock through `withLock` and keep the read of their never-written lock record, and a test refuses a lock-only `updateJson` call under `src/`"
-status: todo
+status: merged
 branch: T0-STORE-LOCK-CALLERS
 worktree: D:\wt\AIDLC\T0-STORE-LOCK-CALLERS
 allow_paths:
