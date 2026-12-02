@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-ALLOWANCE-CONST
 title: "The review allowance checks of the ship path, the bounds report and decideFromLedger read their constants, and a test refuses a number literal beside a review counter outside src/core"
-status: todo
+status: merged
 branch: T0-REVIEW-ALLOWANCE-CONST
 worktree: D:\wt\AIDLC\T0-REVIEW-ALLOWANCE-CONST
 allow_paths:
