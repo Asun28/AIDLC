@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-EXHAUSTED-CORE
 title: "`reviewExhausted`, the review allowance predicate of the card runner, becomes a pure function of review-policy.ts that reads the allowance constants, with a unit test"
-status: todo
+status: merged
 branch: T0-REVIEW-EXHAUSTED-CORE
 worktree: D:\wt\AIDLC\T0-REVIEW-EXHAUSTED-CORE
 allow_paths:
