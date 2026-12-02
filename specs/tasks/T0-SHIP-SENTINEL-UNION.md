@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-SENTINEL-UNION
 title: "The failure sentinels of the GitHub ship path are one exported list with a union type, so a mistyped name fails the typecheck"
-status: todo
+status: merged
 branch: T0-SHIP-SENTINEL-UNION
 worktree: D:\wt\AIDLC\T0-SHIP-SENTINEL-UNION
 allow_paths:
