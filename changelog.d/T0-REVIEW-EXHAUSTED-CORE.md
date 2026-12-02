@@ -1,0 +1,1 @@
+- T0-REVIEW-EXHAUSTED-CORE: `reviewExhausted`, the review allowance predicate of the card runner, moves to `src/core/review-policy.ts`, which the library exports; no state, directive or text changes.
