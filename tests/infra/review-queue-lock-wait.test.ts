@@ -47,3 +47,14 @@ test('acceptance 1: a queue built with timeoutMs 30 refuses a held lock with LOC
     cleanup(dir);
   }
 });
+
+test('T0-STORE-LOCK-CALLERS: a lock record that is not JSON refuses a queue mutation with MALFORMED_JSON, writing nothing and leaving no lock [R4] [R5]', () => {
+  const dir = tmpDir();
+  try {
+    writeFileSync(path.join(dir, '_queue.json'), '{');
+    assert.throws(() => new ReviewQueue(dir).updatePool('default', (current) => ({ ...current, maxConcurrent: 2 }), AT), (err: unknown) => err instanceof StoreError && err.code === 'MALFORMED_JSON' && err.file === path.join(dir, '_queue.json'));
+    assert.deepEqual(readdirSync(dir), ['_queue.json'], 'no pool record and no lock file');
+  } finally {
+    cleanup(dir);
+  }
+});

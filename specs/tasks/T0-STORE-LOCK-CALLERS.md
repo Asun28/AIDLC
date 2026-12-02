@@ -107,3 +107,67 @@ npm run typecheck && node --test tests/infra/update-json.test.ts tests/infra/jou
 ```
 - Expected exit code: 0
 - Assertion: the new guard and refusal tests pass, and every test that exists on the base passes with no assertion changed.
+
+## PR summary
+### What
+`Journal.append` and the review queue take their lock through `withLock`, not `updateJson`. Lock names, refusals and file reads stay the same.
+### Why / Intent
+Issue 548, second card after PR 757. Both callers used `updateJson` with `z.unknown()` only to hold a lock, and never wrote the record. Dropping the read of that record is an open owner decision, so both callers keep it.
+### How / Behaviour
+Each section calls `withLock` on the old record path, then `readJson(record, z.unknown())`, then its work. Read `src/state/journal.ts`, `src/coordination/review-queue.ts`, then `tests/infra/update-json.test.ts`.
+### System impact
+Callers see no change: a lock record that is not JSON still refuses with `MALFORMED_JSON`.
+CLI/API/state compatibility: Not applicable: no command, option, export, lock file name or record changes.
+Performance and resource lifetime: Not applicable: the same lock file is created and removed, and the same record is read.
+Concurrency and locking: the same lock is taken and released on every path; the lock order does not change.
+### Security
+The change adds no path, input or permission.
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: the lock record is read as before.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: the test imports `typescript`, already a devDependency.
+### Tests and review
+A syntax-tree guard in `tests/infra/update-json.test.ts` refuses a lock-only `updateJson` call under `src/`. Two tests pin the refusal of a malformed lock record.
+Failure cases: each of eight loosened forms in the Attempt evidence fails a test.
+Evidence and verification limits: the DoD exits 0 on Windows, Node 22; CI runs the full suite and the build. The diff is 151 added+deleted lines against budget 150 (the 8-line raw numstat in the evidence was not in the Budget table).
+### Risk
+Low: the sections run the same reads and the same lock in the same order.
+Failure and detection: a lost record read fails the refusal tests; a lock-only `updateJson` call fails the guard.
+Rollback and state recovery: revert the commit; no stored state changes.
+### Ownership
+Card T0-STORE-LOCK-CALLERS, goal g-20261202095923-b76a7e, issue 548.
+### Docs
+`docs/OPERATIONS.md` line 819 and `docs/ARCHITECTURE.md` line 14 name `withLock`; line 819 states the record read and its refusals.
+
+## Attempt evidence
+
+Attempt 1, effort medium. RED on 247f3984 (tests only, base 9ca7c70e); DoD on 6d524c4e (GREEN). 151 added+deleted lines against budget 150 (the 8-line raw numstat in the evidence was not in the Budget table); the coordinator accepted it.
+```text
+RED (3 changed test files), DoD arm 1 (npm run typecheck), DoD arm 2 (11 DoD files), then git diff --numstat 9ca7c70e 6d524c4e:
+# tests 45
+# pass 43
+# fail 2
+# skipped 0
+# duration_ms 12261.0633
+# tests 190
+# pass 190
+# fail 0
+# skipped 0
+# duration_ms 7554.5708
+# tests 190
+# pass 189
+# fail 0
+# skipped 1
+# duration_ms 31027.8391
+1	0	changelog.d/T0-STORE-LOCK-CALLERS.md
+1	1	docs/ARCHITECTURE.md
+1	1	docs/OPERATIONS.md
+7	6	src/coordination/review-queue.ts
+6	5	src/state/journal.ts
+9	0	tests/infra/journal-lock.test.ts
+11	0	tests/infra/review-queue-lock-wait.test.ts
+38	0	tests/infra/update-json.test.ts
+```
+
+Items: RED fails only new tests 1 and 2 (item 10); arm 1 exit 0 (15); arm 2 exit 0 (1-9, 11, 14; the skip is the Windows EACCES test of `journal.test.ts`); 12, 13 in the diff.
+Guard sweep, each mutant run with its file alone, then restored: no `<file>.append` read fails item 7; no `_queue.json` read fails item 9; `updateJson` in the journal section fails 1; a nested-path lock-only call in `review-queue.ts` fails 3; whitespace kept fails the whitespace form; no nested walk fails 1, 4, 6; method ignored fails 6; schema filter dropped fails 5.

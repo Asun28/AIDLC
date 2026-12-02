@@ -4,6 +4,7 @@ import fs, { existsSync, readdirSync, readFileSync, unlinkSync, utimesSync, writ
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { z } from 'zod';
 import { StoreError, setLockClockForTests, updateJson } from '../../src/state/store.ts';
 import * as store from '../../src/state/store.ts';
@@ -601,4 +602,41 @@ describe('withLock (T0-STORE-LOCK-SECTION)', () => {
     assert.equal(runs, 0, 'body never runs without the lock');
     unlinkSync(`${file}.lock`);
   });
+});
+
+/** Each call in `text`, or in the method `method` only, as its callee and its second argument without whitespace, read from the syntax tree. */
+function callsOf(text: string, method?: string): Array<[string, string]> {
+  const source = ts.createSourceFile('scan.ts', text, ts.ScriptTarget.Latest, true);
+  const squeezed = (node: ts.Node | undefined): string => node?.getText(source).replace(/\s/g, '') ?? '';
+  const calls: Array<[string, string]> = [];
+  const visit = (node: ts.Node, inside: boolean): void => {
+    const now = inside || method === undefined || (ts.isMethodDeclaration(node) && squeezed(node.name) === method);
+    if (now && ts.isCallExpression(node)) calls.push([squeezed(node.expression), squeezed(node.arguments[1])]);
+    ts.forEachChild(node, (child) => visit(child, now));
+  };
+  visit(source, false);
+  return calls;
+}
+const lockOnly = (text: string): number => callsOf(text).filter(([callee, schema]) => callee === 'updateJson' && schema === 'z.unknown()').length;
+
+describe('lock-only sections take withLock (T0-STORE-LOCK-CALLERS)', () => {
+  it('Journal.append and ReviewQueue.section each call withLock once and updateJson never [R1] [R2]', () => {
+    for (const [file, method] of [['src/state/journal.ts', 'append'], ['src/coordination/review-queue.ts', 'section']] as const) {
+      const callees = callsOf(readFileSync(path.join(root, file), 'utf8'), method).map(([callee]) => callee);
+      assert.deepEqual([callees.filter((c) => c === 'withLock').length, callees.includes('updateJson')], [1, false], `${file}: ${callees.join(', ')}`);
+    }
+  });
+  it('no file under src holds an updateJson call whose second argument is z.unknown() [R6]', () => {
+    assert.deepEqual(sourceFiles(path.join(root, 'src')).filter((file) => lockOnly(readFileSync(path.join(root, file), 'utf8')) > 0), []);
+  });
+  const forms = [
+    'updateJson(`${file}.append`, z.unknown(), fn)',
+    'updateJson(path.join(this.dir, LOCK_RECORD), z.unknown(), fn)',
+    'updateJson(path.join(resolveDir(), name), z.unknown(), fn)',
+    'updateJson( file ,\n  z . unknown ( ) , fn)',
+    'updateJson<unknown>(file, z.unknown(), fn)',
+  ];
+  for (const form of forms) it(`the guard finds the lock-only call ${JSON.stringify(form)} [R6]`, () => assert.equal(lockOnly(form), 1));
+  it('the guard reads only the calls of the named method [R1] [R2]', () => assert.deepEqual(callsOf('class A { a() { withLock(f, g); } b() { updateJson(f, R, g); } }', 'a').map(([callee]) => callee), ['withLock']));
+  it('the guard finds no lock-only call with a record schema [R6]', () => assert.equal(lockOnly('updateJson(file, Rec, fn)'), 0));
 });

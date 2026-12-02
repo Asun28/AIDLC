@@ -267,6 +267,15 @@ describe('T0-JOURNAL-APPEND-LOCK: Journal.append under one per-journal lock', ()
     }
   });
 
+  it('T0-STORE-LOCK-CALLERS: a lock record that is not JSON refuses the append with MALFORMED_JSON, appends nothing and leaves no lock [R3] [R5]', () => {
+    const j = journalWith(1);
+    const before = readFileSync(j.file, 'utf8');
+    writeFileSync(recordOf(j), '{', 'utf8');
+    assert.throws(() => j.append({ type: 'NOTE', actor: ME }), (err: unknown) => err instanceof StoreError && err.code === 'MALFORMED_JSON' && err.file === recordOf(j));
+    assert.equal(readFileSync(j.file, 'utf8'), before, 'nothing is appended');
+    assert.equal(existsSync(lockOf(j)), false, 'no lock file is left');
+  });
+
   it('a failed append releases the journal lock (regression control) [R3]', () => {
     const j = journalWith(2);
     let failed = false;
