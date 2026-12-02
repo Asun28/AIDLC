@@ -129,7 +129,7 @@ Dependency changes: Not applicable: the test imports `typescript`, already a dev
 ### Tests and review
 A syntax-tree guard in `tests/infra/update-json.test.ts` refuses a lock-only `updateJson` call under `src/`. Two tests pin the refusal of a malformed lock record.
 Failure cases: each of eight loosened forms in the Attempt evidence fails a test.
-Evidence and verification limits: the DoD exits 0 on Windows, Node 22; CI runs the full suite and the build.
+Evidence and verification limits: the DoD exits 0 on Windows, Node 22; CI runs the full suite and the build. The diff is 151 added+deleted lines against budget 150 (the 8-line raw numstat in the evidence was not in the Budget table).
 ### Risk
 Low: the sections run the same reads and the same lock in the same order.
 Failure and detection: a lost record read fails the refusal tests; a lock-only `updateJson` call fails the guard.
@@ -141,7 +141,7 @@ Card T0-STORE-LOCK-CALLERS, goal g-20261202095923-b76a7e, issue 548.
 
 ## Attempt evidence
 
-Attempt 1, effort medium. RED on 247f3984 (tests only, base 9ca7c70e); DoD on 6d524c4e (GREEN).
+Attempt 1, effort medium. RED on 247f3984 (tests only, base 9ca7c70e); DoD on 6d524c4e (GREEN). 151 added+deleted lines against budget 150 (the 8-line raw numstat in the evidence was not in the Budget table); the coordinator accepted it.
 ```text
 RED (3 changed test files), DoD arm 1 (npm run typecheck), DoD arm 2 (11 DoD files), then git diff --numstat 9ca7c70e 6d524c4e:
 # tests 45
