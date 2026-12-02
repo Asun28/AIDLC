@@ -29,12 +29,12 @@ acceptance:
 depends_on: [T0-REVIEW-EXHAUSTED-CORE]
 budget: 150
 tdd: true
-sweep: "Main 67b19790 (src/ as at fa5654eb apart from `src/loop/controller.ts`). Issue 564 cites fc3b8684. `git grep -n -E 'substantiveDecisions|substantiveBlocks|noVerdictRetriesUsed' -- src`, then a syntax-tree prototype of the R2 scan over all of `src/`. On main, outside `src/core/`, it returns ten expressions: six in the predicate `src/loop/card-runner.ts:1173-1174`, which T0-REVIEW-EXHAUSTED-CORE moves to `src/core/`, and the four of the Sites table. In `src/core/` it returns `review-policy.ts:220` (Sites table) and `src/core/amendments.ts:44` (`> 0`). It does not match `review-policy.ts:199` (`MAX_NO_VERDICT_RETRIES + 1 - ...`), `:209` (`(dispatched ?? ...) >= 2`) or `card-runner.ts:2379` (`(... ?? MAX_R3_DECISIONS) - 1`). The fc3b8684 site `:3465` is gone: T0-SHIP-REPLAY-DECISION replaced it with `decideStanding` (`card-runner.ts:3486`). Constants: `src/core/types.ts:1351`, `:1354`; `card-runner.ts:24` and `review-policy.ts:19` import both, `bounds.ts:8` imports neither. The text `second substantive block` is at `review-policy.ts:220` and `card-runner.ts:3657`; tests assert it at `tests/scenarios/review-block.test.ts:255`, `tests/core/review-policy.test.ts:291` and `tests/core/review-policy-standing.test.ts:31`. The ship-path `remainingDecisions` is pinned at `review-block.test.ts:49` and `:932`, its narration at `:928`. `tests/surface/planning-limit-constants.test.ts` reads the `>=` comparisons of `bounds.ts` by counter name, so the two new constants leave its rows as they are. The `/2` displays are `src/cli/main.ts:1405` and `src/state/board.ts:80`. The scan reads `src/` with the call form of `tests/surface/check-tree.test.ts` test 4, so R3 lists it. The DoD files passed on main 89977b50 (about 130 s)."
+sweep: "Main 23ff6476 (line numbers refreshed after T0-REVIEW-EXHAUSTED-CORE, PR 755) (src/ as at fa5654eb apart from `src/loop/controller.ts`). Issue 564 cites fc3b8684. `git grep -n -E 'substantiveDecisions|substantiveBlocks|noVerdictRetriesUsed' -- src`, then a syntax-tree prototype of the R2 scan over all of `src/`. On main, outside `src/core/`, it returns ten expressions: six in the predicate `src/loop/card-runner.ts:1173-1174`, which T0-REVIEW-EXHAUSTED-CORE moves to `src/core/`, and the four of the Sites table. In `src/core/` it returns `review-policy.ts:232` (Sites table) and `src/core/amendments.ts:44` (`> 0`). It does not match `review-policy.ts:211` (`MAX_NO_VERDICT_RETRIES + 1 - ...`), `:221` (`(dispatched ?? ...) >= 2`) or `card-runner.ts:2377` (`(... ?? MAX_R3_DECISIONS) - 1`). The fc3b8684 site `:3465` is gone: T0-SHIP-REPLAY-DECISION replaced it with `decideStanding` (`card-runner.ts:3484`). Constants: `src/core/types.ts:1351`, `:1354`; `card-runner.ts:24` and `review-policy.ts:19` import both, `bounds.ts:8` imports neither. The text `second substantive block` is at `review-policy.ts:232` and `card-runner.ts:3655`; tests assert it at `tests/scenarios/review-block.test.ts:255`, `tests/core/review-policy.test.ts:291` and `tests/core/review-policy-standing.test.ts:31`. The ship-path `remainingDecisions` is pinned at `review-block.test.ts:49` and `:932`, its narration at `:928`. `tests/surface/planning-limit-constants.test.ts` reads the `>=` comparisons of `bounds.ts` by counter name, so the two new constants leave its rows as they are. The `/2` displays are `src/cli/main.ts:1405` and `src/state/board.ts:80`. The scan reads `src/` with the call form of `tests/surface/check-tree.test.ts` test 4, so R3 lists it. The DoD files passed on main 89977b50 (about 130 s)."
 forbid: [network, credentials]
 non_goals:
   - "the denominator of `decisions N/2` (`src/cli/main.ts:1405`) and of the board review column (`src/state/board.ts:80`): issue 564 leaves it to an owner decision; neither file changes"
   - "a new constant, a changed constant value, or changed words in a stop or narration: `second substantive block` and `the two-decision allowance` stay"
-  - "the literals in `src/core/` with no constant of the same meaning: `review-policy.ts:199` (`+ 1`), `:209` (`>= 2`, the decision from which a re-raised disputed finding stops) and `amendments.ts:44` (`> 0`)"
+  - "the literals in `src/core/` with no constant of the same meaning: `review-policy.ts:211` (`+ 1`), `:221` (`>= 2`, the decision from which a re-raised disputed finding stops) and `amendments.ts:44` (`> 0`)"
   - "a scan of `tests/`, `bench/` or `scripts/`, or of a counter read through an element access or a renamed binding"
   - "a changelog fragment: no behaviour or export changes"
 hygiene: "Guard sweep, each row alone in a scratch copy, anchored on text that occurs once: drop the reverse operand order, the parenthesis strip, the minus form or the identifier form, or limit the operators to `>=`; each fails item 1."
@@ -56,13 +56,13 @@ Line numbers at main 67b19790. On the base of this card the `card-runner.ts` lin
 
 | Site | Literal on main | Becomes |
 |---|---|---|
-| `src/loop/card-runner.ts:3656` | `latest.review.substantiveBlocks >= 2` | `>= MAX_SUBSTANTIVE_REVIEW_DECISIONS` |
-| `src/loop/card-runner.ts:3668` | `2 - next.review.substantiveDecisions` | `MAX_SUBSTANTIVE_REVIEW_DECISIONS - next.review.substantiveDecisions` |
+| `src/loop/card-runner.ts:3654` | `latest.review.substantiveBlocks >= 2` | `>= MAX_SUBSTANTIVE_REVIEW_DECISIONS` |
+| `src/loop/card-runner.ts:3666` | `2 - next.review.substantiveDecisions` | `MAX_SUBSTANTIVE_REVIEW_DECISIONS - next.review.substantiveDecisions` |
 | `src/state/bounds.ts:59` | `r.review.substantiveDecisions >= 2` | `>= MAX_SUBSTANTIVE_REVIEW_DECISIONS` |
 | `src/state/bounds.ts:61` | `r.review.noVerdictRetriesUsed >= 1` | `>= MAX_NO_VERDICT_RETRIES` |
-| `src/core/review-policy.ts:220` | `ledger.substantiveBlocks >= 2` | `>= MAX_SUBSTANTIVE_REVIEW_DECISIONS` |
+| `src/core/review-policy.ts:232` | `ledger.substantiveBlocks >= 2` | `>= MAX_SUBSTANTIVE_REVIEW_DECISIONS` |
 
-`card-runner.ts:3656` restates `review-policy.ts:220`, so both read one constant.
+`card-runner.ts:3654` restates `review-policy.ts:232`, so both read one constant.
 
 ## Guard fixtures
 Each fixture is one expression in a source text.
@@ -74,9 +74,9 @@ Estimated added plus deleted lines of the lane. The card text committed before t
 
 | Part | Lines |
 |---|---|
-| `src/loop/card-runner.ts`: `:3656`, `:3668` | 4 |
+| `src/loop/card-runner.ts`: `:3654`, `:3666` | 4 |
 | `src/state/bounds.ts`: the import, `:59`, `:61` | 6 |
-| `src/core/review-policy.ts:220` | 2 |
+| `src/core/review-policy.ts:232` | 2 |
 | `tests/surface/review-allowance-literals.test.ts`: scan, fixture test, tree test | 40 |
 | `package.json` and `tests/surface/check-tree.test.ts` (entry, test 1 title) | 5 |
 | `## PR summary`, the size of the section in T0-TYPECHECK-TREE | 39 |
