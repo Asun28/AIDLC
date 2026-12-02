@@ -23,6 +23,20 @@ import { parseVerdictDocument } from '../core/review-policy.ts';
 import { classifyShipOutput, encodeUntrusted, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
 import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
 
+/**
+ * The failure sentinels this path prints, each through `fail` (card T0-SHIP-SENTINEL-UNION): a name outside the list fails
+ * the typecheck, and tests/infra/github-ship-sentinels.test.ts checks that `classifyShipOutput` classifies each one.
+ */
+export const GITHUB_SHIP_FAILURES = [
+  '[SHIP-SCOPE-CARD-ABSENT]', '[SHIP-GH-UNAVAILABLE]', '[SHIP-AUTH]', '[SHIP-COMMIT-FAIL]', '[R3-NO-VERDICT-JSON]', '[R3-SPEC-BLOCK]',
+  '[R3-STALE-VERDICT-SHA]', '[SHIP-PR-BASE-UNKNOWN]', '[SHIP-EFFECT-UNKNOWN]', '[SHIP-LOCAL-MERGE-FAIL]', '[SHIP-PUSH-FAIL]',
+  '[SHIP-PR-NUMBER-FAIL]', '[CI-GATE-TIMEOUT]', '[CI-GATE-RED]', '[SHIP-MERGE-FAIL]', '[SHIP-BASE-SYNC-FAIL]',
+  '[SHIP-BASE-SYNC-CONFLICT]', '[SHIP-BASE-SYNC-COMMITTED]', '[SHIP-BASE-SYNC-MERGED]',
+] as const;
+export type GitHubShipFailure = (typeof GITHUB_SHIP_FAILURES)[number];
+/** A failure of the base sync, for `fail`. */
+type SyncFailure = { sentinel: GitHubShipFailure; detail: string };
+
 export interface GitHubShipOptions {
   mainRoot: string;
   worktreeRoot: string;
@@ -319,7 +333,7 @@ export class GitHubShipPath implements ShipPath {
     // encoded exactly once here, so no detail can form a sentinel, a resume marker or a merge diagnostic; the CI gate
     // lines are the one verbatim detail (their JSON already carries encoded names and is decoded by the runner). The
     // resume command and the PR identity come from this path's own state, never from the output text.
-    const fail = (sentinel: string, detail: string, prNumber?: number, opts: { verbatim?: boolean; lines?: string[]; after?: string[] } = {}): ShipResult => {
+    const fail = (sentinel: GitHubShipFailure, detail: string, prNumber?: number, opts: { verbatim?: boolean; lines?: string[]; after?: string[] } = {}): ShipResult => {
       log.push(`${sentinel} ${opts.verbatim ? detail : encodeUntrusted(flat(detail))}`, ...(opts.lines ?? []), '[SAGA-FAIL]', `[SAGA-RESUME] ${resume}`, ...(opts.after ?? []));
       return { ...classifyShipOutput(this.receipt(log, 1, started)), resumeCommand: resume, prNumber };
     };
@@ -618,10 +632,10 @@ export class GitHubShipPath implements ShipPath {
    * `LC_ALL=C` so the diagnostic is the English line the runner matches. Returns the failure to report, or undefined
    * when the chain may continue.
    */
-  private baseSync(mode: ShipMode, base: string, wt: string, head: string, log: string[], fetchRunner: SyncRunner = this.runner): { sentinel: string; detail: string } | undefined {
+  private baseSync(mode: ShipMode, base: string, wt: string, head: string, log: string[], fetchRunner: SyncRunner = this.runner): SyncFailure | undefined {
     const env = { ...process.env, LC_ALL: 'C' };
     const git = (args: string[]): ExecReceipt => this.runner('git', args, { cwd: wt, env, timeoutMs: 60_000 });
-    const failed = (detail: string) => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail });
+    const failed = (detail: string): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail });
     const ref = mode === 'remote' ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
     // Every detail returned here is flattened by `flat` and encoded once by `fail`; a configured base name or a
     // worktree path never places git's diagnostic at the start of a line. The command arguments stay raw.
@@ -669,10 +683,10 @@ export class GitHubShipPath implements ShipPath {
    * checkout, a write) is `[SHIP-BASE-SYNC-FAIL]` naming it and its error, and a merge committed whose commit cannot be
    * read back is `[SHIP-BASE-SYNC-COMMITTED]` (card T0-BASE-SYNC-CHANGELOG-EDGES).
    */
-  private mergeChangelog(git: (args: string[]) => ExecReceipt, wt: string, ref: string, head: string, log: string[]): { sentinel: string; detail: string } | undefined {
+  private mergeChangelog(git: (args: string[]) => ExecReceipt, wt: string, ref: string, head: string, log: string[]): SyncFailure | undefined {
     // A failure of any step names the step and its error and leaves the merge for the skill, never posing as the conflict
     // the caller reports for a shape the resolver does not take (card T0-BASE-SYNC-CHANGELOG-EDGES).
-    const failedStep = (what: string) => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${what}; the merge is left in ${wt} for the merge-conflicts skill, HEAD ${head} unchanged` });
+    const failedStep = (what: string): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${what}; the merge is left in ${wt} for the merge-conflicts skill, HEAD ${head} unchanged` });
     const errorCode = (err: unknown): string => (err as NodeJS.ErrnoException).code ?? 'UNKNOWN';
     const unmerged = git(['diff', '--name-only', '--diff-filter=U', '-z']);
     if (unmerged.exitCode !== 0) return failedStep(`listing the unmerged paths failed in ${wt} (exit ${unmerged.exitCode}): ${flat(unmerged.stderr) || 'no output'}`);
@@ -716,7 +730,7 @@ export class GitHubShipPath implements ShipPath {
     }
     const code = write(resolved);
     if (code) return { sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `writing the CHANGELOG.md resolution failed in ${wt} (${code}): ${partly}; the merge is still in progress, HEAD ${head} unchanged` };
-    const failed = (step: string, r: ExecReceipt) => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${step} of the CHANGELOG.md merge failed in ${wt} (exit ${r.exitCode}): ${flat(r.stderr || r.stdout)}; the resolution is written and the merge is still in progress, HEAD ${head} unchanged` });
+    const failed = (step: string, r: ExecReceipt): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${step} of the CHANGELOG.md merge failed in ${wt} (exit ${r.exitCode}): ${flat(r.stderr || r.stdout)}; the resolution is written and the merge is still in progress, HEAD ${head} unchanged` });
     const add = git(['add', '--', 'CHANGELOG.md']);
     if (add.exitCode !== 0) return failed('git add', add);
     const message = `Merge ${ref} into HEAD ${head}: CHANGELOG.md Unreleased keeps the entries both sides added, the card's first (base sync, card T0-BASE-SYNC-CHANGELOG)`;
