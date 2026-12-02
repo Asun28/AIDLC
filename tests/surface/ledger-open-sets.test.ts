@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 import * as reconcile from '../../src/coordination/reconcile.ts';
 
 const sets = reconcile as unknown as Record<string, unknown>;
@@ -20,14 +21,27 @@ test('reconcile.ts exports OPEN_OPERATION_STATUSES (intended, issued, running, U
 const SETS = [reconcile.OPEN_OPERATION_STATUSES, reconcile.OPEN_PAST_INTENT_STATUSES].map((s) => JSON.stringify([...s].sort()));
 /** An array literal of string literals in single or double quotes, over any spacing and line breaks, with an optional trailing comma. */
 const ARRAY = /\[\s*(?:(['"])[^'"]*\1\s*,\s*)*(['"])[^'"]*\2\s*,?\s*\]/g;
-const MEMBER = /(['"])([^'"]*)\1/g;
+
+/** The decoded values of the array literal expression whose `[` is at `pos`, or undefined when the parser finds none there (a string, a comment, a tuple type). */
+function arrayAt(sf: ts.SourceFile, pos: number): string[] | undefined {
+  let found: string[] | undefined;
+  const visit = (n: ts.Node): void => {
+    if (found || pos < n.pos || pos >= n.end) return;
+    if (ts.isArrayLiteralExpression(n) && n.getStart(sf) === pos) found = n.elements.map((e) => (ts.isStringLiteral(e) ? e.text : e.getText(sf)));
+    else ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return found;
+}
 
 /** Each array literal in `text` whose members are those of either set, in any order, as `file:line` of its `[`. */
 function scan(file: string, text: string): string[] {
   const hits: string[] = [];
+  let sf: ts.SourceFile | undefined;
   for (const m of text.matchAll(ARRAY)) {
-    const members = JSON.stringify([...m[0].matchAll(MEMBER)].map((s) => s[2]).sort());
-    if (SETS.includes(members)) hits.push(`${file}:${text.slice(0, m.index).split('\n').length}`);
+    sf ??= ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const values = arrayAt(sf, m.index);
+    if (values && SETS.includes(JSON.stringify(values.sort()))) hits.push(`${file}:${text.slice(0, m.index).split('\n').length}`);
   }
   return hits;
 }
