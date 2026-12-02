@@ -78,3 +78,42 @@ Estimated added plus deleted lines of the lane. The card text committed before t
 npm run typecheck && node --test tests/surface/cards-impact.test.ts tests/surface/card-impact.test.ts tests/infra/git-drift.test.ts tests/infra/git.test.ts tests/surface/cards-validate-one.test.ts tests/infra/cli-inprocess.test.ts tests/surface/edge-scope.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
+
+## PR summary
+
+### What
+The JSON of `aidlc cards impact <id>` gains the key `drift`. It names the `allow_paths` files that changed on the base since the last commit of the card file. Before: no such key. After, on a base with one later change: `"drift": {"status": "compared", "base": "<id>", "basis": "<id>", "changed": ["src/target.ts"], "notCompared": []}`.
+
+### Why / Intent
+A card written days before its run can cite files that other merges have changed since. The card writer needs a list of those files to re-check the card. A fetch before the comparison was not taken: the command reads only local refs and writes nothing.
+
+### How / Behaviour
+`src/cli/main.ts` resolves the base with `GitProbe.resolveBase` in the checkout whose cards it read, local branch first in `mode: local`. It passes that commit, the card file and `allow_paths` to `cardDrift` (card T0-CARD-DRIFT-CORE). `cardDrift` returns `compared` or `unknown` with the reason `base`, `card` or `compare`.
+
+### System impact
+Callers of the JSON form get one more key. The text form and the exit code do not change.
+CLI/API/state compatibility: the JSON of `aidlc cards impact` adds `drift`. No option, configuration key or stored record changes.
+Performance and resource lifetime: the command starts up to four more `git` processes (`rev-parse` up to twice, `log`, `diff`). Each ends before the output.
+Concurrency and locking: Not applicable: the command takes no lock and writes no file or ref.
+
+### Security
+Permissions and trust boundaries: the new reads run git in the checkout the command already reads, with no network.
+Untrusted input: the card id and `allow_paths` reach git as arguments after `--`, with `--literal-pathspecs`, never through a shell.
+Secrets and personal data: Not applicable: the output holds commit ids and repository paths only.
+Dependency changes: Not applicable: no package is added, removed or updated.
+
+### Tests and review
+Nine new tests in `tests/surface/cards-impact.test.ts` cover acceptance 1 to 5. The four whole-report tests now expect `drift` as a literal.
+Failure cases: a card file not committed, a repository with no base ref, and a lost tree object each give `unknown` with their reason. A `docs/` item is in `notCompared`.
+Evidence and verification limits: the DoD passed on Windows with Node 22, see Attempt evidence. The full suite and the build run in CI.
+
+### Risk
+Low. The change adds one read-only key to one command.
+Failure and detection: a wrong base shows as a `base` id that differs from `git rev-parse` of the base ref. A git failure shows as `unknown`.
+Rollback and state recovery: revert the commit. The change leaves no state.
+
+### Ownership
+Card T0-CARD-DRIFT-REPORT, goal g-20261202075626-d65592.
+
+### Docs
+`docs/OPERATIONS.md` gains the paragraph `Card drift`. `changelog.d/T0-CARD-DRIFT-REPORT.md` holds the changelog line.

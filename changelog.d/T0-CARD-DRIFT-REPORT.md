@@ -1,0 +1,1 @@
+- T0-CARD-DRIFT-REPORT: the JSON of `aidlc cards impact <id>` holds the key `drift`, which names the `allow_paths` files that changed on the base since the last commit of the card file, or `unknown` with the reason `base`, `card` or `compare`.
