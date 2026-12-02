@@ -102,7 +102,7 @@ Guard sweep: docs only, no guard added. Pin sweep as in the card's `sweep` field
 
 ```
  docs/ARCHITECTURE.md            |  4 ++--
- specs/tasks/T0-ARCH-DOC-SYNC.md | 52 ++++++++++++++++++++++++++++++++++++++++++
+ specs/tasks/T0-ARCH-DOC-SYNC.md | 52 +++++++++++++++++++++++++++++++++++++++++
  2 files changed, 54 insertions(+), 2 deletions(-)
 ```
 
