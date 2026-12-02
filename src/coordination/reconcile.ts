@@ -25,6 +25,11 @@ export interface OperationIntent {
   externallyVisible?: boolean;
 }
 
+/** Statuses of an operation that has no result yet: it must be reconciled before a new mutation. */
+export const OPEN_OPERATION_STATUSES: readonly OperationStatus[] = Object.freeze(['intended', 'issued', 'running', 'UNKNOWN']);
+/** Open statuses of an operation past its intent: it was issued, or its outcome is unknown. */
+export const OPEN_PAST_INTENT_STATUSES: readonly OperationStatus[] = Object.freeze(['issued', 'running', 'UNKNOWN']);
+
 export type LookupResult = { status: 'succeeded' | 'failed' | 'running' | 'cancelled'; providerOperationId?: string; evidenceRef?: string; error?: string } | { status: 'UNKNOWN'; detail: string };
 
 export class OperationLedger {
@@ -97,7 +102,7 @@ export class OperationLedger {
 
   /** Operations that must be reconciled before any new mutation is admitted. */
   unresolved(goalId: string, cardId?: string): OperationRecord[] {
-    return this.list({ goalId }).filter((r) => (cardId ? r.cardId === cardId : true) && ['intended', 'issued', 'running', 'UNKNOWN'].includes(r.status));
+    return this.list({ goalId }).filter((r) => (cardId ? r.cardId === cardId : true) && OPEN_OPERATION_STATUSES.includes(r.status));
   }
 
   /** Whether an equivalent externally visible operation already exists (idempotency guard). */

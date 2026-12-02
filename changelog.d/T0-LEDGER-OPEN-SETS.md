@@ -1,0 +1,1 @@
+- T0-LEDGER-OPEN-SETS: `src/coordination/reconcile.ts` exports `OPEN_OPERATION_STATUSES` and `OPEN_PAST_INTENT_STATUSES`, the two open-status sets of the operation ledger.
