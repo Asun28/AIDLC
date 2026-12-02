@@ -1,54 +1,80 @@
 ---
 id: T0-CARD-DRIFT-REPORT
-title: "aidlc cards impact and the prepare directive name the allow_paths files that changed on the base since the last commit of the card file"
+title: "The JSON of aidlc cards impact names the allow_paths files that changed on the base since the last commit of the card file"
 status: todo
 branch: T0-CARD-DRIFT-REPORT
 worktree: D:\wt\AIDLC\T0-CARD-DRIFT-REPORT
 allow_paths:
   - src/cli/main.ts
-  - src/loop/card-runner.ts
   - tests/surface/cards-impact.test.ts
-  - tests/scenarios/card-drift.test.ts
   - docs/OPERATIONS.md
   - changelog.d/T0-CARD-DRIFT-REPORT.md
   - specs/tasks/T0-CARD-DRIFT-REPORT.md
-dod_command: npm run typecheck && npm run check:tree && node --test tests/surface/cards-impact.test.ts tests/scenarios/card-drift.test.ts tests/surface/card-impact.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/card-state-stored.test.ts tests/scenarios/card-writer-lessons.test.ts tests/surface/card-phase-doc.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && node --test tests/surface/cards-impact.test.ts tests/surface/card-impact.test.ts tests/infra/git-drift.test.ts tests/infra/git.test.ts tests/surface/cards-validate-one.test.ts tests/infra/cli-inprocess.test.ts tests/surface/edge-scope.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
-  - R1. The JSON of `aidlc cards impact <id>` shall gain the key `drift`, the answer of `cardDrift` for the card file `<cardsDir>/<id>.md` of the checkout that was read and for the base commit the configuration names, which `GitProbe.resolveBase` resolves with no fetch, from `origin/<base>` in remote mode and, in local mode, from the local branch `<base>` first and its remote tracking ref when there is no local branch, and which is none in a checkout that is not a git repository.
-  - R2. The text form shall end with one drift line, which reads `drift: <n> changed since the last commit of the card file <basis>, base <base>: <names joined by a comma and a space>` for a compared answer with names, `drift: none since the last commit of the card file <basis>, base <base>` for a compared answer without names, and `drift: unknown (<reason>)` otherwise, each id shown by its first 12 characters, followed by the line `not compared: <items joined by a comma and a space>` when `notCompared` is not empty.
-  - R3. When `aidlc card next` returns a `prepare` directive in a git repository and the answer for the card is `compared` with at least one name, the narration shall end with the sentences `Changed on the base since the last commit of the card file (<basis>): <names joined by a comma and a space>. Re-check what the card says of these files before building; where the card is wrong, stop and ask the owner for an amendment (aidlc card amend).`, with `<basis>` the first 12 characters of the id.
-  - R4. When the answer is `unknown` in a git repository, the narration of that directive shall end with the sentence `Card drift is not known (<reason>): compare the files the card names with the base before building.`
-  - R5. For a compared answer without names, or in a checkout that is not a git repository, the narration shall be as on main, and in every case the action of the directive, the selected state, the stored card run, the journal events and the number of directives returned shall be as on main.
-  - R6. `docs/OPERATIONS.md` shall state, in sentences added at the end of the paragraph that starts `Card impact (card T0-CARDS-IMPACT-CLI).`, (a) that the report ends with a drift line and what its three forms mean, (b) that the comparison runs from the last commit of the card file on the base to the base, with no fetch, (c) that `unknown` has the reasons `base`, `card` and `compare` and is never shown as no change, and (d) that a later commit of the card file moves the starting point, so the line does not say when the card's facts were last checked; and, in a paragraph of its own that starts `Card drift at PREPARE (card T0-CARD-DRIFT-REPORT).`, directly after the paragraph that starts `Scaffold phase commands (card T0-CARD-PHASE-DOC, issue 419):`, (e) that the prepare directive names the changed files and asks to re-check the card's statements on them, (f) that it says so when the answer is not known, (g) that it adds nothing when no file changed or the checkout is not a git repository, and (h) that it stops nothing and stores nothing.
+  - R1. The JSON of `aidlc cards impact <id>` shall hold the key `drift`, the answer of `cardDrift` for the card's `allow_paths`, the card file `<cardsDir>/<id>.md` and the base of R3.
+  - R2. Every git read for `drift` shall run in the checkout whose cards the command read, never in the process working directory.
+  - R3. The base id handed to `cardDrift` shall be the commit, or none, that `GitProbe.resolveBase` finds without a fetch: only `refs/remotes/origin/<name>` for a `base` of `origin/<name>`, else the local branch first in local mode and the remote tracking ref first otherwise.
+  - R4. `docs/OPERATIONS.md` shall hold a paragraph of its own that starts `Card drift (card T0-CARD-DRIFT-REPORT).`, directly after the paragraph that starts `Replaced cards (card T0-REPLACES-LINK).`, stating (a) what `drift` holds for each `status` and (b) when an item is in `notCompared`.
+  - R5. That paragraph shall state (c) that the comparison runs from the last commit of the card file on the base to the base, and (d) which ref gives the base for each `base` form and mode, without a fetch.
+  - R6. That paragraph shall state (e) that `unknown` has the reasons `base`, `card` and `compare` and never means no change, and (f) that any later commit of the card file moves that starting point.
   - R7. `changelog.d/T0-CARD-DRIFT-REPORT.md` shall hold one line in the form of `changelog.d/README.md` that states the deliverable of the title.
 acceptance:
-  - 1. `tests/surface/cards-impact.test.ts`, new tests through `runCliInProcess` in a temporary git repository, one test per case. A card file committed before a later commit that changes one of its `allow_paths` files gives `drift` with `status` `compared` and that name, and the first form of the text line; with no later change the second form; a card file that is not committed gives `unknown` with `card`; a repository whose configured base does not resolve gives `unknown` with `base`; an `allow_paths` item ending in `/` is on the `not compared` line; in local mode, a repository that has only the remote tracking ref of the base compares against it. RED on main with card T0-CARDS-IMPACT-CLI merged, where the report has no `drift`. [R1] [R2] [dod arm 3]
-  - 2. `tests/scenarios/card-drift.test.ts`, new file, one test per case, with a git reader that answers as the case needs. A `prepare` directive with action `start` and one with action `attach` each end with the sentences of R3 for a compared answer with two names, in sorted order; each ends with the sentence of R4 for an `unknown` answer. RED on main. [R3] [R4] [dod arm 3]
-  - 3. Same file, one test per case. For a compared answer without names, and with the fixture that is not a git repository, the narration equals the narration of main (built in the test from the lesson count and the worktree decision); in all cases of items 2 and 3 the run stored after the call and the journal events equal those of a run with a reader that reports no change. [R5] [dod arm 3]
-  - 4. `tests/surface/card-impact.test.ts`, `tests/scenarios/t0-flow.test.ts`, `tests/scenarios/card-state-stored.test.ts`, `tests/scenarios/card-writer-lessons.test.ts` and `tests/surface/card-phase-doc.test.ts`, which pins the paragraph directly after the PREPARE paragraph of the manual, pass with no line changed. [R5] [R6] [dod arm 3]
-  - 5. `docs/OPERATIONS.md` holds the eight statements of R6 in the two named places and no other sentence of the file changed (reviewer-verified against the diff), and the changelog fragment holds its one line. [R6] [R7] [dod arm 3]
-  - 6. The typecheck is clean and `npm run check:tree` passes. [dod arm 1] [dod arm 2]
+  - 1. `tests/surface/cards-impact.test.ts`, a new test through `runCliInProcess`. After a second commit on `main` changes `src/target.ts`, the JSON `drift` is `{ status: 'compared', base: <second commit>, basis: <first commit>, changed: ['src/target.ts'], notCompared: [] }`. RED on main. [R1] [dod arm 2]
+  - 2. Same file, one test per case. A card file that is not committed gives `{ status: 'unknown', reason: 'card' }`; a repository with neither `main` nor `origin/main` gives reason `base`; a repository whose base commit has lost the object of its `src` tree gives reason `compare`. RED on main. [R1] [R3] [dod arm 2]
+  - 3. Same file, one test. A committed card whose `allow_paths` holds `docs/` gives `notCompared` `['docs/']`. RED on main. [R1] [dod arm 2]
+  - 4. Same file, one test per configuration, with `main` at a commit that changes `src/target.ts` and `origin/main` at the commit before it. `mode: local` gives `base` the `main` commit and that name; `mode: remote` and `mode: local` with `base: origin/main` each give `base` the `origin/main` commit and no name. RED on main. [R3] [dod arm 2]
+  - 5. Same file, one test. Run with `--cwd <main checkout>` from a second repository whose `main` holds another history, `drift` is that of the main checkout (`compared`, no name), not the second repository's reason `card`. RED on main. [R2] [dod arm 2]
+  - 6. Same file, the four tests that compare a whole JSON report (`:71`, `:104`, `:141`, `:170`) keep that whole equality. Each expected report gains `drift` as the literal `{ status: 'compared', base: <id>, basis: <id>, changed: [], notCompared: [] }`, with `<id>` read by `git rev-parse` in the test. The fixture's `git init` (`:37`) names its branch `main`; no other existing line changes but the helper import. RED on main. [R1] [R3] [dod arm 2]
+  - 7. The text-form test of the same file (`:74-90`), `tests/surface/card-impact.test.ts`, `tests/infra/git-drift.test.ts`, `tests/infra/git.test.ts`, `tests/surface/cards-validate-one.test.ts`, `tests/infra/cli-inprocess.test.ts` and `tests/surface/edge-scope.test.ts` pass with no line changed, and the `cli` wrapper finds `git status --porcelain` of each checkout unchanged by every call. [R1] [dod arm 2]
+  - 8. `docs/OPERATIONS.md` holds the paragraph of R4 with the six statements of R4 to R6 and no other line of the file changed, and the changelog fragment holds its one line (reviewer-verified against the diff). [R4] [R5] [R6] [R7] [dod arm 2]
+  - 9. The typecheck is clean, and the `check:tree` list it runs passes. [dod arm 1]
 depends_on: [T0-CARD-DRIFT-CORE, T0-CARDS-IMPACT-CLI]
 budget: 150
 tdd: true
-sweep: "Main at 94c90d9e. The `prepare` directive is built in `CardRunner` at `src/loop/card-runner.ts:1533-1540`; its narration is the lesson sentence followed by `startNarration` (`:1552`) or the attach sentence, and the scenario fixture is not a git repository (`tests/scenarios/_harness.ts:56`, `isGit: false`), so the existing scenario tests keep their narration under R5. `GitProbe.resolveBase` (`src/probes/git.ts:173`) reads refs only. `git grep -l 'lessons so far' -- tests` finds `tests/scenarios/card-writer-lessons.test.ts`, `project-cards-narration.test.ts` and `t0-flow.test.ts`; the DoD runs the first and the third, and the second reads the controller's narration, which this card does not change. The PREPARE paragraph of the manual is `docs/OPERATIONS.md:148`, and `tests/surface/card-phase-doc.test.ts:36-46` and `:100-103` require the paragraph directly after it to be the one that starts `Scaffold phase commands` (`:150`), so the new paragraph goes after that one (found by Codex in the review of this card). Open cards on the same files: T0-CONTINUE-AUTH-STOP and T1-DOD-GATE list `src/loop/card-runner.ts`, `src/cli/main.ts` and `docs/OPERATIONS.md`, and T0-RECLAIM-ROOT-FOLDERS and T1-WEB-DOCS list `docs/OPERATIONS.md`; the second card to ship syncs its base."
-forbid: [network, "a git call that fetches", "a stop, a refusal or a stored field based on the drift answer"]
+sweep: "Main at e800581d. Since the card commit 22ffad20, T0-CARD-DRIFT-CORE (PR 728) added `cardDrift` (`src/artifacts/card-impact.ts:86`, reader `DriftReader` `:78`) and `GitProbe.lastCommitOf` (`src/probes/git.ts:227`) and `changedBetween` (`:232`). `resolveBase` (`:173`) is unchanged: a `base` of `origin/<name>` reads only the remote ref, in either mode (`:175-176`). `git grep -n -e cardDrift -e lastCommitOf -e changedBetween -- src tests` finds no caller outside those files and their tests (`tests/surface/card-impact.test.ts`, `tests/infra/git-drift.test.ts`). T0-CARDS-IMPACT-CLI (PR 743) added the command (`src/cli/main.ts:1126`): the checkout `root` (`:1132`), `cardImpact` (`:1142`) and `out` (`:1151`); `GitProbe` (`:17`) and `card-impact.ts` (`:33`) are already imported, so `npm run bench` counts no new module and no file is added under `src/`. `--cwd` sets the checkout without a chdir (`:399`, `:80`). The tests at `:71`, `:104`, `:141` and `:170` of `tests/surface/cards-impact.test.ts` compare the whole JSON report and `:78` the whole text; its fixture runs `git init -q` (`:37`), whose branch name depends on `init.defaultBranch`. With no `origin`, remote mode resolves the local branch. A deleted loose `src` tree object of the base commit leaves `rev-parse` and `log -1 -- <card file>` at exit 0 and fails `diff --name-only` with exit 128 (git 2.x, tried on 2026-12-02). Docs: card T0-CARDS-IMPACT-WRITERS adds a paragraph directly after `docs/OPERATIONS.md:93`; this card's paragraph goes after `Replaced cards` (`:95`), so the two insertions are separated by unchanged lines and the cards may build in parallel. `tests/surface/edge-scope.test.ts:74-76` pins the next paragraph's text and its order after Card size only. T0-TYPECHECK-TREE (PR 750) made `npm run typecheck` run `check:tree`. Open cards on the same files (`aidlc cards impact --worktree`): T1-DOD-GATE and T1-INIT-PROFILE list `src/cli/main.ts` and `docs/OPERATIONS.md`, and nine more list `docs/OPERATIONS.md`, T0-CARDS-IMPACT-WRITERS among them."
+forbid: [network, credentials]
 non_goals:
-  - "a drift note on any directive other than `prepare`, and on `aidlc goal new`"
-  - "whether a changed file makes the card wrong: the session reads the card and the files"
-hygiene: "Borrow review of 2026-11-30, accepted by Claude and Codex; evidence in card T0-CARD-DRIFT-CORE (lesson of 2026-11-25, T1-GIT-MIN-VERSION). Before the first R3, run every test file that reads `docs/OPERATIONS.md` (lesson of 2026-11-11, T0-RELEASE-OP-REISSUE). One test per case an item asks a RED for (lesson of 2026-11-29, T0-HOOK-STDIN-EOF)."
+  - "the drift lines of the text form (third card, T0-CARD-DRIFT-TEXT): the text output stays as on main"
+  - "the drift note in the `prepare` directive of `src/loop/card-runner.ts` (second card, T0-CARD-DRIFT-PREPARE)"
+  - "a fetch before the comparison: the base is what the local refs hold"
+  - "whether a changed file makes the card wrong: the card writer reads the card and the files"
+  - "a stop, a refusal, an exit code or a stored field based on the drift answer"
+hygiene: "Borrow review of 2026-11-30, accepted by Claude and Codex; evidence in card T0-CARD-DRIFT-CORE (lesson of 2026-11-25, T1-GIT-MIN-VERSION). Before the first R3, run every test file that reads `docs/OPERATIONS.md` (lesson of 2026-11-11, T0-RELEASE-OP-REISSUE). One test per case an item asks a RED for (lesson of 2026-11-29, T0-HOOK-STDIN-EOF). Write each expected `drift` as literals and ids read with `git rev-parse`, never from a run of the changed command (lesson of 2026-12-01, T0-REVIEW-R3-AREAS). Import `git` from `tests/infra/helpers.ts`: the T0-TEST-GIT-HELPER guard in `check:tree` refuses a new top-level `git`. Git writes loose objects read-only, so the `compare` case makes the object writable before it deletes it. The attempt evidence is the acceptance table and the raw TAP summary lines of the final DoD run (lesson of 2026-12-01, T0-LOCK-REFUSAL-FAST)."
 doc_sync: none
 ---
 
 # T0-CARD-DRIFT-REPORT
 
 ## Deliverable
-The card writer sees in `aidlc cards impact`, and the session that prepares a card sees in its `prepare` directive, which files the card may change have changed on the base since the card file was last committed. The note asks for a re-check; it stops nothing.
+The JSON of `aidlc cards impact` shows the card writer which files the card may change have changed on the base since the card file was last committed. The key asks for a re-check; it stops nothing, and the exit code and the text form stay as on main.
+
+The version of 2026-11-30 is split in three, so each card stays within the 150-line limit of a card that changes `src/`:
+1. This card: the `drift` key of the JSON form.
+2. T0-CARD-DRIFT-TEXT: the drift lines of the text form, the `not compared` line and the test at `:74-90`.
+3. T0-CARD-DRIFT-PREPARE: the same answer in the `prepare` directive (`src/loop/card-runner.ts:1557-1563`), with an OPERATIONS paragraph after the one that starts `Scaffold phase commands`.
+
+A checkout that is not a git repository has no base ref, so its answer is `unknown` with `base` (R3).
+
+## Budget
+Estimated added plus deleted lines of the lane. The card text committed before the lane does not count; the sections the lane adds to this file do.
+
+| Part | Lines |
+|---|---|
+| `src/cli/main.ts`: import, base and reader, `drift` key | 8 |
+| Nine new tests (items 1 to 5) and their helpers, an item with several cases generated one test per case from a table | 50 |
+| Four expectation edits (item 6) | 8 |
+| Fixture `git init -b main` and helper import | 4 |
+| `docs/OPERATIONS.md` paragraph and its blank line | 2 |
+| Changelog fragment | 1 |
+| `## PR summary`: nine headings, their sentences and the eleven `PR-TEMPLATE.md` labels, the size of the section in T0-TYPECHECK-TREE | 39 |
+| `## Attempt evidence`: the acceptance table of nine rows (13) and the raw TAP summary of the final DoD run (10) | 23 |
+| Total | 135 |
 
 ## Acceptance
 ```powershell
-npm run typecheck && npm run check:tree && node --test tests/surface/cards-impact.test.ts tests/scenarios/card-drift.test.ts tests/surface/card-impact.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/card-state-stored.test.ts tests/scenarios/card-writer-lessons.test.ts tests/surface/card-phase-doc.test.ts tests/surface/changelog-fragments.test.ts
+npm run typecheck && node --test tests/surface/cards-impact.test.ts tests/surface/card-impact.test.ts tests/infra/git-drift.test.ts tests/infra/git.test.ts tests/surface/cards-validate-one.test.ts tests/infra/cli-inprocess.test.ts tests/surface/edge-scope.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
