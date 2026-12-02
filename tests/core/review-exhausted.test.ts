@@ -17,7 +17,7 @@ const makeRun = (state: 'REVIEW_FIX' | 'SHIP', blocks: number, decisions: number
     noVerdictRetriesUsed: retries,
     scriptCounter: 0,
     invocations: stop === 'none' ? [] : [{
-      invocationId: 'i1', candidateDigest: 'cand-1', base: 'main', policyVersion: 'v1', reviewer: 'codex', requestedAt: T0,
+      invocationId: 'i1', candidateDigest: 'cand-1', base: 'main', policyVersion: 'v1', reviewer: 'codex', requestedAt: T0, outcome: 'block',
       stopReview: 'review allowance exhausted',
       ...(stop === 'lifted' ? { stopLifted: { at: T0, by: 'owner' } } : {}),
     }],
