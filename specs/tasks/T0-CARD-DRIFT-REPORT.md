@@ -109,6 +109,7 @@ Evidence and verification limits: the DoD passed on Windows with Node 22, see At
 
 ### Risk
 Low. The change adds one read-only key to one command.
+Size: 198 added and deleted lines against the budget of 150, of which 96 are card lines (102 without the card file). The tests took 91 lines against 62 estimated, and the card sections 96 against 62; on the GitHub ship path the budget is advisory.
 Failure and detection: a wrong base shows as a `base` id that differs from `git rev-parse` of the base ref. A git failure shows as `unknown`.
 Rollback and state recovery: revert the commit. The change leaves no state.
 
@@ -172,3 +173,4 @@ Guard sweep (each mutant run against `tests/surface/cards-impact.test.ts`, then 
 6	2	src/cli/main.ts
 85	6	tests/surface/cards-impact.test.ts
 ```
+Budget, on the card's basis: 198 added and deleted lines against 150, of which 96 are card lines (102 without the card file); the tests took 91 lines against 62 estimated and the card sections 96 against 62, and the coordinator ruled to proceed (advisory budget on the GitHub ship path).
