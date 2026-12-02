@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { git, tmpDir } from '../infra/helpers.ts';
 import { chmodSync, unlinkSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { renderCard } from '../../src/artifacts/card.ts';
 import { ProjectConfig } from '../../src/config.ts';
 
@@ -247,4 +248,13 @@ test('drift acceptance 5: --cwd names the checkout whose git history drift reads
   git(other, ['commit', '-q', '-m', 'other']);
   const id = git(main, ['rev-parse', 'HEAD']);
   assert.deepEqual(driftOf((await cli(['--cwd', main, 'cards', 'impact', ID], other)).stdout), compared(id, id, []));
+});
+
+test('drift R3 decision 1: a partial clone with missing history trees gives unknown and fetches nothing from its remote [R1]', async () => {
+  const f = moved();
+  git(f.main, ['config', 'uploadpack.allowFilter', 'true']);
+  const clone = path.join(realpathSync.native(tmpDir('aidlc-impact-partial-')), 'clone');
+  git(path.dirname(clone), ['clone', '-q', '--filter=tree:0', pathToFileURL(f.main).href, clone]);
+  const r = await f.cli(['cards', 'impact', ID], clone);
+  assert.deepEqual([driftOf(r.stdout), git(clone, ['rev-list', '--objects', '--missing=print', 'HEAD']).includes(`?${git(f.main, ['rev-parse', `${f.first}^{tree}`])}`)], [{ status: 'unknown', reason: 'card' }, true]);
 });
