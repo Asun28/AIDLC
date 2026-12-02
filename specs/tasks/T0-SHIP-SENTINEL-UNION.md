@@ -146,7 +146,7 @@ Card T0-SHIP-SENTINEL-UNION, goal g-20261202081726-49db51, issue 554.
 
 ## Attempt evidence
 
-RED commit `dcf162ddaf93e74f6386d8d1846ec638d66ef060` (test only) on main code. `npm run typecheck`, exit 2:
+RED commit `dcf162ddaf93e74f6386d8d1846ec638d66ef060` (test only) on main code. `node --test tests/infra/github-ship-sentinels.test.ts`, exit 1: `SyntaxError: The requested module '../../src/delivery/github-ship.ts' does not provide an export named 'GITHUB_SHIP_FAILURES'`. `npm run typecheck`, exit 2:
 ```
 tests/infra/github-ship-sentinels.test.ts(5,10): error TS2305: Module '"../../src/delivery/github-ship.ts"' has no exported member 'GITHUB_SHIP_FAILURES'.
 tests/infra/github-ship-sentinels.test.ts(5,37): error TS2305: Module '"../../src/delivery/github-ship.ts"' has no exported member 'GitHubShipFailure'.
@@ -154,20 +154,23 @@ tests/infra/github-ship-sentinels.test.ts(26,3): error TS2578: Unused '@ts-expec
 tests/infra/github-ship-sentinels.test.ts(28,3): error TS2578: Unused '@ts-expect-error' directive.
 tests/infra/github-ship-sentinels.test.ts(30,3): error TS2578: Unused '@ts-expect-error' directive.
 ```
-`node --test tests/infra/github-ship-sentinels.test.ts`, exit 1: `SyntaxError: The requested module '../../src/delivery/github-ship.ts' does not provide an export named 'GITHUB_SHIP_FAILURES'`.
-
-DoD on GREEN commit `b73e0c3d282518906055672cc54e823db1852563` (src and tests identical at the candidate). Arm 1, `npm run typecheck` (tsc clean, then `check:tree`), exit 0; arm 2, the 14 files, exit 0:
+DoD on GREEN commit `b73e0c3d282518906055672cc54e823db1852563`, whose src, tests and changelog the candidate keeps unchanged; both arms exit 0. Below, unchanged, the TAP summary lines of arm 1 (`npm run typecheck`: tsc clean, then `check:tree`), then of arm 2 (the 14 files), then `git diff --numstat 2826fdb3` to this candidate:
 ```
-arm 1: # tests 176 / # pass 176 / # fail 0 / # skipped 0 / # duration_ms 6018.9186
-arm 2: # tests 249 / # pass 249 / # fail 0 / # skipped 0 / # duration_ms 18994.6117
-```
-`git diff --numstat 2826fdb3 b73e0c3d`:
-```
+# tests 176
+# pass 176
+# fail 0
+# skipped 0
+# duration_ms 6018.9186
+# tests 249
+# pass 249
+# fail 0
+# skipped 0
+# duration_ms 18994.6117
 1	0	changelog.d/T0-SHIP-SENTINEL-UNION.md
+90	0	specs/tasks/T0-SHIP-SENTINEL-UNION.md
 20	6	src/delivery/github-ship.ts
 32	0	tests/infra/github-ship-sentinels.test.ts
 ```
-
 | Item | Proof | Result |
 | --- | --- | --- |
 | 1 | sentinels test 1 | pass; RED by import error |
