@@ -1,7 +1,7 @@
 ---
 id: T0-GRACE-CONST
 title: "The `Deadlines` schema default and the release runner read the reconciliation grace from `RECONCILE_GRACE_MS`"
-status: todo
+status: merged
 branch: T0-GRACE-CONST
 worktree: D:\wt\AIDLC\T0-GRACE-CONST
 allow_paths:
