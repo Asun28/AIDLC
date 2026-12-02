@@ -1,13 +1,57 @@
 // Card T0-LEDGER-OPEN-SETS: src/coordination/reconcile.ts exports the two open-status sets of the operation ledger, frozen.
+// Card T0-LEDGER-OPEN-SETS-GUARD: no .ts file under src/ other than reconcile.ts writes either set as an array literal.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import * as reconcile from '../../src/coordination/reconcile.ts';
 
 const sets = reconcile as unknown as Record<string, unknown>;
+const root = path.resolve(import.meta.dirname, '..', '..');
 
 test('reconcile.ts exports OPEN_OPERATION_STATUSES (intended, issued, running, UNKNOWN) and OPEN_PAST_INTENT_STATUSES (issued, running, UNKNOWN), both frozen', () => {
   assert.deepEqual(
     { open: sets.OPEN_OPERATION_STATUSES, pastIntent: sets.OPEN_PAST_INTENT_STATUSES, frozen: [Object.isFrozen(sets.OPEN_OPERATION_STATUSES), Object.isFrozen(sets.OPEN_PAST_INTENT_STATUSES)] },
     { open: ['intended', 'issued', 'running', 'UNKNOWN'], pastIntent: ['issued', 'running', 'UNKNOWN'], frozen: [true, true] },
   );
+});
+
+/** The two sets, each as its sorted members joined by commas. */
+const SETS = [reconcile.OPEN_OPERATION_STATUSES, reconcile.OPEN_PAST_INTENT_STATUSES].map((s) => [...s].sort().join());
+/** An array literal of string literals in single or double quotes, over any spacing and line breaks, with an optional trailing comma. */
+const ARRAY = /\[\s*(?:(['"])[^'"]*\1\s*,\s*)*(['"])[^'"]*\2\s*,?\s*\]/g;
+const MEMBER = /(['"])([^'"]*)\1/g;
+
+/** Each array literal in `text` whose members are those of either set, in any order, as `file:line` of its `[`. */
+function scan(file: string, text: string): string[] {
+  const hits: string[] = [];
+  for (const m of text.matchAll(ARRAY)) {
+    const members = [...m[0].matchAll(MEMBER)].map((s) => s[2]).sort().join();
+    if (SETS.includes(members)) hits.push(`${file}:${text.slice(0, m.index).split('\n').length}`);
+  }
+  return hits;
+}
+
+test('test 2, R2: the scan finds either set in any order, quotes, spacing or line breaks, at the line of its [', () => {
+  const fixture = [
+    "const a = ['UNKNOWN', 'running', 'intended', 'issued'];",
+    "const b = ['issued',",
+    '  "running",',
+    "  'UNKNOWN',",
+    '];',
+    "const c = ['issued','running','UNKNOWN'];",
+    "const d = ['issued', 'running'];",
+    "const e = ['intended', 'issued', 'running'];",
+    "const f = ['intended', 'issued', 'running', 'UNKNOWN', 'succeeded'];",
+  ].join('\r\n');
+  assert.deepEqual(scan('f.ts', fixture), ['f.ts:1', 'f.ts:2', 'f.ts:6']);
+});
+
+test('test 3, R1 R2: under src/, only the two declarations in reconcile.ts write either set as an array literal', () => {
+  const found: string[] = [];
+  for (const entry of readdirSync(path.join(root, 'src'), { recursive: true })) {
+    const rel = `src/${String(entry).replace(/\\/g, '/')}`;
+    if (rel.endsWith('.ts')) found.push(...scan(rel, readFileSync(path.join(root, rel), 'utf8')));
+  }
+  assert.deepEqual(found.sort(), ['src/coordination/reconcile.ts:29', 'src/coordination/reconcile.ts:31']);
 });
