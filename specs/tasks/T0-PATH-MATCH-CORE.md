@@ -1,7 +1,7 @@
 ---
 id: T0-PATH-MATCH-CORE
 title: "The allow_paths matcher moves to core and is the effort selector's default matcher"
-status: todo
+status: merged
 branch: T0-PATH-MATCH-CORE
 worktree: D:\wt\AIDLC\T0-PATH-MATCH-CORE
 allow_paths:
