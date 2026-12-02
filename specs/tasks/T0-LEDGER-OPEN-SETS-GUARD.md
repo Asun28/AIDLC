@@ -110,9 +110,9 @@ Secrets and personal data: Not applicable: none is read or written.
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-Test 2 checks the scan on a CRLF fixture: order, quotes, line breaks, spacing, a trailing comma, a subset and a superset. Test 3 scans `src/` and finds only the two declarations.
+Test 2 checks the scan on a CRLF fixture: order, quotes, line breaks, spacing, a trailing comma, a subset, a superset and a comma inside a member. Test 3 scans `src/` and finds only the two declarations.
 Failure cases: on the base, test 3 fails on the three sites. Each loosened scan fails test 2.
-Evidence and verification limits: the DoD passed on Windows with Node 22.23.1. The full suite and the build run in CI. The diff is 160 added+deleted lines against budget 150 (src 8; test 44 vs 31 estimated; card sections 103 vs 90).
+Evidence and verification limits: the DoD passed on Windows with Node 22.23.1. The full suite and the build run in CI. The diff is 160 added+deleted lines against budget 150 (src 8; test 44 vs 31 estimated; card sections 103 vs 90). After the R3 repair it is 189.
 
 ### Risk
 Low. Each changed `src/` line differs only by a constant name or an import name.
@@ -187,3 +187,30 @@ Scan sweep: each row alone in a scratch copy of the test, `--test-name-pattern "
 | single-quoted strings only | exit 1, # fail 1 |
 | no optional `,` before `]` | exit 1, # fail 1 |
 | members and sets compared in order, not sorted | exit 1, # fail 1 |
+| members joined by commas in place of `JSON.stringify` (attempt 2) | exit 1, # fail 1 |
+
+Attempt 2, R3 F1 (set-member-serialization-collision). Repair commit a278a07a. Both sites of the class, `SETS` and `members`, now compare `JSON.stringify` of the sorted members. RED, the two collision fixtures `g` and `h` added to test 2 before the repair:
+```
+    +   'f.ts:10',
+    +   'f.ts:11'
+# tests 3
+# pass 2
+# fail 1
+# skipped 0
+# duration_ms 269.1305
+```
+DoD on the tree of a278a07a, exit 0, arm 1 then arm 2:
+```
+# tests 193
+# pass 193
+# fail 0
+# skipped 0
+# duration_ms 6629.316
+# tests 111
+# pass 108
+# fail 0
+# skipped 3
+# duration_ms 23880.11
+```
+Input forms of the repair hunks: a member with a comma that joins to the three-status set (`g`) or the four-status set (`h`), test 2. Members hold no quote or backslash, because `MEMBER` excludes quotes and a backslash is escaped by JSON on both sides. The scan sweep reran on a278a07a with the same results.
+Budget after attempt 2: 189 added+deleted lines (code 59: test 46, src 8, lists 5; card sections 130). `git diff --numstat af575e7b a278a07a -- tests` changes only `46	0	tests/surface/ledger-open-sets.test.ts` and `2	1	tests/surface/check-tree.test.ts`.
