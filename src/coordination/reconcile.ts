@@ -9,7 +9,7 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { OperationRecord, nowIso, type OperationKind, type OperationStatus } from '../core/types.ts';
-import { atomicWriteJson, listJsonFiles, readJson } from '../state/store.ts';
+import { atomicWriteJson, listJsonFiles, readJson, updateJson } from '../state/store.ts';
 
 export interface OperationIntent {
   kind: OperationKind;
@@ -34,9 +34,12 @@ export type LookupResult = { status: 'succeeded' | 'failed' | 'running' | 'cance
 
 export class OperationLedger {
   readonly dir: string;
+  private readonly lock: { timeoutMs?: number };
 
-  constructor(dir: string) {
+  /** `lockTimeoutMs` is the wait of each update for a held record lock; left out, it is the default of `withLock` (2 s). */
+  constructor(dir: string, options: { lockTimeoutMs?: number } = {}) {
     this.dir = dir;
+    this.lock = { timeoutMs: options.lockTimeoutMs };
   }
 
   private file(id: string): string {
@@ -112,11 +115,12 @@ export class OperationLedger {
     );
   }
 
+  /** One `updateJson` section of the record. The operation lock is a leaf: the change takes no other lock. */
   private update(id: string, patch: Partial<OperationRecord>): OperationRecord {
-    const record = this.mustGet(id);
-    const next = OperationRecord.parse({ ...record, ...patch });
-    atomicWriteJson(this.file(id), next);
-    return next;
+    return updateJson(this.file(id), OperationRecord, (record) => {
+      if (!record) throw new Error(`unknown operation ${id}`);
+      return OperationRecord.parse({ ...record, ...patch });
+    }, this.lock)!;
   }
 
   private mustGet(id: string): OperationRecord {
