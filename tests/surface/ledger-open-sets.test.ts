@@ -16,8 +16,8 @@ test('reconcile.ts exports OPEN_OPERATION_STATUSES (intended, issued, running, U
   );
 });
 
-/** The two sets, each as its sorted members joined by commas. */
-const SETS = [reconcile.OPEN_OPERATION_STATUSES, reconcile.OPEN_PAST_INTENT_STATUSES].map((s) => [...s].sort().join());
+/** The two sets, each as the JSON text of its sorted members. */
+const SETS = [reconcile.OPEN_OPERATION_STATUSES, reconcile.OPEN_PAST_INTENT_STATUSES].map((s) => JSON.stringify([...s].sort()));
 /** An array literal of string literals in single or double quotes, over any spacing and line breaks, with an optional trailing comma. */
 const ARRAY = /\[\s*(?:(['"])[^'"]*\1\s*,\s*)*(['"])[^'"]*\2\s*,?\s*\]/g;
 const MEMBER = /(['"])([^'"]*)\1/g;
@@ -26,7 +26,7 @@ const MEMBER = /(['"])([^'"]*)\1/g;
 function scan(file: string, text: string): string[] {
   const hits: string[] = [];
   for (const m of text.matchAll(ARRAY)) {
-    const members = [...m[0].matchAll(MEMBER)].map((s) => s[2]).sort().join();
+    const members = JSON.stringify([...m[0].matchAll(MEMBER)].map((s) => s[2]).sort());
     if (SETS.includes(members)) hits.push(`${file}:${text.slice(0, m.index).split('\n').length}`);
   }
   return hits;
@@ -43,6 +43,8 @@ test('test 2, R2: the scan finds either set in any order, quotes, spacing or lin
     "const d = ['issued', 'running'];",
     "const e = ['intended', 'issued', 'running'];",
     "const f = ['intended', 'issued', 'running', 'UNKNOWN', 'succeeded'];",
+    "const g = ['UNKNOWN,issued', 'running'];",
+    "const h = ['UNKNOWN', 'intended,issued', 'running'];",
   ].join('\r\n');
   assert.deepEqual(scan('f.ts', fixture), ['f.ts:1', 'f.ts:2', 'f.ts:6']);
 });
