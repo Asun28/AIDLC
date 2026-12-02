@@ -94,25 +94,25 @@ The three open-status checks of `src/loop/release-runner.ts` read `OPEN_OPERATIO
 Issue 536, part 1, second of two cards. T0-LEDGER-OPEN-SETS (PR 761) exported the sets and changed seven sites. This card changes the last three and adds the scan the issue asks for.
 
 ### How / Behaviour
-The scan matches each array literal of string literals over the whole file text. It compares the sorted members with each set and reports the line of the `[`.
+The scan matches each array literal of string literals over the whole file text. The TypeScript parser keeps a match only where an array literal expression starts, and gives its decoded values. The scan compares the sorted values with each set and reports the line of the `[`.
 Read `src/loop/release-runner.ts`, then `tests/surface/ledger-open-sets.test.ts`, then `package.json` and `tests/surface/check-tree.test.ts`.
 
 ### System impact
 No behaviour changes: each site keeps its members.
 CLI/API/state compatibility: Not applicable: no command, option, export or stored record changes.
-Performance and resource lifetime: `npm run typecheck` reads each `.ts` file under `src/` once more. No process stays open.
+Performance and resource lifetime: `npm run typecheck` reads each `.ts` file under `src/` once more, and parses a file only when the text matches. No process stays open.
 Concurrency and locking: Not applicable: no lock or shared state changes.
 
 ### Security
 Permissions and trust boundaries: Not applicable: no boundary changes.
 Untrusted input: Not applicable: the scan reads only repository source files.
 Secrets and personal data: Not applicable: none is read or written.
-Dependency changes: Not applicable: no package changes.
+Dependency changes: Not applicable: no package changes. The test imports `typescript`, a devDependency already.
 
 ### Tests and review
-Test 2 checks the scan on a CRLF fixture: order, quotes, line breaks, spacing, a trailing comma, a subset, a superset and a comma inside a member. Test 3 scans `src/` and finds only the two declarations.
+Test 2 checks the scan on a CRLF fixture: order, quotes, line breaks, spacing, a trailing comma, a subset, a superset and a comma inside a member. Test 2 also checks escaped members, `as const`, a nested array, and a set in a string, a comment or a tuple type. Test 3 scans `src/` and finds only the two declarations.
 Failure cases: on the base, test 3 fails on the three sites. Each loosened scan fails test 2.
-Evidence and verification limits: the DoD passed on Windows with Node 22.23.1. The full suite and the build run in CI. The diff is 160 added+deleted lines against budget 150 (src 8; test 44 vs 31 estimated; card sections 103 vs 90). After the R3 repair it is 189.
+Evidence and verification limits: the DoD passed on Windows with Node 22.23.1. The full suite and the build run in CI. The diff is 160 added+deleted lines against budget 150 (src 8; test 44 vs 31 estimated; card sections 103 vs 90). After the R3 repairs it is 253.
 
 ### Risk
 Low. Each changed `src/` line differs only by a constant name or an import name.
@@ -214,3 +214,43 @@ DoD on the tree of a278a07a, exit 0, arm 1 then arm 2:
 ```
 Input forms of the repair hunks: a member with a comma that joins to the three-status set (`g`) or the four-status set (`h`), test 2. Members hold no quote or backslash, because `MEMBER` excludes quotes and a backslash is escaped by JSON on both sides. The scan sweep reran on a278a07a with the same results.
 Budget after attempt 2: 189 added+deleted lines (code 59: test 46, src 8, lists 5; card sections 130). `git diff --numstat af575e7b a278a07a -- tests` changes only `46	0	tests/surface/ledger-open-sets.test.ts` and `2	1	tests/surface/check-tree.test.ts`.
+
+Attempt 3, R3 F2 (undecoded-status-literals) and F3 (non-array-source-matches). RED commit d4bea6c9, repair commit d225f151. The text scan and its Scan sweep stay. `arrayAt` keeps a match only where the TypeScript parser finds an array literal expression starting at its `[`, and returns the decoded `StringLiteral.text` values. RED, the seven cases of test 2 on the attempt 2 scan, each printed by a scratch copy:
+```
+# CASE "const i = ['\\\\x69ssued', 'running', 'UNKNOWN'];" expected ["f.ts:1"] actual []
+# CASE "const u = ['\\\\u0069ssued', '\\\\u{72}unning', 'UNKNOWN'];" expected ["f.ts:1"] actual []
+# CASE "const s = \\"['issued', 'running', 'UNKNOWN']\\";" expected [] actual ["f.ts:1"]
+# CASE "// ['issued', 'running', 'UNKNOWN']" expected [] actual ["f.ts:1"]
+# CASE "type T = ['issued', 'running', 'UNKNOWN'];" expected [] actual ["f.ts:1"]
+# CASE "const k = ['issued', 'running', 'UNKNOWN'] as const;" expected ["f.ts:1"] actual ["f.ts:1"]
+# CASE "const n = [\\n  ['intended', 'issued', 'running', 'UNKNOWN'],\\n];" expected ["f.ts:2"] actual ["f.ts:2"]
+# tests 3
+# pass 2
+# fail 1
+# skipped 0
+# duration_ms 399.853
+```
+DoD on the tree of d225f151, exit 0, arm 1 then arm 2:
+```
+# tests 193
+# pass 193
+# fail 0
+# skipped 0
+# duration_ms 8082.3048
+# tests 111
+# pass 108
+# fail 0
+# skipped 3
+# duration_ms 48382.7787
+```
+Other spellings: hex, `i` and `\u{72}` escapes are cases `i` and `u`. `as const` (`satisfies` and parentheses give the same node) is case `k`, and a nested array is case `n`. A template literal or a spread is outside R2 (not a string literal; non-goal 3), and `ARRAY` does not match it. A text match cannot hide a real set array that starts inside it: a member stops at the next quote, which is the first quote of that array, and a status letter then follows in place of `,` or `]`.
+Scan sweep on d225f151, each row alone, control copy # pass 1. The five rows above: exit 1, # fail 1 each. Repair guards:
+
+| Loosened form | Result |
+|---|---|
+| raw text in place of `StringLiteral.text` (no decoding) | exit 1, # fail 1 |
+| no parser filter: members taken from the text match | exit 1, # fail 1 |
+| any array literal around the `[`, not one that starts there | exit 1, # fail 1 |
+| no `pos` range check in `arrayAt` | equivalent: exit 0; the check only skips subtrees, and `getStart === pos` still selects the same node |
+
+Budget after attempt 3: 253 added+deleted lines (code 83: test 70, src 8, lists 5; card sections 170). Under `tests`, the diff changes only `ledger-open-sets.test.ts` (70 0) and `check-tree.test.ts` (2 1).
