@@ -22,7 +22,7 @@ export const REPRO_REQUEST =
   'For each fixed finding of the Bugs or Security pass, record `aidlc review repro <cardId> <findingId> --argv \'<JSON array>\' --files <paths>` with the test that catches it, and attach one to a `wrong` dispute; a repro is evidence for the next decision and changes no gate.';
 
 /** The timeout of each run: the DoD timeout `aidlc review mutants` gives each DoD run. */
-export const REPRO_TIMEOUT_MS = MUTANT_TIMEOUT_DEFAULT_MS;
+const REPRO_TIMEOUT_MS = MUTANT_TIMEOUT_DEFAULT_MS;
 
 export interface ReproOptions {
   /** The main checkout: the repository the temporary checkouts are added to, and whose `node_modules` they link. */
@@ -51,7 +51,7 @@ export interface ReproResult {
 const q = (text: string): string => JSON.stringify(text);
 
 /** `--argv` as a non-empty array of strings; anything else is refused. */
-export function parseReproArgv(raw: string): string[] {
+function parseReproArgv(raw: string): string[] {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -66,7 +66,7 @@ export function parseReproArgv(raw: string): string[] {
  * `--files` split on commas, each in git's form (a backslash is a separator on Windows; `.` segments and a trailing slash
  * dropped). Refused: an absolute path, a path that contains `..`, a path whose first segment is `.aidlc`.
  */
-export function parseReproFiles(raw: string | undefined): string[] {
+function parseReproFiles(raw: string | undefined): string[] {
   if (raw === undefined) return [];
   return raw.split(',').map((p) => {
     if (path.isAbsolute(p) || path.posix.isAbsolute(p) || path.win32.isAbsolute(p)) throw new Error(`--files path ${q(p)} is absolute; name it relative to the repository root`);
