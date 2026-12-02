@@ -644,8 +644,7 @@ export class ReleaseRunner {
     }
   }
 
-  private defaultEnvironment(kind: 'staging' | 'production', fallback?: string): string {
-    if (fallback) return fallback;
+  private defaultEnvironment(kind: 'staging' | 'production'): string {
     if (this.opsLoad.status === 'configured') {
       const envs = Object.entries(this.opsLoad.config.environments);
       const hit = envs.find(([, e]) => (kind === 'production' ? e.production : !e.production));
