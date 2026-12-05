@@ -1,7 +1,7 @@
 ---
 id: T0-SWEEP3-PURE-CHECKS
 title: "`unattendedMutationAllowed`, `binaryRollbackCompatible` and `reviewerIndependent` are removed: only their unit tests called them, and rows LC4, LC9 and MA3 say what no code checks"
-status: todo
+status: merged
 branch: T0-SWEEP3-PURE-CHECKS
 worktree: D:\wt\AIDLC\T0-SWEEP3-PURE-CHECKS
 allow_paths:
