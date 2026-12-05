@@ -136,6 +136,7 @@ The changelog fragment `changelog.d/T0-CI-ACTIONS-V7.md` records the change. Not
 ## Attempt evidence
 
 Attempt 1. Base `origin/main` f13c5c9f. The sweep of the card read main 4a3da522; f13c5c9f holds the same 22 lines, so section Lines has no difference.
+During the attempt, `origin/main` moved to dd59a6fc (T0-SWEEP3-AMEND-ROUTE). Those two commits change no workflow file. The merge base stays f13c5c9f, and the workflow-scoped outputs below are the same against either ref.
 
 | # | Proof | Result |
 |---|---|---|
