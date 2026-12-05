@@ -197,15 +197,15 @@ Budget: added plus deleted lines against origin/main: src 27 + 1 = 28, test 78, 
 
 ### DoD receipt
 
-`dod_command` exit 0:
+`dod_command` exit 0 (attempt 2):
 
 ```text
 # tests 193
 # pass 193
 # fail 0
 # skipped 0
-# tests 91
-# pass 88
+# tests 94
+# pass 91
 # fail 0
 # skipped 3
 ok   cli.start            [dist] modules 263/254  depBytes 1.27M/1.27M  startFsCalls 142/117  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
