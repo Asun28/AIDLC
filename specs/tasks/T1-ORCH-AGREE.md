@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-AGREE
 title: "`aidlc orch agree` runs the configured agreement command with the item prompt on a closed stdin, records an agree verdict with exit 0, and records a disagree verdict with the holds and the claim end with exit 2"
-status: todo
+status: merged
 branch: T1-ORCH-AGREE
 worktree: D:\wt\AIDLC\T1-ORCH-AGREE
 plan_ref: plans/orchestrator.md
