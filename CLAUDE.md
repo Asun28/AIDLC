@@ -130,6 +130,7 @@ Skill: `.claude/skills/aidlc-loop/SKILL.md`. Review policy: `REVIEW.md`.
 - `aidlc audit verify --goal <id>`     journal chain, operations, manifest, level
 - `aidlc release start --goal <id>`     release attempt for the target set by `aidlc goal new --target`
 - `aidlc monitor check --bands bands.yaml --data <file>`  control bands -> intent
+- `aidlc orch`                         orchestrator directive: lanes, items, holds (skill `orch`)
 - No `aidlc` on PATH: run `node <aidlc checkout>/bin/aidlc.js` in its place, or `npm link` in that checkout; `aidlc init` prints the path.
 
 ### Artifact chain (each stage commits what the next consumes)
@@ -148,8 +149,7 @@ Paste the DoD output before reporting a task complete. The card machine
 refuses SHIP without a DoD receipt; the Stop hook only reminds.
 
 ### Hard limits
-- Never weaken, skip or delete tests to go green; if a test fails, fix the
-  code, not the test.
+- Never weaken, skip or delete tests to go green; if a test fails, fix the code, not the test.
 - "Done" has exactly one definition: the machine gate passed (DoD, review,
   CI, integrated acceptance). Green cards alone do not deliver a goal.
 - No `--no-verify`; no force-push, reset --hard or history rewrite on shared

@@ -1,0 +1,1 @@
+- T1-ORCH-SKILL: `aidlc init` installs the `orch` skill, which gives the orchestrator loop over `aidlc orch` and the lane procedure; docs/OPERATIONS.md, section Orchestrator (aidlc orch), and the Commands list of CLAUDE.md describe `aidlc orch`.
