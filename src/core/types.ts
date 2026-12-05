@@ -1325,6 +1325,80 @@ export const IncidentLedgerFile = z
 export type IncidentLedgerFile = z.infer<typeof IncidentLedgerFile>;
 
 // ---------------------------------------------------------------------------
+// Orchestrator records (aidlc orch; spec orchestrator, Interfaces and contracts)
+// ---------------------------------------------------------------------------
+
+/** A non-empty string: a session, an item id, a model or a goal id. */
+const OrchText = z.string().min(1);
+/** A reason that holds a character that is not white space. */
+const OrchReason = z.string().regex(/\S/, 'reason must hold a character that is not white space');
+/** The generation of an item, counting its claims from 1. */
+const OrchGeneration = z.number().int().min(1);
+/** The cards of a claim or an item: 1 to 3 distinct card ids. */
+const OrchCards = z.array(CardId).min(1).max(3).refine((cards) => new Set(cards).size === cards.length, 'cards must be distinct');
+
+/** A hold on a card (spec R26). */
+export const OrchHold = z.object({ card: CardId, item: OrchText, reason: OrchReason, by: OrchText, at: IsoTimestamp });
+export type OrchHold = z.infer<typeof OrchHold>;
+
+/** The release of a hold on a card (spec R27). */
+export const OrchUnhold = z.object({ card: CardId, reason: OrchReason, by: OrchText, at: IsoTimestamp });
+export type OrchUnhold = z.infer<typeof OrchUnhold>;
+
+/** The verdict on one generation of an item (spec R31, R32). */
+export const OrchVerdict = z.object({ item: OrchText, generation: OrchGeneration, verdict: z.enum(['agree', 'disagree']), reason: OrchReason, by: OrchText, at: IsoTimestamp });
+export type OrchVerdict = z.infer<typeof OrchVerdict>;
+
+/**
+ * A claim of an item's cards (spec R18, R24 to R26, R32). Each own key of the raw `goals` must be one of the raw `cards`, refused at `goals`.
+ * The check reads the raw keys because the record parse drops an own `__proto__` key and reports a key that is not a card id at a deeper path.
+ */
+export const OrchClaim = z
+  .unknown()
+  .superRefine((raw, ctx) => {
+    const { cards, goals } = Object(raw) as { cards?: unknown; goals?: unknown };
+    if (Object.keys(Object(goals)).some((card) => !(Array.isArray(cards) && cards.includes(card)))) ctx.addIssue({ code: 'custom', path: ['goals'], message: 'each key of goals must be a card of the claim' });
+  })
+  .pipe(z.object({
+    item: OrchText,
+    cards: OrchCards,
+    session: OrchText,
+    at: IsoTimestamp,
+    generation: OrchGeneration,
+    goals: z.record(CardId, OrchText).default({}),
+    ended: z.object({ at: IsoTimestamp, by: OrchText, cause: z.enum(['release', 'hold', 'disagree']), reason: OrchText.optional() }).optional(),
+  }));
+export type OrchClaim = z.infer<typeof OrchClaim>;
+
+/** The orch ledger (spec R16). */
+export const OrchLedger = z.object({ claims: z.array(OrchClaim).default([]), holds: z.array(OrchHold).default([]), verdicts: z.array(OrchVerdict).default([]), unholds: z.array(OrchUnhold).default([]) });
+export type OrchLedger = z.infer<typeof OrchLedger>;
+
+/** One unit of dispatch: one card, or a group of 2 or 3 cards (spec R12, R14). */
+export const OrchItem = z
+  .object({ id: OrchText, kind: z.enum(['card', 'group']), cards: OrchCards, model: OrchText, effort: EffortLevel })
+  .superRefine((item, ctx) => {
+    if (item.kind === 'card' ? item.cards.length !== 1 : item.cards.length < 2) ctx.addIssue({ code: 'custom', path: ['cards'], message: 'a card item has one card and a group 2 or 3' });
+  });
+export type OrchItem = z.infer<typeof OrchItem>;
+
+/** The one move of `aidlc orch`: `wait` has 0 free lanes, `idle` free lanes and no item, `dispatch` 1 to `free` items (spec R13, R19). */
+export const OrchDirective = z
+  .object({
+    kind: z.enum(['dispatch', 'wait', 'idle']),
+    cpuBusy: z.number().min(0).max(100),
+    lanes: z.object({ target: z.number().int().min(1), running: z.number().int().min(0), free: z.number().int().min(0) }),
+    items: z.array(OrchItem),
+    holds: z.array(OrchHold),
+    reasons: z.array(z.string()),
+  })
+  .superRefine(({ kind, lanes, items }, ctx) => {
+    if (kind === 'wait' ? lanes.free > 0 : kind === 'idle' && lanes.free === 0) ctx.addIssue({ code: 'custom', path: ['lanes', 'free'], message: 'wait has 0 free lanes and idle has free lanes' });
+    if (kind === 'dispatch' ? items.length === 0 || items.length > lanes.free : items.length > 0) ctx.addIssue({ code: 'custom', path: ['items'], message: 'wait and idle have no item; dispatch has 1 to free items' });
+  });
+export type OrchDirective = z.infer<typeof OrchDirective>;
+
+// ---------------------------------------------------------------------------
 // Utility
 // ---------------------------------------------------------------------------
 
