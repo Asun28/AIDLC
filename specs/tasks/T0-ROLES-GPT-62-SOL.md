@@ -1,7 +1,7 @@
 ---
 id: T0-ROLES-GPT-62-SOL
 title: "`DEFAULT_MODELS.gpt` names `gpt-6.2-sol` for the five roles in place of the legacy `gpt-5.6-sol`"
-status: todo
+status: merged
 branch: T0-ROLES-GPT-62-SOL
 worktree: D:\wt\AIDLC\T0-ROLES-GPT-62-SOL
 allow_paths:
