@@ -272,6 +272,74 @@ describe('delivery/ship ScaffoldShipPath (file contracts)', () => {
   });
 });
 
+describe('delivery/ship ScaffoldShipPath -SkipRed only when task.ps1 declares it (T0-SHIP-SKIPRED-DECLARED)', () => {
+  const SKIP_LINE = '  [switch]$SkipRed,    # compat no-op (kept so documented commands still bind)';
+  const D = ['[CmdletBinding()]', 'param(', '  [Parameter(Mandatory)]', '  [string]$TaskId,', "  [string]$Base = '',", '  [switch]$Local,', SKIP_LINE, '  [switch]$NoAutoMerge', ')', ''].join('\n');
+  const LESS = D.replace(`${SKIP_LINE}\n`, '');
+  const P = ['#requires -Version 7', '<#', '.SYNOPSIS', '  Card phase driver. Run with -Phase ship to ship a card.', '#>', '[CmdletBinding()]', 'param(', '  [Parameter(Mandatory)]', '  [string]$TaskId,', "  [ValidateSet('start', 'red', 'ship', 'cleanup')][string]$Phase = 'start',", '  [switch]$SkipRed,', '  [switch]$Force', ')', ''].join('\n');
+  const dirs: string[] = [];
+  after(() => dirs.forEach(cleanup));
+  /** Ships T1-FOO from a new main root whose `scripts/task.ps1` is `script` (a directory when null); returns the root and the argv. */
+  function shipWith(script: string | null, req: { skipRed?: boolean } = { skipRed: true }): { root: string; args: string[] } {
+    const root = tmpDir('aidlc-skipred-');
+    dirs.push(root);
+    const file = path.join(root, 'scripts', 'task.ps1');
+    mkdirSync(script === null ? file : path.dirname(file), { recursive: true });
+    if (script !== null) writeFileSync(file, script, 'utf8');
+    let args: string[] = [];
+    new ScaffoldShipPath({ mainRoot: root, worktreeRoot: root, runner: (_cmd, a) => ((args = a), receipt('[SAGA-DONE]\n', 0)) }).ship({ cardId: 'T1-FOO', base: 'origin/main', mode: 'local', noAutoMerge: true, ...req });
+    return { root, args };
+  }
+  const argv = (root: string, skip: boolean): string[] => ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'scripts', 'task.ps1'), '-TaskId', 'T1-FOO', '-Phase', 'ship', '-Base', 'origin/main', '-Local', ...(skip ? ['-SkipRed'] : []), '-NoAutoMerge'];
+
+  it('1: a script whose parameter block declares $SkipRed gets the argv of the base', () => {
+    const { root, args } = shipWith(D);
+    assert.deepEqual(args, argv(root, true));
+  });
+  it('2: a script read without $SkipRed in its parameter block gets no -SkipRed, other arguments in order', () => {
+    const { root, args } = shipWith(LESS);
+    assert.deepEqual(args, argv(root, false));
+  });
+  const undeclared: Array<[string, string]> = [
+    ['3a: $SkipRed only in a comment line of the block', LESS.replace('param(\n', 'param(\n  # [switch]$SkipRed,\n')],
+    ['3b: $SkipRed only after a # on a parameter line of the block', LESS.replace('[switch]$Local,', '[switch]$Local,  # was [switch]$SkipRed')],
+    ['3c: $SkipRed only in the parameter block of a function below the block', `${LESS}function Invoke-Ship {\n  param(\n    [switch]$SkipRed\n  )\n}\n`],
+    ['3d: $SkipRed only in the script body below the block', `${LESS}if ($SkipRed) { Write-Host 'skip' }\n`],
+    ['3e: only $SkipRedirect in the block', D.replace('$SkipRed,', '$SkipRedirect,')],
+    ['3f: a script with no param( line', "[CmdletBinding()]\n$SkipRed = $true\nWrite-Host $SkipRed\n"],
+  ];
+  for (const [name, script] of undeclared) {
+    it(`${name}: no -SkipRed`, () => {
+      const { root, args } = shipWith(script);
+      assert.deepEqual(args, argv(root, false), name);
+    });
+  }
+  const declared: Array<[string, string]> = [
+    ['4a: [Switch] $skipred', "param(\n  [string]$TaskId,\n  [Switch] $skipred\n)\n"],
+    ['4b: the one-line block param([string]$TaskId, [switch]$SkipRed)', 'param([string]$TaskId, [switch]$SkipRed)\n'],
+    ['4c: fixture D with CRLF line ends', D.replace(/\n/g, '\r\n')],
+    ['4d: fixture D after a UTF-8 byte order mark', `﻿${D}`],
+    ['4e: fixture P', P],
+    ['4f: a block that closes on the line   [switch]$SkipRed)', "param(\n  [string]$TaskId,\n  [switch]$SkipRed)\nWrite-Host $TaskId\n"],
+  ];
+  for (const [name, script] of declared) {
+    it(`${name}: -SkipRed`, () => {
+      const { root, args } = shipWith(script);
+      assert.deepEqual(args, argv(root, true), name);
+    });
+  }
+  it('5: a directory at scripts/task.ps1, which cannot be read, gets -SkipRed as on the base', () => {
+    const { root, args } = shipWith(null);
+    assert.deepEqual(args, argv(root, true));
+  });
+  for (const [name, req] of [['6a: a request without skipRed', {}], ['6b: a request with skipRed false', { skipRed: false }]] as const) {
+    it(`${name}, with fixture D: no -SkipRed`, () => {
+      const { root, args } = shipWith(D, req);
+      assert.deepEqual(args, argv(root, false), name);
+    });
+  }
+});
+
 describe('delivery/ship DryRunShipPath', () => {
   it('returns scripted outcomes in order, clamping to the last one, and records requests', () => {
     const dry = new DryRunShipPath(['dod-failed', 'review-blocked', 'merged'], { verdict: 'pass', reasons: [] });
