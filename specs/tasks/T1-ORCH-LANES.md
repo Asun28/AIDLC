@@ -152,8 +152,8 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 `tests/core/orch.test.ts` holds one test per lane row and per config row, each with its literal answer. `tests/infra/cpu.test.ts` holds one test per sample row with a scripted reader and wait, and two call-sequence traces.
-Failure cases: `NaN`, the 40 and 70 edges, a CPU count change, a zero or negative total, both clamps, and each refused config row with its issue path.
-Evidence and verification limits: the DoD passed on Windows 11, Node 22 (Attempt evidence of the card). CI runs the full suite on Ubuntu and Windows.
+Failure cases: `NaN`, the 40 and 70 edges, a CPU count change, a zero or negative total, both clamps, a wait that has not settled, and each refused config row with its issue path.
+Evidence and verification limits: the DoD passed on Windows 11, Node 22 (Attempt evidence of the card). R3 decision 1 asked for four more test checks; the repair adds them. CI runs the full suite on Ubuntu and Windows.
 
 ### Risk
 Low: no caller uses the new code, and the config block only adds defaults.
@@ -171,8 +171,8 @@ Card T1-ORCH-LANES, goal g-20261205053424-58ed4d, plan `plans/orchestrator.md`.
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/core/orch.test.ts`, 14 `laneTarget` rows, one test each | pass |
-| 2 | `tests/infra/cpu.test.ts`, rows (a) to (l) and the guard row (m), one test each; (j) and (k) assert the whole trace | pass |
-| 3 | `tests/core/orch.test.ts`, 4 accepted rows (whole `orch` object) and 11 refused rows (path of the first issue) | pass |
+| 2 | `tests/infra/cpu.test.ts`, rows (a) to (l) and the guard row (m), one test each; (j) and (k) assert the answer 100 and the whole trace, where the scripted wait records `waited` one turn after its call | pass |
+| 3 | `tests/core/orch.test.ts`, 4 accepted rows (whole `orch` object) and 13 refused rows (path of the first issue), with `claimTtlMs` 1.5 and `agree.timeoutMs` 1.5 added at R3 decision 1 | pass |
 | 4 | RED on seam 6150ce18: 32 of 41 tests failed, each with `ERR_ASSERTION`; the 9 that passed are rows whose answer equals the seam's (`maxLanes`, or 0) | fail as expected |
 | 5 | `npm run build && npm run bench -- --check` exits 0; every journey reads `startFsCalls 141/116` (output below) | pass |
 | 6 | `git diff origin/main -- bench/baseline.json`: six `startFsCalls` lines, 114 to 116; 115 fails, since 115 + 25 = 140 < 141 | reviewer reads the diff |
@@ -194,9 +194,12 @@ Guard sweep (each guard loosened in turn, its test file run, then restored):
 - Default interval 1000 to 999: row (j) failed.
 - `minLanes` `.min(1)` to `.min(0)`, `.int()` removed: rows `minLanes` 0 and 2.5 failed.
 - `maxLanes` `.max(16)` to `.max(17)`, `.int()` removed: rows `maxLanes` 17 and 4.5 failed.
-- `.positive()` removed from `claimTtlMs` and from `agree.timeoutMs`: their 0 rows failed.
+- `.positive()` removed from `claimTtlMs` and from `agree.timeoutMs`: their 0 rows failed. `.int()` removed from each: its 1.5 row failed (R3 decision 1).
+- `await wait(...)` to `void wait(...)`: rows (j) and (k) failed, since the second read came before `waited` (R3 decision 1).
 - `nonBlank` to `z.string()` in `agree.command`: rows `[""]` and `["  "]` failed.
 - `minLanes > maxLanes` to `>=`: accepted row `{ minLanes: 4, maxLanes: 4 }` failed. Issue path `minLanes` to `maxLanes`: both cross-key rows failed.
+
+R3 decision 1 (block, 4 findings in `tests/`): the wait completion, the answers of (j) and (k) and the integer checks of the two times were untested. The repair adds those assertions and rows; no source line changed.
 
 Other checks: `npm test` on 6c3c9fa4 gave 7080 tests, 7038 passed, 0 failed, 42 skipped.
 

@@ -4,14 +4,14 @@ import { sampleCpuBusy, type CpuTimes } from '../../src/probes/cpu.ts';
 
 const cpu = (t: Partial<CpuTimes>): { times: CpuTimes } => ({ times: { user: 0, nice: 0, sys: 0, idle: 0, irq: 0, ...t } });
 
-/** A reader that returns the readings in order and a wait that returns at once, both writing to one trace. */
+/** A reader that returns the readings in order and a wait that settles one turn later, all writing to one trace. */
 function scripted(readings: { times: CpuTimes }[][]) {
   const trace: string[] = [];
   let next = 0;
   return {
     trace,
     read: () => { trace.push('read'); return readings[next++]!; },
-    wait: async (ms: number) => { trace.push(`wait ${ms}`); },
+    wait: async (ms: number) => { trace.push(`wait ${ms}`); await Promise.resolve(); trace.push('waited'); },
   };
 }
 
@@ -36,14 +36,14 @@ describe('sampleCpuBusy: busy percentage from two readings (T1-ORCH-LANES R3-R7)
   }
 
   const traces: [name: string, intervalMs: number | undefined, calls: string[]][] = [
-    ['(j) no intervalMs waits 1000 ms between the reads', undefined, ['read', 'wait 1000', 'read']],
-    ['(k) intervalMs 250 waits 250 ms between the reads', 250, ['read', 'wait 250', 'read']],
+    ['(j) no intervalMs waits 1000 ms between the reads', undefined, ['read', 'wait 1000', 'waited', 'read']],
+    ['(k) intervalMs 250 waits 250 ms between the reads', 250, ['read', 'wait 250', 'waited', 'read']],
   ];
   for (const [name, intervalMs, calls] of traces) {
     test(name, async () => {
       const s = scripted([[cpu({})], [cpu({ user: 1 })]]);
-      await sampleCpuBusy({ read: s.read, wait: s.wait, ...(intervalMs === undefined ? {} : { intervalMs }) });
-      assert.deepEqual(s.trace, calls);
+      const busy = await sampleCpuBusy({ read: s.read, wait: s.wait, ...(intervalMs === undefined ? {} : { intervalMs }) });
+      assert.deepEqual({ busy, trace: s.trace }, { busy: 100, trace: calls });
     });
   }
 
