@@ -101,7 +101,6 @@ test('T1-SWEEP2-TEST-ONLY acceptance 4: the rows of the uncalled pure checks say
   const rows: Array<[id: string, check: string, row: string]> = [
     ['MA3', 'reviewerIndependent', '| MA3 reviewer independence and resource bounds | `src/core/roles.ts` (`reviewerIndependent`), `src/coordination/review-queue.ts` | `tests/core/roles.test.ts` | partial: `reviewerIndependent` exists as a pure function the loop does not call |'],
     ['LC9', 'binaryRollbackCompatible', '| LC9 recovery matches data risk | `src/core/migrate.ts` (`assessRecovery`, `binaryRollbackCompatible`) | `tests/core/migrate.test.ts` (Q21) | partial: `aidlc migrate plan` reports `assessRecovery`; `binaryRollbackCompatible` exists as a pure function the loop does not call |'],
-    ['Q5', 'routeAmendment', '| Q5 amendments | `src/core/amendments.ts` (`mapRevision`, `routeAmendment`), `src/loop/controller.ts` (`revision`) | `tests/core/amendments.test.ts` | partial: the controller maps a revision with `mapRevision`; `routeAmendment` exists as a pure function the loop does not call |'],
     ['LC4', 'unattendedMutationAllowed', '| LC4 durable lifecycle identity and one owner; intent before mutation | `src/coordination/reconcile.ts` (`OperationLedger`, `unattendedMutationAllowed`), `src/loop/release-runner.ts` (`issue`), environment leases | `tests/infra/reconcile.test.ts` (Q18) | partial: `unattendedMutationAllowed` exists as a pure function the loop does not call; `tests/scenarios/release.test.ts` (Q18 reconciliation, Q16/Q17/Q19/Q22) covers the rest |'],
   ];
   for (const [id, check, row] of rows) {
@@ -151,5 +150,32 @@ test('T0-SWEEP3-METHODS acceptance 2: the changelog fragment names the four remo
   assert.equal(
     fragmentEntry(root, 'T0-SWEEP3-METHODS'),
     '- T0-SWEEP3-METHODS: removed four methods that only their unit tests called: `GitProbe.currentBranch`, `GhProbe.rerunFailed`, `GhProbe.createIssue` and `LeaseStore.isCurrent`. The loop files a follow-up issue through `GhProbe.ensureLabel` and `GhProbe.submitIssue`, which are unchanged. No command changes.',
+  );
+});
+
+// Card T0-SWEEP3-AMEND-ROUTE: routeAmendment and its two types are gone; only its unit tests called it (issue 778).
+test('T0-SWEEP3-AMEND-ROUTE acceptance 1: the library drops routeAmendment and keeps mapRevision and droppedCards; amendments.ts names no route [R1] [R2]', () => {
+  assert.equal('routeAmendment' in lib, false, 'routeAmendment is not exported');
+  for (const name of ['mapRevision', 'droppedCards']) assert.equal(name in lib, true, `${name} is still exported`);
+  const source = read('src/core/amendments.ts');
+  for (const word of ['routeAmendment', 'AmendmentRoute', 'AmendmentRequest', 'amend-in-place', 'reconcile-then-amend', 'successor', 'text-only', 'revalidate']) {
+    assert.equal(source.includes(word), false, `src/core/amendments.ts names no ${word}`);
+  }
+});
+
+test('T0-SWEEP3-AMEND-ROUTE acceptance 2: row Q5 says no command selects among the five routes; the legend defines partial with implementation; the fragment names the card [R4] [R5] [R7]', () => {
+  const text = read('docs/REQUIREMENTS-TRACEABILITY.md');
+  assert.equal(
+    text.split('\n').find((l) => l.startsWith('| Q5 ')),
+    '| Q5 amendments | `src/core/amendments.ts` (`mapRevision`), `src/loop/controller.ts` (`revision`) | `tests/core/amendments.test.ts` | partial: the controller maps a revision with `mapRevision`; no command selects among all five amendment routes (card T0-SWEEP3-AMEND-ROUTE removed `routeAmendment`, which the loop never called) |',
+    'row Q5',
+  );
+  assert.ok(text.includes('`partial` (code covers part; the rest needs implementation, live qualification or a project binding)'), 'the legend defines partial with implementation');
+  assert.equal(text.includes('`partial` (code covers part; the rest needs live qualification or a project binding)'), false, 'the legend drops the base definition of partial');
+  assert.equal(existsSync(path.join(root, 'changelog.d', 'T0-SWEEP3-AMEND-ROUTE.md')), true, 'the changelog fragment exists');
+  assert.equal(
+    fragmentEntry(root, 'T0-SWEEP3-AMEND-ROUTE'),
+    "- T0-SWEEP3-AMEND-ROUTE: removed `routeAmendment` and its types `AmendmentRoute` and `AmendmentRequest` from the library with their tests; only those tests called the function. This reverses the keep of card T1-SWEEP2-TEST-ONLY, on the owner's instruction of 2026-12-06. The traceability row Q5 now says that no command selects among all five amendment routes, and the legend defines `partial` to include a part that needs implementation. `mapRevision` and `droppedCards` are unchanged, and no command changes.",
+    'the changelog fragment',
   );
 });
