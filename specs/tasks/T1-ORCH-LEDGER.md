@@ -104,3 +104,89 @@ npm run typecheck && node --test tests/infra/orch-ledger.test.ts tests/infra/loc
 ```
 - Expected exit code: 0
 - Assertion: the four new tests pass, `check:tree` passes with the new file, and the bench check passes at the new ceilings.
+
+## PR summary
+
+### What
+The orchestrator gets its ledger record, `STATE/orch/ledger.json`, and its first change, `recordClaim`. A claim is written at the next generation of its item, after the caller's check passes on the stored ledger.
+
+### Why / Intent
+`aidlc orch` needs one record of the claims, holds, verdicts and unholds it decides on (plans/orchestrator.md, spec R16 to R22). The plan gave this card seven changes; the card keeps the record and the claim, and T1-ORCH-LEDGER-LIFE and T1-ORCH-LEDGER-VERDICT take the rest, for size.
+
+### How / Behaviour
+`orchLedgerFile` gives the path, and `readOrchLedger` parses the file with `OrchLedger` or returns the empty ledger when it is absent. `recordClaim` runs one `updateJson` section: it passes the check the ledger it read, and a failed check returns the record as read, so nothing is written. Otherwise it appends the claim with `generation` 1 plus the claims of its item.
+
+### System impact
+No caller uses the module yet; the CLI card T1-ORCH-CLAIM-CLI does.
+CLI/API/state compatibility: the new record `orch/ledger.json` is created by the first claim. A record the schema refuses throws `StoreError` `SCHEMA_VIOLATION` and stays as it is.
+Performance and resource lifetime: one read and at most one atomic write per claim. The entry resolver stats one more `src/` file at every start: `startFsCalls` goes from 141 to 142. By the owner ruling of 2026-12-05 to raise the ceiling, each of the six `startFsCalls` ceilings goes from 116 to 117, the least value the check passes.
+Concurrency and locking: the section takes one leaf lock, `ledger.json.lock`, with the store's 2 s deadline, and no other lock. Two claims at once run one after the other; a waiter past the deadline gets `LOCKED`.
+
+### Security
+Permissions and trust boundaries: Not applicable: the module writes only the ledger under the state directory its caller names.
+Untrusted input: the stored record passes the zod schema `OrchLedger` before any use.
+Secrets and personal data: Not applicable: the record holds item ids, card ids, a session id and times.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/infra/orch-ledger.test.ts` holds six tests: the path, the empty ledger and the whole stored ledger after claims A, B and A; a failing check; the one lock; a refused record; a claim on a populated ledger; and absent-file reads that share no arrays.
+Failure cases: a failing check on an absent and on a stored file, a check that returns an empty name, a stored claim the schema refuses, and a change to the exported empty ledger. R3 decision 1 asked for the whole persisted ledger and for unshared empty arrays; the repair adds both.
+Evidence and verification limits: the DoD passed on Windows 11, Node 22 (Attempt evidence of the card). CI runs the full suite on Ubuntu and Windows.
+
+### Risk
+Low: no caller uses the new module yet.
+Failure and detection: a wrong generation or a write after a failed check shows as a failing test in `tests/infra/orch-ledger.test.ts`.
+Rollback and state recovery: revert the merge commit; no state is written until a caller exists.
+
+### Ownership
+Card T1-ORCH-LEDGER, goal g-20261205053424-58ed4d, plan `plans/orchestrator.md`.
+
+### Docs
+`docs/ARCHITECTURE.md` (Persisted state, the `orch/ledger.json` row) and `changelog.d/T1-ORCH-LEDGER.md`.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/infra/orch-ledger.test.ts` test 1: path, empty ledger, first claim as a literal, the whole stored ledger with generations A 1, B 1, A 2, no `session-default` | pass |
+| 1, 2 (R3 decision 1) | test 5: a claim on a stored ledger keeps its claim, hold, verdict and unhold; test 6: two absent-file reads share no array, and each array of `EMPTY_ORCH_LEDGER` refuses a push | pass |
+| 2 | test 2: failing check on an absent file leaves no file (also for the empty name `''`); on a stored ledger the check receives `readOrchLedger`, the result names the check, the bytes stay equal | pass |
+| 3 | test 3: the observer sees one lock, `ledger.json`, with 0 sections open; `ledger.json.lock` exists while the check runs | pass |
+| 4 | test 4: `{"claims":[{}]}` makes `recordClaim` and `readOrchLedger` throw `StoreError` `SCHEMA_VIOLATION`; the file stays byte-equal | pass |
+| 5 | RED on e5575153 (test file only): the file fails with `ERR_MODULE_NOT_FOUND` for `src/state/orch-ledger.ts`, so no test runs; receipt `.review/red-T1-ORCH-LEDGER.txt` | fail as expected |
+| 6 | Guard sweep below, each mutant by a single-match edit, restored by copy from a backup | each fails its test |
+| 7 | `npm run typecheck`: `tsc` clean, `check:tree` 0 failed (`module-map`, `layers`, `update-json`) | pass |
+| 8 | `lock-order`, `bench`, `hook-lazy` in the DoD, no line changed | pass |
+| 9 | `npm run build && npm run bench -- --check` exits 0; every journey reads `startFsCalls 142/117` (output below) | pass |
+| 10 | `git diff origin/main -- bench/baseline.json`: six `startFsCalls` lines, 116 to 117; 116 fails, since 116 + 25 = 141 < 142. One new row in `docs/ARCHITECTURE.md` before `fix-task` | reviewer reads the diff |
+| 11 | `changelog.d/T1-ORCH-LEDGER.md`, one line; `changelog-fragments` passes | pass |
+
+Guard sweep (each guard loosened in turn, its test file run, then restored):
+- G1: `1 + ledger.claims.filter((c) => c.item === claim.item).length` to `1 + ledger.claims.length`: test 1 failed.
+- G2: failed-check `return current;` to `return EMPTY_ORCH_LEDGER;`: test 2 failed (the absent file was written).
+- G3: `check(ledger)` to `check(EMPTY_ORCH_LEDGER)`: test 2 failed.
+- G4 (added by the change): `if (failed !== undefined)` to `if (failed)`: test 2 failed on the empty name `''`.
+- `current ?? emptyLedger()`: an absent file must parse as empty; removing it throws on `ledger.claims`, test 1 fails.
+- R3 decision 1, F1: the persisted claim given `session: "x"`: tests 1 and 5 failed. `{ ...ledger, claims }` to `{ ...emptyLedger(), claims }`: test 5 failed.
+- R3 decision 1, F2: `readOrchLedger` returning the shared `EMPTY_ORCH_LEDGER`: test 6 failed. `Object.freeze` removed from each of `claims`, `holds`, `verdicts` and `unholds` in turn: test 6 failed each time.
+
+R3 decision 1 (block, 2 findings): F1 the persisted ledger was checked only for item and generation; F2 `Object.freeze` left the empty arrays shared and mutable. The repair asserts the whole stored ledger, adds tests 5 and 6, and gives each absent-file read a fresh empty ledger, with `EMPTY_ORCH_LEDGER` frozen at each level. Input forms of the repair hunks: an absent file (a fresh empty ledger, tests 1, 2 and 6), a stored valid file (the parsed record, tests 2 and 5), and a stored invalid file (the `StoreError`, test 4).
+
+Other checks: `npm run check` on the candidate tree before commit: 7136 tests, 7094 passed, 0 failed, 42 skipped; exit 0.
+
+Budget: src 51, test 91, doc 1, changelog 1, bench 12, total 156 against the estimate 95; src, test and doc 143 (owner ruling 2026-12-05). The test grew with the `''` row, the `readOrchLedger` refusal and, at R3 decision 1, tests 5 and 6.
+
+DoD on the R3 decision 1 repair (Windows 11, Node 22): exit 0; `check:tree` 193 tests, 193 passed; the DoD test files 26 tests, 26 passed, 0 failed (24 on e3f2de0d before the repair). Bench output, unchanged by the repair:
+
+```text
+> aidlc@0.2.0 bench
+> node bench/run.ts --check
+ok   hook.pre-bash        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 142/117  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.pre-edit        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 142/117  fsCalls 9/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.prompt          [dist] modules 115/110  depBytes 854k/853k  startFsCalls 142/117  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 258/258  | deps zod 854k
+ok   hook.stop            [dist] modules 118/113  depBytes 854k/853k  startFsCalls 142/117  fsCalls 8/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.stop.200-goals  [dist] modules 118/113  depBytes 854k/853k  startFsCalls 142/117  fsCalls 208/409  fsBytesRead 310k/307k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   cli.start            [dist] modules 263/254  depBytes 1.27M/1.27M  startFsCalls 142/117  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+bench: 1 ceilings can go down: npm run build && npm run bench -- --ratchet
+```
