@@ -55,6 +55,7 @@ import { MockProvider } from '../providers/mock.ts';
 import { ClaudeApiProvider } from '../providers/claude-api.ts';
 import { ClaudeCodeProvider } from '../providers/claude-code.ts';
 import type { ModelProvider } from '../providers/types.ts';
+import type { OrchInput } from '../core/orch.ts';
 import { CANDIDATE_BOUND_KINDS, EvidenceStore } from '../audit/manifest.ts';
 import { staleCandidateRefusal, verifyAudit } from '../audit/verifier.ts';
 import { evaluateBands, parseBandsYaml, type Sample } from '../maintain/bands.ts';
@@ -63,7 +64,7 @@ import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCa
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
 import { resolveRoleProfile } from '../core/roles.ts';
-import { Goal, OperationKind, OrchDirective, nowIso, type CardRun, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
+import { Goal, OperationKind, OrchDirective, nowIso, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
 import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
 interface Ctx {
@@ -87,6 +88,21 @@ function ctx(opts: { json?: boolean; cwd?: string }): Ctx {
   const json = opts.json ?? !process.stdout.isTTY;
   let controller: GoalController | undefined; // built on first use, so `board --watch` never constructs it (card T1-BOARD-WATCH)
   return { root: repo.mainRoot, repo, config, configFound: found, paths, store, json, get controller() { return (controller ??= new GoalController({ paths, repo, config, store, boardMirror: path.join(repo.mainRoot, '_local', 'aidlc-board.md') })); } };
+}
+
+type OrchModules = typeof import('../core/orch.ts') & typeof import('../state/orch-ledger.ts');
+/** The input of `selectOrch` and `admitClaim` for `ledger` now: the registry, the open goals and the live claims; no read takes a lock (spec R21). */
+function orchInput(c: Ctx, liveClaims: OrchModules['liveClaims'], ledger: OrchLedger, target: number): OrchInput {
+  const cards = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => p.card);
+  const status = Object.fromEntries(ledger.claims.flatMap((claim) => Object.values(claim.goals)).map((id) => {
+    const goal = c.store.getGoal(id);
+    return [id, goal === undefined ? 'missing' : goal.terminal ? 'terminal' : 'open'] as const;
+  }));
+  const goals = c.store.listGoals().filter((goal) => !goal.terminal).map((goal) => ({ id: goal.id, cards: goal.cards }));
+  const implementer = resolveRoleProfile({ role: 'implementer', family: c.config.family });
+  const claims = liveClaims(ledger, nowIso(), c.config.orch.claimTtlMs, status);
+  const merged = cards.filter((card) => card.status === 'merged').map((card) => card.id);
+  return { cards, merged, goals, claims, holds: ledger.holds, target, smallBugBudget: MAX_CODE_CARD_BUDGET, model: implementer.model, ladder: implementer.supportedEfforts };
 }
 
 /** The record accessors of `board --watch` and `status` for one goal: reads only, no controller, session, journal or board file. */
@@ -1589,7 +1605,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const note = 'a log alone cannot be transient: a rerun needs structured step evidence (ci.transientSteps)';
       out(c, { ...r, note }, () => `${r.class}: ${r.evidence.slice(0, 5).join('; ')}\n${note}`);
     });
-  program
+  const orch = program
     .command('orch')
     .description('one JSON directive of the orchestrator: the CPU sample, the lanes, the items to start and the holds; writes no file')
     .action(async () => {
@@ -1598,20 +1614,28 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const [{ laneTarget, liveClaims, selectOrch }, { sampleCpuBusy }, { orchLedgerFile, readOrchLedger }] = await Promise.all([import('../core/orch.ts'), import('../probes/cpu.ts'), import('../state/orch-ledger.ts')]);
       const cpuBusy = await sampleCpuBusy();
       const ledger = readOrchLedger(orchLedgerFile(c.paths.root));
-      const cards = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => p.card);
-      const status = Object.fromEntries(ledger.claims.flatMap((claim) => Object.values(claim.goals)).map((id) => {
-        const goal = c.store.getGoal(id);
-        return [id, goal === undefined ? 'missing' : goal.terminal ? 'terminal' : 'open'] as const;
-      }));
-      const goals = c.store.listGoals().filter((goal) => !goal.terminal).map((goal) => ({ id: goal.id, cards: goal.cards }));
-      const implementer = resolveRoleProfile({ role: 'implementer', family: c.config.family });
-      const target = laneTarget(cpuBusy, c.config.orch.minLanes, c.config.orch.maxLanes);
-      const claims = liveClaims(ledger, nowIso(), c.config.orch.claimTtlMs, status);
-      const merged = cards.filter((card) => card.status === 'merged').map((card) => card.id);
-      const { lanes, items, reasons } = selectOrch({ cards, merged, goals, claims, holds: ledger.holds, target, smallBugBudget: MAX_CODE_CARD_BUDGET, model: implementer.model, ladder: implementer.supportedEfforts });
+      const { lanes, items, reasons } = selectOrch(orchInput(c, liveClaims, ledger, laneTarget(cpuBusy, c.config.orch.minLanes, c.config.orch.maxLanes)));
       const kind = lanes.free === 0 ? 'wait' : items.length === 0 ? 'idle' : 'dispatch';
       out({ json: true }, OrchDirective.parse({ kind, cpuBusy, lanes, items, holds: ledger.holds, reasons }));
     });
+  /** One ledger section of `change`, its check given the input of the ledger it reads; prints the value, or the failed name after the section (spec R17, R21). */
+  const orchLane = async (change: (m: OrchModules, file: string, input: (ledger: OrchLedger) => OrchInput, c: Ctx) => ReturnType<OrchModules['recordClaim']>) => {
+    const c = ctx(g());
+    const m: OrchModules = Object.assign({}, ...(await Promise.all([import('../core/orch.ts'), import('../state/orch-ledger.ts')])));
+    const r = change(m, m.orchLedgerFile(c.paths.root), (ledger) => orchInput(c, m.liveClaims, ledger, 0), c);
+    if (!r.ok) fail(r.failed);
+    out({ json: true }, r.value);
+  };
+  const live = (input: OrchInput, item: string, generation: number) => (input.claims.some((x) => x.item === item && x.generation === generation) ? undefined : 'live');
+  orch.command('claim <item>').description('record a claim of a ready item disjoint from the running lanes; prints the claim')
+    .action((item: string) => orchLane((m, file, input) => m.recordClaim(file, { item, cards: item.startsWith('group:') ? item.slice(6).split('+') : [item], session: currentActor().session, at: nowIso() }, (ledger) => ((r) => (r.ok ? undefined : r.failed))(m.admitClaim(item, input(ledger))))));
+  orch.command('bind <item>').description('record the goal of a member card in the live claim of an item held by this session; prints the claim')
+    .requiredOption('--card <id>').requiredOption('--goal <id>').requiredOption('--generation <n>')
+    .action((item: string, o: { card: string; goal: string; generation: string }) => orchLane((m, file, input, c) => m.bindClaim(file, { item, card: o.card, goal: o.goal, generation: Number(o.generation), session: currentActor().session }, (ledger) =>
+      ((goal) => (goal === undefined ? 'goal' : goal.terminal ? 'terminal' : !goal.cards.includes(o.card) ? 'lists' : live(input(ledger), item, Number(o.generation))))(c.store.getGoal(o.goal)))));
+  orch.command('release <item>').description('end the live claim of an item held by this session, or by any session with --force and --reason; prints the claim')
+    .requiredOption('--generation <n>').option('--force', 'end a claim another session holds').option('--reason <text>', 'why, required with --force')
+    .action((item: string, o: { generation: string; force?: true; reason?: string }) => orchLane((m, file, input) => m.releaseClaim(file, { item, generation: Number(o.generation), session: currentActor().session, at: nowIso(), ...(o.force ? { force: o.reason ?? fail('reason') } : {}) }, (ledger) => live(input(ledger), item, Number(o.generation)))));
   const ops = program.command('ops').alias('op').description('external operation ledger');
   ops
     .command('list')

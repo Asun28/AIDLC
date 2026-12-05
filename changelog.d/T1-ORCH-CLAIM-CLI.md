@@ -1,0 +1,1 @@
+- T1-ORCH-CLAIM-CLI: `aidlc orch claim` records a claim only for a ready item disjoint from the running lanes, `aidlc orch bind` records a member's goal at the claim generation, and `aidlc orch release` ends a claim for its session or with --force.
