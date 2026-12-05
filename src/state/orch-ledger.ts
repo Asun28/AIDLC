@@ -4,7 +4,7 @@
  * and its callers start it holding none. The caller passes the session and the time.
  */
 import path from 'node:path';
-import { OrchLedger, type OrchClaim } from '../core/types.ts';
+import { OrchLedger, type OrchClaim, type OrchHold, type OrchUnhold, type OrchVerdict } from '../core/types.ts';
 import { readJson, updateJson } from './store.ts';
 
 /** The empty ledger, frozen at each level; an absent file reads as a fresh copy, so no two reads share an array. */
@@ -91,5 +91,53 @@ export function releaseClaim(file: string, release: { item: string; generation: 
     if (release.force !== undefined && !/\S/.test(release.force)) return 'reason';
     const ended = { at: release.at, by: release.session, cause: 'release' as const, ...(release.force === undefined ? {} : { reason: release.force }) };
     return withClaim(ledger, index, { ...ledger.claims[index]!, ended });
+  });
+}
+
+/** The ledger with a hold on each card of `hold.cards` that has none, and the latest claim of `hold.item` ended by `cause` when it has no end (spec R26, R32). */
+function withHolds(ledger: OrchLedger, hold: { item: string; cards: string[]; reason: string; session: string; at: string }, cause: 'hold' | 'disagree'): { ledger: OrchLedger; value: OrchHold[] } {
+  const value = hold.cards.filter((card) => !ledger.holds.some((h) => h.card === card)).map((card) => ({ card, item: hold.item, reason: hold.reason, by: hold.session, at: hold.at }));
+  const index = ledger.claims.findLastIndex((c) => c.item === hold.item);
+  const claim = ledger.claims[index];
+  const claims = claim === undefined || claim.ended ? ledger.claims : withClaim(ledger, index, { ...claim, ended: { at: hold.at, by: hold.session, cause, reason: hold.reason } }).ledger.claims;
+  if (value.length === 0 && claims === ledger.claims) return { ledger, value };
+  return { ledger: { ...ledger, claims, holds: [...ledger.holds, ...value] }, value };
+}
+
+/** Holds each card of `cards` that has no hold and ends the latest claim of `item`, when `check` passes; returns the holds added (spec R26). */
+export function holdItem(file: string, hold: { item: string; cards: string[]; reason: string; session: string; at: string }, check: LedgerCheck): LedgerResult<OrchHold[]> {
+  return section(file, check, (ledger) => withHolds(ledger, hold, 'hold'));
+}
+
+/** Removes the hold of `card` and records the unhold; a card with no hold fails `not-held` before `check` (spec R27). */
+export function unholdCard(file: string, unhold: { card: string; reason: string; session: string; at: string }, check: LedgerCheck): LedgerResult<OrchUnhold> {
+  return section(file, check, (ledger) => {
+    if (!ledger.holds.some((h) => h.card === unhold.card)) return 'not-held';
+    const value = { card: unhold.card, reason: unhold.reason, by: unhold.session, at: unhold.at };
+    return { ledger: { ...ledger, holds: ledger.holds.filter((h) => h.card !== unhold.card), unholds: [...ledger.unholds, value] }, value };
+  });
+}
+
+/** The verdict of `item` at the generation of its latest claim, live or ended, or undefined (spec R35). */
+export function latestVerdict(ledger: OrchLedger, item: string): OrchVerdict | undefined {
+  const claim = ledger.claims.findLast((c) => c.item === item);
+  return claim && ledger.verdicts.find((v) => v.item === item && v.generation === claim.generation);
+}
+
+/**
+ * Records the verdict on the latest claim of `item` at `generation`, held live by `session`, when `check` passes (spec R31); a
+ * disagreement also holds the cards of the claim and ends it (R32). A verdict stored for that generation is returned first,
+ * with no write and no claim condition or check (R35 before R37).
+ */
+export function recordVerdict(file: string, verdict: { item: string; generation: number; verdict: OrchVerdict['verdict']; reason: string; session: string; at: string }, check: LedgerCheck): LedgerResult<OrchVerdict> {
+  let replay = false;
+  return section(file, (ledger) => (replay ? undefined : check(ledger)), (ledger) => {
+    const stored = latestVerdict(ledger, verdict.item);
+    if (stored?.generation === verdict.generation) { replay = true; return { ledger, value: stored }; }
+    const index = latestClaim(ledger, verdict.item, verdict.generation, verdict.session);
+    if (typeof index === 'string') return index;
+    const value = { item: verdict.item, generation: verdict.generation, verdict: verdict.verdict, reason: verdict.reason, by: verdict.session, at: verdict.at };
+    const next = { ...ledger, verdicts: [...ledger.verdicts, value] };
+    return { ledger: verdict.verdict === 'disagree' ? withHolds(next, { ...verdict, cards: ledger.claims[index]!.cards }, 'disagree').ledger : next, value };
   });
 }
