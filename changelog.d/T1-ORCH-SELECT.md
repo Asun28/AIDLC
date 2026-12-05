@@ -1,0 +1,1 @@
+- T1-ORCH-SELECT: `selectOrch` of `src/core/orch.ts` counts the running and free lanes and picks ready single-card items that overlap no running or chosen card, each with the implementer model and the baseline effort.
