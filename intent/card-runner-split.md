@@ -66,11 +66,22 @@ later that lists the file.
 - A moved line counts twice under the budget rule (added plus deleted). Moving one group of
   500 lines is about 1000 changed lines against the 150-line cap.
 
+## Decisions (owner, 2026-12-06)
+Codex recommended each; the owner agreed to all four.
+- D1. Size: each split card records its own `size_exception` and budget, approved per card.
+  The budget keeps counting added plus deleted lines. Counting a moved line once would still
+  leave a 500-line move over 150. Each card lists its test and wiring edits in scope, so the
+  exception covers the move and nothing hidden.
+- D2. Shape: each group becomes functions that take a narrow typed deps object, holding only
+  the services and callbacks that group uses. `CardRunner` stays the public entry point and
+  keeps the shared per-dispatch state (`src/loop/card-runner.ts:922`, `:1312-1318`).
+- D3. Order: pre-review (R2, 356 lines) moves first, its selection helpers before its gate
+  and run path. The run store does not go first: the rest of the runner relies on its write
+  and event order (`:917-929`). The pre-review card runs its scenario and fault-point tests,
+  because pre-review depends on that order (`:3208-3224`).
+- D4. The 8 todo cards: re-pointed after T1-ORCH lands, not merged first. Before each move,
+  the cards it affects get their `allow_paths`, method references and tests updated. Moves run
+  one at a time; a running card that conflicts finishes first.
+
 ## Open questions
-- Size: each split card exceeds the 150-line cap. Does the owner record one
-  `size_exception` for pure moves, or rule that a moved line counts once?
-- Shape: are the groups functions that take the runner's deps, or classes that
-  `CardRunner` holds? The choice decides how much of each method changes.
-- Order: which group moves first? Formal review (932 lines) gives the largest reduction;
-  the run store (203 lines) is the smallest trial of the method.
-- Do the 8 todo cards merge first, or are they re-pointed to the new files?
+none
