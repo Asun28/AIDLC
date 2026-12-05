@@ -84,8 +84,8 @@ test('T1-SWEEP2-DUPLICATES acceptance 6: the traceability rows cite the producti
   );
 });
 
-// Card T1-SWEEP2-TEST-ONLY: the exports only tests called are gone or live in the tests, the provider option no caller
-// set is gone, and the traceability rows of the pure checks the loop does not call say so.
+// Card T1-SWEEP2-TEST-ONLY: the exports only tests called are gone or live in the tests, and the provider option no
+// caller set is gone. Card T0-SWEEP3-PURE-CHECKS removed the pure checks whose traceability rows this card pinned.
 test('T1-SWEEP2-TEST-ONLY acceptance 1: the library exports none of the eight test-only names and keeps the production entry points; the Claude API provider always omits thinking [R1]', () => {
   for (const name of ['fitsBeforeDeadline', 'isGlobalStop', 'gateChecks', 'evalFromIncident', 'countedFailures', 'ensureStatePaths', 'renderSpec', 'renderPlan']) {
     assert.equal(name in lib, false, `${name} is not exported`);
@@ -96,20 +96,8 @@ test('T1-SWEEP2-TEST-ONLY acceptance 1: the library exports none of the eight te
   assert.ok(provider.includes("thinking: { type: 'adaptive', display: 'omitted' },"), 'every request asks for thinking display omitted');
 });
 
-test('T1-SWEEP2-TEST-ONLY acceptance 4: the rows of the uncalled pure checks say the loop does not call them; ship.ts names classifyCiFailure as the decoder; the CHANGELOG names the card [R4] [R5]', () => {
+test('T1-SWEEP2-TEST-ONLY acceptance 4: row R25-R27 says the loop calls findingMarker; ship.ts names classifyCiFailure as the decoder; the CHANGELOG names the card [R4] [R5]', () => {
   const trace = read('docs/REQUIREMENTS-TRACEABILITY.md').split('\n');
-  const rows: Array<[id: string, check: string, row: string]> = [
-    ['MA3', 'reviewerIndependent', '| MA3 reviewer independence and resource bounds | `src/core/roles.ts` (`reviewerIndependent`), `src/coordination/review-queue.ts` | `tests/core/roles.test.ts` | partial: `reviewerIndependent` exists as a pure function the loop does not call |'],
-    ['LC9', 'binaryRollbackCompatible', '| LC9 recovery matches data risk | `src/core/migrate.ts` (`assessRecovery`, `binaryRollbackCompatible`) | `tests/core/migrate.test.ts` (Q21) | partial: `aidlc migrate plan` reports `assessRecovery`; `binaryRollbackCompatible` exists as a pure function the loop does not call |'],
-    ['LC4', 'unattendedMutationAllowed', '| LC4 durable lifecycle identity and one owner; intent before mutation | `src/coordination/reconcile.ts` (`OperationLedger`, `unattendedMutationAllowed`), `src/loop/release-runner.ts` (`issue`), environment leases | `tests/infra/reconcile.test.ts` (Q18) | partial: `unattendedMutationAllowed` exists as a pure function the loop does not call; `tests/scenarios/release.test.ts` (Q18 reconciliation, Q16/Q17/Q19/Q22) covers the rest |'],
-  ];
-  for (const [id, check, row] of rows) {
-    const line = trace.find((l) => l.startsWith(`| ${id} `));
-    assert.equal(line, row, `row ${id}`);
-    const status = line.slice(line.lastIndexOf(' | ') + 3, -2);
-    assert.ok(status.includes(`\`${check}\` exists as a pure function the loop does not call`), `row ${id} names ${check} as uncalled`);
-    assert.doesNotMatch(status, /^implemented/, `row ${id} does not say implemented`);
-  }
   // findingMarker left the uncalled checks with the followups closure step (card T1-REVIEW-FOLLOWUP-ISSUE-2).
   assert.equal(trace.find((l) => l.startsWith('| R25-R27 ')), '| R25-R27 deduplicated finding dispositions, verified closure, policy-based lessons, no blind main pull | `src/core/review-policy.ts` (`findingMarker`), `src/loop/card-runner.ts` (`close`, `markClosure`, `recordFollowups`), `src/probes/git.ts` (`contains`, `divergence`) | `tests/infra/git.test.ts`, `tests/scenarios/followup-issue.test.ts` | implemented: the loop calls `findingMarker` in the `followups` closure step (`card close --followups`, card T1-REVIEW-FOLLOWUP-ISSUE-2), which records the one `review-followup` issue of a merged card run, found by that marker or submitted at most once |', 'row R25-R27');
   const ship = read('src/delivery/ship.ts');
@@ -176,6 +164,32 @@ test('T0-SWEEP3-AMEND-ROUTE acceptance 2: row Q5 says no command selects among t
   assert.equal(
     fragmentEntry(root, 'T0-SWEEP3-AMEND-ROUTE'),
     "- T0-SWEEP3-AMEND-ROUTE: removed `routeAmendment` and its types `AmendmentRoute` and `AmendmentRequest` from the library with their tests; only those tests called the function. This reverses the keep of card T1-SWEEP2-TEST-ONLY, on the owner's instruction of 2026-12-06. The traceability row Q5 now says that no command selects among all five amendment routes, and the legend defines `partial` to include a part that needs implementation. `mapRevision` and `droppedCards` are unchanged, and no command changes.",
+    'the changelog fragment',
+  );
+});
+
+// Card T0-SWEEP3-PURE-CHECKS: three pure checks are gone; only their unit tests called them (issue 778).
+test('T0-SWEEP3-PURE-CHECKS acceptance 1: the library drops the three pure checks and keeps their neighbours [R1] [R2]', () => {
+  for (const name of ['unattendedMutationAllowed', 'binaryRollbackCompatible', 'reviewerIndependent']) assert.equal(name in lib, false, `${name} is not exported`);
+  for (const name of ['OperationLedger', 'assessRecovery', 'checkMigrationOrdering', 'resolveRoleProfile', 'baselineEffort']) assert.equal(name in lib, true, `${name} is still exported`);
+});
+
+test('T0-SWEEP3-PURE-CHECKS acceptance 2: rows MA3, LC4 and LC9 say what no code checks; no row calls a check uncalled [R3]', () => {
+  const trace = read('docs/REQUIREMENTS-TRACEABILITY.md').split('\n');
+  const rows: Array<[id: string, row: string]> = [
+    ['MA3', "| MA3 reviewer independence and resource bounds | `src/core/roles.ts` (`resolveRoleProfile`), `src/coordination/review-queue.ts` | `tests/core/roles.test.ts` | partial: no code compares the reviewer's profile with the author's (card T0-SWEEP3-PURE-CHECKS removed `reviewerIndependent`, which the loop never called) |"],
+    ['LC4', '| LC4 durable lifecycle identity and one owner; intent before mutation | `src/coordination/reconcile.ts` (`OperationLedger`), `src/loop/release-runner.ts` (`issue`), environment leases | `tests/infra/reconcile.test.ts` (Q18) | partial: no admission check requires provider-supported idempotency or a status lookup before an unattended external mutation (card T0-SWEEP3-PURE-CHECKS removed `unattendedMutationAllowed`, which the loop never called); `tests/scenarios/release.test.ts` (Q18 reconciliation, Q16/Q17/Q19/Q22) covers the rest |'],
+    ['LC9', "| LC9 recovery matches data risk | `src/core/migrate.ts` (`assessRecovery`) | `tests/core/migrate.test.ts` (Q21) | partial: `aidlc migrate plan` reports `assessRecovery`; no code compares the deployed schema version with the previous binary's (card T0-SWEEP3-PURE-CHECKS removed `binaryRollbackCompatible`, which the loop never called) |"],
+  ];
+  for (const [id, row] of rows) assert.equal(trace.find((l) => l.startsWith(`| ${id} `)), row, `row ${id}`);
+  assert.equal(trace.some((l) => l.includes('exists as a pure function the loop does not call')), false, 'no row says a pure function the loop does not call');
+});
+
+test('T0-SWEEP3-PURE-CHECKS acceptance 3: the changelog fragment names the three removed checks [R4]', () => {
+  assert.equal(existsSync(path.join(root, 'changelog.d', 'T0-SWEEP3-PURE-CHECKS.md')), true, 'the changelog fragment exists');
+  assert.equal(
+    fragmentEntry(root, 'T0-SWEEP3-PURE-CHECKS'),
+    "- T0-SWEEP3-PURE-CHECKS: removed three pure checks from the library with their tests; only those tests called them: `unattendedMutationAllowed`, `binaryRollbackCompatible` and `reviewerIndependent`. This reverses the keep of card T1-SWEEP2-TEST-ONLY, on the owner's instruction of 2026-12-06. The traceability rows LC4, LC9 and MA3 now say what no code checks: provider-supported idempotency or a status lookup before an unattended external mutation, the deployed schema version against the previous binary's, and the reviewer's profile against the author's. One test of the default role profiles keeps the assertions the removed MA3 test made on them. No command changes.",
     'the changelog fragment',
   );
 });

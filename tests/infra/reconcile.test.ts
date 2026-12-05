@@ -2,7 +2,7 @@ import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
-import { OperationLedger, unattendedMutationAllowed, type OperationIntent } from '../../src/coordination/reconcile.ts';
+import { OperationLedger, type OperationIntent } from '../../src/coordination/reconcile.ts';
 import { cleanup, iso, tmpDir } from './helpers.ts';
 
 function intent(overrides: Partial<OperationIntent> = {}): OperationIntent {
@@ -120,28 +120,6 @@ describe('coordination/reconcile (Q18 operation recovery)', () => {
     const second = l.recordIntent(intent(), iso(2));
     l.markResult(second.id, 'succeeded', {}, iso(3));
     assert.equal(l.findDuplicate(intent())?.id, second.id);
-  });
-
-  it('unattended external mutations need an idempotency key or a status lookup', () => {
-    const visible = (o: Partial<OperationIntent> = {}) => intent({ externallyVisible: true, ...o });
-    assert.equal(unattendedMutationAllowed(intent({ externallyVisible: false }), { idempotencyKey: false, statusLookup: false }).allowed, true);
-    assert.equal(unattendedMutationAllowed(visible({ idempotencyKey: 'k' }), { idempotencyKey: true, statusLookup: false }).allowed, true);
-    // key supported by the provider but not supplied: falls through to status lookup
-    assert.equal(unattendedMutationAllowed(visible(), { idempotencyKey: true, statusLookup: false }).allowed, false);
-    assert.equal(unattendedMutationAllowed(visible(), { idempotencyKey: false, statusLookup: true }).allowed, true);
-    const refused = unattendedMutationAllowed(visible(), { idempotencyKey: false, statusLookup: false });
-    assert.equal(refused.allowed, false);
-    assert.match(refused.detail, /exactly-once cannot be established; stop the unattended path/);
-  });
-
-  it('an intent that omits externallyVisible is treated as externally visible (fail closed)', () => {
-    // BUG: src/coordination/reconcile.ts unattendedMutationAllowed() reads `!intent.externallyVisible`,
-    // so an intent that leaves the field undefined is judged "no external effect" and allowed with
-    // neither idempotency key nor status lookup. OperationLedger.recordIntent defaults the same field
-    // to true; the guard must use `intent.externallyVisible ?? true` to match (LC4: stop the
-    // unattended path when exactly-once cannot be established).
-    const refused = unattendedMutationAllowed(intent(), { idempotencyKey: false, statusLookup: false });
-    assert.equal(refused.allowed, false);
   });
 
   it('unknown operation ids throw', () => {
