@@ -84,3 +84,87 @@ npm run typecheck && node --test tests/surface/orch-cli.test.ts tests/surface/cl
 ```
 - Expected exit code: 0
 - Assertion: the new tests and the earlier tests of the file pass, both config tests pass unchanged, and the bench check passes with the baseline unchanged.
+
+## Attempt evidence
+
+Attempt 1, 2026-12-05 UTC, Windows 11, Node 22, base origin/main 364f246b (T1-ORCH-AGREE merged, PR 784). Effort: medium, as the directive gave. PREPARE: `latestVerdict(ledger, item)`, `recordVerdict` with its replay, `orch.agree` defaults (`command` `[]`, `timeoutMs` 600000) and the agree action match the Design; no planner ruling needed.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | test "timeout": stub `hang` starts a child (`stdio: 'ignore'`, not detached), writes both pids to `pids.json`, waits; `timeoutMs` 1000. Exit 1, stderr `aidlc: agreement timed out\n`, ledger byte-equal; within 5 s `process.kill(pid, 0)` throws for both pids. The `finally` ends a pid still alive only when `tasklist`/`ps` names a node image | pass |
+| 2 | tests "agree of T1-A by S2 replays the stored verdict and exits 0" and "... T1-B ... exits 2" (T1-B claim ended): stdout the stored verdict, stderr empty, `prompt.txt` absent, ledger byte-equal | pass |
+| 3 | test "replay is per generation": verdict at generation 1, live claim at generation 2; exit 0, verdict recorded at generation 2, `prompt.txt` written | pass (base and after) |
+| 4 | test "manual verdict", command `[]`: `T1-A --verdict agree --reason "owner ran Codex"` exit 0; `T1-D --verdict disagree --reason "same design"` exit 2, verdict, hold of `T1-D` and claim end `disagree` | pass |
+| 5 | tests "agree refuses orch.agree.command is set and --verdict is given", "... is empty and --verdict is missing", "... is empty and --reason has no text": exit 1, stderr `aidlc: <check>\n`, ledger byte-equal | pass |
+| 6 | test "repository config": repository `orch.agree` deep-equals the R6 argv and 1200000; the template gives `command` `[]` | pass |
+| 7 | earlier tests unchanged except two expected strings. Row "empty command": `orch.agree.command is empty` gains ` and --verdict is missing` (item 7). Row `linger`: `agreement command timed out` becomes `agreement timed out`, R1 conformance with spec R34 (lead direction); the row still tests the timeout, only the expected string moves to the spec's text | pass |
+| 8 | config, cli-cwd-paths and cli-inprocess tests unchanged and in the DoD | pass |
+| 9 | build and `bench --check` in the DoD: `cli.start` modules 263/254 as on main; `bench/baseline.json` not in the diff | pass |
+| 10 | `changelog.d/T1-ORCH-AGREE-2.md` one line; `changelog-fragments.test.ts` in the DoD | pass |
+| 11 | `npm run typecheck` with `check:tree` in the DoD | pass |
+| 12 | RED below | fail as expected |
+
+Hygiene: `npm test` ran once before the first review (result below the DoD receipt).
+
+Budget: added plus deleted lines against origin/main: src 12 + 6 = 18, test 57 + 3 = 60, fragment 1, config 16. Owner ruling (src, test, doc only): 79 against 90; with config: 95 against the card's 88, under the cap 150.
+
+### RED
+
+The final test file on the base source (364f246b), raw TAP:
+
+```text
+ok 44 - agree blank as S1 refuses malformed verdict
+not ok 45 - agree linger as S1 refuses agreement timed out
+    +   'aidlc: agreement command timed out\n',
+    -   'aidlc: agreement timed out\n',
+not ok 49 - agree agree as S1 with an empty command refuses orch.agree.command is empty and --verdict is missing
+    +   'aidlc: orch.agree.command is empty\n',
+    -   'aidlc: orch.agree.command is empty and --verdict is missing\n',
+not ok 54 - timeout
+    +   'aidlc: agreement command timed out\n',
+    -   'aidlc: agreement timed out\n',
+not ok 55 - agree of T1-A by S2 replays the stored verdict and exits 0
+    +   1,
+    +   'aidlc: claim\n',
+    -   0,
+not ok 56 - agree of T1-B by S2 replays the stored verdict and exits 2
+    +   1,
+    +   'aidlc: claim\n',
+    -   2,
+ok 57 - replay is per generation
+not ok 58 - manual verdict
+    +   1,
+    +   "error: unknown option '--verdict'\n(Did you mean --version?)\n",
+    -   0,
+not ok 59 - agree refuses orch.agree.command is set and --verdict is given
+    +   "error: unknown option '--verdict'\n(Did you mean --version?)\n",
+    -   'aidlc: orch.agree.command is set and --verdict is given\n',
+not ok 60 - agree refuses orch.agree.command is empty and --verdict is missing
+    +   "error: unknown option '--reason'\n(Did you mean one of --json, --version?)\n",
+    -   'aidlc: orch.agree.command is empty and --verdict is missing\n',
+not ok 61 - agree refuses orch.agree.command is empty and --reason has no text
+    +   "error: unknown option '--verdict'\n(Did you mean --version?)\n",
+    -   'aidlc: orch.agree.command is empty and --reason has no text\n',
+not ok 62 - repository config
+    +     command: [],
+    +     timeoutMs: 600000
+    -     command: [
+# tests 62
+# pass 52
+# fail 10
+```
+
+### Guard sweep
+
+`sweep.mjs` outside the worktree applied each loosened form to `src/cli/main.ts`, ran `tests/surface/orch-cli.test.ts`, and restored the source.
+
+| Guard | Loosened form | Tests failed |
+|---|---|---|
+| command set and `--verdict` given | `false` | agree refuses orch.agree.command is set and --verdict is given |
+| command empty and `--verdict` missing | `false` | the empty-command row; agree refuses ... --verdict is missing |
+| reason with a non-white-space character | `o.reason === undefined` | agree refuses ... --reason has no text |
+| replay when a verdict is stored | `false` | both replay rows |
+| replay exit 2 for `disagree` | always 0 | replay of T1-B |
+| `timedOut` before the exit code | removed | agree linger; timeout |
+| exit code not 0 | `false` | agree exit3 |
+| manual line carries `--verdict` | verdict `agree` always | manual verdict |
