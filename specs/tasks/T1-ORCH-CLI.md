@@ -112,7 +112,7 @@ Attempt 1, 2026-12-05, Windows 11, Node 22, base origin/main 2695aa9d (T1-ORCH-G
 | 7 | `tests/surface/cli-cwd-paths.test.ts`, `tests/infra/cli-inprocess.test.ts`: no line changed, run in the DoD | pass |
 | 8 | `changelog.d/T1-ORCH-CLI.md` one line; `tests/surface/changelog-fragments.test.ts` in the DoD | pass |
 | 9 | `npm run typecheck` with `check:tree` in the DoD | pass |
-| 10 | RED on base 2695aa9d: tests 4, pass 0, fail 4; each fails `assert.equal(r.status, 0)` with actual 1, stderr `error: unknown command 'orch'` | fail as expected |
+| 10 | RED on base 2695aa9d: tests 4, pass 0, fail 4; each fails `assert.equal(r.status, 0)` with actual 1, stderr `error: unknown command 'orch'`; raw TAP in section RED receipt below | fail as expected |
 
 - DoD: the `dod_command` exit 0; check:tree 193 pass, 0 fail; DoD tests 46, 43 pass, 0 fail, 3 skipped (Windows skips in `cli-cwd-paths`); bench: every count within its ceiling (6 journeys).
 - Full suite before review: 7179 tests, 2 fail, both in `tests/surface/evals-exit.test.ts` (child timing under load); that file alone: 10 pass, 0 fail. This card leaves the `evals` command unchanged.
@@ -130,6 +130,90 @@ A script outside the worktree applied each mutant to a copy of `src/cli/main.ts`
 | goals filtered by `!goal.terminal` | filter removed | goal statuses |
 | merged ids filtered by `status === 'merged'` | every card id | dispatch |
 | an absent goal record reads `missing` | reads `open`: equivalent, since `liveClaims` treats every status other than `terminal` the same, so no input can tell `missing` from `open` | none (equivalent) |
+
+### RED receipt (raw TAP)
+
+`node --test tests/surface/orch-cli.test.ts` on base 2695aa9d with this test file only. Each failure block is cut to its first lines; the summary is whole.
+
+```text
+not ok 1 - dispatch: the ready cards are items, a held card and an unmet dependency are not, and the holds are copied
+  ---
+  duration_ms: 37.0247
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-ORCH-CLI\\tests\\surface\\orch-cli.test.ts:67:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    error: unknown command 'orch'
+
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+not ok 2 - wait: five unbound live claims fill the five lanes
+  ---
+  duration_ms: 13.0038
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-ORCH-CLI\\tests\\surface\\orch-cli.test.ts:85:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    error: unknown command 'orch'
+
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+not ok 3 - idle: no ready card leaves the five lanes free
+  ---
+  duration_ms: 9.5457
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-ORCH-CLI\\tests\\surface\\orch-cli.test.ts:85:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    error: unknown command 'orch'
+
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+not ok 4 - goal statuses: a claim bound to a terminal goal ends, one bound to a missing or open goal runs
+  ---
+  duration_ms: 31.7933
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-ORCH-CLI\\tests\\surface\\orch-cli.test.ts:85:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    error: unknown command 'orch'
+
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+1..4
+# tests 4
+# suites 0
+# pass 0
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 639.5353
+```
 
 ## PR summary
 
