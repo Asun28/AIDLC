@@ -122,7 +122,7 @@ describe('probes/gh (PR identity, CI runs, pagination)', () => {
     assert.deepEqual(requested, ['repos/Asun28/repo/commits/deadbeef/check-runs?per_page=100&page=1', 'repos/Asun28/repo/commits/deadbeef/check-runs?per_page=100&page=2']);
   });
 
-  it('rerunFailed and login route through the runner without inheriting tokens', () => {
+  it('login routes through the runner without inheriting tokens', () => {
     const seen: Array<{ args: string[]; env?: NodeJS.ProcessEnv }> = [];
     const probe = new GhProbe((cmd, args, options) => {
       seen.push({ args, env: options?.env });
@@ -130,11 +130,9 @@ describe('probes/gh (PR identity, CI runs, pagination)', () => {
       const stdout = args[0] === 'api' ? 'octocat\n' : '';
       return { command: cmd, args, cwd: '', exitCode: 0, signal: null, timedOut: false, stdout, stderr: '', startedAt: now, finishedAt: now, durationMs: 0, outputSha256: '' };
     });
-    assert.equal(probe.rerunFailed(REPO, '42').exitCode, 0);
-    assert.deepEqual(seen[0]!.args, ['run', 'rerun', '42', '--repo', REPO, '--failed']);
     assert.equal(probe.login(), 'octocat');
-    assert.equal(seen[1]!.env?.['GH_TOKEN'], '');
-    assert.equal(seen[1]!.env?.['GITHUB_TOKEN'], '');
+    assert.equal(seen[0]!.env?.['GH_TOKEN'], '');
+    assert.equal(seen[0]!.env?.['GITHUB_TOKEN'], '');
   });
 
   it('T0-CI-RED-LOGS acceptance 2: jobLog reads one Actions job log through the jobs API and returns nothing when the command fails', () => {
@@ -213,31 +211,7 @@ describe('probes/gh (review follow-up issues)', () => {
     assert.deepEqual(calls, [{ args: ['api', 'repos/Asun28/repo/issues?labels=review-followup&state=all&per_page=100&page=1'], input: undefined }]);
   });
 
-  it('T1-GH-ISSUES acceptance 2: createIssue creates the label, then the issue with the body on stdin, and returns the number from the URL', () => {
-    const { probe, calls } = recording({
-      'gh label create': { stdout: '' },
-      'gh issue create': { stdout: `Creating issue in ${REPO}\n\nhttps://github.com/${REPO}/issues/41\n` },
-    });
-    assert.equal(probe.createIssue(REPO, 'Review follow-ups', 'line one\n--title not a flag', 'review-followup'), 41);
-    assert.deepEqual(calls, [
-      { args: LABEL_ARGS, input: undefined },
-      { args: ISSUE_ARGS, input: 'line one\n--title not a flag' },
-    ]);
-  });
-
-  it('T1-GH-ISSUES acceptance 3: a failed label call, a failed issue call, unparsable list output and a missing or foreign URL each throw GhProbeError and stop further calls', () => {
-    const labelFails = recording({ 'gh label create': { exitCode: 1, stderr: 'HTTP 403' }, 'gh issue create': { stdout: `https://github.com/${REPO}/issues/41\n` } });
-    assert.throws(() => labelFails.probe.createIssue(REPO, 'Review follow-ups', 'b', 'review-followup'), (e: unknown) => e instanceof GhProbeError && /label create/.test(e.message));
-    assert.deepEqual(labelFails.calls.map((c) => c.args), [LABEL_ARGS], 'no issue call after a failed label call');
-
-    const issueFails = recording({ 'gh label create': { stdout: '' }, 'gh issue create': { exitCode: 1, stderr: 'HTTP 422' } });
-    assert.throws(() => issueFails.probe.createIssue(REPO, 'Review follow-ups', 'b', 'review-followup'), (e: unknown) => e instanceof GhProbeError && /issue create/.test(e.message));
-
-    for (const stdout of ['', 'created\n', `https://github.com/other/repo/issues/41\n`, `https://github.com/${REPO}/issues/41\nnot a url\n`, `https://github.com/${REPO}/pull/41\n`]) {
-      const { probe } = recording({ 'gh label create': { stdout: '' }, 'gh issue create': { stdout } });
-      assert.throws(() => probe.createIssue(REPO, 'Review follow-ups', 'b', 'review-followup'), (e: unknown) => e instanceof GhProbeError && /issue create/.test(e.message), `no issue URL of the repo: ${JSON.stringify(stdout)}`);
-    }
-
+  it('T1-GH-ISSUES acceptance 3: unparsable list output and a failed list call each throw GhProbeError', () => {
     for (const stdout of ['not json', JSON.stringify({ number: 1, body: 'x' }), JSON.stringify([{ number: '1', body: 'x' }]), JSON.stringify([{ number: 1 }])]) {
       const { probe } = recording({ 'gh api repos/Asun28/repo/issues?': { stdout } });
       assert.throws(() => probe.issuesWithLabel(REPO, 'review-followup'), GhProbeError, `unparsable list output: ${stdout}`);
@@ -302,7 +276,7 @@ describe('probes/gh (review follow-up issues)', () => {
     assert.equal(last.probe.issuesWithLabel(REPO, 'review-followup').length, 99_900, 'a short page 1,000 ends the list');
   });
 
-  it('T1-REVIEW-FOLLOWUP-CORE acceptance 3: ensureLabel makes the label call only and submitIssue the issue call only, each with the errors of createIssue', () => {
+  it('T1-REVIEW-FOLLOWUP-CORE acceptance 3: ensureLabel makes the label call only and submitIssue the issue call only, each with its errors', () => {
     const label = recording({ 'gh label create': { stdout: '' } });
     label.probe.ensureLabel(REPO, 'review-followup');
     assert.deepEqual(label.calls, [{ args: LABEL_ARGS, input: undefined }]);
@@ -316,7 +290,7 @@ describe('probes/gh (review follow-up issues)', () => {
       assert.throws(() => probe.ensureLabel(REPO, 'review-followup'), (e: unknown) => e instanceof GhProbeError && /label create/.test(e.message));
     }
     const url = `https://github.com/${REPO}/issues/41\n`;
-    for (const failed of [{ exitCode: 1, stdout: url }, { timedOut: true, stdout: url }, { stdout: '' }, { stdout: 'created\n' }, { stdout: `${url}not a url\n` }, { stdout: 'https://github.com/other/repo/issues/41\n' }]) {
+    for (const failed of [{ exitCode: 1, stdout: url }, { timedOut: true, stdout: url }, { stdout: '' }, { stdout: 'created\n' }, { stdout: `${url}not a url\n` }, { stdout: 'https://github.com/other/repo/issues/41\n' }, { stdout: `https://github.com/${REPO}/pull/41\n` }]) {
       const { probe } = recording({ 'gh issue create': failed });
       assert.throws(() => probe.submitIssue(REPO, 'Review follow-ups', 'b', 'review-followup'), (e: unknown) => e instanceof GhProbeError && /issue create/.test(e.message), JSON.stringify(failed));
     }

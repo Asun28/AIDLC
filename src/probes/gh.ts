@@ -215,12 +215,6 @@ export class GhProbe {
     throw new Error(`issues of ${repo} with the label ${label}: ${ISSUE_PAGES_MAX} pages in a row hold ${ISSUES_PER_PAGE} entries, so the list may be partial`);
   }
 
-  /** `ensureLabel`, then, when it succeeds, `submitIssue`; returns the issue number. */
-  createIssue(repo: string, title: string, body: string, label: string, cwd?: string): number {
-    this.ensureLabel(repo, label, cwd);
-    return this.submitIssue(repo, title, body, label, cwd);
-  }
-
   /** Creates (or updates) `label` and makes no other call; throws, naming the call, when it fails. */
   ensureLabel(repo: string, label: string, cwd?: string): void {
     const labelArgs = ['label', 'create', label, '--repo', repo, '--force', '--description', 'aidlc review follow-ups'];
@@ -240,10 +234,6 @@ export class GhProbe {
     const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)$/.exec(last);
     if (!m || m[1]!.toLowerCase() !== repo.toLowerCase()) throw new GhProbeError(issueArgs, r, `no issue URL of ${repo} on the last line of stdout`);
     return Number(m[2]);
-  }
-
-  rerunFailed(repo: string, runId: string, cwd?: string): ExecReceipt {
-    return this.gh(['run', 'rerun', runId, '--repo', repo, '--failed'], cwd);
   }
 
   login(cwd?: string): string | undefined {

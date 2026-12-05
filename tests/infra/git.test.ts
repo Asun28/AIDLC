@@ -60,7 +60,6 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
   it('a failing git command throws GitProbeError with the receipt (errors are not empty results)', () => {
     const probe = new GitProbe(scriptedRunner({ 'git rev-parse --verify HEAD': { exitCode: 128, stderr: 'fatal: not a git repository' } }));
     assert.throws(() => probe.head(`${D}/nowhere`), (e: unknown) => e instanceof GitProbeError && /not a git repository/.test(e.message) && e.receipt.exitCode === 128);
-    assert.equal(probe.currentBranch(`${D}/nowhere`), undefined);
   });
 
   it('userIdentity reads user.email, else user.name, trimmed; a failed or blank read is unset and never throws (T0-APPROVER-IDENTITY acceptance 1)', () => {

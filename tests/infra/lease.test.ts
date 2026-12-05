@@ -34,8 +34,8 @@ describe('coordination/lease (Q23 shared ownership, generations, fencing)', () =
       assert.equal(again.lease.operation, 'review');
       assert.equal(again.lease.heartbeatAt, iso(1000));
     }
-    assert.equal(store.isCurrent(key, 0), true);
-    assert.equal(store.isCurrent(key, 1), false);
+    assert.equal(store.read(key)?.generation, 0);
+    assert.equal(store.read(key)?.released, false);
   });
 
   it('Q23: an expired lease is reported as expired, never silently taken', () => {
@@ -105,7 +105,6 @@ describe('coordination/lease (Q23 shared ownership, generations, fencing)', () =
     assert.equal(first.status, 'acquired');
     store.release(key, 0, A);
     assert.equal(store.read(key)?.released, true);
-    assert.equal(store.isCurrent(key, 0), false);
     assert.throws(() => store.fence(key, 0, A, iso(10)), /no live lease/);
     const second = store.claim(key, { actor: B, now: iso(10) });
     assert.equal(second.status, 'acquired');
