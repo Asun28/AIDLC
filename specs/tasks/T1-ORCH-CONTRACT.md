@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-CONTRACT
 title: "`src/core/types.ts` exports the zod schemas of the `aidlc orch` records: OrchDirective, OrchItem, OrchLedger, OrchClaim, OrchHold, OrchVerdict and OrchUnhold"
-status: todo
+status: merged
 branch: T1-ORCH-CONTRACT
 worktree: D:\wt\AIDLC\T1-ORCH-CONTRACT
 allow_paths:
