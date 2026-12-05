@@ -22,6 +22,7 @@ import { strayProcessesReport } from '../probes/processes.ts';
 import { toolchainReport } from '../probes/toolchain.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner } from '../probes/exec.ts';
+import { envValue } from '../core/env-name.ts';
 import { Journal, currentActor, resolveSessionId } from '../state/journal.ts';
 import { StoreError, createExclusive, interruptedWritesReport } from '../state/store.ts';
 import { GoalController } from '../loop/controller.ts';
@@ -65,7 +66,7 @@ import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCa
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
 import { resolveRoleProfile } from '../core/roles.ts';
-import { Goal, OperationKind, OrchDirective, nowIso, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
+import { Goal, OperationKind, OrchDirective, OrchVerdict, nowIso, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
 import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
 interface Ctx {
@@ -1643,6 +1644,31 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
   orch.command('unhold <card>').description('remove the hold of a card and record the reason; prints the unhold')
     .requiredOption('--reason <text>', 'why the hold ends')
     .action((card: string, o: { reason: string }) => orchLane((m, file, _input, session) => (/\S/.test(o.reason) ? m.unholdCard(file, { card, reason: o.reason, session, at: nowIso() }, () => undefined) : { ok: false, failed: 'reason' })));
+  orch.command('agree <item>').description('run orch.agree.command on the prompt of an item this session claims and record its verdict; exits 0 for agree, 2 for disagree')
+    .action(async (item: string) => {
+      const c = ctx(g());
+      const [command, ...args] = c.config.orch.agree.command;
+      if (command === undefined) fail('orch.agree.command is empty');
+      const m: OrchModules = Object.assign({}, ...(await Promise.all([import('../core/orch.ts'), import('../state/orch-ledger.ts')])));
+      // resolveSessionId writes a default session when none exists; a session not yet made holds no claim, so the refusal writes nothing (R7).
+      const named = ['AIDLC_SESSION', 'CLAUDE_CODE_SESSION_ID'].some((k) => envValue({ ...process.env }, k, process.platform)) || ((f) => existsSync(f) && /\S/.test(readFileSync(f, 'utf8')))(path.join(c.paths.root, 'session-default'));
+      const [file, session] = [m.orchLedgerFile(c.paths.root), named ? resolveSessionId(undefined, g().cwd).session : fail('claim')];
+      const input = orchInput(c, m.liveClaims, m.readOrchLedger(file), 0); // read with no lock (spec R37)
+      const claim = input.claims.find((x) => x.item === item && x.session === session) ?? fail('claim');
+      const files = new Map(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => [p.card.id, p.file]));
+      const bound = new Set(input.claims.flatMap((x) => Object.values(x.goals)));
+      const running = [...input.claims.filter((x) => x.item !== item).flatMap((x) => x.cards), ...input.goals.filter((x) => !bound.has(x.id)).flatMap((x) => x.cards)];
+      const texts = (kind: string, ids: string[]) => ids.flatMap((id) => ((f) => (f === undefined ? [] : [`== ${kind} ${id} ==`, readFileSync(f, 'utf8')]))(files.get(id)));
+      const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...texts('member', claim.cards), ...texts('running', running), '{"verdict":"agree"|"disagree","reason":TEXT}'];
+      const r = await run(command, args, { cwd: c.root, input: prompt.join('\n'), timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section (spec R29, R33)
+      if (r.timedOut || r.exitCode !== 0) fail(`agreement command ${r.timedOut ? 'timed out' : `exited ${r.exitCode}`}`);
+      const reply = ((line) => { try { return OrchVerdict.pick({ verdict: true, reason: true }).safeParse(JSON.parse(line ?? '')); } catch { return undefined; } })(r.stdout.split('\n').findLast((l) => /\S/.test(l)));
+      if (reply === undefined) fail('no verdict line');
+      if (!reply.success) fail('malformed verdict');
+      const v = m.recordVerdict(file, { item, generation: claim.generation, ...reply.data, session, at: nowIso() }, (ledger) => live(orchInput(c, m.liveClaims, ledger, 0), item, claim.generation));
+      out({ json: true }, v.ok ? v.value : fail(v.failed));
+      if (v.ok) process.exitCode = v.value.verdict === 'disagree' ? 2 : 0; // spec R31, R32, R35
+    });
   orch.command('holds').description('print the holds of the orch ledger in ledger order; writes no file')
     .action(async () => ((c, m) => out({ json: true }, { holds: m.readOrchLedger(m.orchLedgerFile(c.paths.root)).holds }))(ctx(g()), await import('../state/orch-ledger.ts')));
   const ops = program.command('ops').alias('op').description('external operation ledger');
