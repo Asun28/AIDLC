@@ -37,7 +37,7 @@ acceptance:
   - 9. `README.md` row "Reconciliation grace" and `docs/OPERATIONS.md` section "Deadline extensions" state R7 (a), (b) and (c). They claim no stop for a DONE release attempt or for one with a known `issued` or `running` operation, which waits as on main (reviewer-verified against the diff). [R7]
   - 10. `npm run typecheck`, which also runs `npm run check:tree`, exits 0. [dod arm 1]
 depends_on: []
-budget: 150
+budget: 80
 tdd: true
 sweep: "Main 3cee0ac8. `git grep -n -E 'graceMs|RECONCILE_GRACE_MS' -- src tests docs README.md`. Stored grace: `src/core/types.ts:709` (`Deadlines.graceMs`, default `RECONCILE_GRACE_MS`, :1347). Readers: `src/loop/controller.ts:274` and :283 pass `goal.deadlines.graceMs` to `checkAdmission` (goal level, honoured). `src/loop/card-runner.ts:1189-1191` builds `CardEvidence` with no `graceMs`, so `selectCardState` (`src/core/card-machine.ts:17`, :57) falls back to the default; the goal is in scope (`assess(goal, ...)` at :1091). `src/loop/release-runner.ts:486-489` `unknownOutcome(attempt, ops, now)` computes `addMs(attempt.deadline, RECONCILE_GRACE_MS)` and stops on `>`; its callers :329 (`step`) and :509 (`settleStep`) both hold `goal`. `src/core/deadlines.ts:65-70` `checkAdmission` expires at `now >= graceEndsAt`. Other card-runner `checkAdmission` calls (:744, :1341, :1626, :1706, :1794, :3729, :3757) read only `phase === 'open'`, which the grace does not change. `card-runner.ts:2118`, :2123 and :2883 add `RECONCILE_GRACE_MS` to a review round timeout: another meaning, out of scope. No CLI option sets `graceMs`; a non-default value comes from a stored record. Tests: `release-reissue.test.ts:101` asserts the default `until`; :127-131 and `release-lease.test.ts:203-209` stop past the default grace; `grace-once.test.ts:11-14` pins the release text that R5 replaces. Release scope: `step` returns `done` for a DONE attempt (:305) and waits on known `issued` or `running` operations (:325-326) before `unknownOutcome` sees `intended` or `UNKNOWN` ones (:328-329); the card evidence counts `issued`, `running` and `UNKNOWN` (card-runner.ts:1165). The doc comment at release-runner.ts:482-483 says 'plus 5 minutes'. Docs: `README.md:98` (5 min), `docs/OPERATIONS.md:131` (goal level, already 'at or after'), :382-386 (Deadline extensions). Overlaps: section Order lists every active card that shares a path."
 forbid: [network, credentials]
@@ -68,7 +68,7 @@ This card runs serially, never in a parallel lane beside a card that shares a pa
 - `docs/OPERATIONS.md`: T0-LOCK-DUMMY-READ-DROP, T0-RELEASE-DEADLINE-EXTEND, T1-INIT-PROFILE, T1-ORCH-LANES, T1-ORCH-SKILL, T1-R3-PANEL-ON, T1-SHIP-PUBLISH.
 
 ## Budget
-Added plus deleted lines of the lane, this file's added sections included. The ceiling is 150.
+Added plus deleted lines of the lane outside this card file. By the owner's ruling of 2026-12-05, the `## PR summary` and `## Attempt evidence` sections the lane adds to this file do not count.
 
 | Part | Lines | Basis |
 |---|---|---|
@@ -79,9 +79,7 @@ Added plus deleted lines of the lane, this file's added sections included. The c
 | `tests/scenarios/release-reissue.test.ts`: one table test, four rows (items 2 and 3) | 16 | the `interruptedStagingDeploy` fixture at :49, one row a line |
 | `tests/surface/grace-once.test.ts` test 1 | 4 | two replaced assertion lines |
 | Changelog line, `README.md` row, `docs/OPERATIONS.md` sentence | 4 | one line each, the README row replaced |
-| `## PR summary` | 40 | T0-GRACE-CONST used 42; the Not applicable lines stay one line each |
-| `## Attempt evidence`: RED summary, one DoD summary, guard-sweep table | 36 | five-line TAP summaries; per-file runs only for a failing file |
-| Total | 136 | |
+| Total | 60 | |
 
 ## Acceptance
 ```powershell

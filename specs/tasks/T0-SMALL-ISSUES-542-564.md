@@ -35,7 +35,7 @@ acceptance:
   - 6. `tests/scenarios/extend-running-card.test.ts` and `tests/scenarios/release.test.ts` pass with no line changed. They cover the `cardDeadline` directive field and the release runner after the removal. [R1] [R2] [dod arm 2]
   - 7. `npm run typecheck`, which also runs `npm run check:tree`, exits 0. The imports that only the removed members used are gone: `existsSync` and `ReleaseState` in `release-runner.ts`, `addMs` in `controller.ts`. [R1] [R2] [dod arm 1]
 depends_on: []
-budget: 150
+budget: 75
 tdd: true
 sweep: "Main 3cee0ac8. Issue 542: `src/loop/release-runner.ts:666` `opsConfigured()`, `:670` `static nextState`; `src/loop/controller.ts:1306-1309` `cardDeadline(goal, start)` with its comment, `:1311` `static addMs = addMs`. `git grep -n -E '\\.opsConfigured\\(|ReleaseRunner\\.nextState|\\.cardDeadline\\(|GoalController\\.addMs' -- src tests bench bin scripts` finds no caller. Same-named items that stay: the harness helper `opsConfigured()` (`tests/scenarios/_harness.ts:195`), the local `nextState` (`release-runner.ts:429`), the `run-card` directive field `cardDeadline` (`src/loop/directive.ts:29`, `controller.ts:456`, `run-driver.ts:61`), the free function `addMs` (`src/core/types.ts:1335`). Only use of `existsSync` in release-runner.ts: `:667`; of `ReleaseState`: `:670`; of the `addMs` import in controller.ts (`:48`): `:1311`. Both classes are library exports (`src/index.ts:56`, `:58`); `removed-surface.test.ts:59-66` holds the precedent (`Object.hasOwn(lib.CardRunner, 'classify')`). Issue 564: `src/cli/main.ts:1411` prints `decisions ${summary.decisions}/2`; `src/state/board.ts:80` prints `${substantiveDecisions}/2 blocks=`. Pins: `review-r3-areas.test.ts:123`, `:133`, `:144`, `:152`, `:165`; `board.test.ts:64`, `:248`. No doc, README, template or changelog holds `/2 blocks`, `blocks=` or `decisions N/2`. T0-PUBLIC-SURFACE-LIST (todo) lists the namespace keys of `src/index.ts`; class members are not keys, so its list loses no name."
 forbid: [network, credentials]
@@ -64,7 +64,7 @@ Issue 564 (audit index 532). T0-REVIEW-ALLOWANCE-CONST and T0-REVIEW-EXHAUSTED-C
 Session of 2026-12-05. The owner told the coordinator to card the recommendations Codex gave for issues 542 and 564: remove the four members, and print the count alone.
 
 ## Budget
-Added plus deleted lines of the lane. The card text committed before the lane does not count; the sections the lane adds to this file do.
+Added plus deleted lines of the lane outside this card file. By the owner's ruling of 2026-12-05, the `## PR summary` and `## Attempt evidence` sections the lane adds to this file do not count.
 
 | Part | Lines |
 |---|---|
@@ -75,9 +75,7 @@ Added plus deleted lines of the lane. The card text committed before the lane do
 | `tests/infra/board.test.ts`: one new test with nonzero counters | 7 |
 | `tests/surface/removed-surface.test.ts`: one new test | 9 |
 | `changelog.d/T0-SMALL-ISSUES-542-564.md` | 1 |
-| `## PR summary`: nine headings and the labelled lines of `PR-TEMPLATE.md` | 42 |
-| `## Attempt evidence`: RED run, both DoD arms as five-line TAP summaries, the acceptance table | 50 |
-| Total | 147 |
+| Total | 55 |
 
 ## Acceptance
 ```powershell

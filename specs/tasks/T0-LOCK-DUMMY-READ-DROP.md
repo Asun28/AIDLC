@@ -34,7 +34,7 @@ acceptance:
   - 7. Reviewer-verified against the diff. `docs/OPERATIONS.md` line 821 drops the three sentences on the record read and states R5. The comment of `ReviewQueue.section` states R6. The changelog line states R7, and `tests/surface/changelog-fragments.test.ts` passes. [R5] [R6] [R7] [dod arm 2]
   - 8. `npm run typecheck`, which also runs `npm run check:tree`, exits 0. The `z` import of both files and the `readJson` import of `src/state/journal.ts` go with the reads. [R3] [dod arm 1]
 depends_on: []
-budget: 140
+budget: 80
 tdd: true
 sweep: "Main 3cee0ac8. The two reads: `src/state/journal.ts:152` (`readJson(record, z.unknown())`, comment: read so that a non-JSON file refuses the append) and `src/coordination/review-queue.ts:97`. Each is the only use of `z` in its file (`journal.ts:12`, `review-queue.ts:16`); `readJson` (`journal.ts:14`) has no other use in `journal.ts`, while `review-queue.ts:108`, `:149`, `:155` keep theirs. The locks stay: `withLock` (`src/state/store.ts:215`), `LOCK_RECORD` (`review-queue.ts:68`). Tests that pin the refusal: `tests/infra/journal-lock.test.ts:270-277` and `tests/infra/review-queue-lock-wait.test.ts:51-60`, both added by T0-STORE-LOCK-CALLERS (PR 760). Guard to keep: `tests/infra/update-json.test.ts:622-628`. Text on the read: `docs/OPERATIONS.md:821` (three sentences: reads that record before the head read; not JSON refuses with `MALFORMED_JSON`; cannot be read refuses with `READ_FAILED`) and the comment at `review-queue.ts:89-91`. `docs/ARCHITECTURE.md:14` and `:211` name the record path and the lock file only; no change. `git grep -n -E 'refuses every append|before the head read|refuses every mutation' -- src tests docs README.md templates .claude` finds only those two. No test pins the doc sentences. Bench: on scratch copies of 3cee0ac8, both run from `src/`, `node bench/run.ts --check` printed the same counts with and without the two reads; no journey reaches either section, so issue 548's `fsCalls` claim does not hold. A prototype on that copy failed `tsc` on the three unused imports and failed exactly the two refusal tests of the three test files (45 tests, 43 pass). The eleven `todo` cards that list `journal.ts`, `review-queue.ts` or `update-json.test.ts` each carry `superseded_by` (for example `T0-REVIEW-QUEUE-KEY.md:5`, `T1-STORE-CAS.md:61`), so none is a prerequisite or an overlap. Real overlap, main 54304c2d: `docs/OPERATIONS.md` is in the allow_paths of 14 active cards (status `todo`, no `superseded_by`): T0-GRACE-STORED-GE, T0-RELEASE-DEADLINE-EXTEND, T1-DOD-GATE, T1-INIT-HOOK-LOCAL-DOCS, T1-INIT-PROFILE, T1-ORCH-LANES, T1-ORCH-SKILL, T1-R3-PANEL, T1-R3-PANEL-FOLD, T1-R3-PANEL-ON, T1-REVIEW-POLICY-PIN, T1-SHIP-PUBLISH, T1-SHIP-PUBLISH-WIRE and T1-SHIP-SCAN; this card integrates serially with each of them and runs in no parallel lane beside them."
 forbid: [network, credentials]
@@ -56,7 +56,7 @@ doc_sync: "docs/OPERATIONS.md line 821"
 Issue 548, owner decision. T0-STORE-LOCK-SECTION (PR 757) and T0-STORE-LOCK-CALLERS (PR 760) moved both sections to `withLock`. Each section still calls `readJson(record, z.unknown())` and drops the result. Nothing ever writes either record. The read only turns a stray file at that path into a refusal of every append or mutation. Mutual exclusion comes from the exclusive create of the `.lock` file (`src/state/store.ts:215`), which this card does not change. On 2026-12-05 Codex recommended dropping both reads, and the owner chose that.
 
 ## Budget
-Added plus deleted lines of the lane, with the sections the lane adds to this file.
+Added plus deleted lines of the lane outside this card file. By the owner's ruling of 2026-12-05, the `## PR summary` and `## Attempt evidence` sections the lane adds to this file do not count.
 
 | Part | Lines |
 |---|---|
@@ -67,11 +67,9 @@ Added plus deleted lines of the lane, with the sections the lane adds to this fi
 | `tests/infra/review-queue-lock-wait.test.ts`: the test at `:51` replaced | 20 |
 | `docs/OPERATIONS.md` line 821 | 2 |
 | Changelog fragment | 1 |
-| `## PR summary` | 31 |
-| `## Attempt evidence` | 24 |
-| Total | 114 |
+| Total | 59 |
 
-The budget of 140 leaves 26 lines for a second row in the queue test or a longer comment.
+The budget of 80 leaves 21 lines for a second row in the queue test or a longer comment.
 
 ## Acceptance
 ```powershell

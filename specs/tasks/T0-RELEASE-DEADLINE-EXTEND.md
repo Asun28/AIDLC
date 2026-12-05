@@ -31,7 +31,7 @@ acceptance:
   - 6. The four doc statements of R6 (reviewer-verified against the diff). [R6]
   - 7. `npm run typecheck`, which also runs `npm run check:tree`, exits 0. [dod arm 1]
 depends_on: [T0-GRACE-STORED-GE]
-budget: 150
+budget: 110
 tdd: true
 sweep: "Main 8ccda1b9. `git grep -n -E 'attempt\\.deadline|extendDeadline|saveRelease|listReleases' -- src`. A release attempt takes the effective goal deadline when created (`src/loop/controller.ts:500`). Its only reader is the reconciliation grace of an unknown-outcome wait (`src/loop/release-runner.ts:487`). `extendDeadline` (`controller.ts:1080`) moves the goal (`:1104`) and the card runs of the current projection (`:1117-1141`) inside the goal record section, and no release attempt. `GoalStore.saveRelease` (`src/state/goal-store.ts:133`) is an atomic write with no lock and no stale check; `listReleases(goalId)` (`:143`) filters by goal only when given the id. `assertReleaseTransition` refuses any move out of DONE or STOP (`src/core/release-machine.ts:71`). `ReleaseAttempt.deadline` is `src/core/types.ts:1048`; `Goal.authorizations` is `:1102`. `LOCK_ORDER` (`src/state/store.ts:64`) has no release rank, and the change takes no lock. Docs: `docs/OPERATIONS.md:384-385`, `docs/ARCHITECTURE.md:54`. Tests of the extension: `tests/scenarios/extend-running-card.test.ts`, `extend-reason.test.ts`, `deadline.test.ts`."
 forbid: [network, credentials]
@@ -70,7 +70,7 @@ Serial. After T0-GRACE-STORED-GE (`depends_on`), which changes the grace that re
 A `size_exception` for this card needs the owner's recorded approval and reason (`docs/OPERATIONS.md:87`); this section does not grant one.
 
 ## Budget
-Estimated added plus deleted lines of the lane. The card text committed before the lane does not count; the sections the lane adds to this file do. The stronger tests and the fourth doc statement are paid for by a shorter PR summary and evidence: the summary answers each heading in one line, and the evidence keeps only the five-line TAP summaries and the two tables.
+Added plus deleted lines of the lane outside this card file. By the owner's ruling of 2026-12-05, the `## PR summary` and `## Attempt evidence` sections the lane adds to this file do not count.
 
 | Part | Lines |
 |---|---|
@@ -78,11 +78,8 @@ Estimated added plus deleted lines of the lane. The card text committed before t
 | `tests/scenarios/extend-release-deadline.test.ts`: imports, one attempt helper, one ledger and authorization helper, three tests | 64 |
 | `changelog.d/T0-RELEASE-DEADLINE-EXTEND.md` | 1 |
 | `docs/OPERATIONS.md`: one new bullet (a) to (d); `docs/ARCHITECTURE.md:54`: one clause | 5 |
-| `## PR summary`: nine headings and the labelled lines of `PR-TEMPLATE.md`, one line each | 36 |
-| `## Attempt evidence`: RED run and both DoD arms as five-line TAP summaries, the acceptance table (8), the sweep table (6) | 32 |
-| Total | 150 |
+| Total | 82 |
 
-The margin is zero. If the lane passes 150, the coordinator records a `size_exception` rather than a split: the docs and the code are one behaviour change and ship together.
 
 ## Acceptance
 ```powershell
