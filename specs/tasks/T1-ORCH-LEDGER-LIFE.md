@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-LEDGER-LIFE
 title: "The orch ledger binds a goal to a member of the claim a session holds at a generation, releases a claim by its session or by force with a reason, and refuses a change its schema does not accept"
-status: todo
+status: merged
 branch: T1-ORCH-LEDGER-LIFE
 worktree: D:\wt\AIDLC\T1-ORCH-LEDGER-LIFE
 allow_paths:
