@@ -84,3 +84,152 @@ npm run typecheck && node --test tests/surface/orch-cli.test.ts tests/surface/cl
 ```
 - Expected exit code: 0
 - Assertion: the new tests and the earlier tests of the file pass, both config tests pass unchanged, and the bench check passes with the baseline unchanged.
+
+## PR summary
+
+### What
+`aidlc orch agree` now ends a hung agreement command with `agreement timed out`. A second call replays the recorded verdict. With no command set, `--verdict` and `--reason` record a verdict. This repository sets the Codex agreement command.
+
+### Why / Intent
+Spec R34 to R36 (plans/orchestrator.md) make the command safe to run against live Codex. Without replay, a repeated call ran Codex again and could fail the claim check.
+
+### How / Behaviour
+The command checks `--verdict` and `--reason` against `orch.agree.command` first. It then reads the ledger with no lock and calls `latestVerdict`; a stored verdict prints and exits 0 or 2. Next come the claim check, then the command or the manual verdict. A receipt with `timedOut` fails before the exit-code check. Read `src/cli/main.ts`, then `tests/surface/orch-cli.test.ts`, then `aidlc.config.json`.
+
+### System impact
+`orch agree` gains two options and one changed message.
+CLI/API/state compatibility: New options `--verdict` and `--reason`. The timeout message changes from `agreement command timed out` to `agreement timed out`. The ledger schema does not change.
+Performance and resource lifetime: Replay runs no process. A timeout ends the command tree through `run`; the test checks both pids end within 5 s.
+Concurrency and locking: Replay reads with no lock and writes nothing. A verdict recorded later is replayed by `recordVerdict` inside its section.
+
+### Security
+Permissions and trust boundaries: The command starts only the argv of `orch.agree.command`. The Codex argv runs with a read-only sandbox.
+Untrusted input: `--verdict` and `--reason` pass the same `OrchVerdict` schema check as a command reply.
+Secrets and personal data: No secrets. The prompt holds card text only.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/orch-cli.test.ts` adds tests for the timeout, two replay rows, replay per generation, the manual verdict, six refusal rows and the repository config.
+Failure cases: a hung command with a child, a set command with `--verdict`, a missing `--verdict`, and a blank reason, each with no state change.
+Evidence and verification limits: The DoD and `npm test` ran on Windows 11 and Node 22 (Attempt evidence). No test runs the real Codex command.
+
+### Risk
+Low: the change adds checks before the existing path and one config block.
+Failure and detection: Every refusal exits 1 with its check on stderr and writes no state.
+Rollback and state recovery: Revert the commit. Recorded verdicts stay in the ledger; `orch unhold` removes a hold.
+
+### Ownership
+Card T1-ORCH-AGREE-2, goal g-20261205053424-58ed4d.
+
+### Docs
+Not applicable: card T1-ORCH-SKILL writes the `aidlc orch` section of docs/OPERATIONS.md. `changelog.d/T1-ORCH-AGREE-2.md` records the change.
+
+## Attempt evidence
+
+Attempt 1, 2026-12-05 UTC, Windows 11, Node 22, base origin/main 364f246b (T1-ORCH-AGREE merged, PR 784). Effort: medium, as the directive gave. PREPARE: `latestVerdict(ledger, item)`, `recordVerdict` with its replay, `orch.agree` defaults (`command` `[]`, `timeoutMs` 600000) and the agree action match the Design; no planner ruling needed.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | test "timeout": stub `hang` starts a child (`stdio: 'ignore'`, not detached), writes both pids to `pids.json`, waits; `timeoutMs` 1000. Exit 1, stderr `aidlc: agreement timed out\n`, ledger byte-equal, the whole `.aidlc` snapshot unchanged (R3 decision 1 F2); within 5 s `process.kill(pid, 0)` throws for both pids. The `finally` ends a pid still alive only when `tasklist`/`ps` names a node image | pass |
+| 2 | tests "agree of T1-A by S2 replays the stored verdict and exits 0" and "... T1-B ... exits 2" (T1-B claim ended): stdout the stored verdict, stderr empty, `prompt.txt` absent, ledger byte-equal | pass |
+| 3 | test "replay is per generation": verdict at generation 1, live claim at generation 2; exit 0, verdict recorded at generation 2, `prompt.txt` written | pass (base and after) |
+| 4 | test "manual verdict", command `[]`: `T1-A --verdict agree --reason "owner ran Codex"` exit 0; `T1-D --verdict disagree --reason "same design"` exit 2, verdict, hold of `T1-D` and claim end `disagree` | pass |
+| 5 | tests "agree as S1 refuses orch.agree.command is set and --verdict is given", "... is empty and --verdict is missing", "... is empty and --reason has no text": exit 1, stderr `aidlc: <check>\n`, ledger byte-equal; each row runs as `S1` and as no session, and the whole `.aidlc` snapshot is unchanged (R3 decision 1 F3) | pass |
+| 6 | test "repository config": repository `orch.agree` deep-equals the R6 argv and 1200000; the template gives `command` `[]` | pass |
+| 7 | earlier tests unchanged except two expected strings. Row "empty command": `orch.agree.command is empty` gains ` and --verdict is missing` (item 7). Row `linger`: `agreement command timed out` becomes `agreement timed out`, R1 conformance with spec R34, permitted by the owner amendment of item 7 (2026-12-06, main 8b4f10c4); the row still tests the timeout, only the expected string moves to the spec's text | pass |
+| 8 | config, cli-cwd-paths and cli-inprocess tests unchanged and in the DoD | pass |
+| 9 | build and `bench --check` in the DoD: `cli.start` modules 263/254 as on main; `bench/baseline.json` not in the diff | pass |
+| 10 | `changelog.d/T1-ORCH-AGREE-2.md` one line; `changelog-fragments.test.ts` in the DoD | pass |
+| 11 | `npm run typecheck` with `check:tree` in the DoD | pass |
+| 12 | RED below | fail as expected |
+
+Hygiene: `npm test` ran once before the first review (result below the DoD receipt).
+
+Budget: added plus deleted lines against origin/main: src 12 + 6 = 18, test 57 + 3 = 60, fragment 1, config 16. Owner ruling (src, test, doc only): 79 against 90; with config: 95 against the card's 88, under the cap 150.
+
+### RED
+
+The final test file on the base source (364f246b), raw TAP:
+
+```text
+ok 44 - agree blank as S1 refuses malformed verdict
+not ok 45 - agree linger as S1 refuses agreement timed out
+    +   'aidlc: agreement command timed out\n',
+    -   'aidlc: agreement timed out\n',
+not ok 49 - agree agree as S1 with an empty command refuses orch.agree.command is empty and --verdict is missing
+    +   'aidlc: orch.agree.command is empty\n',
+    -   'aidlc: orch.agree.command is empty and --verdict is missing\n',
+not ok 54 - timeout
+    +   'aidlc: agreement command timed out\n',
+    -   'aidlc: agreement timed out\n',
+not ok 55 - agree of T1-A by S2 replays the stored verdict and exits 0
+    +   1,
+    +   'aidlc: claim\n',
+    -   0,
+not ok 56 - agree of T1-B by S2 replays the stored verdict and exits 2
+    +   1,
+    +   'aidlc: claim\n',
+    -   2,
+ok 57 - replay is per generation
+not ok 58 - manual verdict
+    +   1,
+    +   "error: unknown option '--verdict'\n(Did you mean --version?)\n",
+    -   0,
+not ok 59 - agree refuses orch.agree.command is set and --verdict is given
+    +   "error: unknown option '--verdict'\n(Did you mean --version?)\n",
+    -   'aidlc: orch.agree.command is set and --verdict is given\n',
+not ok 60 - agree refuses orch.agree.command is empty and --verdict is missing
+    +   "error: unknown option '--reason'\n(Did you mean one of --json, --version?)\n",
+    -   'aidlc: orch.agree.command is empty and --verdict is missing\n',
+not ok 61 - agree refuses orch.agree.command is empty and --reason has no text
+    +   "error: unknown option '--verdict'\n(Did you mean --version?)\n",
+    -   'aidlc: orch.agree.command is empty and --reason has no text\n',
+not ok 62 - repository config
+    +     command: [],
+    +     timeoutMs: 600000
+    -     command: [
+# tests 62
+# pass 52
+# fail 10
+```
+
+### Guard sweep
+
+`sweep.mjs` outside the worktree applied each loosened form to `src/cli/main.ts`, ran `tests/surface/orch-cli.test.ts`, and restored the source.
+
+| Guard | Loosened form | Tests failed |
+|---|---|---|
+| command set and `--verdict` given | `false` | agree refuses orch.agree.command is set and --verdict is given |
+| command empty and `--verdict` missing | `false` | the empty-command row; agree refuses ... --verdict is missing |
+| reason with a non-white-space character | `o.reason === undefined` | agree refuses ... --reason has no text |
+| replay when a verdict is stored | `false` | both replay rows |
+| replay exit 2 for `disagree` | always 0 | replay of T1-B |
+| `timedOut` before the exit code | removed | agree linger; timeout |
+| exit code not 0 | `false` | agree exit3 |
+| manual line carries `--verdict` | verdict `agree` always | manual verdict |
+
+### DoD receipt
+
+`dod_command` exit 0 (attempt 3, after the R3 decision 1 repair and the merge of main 8b4f10c4):
+
+```text
+# tests 193
+# pass 193
+# fail 0
+# tests 166
+# pass 163
+# fail 0
+# skipped 3
+ok   cli.start            [dist] modules 263/254  depBytes 1.27M/1.27M  startFsCalls 142/117  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+```
+
+`npm test` once before the first review: exit 0, tests 7237, pass 7195, fail 0, cancelled 0, skipped 42.
+
+### R3 decision 1 (block) and repair
+
+Verdict `.review/T1-ORCH-AGREE-2.r3.1.ed0f2e1e.json`, three findings.
+
+- F1 (scope, `linger` row expected text): resolved by the owner amendment of item 7 (2026-12-06, main 8b4f10c4, `aidlc card amend` recorded). Item 7 now permits the `linger` row to change its expected stderr to `agreement timed out`. The branch merged main 8b4f10c4 (merge-based sync).
+- F2 (timeout test checked the ledger only): repaired. Test "timeout" now also asserts the whole `.aidlc` snapshot unchanged.
+- F3 (manual refusal rows checked the ledger only): repaired. Each row runs as `S1` and as no session (no `session-default`), and asserts the whole `.aidlc` snapshot unchanged. Test count 62 to 65.
