@@ -1661,7 +1661,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const texts = (kind: string, ids: string[]) => ids.flatMap((id) => ((f) => (f === undefined ? [] : [`== ${kind} ${id} ==`, readFileSync(f, 'utf8')]))(files.get(id)));
       const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...texts('member', claim.cards), ...texts('running', running), '{"verdict":"agree"|"disagree","reason":TEXT}'];
       const r = await run(command, args, { cwd: c.root, input: prompt.join('\n'), timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section (spec R29, R33)
-      if (r.timedOut || r.exitCode !== 0) fail(`agreement command exited ${r.exitCode}`);
+      if (r.timedOut || r.exitCode !== 0) fail(`agreement command ${r.timedOut ? 'timed out' : `exited ${r.exitCode}`}`);
       const reply = ((line) => { try { return OrchVerdict.pick({ verdict: true, reason: true }).safeParse(JSON.parse(line ?? '')); } catch { return undefined; } })(r.stdout.split('\n').findLast((l) => /\S/.test(l)));
       if (reply === undefined) fail('no verdict line');
       if (!reply.success) fail('malformed verdict');

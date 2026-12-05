@@ -135,9 +135,9 @@ Secrets and personal data: The prompt holds card file text only.
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-`tests/surface/orch-cli.test.ts` adds 14 in-process CLI tests with a Node stub run as a file.
-Failure cases: exit 3, no verdict line, malformed verdict, blank reason, another session, no session, a blank `session-default`, empty command, and three ledger swaps during the run.
-Evidence and verification limits: The DoD ran on Windows 11 and Node 22 (Attempt evidence). No test covers a timeout; card T1-ORCH-AGREE-2 owns it.
+`tests/surface/orch-cli.test.ts` adds 15 in-process CLI tests with a Node stub run as a file.
+Failure cases: exit 3, a timeout after a valid verdict and exit 0, no verdict line, malformed verdict, blank reason, another session, no session, a blank `session-default`, empty command, and three ledger swaps during the run.
+Evidence and verification limits: The DoD ran on Windows 11 and Node 22 (Attempt evidence). The test of the process tree end at a timeout belongs to card T1-ORCH-AGREE-2.
 
 ### Risk
 Medium: the command runs an external process, but writes only after a verdict passes the checks.
@@ -159,18 +159,18 @@ Attempt 1, 2026-12-05 UTC, Windows 11, Node 22, base origin/main 4a3da522 (T1-OR
 | 1 | test "agree" as `S1`: exit 0, stderr empty; stdout and `verdicts` equal `{ item: 'T1-A', generation: 1, verdict: 'agree', reason: 'disjoint', by: 'S1', at }`; `holds` and `claims` deep-equal to before; the lock observer sees one ledger lock with no lock held | pass |
 | 2 | test "agree": `prompt.txt` equals the question line, `== member T1-A ==` and its file, `== running T1-B ==` and `== running T1-C ==` with their files, and the contract line last. `T9-NONE` (no registry card) adds no text; `g-b`, bound by the live claim of `T1-B`, adds nothing twice. The stub reads stdin to its end, so it returned only on a closed stdin | pass |
 | 3 | test "disagree" on `group:T1-A+T1-D`: exit 2; verdict, holds of `T1-A` and `T1-D` with reason `same design` and `by` `S1`, and `ended` `{ at, by: 'S1', cause: 'disagree', reason: 'same design' }` | pass |
-| 4 | tests "agree exit3/none/malformed/blank as S1", "agree agree as S2 refuses claim", "agree agree as no session refuses claim", "... and a blank session-default refuses claim", "... with an empty command refuses orch.agree.command is empty": exit 1, stderr `aidlc: <cause>\n`, ledger byte-equal, the whole `.aidlc` snapshot unchanged; `prompt.txt` absent for the rows not as S1 and the empty command. Test "agree as the default session of the state directory": a non-blank `session-default` is the acting session (exit 0, `by` `default-s1`) | pass |
+| 4 | tests "agree exit3/linger/none/malformed/blank as S1" (`linger`: a valid verdict and exit 0, with a detached grandchild that holds stdout past `timeoutMs` 1000, gives `agreement command timed out`), "agree agree as S2 refuses claim", "agree agree as no session refuses claim", "... and a blank session-default refuses claim", "... with an empty command refuses orch.agree.command is empty": exit 1, stderr `aidlc: <cause>\n`, ledger byte-equal, the whole `.aidlc` snapshot unchanged; `prompt.txt` absent for the rows not as S1 and the empty command. Test "agree as the default session of the state directory": a non-blank `session-default` is the acting session (exit 0, `by` `default-s1`) | pass |
 | 5 | tests "agree after a ledger swap: expired during the run" (exit 1, `live`), "generation replaced" (exit 1, `generation`), "recorded by another process" (exit 2, stdout the stored disagree verdict); ledger equals `swap.json` byte for byte | pass |
 | 6 | `npm run build && npm run bench -- --check` in the DoD: `cli.start` modules 263/254 as on main; `bench/baseline.json` not in the diff | pass |
 | 7 | `cli-cwd-paths.test.ts` and `cli-inprocess.test.ts` unchanged and in the DoD; the test file diff adds lines only | pass |
 | 8 | the `run` call sits in the action before `recordVerdict`, outside every section, with options `cwd`, `input` and `timeoutMs` only | pass |
 | 9 | `changelog.d/T1-ORCH-AGREE.md` one line; `changelog-fragments.test.ts` in the DoD | pass |
 | 10 | `npm run typecheck` with `check:tree` in the DoD | pass |
-| 11 | RED below: the final test file on the base source fails 11 new tests, each on its exit-code assertion or the stderr element of a deepEqual | fail as expected |
+| 11 | RED below, and the attempt 2 and 3 RED sections: the final test file on the base source fails 11 new tests, each on its exit-code assertion or the stderr element of a deepEqual | fail as expected |
 
 Test correction before GREEN: "agree" and "disagree" first failed on base inside `within` (no verdict `at`). Each now asserts the exit first; the RED below uses the corrected file.
 
-Budget: added plus deleted lines against origin/main: src 27 + 1 = 28, test 78, fragment 1, total 107 against 116 (attempt 2).
+Budget: added plus deleted lines against origin/main: src 27 + 1 = 28, test 78, fragment 1, total 107 against 116 (attempt 2); attempt 3: src 27 + 1 = 28, test 79, fragment 1, total 108 against 116.
 
 ### Guard sweep
 
@@ -184,7 +184,8 @@ Budget: added plus deleted lines against origin/main: src 27 + 1 = 28, test 78, 
 | open goal bound by a live claim not in the running cards | filter `true` | agree |
 | card id with no registry file adds no text | condition `false` | agree |
 | exit code not 0 | `timedOut` only | agree exit3 |
-| `timedOut` | exit code only | none: no test runs a timeout; card T1-ORCH-AGREE-2 owns the timeout test (non_goals). `run` can report a timeout with exit 0 when a grandchild keeps stdout open, so the forms differ |
+| `timedOut` | exit code only | attempt 3: agree linger as S1 (attempts 1 and 2: none) |
+| attempt 3: a timeout names `timed out`, else the exit code | always the exit code | agree linger as S1 |
 | last line with a non-white-space character | last line | agree, disagree, malformed, blank and the three swap rows |
 | stdout line that is not JSON gives `no verdict line` | caught as malformed | agree none |
 | verdict schema gives `malformed verdict` | condition `false` | agree malformed, agree blank |
@@ -268,5 +269,19 @@ not ok 2 - agree agree as no session refuses claim
     +   'session-default': 'ZGVmYXVsdC00MTlmNjFiZQo=',
 ok 3 - agree agree as S1 with an empty command refuses orch.agree.command is empty
 # pass 2
+# fail 1
+```
+
+### Attempt 3: R3 second-pass repair
+
+The second R3 pass (verdict `.review/T1-ORCH-AGREE.r3.3.8eab34c2.json`) blocked: no test ran a timeout, so removing the `timedOut` guard went undetected. Stub mode `linger` prints a valid agree line and exits 0, and a detached grandchild holds stdout for 2500 ms. With `timeoutMs` 1000, `run` reports `timedOut` with exit 0. The refusal now names `agreement command timed out`. The grandchild ends itself; a process listing after the run found no stub process.
+
+RED of the new row on candidate 9d4844bd, raw TAP (`--test-name-pattern "^agree linger"`). Before `detached`, the same row on Windows failed with exit 0, because the grandchild did not keep the pipe open and the verdict was recorded:
+
+```text
+not ok 1 - agree linger as S1 refuses agreement command timed out
+    +   'aidlc: agreement command exited 0\n',
+    -   'aidlc: agreement command timed out\n',
+# pass 0
 # fail 1
 ```

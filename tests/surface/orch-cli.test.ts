@@ -243,15 +243,16 @@ process.stdin.on('data', (d) => (input += d)).on('end', () => {
   fs.writeFileSync(p.join(__dirname, 'prompt.txt'), input);
   const [mode, ledger] = process.argv.slice(2);
   if (mode === 'swap') fs.copyFileSync(p.join(__dirname, 'swap.json'), ledger);
+  if (mode === 'linger') require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 2500)'], { stdio: ['ignore', 'inherit', 'ignore'], detached: true, windowsHide: true }).unref(); // holds stdout past the timeout, ends itself
   const lines = { agree: ['thinking', ${JSON.stringify(AGREE_LINE)}], disagree: ['{"verdict":"disagree","reason":"same design"}'], exit3: [${JSON.stringify(AGREE_LINE)}], none: ['thinking'],
-    malformed: ['{"verdict":"maybe","reason":"x"}'], blank: ['{"verdict":"agree","reason":" "}'], swap: [${JSON.stringify(AGREE_LINE)}] }[mode];
+    malformed: ['{"verdict":"maybe","reason":"x"}'], blank: ['{"verdict":"agree","reason":" "}'], swap: [${JSON.stringify(AGREE_LINE)}], linger: [${JSON.stringify(AGREE_LINE)}] }[mode];
   process.stdout.write(lines.join('\\n') + '\\n'); process.exitCode = mode === 'exit3' ? 3 : 0; });\n`;
-/** `base(ledger)` with the stub and a config that runs it in `mode` with timeoutMs 30000; `command` replaces the stub argv. */
+/** `base(ledger)` with the stub and a config that runs it in `mode` with timeoutMs 30000 (1000 for `linger`); `command` replaces the stub argv. */
 function agreeRoot(mode: string, ledger: object, command?: string[]): string {
   const root = base(ledger);
   writeFileSync(path.join(root, 'agree-stub.cjs'), STUB);
   const argv = command ?? [process.execPath, path.join(root, 'agree-stub.cjs'), mode, ...(mode === 'swap' ? [ledgerFile(root)] : [])];
-  writeFileSync(path.join(root, 'aidlc.config.json'), JSON.stringify({ orch: { agree: { command: argv, timeoutMs: 30000 } } }));
+  writeFileSync(path.join(root, 'aidlc.config.json'), JSON.stringify({ orch: { agree: { command: argv, timeoutMs: mode === 'linger' ? 1000 : 30000 } } }));
   return root;
 }
 const runningB = () => claim('T1-B', { at: NOW, goals: { 'T1-B': 'g-b' } }); // bound to the open goal g-b, so g-b adds no running card
@@ -281,7 +282,7 @@ test('disagree', async () => {
 });
 /** Refusal rows on the live claims of T1-B by S2 and T1-A by S1; the state directory stays as it was, and only rows as S1 with a command write prompt.txt. */
 const agreeRows: [mode: string, session: string, name: string, command?: string[], defaultSession?: string][] = [['exit3', 'S1', 'agreement command exited 3'], ['none', 'S1', 'no verdict line'], ['malformed', 'S1', 'malformed verdict'],
-  ['blank', 'S1', 'malformed verdict'], ['agree', 'S2', 'claim'], ['agree', '', 'claim'], ['agree', '', 'claim', undefined, ' \n'], ['agree', 'S1', 'orch.agree.command is empty', []]];
+  ['blank', 'S1', 'malformed verdict'], ['linger', 'S1', 'agreement command timed out'], ['agree', 'S2', 'claim'], ['agree', '', 'claim'], ['agree', '', 'claim', undefined, ' \n'], ['agree', 'S1', 'orch.agree.command is empty', []]];
 for (const [mode, session, name, command, defaultSession] of agreeRows) {
   test(`agree ${mode} as ${session || 'no session'}${command ? ' with an empty command' : ''}${defaultSession ? ' and a blank session-default' : ''} refuses ${name}`, async () => {
     const root = agreeRoot(mode, { claims: [claim('T1-B', { at: NOW }), mine()] }, command);
