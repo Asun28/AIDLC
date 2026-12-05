@@ -1,0 +1,1 @@
+- T0-LABELS-GPT-62-SOL: the Codex labeller of the outcome bench (`bench/outcome/labels.ts`) runs `gpt-6.2-sol` in place of `gpt-5.6-sol`, costs each call with the new `gpt-6.2-sol` entry of `prices.json`, and logs the model id as `modelId` on each Codex call record.

@@ -3,6 +3,8 @@
 // every call with its cost to _local/outcome/labels/raw.jsonl under the main checkout, stops at SPEND_CEILING_USD, merges the owner's
 // rulings from bench/outcome/labels-rulings.jsonl and writes bench/outcome/labels.jsonl and the sheet of open disagreements (T1-OUTCOME-ADJUDICATE).
 // The log line of a Codex call holds the events its label and cost were read from (T0-BENCH-FOLLOWUPS).
+// The Codex labeller runs gpt-6.2-sol from card T0-LABELS-GPT-62-SOL on. Every Codex call record written from that card on carries
+// modelId, the model the call asked. A Codex record without modelId is a call to gpt-5.6-sol.
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -46,7 +48,8 @@ ambiguous-card: the finding and the code follow two readings of a card text that
 
 Write at most five lines of reasons, then a last line that is only the label.`;
 const CLAUDE = ['claude', '-p', '--model', 'claude-opus-5-5', '--effort', 'low', '--tools', 'Read,Grep,Glob', '--setting-sources=', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'json', '--max-budget-usd', '0.25'];
-const CODEX = ['codex', 'exec', '-m', 'gpt-5.6-sol', '-c', 'model_reasoning_effort=low', '--sandbox', 'read-only', '--json']; // no bound arguments: the bound is the reservation of CODEX_CALL_BOUND_USD
+const CODEX_MODEL = 'gpt-6.2-sol';
+const CODEX = ['codex', 'exec', '-m', CODEX_MODEL, '-c', 'model_reasoning_effort=low', '--sandbox', 'read-only', '--json']; // no bound arguments: the bound is the reservation of CODEX_CALL_BOUND_USD
 
 const isLabel = (v: unknown): v is Label => (LABELS as readonly unknown[]).includes(v);
 const nonEmpty = (v: unknown): boolean => typeof v === 'string' && v !== '';
@@ -126,7 +129,7 @@ export function codexAnswer(stdout: string, prices: Prices): CodexAnswer {
     if (message) text = typeof item['text'] === 'string' ? item['text'] : '';
     else usage = typeof e['usage'] === 'object' && e['usage'] !== null ? (e['usage'] as Record<string, unknown>) : undefined;
   }
-  const [input, cached, output, price] = [usage?.['input_tokens'], usage?.['cached_input_tokens'], usage?.['output_tokens'], prices['gpt-5.6-sol']];
+  const [input, cached, output, price] = [usage?.['input_tokens'], usage?.['cached_input_tokens'], usage?.['output_tokens'], prices[CODEX_MODEL]];
   const cost = typeof input === 'number' && typeof cached === 'number' && typeof output === 'number' && price ? ((input - cached) * price.input + cached * price.cacheRead + output * price.output) / 1e6 : null;
   return { label: labelOf(text), cost, text, events };
 }
@@ -233,7 +236,7 @@ export async function runLabels(limit: number | undefined, { mainRoot, cardsDir,
         const prompt = promptFor(f, read(`${cardsDir}/${String(f['cardId'])}.md`), typeof f['file'] === 'string' ? read(f['file']) : null, cardsDir);
         mkdirSync(logDir, { recursive: true });
         const asks = (['claude', 'codex'] as const).filter((m) => pair(log(), f, m).ask);
-        const calls = await Promise.all(asks.map(async (model) => { const r = await call(model, prompt, checkout); appendFileSync(logFile, `${JSON.stringify({ goalId: f['goalId'], cardId: f['cardId'], findingId: f['id'], model, ...r.entry })}\n`); return { model, ...r }; }));
+        const calls = await Promise.all(asks.map(async (model) => { const r = await call(model, prompt, checkout); appendFileSync(logFile, `${JSON.stringify({ goalId: f['goalId'], cardId: f['cardId'], findingId: f['id'], model, ...(model === 'codex' ? { modelId: CODEX_MODEL } : {}), ...r.entry })}\n`); return { model, ...r }; }));
         const over = calls.find((c) => c.model === 'codex' && (!c.read || (c.entry.cost ?? Infinity) > CODEX_CALL_BOUND_USD)); if (over) return (say(`codex call over bound: ${String(over.entry.cost)} USD\n`), 3);
       }
     } finally {

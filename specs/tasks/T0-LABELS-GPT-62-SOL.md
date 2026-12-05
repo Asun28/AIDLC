@@ -150,3 +150,494 @@ npm run typecheck && node --test tests/surface/outcome-labels.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: the tests of section RED tests fail against the base implementation and pass against the candidate; the test of acceptance 6 passes against both; the other tests of the two changed files stay unchanged and pass; both DoD arms exit 0.
+
+## PR summary
+
+### What
+The Codex labeller of the outcome bench now asks `gpt-6.2-sol` in place of the legacy `gpt-5.6-sol`. It costs each call with the `gpt-6.2-sol` price. Each new Codex log line names the model in `modelId`.
+
+### Why / Intent
+The Codex model catalog marks `gpt-5.6-sol` as legacy. The owner asked to replace it in the labeller too. A model id per log line keeps labels of the two models apart.
+
+### How / Behaviour
+One constant in `bench/outcome/labels.ts` names the model. The command, the price key and the log line read it. `bench/outcome/prices.json` gains a `gpt-6.2-sol` entry.
+- Reading order: `bench/outcome/labels.ts`, `bench/outcome/prices.json`, `bench/outcome/README.md`, then the two test files.
+
+### System impact
+New labelling runs cost calls at the new price. Existing log lines and `labels.jsonl` do not change.
+CLI/API/state compatibility: No command, option or exit code changes. `readLog` reads old lines without `modelId` as before. An old line denotes `gpt-5.6-sol`.
+Performance and resource lifetime: Not applicable: the change adds one field per log line and no process or file.
+Concurrency and locking: Not applicable: the change adds no lock and no shared state.
+
+### Security
+Permissions and trust boundaries: Not applicable: the Codex call keeps its read-only sandbox and its argv form.
+Untrusted input: Not applicable: the model id is a constant. The change reads no new input.
+Secrets and personal data: The log line gains only the model id. It holds no secret.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/outcome-labels.test.ts` checks the argv, the price key, the null cost with no entry and `modelId` on Codex lines. A new test reads a mixed log. `tests/surface/outcome-usage.test.ts` checks the stored entry.
+Failure cases: A missing price entry gives a null cost. A Codex call that exits 1 or throws still logs `modelId`.
+Evidence and verification limits: The DoD exits 0 with 38 tests passing on Windows 11, Node 22. The labeller did not run against the real CLIs, because the card forbids network access.
+
+### Risk
+Low. The change touches one bench script and its price table, not the loop.
+Failure and detection: A missing price stops the run with exit 3 and `codex call over bound`. The labelling accuracy of `gpt-6.2-sol` is not measured.
+Rollback and state recovery: Revert the commit. Log lines with `modelId` stay readable by the old code.
+
+### Ownership
+Card T0-LABELS-GPT-62-SOL, goal g-20261205213438-4cc106. Follow-up on dated prices: issue 786.
+
+### Docs
+`bench/outcome/README.md` states the new price entry and how to attribute Codex labels by model. The changelog fragment records the change.
+
+## Attempt evidence
+
+Attempt 1. RED commit `08ef13b049f8926a66dcc3c61b9fcbac17898a70` (tests only). Base implementation: `bench/outcome/labels.ts` and `bench/outcome/prices.json` of `ea5bc3a8`, unchanged since `0aff9c7d`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `an answer gives a label only when its last line is one of the five`; `T0-BENCH-FOLLOWUPS acceptance 1` and `2` (fixtures keyed `gpt-6.2-sol`) | pass; RED fail on base (tests 5, 8) |
+| 2 | `T0-BENCH-FOLLOWUPS acceptance 3: a Codex call over its bound ...` asserts the entry exists | pass; RED fail on base: `prices.json holds gpt-6.2-sol` |
+| 3 | `T0-LABELS-GPT-62-SOL acceptance 3: a Codex call is costed with the gpt-6.2-sol entry ...` | pass; RED fail on base: `0.0456 !== null` |
+| 4 | `T0-LABELS-GPT-62-SOL acceptance 4: the Codex labeller runs codex exec on gpt-6.2-sol` | pass; RED fail on base: argv holds `gpt-5.6-sol` |
+| 5, a call with a label | `T0-BENCH-FOLLOWUPS acceptance 3`, rows `a cost above the bound`, `no usage event`, `an unreadable usage` and the run at the bound | pass |
+| 5, a call that exits 1 | same test, row `a cost above the bound of a call that exits 1` | pass |
+| 5, a call that throws | same test, row `a call that throws` | pass |
+| 5, Claude line | same test, `claudeLine` unchanged with no `modelId` | pass; mutation `modelId-on-claude` fails it |
+| 6, F1 | `T0-LABELS-GPT-62-SOL acceptance 6 ...`, message `F1: one line without modelId` | pass on base and candidate |
+| 6, F2 | same test, message `F2: the first label, the tail of the second line` | pass on base and candidate |
+| 6, F3 | same test, message `F3: the label of the second line` | pass on base and candidate |
+| 6, F4 | same test, message `F4: two lines with no label` | pass on base and candidate |
+| 6, no line | same test, message `F5: a finding with no line is asked` | pass on base and candidate |
+| 6, spend | same test, spend of the seven lines equals 0.28 | pass on base and candidate |
+| 7 | `T1-OUTCOME-USAGE acceptance 7 ...`: key list, date rule, deep-equal of the stored entry | pass; RED fail on base: key list lacks `gpt-6.2-sol` |
+| 8 | RED run below: the command, exit status 1 and the complete, unedited TAP output | 6 fail on `ERR_ASSERTION`, 19 pass, no `TypeError` |
+| 9 | `grep -n "gpt-6.2-sol\|gpt-5.6-sol" bench/outcome/labels.ts`: lines 6 and 7 (header comment), line 51 (`const CODEX_MODEL = 'gpt-6.2-sol';`). The `gpt-5.6-sol` entry value is byte-equal to the base; its line gains only a trailing comma. | reviewer to verify |
+| 10 | DoD below; `outcome-adjudicate`, `outcome-baseline` and `changelog-fragments` test files have no changed line | exit 0 |
+
+RED command, run at `08ef13b0` with the base implementation. Exit status: 1.
+
+```
+node --test --test-reporter=tap tests/surface/outcome-labels.test.ts tests/surface/outcome-usage.test.ts
+```
+
+The TAP output below is complete and unedited: every record of the 25 tests, 19 `ok` and 6 `not ok`. Test 10 (acceptance 6) is `ok 10`.
+
+```
+TAP version 13
+# Subtest: the selection is fixed by the state and the registry
+ok 1 - the selection is fixed by the state and the registry
+  ---
+  duration_ms: 10.8994
+  type: 'test'
+  ...
+# Subtest: T0-BENCH-FOLLOWUPS acceptance 4: a finding is second-pass only for a decision that agrees in every field, and not when both lack the round or the candidate
+ok 2 - T0-BENCH-FOLLOWUPS acceptance 4: a finding is second-pass only for a decision that agrees in every field, and not when both lack the round or the candidate
+  ---
+  duration_ms: 1.6875
+  type: 'test'
+  ...
+# Subtest: T0-BENCH-FOLLOWUPS acceptance 4: a merged replacement target is no clean card, goals are in order, and a finding key is selected once
+ok 3 - T0-BENCH-FOLLOWUPS acceptance 4: a merged replacement target is no clean card, goals are in order, and a finding key is selected once
+  ---
+  duration_ms: 0.7487
+  type: 'test'
+  ...
+# Subtest: the prompt carries the card's requirements, the reason and the cited lines
+ok 4 - the prompt carries the card's requirements, the reason and the cited lines
+  ---
+  duration_ms: 47.7693
+  type: 'test'
+  ...
+# Subtest: an answer gives a label only when its last line is one of the five
+not ok 5 - an answer gives a label only when its last line is one of the five
+  ---
+  duration_ms: 2.6214
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-labels.test.ts:83:1'
+  failureType: 'testCodeFailure'
+  error: 'null'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LABELS-GPT-62-SOL/tests/surface/outcome-labels.test.ts:94:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: T0-LABELS-GPT-62-SOL acceptance 3: a Codex call is costed with the gpt-6.2-sol entry, and with no such entry its cost is null
+not ok 6 - T0-LABELS-GPT-62-SOL acceptance 3: a Codex call is costed with the gpt-6.2-sol entry, and with no such entry its cost is null
+  ---
+  duration_ms: 1.1438
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-labels.test.ts:100:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    a table that holds only gpt-5.6-sol
+    
+    0.0456 !== null
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: ~
+  actual: 0.0456
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LABELS-GPT-62-SOL/tests/surface/outcome-labels.test.ts:103:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: T0-BENCH-FOLLOWUPS acceptance 1: the last agent message gives the label, and one without text gives none
+ok 7 - T0-BENCH-FOLLOWUPS acceptance 1: the last agent message gives the label, and one without text gives none
+  ---
+  duration_ms: 0.9034
+  type: 'test'
+  ...
+# Subtest: T0-BENCH-FOLLOWUPS acceptance 2: an answer keeps the message and usage events in order, and they give the same label and cost
+not ok 8 - T0-BENCH-FOLLOWUPS acceptance 2: an answer keeps the message and usage events in order, and they give the same label and cost
+  ---
+  duration_ms: 3.1334
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-labels.test.ts:120:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      {
+    +   cost: null,
+    -   cost: 0.04,
+        events: [
+          {
+            item: {
+              id: 'i',
+              text: 'a\nspeculative',
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    label: 'true-defect'
+    cost: 0.04
+    text: |-
+      b
+      true-defect
+    events:
+      0:
+        type: 'item.completed'
+        item:
+          id: 'i'
+          type: 'agent_message'
+          text: |-
+            a
+            speculative
+      1:
+        type: 'item.completed'
+        item:
+          id: 'i'
+          type: 'agent_message'
+          text: |-
+            b
+            true-defect
+      2:
+        type: 'turn.completed'
+        usage:
+          input_tokens: 0
+          cached_input_tokens: 0
+          output_tokens: 1000
+      3:
+        type: 'turn.completed'
+        usage: ~
+      4:
+        type: 'turn.completed'
+        usage:
+          input_tokens: 0
+          cached_input_tokens: 0
+          output_tokens: 2000
+  actual:
+    label: 'true-defect'
+    cost: ~
+    text: |-
+      b
+      true-defect
+    events:
+      0:
+        type: 'item.completed'
+        item:
+          id: 'i'
+          type: 'agent_message'
+          text: |-
+            a
+            speculative
+      1:
+        type: 'item.completed'
+        item:
+          id: 'i'
+          type: 'agent_message'
+          text: |-
+            b
+            true-defect
+      2:
+        type: 'turn.completed'
+        usage:
+          input_tokens: 0
+          cached_input_tokens: 0
+          output_tokens: 1000
+      3:
+        type: 'turn.completed'
+        usage: ~
+      4:
+        type: 'turn.completed'
+        usage:
+          input_tokens: 0
+          cached_input_tokens: 0
+          output_tokens: 2000
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LABELS-GPT-62-SOL/tests/surface/outcome-labels.test.ts:125:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: the log decides what is asked again and what was spent
+ok 9 - the log decides what is asked again and what was spent
+  ---
+  duration_ms: 1.5221
+  type: 'test'
+  ...
+# Subtest: T0-LABELS-GPT-62-SOL acceptance 6: a log of Codex lines with modelId and without it is read as without the field
+ok 10 - T0-LABELS-GPT-62-SOL acceptance 6: a log of Codex lines with modelId and without it is read as without the field
+  ---
+  duration_ms: 1.9238
+  type: 'test'
+  ...
+# Subtest: T0-BENCH-FOLLOWUPS acceptance 3: a Codex call over its bound or of unreadable cost ends the run with exit 3 after its log lines, and one at the bound goes on
+not ok 11 - T0-BENCH-FOLLOWUPS acceptance 3: a Codex call over its bound or of unreadable cost ends the run with exit 3 after its log lines, and one at the bound goes on
+  ---
+  duration_ms: 4.7301
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-labels.test.ts:158:1'
+  failureType: 'testCodeFailure'
+  error: 'prices.json holds gpt-6.2-sol'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LABELS-GPT-62-SOL/tests/surface/outcome-labels.test.ts:162:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: T0-LABELS-GPT-62-SOL acceptance 4: the Codex labeller runs codex exec on gpt-6.2-sol
+not ok 12 - T0-LABELS-GPT-62-SOL acceptance 4: the Codex labeller runs codex exec on gpt-6.2-sol
+  ---
+  duration_ms: 38.4531
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-labels.test.ts:213:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+        [
+          'codex',
+          'exec',
+          '-m',
+    +     'gpt-5.6-sol',
+    -     'gpt-6.2-sol',
+          '-c',
+          'model_reasoning_effort=low',
+          '--sandbox',
+          'read-only',
+          '--json'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      0: 'codex'
+      1: 'exec'
+      2: '-m'
+      3: 'gpt-6.2-sol'
+      4: '-c'
+      5: 'model_reasoning_effort=low'
+      6: '--sandbox'
+      7: 'read-only'
+      8: '--json'
+  actual:
+    0:
+      0: 'codex'
+      1: 'exec'
+      2: '-m'
+      3: 'gpt-5.6-sol'
+      4: '-c'
+      5: 'model_reasoning_effort=low'
+      6: '--sandbox'
+      7: 'read-only'
+      8: '--json'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LABELS-GPT-62-SOL/tests/surface/outcome-labels.test.ts:225:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: final is the common label or the owner's ruling, and a bad ruling refuses
+ok 13 - final is the common label or the owner's ruling, and a bad ruling refuses
+  ---
+  duration_ms: 1.8416
+  type: 'test'
+  ...
+# Subtest: the committed labels.jsonl has both labels on every row not left out, and final is the common label, a ruling or null
+ok 14 - the committed labels.jsonl has both labels on every row not left out, and final is the common label, a ruling or null
+  ---
+  duration_ms: 9.5318
+  type: 'test'
+  ...
+# Subtest: the prompt files are read only inside the checkout
+ok 15 - the prompt files are read only inside the checkout
+  ---
+  duration_ms: 9.7349
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-USAGE acceptance 1: claudeUsage returns one row per (message.id, requestId) with the values of the last line, and reads a subagent file with its meta file [R1]
+ok 16 - T1-OUTCOME-USAGE acceptance 1: claudeUsage returns one row per (message.id, requestId) with the values of the last line, and reads a subagent file with its meta file [R1]
+  ---
+  duration_ms: 27.9955
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-USAGE acceptance 2: codexUsage returns one row per rollout file from its last token_count line [R2]
+ok 17 - T1-OUTCOME-USAGE acceptance 2: codexUsage returns one row per rollout file from its last token_count line [R2]
+  ---
+  duration_ms: 43.4539
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-USAGE acceptance 3: reviewLogUsage reads the number after the last tokens used line, gives a log directly under review a null card, and gives no row and no error for a log without the line [R3]
+ok 18 - T1-OUTCOME-USAGE acceptance 3: reviewLogUsage reads the number after the last tokens used line, gives a log directly under review a null card, and gives no row and no error for a log without the line [R3]
+  ---
+  duration_ms: 89.2493
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-USAGE acceptance 4: an absent directory of each source, a line and a meta file that are not JSON, a usage line without a message id, two Codex files without a usable token_count line and a directory named as a file of each log source give ten usage_errors rows beside the valid rows [R4]
+ok 19 - T1-OUTCOME-USAGE acceptance 4: an absent directory of each source, a line and a meta file that are not JSON, a usage line without a message id, two Codex files without a usable token_count line and a directory named as a file of each log source give ten usage_errors rows beside the valid rows [R4]
+  ---
+  duration_ms: 105.0377
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-USAGE acceptance 5: every row has only the keys the card names, and no row or error holds the text of a fixture [R5]
+ok 20 - T1-OUTCOME-USAGE acceptance 5: every row has only the keys the card names, and no row or error holds the text of a fixture [R5]
+  ---
+  duration_ms: 219.5635
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-USAGE acceptance 6: attribute sets the card, goal and stage of each row by the first rule that applies [R6]
+ok 21 - T1-OUTCOME-USAGE acceptance 6: attribute sets the card, goal and stage of each row by the first rule that applies [R6]
+  ---
+  duration_ms: 4.7787
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-USAGE acceptance 6: a codex row with an empty or a relative cwd is unattributed when the process runs in a directory under <worktreeRoot>/T1-X [R6]
+ok 22 - T1-OUTCOME-USAGE acceptance 6: a codex row with an empty or a relative cwd is unattributed when the process runs in a directory under <worktreeRoot>/T1-X [R6]
+  ---
+  duration_ms: 4.1801
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-USAGE acceptance 7: priceOf returns the list-price cost of a row with 5-minute and 1-hour cache writes, null for an unknown model and for a review-log row, and prices.json holds the six models with five prices, a source and the date read [R7]
+not ok 23 - T1-OUTCOME-USAGE acceptance 7: priceOf returns the list-price cost of a row with 5-minute and 1-hour cache writes, null for an unknown model and for a review-log row, and prices.json holds the six models with five prices, a source and the date read [R7]
+  ---
+  duration_ms: 3.2183
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-usage.test.ts:209:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+        'claude-fable-5-2',
+        'claude-haiku-5-5',
+        'claude-opus-5-5',
+        'claude-sonnet-5-5',
+        'gpt-5.6-sol',
+        'gpt-6-astra',
+    -   'gpt-6.2-sol'
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'claude-fable-5-2'
+    1: 'claude-haiku-5-5'
+    2: 'claude-opus-5-5'
+    3: 'claude-sonnet-5-5'
+    4: 'gpt-5.6-sol'
+    5: 'gpt-6-astra'
+    6: 'gpt-6.2-sol'
+  actual:
+    0: 'claude-fable-5-2'
+    1: 'claude-haiku-5-5'
+    2: 'claude-opus-5-5'
+    3: 'claude-sonnet-5-5'
+    4: 'gpt-5.6-sol'
+    5: 'gpt-6-astra'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LABELS-GPT-62-SOL/tests/surface/outcome-usage.test.ts:222:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: T1-OUTCOME-USAGE acceptance 12: writeTables writes the tables and the error of a Claude directory whose path cannot be resolved, and still refuses an output directory inside it [R4] [R11]
+ok 24 - T1-OUTCOME-USAGE acceptance 12: writeTables writes the tables and the error of a Claude directory whose path cannot be resolved, and still refuses an output directory inside it [R4] [R11]
+  ---
+  duration_ms: 37.855
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-USAGE acceptance 8, 10 and 11: run.ts writes the list-price cost of each row and prints the five cost views of the fixture without the reviewer logs that are a Codex session, writes no usage table with --no-usage, and refuses an --out under a --claude-dir [R8] [R9]
+ok 25 - T1-OUTCOME-USAGE acceptance 8, 10 and 11: run.ts writes the list-price cost of each row and prints the five cost views of the fixture without the reviewer logs that are a Codex session, writes no usage table with --no-usage, and refuses an --out under a --claude-dir [R8] [R9]
+  ---
+  duration_ms: 13486.8313
+  type: 'test'
+  ...
+1..25
+# tests 25
+# suites 0
+# pass 19
+# fail 6
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16531.6847
+```
+
+Guard sweep. Each row is one edit of the candidate, run with the two changed test files, then restored by copy (`cmp` equal).
+
+| Mutation | Tests that failed | Items |
+|---|---|---|
+| price key left at `gpt-5.6-sol` | 5, 6, 8, 11 | 1, 3 |
+| command left at `gpt-5.6-sol` | 12 | 4 |
+| `modelId` removed from the log line | 11 | 5 |
+| guard `model === 'codex'` loosened: `modelId` on every line, Claude included | 11 (`claudeLine` has no `modelId`) | 5 |
+| `gpt-6.2-sol` entry removed from `prices.json` (file byte-equal to base) | 11, 23 | 2, 7 |
+
+Attempt 2 repairs R3 decision 1, finding F1 (abbreviated RED receipt). The repair replaces the trimmed TAP excerpt with the complete, unedited TAP output of the RED run. The repair changes evidence text only, so its hunks handle no input form and no failure path. No code or test line changed since `b4bf0499`.

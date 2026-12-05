@@ -88,16 +88,25 @@ test('an answer gives a label only when its last line is one of the five', () =>
   assert.deepEqual([claudeAnswer('not json').label, claudeAnswer('not json').cost], [null, null]);
   const item = (text: string): string => JSON.stringify({ type: 'item.completed', item: { id: 'i', type: 'agent_message', text } });
   const turn = JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10000, cached_input_tokens: 4000, output_tokens: 1000 } });
-  const prices = { 'gpt-5.6-sol': { input: 4, cacheRead: 0.4, output: 20 } };
+  const prices = { 'gpt-6.2-sol': { input: 4, cacheRead: 0.4, output: 20 } };
   const codex = codexAnswer([item('a\nspeculative'), 'not json', item('b\ntrue-defect'), turn].join('\n'), prices);
   assert.equal(codex.label, 'true-defect');
   assert.ok(Math.abs((codex.cost ?? 0) - 0.0456) < 1e-12, String(codex.cost));
   assert.equal(codexAnswer([item('a\nspeculative')].join('\n'), prices).cost, null);
   const unread = (usage: unknown): string => JSON.stringify({ type: 'turn.completed', usage });
-  assert.deepEqual([[unread({ input_tokens: 10, cached_input_tokens: 0, output_tokens: 10 }), unread(null)], [unread({ input_tokens: 10000, output_tokens: 1000 })]].map((l) => codexAnswer(l.join('\n'), { 'gpt-5.6-sol': { input: 4, cacheRead: 0.4, output: 20 } }).cost), [null, null]);
+  assert.deepEqual([[unread({ input_tokens: 10, cached_input_tokens: 0, output_tokens: 10 }), unread(null)], [unread({ input_tokens: 10000, output_tokens: 1000 })]].map((l) => codexAnswer(l.join('\n'), { 'gpt-6.2-sol': { input: 4, cacheRead: 0.4, output: 20 } }).cost), [null, null]);
 });
 
-const PRICES = { 'gpt-5.6-sol': { input: 4, cacheRead: 0.4, output: 20 } };
+test('T0-LABELS-GPT-62-SOL acceptance 3: a Codex call is costed with the gpt-6.2-sol entry, and with no such entry its cost is null', () => {
+  const turn = JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10000, cached_input_tokens: 4000, output_tokens: 1000 } });
+  const old = { 'gpt-5.6-sol': { input: 4, cacheRead: 0.4, output: 20 } };
+  assert.equal(codexAnswer(turn, old).cost, null, 'a table that holds only gpt-5.6-sol');
+  // 6000 input at 2, 4000 cached input at 0.1, 1000 output at 10, per million tokens: 0.012 + 0.0004 + 0.01.
+  const cost = codexAnswer(turn, { ...old, 'gpt-6.2-sol': { input: 2, cacheRead: 0.1, output: 10 } }).cost;
+  assert.ok(Math.abs((cost ?? 0) - 0.0224) < 1e-12, String(cost));
+});
+
+const PRICES = { 'gpt-6.2-sol': { input: 4, cacheRead: 0.4, output: 20 } };
 const message = (item: Record<string, unknown>): Record<string, unknown> => ({ type: 'item.completed', item: { id: 'i', type: 'agent_message', ...item } });
 const usageEvent = (output: number): Record<string, unknown> => ({ type: 'turn.completed', usage: { input_tokens: 0, cached_input_tokens: 0, output_tokens: output } });
 const lines = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n');
@@ -129,15 +138,34 @@ test('the log decides what is asked again and what was spent', () => {
   assert.deepEqual([mayCall(47.25), mayCall(47.26)], [true, false]);
 });
 
+test('T0-LABELS-GPT-62-SOL acceptance 6: a log of Codex lines with modelId and without it is read as without the field', () => {
+  const line = (findingId: string, modelId: string | null, label: string | null, cost: number, tail: string): string => JSON.stringify({ goalId: 'g', cardId: 'T', findingId, model: 'codex', ...(modelId ? { modelId } : {}), label, cost, exitCode: 0, timedOut: false, tail, events: [] });
+  const log = readLog([
+    line('F1', null, 'speculative', 0.01, 't1'),
+    line('F2', 'gpt-5.6-sol', 'true-defect', 0.02, 't2a'), line('F2', 'gpt-6.2-sol', 'reviewer-misread', 0.03, 't2b'),
+    line('F3', null, null, 0.04, 't3a'), line('F3', 'gpt-6.2-sol', 'ambiguous-card', 0.05, 't3b'),
+    line('F4', null, null, 0.06, 't4a'), line('F4', 'gpt-6.2-sol', null, 0.07, 't4b'),
+  ].join('\n') + '\n');
+  const pair = (f: string): unknown => { const p = log.pair('g', 'T', f, 'codex'); return [p.label, p.ask, p.tail]; };
+  assert.deepEqual(pair('F1'), ['speculative', false, 't1'], 'F1: one line without modelId');
+  assert.deepEqual(pair('F2'), ['true-defect', false, 't2b'], 'F2: the first label, the tail of the second line');
+  assert.deepEqual(pair('F3'), ['ambiguous-card', false, 't3b'], 'F3: the label of the second line');
+  assert.deepEqual(pair('F4'), [null, false, 't4b'], 'F4: two lines with no label');
+  assert.deepEqual(pair('F5'), [null, true, null], 'F5: a finding with no line is asked');
+  assert.ok(Math.abs(log.spend - 0.28) < 1e-12, String(log.spend));
+});
+
 test('T0-BENCH-FOLLOWUPS acceptance 3: a Codex call over its bound or of unreadable cost ends the run with exit 3 after its log lines, and one at the bound goes on', async (t) => {
   const dir = tmpDir('aidlc-labels-run-');
   t.after(() => cleanup(dir));
-  const price = (JSON.parse(readFileSync(path.join(root, 'bench', 'outcome', 'prices.json'), 'utf8')) as Record<string, { output: number }>)['gpt-5.6-sol']!.output;
+  const entry = (JSON.parse(readFileSync(path.join(root, 'bench', 'outcome', 'prices.json'), 'utf8')) as Record<string, { output: number } | undefined>)['gpt-6.2-sol'];
+  assert.ok(entry, 'prices.json holds gpt-6.2-sol');
+  const price = entry.output;
   const tokens = (usd: number): number => Math.round((usd * 1e6) / price);
   const answer = message({ text: 'r\ntrue-defect' });
   const CLAUDE_OUT = JSON.stringify({ is_error: false, result: 'r\nspeculative', total_cost_usd: 0.04 });
   const claudeLine = (findingId: string): object => ({ goalId: 'g1', cardId: 'A', findingId, model: 'claude', label: 'speculative', cost: 0.04, exitCode: 0, timedOut: false, tail: 'r\nspeculative' });
-  const codexLine = (findingId: string, cost: number, events: unknown[], extra: object = {}): object => ({ goalId: 'g1', cardId: 'A', findingId, model: 'codex', label: 'true-defect', cost, exitCode: 0, timedOut: false, tail: 'r\ntrue-defect', events, ...extra });
+  const codexLine = (findingId: string, cost: number, events: unknown[], extra: object = {}): object => ({ goalId: 'g1', cardId: 'A', findingId, model: 'codex', modelId: 'gpt-6.2-sol', label: 'true-defect', cost, exitCode: 0, timedOut: false, tail: 'r\ntrue-defect', events, ...extra });
   let runs = 0;
   const labelled = async (codex: () => Partial<ExecReceipt>): Promise<{ code: number; calls: string[]; git: string[]; said: string; log: Record<string, unknown>[]; files: boolean[] }> => {
     const [mainRoot, calls, git, said] = [path.join(dir, String(runs += 1)), [] as string[], [] as string[], [] as string[]];
@@ -180,6 +208,21 @@ test('T0-BENCH-FOLLOWUPS acceptance 3: a Codex call over its bound or of unreada
   const key = (l: Record<string, unknown>): string => `${String(l['findingId'])} ${String(l['model'])}`;
   assert.deepEqual([...r.log].sort((a, b) => (key(a) < key(b) ? -1 : 1)), ['F1', 'F2'].flatMap((f) => [claudeLine(f), codexLine(f, CODEX_CALL_BOUND_USD, at)]));
   assert.deepEqual(r.files, [true, true]);
+});
+
+test('T0-LABELS-GPT-62-SOL acceptance 4: the Codex labeller runs codex exec on gpt-6.2-sol', async (t) => {
+  const dir = tmpDir('aidlc-labels-argv-');
+  t.after(() => cleanup(dir));
+  const outDir = path.join(dir, 'out');
+  mkdirSync(outDir, { recursive: true });
+  const calls: string[][] = [];
+  const script = scriptedRunner({ 'claude --version': {}, 'codex --version': {}, 'claude -p': { stdout: JSON.stringify({ is_error: false, result: 'r\nspeculative', total_cost_usd: 0.04 }) }, 'codex exec': { stdout: lines([message({ text: 'r\ntrue-defect' }), usageEvent(10)]) } });
+  await runLabels(1, {
+    mainRoot: dir, cardsDir: 'specs/tasks', outDir, say: () => {}, git: () => 0,
+    tables: tablesOf({ cards: [{ id: 'A', superseded_by: 'X' }], findings: [finding('A', 'F1')] }),
+    run: async (cmd, args, options) => { calls.push([cmd, ...args]); return script(cmd, args, options); },
+  });
+  assert.deepEqual(calls.filter((c) => c[0] === 'codex' && c[1] === 'exec'), [['codex', 'exec', '-m', 'gpt-6.2-sol', '-c', 'model_reasoning_effort=low', '--sandbox', 'read-only', '--json']]);
 });
 
 test("final is the common label or the owner's ruling, and a bad ruling refuses", () => {
