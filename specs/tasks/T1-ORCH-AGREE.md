@@ -191,6 +191,26 @@ Budget: added plus deleted lines against origin/main: src 24 + 1 = 25, test 70, 
 | liveness check in the section | returns undefined | swap: expired during the run |
 | exit 2 for `disagree` | always 0 | disagree; swap: recorded by another process |
 
+### DoD receipt
+
+`dod_command` exit 0:
+
+```text
+# tests 193
+# pass 193
+# fail 0
+# skipped 0
+# tests 91
+# pass 88
+# fail 0
+# skipped 3
+ok   cli.start            [dist] modules 263/254  depBytes 1.27M/1.27M  startFsCalls 142/117  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+bench: 1 ceilings can go down: npm run build && npm run bench -- --ratchet
+```
+
+The first summary is `check:tree`; the second is the four DoD test files (3 skips are Windows skips in `cli-cwd-paths`).
+
 ### RED receipt (raw TAP)
 
 `node --test tests/surface/orch-cli.test.ts`, final test file, source of base 4a3da522. Each failure is cut to its error lines.
