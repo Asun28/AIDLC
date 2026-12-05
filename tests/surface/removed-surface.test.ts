@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as lib from '../../src/index.ts';
 import { ProjectConfig } from '../../src/config.ts';
 import { OperationBinding } from '../../src/delivery/ops.ts';
-import { changelogSince010 } from '../infra/changelog.ts';
+import { changelogSince010, fragmentEntry } from '../infra/changelog.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8');
@@ -131,4 +131,25 @@ test('T0-STALE-DOCS-REMOVE acceptance 1: the dated project snapshot and the v3 p
   const plan = read('docs/plans/PLAN-aidlc-loop.md');
   assert.ok(plan.includes('the historical v4 archive'), 'the plan names the historical v4 archive');
   assert.equal(plan.includes('v4/v3'), false, 'the plan names no v3 archive');
+});
+
+// Card T0-SWEEP3-METHODS: four methods that only their unit tests called are gone (issue 778).
+test('T0-SWEEP3-METHODS acceptance 1: GitProbe, GhProbe and LeaseStore lose the four test-only methods and keep the others [R1] [R2]', () => {
+  const kept: Array<[owner: string, proto: object, names: string[]]> = [
+    ['GitProbe', lib.GitProbe.prototype, ['head']],
+    ['GhProbe', lib.GhProbe.prototype, ['ensureLabel', 'submitIssue', 'issuesWithLabel', 'login']],
+    ['LeaseStore', lib.LeaseStore.prototype, ['read']],
+  ];
+  for (const [owner, proto, names] of kept) for (const name of names) assert.equal(name in proto, true, `${owner}.${name} stays`);
+  assert.equal('currentBranch' in lib.GitProbe.prototype, false, 'GitProbe.currentBranch');
+  assert.equal('rerunFailed' in lib.GhProbe.prototype, false, 'GhProbe.rerunFailed');
+  assert.equal('createIssue' in lib.GhProbe.prototype, false, 'GhProbe.createIssue');
+  assert.equal('isCurrent' in lib.LeaseStore.prototype, false, 'LeaseStore.isCurrent');
+});
+
+test('T0-SWEEP3-METHODS acceptance 2: the changelog fragment names the four removed methods [R5]', () => {
+  assert.equal(
+    fragmentEntry(root, 'T0-SWEEP3-METHODS'),
+    '- T0-SWEEP3-METHODS: removed four methods that only their unit tests called: `GitProbe.currentBranch`, `GhProbe.rerunFailed`, `GhProbe.createIssue` and `LeaseStore.isCurrent`. The loop files a follow-up issue through `GhProbe.ensureLabel` and `GhProbe.submitIssue`, which are unchanged. No command changes.',
+  );
 });
