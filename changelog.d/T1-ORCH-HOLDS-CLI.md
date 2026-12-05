@@ -1,0 +1,1 @@
+- T1-ORCH-HOLDS-CLI: `aidlc orch hold` holds the member cards of an item and ends its claim, `aidlc orch unhold` removes the hold of a card and records the reason, and `aidlc orch holds` prints the holds.

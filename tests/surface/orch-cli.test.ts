@@ -190,3 +190,46 @@ test('with -C and no session variable, claim, bind and release act as the defaul
     assert.equal((await runCliInProcess(['--cwd', root, 'orch', ...argv], { cwd: other, env: laneEnv('') })).status, 0, argv.join(' ')); }
   assert.deepEqual([claims(root).map((c) => [c.item, c.session, c.ended?.by]), existsSync(path.join(other, '.aidlc'))], [[['T1-B', 'S2', 'default-root'], ['T1-A', 'default-root', 'default-root']], false]);
 });
+
+// T1-ORCH-HOLDS-CLI: `orch hold` holds the members of an item and ends its claim, `unhold` removes one hold, `holds` prints them.
+const ledgerOf = (root: string) => OrchLedger.parse(JSON.parse(readFileSync(ledgerFile(root), 'utf8')));
+const HELD = { card: 'T1-H', item: 'T1-H', reason: 'owner hold', by: 'S1', at: AT }; // the hold of `base()`
+test('hold group', async () => {
+  const group = claim('group:T1-A+T1-B', { cards: ['T1-A', 'T1-B'], at: NOW });
+  const [root, t0] = [base({ claims: [group] }), new Date().toISOString()];
+  const r = await lane(root, 'S1', 'hold', 'group:T1-A+T1-B', '--reason', 'overlaps T1-C');
+  assert.equal(r.status, 0, r.stderr);
+  const l = ledgerOf(root);
+  const at = within(t0, l.holds.at(-1)?.at);
+  const holds = ['T1-A', 'T1-B'].map((card) => ({ card, item: 'group:T1-A+T1-B', reason: 'overlaps T1-C', by: 'S1', at }));
+  assert.deepEqual([JSON.parse(r.stdout), l.holds, l.claims], [holds, [HELD, ...holds], [{ ...group, goals: {}, ended: { at, by: 'S1', cause: 'hold', reason: 'overlaps T1-C' } }]]);
+});
+test('hold card', async () => {
+  const [root, t0] = [base(), new Date().toISOString()]; // no claim of T1-C; the live claim of T1-B stays as it is
+  const before = ledgerOf(root).claims;
+  const r = await lane(root, 'S1', 'hold', 'T1-C', '--reason', 'r');
+  assert.equal(r.status, 0, r.stderr);
+  const l = ledgerOf(root);
+  const hold = { card: 'T1-C', item: 'T1-C', reason: 'r', by: 'S1', at: within(t0, l.holds[1]?.at) };
+  assert.deepEqual([JSON.parse(r.stdout), l.holds, l.claims], [[hold], [HELD, hold], before]);
+});
+/** Refusal rows on `base()`, where T1-H is held and T1-C is not; a row with no `--reason` gets `--reason r`. */
+const holdRows: [argv: string[], name: string][] = [[['hold', 'group:T1-B+T1-A'], 'item'], [['hold', 'group:T1-A'], 'item'], [['hold', 'T9-NONE'], 'card'], [['hold', 'T1-H'], 'held'], [['hold', 'group:T1-A+T1-H'], 'held'],
+  [['hold', 'T1-A', '--reason', '  '], 'reason'], [['unhold', 'T1-C'], 'not-held'], [['unhold', 'T1-H', '--reason', '  '], 'reason']];
+for (const [argv, name] of holdRows) test(`${argv.join(' ')} refuses ${name}`, () => refused(base(), 'S1', argv.includes('--reason') ? argv : [...argv, '--reason', 'r'], name));
+test('unhold', async () => {
+  const [root, t0] = [base({ holds: [{ ...HELD, card: 'T1-A', item: 'T1-A' }, HELD] }), new Date().toISOString()];
+  const r = await lane(root, 'S3', 'unhold', 'T1-A', '--reason', 'owner ruling');
+  assert.equal(r.status, 0, r.stderr);
+  const l = ledgerOf(root);
+  const want = { card: 'T1-A', reason: 'owner ruling', by: 'S3', at: within(t0, l.unholds[0]?.at) };
+  assert.deepEqual([JSON.parse(r.stdout), l.holds, l.unholds], [want, [HELD], [want]]);
+});
+test('holds', async () => {
+  const two = [{ card: 'T1-H', item: 'T1-H', reason: 'owner hold', by: 'S1', at: AT }, { card: 'T1-A', item: 'group:T1-A+T1-B', reason: 'overlap', by: 'S2', at: AT }];
+  const [root, none] = [base({ holds: two }), tmpDir('aidlc-orch-none-')];
+  const [before, r] = [snapshot(none), await lane(root, 'S1', 'holds')];
+  assert.equal(r.status, 0, r.stderr);
+  const empty = await lane(none, 'S1', 'holds');
+  assert.deepEqual([JSON.parse(r.stdout), empty.status, JSON.parse(empty.stdout || '{}'), snapshot(none)], [{ holds: two }, 0, { holds: [] }, before]);
+});

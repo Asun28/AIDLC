@@ -56,6 +56,7 @@ import { ClaudeApiProvider } from '../providers/claude-api.ts';
 import { ClaudeCodeProvider } from '../providers/claude-code.ts';
 import type { ModelProvider } from '../providers/types.ts';
 import type { OrchInput } from '../core/orch.ts';
+import type { LedgerResult } from '../state/orch-ledger.ts';
 import { CANDIDATE_BOUND_KINDS, EvidenceStore } from '../audit/manifest.ts';
 import { staleCandidateRefusal, verifyAudit } from '../audit/verifier.ts';
 import { evaluateBands, parseBandsYaml, type Sample } from '../maintain/bands.ts';
@@ -1616,15 +1617,16 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       out({ json: true }, OrchDirective.parse({ kind, cpuBusy, lanes, items, holds: ledger.holds, reasons }));
     });
   /** One ledger section of `change` by the session of the -C directory, its check given the input of the ledger it reads; prints the value, or the failed name after the section (spec R17, R21). */
-  const orchLane = async (change: (m: OrchModules, file: string, input: (ledger: OrchLedger) => OrchInput, session: string, c: Ctx) => ReturnType<OrchModules['recordClaim']>) => {
+  const orchLane = async (change: (m: OrchModules, file: string, input: (ledger: OrchLedger) => OrchInput, session: string, c: Ctx) => LedgerResult<unknown>) => {
     const c = ctx(g());
     const m: OrchModules = Object.assign({}, ...(await Promise.all([import('../core/orch.ts'), import('../state/orch-ledger.ts')])));
     const r = change(m, m.orchLedgerFile(c.paths.root), (ledger) => orchInput(c, m.liveClaims, ledger, 0), resolveSessionId(undefined, g().cwd).session, c);
     out({ json: true }, r.ok ? r.value : fail(r.failed));
   };
+  const members = (item: string) => (item.startsWith('group:') ? item.slice(6).split('+') : [item]); // spec R12
   const live = (input: OrchInput, item: string, generation: number) => (input.claims.some((x) => x.item === item && x.generation === generation) ? undefined : 'live');
   orch.command('claim <item>').description('record a claim of a ready item disjoint from the running lanes; prints the claim')
-    .action((item: string) => orchLane((m, file, input, session) => m.recordClaim(file, { item, cards: item.startsWith('group:') ? item.slice(6).split('+') : [item], session, at: nowIso() }, (ledger) => ((r) => (r.ok ? undefined : r.failed))(m.admitClaim(item, input(ledger))))));
+    .action((item: string) => orchLane((m, file, input, session) => m.recordClaim(file, { item, cards: members(item), session, at: nowIso() }, (ledger) => ((r) => (r.ok ? undefined : r.failed))(m.admitClaim(item, input(ledger))))));
   orch.command('bind <item>').description('record the goal of a member card in the live claim of an item held by this session; prints the claim')
     .requiredOption('--card <id>').requiredOption('--goal <id>').requiredOption('--generation <n>')
     .action((item: string, o: { card: string; goal: string; generation: string }) => orchLane((m, file, input, session, c) => m.bindClaim(file, { item, card: o.card, goal: o.goal, generation: Number(o.generation), session }, (ledger) =>
@@ -1632,6 +1634,17 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
   orch.command('release <item>').description('end the live claim of an item held by this session, or by any session with --force and --reason; prints the claim')
     .requiredOption('--generation <n>').option('--force', 'end a claim another session holds').option('--reason <text>', 'why, required with --force')
     .action((item: string, o: { generation: string; force?: true; reason?: string }) => orchLane((m, file, input, session) => m.releaseClaim(file, { item, generation: Number(o.generation), session, at: nowIso(), ...(o.force ? { force: o.reason ?? fail('reason') } : {}) }, (ledger) => live(input(ledger), item, Number(o.generation)))));
+  orch.command('hold <item>').description('hold the member cards of an item and end its live claim; prints the holds')
+    .requiredOption('--reason <text>', 'why the cards are held')
+    .action((item: string, o: { reason: string }) => orchLane((m, file, _input, session, c) => ((cards, known) => {
+      const failed = !/\S/.test(o.reason) ? 'reason' : m.itemId(cards) !== item ? 'item' : cards.some((id) => !known.has(id)) ? 'card' : undefined;
+      return failed ? { ok: false, failed } : m.holdItem(file, { item, cards, reason: o.reason, session, at: nowIso() }, (ledger) => (ledger.holds.some((h) => cards.includes(h.card)) ? 'held' : undefined));
+    })(members(item), new Set(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => p.card.id)))));
+  orch.command('unhold <card>').description('remove the hold of a card and record the reason; prints the unhold')
+    .requiredOption('--reason <text>', 'why the hold ends')
+    .action((card: string, o: { reason: string }) => orchLane((m, file, _input, session) => (/\S/.test(o.reason) ? m.unholdCard(file, { card, reason: o.reason, session, at: nowIso() }, () => undefined) : { ok: false, failed: 'reason' })));
+  orch.command('holds').description('print the holds of the orch ledger in ledger order; writes no file')
+    .action(async () => ((c, m) => out({ json: true }, { holds: m.readOrchLedger(m.orchLedgerFile(c.paths.root)).holds }))(ctx(g()), await import('../state/orch-ledger.ts')));
   const ops = program.command('ops').alias('op').description('external operation ledger');
   ops
     .command('list')
