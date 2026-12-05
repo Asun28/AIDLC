@@ -233,3 +233,73 @@ test('holds', async () => {
   const empty = await lane(none, 'S1', 'holds');
   assert.deepEqual([JSON.parse(r.stdout), empty.status, JSON.parse(empty.stdout || '{}'), snapshot(none)], [{ holds: two }, 0, { holds: [] }, before]);
 });
+
+// T1-ORCH-AGREE: `orch agree` runs orch.agree.command on the item prompt, records its verdict, and exits 0 for agree and 2 for disagree.
+const QUESTION = 'Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.';
+const AGREE_LINE = '{"verdict":"agree","reason":"disjoint"}';
+/** Section Test cases: reads stdin to its end into prompt.txt, then prints the lines of its mode; `swap` first copies swap.json over the ledger. */
+const STUB = `const fs = require('node:fs'), p = require('node:path'); let input = '';
+process.stdin.on('data', (d) => (input += d)).on('end', () => {
+  fs.writeFileSync(p.join(__dirname, 'prompt.txt'), input);
+  const [mode, ledger] = process.argv.slice(2);
+  if (mode === 'swap') fs.copyFileSync(p.join(__dirname, 'swap.json'), ledger);
+  const lines = { agree: ['thinking', ${JSON.stringify(AGREE_LINE)}], disagree: ['{"verdict":"disagree","reason":"same design"}'], exit3: [${JSON.stringify(AGREE_LINE)}], none: ['thinking'],
+    malformed: ['{"verdict":"maybe","reason":"x"}'], blank: ['{"verdict":"agree","reason":" "}'], swap: [${JSON.stringify(AGREE_LINE)}] }[mode];
+  process.stdout.write(lines.join('\\n') + '\\n'); process.exitCode = mode === 'exit3' ? 3 : 0; });\n`;
+/** `base(ledger)` with the stub and a config that runs it in `mode` with timeoutMs 30000; `command` replaces the stub argv. */
+function agreeRoot(mode: string, ledger: object, command?: string[]): string {
+  const root = base(ledger);
+  writeFileSync(path.join(root, 'agree-stub.cjs'), STUB);
+  const argv = command ?? [process.execPath, path.join(root, 'agree-stub.cjs'), mode, ...(mode === 'swap' ? [ledgerFile(root)] : [])];
+  writeFileSync(path.join(root, 'aidlc.config.json'), JSON.stringify({ orch: { agree: { command: argv, timeoutMs: 30000 } } }));
+  return root;
+}
+const runningB = () => claim('T1-B', { at: NOW, goals: { 'T1-B': 'g-b' } }); // bound to the open goal g-b, so g-b adds no running card
+test('agree', async () => {
+  const root = agreeRoot('agree', { claims: [runningB(), claim('T9-NONE', { at: NOW }), mine()] }); // T9-NONE is in no registry: no text
+  addGoal(root, 'g-b', ['T1-B']);
+  const [before, t0] = [ledgerOf(root), new Date().toISOString()];
+  const { r, seen } = await observed(root, 'S1', ['agree', 'T1-A']);
+  assert.equal(r.status, 0, r.stderr);
+  const l = ledgerOf(root);
+  const want = { item: 'T1-A', generation: 1, verdict: 'agree', reason: 'disjoint', by: 'S1', at: within(t0, l.verdicts[0]?.at) };
+  assert.deepEqual([r.status, r.stderr, JSON.parse(r.stdout || '{}'), l.verdicts, l.holds, l.claims, seen], [0, '', want, [want], before.holds, before.claims, [[true, 0]]]);
+  const text = (id: string) => readFileSync(path.join(root, 'specs', 'tasks', `${id}.md`), 'utf8');
+  const prompt = [QUESTION, '== member T1-A ==', text('T1-A'), '== running T1-B ==', text('T1-B'), '== running T1-C ==', text('T1-C'), '{"verdict":"agree"|"disagree","reason":TEXT}'];
+  assert.equal(readFileSync(path.join(root, 'prompt.txt'), 'utf8'), prompt.join('\n'));
+});
+test('disagree', async () => {
+  const item = 'group:T1-A+T1-D';
+  const [root, t0] = [agreeRoot('disagree', { claims: [claim('T1-B', { at: NOW }), mine({ item, cards: ['T1-A', 'T1-D'] })] }), new Date().toISOString()];
+  const r = await lane(root, 'S1', 'agree', item);
+  assert.equal(r.status, 2, r.stderr);
+  const l = ledgerOf(root);
+  const at = within(t0, l.verdicts[0]?.at);
+  const verdict = { item, generation: 1, verdict: 'disagree', reason: 'same design', by: 'S1', at };
+  const holds = ['T1-A', 'T1-D'].map((card) => ({ card, item, reason: 'same design', by: 'S1', at }));
+  assert.deepEqual([r.status, r.stderr, JSON.parse(r.stdout || '{}'), l.verdicts, l.holds, l.claims.at(-1)!.ended], [2, '', verdict, [verdict], [HELD, ...holds], { at, by: 'S1', cause: 'disagree', reason: 'same design' }]);
+});
+/** Refusal rows on the live claims of T1-B by S2 and T1-A by S1; the S2 row and the empty command leave prompt.txt absent. */
+const agreeRows: [mode: string, session: string, name: string, command?: string[]][] = [['exit3', 'S1', 'agreement command exited 3'], ['none', 'S1', 'no verdict line'], ['malformed', 'S1', 'malformed verdict'],
+  ['blank', 'S1', 'malformed verdict'], ['agree', 'S2', 'claim'], ['agree', 'S1', 'orch.agree.command is empty', []]];
+for (const [mode, session, name, command] of agreeRows) {
+  test(`agree ${mode} as ${session}${command ? ' with an empty command' : ''} refuses ${name}`, async () => {
+    const root = agreeRoot(mode, { claims: [claim('T1-B', { at: NOW }), mine()] }, command);
+    await refused(root, session, ['agree', 'T1-A'], name);
+    if (session === 'S2' || command) assert.equal(existsSync(path.join(root, 'prompt.txt')), false);
+  });
+}
+/** Section Run rows: swap.json replaces the ledger while the stub runs; the ledger file ends equal to it. */
+const STORED = { item: 'T1-A', generation: 1, verdict: 'disagree', reason: 'same design', by: 'S1', at: AT };
+const swapRows: [name: string, swap: object, status: number, stderr: string, stdout: unknown][] = [['expired during the run', { claims: [mine({ at: AT })] }, 1, 'aidlc: live\n', ''],
+  ['generation replaced', { claims: [mine({ ended: { at: AT, by: 'S1', cause: 'release' } }), mine({ generation: 2 })] }, 1, 'aidlc: generation\n', ''],
+  ['recorded by another process', { claims: [mine({ ended: { at: AT, by: 'S1', cause: 'disagree', reason: 'same design' } })], verdicts: [STORED], holds: [{ ...HELD, card: 'T1-A', item: 'T1-A', reason: 'same design' }] }, 2, '', STORED]];
+for (const [name, swap, status, stderr, stdout] of swapRows) {
+  test(`agree after a ledger swap: ${name}`, async () => {
+    const root = agreeRoot('swap', { claims: [mine()] });
+    const bytes = JSON.stringify(OrchLedger.parse(swap));
+    writeFileSync(path.join(root, 'swap.json'), bytes);
+    const r = await lane(root, 'S1', 'agree', 'T1-A');
+    assert.deepEqual([r.status, r.stderr, stdout === '' ? r.stdout : JSON.parse(r.stdout || '{}'), readFileSync(ledgerFile(root), 'utf8')], [status, stderr, stdout, bytes]);
+  });
+}
