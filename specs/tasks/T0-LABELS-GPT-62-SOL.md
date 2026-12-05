@@ -150,3 +150,129 @@ npm run typecheck && node --test tests/surface/outcome-labels.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: the tests of section RED tests fail against the base implementation and pass against the candidate; the test of acceptance 6 passes against both; the other tests of the two changed files stay unchanged and pass; both DoD arms exit 0.
+
+## PR summary
+
+### What
+The Codex labeller of the outcome bench now asks `gpt-6.2-sol` in place of the legacy `gpt-5.6-sol`. It costs each call with the `gpt-6.2-sol` price. Each new Codex log line names the model in `modelId`.
+
+### Why / Intent
+The Codex model catalog marks `gpt-5.6-sol` as legacy. The owner asked to replace it in the labeller too. A model id per log line keeps labels of the two models apart.
+
+### How / Behaviour
+One constant in `bench/outcome/labels.ts` names the model. The command, the price key and the log line read it. `bench/outcome/prices.json` gains a `gpt-6.2-sol` entry.
+- Reading order: `bench/outcome/labels.ts`, `bench/outcome/prices.json`, `bench/outcome/README.md`, then the two test files.
+
+### System impact
+New labelling runs cost calls at the new price. Existing log lines and `labels.jsonl` do not change.
+CLI/API/state compatibility: No command, option or exit code changes. `readLog` reads old lines without `modelId` as before. An old line denotes `gpt-5.6-sol`.
+Performance and resource lifetime: Not applicable: the change adds one field per log line and no process or file.
+Concurrency and locking: Not applicable: the change adds no lock and no shared state.
+
+### Security
+Permissions and trust boundaries: Not applicable: the Codex call keeps its read-only sandbox and its argv form.
+Untrusted input: Not applicable: the model id is a constant. The change reads no new input.
+Secrets and personal data: The log line gains only the model id. It holds no secret.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/outcome-labels.test.ts` checks the argv, the price key, the null cost with no entry and `modelId` on Codex lines. A new test reads a mixed log. `tests/surface/outcome-usage.test.ts` checks the stored entry.
+Failure cases: A missing price entry gives a null cost. A Codex call that exits 1 or throws still logs `modelId`.
+Evidence and verification limits: The DoD exits 0 with 38 tests passing on Windows 11, Node 22. The labeller did not run against the real CLIs, because the card forbids network access.
+
+### Risk
+Low. The change touches one bench script and its price table, not the loop.
+Failure and detection: A missing price stops the run with exit 3 and `codex call over bound`. The labelling accuracy of `gpt-6.2-sol` is not measured.
+Rollback and state recovery: Revert the commit. Log lines with `modelId` stay readable by the old code.
+
+### Ownership
+Card T0-LABELS-GPT-62-SOL, goal g-20261205213438-4cc106. Follow-up on dated prices: issue 786.
+
+### Docs
+`bench/outcome/README.md` states the new price entry and how to attribute Codex labels by model. The changelog fragment records the change.
+
+## Attempt evidence
+
+Attempt 1. RED commit `08ef13b049f8926a66dcc3c61b9fcbac17898a70` (tests only). Base implementation: `bench/outcome/labels.ts` and `bench/outcome/prices.json` of `ea5bc3a8`, unchanged since `0aff9c7d`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `an answer gives a label only when its last line is one of the five`; `T0-BENCH-FOLLOWUPS acceptance 1` and `2` (fixtures keyed `gpt-6.2-sol`) | pass; RED fail on base (tests 5, 8) |
+| 2 | `T0-BENCH-FOLLOWUPS acceptance 3: a Codex call over its bound ...` asserts the entry exists | pass; RED fail on base: `prices.json holds gpt-6.2-sol` |
+| 3 | `T0-LABELS-GPT-62-SOL acceptance 3: a Codex call is costed with the gpt-6.2-sol entry ...` | pass; RED fail on base: `0.0456 !== null` |
+| 4 | `T0-LABELS-GPT-62-SOL acceptance 4: the Codex labeller runs codex exec on gpt-6.2-sol` | pass; RED fail on base: argv holds `gpt-5.6-sol` |
+| 5, a call with a label | `T0-BENCH-FOLLOWUPS acceptance 3`, rows `a cost above the bound`, `no usage event`, `an unreadable usage` and the run at the bound | pass |
+| 5, a call that exits 1 | same test, row `a cost above the bound of a call that exits 1` | pass |
+| 5, a call that throws | same test, row `a call that throws` | pass |
+| 5, Claude line | same test, `claudeLine` unchanged with no `modelId` | pass; mutation `modelId-on-claude` fails it |
+| 6, F1 | `T0-LABELS-GPT-62-SOL acceptance 6 ...`, message `F1: one line without modelId` | pass on base and candidate |
+| 6, F2 | same test, message `F2: the first label, the tail of the second line` | pass on base and candidate |
+| 6, F3 | same test, message `F3: the label of the second line` | pass on base and candidate |
+| 6, F4 | same test, message `F4: two lines with no label` | pass on base and candidate |
+| 6, no line | same test, message `F5: a finding with no line is asked` | pass on base and candidate |
+| 6, spend | same test, spend of the seven lines equals 0.28 | pass on base and candidate |
+| 7 | `T1-OUTCOME-USAGE acceptance 7 ...`: key list, date rule, deep-equal of the stored entry | pass; RED fail on base: key list lacks `gpt-6.2-sol` |
+| 8 | RED run below | 6 fail on `ERR_ASSERTION`, 19 pass, no `TypeError` |
+| 9 | `grep -n "gpt-6.2-sol\|gpt-5.6-sol" bench/outcome/labels.ts`: lines 6 and 7 (header comment), line 51 (`const CODEX_MODEL = 'gpt-6.2-sol';`). The `gpt-5.6-sol` entry value is byte-equal to the base; its line gains only a trailing comma. | reviewer to verify |
+| 10 | DoD below; `outcome-adjudicate`, `outcome-baseline` and `changelog-fragments` test files have no changed line | exit 0 |
+
+RED command, run at `08ef13b0` with the base implementation, exit status 1:
+
+```
+node --test --test-reporter=tap tests/surface/outcome-labels.test.ts tests/surface/outcome-usage.test.ts
+not ok 5 - an answer gives a label only when its last line is one of the five
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-labels.test.ts:83:1'
+  failureType: 'testCodeFailure'
+  error: 'null'
+  code: 'ERR_ASSERTION'
+not ok 6 - T0-LABELS-GPT-62-SOL acceptance 3: a Codex call is costed with the gpt-6.2-sol entry, and with no such entry its cost is null
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-labels.test.ts:100:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    a table that holds only gpt-5.6-sol
+    0.0456 !== null
+  code: 'ERR_ASSERTION'
+not ok 8 - T0-BENCH-FOLLOWUPS acceptance 2: an answer keeps the message and usage events in order, and they give the same label and cost
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-labels.test.ts:120:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    +   cost: null,
+    -   cost: 0.04,
+  code: 'ERR_ASSERTION'
+not ok 11 - T0-BENCH-FOLLOWUPS acceptance 3: a Codex call over its bound or of unreadable cost ends the run with exit 3 after its log lines, and one at the bound goes on
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-labels.test.ts:158:1'
+  failureType: 'testCodeFailure'
+  error: 'prices.json holds gpt-6.2-sol'
+  code: 'ERR_ASSERTION'
+not ok 12 - T0-LABELS-GPT-62-SOL acceptance 4: the Codex labeller runs codex exec on gpt-6.2-sol
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-labels.test.ts:213:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    +     'gpt-5.6-sol',
+    -     'gpt-6.2-sol',
+  code: 'ERR_ASSERTION'
+not ok 23 - T1-OUTCOME-USAGE acceptance 7: priceOf returns the list-price cost of a row with 5-minute and 1-hour cache writes, null for an unknown model and for a review-log row, and prices.json holds the six models with five prices, a source and the date read [R7]
+  location: 'D:\\wt\\AIDLC\\T0-LABELS-GPT-62-SOL\\tests\\surface\\outcome-usage.test.ts:209:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    -   'gpt-6.2-sol'
+  code: 'ERR_ASSERTION'
+# tests 25
+# pass 19
+# fail 6
+```
+
+The `error` blocks above keep the lines that name the difference; the full TAP has the rest of each diff. Test 10 (acceptance 6) is `ok 10` in the same run.
+
+Guard sweep. Each row is one edit of the candidate, run with the two changed test files, then restored by copy (`cmp` equal).
+
+| Mutation | Tests that failed | Items |
+|---|---|---|
+| price key left at `gpt-5.6-sol` | 5, 6, 8, 11 | 1, 3 |
+| command left at `gpt-5.6-sol` | 12 | 4 |
+| `modelId` removed from the log line | 11 | 5 |
+| guard `model === 'codex'` loosened: `modelId` on every line, Claude included | 11 (`claudeLine` has no `modelId`) | 5 |
+| `gpt-6.2-sol` entry removed from `prices.json` (file byte-equal to base) | 11, 23 | 2, 7 |
