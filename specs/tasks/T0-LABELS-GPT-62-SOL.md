@@ -1,7 +1,7 @@
 ---
 id: T0-LABELS-GPT-62-SOL
 title: "The Codex labeller of `bench/outcome/labels.ts` runs `gpt-6.2-sol` in place of the legacy `gpt-5.6-sol`, costs it with its own price and logs the model id"
-status: todo
+status: merged
 branch: T0-LABELS-GPT-62-SOL
 worktree: D:\wt\AIDLC\T0-LABELS-GPT-62-SOL
 allow_paths:
