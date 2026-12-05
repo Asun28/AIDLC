@@ -96,20 +96,8 @@ test('T1-SWEEP2-TEST-ONLY acceptance 1: the library exports none of the eight te
   assert.ok(provider.includes("thinking: { type: 'adaptive', display: 'omitted' },"), 'every request asks for thinking display omitted');
 });
 
-test('T1-SWEEP2-TEST-ONLY acceptance 4: the rows of the uncalled pure checks say the loop does not call them; ship.ts names classifyCiFailure as the decoder; the CHANGELOG names the card [R4] [R5]', () => {
+test('T1-SWEEP2-TEST-ONLY acceptance 4: row R25-R27 says the loop calls findingMarker; ship.ts names classifyCiFailure as the decoder; the CHANGELOG names the card [R4] [R5]', () => {
   const trace = read('docs/REQUIREMENTS-TRACEABILITY.md').split('\n');
-  const rows: Array<[id: string, check: string, row: string]> = [
-    ['MA3', 'reviewerIndependent', '| MA3 reviewer independence and resource bounds | `src/core/roles.ts` (`reviewerIndependent`), `src/coordination/review-queue.ts` | `tests/core/roles.test.ts` | partial: `reviewerIndependent` exists as a pure function the loop does not call |'],
-    ['LC9', 'binaryRollbackCompatible', '| LC9 recovery matches data risk | `src/core/migrate.ts` (`assessRecovery`, `binaryRollbackCompatible`) | `tests/core/migrate.test.ts` (Q21) | partial: `aidlc migrate plan` reports `assessRecovery`; `binaryRollbackCompatible` exists as a pure function the loop does not call |'],
-    ['LC4', 'unattendedMutationAllowed', '| LC4 durable lifecycle identity and one owner; intent before mutation | `src/coordination/reconcile.ts` (`OperationLedger`, `unattendedMutationAllowed`), `src/loop/release-runner.ts` (`issue`), environment leases | `tests/infra/reconcile.test.ts` (Q18) | partial: `unattendedMutationAllowed` exists as a pure function the loop does not call; `tests/scenarios/release.test.ts` (Q18 reconciliation, Q16/Q17/Q19/Q22) covers the rest |'],
-  ];
-  for (const [id, check, row] of rows) {
-    const line = trace.find((l) => l.startsWith(`| ${id} `));
-    assert.equal(line, row, `row ${id}`);
-    const status = line.slice(line.lastIndexOf(' | ') + 3, -2);
-    assert.ok(status.includes(`\`${check}\` exists as a pure function the loop does not call`), `row ${id} names ${check} as uncalled`);
-    assert.doesNotMatch(status, /^implemented/, `row ${id} does not say implemented`);
-  }
   // findingMarker left the uncalled checks with the followups closure step (card T1-REVIEW-FOLLOWUP-ISSUE-2).
   assert.equal(trace.find((l) => l.startsWith('| R25-R27 ')), '| R25-R27 deduplicated finding dispositions, verified closure, policy-based lessons, no blind main pull | `src/core/review-policy.ts` (`findingMarker`), `src/loop/card-runner.ts` (`close`, `markClosure`, `recordFollowups`), `src/probes/git.ts` (`contains`, `divergence`) | `tests/infra/git.test.ts`, `tests/scenarios/followup-issue.test.ts` | implemented: the loop calls `findingMarker` in the `followups` closure step (`card close --followups`, card T1-REVIEW-FOLLOWUP-ISSUE-2), which records the one `review-followup` issue of a merged card run, found by that marker or submitted at most once |', 'row R25-R27');
   const ship = read('src/delivery/ship.ts');

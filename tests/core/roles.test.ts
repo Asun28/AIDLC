@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_MODELS, assessTaskEffort, baselineEffort, resolveRoleProfile, reviewerIndependent } from '../../src/core/roles.ts';
+import { DEFAULT_MODELS, assessTaskEffort, baselineEffort, resolveRoleProfile } from '../../src/core/roles.ts';
 import { EFFORT_LADDERS } from '../../src/core/effort.ts';
 import type { EffortLevel } from '../../src/core/types.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
@@ -40,17 +40,6 @@ describe('role profiles (MA1 / MA3)', () => {
     assert.equal(r.provider, 'openai');
     const i = resolveRoleProfile({ role: 'implementer', family: 'claude', crossFamilyReviewer: true });
     assert.equal(i.provider, 'anthropic');
-  });
-
-  test('MA3: reviewer independence: read-only, not the author seat, cross-family when required', () => {
-    const author = resolveRoleProfile({ role: 'implementer', family: 'claude' });
-    const same = { ...resolveRoleProfile({ role: 'reviewer', family: 'claude' }), model: author.model, pool: author.pool };
-    assert.equal(reviewerIndependent(author, same, false).ok, false);
-    assert.equal(reviewerIndependent(author, { ...same, readOnly: false }, false).ok, false);
-    const other = { ...resolveRoleProfile({ role: 'reviewer', family: 'claude' }), pool: 'anthropic:reviewers' };
-    assert.equal(reviewerIndependent(author, other, false).ok, true);
-    assert.equal(reviewerIndependent(author, other, true).ok, false, 'cross-family required');
-    assert.equal(reviewerIndependent(author, resolveRoleProfile({ role: 'reviewer', family: 'gpt' }), true).ok, true);
   });
 
   test('MA3: the default GPT reviewer is read-only and differs from the default Claude implementer in provider and in model or pool', () => {

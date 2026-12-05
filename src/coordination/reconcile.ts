@@ -129,12 +129,3 @@ export class OperationLedger {
     return r;
   }
 }
-
-/** Decide whether an unattended external mutation may proceed (LC4). */
-export function unattendedMutationAllowed(intent: OperationIntent, providerSupports: { idempotencyKey: boolean; statusLookup: boolean }): { allowed: boolean; detail: string } {
-  // Fail closed: an intent that does not say it is internal is treated as externally visible.
-  if (intent.externallyVisible === false) return { allowed: true, detail: 'no external effect' };
-  if (providerSupports.idempotencyKey && intent.idempotencyKey) return { allowed: true, detail: 'provider idempotency key present' };
-  if (providerSupports.statusLookup) return { allowed: true, detail: 'provider status lookup permits unambiguous reconciliation' };
-  return { allowed: false, detail: 'neither idempotency key nor status lookup: exactly-once cannot be established; stop the unattended path' };
-}

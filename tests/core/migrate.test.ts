@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assessRecovery, binaryRollbackCompatible, buildMigrationPlan, checkMigrationOrdering, detectDataImpact } from '../../src/core/migrate.ts';
+import { assessRecovery, buildMigrationPlan, checkMigrationOrdering, detectDataImpact } from '../../src/core/migrate.ts';
 
 describe('data impact detection (LC2 / Q20)', () => {
   test('Q20: ORM builder calls outside any migration directory are strong signals', () => {
@@ -104,11 +104,5 @@ describe('recovery (LC9 / Q21)', () => {
     assert.equal(blocked.strategy, 'blocked');
     assert.equal(blocked.requiresAuthorization, true);
     assert.match(blocked.detail, /not unrelated development/);
-  });
-
-  test('Q21: an old binary is never rolled back onto a contracted schema', () => {
-    assert.equal(binaryRollbackCompatible(2, 1, true).ok, false);
-    assert.equal(binaryRollbackCompatible(2, 1, false).ok, true);
-    assert.equal(binaryRollbackCompatible(2, 2, true).ok, true);
   });
 });

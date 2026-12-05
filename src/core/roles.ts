@@ -86,11 +86,3 @@ export function assessTaskEffort(task: { uncertainty: 'low' | 'medium' | 'high';
 export function baselineEffort(card: Card, ladder: EffortLevel[]): EffortLevel {
   return assessTaskEffort({ uncertainty: card.diagnosis ? 'medium' : 'low', scope: card.allow_paths.length > 3 ? 'moderate' : 'narrow', risk: card.tier === 'S' ? 'high' : 'medium', verificationBurden: card.tdd ? 'moderate' : 'light' }, ladder);
 }
-
-/** MA3: reviewer independence check. */
-export function reviewerIndependent(author: RoleProfile, reviewer: RoleProfile, requireCrossFamily: boolean): { ok: boolean; detail: string } {
-  if (!reviewer.readOnly) return { ok: false, detail: 'formal reviewer must be read-only' };
-  if (author.model === reviewer.model && author.pool === reviewer.pool) return { ok: false, detail: 'reviewer shares the author model and pool; no author self-approval' };
-  if (requireCrossFamily && author.provider === reviewer.provider) return { ok: false, detail: 'cross-family reviewer required' };
-  return { ok: true, detail: 'independent reviewer' };
-}
