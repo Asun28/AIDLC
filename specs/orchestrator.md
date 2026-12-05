@@ -108,9 +108,9 @@ items: OrchItem[], holds: OrchHold[], reasons: string[] }`.
 `OrchItem`: `{ id, kind: 'card'|'group', cards: CardId[], model, effort }`.
 `OrchLedger`: `{ claims: OrchClaim[], holds: OrchHold[], verdicts: OrchVerdict[],
 unholds: OrchUnhold[] }`, with `OrchClaim` `{ item, cards, session, at, generation,
-goals: Record<CardId, goalId>, ended?: { at, by, cause: 'release'|'hold'|'disagree' } }`,
+goals: Record<CardId, goalId>, ended?: { at, by, cause: 'release'|'hold'|'disagree', reason? } }`,
 `OrchVerdict` `{ item, generation, verdict, reason, by, at }` and `OrchHold`
-`{ card, item, reason, by, at }`. The generation of an item counts its claims from 1.
+`{ card, item, reason, by, at }`, and `OrchUnhold` `{ card, reason, by, at }`. The generation of an item counts its claims from 1.
 Exit codes of `aidlc orch agree`: 0 agree, 2 disagree, 1 no verdict or refused.
 `wait`: free lanes are 0. `idle`: free lanes above 0 and no item.
 

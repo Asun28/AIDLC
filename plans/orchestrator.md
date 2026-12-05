@@ -93,7 +93,8 @@ The schemas of section 4.5 (spec, Interfaces and contracts). They are an interfa
 ## Risks
 - Bench: T1-ORCH-LANES adds two `src/` files and T1-ORCH-LEDGER one, so both change
   `bench/baseline.json`; LEDGER depends on LANES and they never run together. Owner ruling of
-  2026-12-05: each raises `startFsCalls` by hand to its measured count and names the ruling in
+  2026-12-05: each raises `startFsCalls` by hand by the least that passes (the measured count less the
+  allowance 25 of `bench/baseline.json`, the T0-PATH-MATCH-CORE precedent) and names the ruling in
   its PR body (docs/OPERATIONS.md, Loop benchmark).
 - Review pools on this repository: R3 pools admit 4, the ship pool `default` admits 2 (owner
   ruling 2026-12-05). A new repository starts at 1 per pool.
