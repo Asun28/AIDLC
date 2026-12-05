@@ -167,7 +167,9 @@ Attempt 1, 2026-12-06 UTC, Windows 11, Node 22.23.1, base origin/main dd59a6fc. 
 | 8 | Diff against dd59a6fc: in the three source files only the three functions and their doc comments leave | reviewer |
 | 9 | `npm run typecheck` with `check:tree`: tests 193, pass 193, fail 0, skipped 0; DoD tests: tests 75, pass 75, fail 0, skipped 0; exit 0 | pass |
 
-Budget: added plus deleted lines against dd59a6fc outside this file: `src/coordination/reconcile.ts` 9, `src/core/migrate.ts` 8, `src/core/roles.ts` 8, `tests/infra/reconcile.test.ts` 24, `tests/core/migrate.test.ts` 8, `tests/core/roles.test.ts` 15, `tests/surface/removed-surface.test.ts` 40, `docs/REQUIREMENTS-TRACEABILITY.md` 6, fragment 1. Total 119 against the card's 133.
+Budget: added plus deleted lines against dd59a6fc outside this file: `src/coordination/reconcile.ts` 9, `src/core/migrate.ts` 8, `src/core/roles.ts` 8, `tests/infra/reconcile.test.ts` 24, `tests/core/migrate.test.ts` 8, `tests/core/roles.test.ts` 15, `tests/surface/removed-surface.test.ts` 44, `docs/REQUIREMENTS-TRACEABILITY.md` 6, fragment 1. Total 123 against the card's 133.
+
+The comment above the T1-SWEEP2-TEST-ONLY tests drops its clause on the pure-check rows, because this card removes the checks of those rows; no assertion changes with it.
 
 DoD summary lines (`npm run typecheck && node --test tests/surface/removed-surface.test.ts tests/infra/reconcile.test.ts tests/core/migrate.test.ts tests/core/roles.test.ts tests/surface/doc-claims.test.ts tests/surface/changelog-fragments.test.ts`, exit 0):
 

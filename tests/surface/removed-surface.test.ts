@@ -84,8 +84,8 @@ test('T1-SWEEP2-DUPLICATES acceptance 6: the traceability rows cite the producti
   );
 });
 
-// Card T1-SWEEP2-TEST-ONLY: the exports only tests called are gone or live in the tests, the provider option no caller
-// set is gone, and the traceability rows of the pure checks the loop does not call say so.
+// Card T1-SWEEP2-TEST-ONLY: the exports only tests called are gone or live in the tests, and the provider option no
+// caller set is gone. Card T0-SWEEP3-PURE-CHECKS removed the pure checks whose traceability rows this card pinned.
 test('T1-SWEEP2-TEST-ONLY acceptance 1: the library exports none of the eight test-only names and keeps the production entry points; the Claude API provider always omits thinking [R1]', () => {
   for (const name of ['fitsBeforeDeadline', 'isGlobalStop', 'gateChecks', 'evalFromIncident', 'countedFailures', 'ensureStatePaths', 'renderSpec', 'renderPlan']) {
     assert.equal(name in lib, false, `${name} is not exported`);
