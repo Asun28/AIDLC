@@ -21,7 +21,7 @@ export interface ProfileRequest {
 
 export const DEFAULT_MODELS: Record<'gpt' | 'claude', Record<Role, { provider: string; model: string }>> = {
   claude: {
-    // Opus 5.5 is the default for consequential roles; a project may pin `claude-fable-5-1` for the
+    // Opus 5.5 is the default for consequential roles; a project may pin `claude-fable-5-2` for the
     // planner/reviewer seats once its availability and retention requirements are verified (MA1).
     planner: { provider: 'anthropic', model: 'claude-opus-5-5' },
     implementer: { provider: 'anthropic', model: 'claude-opus-5-5' },
@@ -30,11 +30,11 @@ export const DEFAULT_MODELS: Record<'gpt' | 'claude', Record<Role, { provider: s
     'release-specialist': { provider: 'anthropic', model: 'claude-opus-5-5' },
   },
   gpt: {
-    planner: { provider: 'openai', model: 'gpt-5.6-sol' },
-    implementer: { provider: 'openai', model: 'gpt-5.6-sol' },
-    investigator: { provider: 'openai', model: 'gpt-5.6-sol' },
-    reviewer: { provider: 'openai', model: 'gpt-5.6-sol' },
-    'release-specialist': { provider: 'openai', model: 'gpt-5.6-sol' },
+    planner: { provider: 'openai', model: 'gpt-6.2-sol' },
+    implementer: { provider: 'openai', model: 'gpt-6.2-sol' },
+    investigator: { provider: 'openai', model: 'gpt-6.2-sol' },
+    reviewer: { provider: 'openai', model: 'gpt-6.2-sol' },
+    'release-specialist': { provider: 'openai', model: 'gpt-6.2-sol' },
   },
 };
 

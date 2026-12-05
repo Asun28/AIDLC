@@ -144,3 +144,16 @@ describe('baselineEffort: the controller baseline rule (T1-ORCH-EFFORT-RULE acce
     });
   }
 });
+
+describe('GPT defaults on gpt-6.2-sol (T0-ROLES-GPT-62-SOL acceptance 1 and 2)', () => {
+  test('DEFAULT_MODELS.gpt names openai and gpt-6.2-sol for the five roles [R1]', () => {
+    const seats = Object.fromEntries(Object.entries(DEFAULT_MODELS.gpt).map(([role, seat]) => [role, `${seat.provider}/${seat.model}`]));
+    assert.deepEqual(seats, { planner: 'openai/gpt-6.2-sol', implementer: 'openai/gpt-6.2-sol', investigator: 'openai/gpt-6.2-sol', reviewer: 'openai/gpt-6.2-sol', 'release-specialist': 'openai/gpt-6.2-sol' });
+  });
+
+  test('resolveRoleProfile gives gpt-6.2-sol for each role of the gpt family, and a configured reviewer model replaces it [R1]', () => {
+    const models = (['planner', 'implementer', 'investigator', 'reviewer', 'release-specialist'] as const).map((role) => resolveRoleProfile({ role, family: 'gpt' }).model);
+    assert.deepEqual(models, ['gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol']);
+    assert.equal(resolveRoleProfile({ role: 'reviewer', family: 'gpt', configured: { reviewer: { provider: 'openai', model: 'gpt-6-astra' } } }).model, 'gpt-6-astra');
+  });
+});

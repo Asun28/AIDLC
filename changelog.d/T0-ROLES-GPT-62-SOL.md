@@ -1,0 +1,1 @@
+- T0-ROLES-GPT-62-SOL: The default model of the `gpt` family is `gpt-6.2-sol` for the five roles, in place of the legacy `gpt-5.6-sol`.
