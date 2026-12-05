@@ -1,0 +1,1 @@
+- T1-ORCH-CLI: `aidlc orch` prints one JSON directive of the lane target, the running and free lanes, the ready items and the holds, and writes no file.

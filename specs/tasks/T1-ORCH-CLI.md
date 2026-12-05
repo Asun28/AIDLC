@@ -96,3 +96,74 @@ npm run typecheck && node --test tests/surface/orch-cli.test.ts tests/surface/cl
 ```
 - Expected exit code: 0
 - Assertion: the four new tests pass, the bench check passes with the baseline unchanged, and the two CLI guard files pass unchanged.
+
+## Attempt evidence
+
+Attempt 1, 2026-12-05, Windows 11, Node 22, base origin/main 2695aa9d (T1-ORCH-GROUPS and T1-ORCH-LEDGER merged).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/orch-cli.test.ts` test "dispatch": exit 0, `OrchDirective` parse, `cpuBusy` 50, lanes `{4, 0, 4}`, items `T1-A` and `T1-B` at `claude-opus-5-5` and `medium`, holds equal the `T1-H` hold literal | pass |
+| 2 | Same test, helper `orch`: the snapshot of every path and file byte under the root is equal before and after; the env drops `/^aidlc_/i` and `/^claude_code_session_id$/i`; `.aidlc/session-default` absent | pass |
+| 3 | test "wait": five unbound `S2` claims at the test time, 0 percent: `wait`, lanes `{5, 5, 0}`, items `[]` | pass |
+| 4 | test "idle": only `T1-W`, which depends on unmerged `T1-V`, 0 percent: `idle`, lanes `{5, 0, 5}`, items `[]` | pass |
+| 5 | test "goal statuses": `T1-X` on terminal `g-done`, `T1-Y` on `g-missing`, `T1-Z` on open `g-open`: running 2, items `[T1-X]` | pass |
+| 6 | `npm run build && npm run bench -- --check` in the DoD; `bench/baseline.json` not in the diff | see DoD |
+| 7 | `tests/surface/cli-cwd-paths.test.ts`, `tests/infra/cli-inprocess.test.ts`: no line changed, run in the DoD | see DoD |
+| 8 | `changelog.d/T1-ORCH-CLI.md` one line; `tests/surface/changelog-fragments.test.ts` in the DoD | see DoD |
+| 9 | `npm run typecheck` with `check:tree` in the DoD | see DoD |
+| 10 | RED on base 2695aa9d: tests 4, pass 0, fail 4; each fails `assert.equal(r.status, 0)` with actual 1, stderr `error: unknown command 'orch'` | fail as expected |
+
+- Budget: added plus deleted lines of the src, test and doc diff: src 28, test 89, fragment 1, total 118 against 100, within the hard cap 150.
+
+### Guard sweep
+
+A script outside the worktree applied each mutant to a copy of `src/cli/main.ts`, ran `node --test tests/surface/orch-cli.test.ts`, and restored the source by copy.
+
+| Guard | Loosened form | Test failed |
+|---|---|---|
+| `wait` when `lanes.free === 0` | `false` | wait |
+| `idle` when `items.length === 0` | `false` | idle |
+| a terminal goal reads `terminal` | reads `open` | goal statuses |
+| goals filtered by `!goal.terminal` | filter removed | goal statuses |
+| merged ids filtered by `status === 'merged'` | every card id | dispatch |
+| an absent goal record reads `missing` | reads `open`: equivalent, since `liveClaims` treats every status other than `terminal` the same, so no input can tell `missing` from `open` | none (equivalent) |
+
+## PR summary
+
+### What
+The new command `aidlc orch` prints one JSON directive for the orchestrator session. It gives the CPU sample, the lane target, the running and free lanes, the items to start, the holds and the reasons.
+
+### Why / Intent
+The orchestrator plan (plans/orchestrator.md, spec R19) needs one read-only move per call. The claim, bind and release commands moved to card T1-ORCH-CLAIM-CLI to keep this card small.
+
+### How / Behaviour
+The action samples the CPU with `sampleCpuBusy` and gets the lane target from `laneTarget`. It reads the card registry and archive, the goal records and the orch ledger. `liveClaims` gets a status per bound goal: `missing`, `terminal` or `open`. `selectOrch` gives the lanes, items and reasons. The kind is `wait` at 0 free lanes, `idle` with no item, else `dispatch`.
+
+### System impact
+One new command; no existing command changes.
+CLI/API/state compatibility: New command `aidlc orch`, exit 0 with JSON. No option, configuration key or stored record changes.
+Performance and resource lifetime: The command waits 1 s for the CPU sample. It reads the cards, goals and ledger, and writes no file. The three orch modules load only inside the action.
+Concurrency and locking: The command takes no lock. A write that lands during the read shows in the next call.
+
+### Security
+Permissions and trust boundaries: Any local user who can read the repository state can run it; it starts no process.
+Untrusted input: Cards, goals and the ledger parse with their schemas. A record that does not parse ends the command with exit 1.
+Secrets and personal data: Not applicable: the output holds card ids, session names and hold reasons only.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Four tests in `tests/surface/orch-cli.test.ts` run the CLI in process with a scripted `os.cpus`. They cover dispatch, wait, idle and the three goal statuses. Each call checks that no file changes and that no session file appears.
+Failure cases: An unmet dependency, a held card, a full lane set and a claim bound to a terminal goal.
+Evidence and verification limits: The DoD ran on Windows 11 and Node 22. CI runs the full suite on every platform.
+
+### Risk
+Low: the command is new, reads only, and changes no other command.
+Failure and detection: A wrong directive shows as a wrong item list; a bad record exits 1 with the store error.
+Rollback and state recovery: Revert the commit; the command leaves no state.
+
+### Ownership
+Card T1-ORCH-CLI, goal g-20261205053424-58ed4d.
+
+### Docs
+Not applicable: card T1-ORCH-SKILL writes the `aidlc orch` section of docs/OPERATIONS.md.

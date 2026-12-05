@@ -29,7 +29,7 @@ import { runGoal } from '../loop/run-driver.ts';
 import { CardRunner, ReviewPoolWaitError } from '../loop/card-runner.ts';
 import { ReleaseRunner } from '../loop/release-runner.ts';
 import { ReportInput } from '../loop/directive.ts';
-import { findRegistryCard, loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
+import { MAX_CODE_CARD_BUDGET, findRegistryCard, loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
 import { cardDrift, cardImpact } from '../artifacts/card-impact.ts';
 import { parseIntent, renderIntent, slugify } from '../artifacts/intent.ts';
 import { parseSpec } from '../artifacts/spec.ts';
@@ -62,7 +62,8 @@ import { IncidentLedger, intentFromBreach, writeIncidentIntent } from '../mainta
 import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCardLeases, runHook, type HookName } from '../hooks/index.ts';
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
-import { Goal, OperationKind, nowIso, type CardRun, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
+import { resolveRoleProfile } from '../core/roles.ts';
+import { Goal, OperationKind, OrchDirective, nowIso, type CardRun, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
 import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
 interface Ctx {
@@ -1587,6 +1588,29 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const r = classifyCiFailure([{ name: 'log', aggregate: true, conclusion: 'failure', logExcerpt: readFileSync(log, 'utf8') }], undefined, { transientSteps: c.config.ci.transientSteps, scanSetupSteps: c.config.ci.scanSetupSteps });
       const note = 'a log alone cannot be transient: a rerun needs structured step evidence (ci.transientSteps)';
       out(c, { ...r, note }, () => `${r.class}: ${r.evidence.slice(0, 5).join('; ')}\n${note}`);
+    });
+  program
+    .command('orch')
+    .description('one JSON directive of the orchestrator: the CPU sample, the lanes, the items to start and the holds; writes no file')
+    .action(async () => {
+      const c = ctx(g());
+      // Loaded here, not at start: cli.start has one module of headroom (card T1-ORCH-CLI).
+      const [{ laneTarget, liveClaims, selectOrch }, { sampleCpuBusy }, { orchLedgerFile, readOrchLedger }] = await Promise.all([import('../core/orch.ts'), import('../probes/cpu.ts'), import('../state/orch-ledger.ts')]);
+      const cpuBusy = await sampleCpuBusy();
+      const ledger = readOrchLedger(orchLedgerFile(c.paths.root));
+      const cards = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => p.card);
+      const status = Object.fromEntries(ledger.claims.flatMap((claim) => Object.values(claim.goals)).map((id) => {
+        const goal = c.store.getGoal(id);
+        return [id, goal === undefined ? 'missing' : goal.terminal ? 'terminal' : 'open'] as const;
+      }));
+      const goals = c.store.listGoals().filter((goal) => !goal.terminal).map((goal) => ({ id: goal.id, cards: goal.cards }));
+      const implementer = resolveRoleProfile({ role: 'implementer', family: c.config.family });
+      const target = laneTarget(cpuBusy, c.config.orch.minLanes, c.config.orch.maxLanes);
+      const claims = liveClaims(ledger, nowIso(), c.config.orch.claimTtlMs, status);
+      const merged = cards.filter((card) => card.status === 'merged').map((card) => card.id);
+      const { lanes, items, reasons } = selectOrch({ cards, merged, goals, claims, holds: ledger.holds, target, smallBugBudget: MAX_CODE_CARD_BUDGET, model: implementer.model, ladder: implementer.supportedEfforts });
+      const kind = lanes.free === 0 ? 'wait' : items.length === 0 ? 'idle' : 'dispatch';
+      out({ json: true }, OrchDirective.parse({ kind, cpuBusy, lanes, items, holds: ledger.holds, reasons }));
     });
   const ops = program.command('ops').alias('op').description('external operation ledger');
   ops
