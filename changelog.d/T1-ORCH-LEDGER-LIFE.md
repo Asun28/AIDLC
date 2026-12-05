@@ -1,0 +1,1 @@
+- T1-ORCH-LEDGER-LIFE: `src/state/orch-ledger.ts` adds `bindClaim`, which binds a goal to a card of the claim a session holds at a generation, and `releaseClaim`, which releases a claim by its session or by force with a reason; each change parses the ledger with `OrchLedger` before the write, so a record the schema refuses throws and writes nothing.
