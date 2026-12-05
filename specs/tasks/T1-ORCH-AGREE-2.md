@@ -210,14 +210,14 @@ not ok 62 - repository config
 
 ### DoD receipt
 
-`dod_command` exit 0 (attempt 1, candidate cbaa514c sources):
+`dod_command` exit 0 (attempt 3, after the R3 decision 1 repair and the merge of main 8b4f10c4):
 
 ```text
 # tests 193
 # pass 193
 # fail 0
-# tests 163
-# pass 160
+# tests 166
+# pass 163
 # fail 0
 # skipped 3
 ok   cli.start            [dist] modules 263/254  depBytes 1.27M/1.27M  startFsCalls 142/117  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
