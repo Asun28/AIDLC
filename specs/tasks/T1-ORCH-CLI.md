@@ -108,12 +108,14 @@ Attempt 1, 2026-12-05, Windows 11, Node 22, base origin/main 2695aa9d (T1-ORCH-G
 | 3 | test "wait": five unbound `S2` claims at the test time, 0 percent: `wait`, lanes `{5, 5, 0}`, items `[]` | pass |
 | 4 | test "idle": only `T1-W`, which depends on unmerged `T1-V`, 0 percent: `idle`, lanes `{5, 0, 5}`, items `[]` | pass |
 | 5 | test "goal statuses": `T1-X` on terminal `g-done`, `T1-Y` on `g-missing`, `T1-Z` on open `g-open`: running 2, items `[T1-X]` | pass |
-| 6 | `npm run build && npm run bench -- --check` in the DoD; `bench/baseline.json` not in the diff | see DoD |
-| 7 | `tests/surface/cli-cwd-paths.test.ts`, `tests/infra/cli-inprocess.test.ts`: no line changed, run in the DoD | see DoD |
-| 8 | `changelog.d/T1-ORCH-CLI.md` one line; `tests/surface/changelog-fragments.test.ts` in the DoD | see DoD |
-| 9 | `npm run typecheck` with `check:tree` in the DoD | see DoD |
+| 6 | `npm run build && npm run bench -- --check` in the DoD; `bench/baseline.json` not in the diff; `cli.start` modules 263/254, the count of the base | pass |
+| 7 | `tests/surface/cli-cwd-paths.test.ts`, `tests/infra/cli-inprocess.test.ts`: no line changed, run in the DoD | pass |
+| 8 | `changelog.d/T1-ORCH-CLI.md` one line; `tests/surface/changelog-fragments.test.ts` in the DoD | pass |
+| 9 | `npm run typecheck` with `check:tree` in the DoD | pass |
 | 10 | RED on base 2695aa9d: tests 4, pass 0, fail 4; each fails `assert.equal(r.status, 0)` with actual 1, stderr `error: unknown command 'orch'` | fail as expected |
 
+- DoD: the `dod_command` exit 0; check:tree 193 pass, 0 fail; DoD tests 46, 43 pass, 0 fail, 3 skipped (Windows skips in `cli-cwd-paths`); bench: every count within its ceiling (6 journeys).
+- Full suite before review: 7179 tests, 2 fail, both in `tests/surface/evals-exit.test.ts` (child timing under load); that file alone: 10 pass, 0 fail. This card leaves the `evals` command unchanged.
 - Budget: added plus deleted lines of the src, test and doc diff: src 28, test 89, fragment 1, total 118 against 100, within the hard cap 150.
 
 ### Guard sweep
