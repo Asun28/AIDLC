@@ -153,5 +153,5 @@ Guard sweep (each guard loosened, its test file run, then restored):
 | `card.diagnosis ? 'medium' : 'low'` | `'medium'` | rows (a), (c) no diag, (h) |
 | `card.allow_paths.length > 3` | `>= 3` | rows (c) no diag, (d) 3 paths, (f) no tdd |
 | `card.tier === 'S'` | `card.tier` (any tier) | rows (e) tier 1, (e) tier 0 |
-| `card.tdd ? 'moderate' : 'light'` | `'moderate'` | rows (a), (d) 3 paths, (e) four rows, (f) no tdd |
+| `card.tdd ? 'moderate' : 'light'` | `'moderate'` | rows (a), (d) 3 paths, (e) tier 1, (e) tier 0, (e) no tier, (f) no tdd |
 | controller `run?.effort?.baseline ??` | dropped | `run-card-effort` test 2 (acceptance 4) |
