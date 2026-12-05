@@ -84,8 +84,7 @@ export function assessTaskEffort(task: { uncertainty: 'low' | 'medium' | 'high';
 
 /** The baseline effort `GoalController` gives a card with no stored baseline (spec R15). */
 export function baselineEffort(card: Card, ladder: EffortLevel[]): EffortLevel {
-  void card;
-  return ladder[0]!;
+  return assessTaskEffort({ uncertainty: card.diagnosis ? 'medium' : 'low', scope: card.allow_paths.length > 3 ? 'moderate' : 'narrow', risk: card.tier === 'S' ? 'high' : 'medium', verificationBurden: card.tdd ? 'moderate' : 'light' }, ladder);
 }
 
 /** MA3: reviewer independence check. */
