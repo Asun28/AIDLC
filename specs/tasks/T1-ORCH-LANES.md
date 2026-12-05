@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-LANES
 title: "`laneTarget` in `src/core/orch.ts` sizes the lanes from a CPU busy percentage, `sampleCpuBusy` in `src/probes/cpu.ts` samples `os.cpus()` twice, and `ProjectConfig` holds the `orch` keys"
-status: todo
+status: merged
 branch: T1-ORCH-LANES
 worktree: D:\wt\AIDLC\T1-ORCH-LANES
 allow_paths:
