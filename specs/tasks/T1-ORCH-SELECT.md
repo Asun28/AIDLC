@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-SELECT
 title: "selectOrch in src/core/orch.ts counts the running and free lanes and picks, for the free lanes, ready single-card items that overlap no running or chosen card, each with the implementer model and the baseline effort"
-status: todo
+status: merged
 branch: T1-ORCH-SELECT
 worktree: D:\wt\AIDLC\T1-ORCH-SELECT
 allow_paths:
