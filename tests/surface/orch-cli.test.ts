@@ -322,7 +322,9 @@ const alive = (pid: number) => { try { return process.kill(pid, 0); } catch { re
 test('timeout', async () => {
   const root = agreeRoot('hang', { claims: [claim('T1-B', { at: NOW }), mine()] });
   try {
+    const state = snapshot(path.join(root, '.aidlc'));
     await refused(root, 'S1', ['agree', 'T1-A'], 'agreement timed out');
+    assert.deepEqual(snapshot(path.join(root, '.aidlc')), state);
     const pids: number[] = JSON.parse(readFileSync(path.join(root, 'pids.json'), 'utf8'));
     for (const until = Date.now() + 5000; pids.some(alive) && Date.now() < until;) await new Promise((r) => setTimeout(r, 100));
     assert.deepEqual(pids.map(alive), [false, false]);
@@ -359,7 +361,12 @@ test('manual verdict', async () => {
 const manualRows: [name: string, command: string[] | undefined, argv: string[]][] = [['orch.agree.command is set and --verdict is given', undefined, ['--verdict', 'agree', '--reason', 'x']],
   ['orch.agree.command is empty and --verdict is missing', [], ['--reason', 'x']], ['orch.agree.command is empty and --reason has no text', [], ['--verdict', 'agree', '--reason', '  ']]];
 for (const [name, command, argv] of manualRows) {
-  test(`agree refuses ${name}`, () => refused(agreeRoot('agree', { claims: [claim('T1-B', { at: NOW }), mine()] }, command), 'S1', ['agree', 'T1-A', ...argv], name));
+  for (const session of ['S1', '']) test(`agree as ${session || 'no session'} refuses ${name}`, async () => {
+    const root = agreeRoot('agree', { claims: [claim('T1-B', { at: NOW }), mine()] }, command);
+    const state = snapshot(path.join(root, '.aidlc')); // no session-default: none is created
+    await refused(root, session, ['agree', 'T1-A', ...argv], name);
+    assert.deepEqual(snapshot(path.join(root, '.aidlc')), state);
+  });
 }
 test('repository config', () => {
   const agree = (...file: string[]) => ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', ...file), 'utf8'))).orch.agree;

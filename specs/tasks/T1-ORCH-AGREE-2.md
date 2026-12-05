@@ -186,3 +186,11 @@ bench: every count within its ceiling (6 journeys)
 ```
 
 `npm test` once before the first review: exit 0, tests 7237, pass 7195, fail 0, cancelled 0, skipped 42.
+
+### R3 decision 1 (block) and repair
+
+Verdict `.review/T1-ORCH-AGREE-2.r3.1.ed0f2e1e.json`, three findings.
+
+- F1 (scope, `linger` row expected text): open. R1 and spec R34 require `agreement timed out`; item 7 lets only the empty-command row change. No candidate satisfies both. It needs an owner amendment of item 7 (`aidlc card amend`); the lane does not amend the card.
+- F2 (timeout test checked the ledger only): repaired. Test "timeout" now also asserts the whole `.aidlc` snapshot unchanged.
+- F3 (manual refusal rows checked the ledger only): repaired. Each row runs as `S1` and as no session (no `session-default`), and asserts the whole `.aidlc` snapshot unchanged. Test count 62 to 65.
