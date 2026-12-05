@@ -1,0 +1,152 @@
+---
+id: T0-LABELS-GPT-62-SOL
+title: "The Codex labeller of `bench/outcome/labels.ts` runs `gpt-6.2-sol` in place of the legacy `gpt-5.6-sol`, costs it with its own price and logs the model id"
+status: todo
+branch: T0-LABELS-GPT-62-SOL
+worktree: D:\wt\AIDLC\T0-LABELS-GPT-62-SOL
+allow_paths:
+  - bench/outcome/labels.ts
+  - bench/outcome/prices.json
+  - bench/outcome/README.md
+  - tests/surface/outcome-labels.test.ts
+  - tests/surface/outcome-usage.test.ts
+  - changelog.d/T0-LABELS-GPT-62-SOL.md
+  - specs/tasks/T0-LABELS-GPT-62-SOL.md
+dod_command: npm run typecheck && node --test tests/surface/outcome-labels.test.ts tests/surface/outcome-usage.test.ts tests/surface/outcome-adjudicate.test.ts tests/surface/outcome-baseline.test.ts tests/surface/changelog-fragments.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. WHEN `runLabels` asks the Codex labeller, it shall run `codex` with the argv `exec -m gpt-6.2-sol -c model_reasoning_effort=low --sandbox read-only --json`.
+  - R2. `codexAnswer` shall cost a call with the `gpt-6.2-sol` entry of the price table it is given, and give a null cost when the table holds no such entry.
+  - R3. `bench/outcome/labels.ts` shall name the Codex labeller model in one constant that the command and the price key both read.
+  - R4. WHEN `runLabels` writes the log line of a Codex call, with a label or without one, the line shall carry `modelId` with the model the command names, beside every field of the base.
+  - R5. `readLog` shall read a log that mixes Codex lines with `modelId` and without it as the base reads those lines without that field.
+  - R6. `bench/outcome/prices.json` shall hold an entry `gpt-6.2-sol` with the values of section Price and keep every entry of the base unchanged.
+  - R7. `bench/outcome/README.md` and the header comment of `bench/outcome/labels.ts` shall state the statements of section Doc text.
+  - R8. `changelog.d/T0-LABELS-GPT-62-SOL.md` shall state in one line that the Codex labeller of the outcome bench runs `gpt-6.2-sol` and logs the model id.
+acceptance:
+  - 1. `tests/surface/outcome-labels.test.ts`. The price fixtures at `:91`, `:97` and `:100` take the key `gpt-6.2-sol` in place of `gpt-5.6-sol`. Their numbers and every expected value stay. [R2] [dod arm 2]
+  - 2. Same file, the price read at `:135`. The test reads the `gpt-6.2-sol` entry of `prices.json`, asserts that the entry exists, and only then reads its `output`. [R2] [R6] [dod arm 2]
+  - 3. Same file, new test. A call with input, cached input and output tokens gives a null cost with a table that holds only `gpt-5.6-sol`. With a table that holds both models it gives the cost at the `gpt-6.2-sol` numbers. [R2] [dod arm 2]
+  - 4. Same file, new test in the form of the test at `:132`, with a runner that keeps the whole argv. The Codex call is the command `codex` with exactly the argv of R1. [R1] [dod arm 2]
+  - 5. Same file. The helper `codexLine` at `:140` gains `modelId: 'gpt-6.2-sol'`, so every exact comparison of a Codex log line requires it, for a call with a label, a call that exits 1 and a call that throws. The helper `claudeLine` stays, so a Claude log line carries no `modelId`. [R4] [dod arm 2]
+  - 6. Same file, new test of `readLog` over the fixture of section Mixed log. It asserts the label, `ask` and the tail of each of the four findings, and the spend. It passes against the base and against the candidate. [R5] [dod arm 2]
+  - 7. `tests/surface/outcome-usage.test.ts`. The key list at `:222` gains `gpt-6.2-sol`. The date assertion at `:227` becomes `assert.equal(entry.date, model === 'gpt-6.2-sol' ? '2026-12-06' : '2026-11-10', model);`. A new assertion deep-equals the stored `gpt-6.2-sol` entry with section Price. [R6] [dod arm 2]
+  - 8. RED receipt. Run the candidate's two test files against `bench/outcome/labels.ts` and `bench/outcome/prices.json` of the base commit (0aff9c7d for both files when this card was written). Capture the command, the exit status and the raw TAP lines (`--test-reporter=tap`). The tests of section RED tests fail on an assertion, a missing price entry included, and no test fails on a thrown `TypeError`. Every other test of the two files passes, the test of item 6 among them. [R1] [R2] [R4] [R6]
+  - 9. Reviewer-verified against the diff. `gpt-6.2-sol` occurs once in the code of `bench/outcome/labels.ts`, in the constant of R3, and `gpt-5.6-sol` occurs only in its header comment. The `gpt-5.6-sol` entry of `prices.json` is byte-equal to the base. The two texts state section Doc text. The changelog line states R8. [R3] [R6] [R7] [R8]
+  - 10. `npm run typecheck`, which also runs `npm run check:tree`, exits 0. `tests/surface/outcome-adjudicate.test.ts`, `tests/surface/outcome-baseline.test.ts` and `tests/surface/changelog-fragments.test.ts` pass with no line changed. [dod arm 1] [dod arm 2]
+depends_on: []
+budget: 90
+tdd: true
+sweep: "Main 0aff9c7d. `git grep -n 'gpt-5\\.6-sol' -- bench tests`: `bench/outcome/labels.ts:49` (the command) and `:129` (the price key), both changed; `bench/outcome/prices.json:7` (the entry, stays: it prices usage rows of that model); `bench/outcome/README.md:98` (changed by R7); `bench/outcome/summary.json:61` (a stored usage row, stays); `tests/surface/outcome-labels.test.ts:91, 97, 100, 135` (changed by acceptance 1 and 2); `tests/surface/outcome-usage.test.ts:222` (changed by acceptance 7), `:258` and `:260` (a comment and a fixture on the stored `gpt-5.6-sol` price, stay); `tests/core/roles.test.ts:32` and `tests/infra/review-queue.test.ts:17` (fixture values, stay). `tests/surface/outcome-usage.test.ts:227` requires the date `2026-11-10` of every entry (changed by acceptance 7). Readers of the log: `readLog` in `labels.ts` and `bench/outcome/adjudicate.ts:104` read named fields and accept a line with one more field. `priceOf` (`bench/outcome/usage.ts:219`) prices a usage row by the entry of its model, so the new entry also prices the `gpt-6.2-sol` rows of a usage run, which have no price today."
+forbid: [network, credentials]
+non_goals:
+  - "running the labeller, asking again a finding whose log holds a label, a change of a log line that exists, and any change of `bench/outcome/labels.jsonl`, `labels-final.jsonl` or `docs/reliability/baseline.md`"
+  - "a measurement of how `gpt-6.2-sol` agrees with the owner's labels: the card claims no labelling accuracy for it, and the next labelling run decides how to report rows of the two models"
+  - "a `modelId` on a Claude log line, a model id on a row of `labels.jsonl`, and the Claude commands of `labels.ts` and `adjudicate.ts`"
+  - "`CALL_CEILING_USD`, `CODEX_CALL_BOUND_USD` and `SPEND_CEILING_USD`, and the long-context price of `gpt-6.2-sol`"
+  - "the stored `gpt-5.6-sol` price, which is the promotional price read on 2026-11-10: a correction needs a decision on dated prices (issue 786)"
+  - "`DEFAULT_MODELS.gpt` (card T0-ROLES-GPT-62-SOL) and the R3 commands (issue 672)"
+hygiene: "Use the literal `gpt-6.2-sol` in the tests: a named import of a new export fails the whole test file on the base and spoils the RED receipt. Mutation rows for the attempt evidence, each one edit restored by copy: the price key left at `gpt-5.6-sol` fails items 1 and 3; the command left at `gpt-5.6-sol` fails item 4; `modelId` removed from the log line fails item 5; the new entry removed from `prices.json` fails items 2 and 7. Overlap, main 0aff9c7d: the active todo card T1-OUTCOME-HISTORY names `bench/outcome/README.md` and `tests/surface/outcome-usage.test.ts`; run apart from it."
+doc_sync: required
+---
+
+# T0-LABELS-GPT-62-SOL
+
+## Deliverable
+The second labeller of the outcome bench asks `gpt-6.2-sol`. Its cost comes from the price of that model. Every Codex call record written from this card on names the model the call asked, unsuccessful calls included. Records that exist stay as they are.
+
+## Why
+`bench/outcome/labels.ts:49` runs the Codex labeller on `gpt-5.6-sol`, and `:129` costs each call with the `gpt-5.6-sol` price. The model catalog that `codex-cli 0.174.0` fetched on 2026-12-05 hides that model and calls it legacy. It lists `gpt-6.2-sol` as "Fast, go-to model for coding and everyday work." Both models answered a live call on 2026-12-06.
+
+In the session on 2026-12-06 the owner wrote "replace gpt-5.6-sol" for the role defaults (card T0-ROLES-GPT-62-SOL). Asked whether the labeller is replaced too, in a second card, the owner answered "yes please".
+
+Three facts shape the card:
+
+1. The labeller is a measured instrument. `docs/reliability/baseline.md` rests on 252 labelled findings, and on every one of the 20 disagreements the owner sampled, the owner's label equals the Codex label. That result belongs to `gpt-5.6-sol`. The replacement does not carry it over. No record measures `gpt-6.2-sol` as a labeller.
+2. The log keeps a label per finding and labeller (`readLog`), with the labeller written as `claude` or `codex`. A later run asks only a finding with no label. A later run may therefore produce a log with Codex labels of both models. R4 makes the two tellable: a new Codex record names the model it asked, and a Codex record without `modelId` is a call to `gpt-5.6-sol`. The committed `labels.jsonl` holds no model id per row, so its rows alone cannot tell them apart.
+3. `prices.json` has no entry for `gpt-6.2-sol`. With the command changed and the price key left, every call would be costed at the wrong price. With the key changed and no entry, the cost is null, and the run stops with exit 3 at the first Codex call (`codex call over bound`).
+
+Claude and Codex gpt-6-astra agreed this card on 2026-12-06, in rounds 5 and 6 (`_local/upstream-refresh-consensus/`, not tracked).
+
+## Price
+R6 and acceptance 7. Read on 2026-12-06 from `https://developers.openai.com/api/docs/pricing`, section "Standard pricing data", row `gpt-6.2-sol`, USD per million tokens. The page defines "Short context: ≤272K input tokens. Long context: >272K input tokens."
+
+| Page column | Page value | Field of the entry | Value |
+|---|---|---|---|
+| Short context input | $2.00 | `input` | 2 |
+| Short context cached input | $0.10 | `cacheRead` | 0.1 |
+| Short context 30m write | $2.50 | `cacheWrite` | 2.5 |
+| Short context 12h write | $5.00 | `cacheWriteLong` | 5 |
+| Short context output | $10.00 | `output` | 10 |
+| | | `cacheWriteTier` | `30 minutes` |
+| | | `cacheWriteLongTier` | `12 hours` |
+| | | `source` | `https://developers.openai.com/api/docs/pricing` |
+| | | `date` | `2026-12-06` |
+| | | `note` | `Standard tier, short context (up to 272K input tokens). The page lists the cache writes as 30m write and 12h write.` |
+
+The same page lists `gpt-5.6-sol` at 5, 0.5, 6.25, 12.5 and 30 on that date. The stored entry holds 4, 0.4, 5, 10 and 20, the promotional price of 2026-11-10, and stays as it is.
+
+Separate follow-up, not this card (issue 786): decide between dated historical prices and current-price estimates, and test the choice, before the expired promotional price is corrected. `priceOf` applies one entry per model whatever the time of the usage row, so a new value in the entry also reprices the earlier sessions.
+
+## Mixed log
+R5 and acceptance 6. One goal and card, four findings, Codex lines only, in this order. `tagged` means the line carries `modelId`.
+
+| Finding | Lines | Label | `ask` | Tail |
+|---|---|---|---|---|
+| F1 | one line without `modelId`, with a label | that label | false | of that line |
+| F2 | one line tagged `gpt-5.6-sol` with a label, then one tagged `gpt-6.2-sol` with another label | the first label | false | of the second line |
+| F3 | one line without `modelId` and with no label, then one tagged `gpt-6.2-sol` with a label | the label of the second line | false | of the second line |
+| F4 | one line without `modelId` and one tagged `gpt-6.2-sol`, both with no label | null | false | of the second line |
+
+The spend is the sum of the costs of the seven lines. A finding with no line gives `ask` true.
+
+## RED tests
+Acceptance 8. These tests fail against the base:
+
+- `an answer gives a label only when its last line is one of the five`: the cost of the fixture at `:91`.
+- `T0-BENCH-FOLLOWUPS acceptance 2: an answer keeps the message and usage events in order, and they give the same label and cost`: the cost with the fixture at `:100`.
+- `T0-BENCH-FOLLOWUPS acceptance 3: a Codex call over its bound or of unreadable cost ends the run with exit 3 after its log lines, and one at the bound goes on`: the missing `gpt-6.2-sol` entry.
+- The new tests of acceptance 3 and 4.
+- In `tests/surface/outcome-usage.test.ts`, `T1-OUTCOME-USAGE acceptance 7`: the key list.
+
+## Doc text
+R7 and acceptance 9.
+
+The price paragraph of `bench/outcome/README.md` (line 98 on main 0aff9c7d) states, with its other statements kept:
+
+(a) `prices.json` also holds `gpt-6.2-sol`, read from the vendor's pricing page on 2026-12-06.
+(b) `gpt-6.2-sol` is priced at its short-context tier (up to 272K input tokens).
+
+A new paragraph after it states:
+
+(c) The Codex labels of the committed baseline, and its 20 of 20 sampled agreement with the owner, belong to `gpt-5.6-sol`.
+(d) `gpt-6.2-sol` has no measured labelling accuracy here.
+(e) A resumed labelling run may combine labels of both models, and `labels.jsonl` holds no model id per row.
+(f) Keep the raw log with a later dataset. For each `(goalId, cardId, findingId)`, the first Codex record with a valid label attributes that label: its `modelId` names the model the call asked, and an absent `modelId` denotes `gpt-5.6-sol`.
+(g) The exported rows alone cannot give a result per model.
+
+The header comment of `bench/outcome/labels.ts` states:
+
+(h) The Codex labeller runs `gpt-6.2-sol` from this card on.
+(i) Every Codex call record written from this card on carries `modelId`, the model the call asked. A Codex record without it is a call to `gpt-5.6-sol`.
+
+## Budget
+Added plus deleted lines of the lane outside this card file.
+
+| Part | Lines |
+|---|---|
+| `bench/outcome/labels.ts`: one constant, the command line, the price key line and the log line each replaced, two comment lines | 10 |
+| `bench/outcome/prices.json`: one entry, and the line before it replaced for its comma | 3 |
+| `bench/outcome/README.md`: one line replaced, one paragraph and its blank line | 4 |
+| `tests/surface/outcome-labels.test.ts`: four lines replaced, two lines for the entry check, three tests | 50 |
+| `tests/surface/outcome-usage.test.ts`: two lines replaced, one assertion | 6 |
+| Changelog fragment | 1 |
+| Total | 74 |
+
+## Acceptance
+```powershell
+npm run typecheck && node --test tests/surface/outcome-labels.test.ts tests/surface/outcome-usage.test.ts tests/surface/outcome-adjudicate.test.ts tests/surface/outcome-baseline.test.ts tests/surface/changelog-fragments.test.ts
+```
+- Expected exit code: 0
+- Assertion: the tests of section RED tests fail against the base implementation and pass against the candidate; the test of acceptance 6 passes against both; the other tests of the two changed files stay unchanged and pass; both DoD arms exit 0.
