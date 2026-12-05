@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { goalForCards, makeFixture, writeCard } from './_harness.ts';
-import type { Directive } from '../../src/core/types.ts';
+import type { Directive } from '../../src/loop/directive.ts';
 
 const ID = 'T1-EFFORT-RUN';
 
