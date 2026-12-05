@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-HOLDS-CLI
 title: "`aidlc orch hold` holds the member cards of an item and ends its claim, `aidlc orch unhold` removes the hold of a card and keeps the reason, and `aidlc orch holds` prints the holds"
-status: todo
+status: merged
 branch: T1-ORCH-HOLDS-CLI
 worktree: D:\wt\AIDLC\T1-ORCH-HOLDS-CLI
 plan_ref: plans/orchestrator.md
