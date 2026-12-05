@@ -160,11 +160,23 @@ ok 1 - probes/gh (PR identity, CI runs, pagination)
 ok 2 - probes/gh (review follow-up issues)
 ok 3 - probes/git (evidence probes with a scripted runner)
 ok 4 - coordination/lease (Q23 shared ownership, generations, fencing)
+ok 5 - T1-SWEEP-DEAD-CODE acceptance 1: the library exports neither MAX_LIFECYCLE_REPAIR_CYCLES nor resetRepoIdentityCache [R1] [R4]
+ok 6 - T1-SWEEP-DEAD-CODE acceptance 3: the README Limits table states the lifecycle repair bound as unenforced [R1] [T0-README-PLAIN R4]
+ok 7 - T1-SWEEP-DEAD-CODE acceptance 4: a config that still carries cardPolicy parses and drops it [R2]
+ok 8 - T1-SWEEP-DEAD-CODE acceptance 5: targetSelection config is refused; arg, env and none parse [R3]
+ok 9 - T1-SWEEP-DEAD-CODE acceptance 6: the obsolete script and the two duplicate plan copies are deleted; the transfer manifest stays [R5]
+ok 10 - T1-SWEEP-DEAD-CODE acceptance 7: the CHANGELOG names the card, the removed exports, the dropped field and the refused value [R6]
+ok 11 - T1-SWEEP2-DUPLICATES acceptance 1: the library exports none of the seven copies and keeps the production rules; CardRunner has no classify or newId [R1] [R2]
+ok 12 - T1-SWEEP2-DUPLICATES acceptance 6: the traceability rows cite the production code and the new tests; the CHANGELOG names the card and the nine removed names [R5]
+ok 13 - T1-SWEEP2-TEST-ONLY acceptance 1: the library exports none of the eight test-only names and keeps the production entry points; the Claude API provider always omits thinking [R1]
+ok 14 - T1-SWEEP2-TEST-ONLY acceptance 4: the rows of the uncalled pure checks say the loop does not call them; ship.ts names classifyCiFailure as the decoder; the CHANGELOG names the card [R4] [R5]
 ok 15 - T0-STALE-DOCS-REMOVE acceptance 1: the dated project snapshot and the v3 plan archive are gone, and nothing live names them [R1] [R2]
 not ok 16 - T0-SWEEP3-METHODS acceptance 1: GitProbe, GhProbe and LeaseStore lose the four test-only methods and keep the others [R1] [R2]
   error: |-
     GitProbe.currentBranch
+
     true !== false
+
 not ok 17 - T0-SWEEP3-METHODS acceptance 2: the changelog fragment names the four removed methods [R5]
   error: "ENOENT: no such file or directory, open 'D:\\wt\\AIDLC\\T0-SWEEP3-METHODS\\changelog.d\\T0-SWEEP3-METHODS.md'"
 # tests 53
@@ -173,7 +185,7 @@ not ok 17 - T0-SWEEP3-METHODS acceptance 2: the changelog fragment names the fou
 # skipped 0
 ```
 
-Tests 5 to 14 (the earlier removed-surface tests) also printed `ok`.
+The nested subtest lines of the four suites and the YAML diagnostics other than `error:` are left out.
 
 ### Guard sweep
 
