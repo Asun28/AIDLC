@@ -179,3 +179,29 @@ test('T0-SWEEP3-AMEND-ROUTE acceptance 2: row Q5 says no command selects among t
     'the changelog fragment',
   );
 });
+
+// Card T0-SWEEP3-PURE-CHECKS: three pure checks are gone; only their unit tests called them (issue 778).
+test('T0-SWEEP3-PURE-CHECKS acceptance 1: the library drops the three pure checks and keeps their neighbours [R1] [R2]', () => {
+  for (const name of ['unattendedMutationAllowed', 'binaryRollbackCompatible', 'reviewerIndependent']) assert.equal(name in lib, false, `${name} is not exported`);
+  for (const name of ['OperationLedger', 'assessRecovery', 'checkMigrationOrdering', 'resolveRoleProfile', 'baselineEffort']) assert.equal(name in lib, true, `${name} is still exported`);
+});
+
+test('T0-SWEEP3-PURE-CHECKS acceptance 2: rows MA3, LC4 and LC9 say what no code checks; no row calls a check uncalled [R3]', () => {
+  const trace = read('docs/REQUIREMENTS-TRACEABILITY.md').split('\n');
+  const rows: Array<[id: string, row: string]> = [
+    ['MA3', "| MA3 reviewer independence and resource bounds | `src/core/roles.ts` (`resolveRoleProfile`), `src/coordination/review-queue.ts` | `tests/core/roles.test.ts` | partial: no code compares the reviewer's profile with the author's (card T0-SWEEP3-PURE-CHECKS removed `reviewerIndependent`, which the loop never called) |"],
+    ['LC4', '| LC4 durable lifecycle identity and one owner; intent before mutation | `src/coordination/reconcile.ts` (`OperationLedger`), `src/loop/release-runner.ts` (`issue`), environment leases | `tests/infra/reconcile.test.ts` (Q18) | partial: no admission check requires provider-supported idempotency or a status lookup before an unattended external mutation (card T0-SWEEP3-PURE-CHECKS removed `unattendedMutationAllowed`, which the loop never called); `tests/scenarios/release.test.ts` (Q18 reconciliation, Q16/Q17/Q19/Q22) covers the rest |'],
+    ['LC9', "| LC9 recovery matches data risk | `src/core/migrate.ts` (`assessRecovery`) | `tests/core/migrate.test.ts` (Q21) | partial: `aidlc migrate plan` reports `assessRecovery`; no code compares the deployed schema version with the previous binary's (card T0-SWEEP3-PURE-CHECKS removed `binaryRollbackCompatible`, which the loop never called) |"],
+  ];
+  for (const [id, row] of rows) assert.equal(trace.find((l) => l.startsWith(`| ${id} `)), row, `row ${id}`);
+  assert.equal(trace.some((l) => l.includes('exists as a pure function the loop does not call')), false, 'no row says a pure function the loop does not call');
+});
+
+test('T0-SWEEP3-PURE-CHECKS acceptance 3: the changelog fragment names the three removed checks [R4]', () => {
+  assert.equal(existsSync(path.join(root, 'changelog.d', 'T0-SWEEP3-PURE-CHECKS.md')), true, 'the changelog fragment exists');
+  assert.equal(
+    fragmentEntry(root, 'T0-SWEEP3-PURE-CHECKS'),
+    "- T0-SWEEP3-PURE-CHECKS: removed three pure checks from the library with their tests; only those tests called them: `unattendedMutationAllowed`, `binaryRollbackCompatible` and `reviewerIndependent`. This reverses the keep of card T1-SWEEP2-TEST-ONLY, on the owner's instruction of 2026-12-06. The traceability rows LC4, LC9 and MA3 now say what no code checks: provider-supported idempotency or a status lookup before an unattended external mutation, the deployed schema version against the previous binary's, and the reviewer's profile against the author's. One test of the default role profiles keeps the assertions the removed MA3 test made on them. No command changes.",
+    'the changelog fragment',
+  );
+});

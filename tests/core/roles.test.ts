@@ -53,6 +53,14 @@ describe('role profiles (MA1 / MA3)', () => {
     assert.equal(reviewerIndependent(author, resolveRoleProfile({ role: 'reviewer', family: 'gpt' }), true).ok, true);
   });
 
+  test('MA3: the default GPT reviewer is read-only and differs from the default Claude implementer in provider and in model or pool', () => {
+    const author = resolveRoleProfile({ role: 'implementer', family: 'claude' });
+    const reviewer = resolveRoleProfile({ role: 'reviewer', family: 'gpt' });
+    assert.equal(reviewer.readOnly, true, 'the reviewer is read-only');
+    assert.notEqual(reviewer.provider, author.provider, 'the reviewer has another provider');
+    assert.ok(reviewer.model !== author.model || reviewer.pool !== author.pool, 'the reviewer has another model or pool');
+  });
+
   test('MA2: task effort is assessed from the task itself and never starts at the ladder top', () => {
     const ladder = EFFORT_LADDERS['gpt']!;
     const levels: Array<'low' | 'medium' | 'high'> = ['low', 'medium', 'high'];
