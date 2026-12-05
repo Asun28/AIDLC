@@ -103,3 +103,89 @@ npm run typecheck && node --test tests/core/orch-contract.test.ts tests/core/typ
 ```
 - Expected exit code: 0
 - Assertion: every accepted row parses to its literal, every refused row fails at its path, and the existing tests pass unchanged.
+
+## PR summary
+
+### What
+`src/core/types.ts` exports seven zod schemas for the records of `aidlc orch`. They are OrchDirective, OrchItem, OrchLedger, OrchClaim, OrchHold, OrchVerdict and OrchUnhold.
+
+### Why / Intent
+The orchestrator plan (`plans/orchestrator.md`, section 7) makes these schemas the interface that T1-ORCH-SELECT and T1-ORCH-LEDGER build on. This card fixes the field rules first, so the later cards share one contract.
+
+### How / Behaviour
+Four private helpers hold the shared rules: a non-empty string, a reason with a character that is not white space, a generation of at least 1, and 1 to 3 distinct card ids. `OrchClaim` refuses a `goals` key that is not one of its cards. `OrchItem` takes one card for kind `card` and 2 or 3 for kind `group`. `OrchDirective` refuses `wait` with free lanes, `idle` with no free lane, and an item count outside its kind's range.
+
+### System impact
+CLI/API/state compatibility: the seven names become public exports through `src/index.ts`. No command, record or configuration key changes.
+Performance and resource lifetime: Not applicable: no code reads or writes the schemas yet.
+Concurrency and locking: Not applicable: the schemas are pure parsers.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path runs.
+Untrusted input: the schemas will parse the ledger file and the directive. Each field has a type, a range or a form.
+Secrets and personal data: Not applicable: no output changes.
+Dependency changes: none.
+
+### Tests and review
+`tests/core/orch-contract.test.ts` registers each row of the card's Test cases as its own test. Accepted rows compare the parse with a literal; refused rows check the path of the first issue.
+Failure cases: 29 refused rows of the card and 5 rows the guard sweep added.
+Evidence and verification limits: the DoD ran on Windows 11, Node 22. CI runs the full suite and the build.
+
+### Risk
+Low. Nothing reads the schemas yet.
+Failure and detection: a wrong rule shows as a refused or accepted record in the later orch cards' tests.
+Rollback and state recovery: revert the commit. No state is written.
+
+### Ownership
+Card T1-ORCH-CONTRACT, goal g-20261205053424-58ed4d.
+
+### Docs
+Not applicable: the card has `doc_sync: none`; the changelog fragment records the change.
+
+## Attempt evidence
+
+Attempt 1 RED: commit 58882eaf holds the seam (the seven names as `z.any()`) and `tests/core/orch-contract.test.ts`. The run gave 42 tests, 11 pass, 31 fail, each on `ERR_ASSERTION`. The failures are all 29 refused rows and the accepted rows (d) and (f), which have a default. The guard sweep then added 5 refused rows marked `(guard sweep)`. No assertion of the RED commit changed.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | the 13 accepted rows (a) to (m) in `tests/core/orch-contract.test.ts` | pass |
+| 2 | the 29 refused rows of Test cases in the same file | pass |
+| 3 | RED run at 58882eaf: 31 of 42 fail on `ERR_ASSERTION` | fail as required |
+| 4 | `tests/surface/enum-once.test.ts`, unchanged | pass |
+| 5 | `tests/core/types.test.ts`, `grace-once`, `base-sync-jsdoc`, `removed-surface`, unchanged | pass |
+| 6 | `changelog.d/T1-ORCH-CONTRACT.md` and `tests/surface/changelog-fragments.test.ts` | pass |
+| 7 | `npm run typecheck` with its `check:tree` list | pass |
+
+### Guard sweep
+
+Each guard was loosened in turn, `tests/core/orch-contract.test.ts` run, and the guard restored.
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| `OrchText` `.min(1)` | `z.string()` | item: empty model |
+| `OrchReason` `/\S/` | `/[\s\S]*/` | hold: reason of white space only; unhold: empty reason |
+| `OrchGeneration` `.int()` | dropped | claim: generation 1.5 |
+| `OrchGeneration` `.min(1)` | `.min(0)` | verdict: generation 0 |
+| `OrchCards` `.min(1)` | dropped | claim: no cards |
+| `OrchCards` `.max(3)` | dropped | claim: four cards; item: kind group with four cards |
+| `OrchCards` distinct | `true` | claim: T1-A twice; item: kind group with T1-A twice |
+| verdict enum | `z.string()` | verdict: verdict maybe |
+| `ended.cause` enum | `z.string()` | claim: ended cause expired |
+| goals key refinement | never refuses | claim: goal key not in cards |
+| item kind enum | `z.string()` | item: kind pair (guard sweep) |
+| item group count `< 2` | `< 1` | item: kind group with one card |
+| item card count `!== 1` | `> 1` | equivalent: `OrchCards` refuses 0 cards before the refinement runs, so no input reaches it with 0 cards |
+| directive kind enum | `z.string()` | directive: kind run (guard sweep) |
+| `cpuBusy` `.min(0)` / `.max(100)` | dropped | directive: cpuBusy -0.1 / 100.1 |
+| `target` `.int()` / `.min(1)` | dropped | directive: target 1.5 (guard sweep) / target 0 |
+| `running` `.int()` / `.min(0)` | dropped | directive: running 0.5 (guard sweep) / running -1 |
+| `free` `.int()` / `.min(0)` | dropped | directive: free 1.5 / free -1 (guard sweep) |
+| wait `free > 0` | `> 1` | directive: wait with free 1 |
+| idle `free === 0` | `< 0` | directive: idle with free 0 |
+| dispatch `items.length === 0` | `< 0` | directive: dispatch with no item |
+| dispatch `items.length > free` | `> free + 1` | directive: dispatch with two items and free 1 |
+| wait/idle `items.length > 0` | `> 1` | directive: wait with an item; directive: idle with an item |
+| ledger `.default([])` | `.optional()` | (f) the empty ledger gets four empty arrays |
+| goals `.default({})` | `.optional()` plus a transform to `{}` | equivalent: both forms give `{}` for an absent key, so no input tells them apart |
+
+Budget: the src, test and doc diff is 154 lines against an estimate of 140. The 5 guard-sweep rows and their 5 lines are the excess over the card's 42 rows.
