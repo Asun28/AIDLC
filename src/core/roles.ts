@@ -7,7 +7,7 @@
  * fallback that changes independence or evidence validity needs a new policy decision.
  */
 import { EFFORT_LADDERS } from './effort.ts';
-import type { EffortLevel, Role, RoleProfile } from './types.ts';
+import type { Card, EffortLevel, Role, RoleProfile } from './types.ts';
 
 export interface ProfileRequest {
   role: Role;
@@ -80,6 +80,12 @@ export function assessTaskEffort(task: { uncertainty: 'low' | 'medium' | 'high';
   const usable = ladder.length > 1 ? ladder.slice(0, ladder.length - 1) : ladder;
   const idx = Math.min(usable.length - 1, Math.floor((score / 8) * usable.length));
   return usable[Math.max(0, idx)] ?? ladder[0]!;
+}
+
+/** The baseline effort `GoalController` gives a card with no stored baseline (spec R15). */
+export function baselineEffort(card: Card, ladder: EffortLevel[]): EffortLevel {
+  void card;
+  return ladder[0]!;
 }
 
 /** MA3: reviewer independence check. */
