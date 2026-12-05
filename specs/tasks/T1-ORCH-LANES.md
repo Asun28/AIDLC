@@ -197,3 +197,20 @@ Guard sweep (each guard loosened in turn, its test file run, then restored):
 - `.positive()` removed from `claimTtlMs` and from `agree.timeoutMs`: their 0 rows failed.
 - `nonBlank` to `z.string()` in `agree.command`: rows `[""]` and `["  "]` failed.
 - `minLanes > maxLanes` to `>=`: accepted row `{ minLanes: 4, maxLanes: 4 }` failed. Issue path `minLanes` to `maxLanes`: both cross-key rows failed.
+
+Other checks: `npm test` on 6c3c9fa4 gave 7080 tests, 7038 passed, 0 failed, 42 skipped.
+
+DoD on 6c3c9fa4 (Windows 11, Node 22): exit 0; `node --test` 369 tests, 368 passed, 0 failed, 1 skipped (POSIX only). Bench output:
+
+```text
+> aidlc@0.2.0 bench
+> node bench/run.ts --check
+ok   hook.pre-bash        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 141/116  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.pre-edit        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 141/116  fsCalls 9/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.prompt          [dist] modules 115/110  depBytes 854k/853k  startFsCalls 141/116  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 258/258  | deps zod 854k
+ok   hook.stop            [dist] modules 118/113  depBytes 854k/853k  startFsCalls 141/116  fsCalls 8/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.stop.200-goals  [dist] modules 118/113  depBytes 854k/853k  startFsCalls 141/116  fsCalls 208/409  fsBytesRead 310k/307k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   cli.start            [dist] modules 263/254  depBytes 1.27M/1.27M  startFsCalls 141/116  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+bench: 1 ceilings can go down: npm run build && npm run bench -- --ratchet
+```
