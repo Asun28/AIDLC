@@ -69,11 +69,14 @@ The schemas of section 4.5 (spec, Interfaces and contracts). They are an interfa
 ## Order of work
 1. Contract schemas, lane target with CPU probe and config, and the baseline effort move (W1, three lanes).
 2. Selector and ledger record (W2, two lanes).
-3. Groups and the claim check.
-4. CLI `aidlc orch`, `claim`, `bind`, `release`.
-5. CLI `hold`, `unhold`, `holds`.
-6. `aidlc orch agree`.
-7. Skill and docs.
+3. Groups and the claim check; ledger bind and release (W3, two lanes).
+4. CLI `aidlc orch`; ledger hold, unhold and verdict (W4, two lanes).
+5. CLI `claim`, `bind`, `release`.
+6. CLI `hold`, `unhold`, `holds`.
+7. `aidlc orch agree`, then its timeout, replay, manual verdict and config.
+8. Skill and docs.
+Drafting split three cards to keep each `src/` card within 150 (2026-12-05): LEDGER into
+LEDGER, LEDGER-LIFE and LEDGER-VERDICT; CLI into CLI and CLAIM-CLI; AGREE into AGREE and AGREE-2.
 
 ## 7. Task split (dependencies and parallel windows)
 
@@ -83,12 +86,16 @@ The schemas of section 4.5 (spec, Interfaces and contracts). They are an interfa
 | T1-ORCH-LANES | MUST | `laneTarget`, `sampleCpuBusy`, `orch` config keys, bench ceiling [R1-R5] | - | W1 | - |
 | T1-ORCH-EFFORT-RULE | MUST | `baselineEffort` in `roles.ts`, controller calls it [R15] | - | W1 | - |
 | T1-ORCH-SELECT | MUST | `selectOrch`: readiness, lane count, disjoint items, model and effort [R6-R9 R13 R14] | T1-ORCH-CONTRACT, T1-ORCH-LANES, T1-ORCH-EFFORT-RULE | W2 | - |
-| T1-ORCH-LEDGER | MUST | ledger record and sections, claim lifetime, bench ceiling [R16-R18 R23-R27 store part] | T1-ORCH-CONTRACT, T1-ORCH-LANES | W2 | - |
+| T1-ORCH-LEDGER | MUST | ledger record, leaf-lock section, `recordClaim`, bench ceiling [R16 R18 store part] | T1-ORCH-CONTRACT, T1-ORCH-LANES | W2 | - |
 | T1-ORCH-GROUPS | MUST | small-bug groups, item ids, `liveClaims`, `admitClaim` [R10-R12 R21 R22 R24 pure part] | T1-ORCH-SELECT | W3 | - |
-| T1-ORCH-CLI | MUST | `aidlc orch`, `claim`, `bind`, `release` [R19-R25 R41] | T1-ORCH-GROUPS, T1-ORCH-LEDGER | W4 | - |
-| T1-ORCH-HOLDS-CLI | MUST | `hold`, `unhold`, `holds` [R26-R28] | T1-ORCH-CLI | W5 | - |
-| T1-ORCH-AGREE | MUST | `aidlc orch agree`: stdin closed, timeout, verdict reuse [R29-R37] | T1-ORCH-HOLDS-CLI | W6 | - |
-| T1-ORCH-SKILL | MUST | `orch` skill both trees, docs, commands list [R38-R40] | T1-ORCH-AGREE | W7 | - |
+| T1-ORCH-LEDGER-LIFE | MUST | ledger bind, release with force reason, record schema check [R17 R23 R25 R41 store part] | T1-ORCH-LEDGER | W3 | - |
+| T1-ORCH-CLI | MUST | `aidlc orch` directive, lazy load [R19 R20 R24] | T1-ORCH-GROUPS, T1-ORCH-LEDGER | W4 | - |
+| T1-ORCH-LEDGER-VERDICT | MUST | ledger hold, unhold, verdict, disagreement section, `latestVerdict` [R26 R27 R32 R35 store part] | T1-ORCH-LEDGER-LIFE | W4 | - |
+| T1-ORCH-CLAIM-CLI | MUST | `orch claim`, `bind`, `release`, caller side of R17 [R17 R21-R23 R25 R41] | T1-ORCH-CLI, T1-ORCH-LEDGER-LIFE | W5 | - |
+| T1-ORCH-HOLDS-CLI | MUST | `hold`, `unhold`, `holds` [R26-R28] | T1-ORCH-CLAIM-CLI, T1-ORCH-LEDGER-VERDICT | W6 | - |
+| T1-ORCH-AGREE | MUST | `aidlc orch agree`: stdin closed, verdicts, exit codes [R29-R33 R37] | T1-ORCH-HOLDS-CLI, T1-ORCH-LEDGER-VERDICT | W7 | - |
+| T1-ORCH-AGREE-2 | MUST | timeout message, replay, manual `--verdict`, this repo's `orch.agree` config [R34-R36] | T1-ORCH-AGREE | W8 | - |
+| T1-ORCH-SKILL | MUST | `orch` skill both trees, docs, commands list [R38-R40] | T1-ORCH-AGREE-2 | W9 | - |
 
 ## Risks
 - Bench: T1-ORCH-LANES adds two `src/` files and T1-ORCH-LEDGER one, so both change
