@@ -86,3 +86,72 @@ npm run typecheck && node --test tests/core/roles.test.ts tests/scenarios/run-ca
 ```
 - Expected exit code: 0
 - Assertion: every row gives its literal, the controller keeps a stored baseline, and the tests of main pass unchanged.
+
+## PR summary
+
+### What
+`baselineEffort(card, ladder)` in `src/core/roles.ts` now holds the baseline effort rule of `GoalController`. The controller calls it when the card run has no stored baseline. Every directive keeps the effort it had on main.
+
+### Why / Intent
+`aidlc orch` must give a work item the same effort that `aidlc next` gives the card (spec R15). `src/core/orch.ts` cannot import `src/loop/controller.ts` (layers rule 2), so the rule moves into `src/core/`. T1-ORCH-SELECT calls it.
+
+### How / Behaviour
+`baselineEffort` builds the task of `assessTaskEffort` from the card: uncertainty from `diagnosis`, scope from more than 3 `allow_paths`, risk from tier `S`, burden from `tdd`. `src/loop/controller.ts` keeps `run?.effort?.baseline ??` before the call. The ladder choice stays in the controller.
+CLI/API/state compatibility: `baselineEffort` is a new public export through `src/index.ts`. No command, option, record or directive field changes.
+Performance and resource lifetime: Not applicable: one pure function, no new file under `src/`, no I/O.
+Concurrency and locking: Not applicable: the function reads no state and takes no lock.
+
+### System impact
+Callers of `aidlc next` see the same `run-card` effort as on main. Stored card runs are read as before.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path to run or reach.
+Untrusted input: Not applicable: the input is a card that the registry already parsed with its schema.
+Secrets and personal data: Not applicable: nothing new reaches logs or records.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/core/roles.test.ts` adds 17 table rows, one per row of the card's Test cases. Each literal was worked out by hand from the `assessTaskEffort` score. `tests/scenarios/run-card-effort.test.ts` checks the `run-card` effort with no run and with a stored baseline.
+Failure cases: each condition has a pair whose answers differ. The guard sweep in Attempt evidence shows a failing row for each loosened guard.
+Evidence and verification limits: the DoD exits 0 on the candidate (Attempt evidence). CI runs the full suite and the build.
+
+### Risk
+Low. The change moves one expression, and the tests of main pass unchanged.
+Failure and detection: a wrong rule gives a different `effort` in the `run-card` directive. The roles rows and the scenario tests fail on it.
+Rollback and state recovery: revert the commit. The change writes no state.
+
+### Ownership
+Card T1-ORCH-EFFORT-RULE, goal g-20261205053424-58ed4d, plan `plans/orchestrator.md`.
+
+### Docs
+`changelog.d/T1-ORCH-EFFORT-RULE.md`. Other docs: Not applicable: no command, state or loop behaviour changes (`doc_sync: none`).
+
+## Attempt evidence
+
+Seam commit `6315dba9aaa80cbd1deaf26ce97a809252dd8f22`: `baselineEffort` returns the first rung of the ladder. Test commit `525bc06a23a5a9233500e91201586c3c05d1e7f4`. RED run of `node --test tests/core/roles.test.ts` on it: exit 1, 14 of 17 rows fail with `ERR_ASSERTION`. Rows (a), (g) with the ladder `medium` alone, and (h) expect the first rung and pass. GREEN commit `a9b9752fe3cea833f519a40d358441be1f3b27dd`. Commit `9e316c22d16ce52b909505a821646c99f07542be` corrects the type import of the new scenario file (`Directive` from `src/loop/directive.ts`); the typecheck refused it, and no assertion changed.
+
+| Item | Proof | Result |
+| --- | --- | --- |
+| 1 [R1] [R2] | `tests/core/roles.test.ts`, 17 rows of `baselineEffort: the controller baseline rule` | pass |
+| 2 [R1] [R2] | pairs (c) diag, (d) scope, (e) tier, (f) tdd, (g) ladder, (a)/(b) tdd, (b)/(h) ladder | pass |
+| 3 [R3] | `tests/scenarios/run-card-effort.test.ts` test 1 | pass on candidate and on main's `roles.ts` and `controller.ts` |
+| 4 [R3] | same file, test 2 | pass on candidate and on main's `roles.ts` and `controller.ts` |
+| 5 [R1] [R2] | RED run on test commit `525bc06a` over seam `6315dba9` | 14 rows fail on their assertion, 3 first-rung rows pass |
+| 6 [R3] | `git diff origin/main -- src/loop/controller.ts`: the import line and line 458 only; `run?.effort?.baseline ??` kept | 2 lines changed |
+| 7 [R1] [R3] | DoD: the 12 controller scenario files, `enum-once`, `removed-surface`; the existing tests of `roles.test.ts` unchanged | pass |
+| 8 [R4] | `changelog.d/T1-ORCH-EFFORT-RULE.md`, `tests/surface/changelog-fragments.test.ts` | pass |
+| 9 | `npm run typecheck` with `check:tree` | 193 of 193 pass |
+
+DoD on `9e316c22`: exit 0; `check:tree` 193 tests, 193 pass; node --test files 204 tests, 204 pass, 0 fail.
+
+Budget: `git diff origin/main --numstat -- src tests changelog.d` gives 86 changed lines against 80. The roles rows took 34 lines against 26.
+
+Guard sweep (each guard loosened, its test file run, then restored):
+
+| Guard | Loosened form | Test that failed |
+| --- | --- | --- |
+| `card.diagnosis ? 'medium' : 'low'` | `'medium'` | rows (a), (c) no diag, (h) |
+| `card.allow_paths.length > 3` | `>= 3` | rows (c) no diag, (d) 3 paths, (f) no tdd |
+| `card.tier === 'S'` | `card.tier` (any tier) | rows (e) tier 1, (e) tier 0 |
+| `card.tdd ? 'moderate' : 'light'` | `'moderate'` | rows (a), (d) 3 paths, (e) four rows, (f) no tdd |
+| controller `run?.effort?.baseline ??` | dropped | `run-card-effort` test 2 (acceptance 4) |
