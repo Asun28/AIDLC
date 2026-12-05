@@ -170,3 +170,18 @@ Guard sweep (each guard loosened in turn, its test file run, then restored):
 Other checks: `npm run check` on the candidate tree before commit: 7136 tests, 7094 passed, 0 failed, 42 skipped; exit 0.
 
 Budget: src 49, test 67, doc 1, changelog 1, bench 12, total 130 against the estimate 95 (src, test and doc 117). The test grew with the `''` row, the `readOrchLedger` refusal and the lock helpers.
+
+DoD on e3f2de0d (Windows 11, Node 22): exit 0; `check:tree` 193 tests, 193 passed; the DoD test files 24 tests, 24 passed, 0 failed. Bench output:
+
+```text
+> aidlc@0.2.0 bench
+> node bench/run.ts --check
+ok   hook.pre-bash        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 142/117  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.pre-edit        [dist] modules 114/109  depBytes 854k/853k  startFsCalls 142/117  fsCalls 9/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.prompt          [dist] modules 115/110  depBytes 854k/853k  startFsCalls 142/117  fsCalls 8/7  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 258/258  | deps zod 854k
+ok   hook.stop            [dist] modules 118/113  depBytes 854k/853k  startFsCalls 142/117  fsCalls 8/8  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   hook.stop.200-goals  [dist] modules 118/113  depBytes 854k/853k  startFsCalls 142/117  fsCalls 208/409  fsBytesRead 310k/307k  spawns 1/1  outBytes 0/0  | deps zod 854k
+ok   cli.start            [dist] modules 263/254  depBytes 1.27M/1.27M  startFsCalls 142/117  fsCalls 6/6  fsBytesRead 3.7k/3.6k  spawns 1/1  outBytes 3/3  | deps zod 854k, yaml 288k, commander 127k
+bench: every count within its ceiling (6 journeys)
+bench: 1 ceilings can go down: npm run build && npm run bench -- --ratchet
+```
