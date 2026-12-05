@@ -349,10 +349,27 @@ export class ScaffoldShipPath implements ShipPath {
     const extra: string[] = [];
     if (req.base) extra.push('-Base', req.base);
     if (req.mode === 'local') extra.push('-Local');
-    if (req.skipRed) extra.push('-SkipRed');
+    if (req.skipRed && this.acceptsSkipRed()) extra.push('-SkipRed');
     if (req.noAutoMerge) extra.push('-NoAutoMerge');
     const receipt = this.phase(req.cardId, 'ship', extra, req.timeoutMs);
     return classifyShipOutput(receipt);
+  }
+
+  /** True when `task.ps1` cannot be read, as before card T0-SHIP-SKIPRED-DECLARED; else whether its parameter block declares `$SkipRed`. */
+  private acceptsSkipRed(): boolean {
+    let text: string;
+    try {
+      text = readFileSync(this.script(), 'utf8');
+    } catch {
+      return true;
+    }
+    // Each line is cut at its first `#`. The block runs from the first `param(` line to the first line of only `)`, or to the end.
+    // `\s` matches a byte order mark (U+FEFF), so a BOM before `param(` changes nothing.
+    const lines = text.split(/\r?\n/).map((line) => line.split('#')[0]!);
+    const open = lines.findIndex((line) => /^\s*param\(/i.test(line));
+    if (open < 0) return false;
+    const close = /\)\s*$/.test(lines[open]!) ? open : lines.findIndex((line, i) => i > open && /^\s*\)\s*$/.test(line));
+    return lines.slice(open, close < 0 ? undefined : close + 1).some((line) => /\$SkipRed(?![A-Za-z0-9_])/i.test(line));
   }
 
   worktreePath(cardId: string): string {
