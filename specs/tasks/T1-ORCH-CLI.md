@@ -131,6 +131,8 @@ A script outside the worktree applied each mutant to a copy of `src/cli/main.ts`
 | merged ids filtered by `status === 'merged'` | every card id | dispatch |
 | an absent goal record reads `missing` | reads `open`: equivalent, since `liveClaims` treats every status other than `terminal` the same, so no input can tell `missing` from `open` | none (equivalent) |
 
+Attempt 2 (R3 decision 1, F1, class missing-raw-red-receipt): the raw RED TAP below is the one site of the class. The repair changes only this card file, so it adds no input form or failure path; the DoD runs again on the repaired candidate.
+
 ### RED receipt (raw TAP)
 
 `node --test tests/surface/orch-cli.test.ts` on base 2695aa9d with this test file only. Each failure block is cut to its first lines; the summary is whole.
