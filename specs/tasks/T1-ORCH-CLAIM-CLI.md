@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-CLAIM-CLI
 title: "`aidlc orch claim` records a claim only for a ready item disjoint from the running lanes, `aidlc orch bind` records a member's goal at the claim generation, and `aidlc orch release` ends a claim for its session or with --force"
-status: todo
+status: merged
 branch: T1-ORCH-CLAIM-CLI
 worktree: D:\wt\AIDLC\T1-ORCH-CLAIM-CLI
 plan_ref: plans/orchestrator.md
