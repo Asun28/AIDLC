@@ -1,0 +1,1 @@
+- T1-ORCH-EFFORT-RULE: `baselineEffort(card, ladder)` in `src/core/roles.ts` holds the baseline effort rule of `GoalController`, which the controller calls after a stored baseline.
