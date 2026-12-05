@@ -170,7 +170,7 @@ Guard sweep (each guard loosened in turn, its test file run, then restored):
 - R3 decision 1, F1: the persisted claim given `session: "x"`: tests 1 and 5 failed. `{ ...ledger, claims }` to `{ ...emptyLedger(), claims }`: test 5 failed.
 - R3 decision 1, F2: `readOrchLedger` returning the shared `EMPTY_ORCH_LEDGER`: test 6 failed. `Object.freeze` removed from each of `claims`, `holds`, `verdicts` and `unholds` in turn: test 6 failed each time.
 
-R3 decision 1 (block, 2 findings): F1 the persisted ledger was checked only for item and generation; F2 `Object.freeze` left the empty arrays shared and mutable. The repair asserts the whole stored ledger, adds tests 5 and 6, and gives each absent-file read a fresh empty ledger, with `EMPTY_ORCH_LEDGER` frozen at each level.
+R3 decision 1 (block, 2 findings): F1 the persisted ledger was checked only for item and generation; F2 `Object.freeze` left the empty arrays shared and mutable. The repair asserts the whole stored ledger, adds tests 5 and 6, and gives each absent-file read a fresh empty ledger, with `EMPTY_ORCH_LEDGER` frozen at each level. Input forms of the repair hunks: an absent file (a fresh empty ledger, tests 1, 2 and 6), a stored valid file (the parsed record, tests 2 and 5), and a stored invalid file (the `StoreError`, test 4).
 
 Other checks: `npm run check` on the candidate tree before commit: 7136 tests, 7094 passed, 0 failed, 42 skipped; exit 0.
 
