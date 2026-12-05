@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-LEDGER
 title: "src/state/orch-ledger.ts holds the orch ledger record STATE/orch/ledger.json and records a claim at the next generation of its item in one updateJson section that takes no other lock"
-status: todo
+status: merged
 branch: T1-ORCH-LEDGER
 worktree: D:\wt\AIDLC\T1-ORCH-LEDGER
 allow_paths:
