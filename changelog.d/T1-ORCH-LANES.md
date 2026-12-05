@@ -1,0 +1,1 @@
+- T1-ORCH-LANES: `laneTarget` in `src/core/orch.ts` sizes the lanes from a CPU busy percentage, `sampleCpuBusy` in `src/probes/cpu.ts` samples `os.cpus()` twice, and `ProjectConfig` holds the `orch` keys `minLanes`, `maxLanes`, `claimTtlMs` and `agree.command|timeoutMs`.

@@ -154,6 +154,18 @@ export const ProjectConfig = z.object({
    * (card T0-SCAN-SETUP-STEP).
    */
   ci: z.object({ transientSteps: z.array(nonBlank).default([...DEFAULT_TRANSIENT_STEPS]), scanSetupSteps: z.array(nonBlank).default([...DEFAULT_SCAN_SETUP_STEPS]) }).prefault({}),
+  /** `aidlc orch` (plans/orchestrator.md, card T1-ORCH-LANES): the lane bounds `laneTarget` keeps, the claim TTL and the AGREE command. */
+  orch: z
+    .object({
+      minLanes: z.number().int().min(1).default(3),
+      maxLanes: z.number().int().max(16).default(5),
+      claimTtlMs: z.number().int().positive().default(1_800_000),
+      agree: z.object({ command: z.array(nonBlank).default([]), timeoutMs: z.number().int().positive().default(600_000) }).prefault({}),
+    })
+    .superRefine((orch, ctx) => {
+      if (orch.minLanes > orch.maxLanes) ctx.addIssue({ code: 'custom', path: ['minLanes'], message: 'orch.minLanes must not be above orch.maxLanes' });
+    })
+    .prefault({}),
 })
   .superRefine((config, ctx) => {
     // A required review cannot be waived at the ship: the two settings would let a blocked candidate merge.
