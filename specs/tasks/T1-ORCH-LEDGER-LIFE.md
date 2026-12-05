@@ -107,7 +107,7 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 `tests/infra/orch-ledger-life.test.ts` holds four tests: bind refusals and the binding, release refusals and releases, a refused goal id, and a release in a goal record section.
-Failure cases: each failure name, in order, with the file byte-equal after it; a replaced generation; an ended claim; a blank force reason; a check that returns `live`.
+Failure cases: each failure name, in order, with the file bytes and time unchanged after it, and no `check` call on a refusal of the section's own conditions; a replaced generation; an ended claim; a blank force reason; a check that returns `live`.
 Evidence and verification limits: the DoD passed on Windows 11, Node 22 (Attempt evidence). CI runs the full suite on Ubuntu and Windows.
 
 ### Risk
@@ -129,8 +129,9 @@ Card T1-ORCH-LEDGER-LIFE, goal g-20261205053424-58ed4d, plan `plans/orchestrator
 | 2 | test 2: `s2` fails `session`; force `' '` fails `reason`; force `lane crashed` stores `ended` with `reason`; again fails `ended`; second claim at generation 2; release at 1 fails `generation`; at 2 with `live` fails `live`; each byte-equal; own release stores `ended` with no `reason` | pass |
 | 3 | test 3: bind to goal `''` throws `ZodError`; file byte-equal | pass |
 | 4 | test 4: release inside `updateJson` of `goals/g-1.json`, rank `goal record`, ends the claim; observer sees `g-1.json` with no section open, then `ledger.json` with `goal record` open | pass |
+| 1, 2 (R3 decision 1) | tests 1 and 2: each no-write row keeps the bytes and a fixed old file time; each row refused by the section's own conditions passes a check that fails the test if called | pass |
 | 5 | RED on f462d5a9 (base src, new test file): `SyntaxError` no export `bindClaim`, 1 test, 0 passed; receipt `.review/red-T1-ORCH-LEDGER-LIFE.txt` | fail as expected |
-| 6 | Guard sweep below, each mutant by a single-match edit, restored by copy from a backup | each fails its test, one `equivalent:` |
+| 6 | Guard sweep below, each mutant by a single-match edit, restored by copy from a backup | each fails its test |
 | 7 | `orch-ledger.test.ts` (6 tests) and `lock-order.test.ts` pass, no line changed | pass |
 | 8 | `npm run typecheck`: `tsc` clean; `check:tree` 193 tests, 193 passed (`update-json` included) | pass |
 | 9 | `changelog.d/T1-ORCH-LEDGER-LIFE.md`, one line; `changelog-fragments` passes | pass |
@@ -143,9 +144,11 @@ Guard sweep (each guard loosened alone, `orch-ledger-life` and `orch-ledger` tes
 - Generation compare to `claim === undefined`: tests 1 and 2 failed. `ended` refusal removed: test 2 failed.
 - Session compare to `false`: tests 1 and 2 failed. Force no longer skips the session check: test 2 failed.
 - `member` refusal removed: test 1 failed. `findLastIndex` to `findIndex`: test 2 failed.
-- Check before the step's own conditions: test 1 failed (R9).
-- equivalent: the same-binding no-write (`next.ledger === ledger ? current :`) removed. The rewrite writes the same bytes, so the file and the result are equal; only the file time differs, which no interface reads.
+- Check before the step's own conditions: tests 1 and 2 failed (R9). A discarded check call before the step: tests 1 and 2 failed (R3 decision 1, F2).
+- The same-binding no-write (`next.ledger === ledger ? current :`) removed: test 1 failed on the file time (R3 decision 1, F1).
 
-Budget: src 52, test 91, changelog 1, total 144 against the estimate 105 (src, test and doc, owner ruling 2026-12-05). The test grew with the order row of test 1, the `member` row and the own release row of test 2.
+R3 decision 1 (block, 2 findings): F1 the repeated bind was checked by bytes only, so a rewrite passed; F2 no refusal row proved that `check` did not run. The repair gives the file a fixed old time before each no-write row and asserts it after, and passes a check that fails the test when called to each row refused by the section's own conditions. No source line changed.
 
-DoD (Windows 11, Node 22): exit 0; `check:tree` 193 tests, 193 passed, 0 failed; the DoD test files 16 tests, 16 passed, 0 failed.
+Budget: src 52, test 96, changelog 1, total 149 against the estimate 105 (src, test and doc, owner ruling 2026-12-05). The test grew with the order row of test 1, the `member` row and the own release row of test 2, and at R3 decision 1 by the file-time and check-call assertions.
+
+DoD on the R3 decision 1 repair (Windows 11, Node 22): exit 0; `check:tree` 193 tests, 193 passed, 0 failed; the DoD test files 16 tests, 16 passed, 0 failed.
