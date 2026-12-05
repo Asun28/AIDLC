@@ -94,3 +94,87 @@ npm run typecheck && node --test tests/surface/removed-surface.test.ts tests/inf
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 fail on the base and pass after; every other test that exists on the base passes with no assertion changed except rows G1 to G4, L1, L2 and T1.
+
+## PR summary
+
+### What
+`GitProbe.currentBranch`, `GhProbe.rerunFailed`, `GhProbe.createIssue` and `LeaseStore.isCurrent` are removed. Only their unit tests called them. No command and no other method changes.
+
+### Why / Intent
+Issue 778: the owner asked on 2026-12-06 for less code with the same behaviour and tests of the same strength. A scan of `src/` found these four names called only by tests. The option not taken: keep them as library surface; no caller needs them.
+
+### How / Behaviour
+The four method bodies leave `src/probes/git.ts`, `src/probes/gh.ts` and `src/coordination/lease.ts`. No import changes. The loop still files a follow-up issue through `ensureLabel` and `submitIssue`.
+
+### System impact
+The library classes lose four public methods. A caller outside this repository that used them fails at compile time.
+CLI/API/state compatibility: No command, option, exit code, key or record changes. The library API loses the four methods.
+Performance and resource lifetime: Not applicable: no process, file or loop changes.
+Concurrency and locking: Not applicable: no lock changes. `LeaseStore.fence` and `read` are unchanged.
+
+### Security
+No trust boundary changes.
+Permissions and trust boundaries: Not applicable: no new path. One unused `gh run rerun` call leaves.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Two new tests in `tests/surface/removed-surface.test.ts` check the prototypes and the changelog fragment. The removed assertions are tests of removed code, not weakened tests, on the owner's instruction of 2026-12-06 (issue 778).
+Failure cases: The `submitIssue` failure list gains the pull-request URL row from the removed `createIssue` test. The lease test reads `generation` and `released` through `read`.
+Evidence and verification limits: The DoD passed on Windows 11 and Node 22 (Attempt evidence). CI runs the full suite and the build.
+
+### Risk
+Low: the change removes code that no production path calls.
+Failure and detection: A missed caller fails `npm run typecheck` with a missing-property error.
+Rollback and state recovery: Revert the commit. The change writes no state.
+
+### Ownership
+Card T0-SWEEP3-METHODS, goal g-20261205220717-fde90d, issue 778.
+
+### Docs
+`changelog.d/T0-SWEEP3-METHODS.md`. Not applicable for `docs/` and README: no file there names the four methods.
+
+## Attempt evidence
+
+Attempt 1, 2026-12-06 UTC, Windows 11, Node 22, base origin/main 31cb5f60. Effort: medium, as the directive gave. RED commit 9b232390 holds the two new tests alone.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | test "T0-SWEEP3-METHODS acceptance 1: GitProbe, GhProbe and LeaseStore lose the four test-only methods and keep the others" | pass |
+| 2 | test "T0-SWEEP3-METHODS acceptance 2: the changelog fragment names the four removed methods" | pass |
+| 3 | `tests/infra/gh.test.ts` rows G1 to G4; the `submitIssue` failure list holds `https://github.com/${REPO}/pull/41\n`; suite "probes/gh" in the DoD | pass |
+| 4 | `tests/infra/lease.test.ts` rows L1, L2 and `tests/infra/git.test.ts` row T1; suites "coordination/lease" and "probes/git" in the DoD | pass |
+| 5 | RED below: tests 53, pass 51, fail 2 | fail as expected |
+| 6 | Diff against 31cb5f60: each removed assertion calls a removed member | reviewer |
+| 7 | `npm run typecheck` with `check:tree`: tests 193, pass 193, fail 0, skipped 0; DoD tests: tests 56, pass 56, fail 0, skipped 0; exit 0 | pass |
+
+Budget: added plus deleted lines against 31cb5f60 outside this file: `src/` 20, `gh.test.ts` 38, `lease.test.ts` 5, `git.test.ts` 1, `removed-surface.test.ts` 23, fragment 1. Total 88 against the card's 110.
+
+### RED
+
+`node --test tests/surface/removed-surface.test.ts tests/infra/git.test.ts tests/infra/gh.test.ts tests/infra/lease.test.ts` at RED commit 9b232390 (base sources, new tests), raw TAP:
+
+```text
+ok 1 - probes/gh (PR identity, CI runs, pagination)
+ok 2 - probes/gh (review follow-up issues)
+ok 3 - probes/git (evidence probes with a scripted runner)
+ok 4 - coordination/lease (Q23 shared ownership, generations, fencing)
+ok 15 - T0-STALE-DOCS-REMOVE acceptance 1: the dated project snapshot and the v3 plan archive are gone, and nothing live names them [R1] [R2]
+not ok 16 - T0-SWEEP3-METHODS acceptance 1: GitProbe, GhProbe and LeaseStore lose the four test-only methods and keep the others [R1] [R2]
+  error: |-
+    GitProbe.currentBranch
+    true !== false
+not ok 17 - T0-SWEEP3-METHODS acceptance 2: the changelog fragment names the four removed methods [R5]
+  error: "ENOENT: no such file or directory, open 'D:\\wt\\AIDLC\\T0-SWEEP3-METHODS\\changelog.d\\T0-SWEEP3-METHODS.md'"
+# tests 53
+# pass 51
+# fail 2
+# skipped 0
+```
+
+Tests 5 to 14 (the earlier removed-surface tests) also printed `ok`.
+
+### Guard sweep
+
+This card adds no guard. It removes four methods and adds no bound, comparison, filter or early return.

@@ -131,11 +131,6 @@ export class LeaseStore {
     if (Date.parse(existing.expiresAt) < Date.parse(now)) throw new FencedError(resourceKey, generation, 'lease expired; renew or reconcile before mutating');
   }
 
-  isCurrent(resourceKey: string, generation: number): boolean {
-    const existing = this.read(resourceKey);
-    return Boolean(existing && !existing.released && existing.generation === generation);
-  }
-
   /** Every lease file of the directory that parses, skipping one that cannot be read or parsed; a directory that cannot be listed throws READ_FAILED (`readDirNames`). */
   list(): Lease[] {
     const out: Lease[] = [];

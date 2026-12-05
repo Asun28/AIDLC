@@ -126,11 +126,6 @@ export class GitProbe {
     return this.must(cwd, ['rev-parse', '--verify', 'HEAD']);
   }
 
-  currentBranch(cwd: string): string | undefined {
-    const r = this.git(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
-    return r.exitCode === 0 ? r.stdout.trim() : undefined;
-  }
-
   /** The git identity of the repository (card T0-APPROVER-IDENTITY): `user.email`, else `user.name`; a failed or blank read is unset. */
   userIdentity(cwd: string): string | undefined {
     for (const key of ['user.email', 'user.name']) {
