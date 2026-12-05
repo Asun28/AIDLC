@@ -22,6 +22,7 @@ import { strayProcessesReport } from '../probes/processes.ts';
 import { toolchainReport } from '../probes/toolchain.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner } from '../probes/exec.ts';
+import { envValue } from '../core/env-name.ts';
 import { Journal, currentActor, resolveSessionId } from '../state/journal.ts';
 import { StoreError, createExclusive, interruptedWritesReport } from '../state/store.ts';
 import { GoalController } from '../loop/controller.ts';
@@ -1649,7 +1650,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const [command, ...args] = c.config.orch.agree.command;
       if (command === undefined) fail('orch.agree.command is empty');
       const m: OrchModules = Object.assign({}, ...(await Promise.all([import('../core/orch.ts'), import('../state/orch-ledger.ts')])));
-      const [file, session] = [m.orchLedgerFile(c.paths.root), resolveSessionId(undefined, g().cwd).session];
+      // resolveSessionId writes a default session when none exists; a session not yet made holds no claim, so the refusal writes nothing (R7).
+      const named = ['AIDLC_SESSION', 'CLAUDE_CODE_SESSION_ID'].some((k) => envValue({ ...process.env }, k, process.platform)) || ((f) => existsSync(f) && /\S/.test(readFileSync(f, 'utf8')))(path.join(c.paths.root, 'session-default'));
+      const [file, session] = [m.orchLedgerFile(c.paths.root), named ? resolveSessionId(undefined, g().cwd).session : fail('claim')];
       const input = orchInput(c, m.liveClaims, m.readOrchLedger(file), 0); // read with no lock (spec R37)
       const claim = input.claims.find((x) => x.item === item && x.session === session) ?? fail('claim');
       const files = new Map(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => [p.card.id, p.file]));

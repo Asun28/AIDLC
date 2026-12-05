@@ -279,16 +279,24 @@ test('disagree', async () => {
   const holds = ['T1-A', 'T1-D'].map((card) => ({ card, item, reason: 'same design', by: 'S1', at }));
   assert.deepEqual([r.status, r.stderr, JSON.parse(r.stdout || '{}'), l.verdicts, l.holds, l.claims.at(-1)!.ended], [2, '', verdict, [verdict], [HELD, ...holds], { at, by: 'S1', cause: 'disagree', reason: 'same design' }]);
 });
-/** Refusal rows on the live claims of T1-B by S2 and T1-A by S1; the S2 row and the empty command leave prompt.txt absent. */
-const agreeRows: [mode: string, session: string, name: string, command?: string[]][] = [['exit3', 'S1', 'agreement command exited 3'], ['none', 'S1', 'no verdict line'], ['malformed', 'S1', 'malformed verdict'],
-  ['blank', 'S1', 'malformed verdict'], ['agree', 'S2', 'claim'], ['agree', 'S1', 'orch.agree.command is empty', []]];
-for (const [mode, session, name, command] of agreeRows) {
-  test(`agree ${mode} as ${session}${command ? ' with an empty command' : ''} refuses ${name}`, async () => {
+/** Refusal rows on the live claims of T1-B by S2 and T1-A by S1; the state directory stays as it was, and only rows as S1 with a command write prompt.txt. */
+const agreeRows: [mode: string, session: string, name: string, command?: string[], defaultSession?: string][] = [['exit3', 'S1', 'agreement command exited 3'], ['none', 'S1', 'no verdict line'], ['malformed', 'S1', 'malformed verdict'],
+  ['blank', 'S1', 'malformed verdict'], ['agree', 'S2', 'claim'], ['agree', '', 'claim'], ['agree', '', 'claim', undefined, ' \n'], ['agree', 'S1', 'orch.agree.command is empty', []]];
+for (const [mode, session, name, command, defaultSession] of agreeRows) {
+  test(`agree ${mode} as ${session || 'no session'}${command ? ' with an empty command' : ''}${defaultSession ? ' and a blank session-default' : ''} refuses ${name}`, async () => {
     const root = agreeRoot(mode, { claims: [claim('T1-B', { at: NOW }), mine()] }, command);
+    if (defaultSession) writeFileSync(path.join(root, '.aidlc', 'session-default'), defaultSession);
+    const state = snapshot(path.join(root, '.aidlc')); // no session variable and no session-default: no default session is created
     await refused(root, session, ['agree', 'T1-A'], name);
-    if (session === 'S2' || command) assert.equal(existsSync(path.join(root, 'prompt.txt')), false);
+    assert.deepEqual(snapshot(path.join(root, '.aidlc')), state);
+    if (session !== 'S1' || command) assert.equal(existsSync(path.join(root, 'prompt.txt')), false);
   });
 }
+test('agree as the default session of the state directory', async () => {
+  const root = agreeRoot('agree', { claims: [mine({ session: 'default-s1' })] });
+  writeFileSync(path.join(root, '.aidlc', 'session-default'), 'default-s1\n');
+  assert.deepEqual(await lane(root, '', 'agree', 'T1-A').then((r) => [r.status, JSON.parse(r.stdout || '{}').by]), [0, 'default-s1']);
+});
 /** Section Run rows: swap.json replaces the ledger while the stub runs; the ledger file ends equal to it. */
 const STORED = { item: 'T1-A', generation: 1, verdict: 'disagree', reason: 'same design', by: 'S1', at: AT };
 const swapRows: [name: string, swap: object, status: number, stderr: string, stdout: unknown][] = [['expired during the run', { claims: [mine({ at: AT })] }, 1, 'aidlc: live\n', ''],
