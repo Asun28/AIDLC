@@ -1349,9 +1349,17 @@ export type OrchUnhold = z.infer<typeof OrchUnhold>;
 export const OrchVerdict = z.object({ item: OrchText, generation: OrchGeneration, verdict: z.enum(['agree', 'disagree']), reason: OrchReason, by: OrchText, at: IsoTimestamp });
 export type OrchVerdict = z.infer<typeof OrchVerdict>;
 
-/** A claim of an item's cards; each key of `goals` is one of its cards (spec R18, R24 to R26, R32). */
+/**
+ * A claim of an item's cards (spec R18, R24 to R26, R32). Each own key of the raw `goals` must be one of the raw `cards`, refused at `goals`.
+ * The check reads the raw keys because the record parse drops an own `__proto__` key and reports a key that is not a card id at a deeper path.
+ */
 export const OrchClaim = z
-  .object({
+  .unknown()
+  .superRefine((raw, ctx) => {
+    const { cards, goals } = Object(raw) as { cards?: unknown; goals?: unknown };
+    if (Object.keys(Object(goals)).some((card) => !(Array.isArray(cards) && cards.includes(card)))) ctx.addIssue({ code: 'custom', path: ['goals'], message: 'each key of goals must be a card of the claim' });
+  })
+  .pipe(z.object({
     item: OrchText,
     cards: OrchCards,
     session: OrchText,
@@ -1359,10 +1367,7 @@ export const OrchClaim = z
     generation: OrchGeneration,
     goals: z.record(CardId, OrchText).default({}),
     ended: z.object({ at: IsoTimestamp, by: OrchText, cause: z.enum(['release', 'hold', 'disagree']), reason: OrchText.optional() }).optional(),
-  })
-  .superRefine((claim, ctx) => {
-    if (Object.keys(claim.goals).some((card) => !claim.cards.includes(card))) ctx.addIssue({ code: 'custom', path: ['goals'], message: 'each key of goals must be a card of the claim' });
-  });
+  }));
 export type OrchClaim = z.infer<typeof OrchClaim>;
 
 /** The orch ledger (spec R16). */

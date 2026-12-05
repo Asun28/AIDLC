@@ -113,7 +113,7 @@ npm run typecheck && node --test tests/core/orch-contract.test.ts tests/core/typ
 The orchestrator plan (`plans/orchestrator.md`, section 7) makes these schemas the interface that T1-ORCH-SELECT and T1-ORCH-LEDGER build on. This card fixes the field rules first, so the later cards share one contract.
 
 ### How / Behaviour
-Four private helpers hold the shared rules: a non-empty string, a reason with a character that is not white space, a generation of at least 1, and 1 to 3 distinct card ids. `OrchClaim` refuses a `goals` key that is not one of its cards. `OrchItem` takes one card for kind `card` and 2 or 3 for kind `group`. `OrchDirective` refuses `wait` with free lanes, `idle` with no free lane, and an item count outside its kind's range.
+Four private helpers hold the shared rules: a non-empty string, a reason with a character that is not white space, a generation of at least 1, and 1 to 3 distinct card ids. `OrchClaim` reads the raw `goals` keys before the record parse and refuses a key that is not one of its cards at `goals`. `OrchItem` takes one card for kind `card` and 2 or 3 for kind `group`. `OrchDirective` refuses `wait` with free lanes, `idle` with no free lane, and an item count outside its kind's range.
 
 ### System impact
 CLI/API/state compatibility: the seven names become public exports through `src/index.ts`. No command, record or configuration key changes.
@@ -128,7 +128,7 @@ Dependency changes: none.
 
 ### Tests and review
 `tests/core/orch-contract.test.ts` registers each row of the card's Test cases as its own test. Accepted rows compare the parse with a literal; refused rows check the path of the first issue.
-Failure cases: 29 refused rows of the card and 5 rows the guard sweep added.
+Failure cases: 29 refused rows of the card, 5 rows the guard sweep added, and 3 rows for R3 finding F1.
 Evidence and verification limits: the DoD ran on Windows 11, Node 22. CI runs the full suite and the build.
 
 ### Risk
@@ -171,7 +171,9 @@ Each guard was loosened in turn, `tests/core/orch-contract.test.ts` run, and the
 | `OrchCards` distinct | `true` | claim: T1-A twice; item: kind group with T1-A twice |
 | verdict enum | `z.string()` | verdict: verdict maybe |
 | `ended.cause` enum | `z.string()` | claim: ended cause expired |
-| goals key refinement | never refuses | claim: goal key not in cards |
+| raw goals membership check (repair F1) | never refuses | claim: goal key not in cards; the three `(R3 F1)` rows |
+| `Array.isArray(cards)` (repair F1) | dropped | claim: goal key with no cards field (R3 F1) |
+| raw keys, `__proto__` included (repair F1) | `__proto__` filtered out | claim: own __proto__ goal key from JSON (R3 F1) |
 | item kind enum | `z.string()` | item: kind pair (guard sweep) |
 | item group count `< 2` | `< 1` | item: kind group with one card |
 | item card count `!== 1` | `> 1` | equivalent: `OrchCards` refuses 0 cards before the refinement runs, so no input reaches it with 0 cards |
@@ -188,4 +190,18 @@ Each guard was loosened in turn, `tests/core/orch-contract.test.ts` run, and the
 | ledger `.default([])` | `.optional()` | (f) the empty ledger gets four empty arrays |
 | goals `.default({})` | `.optional()` plus a transform to `{}` | equivalent: both forms give `{}` for an absent key, so no input tells them apart |
 
-Budget: the src, test and doc diff is 154 lines against an estimate of 140. The 5 guard-sweep rows and their 5 lines are the excess over the card's 42 rows.
+Budget: the src, test and doc diff is 162 lines against an estimate of 140. The excess is the 5 guard-sweep rows and the R3 F1 repair (raw key check and 3 rows).
+
+### Repair 1 (R3 decision 2, finding F1 raw-goals-keys-unchecked)
+
+The record parse dropped an own `__proto__` key of `goals` and reported a lower-case key at `goals.t1-a`. `OrchClaim` now checks the raw own keys of `goals` against the raw `cards` before it parses the object. RED: the two F1 rows failed on the attempt 2 tree before the fix (`actual: 'goals.t1-a'`; `actual: true` for success).
+
+| Input form of the repair hunk | Result | Test |
+|---|---|---|
+| `goals` absent | default `{}` | (d) |
+| `goals` key in `cards` | parses | (e) |
+| `goals` key a card id not in `cards` | refused at `goals` | claim: goal key not in cards |
+| `goals` key not a card id | refused at `goals` | claim: lower-case goal key (R3 F1) |
+| own `__proto__` key from `JSON.parse` | refused at `goals` | claim: own __proto__ goal key from JSON (R3 F1) |
+| `goals` key with `cards` absent | refused at `goals`, no throw | claim: goal key with no cards field (R3 F1) |
+| raw value not an object (`null`) | `Object(raw)` gives `{}`; the object parse refuses it at the root | no row: no guard to loosen |
