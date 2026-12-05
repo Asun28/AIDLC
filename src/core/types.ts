@@ -1325,6 +1325,18 @@ export const IncidentLedgerFile = z
 export type IncidentLedgerFile = z.infer<typeof IncidentLedgerFile>;
 
 // ---------------------------------------------------------------------------
+// Orchestrator records (aidlc orch; spec orchestrator, Interfaces and contracts)
+// ---------------------------------------------------------------------------
+
+export const OrchHold = z.any();
+export const OrchUnhold = z.any();
+export const OrchVerdict = z.any();
+export const OrchClaim = z.any();
+export const OrchLedger = z.any();
+export const OrchItem = z.any();
+export const OrchDirective = z.any();
+
+// ---------------------------------------------------------------------------
 // Utility
 // ---------------------------------------------------------------------------
 
