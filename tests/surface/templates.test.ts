@@ -1232,3 +1232,48 @@ describe('the review areas and dimensions 18 and 19 of REVIEW.md (T0-REVIEW-AREA
     }
   });
 });
+
+describe('the orch skill (T1-ORCH-SKILL)', () => {
+  const COPIES = [path.join(tpl, 'claude', 'skills', 'orch', 'SKILL.md'), path.join(root, '.claude', 'skills', 'orch', 'SKILL.md')];
+  const bytesOf = (file: string): Buffer => (existsSync(file) ? readFileSync(file) : Buffer.alloc(0));
+  const LOOP = ['Run `aidlc orch` and read `kind`.', 'On `dispatch`, for each item, run `aidlc orch claim ITEM`, then `aidlc orch agree ITEM`, in this session, before starting that item\'s lane.', 'If `aidlc orch claim` exits 1, skip the item.', 'On agree (exit 0), start one implementer subagent at the item\'s `model` and `effort`, with the lane procedure, ITEM, the claim `generation` as N, and this session\'s id as `AIDLC_SESSION`.', 'On disagree (exit 2), start no lane: the cards are held.', 'If `aidlc orch agree` exits 1, run `aidlc orch release ITEM --generation N` and start no lane.', 'When a lane ends, or every 10 minutes, run `aidlc orch` again.', 'On `wait` or `idle`, wait, then run `aidlc orch` again; only the owner ends this loop.'];
+  const LANE = ['Run every command with `AIDLC_SESSION` set to the id the orchestrator gave.', 'For each member card, in order: `aidlc goal new CARD --card CARD`, then `aidlc orch bind ITEM --card CARD --goal GOAL --generation N`, then `aidlc next --goal GOAL` until the goal is terminal.', 'On any stop before every member goal is terminal, run `aidlc orch release ITEM --generation N`.'];
+  /** The text of the section headed `heading`, up to the next `## ` heading, with white space made one space; empty when absent. */
+  const sectionOf = (text: string, heading: string) => ((at) => (at < 0 ? '' : text.slice(at + 1).split(/\n## /)[0]!.replace(/\s+/g, ' ')))(text.indexOf(`\n## ${heading}\n`));
+  const HAND_CODEX = /codex(\.exe|\.cmd)?["'\s,\]]+(exec|e)\b/i;
+
+  test('acceptance 1: both copies exist, are byte-identical, ASCII, at most 4500 bytes, with name orch and a folded description [R1]', () => {
+    const [template, live] = COPIES.map(bytesOf);
+    assert.ok(template!.length > 0 && template!.equals(live!), 'the two copies of skills/orch/SKILL.md are missing or differ');
+    for (const file of COPIES) {
+      const bytes = bytesOf(file);
+      assert.ok(bytes.every((b) => b <= 0x7f) && bytes.length <= 4500, `${file}: ASCII and at most 4500 bytes, is ${bytes.length}`);
+      assert.ok(bytes.toString('utf8').startsWith('---\nname: orch\n') && bytes.toString('utf8').includes('\ndescription: >-\n'), `${file}: front matter`);
+    }
+  });
+
+  test('acceptance 2: O1 to O8 lie once each in order in Orchestrator loop, L1 to L3 in Lane procedure, which names neither claim nor agree [R2] [R3]', () => {
+    for (const file of COPIES) {
+      const text = bytesOf(file).toString('utf8');
+      for (const [heading, statements] of [['Orchestrator loop', LOOP], ['Lane procedure', LANE]] as const) {
+        const section = sectionOf(text, heading);
+        const at = statements.map((s) => section.indexOf(s));
+        for (const s of statements) assert.equal(text.replace(/\s+/g, ' ').split(s).length, 2, `${file}: once: ${s}`);
+        assert.ok(at.every((x, i) => x >= 0 && (i === 0 || x > at[i - 1]!)), `${file}: ${heading} holds its statements in order: ${at.join(',')}`);
+      }
+      for (const forbidden of ['aidlc orch claim', 'aidlc orch agree']) assert.ok(!sectionOf(text, 'Lane procedure').includes(forbidden), `${file}: the lane runs no ${forbidden}`);
+    }
+  });
+
+  test('acceptance 3: no copy names a hand-run codex exec, and the pattern catches each spelling [R4]', () => {
+    for (const s of ['codex exec', '"codex", "exec"', 'codex.exe e', 'codex.cmd exec']) assert.match(s, HAND_CODEX);
+    for (const file of COPIES) assert.ok(bytesOf(file).length > 0 && !HAND_CODEX.test(bytesOf(file).toString('utf8')), `${file}: missing or names a hand-run codex exec`);
+  });
+
+  test('acceptance 4: each line that names orch unhold holds owner\'s instruction, and one such line exists [R5]', () => {
+    for (const file of COPIES) {
+      const lines = bytesOf(file).toString('utf8').split('\n').filter((l) => l.includes('orch unhold'));
+      assert.ok(lines.length > 0 && lines.every((l) => l.includes("owner's instruction")), `${file}: ${lines.join(' | ')}`);
+    }
+  });
+});

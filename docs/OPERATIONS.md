@@ -10,7 +10,7 @@ node bin/aidlc.js init [dir] [--cards-dir specs/tasks] [--ship-path scaffold|git
 node bin/aidlc.js doctor
 ```
 
-`init` copies `templates/` into the repository: `.claude/skills/aidlc-loop/*`, `.claude/skills/{secure-api-review,ui-verify}`, `.claude/skills/{tdd,diagnose,grilling,merge-conflicts}` (companion skills), `.claude/skills/{web-guidance,web-devtools}` (web platform tools), `.claude/agents/*`, a merged `.claude/settings.json`, `REVIEW.md`, `PR-TEMPLATE.md`, `bands.yaml`, `intent/`, `specs/README.md` and `specs/_SPEC-TEMPLATE.md`, `plans/`, `<cardsDir>/_TEMPLATE.md`, `evals/`, `.github/workflows/agent-evals.yml`, `aidlc-ci.yml` and `security-scanners.yml`, `.github/pull_request_template.md` where the repository holds no pull request template, `docs/DELIVERY-OPS.md`, `docs/LESSONS.md`, `docs/THIRD-PARTY-NOTICES.md`, `aidlc.config.json`, `aidlc.ops.example.json`, an appended `## AI-native SDLC (aidlc)` section in `CLAUDE.md`, and `.aidlc/`, `_local/` and `.review/` in `.gitignore`. `.review/` holds what R2 and R3 write into the review checkout (the card worktree, or the main checkout for a run without one): verdicts, logs, failure markers, reservations and the verdict schema, files that would otherwise stay untracked and make the next review refuse that checkout as dirty. Existing files are skipped unless `--force`, and `--force` leaves out `.github/pull_request_template.md` as well where the repository holds a pull request template: an entry, file or directory, in the root, `docs/` or `.github/` whose lower-case name is `pull_request_template` or starts with `pull_request_template.`; `skipped` then lists `.github/pull_request_template.md (a pull request template exists)`.
+`init` copies `templates/` into the repository: `.claude/skills/aidlc-loop/*`, `.claude/skills/{secure-api-review,ui-verify}`, `.claude/skills/{tdd,diagnose,grilling,merge-conflicts}` (companion skills), `.claude/skills/{web-guidance,web-devtools}` (web platform tools), `.claude/skills/orch` (the orchestrator loop), `.claude/agents/*`, a merged `.claude/settings.json`, `REVIEW.md`, `PR-TEMPLATE.md`, `bands.yaml`, `intent/`, `specs/README.md` and `specs/_SPEC-TEMPLATE.md`, `plans/`, `<cardsDir>/_TEMPLATE.md`, `evals/`, `.github/workflows/agent-evals.yml`, `aidlc-ci.yml` and `security-scanners.yml`, `.github/pull_request_template.md` where the repository holds no pull request template, `docs/DELIVERY-OPS.md`, `docs/LESSONS.md`, `docs/THIRD-PARTY-NOTICES.md`, `aidlc.config.json`, `aidlc.ops.example.json`, an appended `## AI-native SDLC (aidlc)` section in `CLAUDE.md`, and `.aidlc/`, `_local/` and `.review/` in `.gitignore`. `.review/` holds what R2 and R3 write into the review checkout (the card worktree, or the main checkout for a run without one): verdicts, logs, failure markers, reservations and the verdict schema, files that would otherwise stay untracked and make the next review refuse that checkout as dirty. Existing files are skipped unless `--force`, and `--force` leaves out `.github/pull_request_template.md` as well where the repository holds a pull request template: an entry, file or directory, in the root, `docs/` or `.github/` whose lower-case name is `pull_request_template` or starts with `pull_request_template.`; `skipped` then lists `.github/pull_request_template.md (a pull request template exists)`.
 
 `--no-hooks` writes the same files and the same `permissions.deny` list and merges no hook entry into `.claude/settings.json`; a hook already in the file stays as it is and keeps running, so a repository with no hooks wired runs no guard, and `aidlc doctor` prints `not wired` on its `hookCommand` line when the file wires no dispatcher.
 
@@ -32,6 +32,7 @@ node bin/aidlc.js doctor
 .claude/skills/diagnose/SKILL.md
 .claude/skills/grilling/SKILL.md
 .claude/skills/merge-conflicts/SKILL.md
+.claude/skills/orch/SKILL.md
 .claude/skills/secure-api-review/SKILL.md
 .claude/skills/tdd/SKILL.md
 .claude/skills/ui-verify/SKILL.md
@@ -956,6 +957,43 @@ Sessions and the stop. `chrome-devtools-mcp` 1.14.0 has no idle timeout, so a se
 - The stop compares pids only, so a pid that another process took after the session's process ended keeps the record until that other process ends.
 
 The session records, the version records and the cache: docs/ARCHITECTURE.md, Persisted state and the `src/delivery/` paragraph of the Module map.
+
+## Orchestrator (aidlc orch)
+
+`aidlc orch` lets one session keep several lanes busy, each lane one implementer subagent on one item (goal orchestrator, cards T1-ORCH-*). The `orch` skill gives the loop and the lane procedure. The CLI starts no agent: the session starts each lane.
+
+```bash
+aidlc orch
+aidlc orch claim <item>
+aidlc orch bind <item> --card <id> --goal <id> --generation <n>
+aidlc orch release <item> --generation <n> [--force --reason <text>]
+aidlc orch hold <item> --reason <text>
+aidlc orch unhold <card> --reason <text>
+aidlc orch holds
+aidlc orch agree <item> [--verdict agree|disagree --reason <text>]
+```
+
+Each subcommand prints JSON. A refused change exits 1, names the failed check on standard error (for example `aidlc: ready`) and writes nothing. Each change acts for the session of the `-C` directory (`AIDLC_SESSION`, else `CLAUDE_CODE_SESSION_ID`).
+
+The directive. `aidlc orch` prints one JSON object and writes no file: `kind`, `cpuBusy`, `lanes` (`target`, `running`, `free`), `items`, `holds` and `reasons`. Each item has `id`, `kind` (`card` or `group`), `cards`, the implementer `model` and the highest baseline `effort` of its cards. `kind` is `wait` when no lane is free, `idle` when lanes are free and no item is ready, and `dispatch` with 1 to `free` items otherwise. `reasons` names each ready item left out because it is not `resourcesDisjoint` with a running card.
+
+Lane target. `aidlc orch` reads the times of `os.cpus()` twice, 1 second apart, and takes the busy percentage of all logical CPUs; a sample it cannot read counts as 100. Busy below 40 gives `orch.maxLanes` lanes, 40 to 70 gives the larger of `orch.maxLanes - 1` and `orch.minLanes`, and above 70 gives `orch.minLanes` (defaults 3 and 5, each 1 to 16). The running lanes are the live claims plus the non-terminal goals that no live claim binds; the free lanes are the target less the running lanes, at least 0.
+
+Ready cards. A card is ready when its status is `todo`, every `depends_on` card is merged, and no non-terminal goal, hold or live claim names it. Items follow registry order.
+
+Small-bug groups. A ready card with a `diagnosis` field, a `budget` of at most 150 and a group key joins the next ready small bugs of the same key, up to 3 cards, as one item. The group key is the first path segment after `src/` of the first `allow_paths` entry under `src/`, in code-unit order. The item id is the card id for one card, and `group:` with the member ids in code-unit order joined by `+` for a group, for example `group:T0-A+T0-B`.
+
+Claims. `aidlc orch claim` records a claim only when the item, rebuilt from the registry, the goals and the ledger in the same section, is ready with the same members and disjoint with every live claim and non-terminal goal. A claim with no bound member expires after `orch.claimTtlMs` (default 1800000, 30 minutes). A bound claim ends when every member is bound and every bound goal is terminal; a bound goal that cannot be found keeps the claim live. `bind` refuses a goal that does not exist, is terminal or does not list the card, and a card already bound to another goal.
+
+Generations. Each claim of an item has the generation 1 plus the earlier claims of that item, and `claim` prints it. `bind`, `release` and `agree` act on the latest claim of the item at that generation, so a claim ended or replaced since is refused. `release --force --reason <text>` ends a claim that another session holds.
+
+Holds. A hold names one card, with the item id, the reason, the session and the time; a regrouped item still skips a held card. `aidlc orch hold` holds every member of an item and ends its claim, and a disagreement does the same. `aidlc orch unhold` removes the hold of one card and keeps the reason and the session in the ledger; a session runs it only on the owner's instruction. `aidlc orch holds` prints the holds in ledger order.
+
+Agreement. `aidlc orch agree <item>` runs `orch.agree.command`, an argv array, through the runner of `src/probes/exec.ts`. It writes the prompt (the member cards, the cards of the running lanes and the reply contract) to standard input and then closes it. The last non-blank stdout line must be `{"verdict":"agree"|"disagree","reason":TEXT}`. `agree` records the verdict at the claim generation and exits 0. `disagree` records the verdict, holds the members with its reason and ends the claim in one ledger section, and exits 2. A non-zero exit, no verdict line or a malformed one records nothing and exits 1. After `orch.agree.timeoutMs` (default 600000) the runner ends the process tree, and `agree` exits 1 with `agreement timed out`. A verdict stored for the latest claim generation replays with its exit code and runs no command. With `orch.agree.command` empty, `--verdict` and `--reason` record the verdict the session obtained. This repository sets a read-only `codex exec` on `gpt-6-astra` with a 20-minute timeout.
+
+The ledger. `STATE/orch/ledger.json` holds the claims, holds, verdicts and unholds, parsed with its zod schema. Each change is one `updateJson` section under `<file>.lock`. The lock is a leaf: the section takes no other lock, and its callers hold no goal, card-run, lease or journal lock.
+
+Processes. Only `aidlc orch agree` starts a process, the configured agreement command. `aidlc orch` and the other subcommands start no process and call no model.
 
 ## Upgrading a downstream repository
 

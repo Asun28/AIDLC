@@ -119,3 +119,101 @@ npm run typecheck && node --test tests/surface/templates.test.ts tests/infra/ini
 ```
 - Expected exit code: 0
 - Assertion: the new describe passes, the doc and CLAUDE.md guards pass, and CLAUDE.md stays at 198 lines.
+
+## PR summary
+
+### What
+`aidlc init` now installs the `orch` skill. A session that loads it runs the orchestrator loop through `aidlc orch` and gives each lane its procedure. docs/OPERATIONS.md and the CLAUDE.md Commands list now describe `aidlc orch`.
+
+### Why / Intent
+Spec R38 to R40 (plans/orchestrator.md) finish the orchestrator goal. The merged commands had no skill that tells a session when to claim, agree, start, bind and release.
+
+### How / Behaviour
+The skill holds statements O1 to O8 under `## Orchestrator loop` and L1 to L3 under `## Lane procedure`. The orchestrator claims and agrees each item, then starts one implementer subagent. The lane binds each goal and releases on a stop. Read the skill, then `tests/surface/templates.test.ts`, then docs/OPERATIONS.md.
+
+### System impact
+`aidlc init` writes one more file, `.claude/skills/orch/SKILL.md`. No code changes.
+CLI/API/state compatibility: Not applicable: no command, option, exit code, key or record changes.
+Performance and resource lifetime: Not applicable: the change adds text files only.
+Concurrency and locking: Not applicable: no lock changes. The skill says lanes run as the orchestrator's session.
+
+### Security
+Permissions and trust boundaries: The skill sends every agreement through `aidlc orch agree`. It names no hand-run agreement command. Unhold needs the owner's instruction.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no secrets in the text.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+A new describe in `tests/surface/templates.test.ts` checks both copies: identity, ASCII, size, front matter, each statement once and in order, and the forbidden text.
+Failure cases: a mutation sweep of 13 loosened skill texts; each one fails a test (Attempt evidence).
+Evidence and verification limits: The DoD and `npm test` ran on Windows 11 and Node 22. No test runs a real orchestrator session.
+
+### Risk
+Low: text and tests only.
+Failure and detection: A session that misreads the skill fails at a command refusal, which exits 1 and names its check.
+Rollback and state recovery: Revert the commit. A repository that ran `aidlc init` keeps its copy until removed by hand.
+
+### Ownership
+Card T1-ORCH-SKILL, goal g-20261205053424-58ed4d.
+
+### Docs
+docs/OPERATIONS.md: new section Orchestrator (aidlc orch), the Setup copy sentence and path list. CLAUDE.md and templates/CLAUDE.aidlc.md: the `aidlc orch` Commands line. `changelog.d/T1-ORCH-SKILL.md`.
+
+## Attempt evidence
+
+Attempt 1, 2026-12-05 UTC, Windows 11, Node 22, base origin/main 169e3dc8 (T1-ORCH-AGREE-2 merged, PR 785). Effort: medium, as the directive gave. RED commit 5487d415 holds the test alone.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | test "acceptance 1: both copies exist, are byte-identical, ASCII, at most 4500 bytes, with name orch and a folded description" (2661 bytes each) | pass |
+| 2 | test "acceptance 2: O1 to O8 lie once each in order ..., L1 to L3 ..., which names neither claim nor agree" | pass |
+| 3 | test "acceptance 3: no copy names a hand-run codex exec, and the pattern catches each spelling" | pass |
+| 4 | test "acceptance 4: each line that names orch unhold holds owner's instruction, and one such line exists" | pass |
+| 5 | `readme.test.ts` (Setup path list) and `init.test.ts` (one `SETUP` line changed) in the DoD | pass |
+| 6 | claude-md-size, claude-md-dupes, init-cli-path, stray-processes and command-lines tests unchanged in the DoD; `wc -l CLAUDE.md` prints 198 | pass |
+| 7 | docs/OPERATIONS.md section `## Orchestrator (aidlc orch)` between Web platform tools and Upgrading; (a) commands block, (b) The directive, (c) Lane target, (d) Ready cards, (e) Small-bug groups, (f) Claims, (g) Generations, (h) Holds, (i) Agreement, (j) The ledger, (k) Processes; values read from `src/core/orch.ts`, `src/probes/cpu.ts`, `src/state/orch-ledger.ts`, `src/probes/exec.ts`, `src/cli/main.ts` and the real CLI help and refusal output | reviewer |
+| 8 | `changelog.d/T1-ORCH-SKILL.md` one line; `changelog-fragments.test.ts` in the DoD | pass |
+| 9 | `npm run typecheck` with `check:tree` (mirror, prose, module-map) in the DoD | pass |
+| 10 | RED below | fail as expected |
+
+Budget: added plus deleted lines against origin/main: skill 45 x 2 = 90, test 45, docs/OPERATIONS.md 40, init.test.ts 2, CLAUDE.md and template 8, fragment 1. Total 186 against the card's 190.
+
+### RED
+
+The final describe with both skill files absent, as on the base 169e3dc8, raw TAP:
+
+```text
+    not ok 1 - acceptance 1: both copies exist, are byte-identical, ASCII, at most 4500 bytes, with name orch and a folded description [R1]
+      error: 'the two copies of skills/orch/SKILL.md are missing or differ'
+    not ok 2 - acceptance 2: O1 to O8 lie once each in order in Orchestrator loop, L1 to L3 in Lane procedure, which names neither claim nor agree [R2] [R3]
+      error: |-
+        D:\wt\AIDLC\T1-ORCH-SKILL\templates\claude\skills\orch\SKILL.md: once: Run `aidlc orch` and read `kind`.
+    not ok 3 - acceptance 3: no copy names a hand-run codex exec, and the pattern catches each spelling [R4]
+      error: 'D:\\wt\\AIDLC\\T1-ORCH-SKILL\\templates\\claude\\skills\\orch\\SKILL.md: missing or names a hand-run codex exec'
+    not ok 4 - acceptance 4: each line that names orch unhold holds owner's instruction, and one such line exists [R5]
+      error: 'D:\\wt\\AIDLC\\T1-ORCH-SKILL\\templates\\claude\\skills\\orch\\SKILL.md: '
+not ok 1 - the orch skill (T1-ORCH-SKILL)
+# tests 4
+# pass 0
+# fail 4
+```
+
+### Guard sweep
+
+No source guard changes. The guards are the checks of the new describe. `sweep.mjs` outside the worktree wrote each loosened skill text to both copies, ran the describe, and restored the files.
+
+| Guard | Loosened skill text | Test failed |
+|---|---|---|
+| byte-identical copies | one copy gains a line | acceptance 1 |
+| ASCII | one non-ASCII letter | acceptance 1 |
+| at most 4500 bytes | 2000 bytes added | acceptance 1 |
+| `name: orch` | `name: orc` | acceptance 1 |
+| folded description | `description: \|` | acceptance 1 |
+| statement order | O2 and O3 swapped | acceptance 2 |
+| each statement once | O3 twice | acceptance 2 |
+| L1 inside Lane procedure | L1 moved to Rules | acceptance 2 |
+| lane names no agree | `aidlc orch agree` in the lane text | acceptance 2 |
+| lane names no claim | `aidlc orch claim` in the lane text | acceptance 2 |
+| no hand-run codex | `codex.cmd exec` in Rules | acceptance 3 |
+| unhold line holds the owner | the owner clause on the next line | acceptance 4 |
+| one unhold line exists | the unhold line removed | acceptance 4 |
