@@ -1,0 +1,1 @@
+- T1-ORCH-AGREE-2: `aidlc orch agree` ends a command that passes its timeout with `agreement timed out`, replays a recorded verdict without a run, takes `--verdict` and `--reason` when `orch.agree.command` is empty, and this repository sets the Codex agreement command.

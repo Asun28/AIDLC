@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { makeGoal, tmpDir } from '../infra/helpers.ts';
 import { renderCard } from '../../src/artifacts/card.ts';
+import { ProjectConfig } from '../../src/config.ts';
 import { OrchDirective, OrchLedger } from '../../src/core/types.ts';
 import { GoalStore } from '../../src/state/goal-store.ts';
 import { statePathsFromRoot } from '../../src/state/paths.ts';
@@ -244,6 +245,9 @@ process.stdin.on('data', (d) => (input += d)).on('end', () => {
   const [mode, ledger] = process.argv.slice(2);
   if (mode === 'swap') fs.copyFileSync(p.join(__dirname, 'swap.json'), ledger);
   if (mode === 'linger') require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 2500)'], { stdio: ['ignore', 'inherit', 'ignore'], detached: true, windowsHide: true }).unref(); // holds stdout past the timeout, ends itself
+  if (mode === 'hang') { // a child that waits, both pids in pids.json, then waits
+    const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+    fs.writeFileSync(p.join(__dirname, 'pids.json'), JSON.stringify([process.pid, child.pid])); return void setInterval(() => {}, 1000); }
   const lines = { agree: ['thinking', ${JSON.stringify(AGREE_LINE)}], disagree: ['{"verdict":"disagree","reason":"same design"}'], exit3: [${JSON.stringify(AGREE_LINE)}], none: ['thinking'],
     malformed: ['{"verdict":"maybe","reason":"x"}'], blank: ['{"verdict":"agree","reason":" "}'], swap: [${JSON.stringify(AGREE_LINE)}], linger: [${JSON.stringify(AGREE_LINE)}] }[mode];
   process.stdout.write(lines.join('\\n') + '\\n'); process.exitCode = mode === 'exit3' ? 3 : 0; });\n`;
@@ -252,7 +256,7 @@ function agreeRoot(mode: string, ledger: object, command?: string[]): string {
   const root = base(ledger);
   writeFileSync(path.join(root, 'agree-stub.cjs'), STUB);
   const argv = command ?? [process.execPath, path.join(root, 'agree-stub.cjs'), mode, ...(mode === 'swap' ? [ledgerFile(root)] : [])];
-  writeFileSync(path.join(root, 'aidlc.config.json'), JSON.stringify({ orch: { agree: { command: argv, timeoutMs: mode === 'linger' ? 1000 : 30000 } } }));
+  writeFileSync(path.join(root, 'aidlc.config.json'), JSON.stringify({ orch: { agree: { command: argv, timeoutMs: ['linger', 'hang'].includes(mode) ? 1000 : 30000 } } }));
   return root;
 }
 const runningB = () => claim('T1-B', { at: NOW, goals: { 'T1-B': 'g-b' } }); // bound to the open goal g-b, so g-b adds no running card
@@ -282,7 +286,7 @@ test('disagree', async () => {
 });
 /** Refusal rows on the live claims of T1-B by S2 and T1-A by S1; the state directory stays as it was, and only rows as S1 with a command write prompt.txt. */
 const agreeRows: [mode: string, session: string, name: string, command?: string[], defaultSession?: string][] = [['exit3', 'S1', 'agreement command exited 3'], ['none', 'S1', 'no verdict line'], ['malformed', 'S1', 'malformed verdict'],
-  ['blank', 'S1', 'malformed verdict'], ['linger', 'S1', 'agreement command timed out'], ['agree', 'S2', 'claim'], ['agree', '', 'claim'], ['agree', '', 'claim', undefined, ' \n'], ['agree', 'S1', 'orch.agree.command is empty', []]];
+  ['blank', 'S1', 'malformed verdict'], ['linger', 'S1', 'agreement timed out'], ['agree', 'S2', 'claim'], ['agree', '', 'claim'], ['agree', '', 'claim', undefined, ' \n'], ['agree', 'S1', 'orch.agree.command is empty and --verdict is missing', []]];
 for (const [mode, session, name, command, defaultSession] of agreeRows) {
   test(`agree ${mode} as ${session || 'no session'}${command ? ' with an empty command' : ''}${defaultSession ? ' and a blank session-default' : ''} refuses ${name}`, async () => {
     const root = agreeRoot(mode, { claims: [claim('T1-B', { at: NOW }), mine()] }, command);
@@ -312,3 +316,60 @@ for (const [name, swap, status, stderr, stdout] of swapRows) {
     assert.deepEqual([r.status, r.stderr, stdout === '' ? r.stdout : JSON.parse(r.stdout || '{}'), readFileSync(ledgerFile(root), 'utf8')], [status, stderr, stdout, bytes]);
   });
 }
+
+// T1-ORCH-AGREE-2: a timeout ends the command tree, a stored verdict replays, and an empty command takes --verdict and --reason.
+const alive = (pid: number) => { try { return process.kill(pid, 0); } catch { return false; } };
+test('timeout', async () => {
+  const root = agreeRoot('hang', { claims: [claim('T1-B', { at: NOW }), mine()] });
+  try {
+    const state = snapshot(path.join(root, '.aidlc'));
+    await refused(root, 'S1', ['agree', 'T1-A'], 'agreement timed out');
+    assert.deepEqual(snapshot(path.join(root, '.aidlc')), state);
+    const pids: number[] = JSON.parse(readFileSync(path.join(root, 'pids.json'), 'utf8'));
+    for (const until = Date.now() + 5000; pids.some(alive) && Date.now() < until;) await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(pids.map(alive), [false, false]);
+  } finally { // end a pid of this stub still alive, after checking it runs node
+    for (const pid of existsSync(path.join(root, 'pids.json')) ? JSON.parse(readFileSync(path.join(root, 'pids.json'), 'utf8')) as number[] : []) {
+      const image = process.platform === 'win32' ? spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8' }).stdout : spawnSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8' }).stdout;
+      if (alive(pid) && /node/i.test(image)) process.kill(pid);
+    }
+  }
+});
+const VERDICT_A = { item: 'T1-A', generation: 1, verdict: 'agree', reason: 'disjoint', by: 'S1', at: AT };
+const VERDICT_B = { item: 'T1-B', generation: 1, verdict: 'disagree', reason: 'same design', by: 'S1', at: AT };
+for (const [item, status, stored] of [['T1-A', 0, VERDICT_A], ['T1-B', 2, VERDICT_B]] as const) {
+  test(`agree of ${item} by S2 replays the stored verdict and exits ${status}`, async () => {
+    const root = agreeRoot('agree', { claims: [mine(), mine({ item: 'T1-B', cards: ['T1-B'], ended: { at: AT, by: 'S1', cause: 'disagree', reason: 'same design' } })], verdicts: [VERDICT_A, VERDICT_B] });
+    const before = readFileSync(ledgerFile(root));
+    const r = await lane(root, 'S2', 'agree', item);
+    assert.deepEqual([r.status, r.stderr, JSON.parse(r.stdout || '{}'), existsSync(path.join(root, 'prompt.txt')), readFileSync(ledgerFile(root))], [status, '', stored, false, before]);
+  });
+}
+test('replay is per generation', async () => {
+  const root = agreeRoot('agree', { claims: [mine({ ended: { at: AT, by: 'S1', cause: 'release' } }), mine({ generation: 2 })], verdicts: [VERDICT_A] });
+  const r = await lane(root, 'S1', 'agree', 'T1-A');
+  assert.deepEqual([r.status, r.stderr, JSON.parse(r.stdout || '{}').generation, ledgerOf(root).verdicts.map((v) => v.generation), existsSync(path.join(root, 'prompt.txt'))], [0, '', 2, [1, 2], true]);
+});
+test('manual verdict', async () => {
+  const root = agreeRoot('agree', { claims: [claim('T1-B', { at: NOW }), mine(), mine({ item: 'T1-D', cards: ['T1-D'] })] }, []);
+  const a = await lane(root, 'S1', 'agree', 'T1-A', '--verdict', 'agree', '--reason', 'owner ran Codex');
+  const d = await lane(root, 'S1', 'agree', 'T1-D', '--verdict', 'disagree', '--reason', 'same design');
+  const l = ledgerOf(root);
+  assert.deepEqual([a.status, a.stderr, d.status, d.stderr, l.verdicts.map((v) => [v.item, v.verdict, v.reason, v.by]), l.holds.map((h) => [h.card, h.reason]), l.claims.at(-1)!.ended?.cause],
+    [0, '', 2, '', [['T1-A', 'agree', 'owner ran Codex', 'S1'], ['T1-D', 'disagree', 'same design', 'S1']], [['T1-H', 'owner hold'], ['T1-D', 'same design']], 'disagree']);
+});
+const manualRows: [name: string, command: string[] | undefined, argv: string[]][] = [['orch.agree.command is set and --verdict is given', undefined, ['--verdict', 'agree', '--reason', 'x']],
+  ['orch.agree.command is empty and --verdict is missing', [], ['--reason', 'x']], ['orch.agree.command is empty and --reason has no text', [], ['--verdict', 'agree', '--reason', '  ']]];
+for (const [name, command, argv] of manualRows) {
+  for (const session of ['S1', '']) test(`agree as ${session || 'no session'} refuses ${name}`, async () => {
+    const root = agreeRoot('agree', { claims: [claim('T1-B', { at: NOW }), mine()] }, command);
+    const state = snapshot(path.join(root, '.aidlc')); // no session-default: none is created
+    await refused(root, session, ['agree', 'T1-A', ...argv], name);
+    assert.deepEqual(snapshot(path.join(root, '.aidlc')), state);
+  });
+}
+test('repository config', () => {
+  const agree = (...file: string[]) => ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', ...file), 'utf8'))).orch.agree;
+  const codex = ['codex', 'exec', '-m', 'gpt-6-astra', '-c', 'model_reasoning_effort=medium', '--sandbox', 'read-only', '-'];
+  assert.deepEqual([agree('aidlc.config.json'), agree('templates', 'aidlc.config.json').command], [{ command: codex, timeoutMs: 1_200_000 }, []]);
+});

@@ -1644,12 +1644,17 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
   orch.command('unhold <card>').description('remove the hold of a card and record the reason; prints the unhold')
     .requiredOption('--reason <text>', 'why the hold ends')
     .action((card: string, o: { reason: string }) => orchLane((m, file, _input, session) => (/\S/.test(o.reason) ? m.unholdCard(file, { card, reason: o.reason, session, at: nowIso() }, () => undefined) : { ok: false, failed: 'reason' })));
-  orch.command('agree <item>').description('run orch.agree.command on the prompt of an item this session claims and record its verdict; exits 0 for agree, 2 for disagree')
-    .action(async (item: string) => {
+  orch.command('agree <item>').description('run orch.agree.command on the prompt of an item this session claims, or take --verdict when it is empty, and record the verdict; a stored verdict replays; exits 0 for agree, 2 for disagree')
+    .option('--verdict <v>', 'agree|disagree, when orch.agree.command is empty').option('--reason <text>', 'why, with --verdict')
+    .action(async (item: string, o: { verdict?: string; reason?: string }) => {
       const c = ctx(g());
       const [command, ...args] = c.config.orch.agree.command;
-      if (command === undefined) fail('orch.agree.command is empty');
+      if (command !== undefined && o.verdict !== undefined) fail('orch.agree.command is set and --verdict is given');
+      if (command === undefined && o.verdict === undefined) fail('orch.agree.command is empty and --verdict is missing');
+      if (command === undefined && !/\S/.test(o.reason ?? '')) fail('orch.agree.command is empty and --reason has no text');
       const m: OrchModules = Object.assign({}, ...(await Promise.all([import('../core/orch.ts'), import('../state/orch-ledger.ts')])));
+      const stored = m.latestVerdict(m.readOrchLedger(m.orchLedgerFile(c.paths.root)), item); // before the claim check, with no lock (spec R35, R37)
+      if (stored) return void ((process.exitCode = stored.verdict === 'disagree' ? 2 : 0), out({ json: true }, stored));
       // resolveSessionId writes a default session when none exists; a session not yet made holds no claim, so the refusal writes nothing (R7).
       const named = ['AIDLC_SESSION', 'CLAUDE_CODE_SESSION_ID'].some((k) => envValue({ ...process.env }, k, process.platform)) || ((f) => existsSync(f) && /\S/.test(readFileSync(f, 'utf8')))(path.join(c.paths.root, 'session-default'));
       const [file, session] = [m.orchLedgerFile(c.paths.root), named ? resolveSessionId(undefined, g().cwd).session : fail('claim')];
@@ -1660,9 +1665,10 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const running = [...input.claims.filter((x) => x.item !== item).flatMap((x) => x.cards), ...input.goals.filter((x) => !bound.has(x.id)).flatMap((x) => x.cards)];
       const texts = (kind: string, ids: string[]) => ids.flatMap((id) => ((f) => (f === undefined ? [] : [`== ${kind} ${id} ==`, readFileSync(f, 'utf8')]))(files.get(id)));
       const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...texts('member', claim.cards), ...texts('running', running), '{"verdict":"agree"|"disagree","reason":TEXT}'];
-      const r = await run(command, args, { cwd: c.root, input: prompt.join('\n'), timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section (spec R29, R33)
-      if (r.timedOut || r.exitCode !== 0) fail(`agreement command ${r.timedOut ? 'timed out' : `exited ${r.exitCode}`}`);
-      const reply = ((line) => { try { return OrchVerdict.pick({ verdict: true, reason: true }).safeParse(JSON.parse(line ?? '')); } catch { return undefined; } })(r.stdout.split('\n').findLast((l) => /\S/.test(l)));
+      const r = command === undefined ? undefined : await run(command, args, { cwd: c.root, input: prompt.join('\n'), timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section (spec R29, R33)
+      if (r?.timedOut) fail('agreement timed out'); // spec R34
+      if (r && r.exitCode !== 0) fail(`agreement command exited ${r.exitCode}`);
+      const reply = ((line) => { try { return OrchVerdict.pick({ verdict: true, reason: true }).safeParse(JSON.parse(line ?? '')); } catch { return undefined; } })(r ? r.stdout.split('\n').findLast((l) => /\S/.test(l)) : JSON.stringify({ verdict: o.verdict, reason: o.reason }));
       if (reply === undefined) fail('no verdict line');
       if (!reply.success) fail('malformed verdict');
       const v = m.recordVerdict(file, { item, generation: claim.generation, ...reply.data, session, at: nowIso() }, (ledger) => live(orchInput(c, m.liveClaims, ledger, 0), item, claim.generation));
