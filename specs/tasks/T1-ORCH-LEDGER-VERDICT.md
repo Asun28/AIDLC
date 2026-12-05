@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-LEDGER-VERDICT
 title: "The orch ledger holds the cards of an item and ends its claim, removes a hold keeping the reason and the session, and records one agreement verdict per item and generation, a disagreement with its holds and claim end in the same section"
-status: todo
+status: merged
 branch: T1-ORCH-LEDGER-VERDICT
 worktree: D:\wt\AIDLC\T1-ORCH-LEDGER-VERDICT
 allow_paths:
