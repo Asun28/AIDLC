@@ -99,12 +99,12 @@ const addGoal = (root: string, id: string, cards = ['T1-A'], terminal = false) =
 const REL = ['release', 'T1-A', '--generation', '1'];
 const BIND = (goal: string, card = 'T1-A', generation = '1') => ['bind', 'T1-A', '--card', card, '--goal', goal, '--generation', generation];
 const within = (t0: string, at: string | undefined) => (assert.ok(at !== undefined && t0 <= at && at <= new Date().toISOString(), at), at); // `at` between t0 and now: the CLI reads the real clock
-const claimed = async (root: string) => assert.equal((await lane(root, 'S1', 'claim', 'T1-A')).status, 0);
+const mine = (extra: object = {}) => claim('T1-A', { session: 'S1', at: NOW, ...extra }); // as `claim T1-A` by S1 records it
+const seeded = (stored: object[] = [mine()]) => base({ claims: [claim('T1-B', { at: NOW }), ...stored] });
 /** The Test cases section: a live claim of T1-B by S2, the open goal g-c of T1-C, a hold on T1-H, and T1-E and T1-F on the paths of T1-B and T1-C. */
 function base(ledger: object = {}): string {
   const root = fixture({ cards: [{ id: 'T1-A' }, { id: 'T1-B' }, { id: 'T1-C' }, { id: 'T1-D', dependsOn: ['T1-A'] }, { id: 'T1-E' }, { id: 'T1-F' }, { id: 'T1-H' }], goals: [{ id: 'g-c', cards: ['T1-C'] }], ledger: { claims: [claim('T1-B', { at: NOW })], holds: [{ card: 'T1-H', item: 'T1-H', reason: 'owner hold', by: 'S1', at: AT }], ...ledger } });
-  const card = (id: string) => path.join(root, 'specs', 'tasks', `${id}.md`);
-  for (const [id, other] of [['T1-E', 't1-b'], ['T1-F', 't1-c']] as const) writeFileSync(card(id), readFileSync(card(id), 'utf8').replaceAll(`src/${id.toLowerCase()}.ts`, `src/${other}.ts`));
+  for (const [id, other] of [['T1-E', 't1-b'], ['T1-F', 't1-c']] as const) ((f) => writeFileSync(f, readFileSync(f, 'utf8').replaceAll(`src/${id.toLowerCase()}.ts`, `src/${other}.ts`)))(path.join(root, 'specs', 'tasks', `${id}.md`));
   return root;
 }
 
@@ -146,36 +146,32 @@ test('two claim processes', async () => {
     assert.ok(won && lost && /^aidlc: ready$/m.test(lost.err), JSON.stringify(ends.map(({ s, code, err }) => ({ s, code, err }))));
     assert.deepEqual(claims(root).filter((c) => c.item === 'T1-A').map((c) => [c.generation, c.session]), [[1, won.s]]);
   } finally { // a child still running is ended by its own pid
-    for (const { child } of kids) if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) process.kill(child.pid);
-  }
+    for (const { child } of kids) if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) process.kill(child.pid); }
 });
 test('bind', async () => {
-  const root = base();
-  await claimed(root).then(() => addGoal(root, 'g-a'));
+  const root = seeded();
+  addGoal(root, 'g-a');
   const { r, seen } = await observed(root, 'S1', BIND('g-a'));
   assert.deepEqual([r.status, JSON.parse(r.stdout || '{}').goals, claims(root).at(-1)!.goals, seen], [0, { 'T1-A': 'g-a' }, { 'T1-A': 'g-a' }, [[true, 0]]]);
 });
-/** Section Bind rows, after `claim T1-A` by S1 or on `stored` claims, and the open goals g-a and g-b and the terminal goal g-t that list T1-A. */
-const bindRows: [name: string, argv: string[], session?: string, stored?: object[]][] = [['goal', BIND('g-none')], ['terminal', BIND('g-t')], ['lists', BIND('g-c')], ['member', BIND('g-c', 'T1-C')], ['bound', BIND('g-b')], ['generation', BIND('g-a', 'T1-A', '2')], ['session', BIND('g-a'), 'S2'],
-  ['live', BIND('g-a'), 'S1', [claim('T1-A', { session: 'S1' })]], ['live', BIND('g-a', 'T1-A', '2'), 'S1', [claim('T1-A', { session: 'S1', goals: { 'T1-A': 'g-a' } }), claim('T1-A', { session: 'S1', generation: 2 })]]];
+/** Section Bind rows on the live claim of T1-B by S2 and the `stored` claims of T1-A (default: `mine()`), with open goals g-a and g-b and terminal g-t that list T1-A. */
+const bindRows: [name: string, argv: string[], session?: string, stored?: object[]][] = [['goal', BIND('g-none')], ['terminal', BIND('g-t')], ['lists', BIND('g-c')], ['member', BIND('g-c', 'T1-C')], ['bound', BIND('g-b'), 'S1', [mine({ goals: { 'T1-A': 'g-a' } })]], ['generation', BIND('g-a', 'T1-A', '2')], ['session', BIND('g-a'), 'S2'],
+  ['live', BIND('g-a'), 'S1', [mine({ at: AT })]], ['live', BIND('g-a', 'T1-A', '2'), 'S1', [mine({ at: AT, goals: { 'T1-A': 'g-a' } }), mine({ at: AT, generation: 2 })]]];
 for (const [name, argv, session, stored] of bindRows) {
-  test(`bind refuses ${name}${stored ? ` on ${stored.length} stored claims` : ''}`, async () => {
-    const root = stored ? base({ claims: stored }) : base();
-    if (!stored) await claimed(root);
+  test(`bind refuses ${name}${name === 'live' ? ` on ${stored!.length} stored claims` : ''}`, async () => {
+    const root = seeded(stored);
     for (const [id, terminal] of [['g-a', false], ['g-b', false], ['g-t', true]] as const) addGoal(root, id, ['T1-A'], terminal);
-    if (name === 'bound') assert.equal((await lane(root, 'S1', ...BIND('g-a'))).status, 0);
     await refused(root, session ?? 'S1', argv, name);
   });
 }
 test('release', async () => {
-  const root = base();
-  await claimed(root);
+  const root = seeded();
   for (const [argv, name] of [[REL, 'session'], [[...REL, '--force'], 'reason'], [['release', 'T1-A', '--generation', '9', '--force'], 'reason'], [[...REL, '--force', '--reason', '  '], 'reason']] as const) await refused(root, 'S2', [...argv], name);
   const [t0, r] = [new Date().toISOString(), await lane(root, 'S1', ...REL)];
   const ended = claims(root).at(-1)!.ended;
   assert.deepEqual([r.status, JSON.parse(r.stdout || '{}').ended, ended], [0, { at: within(t0, ended?.at), by: 'S1', cause: 'release' }, { at: ended?.at, by: 'S1', cause: 'release' }]);
   await refused(root, 'S1', REL, 'ended');
-  assert.equal(JSON.parse((await lane(root, 'S1', 'claim', 'T1-A')).stdout).generation, 2);
+  assert.equal(JSON.parse((await lane(root, 'S1', 'claim', 'T1-A')).stdout).generation, 2); // a new claim replaces generation 1
   await refused(root, 'S1', REL, 'generation');
 });
 test('release --force', async () => {
@@ -185,4 +181,12 @@ test('release --force', async () => {
   const ended = claims(root).find((c) => c.item === 'T1-B')!.ended;
   assert.deepEqual(ended, { at: within(t0, ended?.at), by: 'S1', cause: 'release', reason: 'lane lost' });
 });
-test('release of an expired claim', () => refused(base({ claims: [claim('T1-B', { at: NOW }), claim('T1-A', { session: 'S1' })] }), 'S1', REL, 'live'));
+test('release of an expired claim', () => refused(seeded([claim('T1-A', { session: 'S1' })]), 'S1', REL, 'live'));
+test('with -C and no session variable, claim, bind and release act as the default session of the -C repository', async () => {
+  const [root, other] = [base(), tmpDir('aidlc-orch-other-')];
+  writeFileSync(path.join(root, '.aidlc', 'session-default'), 'default-root\n'); // the session of the -C repository; `other` gets no state
+  for (const argv of [['claim', 'T1-A'], BIND('g-a'), REL, ['release', 'T1-B', '--generation', '1', '--force', '--reason', 'r']]) {
+    if (argv[0] === 'bind') addGoal(root, 'g-a'); // after the claim: an open goal that lists T1-A makes it not ready
+    assert.equal((await runCliInProcess(['--cwd', root, 'orch', ...argv], { cwd: other, env: laneEnv('') })).status, 0, argv.join(' ')); }
+  assert.deepEqual([claims(root).map((c) => [c.item, c.session, c.ended?.by]), existsSync(path.join(other, '.aidlc'))], [[['T1-B', 'S2', 'default-root'], ['T1-A', 'default-root', 'default-root']], false]);
+});
