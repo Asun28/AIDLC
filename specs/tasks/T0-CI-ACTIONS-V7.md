@@ -1,7 +1,7 @@
 ---
 id: T0-CI-ACTIONS-V7
 title: "The CI workflows of this repository and of `aidlc init` use `actions/checkout@v7`, `actions/setup-node@v7` and `actions/upload-artifact@v7`"
-status: todo
+status: merged
 branch: T0-CI-ACTIONS-V7
 worktree: D:\wt\AIDLC\T0-CI-ACTIONS-V7
 allow_paths:
