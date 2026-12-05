@@ -104,3 +104,69 @@ npm run typecheck && node --test tests/infra/orch-ledger.test.ts tests/infra/loc
 ```
 - Expected exit code: 0
 - Assertion: the four new tests pass, `check:tree` passes with the new file, and the bench check passes at the new ceilings.
+
+## PR summary
+
+### What
+The orchestrator gets its ledger record, `STATE/orch/ledger.json`, and its first change, `recordClaim`. A claim is written at the next generation of its item, after the caller's check passes on the stored ledger.
+
+### Why / Intent
+`aidlc orch` needs one record of the claims, holds, verdicts and unholds it decides on (plans/orchestrator.md, spec R16 to R22). The plan gave this card seven changes; the card keeps the record and the claim, and T1-ORCH-LEDGER-LIFE and T1-ORCH-LEDGER-VERDICT take the rest, for size.
+
+### How / Behaviour
+`orchLedgerFile` gives the path, and `readOrchLedger` parses the file with `OrchLedger` or returns the empty ledger when it is absent. `recordClaim` runs one `updateJson` section: it passes the check the ledger it read, and a failed check returns the record as read, so nothing is written. Otherwise it appends the claim with `generation` 1 plus the claims of its item.
+
+### System impact
+No caller uses the module yet; the CLI card T1-ORCH-CLAIM-CLI does.
+CLI/API/state compatibility: the new record `orch/ledger.json` is created by the first claim. A record the schema refuses throws `StoreError` `SCHEMA_VIOLATION` and stays as it is.
+Performance and resource lifetime: one read and at most one atomic write per claim. The entry resolver stats one more `src/` file at every start: `startFsCalls` goes from 141 to 142. By the owner ruling of 2026-12-05 to raise the ceiling, each of the six `startFsCalls` ceilings goes from 116 to 117, the least value the check passes.
+Concurrency and locking: the section takes one leaf lock, `ledger.json.lock`, with the store's 2 s deadline, and no other lock. Two claims at once run one after the other; a waiter past the deadline gets `LOCKED`.
+
+### Security
+Permissions and trust boundaries: Not applicable: the module writes only the ledger under the state directory its caller names.
+Untrusted input: the stored record passes the zod schema `OrchLedger` before any use.
+Secrets and personal data: Not applicable: the record holds item ids, card ids, a session id and times.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/infra/orch-ledger.test.ts` holds four tests: the path, the empty ledger and generations 1, 1 and 2; a failing check; the one lock; and a refused record.
+Failure cases: a failing check on an absent and on a stored file, a check that returns an empty name, and a stored claim the schema refuses.
+Evidence and verification limits: the DoD passed on Windows 11, Node 22 (Attempt evidence of the card). CI runs the full suite on Ubuntu and Windows.
+
+### Risk
+Low: no caller uses the new module yet.
+Failure and detection: a wrong generation or a write after a failed check shows as a failing test in `tests/infra/orch-ledger.test.ts`.
+Rollback and state recovery: revert the merge commit; no state is written until a caller exists.
+
+### Ownership
+Card T1-ORCH-LEDGER, goal g-20261205053424-58ed4d, plan `plans/orchestrator.md`.
+
+### Docs
+`docs/ARCHITECTURE.md` (Persisted state, the `orch/ledger.json` row) and `changelog.d/T1-ORCH-LEDGER.md`.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/infra/orch-ledger.test.ts` test 1: path, empty ledger, first claim as a literal, generations A 1, B 1, A 2, no `session-default` | pass |
+| 2 | test 2: failing check on an absent file leaves no file (also for the empty name `''`); on a stored ledger the check receives `readOrchLedger`, the result names the check, the bytes stay equal | pass |
+| 3 | test 3: the observer sees one lock, `ledger.json`, with 0 sections open; `ledger.json.lock` exists while the check runs | pass |
+| 4 | test 4: `{"claims":[{}]}` makes `recordClaim` and `readOrchLedger` throw `StoreError` `SCHEMA_VIOLATION`; the file stays byte-equal | pass |
+| 5 | RED on e5575153 (test file only): the file fails with `ERR_MODULE_NOT_FOUND` for `src/state/orch-ledger.ts`, so no test runs; receipt `.review/red-T1-ORCH-LEDGER.txt` | fail as expected |
+| 6 | Guard sweep below, each mutant by a single-match edit, restored by copy from a backup | each fails its test |
+| 7 | `npm run typecheck`: `tsc` clean, `check:tree` 0 failed (`module-map`, `layers`, `update-json`) | pass |
+| 8 | `lock-order`, `bench`, `hook-lazy` in the DoD, no line changed | pass |
+| 9 | `npm run build && npm run bench -- --check` exits 0; every journey reads `startFsCalls 142/117` (output below) | pass |
+| 10 | `git diff origin/main -- bench/baseline.json`: six `startFsCalls` lines, 116 to 117; 116 fails, since 116 + 25 = 141 < 142. One new row in `docs/ARCHITECTURE.md` before `fix-task` | reviewer reads the diff |
+| 11 | `changelog.d/T1-ORCH-LEDGER.md`, one line; `changelog-fragments` passes | pass |
+
+Guard sweep (each guard loosened in turn, its test file run, then restored):
+- G1: `1 + ledger.claims.filter((c) => c.item === claim.item).length` to `1 + ledger.claims.length`: test 1 failed.
+- G2: failed-check `return current;` to `return EMPTY_ORCH_LEDGER;`: test 2 failed (the absent file was written).
+- G3: `check(ledger)` to `check(EMPTY_ORCH_LEDGER)`: test 2 failed.
+- G4 (added by the change): `if (failed !== undefined)` to `if (failed)`: test 2 failed on the empty name `''`.
+- `current ?? EMPTY_ORCH_LEDGER`: an absent file must parse as empty; removing it throws on `ledger.claims`, test 1 fails.
+
+Other checks: `npm run check` on the candidate tree before commit: 7136 tests, 7094 passed, 0 failed, 42 skipped; exit 0.
+
+Budget: src 49, test 67, doc 1, changelog 1, bench 12, total 130 against the estimate 95 (src, test and doc 117). The test grew with the `''` row, the `readOrchLedger` refusal and the lock helpers.

@@ -30,6 +30,7 @@ test('a claim is recorded at 1 plus the claims of its item, under orch/ledger.js
 test('a failing check writes nothing and names the check; the check receives the ledger as stored [R5] [R6]', () => {
   inRoot((_root, file) => {
     assert.deepEqual(recordClaim(file, claim('A'), () => 'overlap'), { ok: false, failed: 'overlap' });
+    assert.deepEqual(recordClaim(file, claim('A'), () => ''), { ok: false, failed: '' });
     assert.equal(existsSync(file), false);
     recordClaim(file, claim('A'), pass);
     const before = readFileSync(file);

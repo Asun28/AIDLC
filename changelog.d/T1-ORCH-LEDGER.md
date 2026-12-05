@@ -1,0 +1,1 @@
+- T1-ORCH-LEDGER: `src/state/orch-ledger.ts` holds the orch ledger record `STATE/orch/ledger.json`, and `recordClaim` records a claim at the next generation of its item in one `updateJson` section that takes no other lock.
