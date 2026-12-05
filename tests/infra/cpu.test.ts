@@ -19,13 +19,14 @@ describe('sampleCpuBusy: busy percentage from two readings (T1-ORCH-LANES R3-R7)
   const rows: [name: string, first: { times: CpuTimes }[], second: { times: CpuTimes }[], busy: number][] = [
     ['(a) two CPUs, idle 600 and 900 of 1000 each', [cpu({}), cpu({})], [cpu({ user: 400, idle: 600 }), cpu({ sys: 100, idle: 900 })], 25],
     ['(b) nice and irq count as busy, idle not', [cpu({})], [cpu({ nice: 100, irq: 200, idle: 100 })], 75],
-    ['(c) two CPUs, then one', [cpu({}), cpu({})], [cpu({ user: 100 })], 100],
+    ['(c) two CPUs, then one', [cpu({}), cpu({})], [cpu({ idle: 100 })], 100],
     ['(d) the same reading twice', [cpu({ user: 50, idle: 50 })], [cpu({ user: 50, idle: 50 })], 100],
     ['(e) every time lower in the second reading', [cpu({ user: 50, nice: 50, sys: 50, idle: 50, irq: 50 })], [cpu({ user: 10, nice: 10, sys: 10, idle: 10, irq: 10 })], 100],
     ['(f) user -100 and idle 200 clamps to 0', [cpu({ user: 500 })], [cpu({ user: 400, idle: 200 })], 0],
     ['(g) only idle grows', [cpu({ idle: 10 })], [cpu({ idle: 110 })], 0],
     ['(h) idle unchanged, user grows', [cpu({ idle: 10 })], [cpu({ idle: 10, user: 100 })], 100],
     ['(i) an empty list twice', [], [], 100],
+    ['(m) idle falls while the total grows clamps to 100', [cpu({ idle: 100 })], [cpu({ user: 100, idle: 50 })], 100],
   ];
   for (const [name, first, second, busy] of rows) {
     test(`${name}: ${busy}`, async () => {

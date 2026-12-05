@@ -14,9 +14,23 @@ export interface SampleCpuOptions {
   intervalMs?: number;
 }
 
+const total = (t: CpuTimes): number => t.user + t.nice + t.sys + t.idle + t.irq;
+
+/** 100 times the summed busy time difference over the summed total time difference; 100 when that cannot be read. */
 export async function sampleCpuBusy(options: SampleCpuOptions = {}): Promise<number> {
   const read = options.read ?? (() => os.cpus());
-  read();
-  read();
-  return 0;
+  const wait = options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const first = read();
+  await wait(options.intervalMs ?? 1000);
+  const second = read();
+  if (first.length !== second.length) return 100;
+  let busy = 0;
+  let all = 0;
+  second.forEach((cpu, i) => {
+    const dTotal = total(cpu.times) - total(first[i]!.times);
+    all += dTotal;
+    busy += dTotal - (cpu.times.idle - first[i]!.times.idle);
+  });
+  if (all <= 0) return 100;
+  return Math.min(100, Math.max(0, (100 * busy) / all));
 }
