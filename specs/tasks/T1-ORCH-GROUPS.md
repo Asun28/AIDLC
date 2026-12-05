@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-GROUPS
 title: "src/core/orch.ts groups up to 3 ready small-bug cards of one src/ directory into one item, names items by groupKey and itemId, and gives liveClaims and the pure claim check admitClaim"
-status: todo
+status: merged
 branch: T1-ORCH-GROUPS
 worktree: D:\wt\AIDLC\T1-ORCH-GROUPS
 allow_paths:
