@@ -202,7 +202,7 @@ test('hold group', async () => {
   const l = ledgerOf(root);
   const at = within(t0, l.holds.at(-1)?.at);
   const holds = ['T1-A', 'T1-B'].map((card) => ({ card, item: 'group:T1-A+T1-B', reason: 'overlaps T1-C', by: 'S1', at }));
-  assert.deepEqual([JSON.parse(r.stdout), l.holds, l.claims], [holds, [HELD, ...holds], [{ ...group, ended: { at, by: 'S1', cause: 'hold', reason: 'overlaps T1-C' } }]]);
+  assert.deepEqual([JSON.parse(r.stdout), l.holds, l.claims], [holds, [HELD, ...holds], [{ ...group, goals: {}, ended: { at, by: 'S1', cause: 'hold', reason: 'overlaps T1-C' } }]]);
 });
 test('hold card', async () => {
   const [root, t0] = [base(), new Date().toISOString()]; // no claim of T1-C; the live claim of T1-B stays as it is
