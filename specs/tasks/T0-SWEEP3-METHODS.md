@@ -1,7 +1,7 @@
 ---
 id: T0-SWEEP3-METHODS
 title: "`GitProbe.currentBranch`, `GhProbe.rerunFailed`, `GhProbe.createIssue` and `LeaseStore.isCurrent` are removed: only their unit tests called them"
-status: todo
+status: merged
 branch: T0-SWEEP3-METHODS
 worktree: D:\wt\AIDLC\T0-SWEEP3-METHODS
 allow_paths:
