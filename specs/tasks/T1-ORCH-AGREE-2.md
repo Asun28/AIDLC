@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-AGREE-2
 title: "`aidlc orch agree` ends a command that passes its timeout with `agreement timed out`, replays a recorded verdict without a run, takes a manual verdict when no command is set, and this repository sets the Codex agreement command"
-status: todo
+status: merged
 branch: T1-ORCH-AGREE-2
 worktree: D:\wt\AIDLC\T1-ORCH-AGREE-2
 plan_ref: plans/orchestrator.md
