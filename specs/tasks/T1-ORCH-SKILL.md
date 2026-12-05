@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-SKILL
 title: "The `orch` skill, installed by `aidlc init`, gives the orchestrator loop and the lane procedure, and docs/OPERATIONS.md and the Commands list of CLAUDE.md describe `aidlc orch`"
-status: todo
+status: merged
 branch: T1-ORCH-SKILL
 worktree: D:\wt\AIDLC\T1-ORCH-SKILL
 plan_ref: plans/orchestrator.md
