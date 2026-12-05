@@ -7,7 +7,9 @@ import path from 'node:path';
 import { OrchLedger, type OrchClaim } from '../core/types.ts';
 import { readJson, updateJson } from './store.ts';
 
-export const EMPTY_ORCH_LEDGER: OrchLedger = Object.freeze({ claims: [], holds: [], verdicts: [], unholds: [] });
+/** The empty ledger, frozen at each level; an absent file reads as a fresh copy, so no two reads share an array. */
+export const EMPTY_ORCH_LEDGER: { readonly [K in keyof OrchLedger]: readonly OrchLedger[K][number][] } = Object.freeze({ claims: Object.freeze([]), holds: Object.freeze([]), verdicts: Object.freeze([]), unholds: Object.freeze([]) });
+const emptyLedger = (): OrchLedger => ({ claims: [], holds: [], verdicts: [], unholds: [] });
 
 /** The name of the failing check, or undefined when the change may go ahead. */
 export type LedgerCheck = (ledger: OrchLedger) => string | undefined;
@@ -19,14 +21,14 @@ export function orchLedgerFile(stateRoot: string): string {
 
 /** The stored ledger, or the empty ledger when the file is absent; a record the schema refuses throws the `StoreError` of `readJson`. */
 export function readOrchLedger(file: string): OrchLedger {
-  return readJson(file, OrchLedger) ?? EMPTY_ORCH_LEDGER;
+  return readJson(file, OrchLedger) ?? emptyLedger();
 }
 
 /** One section: `check` runs on the ledger read, and a failed check returns the record as read, so nothing is written. */
 function section<T>(file: string, check: LedgerCheck, change: (ledger: OrchLedger) => { ledger: OrchLedger; value: T }): LedgerResult<T> {
   let result!: LedgerResult<T>;
   updateJson(file, OrchLedger, (current) => {
-    const ledger = current ?? EMPTY_ORCH_LEDGER;
+    const ledger = current ?? emptyLedger();
     const failed = check(ledger);
     if (failed !== undefined) {
       result = { ok: false, failed };

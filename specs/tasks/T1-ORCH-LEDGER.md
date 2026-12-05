@@ -129,8 +129,8 @@ Secrets and personal data: Not applicable: the record holds item ids, card ids, 
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-`tests/infra/orch-ledger.test.ts` holds four tests: the path, the empty ledger and generations 1, 1 and 2; a failing check; the one lock; and a refused record.
-Failure cases: a failing check on an absent and on a stored file, a check that returns an empty name, and a stored claim the schema refuses.
+`tests/infra/orch-ledger.test.ts` holds six tests: the path, the empty ledger and the whole stored ledger after claims A, B and A; a failing check; the one lock; a refused record; a claim on a populated ledger; and absent-file reads that share no arrays.
+Failure cases: a failing check on an absent and on a stored file, a check that returns an empty name, a stored claim the schema refuses, and a change to the exported empty ledger. R3 decision 1 asked for the whole persisted ledger and for unshared empty arrays; the repair adds both.
 Evidence and verification limits: the DoD passed on Windows 11, Node 22 (Attempt evidence of the card). CI runs the full suite on Ubuntu and Windows.
 
 ### Risk
@@ -148,7 +148,8 @@ Card T1-ORCH-LEDGER, goal g-20261205053424-58ed4d, plan `plans/orchestrator.md`.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `tests/infra/orch-ledger.test.ts` test 1: path, empty ledger, first claim as a literal, generations A 1, B 1, A 2, no `session-default` | pass |
+| 1 | `tests/infra/orch-ledger.test.ts` test 1: path, empty ledger, first claim as a literal, the whole stored ledger with generations A 1, B 1, A 2, no `session-default` | pass |
+| 1, 2 (R3 decision 1) | test 5: a claim on a stored ledger keeps its claim, hold, verdict and unhold; test 6: two absent-file reads share no array, and each array of `EMPTY_ORCH_LEDGER` refuses a push | pass |
 | 2 | test 2: failing check on an absent file leaves no file (also for the empty name `''`); on a stored ledger the check receives `readOrchLedger`, the result names the check, the bytes stay equal | pass |
 | 3 | test 3: the observer sees one lock, `ledger.json`, with 0 sections open; `ledger.json.lock` exists while the check runs | pass |
 | 4 | test 4: `{"claims":[{}]}` makes `recordClaim` and `readOrchLedger` throw `StoreError` `SCHEMA_VIOLATION`; the file stays byte-equal | pass |
@@ -165,13 +166,17 @@ Guard sweep (each guard loosened in turn, its test file run, then restored):
 - G2: failed-check `return current;` to `return EMPTY_ORCH_LEDGER;`: test 2 failed (the absent file was written).
 - G3: `check(ledger)` to `check(EMPTY_ORCH_LEDGER)`: test 2 failed.
 - G4 (added by the change): `if (failed !== undefined)` to `if (failed)`: test 2 failed on the empty name `''`.
-- `current ?? EMPTY_ORCH_LEDGER`: an absent file must parse as empty; removing it throws on `ledger.claims`, test 1 fails.
+- `current ?? emptyLedger()`: an absent file must parse as empty; removing it throws on `ledger.claims`, test 1 fails.
+- R3 decision 1, F1: the persisted claim given `session: "x"`: tests 1 and 5 failed. `{ ...ledger, claims }` to `{ ...emptyLedger(), claims }`: test 5 failed.
+- R3 decision 1, F2: `readOrchLedger` returning the shared `EMPTY_ORCH_LEDGER`: test 6 failed. `Object.freeze` removed from each of `claims`, `holds`, `verdicts` and `unholds` in turn: test 6 failed each time.
+
+R3 decision 1 (block, 2 findings): F1 the persisted ledger was checked only for item and generation; F2 `Object.freeze` left the empty arrays shared and mutable. The repair asserts the whole stored ledger, adds tests 5 and 6, and gives each absent-file read a fresh empty ledger, with `EMPTY_ORCH_LEDGER` frozen at each level.
 
 Other checks: `npm run check` on the candidate tree before commit: 7136 tests, 7094 passed, 0 failed, 42 skipped; exit 0.
 
-Budget: src 49, test 67, doc 1, changelog 1, bench 12, total 130 against the estimate 95 (src, test and doc 117). The test grew with the `''` row, the `readOrchLedger` refusal and the lock helpers.
+Budget: src 51, test 91, doc 1, changelog 1, bench 12, total 156 against the estimate 95; src, test and doc 143 (owner ruling 2026-12-05). The test grew with the `''` row, the `readOrchLedger` refusal and, at R3 decision 1, tests 5 and 6.
 
-DoD on e3f2de0d (Windows 11, Node 22): exit 0; `check:tree` 193 tests, 193 passed; the DoD test files 24 tests, 24 passed, 0 failed. Bench output:
+DoD on the R3 decision 1 repair (Windows 11, Node 22): exit 0; `check:tree` 193 tests, 193 passed; the DoD test files 26 tests, 26 passed, 0 failed (24 on e3f2de0d before the repair). Bench output, unchanged by the repair:
 
 ```text
 > aidlc@0.2.0 bench
