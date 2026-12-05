@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { orchItem, selectOrch, type OrchInput } from '../../src/core/orch.ts';
+import { orchItem, readyItems, selectOrch, type OrchInput } from '../../src/core/orch.ts';
 import { OrchClaim, OrchHold, type Card } from '../../src/core/types.ts';
 import { T0, card } from './_fixtures.ts';
 
@@ -11,7 +11,8 @@ const ids = (sel: { items: { id: string }[] }) => sel.items.map((item) => item.i
 test('row R: only a todo card with merged dependencies and no goal, hold or claim is an item [R2]', () => {
   const cards = [card('T0-DEP', { depends_on: ['T0-OPEN'] }), card('T0-GOAL'), card('T0-HELD'), card('T0-CLAIMED'), card('T0-DONE', { status: 'merged' }), card('T0-OK', { depends_on: ['T0-M'] })];
   const holds = [OrchHold.parse({ card: 'T0-HELD', item: 'T0-HELD', reason: 'held', by: 's-1', at: T0 })];
-  assert.deepEqual(ids(selectOrch(input(cards, { target: 9, merged: ['T0-M'], goals: [{ id: 'g-1', cards: ['T0-GOAL'] }], holds, claims: [claim(['T0-CLAIMED'])] }))), ['T0-OK']);
+  const row = input(cards, { target: 9, merged: ['T0-M'], goals: [{ id: 'g-1', cards: ['T0-GOAL'] }], holds, claims: [claim(['T0-CLAIMED'])] });
+  assert.deepEqual([ids({ items: readyItems(row) }), ids(selectOrch(row))], [['T0-OK'], ['T0-OK']]);
 });
 
 test('rows L1 to L3: running counts claims and unbound goals, free is target less running and never below 0 [R3] [R4]', () => {
@@ -31,6 +32,8 @@ test('rows D1 and D2: items overlap no running or chosen card and stop at the fr
   assert.deepEqual([ids(d1), d1.reasons], [['T0-A', 'T0-D'], ['T0-B: not resourcesDisjoint with T0-A', 'T0-C: not resourcesDisjoint with T0-RUN']]);
   const d2 = selectOrch(input([card('T0-A'), card('T0-B'), card('T0-C')], { target: 2 }));
   assert.deepEqual([ids(d2), d2.reasons], [['T0-A', 'T0-B'], []]);
+  const goal = selectOrch(input([card('T0-RUN', { allow_paths: ['src/c/'] }), card('T0-C', { allow_paths: ['src/c/y.ts'] })], { goals: [{ id: 'g-1', cards: ['T0-RUN'] }] }));
+  assert.deepEqual([ids(goal), goal.reasons], [[], ['T0-C: not resourcesDisjoint with T0-RUN']]);
 });
 
 test('orchItem: one card gives kind card, more give group with the highest baseline effort [R7]', () => {

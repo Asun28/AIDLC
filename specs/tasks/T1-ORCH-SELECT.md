@@ -93,3 +93,83 @@ npm run typecheck && node --test tests/core/orch-select.test.ts tests/core/orch.
 ```
 - Expected exit code: 0
 - Assertion: the four new tests pass, `check:tree` passes with `tests/surface/layers.test.ts`, and the `laneTarget` tests pass unchanged.
+
+## Attempt evidence
+
+Attempt 1, 2026-12-05, Windows 11, Node 22, base origin/main 419e05a3.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/core/orch-select.test.ts` test "row R": `readyItems` and `selectOrch` both give `T0-OK` alone | pass |
+| 2 | test "rows L1 to L3": each row's `lanes` literal, no item for L2 | pass |
+| 3 | test "rows D1 and D2": item ids and reasons of D1 and D2, plus a goal-listed card that overlaps | pass |
+| 4 | test "orchItem": card item at `low` (tdd false), group of `medium` and `low` at `medium` | pass |
+| 5 | RED: commit c3916912 adds the test file; run on base `src/core/orch.ts` it fails 1 of 1 on import: "does not provide an export named 'orchItem'" | fail as expected |
+| 6 | Guard sweep below: 14 mutants, each failed its named test | pass |
+| 7 | `npm run typecheck`: tsc clean; check:tree 193 pass, 0 fail, including `tests/surface/layers.test.ts` | pass |
+| 8 | `tests/core/orch.test.ts`: no line changed; passes in the DoD | pass |
+| 9 | `changelog.d/T1-ORCH-SELECT.md` holds one line; `tests/surface/changelog-fragments.test.ts` passes in the DoD | pass |
+
+- DoD: `npm run typecheck && node --test tests/core/orch-select.test.ts tests/core/orch.test.ts tests/surface/changelog-fragments.test.ts` exit 0; check:tree 193 pass, 0 fail; DoD tests 39 pass, 0 fail, 0 skipped.
+- Budget: added plus deleted lines against base: src 60, test 43, fragment 1, total 104 against 100. The extra test lines are the goal-overlap assertion of R5 and the direct `readyItems` assertion that catches G7 and G8.
+
+### Guard sweep
+
+Script outside the worktree: each mutant is a pattern edit applied only when its pattern occurs exactly once. The source is restored by copy from a backup after each run. Each row ran `node --test tests/core/orch-select.test.ts`, exit 1.
+
+| Id | Guard loosened | Test failed |
+|---|---|---|
+| G1 | `Math.max(0,` removed from the free-lane line | L1 to L3 (also D1 and D2 run on) |
+| G2 | hold condition of `readyItems` removed | row R |
+| G3 | `items.length >= free` stop removed | D1 and D2 (and L1 to L3) |
+| G4 | comparison that keeps the higher effort reversed | orchItem |
+| G5 | `status === 'todo'` condition removed | row R |
+| G6 | `depends_on` merged condition replaced by `true` | row R |
+| G7 | goal condition of `readyItems` removed | row R, D1 and D2 |
+| G8 | claim condition of `readyItems` removed | row R, D1 and D2 |
+| G9 | unbound-goal filter of the running count removed | L1 to L3 |
+| G10 | overlap refusal disabled (`if (false)`) | D1 and D2 |
+| G11 | kind always `card` | orchItem |
+| G12 | chosen cards not added to the busy cards | D1 and D2 |
+| G13 | claim cards left out of the busy cards | D1 and D2 |
+| G14 | goal cards left out of the busy cards | D1 and D2 |
+
+## PR summary
+
+### What
+`src/core/orch.ts` gains `selectOrch`, `readyItems` and `orchItem`. `selectOrch` counts the running and free lanes and picks single-card items for the free lanes.
+
+### Why / Intent
+The orchestrator plan (plans/orchestrator.md) needs one pure function that decides what to start next. Small-bug groups come later in T1-ORCH-GROUPS, so every item here holds one card.
+
+### How / Behaviour
+`readyItems` keeps each `todo` card with merged dependencies that no goal, hold or claim names, in registry order. `selectOrch` counts claims plus goals no claim binds, sets free lanes to the target less that count, never below 0. It then takes ready items in order up to the free count and refuses an item that is not `resourcesDisjoint` with a running or chosen card, with a reason. `orchItem` gives the implementer model and the highest `baselineEffort` of its cards.
+Read `src/core/orch.ts`, then `tests/core/orch-select.test.ts`.
+
+### System impact
+The functions are new and have no caller yet. T1-ORCH-CLI calls them later.
+CLI/API/state compatibility: Not applicable: no command, option, configuration key or stored record changes.
+Performance and resource lifetime: Pure computation, quadratic in the ready and running cards; no process, file or handle.
+Concurrency and locking: Not applicable: the functions take no lock and keep no state.
+
+### Security
+Permissions and trust boundaries: Not applicable: the functions read only their input.
+Untrusted input: The caller passes parsed records; a card id that the registry does not hold adds no card to the overlap check.
+Secrets and personal data: Not applicable: no output leaves the process.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Four tests in `tests/core/orch-select.test.ts` cover the readiness row, the lane rows, the overlap rows and the item shape and effort.
+Failure cases: An overlap with a claim, a goal or a chosen card, a lane count above the target, and each refused readiness condition.
+Evidence and verification limits: The DoD passed on Windows 11, Node 22. A sweep of 14 guard mutants failed a named test each. CI runs the full suite.
+
+### Risk
+Low: the functions are new, pure and have no caller.
+Failure and detection: A wrong selection shows as a wrong item list or reason in the later `aidlc orch` directive.
+Rollback and state recovery: Revert the commit; the change leaves no stored state.
+
+### Ownership
+Card T1-ORCH-SELECT, goal g-20261205053424-58ed4d.
+
+### Docs
+Not applicable: T1-ORCH-SKILL writes the docs; this card changes no module map entry or re-export.
