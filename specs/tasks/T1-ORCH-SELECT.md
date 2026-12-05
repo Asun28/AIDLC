@@ -96,7 +96,7 @@ npm run typecheck && node --test tests/core/orch-select.test.ts tests/core/orch.
 
 ## Attempt evidence
 
-Attempt 1, 2026-12-05, Windows 11, Node 22, base origin/main 419e05a3.
+Attempts 1 and 2, 2026-12-05, Windows 11, Node 22, base origin/main 419e05a3.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -104,14 +104,15 @@ Attempt 1, 2026-12-05, Windows 11, Node 22, base origin/main 419e05a3.
 | 2 | test "rows L1 to L3": each row's `lanes` literal, no item for L2 | pass |
 | 3 | test "rows D1 and D2": item ids and reasons of D1 and D2, plus a goal-listed card that overlaps | pass |
 | 4 | test "orchItem": card item at `low` (tdd false), group of `medium` and `low` at `medium` | pass |
-| 5 | RED: commit c3916912 adds the test file; run on base `src/core/orch.ts` it fails 1 of 1 on import: "does not provide an export named 'orchItem'" | fail as expected |
+| 5 | RED, attempt 2: the test file of the repair candidate, run with `src/core/orch.ts` of base 419e05a3 copied in, fails 4 of 4: tests 1 to 3 with "orch.selectOrch is not a function" or "orch.readyItems is not a function", test 4 with "orch.orchItem is not a function". Attempt 1 (commit c3916912) failed on import only; R3 decision 1 finding F1 blocked that. | fail as expected |
 | 6 | Guard sweep below: 14 mutants, each failed its named test | pass |
 | 7 | `npm run typecheck`: tsc clean; check:tree 193 pass, 0 fail, including `tests/surface/layers.test.ts` | pass |
 | 8 | `tests/core/orch.test.ts`: no line changed; passes in the DoD | pass |
 | 9 | `changelog.d/T1-ORCH-SELECT.md` holds one line; `tests/surface/changelog-fragments.test.ts` passes in the DoD | pass |
 
 - DoD: `npm run typecheck && node --test tests/core/orch-select.test.ts tests/core/orch.test.ts tests/surface/changelog-fragments.test.ts` exit 0; check:tree 193 pass, 0 fail; DoD tests 39 pass, 0 fail, 0 skipped.
-- Budget: added plus deleted lines against base: src 60, test 43, fragment 1, total 104 against 100. The extra test lines are the goal-overlap assertion of R5 and the direct `readyItems` assertion that catches G7 and G8.
+- Attempt 2 (repair of F1, red-tests-never-executed): the test file imports the module as a namespace, so each test reads its function at run time and fails on its own. The repair hunk is the import and the 7 call sites; it handles one input form, a module without the export, covered by the RED run above. The guard sweep ran again on the repaired test file with the same 14 results.
+- Budget: added plus deleted lines against base: src 60, test 44, fragment 1, total 105 against 100. The extra test lines are the goal-overlap assertion of R5 and the direct `readyItems` assertion that catches G7 and G8.
 
 ### Guard sweep
 
@@ -159,7 +160,7 @@ Secrets and personal data: Not applicable: no output leaves the process.
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-Four tests in `tests/core/orch-select.test.ts` cover the readiness row, the lane rows, the overlap rows and the item shape and effort.
+Four tests in `tests/core/orch-select.test.ts` each fail alone on the base and cover the readiness row, the lane rows, the overlap rows and the item shape and effort.
 Failure cases: An overlap with a claim, a goal or a chosen card, a lane count above the target, and each refused readiness condition.
 Evidence and verification limits: The DoD passed on Windows 11, Node 22. A sweep of 14 guard mutants failed a named test each. CI runs the full suite.
 
