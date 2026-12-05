@@ -1,6 +1,6 @@
 # Requirements traceability
 
-Maps the v5 plan (`docs/plans/PLAN-aidlc-loop.md`) to code and tests. Status values: `implemented` (code plus tests naming the claim), `implemented-untested` (code present, no dedicated test), `partial` (code covers part; the rest needs live qualification or a project binding), `not-in-scope` (deliberately excluded by the plan or this release).
+Maps the v5 plan (`docs/plans/PLAN-aidlc-loop.md`) to code and tests. Status values: `implemented` (code plus tests naming the claim), `implemented-untested` (code present, no dedicated test), `partial` (code covers part; the rest needs implementation, live qualification or a project binding), `not-in-scope` (deliberately excluded by the plan or this release).
 
 Test files are under `tests/core`, `tests/infra` and `tests/surface`; the suite is 360 tests across 39 suites.
 
@@ -69,7 +69,7 @@ Test files are under `tests/core`, `tests/infra` and `tests/surface`; the suite 
 | Q2 routing | `src/core/router.ts` | `tests/core/router.test.ts` | implemented |
 | Q3 T1 arc: automatic dependency-ordered dispatch and combined behaviour | `src/core/arc.ts`, `src/loop/controller.ts` | `tests/core/arc.test.ts` | implemented in fixtures: `tests/scenarios/t1-arc.test.ts` (freeze-first, cap two, shared resources, child STOP, one repair cycle); live replay on a real repository still pending |
 | Q4 T2 with plan-forge, projection, combined approval | `src/loop/controller.ts` (`checkpoint`), `src/core/authorization.ts` | `tests/core/authorization.test.ts` (Q4) | partial: checkpoint gate tested; plan-forge integration and live T2 pending |
-| Q5 amendments | `src/core/amendments.ts` (`mapRevision`, `routeAmendment`), `src/loop/controller.ts` (`revision`) | `tests/core/amendments.test.ts` | partial: the controller maps a revision with `mapRevision`; `routeAmendment` exists as a pure function the loop does not call |
+| Q5 amendments | `src/core/amendments.ts` (`mapRevision`), `src/loop/controller.ts` (`revision`) | `tests/core/amendments.test.ts` | partial: the controller maps a revision with `mapRevision`; no command selects among all five amendment routes (card T0-SWEEP3-AMEND-ROUTE removed `routeAmendment`, which the loop never called) |
 | Q6 review: defect blocks merge, missing/stale never passes, one retry | `src/core/review-policy.ts`, `src/core/card-machine.ts` | `tests/core/review-policy.test.ts`, `tests/core/card-machine.test.ts` | implemented |
 | Q7 CI: repair code, rerun transient once, never duplicate | `src/core/ci-policy.ts`, `src/loop/card-runner.ts` (`ciReconcile`) | `tests/core/ci-policy.test.ts` | implemented |
 | Q8 recovery: deadlines/counters/owner persist; terminal wakeup does no work | `src/core/deadlines.ts`, `src/core/card-machine.ts`, `src/loop/controller.ts` (terminal directives) | `tests/core/deadlines.test.ts`, `tests/core/card-machine.test.ts` | implemented: `tests/scenarios/deadline.test.ts`, `tests/scenarios/t0-flow.test.ts` (no work after DONE) |
