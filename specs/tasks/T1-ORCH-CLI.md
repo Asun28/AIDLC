@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-CLI
 title: "`aidlc orch` prints one JSON directive of the lane target, the running and free lanes, the ready items and the holds, and writes no file"
-status: todo
+status: merged
 branch: T1-ORCH-CLI
 worktree: D:\wt\AIDLC\T1-ORCH-CLI
 plan_ref: plans/orchestrator.md
