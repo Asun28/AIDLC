@@ -153,3 +153,30 @@ test('T0-SWEEP3-METHODS acceptance 2: the changelog fragment names the four remo
     '- T0-SWEEP3-METHODS: removed four methods that only their unit tests called: `GitProbe.currentBranch`, `GhProbe.rerunFailed`, `GhProbe.createIssue` and `LeaseStore.isCurrent`. The loop files a follow-up issue through `GhProbe.ensureLabel` and `GhProbe.submitIssue`, which are unchanged. No command changes.',
   );
 });
+
+// Card T0-SWEEP3-AMEND-ROUTE: routeAmendment and its two types are gone; only its unit tests called it (issue 778).
+test('T0-SWEEP3-AMEND-ROUTE acceptance 1: the library drops routeAmendment and keeps mapRevision and droppedCards; amendments.ts names no route [R1] [R2]', () => {
+  assert.equal('routeAmendment' in lib, false, 'routeAmendment is not exported');
+  for (const name of ['mapRevision', 'droppedCards']) assert.equal(name in lib, true, `${name} is still exported`);
+  const source = read('src/core/amendments.ts');
+  for (const word of ['routeAmendment', 'AmendmentRoute', 'AmendmentRequest', 'amend-in-place', 'reconcile-then-amend', 'successor', 'text-only', 'revalidate']) {
+    assert.equal(source.includes(word), false, `src/core/amendments.ts names no ${word}`);
+  }
+});
+
+test('T0-SWEEP3-AMEND-ROUTE acceptance 2: row Q5 says no command selects among the five routes; the legend defines partial with implementation; the fragment names the card [R4] [R5] [R7]', () => {
+  const text = read('docs/REQUIREMENTS-TRACEABILITY.md');
+  assert.equal(
+    text.split('\n').find((l) => l.startsWith('| Q5 ')),
+    '| Q5 amendments | `src/core/amendments.ts` (`mapRevision`), `src/loop/controller.ts` (`revision`) | `tests/core/amendments.test.ts` | partial: the controller maps a revision with `mapRevision`; no command selects among all five amendment routes (card T0-SWEEP3-AMEND-ROUTE removed `routeAmendment`, which the loop never called) |',
+    'row Q5',
+  );
+  assert.ok(text.includes('`partial` (code covers part; the rest needs implementation, live qualification or a project binding)'), 'the legend defines partial with implementation');
+  assert.equal(text.includes('`partial` (code covers part; the rest needs live qualification or a project binding)'), false, 'the legend drops the base definition of partial');
+  assert.equal(existsSync(path.join(root, 'changelog.d', 'T0-SWEEP3-AMEND-ROUTE.md')), true, 'the changelog fragment exists');
+  assert.equal(
+    fragmentEntry(root, 'T0-SWEEP3-AMEND-ROUTE'),
+    "- T0-SWEEP3-AMEND-ROUTE: removed `routeAmendment` and its types `AmendmentRoute` and `AmendmentRequest` from the library with their tests; only those tests called the function. This reverses the keep of card T1-SWEEP2-TEST-ONLY, on the owner's instruction of 2026-12-06. The traceability row Q5 now says that no command selects among all five amendment routes, and the legend defines `partial` to include a part that needs implementation. `mapRevision` and `droppedCards` are unchanged, and no command changes.",
+    'the changelog fragment',
+  );
+});
