@@ -1,7 +1,7 @@
 ---
 id: T1-ORCH-EFFORT-RULE
 title: "`baselineEffort(card, ladder)` in `src/core/roles.ts` holds the baseline effort rule of `GoalController`, which the controller calls after a stored baseline"
-status: todo
+status: merged
 branch: T1-ORCH-EFFORT-RULE
 worktree: D:\wt\AIDLC\T1-ORCH-EFFORT-RULE
 allow_paths:
