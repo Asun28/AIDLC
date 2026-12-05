@@ -1,7 +1,7 @@
 ---
 id: T0-SWEEP3-AMEND-ROUTE
 title: "`routeAmendment` and its two types are removed: only its unit tests called it, and the Q5 row says that no command selects among all five amendment routes"
-status: todo
+status: merged
 branch: T0-SWEEP3-AMEND-ROUTE
 worktree: D:\wt\AIDLC\T0-SWEEP3-AMEND-ROUTE
 allow_paths:
