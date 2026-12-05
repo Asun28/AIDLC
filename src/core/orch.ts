@@ -1,6 +1,6 @@
 import { resourcesDisjoint } from './arc.ts';
 import { baselineEffort } from './roles.ts';
-import type { Card, CardId, EffortLevel, OrchClaim, OrchHold, OrchItem } from './types.ts';
+import type { Card, CardId, EffortLevel, OrchClaim, OrchHold, OrchItem, OrchLedger } from './types.ts';
 
 /**
  * Orchestrator decisions (plans/orchestrator.md, card T1-ORCH-LANES): `laneTarget` gives the number of lanes to keep
@@ -38,12 +38,60 @@ export function orchItem(id: string, cards: Card[], input: Pick<OrchInput, 'mode
   return { id, kind: cards.length === 1 ? 'card' : 'group', cards: cards.map((c) => c.id), model: input.model, effort };
 }
 
-/** One item per ready card, in registry order: status `todo`, every dependency merged, and no goal, hold or claim naming it (spec R7). */
+/** The directory after `src/` of the first `src/` entry of `allow_paths` in code-unit order, or undefined (spec R11). */
+export function groupKey(card: Card): string | undefined {
+  const first = card.allow_paths.filter((p) => p.startsWith('src/')).sort()[0];
+  return first?.slice(4).split('/')[0];
+}
+
+/** The id of an item: the card id for one card, else `group:` and the ids in code-unit order joined by `+` (spec R12). */
+export function itemId(ids: CardId[]): string {
+  return ids.length === 1 ? ids[0]! : `group:${[...ids].sort().join('+')}`;
+}
+
+/** One item per ready card in registry order (spec R7), each small bug with the next ready small bugs of its group key, up to 3 (spec R10). */
 export function readyItems(input: OrchInput): OrchItem[] {
   const taken = new Set([...input.goals.flatMap((g) => g.cards), ...input.holds.map((h) => h.card), ...input.claims.flatMap((c) => c.cards)]);
-  return input.cards
-    .filter((c) => c.status === 'todo' && c.depends_on.every((d) => input.merged.includes(d)) && !taken.has(c.id))
-    .map((c) => orchItem(c.id, [c], input));
+  const ready = input.cards.filter((c) => c.status === 'todo' && c.depends_on.every((d) => input.merged.includes(d)) && !taken.has(c.id));
+  const small = (c: Card) => c.diagnosis !== undefined && c.budget !== undefined && c.budget <= input.smallBugBudget && groupKey(c) !== undefined;
+  const placed = new Set<CardId>();
+  const items: OrchItem[] = [];
+  for (const c of ready) {
+    if (placed.has(c.id)) continue;
+    const members = small(c) ? ready.filter((m) => !placed.has(m.id) && small(m) && groupKey(m) === groupKey(c)).slice(0, 3) : [c];
+    for (const m of members) placed.add(m.id);
+    items.push(orchItem(itemId(members.map((m) => m.id)), members, input));
+  }
+  return items;
+}
+
+/** The registry cards of the claims and goals of `input`; an id the registry does not hold adds no card. */
+function busyCards(input: OrchInput): Card[] {
+  const byId = new Map(input.cards.map((c) => [c.id, c]));
+  return [...input.claims.flatMap((c) => c.cards), ...input.goals.flatMap((g) => g.cards)].flatMap((id) => byId.get(id) ?? []);
+}
+
+export type GoalStatus = 'open' | 'terminal' | 'missing';
+
+/** Unended claims with a member unbound or bound to a goal not `terminal` (absent ids read `missing`); an unbound claim lives below `ttlMs` (spec R24). */
+export function liveClaims(ledger: Pick<OrchLedger, 'claims'>, now: string, ttlMs: number, status: Readonly<Record<string, GoalStatus>>): OrchClaim[] {
+  const goalStatus = (id: string): GoalStatus => (Object.hasOwn(status, id) ? status[id]! : 'missing');
+  return ledger.claims.filter((c) => {
+    if (c.ended) return false;
+    const bound = c.cards.map((id) => (Object.hasOwn(c.goals, id) ? c.goals[id] : undefined));
+    if (bound.every((g) => g === undefined)) return Date.parse(now) - Date.parse(c.at) < ttlMs;
+    return bound.some((g) => g === undefined || goalStatus(g) !== 'terminal');
+  });
+}
+
+/** The ready item with id `id` when each of its cards is disjoint with every card of the claims and goals, else the failed check (spec R21, R22). */
+export function admitClaim(id: string, input: OrchInput): { ok: true; item: OrchItem } | { ok: false; failed: 'ready' | 'disjoint' } {
+  const item = readyItems(input).find((i) => i.id === id);
+  if (!item) return { ok: false, failed: 'ready' };
+  const busy = busyCards(input);
+  const members = input.cards.filter((c) => item.cards.includes(c.id));
+  if (members.some((m) => busy.some((b) => !resourcesDisjoint(m, b)))) return { ok: false, failed: 'disjoint' };
+  return { ok: true, item };
 }
 
 /** The lane counts and the items for the free lanes, each disjoint from every running and chosen card (spec R8, R9, R13). */
@@ -52,7 +100,7 @@ export function selectOrch(input: OrchInput): OrchSelection {
   const running = input.claims.length + input.goals.filter((g) => !bound.has(g.id)).length;
   const free = Math.max(0, input.target - running);
   const byId = new Map(input.cards.map((c) => [c.id, c]));
-  const busy = [...input.claims.flatMap((c) => c.cards), ...input.goals.flatMap((g) => g.cards)].flatMap((id) => byId.get(id) ?? []);
+  const busy = busyCards(input);
   const items: OrchItem[] = [];
   const reasons: string[] = [];
   for (const item of readyItems(input)) {
