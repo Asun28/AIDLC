@@ -93,3 +93,106 @@ npm run typecheck && node --test tests/surface/ci-shard.test.ts tests/surface/ci
 ```
 - Expected exit code: 0
 - Assertion: every test passes with no line changed.
+
+## PR summary
+
+### What
+The CI workflows use actions/checkout at v7, actions/setup-node at v7 and actions/upload-artifact at v7. Before, all three were at v4.
+
+### Why / Intent
+CI run 47516894609 warns on six jobs that the v4 actions target Node.js 20, which is deprecated. The templates install the same refs into each downstream repository. A pinned commit SHA and a test that pins the ref were not taken: a later major would fail that test.
+
+### How / Behaviour
+The change replaces the ref on 22 `uses:` lines in eight workflow files. It changes no other line, so each `with:` block stays the same. The three template workflows stay byte-equal to their copies in this repository.
+
+### System impact
+CLI/API/state compatibility: Not applicable: no command, option, configuration key or stored record changes.
+Performance and resource lifetime: Not applicable: the jobs run the same steps; only the action versions change.
+Concurrency and locking: Not applicable: no lock or concurrent path changes.
+A self-hosted runner needs version 2.327.1 or later. GitHub-hosted runners already meet this.
+
+### Security
+Permissions and trust boundaries: Not applicable: no `permissions:` block or trigger changes.
+Untrusted input: Not applicable: no new input. Checkout v7 refuses a fork checkout under `pull_request_target` and `workflow_run`; no workflow uses them.
+Secrets and personal data: Checkout v6 and later keep the credential in a separate file. No job reads it from `.git/config`.
+Dependency changes: Three GitHub actions move from v4 to v7. No npm package changes.
+
+### Tests and review
+No test is added or changed; the card has `tdd: false`.
+Failure cases: Not applicable: the change adds no code path. The pull request CI run proves the new majors on both operating systems.
+Evidence and verification limits: The DoD ran on Windows 11 with exit 0: typecheck, then 353 of 353 tests in the twelve files. The workflows were not run locally; the card forbids network access.
+
+### Risk
+Low. Each line changes only the major version, and the release notes show no input change that these workflows use.
+Failure and detection: A failed job in the pull request CI run shows a break. A remaining Node 20 annotation shows an action that still targets Node 20.
+Rollback and state recovery: Revert the commit. The change leaves no stored state.
+
+### Ownership
+Card T0-CI-ACTIONS-V7, goal g-20261205225208-09e74e.
+
+### Docs
+The changelog fragment `changelog.d/T0-CI-ACTIONS-V7.md` records the change. Not applicable for `docs/`: no file there names an action ref.
+
+## Attempt evidence
+
+Attempt 1. Base `origin/main` f13c5c9f. The sweep of the card read main 4a3da522; f13c5c9f holds the same 22 lines, so section Lines has no difference.
+
+| # | Proof | Result |
+|---|---|---|
+| 1 | `git diff --numstat origin/main..HEAD -- .github/workflows templates/github/workflows`; `pairs.mjs` line-pair check; `git grep` for the three actions; `git ls-files --eol` (outputs below) | pass: 22 added, 22 deleted; 22 pairs, 0 bad; 22 hits, all `@v7`; line ends `i/lf w/lf` on base and candidate |
+| 2 | `cmp templates/github/workflows/<f> .github/workflows/<f>` for agent-evals.yml, aidlc-ci.yml and security-scanners.yml, on base and candidate | pass: each pair byte-equal on base and on candidate |
+| 3 | The DoD command of section Acceptance; no test file in the diff | pass: exit 0, 353 of 353 tests |
+| 4 | `changelog.d/T0-CI-ACTIONS-V7.md` read against R4; `tests/surface/changelog-fragments.test.ts` in the DoD | pass: the line names the three `@v7` refs and runner 2.327.1 or later |
+| 5 | `npm run typecheck` (first arm of the DoD, runs `check:tree`) | pass: exit 0, `check:tree` 193 of 193 tests |
+
+Guard sweep: Not applicable: the change adds no guard.
+
+`git diff --numstat origin/main..HEAD -- .github/workflows templates/github/workflows`:
+```
+3	3	.github/workflows/agent-evals.yml
+2	2	.github/workflows/aidlc-ci.yml
+6	6	.github/workflows/ci.yml
+2	2	.github/workflows/docs-check.yml
+2	2	.github/workflows/security-scanners.yml
+3	3	templates/github/workflows/agent-evals.yml
+2	2	templates/github/workflows/aidlc-ci.yml
+2	2	templates/github/workflows/security-scanners.yml
+```
+`git diff --stat` reports `8 files changed, 22 insertions(+), 22 deletions(-)`: no whole-file rewrite.
+
+Line-pair check: a script outside the worktree reads `git diff -U0 origin/main..HEAD`. It checks that each removed line matches `uses: actions/(checkout|setup-node|upload-artifact)@v4` and equals its added line once `@v7` becomes `@v4`. Output:
+```
+pairs=22 bad=0 crInDiff=false
+```
+
+`git grep -n -E "actions/(checkout|setup-node|upload-artifact)@" -- .github/workflows templates/github/workflows` on the candidate:
+```
+.github/workflows/agent-evals.yml:21:      - uses: actions/checkout@v7
+.github/workflows/agent-evals.yml:22:      - uses: actions/setup-node@v7
+.github/workflows/agent-evals.yml:32:        uses: actions/upload-artifact@v7
+.github/workflows/aidlc-ci.yml:22:      - uses: actions/checkout@v7
+.github/workflows/aidlc-ci.yml:23:      - uses: actions/setup-node@v7
+.github/workflows/ci.yml:33:      - uses: actions/checkout@v7
+.github/workflows/ci.yml:34:      - uses: actions/setup-node@v7
+.github/workflows/ci.yml:55:      - uses: actions/checkout@v7
+.github/workflows/ci.yml:56:      - uses: actions/setup-node@v7
+.github/workflows/ci.yml:86:      - uses: actions/checkout@v7
+.github/workflows/ci.yml:87:      - uses: actions/setup-node@v7
+.github/workflows/docs-check.yml:26:      - uses: actions/checkout@v7
+.github/workflows/docs-check.yml:27:      - uses: actions/setup-node@v7
+.github/workflows/security-scanners.yml:26:      - uses: actions/checkout@v7
+.github/workflows/security-scanners.yml:46:        uses: actions/upload-artifact@v7
+templates/github/workflows/agent-evals.yml:21:      - uses: actions/checkout@v7
+templates/github/workflows/agent-evals.yml:22:      - uses: actions/setup-node@v7
+templates/github/workflows/agent-evals.yml:32:        uses: actions/upload-artifact@v7
+templates/github/workflows/aidlc-ci.yml:22:      - uses: actions/checkout@v7
+templates/github/workflows/aidlc-ci.yml:23:      - uses: actions/setup-node@v7
+templates/github/workflows/security-scanners.yml:26:      - uses: actions/checkout@v7
+templates/github/workflows/security-scanners.yml:46:        uses: actions/upload-artifact@v7
+```
+
+`git ls-files --eol` gives `i/lf w/lf attr/text=auto eol=lf` for each of the eight files, on the base and on the candidate.
+
+`cmp` of the three template pairs: no output and exit 0 for each pair, on the base and on the candidate.
+
+DoD, the command of section Acceptance, run on the working tree that the candidate commits: exit 0. `check:tree` reported 193 tests, 193 pass, 0 fail. The twelve files reported 353 tests, 353 pass, 0 fail, 0 skipped.
