@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-SKIPRED-DECLARED
 title: "The scaffold ship path passes `-SkipRed` to a `scripts/task.ps1` it can read only when the parameter block declares it"
-status: todo
+status: merged
 branch: T0-SHIP-SKIPRED-DECLARED
 worktree: D:\wt\AIDLC\T0-SHIP-SKIPRED-DECLARED
 allow_paths:
