@@ -23,6 +23,13 @@ export class StoreError extends Error {
   }
 }
 
+/** The codes a store read fails with; anything else is UNREADABLE, so no error text (which may quote a record) is printed. */
+const STORE_READ_CODES = new Set(['READ_FAILED', 'MALFORMED_JSON', 'SCHEMA_VIOLATION']);
+
+export function readErrorCode(err: unknown): string {
+  return err instanceof StoreError && STORE_READ_CODES.has(err.code) ? err.code : 'UNREADABLE';
+}
+
 export function stableStringify(value: unknown): string {
   return JSON.stringify(sortKeys(value), null, 2);
 }

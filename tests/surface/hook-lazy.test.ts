@@ -224,6 +224,16 @@ test('T0-HOOK-FAIL-CLOSED acceptance 1 (was T0-HOOK-LAZY-2 acceptance 7): a modu
   });
 });
 
+test('T0-READ-ERROR-CODE-ONE acceptance 6: with the planning claims broken and a config that does not parse, a Stop still adds the planning note with its code [R8]', () => {
+  withTemp((dir) => {
+    const { pkg, repo, run } = lazyPackage(dir);
+    writeFileSync(path.join(repo, 'aidlc.config.json'), '{ not json');
+    const r = withBroken(pkg, 'state/claims.ts', () => run({ hook_event_name: 'Stop' }));
+    assert.deepEqual([r.status, r.stderr], [0, '']);
+    assert.ok(r.stdout.includes('The planning-artifacts check did not run (UNREADABLE)'), r.stdout);
+  });
+});
+
 test('T0-HOOK-FAIL-CLOSED acceptance 2: with the goal store broken, a PreToolUse Bash `git status` loads no goal store and is not blocked [R3]', () => {
   withTemp((dir) => {
     const { pkg, run } = lazyPackage(dir);

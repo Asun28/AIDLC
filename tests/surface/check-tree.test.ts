@@ -27,6 +27,7 @@ const FILES = [
   'tests/surface/path-match-core.test.ts',
   'tests/surface/prose.test.ts',
   'tests/surface/public-surface.test.ts',
+  'tests/surface/read-error-code-once.test.ts',
   'tests/surface/readme.test.ts',
   'tests/surface/review-allowance-literals.test.ts',
   'tests/surface/task-ps1-argv.test.ts',

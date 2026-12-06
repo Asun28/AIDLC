@@ -7,7 +7,7 @@ import { MAX_INTEGRATION_REPAIR_CYCLES, MAX_PLANNING_INVOCATIONS, type Card, typ
 import { effectiveGoalDeadline } from '../core/deadlines.ts';
 import { selectArc, type CardOutcome } from '../core/arc.ts';
 import { formatStop } from '../core/stop.ts';
-import { readErrorCode } from './claims.ts';
+import { readErrorCode } from './store.ts';
 import { asciiJson } from './bounds.ts';
 
 const CHECKBOX: Record<string, string> = {
