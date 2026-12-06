@@ -35,7 +35,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { droppedCards } from '../core/amendments.ts';
 import { requireAuthority } from '../core/authorization.ts';
-import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, nowIso, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
+import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, nowIso, sameLeaseOwner, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
 import { amendedDigest } from '../core/contract.ts';
 import { canonical, fixTaskMarkerPath, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { atomicWriteText, readErrorCode } from '../state/store.ts';
@@ -664,7 +664,7 @@ export function renewSessionCardLeases(event: HookEvent, cwd: string, env: NodeJ
       try {
         const raw = JSON.parse(readFileSync(path.join(dir, name), 'utf8')) as Partial<Lease> | null;
         if (!raw || typeof raw.resourceKey !== 'string' || !raw.resourceKey.startsWith('card:') || raw.released === true) continue;
-        if (raw.owner?.session !== session || raw.owner.host !== host || !Number.isInteger(raw.generation)) continue;
+        if (!raw.owner || !sameLeaseOwner(raw.owner, { session, host }) || !Number.isInteger(raw.generation)) continue;
         if (Date.parse(String(raw.expiresAt)) - nowMs < DEFAULT_LEASE_TTL_MS / 2) due.push({ resourceKey: raw.resourceKey, generation: raw.generation!, owner: raw.owner });
       } catch {
         /* unreadable: skipped */
@@ -739,7 +739,7 @@ export function verifyBeforeDone(cwd: string, env: NodeJS.ProcessEnv, session?: 
       }
       if (!lease || lease.released) return true;
       if (acting === undefined) acting = lazy.journal().resolveSessionId(env, cwd).session;
-      return lease.owner.session === acting && lease.owner.host === host;
+      return sameLeaseOwner(lease.owner, { session: acting, host });
     };
     const contexts: string[] = [];
     // The two checks are independent: a card-run record that cannot be read (of any goal) ends the DoD
@@ -823,7 +823,7 @@ function planningArtifactsContexts(cwd: string, env: NodeJS.ProcessEnv, active: 
     }
     if (!lease || lease.released) return false;
     if (acting === undefined) acting = lazy.journal().resolveSessionId(env, cwd).session;
-    return lease.owner.session === acting && lease.owner.host === host;
+    return sameLeaseOwner(lease.owner, { session: acting, host });
   });
   if (!owned.length) return [];
   const dirs = loadProjectConfig(repo.mainRoot).config;

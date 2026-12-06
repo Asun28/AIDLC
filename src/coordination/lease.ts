@@ -12,7 +12,7 @@
  */
 import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { ActorIdentity, DEFAULT_LEASE_TTL_MS, Lease, addMs, nowIso } from '../core/types.ts';
+import { ActorIdentity, DEFAULT_LEASE_TTL_MS, Lease, addMs, leaseLive, nowIso, sameLeaseOwner } from '../core/types.ts';
 import { atomicWriteJson, readDirNames, readJson, updateJson } from '../state/store.ts';
 import { currentActor } from '../state/journal.ts';
 import { shortKey } from '../state/paths.ts';
@@ -69,11 +69,6 @@ export class LeaseStore {
     return readJson(this.file(resourceKey), Lease) ?? readJson(this.releasedFile(resourceKey), Lease);
   }
 
-  /** Ownership is per session on a host; pid/processStart identify the process instance for reconciliation only. */
-  private sameOwner(a: ActorIdentity, b: ActorIdentity): boolean {
-    return a.session === b.session && a.host === b.host;
-  }
-
   /** Try to claim or renew. Never takes over silently. */
   claim(resourceKey: string, options: { ttlMs?: number; operation?: string; actor?: ActorIdentity; now?: string } = {}): ClaimResult {
     const actor = options.actor ?? currentActor();
@@ -83,7 +78,7 @@ export class LeaseStore {
     this.update(resourceKey, (existing) => {
       if (!existing || existing.released) {
         result = { status: 'acquired', lease: { resourceKey, generation: existing ? existing.generation + 1 : 0, owner: actor, operation: options.operation, acquiredAt: now, heartbeatAt: now, expiresAt: addMs(now, ttl), released: false } };
-      } else if (this.sameOwner(existing.owner, actor)) {
+      } else if (sameLeaseOwner(existing.owner, actor)) {
         result = { status: 'renewed', lease: { ...existing, operation: options.operation ?? existing.operation, heartbeatAt: now, expiresAt: addMs(now, ttl) } };
       } else {
         result = Date.parse(existing.expiresAt) < Date.parse(now) ? { status: 'expired', lease: existing, expired: true } : { status: 'held', lease: existing, expired: false };
@@ -110,7 +105,7 @@ export class LeaseStore {
     const actor = options.actor ?? currentActor();
     const now = options.now ?? nowIso();
     if (!existing) throw new Error(`no lease to take over for ${resourceKey}`);
-    if (!existing.released && Date.parse(existing.expiresAt) >= Date.parse(now) && !this.sameOwner(existing.owner, actor)) {
+    if (leaseLive(existing, now) && !sameLeaseOwner(existing.owner, actor)) {
       throw new Error(`lease for ${resourceKey} is still held by ${existing.owner.session} until ${existing.expiresAt}; expiry alone does not prove the owner stopped`);
     }
     return { resourceKey, generation: existing.generation + 1, owner: actor, operation: options.operation, acquiredAt: now, heartbeatAt: now, expiresAt: addMs(now, options.ttlMs ?? DEFAULT_LEASE_TTL_MS), released: false };
@@ -122,14 +117,14 @@ export class LeaseStore {
     return this.update(resourceKey, (existing) => {
       if (!existing) throw new FencedError(resourceKey, generation, 'lease missing');
       if (existing.released) throw new FencedError(resourceKey, generation, 'lease released');
-      if (existing.generation !== generation || !this.sameOwner(existing.owner, actor)) throw new FencedError(resourceKey, generation, `current generation ${existing.generation} owned by ${existing.owner.session}`);
+      if (existing.generation !== generation || !sameLeaseOwner(existing.owner, actor)) throw new FencedError(resourceKey, generation, `current generation ${existing.generation} owned by ${existing.owner.session}`);
       return { ...existing, heartbeatAt: now, expiresAt: addMs(now, options.ttlMs ?? DEFAULT_LEASE_TTL_MS) };
     })!;
   }
 
   release(resourceKey: string, generation: number, actor: ActorIdentity = currentActor()): void {
     this.update(resourceKey, (existing) => {
-      if (existing && (existing.generation !== generation || !this.sameOwner(existing.owner, actor))) throw new FencedError(resourceKey, generation, 'cannot release a lease you do not own');
+      if (existing && (existing.generation !== generation || !sameLeaseOwner(existing.owner, actor))) throw new FencedError(resourceKey, generation, 'cannot release a lease you do not own');
       return existing && { ...existing, released: true };
     });
   }
@@ -139,7 +134,7 @@ export class LeaseStore {
     const existing = this.read(resourceKey);
     if (!existing || existing.released) throw new FencedError(resourceKey, generation, 'no live lease');
     if (existing.generation !== generation) throw new FencedError(resourceKey, generation, `stale generation; current is ${existing.generation}`);
-    if (!this.sameOwner(existing.owner, actor)) throw new FencedError(resourceKey, generation, `owned by ${existing.owner.session}`);
+    if (!sameLeaseOwner(existing.owner, actor)) throw new FencedError(resourceKey, generation, `owned by ${existing.owner.session}`);
     if (Date.parse(existing.expiresAt) < Date.parse(now)) throw new FencedError(resourceKey, generation, 'lease expired; renew or reconcile before mutating');
   }
 

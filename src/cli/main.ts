@@ -66,7 +66,7 @@ import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCa
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
 import { resolveRoleProfile } from '../core/roles.ts';
-import { Goal, OperationKind, OrchDirective, OrchVerdict, nowIso, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
+import { Goal, OperationKind, OrchDirective, OrchVerdict, nowIso, sameLeaseOwner, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
 import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
 interface Ctx {
@@ -999,7 +999,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       try {
         const record = new LeaseStore(c.paths.leases).read(resourceKeys.card(c.repo.key, cardId));
         if (record) {
-          lease = { owner: record.owner, generation: record.generation, expiresAt: record.expiresAt, released: record.released, ownedByThisSession: !record.released && record.owner.session === me.session && record.owner.host === me.host };
+          lease = { owner: record.owner, generation: record.generation, expiresAt: record.expiresAt, released: record.released, ownedByThisSession: !record.released && sameLeaseOwner(record.owner, me) };
           leaseLine = `${record.owner.session}@${record.owner.host} gen=${record.generation} expires=${record.expiresAt} released=${record.released} this-session=${lease.ownedByThisSession}`;
         }
       } catch (err) {

@@ -1,0 +1,1 @@
+- T0-LEASE-RULES-CORE: `src/core/types.ts` defines the lease owner rule as `sameLeaseOwner` and the liveness rule as `leaseLive`; the lease store, the board, the hooks and `aidlc card status` call them and behave as before.

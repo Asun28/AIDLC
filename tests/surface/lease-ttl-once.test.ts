@@ -41,3 +41,10 @@ describe('the default lease TTL is defined once (card T0-LEASE-TTL-ONCE)', () =>
     assert.deepEqual({ core: coreTtl, lease: leaseTtl, lib: libTtl }, { core: 600000, lease: 600000, lib: 600000 });
   });
 });
+
+test('T0-LEASE-RULES-CORE acceptance 4: no owner session comparison in the four call sites and no sameOwner in the lease store [R5] [R6]', () => {
+  const files = ['src/coordination/lease.ts', 'src/state/board.ts', 'src/hooks/index.ts', 'src/cli/main.ts'];
+  const matches = (file: string, re: RegExp): string[] => [...readFileSync(path.join(root, file), 'utf8').matchAll(re)].map((m) => `${file}:${m[0]}`);
+  assert.deepEqual(files.flatMap((f) => matches(f, /\bowner\??\.session\s*[!=]==/g)), []);
+  assert.deepEqual(matches('src/coordination/lease.ts', /\bsameOwner\b/g), []);
+});

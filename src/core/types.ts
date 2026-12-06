@@ -1221,6 +1221,16 @@ export const Lease = z.object({
 });
 export type Lease = z.infer<typeof Lease>;
 
+/** Lease ownership is per session on a host; pid and processStart identify the process instance for reconciliation only. */
+export function sameLeaseOwner(owner: Pick<ActorIdentity, 'session' | 'host'>, actor: Pick<ActorIdentity, 'session' | 'host'>): boolean {
+  return owner.session === actor.session && owner.host === actor.host;
+}
+
+/** A lease is live when it is unreleased and its expiresAt is at or after `now`; a time Date.parse cannot read gives not live. */
+export function leaseLive(lease: Pick<Lease, 'released' | 'expiresAt'>, now: IsoTimestamp): boolean {
+  return !lease.released && Date.parse(lease.expiresAt) >= Date.parse(now);
+}
+
 export const ReviewRequestState = z.enum(['queued', 'running', 'retry-after', 'lost', 'completed', 'cancelled']);
 export type ReviewRequestState = z.infer<typeof ReviewRequestState>;
 

@@ -89,3 +89,172 @@ npm run typecheck && node --test tests/infra/lease-owner.test.ts tests/core/type
 | `tests/surface/public-surface.txt` | 2 |
 | Changelog fragment | 1 |
 | Margin | 10 |
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/infra/lease-owner.test.ts` `acceptance 1`; RED on c69a53ea: `types.sameLeaseOwner is not a function` | pass |
+| 2 | Same file, `acceptance 2`; RED on c69a53ea: `types.leaseLive is not a function` | pass |
+| 3 | Same file, `acceptance 3`, the seven Store rows; passes on c69a53ea and after | pass |
+| 4 | `tests/surface/lease-ttl-once.test.ts` `T0-LEASE-RULES-CORE acceptance 4`; RED on c69a53ea listed 3 matches in `src/hooks/index.ts` and 1 in `src/cli/main.ts` | pass |
+| 5 | Base DoD test files, no line changed | pass |
+| 6 | `npm run typecheck`, with `public-surface.test.ts` (two names added), `export-importers.test.ts`, `layers.test.ts` | pass |
+| 7 | `changelog.d/T0-LEASE-RULES-CORE.md`, `changelog-fragments.test.ts` | pass |
+| 8 | RED TAP below | items 1, 2, 4 fail; item 3 passes |
+| 9 | Diff: five `sameOwner` calls became `sameLeaseOwner` with the same two identities; `successor` tests `leaseLive(existing, now)`; `board.ts` calls `leaseLive(l, now)`; the hooks at the heartbeat scan, `verifyBeforeDone` and `planningArtifactsContexts`, and `aidlc card status` call `sameLeaseOwner`. The `expiresAt < now` checks of `claim` and `fence` stay. | reviewer reads the diff |
+
+Site moves on c69a53ea: none; every site is at the line the sweep names.
+
+DoD on the working tree before commit: exit 0; tests 375, pass 365, fail 0, skipped 10. After the RED run, `acceptance 1` moved its other-process actor into a named constant, because tsc refused the extra `pid` of an object literal; the rows and the expected values are unchanged.
+
+Other checks: `tests/surface/removed-surface.test.ts` passes.
+
+Guard sweep (each loosened form run against `tests/infra/lease-owner.test.ts`, then restored):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| G1 `owner.session === actor.session` | `true` | acceptance 1 |
+| G2 `owner.host === actor.host` | `true` | acceptance 1, acceptance 3 |
+| G3 `!lease.released` | dropped | acceptance 2 |
+| G4 `>=` in `leaseLive` | `>` | acceptance 2 |
+| G5 expiry comparison in `leaseLive` | dropped | acceptance 2, acceptance 3 |
+| G6 `!raw.owner \|\|` in the heartbeat scan | dropped | equivalent: tsc refuses the possibly undefined owner, and at run time a null or missing owner throws a TypeError in `sameLeaseOwner`, which the scan's catch skips, as the base skips it |
+
+RED TAP (`node --test tests/infra/lease-owner.test.ts tests/surface/lease-ttl-once.test.ts` on c69a53ea, exit 1):
+
+```text
+TAP version 13
+# Subtest: the lease owner and liveness rules of src/core/types.ts (card T0-LEASE-RULES-CORE)
+    # Subtest: acceptance 1: sameLeaseOwner compares session and host only [R1]
+    not ok 1 - acceptance 1: sameLeaseOwner compares session and host only [R1]
+      ---
+      duration_ms: 1.0703
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LEASE-RULES-CORE\\tests\\infra\\lease-owner.test.ts:9:3'
+      failureType: 'testCodeFailure'
+      error: 'types.sameLeaseOwner is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEASE-RULES-CORE/tests/infra/lease-owner.test.ts:12:13)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:435:3)
+        node:internal/per_context/primordials:466:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: acceptance 2: leaseLive is true for an unreleased lease that expires at or after now [R2]
+    not ok 2 - acceptance 2: leaseLive is true for an unreleased lease that expires at or after now [R2]
+      ---
+      duration_ms: 0.2069
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LEASE-RULES-CORE\\tests\\infra\\lease-owner.test.ts:19:3'
+      failureType: 'testCodeFailure'
+      error: 'types.leaseLive is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        live (file:///D:/wt/AIDLC/T0-LEASE-RULES-CORE/tests/infra/lease-owner.test.ts:21:84)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEASE-RULES-CORE/tests/infra/lease-owner.test.ts:23:7)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: acceptance 3: the lease store accepts and refuses owners as on the base [R3]
+    ok 3 - acceptance 3: the lease store accepts and refuses owners as on the base [R3]
+      ---
+      duration_ms: 405.3919
+      type: 'test'
+      ...
+    1..3
+not ok 1 - the lease owner and liveness rules of src/core/types.ts (card T0-LEASE-RULES-CORE)
+  ---
+  duration_ms: 409.7857
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T0-LEASE-RULES-CORE\\tests\\infra\\lease-owner.test.ts:8:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: the default lease TTL is defined once (card T0-LEASE-TTL-ONCE)
+    # Subtest: the only TTL_MS variable declared under src/ is DEFAULT_LEASE_TTL_MS in src/core/types.ts [R1] [R3]
+    ok 1 - the only TTL_MS variable declared under src/ is DEFAULT_LEASE_TTL_MS in src/core/types.ts [R1] [R3]
+      ---
+      duration_ms: 364.8813
+      type: 'test'
+      ...
+    # Subtest: src/hooks/index.ts declares no TTL_MS variable [R3]
+    ok 2 - src/hooks/index.ts declares no TTL_MS variable [R3]
+      ---
+      duration_ms: 5.6137
+      type: 'test'
+      ...
+    # Subtest: DEFAULT_LEASE_TTL_MS is 600000 from src/core/types.ts, src/coordination/lease.ts and src/index.ts [R1] [R2]
+    ok 3 - DEFAULT_LEASE_TTL_MS is 600000 from src/core/types.ts, src/coordination/lease.ts and src/index.ts [R1] [R2]
+      ---
+      duration_ms: 0.1597
+      type: 'test'
+      ...
+    1..3
+ok 2 - the default lease TTL is defined once (card T0-LEASE-TTL-ONCE)
+  ---
+  duration_ms: 371.8742
+  type: 'suite'
+  ...
+# Subtest: T0-LEASE-RULES-CORE acceptance 4: no owner session comparison in the four call sites and no sameOwner in the lease store [R5] [R6]
+not ok 3 - T0-LEASE-RULES-CORE acceptance 4: no owner session comparison in the four call sites and no sameOwner in the lease store [R5] [R6]
+  ---
+  duration_ms: 2.6973
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LEASE-RULES-CORE\\tests\\surface\\lease-ttl-once.test.ts:45:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + [
+    +   'src/hooks/index.ts:owner?.session !==',
+    +   'src/hooks/index.ts:owner.session ===',
+    +   'src/hooks/index.ts:owner.session ===',
+    +   'src/cli/main.ts:owner.session ==='
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'src/hooks/index.ts:owner?.session !=='
+    1: 'src/hooks/index.ts:owner.session ==='
+    2: 'src/hooks/index.ts:owner.session ==='
+    3: 'src/cli/main.ts:owner.session ==='
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEASE-RULES-CORE/tests/surface/lease-ttl-once.test.ts:48:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Suite.postRun (node:internal/test_runner/test:1173:19)
+    Suite.run (node:internal/test_runner/test:1457:10)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..3
+# tests 7
+# suites 2
+# pass 4
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1281.7944
+```
