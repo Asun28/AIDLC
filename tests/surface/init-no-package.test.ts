@@ -362,7 +362,7 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     const report = init.initProject({ target: dry, hookEntry: HOOK_ENTRY, dryRun: true });
     assert.deepEqual(readdirSync(dry), []);
     assert.deepEqual(report.created.filter((f) => f.startsWith('.claude/settings')), ['.claude/settings.json', '.claude/settings.local.json']);
-    assert.ok(report.merged.includes('.gitignore'));
+    assert.deepEqual(report.merged.filter((f) => f === '.gitignore'), ['.gitignore'], 'the report names .gitignore once');
   });
 
   test('T1-INIT-HOOK-LOCAL acceptance 6: a settings.local.json that is not a JSON object stops init before either settings file is written [R6]', () => {
