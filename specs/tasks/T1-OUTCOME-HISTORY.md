@@ -1007,6 +1007,197 @@ Guard sweep (attempt 8), each guard with its loosened form, run against `outcome
 
 DoD (attempt 8, cbc5bd39): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (60 tests, 60 pass) and exit 0 without it (60 tests, 50 pass, 10 skipped `no duckdb binary`). The repros of F2 (raised again) and F4 are recorded with `aidlc review repro` after this attempt.
 
+Attempt 8 was withdrawn before R3 decided it: commit 75920407 corrected the finding ids in this evidence, and the bound candidate was still 909cf831. Attempt 9 is the same code on 75920407.
+
+Attempt 10 repairs R3 decision 3 on 75920407 (goal g-20261206023751-36681f): two findings raised again on F2 and one new finding, F5.
+- F2 escaped-citation-classified, raised again twice. `@ ./C:/outside/x:1` was read as `./C`, and a stored file `./C:/outside/x` passed `repoPath` and became `C:/x`-shaped. `CITED` now reads a drive letter and its colon wherever the letter starts the path or follows a separator, and `repoPath` refuses a drive path after it resolves the dot segments too. Sweep: `repoPath` is the one path check of the stored `file` (both readers) and of the cited path; `CITED` is the one citation reader.
+- F5 backslash-fixture-escape-loss: the backslash case of `acceptance 13, drive` was `'y @ C:\outside\a.ts:1'`, whose value holds no backslash. It is now a `String.raw` literal, and the test asserts the value holds two backslashes. The code already refused that path, so this repair changes the test only.
+
+Input forms and failure paths of the repair hunks, each with its test (`outcome-history.test.ts`):
+- Citations `./C:/outside/x:1` and `.\C:\outside\x:1`, files `./C:/outside/x` and `b/../C:/outside/x`, in `repeatBlocks` and `findingFixes`: `acceptance 13, dot drive`, each `unknown` with no error row. Citations `a.ts:x:1`, `C: see` and `C:` at the end: the same test, each a path with no line.
+- `C:/outside/a.ts:1`, `C:\outside\a.ts:1` (two backslashes, asserted), `C:/outside/x:1`, `C:x` and `C:2`: `acceptance 13, drive`.
+
+RED (attempt 10), commit 3337b2e3, `TEMP` and `TMP` set to `D:\tmp\aidlc-red`, command `node --test --test-name-pattern "acceptance 13, dot drive|acceptance 13, drive" tests/surface/outcome-history.test.ts`, exit 1, complete output (`acceptance 13, drive` passes, since only its fixture was wrong):
+
+```
+TAP version 13
+# Subtest: T1-OUTCOME-HISTORY acceptance 13, drive: a first citation with a drive letter, with a slash or a backslash, is unknown with no git call, and a one-letter path followed by a line number is that path and line [R3]
+ok 1 - T1-OUTCOME-HISTORY acceptance 13, drive: a first citation with a drive letter, with a slash or a backslash, is unknown with no git call, and a one-letter path followed by a line number is that path and line [R3]
+  ---
+  duration_ms: 12925.4275
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-HISTORY acceptance 13, dot drive: a citation or a file whose drive letter follows dot segments is unknown with no git call in both readers, and a letter and colon inside a name end the cited path [R3]
+not ok 2 - T1-OUTCOME-HISTORY acceptance 13, dot drive: a citation or a file whose drive letter follows dot segments is unknown with no git call in both readers, and a letter and colon inside a name end the cited path [R3]
+  ---
+  duration_ms: 443.4246
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-OUTCOME-HISTORY\\tests\\surface\\outcome-history.test.ts:306:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+    
+      [
+        [
+          [
+            'F1',
+    +       'file-changed'
+    -       'unknown'
+          ],
+          [
+            'F2',
+    +       'file-changed'
+    -       'unknown'
+          ],
+          [
+            'F3',
+            'unknown'
+          ],
+    ...
+        ],
+    +   [
+    +     {
+    +       command: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none -O/dev/null --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- C:/outside/x',
+    +       exit: 128,
+    +       stderr: "fatal: Invalid path 'C:/outside': No such file or directory"
+    +     }
+    +   ],
+    +   [
+    +     {
+    +       command: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none -O/dev/null --end-of-options 5dd68f9af4c0df4a39476af0fa3091c9a83b972a 03e1a44e07ca4e92687807756b146bc23029db95 -- C:/outside/x',
+    +       exit: 128,
+    +       stderr: "fatal: Invalid path 'C:/outside': No such file or directory"
+    +     }
+    +   ]
+    -   [],
+    -   []
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      0:
+        0: 'F1'
+        1: 'unknown'
+      1:
+        0: 'F2'
+        1: 'unknown'
+      2:
+        0: 'F3'
+        1: 'unknown'
+      3:
+        0: 'F4'
+        1: 'unknown'
+    1:
+      0:
+        0: 'F1'
+        1: ~
+      1:
+        0: 'F2'
+        1: ~
+      2:
+        0: 'F3'
+        1: ~
+      3:
+        0: 'F4'
+        1: ~
+    2:
+      0:
+        0: 'F1'
+        1: 'false'
+      1:
+        0: 'F2'
+        1: 'false'
+      2:
+        0: 'F3'
+        1: 'unknown'
+      3:
+        0: 'F4'
+        1: 'unknown'
+    3:
+    4:
+  actual:
+    0:
+      0:
+        0: 'F1'
+        1: 'file-changed'
+      1:
+        0: 'F2'
+        1: 'file-changed'
+      2:
+        0: 'F3'
+        1: 'unknown'
+      3:
+        0: 'F4'
+        1: 'unknown'
+    1:
+      0:
+        0: 'F1'
+        1: ~
+      1:
+        0: 'F2'
+        1: ~
+      2:
+        0: 'F3'
+        1: ~
+      3:
+        0: 'F4'
+        1: ~
+    2:
+      0:
+        0: 'F1'
+        1: 'false'
+      1:
+        0: 'F2'
+        1: 'false'
+      2:
+        0: 'F3'
+        1: 'unknown'
+      3:
+        0: 'F4'
+        1: 'unknown'
+    3:
+      0:
+        command: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none -O/dev/null --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- C:/outside/x'
+        exit: 128
+        stderr: "fatal: Invalid path 'C:/outside': No such file or directory"
+    4:
+      0:
+        command: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none -O/dev/null --end-of-options 5dd68f9af4c0df4a39476af0fa3091c9a83b972a 03e1a44e07ca4e92687807756b146bc23029db95 -- C:/outside/x'
+        exit: 128
+        stderr: "fatal: Invalid path 'C:/outside': No such file or directory"
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/tests/surface/outcome-history.test.ts:312:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13845.1126
+```
+
+Guard sweep (attempt 10), each guard with its loosened form, run against `outcome-history.test.ts` and then restored:
+- The drive check of `repoPath` after the dot segments are resolved, removed: `acceptance 13, dot drive` fails.
+- The look-behind of the drive alternative in `CITED` (letter at the start or after a separator), removed: `acceptance 13, dot drive` fails (`a.ts:x:1` gets line 1).
+- The look-ahead `(?![\d\s]|$)`, loosened to `(?!\d)`: `acceptance 13, dot drive` fails (`C: see` and `C:`).
+- The drive alternative, removed: `acceptance 13, drive` and `acceptance 13, dot drive` fail.
+
+DoD (attempt 10, bf2214b3): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (61 tests, 61 pass) and exit 0 without it (61 tests, 51 pass, 10 skipped `no duckdb binary`). The repro of F2 is recorded with `aidlc review repro` after this attempt; F5 is a test defect, so a repro of it passes on both candidates.
+
 | Item | Test or command | Result |
 |---|---|---|
 | 1 | `outcome-history.test.ts` `acceptance 1: rulings returns the first-parent commits ...` | pass |
@@ -1021,7 +1212,7 @@ DoD (attempt 8, cbc5bd39): `npm run typecheck` exit 0; the four test files exit 
 | 10 | `outcome-github.test.ts` `T1-OUTCOME-GITHUB-2 acceptance 12`, the run with neither flag | pass with DuckDB, else skipped |
 | 11 | `acceptance 11, base ...`, `acceptance 11, entry ...`, `acceptance 11, citation ...`, `acceptance 11, case ...`, `acceptance 11, no decision ...`, `acceptance 11, no decision in repeatBlocks ...`, `acceptance 11, on ...` | pass |
 | 12 | `acceptance 12: with <key> set in the repository ...`, one test per setting, six (`diff.orderFile` added in attempt 8) | pass |
-| 13 | `acceptance 13: a file b/../a.ts is classified as a.ts is ...`, `acceptance 13, citation ...`, `acceptance 13, drive ...` | pass |
+| 13 | `acceptance 13: a file b/../a.ts is classified as a.ts is ...`, `acceptance 13, citation ...`, `acceptance 13, drive ...`, `acceptance 13, dot drive ...` | pass |
 
 Item 10 changed two assertions of that run, not one: the file list, and the list of printed views, which now holds the three history views.
 
@@ -1097,7 +1288,7 @@ Dependency changes: Not applicable: no package is added.
 ### Tests and review
 `tests/surface/outcome-history.test.ts` builds a real temporary git repository and covers acceptance 1 to 6 and 9 to 13. The ingest, usage and GitHub tests pass `--no-history` in their spawns.
 Failure cases: a failing blame, a runner that throws, an invalid base, option-shaped values, upper-case ids, five git settings, `..` paths, an escaping or drive-letter citation, a missing diff order file and lazy fetching each have a test.
-Evidence and verification limits: the DoD passed at cbc5bd39 on Windows, 60 of 60 with DuckDB and 50 of 60 without. With DuckDB, `outcome-summary.test.ts` acceptance 2 now fails; CI skips it. Issue 802 tracks it.
+Evidence and verification limits: the DoD passed at bf2214b3 on Windows, 61 of 61 with DuckDB and 51 of 61 without. With DuckDB, `outcome-summary.test.ts` acceptance 2 now fails; CI skips it. Issue 802 tracks it.
 
 ### Risk
 Low: the change is limited to the outcome bench, which no loop command calls.
