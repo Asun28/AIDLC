@@ -534,4 +534,7 @@ test('T0-JOURNAL-PAYLOAD-AUDIT acceptance 4: the merge digests and the facts joi
   assert.deepEqual([mergeDigests(events, 'T1-A'), mergeDigests(events, 'T1-C')], [['d1', 'd3'], []]);
   const report = verifyAudit({ goalId: f.goalId, journal: f.journal, now });
   assert.deepEqual(report.findings.filter((x) => x.code === 'FACT_MISSING'), [missing('T1-A'), missing('T1-C')]);
+  // A succeeded result with no operationId completes no intent: the deploy intent and the number one stay out.
+  f.journal.append({ type: 'OPERATION_RESULT', goalId: f.goalId, cardId: 'T1-A', data: { status: 'succeeded' } });
+  assert.deepEqual(mergeDigests(f.journal.readAll(), 'T1-A'), ['d1', 'd3']);
 });
