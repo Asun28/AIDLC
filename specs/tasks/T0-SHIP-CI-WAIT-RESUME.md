@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-WAIT-RESUME
 title: "`card next` on a CI WAIT that passes its stops calls `resumeCi` on the retained PR through `ship`'s checks, under a new fenced merge operation, with no review pool step or review decision"
-status: todo
+status: merged
 branch: T0-SHIP-CI-WAIT-RESUME
 worktree: D:\wt\AIDLC\T0-SHIP-CI-WAIT-RESUME
 allow_paths:
