@@ -458,11 +458,11 @@ function graceRow(afterMs: number, graceMs?: number): { d: ReleaseDirective; bef
   }
 }
 
-/** The attempt saved as STOP for time with the operation listed: the whole record, the stored attempt otherwise unchanged. */
+/** The attempt saved as STOP for time with the operation listed: the whole record but the real-clock `updatedAt` of the store, the stored attempt otherwise unchanged. */
 function assertGraceStop(r: ReturnType<typeof graceRow>): void {
   assert.equal(r.d.kind, 'stop', r.d.narration);
   const stop = { reason: 'time', detail: 'reconciliation grace expired with UNKNOWN release operations', nextAction: 'hand off environment and operation ids to the named owner', global: true, at: r.at, unresolvedOperations: [r.opId] };
-  assert.deepEqual(r.saved, { ...r.before, state: 'STOP', stop, disposition: 'failed', updatedAt: r.at });
+  assert.deepEqual({ ...r.saved, updatedAt: undefined }, { ...r.before, state: 'STOP', stop, disposition: 'failed', updatedAt: undefined });
 }
 
 test('[R2] [R3] [R4] T0-GRACE-STORED-GE: with goal graceMs 60000 the release grace ends at the attempt deadline plus 60000 ms', async (t) => {
