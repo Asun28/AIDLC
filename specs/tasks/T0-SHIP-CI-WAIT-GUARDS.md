@@ -72,10 +72,10 @@ A CI WAIT now stops, and keeps its `ciWait` checkpoint, when the run cannot resu
 Issue 614, owner decisions A and B of 2026-12-06: a takeover or a base change stops the wait and keeps the checkpoint. The authority binding is `ownerGeneration`; the live lease enforces session and host. Reason `ci` is used for the generation case, because the owner's own `card next` lifts an `ownership` stop and would stop again on each call.
 
 ### How / Behaviour
-Read in this order: `src/core/card-machine.ts`, `src/loop/card-runner.ts`. `selectCardState` sets `ciWait`, the PR number, on the CI WAIT decision only. In `act`, the WAIT case calls `ciWaitStop` for that decision. It checks the generation first, then the base with one leading `origin/` removed from each, then `resumeCi`. `dispatch` sets `storedState` for a CI WAIT, so the stored STOP journals one `CARD_STATE` to STOP.
+Read in this order: `src/core/card-machine.ts`, `src/loop/card-runner.ts`. `selectCardState` sets `ciWait`, the PR number, on the CI WAIT decision only. `CardRunner.assess` calls `ciWaitStop` for that decision, before any save. It checks the generation first, then the base with one leading `origin/` removed from each, then `resumeCi`. A stop replaces the decision, so the one write of the selection stores STOP and owes one `CARD_STATE` to STOP. A run in STOP, such as an ownership stop the owner revalidates, also gets that one `CARD_STATE`.
 
 ### System impact
-A stored CI wait that the run cannot resume now gives a `stop` directive in place of a `wait`.
+A stored CI wait that the run cannot resume now gives a `stop` directive in place of a `wait`. `card takeover` assesses the same way, so it stores that stop too.
 CLI/API/state compatibility: No command, option, exit code or record field changes. `CardDecision` gains an optional `ciWait`.
 Performance and resource lifetime: No new process, file or wait.
 Concurrency and locking: The stop is one save through the dispatch writer, under the existing card-run and card lease locks.
@@ -87,8 +87,8 @@ Secrets and personal data: Not applicable: the stop text holds a PR number, two 
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-`card-machine.test.ts` proves only the CI WAIT decision carries `ciWait`. `ci-wait-guards.test.ts` proves seven stop rows and four wait rows, with the stored checkpoint, the journal and the ship path calls. `ci-wait-select.test.ts` now expects the `capability` stop for `DryRunShipPath`.
-Failure cases: Another generation, no run generation, another base, a doubled `origin/`, `origin/` inside a name, no `resumeCi`, and the order of the three checks.
+`card-machine.test.ts` proves only the CI WAIT decision carries `ciWait`. `ci-wait-guards.test.ts` proves seven stop rows and three wait rows, with the stored checkpoint, the journal and the ship path calls. One more row revalidates an ownership stop and expects one `CARD_STATE`, to STOP (R3 decision 1, F1). `ci-wait-select.test.ts` now expects the `capability` stop for `DryRunShipPath`.
+Failure cases: Another generation, no run generation, another base, a doubled `origin/`, `origin/` inside a name, no `resumeCi`, the order of the three checks, and a run already in STOP.
 Evidence and verification limits: The card DoD ran on Windows 11 with Node 22.23.1; the receipt is in the card. CI runs the full suite and the build; they were not run locally.
 
 ### Risk
@@ -114,7 +114,7 @@ Sites named by the card, checked on ebb0dc2f: `CardDecision` moved from `card-ma
 | 2 | `tests/scenarios/ci-wait-guards.test.ts`, five named rows "acceptance 2: card next stops for ci when ...": one higher generation, no run generation, base `dev`, base `origin/origin/main`, both differing (generation named). Each: stop reason `ci`, detail names both values, stored `[state, ciWait, calls]` deep-equals `['STOP', seeded ciWait, []]`, journal slice `[['CARD_STATE', 'STOP']]`. RED on base (all five) | pass |
 | 3 | `tests/scenarios/ci-wait-select.test.ts`, acceptance 4 row: `stop`, reason `capability`, detail `/\bdry-run\b/`, journal `[['CARD_STATE', 'BUILD', 'STOP']]`, stored STOP with the seeded `ciWait`; second call same directive, no event; the no-request, no-operation and no-queue `quiet()` checks kept. RED on base. The seed did not need to change: the built run's `ownerGeneration` and base already match | pass |
 | 4 | `ci-wait-guards.test.ts`, three rows "acceptance 4: card next waits for ...": `origin/main` against `main`, `main` against `origin/main`, equal. Each: `on` matches `/\bPR 42\b/`, stored WAIT, no call | pass (also on base) |
-| 5 | DoD run below: every DoD file passes; `git diff ebb0dc2f -- tests/` changes no existing line except the acceptance 4 row of `ci-wait-select.test.ts` (title, directive, journal and state lines) | pass |
+| 5 | DoD runs below (attempts 1 and 2): every DoD file passes; `git diff ebb0dc2f -- tests/` changes no existing line except the acceptance 4 row of `ci-wait-select.test.ts` (title, directive, journal and state lines) | pass |
 | 6 | `docs/ARCHITECTURE.md`, precedence item 11: (a) generation or base mismatch, reason `ci`; (b) no `resumeCi`, reason `capability`; (c) `ciWait` kept; (d) one leading `origin/` removed from each | reviewer |
 | 7 | `changelog.d/T0-SHIP-CI-WAIT-GUARDS.md`; `tests/surface/changelog-fragments.test.ts` passes in the DoD run | reviewer, pass |
 
@@ -683,4 +683,104 @@ Commit 817c5f3b (this section added after it; the card file alone changed), Wind
 # todo 0
 # duration_ms 1125209.3613
 DOD-EXIT 0 seconds 1143 end 2026-12-06T13:59:36Z
+```
+
+## Attempt 2: repair of R3 decision 1, F1
+
+R3 decision 1 blocked on F1 (class `ci-guard-after-revalidation`): an owner who revalidates an ownership stop got two `CARD_STATE` events, STOP to WAIT from the revalidation save in `assess` and WAIT to STOP from the guard in `act`. The finding holds: R5 asks for one `CARD_STATE` to STOP.
+
+Repair, commit 3d38610b: the guard moved from the `act` WAIT case into `CardRunner.assess`, right after `selectCardState`. A stop replaces the decision before any save, so every write of the selection stores STOP: the revalidation save, the normal STOP save of `act`, and the save of `card takeover`. The `storedState` clause and the WAIT-case code of attempt 1 are removed. The owed `CARD_STATE` is also made when the run is already in STOP and the guard stops it (`next.state !== run.state || ciStop`), so the revalidation case journals one `CARD_STATE`, STOP to STOP. Sites of the class inside allow_paths: the guard has one call site, `assess`, which every path of the selection shares (`next` dispatch, both dry assessments, `takeover`). `card takeover` now stores the CI stop at the takeover itself; `docs/ARCHITECTURE.md` item 11 says so.
+
+Input forms and paths the repair hunks handle, each with its test:
+- a CI WAIT on a run in BUILD that stops: the seven stop rows of acceptance 2 and the acceptance 4 row of `ci-wait-select.test.ts` (one `CARD_STATE` BUILD to STOP, second call no event);
+- a CI WAIT on a run in STOP whose ownership stop the owner revalidates: "R3 decision 1 F1: the owner revalidating an ownership stop stores the ci stop with one CARD_STATE, to STOP" (`[['STOP', 'STOP']]`);
+- a CI WAIT that may go on: the three wait rows of acceptance 4;
+- a `ciWait` not bound to the candidate, which selects SHIP: acceptance 5 of `ci-wait-select.test.ts`;
+- a dry assessment (contract gate, PREPARE claim): no save and no event, as `dry` already does; a STOP is neither gated nor PREPARE, so neither dry caller changes its path.
+
+RED of the F1 row on the blocked candidate 9207c590 (its `card-runner.ts` checked out over the repaired tests; `node --test --test-name-pattern "R3 decision 1 F1" tests/scenarios/ci-wait-guards.test.ts`, exit 1, tests 1, fail 1):
+
+```
+TAP version 13
+# Subtest: R3 decision 1 F1: the owner revalidating an ownership stop stores the ci stop with one CARD_STATE, to STOP [R3] [R5]
+not ok 1 - R3 decision 1 F1: the owner revalidating an ownership stop stores the ci stop with one CARD_STATE, to STOP [R3] [R5]
+  ---
+  duration_ms: 3038.5165
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-SHIP-CI-WAIT-GUARDS\\tests\\scenarios\\ci-wait-guards.test.ts:89:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+        [
+          'STOP',
+    +     'WAIT'
+    +   ],
+    +   [
+    +     'WAIT',
+          'STOP'
+        ]
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      0: 'STOP'
+      1: 'STOP'
+  actual:
+    0:
+      0: 'STOP'
+      1: 'WAIT'
+    1:
+      0: 'WAIT'
+      1: 'STOP'
+  operator: 'deepStrictEqual'
+  stack: |-
+    file:///D:/wt/AIDLC/T0-SHIP-CI-WAIT-GUARDS/tests/scenarios/ci-wait-guards.test.ts:94:10
+    withWait (file:///D:/wt/AIDLC/T0-SHIP-CI-WAIT-GUARDS/tests/scenarios/ci-wait-guards.test.ts:39:5)
+```
+
+The attempt 1 row "a running operation and a checkpoint one owner generation higher" is removed: with the guard in `assess`, its mutant (G2, the guard on every selection) is caught by acceptance 4 and 5 of `ci-wait-select.test.ts`.
+
+Budget (`git diff --numstat ebb0dc2f`, card file excluded): `card-machine.ts` 4, `card-runner.ts` 19, `ARCHITECTURE.md` 2, changelog 1, `card-machine.test.ts` 14, `ci-wait-guards.test.ts` 95, `ci-wait-select.test.ts` 11: 146 of 140. The 6 lines over are the F1 regression row and its seed option.
+
+verify-card-run-writes: `CardRunner.next` is covered. The repair adds no write and no append: the stop rides the existing selection save (the `act` STOP save, or the revalidation save in `assess`), with the `CARD_STATE` owed in that write. No drive of `tests/scenarios/fault-points.test.ts` reaches it, since no code stores a `ciWait` yet. The file passes unchanged in the DoD run.
+
+### Guard sweep, attempt 2
+
+Same method, run on a scratch copy of the candidate 3d38610b (`D:\tmp\aidlc-guards\copy`), so the DoD could run in the worktree at the same time. All 13 mutants were caught. G1 is now the owed `CARD_STATE` for a stop of a STOP run, G2 the guard on every selection, and G12 a stop that drops `ciWait` from the selection's record. The `if (!wait) return undefined` line stays `equivalent:` in effect, as in attempt 1.
+
+```
+G1 no CARD_STATE for a ci stop of a STOP run: exit 1 KILLED by not ok 14 - R3 decision 1 F1: the owner revalidating an ownership stop stores the ci stop with one CARD_STATE, to STOP [R3] [R5]
+G2 ciWaitStop on every selection: exit 1 KILLED by not ok 15 acc 4: on a ciWait bound to the candidate stops for capability naming dry-run and ships nothing [R4] [R5] [R7] (T0-SHIP-CI-WAIT-GUARDS [R4] [R5]) | not ok 16 acc 5: a ciWait bound to another candidateSha ships as on main [R4] | not ok 17 acc 5: a ciWait bound to another candidateDigest ships as on main [R4]
+G3 generation compare never stops: exit 1 KILLED by not ok 4 acc 2: stops for ci when the checkpoint owner generation is one higher than the run | not ok 5 acc 2: stops for ci when the run has no ownerGeneration | not ok 8 acc 2: stops for ci when the owner generation and the base both differ (the generation wins)
+G4 absent run generation passes: exit 1 KILLED by not ok 5 acc 2: stops for ci when the run has no ownerGeneration
+G5 base compare never stops: exit 1 KILLED by not ok 6 acc 2: stops for ci when the checkpoint base is dev against main | not ok 7 acc 2: stops for ci when the checkpoint base is origin/origin/main against main | not ok 9 acc 2: stops for ci when the checkpoint base is dev/origin/main against dev/main | not ok 10 acc 2: stops for ci when the base differs and the ship path has no resumeCi (the base wins) | not ok 14 - R3 decision 1 F1: the owner revalidating an ownership stop stores the ci stop with one CARD_STATE, to STOP [R3] [R5]
+G6 no origin/ removal: exit 1 KILLED by not ok 11 acc 4: waits on PR 42 for checkpoint base origin/main against configured main [R3] [R6] | not ok 12 acc 4: waits on PR 42 for checkpoint base main against configured origin/main [R3] [R6]
+G7 every leading origin/ removed: exit 1 KILLED by not ok 7 acc 2: stops for ci when the checkpoint base is origin/origin/main against main
+G8 origin/ removed anywhere (anchor dropped): exit 1 KILLED by not ok 9 acc 2: stops for ci when the checkpoint base is dev/origin/main against dev/main
+G9 no resumeCi check: exit 1 KILLED by not ok 15 acc 4: on a ciWait bound to the candidate stops for capability naming dry-run and ships nothing [R4] [R5] [R7] (T0-SHIP-CI-WAIT-GUARDS [R4] [R5])
+G10 resumeCi check first: exit 1 KILLED by not ok 10 acc 2: stops for ci when the base differs and the ship path has no resumeCi (the base wins)
+G11 base check before generation check: exit 1 KILLED by not ok 8 acc 2: stops for ci when the owner generation and the base both differ (the generation wins)
+G12 stop drops ciWait: exit 1 KILLED by not ok 4 acc 2: stops for ci when the checkpoint owner generation is one higher than the run | not ok 5 acc 2: stops for ci when the run has no ownerGeneration | not ok 6 acc 2: stops for ci when the checkpoint base is dev against main | not ok 7 acc 2: stops for ci when the checkpoint base is origin/origin/main against main | not ok 8 acc 2: stops for ci when the owner generation and the base both differ (the generation wins) | not ok 9 acc 2: stops for ci when the checkpoint base is dev/origin/main against dev/main | not ok 10 acc 2: stops for ci when 
+G13 decision ciWait absent: exit 1 KILLED by not ok 1 acc 1: the CI WAIT decision carries ciWait 42 [R1] | not ok 3 - the PR of the CI WAIT decision (T0-SHIP-CI-WAIT-GUARDS) | not ok 4 acc 2: stops for ci when the checkpoint owner generation is one higher than the run | not ok 5 acc 2: stops for ci when the run has no ownerGeneration | not ok 6 acc 2: stops for ci when the checkpoint base is dev against main | not ok 7 acc 2: stops for ci when the checkpoint base is origin/origin/main against main | not ok 8 acc 2: stops for ci when the owner generation and the base both differ (the generation
+```
+
+### DoD run, attempt 2
+
+Commit 3d38610b (the card file alone changed after it), Windows 11, Node 22.23.1, run in the background with no shell timeout. The typecheck passed, then:
+
+```
+# tests 472
+# suites 31
+# pass 472
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1264662.0152
+DOD-EXIT 0 seconds 1299 end 2026-12-06T14:36:33Z
 ```
