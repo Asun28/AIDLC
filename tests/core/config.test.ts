@@ -80,47 +80,30 @@ describe('parseProjectConfig reads the text of aidlc.config.json, and the loader
   })();
 
   test('T0-CONFIG-PARSE-ONE acceptance 1: a text that passes the schema gives its config [R1]', () => {
-    const empty = config.parseProjectConfig('{}');
-    assert.equal(empty.ok, true);
-    assert.deepEqual(empty.ok && empty.config, ProjectConfig.parse({}));
+    assert.deepEqual(config.parseProjectConfig('{}'), { ok: true, config: ProjectConfig.parse({}) });
     const dev = config.parseProjectConfig('{"base":"dev"}');
     assert.equal(dev.ok && dev.config.base, 'dev');
   });
 
   test('T0-CONFIG-PARSE-ONE acceptance 2: a text that is not JSON gives the error JSON.parse threw [R2]', () => {
     const r = config.parseProjectConfig(notJson);
-    assert.equal(r.ok, false);
-    const err = !r.ok && 'jsonError' in r ? r.jsonError : undefined;
-    assert.ok(err instanceof SyntaxError, `a SyntaxError: ${String(err)}`);
-    assert.equal(err.message, jsonMessage);
+    assert.ok(!r.ok && 'jsonError' in r && r.jsonError instanceof SyntaxError, `a SyntaxError: ${JSON.stringify(r)}`);
+    assert.equal(r.jsonError.message, jsonMessage);
   });
 
   test('T0-CONFIG-PARSE-ONE acceptance 3: a text that fails the schema gives each issue as path: message, joined with a semicolon [R3]', () => {
-    const r = config.parseProjectConfig(JSON.stringify({ mode: 'x', base: ' ' }));
-    assert.equal(!r.ok && 'issues' in r && r.issues, 'base: must not be blank; mode: Invalid option: expected one of "local"|"remote"');
-    const array = config.parseProjectConfig('[]');
-    assert.equal(!array.ok && 'issues' in array && array.issues, ': Invalid input: expected object, received array');
+    assert.deepEqual(config.parseProjectConfig(JSON.stringify({ mode: 'x', base: ' ' })), { ok: false, issues: 'base: must not be blank; mode: Invalid option: expected one of "local"|"remote"' });
+    assert.deepEqual(config.parseProjectConfig('[]'), { ok: false, issues: ': Invalid input: expected object, received array' });
   });
 
   test('T0-CONFIG-PARSE-ONE acceptance 4: loadProjectConfig keeps its ConfigError message and cause [R4]', () => {
-    const thrown = (text: string): unknown => {
+    const checkout = (text: string) => {
       const dir = tmpDir('aidlc-config-parse-');
       writeFileSync(path.join(dir, 'aidlc.config.json'), text, 'utf8');
-      try {
-        config.loadProjectConfig(dir);
-      } catch (err) {
-        return err;
-      }
-      return assert.fail('the loader returned');
+      return dir;
     };
-    const json = thrown(notJson);
-    assert.ok(json instanceof config.ConfigError, `a ConfigError: ${String(json)}`);
-    assert.equal(json.message, `aidlc.config.json: ${jsonMessage}`);
-    assert.ok(json.cause instanceof SyntaxError, `a SyntaxError cause: ${String(json.cause)}`);
-    const schema = thrown(JSON.stringify({ base: ' ' }));
-    assert.ok(schema instanceof config.ConfigError, `a ConfigError: ${String(schema)}`);
-    assert.equal(schema.message, 'aidlc.config.json: base: must not be blank');
-    assert.equal(schema.cause, undefined);
+    assert.throws(() => config.loadProjectConfig(checkout(notJson)), (err) => err instanceof config.ConfigError && err.message === `aidlc.config.json: ${jsonMessage}` && err.cause instanceof SyntaxError);
+    assert.throws(() => config.loadProjectConfig(checkout(JSON.stringify({ base: ' ' }))), (err) => err instanceof config.ConfigError && err.message === 'aidlc.config.json: base: must not be blank' && err.cause === undefined);
   });
 
   test('T0-CONFIG-PARSE-ONE acceptance 5: only src/config.ts holds the schema check and the issue formatter [R6]', () => {
