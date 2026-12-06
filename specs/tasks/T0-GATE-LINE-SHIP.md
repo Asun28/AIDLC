@@ -1,7 +1,7 @@
 ---
 id: T0-GATE-LINE-SHIP
 title: "The GitHub ship path prints its check-run and step payloads through the core printers of `src/core/ci-policy.ts`, with the same bytes; its own JSON escape chains go"
-status: todo
+status: merged
 branch: T0-GATE-LINE-SHIP
 worktree: D:\wt\AIDLC\T0-GATE-LINE-SHIP
 allow_paths:
