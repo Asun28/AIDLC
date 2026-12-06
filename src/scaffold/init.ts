@@ -3,7 +3,7 @@
  * compatible card registry). Existing files are never overwritten unless `--force`; the
  * CLAUDE.md section, .gitignore entries and the hooks of .claude/settings.json or .claude/settings.local.json are merged.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -413,33 +413,31 @@ function mergeSettings(target: string, src: string, report: InitReport, options:
   if (local) delete incoming.hooks;
   const existing = existsSync(dest) ? (JSON.parse(readFileSync(dest, 'utf8')) as Settings & Record<string, unknown>) : undefined;
   const localExisting = options.hooks === false ? undefined : readSettingsObject(localDest, LOCAL_SETTINGS);
-  // The whole text is staged and replaces the file in one rename, so an interrupted write leaves the old file whole. The stage
-  // is the git directory of the target, which git never tracks, else the file's own directory. It is created with the mode of
-  // the file it replaces, so the rename widens no access. A link is followed, so the file it names is replaced and the link
-  // stays. A stage on another file system (EXDEV) falls back to a direct write.
-  const gitDir = gitDirOf(target);
-  const stageDir = gitDir && statSync(gitDir, { throwIfNoEntry: false })?.isDirectory() ? gitDir : undefined;
+  // The whole text is staged beside the file it replaces, after a link is followed so that the link stays, and moved over the
+  // file in one rename: an interrupted write leaves the old file whole, and the stage shares the file's directory, file system
+  // and access. An existing file gives the stage its mode, under the umask, so the rename widens no access; a new file gets the
+  // umask default. A stage left by an interrupted run of any process is removed before the next stage is written.
+  const removeFile = (p: string) => {
+    try {
+      rmSync(p, { force: true });
+    } catch {
+      // a directory at that name is not a stage init wrote, and stays
+    }
+  };
   const writeJson = (file: string, rel: string, value: unknown, list: string[]) => {
     if (!options.dryRun) {
       mkdirSync(path.dirname(file), { recursive: true });
-      const text = JSON.stringify(value, null, 2) + '\n';
       const real = existsSync(file) ? realpathSync(file) : file;
-      const mode = existsSync(real) ? statSync(real).mode & 0o777 : 0o666;
-      const tmp = path.join(stageDir ?? path.dirname(real), `aidlc-${path.basename(real)}.${process.pid}.tmp`);
+      const dir = path.dirname(real);
+      const prefix = `aidlc-${path.basename(real)}.`;
+      for (const name of readdirSync(dir)) if (name.startsWith(prefix) && /^\d+\.tmp$/.test(name.slice(prefix.length))) removeFile(path.join(dir, name));
+      const tmp = path.join(dir, `${prefix}${process.pid}.tmp`);
+      const mode = existsSync(real) ? statSync(real).mode & 0o777 : undefined;
       try {
-        writeFileSync(tmp, text, { mode });
-        chmodSync(tmp, mode); // a file left at that name by an earlier run keeps its own mode through a write
+        writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', mode === undefined ? {} : { mode });
         renameSync(tmp, real);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
-        writeFileSync(real, text);
       } finally {
-        // After a rename there is nothing to remove; a directory at that name is not ours, and the write error is the one to report.
-        try {
-          rmSync(tmp, { force: true });
-        } catch {
-          // left in place
-        }
+        removeFile(tmp);
       }
     }
     list.push(rel);
