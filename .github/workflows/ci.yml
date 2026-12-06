@@ -91,3 +91,24 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run bench -- --check
+
+  # Packs this checkout, installs the tarball and a git URL of the checkout at HEAD into temporary directories, and starts
+  # each installed `aidlc --version` (scripts/install-smoke.ts). The installs need the npm registry, so the job runs on
+  # pushes only and is skipped on pull requests: a registry outage cannot stop a ship.
+  install-smoke:
+    if: github.event_name == 'push'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/install-smoke.ts
