@@ -81,3 +81,8 @@ test('T0-JOURNAL-PAYLOAD-AUDIT acceptance 5: src/audit/verifier.ts holds no even
   const sf = parse('src/audit/verifier.ts');
   assert.deepEqual(['eventKey', 'operationId', 'leaseGeneration'].filter((key) => holdsLiteral(sf, key)), []);
 });
+
+test('T0-JOURNAL-PAYLOAD-GOAL acceptance 6: src/loop/controller.ts holds no eventKey, operationId or leaseGeneration literal [R7]', () => {
+  const sf = parse('src/loop/controller.ts');
+  assert.deepEqual(['eventKey', 'operationId', 'leaseGeneration'].filter((key) => holdsLiteral(sf, key)), []);
+});
