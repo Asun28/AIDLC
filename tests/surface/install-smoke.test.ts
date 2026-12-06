@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
 import * as m from '../../scripts/install-smoke.ts';
 import type { ExecOptions, ExecReceipt, SyncRunner } from '../../src/probes/exec.ts';
@@ -22,7 +23,7 @@ const AT = '2026-11-17T00:00:00.000Z';
 
 type Key = 'sha' | 'pack' | 'tarball install' | 'tarball start' | 'git install' | 'git start';
 type Call = [string, string[], ExecOptions];
-/** One scripted answer: a receipt override, the `.tgz` names a pack writes, and a clock that jumps to the deadline after the call. */
+/** One scripted answer: a receipt override, the `.tgz` names a pack writes beside its log, and a clock that jumps to the deadline after the call. */
 type Answer = Partial<ExecReceipt> & { tgz?: string[]; thenDeadline?: boolean };
 
 /** The step a call belongs to, read from its first argument and the name of its working directory. */
@@ -45,7 +46,7 @@ function fixture(script: Partial<Record<Key, Answer>> = {}, sha = SHA) {
     keys.push(key);
     if (key === 'tarball install' || key === 'git install') files[key] = readFileSync(path.join(cwd, 'package.json'), 'utf8');
     const { tgz, thenDeadline, ...receipt } = script[key] ?? {};
-    if (key === 'pack') for (const name of tgz ?? [`aidlc-${VERSION}.tgz`]) writeFileSync(path.join(args[2]!, name), 'tarball');
+    if (key === 'pack') for (const name of [...(tgz ?? [`aidlc-${VERSION}.tgz`]), 'pack.log']) writeFileSync(path.join(args[2]!, name), 'tarball');
     t = thenDeadline ? T0 + DEADLINE_MS : t + STEP_MS;
     const stdout = key === 'sha' ? `${sha}\n` : key.endsWith('start') ? `${VERSION}\n` : '';
     return { command, args, cwd, exitCode: 0, signal: null, timedOut: false, stdout, stderr: '', startedAt: AT, finishedAt: AT, durationMs: 0, outputSha256: '', ...receipt };
@@ -68,7 +69,7 @@ test('T1-INSTALL-GIT-DEP acceptance 2 smoke runs the six commands in order with 
     const dir = path.dirname(dest);
     assert.equal(path.dirname(dir), f.tmpRoot, 'the directory is made under tmpRoot');
     const opts = (cwd: string, i: number): ExecOptions => ({ cwd, timeoutMs: DEADLINE_MS - i * STEP_MS, killTree: true });
-    const spec = m.gitInstallSpec(CHECKOUT, sha, process.platform === 'win32');
+    const spec = `git+${pathToFileURL(CHECKOUT).href}#${sha}`;
     assert.deepEqual(f.calls, [
       ['git', ['rev-parse', 'HEAD'], opts(CHECKOUT, 0)],
       ['npm', ['pack', '--pack-destination', path.join(dir, 'pack')], opts(CHECKOUT, 1)],
@@ -90,6 +91,7 @@ test('T1-INSTALL-GIT-DEP acceptance 3 each failing step gives one FAILED line, s
   const rows: Array<[rule: string, script: Partial<Record<Key, Answer>>, lines: string[], keys: Key[]]> = [
     ['a call 1 that exits non-zero', { sha: { exitCode: 128, stdout: '' } }, [okTar, 'git: FAILED sha (exit 128)'], without('git install', 'git start')],
     ['a call 1 whose stdout is not a commit id', { sha: { stdout: `${SHA.toUpperCase()}\n` } }, [okTar, 'git: FAILED sha (not a commit id)'], without('git install', 'git start')],
+    ['a call 1 whose stdout is longer than a commit id', { sha: { stdout: `${SHA}0\n` } }, [okTar, 'git: FAILED sha (not a commit id)'], without('git install', 'git start')],
     ['a call 1 whose stdout is a short id', { sha: { stdout: `${SHA.slice(0, 39)}\n` } }, [okTar, 'git: FAILED sha (not a commit id)'], without('git install', 'git start')],
     ['a pack that times out', { pack: { timedOut: true, exitCode: null, tgz: [] } }, ['tarball: FAILED pack (timeout)', okGit], without('tarball install', 'tarball start')],
     ['a pack that writes no .tgz file', { pack: { tgz: [] } }, ['tarball: FAILED pack (0 .tgz files)', okGit], without('tarball install', 'tarball start')],
@@ -121,19 +123,19 @@ test('T1-INSTALL-GIT-DEP acceptance 5 the temporary directory is gone after a pa
   const failing = fixture({ 'git start': { exitCode: 1 } });
   assert.equal(failing.run().ok, false);
   assert.deepEqual(readdirSync(failing.tmpRoot), []);
-  const tmpRoot = tmpDir('aidlc-smoke-test-');
-  let seen = '';
-  const runner: SyncRunner = (_command, args) => {
-    if (args[0] === 'pack') {
-      seen = path.dirname(args[2]!);
-      throw new Error('runner failed');
-    }
-    return { command: 'git', args, cwd: CHECKOUT, exitCode: 0, signal: null, timedOut: false, stdout: `${SHA}\n`, stderr: '', startedAt: AT, finishedAt: AT, durationMs: 0, outputSha256: '' };
-  };
-  assert.throws(() => m.smoke({ checkout: CHECKOUT, version: VERSION, runner, tmpRoot, now: () => T0 }), /runner failed/);
-  assert.equal(path.dirname(seen), tmpRoot);
-  assert.equal(existsSync(seen), false);
-  assert.deepEqual(readdirSync(tmpRoot), []);
+  // A runner that throws at call 1, and one that throws at call 2 inside the tarball install.
+  for (const at of ['rev-parse', 'pack']) {
+    const tmpRoot = tmpDir('aidlc-smoke-test-');
+    let seen = '';
+    const runner: SyncRunner = (_command, args, options = {}) => {
+      if (args[0] === 'pack') seen = path.dirname(args[2]!);
+      if (args[0] === at) throw new Error(`runner failed at ${at}`);
+      return { command: 'git', args, cwd: options.cwd ?? '', exitCode: 0, signal: null, timedOut: false, stdout: `${SHA}\n`, stderr: '', startedAt: AT, finishedAt: AT, durationMs: 0, outputSha256: '' };
+    };
+    assert.throws(() => m.smoke({ checkout: CHECKOUT, version: VERSION, runner, tmpRoot, now: () => T0 }), { message: `runner failed at ${at}` });
+    assert.deepEqual(readdirSync(tmpRoot), [], at);
+    if (at === 'pack') assert.ok(path.dirname(seen) === tmpRoot && !existsSync(seen), 'the pack destination was under tmpRoot and is gone');
+  }
 });
 
 type Step = { uses?: string; run?: string; with?: Record<string, unknown> };
