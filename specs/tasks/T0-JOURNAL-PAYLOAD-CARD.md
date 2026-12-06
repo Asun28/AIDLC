@@ -118,3 +118,67 @@ The change adds no guard: each condition moves into a `types.ts` helper that T0-
 | M1 `takeoverIntentFor` kind | `'card-takeover-intentX'` | takeover-foreign-line acceptance 2 (two rows); two-windows T0-CARD-TAKEOVER command, T0-CARD-TAKEOVER-2 across goals |
 | M2 ship intent check | `operationIdOf(e.data) !== opId` | op-intent-dup: the next ship continues under the merge intent a failed ship left (4 fail) |
 | M3 `leaseEventFor` generation | `generation + 1` | takeover-foreign-line acceptance 2 (two rows), acceptance 4; two-windows: 4 rows (7 fail) |
+
+### DoD
+
+The card's `dod_command` on 67891952, run by hand in the background: `npm run typecheck` exits 0, then `node --test` of the twenty files.
+
+```text
+# tests 375
+# suites 25
+# pass 375
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 233489.1816
+exit 0, 254 s wall time
+```
+
+### RED receipt
+
+`node --test --test-name-pattern "T0-JOURNAL-PAYLOAD-CARD" tests/surface/task-ps1-argv.test.ts` with the new test on the base sources cc06d961 (RED commit c7ece232); exit 1. Complete raw TAP:
+
+```text
+TAP version 13
+# Subtest: T0-JOURNAL-PAYLOAD-CARD acceptance 1: of the src files only src/core/types.ts holds an eventKey, operationId or leaseGeneration literal [R2]
+not ok 1 - T0-JOURNAL-PAYLOAD-CARD acceptance 1: of the src files only src/core/types.ts holds an eventKey, operationId or leaseGeneration literal [R2]
+  ---
+  duration_ms: 932.6037
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-JOURNAL-PAYLOAD-CARD\\tests\\surface\\task-ps1-argv.test.ts:90:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+        'src/core/types.ts',
+    +   'src/loop/card-runner.ts'
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'src/core/types.ts'
+  actual:
+    0: 'src/core/types.ts'
+    1: 'src/loop/card-runner.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-JOURNAL-PAYLOAD-CARD/tests/surface/task-ps1-argv.test.ts:92:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1563.0951
+```
