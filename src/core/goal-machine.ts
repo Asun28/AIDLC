@@ -92,6 +92,20 @@ export function transitionGoal(goal: Goal, to: GoalState, now: string, guards: G
   return next;
 }
 
+/**
+ * The resumed goal: the next generation, linked to the terminal one it continues. A goal stopped for time, or
+ * in STOP, resumes in WAIT; any other goal keeps its state (card T0-GOAL-READMIT-MACHINE).
+ */
+export function resumedGoal(goal: Goal): Goal {
+  const state = goal.stop?.reason === 'time' || goal.state === 'STOP' ? 'WAIT' : goal.state;
+  return { ...goal, generation: goal.generation + 1, terminal: false, state, stop: undefined, linkedFrom: `${goal.id}@${goal.generation}` };
+}
+
+/** The re-admitted goal: a stopped goal re-enters through CARDS, so its projection is re-validated before any dispatch. */
+export function readmittedGoal(goal: Goal): Goal {
+  return { ...goal, terminal: false, stop: undefined, state: 'CARDS' };
+}
+
 /** LC1 stage table: enabled stages by target; everything else is `not_requested`. */
 export function stagesForTarget(target: DeliveryTarget): Record<DeliveryTarget, StageStatus> {
   const stages: Record<DeliveryTarget, StageStatus> = {
