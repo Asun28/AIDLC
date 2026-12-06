@@ -6,10 +6,12 @@
  * reported, never silently adopted (plan v5 MS5: "acquire/update it atomically and recover
  * interrupted writes").
  */
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { ZodType } from 'zod';
+import type { Dirent } from 'node:fs';
+import type { StatePaths } from './paths.ts';
 
 export class StoreError extends Error {
   readonly code: string;
@@ -46,6 +48,51 @@ export function tempName(file: string): string {
   return `${file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
 }
 
+/** The clock and the wait of the rename retry; tests replace them, undefined restores `Date.now` and `sleepSync`. */
+let renameRetry: { now: () => number; wait: (ms: number) => void } | undefined;
+export function setRenameRetryForTests(seam: { now: () => number; wait: (ms: number) => void } | undefined): void {
+  renameRetry = seam;
+}
+
+/** The clock of a lock's age; tests replace it, undefined restores `Date.now()` read at each call. */
+let lockClock: (() => number) | undefined;
+export function setLockClockForTests(now: (() => number) | undefined): void {
+  lockClock = now;
+}
+
+/** The lock order, outermost first: a section takes no lock whose rank stands before the rank of a section it runs in. */
+export const LOCK_ORDER = ['goal lease', 'goal record', 'card run', 'card lease', 'journal'] as const;
+export interface HeldLock { file: string; rank?: (typeof LOCK_ORDER)[number] }
+let lockObserver: ((lock: HeldLock, held: readonly HeldLock[]) => void) | undefined;
+const heldLocks: HeldLock[] = [];
+/** Tests set it to see each lock before its first create, with the sections open in this process, outermost first; undefined turns it off. */
+export function setLockObserverForTests(observer: typeof lockObserver): void {
+  lockObserver = observer;
+}
+
+/** Rename codes Windows gives while another process holds the target open; repeated for up to `RENAME_RETRY_MS`. */
+const RENAME_REFUSED = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_RETRY_MS = 2_000;
+
+/**
+ * Rename `from` onto `to`, repeating a refusal (`RENAME_REFUSED`) after waits of 5, 10, 20, 40 and 80 ms, then 100 ms each,
+ * as `scripts/build.ts` does. Any other error, or a refusal whose next wait would pass 2 s from the first rename, is thrown.
+ */
+function renameRetrying(from: string, to: string): void {
+  const now = renameRetry?.now ?? Date.now;
+  const wait = renameRetry?.wait ?? sleepSync;
+  const deadline = now() + RENAME_RETRY_MS;
+  for (let delay = 5; ; delay = Math.min(delay * 2, 100)) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (err) {
+      if (!RENAME_REFUSED.has((err as NodeJS.ErrnoException | null)?.code ?? '') || now() + delay > deadline) throw err;
+      wait(delay);
+    }
+  }
+}
+
 /** Write `data` to `file` atomically. Returns the bytes written. */
 export function atomicWriteText(file: string, text: string): number {
   mkdirSync(path.dirname(file), { recursive: true });
@@ -59,7 +106,7 @@ export function atomicWriteText(file: string, text: string): number {
       /* fsync is best effort on some filesystems */
     }
     closeSync(fd);
-    renameSync(tmp, file);
+    renameRetrying(tmp, file);
     return bytes;
   } catch (err) {
     try {
@@ -80,13 +127,16 @@ export function atomicWriteJson(file: string, value: unknown): number {
   return atomicWriteText(file, stableStringify(value) + '\n');
 }
 
-/** Read and validate a JSON record. Missing file returns undefined; invalid content throws. */
+/**
+ * Read and validate a JSON record. A file that is not there (its read fails with the code ENOENT) returns undefined; any
+ * other failure to read it throws READ_FAILED, and invalid content throws MALFORMED_JSON or SCHEMA_VIOLATION.
+ */
 export function readJson<T>(file: string, schema: ZodType<T>): T | undefined {
-  if (!existsSync(file)) return undefined;
   let raw: string;
   try {
     raw = readFileSync(file, 'utf8');
   } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return undefined;
     throw new StoreError('READ_FAILED', file, (err as Error).message);
   }
   let parsed: unknown;
@@ -102,10 +152,22 @@ export function readJson<T>(file: string, schema: ZodType<T>): T | undefined {
   return result.data;
 }
 
-/** Detect leftover temporary files from interrupted writes in a directory. */
+/**
+ * The names in a directory. A directory that is not there (its listing fails with the code ENOENT) has none; any other
+ * failure to list it throws READ_FAILED naming the directory.
+ */
+export function readDirNames(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return [];
+    throw new StoreError('READ_FAILED', dir, (err as Error).message);
+  }
+}
+
+/** Detect leftover temporary files from interrupted writes in a directory; a directory that cannot be listed throws READ_FAILED (`readDirNames`). */
 export function findInterruptedWrites(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
+  return readDirNames(dir)
     .filter((name) => /\.tmp-\d+-[a-f0-9]{8}$/.test(name))
     .map((name) => path.join(dir, name));
 }
@@ -148,26 +210,58 @@ export function createExclusive(file: string, text: string): boolean {
 }
 
 /**
- * The one read-modify-write of a record: `change` receives the record as stored, parsed by `schema`, under an exclusive
- * lock file (`<file>.lock`, created with `wx` and naming its process), and the record it returns is written atomically;
- * a change that throws, or returns the record it received or nothing, writes nothing. A waiter refuses with `LOCKED` at
- * the deadline (`timeoutMs`, default 2 s), which is checked before every retry, so a wait that overran it never runs
- * `change` on a lock freed meanwhile. No lock is ever removed but by the writer that created it: a lock whose owner process
- * is gone is refused like any other, naming the file and the process id for the operator. The write is ownership-checked
- * (a writer whose lock changed hands refuses with `LOCK_LOST`) and runs inside `within` when given, so a caller holds
- * another lock until the record is on disk. The release removes only this writer's lock, and neither it nor an unreadable
- * lock replaces the change's result or error. The lock is not reentrant: nested sections take the card-run lock before the
- * lease lock.
+ * One section of the exclusive lock file of `file` (`<file>.lock`, created with `wx` and naming its process): `body` runs
+ * under it, receives the owner text and the lock path, and its result or error is the section's. The deadline (`timeoutMs`, default
+ * 2 s) is checked after every wait and before the next create, so a wait that overran it never runs `body` on a lock
+ * freed meanwhile. After a create reports a held lock, the waiter refuses with `LOCKED` at the deadline, unless reading the
+ * lock owner fails. An exclusive create refused with EPERM while the lock path is absent is retried after the same wait at
+ * most twice; the third such refusal, or one after whose wait the deadline has passed, is thrown as that EPERM, and any
+ * other error of the create is thrown at once. No lock is ever removed but by the writer that created it: a lock whose owner process
+ * is gone is refused like any other, naming the file and the process id for the operator. The release removes only this
+ * section's lock, and neither it nor an unreadable lock replaces the result or error of `body`. The lock is not reentrant: nested sections take the goal lease lock first, then
+ * the goal record lock (card T1-GOAL-UPDATE), then the card-run lock, then the card lease lock (card T0-TAKEOVER-DONE-RACE:
+ * `card takeover` runs inside a goal lease section), and the journal lock last.
  */
-export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void } = {}): T | undefined {
+export function withLock<R>(file: string, body: (owner: string, lock: string) => R, opts: { timeoutMs?: number; rank?: HeldLock['rank'] } = {}): R {
+  const taken: HeldLock = { file, rank: opts.rank };
+  lockObserver?.(taken, [...heldLocks]);
   const lock = `${file}.lock`;
   const owner = `pid=${process.pid} at=${new Date().toISOString()} nonce=${randomBytes(4).toString('hex')}`;
   const deadline = Date.now() + (opts.timeoutMs ?? 2_000);
-  while (!createExclusive(lock, owner)) {
+  let refusals = 0;
+  for (;;) {
+    let refusal: { error: unknown } | undefined;
+    try {
+      if (createExclusive(lock, owner)) break;
+    } catch (err) {
+      const { code, syscall } = err as NodeJS.ErrnoException;
+      if (code !== 'EPERM' || syscall !== 'open' || ++refusals > 2) throw err;
+      refusal = { error: err };
+    }
     sleepSync(10);
-    if (Date.now() >= deadline) throw locked(file, lock);
+    if (Date.now() >= deadline) throw refusal ? refusal.error : locked(file, lock);
   }
+  heldLocks.push(taken);
   try {
+    return body(owner, lock);
+  } finally {
+    heldLocks.pop();
+    try {
+      if (readLockOwner(lock) === owner) unlinkSync(lock);
+    } catch {
+      /* the outcome of body stands; a lock left behind is refused with its process id named until the operator removes it */
+    }
+  }
+}
+
+/**
+ * The one read-modify-write of a record, in one `withLock` section of `file`: `change` receives the record as stored, parsed
+ * by `schema`, and the record it returns is written atomically; a change that throws, or returns the record it received or
+ * nothing, writes nothing. The write is ownership-checked (a writer whose lock changed hands refuses with `LOCK_LOST`) and
+ * runs inside `within` when given, so a caller holds another lock until the record is on disk.
+ */
+export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void; rank?: HeldLock['rank'] } = {}): T | undefined {
+  return withLock(file, (owner, lock) => {
     const current = readJson(file, schema);
     const next = change(current);
     if (next === undefined || next === current) return current;
@@ -185,24 +279,62 @@ export function updateJson<T>(file: string, schema: ZodType<T>, change: (current
     if (opts.within) opts.within(write);
     else write();
     return next;
-  } finally {
-    try {
-      if (readLockOwner(lock) === owner) unlinkSync(lock);
-    } catch {
-      /* the change's outcome stands; a lock left behind is refused with its process id named until the operator removes it */
-    }
-  }
+  }, opts);
 }
 
 /**
  * The refusal of a lock another writer holds. A lock naming a process that is no longer running (a crashed writer) is named
  * with its file and process id, so the operator can delete it once that process is confirmed dead; it is never removed here.
+ * A lock whose process is running and which is more than 60 s old is named with its age, as its pid may be a reused one.
  */
 function locked(file: string, lock: string): StoreError {
   const holder = readLockOwner(lock);
-  const pid = Number(/\bpid=(\d+)/.exec(holder ?? '')?.[1]);
-  if (Number.isInteger(pid) && pid > 0 && !processAlive(pid)) return new StoreError('LOCKED', file, `${lock} is locked by pid ${pid}, which is no longer running; delete ${lock} only once pid ${pid} is confirmed dead, then run the command again`);
+  const pid = lockPid(holder);
+  if (pid !== undefined && !processAlive(pid)) return new StoreError('LOCKED', file, `${lock} is locked by pid ${pid}, which is no longer running; ${staleLockAction(lock, pid)}`);
+  const old = pid === undefined ? undefined : oldLockClause(holder, lock, pid);
+  if (old !== undefined) return new StoreError('LOCKED', file, `locked by another writer (${holder}); ${old}`);
   return new StoreError('LOCKED', file, `locked by another writer (${holder ?? 'unknown owner'}); run the command again`);
+}
+
+/** A lock older than this, whose process is running, is named with its age, as its pid may be a reused one. */
+const OLD_LOCK_MS = 60_000;
+
+/**
+ * The age in ms of a lock, read from its owner text once: the lock clock minus the time of the first `at=<non-space run>`
+ * at a word boundary, undefined when the run is not a time that `toISOString` gives back exactly.
+ */
+function lockAgeMs(holder: string | undefined): number | undefined {
+  const run = /\bat=(\S+)/.exec(holder ?? '')?.[1];
+  if (run === undefined) return undefined;
+  const time = Date.parse(run);
+  if (!Number.isFinite(time) || new Date(time).toISOString() !== run) return undefined;
+  return (lockClock ? lockClock() : Date.now()) - time;
+}
+
+/**
+ * For a lock whose process `pid` is running: when the lock is more than 60 s old, the clause that names its age and what
+ * the operator does (`lock` named as the caller quotes it); otherwise undefined. Age never removes a lock.
+ */
+function oldLockClause(holder: string | undefined, lock: string, pid: number): string | undefined {
+  const age = lockAgeMs(holder);
+  if (age === undefined || age <= OLD_LOCK_MS) return undefined;
+  return `the lock is ${Math.floor(age / 1000)} s old and pid ${pid} may be a reused one; delete ${lock} only once no aidlc command is running on this state directory, then run the command again`;
+}
+
+/** A process id, kept only when it is a positive integer. */
+function usablePid(digits: string | undefined): number | undefined {
+  const pid = Number(digits);
+  return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+}
+
+/** The usable process id in a lock's owner text: the first `pid=<digits>` at a word boundary. */
+function lockPid(holder: string | undefined): number | undefined {
+  return usablePid(/\bpid=(\d+)/.exec(holder ?? '')?.[1]);
+}
+
+/** What the operator does with a lock whose process is gone; `lock` is named as the caller quotes it. */
+function staleLockAction(lock: string, pid: number): string {
+  return `delete ${lock} only once pid ${pid} is confirmed dead, then run the command again`;
 }
 
 /** Block the thread for `ms` (a lock retry between two synchronous file operations). */
@@ -243,10 +375,77 @@ function readLockOwner(lock: string): string | undefined {
   }
 }
 
+/** The `.json` files of a directory, sorted by name; a directory that cannot be listed throws READ_FAILED (`readDirNames`). */
 export function listJsonFiles(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
+  return readDirNames(dir)
     .filter((name) => name.endsWith('.json'))
     .sort()
     .map((name) => path.join(dir, name));
+}
+
+const TEMP_NAME = /\.tmp-(\d+)-[a-f0-9]{8}$/;
+const MANIFEST_TEMP_NAME = /^manifest\.json\.tmp-(\d+)-[a-f0-9]{8}$/;
+const STATE_DIRS = ['goals', 'releases', 'leases', 'review-queue', 'operations', 'journal', 'incidents', 'heartbeat'] as const;
+
+/**
+ * Stale lock files, leftover atomic-write temporary files and unreadable entries of the state directory, as `none` or one
+ * entry per path (its relative path JSON-quoted, then the finding), sorted by relative path. Reads only: it takes no lock,
+ * opens no temporary file, enters nothing below a goal directory and never throws.
+ */
+export function interruptedWritesReport(paths: StatePaths): 'none' | string[] {
+  const found: Array<[string, string]> = [];
+  const codeOf = (err: unknown): string => {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    return typeof code === 'string' ? code : 'UNREADABLE';
+  };
+  /** The entries of a directory, undefined (and an entry for any failure but ENOENT) when it cannot be listed. */
+  const list = (rel: string, dir: string): Dirent[] | undefined => {
+    try {
+      return readdirSync(dir, { withFileTypes: true });
+    } catch (err) {
+      if (codeOf(err) !== 'ENOENT') found.push([rel, 'unreadable, ' + codeOf(err)]);
+      return undefined;
+    }
+  };
+  const scan = (rel: string, dir: string, evidence: boolean): void => {
+    for (const entry of list(rel, dir) ?? []) {
+      const name = entry.name;
+      const lock = evidence ? name === 'manifest.json.lock' : name.endsWith('.lock');
+      const temp = lock ? null : (evidence ? MANIFEST_TEMP_NAME : TEMP_NAME).exec(name);
+      if (!lock && !temp) continue;
+      const own = `${rel}/${name}`;
+      if (!entry.isFile()) {
+        found.push([own, 'unreadable, not a regular file']);
+      } else if (temp) {
+        const pid = usablePid(temp[1]);
+        if (pid === undefined) found.push([own, 'temp, no usable pid']);
+        else if (!processAlive(pid)) found.push([own, `temp, pid ${pid} is no longer running`]);
+      } else {
+        try {
+          const holder = readLockOwner(path.join(dir, name));
+          const pid = lockPid(holder);
+          if (pid === undefined) found.push([own, 'lock, owner unknown; delete it only once no aidlc command is running on this state directory']);
+          else if (!processAlive(pid)) found.push([own, `lock, pid ${pid} is no longer running; ${staleLockAction(JSON.stringify(own), pid)}`]);
+          else {
+            const old = oldLockClause(holder, JSON.stringify(own), pid);
+            if (old !== undefined) found.push([own, `lock, pid ${pid} is running, but ${old}`]);
+          }
+        } catch (err) {
+          found.push([own, 'unreadable, ' + codeOf(err)]);
+        }
+      }
+    }
+  };
+  try {
+    readdirSync(paths.root, { withFileTypes: true });
+  } catch (err) {
+    return codeOf(err) === 'ENOENT' ? 'none' : ['".": unreadable, ' + codeOf(err)];
+  }
+  const dirs: Record<(typeof STATE_DIRS)[number], string> = { goals: paths.goals, releases: paths.releases, leases: paths.leases, 'review-queue': paths.reviewQueue, operations: paths.operations, journal: paths.journal, incidents: paths.incidents, heartbeat: path.join(paths.root, 'heartbeat') };
+  for (const name of STATE_DIRS) scan(name, dirs[name], false);
+  for (const [parent, parentDir] of [['cards', paths.cards], ['evidence', paths.evidence]] as const) {
+    for (const goal of list(parent, parentDir) ?? []) if (goal.isDirectory()) scan(`${parent}/${goal.name}`, path.join(parentDir, goal.name), parent === 'evidence');
+  }
+  if (found.length === 0) return 'none';
+  return found.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([rel, text]) => `${JSON.stringify(rel)}: ${text}`);
 }

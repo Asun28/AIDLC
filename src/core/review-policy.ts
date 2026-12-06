@@ -14,8 +14,9 @@
  *   own counter is tracked separately and never rewritten.
  * - An introduced defect must be fixed within scope or reverted; never deferred as a nit.
  */
+import { createHash } from 'node:crypto';
 import { detectQuotaHold, quotaOutput } from './parse-guard.ts';
-import { DisputeKind, FINDING_CLASS_MAX, FINDING_CLASS_PATTERN, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, type FindingDisposition, type FindingStage, type ReviewFinding, type ReviewInvocation, type ReviewLedger, type Verdict } from './types.ts';
+import { DisputeKind, FINDING_CLASS_MAX, FINDING_CLASS_PATTERN, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, RunStatus, type CardRun, type PreReviewOutcome, type ProjectTier, type FindingDisposition, type FindingRuling, type FindingSeverity, type FindingStage, type ReviewFinding, type ReviewInvocation, type ReviewLedger, type Verdict } from './types.ts';
 
 export type ReviewOutcomeClass = 'pass' | 'block-defect' | 'block-advisory' | 'no-verdict' | 'quota-hold' | 'routed-skip';
 
@@ -32,11 +33,23 @@ export interface ClassifyOptions {
   /** HEAD sha of the candidate that was supposed to be reviewed. */
   candidateSha?: string;
   /** Project tier of the card; only Tier S spec blocks are merge-blocking in advisory mode. */
-  tier?: 'S' | '1' | '0';
+  tier?: ProjectTier;
   /** ReviewGate 'required' makes every block merge-blocking. */
   gateRequired?: boolean;
   /** The receipt of the reviewer process, read for a verified quota hold by the stream rule of `quotaOutput`. */
   receipt?: { exitCode: number | null; stdout: string; stderr: string };
+}
+
+/**
+ * A verdict document as the readers of a verdict file or of a reviewer's output take it. `parseVerdict` drops a
+ * `run_status` member outside its five values, and a verdict without one reads as a review that completed; here such
+ * a member is kept as `malformed`, so a status no reader knows is never success. A document without the member is
+ * read as `parseVerdict` reads it.
+ */
+export function parseVerdictDocument(raw: unknown): Verdict | undefined {
+  const verdict = parseVerdict(raw);
+  if (!verdict || verdict.run_status !== undefined) return verdict;
+  return Object.hasOwn(raw as object, 'run_status') ? { ...verdict, run_status: 'malformed' } : verdict;
 }
 
 /** Parse a raw verdict document. Returns undefined when it does not satisfy the enforced field. */
@@ -48,7 +61,7 @@ export function parseVerdict(raw: unknown): Verdict | undefined {
   const out: Verdict = { verdict: v['verdict'], reasons };
   if (typeof v['sha'] === 'string') out.sha = v['sha'];
   if (typeof v['branch'] === 'string') out.branch = v['branch'];
-  if (typeof v['run_status'] === 'string' && ['success', 'timeout', 'no_output', 'malformed', 'tool_error'].includes(v['run_status'])) {
+  if (typeof v['run_status'] === 'string' && RunStatus.safeParse(v['run_status']).success) {
     out.run_status = v['run_status'] as Verdict['run_status'];
   }
   const axes = v['axes'];
@@ -109,7 +122,8 @@ export type LedgerDecision =
 /**
  * Record one reviewer invocation outcome in the ledger and decide the next action. `repeated` is a command reviewer's
  * list of the findings this decision re-raises (`repeatedFindings`, card T1-EFF-R3-PROGRESS); absent for a ship-path
- * reviewer and a base-sync decision, which keep the second-block stop.
+ * reviewer and a base-sync decision, which keep the second-block stop. `admitted` is the decision count a continuation admits
+ * (`admittedDecisions`, card T1-CONTINUE-CORE): a command reviewer's block compares with it in place of MAX_R3_DECISIONS.
  */
 export function recordReviewOutcome(
   ledger: ReviewLedger,
@@ -118,11 +132,12 @@ export function recordReviewOutcome(
   verdict: Verdict | undefined,
   scriptCounterDelta = 0,
   repeated?: string[],
+  admitted?: number,
 ): { ledger: ReviewLedger; decision: LedgerDecision } {
   const existing = ledger.invocations.find((i) => i.invocationId === invocation.invocationId);
   if (existing) {
     // Duplicate by invocation identity: idempotent replay; a recorded stop is returned as it was recorded.
-    return { ledger, decision: existing.stopReview ? { action: 'stop-review', detail: existing.stopReview } : decideFromLedger(ledger, classified, repeated, invocation.decision) };
+    return { ledger, decision: existing.stopReview ? { action: 'stop-review', detail: existing.stopReview } : decideFromLedger(ledger, classified, repeated, invocation.decision, admitted) };
   }
   const record: ReviewInvocation = {
     ...invocation,
@@ -150,7 +165,7 @@ export function recordReviewOutcome(
     if (classified.outcome === 'block-defect') next.substantiveBlocks = ledger.substantiveBlocks + 1;
   }
   if (classified.outcome === 'no-verdict') next.noVerdictRetriesUsed = ledger.noVerdictRetriesUsed + 1;
-  const decision = decideFromLedger(next, classified, repeated, record.decision);
+  const decision = decideFromLedger(next, classified, repeated, record.decision, admitted);
   // A stopping decision records its detail, so a commit that only lands as history (a newer candidate superseded it) still
   // stops the card with that detail at the next assessment, and admission refuses another decision (card T1-EFF-R3-PROGRESS-2).
   if (decision.action === 'stop-review') {
@@ -160,10 +175,30 @@ export function recordReviewOutcome(
   return { ledger: next, decision };
 }
 
+/**
+ * The review allowance of a card run is spent: an unlifted recorded stop, or the reviewer mode's counters at their limits.
+ * `admitted` is `admittedDecisions(run.continuations)` (card T0-REVIEW-EXHAUSTED-CORE).
+ */
+export function reviewExhausted(run: Pick<CardRun, 'review' | 'state'>, commandReviewer: boolean, admitted: number | undefined): boolean {
+  if (run.review.invocations.some((i) => i.stopReview && !i.stopLifted)) return true;
+  const { substantiveBlocks: blocks, substantiveDecisions: decisions, noVerdictRetriesUsed: retries } = run.review;
+  const fixing = run.state === 'REVIEW_FIX' && blocks > 0;
+  if (commandReviewer) return retries > MAX_NO_VERDICT_RETRIES || (fixing && decisions >= (admitted ?? MAX_R3_DECISIONS));
+  return blocks >= MAX_SUBSTANTIVE_REVIEW_DECISIONS || retries > MAX_NO_VERDICT_RETRIES || (fixing && decisions >= MAX_SUBSTANTIVE_REVIEW_DECISIONS);
+}
+
+/**
+ * The decision a ship-path reviewer's standing invocation gives again when the same artifact is replayed: the rule of a fresh
+ * recording applied to the stored ledger, with nothing recorded (card T0-SHIP-REPLAY-DECISION).
+ */
+export function decideStanding(ledger: ReviewLedger, classified: ClassifiedVerdict): LedgerDecision {
+  return decideFromLedger(ledger, classified);
+}
+
 const ORDINALS = ['first', 'second', 'third', 'fourth'];
 const ordinal = (n: number): string => ORDINALS[n - 1] ?? `${n}th`;
 
-function decideFromLedger(ledger: ReviewLedger, classified: ClassifiedVerdict, repeated?: string[], dispatched?: number): LedgerDecision {
+function decideFromLedger(ledger: ReviewLedger, classified: ClassifiedVerdict, repeated?: string[], dispatched?: number, admitted?: number): LedgerDecision {
   switch (classified.outcome) {
     case 'pass':
     case 'routed-skip':
@@ -186,12 +221,15 @@ function decideFromLedger(ledger: ReviewLedger, classified: ClassifiedVerdict, r
         if ((dispatched ?? ledger.substantiveDecisions) >= 2 && repeated.length) {
           return { action: 'stop-review', detail: `${ordinal(ledger.substantiveBlocks)} substantive block re-raised unresolved finding(s) ${repeated.join(', ')}` };
         }
-        if (ledger.substantiveDecisions >= MAX_R3_DECISIONS) {
-          return { action: 'stop-review', detail: `${ordinal(ledger.substantiveDecisions)} decision blocked: the ${MAX_R3_DECISIONS}-decision allowance for repairs is used` };
+        // A continuation's admitted count replaces the cap in both directions (card T1-CONTINUE-CORE).
+        const cap = admitted ?? MAX_R3_DECISIONS;
+        if (ledger.substantiveDecisions >= cap) {
+          const allowance = admitted === undefined ? `the ${MAX_R3_DECISIONS}-decision allowance for repairs` : `the continuation's admitted count of ${admitted} decisions`;
+          return { action: 'stop-review', detail: `${ordinal(ledger.substantiveDecisions)} decision blocked: ${allowance} is used` };
         }
-        return { action: 'review-fix', remainingDecisions: MAX_R3_DECISIONS - ledger.substantiveDecisions };
+        return { action: 'review-fix', remainingDecisions: cap - ledger.substantiveDecisions };
       }
-      if (ledger.substantiveBlocks >= 2) return { action: 'stop-review', detail: 'second substantive block' };
+      if (ledger.substantiveBlocks >= MAX_SUBSTANTIVE_REVIEW_DECISIONS) return { action: 'stop-review', detail: 'second substantive block' };
       if (ledger.substantiveDecisions >= MAX_SUBSTANTIVE_REVIEW_DECISIONS) {
         return { action: 'stop-review', detail: 'a further required review exceeds the two-decision allowance' };
       }
@@ -215,6 +253,42 @@ export function findingMarker(cardId: string, prNumber: number | undefined, sha:
     .replace(/^-|-$/g, '')
     .slice(0, 48);
   return `aidlc-finding:${cardId}:${prNumber ?? 'nopr'}:${sha.slice(0, 12)}:${slug}`;
+}
+
+export interface FollowupFinding {
+  /** The id of the recorded finding; absent on an advisory reason no finding repeats. */
+  id?: string;
+  text: string;
+}
+
+/**
+ * The follow-up findings of a card run (card T1-REVIEW-FOLLOWUP-CORE), in this order: the advisory reasons of its formal
+ * invocations that decided, its advisory formal findings, and its findings deferred by a ruling that names no issue. Entries
+ * with the same trimmed text are one, at the first position with the first id any of them has; blank texts are left out.
+ */
+export function followupFindings(run: Pick<CardRun, 'review' | 'findings'>): FollowupFinding[] {
+  const byText = new Map<string, FollowupFinding>();
+  const add = (reason: string, id?: string): void => {
+    const text = reason.trim();
+    if (!text) return;
+    const entry = byText.get(text) ?? { text };
+    if (id !== undefined && entry.id === undefined) entry.id = id;
+    byText.set(text, entry);
+  };
+  for (const i of run.review.invocations) if (i.outcome === 'pass' || i.outcome === 'block') for (const reason of i.advisory ?? []) add(reason);
+  for (const f of run.findings) if (f.stage === 'formal' && f.advisory === true) add(f.reason, f.id);
+  for (const f of run.findings) if (f.ruling?.decision === 'deferred' && f.ruling.issue === undefined) add(f.reason, f.id);
+  return [...byText.values()];
+}
+
+/**
+ * The body of the follow-up issue of a card (card T1-REVIEW-FOLLOWUP-CORE). A reviewer wrote the texts, so each is kept to one
+ * list item on one line, with a zero-width space after an `@` that would mention a name; the marker is the last line.
+ */
+export function followupIssueBody(cardId: string, prNumber: number | undefined, sha: string, findings: readonly FollowupFinding[], marker: string): string {
+  const oneLine = (text: string): string => text.replace(/\s+/g, ' ').replace(/@(?=[A-Za-z0-9])/g, '@\u200B');
+  const items = findings.map((f) => `- ${f.id === undefined ? '' : `${f.id}: `}${oneLine(f.text)}`);
+  return [`Review follow-ups of card ${cardId}, PR ${prNumber === undefined ? 'none' : `#${prNumber}`}, candidate ${sha}.`, '', ...items, '', marker, ''].join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -244,9 +318,22 @@ export function findingLocation(reason: string): string | undefined {
  * A reason tagged `[question]` or `[suggestion]` is advisory in both stages: never a block, whatever else it carries (R10). The
  * tag counts only where the output contract puts it: opening the reason (after the axis tag if any), or opening the text after
  * the `@ <file:line>:` location. A path or prose that merely contains the bracket text is no tag, so a cited block is never
- * downgraded by its wording.
+ * downgraded by its wording. One severity tag (`[P0]`, `[P1]`, `[P2]`) may open the reason or follow the axis tag, in the
+ * position `findingSeverity` reads (white space required after the axis tag), and stand before the rest (card
+ * T1-REVIEW-SEVERITY); `[standards][P2] [suggestion]` is no tag, as on main.
  */
-export const ADVISORY_TAG = /^\s*(?:\[(?:spec|standards)\]\s*)?(?:[^@\n]*?@\s*[^\s@:]+(?::\d+(?:-\d+)?)?\s*:\s*)?\[(?:question|suggestion)\]/i;
+export const ADVISORY_TAG = /^\s*(?:(?:\[(?:spec|standards)\]\s+)?\[P[012]\]\s*|\[(?:spec|standards)\]\s*)?(?:[^@\n]*?@\s*[^\s@:]+(?::\d+(?:-\d+)?)?\s*:\s*)?\[(?:question|suggestion)\]/i;
+
+/** A severity tag opening a reason, or directly after its axis tag and white space (card T1-REVIEW-SEVERITY). */
+const SEVERITY_TAG = /^\s*(?:\[(?:spec|standards)\]\s+)?\[(P[012])\]/i;
+
+/**
+ * The severity a block reason states (card T1-REVIEW-SEVERITY): the `[P0]`, `[P1]` or `[P2]` tag in its position, in any
+ * case; a reason without one, or with one elsewhere, is P1. Recorded and counted only: no gate, allowance or verdict reads it.
+ */
+export function findingSeverity(reason: string): FindingSeverity {
+  return (SEVERITY_TAG.exec(reason)?.[1]?.toUpperCase() as FindingSeverity | undefined) ?? 'P1';
+}
 
 /** `(class: <slug>)` anywhere in a reason, the keyword in any case with at most one space after the colon; the first group decides. */
 const FINDING_CLASS_TAG = /\(class: ?([^)]*)\)/i;
@@ -256,6 +343,70 @@ export function findingClass(reason: string): string | undefined {
   if (ADVISORY_TAG.test(reason)) return undefined;
   const slug = FINDING_CLASS_TAG.exec(reason)?.[1];
   return slug !== undefined && slug.length <= FINDING_CLASS_MAX && FINDING_CLASS_PATTERN.test(slug) ? slug : undefined;
+}
+
+/** The opening axis tag and severity tag a reason may carry, in the positions `findingSeverity` reads them, or an axis tag alone. */
+const LEADING_TAGS = /^\s*(?:(?:\[(?:spec|standards)\]\s+)?\[P[012]\]|\[(?:spec|standards)\])/i;
+/** The most lines of a cited range an identity reads, from its first line. */
+const IDENTITY_MAX_LINES = 40;
+
+/**
+ * The identity of a finding (card T1-FINDING-IDENTITY): the first 16 hex characters of sha256 over `<file>\n<category>\n<text>`.
+ * `file` is `findingLocation`; the range is the `:n` or `:n-m` of the same location, cut to 40 lines from `n`; `category` is
+ * `findingClass`, else the leading number of the text between the opening tags and the location (the dimension), else empty;
+ * `text` is the lines `readLines` returns, each trimmed with inner white space collapsed, blank lines dropped. Undefined
+ * without a file, a line, readable lines or text. Recorded and counted only: `re:F<n>` stays the only link between findings.
+ */
+export function findingIdentity(reason: string, readLines: (file: string, from: number, to: number) => string[] | undefined): string | undefined {
+  const file = findingLocation(reason);
+  const m = FINDING_LOCATION.exec(reason);
+  const range = m ? /:(\d+)(?:-(\d+))?$/.exec(m[0]) : null;
+  if (!file || !m || !range) return undefined;
+  const from = Number(range[1]);
+  const to = Math.min(range[2] === undefined ? from : Number(range[2]), from + IDENTITY_MAX_LINES - 1);
+  const lines = readLines(file, from, to);
+  if (!lines) return undefined;
+  const text = lines.map((l) => l.trim().replace(/\s+/g, ' ')).filter((l) => l.length > 0).join('\n');
+  if (!text) return undefined;
+  const category = findingClass(reason) ?? findingDimension(reason) ?? '';
+  return createHash('sha256').update(`${file}\n${category}\n${text}`).digest('hex').slice(0, 16);
+}
+
+/**
+ * The dimension a reason names (card T0-REVIEW-AREA-TABLE): the leading digit string of the text between the opening tags
+ * (`LEADING_TAGS`) and the first location, or the end of the reason; undefined otherwise. Kept as written: `06` keeps its identity.
+ */
+export function findingDimension(reason: string): string | undefined {
+  const head = reason.slice(0, FINDING_LOCATION.exec(reason)?.index);
+  return /^\s*(\d+)/.exec(head.slice(LEADING_TAGS.exec(head)?.[0].length ?? 0))?.[1];
+}
+
+/** One area of the `## Review areas` section of REVIEW.md: its name and the dimensions that report under it. */
+export interface ReviewArea { name: string; dimensions: readonly number[] }
+
+/** The seven review areas of REVIEW.md in its order; `tests/core/review-policy.test.ts` holds this table equal to both copies. */
+export const REVIEW_AREAS: readonly ReviewArea[] = [
+  { name: 'Security and data privacy', dimensions: [2] },
+  { name: 'Code quality and maintainability', dimensions: [8, 16] },
+  { name: 'Architecture and system design', dimensions: [3, 13, 15] },
+  { name: 'Testing and verification', dimensions: [6, 11] },
+  { name: 'Performance and scalability', dimensions: [18] },
+  { name: 'Reliability and observability', dimensions: [9, 10, 12, 17, 19] },
+  { name: 'PR hygiene and documentation (including scope)', dimensions: [1, 4, 5, 7, 14] },
+];
+
+/** The area of a reason without a dimension, or with one no area holds. */
+export const UNCLASSIFIED_AREA = 'unclassified';
+
+/** The name of the area whose dimensions hold the base-10 number of `findingDimension`, else `unclassified`. */
+export function findingArea(reason: string): string {
+  const n = Number(findingDimension(reason)); // a digit string reads in base 10; no digit string reads as NaN, which no area holds
+  return REVIEW_AREAS.find((a) => a.dimensions.includes(n))?.name ?? UNCLASSIFIED_AREA;
+}
+
+/** The reasons of a decision by area: the seven areas in order, then `unclassified`, each with its reasons in the order given. */
+export function areaReport(reasons: readonly string[]): { area: string; reasons: string[] }[] {
+  return [...REVIEW_AREAS.map((a) => a.name), UNCLASSIFIED_AREA].map((area) => ({ area, reasons: reasons.filter((r) => findingArea(r) === area) }));
 }
 
 /** The `file:line` a reason cites: the normalised file of `findingLocation` with the line range the reason gives. */
@@ -306,7 +457,7 @@ export interface RecordFindingsInput {
   candidateSha?: string;
   at: string;
   /** A decided outcome (pass or block) resolves the stage's open findings the round did not re-raise; anything else records nothing. */
-  outcome: 'pass' | 'block' | 'no-verdict' | 'quota-hold';
+  outcome: PreReviewOutcome;
   /** The cited block reasons, as the aggregated verdict carries them (a panel tags each with ` (<perspective>)`). */
   reasons: string[];
   /** Panel angle names: a trailing `(<name>)` on a reason is the angle that raised it. */
@@ -323,6 +474,8 @@ export interface RecordFindingsInput {
   seen?: Record<string, FindingSnapshot>;
   /** The angle that wrote each reason, from the structured panel result; takes precedence over a trailing `(<angle>)` tag. */
   perspectiveByReason?: Record<string, string>;
+  /** The identity of each reason (`findingIdentity`, card T1-FINDING-IDENTITY), set on the finding the reason creates; a re-raise keeps the finding's own. */
+  identities?: Record<string, string>;
   /** Paths of the delta since the candidate the stage last reviewed (empty when the candidate is unchanged); absent on a first round. A new finding citing a file outside it is a first-round miss. */
   deltaPaths?: string[];
 }
@@ -404,9 +557,11 @@ export function recordFindings(findings: ReviewFinding[], input: RecordFindingsI
       continue;
     }
     const id = nextFindingId(next);
-    const finding: ReviewFinding = { id, stage: input.stage, cycle: input.cycle, round: input.round, perspective: perspectiveOf(reason), reason, file: findingLocation(reason), candidateSha: input.candidateSha, raisedAt: input.at, disposition: 'open', disputes: [], reraised: [], revision: 0 };
+    const finding: ReviewFinding = { id, stage: input.stage, cycle: input.cycle, round: input.round, perspective: perspectiveOf(reason), reason, file: findingLocation(reason), severity: findingSeverity(reason), candidateSha: input.candidateSha, raisedAt: input.at, disposition: 'open', disputes: [], reraised: [], revision: 0 };
     const cls = findingClass(reason);
     if (cls) finding.class = cls;
+    const identity = input.identities?.[reason];
+    if (identity) finding.identity = identity;
     if (input.advisory) finding.advisory = true;
     if (input.deltaPaths && (!finding.file || !input.deltaPaths.includes(finding.file))) finding.outsideDelta = true;
     next = [...next, finding];
@@ -555,6 +710,56 @@ export function findingsOfRound(findings: ReviewFinding[], round: { stage: Findi
 /** The findings a stage raised or re-raised on one candidate; the formal stage is keyed this way, never by a run-wide decision counter. */
 export function findingsOfCandidate(findings: ReviewFinding[], stage: FindingStage, candidateSha: string): ReviewFinding[] {
   return findings.filter((f) => (f.stage === stage && f.candidateSha === candidateSha) || f.reraised.some((r) => r.stage === stage && r.candidateSha === candidateSha));
+}
+
+/** The flags of `aidlc review rule` as a ruling without its time (card T1-REVIEW-RULE-2, R1); each refusal names the flag. */
+export function parseRuling(o: { reject?: boolean; defer?: boolean; by?: string; reason?: string; issue?: string }): Omit<FindingRuling, 'at'> {
+  if (Boolean(o.reject) === Boolean(o.defer)) throw new Error('a ruling takes exactly one of --reject and --defer');
+  if (!o.by?.trim()) throw new Error('--by is blank: name who rules');
+  if (!o.reason?.trim()) throw new Error('--reason is blank: say why');
+  if (o.issue !== undefined && !o.defer) throw new Error('--issue is given only with --defer');
+  if (o.issue !== undefined && !(/^\d+$/.test(o.issue) && Number(o.issue) > 0 && Number.isSafeInteger(Number(o.issue)))) throw new Error('--issue is digits only, above 0');
+  return { by: o.by.trim(), decision: o.defer ? 'deferred' : 'rejected', reason: o.reason.trim(), ...(o.issue !== undefined ? { issue: Number(o.issue) } : {}) };
+}
+
+/**
+ * The owner rules on a finding of the R3 decision that stopped the card (card T1-REVIEW-RULE-2, R2): the latest formal invocation
+ * with `stopReview`. Each condition that does not hold throws; only the finding's `ruling` and `revision` change, its disposition stays.
+ */
+export function ruleFinding(run: Pick<CardRun, 'state' | 'stop' | 'review' | 'candidate' | 'findings'>, id: string, ruling: FindingRuling): ReviewFinding[] {
+  if (run.state !== 'STOP' || run.stop?.reason !== 'review') throw new Error(`the card run ${run.state === 'STOP' ? `is stopped for ${run.stop?.reason ?? 'no recorded reason'}` : `is in ${run.state}`}, not stopped for review: a ruling needs a card that R3 stopped`);
+  const stopping = stoppingDecision(run.review);
+  if (!stopping) throw new Error('no R3 decision of the run carries stopReview that no ruling has lifted: this stop for review has no finding to rule on');
+  if (run.candidate?.digest !== stopping.candidateDigest) throw new Error(`the run's candidate digest ${run.candidate?.digest ?? '(none)'} is not that of the stopping decision (${stopping.candidateDigest})`);
+  const f = findingOrThrow(run.findings, id);
+  if (!stopping.candidateSha || !findingsOfCandidate(run.findings, 'formal', stopping.candidateSha).includes(f)) throw new Error(`${f.id} is not a finding the stopping decision raised or re-raised`);
+  if (f.advisory) throw new Error(`${f.id} is advisory: it blocks no merge and takes no ruling`);
+  if (f.resolvedAt) throw new Error(`${f.id} is resolved (no later decision re-raised it); nothing to rule on`);
+  if (f.ruling) throw new Error(`${f.id} is already ruled (${f.ruling.decision}); a ruling is not withdrawn or changed`);
+  return run.findings.map((x) => (x === f ? { ...x, ruling, revision: x.revision + 1 } : x));
+}
+
+/** The decision that stops the card for a ruling: the latest invocation with `stopReview` that no ruling has lifted (`stopLifted`, card T1-REVIEW-RULE-SHIP R3). */
+export function stoppingDecision(ledger: ReviewLedger): ReviewInvocation | undefined {
+  return ledger.invocations.filter((i) => i.stopReview && !i.stopLifted).at(-1);
+}
+
+/** The findings of a decision that bar the merge until ruled: the ones it raised or re-raised that are neither advisory nor resolved. */
+function mergeBlockingFindings(findings: ReviewFinding[], decision: ReviewInvocation): ReviewFinding[] {
+  return decision.candidateSha ? findingsOfCandidate(findings, 'formal', decision.candidateSha).filter((f) => !f.advisory && !f.resolvedAt) : [];
+}
+
+/**
+ * The lift (card T1-REVIEW-RULE-SHIP, R1 and R2): once `findings`, as a ruling leaves them, hold no unruled merge-blocking finding of
+ * the stopping decision, the ledger with `stopLifted` on that decision and one ruled pass appended for its candidate digest and sha, with that pass and the ids of the ruled findings.
+ * No counter moves. Undefined while a finding of that decision is unruled, so the stop stays.
+ */
+export function liftRuledStop(ledger: ReviewLedger, findings: ReviewFinding[], at: string, by: string): { review: ReviewLedger; pass: ReviewInvocation; ruled: string[] } | undefined {
+  const stopping = stoppingDecision(ledger);
+  const blocking = stopping ? mergeBlockingFindings(findings, stopping) : [];
+  if (!stopping || !blocking.length || blocking.some((f) => !f.ruling)) return undefined;
+  const pass: ReviewInvocation = { invocationId: `ruling:${stopping.invocationId}`, candidateDigest: stopping.candidateDigest, candidateSha: stopping.candidateSha, base: stopping.base, policyVersion: stopping.policyVersion, reviewer: `ruling:${by}`, requestedAt: at, outcome: 'pass', ruled: true };
+  return { review: { ...ledger, invocations: [...ledger.invocations.map((i) => (i === stopping ? { ...i, stopLifted: { at, by } } : i)), pass] }, pass, ruled: blocking.map((f) => f.id) };
 }
 
 /** A pre-review round (cycle + round) or the formal decisions on one candidate. */

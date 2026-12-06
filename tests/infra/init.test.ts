@@ -1,7 +1,6 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +8,8 @@ import { initProject } from '../../src/scaffold/init.ts';
 import { loadProjectConfig } from '../../src/config.ts';
 import { GitProbe } from '../../src/probes/git.ts';
 import { hookWiringReport } from '../../src/probes/hook-wiring.ts';
+import { tmpDir } from './helpers.ts';
+import { changelogSince010 } from './changelog.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const GIT_OK = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true }).status === 0;
@@ -22,10 +23,10 @@ describe('aidlc init (scaffold)', () => {
   });
 
   test('lays the playbook layout over an empty directory and is idempotent', () => {
-    const target = mkdtempSync(path.join(tmpdir(), 'aidlc-init-'));
+    const target = tmpDir('aidlc-init-');
     dirs.push(target);
     const first = initProject({ target, shipPath: 'dry-run' });
-    for (const rel of ['.claude/settings.json', '.claude/skills/aidlc-loop/SKILL.md', '.claude/skills/aidlc-loop/card-loop.md', '.claude/agents/verifier.md', '.claude/skills/tdd/SKILL.md', '.claude/skills/diagnose/SKILL.md', '.claude/skills/grilling/SKILL.md', '.claude/skills/merge-conflicts/SKILL.md', 'docs/LESSONS.md', 'docs/THIRD-PARTY-NOTICES.md', '.github/workflows/security-scanners.yml', 'REVIEW.md', 'bands.yaml', 'intent/_TEMPLATE.md', 'specs/README.md', 'plans/_TEMPLATE.md', 'specs/tasks/_TEMPLATE.md', 'evals/example-regression.json', '.github/workflows/agent-evals.yml', 'aidlc.config.json', 'aidlc.ops.example.json', 'docs/DELIVERY-OPS.md', 'CLAUDE.md', '.gitignore']) {
+    for (const rel of ['.claude/settings.json', '.claude/skills/aidlc-loop/SKILL.md', '.claude/skills/aidlc-loop/card-loop.md', '.claude/agents/verifier.md', '.claude/skills/tdd/SKILL.md', '.claude/skills/diagnose/SKILL.md', '.claude/skills/grilling/SKILL.md', '.claude/skills/merge-conflicts/SKILL.md', '.claude/skills/ui-verify/SKILL.md', '.claude/skills/web-guidance/SKILL.md', '.claude/skills/web-devtools/SKILL.md', 'docs/LESSONS.md', 'docs/THIRD-PARTY-NOTICES.md', '.github/workflows/security-scanners.yml', 'REVIEW.md', 'bands.yaml', 'intent/_TEMPLATE.md', 'specs/README.md', 'plans/_TEMPLATE.md', 'specs/tasks/_TEMPLATE.md', 'evals/example-regression.json', '.github/workflows/agent-evals.yml', 'aidlc.config.json', 'aidlc.ops.example.json', 'docs/DELIVERY-OPS.md', 'CLAUDE.md', '.gitignore']) {
       assert.ok(existsSync(path.join(target, rel)), `${rel} not created`);
     }
     assert.ok(first.created.length >= 25);
@@ -50,7 +51,7 @@ _local/
   });
 
   test('merges an existing settings.json (hooks + deny) and appends to an existing CLAUDE.md', () => {
-    const target = mkdtempSync(path.join(tmpdir(), 'aidlc-init-'));
+    const target = tmpDir('aidlc-init-');
     dirs.push(target);
     mkdirSync(path.join(target, '.claude'), { recursive: true });
     writeFileSync(path.join(target, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: ['Read(./secret.txt)'], allow: ['Bash(git *)'] }, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'my-existing-gate' }, { type: 'command', command: 'npx --no-install aidlc hook production-gate' }] }] } }));
@@ -75,7 +76,7 @@ _local/
   });
 
   test('dry run reports without writing', () => {
-    const target = mkdtempSync(path.join(tmpdir(), 'aidlc-init-'));
+    const target = tmpDir('aidlc-init-');
     dirs.push(target);
     const report = initProject({ target, dryRun: true });
     assert.ok(report.created.length > 0);
@@ -91,7 +92,7 @@ describe('T0-INIT-REVIEW-IGNORE: init ignores .review/', () => {
 
   /** Writes `before` as the target's .gitignore, runs init twice, returns the file after each run and the merged lists. */
   function upgrade(before: string): { first: string; second: string; merged1: string[]; merged2: string[] } {
-    const target = mkdtempSync(path.join(tmpdir(), 'aidlc-init-gi-'));
+    const target = tmpDir('aidlc-init-gi-');
     dirs.push(target);
     const gi = path.join(target, '.gitignore');
     writeFileSync(gi, before);
@@ -126,7 +127,7 @@ describe('T0-INIT-REVIEW-IGNORE: init ignores .review/', () => {
   });
 
   test('acceptance 3: a linked worktree of a committed init repository stays clean with review files under .review/ [R2]', { skip: !GIT_OK && 'git is not available' }, () => {
-    const base = mkdtempSync(path.join(tmpdir(), 'aidlc-init-git-'));
+    const base = tmpDir('aidlc-init-git-');
     dirs.push(base);
     // The test's own git configuration only: no global or system file of the developer is read.
     const emptyGlobal = path.join(base, 'empty.gitconfig');
@@ -164,7 +165,7 @@ describe('T0-INIT-REVIEW-IGNORE: init ignores .review/', () => {
 
   /** The Setup list sentence and its sentence on `.review/`, then the upgrade paragraph, one sentence each. */
   const SETUP = [
-    '`init` copies `templates/` into the repository: `.claude/skills/aidlc-loop/*`, `.claude/skills/secure-api-review`, `.claude/skills/{tdd,diagnose,grilling,merge-conflicts}` (companion skills), `.claude/agents/*`, a merged `.claude/settings.json`, `REVIEW.md`, `bands.yaml`, `intent/`, `specs/README.md` and `specs/_SPEC-TEMPLATE.md`, `plans/`, `<cardsDir>/_TEMPLATE.md`, `evals/`, `.github/workflows/agent-evals.yml`, `aidlc-ci.yml` and `security-scanners.yml`, `docs/DELIVERY-OPS.md`, `docs/LESSONS.md`, `docs/THIRD-PARTY-NOTICES.md`, `aidlc.config.json`, `aidlc.ops.example.json`, an appended `## AI-native SDLC (aidlc)` section in `CLAUDE.md`, and `.aidlc/`, `_local/` and `.review/` in `.gitignore`.',
+    '`init` copies `templates/` into the repository: `.claude/skills/aidlc-loop/*`, `.claude/skills/{secure-api-review,ui-verify}`, `.claude/skills/{tdd,diagnose,grilling,merge-conflicts}` (companion skills), `.claude/skills/{web-guidance,web-devtools}` (web platform tools), `.claude/skills/orch` (the orchestrator loop), `.claude/agents/*`, a merged `.claude/settings.json`, `REVIEW.md`, `PR-TEMPLATE.md`, `bands.yaml`, `intent/`, `specs/README.md` and `specs/_SPEC-TEMPLATE.md`, `plans/`, `<cardsDir>/_TEMPLATE.md`, `evals/`, `.github/workflows/agent-evals.yml`, `aidlc-ci.yml` and `security-scanners.yml`, `.github/pull_request_template.md` where the repository holds no pull request template, `docs/DELIVERY-OPS.md`, `docs/LESSONS.md`, `docs/THIRD-PARTY-NOTICES.md`, `aidlc.config.json`, `aidlc.ops.example.json`, an appended `## AI-native SDLC (aidlc)` section in `CLAUDE.md`, and `.aidlc/`, `_local/` and `.review/` in `.gitignore`.',
     '`.review/` holds what R2 and R3 write into the review checkout (the card worktree, or the main checkout for a run without one): verdicts, logs, failure markers, reservations and the verdict schema, files that would otherwise stay untracked and make the next review refuse that checkout as dirty.',
   ];
   const UPGRADE = [
@@ -194,10 +195,7 @@ describe('T0-INIT-REVIEW-IGNORE: init ignores .review/', () => {
 
   /** Whether the Unreleased section of `changelog` carries the entry as one line. */
   function hasChangelogEntry(changelog: string): boolean {
-    const start = changelog.indexOf('\n## Unreleased\n');
-    if (start < 0) return false;
-    const end = changelog.indexOf('\n## ', start + 1);
-    return changelog.slice(start, end < 0 ? undefined : end).split('\n').includes(CHANGELOG_ENTRY);
+    return changelogSince010(changelog).split('\n').includes(CHANGELOG_ENTRY);
   }
 
   test('acceptance 5: the CHANGELOG Unreleased section carries the T0-INIT-REVIEW-IGNORE entry, and fails with it removed [R4]', () => {
@@ -214,7 +212,7 @@ describe('T0-INIT-REVIEW-IGNORE: init ignores .review/', () => {
   }
 
   function tempTarget(): string {
-    const target = mkdtempSync(path.join(tmpdir(), 'aidlc-init-'));
+    const target = tmpDir('aidlc-init-');
     dirs.push(target);
     return target;
   }
@@ -272,5 +270,99 @@ describe('T0-INIT-REVIEW-IGNORE: init ignores .review/', () => {
     const target = seedSettings(tempTarget(), { permissions: { deny: [] } });
     initCli(target, '--no-hooks');
     assert.deepEqual(settingsOf(target), { permissions: { deny: TEMPLATE_DENY } });
+  });
+});
+
+describe('T0-PR-TEMPLATE: init writes PR-TEMPLATE.md and a GitHub pull request template', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  const target = () => {
+    const dir = tmpDir('aidlc-init-pr-');
+    dirs.push(dir);
+    return dir;
+  };
+  const GH = '.github/pull_request_template.md';
+  const EXISTS = `${GH} (a pull request template exists)`;
+  const templateBytes = (rel: string) => readFileSync(path.join(ROOT, 'templates', rel));
+  /** The entries of `dir` under `target` whose lower-case name is a pull request template name. */
+  const templatesIn = (t: string, dir: string) => {
+    const abs = path.join(t, dir);
+    return existsSync(abs) ? readdirSync(abs).filter((n) => /^pull_request_template(\.|$)/.test(n.toLowerCase())) : [];
+  };
+
+  test('acceptance 2: init creates both files with the template bytes, a second run skips both [R4] [R5]', () => {
+    const t = target();
+    const first = initProject({ target: t, shipPath: 'dry-run' });
+    for (const rel of ['PR-TEMPLATE.md', GH]) assert.ok(first.created.includes(rel), `${rel} created`);
+    assert.ok(readFileSync(path.join(t, 'PR-TEMPLATE.md')).equals(templateBytes('PR-TEMPLATE.md')));
+    assert.ok(readFileSync(path.join(t, GH)).equals(templateBytes('github/pull_request_template.md')));
+    const second = initProject({ target: t, shipPath: 'dry-run' });
+    assert.ok(second.skipped.includes('PR-TEMPLATE.md'), 'PR-TEMPLATE.md skipped');
+    assert.ok(second.skipped.includes(EXISTS), 'the GitHub template skipped with the R5 text');
+    assert.ok(!second.created.includes(GH));
+  });
+
+  test('acceptance 2: --dry-run reports both and writes neither [R4] [R5]', () => {
+    const t = target();
+    const report = initProject({ target: t, dryRun: true });
+    for (const rel of ['PR-TEMPLATE.md', GH]) {
+      assert.ok(report.created.includes(rel), `${rel} reported`);
+      assert.ok(!existsSync(path.join(t, rel)), `${rel} not written`);
+    }
+  });
+
+  test('acceptance 2: --cards-dir docs/cards writes both at the same two paths [R4] [R5]', () => {
+    const t = target();
+    const report = initProject({ target: t, cardsDir: 'docs/cards', shipPath: 'dry-run' });
+    for (const rel of ['PR-TEMPLATE.md', GH]) {
+      assert.ok(report.created.includes(rel), `${rel} created`);
+      assert.ok(existsSync(path.join(t, rel)), `${rel} written`);
+    }
+  });
+
+  test('acceptance 3: an existing pull request template in the root, docs/ or .github/ is kept and none is added, with and without --force [R5]', () => {
+    for (const dir of ['', 'docs', '.github']) {
+      for (const name of ['pull_request_template.md', 'PULL_REQUEST_TEMPLATE.MD', 'pull_request_template.txt', 'pull_request_template', 'PULL_REQUEST_TEMPLATE/']) {
+        for (const force of [false, true]) {
+          const row = `${dir || '.'}/${name} force=${force}`;
+          const t = target();
+          const isDir = name.endsWith('/');
+          const entry = path.join(t, dir, name.replace(/\/$/, ''));
+          const file = isDir ? path.join(entry, 'feature.md') : entry;
+          mkdirSync(path.dirname(file), { recursive: true });
+          writeFileSync(file, `existing ${row}\n`);
+          const report = initProject({ target: t, shipPath: 'dry-run', force });
+          assert.equal(readFileSync(file, 'utf8'), `existing ${row}\n`, `${row}: the existing template keeps its bytes`);
+          assert.ok(!report.created.includes(GH), `${row}: no GitHub template created`);
+          assert.deepEqual(templatesIn(t, '.github'), dir === '.github' ? [name.replace(/\/$/, '')] : [], `${row}: no template beside it in .github/`);
+          assert.ok(report.skipped.includes(EXISTS), `${row}: skipped holds the R5 text`);
+        }
+      }
+    }
+  });
+
+  test('acceptance 3: a file pull_request_template_notes.md, or a name that only ends with the template name, is no template, so the GitHub template is created [R5]', () => {
+    for (const name of ['pull_request_template_notes.md', 'old_pull_request_template.md']) {
+      for (const dir of ['', 'docs', '.github']) {
+        const t = target();
+        mkdirSync(path.join(t, dir), { recursive: true });
+        writeFileSync(path.join(t, dir, name), 'notes\n');
+        const report = initProject({ target: t, shipPath: 'dry-run' });
+        assert.ok(report.created.includes(GH), `${dir || '.'}/${name}: GitHub template created`);
+        assert.ok(readFileSync(path.join(t, GH)).equals(templateBytes('github/pull_request_template.md')));
+        assert.ok(!report.skipped.includes(EXISTS));
+      }
+    }
+  });
+
+  test('acceptance 2: --dry-run over a target whose docs or .github is a file reports the GitHub template [R5]', () => {
+    for (const dir of ['docs', '.github']) {
+      const t = target();
+      writeFileSync(path.join(t, dir), 'a file\n');
+      const report = initProject({ target: t, dryRun: true });
+      assert.ok(report.created.includes(GH), `${dir} as a file: GitHub template reported`);
+    }
   });
 });

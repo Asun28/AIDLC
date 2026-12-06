@@ -1,0 +1,1 @@
+- T0-HOOK-ENTRY-FAIL-CLOSED: a throw outside a guard while `bin/aidlc-hook.js` or `aidlc hook auto` handles a `PreToolUse` event blocks the tool call (exit 2, one stderr line); other events behave as before.

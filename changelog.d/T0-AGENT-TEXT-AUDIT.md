@@ -1,0 +1,1 @@
+- T0-AGENT-TEXT-AUDIT: the reviewer agent description, in both copies, now says the agent runs the formal R3 review only where formalReview.command is empty and that aidlc review r3 runs R3 where it is set.

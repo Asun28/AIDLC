@@ -14,27 +14,31 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
-import { afterShipFailure, createEpisode, finishAttempt, nextEffortAction, reopenAfterReviewBlock, repairAction, settleDisputedRepair, startAttempt, type ShipFailureStep } from '../core/effort.ts';
-import { acceptFinding, blockClasses, classRepairText, classifyVerdict, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, nonAcceptanceRounds, parseVerdict, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, repeatedFindings, rerunAllowed, reviewRequestKey, snapshotFindings, type BlockSelector, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
+import { afterShipFailure, createEpisode, finishAttempt, ladderNumber, nextEffortAction, reopenAfterReviewBlock, repairAction, settleDisputedRepair, startAttempt, type ShipFailureStep } from '../core/effort.ts';
+import { acceptFinding, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, nonAcceptanceRounds, parseVerdict, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, stoppingDecision, repeatedFindings, rerunAllowed, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, snapshotFindings, type BlockSelector, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
 import { classifyCiFailure, canRerun, recordRerunIntent, reconcileRerun, hasUnreconciledRerun, type RerunDecision } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
-import { ActorIdentity, CardRun, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, type BlockedReceipt, type Card, type DisputeKind, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type StopRecord, type Verdict } from '../core/types.ts';
+import { envValue } from '../core/env-name.ts';
+import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
+import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
+import { ActorIdentity, CardRun, type CardState, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, PreReviewOutcome, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
-import { LeaseStore, FencedError, resourceKeys } from '../coordination/lease.ts';
-import { OperationLedger } from '../coordination/reconcile.ts';
+import { pathAllowed } from '../core/path-match.ts';
+import { LeaseStore, FencedError, resourceKeys, type ClaimResult } from '../coordination/lease.ts';
+import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
 import { ReviewQueue } from '../coordination/review-queue.ts';
 import { EvidenceStore } from '../audit/manifest.ts';
-import { retireWorktree, sameDirectory } from './worktree-reclaim.ts';
+import { removeLeftover, retireWorktree, sameDirectory } from './worktree-reclaim.ts';
 import { GitProbe, oneLine } from '../probes/git.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
-import { decideWorktree } from '../delivery/worktree.ts';
+import { codeSpan, decideWorktree, shellArg, worktreeStartCommands } from '../delivery/worktree.ts';
 import { appendLesson, findLesson, formatLesson, hasLesson, lessonFromText, lessonsPath, matchedLessons, parseLessonLine, readLessons, reviewLessons, type LessonsContext } from '../artifacts/lessons.ts';
 import { DryRunShipPath, ScaffoldShipPath, thrownText, type ShipPath, type ShipResult } from '../delivery/ship.ts';
 import { GitHubShipPath } from '../delivery/github-ship.ts';
-import { mutantsMarkerPath, mutantsReportPath } from '../review/mutants.ts';
+import { dodCall, mutantsMarkerPath, mutantsReportPath } from '../review/mutants.ts';
 import { REPRO_REQUEST } from '../review/repro.ts';
-import { COVERAGE_ANGLE, MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, pathAllowed, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type PanelResult, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
+import { COVERAGE_ANGLE, MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { StoreError, atomicWriteJson, atomicWriteText } from '../state/store.ts';
@@ -65,12 +69,19 @@ export interface CardRunnerDeps {
   /** Refuse shipping in a driver worker; ordinary card commands retain their default. */
   allowShip?: boolean;
   now?: () => string;
+  /** How long the DoD a recorded success runs may take (card T1-DOD-RECORD); `LOOP_DOD_TIMEOUT_MS` when absent. */
+  dodTimeoutMs?: number;
 }
+
+/** The DoD timeout of `card attempt --outcome success`: 9 minutes, so the attempt fits in one 10-minute shell call of the worker. */
+export const LOOP_DOD_TIMEOUT_MS = 540_000;
+/** The bytes of DoD output a recorded success keeps (card T1-DOD-RECORD R3). */
+const LOOP_DOD_TAIL_BYTES = 4096;
 
 export type CardDirective =
   | { kind: 'prepare'; cardId: string; action: 'start' | 'attach'; worktree: string; skills?: string[]; lessons?: LessonsContext; narration: string }
   | { kind: 'build'; cardId: string; worktree: string; tdd: boolean; redReceipt?: string; dodCommand: string; effort: EffortLevel; attempt: number; skills?: string[]; narration: string }
-  | { kind: 'ship'; cardId: string; base: string; mode: 'local' | 'remote'; narration: string }
+  | { kind: 'ship'; cardId: string; base: string; mode: ShipMode; narration: string }
   | { kind: 'review-fix'; cardId: string; reasons: string[]; remainingDecisions: number; narration: string }
   | { kind: 'pre-review'; cardId: string; round: number; maxRounds: number; reviewer: string; narration: string }
   | { kind: 'review'; cardId: string; reviewer: string; decision: number; maxDecisions: number; narration: string }
@@ -78,6 +89,37 @@ export type CardDirective =
   | { kind: 'close'; cardId: string; missing: string[]; narration: string }
   | { kind: 'done'; cardId: string; narration: string }
   | { kind: 'stop'; cardId: string; stop: StopRecord; narration: string };
+
+/**
+ * The formal review waits (card T0-R3-POOL-WAIT): the shared review pool did not admit the request (`status` is the admission
+ * status) or a matching request is already running (`status` `running`). `aidlc review r3` answers it with `waitDirective`.
+ */
+export class ReviewPoolWaitError extends Error {
+  readonly cardId: string;
+  readonly pool: string;
+  readonly status: string;
+  readonly key: string;
+  readonly ahead: string[];
+  readonly resetAt: string | undefined;
+  constructor(message: string, wait: { cardId: string; pool: string; status: string; key: string; ahead?: string[]; resetAt?: string }) {
+    super(message);
+    this.name = 'ReviewPoolWaitError';
+    this.cardId = wait.cardId;
+    this.pool = wait.pool;
+    this.status = wait.status;
+    this.key = wait.key;
+    this.ahead = wait.ahead ?? [];
+    this.resetAt = wait.resetAt;
+  }
+
+  /** The `wait` directive `card next` gives for the same state, naming `aidlc review r3` as the command to run again. */
+  waitDirective(): Extract<CardDirective, { kind: 'wait' }> {
+    const again = `\`aidlc review r3 ${this.cardId}\` again`;
+    if (this.status === 'running') return { kind: 'wait', cardId: this.cardId, on: `review:${this.key}`, pollSeconds: 60, narration: `A matching formal review is already running in review pool ${this.pool}; run ${again} once it completes.` };
+    const until = this.resetAt ? ` until ${this.resetAt}` : this.status === 'behind' ? ` the request of ${this.ahead.join(', ')}` : '';
+    return { kind: 'wait', cardId: this.cardId, on: `review-pool:${this.pool}:${this.status}`, pollSeconds: 120, narration: `Review pool ${this.pool} is ${this.status}${until}; waiting holds no active slot. Run ${again} once the pool admits the request (aidlc review status --pool ${JSON.stringify(this.pool)}).` };
+  }
+}
 
 /** One review result to commit under the card-run lock (`CardRunner.commitReviewed`). */
 interface CommitReviewInput {
@@ -144,8 +186,21 @@ interface FormalResult {
 /** What the build and formal repair narrations ask for before the final DoD run (card T0-ACCEPT-TABLE). No code reads the table. */
 const ACCEPTANCE_TABLE = 'When allow_paths lists this card file, write a table in its `## Attempt evidence` section before the final DoD run, one row per acceptance item: the item number, the test or command that proves it, and its result. A row with no proof is unfinished work. Correct the table on every repair.';
 
+/** What the same narrations ask for directly before the table (card T0-PR-SUMMARY-ASK): the section the GitHub ship path makes the pull request text (`prBody`). No gate reads its style. */
+const PR_SUMMARY_ASK = 'When allow_paths lists this card file, write a `## PR summary` section in it before the final DoD run, for a person who reads the pull request: the headings `### What`, `### Why / Intent`, `### How / Behaviour`, `### System impact`, `### Security`, `### Tests and review`, `### Risk`, `### Ownership` and `### Docs` in that order, one to three short sentences under each, in ASD-STE100 style (at most 20 words a sentence, active voice, one meaning for each word) and New Zealand spelling, at most 6000 characters and no `@`. Where the repository holds `PR-TEMPLATE.md`, add each labelled line it names under its heading, with its answer, or with `Not applicable` or `Not verified` and the reason. The GitHub ship path makes it the text of the pull request it creates. Correct it on every repair.';
+
 /** What a formal repair narration asks of whoever makes the repair (card T0-REPAIR-CHECK). No gate reads it. */
 const REPAIR_CHECK = 'Before adding code, check whether removing the code the finding names fixes the defect at every site, and remove it if so. After the repair, read the repair hunks again for what they newly break: most later findings sit on or next to those lines. List in the attempt evidence each input form and failure path the repair hunks handle (for a parser, each kind of value it can be given; for I/O, each error it can raise), each with the test that covers it.';
+
+/**
+ * The `Attempt <n>` label of a build narration (card T0-ATTEMPT-NUMBER): `ladder`, the ladder number of the attempt at
+ * `index`, and its record number (the stored `n`, or the length plus one for an attempt not opened) when the two differ.
+ */
+function attemptLabel(ladder: number, episode: EffortEpisode, index: number): string {
+  const record = episode.attempts[index]?.n ?? episode.attempts.length + 1;
+  if (record === ladder) return `Attempt ${ladder}`;
+  return `Attempt ${ladder} (record ${record} of this run; ${episode.attempts.slice(0, index).filter((a) => a.outcome === 'not-counted').length} not counted)`;
+}
 
 /** A formal result recovered from a reservation: it always names the pool request to settle. */
 type RetainedFormalResult = FormalResult & { key: string };
@@ -157,6 +212,39 @@ type RetainedFormalResult = FormalResult & { key: string };
 function journalHolds(owed: OwedEvent, events: JournalEvent[]): boolean {
   if (owed.type !== 'OPERATION_RESULT') return events.some((e) => e.type === owed.type && e.data['eventKey'] === owed.key);
   return events.some((e) => (e.type === 'OPERATION_RESULT' || e.type === 'OPERATION_RECONCILED') && e.data['operationId'] === owed.data['operationId']);
+}
+
+/** A card lease that is unreleased, not past `expiresAt` and owned by a session or host other than the acting one. */
+function foreignLive(lease: Lease, now: string): boolean {
+  const me = currentActor();
+  return !lease.released && Date.parse(lease.expiresAt) >= Date.parse(now) && !(lease.owner.session === me.session && lease.owner.host === me.host);
+}
+
+/**
+ * A dispatch write refused because the card lease is, at the moment of the write, a live lease of another session or host.
+ * `is` tells one by identity, so a thrown value of any kind (a revoked proxy included) passes through untouched.
+ */
+class ForeignLeaseError extends Error {
+  private static readonly raised = new WeakSet<object>();
+  readonly lease: Lease;
+  constructor(lease: Lease) {
+    super(`the card lease is held by session ${lease.owner.session} at generation ${lease.generation}`);
+    this.lease = lease;
+    ForeignLeaseError.raised.add(this);
+  }
+  static is(value: unknown): value is ForeignLeaseError {
+    return typeof value === 'object' && value !== null && ForeignLeaseError.raised.has(value);
+  }
+}
+
+/**
+ * The run saves and journal appends of a `card next` dispatch, each admitted under the card lease's lock until the dispatch
+ * holds a live lease of its own (`own`, after its renewal or claim), which no other session can take while it is live.
+ */
+interface DispatchWriter {
+  save: (run: CardRun) => CardRun;
+  append: (event: Parameters<Journal['append']>[0]) => JournalEvent;
+  own: () => void;
 }
 
 /** The journal's `decision` text for a result that did not commit; undefined for a committed one. */
@@ -180,7 +268,7 @@ export function shipPathFor(config: ProjectConfig, mainRoot: string, runner: Syn
   if (config.shipPath === 'scaffold') return new ScaffoldShipPath({ mainRoot, worktreeRoot: resolveWorktreeRoot(config, mainRoot), runner });
   if (config.shipPath === 'github') {
     const gh = config.github;
-    return new GitHubShipPath({ mainRoot, worktreeRoot: resolveWorktreeRoot(config, mainRoot), repository: config.repository ?? '', runner, requiredChecks: gh.requiredChecks, requireVerdict: gh.requireVerdict, ciTimeoutMs: gh.ciTimeoutMs, ciPollMs: gh.ciPollMs });
+    return new GitHubShipPath({ mainRoot, worktreeRoot: resolveWorktreeRoot(config, mainRoot), repository: config.repository ?? '', runner, requiredChecks: gh.requiredChecks, requireVerdict: gh.requireVerdict, ciTimeoutMs: gh.ciTimeoutMs, ciPollMs: gh.ciPollMs, cardsDir: config.cardsDir });
   }
   return new DryRunShipPath();
 }
@@ -207,6 +295,19 @@ function pathKind(p: string): 'directory' | 'other' | 'absent' | 'unknown' {
   }
 }
 
+/**
+ * The inputs of a card's state selection that are read outside its run record: the unresolved operations of the card and the
+ * kind of a worktree path (read only off the dry-run ship path). Each is read on its first use and kept, so the assessments
+ * that share one `SelectionFacts` select on the same reads (card T0-CONTRACT-GATE-2 R4, R3 decision 1 F1).
+ */
+interface SelectionFacts {
+  unresolved: () => OperationRecord[];
+  worktree: (p: string) => ReturnType<typeof pathKind>;
+}
+
+/** The label of the follow-up issues (card T1-REVIEW-FOLLOWUP-ISSUE-2). */
+const FOLLOWUP_LABEL = 'review-followup';
+
 export class CardRunner {
   readonly paths: StatePaths;
   readonly repo: RepoIdentity;
@@ -222,6 +323,7 @@ export class CardRunner {
   readonly shipPath: ShipPath;
   private readonly allowShip: boolean;
   private readonly clock: () => string;
+  private readonly dodTimeoutMs: number;
 
   constructor(deps: CardRunnerDeps) {
     this.paths = deps.paths;
@@ -239,6 +341,38 @@ export class CardRunner {
     this.clock = deps.now ?? (() => new Date().toISOString());
     this.shipPath = deps.shipPath ?? shipPathFor(deps.config, deps.repo.mainRoot, this.runner);
     this.allowShip = deps.allowShip ?? true;
+    this.dodTimeoutMs = deps.dodTimeoutMs ?? LOOP_DOD_TIMEOUT_MS;
+  }
+
+  /**
+   * Run the card's DoD in the run's worktree, as the mutant sweep calls it, with the tree kill at the timeout (card
+   * T1-DOD-RECORD R2-R5). `probe` is what the candidate probe of the same call read; without it no commit or clean is recorded.
+   */
+  private loopDod(card: Card, worktree: string | undefined, probe: { sha: string; clean: boolean } | undefined): LoopDod {
+    const command = card.dod_command;
+    if (!worktree) return { ran: false, command, reason: 'no-worktree' };
+    if (pathKind(worktree) !== 'directory') return { ran: false, command, reason: 'no-directory' };
+    // The worktree, then the main checkout, for a Python virtualenv (card T0-DOD-VENV): an untracked one is usually only in the main checkout.
+    const [cmd, args, options] = dodCall(card, worktree, this.dodTimeoutMs, this.config.shipPath, [worktree, this.repo.mainRoot]);
+    const receipt = this.runner(cmd, args, { ...options, killTree: true });
+    const virtualenv = options.env ? envValue(options.env, 'VIRTUAL_ENV', process.platform) : undefined;
+    const output = Buffer.from(receipt.stdout + receipt.stderr, 'utf8');
+    return {
+      ran: true,
+      // The shell the call names (card T0-DOD-SCAFFOLD-SHELL): the platform shell, else the scaffold's pwsh.
+      shell: options.shell ? 'platform' : 'pwsh',
+      command,
+      worktree,
+      ...(virtualenv !== undefined ? { virtualenv } : {}),
+      ...(probe ? { commit: probe.sha, clean: probe.clean } : {}),
+      exitCode: receipt.timedOut ? null : receipt.exitCode,
+      timedOut: receipt.timedOut,
+      expectedExit: card.dod_exit,
+      timeoutMs: this.dodTimeoutMs,
+      durationMs: receipt.durationMs,
+      outputSha256: createHash('sha256').update(receipt.stdout, 'utf8').update('\u0000').update(receipt.stderr, 'utf8').digest('hex'),
+      outputTail: output.subarray(Math.max(0, output.length - LOOP_DOD_TAIL_BYTES)).toString('utf8'),
+    };
   }
 
   /** The repository copy of the lessons file: read at PREPARE, appended at CLOSE. */
@@ -260,23 +394,61 @@ export class CardRunner {
   }
 
   /**
-   * The survivors of the mutant report of the candidate under review (card T1-VERIFY-MUTANTS-PROMPT), as evidence for the formal
-   * prompt. A path inside a checkout is chosen by the candidate, so a report reached through a link, one past a size limit, one
-   * that cannot be read or parsed and one for another candidate all give none: the report never fails or gates a review. The
-   * limits run before the schema, whose issues per element of an array cost far more memory than the file: its two arrays are bounded.
+   * The identity of each cited reason of a formal decision (card T1-FINDING-IDENTITY), with the cited lines read by
+   * `git --no-lazy-fetch cat-file blob <candidateSha>:<file>` in the review checkout: the blob `git show` would print, and
+   * nothing else. A tree, a gitlink or any other non-blob is refused, and `--no-lazy-fetch` makes an object a partial clone
+   * lacks an error instead of a fetch from its promisor remote, so no identity read touches the network. A missing sha, a
+   * read git refuses (a file the commit does not hold, a path that leaves the repository, a missing object, a git without
+   * the option) or a runner that throws (an argument it refuses, such as a NUL byte in the path) gives the reason no
+   * identity and no error. Reads only; writes nothing.
    */
-  private survivingMutants(checkout: string, cardId: string, candidateSha: string): MutantReport['mutants'] {
+  private findingIdentities(checkout: string, candidateSha: string | undefined, reasons: string[]): Record<string, string> {
+    const identities: Record<string, string> = {};
+    if (!candidateSha) return identities;
+    const files = new Map<string, string[] | undefined>();
+    const readLines = (file: string, from: number, to: number): string[] | undefined => {
+      if (!files.has(file)) {
+        // A cited path comes from the reviewer: one the runner refuses (a NUL byte) or any other throw is an unread file, never an error of the decision.
+        let lines: string[] | undefined;
+        try {
+          const shown = this.runner('git', ['--no-lazy-fetch', 'cat-file', 'blob', `${candidateSha}:${file}`], { cwd: checkout, timeoutMs: 30_000 });
+          lines = shown.exitCode === 0 && !shown.timedOut ? shown.stdout.split(/\r?\n/) : undefined;
+        } catch {
+          lines = undefined;
+        }
+        files.set(file, lines);
+      }
+      return files.get(file)?.slice(from - 1, to);
+    };
+    for (const reason of reasons) {
+      const identity = findingIdentity(reason, readLines);
+      if (identity) identities[reason] = identity;
+    }
+    return identities;
+  }
+
+  /**
+   * The state of the mutant report of the candidate under review (cards T1-VERIFY-MUTANTS-PROMPT, T0-MUTANT-EVIDENCE-STATE), as
+   * evidence for the formal prompt: the report never fails or gates a review. A path inside a checkout is chosen by the candidate,
+   * so a report reached through a link, one past a size limit, one that cannot be read or parsed and one with more mutants than it
+   * generated are unusable; `missing` is no entry at the path. The limits run before the schema, whose issues per element of an
+   * array cost far more memory than the file: its two arrays are bounded.
+   */
+  private mutantEvidence(checkout: string, cardId: string, candidateSha: string): MutantEvidence {
     const file = mutantsReportPath(checkout, cardId);
     try {
-      const stat = lstatSync(file);
-      if (!lstatSync(path.dirname(file)).isDirectory() || !stat.isFile() || stat.nlink > 1 || stat.size > MUTANT_REPORT_MAX_BYTES) return [];
+      const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (!stat) return { state: 'missing' };
+      if (!lstatSync(path.dirname(file)).isDirectory() || !stat.isFile() || stat.nlink > 1 || stat.size > MUTANT_REPORT_MAX_BYTES) return { state: 'unusable' };
       const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
       const { mutants, operators } = parsed as { mutants?: unknown; operators?: unknown };
-      if (!Array.isArray(mutants) || mutants.length > MUTANT_REPORT_MAX_MUTANTS || !Array.isArray(operators) || operators.length > MUTATION_OPERATORS.length) return [];
+      if (!Array.isArray(mutants) || mutants.length > MUTANT_REPORT_MAX_MUTANTS || !Array.isArray(operators) || operators.length > MUTATION_OPERATORS.length) return { state: 'unusable' };
       const report = MutantReport.safeParse(parsed);
-      return report.success && report.data.candidateSha === candidateSha ? report.data.mutants.filter((m) => m.outcome === 'survived') : [];
+      if (!report.success || report.data.generated < report.data.mutants.length) return { state: 'unusable' };
+      if (report.data.candidateSha !== candidateSha) return { state: 'other-candidate' };
+      return { state: 'current', generated: report.data.generated, mutants: report.data.mutants };
     } catch {
-      return [];
+      return { state: 'unusable' };
     }
   }
 
@@ -324,6 +496,8 @@ export class CardRunner {
   private preReviewEligibility(run: CardRun, candidateDigest: string): { eligible: boolean; reason: string; exhausted?: boolean } {
     const cfg = this.config.preReview;
     if (!cfg.command.length) return { eligible: true, reason: 'pre-review not configured' };
+    // A candidate digest that passed by ruling needs no pre-review round (card T1-REVIEW-RULE-SHIP); another digest gets nothing from it.
+    if (run.review.invocations.some((i) => i.ruled && i.candidateDigest === candidateDigest)) return { eligible: true, reason: 'the candidate passed by ruling' };
     const cycle = run.review.substantiveBlocks;
     const passed = [...run.preReview.rounds].reverse().find((r) => r.candidateDigest === candidateDigest && r.outcome === 'pass');
     if (passed) return { eligible: true, reason: `pre-review round ${passed.round} of cycle ${passed.cycle} passed` };
@@ -342,7 +516,7 @@ export class CardRunner {
     if (run.preReview.handoffs.some((h) => h.cycle === cycle && h.candidateDigest === candidateDigest)) return run;
     // The marker is persisted under the lock first; the event is journaled only for the write that inserted it.
     let inserted = false;
-    const next = this.store.updateCardRun(goal.id, card.id, (persisted) => {
+    const next = this.updateRun(goal.id, card.id, (persisted) => {
       const current = persisted ?? run;
       if (current.preReview.handoffs.some((h) => h.cycle === cycle && h.candidateDigest === candidateDigest)) return current;
       inserted = true;
@@ -398,15 +572,32 @@ export class CardRunner {
     return snapshotFindings(run.findings);
   }
 
-  /** The committed sha the stage last decided on (a pass or a block, whichever reviewer recorded it); undefined before the stage's first decision. */
+  /**
+   * The committed sha the stage last decided on (a pass or a block, whichever reviewer recorded it); undefined before the stage's
+   * first decision, and undefined when that decision was requested no later than an amendment that invalidated review (card
+   * T0-AMEND-DELTA), so the next decision is judged as a first one: no delta, no finding marked outside it.
+   */
   private lastReviewedSha(run: CardRun, stage: FindingStage): string | undefined {
-    if (stage === 'pre') return [...run.preReview.rounds].reverse().find((r) => (r.outcome === 'pass' || r.outcome === 'block') && r.candidateSha)?.candidateSha;
-    return [...run.review.invocations].reverse().find((i) => (i.outcome === 'pass' || i.outcome === 'block') && i.candidateSha)?.candidateSha;
+    const decisions: Array<{ outcome: string; candidateSha?: string; requestedAt: string }> = stage === 'pre' ? run.preReview.rounds : run.review.invocations;
+    const last = [...decisions].reverse().find((d) => (d.outcome === 'pass' || d.outcome === 'block') && d.candidateSha);
+    if (!last || run.amendments.some((a) => a.invalidated.includes('review') && last.requestedAt <= a.at)) return undefined;
+    return last.candidateSha;
   }
 
-  /** The delta since the candidate the stage last reviewed (R9): the same commit gives an empty delta, another commit its committed diff under the candidate diff's cap. */
+  /**
+   * The delta since the candidate the stage last reviewed (R9): the same commit gives an empty delta, another commit its committed diff
+   * under the candidate diff's cap. In a git repository only a merge count of exactly 0 for the interval permits it (card
+   * T0-DELTA-NO-MERGE): a merge, or a probe that fails, times out or prints no count, omits it with the reason.
+   */
   private collectDelta(cwd: string, sinceSha: string, candidateSha: string, maxBytes: number, cap: string): ReviewDelta {
     if (sinceSha === candidateSha) return { sinceSha, changedPaths: [], diff: '' };
+    if (this.repo.isGit) {
+      // Bounded as the collector's reads (60 s, tree cleanup).
+      const probe = this.runner('git', ['rev-list', '--min-parents=2', '--count', `${sinceSha}..${candidateSha}`], { cwd, timeoutMs: 60_000, killTree: true });
+      const count = probe.stdout.trim();
+      const omitted = probe.timedOut ? 'the merge probe timed out' : probe.exitCode !== 0 ? `the merge probe failed (exit ${probe.exitCode})` : count === '0' ? undefined : /^[1-9]\d*$/.test(count) ? `the interval holds ${count} merge commit(s), so it carries changes of other branches` : 'the merge probe printed no count';
+      if (omitted) return { sinceSha, omitted };
+    }
     const { changedPaths, diff } = collectCandidateDiff(this.runner, cwd, sinceSha, maxBytes, this.repo.isGit ? candidateSha : 'HEAD', cap);
     return { sinceSha, changedPaths, diff };
   }
@@ -471,6 +662,16 @@ export class CardRunner {
     return named ? `${detail}; ${named}` : detail;
   }
 
+  /**
+   * The `nextAction` of a stop for review (card T1-REVIEW-RULE-GOAL-2, R5): `base`, and after it the ruling guidance exactly
+   * when `review` holds a block decision recorded with `stopReview` that no ruling has lifted, the stop `aidlc review rule`
+   * acts on. Every site that builds or materializes a stop for review takes its `nextAction` from here.
+   */
+  private reviewNextAction(cardId: string, review: ReviewLedger, base: string): string {
+    if (stoppingDecision(review)?.outcome !== 'block') return base;
+    return `${base}. The ruling on each finding is the owner's: only on the owner's instruction in the session, record it with \`aidlc review rule ${cardId} <finding> --reject|--defer --by <who> --reason "<text>"\` (--reject: the finding does not hold; --defer: it holds and is left to follow-up work); a finding left unruled keeps the stop`;
+  }
+
   private guardFindingsMutation(run: CardRun): void {
     if (run.stop || run.state === 'STOP') throw new Error(`card run is stopped (${run.stop?.reason ?? 'STOP'}); findings cannot change: ${run.stop?.nextAction ?? 'resolve the stop first'}`);
   }
@@ -491,13 +692,171 @@ export class CardRunner {
   }
 
   /**
+   * The owner's ruling on a finding of the R3 decision that stopped the card (card T1-REVIEW-RULE-2): one locked update, judged on
+   * the record read inside the lock (`ruleFinding` in review-policy), then one FINDING_RULED event. The run stays stopped and no
+   * lease is fenced: the ruling comes after the stop. The update owes the event (`journalOwed`, card T0-JOURNAL-FAULT-EVENTS), so
+   * an append that fails here is made once by the next `card next` on the card (`deliverOwed`), which a stopped run reaches too.
+   *
+   * The ruling that leaves no unruled merge-blocking finding of the stopping decision lifts the stop in the same update (card
+   * T1-REVIEW-RULE-SHIP): `liftRuledStop` marks that decision and appends the ruled pass, the run's `stop` is cleared and its state
+   * is SHIP, and the update also owes one REVIEW_DECIDED, whose `ruled`, `by` and finding ids are in the persisted data. No counter,
+   * receipt or deadline moves.
+   */
+  ruleFinding(goal: Goal, card: Card, id: string, ruling: Omit<FindingRuling, 'at'>): CardRun {
+    const at = this.clock();
+    let owed: OwedEvent[] = [];
+    const next = this.updateRun(goal.id, card.id, (persisted) => {
+      if (!persisted) throw new Error(`card ${card.id} has no card run in goal ${goal.id}; nothing to rule on`);
+      const findings = ruleFinding(persisted, id, { at, ...ruling });
+      owed = [this.owe(goal, 'FINDING_RULED', { finding: id.toUpperCase(), ruling: { at, ...ruling } })];
+      const lift = liftRuledStop(persisted.review, findings, at, ruling.by);
+      if (!lift) return { ...persisted, findings, journalOwed: this.owedWith(goal.id, persisted, ...owed) };
+      const { review, pass, ruled } = lift;
+      owed.push(this.owe(goal, 'REVIEW_DECIDED', { invocationId: pass.invocationId, reviewer: pass.reviewer, candidateDigest: pass.candidateDigest, candidateSha: pass.candidateSha, outcome: 'pass', ruled: true, by: ruling.by, ruledFindings: ruled }));
+      return { ...persisted, findings, review, state: 'SHIP', stop: undefined, blocker: undefined, journalOwed: this.owedWith(goal.id, persisted, ...owed) };
+    });
+    this.deliverOwed(goal, card, next, { keys: owed.map((o) => o.key) });
+    return next;
+  }
+
+  /**
+   * The owner's continuation of a run stopped for review (card T1-CONTINUE-REVIEW-2): one locked update of the record read inside the
+   * lock (`continueReviewStop`), state BUILD for `selectCardState`, no counter, finding, receipt or deadline moved, and one owed
+   * CARD_STATE event with the continuation in its persisted data (`deliverOwed`). A refusal writes and appends nothing.
+   *
+   * A run stopped for ci (card T1-CONTINUE-CI, `continueCiStop`) takes what a CI code defect does in `refutePatch`: the episode
+   * `afterShipFailure` returns, no DoD or blocked receipt, the CI ledger, review, findings, candidate and deadline as they were. The
+   * update also owes the ATTEMPT_FINISHED of the refuted success (`refutedBy` `continuation`) and the ATTEMPT_STARTED of a promoted
+   * running repair, with the data `refuteDirective` journals. The act appends the first two; the promotion stays owed and the next
+   * `card next` appends it, after the controller's GOAL_STATE re-admission, so the audit counts no work after the goal's stop.
+   *
+   * A run stopped for auth (card T0-CONTINUE-AUTH-STOP, `continueAuthStop`) loses its stop and blocker, every receipt, the candidate,
+   * the review ledger, findings, CI ledger, effort episode and deadline kept, and the update owes the one CARD_STATE: the next
+   * `card next` selects the run's state from that evidence, a ship of a reviewed candidate included, and starts no attempt.
+   */
+  continueStop(goal: Goal, card: Card, act: Omit<ContinuationAct, 'at'>): CardRun {
+    const at = this.clock();
+    let owed: OwedEvent[] = [];
+    let hold: string[] = [];
+    const next = this.updateRun(goal.id, card.id, (persisted) => {
+      if (!persisted) throw new Error(`card ${card.id} has no card run in goal ${goal.id}; nothing to continue`);
+      if (persisted.state === 'STOP' && persisted.stop?.reason === 'ci') {
+        const { continuation, step } = continueCiStop(persisted, { ...act, at }, checkAdmission(persisted.deadline, at).phase === 'open');
+        owed = [this.owe(goal, 'CARD_STATE', { from: 'STOP', to: 'readmitted', continuation: { by: continuation.by, reason: continuation.reason, stop: 'ci' } })];
+        if (step.refuted) owed.push(this.owe(goal, 'ATTEMPT_FINISHED', { n: step.refuted.n, outcome: 'fail', cause: step.refuted.cause, refutedBy: 'continuation' }));
+        if (step.promoted && step.action.action === 'attempt') {
+          const started = this.owe(goal, 'ATTEMPT_STARTED', { n: step.promoted.n, effort: step.promoted.effort, escalated: step.action.escalated, promoted: true, from: step.promoted.from, reason: 'ship-failure' });
+          owed.push(started);
+          hold = [started.key];
+        }
+        return { ...persisted, effort: step.episode, continuations: [...persisted.continuations, continuation], state: 'BUILD', stop: undefined, blocker: undefined, dodReceipt: undefined, blockedReceipt: undefined, journalOwed: this.owedWith(goal.id, persisted, ...owed) };
+      }
+      if (persisted.state === 'STOP' && persisted.stop?.reason === 'auth') {
+        const continuation = continueAuthStop(persisted, { ...act, at });
+        owed = [this.owe(goal, 'CARD_STATE', { from: 'STOP', to: 'readmitted', continuation: { by: continuation.by, reason: continuation.reason, stop: 'auth' } })];
+        return { ...persisted, continuations: [...persisted.continuations, continuation], state: 'BUILD', stop: undefined, blocker: undefined, journalOwed: this.owedWith(goal.id, persisted, ...owed) };
+      }
+      const { continuation, review } = continueReviewStop(persisted, { ...act, at }, this.config.formalReview.command.length > 0);
+      const { by, reason, decisions, admits } = continuation;
+      owed = [this.owe(goal, 'CARD_STATE', { from: 'STOP', to: 'readmitted', continuation: { by, reason, stop: continuation.stop.reason, decisions, admits } })];
+      return { ...persisted, review, continuations: [...persisted.continuations, continuation], state: 'BUILD', stop: undefined, blocker: undefined, journalOwed: this.owedWith(goal.id, persisted, ...owed) };
+    });
+    this.deliverOwed(goal, card, next, { keys: owed.map((o) => o.key), hold });
+    return next;
+  }
+
+  /**
+   * The owner's amendment of a started card (card T1-CARD-AMEND; docs/ARCHITECTURE.md): one locked update, every refusal decided
+   * before it, that records the changed contract fields and drops the evidence they invalidate; it owes one NOTE event.
+   */
+  amendCard(goal: Goal, card: Card, act: { by: string; reason: string }): CardRun {
+    const [at, by, reason] = [this.clock(), act.by.trim(), act.reason.trim()];
+    let owed: OwedEvent[] = [];
+    const next = this.updateRun(goal.id, card.id, (persisted) => {
+      if (!persisted) throw new Error(`card ${card.id} has no card run in goal ${goal.id}; nothing to amend`);
+      const refusal = this.amendmentRefusal(card, persisted, by, reason);
+      if (refusal) throw new Error(refusal);
+      const changed = changedContractFields(persisted.contract!, card);
+      const invalidated = invalidatedBy(changed);
+      const revision = persisted.cardRevision + 1;
+      let run: CardRun = { ...persisted, cardRevision: revision, contract: contractDigests(card), amendments: [...persisted.amendments, { at, by, reason, revision, changed, invalidated }] };
+      if (invalidated.includes('dod')) run = { ...run, dodReceipt: undefined, blockedReceipt: undefined, effort: run.effort?.terminal === 'succeeded' ? reopenAfterReviewBlock(run.effort, `amendment ${revision}`) : run.effort };
+      if (invalidated.includes('review')) {
+        const old = run.candidate?.digest;
+        const digest = old === undefined ? undefined : amendedDigest(old, 1);
+        run = { ...run, blockedReceipt: undefined, candidate: run.candidate && digest ? { ...run.candidate, digest } : run.candidate, ci: { ...run.ci, reruns: run.ci.reruns.map((r) => (digest && r.candidate === old ? { ...r, candidate: digest } : r)) } };
+      }
+      owed = [this.owe(goal, 'NOTE', { amendment: { by, reason, revision, changed, invalidated } })];
+      return { ...run, journalOwed: this.owedWith(goal.id, persisted, ...owed) };
+    });
+    this.deliverOwed(goal, card, next, { keys: owed.map((o) => o.key) });
+    return next;
+  }
+
+  /** Why the locked record admits no amendment (R6); undefined when it admits one. */
+  private amendmentRefusal(card: Card, run: CardRun, by: string, reason: string): string | undefined {
+    if (run.state === 'DONE') return `the card run of ${card.id} is DONE; a change to the card goes to a follow-up card`;
+    if (run.mergeVerified) return 'the candidate is merged; a change to the card goes to a follow-up card';
+    const open = this.ops.list({ cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
+    if (open.length) return `operation(s) of this card are unresolved (${open.join(', ')}); reconcile them first`;
+    const flight = this.inFlight(run, 'formal');
+    if (flight) return `${flight}; amend after its verdict lands`;
+    if (run.pendingRepair) return `a ${run.pendingRepair.kind} repair is pending (${run.pendingRepair.detail}); finish it first`;
+    if (!run.contract) return 'the card run holds no contract (it was created before T1-CARD-CONTRACT-2), so no amendment can be recorded';
+    if (!changedContractFields(run.contract, card).length) return "the run's contract equals the card's: no contract field changed";
+    if (!by) return 'by is blank: name who amends the card';
+    if (!reason) return 'reason is blank: say why the card changed';
+    return undefined;
+  }
+
+  /** The inputs of the selection of `card` read outside its run record, each read on first use and kept (`SelectionFacts`). */
+  private selectionFacts(goal: Goal, card: Card): SelectionFacts {
+    let unresolved: OperationRecord[] | undefined;
+    const kinds = new Map<string, ReturnType<typeof pathKind>>();
+    return {
+      unresolved: () => (unresolved ??= this.ops.unresolved(goal.id, card.id)),
+      worktree: (p) => {
+        const kind = kinds.get(p) ?? pathKind(p);
+        kinds.set(p, kind);
+        return kind;
+      },
+    };
+  }
+
+  /**
+   * The contract gate (card T0-CONTRACT-GATE-2 R1): the contract fields, in the order of `CONTRACT_FIELDS`, in which `card`
+   * differs from the contract `run` recorded, when the run holds a `contract`, no `mergeVerified` and is not DONE; empty on
+   * every other record. It reads the card and that one record and nothing else (no operation, no review in flight, no
+   * pending repair), so it does not depend on whether `amendmentRefusal` would admit the owner's amendment.
+   */
+  private contractChanged(card: Card, run: CardRun): string[] {
+    return !run.contract || run.mergeVerified || run.state === 'DONE' ? [] : changedContractFields(run.contract, card);
+  }
+
+  /**
+   * The gate on the record locked where `preReview` reserves its round or `formalReview` its decision (card T0-CONTRACT-GATE-2
+   * R5): the call holds the card it read, so a change found here is an amendment another caller recorded during the call.
+   */
+  private refuseAmendedContract(card: Card, locked: CardRun): void {
+    const changed = this.contractChanged(card, locked);
+    if (changed.length) throw new Error(`the contract of card ${card.id} was amended after this command read the run (${changed.join(', ')}); run the command again`);
+  }
+
+  /** The refusal of `next`, `recordAttempt`, `preReview` and `formalReview` while the gate applies (card T0-CONTRACT-GATE-2 R6). */
+  private contractGate(card: Card, run: CardRun): string | undefined {
+    const changed = this.contractChanged(card, run);
+    if (!changed.length) return undefined;
+    return `card ${card.id} differs from the contract its run recorded in ${changed.join(', ')}: nothing is recorded, reviewed, shipped or built on it until the owner's amendment is recorded with \`aidlc card amend ${card.id} --by <who> --reason <text>\` or the card text is restored to the recorded contract, which is the way on where the amendment is refused`;
+  }
+
+  /**
    * A disposition changes the persisted run under the card-run lock (`GoalStore.updateCardRun`), never the
    * caller's snapshot: the record is read inside the lock, a stop saved meanwhile refuses, the lease is
    * fenced at the run's generation, and only the changed finding is written back into that record, so no
    * disposition overwrites another window's.
    */
   private changeFinding(goal: Goal, card: Card, run: CardRun, id: string, change: (findings: ReviewFinding[]) => ReviewFinding[]): CardRun {
-    return this.store.updateCardRun(goal.id, card.id, (persisted) => {
+    return this.updateRun(goal.id, card.id, (persisted) => {
       const current = persisted ?? run;
       this.guardFindingsMutation(current);
       if (current.ownerGeneration !== undefined) this.leases.fence(resourceKeys.card(this.repo.key, card.id), current.ownerGeneration, currentActor(), this.clock());
@@ -540,7 +899,7 @@ export class CardRunner {
    */
   private releaseReservation(goal: Goal, card: Card, invocationId: string): void {
     if (!this.store.getCardRun(goal.id, card.id)) return;
-    this.store.updateCardRun(goal.id, card.id, (current) => ({ ...current!, review: { ...current!.review, invocations: current!.review.invocations.filter((i) => !(i.invocationId === invocationId && i.outcome === 'pending')) } }));
+    this.updateRun(goal.id, card.id, (current) => ({ ...current!, review: { ...current!.review, invocations: current!.review.invocations.filter((i) => !(i.invocationId === invocationId && i.outcome === 'pending')) } }));
   }
 
   /**
@@ -552,7 +911,125 @@ export class CardRunner {
    * locked record.
    */
   private save(run: CardRun): CardRun {
-    return this.store.saveCardRun(run);
+    return this.saveOwing(run, (r) => this.saveRun(r));
+  }
+
+  /**
+   * The CARD_STATE a `card next` selection owes (card T0-CARD-STATE-OWED): set by `dispatch` once `assess` selected a new
+   * state and cleared when the dispatch ends. The first card-run save of the card made while it is set stores it in the
+   * run's `journalOwed` and, once that save lands, appends it (`saveOwing`), so a refused save leaves no CARD_STATE.
+   */
+  private stateOwed?: { goal: Goal; card: Card; owed: OwedEvent; writer?: DispatchWriter };
+
+  /**
+   * The SHIP or PREPARE branch `dispatch` is running (card T0-CARD-STATE-STORED): set once `assess` selected SHIP or PREPARE
+   * and cleared when the dispatch ends. Such a branch may store another state than the selected one, or none before its
+   * external effect, so no CARD_STATE of the selection is owed; instead each card-run write of the card made while it is set
+   * that changes the stored state carries a CARD_STATE of that change and appends it once the write lands (`updateRun`,
+   * `saveRun`).
+   */
+  private storedState?: { goal: Goal; card: Card; selected: CardState; reason: string; writer?: DispatchWriter; next?: string; deferred: string[] };
+
+  /**
+   * The reason of the directive a SHIP or PREPARE branch returns for the state its next write stores (R2): set right before
+   * that write, used by the CARD_STATE it owes, and cleared there. Outside such a branch it does nothing.
+   */
+  private storedReason(reason: string): void {
+    if (this.storedState) this.storedState.next = reason;
+  }
+
+  /**
+   * The CARD_STATE a write from `current` to `next` owes while a SHIP or PREPARE branch runs (`storedState`, R2): one when
+   * the write changes the stored state, none otherwise. The reason is the selection's when the write stores the selected state,
+   * else the one the branch set for that write (`storedReason`), else the stop's detail for a STOP.
+   */
+  private storedChange(current: CardRun | undefined, next: CardRun): OwedEvent | undefined {
+    const branch = this.storedState;
+    if (!branch || !current || next === current || next.goalId !== branch.goal.id || next.cardId !== branch.card.id || next.state === current.state) return undefined;
+    // CLOSE to DONE is journaled by close itself, as on main (out of scope of card T0-CARD-STATE-STORED).
+    if (next.state === 'DONE') return undefined;
+    const reason = next.state === branch.selected ? branch.reason : branch.next ?? (next.state === 'STOP' && next.stop ? next.stop.detail : branch.reason);
+    branch.next = undefined;
+    return this.owe(branch.goal, 'CARD_STATE', { from: current.state, to: next.state, reason });
+  }
+
+  /**
+   * Append the CARD_STATE `owed` of a landed write of a SHIP or PREPARE branch (R2), under the dispatch writer. A failed
+   * append leaves it owed for the next command and does not throw (R4): the write landed, and after a ship's intent the
+   * command settles the operation and the pool request as it does when the append succeeds. Its key is then held from every
+   * later delivery of this dispatch (`deferred`, read by `deliverOwed`), so only the next command appends it. A refusal by
+   * another session's live lease is not a failed append and still ends the dispatch.
+   */
+  private deliverStored(saved: CardRun, owed: OwedEvent): void {
+    const branch = this.storedState;
+    if (!branch) return;
+    try {
+      this.deliverOwed(branch.goal, branch.card, saved, { keys: [owed.key], hold: 'others', append: branch.writer?.append });
+    } catch (err) {
+      // A lease another session took ends the dispatch with its holder's stop and nothing more written (card
+      // T0-FOREIGN-DISPATCH-NO-WRITE-2); any other failure leaves the event owed for the next card command (R4).
+      if (ForeignLeaseError.is(err)) throw err;
+      branch.deferred.push(owed.key);
+    }
+  }
+
+  /** `GoalStore.updateCardRun`; while a SHIP or PREPARE branch runs, a change of the stored state carries its CARD_STATE (R2). */
+  private updateRun(goalId: string, cardId: string, change: (current: CardRun | undefined) => CardRun, within?: (write: () => void) => void): CardRun {
+    if (!this.storedState) return this.store.updateCardRun(goalId, cardId, change, within);
+    let owed: OwedEvent | undefined;
+    const branch = this.storedState;
+    let saved: CardRun;
+    try {
+      saved = this.store.updateCardRun(goalId, cardId, (current) => {
+        const next = change(current);
+        owed = this.storedChange(current, next);
+        return owed ? { ...next, journalOwed: this.owedWith(goalId, next, owed) } : next;
+      }, within);
+    } finally {
+      // A reason set for this write (`storedReason`) is never carried to a later one.
+      branch.next = undefined;
+    }
+    if (owed) this.deliverStored(saved, owed);
+    return saved;
+  }
+
+  /**
+   * `GoalStore.saveCardRun`; while a SHIP or PREPARE branch runs, a change of the stored state carries its CARD_STATE (R2).
+   * The save is a compare-and-set on the revision, so a record read at the snapshot's revision is the one the save replaces
+   * if it lands; a record at another revision makes the save refuse, and no event is owed (R3).
+   */
+  private saveRun(run: CardRun, within?: (write: () => void) => void): CardRun {
+    const branch = this.storedState;
+    if (!branch || run.goalId !== branch.goal.id || run.cardId !== branch.card.id) return this.store.saveCardRun(run, within);
+    const before = this.store.getCardRun(run.goalId, run.cardId);
+    const owed = before && before.revision === run.revision ? this.storedChange(before, run) : undefined;
+    branch.next = undefined;
+    const saved = this.store.saveCardRun(owed ? { ...run, journalOwed: this.owedWith(run.goalId, run, owed) } : run, within);
+    if (owed) this.deliverStored(saved, owed);
+    return saved;
+  }
+
+  /**
+   * `persist` `run`; while a selection's CARD_STATE is owed for this card (`stateOwed`), the write carries it and, once it
+   * lands, the CARD_STATE is appended as the command's own (R1), under the dispatch writer when there is one (R4).
+   */
+  private saveOwing(run: CardRun, persist: (run: CardRun) => CardRun): CardRun {
+    const pending = this.stateOwed;
+    if (!pending || run.goalId !== pending.goal.id || run.cardId !== pending.card.id) return persist(run);
+    const carried = run.journalOwed?.some((o) => o.key === pending.owed.key) ? run : { ...run, journalOwed: this.owedWith(pending.goal.id, run, pending.owed) };
+    const saved = persist(carried);
+    this.stateOwed = undefined;
+    this.deliverState(pending.goal, pending.card, saved, pending.owed, pending.writer);
+    return saved;
+  }
+
+  /**
+   * Append the CARD_STATE `owed` that `saved`, a landed write, stores (card T0-CARD-STATE-OWED R1): as the command's own,
+   * with no `completed`; every other owed entry stays for its own command. The append is made under the dispatch writer
+   * when there is one (R4). A failed append leaves it owed for the next command (R3).
+   */
+  private deliverState(goal: Goal, card: Card, saved: CardRun, owed: OwedEvent, writer?: DispatchWriter): void {
+    this.deliverOwed(goal, card, saved, { keys: [owed.key], hold: 'others', append: writer?.append });
   }
 
   /** A fresh owed entry (R1); every type but the merge result carries its key in its data as `eventKey`. */
@@ -576,18 +1053,24 @@ export class CardRunner {
   /**
    * R2 and R4: append each owed event the goal journal does not hold, in one card-run lock section that writes nothing, once
    * `read` (the run as the command read it) shows one due. The entries named in `own` are the calling command's commit,
-   * appended with `extra`; every other one is completed for an earlier command (`completed: true`).
+   * appended with `extra`; every other one is completed for an earlier command (`completed: true`). The entries named in `hold`
+   * stay owed for a later call (`continueStop`, card T1-CONTINUE-CI); `hold: 'others'` holds every entry not named in `own.keys`
+   * (`deliverState`, card T0-CARD-STATE-OWED). `append` replaces the plain journal append (the dispatch writer's gated one, R4).
    */
-  private deliverOwed(goal: Goal, card: Card, read: CardRun, own: { keys: string[]; extra?: Record<string, unknown> } = { keys: [] }): void {
+  private deliverOwed(goal: Goal, card: Card, read: CardRun, own: { keys: string[]; extra?: Record<string, unknown>; hold?: string[] | 'others'; append?: DispatchWriter['append'] } = { keys: [] }): void {
     const journal = this.journal(goal.id);
+    const append = own.append ?? ((event: Parameters<Journal['append']>[0]) => journal.append(event));
     const seen = read.journalOwed?.length ? journal.readAll() : [];
-    if (!(read.journalOwed ?? []).some((o) => this.owedDue(o, seen))) return;
-    this.store.updateCardRun(goal.id, card.id, (current) => {
+    // A CARD_STATE whose append failed in this SHIP or PREPARE branch waits for the next command (card T0-CARD-STATE-STORED R4).
+    const deferred = this.storedState?.deferred ?? [];
+    const held = (o: OwedEvent) => deferred.includes(o.key) || (own.hold === 'others' ? !own.keys.includes(o.key) : (own.hold?.includes(o.key) ?? false));
+    if (!(read.journalOwed ?? []).some((o) => !held(o) && this.owedDue(o, seen))) return;
+    this.updateRun(goal.id, card.id, (current) => {
       const events = journal.readAll();
       for (const owed of current?.journalOwed ?? []) {
-        if (!this.owedDue(owed, events)) continue;
+        if (held(owed) || !this.owedDue(owed, events)) continue;
         const data = own.keys.includes(owed.key) ? { ...owed.data, ...own.extra } : { ...owed.data, completed: true };
-        events.push(journal.append({ type: owed.type, goalId: goal.id, cardId: card.id, generation: owed.generation, data }));
+        events.push(append({ type: owed.type, goalId: goal.id, cardId: card.id, generation: owed.generation, data }));
       }
       return current as CardRun;
     });
@@ -597,42 +1080,73 @@ export class CardRunner {
    * Evidence from the persisted facts alone (lease record, operation ledger, run record; no probe), the owner's lease
    * renewal and the state selection, shared by `next`, which then performs the selected state's action, and by
    * `takeover`, which persists the selected state without one. `run` is returned as this block leaves it (a merged
-   * card's ownership stop reconciled, an owner's stop revalidated), `next` as the selection would save it.
+   * card's ownership stop reconciled, an owner's stop revalidated), `next` as the selection would save it. A dispatch
+   * under another session's live card lease never reaches it: `next` returns that stop first and writes nothing.
+   * `read` hands in the lease `next` read, so the dispatch decides on one read; `dry` makes no save and no journal
+   * append and only selects the state; on a lease this session holds it claims nothing and selects as the renewal would.
+   * `record` and `facts` are the run and the other inputs a dry assessment selects on, read by its caller, so it reads none.
+   * `gated` (the dispatch of `next`) applies the contract gate to the selection this assessment makes, before any write of it
+   * (card T0-CONTRACT-GATE-2 R4).
    */
-  private assess(goal: Goal, card: Card, caller: CardRun, now: string, save: (run: CardRun) => CardRun = (run) => this.save(run)): { run: CardRun; next: CardRun; decision: CardDecision; lease: Lease | undefined } {
+  private assess(goal: Goal, card: Card, caller: CardRun, now: string, save: (run: CardRun) => CardRun = (run) => this.save(run), read?: { lease: Lease | undefined; dry?: boolean; writer?: DispatchWriter; record?: CardRun; facts?: SelectionFacts; gated?: boolean }): { run: CardRun; next: CardRun; decision: CardDecision; lease: Lease | undefined; owed?: OwedEvent } {
+    const dry = read?.dry ?? false;
+    if (dry) save = (run) => run;
+    const append = (event: Parameters<Journal['append']>[0]): void => {
+      if (dry) return;
+      if (read?.writer) read.writer.append(event);
+      else this.journal(goal.id).append(event);
+    };
     // The stored run is the truth: a caller's snapshot (a window that kept the run it read before another session's
-    // takeover, a blocking stop or a review decision landed) writes nothing back; a stale dispatch records its own
-    // ownership stop on the stored run, and a stop already persisted there stays. The caller's copy stands in only
-    // when no record exists yet.
-    let run: CardRun = this.store.getCardRun(goal.id, card.id) ?? caller;
+    // takeover, a blocking stop or a review decision landed) writes nothing back, and a stop already persisted there
+    // stays. The caller's copy stands in only when no record exists yet.
+    let run: CardRun = (dry ? read?.record : undefined) ?? this.store.getCardRun(goal.id, card.id) ?? caller;
     const key = resourceKeys.card(this.repo.key, card.id);
     const me = currentActor();
-    let lease = this.leases.read(key);
+    let lease = read ? read.lease : this.leases.read(key);
+    // The selection's inputs from outside the record, each read once, where the selection first needs it; a dry assessment
+    // takes its caller's.
+    const facts: SelectionFacts = read?.facts ?? this.selectionFacts(goal, card);
+    // The contract gate (card T0-CONTRACT-GATE-2 R4) refuses BUILD, REVIEW_FIX and SHIP on the record just read, which every
+    // save below is fenced against (`saveCardRun`, by revision). The dry assessment it asks shares this assessment's record,
+    // lease, clock and `facts`, so the state it selects is the state selected below (R3 decision 1 F1: an operation that
+    // completed between two ledger reads let a BUILD through). It assumes the lease renewal, the one input it cannot have
+    // before the refusal; a renewal that does not land keeps an ownership stop, which selects STOP (WAIT on an unknown
+    // operation), never a gated state. It saves nothing, appends nothing and renews no lease; in every other state the
+    // dispatch goes on as before.
+    const gate = read?.gated && !dry ? this.contractGate(card, run) : undefined;
+    if (gate && ['BUILD', 'REVIEW_FIX', 'SHIP'].includes(this.assess(goal, card, run, now, undefined, { lease, dry: true, record: run, facts }).decision.state)) throw new Error(gate);
     // A merged card stopped for ownership is reconciled once the blocking lease is gone (released, expired or ours):
     // the replacement session may then reclaim the card in CLOSE instead of reading the old stop forever.
     if (run.stop?.reason === 'ownership' && run.mergeVerified && (!lease || lease.released || Date.parse(lease.expiresAt) < Date.parse(now) || (lease.owner.session === me.session && lease.owner.host === me.host))) {
-      this.journal(goal.id).append({ type: 'CARD_STATE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { from: 'STOP', to: 'CLOSE', reason: 'ownership stop reconciled: the blocking lease is gone' } });
-      run = save({ ...run, state: 'CLOSE', stop: undefined });
+      // Its CARD_STATE is owed in the write that stores CLOSE and appended once that write lands (card T0-CARD-STATE-OWED R1).
+      const reconciled = this.owe(goal, 'CARD_STATE', { from: 'STOP', to: 'CLOSE', reason: 'ownership stop reconciled: the blocking lease is gone' });
+      run = save({ ...run, state: 'CLOSE', stop: undefined, journalOwed: this.owedWith(goal.id, run, reconciled) });
+      if (!dry) this.deliverState(goal, card, run, reconciled, read?.writer);
     }
     // An unmerged run stopped for ownership whose blocking lease is gone (absent or released; never merely expired, which
     // proves nothing) is reconciled the same way: the stop is lifted and the selection proceeds, so the claim is reachable.
     if (run.stop?.reason === 'ownership' && !run.mergeVerified && (!lease || lease.released)) {
-      this.journal(goal.id).append({ type: 'NOTE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { kind: 'ownership-stop-reconciled', reason: 'the blocking lease is gone', released: Boolean(lease?.released) } });
+      append({ type: 'NOTE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { kind: 'ownership-stop-reconciled', reason: 'the blocking lease is gone', released: Boolean(lease?.released) } });
       run = { ...run, stop: undefined, blocker: undefined };
     }
-    // Heartbeat: the owner's own `card next` renews the card lease, as the controller renews the goal
-    // lease. Expiry alone never proves the owner stopped; only a takeover changes the generation, and
+    // Heartbeat: the owner's own `card next` renews the card lease it holds at the run's generation; nothing renews
+    // the goal lease. Expiry alone never proves the owner stopped; only a takeover changes the generation, and
     // that case still fails the fence in ship(). A stop caused only by the owner's own expiry is
     // revalidated by the renewal.
     let revalidatedStop = false;
     if (lease && !lease.released && lease.owner.session === me.session && lease.owner.host === me.host && run.ownerGeneration === lease.generation) {
       const wasExpired = Date.parse(lease.expiresAt) < Date.parse(now);
-      const renewal = this.leases.claim(key, { operation: lease.operation, now });
+      // A dry assessment renews nothing: it selects the state as the renewal would leave it.
+      const renewal: ClaimResult = dry ? { status: 'renewed', lease } : this.leases.claim(key, { operation: lease.operation, now });
       if (renewal.status === 'renewed') {
+        read?.writer?.own();
         lease = renewal.lease;
         revalidatedStop = run.stop?.reason === 'ownership';
-        if (wasExpired || revalidatedStop) this.journal(goal.id).append({ type: 'LEASE_RENEWED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { resource: key, leaseGeneration: lease.generation, wasExpired, revalidated: revalidatedStop } });
+        if (wasExpired || revalidatedStop) append({ type: 'LEASE_RENEWED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { resource: key, leaseGeneration: lease.generation, wasExpired, revalidated: revalidatedStop } });
         if (revalidatedStop) run = { ...run, stop: undefined, blocker: undefined };
+      } else if (read && renewal.status === 'held') {
+        // Another session took this session's expired lease before the renewal: the dispatch writes nothing.
+        throw new ForeignLeaseError(renewal.lease);
       }
     }
     const ownershipCurrent = !lease || lease.released || lease.owner.session === me.session || Date.parse(lease.expiresAt) < Date.parse(now);
@@ -646,33 +1160,32 @@ export class CardRunner {
       const disputed = kept?.stage === 'formal' || (kept?.round !== undefined && this.blockAnswered(run, { stage: 'pre', cycle: kept.cycle, round: kept.round }).answered);
       const repair = disputed ? run.effort?.attempts.find((a) => a.outcome === 'running') : undefined;
       run = save({ ...run, dodReceipt: reusable, blockedReceipt: undefined, effort: repair && run.effort ? settleDisputedRepair(run.effort, now) : run.effort });
-      if (repair && !run.effort?.attempts.some((a) => a.outcome === 'running')) this.journal(goal.id).append({ type: 'ATTEMPT_FINISHED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { n: repair.n, outcome: 'not-counted', reason: 'review-disputed' } });
+      if (repair && !run.effort?.attempts.some((a) => a.outcome === 'running')) append({ type: 'ATTEMPT_FINISHED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { n: repair.n, outcome: 'not-counted', reason: 'review-disputed' } });
     }
-    const unknownOps = this.ops.unresolved(goal.id, card.id).filter((o) => o.status === 'UNKNOWN' || o.status === 'issued' || o.status === 'running');
-    const runningOp = this.ops.unresolved(goal.id, card.id).find((o) => o.status === 'running' || o.status === 'issued');
+    const unknownOps = facts.unresolved().filter((o) => o.status === 'UNKNOWN' || o.status === 'issued' || o.status === 'running');
+    const runningOp = facts.unresolved().find((o) => o.status === 'running' || o.status === 'issued');
     // A command reviewer's second block alone stops nothing (card T1-EFF-R3-PROGRESS): its ledger decision stops the run on a
     // re-raised finding or the fourth decision; this predicate backs a run left in REVIEW_FIX with no decision left, and a
     // decision recorded as a stop, which stops the card with its own detail even when its commit landed only as history
     // behind a newer candidate (card T1-EFF-R3-PROGRESS-2).
-    const recordedStop = run.review.invocations.find((i) => i.stopReview)?.stopReview;
-    const reviewExhausted = recordedStop !== undefined || (this.config.formalReview.command.length
-      ? run.review.noVerdictRetriesUsed > 1 || (run.state === 'REVIEW_FIX' && run.review.substantiveBlocks > 0 && run.review.substantiveDecisions >= MAX_R3_DECISIONS)
-      : run.review.substantiveBlocks >= 2 || run.review.noVerdictRetriesUsed > 1 || (run.review.substantiveDecisions >= 2 && run.review.substantiveBlocks > 0 && run.state === 'REVIEW_FIX'));
+    const recordedStop = run.review.invocations.find((i) => i.stopReview && !i.stopLifted)?.stopReview;
+    const reviewExhausted = reviewExhaustedOf(run, this.config.formalReview.command.length > 0, admittedDecisions(run.continuations));
     const episode = run.effort;
     const repairExhausted = episode?.terminal && episode.terminal !== 'succeeded' ? `effort episode ${episode.terminal}` : undefined;
     // R20-R21: remote autonomous delivery needs an existing blocking independent-review path. With the
     // scaffold's advisory ReviewGate only a Tier-S spec block stops a ship, so any other card could be
     // merged with a known defect before this loop reads the verdict. That is STOP/capability, not a
     // reason to change ReviewGate defaults silently.
+    // A pre-ship check: a run whose merge is verified (an adopted merge, card T0-ADOPT-EXTERNAL-MERGE-3 R9) ships nothing more.
     const capabilityBlocker =
-      this.config.shipPath === 'scaffold' && run.mode === 'remote' && !this.config.gateRequired && !(card.tier === 'S' && card.review_gate)
+      !run.mergeVerified && this.config.shipPath === 'scaffold' && run.mode === 'remote' && !this.config.gateRequired && !(card.tier === 'S' && card.review_gate)
         ? `remote autonomous delivery needs a blocking independent review path: card ${card.id} is tier ${card.tier ?? 'computed'} under an advisory ReviewGate, so the ship could merge a known defect before this loop reads the verdict; set gateRequired=true (ReviewGate='required') or run a pre-ship blocking review`
         : undefined;
 
     // A recorded worktree counts only while it is a directory, so a run whose worktree was never made, is gone or is a file
     // goes back to PREPARE (card T0-PREPARE-WORKTREE R2); the dry-run ship path makes no worktree, and there the record
     // alone counts, as before (R3).
-    const worktreeReady = run.worktree ? this.config.shipPath === 'dry-run' || pathKind(run.worktree) === 'directory' : false;
+    const worktreeReady = run.worktree ? this.config.shipPath === 'dry-run' || facts.worktree(run.worktree) === 'directory' : false;
     const evidence: CardEvidence = {
       now,
       deadline: run.deadline,
@@ -702,63 +1215,143 @@ export class CardRunner {
       repairExhausted,
       capabilityBlocker,
     };
-    const decision = selectCardState(evidence);
+    const selected = selectCardState(evidence);
+    // A stop the machine builds here from a recorded decision (`reviewStop`) has its generic text: the runner names the ruling.
+    const decision = selected.reason === 'review allowance exhausted' && selected.stop ? { ...selected, stop: { ...selected.stop, nextAction: this.reviewNextAction(card.id, run.review, selected.stop.nextAction) } } : selected;
     let next: CardRun = { ...run, state: decision.state, stop: decision.stop ?? run.stop, blocker: decision.state === 'STOP' ? decision.reason : undefined };
+    // The selection's CARD_STATE is owed, not appended (card T0-CARD-STATE-OWED R1): the write that stores the selected state
+    // carries it, and it is appended once that write lands. The caller makes that write; a dry assessment owes nothing.
+    const owed = !dry && next.state !== run.state ? this.owe(goal, 'CARD_STATE', { from: run.state, to: next.state, reason: decision.reason }) : undefined;
     // A revalidated ownership stop is persisted with the re-derived state before any action: a ship issued from this call
-    // reads the record as persisted and must not find the stop it cleared.
-    if (revalidatedStop) next = save(next);
-    if (next.state !== run.state) this.journal(goal.id).append({ type: 'CARD_STATE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { from: run.state, to: next.state, reason: decision.reason } });
-    return { run, next, decision, lease };
+    // reads the record as persisted and must not find the stop it cleared. That write stores the selected state, so it
+    // carries the CARD_STATE and appends it.
+    if (revalidatedStop) {
+      next = save(owed ? { ...next, journalOwed: this.owedWith(goal.id, next, owed) } : next);
+      if (owed) this.deliverState(goal, card, next, owed, read?.writer);
+      return { run, next, decision, lease };
+    }
+    return { run, next, decision, lease, owed };
   }
 
-  /** Gather evidence and select the next card directive. Performs only the bounded action of the selected state. */
+  /**
+   * Gather evidence and select the next card directive. Performs only the bounded action of the selected state. A write
+   * refused because another session holds a live card lease at that moment ends the dispatch with the holder's stop, and
+   * nothing more is written (card T0-FOREIGN-DISPATCH-NO-WRITE-2).
+   */
   next(goal: Goal, card: Card, caller: CardRun, options: { effort?: EffortLevel } = {}): { run: CardRun; directive: CardDirective } {
+    try {
+      return this.dispatch(goal, card, caller, options);
+    } catch (err) {
+      if (!ForeignLeaseError.is(err)) throw err;
+      return this.foreignDispatch(goal, card, this.store.getCardRun(goal.id, card.id) ?? caller, err.lease, this.clock());
+    }
+  }
+
+  /**
+   * The writer of a dispatch: until the dispatch holds a live lease of its own, each run save and journal append is made
+   * under the card lease's lock after a read of the lease there, and a live lease of another session or host refuses it
+   * with `ForeignLeaseError`.
+   */
+  private dispatchWriter(goal: Goal, card: Card, now: string): DispatchWriter {
+    const key = resourceKeys.card(this.repo.key, card.id);
+    let owned = false;
+    const admit = <T>(write: () => T): T => {
+      if (owned) return write();
+      let written: T | undefined;
+      this.leases.update(key, (held) => {
+        if (held && foreignLive(held, now)) throw new ForeignLeaseError(held);
+        written = write();
+        return held;
+      });
+      return written as T;
+    };
+    return { save: (run) => this.saveOwing(run, (r) => this.saveRun(r, admit)), append: (event) => admit(() => this.journal(goal.id).append(event)), own: () => (owned = true) };
+  }
+
+  private dispatch(goal: Goal, card: Card, caller: CardRun, options: { effort?: EffortLevel }): { run: CardRun; directive: CardDirective } {
     const now = this.clock();
+    const write = this.dispatchWriter(goal, card, now);
     // The stored run, before anything reads it: a caller's snapshot (a window that kept the run it read before a takeover
     // cleared its stop) decides nothing here either; the caller's copy stands in only when no record exists yet.
     let run: CardRun = this.store.getCardRun(goal.id, card.id) ?? caller;
-    // R4: an owed event a lost append left is journaled before anything else (card T0-JOURNAL-FAULT-EVENTS).
-    this.deliverOwed(goal, card, run);
     // A T2 goal back in CARDS (a recovery re-entry after an extension or a resumed revision) whose plan checkpoint is not
     // approved for the current revision has not admitted its projection: no worker executes a card of it before `aidlc next` does.
     const checkpointMissing = (r: CardRun): boolean => goal.state === 'CARDS' && goal.routing.size === 'T2' && !r.stop && r.state !== 'DONE' && requireAuthority(goal.authorizations, 'plan-checkpoint', { goalRevision: goal.revision }, now).status === 'missing';
     const checkpointWait = (r: CardRun): { run: CardRun; directive: CardDirective } => ({ run: r, directive: { kind: 'wait', cardId: card.id, on: `goal:${goal.state}:plan-checkpoint`, pollSeconds: 60, narration: `goal ${goal.id} is in CARDS without a plan checkpoint for revision ${goal.revision}: run \`aidlc next --goal ${goal.id}\` and record the approval before this card continues` } });
+    // One read of the card lease decides the dispatch. Under a live lease of another session or host this session only
+    // reads the card, the plan checkpoint missing or not (cards T0-FOREIGN-DISPATCH-NO-WRITE and -2).
+    const key = resourceKeys.card(this.repo.key, card.id);
+    const lease = this.leases.read(key);
+    if (lease && foreignLive(lease, now)) return this.foreignDispatch(goal, card, run, lease, now);
+    // R4: an owed event a lost append left is journaled before anything else (card T0-JOURNAL-FAULT-EVENTS), under the card
+    // lease's lock like every other dispatch write, so a lease another session holds or takes meanwhile refuses it (card
+    // T0-CARD-STATE-OWED R4).
+    this.deliverOwed(goal, card, run, { keys: [], append: write.append });
     if (checkpointMissing(run)) return checkpointWait(run);
-    const assessed = this.assess(goal, card, run, now);
+    // A dispatch whose assessment selects PREPARE on a lease this session does not hold claims the lease before any
+    // assessment write, so a lease another session takes after the read leaves the run and the journal as they were.
+    const me = currentActor();
+    let claimed: ClaimResult | undefined;
+    if (!(lease && !lease.released && lease.owner.session === me.session && lease.owner.host === me.host)) {
+      const selected = this.assess(goal, card, run, now, undefined, { lease, dry: true });
+      if (selected.decision.state === 'PREPARE' && !checkpointMissing(selected.run)) {
+        claimed = this.leases.claim(key, { operation: `card:${card.id}`, now });
+        if (claimed.status === 'held') return this.foreignDispatch(goal, card, run, claimed.lease, now);
+        if (claimed.status !== 'expired') write.own();
+      }
+    }
+    const assessed = this.assess(goal, card, run, now, write.save, { lease, writer: write, gated: true });
     run = assessed.run;
     // The reconciliation may have lifted a stop (an ownership stop whose lease is gone): the guard is asked again on the
     // run as it stands now, before any action.
     if (checkpointMissing(run)) return checkpointWait(run);
     const { decision } = assessed;
-    let next = assessed.next;
+    // A SHIP or PREPARE branch may store another state than the one selected, or none before its external effect: each of its
+    // writes that changes the stored state journals that change (card T0-CARD-STATE-STORED); any other selection's CARD_STATE
+    // rides the write that stores it (card T0-CARD-STATE-OWED).
+    if (decision.state === 'SHIP' || decision.state === 'PREPARE') this.storedState = { goal, card, selected: decision.state, reason: decision.reason, writer: write, deferred: [] };
+    else if (assessed.owed) this.stateOwed = { goal, card, owed: assessed.owed, writer: write };
+    try {
+      return this.act(goal, card, run, assessed.next, decision, claimed, write, options);
+    } finally {
+      this.stateOwed = undefined;
+      this.storedState = undefined;
+    }
+  }
 
+  /** The bounded action of the state `dispatch` selected; `next` is the run as the selection would save it. */
+  private act(goal: Goal, card: Card, run: CardRun, next: CardRun, decision: CardDecision, claimed: ClaimResult | undefined, write: DispatchWriter, options: { effort?: EffortLevel }): { run: CardRun; directive: CardDirective } {
+    const now = this.clock();
     switch (decision.state) {
       case 'PREPARE':
-        return this.prepare(goal, card, next);
+        return this.prepare(goal, card, next, claimed, write);
       case 'BUILD':
-        return this.build(goal, card, next, options.effort);
+        return this.build(goal, card, next, options.effort, write.save);
       case 'SHIP':
         return this.ship(goal, card, next);
       case 'REVIEW_FIX': {
         // The repair is a counted attempt of the same episode (MA2): start it here so `aidlc card attempt` can finish it.
-        let episode = next.effort;
+        // A dispute the gate settled leaves the episode succeeded; once the author accepts the finding the block stands
+        // again, and a succeeded episode would answer `done`: no attempt opens and none can be recorded. It reopens here,
+        // as the pre-review hand-back reopens it; the review budget, not the ladder, paid for the block.
+        let episode = next.effort?.terminal === 'succeeded' ? reopenAfterReviewBlock(next.effort, 'review block still pending') : next.effort;
         let attemptNote = '';
         let started: OwedEvent | undefined;
         if (episode && !episode.attempts.some((a) => a.outcome === 'running')) {
           const action = nextEffortAction(episode, { harderProblem: true, limitsPermit: checkAdmission(run.deadline, now).phase === 'open' });
           if (action.action === 'stop') {
             const stop = makeStop('card', `${action.reason}: ${action.detail}`, 'record cause, evidence and the next needed action; no counter reset via another session', { at: now, global: false });
-            const stopped = this.save({ ...next, state: 'STOP', stop, effort: { ...episode, terminal: action.reason } });
+            const stopped = write.save({ ...next, state: 'STOP', stop, effort: { ...episode, terminal: action.reason } });
             return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: action.detail } };
           }
           if (action.action === 'attempt') {
             episode = startAttempt(episode, action.effort, now);
-            attemptNote = ` Attempt ${action.n} at effort ${action.effort}${action.escalated ? ' (escalated)' : ''}.`;
+            attemptNote = ` ${attemptLabel(action.n, episode, episode.attempts.length - 1)} at effort ${action.effort}${action.escalated ? ' (escalated)' : ''}.`;
             started = this.owe(goal, 'ATTEMPT_STARTED', { n: action.n, effort: action.effort, escalated: action.escalated, reason: 'review-fix', startedAt: now });
           }
         }
         // The attempt and its owed ATTEMPT_STARTED land in one write; the event is appended after it (card T0-JOURNAL-FAULT-EVENTS).
-        next = this.save({ ...next, effort: episode, ...(started ? { journalOwed: this.owedWith(goal.id, next, started) } : {}) });
+        next = write.save({ ...next, effort: episode, ...(started ? { journalOwed: this.owedWith(goal.id, next, started) } : {}) });
         if (started) this.deliverOwed(goal, card, next, { keys: [started.key] });
         // The handoff (`review-fix`) was returned by the ship; from here on the repair is BUILD work.
         const running = episode?.attempts.find((a) => a.outcome === 'running');
@@ -780,25 +1373,25 @@ export class CardRunner {
             redReceipt: run.redReceipt,
             dodCommand: card.dod_command,
             effort: running?.effort ?? episode?.baseline ?? 'medium',
-            attempt: running?.n ?? (episode?.attempts.length ?? 0),
+            attempt: running && episode ? ladderNumber(episode, episode.attempts.indexOf(running)) : episode ? episode.attempts.length : 1,
             skills: this.buildSkills(goal, card),
-            narration: `Review block to repair: ${quotedList(reasons) || 'see verdict'}. Fix the introduced defects within scope or revert the defective change; do not defer a required fix as a nit.${attemptNote} ${ACCEPTANCE_TABLE} Rerun the DoD and record \`aidlc card attempt ${card.id} --outcome success --candidate-sha <new sha> --dod-receipt ...\`; the repaired candidate ships with ${Math.max(0, this.formalAllowance(run, card) - run.review.substantiveDecisions)} substantive decision(s) left.${disputeHint} ${REPAIR_CHECK}${this.classRepairNote(run)} ${REPRO_REQUEST}`,
+            narration: `Review block to repair: ${quotedList(reasons) || 'see verdict'}. Fix the introduced defects within scope or revert the defective change; do not defer a required fix as a nit.${attemptNote} ${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE} Rerun the DoD and record \`aidlc card attempt ${card.id} --outcome success --candidate-sha <new sha> --dod-receipt ...\`; the repaired candidate ships with ${Math.max(0, this.formalAllowance(run, card) - run.review.substantiveDecisions)} substantive decision(s) left.${disputeHint} ${REPAIR_CHECK}${this.classRepairNote(run)} ${REPRO_REQUEST}`,
           },
         };
       }
       case 'WAIT': {
-        next = this.save(next);
+        next = write.save(next);
         return { run: next, directive: { kind: 'wait', cardId: card.id, on: decision.reason, pollSeconds: 60, narration: decision.reason } };
       }
       case 'CLOSE':
-        return this.close(goal, card, next);
+        return this.close(goal, card, next, write.save);
       case 'DONE': {
-        next = this.save(next);
+        next = write.save(next);
         return { run: next, directive: { kind: 'done', cardId: card.id, narration: 'Card DONE (child result). The parent still verifies and delivers the goal.' } };
       }
       case 'STOP':
       default: {
-        next = this.save(next);
+        next = write.save(next);
         return { run: next, directive: { kind: 'stop', cardId: card.id, stop: next.stop ?? makeStop('card', decision.reason, 'inspect the card run record', { at: now, global: false }), narration: decision.reason } };
       }
     }
@@ -840,7 +1433,7 @@ export class CardRunner {
       completed = existing.owner.session === me.session && existing.owner.host === me.host;
       if (completed && stored.ownerGeneration === existing.generation) throw owns(existing.generation);
       const next = completed ? existing : this.leases.successor(key, existing, { operation: `card:${card.id}`, now });
-      const unresolved = this.ops.list({ cardId: card.id }).filter((o) => ['intended', 'issued', 'running', 'UNKNOWN'].includes(o.status)).map((o) => o.id);
+      const unresolved = this.ops.list({ cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
       if (unresolved.length) throw new Error(`takeover refused: old owner effects not reconciled (${unresolved.join(',')}); reconcile with \`aidlc ops reconcile\` first`);
       if (completed) {
         // The previous owner comes from the intent journaled before the lease write, when that write is the acquisition this
@@ -883,7 +1476,7 @@ export class CardRunner {
     // The run update refuses when the run read under the lock carries the generation already. One acquisition per generation
     // across goals, whatever journaled it (PREPARE's claim journals one before it saves the generation): a completion after
     // one journals the completion instead of a second acquisition.
-    const owned = unlessLocked(() => this.store.updateCardRun(goal.id, card.id, (current) => {
+    const owned = unlessLocked(() => this.updateRun(goal.id, card.id, (current) => {
       if ((current ?? caller).ownerGeneration === lease.generation) throw owns(lease.generation);
       return { ...(current ?? caller), ownerGeneration: lease.generation };
     }, holding(() => {
@@ -891,30 +1484,43 @@ export class CardRunner {
       if (!events('LEASE_ACQUIRED', lease.generation).length) journal.append({ type: 'LEASE_ACQUIRED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { resource: key, leaseGeneration: lease.generation, takeover: true, ...from, ...(completed ? { completed: true } : {}) } });
       else if (completed) journal.append({ type: 'NOTE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { kind: 'card-takeover-completed', resource: key, leaseGeneration: lease.generation, ...from } });
     })), (refusal) => `the takeover of card ${card.id} took lease generation ${lease.generation}, but its run update was refused (${refusal}); run ${scoped('takeover')} again to complete it`);
-    const saveHolding = (run: CardRun) => this.store.saveCardRun(run, holding());
+    const saveHolding = (run: CardRun) => this.saveRun(run, holding());
     // The assessment, its lease renewal and its saves, runs once the run carries the generation.
     const { assessed, next } = unlessLocked(() => {
       const assessed = this.assess(goal, card, owned, now, saveHolding);
-      return { assessed, next: saveHolding(assessed.next) };
+      // The selection's CARD_STATE rides in the write that stores the selected state and is appended after it (card T0-CARD-STATE-OWED R1).
+      const owed = assessed.owed;
+      const next = saveHolding(owed ? { ...assessed.next, journalOwed: this.owedWith(goal.id, assessed.next, owed) } : assessed.next);
+      if (owed) this.deliverState(goal, card, next, owed);
+      return { assessed, next };
     }, (refusal) => `the takeover of card ${card.id} is done and the run carries lease generation ${lease.generation}, but its assessment was refused (${refusal}); run ${scoped('next')} to go on`);
     return { run: next, lease: assessed.lease ?? lease, completed, previousOwner: previous?.owner, previousGeneration: previous?.generation };
   }
 
-  private prepare(goal: Goal, card: Card, run: CardRun): { run: CardRun; directive: CardDirective } {
+  /**
+   * The answer to a dispatch under another session's live card lease (card T0-FOREIGN-DISPATCH-NO-WRITE): a stop that names
+   * the holder, and no write to the run record, the goal journal or the lease, which belong to the holder. The returned run
+   * is this session's view, not persisted; a stop other than ownership already on the stored run stays its stop.
+   */
+  private foreignDispatch(goal: Goal, card: Card, run: CardRun, lease: Lease, now: string): { run: CardRun; directive: CardDirective } {
+    const held = makeStop('ownership', `card ${card.id} is held by session ${lease.owner.session} on host ${lease.owner.host} at lease generation ${lease.generation} until ${lease.expiresAt}`, `the holder continues the card; \`aidlc card takeover ${card.id} --goal ${goal.id}\` applies only once the lease has expired and the card's operations are reconciled`, { at: now, global: false });
+    const stop = run.stop && run.stop.reason !== 'ownership' ? run.stop : held;
+    return { run: { ...run, state: 'STOP', stop, blocker: stop.detail }, directive: { kind: 'stop', cardId: card.id, stop, narration: held.detail } };
+  }
+
+  private prepare(goal: Goal, card: Card, run: CardRun, claimed: ClaimResult | undefined, write: DispatchWriter): { run: CardRun; directive: CardDirective } {
     const now = this.clock();
     const key = resourceKeys.card(this.repo.key, card.id);
-    const claim = this.leases.claim(key, { operation: `card:${card.id}`, now });
-    if (claim.status === 'held') {
-      const stop = makeStop('ownership', `card ${card.id} is owned by session ${claim.lease.owner.session} (generation ${claim.lease.generation})`, `attach read-only, or \`aidlc card takeover ${card.id} --goal ${goal.id}\` once the lease has expired and the old owner's operations are reconciled`, { at: now, global: false });
-      const stopped = this.save({ ...run, state: 'STOP', stop });
-      return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
-    }
+    const claim = claimed ?? this.leases.claim(key, { operation: `card:${card.id}`, now });
+    if (claim.status === 'acquired' || claim.status === 'renewed') write.own();
+    // A lease another session took after the assessment read it: the same stop as a foreign dispatch, and no write.
+    if (claim.status === 'held') return this.foreignDispatch(goal, card, run, claim.lease, now);
     if (claim.status === 'expired') {
       const stop = makeStop('ownership', `card ${card.id} has an expired lease from session ${claim.lease.owner.session}`, `reconcile the old owner's in-flight operations (aidlc ops list --goal ${goal.id}), then \`aidlc card takeover ${card.id} --goal ${goal.id}\``, { at: now, global: false });
-      const stopped = this.save({ ...run, state: 'STOP', stop });
+      const stopped = write.save({ ...run, state: 'STOP', stop });
       return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
     }
-    this.journal(goal.id).append({ type: claim.status === 'acquired' ? 'LEASE_ACQUIRED' : 'LEASE_RENEWED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { resource: key, leaseGeneration: claim.lease.generation } });
+    write.append({ type: claim.status === 'acquired' ? 'LEASE_ACQUIRED' : 'LEASE_RENEWED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { resource: key, leaseGeneration: claim.lease.generation } });
     const worktreeRoot = resolveWorktreeRoot(this.config, this.repo.mainRoot);
     let decision: ReturnType<typeof decideWorktree>;
     if (this.config.shipPath === 'dry-run') {
@@ -932,7 +1538,7 @@ export class CardRunner {
       // A failed probe is a tool stop nothing lifts (issue 111); an ownership stop is lifted by the owner's `card next`.
       const tool = decision.stopReason === 'tool';
       const stop = makeStop(decision.stopReason, decision.reason, tool ? 'inspect the git error in the detail' : 'resolve the worktree/ownership conflict before starting', { at: now, global: false, ...(tool ? { finalFor: { goalId: goal.id, cardId: card.id, candidate: Boolean(run.candidate) } } : {}) });
-      const stopped = this.save({ ...run, state: 'STOP', stop, ownerGeneration: claim.lease.generation });
+      const stopped = write.save({ ...run, state: 'STOP', stop, ownerGeneration: claim.lease.generation });
       return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: decision.reason } };
     }
     const lessons = readLessons(this.lessonsFile());
@@ -940,7 +1546,9 @@ export class CardRunner {
     // the next `card next` decides again (card T0-PREPARE-WORKTREE R1). An attach, and either decision of the dry-run ship
     // path, which makes no worktree (R3), records the path and opens BUILD.
     const start = decision.action === 'start' && this.config.shipPath !== 'dry-run';
-    const next = this.save({ ...run, state: start ? 'PREPARE' : 'BUILD', worktree: start ? undefined : decision.path, branch: card.id, ownerGeneration: claim.lease.generation, stop: undefined, blocker: undefined });
+    // A write that stores BUILD carries the reason of the prepare directive's worktree decision (card T0-CARD-STATE-STORED R2).
+    if (!start) this.storedReason(`${decision.action} ${decision.path}: ${decision.reason}`);
+    const next = write.save({ ...run, state: start ? 'PREPARE' : 'BUILD', worktree: start ? undefined : decision.path, branch: card.id, ownerGeneration: claim.lease.generation, stop: undefined, blocker: undefined });
     return {
       run: next,
       directive: {
@@ -950,9 +1558,21 @@ export class CardRunner {
         worktree: decision.path,
         skills: [],
         lessons,
-        narration: `Read docs/LESSONS.md once before the first attempt (${lessons.count} lessons so far; the most recent are in this directive). ` + (decision.action === 'start' ? `Start a new worktree for ${card.id} at ${decision.path} (scaffold: pwsh scripts/task.ps1 -TaskId ${card.id} -Phase start from the main checkout). ${decision.reason}` : `Attach to existing worktree ${decision.path}: ${decision.reason}. Do not re-run start.`),
+        narration: `${lessons.count} lessons so far; the most recent are in this directive, and docs/LESSONS.md holds them all for reference. ` + (decision.action === 'start' ? this.startNarration(card.id, decision.path, decision.reason) : `Attach to existing worktree ${decision.path}: ${decision.reason}. Do not re-run start.`),
       },
     };
+  }
+
+  /**
+   * The start sentence of a `prepare` directive. The scaffold path names its `task.ps1 -Phase start`; the github and dry-run
+   * paths, which have no such script, name `git worktree add` from the base ref and the main checkout's `node_modules` link
+   * when it has one (card T0-PREPARE-START-CMD, issue 376).
+   */
+  private startNarration(cardId: string, worktree: string, reason: string): string {
+    if (this.config.shipPath === 'scaffold') return `Start a new worktree for ${cardId} at ${worktree} (scaffold: pwsh scripts/task.ps1 -TaskId ${cardId} -Phase start from the main checkout). ${reason}`;
+    const ref = this.config.mode === 'local' ? this.config.base : `origin/${this.config.base}`;
+    const linkModules = existsSync(path.join(this.repo.mainRoot, 'node_modules'));
+    return `Start a new worktree for ${cardId} at ${worktree}: ${reason}. ` + worktreeStartCommands({ cardId, path: worktree, mainRoot: this.repo.mainRoot, ref, linkModules, platform: process.platform });
   }
 
   /**
@@ -973,30 +1593,40 @@ export class CardRunner {
     const kind = entry && !mismatch && (entry.locked || entry.prunable) ? pathKind(entry.path) : undefined;
     if (kind !== 'absent' && kind !== 'other') return undefined;
     const obstruction = kind === 'other' ? 'something that is not a directory is at this path: move or delete it, then ' : '';
-    const clear = entry!.locked ? `make the locked worktree's directory available again, or run \`git worktree unlock "${expected}"\` and \`git worktree prune\`` : 'run `git worktree prune`';
-    return { action: 'start', path: expected, reason: `git still registers a worktree of branch ${cardId} at this path, but no directory is there: ${obstruction}${clear} from the main checkout, then make the worktree with \`git worktree add "${expected}" ${cardId}\`, since the branch exists` };
+    if (this.config.shipPath === 'scaffold') {
+      // The scaffold reason stays as before card T0-PREPARE-START-CMD, which leaves the scaffold ship path unchanged.
+      const clear = entry!.locked ? `make the locked worktree's directory available again, or run \`git worktree unlock "${expected}"\` and \`git worktree prune\`` : 'run `git worktree prune`';
+      return { action: 'start', path: expected, reason: `git still registers a worktree of branch ${cardId} at this path, but no directory is there: ${obstruction}${clear} from the main checkout, then make the worktree with \`git worktree add "${expected}" ${cardId}\`, since the branch exists` };
+    }
+    // Off the scaffold path the path is quoted for the shell of this platform, and each command is one whole code span
+    // (card T0-PREPARE-START-CMD), as in the commands of worktreeStartCommands that follow this reason.
+    const quoted = shellArg(expected, process.platform);
+    const clear = entry!.locked ? `make the locked worktree's directory available again, or run ${codeSpan(`git worktree unlock ${quoted}`)} and \`git worktree prune\`` : 'run `git worktree prune`';
+    return { action: 'start', path: expected, reason: `git still registers a worktree of branch ${cardId} at this path, but no directory is there: ${obstruction}${clear} from the main checkout, then make the worktree with ${codeSpan(`git worktree add ${quoted} ${cardId}`)}, since the branch exists` };
   }
 
   /** Companion skills for BUILD: the test-quality reference always, the diagnosis loop on bugfix evidence (goal kind or a card diagnosis). */
   private buildSkills(goal: Goal, card: Card): string[] {
     const bugfix = (goal.routing.skills ?? []).includes('diagnose') || goal.routing.size === 'T0-bugfix' || goal.routing.kind === 'bugfix' || goal.routing.kind === 'incident' || Boolean(card.diagnosis);
-    return bugfix ? ['tdd', 'diagnose'] : ['tdd'];
+    const base = bugfix ? ['tdd', 'diagnose'] : ['tdd'];
+    return [...base, ...webSkillsFor(goal, card).filter((name) => !base.includes(name))];
   }
 
-  private build(goal: Goal, card: Card, run: CardRun, effortOverride?: EffortLevel): { run: CardRun; directive: CardDirective } {
+  private build(goal: Goal, card: Card, run: CardRun, effortOverride?: EffortLevel, save: (run: CardRun) => CardRun = (r) => this.save(r)): { run: CardRun; directive: CardDirective } {
     const now = this.clock();
     const profile = goal.roleProfiles.find((p) => p.role === 'implementer');
     const ladder = profile?.supportedEfforts ?? ['low', 'medium', 'high'];
     let episode = run.effort ?? createEpisode(card.id, 'implementer', effortOverride ?? (ladder.includes('medium') ? 'medium' : ladder[0]!), ladder);
     const running = episode.attempts.find((a) => a.outcome === 'running');
-    let attemptNo = running?.n ?? episode.attempts.length + 1;
+    const attemptIndex = running ? episode.attempts.indexOf(running) : episode.attempts.length;
+    let attemptNo = ladderNumber(episode, attemptIndex);
     let effort: EffortLevel = running?.effort ?? episode.baseline;
     let started: OwedEvent | undefined;
     if (!running) {
       const action = nextEffortAction(episode, { harderProblem: true, limitsPermit: checkAdmission(run.deadline, now).phase === 'open' });
       if (action.action === 'stop') {
         const stop = makeStop('card', `${action.reason}: ${action.detail}`, 'record cause, evidence and the next needed action; no fifth attempt or counter reset via another session', { at: now, global: false });
-        const stopped = this.save({ ...run, state: 'STOP', stop, effort: { ...episode, terminal: action.reason } });
+        const stopped = save({ ...run, state: 'STOP', stop, effort: { ...episode, terminal: action.reason } });
         return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: action.detail } };
       }
       if (action.action === 'attempt') {
@@ -1015,7 +1645,7 @@ export class CardRunner {
       if (id && id !== run.pendingRepair?.rejectedReceipt) redReceipt = id;
     }
     const repairPrefix = run.pendingRepair ? `Pending ${run.pendingRepair.kind} repair: ${JSON.stringify(run.pendingRepair.detail)} ` : '';
-    const next = this.save({ ...run, state: 'BUILD', effort: episode, redReceipt, ...(started ? { journalOwed: this.owedWith(goal.id, run, started) } : {}) });
+    const next = save({ ...run, state: 'BUILD', effort: episode, redReceipt, ...(started ? { journalOwed: this.owedWith(goal.id, run, started) } : {}) });
     if (started) this.deliverOwed(goal, card, next, { keys: [started.key] });
     return {
       run: next,
@@ -1029,9 +1659,12 @@ export class CardRunner {
         effort,
         attempt: attemptNo,
         skills: run.pendingRepair?.kind === 'merge-conflict' ? ['merge-conflicts', ...this.buildSkills(goal, card)] : this.buildSkills(goal, card),
+        // `aidlc card red` records RED on the scaffold ship path only; elsewhere the success attempt carries it (card T0-RED-PATH-TEXT).
         narration: card.tdd && !redReceipt
-          ? `${repairPrefix}Attempt ${attemptNo} at effort ${effort}: establish behavioural RED first (scaffold: task.ps1 -Phase red writes .review/${card.id}.red), then implement within allow_paths and run the DoD. Record the result with \`aidlc card attempt ${card.id} --outcome success|fail --cause ...\`. ${ACCEPTANCE_TABLE}`
-          : `${repairPrefix}Attempt ${attemptNo} at effort ${effort}: implement/repair within allow_paths, run \`${card.dod_command}\` and the affected checks, then record the attempt outcome (\`aidlc card attempt\`) with the DoD receipt. ${ACCEPTANCE_TABLE}`,
+          ? this.shipPath instanceof ScaffoldShipPath
+            ? `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: establish behavioural RED first with \`aidlc card red ${card.id}\` (task.ps1 -Phase red writes .review/${card.id}.red), then implement within allow_paths and run the DoD. Record the result with \`aidlc card attempt ${card.id} --outcome success --dod-receipt "<command: exit code and counts>"\` or \`aidlc card attempt ${card.id} --outcome fail --cause ...\`. ${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE}`
+            : `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: establish behavioural RED first, then implement within allow_paths and run the DoD. Record the result with \`aidlc card attempt ${card.id} --outcome success --dod-receipt "<command: exit code and counts>" --red-receipt "<sha>:<test>"\` or \`aidlc card attempt ${card.id} --outcome fail --cause ...\`. ${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE}`
+          : `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: implement/repair within allow_paths, run \`${card.dod_command}\` and the affected checks, then record the attempt outcome (\`aidlc card attempt\`) with the DoD receipt (\`--dod-receipt "<command: exit code and counts>"\`). ${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE}`,
       },
     };
   }
@@ -1045,9 +1678,21 @@ export class CardRunner {
     // A marker means a source file may hold a mutant (card T1-VERIFY-MUTANTS-PROMPT), so nothing is recorded, not even an owed event.
     // Only whether something is at the path counts: no marker is read, and a dangling link is still something there.
     const mutantMarker = mutantsMarkerPath(this.reviewCheckout(run), card.id);
-    if (lstatSync(mutantMarker, { throwIfNoEntry: false })) throw new Error(`a mutant run is in progress or was interrupted: ${mutantMarker} exists, so a source file may hold a mutant; finish the sweep or run \`aidlc card mutants ${card.id} --restore\` first`);
+    // ENOTDIR (the worktree path is a regular file; POSIX says so where Windows reports no entry) is no marker (card
+    // T0-DIRTY-SUCCESS-2 R9); every other error propagates.
+    let markerStat: ReturnType<typeof lstatSync> | undefined;
+    try {
+      markerStat = lstatSync(mutantMarker, { throwIfNoEntry: false });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOTDIR') throw err;
+    }
+    if (markerStat) throw new Error(`a mutant run is in progress or was interrupted: ${mutantMarker} exists, so a source file may hold a mutant; finish the sweep or run \`aidlc card mutants ${card.id} --restore\` first`);
     // R4: an owed event a lost append left is journaled before anything is recorded or refused (card T0-JOURNAL-FAULT-EVENTS).
     this.deliverOwed(goal, card, run);
+    // The contract gate (card T0-CONTRACT-GATE-2 R2) on the record read above, before the one write; an amendment recorded
+    // after that read refuses the write as stale.
+    const gate = this.contractGate(card, run);
+    if (gate) throw new Error(gate);
     // A success that lost checks contradicts itself: lost checks are a failed check, recorded as one.
     if (input.outcome === 'success' && input.checksLost?.length) throw new Error(`a successful attempt cannot report lost checks (${input.checksLost.join(', ')}); record the attempt as fail with the cause`);
     // A success on a tdd card binds the candidate and ends the episode; without a RED receipt the card could never ship, so
@@ -1063,20 +1708,31 @@ export class CardRunner {
       episode = startAttempt(episode, action.effort, now);
       owed.push(this.owe(goal, 'ATTEMPT_STARTED', { n: action.n, effort: action.effort, escalated: action.escalated, implicit: true, startedAt: now }));
     }
+    const finishedN = episode.attempts.find((a) => a.outcome === 'running')?.n;
     episode = finishAttempt(episode, { finishedAt: now, outcome: input.outcome, cause: input.cause, notCountedReason: input.notCountedReason, progress: input.progress, evidence: input.evidence, checksGained: input.checksGained, checksLost: input.checksLost });
     owed.push(this.owe(goal, 'ATTEMPT_FINISHED', { outcome: input.outcome, cause: input.cause, progress: input.progress, evidence: input.evidence }));
     let candidate = run.candidate;
     if (input.outcome === 'success') {
+      // What the probe of this call read, for the DoD record; a probe that threw, or none, leaves it unset.
+      let probed: { sha: string; clean: boolean } | undefined;
       if (this.config.shipPath !== 'dry-run' && run.worktree && existsSync(run.worktree)) {
+        let entries: string[] = [];
         try {
           const c = this.git.candidate(run.worktree);
           candidate = { sha: c.sha, dirty: c.dirty, untracked: c.untracked, digest: c.digest };
+          probed = { sha: c.sha, clean: !c.dirty };
+          entries = c.entries;
         } catch {
           /* keep prior */
         }
+        // A probe that returned entries refuses the success before the write (card T0-DIRTY-SUCCESS): a dirty candidate can
+        // never be reviewed or shipped, and recording it would end the episode. A probe that threw keeps the prior candidate.
+        if (entries.length) throw new Error(`the worktree ${run.worktree} has uncommitted or untracked changes (${entries.slice(0, 5).join(', ')}${entries.length > 5 ? ', ...' : ''}); nothing was recorded: commit, remove or ignore (for example in .gitignore) each entry, then record the attempt again`);
       } else if (input.candidateSha) {
         candidate = { sha: input.candidateSha, dirty: false, untracked: [], digest: input.candidateSha };
       }
+      // A digest this call computed takes `amendedDigest` once per amendment that invalidated `review` (card T1-CARD-AMEND R4).
+      if (candidate && candidate !== run.candidate) candidate = { ...candidate, digest: amendedDigest(candidate.digest, (run.amendments ?? []).filter((a) => a.invalidated.includes('review')).length) };
       // A withdrawn candidate takes a repair: nothing is recorded until the success brings another candidate (card T0-CANDIDATE-WITHDRAW).
       if (run.pendingRepair?.kind === 'withdrawn' && candidate?.digest === run.pendingRepair.candidateDigest) throw new Error(`candidate ${(candidate?.sha ?? 'none').slice(0, 12)} is the withdrawn one (${run.pendingRepair.detail}); commit the repair and record the attempt again`);
       // The success that clears a merge-conflict repair records the merge of a moved base: a base-sync candidate
@@ -1088,17 +1744,24 @@ export class CardRunner {
       // not-counted attempt never records a base-sync candidate.
       const clearsMerge = run.pendingRepair?.kind === 'merge-conflict' && clearsPendingRepair(run.pendingRepair, input);
       if (candidate && (clearsMerge || repairsBaseSync)) candidate = { ...candidate, baseSync: true };
+      // The DoD receipt is the session's own statement and has no default (card T0-DOD-RECEIPT-REQUIRED): after every refusal above, before the save.
+      if (typeof input.dodReceipt !== 'string' || input.dodReceipt.trim() === '') throw new Error(`a successful attempt on card ${card.id} needs a DoD receipt: the attempt carries none or a blank one, and nothing was recorded; record it again with --dod-receipt "<command: exit code and counts>"`);
+      // Every refusal has passed: the loop runs the DoD once and records what it gave on the attempt; nothing reads the
+      // record, and it rides on the one save below (card T1-DOD-RECORD).
+      const loopDod = this.loopDod(card, run.worktree, probed);
+      episode = { ...episode, attempts: episode.attempts.map((a) => (a.n === finishedN ? { ...a, loopDod } : a)) };
     }
     // A failed check, or lost checks, leave no DoD evidence: neither the active receipt nor the one a block retained.
     const checksHold = input.outcome === 'not-counted' && !input.checksLost?.length;
     // The finished attempt and its owed events land in one write; the events are appended after it (card T0-JOURNAL-FAULT-EVENTS).
-    const saved = this.save({ ...run, effort: episode, dodReceipt: input.outcome === 'success' ? (input.dodReceipt ?? `dod:${now}`) : checksHold ? run.dodReceipt : undefined, redReceipt: input.redReceipt ?? run.redReceipt, candidate, pendingRepair: clearsPendingRepair(run.pendingRepair, input) ? undefined : run.pendingRepair, blockedReceipt: checksHold ? run.blockedReceipt : undefined, journalOwed: this.owedWith(goal.id, run, ...owed) });
+    const saved = this.save({ ...run, effort: episode, dodReceipt: input.outcome === 'success' ? input.dodReceipt : checksHold ? run.dodReceipt : undefined, redReceipt: input.redReceipt ?? run.redReceipt, candidate, pendingRepair: clearsPendingRepair(run.pendingRepair, input) ? undefined : run.pendingRepair, blockedReceipt: checksHold ? run.blockedReceipt : undefined, journalOwed: this.owedWith(goal.id, run, ...owed) });
     this.deliverOwed(goal, card, saved, { keys: owed.map((o) => o.key) });
     return saved;
   }
 
   /**
-   * The author withdraws a bound candidate no R3 decision has decided (card T0-CANDIDATE-WITHDRAW, issue 128). The finding
+   * The author withdraws a bound candidate no R3 decision has decided (card T0-CANDIDATE-WITHDRAW, issue 128), or whose latest
+   * R3 decision is an advisory block (card T0-ADVISORY-WITHDRAW). The finding
    * refutes the success that bound it as a failed ship does, so that attempt is a counted failure with the finding as its
    * cause and the repair is the ladder's next attempt: no review allowance pays for a withdrawal, so the ladder bounds it.
    * Every refusal is decided before the one write, which carries the owed event, and writes nothing: an event an earlier
@@ -1110,7 +1773,7 @@ export class CardRunner {
     if (!finding) throw new Error('a withdrawal needs the finding that refutes the candidate: --cause "<finding>"');
     if ((this.store.getGoal(goal.id) ?? goal).terminal) throw new Error(`goal ${goal.id} is terminal; nothing can be withdrawn`);
     let owed: OwedEvent | undefined;
-    const saved = this.store.updateCardRun(goal.id, card.id, (persisted) => {
+    const saved = this.updateRun(goal.id, card.id, (persisted) => {
       const current = persisted ?? caller;
       const refusal = this.withdrawalRefusal(goal, card, current, now);
       if (refusal) throw new Error(refusal);
@@ -1135,14 +1798,40 @@ export class CardRunner {
     if (run.pendingRepair) return `a ${run.pendingRepair.kind} repair is pending (${run.pendingRepair.detail}); finish it first`;
     const flight = this.inFlight(run, 'pre') ?? this.inFlight(run, 'formal');
     if (flight) return `${flight}; withdraw after its verdict lands`;
-    if (run.review.invocations.some((i) => i.candidateDigest === candidate.digest && (i.outcome === 'pass' || i.outcome === 'block'))) return `R3 decided candidate ${candidate.sha.slice(0, 12)}, so it cannot be withdrawn; ship it, repair a block, or take the defect to a follow-up card`;
-    const open = this.ops.list({ goalId: goal.id, cardId: card.id }).filter((o) => ['intended', 'issued', 'running', 'UNKNOWN'].includes(o.status)).map((o) => o.id);
+    // The latest R3 decision on the candidate refuses unless it is an advisory block (card T0-ADVISORY-WITHDRAW, issue 449): the
+    // advisory finding may be an introduced defect, and its fix goes back through the DoD and its own R3 decision. A ruled pass is
+    // the standing decision and refuses whatever invocation follows it.
+    const decided = [...run.review.invocations].reverse().find((i) => i.candidateDigest === candidate.digest && (i.outcome === 'pass' || i.outcome === 'block'));
+    if (this.ruledPass(run) || (decided && !(decided.outcome === 'block' && !this.invocationBlocking(run, card, decided)))) return `R3 decided candidate ${candidate.sha.slice(0, 12)}, so it cannot be withdrawn; ship it, repair a block, or take the defect to a follow-up card`;
+    const open = this.ops.list({ goalId: goal.id, cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
     return open.length ? `operation(s) of this card are unresolved (${open.join(', ')}); reconcile them first` : undefined;
+  }
+
+  /**
+   * The directive for a review checkout whose HEAD is not the bound candidate, when the candidate's latest R3 decision is an
+   * advisory block; undefined otherwise, or when HEAD cannot be read. A pass ships as before, and so does a ruled pass, the
+   * standing decision whatever invocation follows it (owner's ruling).
+   */
+  private movedHead(card: Card, run: CardRun): CardDirective | undefined {
+    const sha = run.candidate?.sha;
+    if (!this.repo.isGit || sha === undefined || this.ruledPass(run)) return undefined;
+    const decided = [...run.review.invocations].reverse().find((i) => i.candidateDigest === run.candidate?.digest && (i.outcome === 'pass' || i.outcome === 'block'));
+    if (decided?.outcome !== 'block' || this.invocationBlocking(run, card, decided)) return undefined;
+    let head: string;
+    try {
+      head = this.git.head(this.reviewCheckout(run));
+    } catch {
+      return undefined;
+    }
+    if (head === sha) return undefined;
+    return { kind: 'wait', cardId: card.id, on: 'candidate-moved', pollSeconds: 0, narration: `Nothing was shipped: the checkout HEAD ${head.slice(0, 12)} is not the bound candidate ${sha.slice(0, 12)}. If the new commit fixes an advisory R3 finding, run \`aidlc card withdraw ${card.id} --cause "<finding>"\`, then \`aidlc card next ${card.id}\` to record the repair; otherwise check out the candidate ${sha.slice(0, 12)} and run \`aidlc card next ${card.id}\` again.` };
   }
 
   private ship(goal: Goal, card: Card, run: CardRun): { run: CardRun; directive: CardDirective } {
     const now = this.clock();
     if (hasUnreconciledRerun(run.ci)) {
+      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
+      this.storedReason('ci-rerun');
       const next = this.save({ ...run, state: 'WAIT' });
       return { run: next, directive: { kind: 'wait', cardId: card.id, on: 'ci-rerun', pollSeconds: 90, narration: 'A CI rerun is persisted but not reconciled; look it up (aidlc card ci-reconcile) before shipping again.' } };
     }
@@ -1158,6 +1847,10 @@ export class CardRunner {
     // R3 as a command: a fresh formal pass for this candidate before any ship is issued.
     const formal = this.formalReviewGate(goal, card, run);
     if (formal) return formal;
+    // After an advisory R3 block, a HEAD R3 never read is not shipped (card T0-ADVISORY-WITHDRAW R3). Nothing is written, so the
+    // stale verdict spends no retry; a HEAD read that throws ships as before.
+    const moved = this.movedHead(card, run);
+    if (moved) return { run, directive: moved };
     if (!this.allowShip) {
       const next = this.save({ ...run, state: 'SHIP', blocker: 'driver-ship-boundary' });
       return { run: next, directive: { kind: 'wait', cardId: card.id, on: 'driver-ship-boundary', pollSeconds: 90, narration: 'Shipping requires a separate operator invocation outside aidlc run.' } };
@@ -1179,14 +1872,14 @@ export class CardRunner {
       this.leases.update(cardKey, (lease) => {
         if (run.ownerGeneration !== undefined) this.leases.fence(cardKey, run.ownerGeneration, currentActor(), now);
         duplicate = this.ops.findDuplicate({ ...intent, timeoutMs: 1 });
-        if (!duplicate || !['issued', 'running', 'UNKNOWN'].includes(duplicate.status)) {
+        if (!duplicate || !OPEN_PAST_INTENT_STATUSES.includes(duplicate.status)) {
           // The earliest `intended` merge intent of this goal, card, target, candidate and owner generation is the one an earlier
           // ship recorded and never dispatched: this ship continues under it instead of recording a second one.
           op = this.ops
             .list({ goalId: goal.id, cardId: card.id, kind: 'merge', status: 'intended' })
             .find((r) => r.target === intent.target && r.candidateDigest === candidateDigest && r.ownerGeneration === intent.ownerGeneration);
           if (!op) {
-            op = this.ops.recordIntent({ ...intent, timeoutMs: 60 * 60 * 1000, effects: ['push', 'pr', 'review', 'ci', 'merge'] });
+            op = this.ops.recordIntent({ ...intent, timeoutMs: 60 * 60 * 1000, effects: ['push', 'pr', 'review', 'ci', 'merge'] }, now);
             recorded = true;
           }
         }
@@ -1199,6 +1892,8 @@ export class CardRunner {
       return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
     }
     if (!op) {
+      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
+      this.storedReason(`operation:${duplicate!.id}`);
       const next = this.save({ ...run, state: 'WAIT' });
       return { run: next, directive: { kind: 'wait', cardId: card.id, on: `operation:${duplicate!.id}`, pollSeconds: 60, narration: `A ship for this candidate is already ${duplicate!.status} (${duplicate!.id}); reconcile it instead of launching a second one.` } };
     }
@@ -1216,14 +1911,18 @@ export class CardRunner {
     }
     this.journal(goal.id).append({ type: 'REVIEW_REQUESTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, status: enq.status } });
     if (enq.status === 'joined' && enq.request.state === 'running') {
-      if (recorded) this.ops.markResult(op.id, 'cancelled', { error: 'joined running review request' });
+      if (recorded) this.ops.markResult(op.id, 'cancelled', { error: 'joined running review request' }, now);
+      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
+      this.storedReason(`review:${key}`);
       const next = this.save({ ...run, state: 'WAIT' });
       return { run: next, directive: { kind: 'wait', cardId: card.id, on: `review:${key}`, pollSeconds: 60, narration: 'A matching review is already running in the shared pool; join it instead of launching another.' } };
     }
     const admit = this.admitReview(goal, card, key, now);
     // `admitReview` asks with its key, so an admission is always this request's own.
     if (admit.status !== 'admitted') {
-      if (recorded) this.ops.markResult(op.id, 'cancelled', { error: `review not admitted: ${admit.status}` });
+      if (recorded) this.ops.markResult(op.id, 'cancelled', { error: `review not admitted: ${admit.status}` }, now);
+      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
+      this.storedReason(`review-pool:${goal.reviewPool}:${admit.status}`);
       const next = this.save({ ...run, state: 'WAIT' });
       const until = admit.status === 'reset-pending' ? ` until ${admit.resetAt}` : admit.status === 'behind' ? ` the request of ${admit.ahead.requesters.join(', ')}` : '';
       return { run: next, directive: { kind: 'wait', cardId: card.id, on: `review-pool:${goal.reviewPool}:${admit.status}`, pollSeconds: 120, narration: `Review pool ${goal.reviewPool} is ${admit.status}${until}; waiting holds no active slot. Continue independent work within limits.` } };
@@ -1245,13 +1944,13 @@ export class CardRunner {
     // owner generation; anything else cancels the intent and the pool request and sends the caller back to `card next`.
     let armed: CardRun;
     try {
-      armed = this.store.updateCardRun(goal.id, card.id, (current) => current ?? run);
+      armed = this.updateRun(goal.id, card.id, (current) => current ?? run);
     } catch (err) {
       // Nothing was dispatched: the intent and the pool admission are withdrawn, each step on its own so none masks the
       // failure or skips the next; the failure is the caller's.
       const reason = `ship not dispatched: ${(err as Error).message}`;
       try {
-        this.ops.markResult(op.id, 'cancelled', { error: reason });
+        this.ops.markResult(op.id, 'cancelled', { error: reason }, now);
       } catch {
         /* the operation is reconciled from the ledger */
       }
@@ -1273,7 +1972,7 @@ export class CardRunner {
       // next or hides the drift; a step that failed is named in the directive and reconciled from its ledger.
       const failures: string[] = [];
       try {
-        this.ops.markResult(op.id, 'cancelled', { error: `ship not dispatched: ${drift}` });
+        this.ops.markResult(op.id, 'cancelled', { error: `ship not dispatched: ${drift}` }, now);
       } catch (err) {
         failures.push(`operation ${op.id} not marked cancelled (${(err as Error).message})`);
       }
@@ -1323,8 +2022,8 @@ export class CardRunner {
         return false;
       }
     };
-    const owed = attempt(() => this.store.updateCardRun(goal.id, card.id, (run) => ({ ...run!, journalOwed: this.owedWith(goal.id, run!, result) })));
-    attempt(() => this.ops.markResult(operationId, 'UNKNOWN', { error }));
+    const owed = attempt(() => this.updateRun(goal.id, card.id, (run) => ({ ...run!, journalOwed: this.owedWith(goal.id, run!, result) })));
+    attempt(() => this.ops.markResult(operationId, 'UNKNOWN', { error }, this.clock()));
     attempt(() => this.queue.cancel(key, error, this.clock()));
     attempt(() => {
       if (owed) this.deliverOwed(goal, card, this.store.getCardRun(goal.id, card.id)!, { keys: [result.key] });
@@ -1347,7 +2046,13 @@ export class CardRunner {
 
   /** Why the record re-read before the ship dispatch is not the one the gate admitted; undefined when it still is. */
   private shipDrift(card: Card, armed: CardRun, issued: CardRun): string | undefined {
+    // An adoption committed after this ship read the run (card T0-ADOPT-EXTERNAL-MERGE-3 R10): the merge is done, nothing ships.
+    if (armed.mergeVerified) return 'the merge of the card was verified meanwhile (adopt-merge)';
     if (armed.stop || armed.state === 'STOP') return `the card run was stopped (${armed.stop?.reason ?? 'STOP'})`;
+    // The contract gate on the record re-read under the lock (card T0-CONTRACT-GATE-2 R5): the ship holds the card it read,
+    // so a change found here is an amendment another caller recorded after the dispatch read the run.
+    const amended = this.contractChanged(card, armed);
+    if (amended.length) return `the contract of the card was amended meanwhile (${amended.join(', ')})`;
     if ((armed.candidate?.digest ?? 'unknown') !== (issued.candidate?.digest ?? 'unknown')) return `the candidate changed (${(issued.candidate?.digest ?? 'unknown').slice(0, 12)} admitted, ${(armed.candidate?.digest ?? 'none').slice(0, 12)} recorded meanwhile)`;
     if (!armed.dodReceipt || (card.tdd && !armed.redReceipt) || armed.candidate?.dirty) return 'the candidate is no longer ready (a receipt was cleared meanwhile)';
     const round = armed.preReview.rounds.find((r) => r.outcome === 'pending');
@@ -1366,7 +2071,7 @@ export class CardRunner {
     if (!eligibility.eligible) return `the candidate lost its pre-review eligibility (${eligibility.reason})`;
     const formal = this.config.formalReview;
     if (formal.command.length) {
-      const last = this.lastFormalInvocation(armed.review.invocations, digest);
+      const last = this.ruledPass(armed) ?? this.lastFormalInvocation(armed.review.invocations, digest);
       const admitted = last?.outcome === 'pass' || (last?.outcome === 'block' && !this.invocationBlocking(armed, card, last));
       if (!admitted) return `the candidate lost its formal review admission (${last?.outcome ?? 'no decision'} recorded meanwhile)`;
     }
@@ -1390,7 +2095,7 @@ export class CardRunner {
   }
 
   /**
-   * Pre-review gate inside SHIP (R2). Rounds are counted per R3 cycle (substantive R3 decisions so
+   * Pre-review gate inside SHIP (R2). Rounds are counted per R3 cycle (substantive R3 blocks so
    * far), so an R3 block restarts the cycle. A pass on the current candidate opens the ship; a block
    * was already handed back to BUILD by `preReview`; blocks beyond `rounds` apply `onExhausted`.
    */
@@ -1412,13 +2117,15 @@ export class CardRunner {
       const timeoutOf = (r: PreReviewRound) => (r.timeoutMs ?? cfg.timeoutMs) + (r.fallbackTimeoutMs ?? 0);
       const expiry = (r: PreReviewRound) => (failedBeforeDispatch(r) ? Date.parse(r.requestedAt) : Date.parse(r.requestedAt) + timeoutOf(r) + RECONCILE_GRACE_MS);
       if (Date.parse(now) < expiry(pending)) {
+        // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
+        this.storedReason(`pre-review:${pending.reservationId ?? pending.requestedAt}`);
         const next = this.save({ ...run, state: 'WAIT' });
         return { run: next, directive: { kind: 'wait', cardId: card.id, on: `pre-review:${pending.reservationId ?? pending.requestedAt}`, pollSeconds: 60, narration: `A pre-review round of this candidate is in flight (requested ${pending.requestedAt}); wait for it instead of dispatching another. A round is dropped ${Math.round((timeoutOf(pending) + RECONCILE_GRACE_MS) / 60_000)} minutes after its dispatch when nothing came back.` } };
       }
       // Abandonment is decided on the locked record: only a round still pending and still expired there is dropped, and
       // only that drop is journaled; a round decided meanwhile stays and drives the gate from here on.
       let cancelled: PreReviewRound | undefined;
-      run = this.store.updateCardRun(goal.id, card.id, (current) => {
+      run = this.updateRun(goal.id, card.id, (current) => {
         const latest = current ?? run;
         const still = latest.preReview.rounds.find((r) => r.outcome === 'pending' && r.reservationId === pending.reservationId && r.requestedAt === pending.requestedAt);
         if (!still || Date.parse(now) < expiry(still)) return latest;
@@ -1434,6 +2141,9 @@ export class CardRunner {
         return { run, directive: { kind: 'wait', cardId: card.id, on: 'record-changed', pollSeconds: 0, narration: `The card run changed while the ship gate ran (${run.candidate?.digest !== digest ? 'the candidate' : 'the review cycle'} moved on); run \`aidlc card next ${card.id}\` again.` } };
       }
     }
+    // A ruled candidate takes no pre-review round: the stopping R3 block opened a cycle that holds none, and a candidate handed
+    // to R3 by exhausted rounds holds no pass. The in-flight check above stays; the formal gate admits the ship (card T1-REVIEW-RULE-SHIP).
+    if (this.ruledPass(run)) return { run };
     const rounds = run.preReview.rounds.filter((r) => r.cycle === cycle && r.outcome !== 'pending');
     const decided = rounds.filter((r) => r.outcome === 'pass' || r.outcome === 'block');
     const blocks = decided.filter((r) => r.outcome === 'block');
@@ -1454,7 +2164,7 @@ export class CardRunner {
         }
         return { run: handed };
       }
-      const stop = makeStop('review', `pre-review rounds exhausted (${blocks.length}/${cfg.rounds} blocks in R3 cycle ${cycle}); last block: ${quotedList(residual) || 'see the retained verdicts'}${deadlock ? `; ${deadlock}` : ''}`, `read the retained verdicts under .review/${card.id}.pre.*; fix within scope and re-run, or set preReview.onExhausted to "ship" to hand the residual findings to R3`, { at: now, global: false });
+      const stop = makeStop('review', `pre-review rounds exhausted (${blocks.length}/${cfg.rounds} blocks in R3 cycle ${cycle}); last block: ${quotedList(residual) || 'see the retained verdicts'}${deadlock ? `; ${deadlock}` : ''}`, this.reviewNextAction(card.id, run.review, `read the retained verdicts under .review/${card.id}.pre.*; fix within scope and re-run, or set preReview.onExhausted to "ship" to hand the residual findings to R3`), { at: now, global: false });
       const stopped = this.save({ ...run, state: 'STOP', stop });
       return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
     }
@@ -1465,10 +2175,11 @@ export class CardRunner {
       if (!answered.answered) {
         // Reaching SHIP with a blocked, unrepaired candidate: hand it back with the reasons and the open finding ids.
         // The episode reopens so the repair can be recorded; the review budget, not the ladder, paid for the block.
+        this.storedReason('pre-review block still pending');
         const next = this.save({ ...run, state: 'BUILD', dodReceipt: undefined, effort: run.effort ? reopenAfterReviewBlock(run.effort, 'pre-review block still pending') : run.effort, blockedReceipt: this.keepReceipt(run, { stage: 'pre', cycle, round: last.round, candidateSha: run.candidate?.sha }) });
         const admitted = run.effort ? repairAction(run.effort, { harderProblem: true, limitsPermit: true }) : undefined;
         const ids = answered.open.length ? ` Open finding(s): ${answered.open.join(', ')}; dispute one with \`aidlc review dispute ${card.id} <id> --note "<why>"\`, and the round runs on the unchanged candidate once every finding of the block is disputed.` : '';
-        return { run: next, directive: { kind: 'build', cardId: card.id, worktree: run.worktree ?? this.worktreePath(card.id), tdd: card.tdd, redReceipt: run.redReceipt, dodCommand: card.dod_command, effort: admitted?.action === 'attempt' ? admitted.effort : (run.effort?.baseline ?? 'medium'), attempt: admitted?.action === 'attempt' ? admitted.n : (run.effort?.attempts.length ?? 0) + 1, skills: this.buildSkills(goal, card), narration: `Pre-review block still pending on candidate ${digest ?? 'unknown'}: ${quotedList(last.reasons) || 'see the retained verdict'}. Fix within scope, rerun the DoD, record the attempt with the new candidate sha, then \`aidlc review pre ${card.id}\`.${ids}` } };
+        return { run: next, directive: { kind: 'build', cardId: card.id, worktree: run.worktree ?? this.worktreePath(card.id), tdd: card.tdd, redReceipt: run.redReceipt, dodCommand: card.dod_command, effort: admitted?.action === 'attempt' ? admitted.effort : (run.effort?.baseline ?? 'medium'), attempt: admitted?.action === 'attempt' ? admitted.n : run.effort ? ladderNumber(run.effort, run.effort.attempts.length) : 1, skills: this.buildSkills(goal, card), narration: `Pre-review block still pending on candidate ${digest ?? 'unknown'}: ${quotedList(last.reasons) || 'see the retained verdict'}. Fix within scope, rerun the DoD, record the attempt with the new candidate sha, then \`aidlc review pre ${card.id}\`.${ids}` } };
       }
       disputedNote = ` Every finding of round ${last.round} is disputed; the round runs on the unchanged candidate with the author's notes.`;
     }
@@ -1476,6 +2187,8 @@ export class CardRunner {
     const { cfg: reviewer, waitUntil } = this.preReviewerNow(run, digest, now);
     // A quota hold is WAIT, never a decision: park the card until the hold clears; no round is consumed.
     if (waitUntil) {
+      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
+      this.storedReason('pre-review-quota');
       const next = this.save({ ...run, state: 'WAIT' });
       const pollSeconds = Math.max(60, Math.ceil((Date.parse(waitUntil) - Date.parse(now)) / 1000));
       const held = cfg.fallback ? `Pre-reviewers ${cfg.reviewer} and fallback ${cfg.fallback.reviewer} both reported a quota/rate limit` : `Pre-reviewer ${cfg.reviewer} reported a quota/rate limit`;
@@ -1503,10 +2216,19 @@ export class CardRunner {
    */
   private formalAllowance(run: CardRun, card: Card): number {
     if (!this.config.formalReview.command.length) return MAX_SUBSTANTIVE_REVIEW_DECISIONS;
+    // A continuation's admitted count replaces both allowances from the act on (card T1-CONTINUE-REVIEW-2).
+    const admitted = admittedDecisions(run.continuations);
+    if (admitted !== undefined) return admitted;
     if (this.secondPassDue(run)) return MAX_R3_DECISIONS;
     const decided = run.review.invocations.filter((i) => i.outcome === 'pass' || i.outcome === 'block');
     const last = decided[decided.length - 1];
     return last?.outcome === 'block' && this.invocationBlocking(run, card, last) ? MAX_R3_DECISIONS : MAX_SUBSTANTIVE_REVIEW_DECISIONS;
+  }
+
+  /** The allowance a stop detail or a refusal names: the continuation's admitted count, the one for repairs, or the two decisions. */
+  private allowanceName(run: CardRun, allowance: number, noun: string): string {
+    if (admittedDecisions(run.continuations) !== undefined) return `the continuation's admitted count of ${allowance} decisions`;
+    return allowance === MAX_R3_DECISIONS ? `the ${MAX_R3_DECISIONS}-decision ${noun} for repairs` : `the two-decision ${noun}`;
   }
 
   /**
@@ -1520,6 +2242,12 @@ export class CardRunner {
     if (!primary.command.length) return undefined;
     const now = this.clock();
     const digest = run.candidate?.digest;
+    // A pass by ruling admits the ship of its candidate with no review and no second pass (card T1-REVIEW-RULE-SHIP R4).
+    const ruled = this.ruledPass(run);
+    if (ruled) {
+      this.publishRuled(card, run, ruled);
+      return undefined;
+    }
     // A decision by either configured reviewer decides the candidate; the reviewer that runs next is resolved below.
     const last = this.lastFormalInvocation(run.review.invocations, digest);
     if (last?.outcome === 'pass') {
@@ -1537,6 +2265,7 @@ export class CardRunner {
       }
       const answered = run.candidate?.sha ? this.blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }) : { answered: false, open: [] };
       if (!answered.answered) {
+        this.storedReason('resolve candidate defects or document dispute within remaining review allowance');
         const next = this.save({ ...run, state: 'REVIEW_FIX', dodReceipt: undefined, blockedReceipt: this.keepReceipt(run, { stage: 'formal', candidateSha: run.candidate?.sha }) });
         const ids = answered.open.length ? ` Open finding(s): ${answered.open.join(', ')}; dispute one with \`aidlc review dispute ${card.id} <id> --note "<why>"\`, and the next decision runs on the unchanged candidate once every finding of the block is disputed.` : '';
         return { run: next, directive: { kind: 'review-fix', cardId: card.id, reasons: run.review.lastVerdict?.reasons ?? [], remainingDecisions: Math.max(0, this.formalAllowance(run, card) - run.review.substantiveDecisions), narration: `Formal review block still pending on candidate ${digest ?? 'unknown'}: fix within scope or revert, rebuild, and record the attempt with the new candidate sha.${ids}${this.classRepairNote(run)} ${REPRO_REQUEST}` } };
@@ -1547,6 +2276,8 @@ export class CardRunner {
     // The reviewer's pool can keep a later reset than its own hold (issue 54): the wait names the hold the pool keeps.
     const waitUntil = held && this.queue.heldUntil(this.formalPool(goal, cfg), held, now);
     if (waitUntil) {
+      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
+      this.storedReason('review-quota');
       const next = this.save({ ...run, state: 'WAIT' });
       const pollSeconds = Math.max(60, Math.ceil((Date.parse(waitUntil) - Date.parse(now)) / 1000));
       // The held reviewer is the one resolved above: a due base-sync decision waits on the base-sync reviewer alone.
@@ -1563,7 +2294,7 @@ export class CardRunner {
     const baseSyncDecision = this.baseSyncDue(run);
     const allowance = this.formalAllowance(run, card);
     if (run.review.substantiveDecisions >= allowance && !baseSyncDecision) {
-      const stop = makeStop('review', `a further required review of candidate ${digest ?? 'unknown'} exceeds the ${allowance === MAX_R3_DECISIONS ? `${MAX_R3_DECISIONS}-decision allowance for repairs` : 'two-decision allowance'} (${run.review.substantiveDecisions} used)`, 'return the retained verdict evidence for human adjudication; no counter reset', { at: now, global: false });
+      const stop = makeStop('review', `a further required review of candidate ${digest ?? 'unknown'} exceeds ${this.allowanceName(run, allowance, 'allowance')} (${run.review.substantiveDecisions} used)`, this.reviewNextAction(card.id, run.review, 'return the retained verdict evidence for human adjudication; no counter reset'), { at: now, global: false });
       const stopped = this.save({ ...run, state: 'STOP', stop });
       return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
     }
@@ -1638,13 +2369,35 @@ export class CardRunner {
 
   /**
    * The one second pass of a card run is due (card T1-R3-SECOND-PASS): the last decision on the candidate is a pass, no second
-   * pass was decided in this run, and a decision is left for a block. A no-verdict or a quota hold decides nothing, so it stays due.
+   * pass was decided in this run, and a block from it leaves a decision for the repaired candidate. After a first pass at
+   * decision MAX_R3_DECISIONS - 1 or later none is due (card T0-R3-SECOND-PASS-ROOM): a block there would be the last decision,
+   * which can only stop the card. A no-verdict or a quota hold decides nothing, so it stays due.
    */
   private secondPassDue(run: CardRun): boolean {
-    if (!this.config.formalReview.secondPass || run.review.substantiveDecisions >= MAX_R3_DECISIONS) return false;
+    if (!this.config.formalReview.secondPass || run.review.substantiveDecisions >= (admittedDecisions(run.continuations) ?? MAX_R3_DECISIONS) - 1) return false;
     const decided = run.review.invocations.filter((i) => i.outcome === 'pass' || i.outcome === 'block');
     if (decided.some((i) => i.secondPass)) return false;
-    return [...decided].reverse().find((i) => i.candidateDigest === run.candidate?.digest)?.outcome === 'pass';
+    const last = [...decided].reverse().find((i) => i.candidateDigest === run.candidate?.digest);
+    return last?.outcome === 'pass' && !this.ruledPass(run);
+  }
+
+  /**
+   * The pass by ruling recorded for the run's candidate digest (card T1-REVIEW-RULE-SHIP R4), found by its own identity: `ruled`
+   * and that digest. It is the candidate's standing decision whatever invocation the ledger holds after it, under any reviewer
+   * name, since `formalAdmission` admits no review of a ruled candidate. A candidate with another digest has none.
+   */
+  private ruledPass(run: CardRun): ReviewInvocation | undefined {
+    return [...run.review.invocations].reverse().find((i) => i.ruled && i.candidateDigest === run.candidate?.digest);
+  }
+
+  /**
+   * The canonical document of a pass by ruling (card T1-REVIEW-RULE-SHIP R5), written by the gate before the ship: a pass for the
+   * candidate sha with one `advisory` entry per ruled finding of that candidate (decision, `by`, reason).
+   */
+  private publishRuled(card: Card, run: CardRun, pass: ReviewInvocation): void {
+    const sha = pass.candidateSha ?? run.candidate?.sha;
+    const entries = (sha ? findingsOfCandidate(run.findings, 'formal', sha) : []).flatMap((f) => (f.ruling ? [`${f.id} ruled ${f.ruling.decision}${f.ruling.issue ? ` (issue ${f.ruling.issue})` : ''} by ${f.ruling.by}: ${f.ruling.reason}; the finding: ${f.reason}`] : []));
+    this.publishCanonical(card, path.join(this.reviewCheckout(run), '.review'), { verdict: 'block', reasons: entries, sha, branch: card.id, run_status: 'success' }, true, pass.invocationId, undefined, pass.reviewer);
   }
 
   /** The latest invocation on a candidate by either configured formal reviewer, whatever its outcome (pending included). */
@@ -1730,8 +2483,11 @@ export class CardRunner {
     if (current.stop || current.state === 'STOP') throw new Error(`card run is stopped (${current.stop?.reason ?? 'STOP'}); no review may run: ${current.stop?.nextAction ?? 'resolve the stop first'}`);
     // A decision recorded as a stop ends the review even when its commit landed only as history behind a newer candidate:
     // no further decision is admitted, here and on the record locked at reservation (card T1-EFF-R3-PROGRESS-2).
-    const recordedStop = current.review.invocations.find((i) => i.stopReview)?.stopReview;
+    const recordedStop = current.review.invocations.find((i) => i.stopReview && !i.stopLifted)?.stopReview;
     if (recordedStop) throw new Error(`a formal decision of this card recorded a stop for a ruling (${recordedStop}); no review may run: return the retained verdict evidence for human adjudication`);
+    // A candidate that passed by ruling takes no further decision and no second pass (card T1-REVIEW-RULE-SHIP, forbid).
+    const ruled = this.ruledPass(current);
+    if (ruled) throw new Error(`candidate ${candidateSha.slice(0, 12)} passed by ruling (${ruled.reviewer}); no review may run: ship it with \`aidlc card next ${card.id}\``);
     const eligibility = this.preReviewEligibility(current, candidateDigest);
     if (!eligibility.eligible) throw new Error(`pre-review pass required first (${eligibility.reason}): run \`aidlc review pre ${card.id}\` on candidate ${candidateSha.slice(0, 12)} before the formal review`);
     const ledger = current.review;
@@ -1746,9 +2502,9 @@ export class CardRunner {
     const active = this.formalReviewerNow(current, candidateDigest, now);
     if (active.waitUntil) throw new Error(`formal reviewer ${active.cfg.reviewer} is on a quota hold until ${active.waitUntil}; do not re-run before it clears`);
     if (active.cfg.reviewer !== cfg.reviewer) throw new Error(`the formal reviewer changed since the review was prepared (${cfg.reviewer} prepared, ${active.cfg.reviewer} due now); run the command again`);
-    // Same-candidate rule, keyed by the committed sha and independent of the reviewer's name: a blocked, unchanged
+    // Same-candidate rule, keyed by the committed sha (`ofCurrentCandidate`) and independent of the reviewer's name: a blocked, unchanged
     // candidate (an advisory block included) is re-decided only with every finding of the block disputed.
-    const lastDecided = [...ledger.invocations].reverse().find((i) => ((i.candidateSha ?? i.candidateDigest) === candidateSha || i.candidateDigest === candidateDigest) && (i.outcome === 'pass' || i.outcome === 'block'));
+    const lastDecided = [...ledger.invocations].reverse().find((i) => this.ofCurrentCandidate(current, i, candidateSha, candidateDigest) && (i.outcome === 'pass' || i.outcome === 'block'));
     if (lastDecided?.outcome === 'block') {
       const answered = this.blockAnswered(current, { stage: 'formal', candidateSha });
       if (!answered.answered) throw new Error(this.sameCandidateRefusal(card, candidateSha, 'its last formal decision', answered.open));
@@ -1760,7 +2516,7 @@ export class CardRunner {
     const baseSyncDecision = cfg === this.config.formalReview.baseSync;
     const allowance = this.formalAllowance(current, card);
     if (ledger.substantiveDecisions + pendingDecisions >= allowance && !baseSyncDecision) {
-      throw new Error(`the ${allowance === MAX_R3_DECISIONS ? `${MAX_R3_DECISIONS}-decision review allowance for repairs` : 'two-decision review allowance'} is used (${ledger.substantiveDecisions} decided${pendingDecisions ? `, ${pendingDecisions} in flight` : ''}); ${this.lastFormalInvocation(ledger.invocations, candidateDigest)?.outcome === 'pass' ? 'the current candidate already holds its pass, ship it' : 'a further required review is STOP/review'}, not another run`);
+      throw new Error(`${this.allowanceName(current, allowance, 'review allowance')} is used (${ledger.substantiveDecisions} decided${pendingDecisions ? `, ${pendingDecisions} in flight` : ''}); ${this.lastFormalInvocation(ledger.invocations, candidateDigest)?.outcome === 'pass' ? 'the current candidate already holds its pass, ship it' : 'a further required review is STOP/review'}, not another run`);
     }
     if (ledger.noVerdictRetriesUsed > MAX_NO_VERDICT_RETRIES) {
       throw new Error(`no verdict after the single retry (${ledger.noVerdictRetriesUsed} used); the card is STOP/review, not another run`);
@@ -1798,6 +2554,10 @@ export class CardRunner {
       persisted = this.store.getCardRun(goal.id, card.id) ?? committed.run;
     }
     if (persisted.stop || persisted.state === 'STOP') throw new Error(`card run is stopped (${persisted.stop?.reason ?? 'STOP'}); no review may run: ${persisted.stop?.nextAction ?? 'resolve the stop first'}`);
+    // The contract gate (card T0-CONTRACT-GATE-2 R3) after the commit of a retained result and the stop refusal, before any
+    // reservation or pool request; it is asked again on the record locked for the reservation (R5).
+    const gate = this.contractGate(card, persisted);
+    if (gate) throw new Error(gate);
     const now = this.clock();
     const cwd = this.reviewCheckout(persisted);
     this.refuseDirtyCandidate(persisted, cwd);
@@ -1816,7 +2576,7 @@ export class CardRunner {
     // sends, before its first mutation (T1-REVIEW-INPUTS), so a lesson written later never changes what the reviewer receives.
     const secondPass = this.secondPassDue(persisted);
     // The mutant report is read with them, so a report written during the review never changes what this reviewer receives.
-    const survivingMutants = this.survivingMutants(cwd, card.id, candidateSha);
+    const mutantEvidence = this.mutantEvidence(cwd, card.id, candidateSha);
     // The cap is checked first (R7): a candidate diff or a delta above it is refused before the hand-off, the release of a
     // failed reservation, the pool request and the reservation, so nothing records the refused review.
     const { changedPaths, diff } = collectCandidateDiff(this.runner, cwd, baseRef, cfg.maxDiffBytes, this.repo.isGit ? candidateSha : 'HEAD', capName);
@@ -1828,7 +2588,7 @@ export class CardRunner {
     // The effort level is an input like the diff and is counted from the pinned --text diff collected for the review (so a
     // file git treats as binary counts its shown hunks), with the dispatched reviewer's policy, before the first
     // mutation: a retry of the candidate on that reviewer runs at the same level, and a moved HEAD changes nothing.
-    const effort: ReviewEffortLevel | undefined = cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths, pathAllowed) : undefined;
+    const effort: ReviewEffortLevel | undefined = cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths) : undefined;
     // The delta since the candidate the stage last decided on (R9), collected before the lock and bound to that decision under it.
     let since = this.lastReviewedSha(persisted, 'formal');
     // A second pass reads the whole diff, so it is not a follow-up to the pass before it.
@@ -1860,9 +2620,12 @@ export class CardRunner {
     const pool = this.queue.get(key)?.pool ?? this.formalPool(goal, cfg);
     let enq = this.queue.enqueue({ pool, repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: cfg.reviewer, requester: `${goal.id}:${card.id}`, deadline: run.deadline, now });
     if (enq.status === 'completed') enq = { status: 'enqueued', request: this.queue.requeue(key, now) };
-    if (enq.status === 'joined' && enq.request.state === 'running') throw new Error(`a matching formal review is already running in pool ${JSON.stringify(pool)}; join it, do not dispatch another`);
+    if (enq.status === 'joined' && enq.request.state === 'running') throw new ReviewPoolWaitError(`a matching formal review is already running in pool ${JSON.stringify(pool)}; join it, do not dispatch another`, { cardId: card.id, pool, status: 'running', key });
     const admit = this.admitReview(goal, card, key, now, pool);
-    if (admit.status !== 'admitted') throw new Error(`review pool ${JSON.stringify(pool)} is ${admit.status === 'behind' ? `behind the request of ${admit.ahead.requesters.join(', ')}` : admit.status}; the formal review waits for admission (aidlc review status --pool ${JSON.stringify(pool)})`);
+    if (admit.status !== 'admitted') {
+      const wait = { cardId: card.id, pool, status: admit.status, key, ...(admit.status === 'behind' ? { ahead: admit.ahead.requesters } : {}), ...(admit.status === 'reset-pending' ? { resetAt: admit.resetAt } : {}) };
+      throw new ReviewPoolWaitError(`review pool ${JSON.stringify(pool)} is ${admit.status === 'behind' ? `behind the request of ${admit.ahead.requesters.join(', ')}` : admit.status}; the formal review waits for admission (aidlc review status --pool ${JSON.stringify(pool)})`, wait);
+    }
     const admittedSeq = admit.request.seq;
     // Reserve the invocation under the card-run lock before dispatch so a concurrent call cannot spend the same decision.
     // The guards are re-checked on the locked record (a dispute withdrawn or a decision recorded since the first read
@@ -1879,8 +2642,9 @@ export class CardRunner {
     let held: string[] = [];
     try {
       this.journal(goal.id).append({ type: 'REVIEW_ADMITTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, seq: admittedSeq, reviewer: cfg.reviewer } });
-      this.store.updateCardRun(goal.id, card.id, (locked) => {
+      this.updateRun(goal.id, card.id, (locked) => {
         const current = locked ?? persisted;
+        this.refuseAmendedContract(card, current);
         this.refuseReplacedCandidate(current, card, 'formal', candidateSha, candidateDigest);
         this.refuseChangedCheckout(current, cwd, candidateSha);
         this.formalAdmission(current, card, candidateSha, candidateDigest, now, cfg);
@@ -1915,7 +2679,7 @@ export class CardRunner {
     // R7, once the dispatch is reserved: a refused reservation cancels nothing of the other reviewer.
     this.cancelOtherReviewerRequest(goal, card, candidateDigest, cfg, now);
     const promptInArgv = cfg.command.some((a) => a.includes('{instructions}'));
-    const promptFor = () => buildReviewPrompt({ stage: 'formal', includeDiff: !promptInArgv, reviewPolicy, lessons, survivingMutants, card, base: baseRef, head: candidateSha, changedPaths, diff, priorFindings, delta, advisoryNotes, round: decisionNo, maxRounds: Math.max(maxDecisionsNo, decisionNo), ...(baseSyncDecision ? { baseSync: true } : {}) });
+    const promptFor = () => buildReviewPrompt({ stage: 'formal', includeDiff: !promptInArgv, reviewPolicy, lessons, mutantEvidence, card, base: baseRef, head: candidateSha, changedPaths, diff, priorFindings, delta, advisoryNotes, round: decisionNo, maxRounds: Math.max(maxDecisionsNo, decisionNo), ...(baseSyncDecision ? { baseSync: true } : {}) });
     let panel: PanelResult | undefined;
     // Whether the reviewer process returned: a failure after that point is a lost result (charged as a no-verdict, the
     // reviewer ran), a failure before it a dispatch that never happened (released, nothing spent).
@@ -2140,7 +2904,6 @@ export class CardRunner {
    */
   private completeEnvelope(doc: Record<string, unknown> | undefined, pending: ReviewInvocation): { outcome: PanelResult['outcome']; runStatus: PanelResult['runStatus']; reasons: string[]; at: string; retryAfterMs?: number; holdUntil?: string; advisory: string[]; durationMs: number; receiptSha256: string; changedPaths?: string[]; seen: Record<string, FindingSnapshot>; key: string; seq?: number; verdict?: Verdict; policyHash?: string; deltaPaths?: string[] } | undefined {
     if (!doc) return undefined;
-    const outcomes: PanelResult['outcome'][] = ['pass', 'block', 'no-verdict', 'quota-hold'];
     const outcome = doc['outcome'];
     const runStatus = doc['runStatus'];
     const at = doc['at'];
@@ -2155,7 +2918,7 @@ export class CardRunner {
     // envelope from before the field names none and recovers under the reserved hash.
     const policyHash = typeof doc['policyHash'] === 'string' ? doc['policyHash'] : undefined;
     if (policyHash !== undefined && pending.policyHash !== undefined && policyHash !== pending.policyHash) return undefined;
-    if (typeof outcome !== 'string' || !outcomes.includes(outcome as PanelResult['outcome'])) return undefined;
+    if (typeof outcome !== 'string' || !PreReviewOutcome.options.includes(outcome as PreReviewOutcome)) return undefined;
     if (typeof runStatus !== 'string' || !RunStatus.options.includes(runStatus as RunStatus) || typeof at !== 'string' || !Array.isArray(doc['reasons'])) return undefined;
     const decided = outcome === 'pass' || outcome === 'block';
     if (decided ? runStatus !== 'success' : runStatus === 'success') return undefined;
@@ -2220,7 +2983,7 @@ export class CardRunner {
     // Only an entry still pending on the locked record is released (one decided meanwhile keeps its decision), and only a
     // released entry is journaled.
     const released: ReviewInvocation[] = [];
-    const next = this.store.updateCardRun(goal.id, card.id, (current) => {
+    const next = this.updateRun(goal.id, card.id, (current) => {
       const latest = current ?? persisted;
       released.length = 0;
       released.push(...latest.review.invocations.filter((i) => ids.has(i.invocationId) && i.outcome === 'pending'));
@@ -2251,6 +3014,8 @@ export class CardRunner {
     // locked at completion, so a decision another completion recorded meanwhile is counted, never overwritten.
     let decision: LedgerDecision | undefined;
     const pin = this.pinDecided(classified.outcome, this.reviewCheckout(persisted), candidateSha);
+    // The identities of the cited reasons, read before the lock (card T1-FINDING-IDENTITY); a pass cites nothing.
+    const identities = verdict && (classified.outcome === 'block-defect' || classified.outcome === 'block-advisory') ? this.findingIdentities(this.reviewCheckout(persisted), candidateSha, citedReasonsOf(verdict, r.changedPaths)) : {};
     const committed = this.commitReviewed(
       goal,
       card,
@@ -2262,12 +3027,12 @@ export class CardRunner {
         // Only the pending reservation is ever released: a decision already committed under this invocation stays with its counters.
         release: (latest) => ({ ...latest, review: { ...latest.review, invocations: latest.review.invocations.filter((i) => !(i.invocationId === invocationId && i.outcome === 'pending')) } }),
         decide: (latest) => {
-          const rec = recordReviewOutcome(dropReservation(latest), { invocationId, candidateDigest, candidateSha, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer, requestedAt: r.requestedAt, ...(r.secondPass ? { secondPass: true } : {}), verdictRef: r.verdictRef, holdUntil, mergeBlocking: classified.mergeBlocking, policyHash: r.policyHash, ...(r.effort ? { effort: r.effort } : {}), ...(r.baseSync ? { baseSync: true } : {}), ...(r.timeoutMs ? { timeoutMs: r.timeoutMs } : {}), ...(r.decision ? { decision: r.decision } : {}), ...(r.held ? { held: r.held } : {}), ...(advisory.length ? { advisory } : {}) }, classified, verdict, 0, repeated(latest));
+          const rec = recordReviewOutcome(dropReservation(latest), { invocationId, candidateDigest, candidateSha, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer, requestedAt: r.requestedAt, ...(r.secondPass ? { secondPass: true } : {}), verdictRef: r.verdictRef, holdUntil, mergeBlocking: classified.mergeBlocking, policyHash: r.policyHash, ...(r.effort ? { effort: r.effort } : {}), ...(r.baseSync ? { baseSync: true } : {}), ...(r.timeoutMs ? { timeoutMs: r.timeoutMs } : {}), ...(r.decision ? { decision: r.decision } : {}), ...(r.held ? { held: r.held } : {}), ...(advisory.length ? { advisory } : {}) }, classified, verdict, 0, repeated(latest), admittedDecisions(latest.continuations));
           decision = rec.decision;
           // Findings: every cited reason of a block (root or axis, advisory included) is recorded; a pass resolves the stage's open ones the reviewer received.
           // A routed skip is not a decision on the findings: it records and resolves nothing.
           const decidedOutcome = classified.outcome === 'block-defect' || classified.outcome === 'block-advisory' ? 'block' : classified.outcome === 'pass' ? 'pass' : 'no-verdict';
-          const findingsInput: RecordFindingsInput = { stage: 'formal', round: rec.ledger.substantiveDecisions, candidateSha, at: after, outcome: decidedOutcome, reasons: decidedOutcome === 'block' && verdict ? citedReasonsOf(verdict, r.changedPaths) : [], advisory: classified.outcome === 'block-advisory', seen, deltaPaths: r.deltaPaths };
+          const findingsInput: RecordFindingsInput = { stage: 'formal', round: rec.ledger.substantiveDecisions, candidateSha, at: after, outcome: decidedOutcome, reasons: decidedOutcome === 'block' && verdict ? citedReasonsOf(verdict, r.changedPaths) : [], advisory: classified.outcome === 'block-advisory', seen, deltaPaths: r.deltaPaths, identities };
           const withDecision = (x: CardRun): CardRun => ({ ...x, review: rec.ledger });
           return {
             findingsInput,
@@ -2282,7 +3047,7 @@ export class CardRunner {
                   break;
                 }
                 case 'stop-review': {
-                  const stop = makeStop('review', this.withContest(rec.decision.detail, next.findings), 'return the retained verdict evidence for human adjudication; no counter reset', { at: after, global: false });
+                  const stop = makeStop('review', this.withContest(rec.decision.detail, next.findings), this.reviewNextAction(card.id, next.review, 'return the retained verdict evidence for human adjudication; no counter reset'), { at: after, global: false });
                   next = { ...next, state: 'STOP', stop };
                   break;
                 }
@@ -2363,7 +3128,7 @@ export class CardRunner {
       return { ...decision.commit(withFindings, found), ownerGeneration: latest.ownerGeneration };
     };
     // The decision event of whatever status the write reaches is owed in that same write (card T0-JOURNAL-FAULT-EVENTS, R1).
-    const run = this.store.updateCardRun(goal.id, card.id, (persisted) => {
+    const run = this.updateRun(goal.id, card.id, (persisted) => {
       const next = change(persisted);
       const event = input.event(outcome.status, found);
       const entry = this.owe(goal, event.type, event.data);
@@ -2399,12 +3164,24 @@ export class CardRunner {
     return Date.parse(fallbackHold) < Date.parse(primaryHold) ? { cfg: fallbackCfg, waitUntil: fallbackHold } : { cfg: primary, waitUntil: primaryHold };
   }
 
+  /**
+   * Whether a review invocation or pre-review round is a decision of the current candidate in the same-candidate rules (card
+   * T1-CARD-AMEND): its digest is the candidate's, or its commit is and no amendment of the run invalidated `review`; once one
+   * has, a record under an earlier digest of the same commit belongs to an earlier candidate. No record is rewritten.
+   */
+  private ofCurrentCandidate(run: CardRun, entry: { candidateSha?: string; candidateDigest: string }, candidateSha: string, candidateDigest: string): boolean {
+    if (entry.candidateDigest === candidateDigest) return true;
+    return (entry.candidateSha ?? entry.candidateDigest) === candidateSha && !run.amendments.some((a) => a.invalidated.includes('review'));
+  }
+
   /** The R2 guards over one record: stop, an in-flight round, a quota hold, exhausted rounds, the same-candidate rule. Returns the round numbering and the pre-reviewer to run. */
   private preReviewAdmission(current: CardRun, card: Card, candidateSha: string, candidateDigest: string, now: string): { cycle: number; round: number; attemptNo: number; reviewer: PreReviewer } {
     const cfg = this.config.preReview;
     if (current.stop || current.state === 'STOP') throw new Error(`card run is stopped (${current.stop?.reason ?? 'STOP'}); no review may run: ${current.stop?.nextAction ?? 'resolve the stop first'}`);
+    // As for R3 (`formalAdmission`): a candidate that passed by ruling takes no pre-review round, so none can be in flight or block it (card T1-REVIEW-RULE-SHIP).
+    if (this.ruledPass(current)) throw new Error(`candidate ${candidateSha.slice(0, 12)} passed by ruling; no review may run: ship it with \`aidlc card next ${card.id}\``);
     const cycle = current.review.substantiveBlocks; // an R3 block restarts the pre-review cycle; an R3 pass does not
-    const forCandidate = current.preReview.rounds.filter((r) => (r.candidateSha ?? r.candidateDigest) === candidateSha || r.candidateDigest === candidateDigest);
+    const forCandidate = current.preReview.rounds.filter((r) => this.ofCurrentCandidate(current, r, candidateSha, candidateDigest));
     const inFlight = this.inFlight(current, 'pre');
     if (inFlight) throw new Error(inFlight);
     const rounds = current.preReview.rounds.filter((r) => r.cycle === cycle && r.outcome !== 'pending');
@@ -2414,7 +3191,7 @@ export class CardRunner {
     // The rounds cap holds whatever the dispositions: exhausted rounds are decided by the gate (STOP, or the hand-off to R3).
     const blocksSoFar = rounds.filter((r) => r.outcome === 'block').length;
     if (blocksSoFar >= cfg.rounds) throw new Error(`the pre-review rounds of cycle ${cycle} are exhausted (${blocksSoFar}/${cfg.rounds} blocks); run \`aidlc card next ${card.id}\`: the gate stops the card or hands the residual findings to R3, it never dispatches another round`);
-    // Same-candidate rule, keyed by the committed sha: a pass stays valid; a block is re-reviewed unchanged only with every finding disputed.
+    // Same-candidate rule, keyed by the committed sha (`ofCurrentCandidate`): a pass stays valid; a block is re-reviewed unchanged only with every finding disputed.
     const lastDecided = [...forCandidate].reverse().find((r) => r.outcome === 'pass' || r.outcome === 'block');
     if (lastDecided?.outcome === 'pass') throw new Error(`candidate ${candidateSha.slice(0, 12)} already holds a pre-review pass (round ${lastDecided.round} of cycle ${lastDecided.cycle}); run \`aidlc card next ${card.id}\` instead of another round`);
     if (lastDecided?.outcome === 'block') {
@@ -2433,6 +3210,10 @@ export class CardRunner {
     this.deliverOwed(goal, card, persisted);
     if (!primary.command.length) throw new Error('preReview.command is not configured (aidlc.config.json)');
     if (persisted.stop || persisted.state === 'STOP') throw new Error(`card run is stopped (${persisted.stop?.reason ?? 'STOP'}); no review may run: ${persisted.stop?.nextAction ?? 'resolve the stop first'}`);
+    // The contract gate (card T0-CONTRACT-GATE-2 R3) after the stop refusal, before the round is reserved; it is asked again
+    // on the record locked for the reservation (R5).
+    const gate = this.contractGate(card, persisted);
+    if (gate) throw new Error(gate);
     const now = this.clock();
     const cwd = this.reviewCheckout(persisted);
     this.refuseDirtyCandidate(persisted, cwd);
@@ -2454,7 +3235,7 @@ export class CardRunner {
     const changedLines = changedLineRanges(diff, changedPaths);
     // `{effort}` in the fallback's argv expands to the level its policy selects over the collected diff, as for R3; the primary
     // has no effort policy, and its argv is dispatched as before.
-    const effort = cfg.reviewer !== primary.reviewer && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths, pathAllowed) : undefined;
+    const effort = cfg.reviewer !== primary.reviewer && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths) : undefined;
     // The delta since the candidate the stage last decided on (R9), collected before the lock and bound to that decision under it.
     const since = this.lastReviewedSha(persisted, 'pre');
     const delta = since ? this.collectDelta(cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
@@ -2463,7 +3244,7 @@ export class CardRunner {
     // as before and nothing is refused.
     const fallbackCfg = cfg.reviewer === primary.reviewer ? preReviewFallbackSettings(primary) : undefined;
     const angleFallback = fallbackCfg && [diff, delta?.diff ?? ''].every((text) => Buffer.byteLength(text, 'utf8') <= fallbackCfg.maxDiffBytes) ? fallbackCfg : undefined;
-    const fallbackEffort = angleFallback?.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(angleFallback.effort, diff, changedPaths, pathAllowed) : undefined;
+    const fallbackEffort = angleFallback?.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(angleFallback.effort, diff, changedPaths) : undefined;
     const reviewDir = path.join(cwd, '.review');
     // Reserve the round under the card-run lock before dispatch: the guards are re-checked on the locked record (a dispute
     // withdrawn or a round recorded since the first read refuses here), the owner's lease is renewed and fenced in the same
@@ -2475,8 +3256,9 @@ export class CardRunner {
     let reservation: PreReviewRound | undefined;
     let priorFindings: PriorFinding[] = [];
     let seen: Record<string, FindingSnapshot> = {};
-    this.store.updateCardRun(goal.id, card.id, (locked) => {
+    this.updateRun(goal.id, card.id, (locked) => {
       const current = locked ?? persisted;
+      this.refuseAmendedContract(card, current);
       this.refuseReplacedCandidate(current, card, 'pre', candidateSha, candidateDigest);
       this.refuseChangedCheckout(current, cwd, candidateSha);
       const admitted = this.preReviewAdmission(current, card, candidateSha, candidateDigest, now);
@@ -2499,7 +3281,7 @@ export class CardRunner {
     if (!reservation) throw new Error('pre-review round not reserved');
     const reserved: PreReviewRound = reservation;
     const { cycle, round, attemptNo } = numbering;
-    const dropReservation = () => this.store.updateCardRun(goal.id, card.id, (locked) => ({ ...(locked ?? persisted), preReview: { ...(locked ?? persisted).preReview, rounds: (locked ?? persisted).preReview.rounds.filter((r) => r.reservationId !== fileStem) } }));
+    const dropReservation = () => this.updateRun(goal.id, card.id, (locked) => ({ ...(locked ?? persisted), preReview: { ...(locked ?? persisted).preReview, rounds: (locked ?? persisted).preReview.rounds.filter((r) => r.reservationId !== fileStem) } }));
     // Deterministic scope gate (dimension 1) first: a block with no model call and no tokens spent.
     const outOfScope = changedPaths.filter((p) => !pathAllowed(p, card.allow_paths));
     let result: PanelResult;
@@ -2659,13 +3441,17 @@ export class CardRunner {
       (!rawDoc || (rawDoc.reviewer !== undefined && commandReviewers?.has(rawDoc.reviewer) === true && rawDoc.sha === run.candidate?.sha)) &&
       verdictInfo.verdict.verdict === commandVerdict &&
       JSON.stringify(verdictInfo.verdict.reasons) === JSON.stringify(commandReasons);
+    // The canonical document of a pass by ruling (`publishRuled`), re-read by the ship path, is that ruled pass and never a
+    // new decision: a ship pass recorded after it would become the candidate's latest decision and hide it (card T1-REVIEW-RULE-SHIP).
+    const ruled = this.ruledPass(run);
+    const ruledArtifact = ruled !== undefined && verdictInfo.verdict?.verdict === 'pass' && verdictInfo.verdict.sha === run.candidate?.sha && (!rawDoc || (rawDoc.reviewer === ruled.reviewer && rawDoc.sha === run.candidate?.sha));
     // Record a substantive decision only when a verdict exists or the ship outcome is review-related; a
     // merge without a readable verdict is noted as evidence, never counted as a decision or a retry.
     // A ship-path verdict file re-read for the same candidate (a CI retry re-reading an unchanged advisory verdict) is the
     // same decision: it is recorded once.
     const artifactDigest = verdictInfo.verdict ? createHash('sha256').update(JSON.stringify(verdictInfo.verdict)).digest('hex') : undefined;
     const standingFor = (ledger: ReviewLedger): ReviewInvocation | undefined => (artifactDigest !== undefined ? [...ledger.invocations].reverse().find((i) => i.candidateDigest === candidateDigest && i.artifactDigest === artifactDigest && (i.outcome === 'pass' || i.outcome === 'block')) : undefined);
-    if (!sameArtifact && (verdictInfo.verdict || ['review-blocked', 'review-no-verdict'].includes(result.outcome))) {
+    if (!sameArtifact && !ruledArtifact && (verdictInfo.verdict || ['review-blocked', 'review-no-verdict'].includes(result.outcome))) {
       // The decision, its counters and its findings are recorded in one locked update against the record as it is at
       // completion: a failure after the write leaves a consistent ledger, and the same artifact (a CI retry re-reading an
       // unchanged verdict, a replay of this operation) is never a second decision or a second finding. The ship-path
@@ -2674,7 +3460,8 @@ export class CardRunner {
       let recorded = false;
       let found: RecordFindingsResult = { findings: run.findings, raised: [], reraised: [], resolved: [] };
       const pin = this.pinDecided(classified.outcome, this.reviewCheckout(run), run.candidate?.sha);
-      const locked = this.store.updateCardRun(goal.id, card.id, (persisted) => {
+      const identities = shipVerdict && (classified.outcome === 'block-defect' || classified.outcome === 'block-advisory') ? this.findingIdentities(this.reviewCheckout(run), run.candidate?.sha, citedReasonsOf(shipVerdict)) : {};
+      const locked = this.updateRun(goal.id, card.id, (persisted) => {
         const current = persisted ?? run;
         rec = undefined;
         recorded = false;
@@ -2686,7 +3473,7 @@ export class CardRunner {
         // Findings of a ship-path decision: every cited reason of a block (root or axis, advisory included), ids allocated on
         // the locked record (a dispute saved during the ship is kept).
         const decidedOutcome = classified.outcome === 'block-defect' || classified.outcome === 'block-advisory' ? 'block' : classified.outcome === 'pass' ? 'pass' : 'no-verdict'; // a routed skip decides nothing about the findings
-        const input: RecordFindingsInput = { stage: 'formal', round: rec.ledger.substantiveDecisions, candidateSha: run.candidate?.sha, at: now, outcome: decidedOutcome, reasons: decidedOutcome === 'block' && shipVerdict ? citedReasonsOf(shipVerdict) : [], advisory: classified.outcome === 'block-advisory', seen: {}, deltaPaths: bindings.deltaPaths };
+        const input: RecordFindingsInput = { stage: 'formal', round: rec.ledger.substantiveDecisions, candidateSha: run.candidate?.sha, at: now, outcome: decidedOutcome, reasons: decidedOutcome === 'block' && shipVerdict ? citedReasonsOf(shipVerdict) : [], advisory: classified.outcome === 'block-advisory', seen: {}, deltaPaths: bindings.deltaPaths, identities };
         found = recordFindings(current.findings, input);
         return { ...current, review: rec.ledger, findings: found.findings };
       });
@@ -2694,7 +3481,7 @@ export class CardRunner {
       review = locked.review;
       const standing = standingFor(review);
       // The ledger's standing decision for an artifact already recorded decides again; nothing new is recorded.
-      reviewDecision = rec ? rec.decision : standing ? (standing.outcome === 'block' && classified.mergeBlocking ? ({ action: review.substantiveBlocks >= 2 ? 'stop-review' : 'review-fix', remainingDecisions: Math.max(0, MAX_SUBSTANTIVE_REVIEW_DECISIONS - review.substantiveDecisions), detail: 'second substantive block' } as LedgerDecision) : { action: 'proceed-merge' }) : undefined;
+      reviewDecision = rec ? rec.decision : standing ? (standing.outcome === 'block' && classified.mergeBlocking ? decideStanding(review, classified) : { action: 'proceed-merge' }) : undefined;
       if (recorded && rec) this.journal(goal.id).append({ type: 'REVIEW_DECIDED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { invocationId, outcome: classified.outcome, mergeBlocking: classified.mergeBlocking, decision: rec.decision.action, runStatus: classified.runStatus, findings: found.raised, reraised: found.reraised, resolved: found.resolved, advisory: shipAdvisory, policyHash: shipPolicyHash, ...pin } });
     }
     // The queue slot and the operation are settled before the outcome is applied. Only a review-no-verdict outcome holds the
@@ -2722,7 +3509,7 @@ export class CardRunner {
     // above is never replaced by the copy captured then.
     const history = { superseded: false, stopped: false, newer: 'none' };
     const finish = (patchOf: (latest: CardRun) => Partial<CardRun>, then: (saved: CardRun) => { run: CardRun; directive: CardDirective }): { run: CardRun; directive: CardDirective } => {
-      const saved = this.store.updateCardRun(goal.id, card.id, (current) => {
+      const saved = this.updateRun(goal.id, card.id, (current) => {
         const latest = current ?? run;
         const evidence = [...latest.evidence, evidenceEntry];
         if ((latest.candidate?.digest ?? 'unknown') !== candidateDigest) {
@@ -2738,8 +3525,8 @@ export class CardRunner {
       });
       if (!history.superseded && !history.stopped) return then(saved);
       const why = history.superseded ? `candidate ${candidateDigest.slice(0, 12)} was replaced by ${history.newer}` : `the card run was stopped (${saved.stop?.reason ?? 'STOP'})`;
-      const status = result.outcome === 'merged' || result.outcome === 'merge-unconfirmed' ? 'UNKNOWN' : 'failed';
-      this.ops.markResult(operationId, status, { evidenceRef: `ship-${operationId}`, error: `ship ${result.outcome}: ${why} while the ship was in flight` });
+      const status = result.outcome === 'merged' || result.outcome === 'merge-unconfirmed' || result.outcome === 'effect-unknown' ? 'UNKNOWN' : 'failed';
+      this.ops.markResult(operationId, status, { evidenceRef: `ship-${operationId}`, error: `ship ${result.outcome}: ${why} while the ship was in flight` }, now);
       this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId, status, outcome: result.outcome, superseded: history.superseded, stoppedMeanwhile: history.stopped } });
       const merged = status === 'UNKNOWN' ? ', and its merge is an unresolved operation to reconcile' : '';
       if (history.stopped) {
@@ -2791,32 +3578,51 @@ export class CardRunner {
         const seen = answered;
         const stop = makeStop('tool', `ship exited 0 without its merge contract and gh reads PR #${pr} as ${seen.state} at ${seen.headRefOid !== undefined ? JSON.stringify(seen.headRefOid) : 'an unreported head'}, not merged at the candidate ${sha ?? '(no candidate sha)'}`, `merge PR #${pr} by hand once its head is the candidate, or find why the ship path exited 0 without merging`, { at: now, global: false, finalFor: { goalId: goal.id, cardId: card.id } });
         return finish(() => ({ state: 'STOP', stop }), (next) => {
-          this.ops.markResult(operationId, 'failed', { evidenceRef: `ship-${operationId}`, error: `merge-unconfirmed: PR #${pr} ${seen.state} at ${seen.headRefOid ?? 'an unreported head'}` });
+          this.ops.markResult(operationId, 'failed', { evidenceRef: `ship-${operationId}`, error: `merge-unconfirmed: PR #${pr} ${seen.state} at ${seen.headRefOid ?? 'an unreported head'}` }, now);
           this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId, status: 'failed', outcome: result.outcome } });
           return { run: next, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
         });
       }
       // The merge result is owed in `finish`'s write and appended after `markResult`, while the ledger shows it (card T0-JOURNAL-FAULT-EVENTS).
       const owedResult = this.owe(goal, 'OPERATION_RESULT', { operationId, status: mergeVerified ? 'succeeded' : 'UNKNOWN', ...facts });
-      return finish((latest) => ({ state: mergeVerified ? 'CLOSE' : 'WAIT', mergeVerified, pr: pr && mergeVerified ? { number: pr, state: 'MERGED' as const, headRefOid: unconfirmed ? sha : token?.tip ?? run.candidate?.sha } : latest.pr, journalOwed: this.owedWith(goal.id, latest, owedResult) }), (next) => {
+      // The CARD_STATE of this write carries the reason of the directive it leads to (card T0-CARD-STATE-STORED R2).
+    this.storedReason(mergeVerified ? 'merge verified; complete only missing closure steps' : `merge-verify:${operationId}`);
+    return finish((latest) => ({ state: mergeVerified ? 'CLOSE' : 'WAIT', mergeVerified, pr: pr && mergeVerified ? { number: pr, state: 'MERGED' as const, headRefOid: unconfirmed ? sha : token?.tip ?? run.candidate?.sha } : latest.pr, journalOwed: this.owedWith(goal.id, latest, owedResult) }), (next) => {
         const noSha = unconfirmed && !sha ? `; the run has no candidate sha to compare the head of PR #${pr ?? '?'} with` : '';
-        this.ops.markResult(operationId, mergeVerified ? 'succeeded' : 'UNKNOWN', { evidenceRef: `ship-${operationId}`, error: mergeVerified ? undefined : `merge reported but not verified against the intended base${noSha}` });
+        this.ops.markResult(operationId, mergeVerified ? 'succeeded' : 'UNKNOWN', { evidenceRef: `ship-${operationId}`, error: mergeVerified ? undefined : `merge reported but not verified against the intended base${noSha}` }, now);
         this.deliverOwed(goal, card, next, { keys: [owedResult.key] });
         return mergeVerified ? this.close(goal, card, next) : { run: next, directive: { kind: 'wait', cardId: card.id, on: `merge-verify:${operationId}`, pollSeconds: 60, narration: `Ship exited 0 but the merge is not verified on the intended base; reconcile the PR/merge token before CLOSE${noSha}.` } };
       });
     }
 
-    this.ops.markResult(operationId, 'failed', { error: `${result.outcome}: ${result.detail}` });
+    if (result.outcome === 'effect-unknown') {
+      // A push, PR create or merge that timed out may have taken effect (card T0-SHIP-TIMEOUT): the operation is UNKNOWN and counts
+      // no attempt. As for a merge, the result is owed in `finish`'s write and appended after `markResult`, while the ledger shows it.
+      const owedResult = this.owe(goal, 'OPERATION_RESULT', { operationId, status: 'UNKNOWN', outcome: result.outcome, detail: result.detail });
+      this.storedReason(`operation:${operationId}`);
+    return finish((latest) => ({ state: 'WAIT', journalOwed: this.owedWith(goal.id, latest, owedResult) }), (next) => {
+        this.ops.markResult(operationId, 'UNKNOWN', { evidenceRef: `ship-${operationId}`, error: result.detail }, now);
+        this.deliverOwed(goal, card, next, { keys: [owedResult.key] });
+        return { run: next, directive: { kind: 'wait', cardId: card.id, on: `operation:${operationId}`, pollSeconds: 60, narration: `The ship stopped on an effect of unknown outcome: ${result.detail}. Look up whether it took effect and record it with \`aidlc ops reconcile ${operationId} --status succeeded|failed|cancelled\`, then run \`aidlc card next ${card.id}\`, which ships again under a new operation.` } };
+      });
+    }
+
+    this.ops.markResult(operationId, 'failed', { error: `${result.outcome}: ${result.detail}` }, now);
     this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId, status: 'failed', outcome: result.outcome } });
     const stopWith = (stop: StopRecord, extra: Partial<CardRun> = {}) => finish(() => ({ ...extra, state: 'STOP', stop }), (next) => ({ run: next, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } }));
-    const buildDirective = (next: CardRun, narration: string, effort?: EffortLevel, skills?: string[], attempt?: number): CardDirective => ({ kind: 'build', cardId: card.id, worktree: next.worktree ?? this.worktreePath(card.id), tdd: card.tdd, redReceipt: next.redReceipt, dodCommand: card.dod_command, effort: effort ?? next.effort?.baseline ?? 'medium', attempt: attempt ?? next.effort?.attempts.find((a) => a.outcome === 'running')?.n ?? (next.effort?.attempts.length ?? 0) + 1, skills: skills ?? this.buildSkills(goal, card), narration });
-    const buildWith = (patchOf: (latest: CardRun) => Partial<CardRun>, narration: string, effort?: EffortLevel, skills?: string[]) => finish((latest) => ({ ...patchOf(latest), state: 'BUILD' }), (next) => ({ run: next, directive: buildDirective(next, narration, effort, skills) }));
+    const buildDirective = (next: CardRun, narration: string, effort?: EffortLevel, skills?: string[], attempt?: number): CardDirective => {
+      const runningIndex = next.effort?.attempts.findIndex((a) => a.outcome === 'running') ?? -1;
+      return { kind: 'build', cardId: card.id, worktree: next.worktree ?? this.worktreePath(card.id), tdd: card.tdd, redReceipt: next.redReceipt, dodCommand: card.dod_command, effort: effort ?? next.effort?.baseline ?? 'medium', attempt: attempt ?? (next.effort ? ladderNumber(next.effort, runningIndex >= 0 ? runningIndex : next.effort.attempts.length) : 1), skills: skills ?? this.buildSkills(goal, card), narration };
+    };
+    const buildWith = (patchOf: (latest: CardRun) => Partial<CardRun>, narration: string, effort?: EffortLevel, skills?: string[]) => finish((latest) => (this.storedReason(narration), { ...patchOf(latest), state: 'BUILD' }), (next) => ({ run: next, directive: buildDirective(next, narration, effort, skills) }));
     // A ship that fails on the candidate's own code (T0-SHIP-REPAIR-ATTEMPT): the success that bound the candidate is a
     // counted failure whose cause names the outcome, the episode reopens, and the next step is the ladder's on the locked
     // record (the repair attempt, the one justified escalation, or STOP/card), the same one `card attempt` admits.
     let refutation: ShipFailureStep | undefined;
     const refutePatch = (latest: CardRun, cause: string): Partial<CardRun> => {
       refutation = latest.effort ? afterShipFailure(latest.effort, cause, { harderProblem: true, limitsPermit: checkAdmission(latest.deadline, now).phase === 'open' }) : undefined;
+      // The CARD_STATE of a BUILD this write stores carries the failure the repair directive names (card T0-CARD-STATE-STORED R2).
+      if (refutation?.action.action !== 'stop') this.storedReason(cause);
       if (refutation?.action.action !== 'stop') return { state: 'BUILD', effort: refutation?.episode ?? latest.effort, dodReceipt: undefined, blockedReceipt: undefined };
       const stop = makeStop('card', `${JSON.stringify(cause)}; the effort ladder admits no repair attempt: ${refutation.action.reason}: ${refutation.action.detail}`, 'record cause, evidence and the next needed action; no fifth attempt or counter reset via another session', { at: now, global: false });
       return { state: 'STOP', stop, effort: refutation.episode, dodReceipt: undefined, blockedReceipt: undefined };
@@ -2827,7 +3633,7 @@ export class CardRunner {
       // The running repair the step promoted is journaled at its new effort, so its latest start matches the episode.
       if (step?.promoted && step.action.action === 'attempt') this.journal(goal.id).append({ type: 'ATTEMPT_STARTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { n: step.promoted.n, effort: step.promoted.effort, escalated: step.action.escalated, promoted: true, from: step.promoted.from, reason: 'ship-failure' } });
       if (next.state === 'STOP' && next.stop) return { run: next, directive: { kind: 'stop', cardId: card.id, stop: next.stop, narration: next.stop.detail } };
-      // The ladder's step names the attempt (the running repair's number when one runs), the one build() names next
+      // The ladder's step names the attempt (the running repair's ladder number when one runs), the one build() names next
       // (T0-SHIP-NOTHING-REFUTED); only a refuted success is a counted failure.
       const attempt = step?.action.action === 'attempt' ? step.action : undefined;
       const counted = step?.refuted ? 'The failure counts as a failed attempt on the effort ladder.' : 'The ship failure refuted no recorded success, so it counts no attempt on the effort ladder.';
@@ -2842,21 +3648,22 @@ export class CardRunner {
             if (classified.outcome === 'pass') {
               // R10: the document blocked on advisory notes only. The loop recorded a pass, no block was consumed and the
               // candidate keeps its receipts; the ship path still refused the merge, so a human decides, not a repair.
-              const stop = makeStop('review', `the ship path refused the merge on reasons the loop reads as advisory notes, never a block: ${quotedList(shipAdvisory) || 'none named'}`, 'answer the notes or adjust the ship path reviewer; the candidate and its DoD receipt stand, no decision or block was consumed', { at: now, global: false });
+              const stop = makeStop('review', `the ship path refused the merge on reasons the loop reads as advisory notes, never a block: ${quotedList(shipAdvisory) || 'none named'}`, this.reviewNextAction(card.id, latest.review, 'answer the notes or adjust the ship path reviewer; the candidate and its DoD receipt stand, no decision or block was consumed'), { at: now, global: false });
               return { state: 'STOP', stop };
             }
-            if (latest.review.substantiveBlocks >= 2 || reviewDecision?.action === 'stop-review') {
-              const stop = makeStop('review', this.withContest(reviewDecision?.action === 'stop-review' ? reviewDecision.detail : 'second substantive block', latest.findings), 'return the PR and retained verdict evidence for human adjudication; no counter reset', { at: now, global: false });
+            if (latest.review.substantiveBlocks >= MAX_SUBSTANTIVE_REVIEW_DECISIONS || reviewDecision?.action === 'stop-review') {
+              const stop = makeStop('review', this.withContest(reviewDecision?.action === 'stop-review' ? reviewDecision.detail : 'second substantive block', latest.findings), this.reviewNextAction(card.id, latest.review, 'return the PR and retained verdict evidence for human adjudication; no counter reset'), { at: now, global: false });
               return { state: 'STOP', stop };
             }
             // The two R3 decisions are the formal review's own budget: the episode reopens and the repair is the next attempt.
             const effort = latest.effort ? reopenAfterReviewBlock(latest.effort, classified.reasons[0] ?? 'review block') : latest.effort;
-            return { state: 'REVIEW_FIX', effort, dodReceipt: undefined, blockedReceipt: this.keepReceipt(latest, { stage: 'formal', candidateSha: latest.candidate?.sha }) };
+            this.storedReason('resolve candidate defects or document dispute within remaining review allowance');
+        return { state: 'REVIEW_FIX', effort, dodReceipt: undefined, blockedReceipt: this.keepReceipt(latest, { stage: 'formal', candidateSha: latest.candidate?.sha }) };
           },
           (next) =>
             next.state === 'STOP' && next.stop
               ? { run: next, directive: { kind: 'stop', cardId: card.id, stop: next.stop, narration: next.stop.detail } }
-              : { run: next, directive: { kind: 'review-fix', cardId: card.id, reasons: classified.reasons, remainingDecisions: Math.max(0, 2 - next.review.substantiveDecisions), narration: `Substantive block: fix within scope or revert; then rebuild and ship the repaired candidate (run \`aidlc card next\` to open the repair attempt).${this.classRepairNote(next)} ${REPRO_REQUEST}` } },
+              : { run: next, directive: { kind: 'review-fix', cardId: card.id, reasons: classified.reasons, remainingDecisions: Math.max(0, MAX_SUBSTANTIVE_REVIEW_DECISIONS - next.review.substantiveDecisions), narration: `Substantive block: fix within scope or revert; then rebuild and ship the repaired candidate (run \`aidlc card next\` to open the repair attempt).${this.classRepairNote(next)} ${REPRO_REQUEST}` } },
         );
       }
       case 'review-no-verdict': {
@@ -2864,12 +3671,12 @@ export class CardRunner {
         // ships the same candidate again once the hold has passed.
         if (classified.outcome === 'quota-hold') {
           const pollSeconds = Math.max(60, Math.ceil((Date.parse(holdUntil) - Date.parse(now)) / 1000));
-          return finish(() => ({ state: 'WAIT' }), (next) => ({ run: next, directive: { kind: 'wait', cardId: card.id, on: 'review-quota', pollSeconds, narration: `The ship-path reviewer reported a quota/rate limit; review pool ${goal.reviewPool} is held until ${holdUntil} (not a decision, no retry spent). Then run \`aidlc card next ${card.id}\`.` } }));
+          return finish(() => (this.storedReason('review-quota'), { state: 'WAIT' }), (next) => ({ run: next, directive: { kind: 'wait', cardId: card.id, on: 'review-quota', pollSeconds, narration: `The ship-path reviewer reported a quota/rate limit; review pool ${goal.reviewPool} is held until ${holdUntil} (not a decision, no retry spent). Then run \`aidlc card next ${card.id}\`.` } }));
         }
         if (reviewDecision?.action === 'retry-review') {
           return finish(() => ({ state: 'SHIP' }), (next) => ({ run: next, directive: { kind: 'ship', cardId: card.id, base: this.config.base, mode: run.mode, narration: `No verdict (${classified.runStatus}); raw evidence preserved. One retry remains across script and driver: re-run the same ship command.` } }));
         }
-        return stopWith(makeStop('review', 'missing/malformed/stale verdict after the single retry', 'preserve raw output; never pass; hand off for adjudication', { at: now, global: false }));
+        return stopWith(makeStop('review', 'missing/malformed/stale verdict after the single retry', this.reviewNextAction(card.id, run.review, 'preserve raw output; never pass; hand off for adjudication'), { at: now, global: false }));
       }
       case 'ci-red':
       case 'ci-timeout': {
@@ -2895,6 +3702,7 @@ export class CardRunner {
             decided = rerunOn(latest.ci);
             if (decided.allowed) return { state: 'SHIP', ci: recordRerunIntent(latest.ci, runId, 1, candidateDigest, now) };
             if (cls.class === 'code-defect') return refutePatch(latest, `ship ${result.outcome}: CI code defect (${cls.evidence[0] ?? ''})`);
+            if (snapshotAllowed) this.storedReason('record-changed');
             if (snapshotAllowed) return { state: 'WAIT' };
             return { state: 'STOP', stop: makeStop('ci', decided.reason, 'diagnose the failure before any further rerun', { at: now, global: false }) };
           },
@@ -2931,7 +3739,7 @@ export class CardRunner {
         return buildWith((latest) => ({ dodReceipt: undefined, blockedReceipt: undefined, redReceipt: undefined, effort: reopenEpisode(latest.effort), pendingRepair: { kind: 'red-missing', detail: result.detail, at: now, rejectedReceipt: latest.redReceipt } }), `${result.outcome}: ${JSON.stringify(result.detail)}. Establish the RED receipt again within scope and re-run the DoD.`, repairEffort);
       }
       case 'auth-failed': {
-        return stopWith(makeStop('auth', 'GitHub account/permission guard failed', 'run `gh auth login` for the configured personal account; never downgrade to local mode silently', { at: now }));
+        return stopWith(makeStop('auth', 'GitHub account/permission guard failed', `run \`gh auth login\` for the configured personal account, then, on the owner's instruction, \`aidlc card continue ${card.id} --by <who> --reason <text>\`; never downgrade to local mode silently`, { at: now }));
       }
       case 'no-reviewer': {
         return stopWith(makeStop('capability', 'a blocking review is required but no reviewer backend is configured', 'configure ReviewCommand/codex or choose a blocking path', { at: now, global: false }));
@@ -2966,7 +3774,12 @@ export class CardRunner {
               : `resolve every hunk by intent with the merge-conflicts skill (merge only, never rebase), rerun the DoD and record the attempt`;
           return buildWith((latest) => ({ dodReceipt: undefined, blockedReceipt: undefined, effort: reopenEpisode(latest.effort), pendingRepair: { kind: 'merge-conflict', detail, at: now } }), `Merge conflict on the base sync (${JSON.stringify(result.detail)}): ${step}. The merge commit is a new candidate: it costs an R2 round and, once R3 has decided, the second R3 decision.`, repairEffort, ['merge-conflicts', ...this.buildSkills(goal, card)]);
         }
-        return stopWith(makeStop('tool', `unclassified ship outcome (exit ${result.receipt.exitCode}): ${JSON.stringify(result.detail)}${result.resumeCommand ? `; the ship path's resume marker, a diagnostic that does not lift this stop: ${JSON.stringify(result.resumeCommand)}` : ''}`, 'inspect the ship output and the retained receipt', { at: now, global: false, finalFor: { goalId: goal.id, cardId: card.id } }));
+        // The line the sentinel rule matched is quoted, since no ship receipt is retained (card T0-SHIP-FAILURE-TEXT).
+        const quoted = result.failureText !== undefined ? `; failure text: ${JSON.stringify(result.failureText)}` : '';
+        const stop = makeStop('tool', `unclassified ship outcome (exit ${result.receipt.exitCode}): ${JSON.stringify(result.detail)}${quoted}${result.resumeCommand ? `; the ship path's resume marker, a diagnostic that does not lift this stop: ${JSON.stringify(result.resumeCommand)}` : ''}`, result.failureText !== undefined ? "read the ship failure text in this stop's detail" : 'inspect the ship output and the retained receipt', { at: now, global: false, finalFor: { goalId: goal.id, cardId: card.id } });
+        // A refused merge names the adoption of a merge made outside the loop (card T0-ADOPT-MERGE-STOPPED-GOAL R6).
+        const adopt = result.outcome === 'merge-failed' ? `; when the card's PR was merged outside the loop, run \`aidlc card adopt-merge ${card.id} --pr ${result.prNumber ?? '<n>'}\` in place of the replacement card` : '';
+        return stopWith({ ...stop, nextAction: `${stop.nextAction}${adopt}` });
       }
     }
   }
@@ -2992,7 +3805,7 @@ export class CardRunner {
     return this.save({ ...run, ci, state: outcome === 'success' ? 'SHIP' : outcome === 'failure' ? 'BUILD' : 'WAIT' });
   }
 
-  private close(goal: Goal, card: Card, caller: CardRun): { run: CardRun; directive: CardDirective } {
+  private close(goal: Goal, card: Card, caller: CardRun, save: (run: CardRun) => CardRun = (r) => this.save(r)): { run: CardRun; directive: CardDirective } {
     const now = this.clock();
     // The stored run is the truth: a card next that read before a concurrent card close never undoes a recorded disposition.
     const run = this.store.getCardRun(goal.id, card.id) ?? caller;
@@ -3005,18 +3818,18 @@ export class CardRunner {
       const claim = this.leases.claim(key, { operation: `card:${card.id}:close`, now });
       if (claim.status === 'held') {
         const stop = makeStop('ownership', `card ${card.id} is owned by session ${claim.lease.owner.session} (generation ${claim.lease.generation}) while it closes`, 'let the owner close it, or take over after its lease expires and its operations are reconciled', { at: now, global: false });
-        const stopped = this.save({ ...run, state: 'STOP', stop });
+        const stopped = save({ ...run, state: 'STOP', stop });
         return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
       }
       if (claim.status === 'expired') {
-        const unresolved = this.ops.list({ goalId: goal.id, cardId: card.id }).filter((o) => ['issued', 'running', 'UNKNOWN'].includes(o.status)).map((o) => o.id);
+        const unresolved = this.ops.list({ goalId: goal.id, cardId: card.id }).filter((o) => OPEN_PAST_INTENT_STATUSES.includes(o.status)).map((o) => o.id);
         try {
           const taken = this.leases.takeover(key, () => ({ reconciled: unresolved.length === 0, unresolvedOperations: unresolved }), { operation: `card:${card.id}:close`, now });
           ownerGeneration = taken.lease.generation;
           this.journal(goal.id).append({ type: 'LEASE_ACQUIRED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { resource: key, leaseGeneration: taken.lease.generation, takeover: true, previousOwner: claim.lease.owner.session } });
         } catch (err) {
           const stop = makeStop('ownership', `card ${card.id}: ${(err as Error).message}`, 'reconcile the unresolved operations, then close the card again', { at: now, global: false });
-          const stopped = this.save({ ...run, state: 'STOP', stop });
+          const stopped = save({ ...run, state: 'STOP', stop });
           return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
         }
       } else {
@@ -3024,7 +3837,7 @@ export class CardRunner {
         this.journal(goal.id).append({ type: claim.status === 'acquired' ? 'LEASE_ACQUIRED' : 'LEASE_RENEWED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { resource: key, leaseGeneration: claim.lease.generation } });
       }
     }
-    const next = this.save({ ...run, state: missing.length ? 'CLOSE' : 'DONE', ownerGeneration });
+    const next = save({ ...run, state: missing.length ? 'CLOSE' : 'DONE', ownerGeneration });
     if (!missing.length) {
       const key = resourceKeys.card(this.repo.key, card.id);
       try {
@@ -3039,10 +3852,94 @@ export class CardRunner {
     // the flags of cleanup and metadata do their step, and the evidence flag checks the manifest.
     const flagged = missing.filter((m) => m !== 'lessons');
     const performed = flagged.some((m) => m === 'cleanup' || m === 'metadata') ? ' `--cleanup` and `--metadata` do their step: cleanup copies `.review/` into the evidence tree and removes the worktree, metadata writes the status, which the session commits on main. Run `--cleanup` or `--all` after the doc_sync, findings and evidence steps, because it removes the worktree that holds `.review/`.' : '';
-    const checked = flagged.includes('evidence') ? ` \`--evidence\` checks that the goal manifest holds an intact file retained with \`aidlc evidence retain --card ${card.id}\`.` : '';
+    const checked = flagged.includes('evidence') ? ` \`--evidence\` checks that the goal manifest holds an intact file retained with \`aidlc evidence retain --card ${card.id}\`; \`aidlc audit seal\` also needs \`--candidate <digest>\` on each retained \`dod-receipt\`, \`review-verdict\`, \`ci-run\`, \`test-output\` or \`health\` file.` : '';
     const steps = flagged.length ? ` Complete only the missing closure steps (${flagged.join(', ')}), then mark them with \`aidlc card close ${card.id} --${flagged[0]}\`.${performed}${checked}` : '';
-    const lessonHint = missing.includes('lessons') ? ` Record the lesson step with \`aidlc card close ${card.id} --lesson "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)"\`, which appends the line to docs/LESSONS.md itself (do not write it by hand), or \`--skip-lesson "<why>"\`; --all never records it.` : '';
-    return { run: next, directive: { kind: 'close', cardId: card.id, missing, narration: `Merge verified.${steps}${lessonHint}` } };
+    const followupHint = missing.includes('followups') ? ` \`--followups\`, which \`--all\` includes, records the GitHub issue of the advisory and deferred findings, found by its marker or submitted once, or why there is none; \`--skip-followups "<why>"\` records the step with no issue and no gh call.` : '';
+    const lessonHint = missing.includes('lessons') ? ` Record the lesson step with \`aidlc card close ${card.id} --lesson "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)"\`, which appends the line to docs/LESSONS.md itself (do not write it by hand), or \`--skip-lesson "<why>"\`; --all never records it. A lesson that supersedes or replaces an earlier line is followed, in the closure commit, by \`aidlc lessons retire --line <old> --by <new> --reason "<why>"\` run in the main checkout.` : '';
+    return { run: next, directive: { kind: 'close', cardId: card.id, missing, narration: `Merge verified.${steps}${followupHint}${lessonHint}` } };
+  }
+
+  /**
+   * `aidlc card adopt-merge` (card T0-ADOPT-EXTERNAL-MERGE, issue 358): a merge made outside a ship operation of the loop is
+   * recorded once gh shows PR `pr` as a PR of the card's branch into the base, MERGED there with a head and a merge commit,
+   * and git shows that merge commit on the fetched base with a tree. The run is written once under the card-run lock with
+   * `mergeVerified`, state CLOSE and its stop removed (a final stop too: the verified merge supersedes it), with
+   * `MERGE_ADOPTED` owed in that write and appended after it. Every refusal throws before the write.
+   */
+  adoptMerge(goal: Goal, card: Card, caller: CardRun, pr: number): CardRun {
+    const now = this.clock();
+    const refuse: (why: string) => never = (why) => {
+      throw new Error(`adopt-merge ${card.id} PR #${pr}: ${why}`);
+    };
+    if (!goal.cards.includes(card.id)) refuse(`${card.id} is not listed in goal ${goal.id} (${goal.cards.join(', ')})`);
+    const cardKey = resourceKeys.card(this.repo.key, card.id);
+    const me = currentActor();
+    const verified = `the merge is already verified; run aidlc card next ${card.id} --goal ${goal.id}`;
+    // R2 (b), (c) and (d): checked before gh is asked, and again in the lease section that holds the write.
+    const guard = (current: CardRun, lease: Lease | undefined) => {
+      if (current.mergeVerified) refuse(verified);
+      // Every goal's operations of the card. An `intended` one counts too: `ship` issues it later outside both locks, so only
+      // refusing it keeps an admitted ship from issuing between this check and the write (R3).
+      const open = this.ops.list({ cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
+      if (open.length) refuse(`unresolved operation ${open.join(', ')}; reconcile with aidlc ops reconcile first`);
+      if (lease && !lease.released && !(lease.owner.session === me.session && lease.owner.host === me.host) && Date.parse(lease.expiresAt) >= Date.parse(now)) refuse(`the card lease is held by session ${lease.owner.session} (generation ${lease.generation}) until ${lease.expiresAt}`);
+    };
+    const run = this.store.getCardRun(goal.id, card.id) ?? caller;
+    guard(run, this.leases.read(cardKey));
+    const repository = this.config.repository;
+    if (!repository) refuse('no repository is configured (repository in aidlc.config.json), so gh cannot be asked');
+    // A non-empty run branch wins; an absent or empty one falls back to the card's.
+    const branch = run.branch || card.branch;
+    if (!branch) refuse('the run names no branch and the card names no branch');
+    const base = this.config.base.replace(/^origin\//, '');
+    const ask = <T>(what: string, read: () => T): T => {
+      try {
+        return read();
+      } catch (err) {
+        return refuse(`gh ${what} failed: ${oneLine((err as Error).message)}`);
+      }
+    };
+    const listed = ask('pr list', () => this.gh.prsForBranch(repository, branch, base, this.repo.mainRoot));
+    if (!listed.some((p) => p.number === pr)) refuse(`PR #${pr} is not a PR of branch ${branch} into ${base} (gh lists ${listed.map((p) => `#${p.number}`).join(', ') || 'none'})`);
+    const view = ask('pr view', () => this.gh.prView(repository, pr, this.repo.mainRoot));
+    const oid = /^[0-9a-f]{40}$/;
+    if (view.number !== pr) refuse(`gh answered number ${view.number} for it`);
+    if (view.state !== 'MERGED') refuse(`PR #${pr} is ${view.state}, not MERGED`);
+    if (view.baseRefName !== base) refuse(`it targets base ${view.baseRefName ?? '(unreported)'}, not ${base}`);
+    const headSha = view.headRefOid;
+    const mergeSha = view.mergeCommit;
+    if (!headSha || !oid.test(headSha)) refuse(`gh reports head ${JSON.stringify(headSha ?? null)}, not a lowercase 40-character object id`);
+    if (!mergeSha || !oid.test(mergeSha)) refuse(`gh reports merge commit ${JSON.stringify(mergeSha ?? null)}, not a lowercase 40-character object id`);
+    if (this.git.fetchBase(this.repo.mainRoot, base).exitCode !== 0) refuse(`git fetch of ${base} failed`);
+    if (this.git.contains(this.repo.mainRoot, `origin/${base}`, mergeSha) !== true) refuse(`merge commit ${mergeSha} is not on origin/${base}`);
+    const tree = this.git.treeOf(this.repo.mainRoot, mergeSha);
+    if (!tree) refuse(`git cannot read the tree of merge commit ${mergeSha}`);
+    const owed = this.owe(goal, 'MERGE_ADOPTED', { pr, headSha, mergeSha, tree, branch, base });
+    // R3: the record as persisted decides what the adoption supersedes, and the write runs inside the card lease's section
+    // (card-run lock first, then the lease lock), where `ship` records its merge intent and claims and takeovers run, so no
+    // lease or operation is admitted between the re-check and the write.
+    let current: CardRun = run;
+    const written = this.updateRun(
+      goal.id,
+      card.id,
+      (persisted) => {
+        current = persisted ?? run;
+        const { stop, blocker, ...rest } = current;
+        void blocker;
+        const candidateSha = current.candidate?.sha ?? null;
+        const event = { ...owed, data: { ...owed.data, candidateSha, headMatchesCandidate: candidateSha === headSha, priorState: current.state, priorStop: stop?.reason ?? null } };
+        return { ...rest, state: 'CLOSE', mergeVerified: true, pr: { number: pr, state: 'MERGED', headRefOid: headSha, baseRefName: view.baseRefName, mergeCommit: mergeSha, mergedAt: view.mergedAt, url: view.url }, journalOwed: this.owedWith(goal.id, current, event), updatedAt: now };
+      },
+      (write) => {
+        this.leases.update(cardKey, (lease) => {
+          guard(current, lease);
+          write();
+          return lease;
+        });
+      },
+    );
+    this.deliverOwed(goal, card, written, { keys: [owed.key] });
+    return this.store.getCardRun(goal.id, card.id) ?? written;
   }
 
   /**
@@ -3053,9 +3950,15 @@ export class CardRunner {
    * as pending before the file changes and as recorded once the closure is saved; a retry reuses the pending line, so a
    * completed append is recognised even across a date rollover and no line is written twice. A line the file already
    * holds for the same card, kind, rule and source, under any date (written by hand or by an earlier close), is the
-   * lesson: nothing is appended and that line is recorded.
+   * lesson: nothing is appended and that line is recorded. Every write merges its changes into the run as stored under the
+   * card-run lock and the card lease lock. The follow-up step (`followups`, or `disposition.skipFollowups` with the reason
+   * it files no issue) runs after the other steps are recorded, so its failure takes none of them back.
    */
-  markClosure(goal: Goal, card: Card, run: CardRun, flags: Partial<CardRun['closure']>, disposition: { lessonText?: string; skipped?: string } = {}): CardRun {
+  markClosure(goal: Goal, card: Card, run: CardRun, requested: Partial<CardRun['closure']>, disposition: { lessonText?: string; skipped?: string; skipFollowups?: string } = {}): CardRun {
+    const { followups, ...flags } = requested;
+    const skipFollowups = disposition.skipFollowups?.trim();
+    if (skipFollowups === '') throw new Error('--skip-followups needs a reason: --skip-followups "<why>"');
+    if (skipFollowups !== undefined && followups) throw new Error('--skip-followups is not combined with --followups or --all');
     const now = this.clock();
     const assertLiveGoal = () => {
       const persisted = this.store.getGoal(goal.id) ?? goal;
@@ -3066,7 +3969,26 @@ export class CardRunner {
     const current = this.store.getCardRun(goal.id, card.id) ?? run;
     if (current.state !== 'CLOSE' || !current.mergeVerified) throw new Error(`card ${card.id} is ${current.state}${current.mergeVerified ? '' : ' without a verified merge'}; closure flags apply to a CLOSE run with its merge verified`);
     if (current.ownerGeneration === undefined) throw new Error(`card ${card.id} holds no card lease; run aidlc card next ${card.id} to hold it before closing`);
-    this.leases.fence(resourceKeys.card(this.repo.key, card.id), current.ownerGeneration, currentActor(), now);
+    const generation = current.ownerGeneration;
+    this.leases.fence(resourceKeys.card(this.repo.key, card.id), generation, currentActor(), now);
+    const failures: string[] = [];
+    // A call that asks for the follow-up step alone records nothing else.
+    const only = Object.keys(flags).length === 0 && (followups === true || skipFollowups !== undefined);
+    let saved = only ? current : this.recordClosure(goal, card, current, generation, flags, disposition, assertLiveGoal, failures);
+    if (followups || skipFollowups !== undefined) {
+      try {
+        saved = this.recordFollowups(goal, card, generation, skipFollowups);
+      } catch (err) {
+        failures.push(`followups: ${(err as Error).message}`);
+      }
+    }
+    if (failures.length) throw new Error(failures.join('; '));
+    return saved;
+  }
+
+  /** The steps of `markClosure` but the follow-up step: a step that fails goes to `failures` and the others are recorded. */
+  private recordClosure(goal: Goal, card: Card, current: CardRun, generation: number, flags: Partial<CardRun['closure']>, disposition: { lessonText?: string; skipped?: string }, assertLiveGoal: () => void, failures: string[]): CardRun {
+    const now = this.clock();
     const file = this.lessonsFile();
     const data: Record<string, unknown> = {};
     if (flags.lessons) {
@@ -3093,7 +4015,6 @@ export class CardRunner {
     }
     const recorded = { ...flags };
     const lowered: Partial<CardRun['closure']> = {};
-    const failures: string[] = [];
     const perform = (step: 'evidence' | 'cleanup' | 'metadata', work: () => void) => {
       if (!flags[step]) return;
       assertLiveGoal();
@@ -3114,16 +4035,131 @@ export class CardRunner {
     const closure = { ...current.closure, ...recorded };
     assertLiveGoal();
     // A failed step lowers its flag before the journal write, so a journal that fails too leaves no earlier true behind.
-    const base = failures.length ? this.save({ ...current, closure: { ...current.closure, ...lowered } }) : current;
+    if (failures.length) this.writeClosure(goal, card, generation, (stored) => ({ ...stored, closure: { ...stored.closure, ...lowered } }));
     try {
       this.journal(goal.id).append({ type: 'EVIDENCE_RETAINED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { closure, ...data } });
     } catch (err) {
       if (!failures.length) throw err;
       throw new Error(`${failures.join('; ')}; journal: ${(err as Error).message}`);
     }
-    const saved = this.save({ ...base, closure });
-    if (failures.length) throw new Error(failures.join('; '));
-    return saved;
+    return this.writeClosure(goal, card, generation, (stored) => ({ ...stored, closure: { ...stored.closure, ...recorded } }));
+  }
+
+  /**
+   * One closure write (card T1-REVIEW-FOLLOWUP-ISSUE-2): `change` receives the run as stored under the card-run lock, which
+   * must still be a CLOSE run with its merge verified at the caller's lease generation. The write runs inside the card lease
+   * section, after a fence on a clock read there; `before` runs there too, right before the write.
+   */
+  private writeClosure(goal: Goal, card: Card, generation: number, change: (stored: CardRun) => CardRun, before?: (next: CardRun) => void): CardRun {
+    const key = resourceKeys.card(this.repo.key, card.id);
+    let next: CardRun;
+    return this.updateRun(
+      goal.id,
+      card.id,
+      (stored) => {
+        if (!stored || stored.state !== 'CLOSE' || !stored.mergeVerified) throw new Error(`card ${card.id} is ${stored?.state ?? 'without a run'}${stored?.mergeVerified ? '' : ' without a verified merge'} now; nothing is written`);
+        if (stored.ownerGeneration !== generation) throw new Error(`card ${card.id} is at lease generation ${stored.ownerGeneration ?? 'none'} now, this close started at ${generation}; nothing is written`);
+        return (next = change(stored));
+      },
+      (write) => {
+        this.leases.update(key, (lease) => {
+          this.leases.fence(key, generation, currentActor(), this.clock());
+          before?.(next);
+          write();
+          return lease;
+        });
+      },
+    );
+  }
+
+  /**
+   * A write of the follow-up step: `writeClosure` on a run whose step is open, with the persisted goal live and at the
+   * caller's generation inside the lock sections.
+   */
+  private writeFollowups(goal: Goal, card: Card, generation: number, change: (stored: CardRun) => CardRun, before?: (next: CardRun) => void): CardRun {
+    return this.writeClosure(
+      goal,
+      card,
+      generation,
+      (stored) => {
+        if (stored.closure.followups) throw new Error(`the step was recorded meanwhile (${stored.followupIssue ? `issue #${stored.followupIssue}` : (stored.followupNote ?? 'no issue')})`);
+        return change(stored);
+      },
+      (next) => {
+        const persisted = this.store.getGoal(goal.id);
+        if (!persisted || persisted.terminal) throw new Error(`goal ${goal.id} is terminal (${persisted?.state ?? 'no record'}); closure cannot change`);
+        if (persisted.generation !== goal.generation) throw new Error(`goal ${goal.id} is at generation ${persisted.generation}, the caller holds ${goal.generation}; reload the goal before closing`);
+        before?.(next);
+      },
+    );
+  }
+
+  /**
+   * The follow-up step (card T1-REVIEW-FOLLOWUP-ISSUE-2): one GitHub issue of the run's advisory and deferred findings. The
+   * issue is looked up by its marker among the issues of the label; with none found, `followupPending` is stored and the
+   * issue submitted once. A submission whose outcome is unknown leaves `followupPending`, and from then on the step only looks
+   * the issue up, in the stored repository and by the stored marker, until the operator skips the step with a reason.
+   */
+  private recordFollowups(goal: Goal, card: Card, generation: number, skip: string | undefined): CardRun {
+    const run = this.store.getCardRun(goal.id, card.id);
+    if (!run) throw new Error(`card ${card.id} has no run in goal ${goal.id}`);
+    if (run.closure.followups) return run;
+    type Target = { repository: string; marker: string };
+    /** `target` is what the caller looked up; null when it decided on a run with no pending record; undefined for a skip. */
+    const dispose = (issue: number | null, note: string | undefined, target: Target | null | undefined): CardRun =>
+      this.writeFollowups(
+        goal,
+        card,
+        generation,
+        (stored) => {
+          const { followupNote, followupPending: pending, ...rest } = stored;
+          void followupNote;
+          if (pending && target !== undefined && !(target && pending.repository === target.repository && pending.marker === target.marker)) throw new Error(`a submission for ${pending.marker} in ${pending.repository} was stored meanwhile by session ${pending.by}`);
+          return { ...rest, closure: { ...stored.closure, followups: true }, followupIssue: issue, ...(note === undefined ? {} : { followupNote: note }) };
+        },
+        (next) => void this.journal(goal.id).append({ type: 'NOTE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { kind: 'followups-recorded', closure: next.closure, followupIssue: issue, ...(note === undefined ? {} : { followupNote: note }) } }),
+      );
+    if (skip !== undefined) return dispose(null, skip, undefined);
+    const pending = run.followupPending;
+    let target: Target;
+    let sha = '';
+    if (pending) target = { repository: pending.repository, marker: pending.marker };
+    else {
+      const repository = this.config.repository;
+      if (this.config.shipPath !== 'github') return dispose(null, `no issue: the ship path is ${this.config.shipPath}, not github`, null);
+      if (!repository) return dispose(null, 'no issue: no repository is configured', null);
+      if (!followupFindings(run).length) return dispose(null, 'no issue: the run has no advisory or deferred finding', null);
+      sha = run.candidate?.sha ?? run.pr?.headRefOid ?? '';
+      if (!sha) throw new Error(`the run has neither a candidate nor a PR head, so no marker names its issue; record the step with \`aidlc card close ${card.id} --skip-followups "<why>"\``);
+      target = { repository, marker: findingMarker(card.id, run.pr?.number, sha, 'review followups') };
+    }
+    const record = (issue: number): CardRun => {
+      try {
+        return dispose(issue, undefined, target);
+      } catch (err) {
+        throw new Error(`issue #${issue} of ${target.repository} holds the follow-ups and is not recorded: ${(err as Error).message}`);
+      }
+    };
+    const main = this.repo.mainRoot;
+    const found = this.gh
+      .issuesWithLabel(target.repository, FOLLOWUP_LABEL, main)
+      .filter((issue) => issue.body.split(/\r?\n/).findLast((line) => line !== '') === target.marker)
+      .map((issue) => issue.number);
+    if (found.length) return record(Math.min(...found));
+    const recovery = `run \`aidlc card close ${card.id} --followups\` again later, which records the issue once it is listed, or \`aidlc card close ${card.id} --skip-followups "<why>"\``;
+    if (pending) throw new Error(`no issue of ${pending.repository} ends with ${pending.marker}, which session ${pending.by} submitted at ${pending.at} with an unknown outcome; nothing is submitted again: ${recovery}`);
+    this.gh.ensureLabel(target.repository, FOLLOWUP_LABEL, main);
+    const reserved = this.writeFollowups(goal, card, generation, (stored) => {
+      if (stored.followupPending) throw new Error(`a submission for ${stored.followupPending.marker} was stored meanwhile by session ${stored.followupPending.by}`);
+      return { ...stored, followupPending: { ...target, at: this.clock(), by: currentActor().session } };
+    });
+    let issue: number;
+    try {
+      issue = this.gh.submitIssue(target.repository, `Review follow-ups: ${card.id}`, followupIssueBody(card.id, run.pr?.number, sha, followupFindings(reserved), target.marker), FOLLOWUP_LABEL, main);
+    } catch (err) {
+      throw new Error(`the submission for ${target.marker} in ${target.repository} may have filed the issue: ${(err as Error).message}; ${recovery}`);
+    }
+    return record(issue);
   }
 
   /**
@@ -3143,28 +4179,34 @@ export class CardRunner {
       // A retain loads the same file, so it fails the same way until the file is restored.
       state = `the manifest of ${goal.id} cannot be read, so restore it first (${oneLine((err as Error).message)})`;
     }
-    const verdict = run.review.invocations.filter((i) => i.outcome === 'pass').at(-1)?.verdictRef;
+    const passed = run.review.invocations.filter((i) => i.outcome === 'pass').at(-1);
+    const verdict = passed?.verdictRef;
     const file = verdict ? [verdict, path.join(evidence.dir, 'review', card.id, path.basename(verdict))].find((f) => existsSync(f)) : undefined;
-    throw new Error(`${state}; run aidlc evidence retain --goal ${goal.id} --card ${card.id} --id ${card.id}.verdict --kind review-verdict --file ${file ? `"${file}"` : '<file>'}`);
+    throw new Error(`${state}; run aidlc evidence retain --goal ${goal.id} --card ${card.id} --id ${card.id}.verdict --kind review-verdict --file ${file ? `"${file}"` : '<file>'} --candidate ${passed?.candidateDigest ?? '<digest>'}`);
   }
 
   /**
    * The cleanup step of a closing card: the files directly under `.review/` go to their own directory of the evidence
    * tree, outside the manifest, then git removes the worktree. Nothing at the expected path means an earlier call
-   * finished the step, so a retry after a crash succeeds; a path there that git does not list for the branch is left for
-   * the operator, not recorded as clean.
+   * finished the step, so a retry after a crash succeeds. A directory there that git does not list, empty or holding only
+   * the `node_modules` link, is removed, before or after this call's own removal (card T0-CLOSE-LEFTOVER-DIR); any other
+   * path there is left for the operator, not recorded as clean.
    */
   private reclaimWorktree(goal: Goal, card: Card): void {
     if (this.config.shipPath === 'dry-run') return;
     const expected = path.join(resolveWorktreeRoot(this.config, this.repo.mainRoot), card.id);
     const found = this.git.findWorktree(this.repo.mainRoot, card.id, expected);
     if (found.mismatch) throw new Error(found.mismatch);
-    if (!found.entry) {
-      if (existsSync(expected)) throw new Error(`${expected} exists and git lists no worktree of branch ${card.id} there`);
-      return;
-    }
+    const leftover = (): void => {
+      if (!existsSync(expected)) return;
+      // `lstat` reads a link as no directory, so a file or a link at the path is refused like a worktree git lists there.
+      const held = !lstatSync(expected).isDirectory() || this.git.worktrees(this.repo.mainRoot).some((e) => sameDirectory(e.path, expected));
+      if (held || !removeLeftover(expected)) throw new Error(`${expected} exists and git lists no worktree of branch ${card.id} there`);
+    };
+    if (!found.entry) return leftover();
     if (!sameDirectory(found.entry.path, expected)) throw new Error(`worktree for ${card.id} is at ${found.entry.path}, expected ${expected}`);
     retireWorktree(this.git, this.repo.mainRoot, found.entry.path, path.join(this.paths.evidence, goal.id, 'review', card.id));
+    leftover();
   }
 
   /** The metadata step: `status: merged` in the card file of the main checkout, which the session commits. */
@@ -3177,6 +4219,25 @@ export class CardRunner {
   }
 }
 
+const WEB_SKILLS = ['web-guidance', 'web-devtools'];
+const WEB_EXTENSIONS = new Set(['.html', '.htm', '.css', '.scss', '.sass', '.less', '.jsx', '.tsx', '.vue', '.svelte', '.astro']);
+const WEB_SEGMENTS = new Set(['public', 'static', 'www', 'web', 'frontend', 'client']);
+
+/**
+ * The browser skills of a card: both names when the goal was routed with web-guidance, or when an allow_paths entry has a browser
+ * extension (any case) or a browser directory segment (never the file name); else none. An entry is read as `pathAllowed` reads
+ * it: a backslash is a slash and a leading `./` is dropped.
+ */
+export function webSkillsFor(goal: Goal, card: Card): string[] {
+  if ((goal.routing.skills ?? []).includes('web-guidance')) return [...WEB_SKILLS];
+  const browser = card.allow_paths.some((entry) => {
+    const segments = entry.replace(/\\/g, '/').replace(/^\.\//, '').split('/');
+    const name = segments.pop() ?? '';
+    return WEB_EXTENSIONS.has(path.posix.extname(name).toLowerCase()) || segments.some((segment) => WEB_SEGMENTS.has(segment));
+  });
+  return browser ? [...WEB_SKILLS] : [];
+}
+
 /**
  * Text the loop read from outside (a reviewer's reason, a ship or CI output line, a gh field, an intent line) in a narration or a
  * stop detail: each value is a JSON string, so a quote or a line break inside it cannot end it and it never reads as the loop's
@@ -3186,8 +4247,6 @@ export function quotedList(values: string[], separator = ' | '): string {
   return values.map((v) => JSON.stringify(v)).join(separator);
 }
 
-/** A merge-blocking verdict turns the last successful attempt into a counted failure (cause = the block). */
-/** A ship-side setback that is not the code's fault (a merge conflict, a rejected RED receipt) reopens a succeeded episode so the next attempt is admitted without counting a failure. */
 /**
  * True only when a line of the ship output is git's or GitHub's own merge-conflict diagnostic, anchored at the start of
  * the line: `CONFLICT (...)`, `Automatic merge failed; fix conflicts and then commit the result.`, `Merge conflict in ...`,
@@ -3215,6 +4274,7 @@ export function clearsPendingRepair(pending: CardRun['pendingRepair'], input: { 
   return input.redReceipt !== undefined && input.redReceipt !== pending.rejectedReceipt;
 }
 
+/** A ship-side setback that is not the code's fault (a merge conflict, a rejected RED receipt) reopens a succeeded episode so the next attempt is admitted without counting a failure. */
 export function reopenEpisode(episode: NonNullable<CardRun['effort']> | undefined): NonNullable<CardRun['effort']> | undefined {
   if (!episode || episode.terminal !== 'succeeded') return episode;
   return { ...episode, terminal: undefined };

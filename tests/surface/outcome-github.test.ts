@@ -2,13 +2,13 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { branchCommits, checkRuns, githubTables, pullRequests, reverts } from '../../bench/outcome/github.ts';
-import type { Row } from '../../bench/outcome/ingest.ts';
+import { COLUMNS, GITHUB_COLUMNS, USAGE_COLUMNS, ingestState, writeTables, type Row, type Tables } from '../../bench/outcome/ingest.ts';
 import { runSync, scriptedRunner, type ExecReceipt, type SyncRunner } from '../../src/probes/exec.ts';
+import { tmpDir } from '../infra/helpers.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const temps: string[] = [];
@@ -16,7 +16,7 @@ after(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })
 
 /** A temporary directory by its canonical path (the Windows runner's temp directory is an 8.3 short path), removed after the tests. */
 function tempDir(): string {
-  const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'aidlc-outcome-gh-')));
+  const dir = tmpDir('aidlc-outcome-gh-');
   temps.push(dir);
   return dir;
 }
@@ -478,7 +478,7 @@ test('T1-OUTCOME-GITHUB acceptance 6, 9 and 10: run.ts prints the PR success rat
   const off = outcome(['--duckdb', duckdb!, '--no-github']);
   assert.equal(off.status, 0, off.stderr);
   assert.deepEqual(GITHUB_FILES.filter((name) => existsSync(path.join(off.out, name))), []);
-  assert.deepEqual([...views(off.stdout).keys()], ['summary_lead_time', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
+  assert.deepEqual([...views(off.stdout).keys()], ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
   assert.deepEqual(off.ghCalls, []);
 });
 
@@ -528,8 +528,8 @@ test('T1-OUTCOME-GITHUB-2 acceptance 14: on a merge commit a required check canc
 });
 
 const USAGE_FILES = ['usage.jsonl', 'usage_errors.jsonl'];
-const CARD_VIEWS = ['summary_lead_time', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate'];
-const GITHUB_VIEWS = ['summary_ci', 'summary_lead_time_pr', 'summary_pr_success', 'summary_reconcile'];
+const CARD_VIEWS = ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate'];
+const GITHUB_VIEWS = ['summary_ci', 'summary_escaped', 'summary_lead_time_pr', 'summary_pr_success', 'summary_reconcile'];
 const COST_VIEWS = ['summary_cache_share', 'summary_cost_by_stage', 'summary_cost_per_card', 'summary_superseded_spend', 'summary_unattributed'];
 
 test('T1-OUTCOME-GITHUB-2 acceptance 12: with --no-usage alone run.ts writes the six GitHub files and no usage table, and with --no-usage --no-github it writes neither set, and with neither flag over fixture session directories it writes both sets, each exit 0 [R6]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
@@ -555,4 +555,74 @@ test('T1-OUTCOME-GITHUB-2 acceptance 12: with --no-usage alone run.ts writes the
   assert.deepEqual([...GITHUB_FILES, ...USAGE_FILES, ...HISTORY_FILES].filter((name) => existsSync(path.join(all.out, name))), [...GITHUB_FILES, ...USAGE_FILES, ...HISTORY_FILES]);
   assert.deepEqual([...views(all.stdout).keys()], [...CARD_VIEWS, ...GITHUB_VIEWS, ...COST_VIEWS, 'summary_repeat_blocks', 'summary_rulings', 'summary_true_defects'].sort(), 'the views of the four files');
   assert.deepEqual(all.ghCalls.length, alone.ghCalls.length);
+});
+
+test('T1-OUTCOME-ESCAPED acceptance 2 - summary_escaped counts per UTC week the merged cards, the cards among them with a diagnosis, the reverts, and the bugfix cards and reverts that mention a merged card', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const out = tempDir();
+  const empty = Object.fromEntries(Object.keys({ ...COLUMNS, ...USAGE_COLUMNS, ...GITHUB_COLUMNS }).map((name) => [name, []])) as unknown as Tables;
+  const card = (id: string, diagnosis: boolean, mentions: string[]): Row => ({ id, status: 'merged', superseded_by: null, depends_on: [], tdd: true, budget: null, diagnosis, mentions });
+  const ids = ['T1-A', 'T0-B', 'T0-C', 'T1-D', 'T1-E'];
+  const mergedAt = ['2026-01-04T23:59:59Z', '2026-01-05T00:00:00Z', '2026-01-07T12:00:00Z', null, '2026-01-11T23:59:59Z'];
+  writeTables({
+    ...empty,
+    cards: [card('T1-A', false, []), card('T0-B', true, ['T1-A']), card('T0-C', true, ['T1-D', 'T1-E']), card('T1-D', false, [])],
+    card_runs: ids.map((cardId, i) => ({ goalId: 'g', cardId, startedAt: '2026-01-01T00:00:00Z', state: 'DONE', mergeVerified: mergedAt[i] !== null, prNumber: i + 1 })),
+    prs: ids.map((headRef, i) => prRow(i + 1, headRef, 'h'.repeat(40), mergedAt[i] ?? null, String(i + 1).repeat(40))),
+    reverts: [{ sha: 'a'.repeat(40), date: '2026-01-06T00:00:00.000Z', revertedSha: '1'.repeat(40), daysAfter: 1 }, { sha: 'b'.repeat(40), date: '2026-01-20T10:00:00.000Z', revertedSha: 'f'.repeat(40), daysAfter: null }],
+  }, out);
+  const sql = ['10-cards.sql', '30-github.sql'].map((name) => readFileSync(path.join(root, 'bench', 'outcome', 'views', name), 'utf8')).join('\n');
+  // A session zone east of UTC: a Sunday-evening merge in UTC is a Monday there, and must stay in the earlier week.
+  const r = spawnSync(duckdb!, ['-json', '-bail'], { cwd: out, input: `SET TimeZone = 'Asia/Tokyo';\n${sql}\nSELECT * FROM summary_escaped;\n`, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), [
+    { week: '2025-12-29', merged_cards: 1, bugfix_cards: 0, reverts: 0, mentions_a_merged_card: 0 },
+    { week: '2026-01-05', merged_cards: 3, bugfix_cards: 2, reverts: 1, mentions_a_merged_card: 2 },
+    { week: '2026-01-19', merged_cards: 0, bugfix_cards: 0, reverts: 1, mentions_a_merged_card: 0 },
+  ]);
+});
+
+test('T1-OUTCOME-ESCAPED acceptance 4 - bench/outcome/escaped.json has the commit, the run time and the rows of summary_escaped in the stated layout', () => {
+  const text = readFileSync(path.join(root, 'bench', 'outcome', 'escaped.json'), 'utf8');
+  const file = JSON.parse(text) as { commit: string; ranAt: string; rows: Row[] };
+  assert.deepEqual(Object.keys(file), ['commit', 'ranAt', 'rows']);
+  assert.match(file.commit, /^[0-9a-f]{40}$/);
+  assert.equal(new Date(file.ranAt).toISOString(), file.ranAt);
+  assert.ok(file.rows.length >= 1);
+  const counts = ['merged_cards', 'bugfix_cards', 'reverts', 'mentions_a_merged_card'];
+  file.rows.forEach((row, i) => {
+    assert.deepEqual(Object.keys(row), ['week', ...counts]);
+    const week = String(row['week']);
+    assert.match(week, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(new Date(`${week}T00:00:00Z`).getUTCDay(), 1, week);
+    if (i > 0) assert.ok(week > String(file.rows[i - 1]!['week']), week);
+    for (const key of counts) assert.ok(Number.isInteger(row[key]) && (row[key] as number) >= 0, `${week} ${key}`);
+    const [merged, bugfix, reverts, mentions] = counts.map((key) => row[key] as number);
+    assert.ok(bugfix! <= merged!, week);
+    assert.ok(mentions! <= bugfix! + reverts!, week);
+    assert.ok(merged! > 0 || reverts! > 0, week);
+  });
+  const lines = text.split('\n');
+  assert.deepEqual([lines[0], lines[3], ...lines.slice(-3)], ['{', '  "rows": [', '  ]', '}', '']);
+  assert.match(lines[1]!, /^ {2}"commit": "[0-9a-f]{40}",$/);
+  assert.match(lines[2]!, /^ {2}"ranAt": "[^"]+",$/);
+  const rowLines = lines.slice(4, -3);
+  assert.equal(rowLines.length, file.rows.length);
+  rowLines.forEach((line, i) => assert.equal(line, `    ${JSON.stringify(file.rows[i])}${i < rowLines.length - 1 ? ',' : ''}`));
+});
+
+test('T1-OUTCOME-ESCAPED R7 - mentions holds the ids of root_cause and same_class once each, sorted, and no id inside a longer token', () => {
+  const dir = tempDir();
+  put(path.join(dir, 'T1-Z.md'), cardText('T1-Z', 'diagnosis:\n  root_cause: T1-B broke T1-A, then T1-B again; XT1-C and T1-Ex are no ids\n  same_class: as in T1-D\n'));
+  assert.deepEqual(ingestState({ stateDir: path.join(dir, 'state'), cardsDir: dir }).cards.map((c) => c['mentions']), [['T1-A', 'T1-B', 'T1-D']]);
+});
+
+test('T1-OUTCOME-ESCAPED R8 - a bugfix card merged at the same time as the card it mentions counts no mention', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const out = tempDir();
+  const empty = Object.fromEntries(Object.keys({ ...COLUMNS, ...USAGE_COLUMNS, ...GITHUB_COLUMNS }).map((name) => [name, []])) as unknown as Tables;
+  const card = (id: string, diagnosis: boolean, mentions: string[]): Row => ({ id, status: 'merged', diagnosis, mentions });
+  writeTables({ ...empty, cards: [card('T1-A', false, []), card('T0-B', true, ['T1-A'])], card_runs: ['T1-A', 'T0-B'].map((cardId, i) => ({ goalId: 'g', cardId, prNumber: i + 1 })), prs: [prRow(1, 'T1-A', null, at(6), '1'.repeat(40)), prRow(2, 'T0-B', null, at(6), '2'.repeat(40))] }, out);
+  const sql = ['10-cards.sql', '30-github.sql'].map((name) => readFileSync(path.join(root, 'bench', 'outcome', 'views', name), 'utf8')).join('\n');
+  const r = spawnSync(duckdb!, ['-json', '-bail'], { cwd: out, input: `${sql}\nSELECT * FROM summary_escaped;\n`, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), [{ week: '2026-01-05', merged_cards: 2, bugfix_cards: 1, reverts: 0, mentions_a_merged_card: 0 }]);
 });

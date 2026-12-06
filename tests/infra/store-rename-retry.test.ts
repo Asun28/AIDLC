@@ -1,0 +1,252 @@
+import { after, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs, { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import path from 'node:path';
+import { z } from 'zod';
+import { StoreError, atomicWriteText, setRenameRetryForTests, updateJson } from '../../src/state/store.ts';
+import { cleanup, tmpDir } from './helpers.ts';
+
+const root = tmpDir('aidlc-rename-retry-');
+after(() => cleanup(root));
+let seq = 0;
+const scratch = (): string => {
+  const dir = path.join(root, `d${seq++}`);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+};
+const temps = (dir: string): string[] => readdirSync(dir).filter((name) => name.includes('.tmp-'));
+const errno = (code: string | undefined, n: number): Error => Object.assign(new Error(`${code ?? 'no code'}: injected ${n}`), code === undefined ? {} : { code });
+
+const CEILING = 30;
+const START = Date.parse('2026-01-01T00:00:00.000Z');
+// The retry delays of R1: 5, 10, 20, 40, 80, then 100 ms each.
+const LADDER = [5, 10, 20, 40, 80, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100];
+
+type FsName = 'renameSync' | 'writeSync' | 'fsyncSync';
+const fsRecord = fs as unknown as Record<string, unknown>;
+/** Route `node:fs` functions through replacements for the length of `body` (the ESM binding of a builtin follows the CJS export after a sync). */
+function withFs<T>(patch: Partial<Record<FsName, (real: (...a: unknown[]) => unknown) => (...a: unknown[]) => unknown>>, body: () => T): T {
+  const reals = new Map<FsName, unknown>();
+  for (const [name, make] of Object.entries(patch) as [FsName, (real: (...a: unknown[]) => unknown) => (...a: unknown[]) => unknown][]) {
+    const real = fsRecord[name] as (...a: unknown[]) => unknown;
+    reals.set(name, real);
+    fsRecord[name] = make(real);
+  }
+  syncBuiltinESMExports();
+  try {
+    return body();
+  } finally {
+    for (const [name, real] of reals) fsRecord[name] = real;
+    syncBuiltinESMExports();
+  }
+}
+
+interface Harness {
+  renames: number;
+  waits: number[];
+  errors: Error[];
+}
+
+/**
+ * Run `body` under the retry seam with a fake clock that each wait moves (by `advance(ms, index)`, default its length) and a
+ * rename onto `target` that throws `refuse(n)` for the n-th call (1-based) while it returns an error. Both throw past 30 calls.
+ */
+function underSeam<T>(target: string, refuse: (n: number) => Error | undefined, body: (h: Harness) => T, opts: { advance?: (ms: number, index: number) => number; onWait?: (h: Harness) => void } = {}): T {
+  const h: Harness = { renames: 0, waits: [], errors: [] };
+  let clock = START;
+  setRenameRetryForTests({
+    now: () => clock,
+    wait: (ms) => {
+      if (h.waits.length >= CEILING) throw new Error('wait called past the ceiling');
+      clock += opts.advance ? opts.advance(ms, h.waits.length) : ms;
+      h.waits.push(ms);
+      opts.onWait?.(h);
+    },
+  });
+  try {
+    return withFs({
+      renameSync: (real) => (from, to, ...rest) => {
+        if (String(to) === target) {
+          h.renames += 1;
+          if (h.renames > CEILING) throw new Error('rename called past the ceiling');
+          const err = refuse(h.renames);
+          if (err) {
+            h.errors.push(err);
+            throw err;
+          }
+        }
+        return real(from, to, ...rest);
+      },
+    }, () => body(h));
+  } finally {
+    setRenameRetryForTests(undefined);
+  }
+}
+
+describe('a refused rename is repeated [R1] [R4]', () => {
+  for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+    it(`${code} refused once: written after one 5 ms wait`, () => {
+      const dir = scratch();
+      const file = path.join(dir, 'rec.json');
+      writeFileSync(file, 'old\n');
+      underSeam(file, (n) => (n <= 1 ? errno(code, n) : undefined), (h) => {
+        assert.equal(atomicWriteText(file, 'new text\n'), 9);
+        assert.equal(h.renames, 2);
+        assert.deepEqual(h.waits, [5]);
+      });
+      assert.equal(readFileSync(file, 'utf8'), 'new text\n');
+      assert.deepEqual(temps(dir), []);
+    });
+
+    it(`${code} refused 23 times: written after the waits 5, 10, 20, 40, 80, then 100s`, () => {
+      const dir = scratch();
+      const file = path.join(dir, 'rec.json');
+      writeFileSync(file, 'old\n');
+      underSeam(file, (n) => (n <= 23 ? errno(code, n) : undefined), (h) => {
+        assert.equal(atomicWriteText(file, 'new text\n'), 9);
+        assert.equal(h.renames, 24);
+        assert.deepEqual(h.waits, LADDER);
+      });
+      assert.equal(readFileSync(file, 'utf8'), 'new text\n');
+      assert.deepEqual(temps(dir), []);
+    });
+  }
+});
+
+describe('a refusal that outlasts 2 s is thrown [R1] [R3]', () => {
+  for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+    it(`${code} refused for good: 24 renames, 23 waits of 1,955 ms, the 24th error thrown`, () => {
+      const dir = scratch();
+      const file = path.join(dir, 'rec.json');
+      writeFileSync(file, 'old\n');
+      underSeam(file, (n) => errno(code, n), (h) => {
+        let thrown: unknown;
+        assert.throws(() => atomicWriteText(file, 'new text\n'), (err) => ((thrown = err), true));
+        assert.equal(h.renames, 24);
+        assert.deepEqual(h.waits, LADDER);
+        assert.equal(h.waits.reduce((a, b) => a + b, 0), 1955);
+        assert.equal(thrown, h.errors[23]);
+      });
+      assert.equal(readFileSync(file, 'utf8'), 'old\n');
+      assert.deepEqual(temps(dir), []);
+    });
+
+    it(`${code}: a first wait that moves the clock 1995 ms leaves two renames`, () => {
+      const dir = scratch();
+      const file = path.join(dir, 'rec.json');
+      writeFileSync(file, 'old\n');
+      underSeam(file, (n) => errno(code, n), (h) => {
+        let thrown: unknown;
+        assert.throws(() => atomicWriteText(file, 'new text\n'), (err) => ((thrown = err), true));
+        assert.equal(h.renames, 2);
+        assert.deepEqual(h.waits, [5]);
+        assert.equal(thrown, h.errors[1]);
+      }, { advance: (ms, index) => (index === 0 ? 1995 : ms) });
+      assert.equal(readFileSync(file, 'utf8'), 'old\n');
+      assert.deepEqual(temps(dir), []);
+    });
+
+    it(`${code}: a wait that ends at 2 s exactly is still made`, () => {
+      const dir = scratch();
+      const file = path.join(dir, 'rec.json');
+      writeFileSync(file, 'old\n');
+      underSeam(file, (n) => errno(code, n), (h) => {
+        assert.throws(() => atomicWriteText(file, 'new text\n'));
+        assert.equal(h.renames, 3);
+        assert.deepEqual(h.waits, [5, 10]);
+      }, { advance: (ms, index) => (index === 0 ? 1990 : ms) });
+    });
+  }
+});
+
+describe('other failures are not repeated [R2]', () => {
+  for (const code of ['EIO', 'EXDEV', undefined]) {
+    it(`a rename throwing ${code ?? 'a code-less Error'} is made once and thrown as is`, () => {
+      const dir = scratch();
+      const file = path.join(dir, 'rec.json');
+      writeFileSync(file, 'old\n');
+      underSeam(file, (n) => errno(code, n), (h) => {
+        let thrown: unknown;
+        assert.throws(() => atomicWriteText(file, 'new text\n'), (err) => ((thrown = err), true));
+        assert.equal(h.renames, 1);
+        assert.deepEqual(h.waits, []);
+        assert.equal(thrown, h.errors[0]);
+      });
+      assert.equal(readFileSync(file, 'utf8'), 'old\n');
+      assert.deepEqual(temps(dir), []);
+    });
+  }
+
+  it('a write throwing ENOSPC reaches no rename', () => {
+    const dir = scratch();
+    const file = path.join(dir, 'rec.json');
+    writeFileSync(file, 'old\n');
+    const enospc = errno('ENOSPC', 0);
+    underSeam(file, () => undefined, (h) => {
+      withFs({ writeSync: () => () => { throw enospc; } }, () => {
+        assert.throws(() => atomicWriteText(file, 'new text\n'), (err) => err === enospc);
+      });
+      assert.equal(h.renames, 0);
+      assert.deepEqual(h.waits, []);
+    });
+    assert.equal(readFileSync(file, 'utf8'), 'old\n');
+    assert.deepEqual(temps(dir), []);
+  });
+
+  it('an fsync throwing EIO still writes with one rename', () => {
+    const dir = scratch();
+    const file = path.join(dir, 'rec.json');
+    writeFileSync(file, 'old\n');
+    underSeam(file, () => undefined, (h) => {
+      withFs({ fsyncSync: () => () => { throw errno('EIO', 0); } }, () => {
+        assert.equal(atomicWriteText(file, 'new text\n'), 9);
+      });
+      assert.equal(h.renames, 1);
+      assert.deepEqual(h.waits, []);
+    });
+    assert.equal(readFileSync(file, 'utf8'), 'new text\n');
+    assert.deepEqual(temps(dir), []);
+  });
+});
+
+describe('updateJson holds its lock through the retries [R1] [R5]', () => {
+  const Rec = z.object({ n: z.number().int() });
+  for (const within of [false, true]) {
+    it(`${within ? 'with' : 'without'} within: each wait sees this writer's lock and a second writer gets LOCKED`, () => {
+      const dir = scratch();
+      const file = path.join(dir, 'rec.json');
+      const lock = `${file}.lock`;
+      writeFileSync(file, '{"n":1}\n');
+      let inSection = false;
+      const owners: string[] = [];
+      const competitors: unknown[] = [];
+      underSeam(file, (n) => (n <= 2 ? errno('EPERM', n) : undefined), (h) => {
+        const opts = within ? { within: (write: () => void) => { inSection = true; try { write(); } finally { inSection = false; } } } : {};
+        const result = updateJson(file, Rec, (current) => ({ n: current!.n + 1 }), opts);
+        assert.deepEqual(result, { n: 2 });
+        assert.equal(h.renames, 3);
+        assert.deepEqual(h.waits, [5, 10]);
+      }, {
+        onWait: () => {
+          if (within) assert.equal(inSection, true, 'the wait runs inside the caller section');
+          owners.push(readFileSync(lock, 'utf8'));
+          try {
+            updateJson(file, Rec, () => ({ n: 99 }), { timeoutMs: 0 });
+            competitors.push('wrote');
+          } catch (err) {
+            competitors.push(err);
+          }
+        },
+      });
+      assert.equal(owners.length, 2);
+      assert.match(owners[0]!, new RegExp(`^pid=${process.pid} at=\\S+ nonce=[a-f0-9]{8}$`));
+      assert.equal(owners[1], owners[0]);
+      assert.equal(competitors.length, 2);
+      for (const err of competitors) assert.ok(err instanceof StoreError && err.code === 'LOCKED', String(err));
+      assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { n: 2 });
+      assert.equal(existsSync(lock), false);
+      assert.deepEqual(temps(dir), []);
+    });
+  }
+});

@@ -3,14 +3,15 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MUTATION_OPERATORS, MutantPending, MutantReport, type MutantResult } from '../../src/core/types.ts';
 import { runSync, scriptedRunner, type ExecOptions, type ExecReceipt, type Runner, type SyncRunner } from '../../src/probes/exec.ts';
 import { MUTANT_MAX_DEFAULT, MUTANT_TIMEOUT_DEFAULT_MS, mutantSummaryText, mutantsMarkerPath, mutantsReportPath, restoreMutants, runMutants, type MutantsDeps, type RunMutantsInput } from '../../src/review/mutants.ts';
 import { goalForCards, makeFixture, writeCard } from '../scenarios/_harness.ts';
+import { tmpDir } from '../infra/helpers.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -64,7 +65,7 @@ function buildTemplate(dir: string): void {
 
 let template = '';
 before(() => {
-  template = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'aidlc-mutants-template-')));
+  template = tmpDir('aidlc-mutants-template-');
   buildTemplate(template);
 });
 after(() => rmSync(template, { recursive: true, force: true }));
@@ -81,7 +82,7 @@ interface Repo {
 }
 
 function repo(): Repo {
-  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'aidlc-mutants-')));
+  const dir = tmpDir('aidlc-mutants-');
   const worktree = path.join(dir, 'wt');
   cpSync(template, worktree, { recursive: true });
   return {
@@ -166,7 +167,7 @@ function interrupted(r: Repo): string {
 }
 
 const SYMLINK_OK = (() => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'aidlc-link-'));
+  const dir = tmpDir('aidlc-link-');
   try {
     symlinkSync(path.join(dir, 'x'), path.join(dir, 'y'));
     return true;
@@ -925,7 +926,7 @@ describe('aidlc card mutants through the CLI (card T1-VERIFY-MUTANTS)', () => {
   /** The harness fixture as the main checkout, a goal whose card run records a temp git repository as its worktree. */
   function cliFixture() {
     const fx = makeFixture();
-    const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'aidlc-mutants-cli-')));
+    const dir = tmpDir('aidlc-mutants-cli-');
     git(dir, 'init', '-q', '-b', 'main');
     git(dir, 'config', 'core.autocrlf', 'false');
     write(dir, '.gitignore', '.review/\n');
@@ -1053,7 +1054,7 @@ describe('the docs of card T1-VERIFY-MUTANTS', () => {
     assert.ok(arch.includes('`src/review/mutant-gen.ts`'), 'ARCHITECTURE names mutant-gen.ts');
     assert.ok(arch.indexOf('`src/review/mutants.ts`') > arch.indexOf('`src/review/mutant-gen.ts`'), 'ARCHITECTURE names mutants.ts after mutant-gen.ts');
     const changelog = read('CHANGELOG.md');
-    const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+    const unreleased = changelogSince010(changelog);
     const entry = unreleased.split('\n').find((line) => line.startsWith('- T1-VERIFY-MUTANTS-2:'));
     assert.ok(entry?.includes('`aidlc card mutants`'), 'the CHANGELOG entry names the command');
   });

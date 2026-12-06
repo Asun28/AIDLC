@@ -1,0 +1,1 @@
+- T1-ORCH-GROUPS: `readyItems` of `src/core/orch.ts` groups up to 3 ready small-bug cards of one `src/` directory into one item named by `itemId`, and `groupKey`, `liveClaims` and the pure claim check `admitClaim` are new.

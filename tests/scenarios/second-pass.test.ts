@@ -4,15 +4,16 @@
  * a temporary repository and a scripted reviewer.
  */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs, { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 import { makeFixture, writeCard, type Fixture } from './_harness.ts';
+import { git } from '../infra/helpers.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import type { CardRun } from '../../src/core/types.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
+import { GoalStore } from '../../src/state/goal-store.ts';
 import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { formatReviewStats, summarizeReviews } from '../../src/review/stats.ts';
 
@@ -33,12 +34,6 @@ const OLD_RULE = '- 2026-01-01 T1-OLD-MATCH: ALWAYS check `export const v` befor
 /** The base commit's subject is `base` and it adds the card's file, so this rule matches by path alone: its text names no term of the diff. */
 const PATH_RULE = '- 2026-01-02 base: ALWAYS keep the path rule first (source: PR 1)';
 const newerRules = Array.from({ length: 30 }, (_, i) => `- 2026-02-${String((i % 28) + 1).padStart(2, '0')} T1-NEW-${i}: ALWAYS keep unrelated rule ${i} ${'z'.repeat(200)} (source: PR 2)`);
-
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
 
 function commitCandidate(fx: Fixture, n: number): string {
   mkdirSync(path.join(fx.tmp, 'src'), { recursive: true });
@@ -70,8 +65,8 @@ interface Hooks {
   onGit?: (args: string[]) => void;
 }
 
-/** `replies` is what `fake-r3` answers, one entry per call; the last repeats. Every prompt it receives lands in `prompts`. */
-function runnerFor(fx: Fixture, replies: Reply[], hooks: Hooks = {}): { runner: CardRunner; prompts: string[] } {
+/** `replies` is what `fake-r3` answers, one entry per call; the last repeats. Every prompt it receives lands in `prompts`. `store` is the runner's goal store. */
+function runnerFor(fx: Fixture, replies: Reply[], hooks: Hooks = {}, store = fx.store): { runner: CardRunner; prompts: string[] } {
   const prompts: string[] = [];
   const left = [...replies];
   const reviewers = scriptedRunner({
@@ -90,7 +85,7 @@ function runnerFor(fx: Fixture, replies: Reply[], hooks: Hooks = {}): { runner: 
     return command === 'git' ? runSync(command, args, options) : reviewers(command, args, options);
   };
   const repo = { ...fx.repo, isGit: true };
-  return { runner: new CardRunner({ paths: fx.paths, repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged']), now: fx.now, runner }), prompts };
+  return { runner: new CardRunner({ paths: fx.paths, repo, config: fx.config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged']), now: fx.now, runner }), prompts };
 }
 
 function start(fx: Fixture, runner: CardRunner): { goalId: string; run: CardRun } {
@@ -259,7 +254,8 @@ test('T1-R3-SECOND-PASS acceptance 3: a second pass recorded by another window w
 test('T1-R3-SECOND-PASS acceptance 3: a second-pass verdict committed later from its retained result keeps secondPass [R3] [R4]', async () => {
   await withRepo(ON, async (fx) => {
     let hold: (() => void) | undefined;
-    const { runner, prompts } = runnerFor(fx, [PASS], { onReview: () => hold?.() });
+    // The refused review below waits 30 ms on the held lock, not the 2 s default (issue 605).
+    const { runner, prompts } = runnerFor(fx, [PASS], { onReview: () => hold?.() }, new GoalStore(fx.paths, { lockTimeoutMs: 30 }));
     const { goalId, run } = start(fx, runner);
     const first = await decide(fx, runner, goalId, run, commitCandidate(fx, 1), 1);
     const due = next(fx, runner, goalId, first.run);
@@ -299,6 +295,40 @@ test('T1-R3-SECOND-PASS acceptance 4: a first pass at decision 4 ships with no s
     assert.equal(next(fx, runner, goalId, latest).directive.kind, 'close');
     assert.equal(prompts.length, 4);
     assert.equal(fx.store.getCardRun(goalId, CARD)!.review.invocations.some((i) => i.secondPass), false);
+  });
+});
+
+test('T0-R3-SECOND-PASS-ROOM acceptance 1: a first pass at decision 3 ships with no second pass [R1]', async () => {
+  await withRepo(ON, async (fx) => {
+    const { runner, prompts } = runnerFor(fx, [block(1), block(2), PASS]);
+    const { goalId, run } = start(fx, runner);
+    let latest = run;
+    for (let n = 1; n <= 3; n++) latest = (await decide(fx, runner, goalId, latest, commitCandidate(fx, n), n)).run;
+    assert.equal(next(fx, runner, goalId, latest).directive.kind, 'close', 'the candidate goes to the ship');
+    assert.equal(prompts.length, 3);
+    const stored = fx.store.getCardRun(goalId, CARD)!;
+    assert.equal(stored.review.invocations.some((i) => i.secondPass), false);
+    assert.equal(stored.review.substantiveDecisions, 3);
+  });
+});
+
+test('T0-R3-SECOND-PASS-ROOM acceptance 2: a first pass at decision 2 gets its second pass, whose block is decision 3 and returns REVIEW_FIX, and a pass at decision 4 ships [R2]', async () => {
+  await withRepo(ON, async (fx) => {
+    const { runner, prompts } = runnerFor(fx, [block(1), PASS, block(2), PASS]);
+    const { goalId, run } = start(fx, runner);
+    const first = await decide(fx, runner, goalId, run, commitCandidate(fx, 1), 1);
+    const passed = await decide(fx, runner, goalId, first.run, commitCandidate(fx, 2), 2);
+    const due = next(fx, runner, goalId, passed.run);
+    assert.equal(due.directive.kind, 'review');
+    assert.match(String((due.directive as { narration?: string }).narration), /second R3 pass/i);
+    const blocked = await review(fx, runner, goalId, due.run);
+    assert.equal(blocked.run.state, 'REVIEW_FIX');
+    assert.equal(blocked.run.review.substantiveDecisions, 3);
+    assert.deepEqual(blocked.run.review.invocations.map((i) => [i.outcome, i.secondPass]), [['block', undefined], ['pass', undefined], ['block', true]]);
+    const repaired = await decide(fx, runner, goalId, blocked.run, commitCandidate(fx, 3), 3);
+    assert.equal(repaired.run.review.substantiveDecisions, 4);
+    assert.equal(next(fx, runner, goalId, repaired.run).directive.kind, 'close');
+    assert.equal(prompts.length, 4, 'no further review');
   });
 });
 

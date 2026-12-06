@@ -10,8 +10,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { normaliseCause } from '../core/effort.ts';
-import { parseVerdict } from '../core/review-policy.ts';
-import type { Verdict } from '../core/types.ts';
+import { parseVerdictDocument } from '../core/review-policy.ts';
+import type { ShipMode, Verdict } from '../core/types.ts';
 
 export type ShipOutcomeClass =
   | 'merged'
@@ -32,6 +32,7 @@ export type ShipOutcomeClass =
   | 'no-reviewer'
   | 'red-missing'
   | 'merge-unconfirmed'
+  | 'effect-unknown'
   | 'unclassified';
 
 export interface ShipResult {
@@ -41,12 +42,17 @@ export interface ShipResult {
   resumeCommand?: string;
   prNumber?: number;
   detail: string;
+  /**
+   * The line of the receipt the outcome's sentinel rule matched, as a stop quotes it: printed text, controls as spaces, cut
+   * to 500 code points and encoded (card T0-SHIP-FAILURE-TEXT). Set only for an outcome a sentinel rule decided.
+   */
+  failureText?: string;
 }
 
 export interface ShipRequest {
   cardId: string;
   base: string;
-  mode: 'local' | 'remote';
+  mode: ShipMode;
   skipRed?: boolean;
   noAutoMerge?: boolean;
   timeoutMs?: number;
@@ -62,6 +68,9 @@ export interface ShipPath {
   /** Read the merge token / receipt that proves the merge happened. */
   readMergeToken(cardId: string): { tip?: string; mergedPr?: number; merged?: string; utc?: string } | undefined;
 }
+
+/** The failed account lookup of the github ship, read as `pr-failed` before every other rule (card T0-SHIP-AUTH-EXIT-CODE). */
+const GH_UNAVAILABLE = /\[SHIP-GH-UNAVAILABLE\]/;
 
 const SENTINEL_MAP: Array<[RegExp, ShipOutcomeClass]> = [
   [/\[SHIP-MERGE-FAIL\]/, 'merge-failed'],
@@ -194,6 +203,12 @@ function firstCodePoints(text: string, width: number): string {
   return text.slice(0, end);
 }
 
+/** The lines of a receipt text as a terminal prints them (printedText), control characters as spaces, trimmed. */
+function printedLines(text: string): string[] {
+  return printedText(text)
+    .split(/\r?\n/)
+    .map((l) => l.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim());
+}
 /**
  * The failing line of a ship failure as a cause string only, or undefined when the outcome counts no attempt or no line
  * qualifies: the text a terminal prints (printedText), then per line control characters as spaces,
@@ -203,11 +218,48 @@ function firstCodePoints(text: string, width: number): string {
 function failingLine(text: string, outcome: ShipOutcomeClass, sentinel: RegExp): string | undefined {
   const at = FAILING_LINE_AT[outcome];
   if (!at) return undefined;
-  const line = printedText(text)
-    .split(/\r?\n/)
-    .map((l) => l.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim())
-    .find((l) => (at === 'gate' ? sentinel.test(l) : isFailingLine(l)));
+  const line = printedLines(text).find((l) => (at === 'gate' ? sentinel.test(l) : isFailingLine(l)));
   return line === undefined ? undefined : encodeUntrusted(firstCodePoints(normaliseCause(line), FAILING_LINE_WIDTH));
+}
+
+const FAILURE_TEXT_WIDTH = 500;
+
+/**
+ * The line a sentinel rule matched, for a stop to quote (card T0-SHIP-FAILURE-TEXT): read as `failingLine` reads a line,
+ * never normalised, decoded for `%25`, `%5B` and `%5D` in one pass, cut to 500 code points and encoded again, so text
+ * the ship path already encoded is unchanged and no bracket remains.
+ */
+function failureText(text: string, sentinel: RegExp): string | undefined {
+  const line = printedLines(text).find((l) => sentinel.test(l));
+  if (line === undefined) return undefined;
+  // Decoded before the cut, so an escape at the 500th code point is never split into a stray `%` (R3 decision 1 F1).
+  const decoded = line.replace(/%(25|5B|5D)/g, (_, code: string) => (code === '25' ? '%' : code === '5B' ? '[' : ']'));
+  return encodeUntrusted(firstCodePoints(decoded, FAILURE_TEXT_WIDTH));
+}
+
+/** The leg names of the scaffold's saga (`$sagaLegs` of task.ps1), matched exactly. */
+const SAGA_LEGS: readonly string[] = ['card-check', 'DoD', 'verify', 'commit', 'scope-gate', 'budget-gate', 'license-gate', 'leak-gate', 'push+PR', 'R3-review', 'CI-gate', 'merge', 'local-merge'];
+
+/** The legs whose class is read from throw text, and that class (card T0-SHIP-SAGA-LEG R2). */
+const LEG_CLASS: Record<string, ShipOutcomeClass> = { DoD: 'dod-failed', verify: 'verify-failed', 'license-gate': 'license-blocked', 'leak-gate': 'secrets-blocked' };
+const LEG_BOUND = new Set<ShipOutcomeClass>(Object.values(LEG_CLASS));
+
+/**
+ * The scaffold's saga report, read from the last line holding `[SAGA-FAIL]` once trimmed: the leg it names when it reads
+ * `[SAGA-FAIL] <leg>` or `[SAGA-FAIL] <leg> (= first pending leg)`, `other` for a between-legs failure
+ * `[SAGA-FAIL] <operation>; first pending leg after it = <leg>`, and undefined for any other line or none (card T0-SHIP-SAGA-LEG R1).
+ */
+function sagaReport(text: string): string | undefined {
+  const last = text
+    .split(/\r?\n/)
+    .filter((l) => l.includes('[SAGA-FAIL]'))
+    .at(-1)
+    ?.trim();
+  if (last === undefined) return undefined;
+  const leg = /^\[SAGA-FAIL\] (\S+)(?: \(= first pending leg\))?$/.exec(last)?.[1];
+  if (leg !== undefined && SAGA_LEGS.includes(leg)) return leg;
+  const after = /^\[SAGA-FAIL\] .+; first pending leg after it = (\S+)$/.exec(last)?.[1];
+  return after !== undefined && SAGA_LEGS.includes(after) ? 'other' : undefined;
 }
 
 export function classifyShipOutput(receipt: ExecReceipt): ShipResult {
@@ -215,6 +267,18 @@ export function classifyShipOutput(receipt: ExecReceipt): ShipResult {
   const sentinels = [...new Set([...text.matchAll(/\[[A-Z0-9-]+\]/g)].map((m) => m[0]))];
   const resume = text.match(/\[SAGA-RESUME\]\s*(.+)/)?.[1]?.trim();
   const pr = text.match(/(?:PR|pull request)\s*#(\d+)/i)?.[1];
+  // A failed account lookup of the github ship (card T0-SHIP-AUTH-EXIT-CODE) decides before every other rule, whatever the
+  // exit code, a timeout, gh's own words (`gh auth login` included) or another sentinel beside it. The path prints it before
+  // any other step, so no other sentinel or effect can be beside it there.
+  if (GH_UNAVAILABLE.test(text)) {
+    const quoted = failureText(text, GH_UNAVAILABLE);
+    return { outcome: 'pr-failed', receipt, sentinels, resumeCommand: resume, prNumber: pr ? Number(pr) : undefined, detail: `sentinel ${GH_UNAVAILABLE.source}`, ...(quoted !== undefined ? { failureText: quoted } : {}) };
+  }
+  // A push, PR create or merge that timed out or ended without an exit code may have taken effect (card T0-SHIP-TIMEOUT): that
+  // line decides before every other rule but the account-lookup rule above, whatever the exit code, a whole-receipt timeout or
+  // another sentinel beside it.
+  const unknown = text.split(/\r?\n/).find((l) => l.includes('[SHIP-EFFECT-UNKNOWN]'));
+  if (unknown !== undefined) return { outcome: 'effect-unknown', receipt, sentinels, resumeCommand: resume, prNumber: pr ? Number(pr) : undefined, detail: unknown };
   // The merge contract is the adapter's [SAGA-DONE] sentinel beside no failure marker, never a word of the output (card
   // T0-EXIT-ZERO-NOT-MERGED). Every other exit 0 that was read as merged before it ([SAGA-DONE] or a merge word, no sentinel,
   // or no [SAGA-FAIL]) is merge-unconfirmed and verified: a failure class would send a PR that did merge back into repair
@@ -227,13 +291,32 @@ export function classifyShipOutput(receipt: ExecReceipt): ShipResult {
     }
   }
   if (receipt.timedOut) return { outcome: 'unclassified', receipt, sentinels, resumeCommand: resume, detail: 'ship timed out; reconcile before retry' };
+  // The scaffold's saga report names the leg that failed (card T0-SHIP-SAGA-LEG): a leg-bound leg decides its class, and any
+  // other leg or a between-legs failure keeps the four leg-bound text rules from deciding.
+  const report = sagaReport(text);
+  if (report !== undefined && Object.hasOwn(LEG_CLASS, report)) {
+    const cls = LEG_CLASS[report]!;
+    const rule = SENTINEL_MAP.find(([re, c]) => c === cls && re.test(text));
+    if (rule === undefined) return { outcome: cls, receipt, sentinels, resumeCommand: resume, prNumber: pr ? Number(pr) : undefined, detail: `saga leg ${report}` };
+    const detail = `sentinel ${rule[0].source.split('|')[0]}`;
+    const line = failingLine(text, cls, rule[0]);
+    const quoted = failureText(text, rule[0]);
+    return { outcome: cls, receipt, sentinels, resumeCommand: resume, prNumber: pr ? Number(pr) : undefined, detail: line === undefined ? detail : `${detail}; failing line: ${line}`, ...(quoted !== undefined ? { failureText: quoted } : {}) };
+  }
   for (const [re, cls] of SENTINEL_MAP) {
+    if (report !== undefined && LEG_BOUND.has(cls)) continue;
     if (!re.test(text)) continue;
     const detail = `sentinel ${re.source.split('|')[0]}`;
     const line = failingLine(text, cls, re);
-    return { outcome: cls, receipt, sentinels, resumeCommand: resume, prNumber: pr ? Number(pr) : undefined, detail: line === undefined ? detail : `${detail}; failing line: ${line}` };
+    const quoted = failureText(text, re);
+    return { outcome: cls, receipt, sentinels, resumeCommand: resume, prNumber: pr ? Number(pr) : undefined, detail: line === undefined ? detail : `${detail}; failing line: ${line}`, ...(quoted !== undefined ? { failureText: quoted } : {}) };
   }
   return { outcome: 'unclassified', receipt, sentinels, resumeCommand: resume, detail: `exit ${receipt.exitCode} with no known sentinel; STOP/tool with diagnostics` };
+}
+
+/** The pwsh argv that runs one phase of `task.ps1`; the order is a contract with the script. */
+export function taskPs1Args(script: string, cardId: string, phase: 'start' | 'red' | 'ship' | 'cleanup', extra: string[] = []): string[] {
+  return ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-TaskId', cardId, '-Phase', phase, ...extra];
 }
 
 export interface ScaffoldShipOptions {
@@ -259,18 +342,34 @@ export class ScaffoldShipPath implements ShipPath {
   }
 
   phase(cardId: string, phase: 'start' | 'red' | 'ship' | 'cleanup', extra: string[] = [], timeoutMs = 60 * 60 * 1000): ExecReceipt {
-    const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', this.script(), '-TaskId', cardId, '-Phase', phase, ...extra];
-    return this.runner(this.opts.pwsh ?? 'pwsh', args, { cwd: this.opts.mainRoot, timeoutMs, killTree: true });
+    return this.runner(this.opts.pwsh ?? 'pwsh', taskPs1Args(this.script(), cardId, phase, extra), { cwd: this.opts.mainRoot, timeoutMs, killTree: true });
   }
 
   ship(req: ShipRequest): ShipResult {
     const extra: string[] = [];
     if (req.base) extra.push('-Base', req.base);
     if (req.mode === 'local') extra.push('-Local');
-    if (req.skipRed) extra.push('-SkipRed');
+    if (req.skipRed && this.acceptsSkipRed()) extra.push('-SkipRed');
     if (req.noAutoMerge) extra.push('-NoAutoMerge');
     const receipt = this.phase(req.cardId, 'ship', extra, req.timeoutMs);
     return classifyShipOutput(receipt);
+  }
+
+  /** True when `task.ps1` cannot be read, as before card T0-SHIP-SKIPRED-DECLARED; else whether its parameter block declares `$SkipRed`. */
+  private acceptsSkipRed(): boolean {
+    let text: string;
+    try {
+      text = readFileSync(this.script(), 'utf8');
+    } catch {
+      return true;
+    }
+    // Each line is cut at its first `#`. The block runs from the first `param(` line to the first line of only `)`, or to the end.
+    // `\s` matches a byte order mark (U+FEFF), so a BOM before `param(` changes nothing.
+    const lines = text.split(/\r?\n/).map((line) => line.split('#')[0]!);
+    const open = lines.findIndex((line) => /^\s*param\(/i.test(line));
+    if (open < 0) return false;
+    const close = /\)\s*$/.test(lines[open]!) ? open : lines.findIndex((line, i) => i > open && /^\s*\)\s*$/.test(line));
+    return lines.slice(open, close < 0 ? undefined : close + 1).some((line) => /\$SkipRed(?![A-Za-z0-9_])/i.test(line));
   }
 
   worktreePath(cardId: string): string {
@@ -290,7 +389,7 @@ export class ScaffoldShipPath implements ShipPath {
     if (!existsSync(file)) return { file, rounds };
     const raw = readFileSync(file, 'utf8');
     try {
-      return { verdict: parseVerdict(JSON.parse(raw)), raw, file, rounds };
+      return { verdict: parseVerdictDocument(JSON.parse(raw)), raw, file, rounds };
     } catch {
       return { raw, file, rounds };
     }

@@ -12,6 +12,7 @@ import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner, type CardDirective } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import type { Card, CardRun, Goal, ReviewRequest } from '../../src/core/types.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 const Y = 'T1-Y';
 const Z = 'T1-Z';
@@ -52,7 +53,7 @@ function open(): Ctx {
   const ship = new DryRunShipPath(['merged']);
   for (const id of [Y, Z]) writeCard(fx, { id, title: `review admit foreign ${id}`, allowPaths: ['src/t1-yz.ts'] });
   const goalId = goalForCards(fx, [Y, Z]).id;
-  const cardRunner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner });
+  const cardRunner = new CardRunner({ ...fx.deps, shipPath: ship, runner });
   const g = () => fx.goal(goalId);
   for (const id of [Y, Z]) {
     let r = cardRunner.next(g(), fx.card(id), fx.controller.ensureCardRun(g(), id));
@@ -130,6 +131,7 @@ describe('T0-REVIEW-ADMIT-FOREIGN: a card is admitted only for its own request a
     const other = foreignRunning(c, reviewer);
     assert.equal(waitOn(next(c, Y).directive), 'review-pool:default:busy');
     assert.equal(waitOn(next(c, Z).directive), 'review-pool:default:busy');
+    c.fx.advance(1);
     c.fx.queue.complete(other.key, 'verdict:x', c.fx.now());
     const yRequest = requestOf(c, Y, reviewer);
     const behind = next(c, Z).directive;
@@ -201,10 +203,7 @@ const CHANGELOG_SENTENCES = [
 
 const readDoc = (file: string): string => readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 const unreleasedOf = (changelog: string): string => {
-  const start = changelog.indexOf('\n## Unreleased\n');
-  if (start < 0) return '';
-  const end = changelog.indexOf('\n## ', start + 1);
-  return changelog.slice(start, end < 0 ? undefined : end);
+  return changelogSince010(changelog);
 };
 
 /** Each sentence of the Doc text section in its place, as `[sentence, present]`. */

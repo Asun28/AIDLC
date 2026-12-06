@@ -1,11 +1,13 @@
-import { after, describe, it } from 'node:test';
+import { after, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { existsSync, readdirSync, readFileSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { z } from 'zod';
-import { StoreError, updateJson } from '../../src/state/store.ts';
+import { StoreError, setLockClockForTests, updateJson } from '../../src/state/store.ts';
+import * as store from '../../src/state/store.ts';
 import { cleanup, tmpDir } from './helpers.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -33,10 +35,10 @@ function onExclusiveCreate<T>(lock: string, before: () => void, body: () => T): 
   }
 }
 
-const eperm = (): Error => Object.assign(new Error('EPERM: operation not permitted, open'), { code: 'EPERM' });
+const eperm = (): Error => Object.assign(new Error('EPERM: operation not permitted, open'), { code: 'EPERM', syscall: 'open' });
 
 /** Route one `node:fs` function through `wrap` while `body` runs: the boundary every lock step passes. */
-function throughFs<T>(name: 'readFileSync' | 'statSync' | 'unlinkSync' | 'openSync' | 'writeSync', wrap: (real: (...args: unknown[]) => unknown, args: unknown[]) => unknown, body: () => T): T {
+function throughFs<T>(name: 'readFileSync' | 'statSync' | 'unlinkSync' | 'openSync' | 'writeSync' | 'mkdirSync' | 'closeSync', wrap: (real: (...args: unknown[]) => unknown, args: unknown[]) => unknown, body: () => T): T {
   const target = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
   const real = target[name]!;
   target[name] = (...args: unknown[]) => wrap(real, args);
@@ -62,6 +64,35 @@ function settle<T>(body: () => T): { value?: T; error?: unknown } {
 const textOf = (file: string): string | undefined => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
 const errno = (code: string) => Object.assign(new Error(`${code}: simulated`), { code });
 
+/**
+ * The outcome of `body` and the order of the lock steps it took: `create` at each exclusive create (`wx`) of `lock`, pushed
+ * before `onCreate` runs for it (which may throw an injected error or write or remove a lock file), and `wait` at each lock
+ * wait (`Atomics.wait`), pushed before `onWait` runs for it and the real wait follows.
+ */
+function traced<T>(lock: string, onCreate: (n: number) => void, body: () => T, onWait: (n: number) => void = () => {}): { result: { value?: T; error?: unknown }; trace: string[] } {
+  const trace: string[] = [];
+  let creates = 0;
+  let waits = 0;
+  const realWait = Atomics.wait;
+  Atomics.wait = ((...args: Parameters<typeof Atomics.wait>) => {
+    trace.push('wait');
+    onWait(++waits);
+    return realWait(...args);
+  }) as typeof Atomics.wait;
+  try {
+    const result = settle(() => throughFs('openSync', (real, args) => {
+      if (String(args[0]) === lock && args[1] === 'wx') {
+        trace.push('create');
+        onCreate(++creates);
+      }
+      return real(...args);
+    }, body));
+    return { result, trace };
+  } finally {
+    Atomics.wait = realWait;
+  }
+}
+
 describe('state/store updateJson (T1-STORE-CAS-2 acceptance 1)', () => {
   const dir = tmpDir();
   after(() => cleanup(dir));
@@ -83,10 +114,16 @@ describe('state/store updateJson (T1-STORE-CAS-2 acceptance 1)', () => {
     const lock = `${file}.lock`;
     writeFileSync(lock, `pid=${process.pid} at=2026-09-26T00:00:00.000Z nonce=live`, 'utf8');
     let entered = false;
-    assert.throws(
-      () => updateJson(file, Rec, (current) => { entered = true; return { ...current!, n: 9 }; }, { timeoutMs: 50 }),
-      (err: unknown) => isCode('LOCKED')(err) && /locked by another writer \(pid=\d+ at=2026-09-26T00:00:00\.000Z nonce=live\); run the command again/.test((err as Error).message),
-    );
+    // T0-LOCK-AGE: the lock clock is 30 s after the lock time, so the lock is not old enough to name its age.
+    setLockClockForTests(() => Date.parse('2026-09-26T00:00:30.000Z'));
+    try {
+      assert.throws(
+        () => updateJson(file, Rec, (current) => { entered = true; return { ...current!, n: 9 }; }, { timeoutMs: 50 }),
+        (err: unknown) => isCode('LOCKED')(err) && /locked by another writer \(pid=\d+ at=2026-09-26T00:00:00\.000Z nonce=live\); run the command again/.test((err as Error).message),
+      );
+    } finally {
+      setLockClockForTests(undefined);
+    }
     assert.equal(entered, false, 'the change never runs without the lock');
     assert.equal(readFileSync(file, 'utf8'), STORED);
     assert.ok(existsSync(lock), 'a live lock is never removed by a waiter');
@@ -293,14 +330,18 @@ describe('state/store updateJson lock ownership (T1-STORE-CAS-2)', () => {
     if (existsSync(lock)) unlinkSync(lock);
   });
 
-  it('acceptance 15: an exclusive create that fails with EPERM while the lock path does not exist propagates at once [R9]', () => {
+  it('acceptance 15: an exclusive create that fails with EPERM while the lock path does not exist is retried twice and the third refusal propagates [R9] [T0-LOCK-EPERM-RETRY R1]', () => {
     const file = seed('eperm-absent.json');
     const lock = `${file}.lock`;
     const started = Date.now();
-    const outcome = settle(() => onExclusiveCreate(lock, () => { throw eperm(); }, () => updateJson(file, Rec, (current) => ({ ...current!, n: 2 }), { timeoutMs: 1_000 })));
+    const refusals: Error[] = [];
+    const { result: outcome, trace } = traced(lock, () => { refusals.push(eperm()); throw refusals.at(-1)!; }, () => updateJson(file, Rec, (current) => ({ ...current!, n: 2 }), { timeoutMs: 1_000 }));
     assert.equal((outcome.error as NodeJS.ErrnoException | undefined)?.code, 'EPERM', `the EPERM propagates: ${String(outcome.error)}`);
     assert.ok(Date.now() - started < 900, 'without waiting for the deadline');
     assert.equal(readFileSync(file, 'utf8'), STORED);
+    assert.deepEqual(trace, ['create', 'wait', 'create', 'wait', 'create'], 'a wait before each of two retries, and none after the third refusal');
+    assert.equal(outcome.error, refusals[2], 'the third refusal is the error thrown');
+    assert.equal(existsSync(lock), false, 'no lock file');
   });
 
   it('acceptance 15: a lock whose stat fails with EPERM exists (Windows, being deleted): the waiter treats it as held and refuses with LOCKED [R9]', () => {
@@ -358,4 +399,244 @@ describe('state/store updateJson: the refusal and the EPERM scope (T1-STORE-CAS-
     assert.ok(isCode('LOCKED')(outcome.error), `busy, not the EPERM: ${String(outcome.error)}`);
     assert.equal(readFileSync(file, 'utf8'), STORED);
   });
+});
+
+describe('state/store updateJson: the absent-path EPERM retry (T0-LOCK-EPERM-RETRY)', () => {
+  const dir = tmpDir();
+  after(() => cleanup(dir));
+  const seed = (name: string): string => {
+    const file = path.join(dir, name);
+    writeFileSync(file, STORED, 'utf8');
+    return file;
+  };
+  const HELD = `pid=${process.pid} at=2026-11-12T00:00:00.000Z nonce=held`;
+  const bump = (current: z.infer<typeof Rec> | undefined) => ({ ...current!, n: current!.n + 1 });
+  /** Run `body` with `Date` held at one fixed time, so no deadline passes; the timers are restored on every path. */
+  const onHeldClock = <T>(body: () => T): T => {
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-12T12:00:00.000Z') });
+    try {
+      return body();
+    } finally {
+      mock.timers.reset();
+    }
+  };
+  /** An eleventh create throws an error that is not an EPERM, so an acquisition that never stops fails instead of hanging. */
+  const runaway = (n: number): void => {
+    if (n === 11) throw new Error('an eleventh exclusive create: the acquisition did not stop');
+  };
+
+  it("T0-LOCK-EPERM-RETRY: one or two absent-path EPERM refusals are retried after the loop's wait, and the record is written [R1]", () => onHeldClock(() => {
+    const file = seed('retried.json');
+    const lock = `${file}.lock`;
+    const one = traced(lock, (n) => { runaway(n); if (n <= 1) throw eperm(); }, () => updateJson(file, Rec, bump));
+    assert.deepEqual(one.result, { value: { id: 'x', n: 2 } }, `one refusal, then the lock is taken: ${String(one.result.error)}`);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { id: 'x', n: 2 });
+    assert.deepEqual(one.trace, ['create', 'wait', 'create']);
+    assert.equal(existsSync(lock), false, 'the lock is released');
+    const two = traced(lock, (n) => { runaway(n); if (n <= 2) throw eperm(); }, () => updateJson(file, Rec, bump));
+    assert.deepEqual(two.result, { value: { id: 'x', n: 3 } }, `two refusals, then the lock is taken: ${String(two.result.error)}`);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { id: 'x', n: 3 });
+    assert.deepEqual(two.trace, ['create', 'wait', 'create', 'wait', 'create']);
+    assert.equal(existsSync(lock), false, 'the lock is released');
+  }));
+
+  it('T0-LOCK-EPERM-RETRY: a create that finds the lock held gives no refusal back [R1]', () => onHeldClock(() => {
+    const file = seed('held-between.json');
+    const lock = `${file}.lock`;
+    const refusals: Error[] = [];
+    const refuse = (): never => { refusals.push(eperm()); throw refusals.at(-1)!; };
+    const { result, trace } = traced(lock, (n) => {
+      runaway(n);
+      if (n === 2) return writeFileSync(lock, HELD, 'utf8');
+      if (n === 3) unlinkSync(lock);
+      refuse();
+    }, () => updateJson(file, Rec, bump));
+    assert.deepEqual(trace, ['create', 'wait', 'create', 'wait', 'create', 'wait', 'create'], 'refusal, held, refusal, refusal: the held create does not reset the count');
+    assert.equal(result.error, refusals[2], 'the object of create 4, the third refusal, is thrown');
+    assert.equal(readFileSync(file, 'utf8'), STORED);
+    assert.equal(existsSync(lock), false, 'no lock file');
+  }));
+
+  it('T0-LOCK-EPERM-RETRY: the deadline crossed inside a wait ends the acquisition with no further create, by the EPERM after a counted refusal and by LOCKED after a held create [R2]', () => {
+    const T = Date.parse('2026-11-12T12:00:00.000Z');
+    /** One acquisition on the mocked clock: `onCreate` as in `traced`, and wait number `crossing` moves the clock to the deadline. */
+    const row = (name: string, crossing: number, onCreate: (n: number) => void) => {
+      const file = seed(`${name}.json`);
+      mock.timers.enable({ apis: ['Date'], now: T });
+      try {
+        const out = traced(`${file}.lock`, onCreate, () => updateJson(file, Rec, bump), (n) => { if (n === crossing) mock.timers.setTime(T + 2_000); });
+        return { ...out, file, lock: `${file}.lock` };
+      } finally {
+        mock.timers.reset();
+      }
+    };
+    const lockedByHeld = (err: unknown) => isCode('LOCKED')(err) && String((err as Error).message).includes(`locked by another writer (${HELD})`);
+
+    const a: Error[] = [];
+    const rowA = row('deadline-a', 1, () => { a.push(eperm()); throw a.at(-1)!; });
+    assert.deepEqual(rowA.trace, ['create', 'wait'], '(a)');
+    assert.equal(rowA.result.error, a[0], '(a) the EPERM of create 1');
+    assert.ok(!(rowA.result.error instanceof StoreError), '(a) not a StoreError');
+    assert.equal((rowA.result.error as NodeJS.ErrnoException).code, 'EPERM');
+    assert.equal(readFileSync(rowA.file, 'utf8'), STORED);
+    assert.equal(existsSync(rowA.lock), false, '(a) no lock file');
+
+    const b: Error[] = [];
+    const rowB = row('deadline-b', 2, () => { b.push(eperm()); throw b.at(-1)!; });
+    assert.deepEqual(rowB.trace, ['create', 'wait', 'create', 'wait'], '(b)');
+    assert.equal(rowB.result.error, b[1], '(b) the EPERM of create 2');
+    assert.equal(readFileSync(rowB.file, 'utf8'), STORED);
+    assert.equal(existsSync(rowB.lock), false, '(b) no lock file');
+
+    const rowC = row('deadline-c', 2, (n) => {
+      if (n === 1) throw eperm();
+      writeFileSync(path.join(dir, 'deadline-c.json.lock'), HELD, 'utf8');
+    });
+    assert.deepEqual(rowC.trace, ['create', 'wait', 'create', 'wait'], '(c)');
+    assert.ok(lockedByHeld(rowC.result.error), `(c) LOCKED naming the held lock: ${String(rowC.result.error)}`);
+    assert.equal(textOf(rowC.lock), HELD, '(c) the lock text is unchanged');
+    assert.equal(readFileSync(rowC.file, 'utf8'), STORED);
+    unlinkSync(rowC.lock);
+
+    writeFileSync(path.join(dir, 'deadline-d.json.lock'), HELD, 'utf8');
+    const rowD = row('deadline-d', 1, () => {});
+    assert.deepEqual(rowD.trace, ['create', 'wait'], '(d)');
+    assert.ok(lockedByHeld(rowD.result.error), `(d) LOCKED naming the held lock: ${String(rowD.result.error)}`);
+    assert.equal(textOf(rowD.lock), HELD, '(d) the lock text is unchanged');
+    assert.equal(readFileSync(rowD.file, 'utf8'), STORED);
+    unlinkSync(rowD.lock);
+  });
+
+  it('T0-LOCK-EPERM-RETRY: any other failure of the create propagates at once with no wait [R3]', () => {
+    const withSyscall = (code: string, syscall: string): Error => Object.assign(new Error(`${code}: simulated, ${syscall}`), { code, syscall });
+    /** One acquisition with `timeoutMs: 50`: the injected error is thrown, the trace is `trace` and the record is unchanged. */
+    const expect = (label: string, file: string, injected: Error, outcome: { result: { error?: unknown }; trace: string[] }, trace: string[]) => {
+      assert.equal(outcome.result.error, injected, `${label}: the injected error: ${String(outcome.result.error)}`);
+      assert.deepEqual(outcome.trace, trace, label);
+      assert.equal(readFileSync(file, 'utf8'), STORED, label);
+    };
+    const update = (file: string) => () => updateJson(file, Rec, bump, { timeoutMs: 50 });
+
+    const fileA = seed('other-eacces.json');
+    const eacces = withSyscall('EACCES', 'open');
+    expect('EACCES of the open', fileA, eacces, traced(`${fileA}.lock`, () => { throw eacces; }, update(fileA)), ['create']);
+
+    const fileB = seed('other-no-syscall.json');
+    const bare = errno('EPERM');
+    expect('EPERM with no syscall', fileB, bare, traced(`${fileB}.lock`, () => { throw bare; }, update(fileB)), ['create']);
+
+    const fileC = seed('other-mkdir.json');
+    const mkdirRefusal = withSyscall('EPERM', 'mkdir');
+    let mkdirs = 0;
+    const onMkdir = (real: (...args: unknown[]) => unknown, args: unknown[]) => {
+      if (String(args[0]) === path.dirname(`${fileC}.lock`)) {
+        mkdirs++;
+        throw mkdirRefusal;
+      }
+      return real(...args);
+    };
+    expect('EPERM of mkdir', fileC, mkdirRefusal, traced(`${fileC}.lock`, () => {}, () => throughFs('mkdirSync', onMkdir, update(fileC))), []);
+    assert.equal(mkdirs, 1, 'one mkdirSync of the lock directory');
+
+    const fileD = seed('other-stat.json');
+    const statRefusal = withSyscall('EACCES', 'stat');
+    const onStat = (real: (...args: unknown[]) => unknown, args: unknown[]) => {
+      if (String(args[0]) === `${fileD}.lock`) throw statRefusal;
+      return real(...args);
+    };
+    expect('EACCES of the stat in present', fileD, statRefusal, traced(`${fileD}.lock`, () => { throw eperm(); }, () => throughFs('statSync', onStat, update(fileD))), ['create']);
+
+    /** Run `body` with `fn` of the lock's descriptor (the fd of the exclusive create of `lock`) routed through `wrap`. */
+    const onLockFd = <T>(lock: string, fn: 'writeSync' | 'closeSync', wrap: (real: (...args: unknown[]) => unknown, args: unknown[]) => unknown, body: () => T): T => {
+      const fds = new Set<unknown>();
+      return throughFs('openSync', (real, args) => {
+        const fd = real(...args);
+        if (String(args[0]) === lock && args[1] === 'wx') fds.add(fd);
+        return fd;
+      }, () => throughFs(fn, (real, args) => (fds.has(args[0]) ? wrap(real, args) : real(...args)), body));
+    };
+
+    const fileE = seed('other-write.json');
+    const writeRefusal = withSyscall('EPERM', 'write');
+    expect('EPERM of write', fileE, writeRefusal, onLockFd(`${fileE}.lock`, 'writeSync', () => { throw writeRefusal; }, () => traced(`${fileE}.lock`, () => {}, update(fileE))), ['create']);
+    assert.equal(textOf(`${fileE}.lock`), '', 'the empty lock file this call created stays');
+    unlinkSync(`${fileE}.lock`);
+
+    const fileF = seed('other-close.json');
+    const closeRefusal = withSyscall('EPERM', 'close');
+    expect('EPERM of close', fileF, closeRefusal, onLockFd(`${fileF}.lock`, 'closeSync', (real, args) => { real(...args); throw closeRefusal; }, () => traced(`${fileF}.lock`, () => {}, update(fileF))), ['create']);
+    assert.match(textOf(`${fileF}.lock`) ?? '', new RegExp(`^pid=${process.pid} at=\\S+ nonce=[0-9a-f]{8}$`), 'the lock file with its owner text stays');
+    unlinkSync(`${fileF}.lock`);
+  });
+});
+
+describe('withLock (T0-STORE-LOCK-SECTION)', () => {
+  const dir = tmpDir();
+  after(() => cleanup(dir));
+  // A namespace read, so the base fails these tests on the missing export and the rest of the file still runs.
+  const withLock = (store as Record<string, unknown>)['withLock'] as <R>(file: string, body: (owner: string, lock: string) => R, opts?: { timeoutMs?: number }) => R;
+  it('runs body once under <file>.lock holding the owner text body receives, returns its value and releases the lock [R1] [R2] [R4] [R10]', () => {
+    const file = path.join(dir, 'section.json');
+    const seen: { owner: string; lock: string; text: string | undefined }[] = [];
+    const value = withLock(file, (owner, lock) => { seen.push({ owner, lock, text: textOf(lock) }); return 'result'; });
+    assert.equal(seen.length, 1);
+    assert.match(seen[0]!.owner, new RegExp(`^pid=${process.pid} at=\\d{4}-\\d\\d-\\d\\dT\\S+Z nonce=[0-9a-f]{8}$`));
+    assert.equal(seen[0]!.text, seen[0]!.owner, 'the lock file holds the owner text');
+    assert.equal(seen[0]!.lock, `${file}.lock`);
+    assert.equal(value, 'result');
+    assert.equal(textOf(`${file}.lock`), undefined, 'the lock is released');
+  });
+  it('rethrows the error object body throws and releases the lock [R3] [R4]', () => {
+    const file = path.join(dir, 'throws.json');
+    const thrown = new Error('body refused');
+    assert.throws(() => withLock(file, () => { throw thrown; }), (err: unknown) => err === thrown);
+    assert.equal(textOf(`${file}.lock`), undefined, 'the lock is released');
+  });
+  it('refuses before body runs: LOCKED under a live lock of another writer, the read error when the lock cannot be read [R5]', () => {
+    const file = path.join(dir, 'held.json');
+    writeFileSync(`${file}.lock`, `pid=${process.pid} at=2026-12-02T00:00:00.000Z nonce=other`, 'utf8');
+    let runs = 0;
+    assert.throws(() => withLock(file, () => { runs++; }, { timeoutMs: 50 }), isCode('LOCKED'));
+    const unreadable = (real: (...args: unknown[]) => unknown, args: unknown[]) => { if (String(args[0]) === `${file}.lock`) throw errno('EACCES'); return real(...args); };
+    assert.throws(() => throughFs('readFileSync', unreadable, () => withLock(file, () => { runs++; }, { timeoutMs: 50 })), (err: unknown) => (err as NodeJS.ErrnoException).code === 'EACCES');
+    assert.equal(runs, 0, 'body never runs without the lock');
+    unlinkSync(`${file}.lock`);
+  });
+});
+
+/** Each call in `text`, or in the method `method` only, as its callee and its second argument without whitespace, read from the syntax tree. */
+function callsOf(text: string, method?: string): Array<[string, string]> {
+  const source = ts.createSourceFile('scan.ts', text, ts.ScriptTarget.Latest, true);
+  const squeezed = (node: ts.Node | undefined): string => node?.getText(source).replace(/\s/g, '') ?? '';
+  const calls: Array<[string, string]> = [];
+  const visit = (node: ts.Node, inside: boolean): void => {
+    const now = inside || method === undefined || (ts.isMethodDeclaration(node) && squeezed(node.name) === method);
+    if (now && ts.isCallExpression(node)) calls.push([squeezed(node.expression), squeezed(node.arguments[1])]);
+    ts.forEachChild(node, (child) => visit(child, now));
+  };
+  visit(source, false);
+  return calls;
+}
+const lockOnly = (text: string): number => callsOf(text).filter(([callee, schema]) => callee === 'updateJson' && schema === 'z.unknown()').length;
+
+describe('lock-only sections take withLock (T0-STORE-LOCK-CALLERS)', () => {
+  it('Journal.append and ReviewQueue.section each call withLock once and updateJson never [R1] [R2]', () => {
+    for (const [file, method] of [['src/state/journal.ts', 'append'], ['src/coordination/review-queue.ts', 'section']] as const) {
+      const callees = callsOf(readFileSync(path.join(root, file), 'utf8'), method).map(([callee]) => callee);
+      assert.deepEqual([callees.filter((c) => c === 'withLock').length, callees.includes('updateJson')], [1, false], `${file}: ${callees.join(', ')}`);
+    }
+  });
+  it('no file under src holds an updateJson call whose second argument is z.unknown() [R6]', () => {
+    assert.deepEqual(sourceFiles(path.join(root, 'src')).filter((file) => lockOnly(readFileSync(path.join(root, file), 'utf8')) > 0), []);
+  });
+  const forms = [
+    'updateJson(`${file}.append`, z.unknown(), fn)',
+    'updateJson(path.join(this.dir, LOCK_RECORD), z.unknown(), fn)',
+    'updateJson(path.join(resolveDir(), name), z.unknown(), fn)',
+    'updateJson( file ,\n  z . unknown ( ) , fn)',
+    'updateJson<unknown>(file, z.unknown(), fn)',
+  ];
+  for (const form of forms) it(`the guard finds the lock-only call ${JSON.stringify(form)} [R6]`, () => assert.equal(lockOnly(form), 1));
+  it('the guard reads only the calls of the named method [R1] [R2]', () => assert.deepEqual(callsOf('class A { a() { withLock(f, g); } b() { updateJson(f, R, g); } }', 'a').map(([callee]) => callee), ['withLock']));
+  it('the guard finds no lock-only call with a record schema [R6]', () => assert.equal(lockOnly('updateJson(file, Rec, fn)'), 0));
 });

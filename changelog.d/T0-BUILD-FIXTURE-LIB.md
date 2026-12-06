@@ -1,0 +1,1 @@
+- T0-BUILD-FIXTURE-LIB (tests only): the fixtures of `tests/infra/build-atomic.test.ts` compile with `lib` set to `ES2022`, so they skip the DOM declarations; the change is in a test fixture only and names no product behaviour.

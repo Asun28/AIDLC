@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { makeFixture, writeCard, goalForCards, candidateShaFor } from './_harness.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
@@ -9,6 +8,7 @@ import { scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { ReviewInvocation, type Verdict } from '../../src/core/types.ts';
 import { changedLineRanges, runReviewPanel } from '../../src/review/pre-review.ts';
+import { tmpDir } from '../infra/helpers.ts';
 
 // The [pre-existing] tag on the command path and the ship path (card T1-REVIEW-PRE-EXISTING).
 
@@ -31,7 +31,7 @@ async function commandCard(id: string, file: string, r2: string[], r3: string[])
     'fake-r2': () => ({ stdout: r2.shift() ?? PASS }),
     'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   writeCard(fx, { id, title: 'pre-existing tag', allowPaths: [file] });
   const goal = fx.controller.createGoal({ text: `implement ${id}`, source: 'card', ref: id, affectedSurfaces: [] }, { cards: [id] });
   fx.controller.next(goal.id);
@@ -94,7 +94,7 @@ test('acceptance 6: on the command path a [pre-existing] block on an unchanged l
 });
 
 test('R4: runReviewPanel hands the changed lines to every angle of a panel and to an angle rerun on the fallback', async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'aidlc-pe-panel-'));
+  const dir = tmpDir('aidlc-pe-panel-');
   const reviewDir = path.join(dir, '.review');
   const file = 'src/t1-pe.ts';
   const outside = tagged(file, 40);
@@ -141,7 +141,7 @@ function shipRun(reason: string, script: Record<string, Partial<ExecReceipt>>, c
   const verdict: Verdict = { verdict: 'block', reasons: [reason], axes: { spec: { verdict: 'block', reasons: [reason] }, standards: { verdict: 'pass', reasons: [] } }, sha: candidateShaFor('T1-HELLO'), run_status: 'success' };
   const calls: string[] = [];
   const scripted = scriptedRunner(script);
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['review-blocked', 'review-blocked'], verdict), now: fx.now, runner: (c, a, o) => (calls.push([c, ...a].join(' ')), scripted(c, a, o)) });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['review-blocked', 'review-blocked'], verdict), runner: (c, a, o) => (calls.push([c, ...a].join(' ')), scripted(c, a, o)) });
   const card = fx.card('T1-HELLO');
   const g = () => fx.goal(goal.id);
   let r = runner.next(g(), card, fx.controller.ensureCardRun(g(), 'T1-HELLO'));
@@ -181,7 +181,7 @@ test('acceptance 7: on the ship path a [pre-existing] block on an unchanged line
   assert.equal(pass.persisted.state, 'STOP');
   assert.equal(pass.persisted.stop?.reason, 'review');
   assert.ok(pass.persisted.stop?.detail.includes(outside), pass.persisted.stop?.detail);
-  assert.deepEqual(pass.calls.filter((c) => c.startsWith('git diff')), ['git diff --name-only -z main...HEAD --no-renames', 'git diff --text main...HEAD --no-color --no-ext-diff --no-textconv'], 'the diff is collected against the run base');
+  assert.deepEqual(pass.calls.filter((c) => c.startsWith('git diff')), ['git diff --name-only -z main...HEAD --no-renames', 'git diff --text main...HEAD --no-color --no-ext-diff --no-textconv --irreversible-delete'], 'the diff is collected against the run base');
 
   const inside = shipReason(2);
   assertShipBlock(shipRun(inside, SHIP_DIFF), inside, 'a changed line');

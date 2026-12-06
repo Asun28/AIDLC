@@ -14,6 +14,8 @@ import { Journal } from '../../src/state/journal.ts';
 import { hostName, shortKey } from '../../src/state/paths.ts';
 import { atomicWriteJson, listJsonFiles } from '../../src/state/store.ts';
 import type { ActorIdentity, ReviewRequest } from '../../src/core/types.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
+import { deadPid as unheldPid } from '../infra/dead-pid.ts';
 
 /** The CLI from the sources (what `npm run dev` runs), never a compiled build that may be stale. */
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
@@ -24,7 +26,7 @@ const FAR = '2126-01-01T00:00:00.000Z';
 const REASON = 'the owner died';
 
 const deadPid = (): number => {
-  const pid = spawnSync(process.execPath, ['-e', '']).pid;
+  const pid = unheldPid();
   assert.ok(pid > 0);
   return pid;
 };
@@ -78,6 +80,21 @@ function cliFailingWrite(fx: Fixture, key: string, file: string): SpawnSyncRetur
     '',
   ].join('\n'));
   return spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, MAIN, 'review', 'release', key, '--reason', REASON], { cwd: fx.tmp, encoding: 'utf8', env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: 'win-B', FAIL_WRITE_TO: file } });
+}
+
+/** The CLI with a preload that fails every read of one file with an error of the given code, as a read under a parent that cannot be searched fails. */
+function cliFailingRead(fx: Fixture, key: string, file: string, code: string): SpawnSyncReturns<string> {
+  const preload = path.join(fx.tmp, 'fail-read.mjs');
+  writeFileSync(preload, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { syncBuiltinESMExports } from 'node:module';",
+    'const read = fs.readFileSync;',
+    "fs.readFileSync = (file, ...rest) => { if (typeof file !== 'number' && path.resolve(String(file)) === path.resolve(process.env.FAIL_READ_OF)) throw Object.assign(new Error('injected read failure'), { code: process.env.FAIL_READ_CODE }); return read(file, ...rest); };",
+    'syncBuiltinESMExports();',
+    '',
+  ].join('\n'));
+  return spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, MAIN, 'review', 'release', key, '--reason', REASON], { cwd: fx.tmp, encoding: 'utf8', env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: 'win-B', FAIL_READ_OF: file, FAIL_READ_CODE: code } });
 }
 
 const poolFile = (fx: Fixture): string => readdirSync(fx.paths.reviewQueue).find((name) => name.startsWith('_pool-'))!;
@@ -167,6 +184,9 @@ test('acceptance 2: a before that throws is rethrown, writes nothing and leaves 
   });
 });
 
+/** A second writer on the fixture's queue directory that waits 30 ms for the lock, so each refusal it meets takes 30 ms, not 2 s. */
+const contender = (fx: Fixture): ReviewQueue => new ReviewQueue(fx.paths.reviewQueue, { timeoutMs: 30 });
+
 /** Runs each attempt while a release holds its section: each must refuse with LOCKED, writing nothing. */
 function refusedInSection(fx: Fixture, key: string, attempts: Record<string, () => unknown>): void {
   const reached: string[] = [];
@@ -186,7 +206,7 @@ function refusedInSection(fx: Fixture, key: string, attempts: Record<string, () 
 
 /** Runs `mutate` with a second writer racing the first read of a request; returns what the second writer met. */
 function racingFirstRead(fx: Fixture, mutate: (queue: ReviewQueue) => unknown): unknown[] {
-  const plain = fx.queue;
+  const plain = contender(fx);
   const outcomes: unknown[] = [];
   class Racing extends ReviewQueue {
     raced = false;
@@ -210,12 +230,13 @@ function racingFirstRead(fx: Fixture, mutate: (queue: ReviewQueue) => unknown): 
 test('acceptance 3: while a release holds its section, enqueue, admit, cancel and a second release refuse with LOCKED [R1] [R2]', () => {
   withFixture((fx) => {
     const request = running(fx, ownerOf(deadPid()));
+    const waiting = contender(fx);
     refusedInSection(fx, request.key, {
-      'enqueue of a joining goal': () => fx.queue.enqueue(input('g-join:T1-JOIN')),
-      'enqueue of a new request': () => fx.queue.enqueue(input('g-new:T1-NEW', 'new')),
-      admit: () => fx.queue.admit(POOL, ownerOf(process.pid), AT),
-      cancel: () => fx.queue.cancel(request.key, 'cancelled meanwhile', AT),
-      'second release': () => fx.queue.release(request.key, 'second', { now: AT }),
+      'enqueue of a joining goal': () => waiting.enqueue(input('g-join:T1-JOIN')),
+      'enqueue of a new request': () => waiting.enqueue(input('g-new:T1-NEW', 'new')),
+      admit: () => waiting.admit(POOL, ownerOf(process.pid), AT),
+      cancel: () => waiting.cancel(request.key, 'cancelled meanwhile', AT),
+      'second release': () => waiting.release(request.key, 'second', { now: AT }),
     });
     assert.deepEqual(fx.queue.get(request.key)?.requesters, [`g-held:${CARD}`]);
   });
@@ -224,13 +245,14 @@ test('acceptance 3: while a release holds its section, enqueue, admit, cancel an
 test('acceptance 3: every other mutation of the pool takes the same section [R1]', () => {
   withFixture((fx) => {
     const request = running(fx, ownerOf(deadPid()));
+    const waiting = contender(fx);
     refusedInSection(fx, request.key, {
-      requeue: () => fx.queue.requeue(request.key, AT),
-      complete: () => fx.queue.complete(request.key, 'verdict', AT),
-      markLost: () => fx.queue.markLost(request.key, 'lost'),
-      resolveLost: () => fx.queue.resolveLost(request.key, { found: false }, AT),
-      hold: () => fx.queue.hold(request.key, FAR, 'quota', AT),
-      setPoolLimit: () => fx.queue.setPoolLimit(POOL, 2, 'two seats'),
+      requeue: () => waiting.requeue(request.key, AT),
+      complete: () => waiting.complete(request.key, 'verdict', AT),
+      markLost: () => waiting.markLost(request.key, 'lost'),
+      resolveLost: () => waiting.resolveLost(request.key, { found: false }, AT),
+      hold: () => waiting.hold(request.key, FAR, 'quota', AT),
+      setPoolLimit: () => waiting.setPoolLimit(POOL, 2, 'two seats'),
     });
   });
 });
@@ -244,7 +266,8 @@ test('acceptance 3: the queue has no public method that takes a whole pool recor
 test('acceptance 3: updatePool takes the same section [R1]', () => {
   withFixture((fx) => {
     const request = running(fx, ownerOf(deadPid()));
-    refusedInSection(fx, request.key, { updatePool: () => fx.queue.updatePool(POOL, (current) => ({ ...current, maxConcurrent: 2 })) });
+    const waiting = contender(fx);
+    refusedInSection(fx, request.key, { updatePool: () => waiting.updatePool(POOL, (current) => ({ ...current, maxConcurrent: 2 })) });
   });
 });
 
@@ -281,7 +304,7 @@ test('acceptance 3: a change of updatePool that throws writes nothing, and it ca
 test('acceptance 3: updatePool and setPoolLimit make their read of the record inside the section [R1]', () => {
   for (const [name, write] of [['updatePool', (q: ReviewQueue) => q.updatePool(POOL, (current) => ({ ...current, usageKnown: true }))], ['setPoolLimit', (q: ReviewQueue) => q.setPoolLimit(POOL, 2, 'two seats')]] as const) {
     withFixture((fx) => {
-      const plain = fx.queue;
+      const plain = contender(fx);
       const outcomes: unknown[] = [];
       // A second process tries to enqueue at the moment of the read: inside the section it refuses, so the read cannot go stale.
       class Racing extends ReviewQueue {
@@ -321,7 +344,8 @@ test('acceptance 3: a read of the pool takes no section [R1]', () => {
 test('acceptance 3: an enqueue joining a request of another pool takes the section of that request, not the pool it names [R1]', () => {
   withFixture((fx) => {
     const request = running(fx, ownerOf(deadPid()));
-    refusedInSection(fx, request.key, { 'enqueue naming another pool': () => fx.queue.enqueue(input('g-join:T1-JOIN', 'held', 'other')) });
+    const waiting = contender(fx);
+    refusedInSection(fx, request.key, { 'enqueue naming another pool': () => waiting.enqueue(input('g-join:T1-JOIN', 'held', 'other')) });
   });
 });
 
@@ -343,18 +367,19 @@ test('acceptance 3: while a release holds its section, every mutation of another
     const lost = inOtherPool(fx, 'lost', 'lost');
     const queued = inOtherPool(fx, 'queued');
     const live = inOtherPool(fx, 'live', 'running');
+    const waiting = contender(fx);
     refusedInSection(fx, request.key, {
-      enqueue: () => fx.queue.enqueue(input('g-new:T1-NEW', 'new', 'other')),
-      admit: () => fx.queue.admit('other', ownerOf(process.pid), AT),
-      cancel: () => fx.queue.cancel(queued, 'cancelled meanwhile', AT),
-      complete: () => fx.queue.complete(live, 'verdict', AT),
-      requeue: () => fx.queue.requeue(completed, AT),
-      markLost: () => fx.queue.markLost(live, 'lost'),
-      resolveLost: () => fx.queue.resolveLost(lost, { found: false }, AT),
-      hold: () => fx.queue.hold(live, FAR, 'quota', AT),
-      setPoolLimit: () => fx.queue.setPoolLimit('other', 2, 'two seats'),
-      updatePool: () => fx.queue.updatePool('other', (current) => ({ ...current, maxConcurrent: 2 })),
-      release: () => fx.queue.release(live, 'second', { now: AT }),
+      enqueue: () => waiting.enqueue(input('g-new:T1-NEW', 'new', 'other')),
+      admit: () => waiting.admit('other', ownerOf(process.pid), AT),
+      cancel: () => waiting.cancel(queued, 'cancelled meanwhile', AT),
+      complete: () => waiting.complete(live, 'verdict', AT),
+      requeue: () => waiting.requeue(completed, AT),
+      markLost: () => waiting.markLost(live, 'lost'),
+      resolveLost: () => waiting.resolveLost(lost, { found: false }, AT),
+      hold: () => waiting.hold(live, FAR, 'quota', AT),
+      setPoolLimit: () => waiting.setPoolLimit('other', 2, 'two seats'),
+      updatePool: () => waiting.updatePool('other', (current) => ({ ...current, maxConcurrent: 2 })),
+      release: () => waiting.release(live, 'second', { now: AT }),
     });
   });
 });
@@ -618,6 +643,56 @@ test('acceptance 6: a release whose second journal cannot be written exits non-z
   });
 });
 
+test('T0-STORE-READ-ENOENT acceptance 6 - a release whose requester goal cannot be inspected exits 1 with the slot held and no NOTE, and running it again finishes it', () => {
+  withFixture((fx) => {
+    writeCard(fx, { id: CARD, title: 'held slot' });
+    const goal = goalForCards(fx, [CARD]);
+    const request = running(fx, ownerOf(deadPid()), `${goal.id}:${CARD}`);
+    const file = fx.store.goalFile(goal.id);
+    const kept = readFileSync(file, 'utf8');
+    rmSync(file);
+    const before = queueFiles(fx);
+
+    const failed = cliFailingRead(fx, request.key, file, 'EACCES');
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.equal(failed.stderr, `aidlc: READ_FAILED: injected read failure (${file})\n`);
+    assert.deepEqual(queueFiles(fx), before);
+    assert.deepEqual(notes(fx, goal.id), []);
+
+    writeFileSync(file, kept);
+    const finished = cli(fx, request.key);
+    assert.equal(finished.status, 0, finished.stderr);
+    assert.deepEqual(fx.queue.pool(POOL).active, []);
+    assert.deepEqual(noteFields(fx, goal.id), [[goal.id, CARD, request.key, request.seq, REASON]]);
+  });
+});
+
+test('T0-STORE-READ-ENOENT-2 acceptance 9 - a release whose second requester goal cannot be inspected exits 1 with both journals and the queue unchanged, and running it again gives each goal its NOTE', () => {
+  withFixture((fx) => {
+    writeCard(fx, { id: CARD, title: 'held slot' });
+    writeCard(fx, { id: 'T1-TWO', title: 'second requester' });
+    const one = goalForCards(fx, [CARD]);
+    const two = goalForCards(fx, ['T1-TWO']);
+    const request = running(fx, ownerOf(deadPid()), `${one.id}:${CARD}`);
+    fx.queue.enqueue(input(`${two.id}:T1-TWO`));
+    assert.deepEqual(fx.queue.get(request.key)?.requesters, [`${one.id}:${CARD}`, `${two.id}:T1-TWO`]);
+    const file = fx.store.goalFile(two.id);
+    const journals = (): string[] => [one, two].map((goal) => readFileSync(path.join(fx.paths.journal, `${goal.id}.jsonl`), 'utf8'));
+    const before = { queue: queueFiles(fx), journals: journals() };
+
+    const failed = cliFailingRead(fx, request.key, file, 'EACCES');
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.equal(failed.stderr, `aidlc: READ_FAILED: injected read failure (${file})\n`);
+    assert.deepEqual({ queue: queueFiles(fx), journals: journals() }, before);
+
+    const finished = cli(fx, request.key);
+    assert.equal(finished.status, 0, finished.stderr);
+    assert.deepEqual(fx.queue.pool(POOL).active, []);
+    assert.deepEqual(noteFields(fx, one.id), [[one.id, CARD, request.key, request.seq, REASON]]);
+    assert.deepEqual(noteFields(fx, two.id), [[two.id, 'T1-TWO', request.key, request.seq, REASON]]);
+  });
+});
+
 test('acceptance 7: two processes releasing one key end with one exit 0, the other refused or LOCKED, one NOTE per goal and a chain that verifies [R1] [R3]', async () => {
   const fx = makeFixture();
   try {
@@ -729,5 +804,5 @@ test('acceptance 8: the OPERATIONS sentence is the last paragraph of Ship gates 
 
 test('acceptance 8: the CHANGELOG Unreleased section carries the entry [R5]', () => {
   const entry = '- T0-REVIEW-RELEASE: `aidlc review release <key> --reason <text>` frees the review slot of a process that died outside any catch, refusing while that process is alive or when it ran on another host, and every mutation of a review pool now runs in one lock section, so a release can never cancel a later admission of the same key.';
-  assert.ok(section(read('CHANGELOG.md'), '## Unreleased').split('\n').includes(entry));
+  assert.ok(changelogSince010(read('CHANGELOG.md')).split('\n').includes(entry));
 });

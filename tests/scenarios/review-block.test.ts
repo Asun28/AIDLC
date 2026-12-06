@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { makeFixture, writeCard, goalForCards, candidateShaFor, countedFailures, InjectedShipPath } from './_harness.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
-import { DryRunShipPath, type ShipOutcomeClass } from '../../src/delivery/ship.ts';
+import { DryRunShipPath, type ShipOutcomeClass, type ShipPath } from '../../src/delivery/ship.ts';
+import { GoalStore } from '../../src/state/goal-store.ts';
 import { CardRun, type Verdict } from '../../src/core/types.ts';
 import { rmSync, writeFileSync } from 'node:fs';
 // Card T1-FINDING-REPRO-2 R6: every formal REVIEW_FIX narration ends with this sentence.
@@ -19,6 +20,11 @@ const BLOCK: Verdict = {
 
 function tierSCard(fx: ReturnType<typeof makeFixture>) {
   writeCard(fx, { id: 'T1-HELLO', title: 'print hello', tier: 'S', reviewGate: 'codex {verdict:pass}', acceptance: ['1. hello() returns hello. [dod arm 1]'] });
+}
+
+/** `fx.runner` on a goal store that waits 30 ms for a lock, not the 2 s default: the runner of a call the test expects to be refused with LOCKED (issue 605). */
+function impatientRunner(fx: ReturnType<typeof makeFixture>, shipPath: ShipPath): CardRunner {
+  return new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: new GoalStore(fx.paths, { lockTimeoutMs: 30 }), leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath, now: fx.now });
 }
 
 test('Q6: a Tier-S spec block is merge-blocking and routes to REVIEW_FIX with one decision consumed', () => {
@@ -584,7 +590,7 @@ test('T1-REVIEW-FINDINGS-4 acceptance 15: a pre-dispatch re-read whose lock acqu
     const card = fx.card('T1-HELLO');
     const g = () => fx.goal(goal.id);
     const ship = new DryRunShipPath(['merged']);
-    const runner = fx.runner(ship);
+    const runner = impatientRunner(fx, ship);
     let r = runner.next(g(), card, fx.controller.ensureCardRun(g(), 'T1-HELLO'));
     r = runner.next(g(), card, r.run);
     const run = runner.recordAttempt(g(), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: candidateShaFor('T1-HELLO') });
@@ -678,7 +684,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 1: the transient-CI branch decides the re
     const card = fx.card('T1-HELLO');
     const g = () => fx.goal(goal.id);
     // (1) Another window persists a rerun for this candidate while the ship result is applied: the allowance is consumed, no second rerun is granted and the other window's rerun is kept.
-    const runner = fx.runner(new InjectedShipPath(['ci-red', 'ci-red'], '[CI-GATE-LOG] actions/runs/111/job/456\nnpm ERR! network ECONNRESET\n[CI-GATE-RED] [{"name":"build","conclusion":"failure"}]\n[CI-GATE-STEP] {"check":"build","job":"456","step":{"number":1,"name":"Set up job","conclusion":"failure"}}'));
+    const runner = impatientRunner(fx, new InjectedShipPath(['ci-red', 'ci-red'], '[CI-GATE-LOG] actions/runs/111/job/456\nnpm ERR! network ECONNRESET\n[CI-GATE-RED] [{"name":"build","conclusion":"failure"}]\n[CI-GATE-STEP] {"check":"build","job":"456","step":{"number":1,"name":"Set up job","conclusion":"failure"}}'));
     let r = runner.next(g(), card, fx.controller.ensureCardRun(g(), 'T1-HELLO'));
     r = runner.next(g(), card, r.run);
     const run = runner.recordAttempt(g(), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: candidateShaFor('T1-HELLO') });
@@ -856,7 +862,7 @@ async function commandPathClassRun(tagged: boolean, pendingGate = false) {
         return { stdout: r3.shift() ?? PASS };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged', 'merged']), runner: script });
     writeCard(fx, { id: 'T1-CLS', title: 'class sweep', allowPaths: ['src/t1-cls.ts', 'src/t1-cls2.ts'] });
     const goal = fx.controller.createGoal({ text: 'implement T1-CLS', source: 'card', ref: 'T1-CLS', affectedSurfaces: [] }, { cards: ['T1-CLS'] });
     fx.controller.next(goal.id);

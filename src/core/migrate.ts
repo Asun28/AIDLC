@@ -130,11 +130,3 @@ export function assessRecovery(step: MigrationStep, options: { forwardRepairAvai
   if (options.backupVerified) return { strategy: 'backup-restore', requiresAuthorization: true, detail: 'irreversible; verified production recovery point exists (identifier, freshness, access, retention)' };
   return { strategy: 'blocked', requiresAuthorization: true, detail: 'irreversible with no verified forward repair or recovery point; this migration is blocked (not unrelated development)' };
 }
-
-/** A binary rollback onto an incompatible newer schema is refused (Q21). */
-export function binaryRollbackCompatible(schemaVersionDeployed: number, schemaVersionOfPreviousBinary: number, contractApplied: boolean): { ok: boolean; detail: string } {
-  if (contractApplied && schemaVersionDeployed > schemaVersionOfPreviousBinary) {
-    return { ok: false, detail: 'contract phase applied: previous binary is incompatible with the current schema; application rollback is blocked without a database recovery step' };
-  }
-  return { ok: true, detail: 'previous binary is compatible with the current (expanded) schema' };
-}

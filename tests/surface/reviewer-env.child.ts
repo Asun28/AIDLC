@@ -6,8 +6,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { runReviewPanel } from '../../src/review/pre-review.ts';
 import { runPreReview } from './_review-once.ts';
@@ -15,11 +14,12 @@ import { run, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { makeFixture, writeCard } from '../scenarios/_harness.ts';
+import { tmpDir } from '../infra/helpers.ts';
 
 const PASS = '{"verdict":"pass","reasons":[]}\n';
 
 function tempDir(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'aidlc-reviewer-env-'));
+  const dir = tmpDir('aidlc-reviewer-env-');
   mkdirSync(path.join(dir, '.review'), { recursive: true });
   return dir;
 }
@@ -92,7 +92,7 @@ test('T0-REVIEWER-UTF8 acceptance 4: through the card runner an R2 round on a di
     });
     const reviewer = pythonLikeReviewer('py-reviewer');
     const runner: SyncRunner = (command, args, options) => (command === 'py-reviewer' ? reviewer : git)(command, args, options);
-    const cards = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner });
+    const cards = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner });
     writeCard(fx, { id: 'T0-RU', title: 'a diff with CJK text', allowPaths: ['src/t0-ru.ts'] });
     const goal = fx.controller.createGoal({ text: 'implement T0-RU', source: 'card', ref: 'T0-RU', affectedSurfaces: [] }, { cards: ['T0-RU'] });
     fx.controller.next(goal.id);

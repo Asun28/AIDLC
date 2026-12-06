@@ -5,9 +5,11 @@ import path from 'node:path';
 import { makeFixture, writeCard } from './_harness.ts';
 import { DryRunShipPath, classifyShipOutput, type ShipRequest, type ShipResult } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
+import { GoalStore } from '../../src/state/goal-store.ts';
 import { scriptedRunner, type ExecReceipt, type SyncRunner } from '../../src/probes/exec.ts';
 import { reviewerEnv } from '../../src/review/pre-review.ts';
 import { MINUTE_MS, addMs, type ReviewInvocation } from '../../src/core/types.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 // Card T0-BASE-SYNC-REVIEW: a candidate made by resolving a base-sync conflict after both R3 decisions gets one more decision
 // by the configured base-sync reviewer, instead of a STOP.
@@ -48,7 +50,7 @@ class SequenceShip extends DryRunShipPath {
  * passes on sha-2, and whose next ship merges again into sha-3: both decisions are used and sha-3 is a base-sync candidate.
  * `primary` and `cx` feed the primary and the base-sync reviewer; `cxArgs` records each base-sync dispatch's argv.
  */
-async function atBaseSync(opts: { baseSync?: boolean; fallback?: boolean; steps?: Array<'base-sync' | 'red-missing'>; baseSyncTimeoutMs?: number; blockFirst?: boolean; stopAtFirstMerge?: boolean } = {}) {
+async function atBaseSync(opts: { baseSync?: boolean; fallback?: boolean; steps?: Array<'base-sync' | 'red-missing'>; baseSyncTimeoutMs?: number; blockFirst?: boolean; stopAtFirstMerge?: boolean; lockTimeoutMs?: number } = {}) {
   const fx = makeFixture({
     config: {
       gateRequired: true,
@@ -87,7 +89,9 @@ async function atBaseSync(opts: { baseSync?: boolean; fallback?: boolean; steps?
     return script(command, args, options);
   };
   const ship = new SequenceShip(opts.steps ?? ['base-sync', 'base-sync']);
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: recording });
+  // `lockTimeoutMs` for a runner whose call the test expects to be refused with LOCKED (issue 605).
+  const store = opts.lockTimeoutMs === undefined ? fx.store : new GoalStore(fx.paths, { lockTimeoutMs: opts.lockTimeoutMs });
+  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: recording });
   writeCard(fx, { id: 'T0-BSR', title: 'base-sync review', allowPaths: ['src/t0-bsr.ts'] });
   const goal = fx.controller.createGoal({ text: 'implement T0-BSR', source: 'card', ref: 'T0-BSR', affectedSurfaces: [] }, { cards: ['T0-BSR'] });
   fx.controller.next(goal.id);
@@ -271,10 +275,10 @@ test('acceptance 6: docs/OPERATIONS.md and the CHANGELOG Unreleased section stat
   const root = path.resolve(import.meta.dirname, '..', '..');
   const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const docSentences = [
     'Base-sync decision (card T0-BASE-SYNC-REVIEW): a candidate recorded by the successful attempt that cleared a `merge-conflict` repair, or that repairs a base-sync candidate no R3 decision has decided yet (an R2 block after the merge), is a base-sync candidate; when it needs R3 after both decisions are used and `formalReview.baseSync` is configured, the SHIP gate issues one more decision on it by that reviewer, with its own command, effort policy (default `medium`) and review pool `<reviewPool>/<reviewer>`, instead of stopping for review; the primary keeps the pool it has without a base-sync reviewer.',
-    'The prompt carries the delta since the candidate the last decision reviewed and says that the base moved; the invocation is recorded under the base-sync reviewer\'s name and marked `baseSync`.',
+    'The prompt says that the base moved and, in a git repository, carries no delta, since the interval from the candidate the last decision reviewed holds the merge (card T0-DELTA-NO-MERGE); the invocation is recorded under the base-sync reviewer\'s name and marked `baseSync`.',
     'A base-sync candidate gets at most one base-sync decision: its pass ships, its block stops the card for review with the findings retained, a no-verdict takes the card\'s single no-verdict retry and a quota hold of the base-sync reviewer waits; a later base-sync candidate gets its own.',
     'Without `formalReview.baseSync`, and for any other candidate past the allowance, the gate stops for review as before; this repository configures Codex (`codex exec -m gpt-6-astra -c model_reasoning_effort={effort}`, read-only, reviewer `codex-base-sync`, a name of its own because the primary R3 reviewer is `codex`) at `medium`.',
   ];
@@ -287,7 +291,7 @@ test('acceptance 6: docs/OPERATIONS.md and the CHANGELOG Unreleased section stat
 });
 
 test('R3: a base-sync decision whose commit lost the lock is recovered as a base-sync decision; a base-sync reservation without an envelope is timed by the base-sync reviewer', async () => {
-  const lost = await atBaseSync();
+  const lost = await atBaseSync({ lockTimeoutMs: 30 });
   const lock = `${lost.fx.store.cardFile(lost.goal.id, 'T0-BSR')}.lock`;
   try {
     await lost.reviewed('sha-3');
@@ -387,7 +391,7 @@ test('T0-BASE-SYNC-HOLD-NARRATION acceptance 1: a quota hold of the base-sync re
 
 test('T0-BASE-SYNC-HOLD-NARRATION acceptance 3: the CHANGELOG Unreleased section states the fix', () => {
   const changelog = readFileSync(path.join(path.resolve(import.meta.dirname, '..', '..'), 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const sentence = '- Base-sync hold narration, card T0-BASE-SYNC-HOLD-NARRATION: a quota hold of the base-sync reviewer now makes `aidlc card next` wait with a narration that names the base-sync reviewer as held; with a fallback configured it used to say that the primary and the fallback both reported a quota, which was false.';
   assert.ok(unreleased.includes(sentence), `CHANGELOG.md Unreleased states: ${sentence}`);
 });

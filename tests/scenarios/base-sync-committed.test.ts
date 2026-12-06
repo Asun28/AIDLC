@@ -38,7 +38,7 @@ async function shipOnce(line: string) {
     'fake-r2': { stdout: PASS },
     'fake-r3': { stdout: PASS },
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new BaseSyncShipPath(line), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new BaseSyncShipPath(line), runner: script });
   writeCard(fx, { id: 'T0-BSC', title: 'base-sync committed', allowPaths: ['src/t0-bsc.ts'] });
   const goal = fx.controller.createGoal({ text: 'implement T0-BSC', source: 'card', ref: 'T0-BSC', affectedSurfaces: [] }, { cards: ['T0-BSC'] });
   fx.controller.next(goal.id);

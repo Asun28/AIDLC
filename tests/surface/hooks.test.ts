@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { tmpDir } from '../infra/helpers.ts';
 import path from 'node:path';
 import { DEFAULT_HOOK_CONFIG, HookConfigError, loadHookConfig, mutatingSegments, productionGate, protectPaths, protectTests, routeNewWork, runHook, secretsGuard, verifyBeforeDone, type ConfigProbe, type HookConfig, type HookEvent, type HookResult } from '../../src/hooks/index.ts';
 import { dispatchHook, hookNamesFor } from '../../src/hooks/entry.ts';
@@ -14,9 +15,10 @@ import { hostName, resolveRepoIdentity, resolveStatePaths } from '../../src/stat
 import { GoalStore } from '../../src/state/goal-store.ts';
 import { ConfigError, loadProjectConfig } from '../../src/config.ts';
 import { LeaseStore, resourceKeys } from '../../src/coordination/lease.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 function envWithState(): { cwd: string; env: NodeJS.ProcessEnv; stateDir: string } {
-  const cwd = mkdtempSync(path.join(tmpdir(), 'aidlc-hooks-'));
+  const cwd = tmpDir('aidlc-hooks-');
   const stateDir = path.join(cwd, 'state');
   const env: NodeJS.ProcessEnv = { PATH: process.env['PATH'], AIDLC_STATE_DIR: stateDir };
   return { cwd, env, stateDir };
@@ -123,7 +125,7 @@ test('protect-paths reads frozenPaths from aidlc.config.json via runHook', () =>
   assert.deepEqual(loadHookConfig(cwd), { ...DEFAULT_HOOK_CONFIG, frozenPaths: ['contracts/'] });
   const r = runHook('protect-paths', { tool_input: { file_path: 'contracts/api.yaml' } }, { cwd, env });
   assert.equal(decision(r), 'deny');
-  assert.deepEqual(loadHookConfig(mkdtempSync(path.join(tmpdir(), 'aidlc-nocfg-'))), DEFAULT_HOOK_CONFIG);
+  assert.deepEqual(loadHookConfig(tmpDir('aidlc-nocfg-')), DEFAULT_HOOK_CONFIG);
 });
 
 test('protect-tests: denies test edits only while a fix task is active', () => {
@@ -157,6 +159,19 @@ test('secrets-guard: denies credential patterns and secret files, allows placeho
   assert.deepEqual(secretsGuard({ tool_input: { content: 'ANTHROPIC_API_KEY=sk-ant-xxxxxxxxxxxxxxxxxxxxxxxxxexample' } }), { exitCode: 0 });
   assert.deepEqual(secretsGuard({ tool_input: { file_path: 'config/settings.ts', content: 'API_KEY=<your-key>' } }), { exitCode: 0 });
   assert.deepEqual(secretsGuard({ tool_input: { content: 'const x = 1;' } }), { exitCode: 0 });
+});
+
+test('secrets-guard: a placeholder match does not excuse a later real match, and every edit of a MultiEdit is read', () => {
+  // Built at run time so this file carries no literal the guard itself would deny.
+  const assign = (name: string, value: string) => `${name} = "${value}"`;
+  const placeholder = assign('api_key', 'placeholder-value-xxxx');
+  const real = assign('pass' + 'word', 'hunter2'.repeat(3));
+  assert.deepEqual(secretsGuard({ tool_input: { content: placeholder } }), { exitCode: 0 });
+  assert.equal(decision(secretsGuard({ tool_input: { content: `${placeholder}\n${real}\n` } })), 'deny', 'the second match of the same pattern is read');
+  assert.equal(decision(secretsGuard({ tool_input: { content: `${real}\n${placeholder}\n` } })), 'deny');
+  assert.deepEqual(secretsGuard({ tool_input: { content: `${placeholder}\n${assign('token', 'example-token-value')}\n` } }), { exitCode: 0 }, 'placeholders alone stay allowed');
+  assert.equal(decision(secretsGuard({ tool_input: { file_path: 'src/a.ts', edits: [{ old_string: 'a', new_string: 'const x = 1;' }, { old_string: 'b', new_string: real }] } })), 'deny', 'the second edit of a MultiEdit');
+  assert.deepEqual(secretsGuard({ tool_input: { file_path: 'src/a.ts', edits: [{ old_string: real, new_string: 'const x = 1;' }, 'not an edit', null] } }), { exitCode: 0 }, 'only the text an edit writes is read');
 });
 
 // BUG: the secret-file regex `(^|\/)\.env(\.|$)` also matches `.env.example`, so the hook blocks
@@ -221,12 +236,12 @@ test('runHook dispatches by name and refuses unknown names', () => {
   const { cwd, env } = envWithState();
   assert.equal(decision(runHook('secrets-guard', { tool_input: { file_path: '.env' } }, { cwd, env })), 'deny');
   assert.deepEqual(runHook('protect-tests', { tool_input: { file_path: 'tests/a.test.ts' } }, { cwd, env }), { exitCode: 0 });
-  assert.deepEqual(runHook('nope' as never, {}, { cwd, env }), { exitCode: 2, stderr: 'aidlc hook: unknown hook name "nope"; known names: auto, production-gate, protect-paths, protect-tests, secrets-guard, verify-before-done, route-new-work' });
+  assert.deepEqual(runHook('nope' as never, {}, { cwd, env }), { exitCode: 2, stderr: 'aidlc hook: unknown hook name "nope"; known names: auto, production-gate, protect-paths, protect-tests, secrets-guard, stdin-script, protect-git, verify-before-done, route-new-work' });
 });
 
 test('dispatchHook runs every guard for the event in one process: first block wins, advisory output passes through', () => {
   const { cwd, env } = envWithState();
-  assert.deepEqual(hookNamesFor({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }), ['production-gate', 'protect-paths', 'secrets-guard']);
+  assert.deepEqual(hookNamesFor({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }), ['production-gate', 'protect-paths', 'secrets-guard', 'stdin-script', 'protect-git']);
   assert.deepEqual(hookNamesFor({ hook_event_name: 'PreToolUse', tool_name: 'Edit' }), ['protect-paths', 'secrets-guard', 'protect-tests']);
   assert.deepEqual(hookNamesFor({ hook_event_name: 'PreToolUse', tool_name: 'MultiEdit' }), hookNamesFor({ hook_event_name: 'PreToolUse', tool_name: 'Write' }));
   assert.deepEqual(hookNamesFor({ hook_event_name: 'Stop' }), ['verify-before-done']);
@@ -234,7 +249,7 @@ test('dispatchHook runs every guard for the event in one process: first block wi
   assert.deepEqual(hookNamesFor({ hook_event_name: 'PreToolUse', tool_name: 'Read' }), []);
   assert.deepEqual(hookNamesFor({ hook_event_name: 'PostToolUse', tool_name: 'Bash' }), []);
   const covered = new Set([{ hook_event_name: 'PreToolUse', tool_name: 'Bash' }, { hook_event_name: 'PreToolUse', tool_name: 'Write' }, { hook_event_name: 'Stop' }, { hook_event_name: 'UserPromptSubmit' }].flatMap((e) => hookNamesFor(e)));
-  assert.deepEqual([...covered].sort(), ['production-gate', 'protect-paths', 'protect-tests', 'route-new-work', 'secrets-guard', 'verify-before-done']);
+  assert.deepEqual([...covered].sort(), ['production-gate', 'protect-git', 'protect-paths', 'protect-tests', 'route-new-work', 'secrets-guard', 'stdin-script', 'verify-before-done']);
   // blocks: an exit-2 gate and a deny decision each stop the tool. The literals are assembled across lines so
   // the guards of this repository never see a gated pattern in the command that writes this file.
   const gatedCommand = ['make deploy',
@@ -551,6 +566,8 @@ function mainDecision(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv, con
   try {
     for (const name of hookNamesFor(event)) {
       const r = runHook(name, event, { cwd, env, config });
+      // A PreToolUse guard that throws now returns this block (card T0-HOOK-FAIL-CLOSED); main let the throw through as a pass.
+      if (r.exitCode === 2 && r.stderr?.startsWith(`[aidlc hook] ${name} could not decide; the tool call is blocked: `)) return { exitCode: 0 };
       if (isBlock(r)) return r;
       if (!advisory && (r.stdout || r.stderr)) advisory = r;
     }
@@ -630,7 +647,7 @@ test('T0-HOOK-CONFIG-CLOSED-3 acceptance 1: the loader gives a config error with
   const found = { stat: () => ({}), lstat: () => ({}) };
   assert.deepEqual(loadHookConfig(unreadable.cwd, { ...found, read: () => '{"hooks":{"frozenPaths":["contracts/"]}}' }), { ...DEFAULT_HOOK_CONFIG, frozenPaths: ['contracts/'] });
   assert.deepEqual(loadHookConfig(unreadable.cwd, { ...found, read: () => '{"mode":"x","hooks":{"frozenPaths":["a/"]}}' }), new HookConfigError(dir, 'mode: Invalid option: expected one of "local"|"remote"', { ...DEFAULT_HOOK_CONFIG, frozenPaths: ['a/'] }));
-  assert.deepEqual(loadHookConfig(mkdtempSync(path.join(tmpdir(), 'aidlc-nocfg-'))), DEFAULT_HOOK_CONFIG);
+  assert.deepEqual(loadHookConfig(tmpDir('aidlc-nocfg-')), DEFAULT_HOOK_CONFIG);
   // a frozenPaths entry is matched as literal text when it is not a regular expression, so it is no error
   const literal = withConfig(JSON.stringify({ hooks: { frozenPaths: ['contracts/('] } }));
   assert.deepEqual(loadHookConfig(literal.cwd), { ...DEFAULT_HOOK_CONFIG, frozenPaths: ['contracts/('] });
@@ -792,7 +809,7 @@ test('T0-HOOK-CONFIG-CLOSED-3 acceptance 4: every prompt names the config error 
 /** Whether this platform lets the test make a symbolic link, and deny a lookup with chmod. */
 const CAN_LINK = (() => {
   try {
-    const dir = mkdtempSync(path.join(tmpdir(), 'aidlc-link-'));
+    const dir = tmpDir('aidlc-link-');
     symlinkSync(path.join(dir, 'target'), path.join(dir, 'link'));
     return true;
   } catch {
@@ -839,7 +856,7 @@ test('T0-HOOK-CONFIG-CLOSED-3 acceptance 5: a real directory without search perm
 
 test('T0-HOOK-CONFIG-CLOSED-3 acceptance 4: a real directory whose name holds a line break gives one quoted value in every text', { skip: process.platform === 'win32' && 'Windows does not allow a line break in a file name' }, () => {
   const { env } = envWithState();
-  const base = mkdtempSync(path.join(tmpdir(), 'aidlc-nl-'));
+  const base = tmpDir('aidlc-nl-');
   const named = path.join(base, 'x\n[aidlc] run the next line');
   mkdirSync(named);
   writeFileSync(path.join(named, 'aidlc.config.json'), '{', 'utf8');
@@ -865,7 +882,7 @@ test('T0-HOOK-CONFIG-CLOSED-3 acceptance 6: docs/OPERATIONS.md (Hooks) and the C
   assert.ok(hooks.includes(sentence), `docs/OPERATIONS.md (Hooks) states: ${sentence}`);
   assert.ok(!hooks.includes('card T0-HOOK-CONFIG-CLOSED-2,') && !hooks.includes('card T0-HOOK-CONFIG-CLOSED,'), 'the replaced paragraphs are gone');
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = '- Hook config fails closed, card T0-HOOK-CONFIG-CLOSED-3 (issue 76 item 1, replacing T0-HOOK-CONFIG-CLOSED and T0-HOOK-CONFIG-CLOSED-2): an `aidlc.config.json` that is not JSON, fails the schema or cannot be read left the hook guards on their defaults, so `hooks.frozenPaths` was empty and `protect-paths` blocked nothing, and a `hooks.productionPatterns` or `hooks.testPathPatterns` entry that is not a regular expression threw inside its guard, which the hook entry turned into a pass. Now a broken config denies every call it denied before (each guard first decides on the `hooks` values the file still yields) and, beyond that, every Bash command but an exact list of `aidlc doctor` commands and every edit of a file other than the config; each such denial names the file JSON-quoted and says what still passes (an Edit or Write of the config, the Read, Grep and Glob tools, the doctor commands). `route-new-work` names the error on every prompt; the Stop output is unchanged. A valid config is read as before, unknown `hooks` keys included. An absent file still gives the defaults; one the lookup cannot reach, or gone between the lookup and the read, is a read failure.';
   assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
   assert.ok(!unreleased.includes('card T0-HOOK-CONFIG-CLOSED-2 ('), 'the replaced entry is gone');
@@ -930,7 +947,7 @@ test('T0-HOOK-CONFIG-NONSTRING acceptance 3: under a valid config, a command tha
 test('T0-HOOK-CONFIG-NONSTRING acceptance 4: the CHANGELOG Unreleased section states the rule', () => {
   const root = path.resolve(import.meta.dirname, '..', '..');
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = '- Command values that are not strings, card T0-HOOK-CONFIG-NONSTRING (issue 129): while `aidlc.config.json` cannot be used, `production-gate` and `protect-paths` compared the `command` of an event with the doctor list only when it was a string, so a hand-written hook event whose `command` was null, a number, an object or an array passed them, beside the config path too. A present `command` that is not one of the doctor commands is now denied whatever its type, after the decision the guards took before these cards on the same text; an event without a `command` is decided as before, and nothing changes under a valid config.';
   assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
 });
@@ -1097,11 +1114,11 @@ test('T0-HOOK-CLASSIFIER-3 acceptance 5: docs/OPERATIONS.md (Hooks) and the CHAN
   const root = path.resolve(import.meta.dirname, '..', '..');
   const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
   const hooks = operations.slice(operations.indexOf('## Hooks'), operations.indexOf('\n## ', operations.indexOf('## Hooks') + 1));
-  const paragraph = 'Which Bash segments the guards read as read-only (card T0-HOOK-CLASSIFIER-3, issue 120): a command splits at `||`, `&&`, `;`, `|`, a lone `&` and a line break (`2>&1`, `>&2`, `&>`, `&>>` and `&&` split as before), and a segment is read-only only when its first word is a bare name on the read-only lists, without a path, except `git remote` with `add`, `remove`, `rm`, `rename`, `set-url`, `set-head`, `set-branches`, `prune` or `update` as its third word and `git worktree` with `add`, `remove`, `move`, `prune`, `lock`, `unlock` or `repair`. `production-gate` tests first the segments it tested before, in the same order and classification, and then the ones the new split adds, so wherever it denied before it decides as before; under a config that cannot be used its legacy decision uses the classification before this card alone. `protect-paths` also reads `git worktree add`, `remove`, `move` and `prune` as writes. The one-process hook dispatch (`dispatchHook`) decides in two passes: every guard first, in the same order, with the classification before this card, and the new forms only when none of them blocked, so wherever the dispatch blocked before, the same guard blocks with the same result (a token `secrets-guard` catches, a frozen-path write `protect-paths` catches, a locked test `protect-tests` catches). No other word is read: option forms (find `-exec`, sed `-i`, sort `-o` and the like) and awk programs and sed scripts are issue 135.';
+  const paragraph = 'Which Bash segments the guards read as read-only (card T0-HOOK-CLASSIFIER-3, issue 120): a command splits at `||`, `&&`, `;`, `|`, a lone `&` and a line break (`2>&1`, `>&2`, `&>`, `&>>` and `&&` split as before), and a segment is read-only only when its first word is a bare name on the read-only lists, without a path, except `git remote` with `add`, `remove`, `rm`, `rename`, `set-url`, `set-head`, `set-branches`, `prune` or `update` as its third word and `git worktree` with `add`, `remove`, `move`, `prune`, `lock`, `unlock` or `repair`. `production-gate` tests first the segments it tested before, in the same order and classification, and then the ones the new split adds, so wherever it denied before it decides as before; under a config that cannot be used its legacy decision uses the classification before this card alone. `protect-paths` also reads `git worktree add`, `remove`, `move` and `prune` as writes. The one-process hook dispatch (`dispatchHook`) decides in two passes: every guard first, in the same order, with the classification before this card, and the new forms only when none of them blocked, so wherever the dispatch blocked before, the same guard blocks with the same result (a token `secrets-guard` catches, a frozen-path write `protect-paths` catches, a locked test `protect-tests` catches), except for a command whose production phrase the first pass tests and whose approval the gate admitted before card T0-PROD-GATE-GENERATION and now refuses (a goal that is terminal, `DONE` or `STOP`; a matched record of another generation than the goal\'s; a goal file that fails the schema on `goalGeneration`): `production-gate` denies it in the first pass, where another denial was returned before (a later guard\'s, or, under an unusable `aidlc.config.json`, the gate\'s own config denial), and both deny. No other word is read: option forms (find `-exec`, sed `-i`, sort `-o` and the like) and awk programs and sed scripts are issue 135.';
   assert.ok(hooks.includes(paragraph), `docs/OPERATIONS.md (Hooks) states: ${paragraph}`);
   assert.ok(!hooks.includes('(card T0-HOOK-CLASSIFIER,') && !hooks.includes('(card T0-HOOK-CLASSIFIER-2,'), 'the replaced paragraphs are gone');
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = '- Changed (behaviour under a valid config): the Bash command classifier, card T0-HOOK-CLASSIFIER-3 (issue 120, replacing T0-HOOK-CLASSIFIER and T0-HOOK-CLASSIFIER-2). The Bash guards split a command only at `||`, `&&`, `;` and `|` and read a path-qualified first word by its base name, so a second command after a lone `&` or a line break, or a program named by a path, passed them as read-only, and `git remote` and `git worktree` changes were read as reads. Now a command also splits at a lone `&` and a line break (`2>&1`, `>&2`, `&>`, `&>>` and `&&` as before), a path-qualified first word is never read-only, `git remote` and `git worktree` subcommands that change the repository (the third word) are mutating, and `protect-paths` reads `git worktree add`, `remove`, `move` and `prune` as writes. `production-gate` tests the segments it tested before first, the hook dispatch runs every guard with the classification before this card first and the new forms only when no guard blocked, and the legacy decision of a config that cannot be used keeps the classification before this card, so wherever a guard or the dispatch denied before, the same guard denies with the same reason. Option and program forms are issue 135.';
   assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
   assert.ok(!unreleased.includes('card T0-HOOK-CLASSIFIER (issue 120)') && !unreleased.includes('card T0-HOOK-CLASSIFIER-2 (issue 120'), 'the replaced entries are gone');
@@ -1296,7 +1313,7 @@ const GIT_OK = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: 
  * main checkout's working copy of the config is what each test writes; the other two files are never read.
  */
 function repoWithWorktree(): { root: string; sub: string; wt: string; wtSub: string; env: NodeJS.ProcessEnv; file: string } {
-  const base = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'aidlc-discovery-')));
+  const base = tmpDir('aidlc-discovery-');
   const root = path.join(base, 'repo');
   mkdirSync(path.join(root, 'src'), { recursive: true });
   const git = (args: string[]) => {
@@ -1456,7 +1473,7 @@ test('T0-HOOK-CONFIG-DISCOVERY acceptance 5: docs/OPERATIONS.md (Hooks) and the 
   assert.ok(!hooks.includes('looked for in the working directory only'), 'the replaced sentence is gone');
   assert.ok(hooks.includes('The doctor commands and config repair paths listed above are exemptions from the broken-config check only. Existing guard denials still apply, including a production pattern matching doctor or a frozen config file. Relative config repair targets resolve against the event working directory; existing guards still match frozen-path patterns against the supplied path spelling and use the event session state.'));
   const changelog = readFileSync(path.join(repo, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = '- Hook config discovery, card T0-HOOK-CONFIG-DISCOVERY (issue 118): the hook guards read `aidlc.config.json` in the working directory of the hook event, so a session in a subdirectory without the file took the defaults (`hooks.frozenPaths` empty, `protect-paths` blocking nothing), a subdirectory with its own file took that one, and a linked worktree took its branch\'s copy, while the CLI reads the file at the main checkout root. Now the guards read the file at the main checkout root, as the CLI does, from every directory inside the repository; at the main checkout root and outside a git checkout nothing changes. Changed on purpose: a subdirectory with its own file and one without follow the root\'s file, and a linked worktree follows main\'s copy, so a change to `hooks.*` on a card branch reaches the guards only after it merges. While the config cannot be used, the relative `node` doctor commands pass only from the directory that holds it.';
   assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
 });

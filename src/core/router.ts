@@ -46,6 +46,11 @@ const OPERATIONS = /\b(page on-?call|keep watching|ongoing operations|observe pr
 const INCIDENT = /\b(alert|incident|outage|p1|p2|sev ?\d|5xx spike|error rate|latency spike|observed regression|prod(?:uction)? (?:is|error))\b/i;
 const ISSUE_REF = /(?:^|\s)(?:#(\d+)|issue\s+#?(\d+)|([\w.-]+\/[\w.-]+)#(\d+))(?:\s|$)/i;
 const BARE_NUMBER = /^\s*#?(\d{1,6})\s*$/;
+// Browser evidence (card T1-WEB-ROUTE): a web word form with its plural, case-insensitive, or a framework name, case-sensitive,
+// each at word boundaries. "platform" without "web" before it and a bare "site" are not evidence. Each alternative starts with a
+// fixed word and holds one run of whitespace, so a failed attempt reads that run once and the scan stays linear in the text.
+const WEB_FORM = /\b(?:web\s+(?:app|application|site|page|platform)|website|static\s+site|landing\s+page|front(?:-|\s+)?end|html|css|browser|pwa|progressive\s+web\s+app)s?\b/i;
+const WEB_FRAMEWORK = /\b(?:React|Vue|Angular|Svelte|SvelteKit|Next\.js|Nuxt|Astro|SolidJS)\b/;
 
 /** A line break inside a sentence is wrapping, so a form is read with its whitespace collapsed. */
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
@@ -82,7 +87,7 @@ function detectTarget(text: string): TargetReading {
 export function classifyRequest(input: RouterInput): RoutingResult {
   const text = input.text.trim();
   const reasons: string[] = [];
-  const surfaces = [...(input.affectedSurfaces ?? []), ...(input.affectedSurfaces ? [] : [])];
+  const surfaces = input.affectedSurfaces ?? [];
   const surfaceText = surfaces.join(' ');
   let ambiguity: string | undefined;
 
@@ -115,14 +120,16 @@ export function classifyRequest(input: RouterInput): RoutingResult {
       ambiguity = `bare number ${n} does not uniquely identify a card or issue`;
     }
   }
-  if (knownCard) {
+  // The first card id of the text: the first registered one, else the first token while no kind is set.
+  const textCard = knownCard ?? (kind ? undefined : cardMatch?.[0]);
+  if (textCard) {
     kind = CARD_TEXT_ONLY.test(text) ? 'card-amendment' : 'card-execute';
-    ref = knownCard;
-    reasons.push(`resolved card ${knownCard}`);
-  } else if (cardMatch && !kind) {
-    kind = CARD_TEXT_ONLY.test(text) ? 'card-amendment' : 'card-execute';
-    ref = cardMatch[0];
-    reasons.push(`card id ${cardMatch[0]} referenced (registry not consulted or id absent; verify before dispatch)`);
+    // A card the request gives (`--card`, its `ref`) is the request's card: the reasons name it, and a first card id of the
+    // text that is another id is only noted (card T0-GOAL-CARD-REASON, issue 423).
+    const givenCard = input.ref !== undefined && CARD_ID_REGEX.test(input.ref) ? input.ref : undefined;
+    ref = givenCard ?? textCard;
+    reasons.push(known?.includes(ref) ? `resolved card ${ref}` : `card id ${ref} referenced (registry not consulted or id absent; verify before dispatch)`);
+    if (ref !== textCard) reasons.push(`the text names card id ${textCard}; --card names the card of this request`);
   }
   if (issue && !kind) {
     kind = 'issue';
@@ -234,6 +241,7 @@ export function classifyRequest(input: RouterInput): RoutingResult {
   if (!releaseOnly && (size === 'T0-bugfix' || kind === 'bugfix' || kind === 'incident')) skills.push('diagnose');
   if ((size === 'T1' || size === 'T2') && !releaseOnly) skills.push('grilling');
   if (modules.includes('card-loop')) skills.push('tdd');
+  if (WEB_FORM.test(text) || WEB_FRAMEWORK.test(text)) skills.push('web-guidance', 'web-devtools');
 
   return {
     size,

@@ -1,0 +1,1 @@
+- T1-WEB-ROUTE: A request with browser evidence (a web word form or a framework name) routes with the skills web-guidance and web-devtools, and the plan directive of such a goal tells the coordinator to look up guidance with `aidlc web guidance` and hand it to the planner as data.

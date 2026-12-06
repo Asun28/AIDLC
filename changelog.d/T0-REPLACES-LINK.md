@@ -1,0 +1,1 @@
+- T0-REPLACES-LINK: `aidlc cards validate` reports `[CARD-REPLACES-UNLINKED]`, blocking, on a card whose title says `(replaces <id>` while card `<id>` has no `superseded_by` naming it, so a replaced card can no longer stay unlinked and read as work to do.

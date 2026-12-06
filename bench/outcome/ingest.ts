@@ -3,12 +3,22 @@
 import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseCardText } from '../../src/artifacts/card.ts';
-import { CardRun } from '../../src/core/types.ts';
+import { CARD_ID_REGEX, CardRun } from '../../src/core/types.ts';
+
+/** A card id anywhere in a text: `CARD_ID_REGEX` without its anchors, between word boundaries. */
+const CARD_ID_IN_TEXT = new RegExp(`\\b${CARD_ID_REGEX.source.slice(1, -1)}\\b`, 'g');
+
+/** The card ids the `root_cause` and `same_class` of a diagnosis name, other than `own`, unique and sorted. */
+function mentionsOf(own: string, diagnosis: { root_cause: string; same_class?: string | undefined } | undefined): string[] {
+  if (!diagnosis) return [];
+  const ids = `${diagnosis.root_cause}\n${diagnosis.same_class ?? ''}`.match(CARD_ID_IN_TEXT) ?? [];
+  return [...new Set(ids)].filter((id) => id !== own).sort();
+}
 
 /** Every table with its columns, in the key order `writeTables` writes. */
 export const COLUMNS = {
-  cards: ['id', 'status', 'superseded_by', 'depends_on', 'tdd', 'budget'],
-  card_runs: ['goalId', 'cardId', 'startedAt', 'state', 'mergeVerified', 'prNumber', 'stopReason', 'stopDetail', 'substantiveDecisions', 'substantiveBlocks', 'updatedAt'],
+  cards: ['id', 'status', 'superseded_by', 'depends_on', 'tdd', 'budget', 'diagnosis', 'mentions'],
+  card_runs: ['goalId', 'cardId', 'startedAt', 'state', 'mergeVerified', 'prNumber', 'stopReason', 'stopDetail', 'substantiveDecisions', 'substantiveBlocks', 'updatedAt', 'amendments', 'continuations'],
   review_decisions: ['goalId', 'cardId', 'stage', 'outcome', 'mergeBlocking', 'reviewer', 'requestedAt', 'candidateSha', 'secondPass', 'baseSync', 'stopReview', 'decision', 'round', 'cycle', 'angles'],
   findings: ['goalId', 'cardId', 'id', 'stage', 'round', 'cycle', 'perspective', 'file', 'class', 'candidateSha', 'raisedAt', 'disposition', 'disputes', 'reraises', 'resolvedAt', 'advisory', 'outsideDelta', 'reason'],
   state_spans: ['goalId', 'cardId', 'state', 'startTs', 'endTs'],
@@ -77,7 +87,7 @@ export function ingestState(input: { stateDir: string; cardsDir: string }): Tabl
     const file = path.join(input.cardsDir, name);
     const parsed = parseCardText(readFileSync(file, 'utf8'), file);
     if ('error' in parsed) problem('card', file, `${parsed.error}: ${parsed.findings.map((f) => f.message).join('; ')}`);
-    else t.cards.push({ id: parsed.card.id, status: parsed.card.status, superseded_by: orNull(parsed.card.superseded_by), depends_on: parsed.card.depends_on, tdd: parsed.card.tdd, budget: orNull(parsed.card.budget) });
+    else t.cards.push({ id: parsed.card.id, status: parsed.card.status, superseded_by: orNull(parsed.card.superseded_by), depends_on: parsed.card.depends_on, tdd: parsed.card.tdd, budget: orNull(parsed.card.budget), diagnosis: parsed.card.diagnosis !== undefined, mentions: mentionsOf(parsed.card.id, parsed.card.diagnosis) });
   }
 
   const runsDir = path.join(input.stateDir, 'cards');
@@ -122,7 +132,7 @@ export function ingestState(input: { stateDir: string; cardsDir: string }): Tabl
 /** The card-run row, then one review row per formal invocation and per pre round, then one row per finding. */
 function addRun(t: Tables, run: CardRun): void {
   const { goalId, cardId } = run;
-  t.card_runs.push({ goalId, cardId, startedAt: run.startedAt, state: run.state, mergeVerified: run.mergeVerified, prNumber: orNull(run.pr?.number), stopReason: orNull(run.stop?.reason), stopDetail: orNull(run.stop?.detail), substantiveDecisions: run.review.substantiveDecisions, substantiveBlocks: run.review.substantiveBlocks, updatedAt: run.updatedAt });
+  t.card_runs.push({ goalId, cardId, startedAt: run.startedAt, state: run.state, mergeVerified: run.mergeVerified, prNumber: orNull(run.pr?.number), stopReason: orNull(run.stop?.reason), stopDetail: orNull(run.stop?.detail), substantiveDecisions: run.review.substantiveDecisions, substantiveBlocks: run.review.substantiveBlocks, updatedAt: run.updatedAt, amendments: run.amendments.length, continuations: run.continuations.length });
   for (const i of run.review.invocations) {
     t.review_decisions.push({ goalId, cardId, stage: 'formal', outcome: i.outcome, mergeBlocking: orNull(i.mergeBlocking), reviewer: i.reviewer, requestedAt: i.requestedAt, candidateSha: orNull(i.candidateSha), secondPass: orNull(i.secondPass), baseSync: orNull(i.baseSync), stopReview: i.stopReview !== undefined, decision: orNull(i.decision), round: null, cycle: null, angles: [] });
   }
@@ -156,7 +166,7 @@ function canonicalPath(p: string, resolve: (p: string) => string): string {
 }
 
 /** Throws when `outDir` is one of the `readOnly` directories or under one, by canonical path. The one place that decides where output may be written. */
-function assertWritable(outDir: string, readOnly: string[], resolve: (p: string) => string): void {
+export function assertWritable(outDir: string, readOnly: string[], resolve: (p: string) => string): void {
   const target = canonicalPath(outDir, resolve);
   for (const dir of readOnly) {
     const rel = path.relative(canonicalPath(dir, resolve), target);

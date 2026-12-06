@@ -23,7 +23,7 @@
       "ceilings": {
         "modules": 109,
         "depBytes": 853346,
-        "startFsCalls": 113,
+        "startFsCalls": 117,
         "fsCalls": 7,
         "fsBytesRead": 3649,
         "spawns": 1,
@@ -35,7 +35,7 @@
       "ceilings": {
         "modules": 109,
         "depBytes": 853346,
-        "startFsCalls": 113,
+        "startFsCalls": 117,
         "fsCalls": 8,
         "fsBytesRead": 3649,
         "spawns": 1,
@@ -47,7 +47,7 @@
       "ceilings": {
         "modules": 110,
         "depBytes": 853346,
-        "startFsCalls": 113,
+        "startFsCalls": 117,
         "fsCalls": 7,
         "fsBytesRead": 3649,
         "spawns": 1,
@@ -59,7 +59,7 @@
       "ceilings": {
         "modules": 113,
         "depBytes": 853346,
-        "startFsCalls": 113,
+        "startFsCalls": 117,
         "fsCalls": 8,
         "fsBytesRead": 3649,
         "spawns": 1,
@@ -71,7 +71,7 @@
       "ceilings": {
         "modules": 113,
         "depBytes": 853346,
-        "startFsCalls": 113,
+        "startFsCalls": 117,
         "fsCalls": 409,
         "fsBytesRead": 306849,
         "spawns": 1,
@@ -81,9 +81,9 @@
     "cli.start": {
       "entry": "dist",
       "ceilings": {
-        "modules": 241,
+        "modules": 254,
         "depBytes": 1267883,
-        "startFsCalls": 113,
+        "startFsCalls": 117,
         "fsCalls": 6,
         "fsBytesRead": 3649,
         "spawns": 1,

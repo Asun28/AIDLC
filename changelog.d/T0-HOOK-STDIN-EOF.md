@@ -1,0 +1,1 @@
+- T0-HOOK-STDIN-EOF: the hook entries read the event to the end of stdin with no time limit, so a PreToolUse event that arrives late or in parts is still decided by the guards.

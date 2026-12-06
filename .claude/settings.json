@@ -19,17 +19,40 @@
       "Read(**/*credentials*.json)",
       "Read(**/service-account*.json)",
       "Read(**/*.secret)",
-      "Read(**/*storage_state*.json)"
+      "Read(**/*storage_state*.json)",
+      "Read(~/.ssh/**)",
+      "Bash(git reset --hard)",
+      "Bash(git reset --hard *)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git clean -*f*)",
+      "Bash(git checkout -- *)",
+      "Bash(git checkout .)",
+      "Bash(* --no-verify*)",
+      "PowerShell(git reset --hard)",
+      "PowerShell(git reset --hard *)",
+      "PowerShell(git push --force*)",
+      "PowerShell(git push -f*)",
+      "PowerShell(git push * --force*)",
+      "PowerShell(git push * -f)",
+      "PowerShell(git push * -f *)",
+      "PowerShell(git clean -*f*)",
+      "PowerShell(git checkout -- *)",
+      "PowerShell(git checkout .)",
+      "PowerShell(* --no-verify*)"
     ]
   },
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit",
+        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "node bin/aidlc-hook.js"
+            "command": "node \"${CLAUDE_PROJECT_DIR}/bin/aidlc-hook.js\""
           }
         ]
       }
@@ -39,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node bin/aidlc-hook.js"
+            "command": "node \"${CLAUDE_PROJECT_DIR}/bin/aidlc-hook.js\""
           }
         ]
       }
@@ -49,7 +72,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node bin/aidlc-hook.js"
+            "command": "node \"${CLAUDE_PROJECT_DIR}/bin/aidlc-hook.js\""
           }
         ]
       }

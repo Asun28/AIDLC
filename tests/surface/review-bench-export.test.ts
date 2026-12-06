@@ -7,17 +7,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { mock, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ReviewBenchCase, ReviewFinding, ReviewLedger, type CardRun } from '../../src/core/types.ts';
 import { runSync, type SyncRunner } from '../../src/probes/exec.ts';
 import { exportBenchCases, formatBenchExport, loadBenchCases, type BenchExportOptions } from '../../src/review/bench.ts';
 import { createExclusive } from '../../src/state/store.ts';
-import { makeCardRun, makeGoal } from '../infra/helpers.ts';
+import { makeCardRun, makeGoal, tmpDir } from '../infra/helpers.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string) => readFileSync(path.join(repoRoot, rel), 'utf8');
@@ -57,9 +57,8 @@ interface Repo {
   cleanup: () => void;
 }
 
-function repo(): Repo {
-  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'aidlc-bench-export-')));
-  const root = path.join(dir, 'repo');
+/** The fixture repository, built once: main at the base, a no-card branch, the card branch and an empty case directory. */
+function buildTemplate(root: string): Pick<Repo, 'base' | 'candidate' | 'noCard'> {
   mkdirSync(path.join(root, 'src'), { recursive: true });
   git(root, ['init', '-q', '-b', 'main']);
   const lines = Array.from({ length: 45 }, (_, i) => `export const v${i + 1} = ${i + 1};`);
@@ -74,9 +73,24 @@ function repo(): Repo {
   writeFileSync(path.join(root, 'src', 'calc.ts'), lines.join('\n') + '\nexport const v46 = 47;\n');
   const candidate = commitAll(root, 'candidate');
   git(root, ['checkout', '-q', 'main']);
+  mkdirSync(path.join(root, 'evals', 'review'), { recursive: true });
+  return { base, candidate, noCard };
+}
+
+let template = { dir: '', root: '', base: '', candidate: '', noCard: '' };
+before(() => {
+  const dir = tmpDir('aidlc-bench-export-template-');
+  const root = path.join(dir, 'repo');
+  template = { dir, root, ...buildTemplate(root) };
+});
+after(() => rmSync(template.dir, { recursive: true, force: true }));
+
+function repo(): Repo {
+  const dir = tmpDir('aidlc-bench-export-');
+  const root = path.join(dir, 'repo');
+  cpSync(template.root, root, { recursive: true });
   const caseDir = path.join(root, 'evals', 'review');
-  mkdirSync(caseDir, { recursive: true });
-  return { dir, root, caseDir, base, candidate, noCard, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, root, caseDir, base: template.base, candidate: template.candidate, noCard: template.noCard, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const finding = (id: string, reason: string, candidateSha: string | undefined, over: Record<string, unknown> = {}): ReviewFinding => ReviewFinding.parse({ id, stage: 'formal', round: 1, reason, raisedAt: AT, candidateSha, ...over });
@@ -917,6 +931,5 @@ test('T1-REVIEW-BENCH-EXPORT acceptance 10: the docs describe the export and kee
   const cases = read('evals/review/README.md');
   for (const needle of ['aidlc review bench export', 'git update-ref refs/aidlc/bench/']) assert.ok(cases.includes(needle), needle);
   const changelog = read('CHANGELOG.md');
-  const start = changelog.indexOf('## Unreleased');
-  assert.ok(changelog.slice(start, changelog.indexOf('\n## ', start + 1)).includes('- T1-REVIEW-BENCH-EXPORT-3:'));
+  assert.ok(changelogSince010(changelog).includes('- T1-REVIEW-BENCH-EXPORT-3:'));
 });

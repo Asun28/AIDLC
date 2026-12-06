@@ -1,0 +1,1 @@
+- T0-HARNESS-DEPS-3 (tests): the last three `CardRunner` literals that gave all eight `FixtureDeps` fields as `<k>: fx.<k>` spread `fx.deps`, and `tests/surface/harness-deps.test.ts` scans every `.ts` file under tests/ for that restatement in place of its `CONVERTED` list.

@@ -1,0 +1,1 @@
+- T1-ORCH-AGREE: `aidlc orch agree` runs the configured agreement command with the item prompt on a closed stdin, records an agree verdict with exit 0, and records a disagree verdict with the holds and the claim end with exit 2.

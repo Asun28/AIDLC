@@ -14,6 +14,7 @@
  * which fetches an object.
  */
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -22,12 +23,12 @@ import { parseCardText } from '../artifacts/card.ts';
 import { lessonsPath, matchedLessons, reviewLessons, type ReviewLessons } from '../artifacts/lessons.ts';
 import { loadProjectConfig, type ProjectConfig } from '../config.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
-import { FINDING_LOCATION, classifyVerdict, findingLocation } from '../core/review-policy.ts';
+import { FINDING_LOCATION, classifyVerdict, findingIdentity, findingLocation, findingSeverity } from '../core/review-policy.ts';
 import { TrialSummary, compareTrials, trialRange, type TrialVerdict } from '../core/trial-compare.ts';
-import { MAX_SUBSTANTIVE_REVIEW_DECISIONS, ReviewBenchCase, RunStatus, type CardRun, type ReviewFinding } from '../core/types.ts';
+import { FindingSeverity, MAX_SUBSTANTIVE_REVIEW_DECISIONS, ReviewBenchCase, ReviewEffortPolicy, RunStatus, type CardRun, type ReviewEffortLevel, type ReviewFinding } from '../core/types.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
 import { GitProbe, noHookOptions, oneLine } from '../probes/git.ts';
-import { COVERAGE_ANGLE, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, pathAllowed, policyHash, runReviewPanel, type PanelResult } from './pre-review.ts';
+import { COVERAGE_ANGLE, VERDICT_ORDERS, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, type PanelResult, type VerdictOrder } from './pre-review.ts';
 
 const BenchOutcome = z.enum(['hit', 'miss', 'pass', 'false-block', 'no-verdict', 'error']);
 export type BenchOutcome = z.infer<typeof BenchOutcome>;
@@ -40,12 +41,15 @@ export interface BenchCaseResult {
   runStatus?: RunStatus;
   /** The cited reasons of a block (`citedReasonsOf` over the candidate's changed paths); empty otherwise. */
   cited: string[];
-  /** For a hit: the cited reason and the expected site (file and line) it landed on. */
-  matched?: { reason: string; file: string; line: number };
+  /** For a hit: the cited reason, the expected site (file and line) it landed on, and the reason's `findingSeverity` (always set on a hit the bench scores; absent in a report saved before card T1-REVIEW-SEVERITY). */
+  matched?: { reason: string; file: string; line: number; severity?: FindingSeverity };
   detail?: string;
   verdictRef?: string;
   logRef?: string;
+  /** The wall time of the review, summed over its rounds. */
   durationMs: number;
+  /** With `--rounds` above 1 (card T1-BENCH-ROUNDS): per round run, the score on rounds 1 to r, that round's wall time and its count of cited reasons. */
+  rounds?: Array<{ outcome: BenchOutcome; durationMs: number; cited: number }>;
 }
 
 export interface BenchTotals {
@@ -66,12 +70,42 @@ export interface BenchTotals {
 
 export type BenchRules = 'newest' | 'matched';
 
+/** What one dispatched review received (card T0-BENCH-INPUTS): hashes identify equal text without keeping it. */
+export interface BenchReviewInputs {
+  /** From 1. */
+  trial: number;
+  /** The ids of the group's cases the bench can score. */
+  cases: string[];
+  /** The stage command as configured for the run, before any placeholder is replaced. */
+  command: string[];
+  /** Only at the formal stage, when the command holds `{effort}`. */
+  effort?: ReviewEffortLevel;
+  /** Over the lines of the lesson selection the prompts carry, joined by line feeds. */
+  lessonsSha256: string;
+  /** Per prompt rendered, by round and inside a round in the order of the configured perspectives. */
+  promptsSha256: string[];
+}
+
+export interface BenchInputs {
+  /** The commit of the checkout at `root`; null when git does not tell it. */
+  checkoutCommit: string | null;
+  /** Whether `git status --porcelain` printed nothing; null when git does not tell it. */
+  checkoutClean: boolean | null;
+  /** Every selected case with the hash of its file's bytes as loaded. */
+  cases: Array<{ id: string; sha256: string }>;
+  /** Every dispatched review, in dispatch order. */
+  reviews: BenchReviewInputs[];
+}
+
 export interface ReviewBenchReport {
   stage: 'pre' | 'formal';
   reviewer: string;
   /** How the learned rules were chosen. */
   rules: BenchRules;
+  /** The options the run used (cards T1-BENCH-ROUNDS and T1-BENCH-ORDER-PRE): `preCommand` is the `--pre-command` file's `command`, else null; `formalCommand` (card T1-BENCH-FORMAL-COMMAND), present only with `--formal-command`, is the file path as given and the sha256 of its bytes. */
+  options: { rounds: number; order: VerdictOrder; preCommand: string[] | null; formalCommand?: { path: string; sha256: string } };
   policyHash: string;
+  inputs: BenchInputs;
   /** Temporary checkouts the bench could not remove; the command exits 1 when any is listed. */
   leftCheckouts: string[];
   /** Present only when the run selected no case, so an empty report never reads as a scored run. */
@@ -82,6 +116,8 @@ export interface ReviewBenchReport {
   /** The cases and totals of every trial, the first included. */
   trialResults: Array<{ cases: BenchCaseResult[]; totals: BenchTotals }>;
   summary: TrialSummary;
+  /** With `--rounds` above 1: the first trial's totals after rounds 1 to r, for r from 1 to the rounds asked; a case with fewer rounds keeps its last score. */
+  roundTotals?: BenchTotals[];
 }
 
 export interface ReviewBenchOptions {
@@ -96,6 +132,14 @@ export interface ReviewBenchOptions {
   rules?: BenchRules;
   /** How many times each selected case is reviewed, 1 to 20; default 1. */
   trials?: number;
+  /** How many rounds one formal decision may take, 1 to 3; default 1. Round r+1 runs while round r blocks with a new P0 or P1 cited reason. */
+  rounds?: number;
+  /** Where the verdict stands in the schema and the contract line; default `verdict-first`. */
+  order?: VerdictOrder;
+  /** `--stage pre` only: a JSON file, resolved against `root`, whose `command`, `reviewer` and optional `answerMarker`, `timeoutMs` and `maxDiffBytes` replace those of `preReview` for this run. */
+  preCommand?: string;
+  /** `--stage formal` only: a JSON file, resolved against `root`, whose `command`, `reviewer` and optional `timeoutMs`, `maxDiffBytes` and `effort` replace those of `formalReview` for this run, with no fallback or base-sync reviewer. */
+  formalCommand?: string;
   /** The reviewer runner; default `run`. */
   runner?: Runner;
   /** The git runner; default `runSync`. */
@@ -106,6 +150,11 @@ export interface ReviewBenchOptions {
 
 /** The `*.json` files directly inside `dir`, in file-name order, each a `ReviewBenchCase` whose `id` is its file name. */
 export function loadBenchCases(dir: string): ReviewBenchCase[] {
+  return loadCaseFiles(dir).map((f) => f.case);
+}
+
+/** The cases of `loadBenchCases`, each with the SHA-256 of the bytes it was parsed from. */
+function loadCaseFiles(dir: string): Array<{ case: ReviewBenchCase; sha256: string }> {
   const names = readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isFile() && e.name.endsWith('.json'))
     .map((e) => e.name)
@@ -113,17 +162,22 @@ export function loadBenchCases(dir: string): ReviewBenchCase[] {
   return names.map((name) => {
     const file = path.join(dir, name);
     let raw: unknown;
+    let sha256: string;
     try {
-      raw = JSON.parse(readFileSync(file, 'utf8'));
+      const bytes = readFileSync(file);
+      sha256 = sha256Of(bytes);
+      raw = JSON.parse(bytes.toString('utf8'));
     } catch (err) {
       throw new Error(`${file}: not JSON (${(err as Error).message})`);
     }
     const parsed = ReviewBenchCase.safeParse(raw);
     if (!parsed.success) throw new Error(`${file}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'case'}: ${i.message}`).join('; ')}`);
     if (`${parsed.data.id}.json` !== name) throw new Error(`${file}: id ${parsed.data.id} differs from the file name`);
-    return parsed.data;
+    return { case: parsed.data, sha256 };
   });
 }
+
+const sha256Of = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex');
 
 /** What every review of one bench run shares. */
 interface BenchContext {
@@ -134,11 +188,15 @@ interface BenchContext {
   hash: string;
   lessons: ReviewLessons;
   rules: BenchRules;
+  rounds: number;
+  order: VerdictOrder;
   runner: Runner;
   git: SyncRunner;
   tmpRoot: string;
   reviewDir: string;
   leftCheckouts: string[];
+  /** One entry per dispatched review, in dispatch order. */
+  reviews: BenchReviewInputs[];
   /** Set when a review ended on a quota hold: no later review runs. */
   held: boolean;
 }
@@ -147,21 +205,36 @@ interface BenchContext {
 export async function runReviewBench(o: ReviewBenchOptions): Promise<ReviewBenchReport> {
   const trials = o.trials ?? 1;
   if (!Number.isInteger(trials) || trials < 1 || trials > 20) throw new Error(`--trials must be an integer from 1 to 20, not ${trials}`);
+  const rounds = o.rounds ?? 1;
+  if (!Number.isInteger(rounds) || rounds < 1 || rounds > 3) throw new Error(`--rounds must be an integer from 1 to 3, not ${rounds}`);
+  if (rounds > 1 && o.stage === 'pre') throw new Error('--rounds above 1 needs --stage formal, not --stage pre');
   const policyFile = path.join(o.root, 'REVIEW.md');
   if (!existsSync(policyFile)) throw new Error(`no REVIEW.md in ${o.root}: the reviewer bench reviews with this checkout's policy`);
-  const { config } = loadProjectConfig(o.root);
+  const order = o.order ?? 'verdict-first';
+  if (!VERDICT_ORDERS.includes(order)) throw new Error(`--order must be verdict-first or analysis-first, not ${order}`);
+  if (o.preCommand !== undefined && o.stage !== 'pre') throw new Error('--pre-command needs --stage pre, not --stage formal');
+  if (o.formalCommand !== undefined && o.stage !== 'formal') throw new Error('--formal-command needs --stage formal, not --stage pre');
+  const preCommand = o.preCommand === undefined ? undefined : readPreCommand(path.resolve(o.root, o.preCommand));
+  const formalCommand = o.formalCommand === undefined ? undefined : readFormalCommand(path.resolve(o.root, o.formalCommand));
+  const loaded = loadProjectConfig(o.root).config;
+  // The file's keys replace preReview's or formalReview's for this run alone; nothing is written back. Under
+  // --formal-command no other reviewer may review a case, so the fallback and the base-sync reviewer are dropped.
+  const withPre = preCommand ? { ...loaded, preReview: { ...loaded.preReview, ...preCommand } } : loaded;
+  const config = formalCommand ? { ...withPre, formalReview: { ...withPre.formalReview, ...formalCommand.settings, fallback: undefined, baseSync: undefined } } : withPre;
   const reviewer = o.stage === 'pre' ? config.preReview : config.formalReview;
   if (!reviewer.command.length) throw new Error(`${o.stage === 'pre' ? 'preReview' : 'formalReview'}.command is not configured (aidlc.config.json): there is no reviewer to score`);
   const dir = path.resolve(o.root, o.dir ?? path.join('evals', 'review'));
   if (!existsSync(dir)) throw new Error(`no case directory ${dir}`);
-  const all = loadBenchCases(dir);
+  const files = loadCaseFiles(dir);
+  const all = files.map((f) => f.case);
   if (o.caseId !== undefined && !all.some((c) => c.id === o.caseId)) throw new Error(`no case ${o.caseId} in ${dir}`);
   const pool = o.caseId !== undefined ? all.filter((c) => c.id === o.caseId) : all;
   // A case named on purpose never scores nothing in silence: an unconfirmed one needs the flag that admits it.
   if (o.caseId !== undefined && !o.includeUnconfirmed && !pool[0]!.confirmed) throw new Error(`case ${o.caseId} is not confirmed: confirm it (evals/review/README.md) or pass --include-unconfirmed`);
   const selected = pool.filter((c) => o.includeUnconfirmed || c.confirmed);
   const reviewPolicy = readFileSync(policyFile, 'utf8');
-  const ctx: BenchContext = { root: o.root, stage: o.stage, config, reviewPolicy, hash: policyHash(reviewPolicy), lessons: reviewLessons(lessonsPath(o.root)), rules: o.rules ?? 'newest', runner: o.runner ?? run, git: o.git ?? runSync, tmpRoot: o.tmpRoot ?? tmpdir(), reviewDir: path.join(o.root, '.review', 'bench'), leftCheckouts: [], held: false };
+  const ctx: BenchContext = { root: o.root, stage: o.stage, config, reviewPolicy, hash: policyHash(reviewPolicy), lessons: reviewLessons(lessonsPath(o.root)), rules: o.rules ?? 'newest', rounds, order, runner: o.runner ?? run, git: o.git ?? runSync, tmpRoot: o.tmpRoot ?? tmpdir(), reviewDir: path.join(o.root, '.review', 'bench'), leftCheckouts: [], reviews: [], held: false };
+  const inputs: BenchInputs = { ...checkoutState(ctx), cases: files.filter((f) => selected.includes(f.case)).map((f) => ({ id: f.case.id, sha256: f.sha256 })), reviews: ctx.reviews };
   // One review per distinct candidate, base and card path and trial, one after another, scoring every case of it.
   const groups = new Map<string, ReviewBenchCase[]>();
   for (const c of selected) {
@@ -171,10 +244,11 @@ export async function runReviewBench(o: ReviewBenchOptions): Promise<ReviewBench
   const results = Array.from({ length: trials }, () => new Map<string, BenchCaseResult>());
   let n = 0;
   for (const cases of groups.values()) {
-    for (const trial of results) {
+    for (const [i, trial] of results.entries()) {
       n += 1;
       const stopped = (c: ReviewBenchCase): BenchCaseResult => ({ id: c.id, kind: c.kind, confirmed: c.confirmed, outcome: 'no-verdict', cited: [], detail: 'not reviewed: a quota hold stopped the run', durationMs: 0 });
-      for (const r of ctx.held ? cases.map(stopped) : await reviewGroup(ctx, cases, n)) trial.set(r.id, r);
+      // With rounds, a case no round reviewed (a checkout or card error, a quota stop) carries an empty list.
+      for (const r of ctx.held ? cases.map(stopped) : await reviewGroup(ctx, cases, n, i + 1)) trial.set(r.id, rounds > 1 && !r.rounds ? { ...r, rounds: [] } : r);
     }
   }
   const skipped = pool.length - selected.length;
@@ -183,8 +257,67 @@ export async function runReviewBench(o: ReviewBenchOptions): Promise<ReviewBench
     return { cases: ordered, totals: totalsOf(ordered, skipped) };
   });
   const summary = summaryOf(trialResults.map((t) => t.totals));
+  // A case with fewer rounds keeps its last score; a case with none keeps its own outcome.
+  const after = (r: number) => trialResults[0]!.cases.map((c) => (c.rounds?.length ? { ...c, outcome: c.rounds[Math.min(r, c.rounds.length) - 1]!.outcome } : c));
+  const roundTotals = rounds > 1 ? Array.from({ length: rounds }, (_, i) => totalsOf(after(i + 1), skipped)) : undefined;
   const note = selected.length ? undefined : `no case selected: the case directory holds no ${o.includeUnconfirmed ? '' : 'confirmed '}case${skipped ? ` (${skipped} unconfirmed left out; --include-unconfirmed scores them)` : ''}; nothing was scored`;
-  return { stage: o.stage, reviewer: reviewer.reviewer, rules: ctx.rules, policyHash: ctx.hash, leftCheckouts: ctx.leftCheckouts, ...(note ? { note } : {}), ...trialResults[0]!, trialResults, summary };
+  return { stage: o.stage, reviewer: reviewer.reviewer, rules: ctx.rules, options: { rounds, order, preCommand: preCommand?.command ?? null, ...(formalCommand ? { formalCommand: { path: o.formalCommand!, sha256: formalCommand.sha256 } } : {}) }, policyHash: ctx.hash, inputs, leftCheckouts: ctx.leftCheckouts, ...(note ? { note } : {}), ...trialResults[0]!, trialResults, summary, ...(roundTotals ? { roundTotals } : {}) };
+}
+
+/** The `--pre-command` file (card T1-BENCH-ORDER-PRE): an unknown key is refused, so a key meant for `preReview` never goes unused in silence. */
+const PreCommandFile = z
+  .object({
+    command: z.array(z.string().regex(/\S/, 'must not be blank')).min(1),
+    reviewer: z.string().regex(/\S/, 'must not be blank'),
+    answerMarker: z.string().regex(/^$|\S/, 'must be empty or not blank').optional(),
+    timeoutMs: z.number().int().positive().optional(),
+    maxDiffBytes: z.number().int().positive().optional(),
+  })
+  .strict();
+
+function readPreCommand(file: string): z.infer<typeof PreCommandFile> {
+  if (!existsSync(file)) throw new Error(`--pre-command ${file}: no such file`);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new Error(`--pre-command ${file}: not JSON (${(err as Error).message})`);
+  }
+  const parsed = PreCommandFile.safeParse(raw);
+  if (!parsed.success) throw new Error(`--pre-command ${file}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'file'}: ${i.message}`).join('; ')}`);
+  return parsed.data;
+}
+
+/**
+ * The keys `ReviewEffortPolicy` knows, at every level, with each object strict: that schema strips an unknown key, so a
+ * misspelt `default` or rule field would select another level in silence. The values are checked by `ReviewEffortPolicy`.
+ */
+const EffortRuleKeys = z.object({ minChangedLines: z.unknown(), paths: z.unknown().optional() }).strict();
+const StrictEffortPolicy = z.object({ default: z.unknown().optional(), high: EffortRuleKeys.optional(), xhigh: EffortRuleKeys.optional() }).strict().pipe(ReviewEffortPolicy);
+
+/** The `--formal-command` file (card T1-BENCH-FORMAL-COMMAND): the `formalReview` keys a reviewer needs; an unknown key at any level, `fallback` and `baseSync` included, is refused. */
+const FormalCommandFile = z
+  .object({
+    command: z.array(z.string().regex(/\S/, 'must not be blank')).min(1),
+    reviewer: z.string().regex(/\S/, 'must not be blank'),
+    timeoutMs: z.number().int().positive().optional(),
+    maxDiffBytes: z.number().int().positive().optional(),
+    effort: StrictEffortPolicy.optional(),
+  })
+  .strict();
+
+function readFormalCommand(file: string): { settings: z.infer<typeof FormalCommandFile>; sha256: string } {
+  if (!existsSync(file)) throw new Error(`--formal-command ${file}: no such file`);
+  const bytes = readFileSync(file);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(bytes.toString('utf8'));
+  } catch (err) {
+    throw new Error(`--formal-command ${file}: not JSON (${(err as Error).message})`);
+  }
+  const parsed = FormalCommandFile.safeParse(raw);
+  if (!parsed.success) throw new Error(`--formal-command ${file}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'file'}: ${i.message}`).join('; ')}`);
+  return { settings: parsed.data, sha256: sha256Of(bytes) };
 }
 
 /** The summary over the totals of every trial; `aidlc review bench compare` checks a saved report against it. */
@@ -196,7 +329,7 @@ function summaryOf(totals: Array<Pick<BenchTotals, 'recall' | 'falseBlockRate' |
 const errorOf = (c: ReviewBenchCase, detail: string): BenchCaseResult => ({ id: c.id, kind: c.kind, confirmed: c.confirmed, outcome: 'error', cited: [], detail, durationMs: 0 });
 
 /** Review one candidate in a detached temporary checkout, removed whatever the review did. */
-async function reviewGroup(ctx: BenchContext, cases: ReviewBenchCase[], n: number): Promise<BenchCaseResult[]> {
+async function reviewGroup(ctx: BenchContext, cases: ReviewBenchCase[], n: number, trial: number): Promise<BenchCaseResult[]> {
   const { candidate } = cases[0]!;
   let holder: string | undefined;
   try {
@@ -206,7 +339,7 @@ async function reviewGroup(ctx: BenchContext, cases: ReviewBenchCase[], n: numbe
     const checkout = path.join(holder, 'checkout');
     const add = ctx.git('git', ['worktree', 'add', '--detach', checkout, candidate], { cwd: ctx.root });
     if (add.exitCode !== 0) return cases.map((c) => errorOf(c, `no checkout of ${candidate}: ${add.stderr.trim() || `git worktree add exit ${add.exitCode}`}`));
-    return await reviewIn(ctx, cases, checkout, n);
+    return await reviewIn(ctx, cases, checkout, n, trial);
   } catch (err) {
     return cases.map((c) => errorOf(c, (err as Error).message));
   } finally {
@@ -235,6 +368,14 @@ function gitStep(ctx: Pick<BenchContext, 'git' | 'root'>, args: string[]): Retur
   }
 }
 
+/** The commit and state of the checkout at the root (card T0-BENCH-INPUTS); null for what git does not tell. */
+function checkoutState(ctx: Pick<BenchContext, 'git' | 'root'>): Pick<BenchInputs, 'checkoutCommit' | 'checkoutClean'> {
+  const head = gitStep(ctx, ['rev-parse', 'HEAD']);
+  const status = gitStep(ctx, ['status', '--porcelain']);
+  const name = head?.exitCode === 0 ? head.stdout.trim() : '';
+  return { checkoutCommit: /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(name) ? name : null, checkoutClean: status?.exitCode === 0 ? status.stdout === '' : null };
+}
+
 /**
  * `git worktree remove --force`, else delete the directory and `git worktree prune`. The checkout is reported in
  * `leftCheckouts` unless every step is confirmed: the directory is gone, a prune the failed remove needed exited 0, and
@@ -254,7 +395,7 @@ function removeCheckout(ctx: BenchContext, holder: string): void {
   if (existsSync(holder) || !pruned || named) ctx.leftCheckouts.push(checkout);
 }
 
-async function reviewIn(ctx: BenchContext, cases: ReviewBenchCase[], checkout: string, n: number): Promise<BenchCaseResult[]> {
+async function reviewIn(ctx: BenchContext, cases: ReviewBenchCase[], checkout: string, n: number, trial: number): Promise<BenchCaseResult[]> {
   const { candidate, base, card: ref } = cases[0]!;
   const cardFile = path.join(checkout, ...ref.path.split('/'));
   if (!existsSync(cardFile)) return cases.map((c) => errorOf(c, `card file ${ref.path} is absent at ${candidate}`));
@@ -275,28 +416,81 @@ async function reviewIn(ctx: BenchContext, cases: ReviewBenchCase[], checkout: s
   if (cases.every((c) => unscorable(c) !== undefined)) return cases.map((c) => errorOf(c, unscorable(c)!));
   const includeDiff = !cfg.command.some((a) => a.includes('{instructions}'));
   const lessons = ctx.rules === 'matched' ? matchedLessons(lessonsPath(ctx.root), { changedPaths, diff, history: new GitProbe(ctx.git).commitFiles(checkout, base) }) : ctx.lessons;
+  const effort = !pre && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(ctx.config.formalReview.effort, diff, changedPaths) : undefined;
+  const entry: BenchReviewInputs = { trial, cases: cases.filter((c) => unscorable(c) === undefined).map((c) => c.id), command: [...cfg.command], ...(effort ? { effort } : {}), lessonsSha256: sha256Of(lessons.lines.join('\n')), promptsSha256: [] };
+  const render = (input: Parameters<typeof buildReviewPrompt>[0]): string => {
+    const prompt = buildReviewPrompt(input);
+    entry.promptsSha256.push(sha256Of(prompt));
+    return prompt;
+  };
+  // The entry is recorded as the reviewer is called, so a review that fails after that keeps it and one never sent has none.
+  const runner: Runner = (...args) => {
+    if (!ctx.reviews.includes(entry)) ctx.reviews.push(entry);
+    return ctx.runner(...args);
+  };
   const common = { reviewPolicy: ctx.reviewPolicy, lessons, card, base, head: candidate, changedPaths, diff, priorFindings: [], includeDiff, round: 1 };
-  const retention = { runner: ctx.runner, command: cfg.command, cwd: checkout, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir: ctx.reviewDir, fileStem: `${card.id}.bench-${ctx.stage}.${n}.${candidate.slice(0, 12)}`, head: candidate, reviewer: cfg.reviewer, changedPaths, changedLines: changedLineRanges(diff, changedPaths), policyHash: ctx.hash };
+  const fileStem = `${card.id}.bench-${ctx.stage}.${n}.${candidate.slice(0, 12)}`;
+  const retention = { runner, command: cfg.command, cwd: checkout, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir: ctx.reviewDir, fileStem, head: candidate, reviewer: cfg.reviewer, changedPaths, changedLines: changedLineRanges(diff, changedPaths), policyHash: ctx.hash };
   const vars = { cwd: checkout, base, head: candidate, card: card.id };
-  let panel: PanelResult;
-  if (pre) {
-    const r2 = ctx.config.preReview;
-    const coverage = r2.coverage === 'shadow' && r2.perspectives.includes(COVERAGE_ANGLE);
-    const promptFor = (perspective?: string) => buildReviewPrompt({ ...common, stage: 'pre', perspective, coverage, maxRounds: Math.max(r2.rounds, 1) });
-    panel = await runReviewPanel({ ...retention, perspectives: r2.perspectives, promptFor, vars, coverage: coverage ? { expected: card.acceptance.length } : undefined, answerMarker: r2.answerMarker });
-  } else {
-    const r3 = ctx.config.formalReview;
-    const effort = r3.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(r3.effort, diff, changedPaths, pathAllowed) : undefined;
-    const schema = materialiseVerdictSchema(ctx.reviewDir);
-    const promptFor = () => buildReviewPrompt({ ...common, stage: 'formal', advisoryNotes: [], maxRounds: Math.max(MAX_SUBSTANTIVE_REVIEW_DECISIONS, 1) });
-    panel = await runReviewPanel({ ...retention, perspectives: [], promptFor, vars: { ...vars, schema, ...(effort ? { effort } : {}) } });
+  const review = async (round: number, found: string[]): Promise<PanelResult> => {
+    if (pre) {
+      const r2 = ctx.config.preReview;
+      const coverage = r2.coverage === 'shadow' && r2.perspectives.includes(COVERAGE_ANGLE);
+      const promptFor = (perspective?: string) => render({ ...common, stage: 'pre', perspective, coverage, order: ctx.order, maxRounds: Math.max(r2.rounds, 1) });
+      return runReviewPanel({ ...retention, perspectives: r2.perspectives, promptFor, vars, coverage: coverage ? { expected: card.acceptance.length } : undefined, answerMarker: r2.answerMarker });
+    }
+    const schema = materialiseVerdictSchema(ctx.reviewDir, ctx.order);
+    const promptFor = () => render({ ...common, stage: 'formal', order: ctx.order, advisoryNotes: [], maxRounds: Math.max(MAX_SUBSTANTIVE_REVIEW_DECISIONS, 1), foundInDecision: found });
+    return runReviewPanel({ ...retention, fileStem: round > 1 ? `${fileStem}.round-${round}` : fileStem, perspectives: [], promptFor, vars: { ...vars, schema, ...(effort ? { effort } : {}) } });
+  };
+  // Rounds inside one decision (card T1-BENCH-ROUNDS): round r+1 runs while round r blocks with a new P0 or P1 cited reason.
+  const panels: PanelResult[] = [];
+  const found: Array<{ text: string; identity?: string }> = [];
+  const readLines = checkoutLines(checkout);
+  for (let round = 1; round <= ctx.rounds; round += 1) {
+    const panel = await review(round, found.map((f) => f.text));
+    if (panel.outcome === 'quota-hold') ctx.held = true;
+    const bound = ctx.stage === 'formal' ? bindToCandidate(panel, candidate, card.id) : panel;
+    panels.push(bound);
+    const cited = citedOf(bound, changedPaths).map((text) => ({ text, identity: findingIdentity(text, readLines) }));
+    const fresh = cited.filter((r) => !found.some((f) => sameFinding(r, f)));
+    found.push(...cited);
+    if (!fresh.some((r) => ['P0', 'P1'].includes(findingSeverity(r.text)))) break;
   }
-  if (panel.outcome === 'quota-hold') ctx.held = true;
-  const bound = ctx.stage === 'formal' ? bindToCandidate(panel, candidate, card.id) : panel;
   return cases.map((c) => {
     const reason = unscorable(c);
-    return reason ? errorOf(c, reason) : score(c, bound, changedPaths);
+    if (ctx.rounds === 1) return reason ? errorOf(c, reason) : score(c, panels, changedPaths);
+    // A case the bench cannot score in a reviewed group gets an error entry for each round run.
+    const steps = panels.map((_, r) => (reason ? errorOf(c, reason) : score(c, panels.slice(0, r + 1), changedPaths)));
+    return { ...steps.at(-1)!, rounds: steps.map((step, r) => ({ outcome: step.outcome, durationMs: panels[r]!.durationMs, cited: citedOf(panels[r]!, changedPaths).length })) };
   });
+}
+
+/** The cited reasons of a block (`citedReasonsOf` over the changed paths); none for any other outcome. */
+const citedOf = (panel: PanelResult, changedPaths: string[]): string[] => (panel.outcome === 'block' && panel.verdict ? citedReasonsOf(panel.verdict, changedPaths) : []);
+
+/** Two cited reasons name one finding: the same `findingIdentity` when both have one, else the same trimmed text. */
+const sameFinding = (a: { text: string; identity?: string }, b: { text: string; identity?: string }): boolean => (a.identity && b.identity ? a.identity === b.identity : a.text.trim() === b.text.trim());
+
+/**
+ * The cited-line reader of the new-reason test (card T1-BENCH-ROUNDS): the lines of `file` in the checkout's working tree,
+ * each file read once. A path the OS refuses (a NUL byte), one that resolves, links followed, outside the checkout, a
+ * directory, a missing file or any read that fails gives no lines and no error.
+ */
+export function checkoutLines(checkout: string): (file: string, from: number, to: number) => string[] | undefined {
+  const files = new Map<string, string[] | undefined>();
+  const load = (file: string): string[] | undefined => {
+    try {
+      const real = realpathSync.native(path.resolve(checkout, file));
+      return resolvesInside(checkout, real) && statSync(real).isFile() ? readFileSync(real, 'utf8').split('\n') : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  return (file, from, to) => {
+    if (!files.has(file)) files.set(file, load(file));
+    return files.get(file)?.slice(from - 1, to);
+  };
 }
 
 /** The file and line range a cited reason names: the `:n` or `:n-m` that ends its `FINDING_LOCATION` match. */
@@ -324,15 +518,18 @@ function bindToCandidate(panel: PanelResult, candidate: string, cardId: string):
   return panel;
 }
 
-function score(c: ReviewBenchCase, panel: PanelResult, changedPaths: string[]): BenchCaseResult {
-  const cited = panel.outcome === 'block' && panel.verdict ? citedReasonsOf(panel.verdict, changedPaths) : [];
-  const common = { id: c.id, kind: c.kind, confirmed: c.confirmed, runStatus: panel.runStatus, cited, verdictRef: panel.verdictRef, logRef: panel.logRef, durationMs: panel.durationMs };
-  if (panel.outcome === 'no-verdict' || panel.outcome === 'quota-hold') return { ...common, outcome: 'no-verdict', detail: panel.reasons.join('; ') || panel.runStatus };
-  if (c.kind === 'clean') return { ...common, outcome: panel.outcome === 'block' ? 'false-block' : 'pass' };
+/** The score on the rounds given: the cited reasons of every round in order, a block in any round, and the last round with a verdict. */
+function score(c: ReviewBenchCase, panels: PanelResult[], changedPaths: string[]): BenchCaseResult {
+  const scored = panels.filter((p) => p.outcome === 'pass' || p.outcome === 'block');
+  const panel = scored.at(-1) ?? panels[0]!;
+  const cited = [...new Set(scored.flatMap((p) => citedOf(p, changedPaths)))];
+  const common = { id: c.id, kind: c.kind, confirmed: c.confirmed, runStatus: panel.runStatus, cited, verdictRef: panel.verdictRef, logRef: panel.logRef, durationMs: panels.reduce((sum, p) => sum + p.durationMs, 0) };
+  if (!scored.length) return { ...common, outcome: 'no-verdict', detail: panel.reasons.join('; ') || panel.runStatus };
+  if (c.kind === 'clean') return { ...common, outcome: scored.some((p) => p.outcome === 'block') ? 'false-block' : 'pass' };
   for (const reason of cited) {
     const at = citedSite(reason);
     const site = at && c.expected.find((e) => e.file === at.file && at.from <= e.line + e.window && at.to >= e.line - e.window);
-    if (site) return { ...common, outcome: 'hit', matched: { reason, file: site.file, line: site.line } };
+    if (site) return { ...common, outcome: 'hit', matched: { reason, file: site.file, line: site.line, severity: findingSeverity(reason) } };
   }
   return { ...common, outcome: 'miss' };
 }
@@ -592,7 +789,7 @@ const Rate = z.number().min(0).max(1).nullable();
 const Count = z.number().int().min(0);
 const SavedTotals = z.object({ bugCases: Count, hits: Count, misses: Count, recall: Rate, cleanCases: Count, cleanPasses: Count, falseBlocks: Count, falseBlockRate: Rate, noVerdict: Count, errors: Count, skippedUnconfirmed: Count });
 const SavedCases = z.array(
-  z.object({ id: z.string(), kind: z.enum(['bug', 'clean']), confirmed: z.boolean(), outcome: BenchOutcome, runStatus: RunStatus.optional(), cited: z.array(z.string()), matched: z.object({ reason: z.string(), file: z.string(), line: z.number() }).optional(), detail: z.string().optional(), verdictRef: z.string().optional(), logRef: z.string().optional(), durationMs: z.number().min(0) }),
+  z.object({ id: z.string(), kind: z.enum(['bug', 'clean']), confirmed: z.boolean(), outcome: BenchOutcome, runStatus: RunStatus.optional(), cited: z.array(z.string()), matched: z.object({ reason: z.string(), file: z.string(), line: z.number(), severity: FindingSeverity.optional() }).optional(), detail: z.string().optional(), verdictRef: z.string().optional(), logRef: z.string().optional(), durationMs: z.number().min(0) }),
 );
 /** The outcomes a case of each kind can have. */
 const KIND_OUTCOMES = { bug: ['hit', 'miss', 'no-verdict', 'error'], clean: ['pass', 'false-block', 'no-verdict', 'error'] };

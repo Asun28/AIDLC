@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as lib from '../../src/index.ts';
 import { ProjectConfig } from '../../src/config.ts';
 import { OperationBinding } from '../../src/delivery/ops.ts';
+import { changelogSince010, fragmentEntry } from '../infra/changelog.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8');
@@ -18,10 +19,11 @@ test('T1-SWEEP-DEAD-CODE acceptance 1: the library exports neither MAX_LIFECYCLE
   assert.equal(lib.MAX_INTEGRATION_REPAIR_CYCLES, 1);
 });
 
-test('T1-SWEEP-DEAD-CODE acceptance 3: the README Limits table states the lifecycle repair bound as unenforced [R1]', () => {
+test('T1-SWEEP-DEAD-CODE acceptance 3: the README Limits table states the lifecycle repair bound as unenforced [R1] [T0-README-PLAIN R4]', () => {
   const readme = read('README.md');
   assert.ok(readme.includes('| Integration repair cycles | 1 | `src/core/arc.ts`, `src/loop/controller.ts` |\n'));
-  assert.ok(readme.includes('| Lifecycle repair cycles | 1, stated in the release-health stop directive; not enforced in code | `src/loop/controller.ts` |\n'));
+  // T0-README-PLAIN: the release-health stop names no number (src/loop/controller.ts), so the row cites the plan.
+  assert.ok(readme.includes('| Lifecycle repair cycles | 1, specified by the plan; not enforced in code | `docs/plans/PLAN-aidlc-loop.md` |\n'));
   assert.ok(!readme.includes('Integration / lifecycle'));
 });
 
@@ -44,8 +46,7 @@ test('T1-SWEEP-DEAD-CODE acceptance 6: the obsolete script and the two duplicate
 
 test('T1-SWEEP-DEAD-CODE acceptance 7: the CHANGELOG names the card, the removed exports, the dropped field and the refused value [R6]', () => {
   const changelog = read('CHANGELOG.md');
-  const start = changelog.indexOf('## Unreleased');
-  const unreleased = changelog.slice(start, changelog.indexOf('\n## ', start + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = unreleased.split('\n').find((l) => l.startsWith('- T1-SWEEP-DEAD-CODE: '));
   assert.ok(entry, 'a T1-SWEEP-DEAD-CODE entry');
   for (const name of ['`MAX_LIFECYCLE_REPAIR_CYCLES`', '`resetRepoIdentityCache`', '`cardPolicy`', "`targetSelection: 'config'`", '`scripts/code-unchanged.mjs`', '`docs/plans/PLAN-aidlc-loop-v5.md`', '`docs/plans/PLAN-aidlc-loop-v4.md`']) {
@@ -75,8 +76,7 @@ test('T1-SWEEP2-DUPLICATES acceptance 6: the traceability rows cite the producti
   ];
   for (const row of rows) assert.ok(trace.includes(row), `row: ${row.slice(0, 40)}`);
   const changelog = read('CHANGELOG.md');
-  const start = changelog.indexOf('## Unreleased');
-  const unreleased = changelog.slice(start, changelog.indexOf('\n## ', start + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = unreleased.split('\n').find((l) => l.startsWith('- T1-SWEEP2-DUPLICATES: '));
   assert.equal(
     entry,
@@ -84,8 +84,8 @@ test('T1-SWEEP2-DUPLICATES acceptance 6: the traceability rows cite the producti
   );
 });
 
-// Card T1-SWEEP2-TEST-ONLY: the exports only tests called are gone or live in the tests, the provider option no caller
-// set is gone, and the traceability rows of the pure checks the loop does not call say so.
+// Card T1-SWEEP2-TEST-ONLY: the exports only tests called are gone or live in the tests, and the provider option no
+// caller set is gone. Card T0-SWEEP3-PURE-CHECKS removed the pure checks whose traceability rows this card pinned.
 test('T1-SWEEP2-TEST-ONLY acceptance 1: the library exports none of the eight test-only names and keeps the production entry points; the Claude API provider always omits thinking [R1]', () => {
   for (const name of ['fitsBeforeDeadline', 'isGlobalStop', 'gateChecks', 'evalFromIncident', 'countedFailures', 'ensureStatePaths', 'renderSpec', 'renderPlan']) {
     assert.equal(name in lib, false, `${name} is not exported`);
@@ -96,31 +96,109 @@ test('T1-SWEEP2-TEST-ONLY acceptance 1: the library exports none of the eight te
   assert.ok(provider.includes("thinking: { type: 'adaptive', display: 'omitted' },"), 'every request asks for thinking display omitted');
 });
 
-test('T1-SWEEP2-TEST-ONLY acceptance 4: the rows of the uncalled pure checks say the loop does not call them; ship.ts names classifyCiFailure as the decoder; the CHANGELOG names the card [R4] [R5]', () => {
+test('T1-SWEEP2-TEST-ONLY acceptance 4: row R25-R27 says the loop calls findingMarker; ship.ts names classifyCiFailure as the decoder; the CHANGELOG names the card [R4] [R5]', () => {
   const trace = read('docs/REQUIREMENTS-TRACEABILITY.md').split('\n');
-  const rows: Array<[id: string, check: string, row: string]> = [
-    ['MA3', 'reviewerIndependent', '| MA3 reviewer independence and resource bounds | `src/core/roles.ts` (`reviewerIndependent`), `src/coordination/review-queue.ts` | `tests/core/roles.test.ts` | partial: `reviewerIndependent` exists as a pure function the loop does not call |'],
-    ['LC9', 'binaryRollbackCompatible', '| LC9 recovery matches data risk | `src/core/migrate.ts` (`assessRecovery`, `binaryRollbackCompatible`) | `tests/core/migrate.test.ts` (Q21) | partial: `aidlc migrate plan` reports `assessRecovery`; `binaryRollbackCompatible` exists as a pure function the loop does not call |'],
-    ['R25-R27', 'findingMarker', '| R25-R27 deduplicated finding dispositions, verified closure, policy-based lessons, no blind main pull | `src/core/review-policy.ts` (`findingMarker`), `src/loop/card-runner.ts` (`close`, `markClosure`), `src/probes/git.ts` (`contains`, `divergence`) | `tests/infra/git.test.ts` | partial: `findingMarker` exists as a pure function the loop does not call; idempotent issue creation against `gh` is not implemented |'],
-    ['Q5', 'routeAmendment', '| Q5 amendments | `src/core/amendments.ts` (`mapRevision`, `routeAmendment`), `src/loop/controller.ts` (`revision`) | `tests/core/amendments.test.ts` | partial: the controller maps a revision with `mapRevision`; `routeAmendment` exists as a pure function the loop does not call |'],
-    ['LC4', 'unattendedMutationAllowed', '| LC4 durable lifecycle identity and one owner; intent before mutation | `src/coordination/reconcile.ts` (`OperationLedger`, `unattendedMutationAllowed`), `src/loop/release-runner.ts` (`issue`), environment leases | `tests/infra/reconcile.test.ts` (Q18) | partial: `unattendedMutationAllowed` exists as a pure function the loop does not call; `tests/scenarios/release.test.ts` (Q18 reconciliation, Q16/Q17/Q19/Q22) covers the rest |'],
-  ];
-  for (const [id, check, row] of rows) {
-    const line = trace.find((l) => l.startsWith(`| ${id} `));
-    assert.equal(line, row, `row ${id}`);
-    const status = line.slice(line.lastIndexOf(' | ') + 3, -2);
-    assert.ok(status.includes(`\`${check}\` exists as a pure function the loop does not call`), `row ${id} names ${check} as uncalled`);
-    assert.doesNotMatch(status, /^implemented/, `row ${id} does not say implemented`);
-  }
+  // findingMarker left the uncalled checks with the followups closure step (card T1-REVIEW-FOLLOWUP-ISSUE-2).
+  assert.equal(trace.find((l) => l.startsWith('| R25-R27 ')), '| R25-R27 deduplicated finding dispositions, verified closure, policy-based lessons, no blind main pull | `src/core/review-policy.ts` (`findingMarker`), `src/loop/card-runner.ts` (`close`, `markClosure`, `recordFollowups`), `src/probes/git.ts` (`contains`, `divergence`) | `tests/infra/git.test.ts`, `tests/scenarios/followup-issue.test.ts` | implemented: the loop calls `findingMarker` in the `followups` closure step (`card close --followups`, card T1-REVIEW-FOLLOWUP-ISSUE-2), which records the one `review-followup` issue of a merged card run, found by that marker or submitted at most once |', 'row R25-R27');
   const ship = read('src/delivery/ship.ts');
   assert.ok(!ship.includes('gateChecks'), 'ship.ts names no gateChecks');
   assert.ok(ship.includes('`classifyCiFailure` in core/ci-policy decodes the check names when it reads the gate lines.'), 'ship.ts names the decoder');
   const changelog = read('CHANGELOG.md');
-  const start = changelog.indexOf('## Unreleased');
-  const unreleased = changelog.slice(start, changelog.indexOf('\n## ', start + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = unreleased.split('\n').find((l) => l.startsWith('- T1-SWEEP2-TEST-ONLY: '));
   assert.equal(
     entry,
     '- T1-SWEEP2-TEST-ONLY: removed the library exports that only tests called. `fitsBeforeDeadline`, `isGlobalStop`, `gateChecks` and `evalFromIncident` are gone with their tests; the `gateChecks` assertions now read the decoded check names through `classifyCiFailure`, which reads the CI gate lines in the loop. `countedFailures`, `ensureStatePaths`, `renderSpec` and `renderPlan` moved into the tests under the same names (`tests/scenarios/_harness.ts`, `tests/infra/helpers.ts`, `tests/surface/_artifacts.ts`). `ClaudeApiOptions` drops `showThinking`, which no caller set, so the Claude API provider always requests thinking display `omitted`. The traceability rows MA3, LC9, R25-R27, Q5 and LC4 now say that `reviewerIndependent`, `binaryRollbackCompatible`, `findingMarker`, `routeAmendment` and `unattendedMutationAllowed` exist as pure functions the loop does not call, instead of calling them implemented.',
   );
+});
+
+test('T0-STALE-DOCS-REMOVE acceptance 1: the dated project snapshot and the v3 plan archive are gone, and nothing live names them [R1] [R2]', () => {
+  for (const rel of ['docs/PROJECT-STATE.md', 'docs/plans/PLAN-aidlc-loop-v3-archive.md']) assert.equal(existsSync(path.join(root, rel)), false, rel);
+  assert.equal(read('README.md').includes('PROJECT-STATE'), false, 'README.md names no PROJECT-STATE.md');
+  const plan = read('docs/plans/PLAN-aidlc-loop.md');
+  assert.ok(plan.includes('the historical v4 archive'), 'the plan names the historical v4 archive');
+  assert.equal(plan.includes('v4/v3'), false, 'the plan names no v3 archive');
+});
+
+// Card T0-SWEEP3-METHODS: four methods that only their unit tests called are gone (issue 778).
+test('T0-SWEEP3-METHODS acceptance 1: GitProbe, GhProbe and LeaseStore lose the four test-only methods and keep the others [R1] [R2]', () => {
+  const kept: Array<[owner: string, proto: object, names: string[]]> = [
+    ['GitProbe', lib.GitProbe.prototype, ['head']],
+    ['GhProbe', lib.GhProbe.prototype, ['ensureLabel', 'submitIssue', 'issuesWithLabel', 'login']],
+    ['LeaseStore', lib.LeaseStore.prototype, ['read']],
+  ];
+  for (const [owner, proto, names] of kept) for (const name of names) assert.equal(name in proto, true, `${owner}.${name} stays`);
+  assert.equal('currentBranch' in lib.GitProbe.prototype, false, 'GitProbe.currentBranch');
+  assert.equal('rerunFailed' in lib.GhProbe.prototype, false, 'GhProbe.rerunFailed');
+  assert.equal('createIssue' in lib.GhProbe.prototype, false, 'GhProbe.createIssue');
+  assert.equal('isCurrent' in lib.LeaseStore.prototype, false, 'LeaseStore.isCurrent');
+});
+
+test('T0-SWEEP3-METHODS acceptance 2: the changelog fragment names the four removed methods [R5]', () => {
+  assert.equal(
+    fragmentEntry(root, 'T0-SWEEP3-METHODS'),
+    '- T0-SWEEP3-METHODS: removed four methods that only their unit tests called: `GitProbe.currentBranch`, `GhProbe.rerunFailed`, `GhProbe.createIssue` and `LeaseStore.isCurrent`. The loop files a follow-up issue through `GhProbe.ensureLabel` and `GhProbe.submitIssue`, which are unchanged. No command changes.',
+  );
+});
+
+// Card T0-SWEEP3-AMEND-ROUTE: routeAmendment and its two types are gone; only its unit tests called it (issue 778).
+test('T0-SWEEP3-AMEND-ROUTE acceptance 1: the library drops routeAmendment and keeps mapRevision and droppedCards; amendments.ts names no route [R1] [R2]', () => {
+  assert.equal('routeAmendment' in lib, false, 'routeAmendment is not exported');
+  for (const name of ['mapRevision', 'droppedCards']) assert.equal(name in lib, true, `${name} is still exported`);
+  const source = read('src/core/amendments.ts');
+  for (const word of ['routeAmendment', 'AmendmentRoute', 'AmendmentRequest', 'amend-in-place', 'reconcile-then-amend', 'successor', 'text-only', 'revalidate']) {
+    assert.equal(source.includes(word), false, `src/core/amendments.ts names no ${word}`);
+  }
+});
+
+test('T0-SWEEP3-AMEND-ROUTE acceptance 2: row Q5 says no command selects among the five routes; the legend defines partial with implementation; the fragment names the card [R4] [R5] [R7]', () => {
+  const text = read('docs/REQUIREMENTS-TRACEABILITY.md');
+  assert.equal(
+    text.split('\n').find((l) => l.startsWith('| Q5 ')),
+    '| Q5 amendments | `src/core/amendments.ts` (`mapRevision`), `src/loop/controller.ts` (`revision`) | `tests/core/amendments.test.ts` | partial: the controller maps a revision with `mapRevision`; no command selects among all five amendment routes (card T0-SWEEP3-AMEND-ROUTE removed `routeAmendment`, which the loop never called) |',
+    'row Q5',
+  );
+  assert.ok(text.includes('`partial` (code covers part; the rest needs implementation, live qualification or a project binding)'), 'the legend defines partial with implementation');
+  assert.equal(text.includes('`partial` (code covers part; the rest needs live qualification or a project binding)'), false, 'the legend drops the base definition of partial');
+  assert.equal(existsSync(path.join(root, 'changelog.d', 'T0-SWEEP3-AMEND-ROUTE.md')), true, 'the changelog fragment exists');
+  assert.equal(
+    fragmentEntry(root, 'T0-SWEEP3-AMEND-ROUTE'),
+    "- T0-SWEEP3-AMEND-ROUTE: removed `routeAmendment` and its types `AmendmentRoute` and `AmendmentRequest` from the library with their tests; only those tests called the function. This reverses the keep of card T1-SWEEP2-TEST-ONLY, on the owner's instruction of 2026-12-06. The traceability row Q5 now says that no command selects among all five amendment routes, and the legend defines `partial` to include a part that needs implementation. `mapRevision` and `droppedCards` are unchanged, and no command changes.",
+    'the changelog fragment',
+  );
+});
+
+// Card T0-SWEEP3-PURE-CHECKS: three pure checks are gone; only their unit tests called them (issue 778).
+test('T0-SWEEP3-PURE-CHECKS acceptance 1: the library drops the three pure checks and keeps their neighbours [R1] [R2]', () => {
+  for (const name of ['unattendedMutationAllowed', 'binaryRollbackCompatible', 'reviewerIndependent']) assert.equal(name in lib, false, `${name} is not exported`);
+  for (const name of ['OperationLedger', 'assessRecovery', 'checkMigrationOrdering', 'resolveRoleProfile', 'baselineEffort']) assert.equal(name in lib, true, `${name} is still exported`);
+});
+
+test('T0-SWEEP3-PURE-CHECKS acceptance 2: rows MA3, LC4 and LC9 say what no code checks; no row calls a check uncalled [R3]', () => {
+  const trace = read('docs/REQUIREMENTS-TRACEABILITY.md').split('\n');
+  const rows: Array<[id: string, row: string]> = [
+    ['MA3', "| MA3 reviewer independence and resource bounds | `src/core/roles.ts` (`resolveRoleProfile`), `src/coordination/review-queue.ts` | `tests/core/roles.test.ts` | partial: no code compares the reviewer's profile with the author's (card T0-SWEEP3-PURE-CHECKS removed `reviewerIndependent`, which the loop never called) |"],
+    ['LC4', '| LC4 durable lifecycle identity and one owner; intent before mutation | `src/coordination/reconcile.ts` (`OperationLedger`), `src/loop/release-runner.ts` (`issue`), environment leases | `tests/infra/reconcile.test.ts` (Q18) | partial: no admission check requires provider-supported idempotency or a status lookup before an unattended external mutation (card T0-SWEEP3-PURE-CHECKS removed `unattendedMutationAllowed`, which the loop never called); `tests/scenarios/release.test.ts` (Q18 reconciliation, Q16/Q17/Q19/Q22) covers the rest |'],
+    ['LC9', "| LC9 recovery matches data risk | `src/core/migrate.ts` (`assessRecovery`) | `tests/core/migrate.test.ts` (Q21) | partial: `aidlc migrate plan` reports `assessRecovery`; no code compares the deployed schema version with the previous binary's (card T0-SWEEP3-PURE-CHECKS removed `binaryRollbackCompatible`, which the loop never called) |"],
+  ];
+  for (const [id, row] of rows) assert.equal(trace.find((l) => l.startsWith(`| ${id} `)), row, `row ${id}`);
+  assert.equal(trace.some((l) => l.includes('exists as a pure function the loop does not call')), false, 'no row says a pure function the loop does not call');
+});
+
+test('T0-SWEEP3-PURE-CHECKS acceptance 3: the changelog fragment names the three removed checks [R4]', () => {
+  assert.equal(existsSync(path.join(root, 'changelog.d', 'T0-SWEEP3-PURE-CHECKS.md')), true, 'the changelog fragment exists');
+  assert.equal(
+    fragmentEntry(root, 'T0-SWEEP3-PURE-CHECKS'),
+    "- T0-SWEEP3-PURE-CHECKS: removed three pure checks from the library with their tests; only those tests called them: `unattendedMutationAllowed`, `binaryRollbackCompatible` and `reviewerIndependent`. This reverses the keep of card T1-SWEEP2-TEST-ONLY, on the owner's instruction of 2026-12-06. The traceability rows LC4, LC9 and MA3 now say what no code checks: provider-supported idempotency or a status lookup before an unattended external mutation, the deployed schema version against the previous binary's, and the reviewer's profile against the author's. One test of the default role profiles keeps the assertions the removed MA3 test made on them. No command changes.",
+    'the changelog fragment',
+  );
+});
+
+// Card T0-SMALL-ISSUES-542-564 (issue 542): four public members with no caller are gone; the classes and addMs stay exported.
+test('T0-SMALL-ISSUES-542-564 acceptance 1: ReleaseRunner and GoalController lose opsConfigured, nextState, cardDeadline and addMs; the library still exports both classes and addMs [R1] [R2] [R3]', () => {
+  assert.equal('opsConfigured' in lib.ReleaseRunner.prototype, false, 'ReleaseRunner.prototype.opsConfigured');
+  assert.equal(Object.hasOwn(lib.ReleaseRunner, 'nextState'), false, 'ReleaseRunner.nextState');
+  assert.equal('cardDeadline' in lib.GoalController.prototype, false, 'GoalController.prototype.cardDeadline');
+  assert.equal(Object.hasOwn(lib.GoalController, 'addMs'), false, 'GoalController.addMs');
+  for (const value of [lib.ReleaseRunner, lib.GoalController, lib.addMs]) assert.equal(typeof value, 'function');
 });

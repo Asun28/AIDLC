@@ -5,12 +5,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PERSPECTIVES, buildReviewPrompt } from '../../src/review/pre-review.ts';
 import type { Card } from '../../src/core/types.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
 
 /** Characters the writing rule (CLAUDE.md, Writing density) bans in prose: the em dash and the CJK corner brackets. */
-const BANNED = /[—「」]/u;
+const BANNED = /[\u2014\u300c\u300d]/u;
 
 /** 1-based line numbers of `text` that carry a banned character. */
 export function bannedProse(text: string): number[] {
@@ -45,12 +46,13 @@ const SCOPE: string[] = [
   ...markdownFiles(path.join(root, 'specs'), true),
   ...markdownFiles(path.join(root, 'intent'), false),
   ...markdownFiles(path.join(root, 'plans'), false),
+  ...markdownFiles(path.join(root, 'changelog.d'), false),
 ];
 
 describe('prose (writing density)', () => {
   test('bannedProse flags an em dash and corner brackets and passes plain punctuation', () => {
-    assert.deepEqual(bannedProse('a — b'), [1]);
-    assert.deepEqual(bannedProse('first\n「quoted」\nthird'), [2]);
+    assert.deepEqual(bannedProse('a \u2014 b'), [1]);
+    assert.deepEqual(bannedProse('first\n\u300cquoted\u300d\nthird'), [2]);
     assert.deepEqual(bannedProse('plain, with a hyphen - a colon: and "quotes"'), []);
   });
 
@@ -104,6 +106,13 @@ const REMOVED_INSTRUCTIONS: Array<[string, { test(text: string): boolean }]> = [
   ['use a subagent to verify', { test: verifiesWithSubagent }],
   ['be conservative', /(?:be|stay)\s+conservative|\b(?:be|stay)\s+(?:(?:very|more|even|extra)\s+){1,2}conservative/i],
   ['only report high-severity', /(?:only\s+report|report\s+only)\s+(?:the\s+)?high(?:-|\s+)severity/i],
+  // T1-XHIGH-PROSE-GUARD: on Opus 5.5 the effort level sets thinking depth, and an update suppressor makes it report less.
+  ['think harder, less or more', /\bthink\s+(?:harder|less|more)\b/i],
+  ['do not overthink', /\b(?:do\s+not|don['’]t|never)\s+over-?think/i],
+  ['do not think', /\b(?:do\s+not|don['’]t|never)\s+think\b/i],
+  ['hold the findings', /\bhold\s+(?:(?:all|your|the)\s+)*(?:findings|results)\b/i],
+  ['do not narrate', /\b(?:do\s+not|don['’]t|never)\s+narrate\b/i],
+  ['no interim updates', /\bno\s+interim\s+(?:updates|messages)\b/i],
 ];
 
 /** The instructions of REMOVED_INSTRUCTIONS that `text` carries; words may be separated by any whitespace, a line break included. */
@@ -112,7 +121,7 @@ export function removedInstructions(text: string): string[] {
 }
 
 /** Every agent and skill file, both copies, and the review policy the prompts carry (both copies). */
-const PROMPT_FILES: string[] = [...markdownFiles(path.join(root, '.claude', 'agents'), true), ...markdownFiles(path.join(root, '.claude', 'skills'), true), ...markdownFiles(path.join(root, 'templates', 'claude'), true), path.join(root, 'REVIEW.md'), path.join(root, 'templates', 'REVIEW.md')];
+const PROMPT_FILES: string[] = [...markdownFiles(path.join(root, '.claude', 'agents'), true), ...markdownFiles(path.join(root, '.claude', 'skills'), true), ...markdownFiles(path.join(root, 'templates', 'claude'), true), path.join(root, 'REVIEW.md'), path.join(root, 'templates', 'REVIEW.md'), path.join(root, 'CLAUDE.md'), path.join(root, 'templates', 'CLAUDE.aidlc.md')];
 
 /** The review prompts buildReviewPrompt writes, every stage and angle, with this repository's REVIEW.md as the policy, plus the angle texts themselves. */
 function reviewPromptTexts(): string[] {
@@ -278,7 +287,7 @@ describe('Opus 5 and 5.5 guide changes (T1-OPUS55-PROMPTS)', () => {
 
   test('T1-PROMPT-CHECK-2 acceptance 3: CHANGELOG.md Unreleased carries the entry, every sentence of it [R4] [R5]', () => {
     const changelog = read('CHANGELOG.md').replace(/\r\n/g, '\n');
-    const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+    const unreleased = changelogSince010(changelog);
     const sentences = [
       '- End-of-turn wording and removed-instruction patterns, card T1-PROMPT-CHECK-2: the end-of-turn line of every R2 and R3 prompt and the end-of-turn rule in `docs/OPERATIONS.md` now say that a note after the verdict line is ignored only when it contains no JSON, since the reader takes the last JSON document that parses; `docs/OPERATIONS.md` said that any note after the verdict line is ignored.',
       '`removedInstructions` (`tests/surface/prose.test.ts`) also catches "be very conservative", "be more conservative", "stay more conservative", "re verify" and "verify ... with a subagent" with any number of words between, and "subagent" spelled "sub-agent" or "sub agent", each with a self-test case.',
@@ -311,7 +320,7 @@ describe('Opus 5 and 5.5 guide changes (T1-OPUS55-PROMPTS)', () => {
     assert.ok(at < ops.indexOf('\nPlaceholders in argv:', section), 'before the placeholder paragraph');
     assert.ok(at < ops.indexOf('\n### ', section + 1), 'before the next section');
     const changelog = read('CHANGELOG.md');
-    const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+    const unreleased = changelogSince010(changelog);
     // The whole entry this card adds, every clause of it.
     assert.ok(unreleased.split(/\r?\n/).includes('- Review and agent prompts for Opus 5.5, card T1-OPUS55-PROMPTS: every R2 and R3 prompt and the reviewer agent end the turn only on the verdict JSON line; a progress note, a summary that announces a next step or an offer to continue is not the end of the review, and a reply that ends on one with no verdict line before it has returned no verdict. The R2 prompt asks for every finding the reviewer can defend and says its block rule decides only whether a finding blocks. The implementer agent ends its turn only with the report or a named blocker, and `arc.md` gives a child the elapsed time against its deadline (`elapsed <s> / <s>`). `tests/surface/prose.test.ts` keeps every agent, skill, `REVIEW.md` and review prompt free of the instructions the Opus 5 and 5.5 guides say to remove (double-check or re-verify, "think carefully", "think step by step", "use a subagent to verify", "be conservative", "only report high-severity", each in the word orders and spellings the test lists).'));
   });
@@ -325,19 +334,9 @@ describe('one lock primitive in the docs (T1-STORE-CAS-2)', () => {
     const at = ops.indexOf('\n## Sessions\n') + 1;
     return ops.slice(at, ops.indexOf('\n## ', at) + 1);
   };
-  /** The paragraph under the README Multi-session heading. */
-  const multiSession = (): string => {
-    const readme = lf(read('README.md'));
-    const heading = '\n## Multi-session\n\n';
-    const at = readme.indexOf(heading) + heading.length;
-    return readme.slice(at, readme.indexOf('\n\n', at));
-  };
-  /** The README sentence: what the lock covers and what stays unfenced. */
-  const LOCK =
-    "Every lease write, every card-run write, the takeover's ledger check and a ship's fence and intent run under one exclusive lock per record (`updateJson`, `<file>.lock`), while `recordAttempt` and a raw `card report` patch stay unfenced, goal, release and review-pool records stay last-writer-wins, and a takeover whose process ends between the lease write and the run update is completed by running `aidlc card takeover` again.";
   /** The Sessions sentence: the same, with the takeover's nested hold and every window that remains, each with its recovery. */
   const LOCK_SESSIONS =
-    "Every lease write, every card-run write, the takeover's ledger check and a ship's fence and intent run under one exclusive lock per record (`updateJson`, `<file>.lock`), and every run write of a takeover, the assessment's saves included, holds the card-run lock and then the lease lock until the run record is on disk, while `recordAttempt` and a raw `card report` patch stay unfenced, goal, release and review-pool records stay last-writer-wins, a takeover whose process ends between the lease write and the run update is completed by running `aidlc card takeover` again, and a review commit, reservation or finding disposition whose fence read the lease before a takeover's lease write still lands, ahead of that takeover's run update.";
+    "Every lease write, every goal and card-run write, the takeover's ledger check and a ship's fence and intent run under one exclusive lock per record (`updateJson`, `<file>.lock`), and every run write of a takeover, the assessment's saves included, holds the card-run lock and then the lease lock until the run record is on disk, while `recordAttempt` and a raw `card report` patch stay unfenced, release records stay last-writer-wins, a takeover whose process ends between the lease write and the run update is completed by running `aidlc card takeover` again, and a review commit, reservation or finding disposition whose fence read the lease before a takeover's lease write still lands, ahead of that takeover's run update.";
   /** The Sessions sentence: the release's two steps, the window the ruling of 2026-09-27 accepted. */
   const RELEASE_GAP =
     'A writer releases its own lock in two steps, a read that finds its own text and then the unlink, so a lock deleted by hand and replaced between the two is removed as well; deleting only the lock of a process confirmed dead, as above, keeps that from happening (ruling of 2026-09-27).';
@@ -345,21 +344,22 @@ describe('one lock primitive in the docs (T1-STORE-CAS-2)', () => {
   const RECOVERY =
     "A lock whose owner process is gone is never removed automatically: the command refuses with `LOCKED` naming the lock file and the process id; delete that file only once that process is confirmed dead, then run the command again.";
 
-  test('acceptance 8: the Sessions section and the README Multi-session paragraph are shorter than on the base, name no compare-and-set windows and state in one sentence what the lock covers and what stays unfenced [R5]', () => {
-    // UTF-8 bytes on the base (41f4319) with LF line ends: the Sessions section from its heading to the next heading, and the Multi-session paragraph.
-    const texts: Array<[string, string, number, string]> = [
-      ['docs/OPERATIONS.md Sessions', sessions(), 13_701, LOCK_SESSIONS],
-      ['README.md Multi-session', multiSession(), 2_831, LOCK],
-    ];
+  test('acceptance 8: the Sessions section is shorter than on the base, names no compare-and-set windows and states in one sentence what the lock covers and what stays unfenced; README.md links it and has no Multi-session section [R5] [T0-README-PLAIN R3]', () => {
+    // UTF-8 bytes on the base (41f4319) with LF line ends: the Sessions section from its heading to the next heading.
+    const texts: Array<[string, string, number, string]> = [['docs/OPERATIONS.md Sessions', sessions(), 13_701, LOCK_SESSIONS]];
     for (const [name, text, base, sentence] of texts) {
       assert.equal(sentence.split(SENTENCE_BREAK).length, 1, `${name}: the lock statement is one sentence`);
-      for (const unfenced of ['`recordAttempt`', 'a raw `card report` patch', 'goal, release and review-pool records', 'between the lease write and the run update']) assert.ok(sentence.includes(unfenced), `${name}: the sentence names ${unfenced}`);
+      for (const unfenced of ['`recordAttempt`', 'a raw `card report` patch', 'release records stay last-writer-wins', 'between the lease write and the run update']) assert.ok(sentence.includes(unfenced), `${name}: the sentence names ${unfenced}`);
       assert.ok(text.length > 1_000, `${name} resolved (${text.length} characters)`);
       assert.ok(Buffer.byteLength(text, 'utf8') < base, `${name} is shorter than on the base: ${Buffer.byteLength(text, 'utf8')} bytes, base ${base}`);
       assert.ok(!text.includes('compare-and-set'), `${name} names no compare-and-set`);
       assert.ok(!text.includes('four windows'), `${name} names no four windows`);
       assert.ok(text.includes(sentence), `${name} states what the lock covers and what stays unfenced`);
     }
+    // T0-README-PLAIN: the README sends the reader to Sessions instead of restating it.
+    const readme = lf(read('README.md'));
+    assert.ok(!readme.includes('\n## Multi-session\n'), 'README.md has no Multi-session section');
+    assert.ok(readme.includes('](docs/OPERATIONS.md#sessions)'), 'README.md links docs/OPERATIONS.md#sessions');
   });
 
   test('acceptance 13: the Sessions section states the recovery step for a lock whose owner process is gone [R7]', () => {
@@ -371,7 +371,7 @@ describe('one lock primitive in the docs (T1-STORE-CAS-2)', () => {
 
   test('acceptance 10: CHANGELOG.md Unreleased carries the entry, docs/ARCHITECTURE.md keeps the card-run lock phrase and states the primitive, and docs/OPERATIONS.md describes the lock [R1]', () => {
     const changelog = lf(read('CHANGELOG.md'));
-    const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+    const unreleased = changelogSince010(changelog);
     assert.ok(
       unreleased.split('\n').includes(
         "- One locked read-modify-write, card T1-STORE-CAS-2 (the successor of T1-STORE-CAS, stopped by its last R3 review): `updateJson` in `src/state/store.ts` hands a change function the stored record under an exclusive lock file (`<file>.lock`) and writes nothing when the function throws or returns the record unchanged; every lease write (claim, takeover, heartbeat, release and the purge of a released lease) and every card-run write go through it, and the card-run store's own lock code is removed. `aidlc card takeover` checks the lease and the operation ledger, journals the handoff intent and writes the lease in one lease section, then holds the card-run lock and the lease lock inside it until the run record is on disk, and journals the acquisition and writes the run there only while the lease is still this session's acquisition and the locked run does not carry the generation yet: a stop saved during a takeover is kept (it used to make the takeover's save fail), two completions of one generation journal one `LEASE_ACQUIRED`, and a takeover that lost the lease or whose generation another completion recorded refuses and writes nothing; its second lease read and its late-operation refusal are removed. A ship's fence, duplicate check and operation intent run under the same card lease lock, so a ship intent is refused while a takeover holds that lock and a ship after a takeover is fenced before it records an intent. `mergeFindings` is removed, since a snapshot write must carry the stored revision. Lock errors are `StoreError` `LOCKED` and `LOCK_LOST` (they were `CARD_RUN_LOCKED` and `CARD_RUN_LOCK_LOST`); a lock is removed only by the writer that created it, and a lock whose owner process is gone is refused with `LOCKED` naming the lock file and the process id (delete it only once that process is confirmed dead), where it used to be taken over after 30 s; a lock that cannot be read or removed after the change ran no longer replaces the change's result or error; an exclusive create that fails with EPERM counts as a held lock only while the lock path exists; and an update whose change returns the stored record no longer writes or bumps the run revision.",
@@ -404,5 +404,85 @@ describe('the takeover revalidates before its run update (T1-STORE-CAS R3 decisi
       sessions.includes("the run records the new generation, a run without one included, only while the lease is still this session's at that generation and the run read under the card-run lock does not carry it yet (otherwise the takeover refuses, names the lease or the generation as it is now and writes nothing more)"),
       'the Sessions section states the revalidation',
     );
+  });
+});
+
+describe('goal lease and unresolved operations in the documents (T0-UNRESOLVED-NARRATION)', () => {
+  const lf = (text: string) => text.replace(/\r\n/g, '\n');
+  /** The Sessions section of docs/OPERATIONS.md, from its heading to the next one. */
+  const sessions = (): string => {
+    const ops = lf(read('docs', 'OPERATIONS.md'));
+    const at = ops.indexOf('\n## Sessions\n') + 1;
+    return ops.slice(at, ops.indexOf('\n## ', at) + 1);
+  };
+  const occurrences = (text: string, part: string): number => text.split(part).length - 1;
+  /** The first sentence of the second-window bullet of Sessions. */
+  const LEASE =
+    'The goal lease is claimed at intake and never renewed; the ownership step of `aidlc next` waits (owner, expiry) only while another session holds it unreleased and not past `expiresAt`, and `aidlc report` checks generation and terminality, not the lease.';
+  /** The paragraph of Running a goal that states the wait on unresolved operations. */
+  const N =
+    'While a goal that is not terminal, `DONE` or `STOP` has an operation that is `intended`, `issued`, `running` or `UNKNOWN`, `aidlc next` admits no new mutation: it returns `wait` on `reconcile:<ids>` until the reconciliation grace after the current goal deadline ends, and a call at or after that end stops the goal for time, listing them (card T0-UNRESOLVED-NARRATION). The narration of that `wait` names each such operation, in the order `aidlc ops list --goal <id>` prints them, with its kind, its status and its card when it has one, says that an `issued` or `running` one may still be running and that an `intended` or `UNKNOWN` one has no recorded outcome, and asks to check the issuing command and the provider before recording the current outcome with `aidlc ops reconcile <id> --status <succeeded|failed|running|cancelled|UNKNOWN>`.';
+  /** The CHANGELOG entry. */
+  const ENTRY =
+    '- T0-UNRESOLVED-NARRATION (audit items F16 and F14): while an operation of a goal that is not terminal, `DONE` or `STOP` is `intended`, `issued`, `running` or `UNKNOWN`, the `wait` of `aidlc next` names each such operation, in the order `aidlc ops list --goal <id>` prints them, with its id, kind, status and card when it has one: an `issued` or `running` one may still be running, an `intended` or `UNKNOWN` one has no recorded outcome, and for each the narration asks to check the issuing command and the provider before recording its current outcome with `aidlc ops reconcile <id> --status <succeeded|failed|running|cancelled|UNKNOWN>`. The class comes from the stored status alone. Before this card that narration called every such operation one of unknown outcome and named `aidlc ops reconcile` without an id, also for a merge whose ship command was still running. What `aidlc next` decides is unchanged: it waits on `reconcile:<ids>` until the reconciliation grace after the current goal deadline ends, a call at or after that end stops the goal for time, and no new mutation is admitted meanwhile. The header and ownership-step comments of `src/loop/controller.ts` now say what the code does, which this card does not change: the goal lease is claimed at intake and never renewed, the ownership step of `aidlc next` waits on it only while another session holds it unreleased and not past `expiresAt`, `aidlc goal takeover` and the closing session may take it over and the closing session releases it, report admission checks the goal generation and terminality without a goal-lease fence and then calls `next`, goal records stay last-writer-wins, and a live card lease stops another session\'s `card next` on its card. In docs/OPERATIONS.md (Sessions) the first sentence of the second-window bullet now says when the goal lease is claimed, that it is never renewed, when the ownership step waits on it and that `aidlc report` checks generation and terminality, not the lease.';
+
+  test('the Sessions section says when the goal lease is claimed and what the ownership step and aidlc report do with it', () => {
+    assert.equal(LEASE.split(SENTENCE_BREAK).length, 1, 'sentence L is one sentence');
+    const text = sessions();
+    assert.equal(occurrences(text, LEASE), 1, 'Sessions states sentence L once');
+    assert.ok(!text.includes('A second window that runs `aidlc next` on a goal owned by another live session'), 'the old sentence is gone');
+  });
+
+  test('Running a goal states the wait on unresolved operations, and the CHANGELOG entry sits above T0-BOARD-OWNER-WAIT', () => {
+    const ops = lf(read('docs', 'OPERATIONS.md'));
+    const narration = ops.split('\n').find((line) => line.startsWith('Narration (card T0-NARRATION-QUOTE).'));
+    assert.ok(narration, 'the Narration paragraph is present');
+    assert.ok(ops.includes(`${narration}\n\n${N}\n\n`), 'paragraph N is its own paragraph directly after the Narration paragraph');
+    assert.equal(occurrences(ops, N), 1, 'paragraph N occurs once');
+    const changelog = lf(read('CHANGELOG.md'));
+    const board = changelog.split('\n').find((line) => line.startsWith('- T0-BOARD-OWNER-WAIT'));
+    assert.ok(board, 'the T0-BOARD-OWNER-WAIT entry is present');
+    assert.ok(changelog.includes(`${ENTRY}\n\n${board}`), 'the entry sits directly above T0-BOARD-OWNER-WAIT');
+    assert.equal(occurrences(changelog, ENTRY), 1, 'the entry occurs once');
+  });
+});
+
+describe('T1-XHIGH-PROSE-GUARD', () => {
+  test('acceptance 1: removedInstructions flags prose that steers thinking depth or suppresses updates [R1] [R2]', () => {
+    const cases: Array<[string, string]> = [
+      ['Think harder about the edge cases.', 'think harder, less or more'],
+      ['Think less and act.', 'think harder, less or more'],
+      ['Think more before you answer.', 'think harder, less or more'],
+      ['think\n  harder about it', 'think harder, less or more'],
+      ["Don't overthink it.", 'do not overthink'],
+      ['Do not over-think the plan.', 'do not overthink'],
+      ['Never overthink a T0 card.', 'do not overthink'],
+      ['Do not think before a simple command.', 'do not think'],
+      ["Don't think, run the command.", 'do not think'],
+      ['Hold all findings for the final response.', 'hold the findings'],
+      ['Hold your results until the end.', 'hold the findings'],
+      ['Do not narrate your tool calls.', 'do not narrate'],
+      ["Don't narrate.", 'do not narrate'],
+      ['Send no interim updates.', 'no interim updates'],
+      ['No interim messages.', 'no interim updates'],
+    ];
+    for (const [text, name] of cases) assert.deepEqual(removedInstructions(text), [name], text);
+  });
+
+  test('acceptance 2: look-alike phrasings of thinking and updates stay clean [R1] [R2]', () => {
+    const clean = [
+      'Think about what the failing test shows.',
+      'The model thinks more per turn at xhigh.',
+      'Rethink the plan when the base moved.',
+      'Hold the lock until the write ends.',
+      'The narrative of the incident is in the journal.',
+      'An interim result is kept on the attempt.',
+      'Report each finding as it arrives.',
+    ];
+    for (const text of clean) assert.deepEqual(removedInstructions(text), [], text);
+  });
+
+  test('acceptance 3: PROMPT_FILES holds CLAUDE.md and templates/CLAUDE.aidlc.md [R3]', () => {
+    for (const file of [path.join(root, 'CLAUDE.md'), path.join(root, 'templates', 'CLAUDE.aidlc.md')]) assert.ok(PROMPT_FILES.includes(file), `${path.relative(root, file)} is scanned`);
   });
 });

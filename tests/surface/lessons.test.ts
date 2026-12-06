@@ -1,11 +1,13 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { appendLesson, formatLesson, hasLesson, lessonFromText, lessonProblem, parseLessonLine, readLessons, reviewLessons, LESSON_LINE, REVIEW_LESSONS_MAX_BYTES } from '../../src/artifacts/lessons.ts';
+import { tmpDir } from '../infra/helpers.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 
 const ENTRY = { date: '2026-09-14', ref: 'T1-LOOP-LESSONS', kind: 'NEVER' as const, rule: 'skip the lesson step at CLOSE', source: 'PR #11' };
 const LINE = '- 2026-09-14 T1-LOOP-LESSONS: NEVER skip the lesson step at CLOSE (source: PR #11)';
@@ -13,7 +15,7 @@ const LINE = '- 2026-09-14 T1-LOOP-LESSONS: NEVER skip the lesson step at CLOSE 
 describe('lessons artifact (T1-LOOP-LESSONS R6)', () => {
   const dirs: string[] = [];
   const dir = () => {
-    const d = mkdtempSync(path.join(tmpdir(), 'aidlc-lessons-'));
+    const d = tmpDir('aidlc-lessons-');
     dirs.push(d);
     return d;
   };
@@ -55,6 +57,19 @@ describe('lessons artifact (T1-LOOP-LESSONS R6)', () => {
     assert.deepEqual(readLessons(file), { file, count: 2, recent: [LINE, formatLesson(second)] });
     assert.throws(() => appendLesson(file, { ...ENTRY, source: '' }), /source/);
     assert.equal(readLessons(file).count, 2, 'a rejected entry writes nothing');
+  });
+
+  test('the Format line of a created file, docs/LESSONS.md and templates/docs/LESSONS.md asks for one rule sentence and at most two evidence sentences (T0-STE-LESSON-LINE)', () => {
+    const ask = ' For a new entry, aim for one rule sentence of at most 25 words that keeps its necessary condition, then at most two evidence sentences of at most 25 words each, all on the one line.';
+    const formatLine = (text: string) => text.split('\n').find((l) => l.startsWith('Format: '));
+    const file = path.join(dir(), 'docs', 'LESSONS.md');
+    appendLesson(file, ENTRY);
+    assert.ok(formatLine(readFileSync(file, 'utf8'))?.endsWith('incident ref>)`' + ask), 'created file');
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+    for (const rel of ['docs/LESSONS.md', 'templates/docs/LESSONS.md']) {
+      const line10 = readFileSync(path.join(root, rel), 'utf8').split('\n')[9] ?? '';
+      assert.ok(line10.startsWith('Format: ') && line10.endsWith('incident ref>)`' + ask), `${rel} line 10: ${line10}`);
+    }
   });
 
   test('existing bytes are never rewritten: the template placeholder stays above the first lesson and is not counted', () => {
@@ -141,6 +156,8 @@ describe('aidlc card close --lesson / --skip-lesson / --all through the CLI (T1-
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const bin = path.join(root, 'bin', 'aidlc.js');
   const repos: string[] = [];
+  // R2 of T0-TEST-INPROC-608-REST: the first call of each command in this file runs bin/aidlc.js as a child; the others run in-process.
+  const childRun = new Set<string>();
   // The variable `aidlc run` gives its provider is set for every run of this block, so a plain `npm test` proves the fixture removes it.
   let earlierNoShip: string | undefined;
   before(() => {
@@ -154,8 +171,8 @@ describe('aidlc card close --lesson / --skip-lesson / --all through the CLI (T1-
   });
 
   /** A temp repository on the dry-run ship path with one card driven to CLOSE through the CLI. */
-  function repoAtClose() {
-    const tmp = mkdtempSync(path.join(tmpdir(), 'aidlc-lessons-cli-'));
+  async function repoAtClose() {
+    const tmp = tmpDir('aidlc-lessons-cli-');
     repos.push(tmp);
     mkdirSync(path.join(tmp, 'specs', 'tasks'), { recursive: true });
     writeFileSync(path.join(tmp, 'aidlc.config.json'), JSON.stringify({ shipPath: 'dry-run', cardsDir: 'specs/tasks', worktreeRoot: path.join(tmp, 'wt') }));
@@ -163,59 +180,62 @@ describe('aidlc card close --lesson / --skip-lesson / --all through the CLI (T1-
     // Every letter case goes: Windows looks variables up case-insensitively and this copy does not.
     const inherited = Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'AIDLC_RUN_NO_SHIP');
     const env = { ...Object.fromEntries(inherited), AIDLC_STATE_DIR: path.join(tmp, 'state') };
-    const cli = (...args: string[]) => {
-      const r = spawnSync(process.execPath, [bin, ...args, '--json'], { cwd: tmp, env, encoding: 'utf8', timeout: 60_000 });
+    const cli = async (...args: string[]) => {
+      const command = args.slice(0, 2).filter((a) => !a.startsWith('--')).join(' ');
+      const child = !childRun.has(command);
+      childRun.add(command);
+      const r = child ? spawnSync(process.execPath, [bin, ...args, '--json'], { cwd: tmp, env, encoding: 'utf8', timeout: 60_000 }) : await runCliInProcess([...args, '--json'], { cwd: tmp, env });
       assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}\n${r.stdout}`);
       return JSON.parse(r.stdout) as Record<string, any>;
     };
-    const created = cli('goal', 'new', 'implement T0-LESSON', '--card', 'T0-LESSON');
+    const created = await cli('goal', 'new', 'implement T0-LESSON', '--card', 'T0-LESSON');
     const goal = typeof created['goal'] === 'string' ? (created['goal'] as string) : (created['goal']?.id as string);
     for (let i = 0; i < 4; i += 1) {
-      const d = cli('next', '--goal', goal)['directive'] ?? cli('next', '--goal', goal);
+      const d = (await cli('next', '--goal', goal))['directive'] ?? (await cli('next', '--goal', goal));
       const kind = String(d['kind']);
       if (kind === 'run-card') break;
-      if (kind === 'plan') cli('report', '--goal', goal, '--result', 'plan-produced', '--plan-ref', 'plans/x.md');
-      else if (kind.startsWith('cards') || kind.startsWith('project')) cli('report', '--goal', goal, '--result', 'cards-projected', '--cards', 'T0-LESSON');
+      if (kind === 'plan') await cli('report', '--goal', goal, '--result', 'plan-produced', '--plan-ref', 'plans/x.md');
+      else if (kind.startsWith('cards') || kind.startsWith('project')) await cli('report', '--goal', goal, '--result', 'cards-projected', '--cards', 'T0-LESSON');
       else assert.fail(`unexpected goal directive ${kind}: ${String(d['narration'])}`);
     }
-    assert.equal(cli('card', 'next', 'T0-LESSON', '--goal', goal)['directive']['kind'], 'prepare');
-    assert.equal(cli('card', 'next', 'T0-LESSON', '--goal', goal)['directive']['kind'], 'build');
-    cli('card', 'attempt', 'T0-LESSON', '--goal', goal, '--outcome', 'success', '--dod-receipt', 'dod:cli', '--candidate-sha', 'sha-cli');
-    const close = cli('card', 'next', 'T0-LESSON', '--goal', goal)['directive'];
+    assert.equal((await cli('card', 'next', 'T0-LESSON', '--goal', goal))['directive']['kind'], 'prepare');
+    assert.equal((await cli('card', 'next', 'T0-LESSON', '--goal', goal))['directive']['kind'], 'build');
+    await cli('card', 'attempt', 'T0-LESSON', '--goal', goal, '--outcome', 'success', '--dod-receipt', 'dod:cli', '--candidate-sha', 'sha-cli');
+    const close = (await cli('card', 'next', 'T0-LESSON', '--goal', goal))['directive'];
     assert.equal(close['kind'], 'close', String(close['narration']));
-    assert.deepEqual(close['missing'], ['metadata', 'docSync', 'findings', 'evidence', 'cleanup', 'lessons']);
+    assert.deepEqual(close['missing'], ['metadata', 'docSync', 'findings', 'evidence', 'cleanup', 'lessons', 'followups']);
     return { tmp, goal, cli, env };
   }
 
-  test('--all leaves the lesson step open, the close hint names --lesson and --skip-lesson, and --lesson appends one line before DONE', () => {
-    const { tmp, goal, cli } = repoAtClose();
-    const all = cli('card', 'close', 'T0-LESSON', '--goal', goal, '--all');
+  test('--all leaves the lesson step open, the close hint names --lesson and --skip-lesson, and --lesson appends one line before DONE', async () => {
+    const { tmp, goal, cli } = await repoAtClose();
+    const all = await cli('card', 'close', 'T0-LESSON', '--goal', goal, '--all');
     assert.equal(all['lessons'], false, '--all never records the lesson disposition');
-    const still = cli('card', 'next', 'T0-LESSON', '--goal', goal)['directive'];
+    const still = (await cli('card', 'next', 'T0-LESSON', '--goal', goal))['directive'];
     assert.equal(still['kind'], 'close');
     assert.deepEqual(still['missing'], ['lessons']);
     assert.ok(String(still['narration']).includes('--lesson "'), String(still['narration']));
     assert.ok(String(still['narration']).includes('--skip-lesson'), String(still['narration']));
     assert.ok(!String(still['narration']).includes('--lessons'), 'no invented flag');
-    const recorded = cli('card', 'close', 'T0-LESSON', '--goal', goal, '--lesson', 'NEVER close a card without its lesson step (source: T1-LOOP-LESSONS R6)');
+    const recorded = await cli('card', 'close', 'T0-LESSON', '--goal', goal, '--lesson', 'NEVER close a card without its lesson step (source: T1-LOOP-LESSONS R6)');
     assert.equal(recorded['lessons'], true);
     const file = readFileSync(path.join(tmp, 'docs', 'LESSONS.md'), 'utf8');
     assert.ok(file.startsWith('# Lessons'), 'the file is created from the header');
     assert.equal(file.split('\n').filter((l) => LESSON_LINE.test(l)).length, 1);
     assert.ok(file.includes('T0-LESSON: NEVER close a card without its lesson step (source: T1-LOOP-LESSONS R6)'), file);
-    assert.equal(cli('card', 'next', 'T0-LESSON', '--goal', goal)['directive']['kind'], 'done');
+    assert.equal((await cli('card', 'next', 'T0-LESSON', '--goal', goal))['directive']['kind'], 'done');
   });
 
-  test('--skip-lesson records the reason and closes the step without touching the file; malformed --lesson text is refused', () => {
-    const { tmp, goal, cli, env } = repoAtClose();
-    cli('card', 'close', 'T0-LESSON', '--goal', goal, '--all');
-    const bad = spawnSync(process.execPath, [bin, 'card', 'close', 'T0-LESSON', '--goal', goal, '--lesson', 'do it later', '--json'], { cwd: tmp, env, encoding: 'utf8', timeout: 60_000 });
+  test('--skip-lesson records the reason and closes the step without touching the file; malformed --lesson text is refused', async () => {
+    const { tmp, goal, cli, env } = await repoAtClose();
+    await cli('card', 'close', 'T0-LESSON', '--goal', goal, '--all');
+    const bad = await runCliInProcess(['card', 'close', 'T0-LESSON', '--goal', goal, '--lesson', 'do it later', '--json'], { cwd: tmp, env });
     assert.notEqual(bad.status, 0, 'malformed lesson text is refused');
     assert.ok(!existsSync(path.join(tmp, 'docs', 'LESSONS.md')), 'nothing is written for a refused lesson');
-    const skipped = cli('card', 'close', 'T0-LESSON', '--goal', goal, '--skip-lesson', 'the reviews taught no new rule');
+    const skipped = await cli('card', 'close', 'T0-LESSON', '--goal', goal, '--skip-lesson', 'the reviews taught no new rule');
     assert.equal(skipped['lessons'], true);
     assert.ok(!existsSync(path.join(tmp, 'docs', 'LESSONS.md')), 'a skip writes no file');
-    assert.equal(cli('card', 'next', 'T0-LESSON', '--goal', goal)['directive']['kind'], 'done');
+    assert.equal((await cli('card', 'next', 'T0-LESSON', '--goal', goal))['directive']['kind'], 'done');
   });
 });
 
@@ -231,8 +251,7 @@ describe('the lessons module carries no unread path constant (T0-LESSONS-FILE-CO
 
   test('acceptance 4: the CHANGELOG Unreleased section names the card [R2]', () => {
     const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
-    const start = changelog.indexOf('## Unreleased');
-    const unreleased = changelog.slice(start, changelog.indexOf('\n## ', start + 1));
+    const unreleased = changelogSince010(changelog);
     assert.match(unreleased, /^- T0-LESSONS-FILE-CONST: .*`LESSONS_FILE`/m);
   });
 });

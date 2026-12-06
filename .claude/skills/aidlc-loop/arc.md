@@ -25,7 +25,7 @@ extension is explicit and recorded (`aidlc goal extend`).
   they read project rules themselves and return compact state
   plus verifiable refs, never a transcript or a bare success line.
 - Start an implementer subagent with the `run-card` directive's `effort`
-  as its effort; it inherits the session's model.
+  as its effort; its agent file names its model.
 - Child STOP blocks its dependents; independent ready work continues. An
   empty ready set with required gaps is WAIT or STOP, never DONE.
 - Tier S / scaffold-core cards go through task-loop under the same shared
@@ -42,6 +42,9 @@ extension is explicit and recorded (`aidlc goal extend`).
   generation/revision dispatch is revalidated before any mutation. A fresh
   continuation after a terminal generation links it and keeps exhausted
   limits unless the user explicitly changes them.
+- After VERIFY-ARC a new card enters only by `aidlc goal repair` or a
+  user revision (back to PLAN); in DELIVER or CLOSE, cancel, then resume
+  with it.
 
 ## VERIFY-ARC (every multi-card goal)
 Green cards are not a delivered goal. Run integrated acceptance on the final

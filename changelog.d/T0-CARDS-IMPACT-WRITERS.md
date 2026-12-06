@@ -1,0 +1,1 @@
+- T0-CARDS-IMPACT-WRITERS: the planner's Ready check and the `plan` and `project-cards` narrations tell the card writer to read `aidlc cards impact <id>` for each card.

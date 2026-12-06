@@ -1,0 +1,1 @@
+- T1-WEB-CARD-SKILLS: every card directive that carries `skills` adds `web-guidance` and `web-devtools` when the goal was routed with them or the card has browser paths, and the `aidlc run` prompt and the card-loop.md BUILD section tell the reader to read the skill file of each name.

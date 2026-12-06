@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixture, writeCard, goalForCards, candidateShaFor, T0, type Fixture } from './_harness.ts';
 import { addMs } from '../../src/core/types.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 // T0-LESSON-DUP: `aidlc card close --lesson` records a lesson the file already holds under another date once, and the
 // close directive says the flag writes the line itself.
@@ -13,10 +14,10 @@ const CARD = 'T0-DUP';
 const TEXT = 'NEVER write the lesson line twice (source: lesson-dup scenario)';
 const TODAY = T0.slice(0, 10);
 const LINE = `- ${TODAY} ${CARD}: ${TEXT}`;
-const FIVE = { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true };
-const LESSON_HINT = `Record the lesson step with \`aidlc card close ${CARD} --lesson "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)"\`, which appends the line to docs/LESSONS.md itself (do not write it by hand), or \`--skip-lesson "<why>"\`; --all never records it.`;
+const FIVE = { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, followups: true };
+const LESSON_HINT = `Record the lesson step with \`aidlc card close ${CARD} --lesson "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)"\`, which appends the line to docs/LESSONS.md itself (do not write it by hand), or \`--skip-lesson "<why>"\`; --all never records it. A lesson that supersedes or replaces an earlier line is followed, in the closure commit, by \`aidlc lessons retire --line <old> --by <new> --reason "<why>"\` run in the main checkout.`;
 
-/** A card of a fresh goal driven to CLOSE (merge verified, all six closure steps missing). */
+/** A card of a fresh goal driven to CLOSE (merge verified, all seven closure steps missing). */
 function atClose(fx: Fixture) {
   writeCard(fx, { id: CARD, title: 'closes with a lesson' });
   const goal = goalForCards(fx, [CARD]);
@@ -85,10 +86,10 @@ test('T0-LESSON-DUP acceptance 3: the close directive leaves the lesson step out
   const fx = makeFixture();
   try {
     const { goalId, runner, card, close } = atClose(fx);
-    if (close.directive.kind === 'close') assert.deepEqual(close.directive.missing, ['metadata', 'docSync', 'findings', 'evidence', 'cleanup', 'lessons']);
+    if (close.directive.kind === 'close') assert.deepEqual(close.directive.missing, ['metadata', 'docSync', 'findings', 'evidence', 'cleanup', 'lessons', 'followups']);
     assert.equal(
       close.directive.narration,
-      `Merge verified. Complete only the missing closure steps (metadata, docSync, findings, evidence, cleanup), then mark them with \`aidlc card close ${CARD} --metadata\`. \`--cleanup\` and \`--metadata\` do their step: cleanup copies \`.review/\` into the evidence tree and removes the worktree, metadata writes the status, which the session commits on main. Run \`--cleanup\` or \`--all\` after the doc_sync, findings and evidence steps, because it removes the worktree that holds \`.review/\`. \`--evidence\` checks that the goal manifest holds an intact file retained with \`aidlc evidence retain --card ${CARD}\`. ${LESSON_HINT}`,
+      `Merge verified. Complete only the missing closure steps (metadata, docSync, findings, evidence, cleanup, followups), then mark them with \`aidlc card close ${CARD} --metadata\`. \`--cleanup\` and \`--metadata\` do their step: cleanup copies \`.review/\` into the evidence tree and removes the worktree, metadata writes the status, which the session commits on main. Run \`--cleanup\` or \`--all\` after the doc_sync, findings and evidence steps, because it removes the worktree that holds \`.review/\`. \`--evidence\` checks that the goal manifest holds an intact file retained with \`aidlc evidence retain --card ${CARD}\`; \`aidlc audit seal\` also needs \`--candidate <digest>\` on each retained \`dod-receipt\`, \`review-verdict\`, \`ci-run\`, \`test-output\` or \`health\` file. \`--followups\`, which \`--all\` includes, records the GitHub issue of the advisory and deferred findings, found by its marker or submitted once, or why there is none; \`--skip-followups "<why>"\` records the step with no issue and no gh call. ${LESSON_HINT}`,
     );
     const marked = runner.markClosure(fx.goal(goalId), card, close.run, FIVE);
     const open = runner.next(fx.goal(goalId), card, marked);
@@ -112,9 +113,7 @@ const CHANGELOG_SENTENCES = [
 function missingDocText(operations: string, changelog: string): string[] {
   const missing: string[] = [];
   if (!operations.includes(`${LESSONS_ANCHOR} ${OPERATIONS_SENTENCE}`)) missing.push(OPERATIONS_SENTENCE);
-  const start = changelog.indexOf('## Unreleased');
-  const end = start < 0 ? -1 : changelog.indexOf('\n## ', start + 1);
-  const unreleased = start < 0 ? '' : changelog.slice(start, end < 0 ? undefined : end);
+  const unreleased = changelogSince010(changelog);
   if (!unreleased.includes(`\n${CHANGELOG_SENTENCES[0]}`)) missing.push(CHANGELOG_SENTENCES[0]!);
   for (const sentence of CHANGELOG_SENTENCES.slice(1)) if (!unreleased.includes(sentence)) missing.push(sentence);
   return missing;

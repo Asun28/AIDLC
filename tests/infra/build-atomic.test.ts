@@ -8,6 +8,7 @@ import { EOL } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cleanup, tmpDir } from './helpers.ts';
+import { changelogSince010 } from './changelog.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
@@ -141,7 +142,7 @@ function fixture(name: string, source: string, options: Record<string, unknown> 
   const project = path.join(dir, name);
   mkdirSync(project);
   writeFileSync(path.join(project, 'a.ts'), source);
-  const compilerOptions = Object.fromEntries(Object.entries({ target: 'ES2022', strict: true, outDir: 'out', types: [], ...options }).filter(([, v]) => v !== null));
+  const compilerOptions = Object.fromEntries(Object.entries({ target: 'ES2022', lib: ['ES2022'], strict: true, outDir: 'out', types: [], ...options }).filter(([, v]) => v !== null));
   writeFileSync(path.join(project, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: ['a.ts'] }));
   return project;
 }
@@ -257,7 +258,7 @@ function entriesFixture(name: string): string {
     mkdirSync(path.dirname(path.join(project, rel)), { recursive: true });
     writeFileSync(path.join(project, rel), `export const ${path.basename(rel, '.ts')} = 1;\n`);
   }
-  writeFileSync(path.join(project, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', strict: true, rootDir: '.', outDir: 'out', types: [] }, files: ['hooks/entry.ts', 'cli/main.ts', 'core/a.ts'] }));
+  writeFileSync(path.join(project, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', lib: ['ES2022'], strict: true, rootDir: '.', outDir: 'out', types: [] }, files: ['hooks/entry.ts', 'cli/main.ts', 'core/a.ts'] }));
   return project;
 }
 
@@ -334,8 +335,7 @@ function missingDocText(docs: Docs): string[] {
   const paragraphs = docs.operations.split(/\n\s*\n/);
   const hookLoading = paragraphs.findIndex((p) => p.startsWith('What a hook process loads'));
   if (hookLoading < 0 || paragraphs[hookLoading + 1] !== OPERATIONS_SENTENCES.join(' ')) missing.push('OPERATIONS');
-  const start = docs.changelog.indexOf('## Unreleased');
-  const unreleased = start < 0 ? '' : docs.changelog.slice(start, docs.changelog.indexOf('\n## ', start + 1));
+  const unreleased = changelogSince010(docs.changelog);
   if (!unreleased.includes(`\n${CHANGELOG_SENTENCES.join(' ')}\n`)) missing.push('CHANGELOG');
   if (!docs.claude.split('\n').includes(CLAUDE_LINE)) missing.push('CLAUDE.md');
   if (!docs.readme.split('\n').includes(README_LINE)) missing.push('README.md');

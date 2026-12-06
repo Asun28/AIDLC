@@ -9,7 +9,7 @@ export interface FrontMatterDoc {
   raw: string;
   frontMatter: string;
   body: string;
-  /** Strict YAML parse of the front matter (undefined when it fails). */
+  /** Strict YAML parse of the front matter (undefined when it fails), run at the first read of `yaml` or `yamlError`. */
   yaml?: Record<string, unknown>;
   yamlError?: string;
 }
@@ -21,16 +21,21 @@ export function splitFrontMatter(text: string): FrontMatterDoc | undefined {
   if (!m) return undefined;
   const frontMatter = m[1] ?? '';
   const body = text.slice(m[0].length);
-  let yaml: Record<string, unknown> | undefined;
-  let yamlError: string | undefined;
-  try {
-    const parsed = YAML.parse(frontMatter);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) yaml = parsed as Record<string, unknown>;
-    else if (parsed !== null && parsed !== undefined) yamlError = 'front matter is not a mapping';
-  } catch (err) {
-    yamlError = (err as Error).message;
-  }
-  return { raw: text, frontMatter, body, yaml, yamlError };
+  // Only intent validation reads the strict parse, so it runs at the first read of either field and its result is kept (card T0-FRONTMATTER-LAZY-YAML).
+  let strict: Pick<FrontMatterDoc, 'yaml' | 'yamlError'> | undefined;
+  const parse = () => {
+    if (strict) return strict;
+    strict = {};
+    try {
+      const parsed = YAML.parse(frontMatter);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) strict.yaml = parsed as Record<string, unknown>;
+      else if (parsed !== null && parsed !== undefined) strict.yamlError = 'front matter is not a mapping';
+    } catch (err) {
+      strict.yamlError = (err as Error).message;
+    }
+    return strict;
+  };
+  return { raw: text, frontMatter, body, get yaml() { return parse().yaml; }, get yamlError() { return parse().yamlError; } };
 }
 
 /**

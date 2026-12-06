@@ -5,6 +5,7 @@
  * start. Result pages are paginated. CI reruns inspect the actual attempt before repeating a
  * lost-response rerun.
  */
+import { z } from 'zod';
 import { runSync, type ExecReceipt, type SyncRunner } from './exec.ts';
 import type { PrInfo } from '../core/types.ts';
 
@@ -61,6 +62,16 @@ export const MERGEABLE = ['MERGEABLE', 'CONFLICTING', 'UNKNOWN'] as const;
 export type Mergeable = (typeof MERGEABLE)[number];
 export const MERGE_STATE_STATUS = ['BEHIND', 'BLOCKED', 'CLEAN', 'DIRTY', 'DRAFT', 'HAS_HOOKS', 'UNKNOWN', 'UNSTABLE'] as const;
 export type MergeStateStatus = (typeof MERGE_STATE_STATUS)[number];
+
+/** One page of `GET /repos/<repo>/issues` (card T1-REVIEW-FOLLOWUP-CORE): a pull request carries `pull_request`; an issue without a body has null. */
+const IssuePageSchema = z.array(z.object({ number: z.number().positive().refine(Number.isSafeInteger, 'not a safe integer'), body: z.string().nullable(), pull_request: z.unknown().optional() }));
+const ISSUES_PER_PAGE = 100;
+/** The pages `issuesWithLabel` reads before it throws rather than return a partial list. */
+const ISSUE_PAGES_MAX = 1000;
+export interface IssueEntry {
+  number: number;
+  body: string;
+}
 
 export class GhProbe {
   readonly runner: SyncRunner;
@@ -179,13 +190,70 @@ export class GhProbe {
     return r.exitCode === 0 && !r.timedOut ? r.stdout : undefined;
   }
 
-  rerunFailed(repo: string, runId: string, cwd?: string): ExecReceipt {
-    return this.gh(['run', 'rerun', runId, '--repo', repo, '--failed'], cwd);
+  /**
+   * Every issue that carries `label`, open or closed, in the order read; pull requests are left out. Read through the REST
+   * list page by page until a page with fewer than 100 entries, because `gh issue list --label` is a search query of GitHub.
+   * Throws on a failed call, on output that does not parse and after 1,000 full pages; it never returns a partial list.
+   */
+  issuesWithLabel(repo: string, label: string, cwd?: string): IssueEntry[] {
+    const out: IssueEntry[] = [];
+    for (let page = 1; page <= ISSUE_PAGES_MAX; page += 1) {
+      const args = ['api', `repos/${repo}/issues?labels=${encodeURIComponent(label)}&state=all&per_page=${ISSUES_PER_PAGE}&page=${page}`];
+      const r = this.gh(args, cwd);
+      if (r.exitCode !== 0 || r.timedOut) throw new GhProbeError(args, r);
+      let raw: unknown;
+      try {
+        raw = JSON.parse(r.stdout);
+      } catch (err) {
+        throw new GhProbeError(args, r, `malformed JSON: ${(err as Error).message}`);
+      }
+      const parsed = IssuePageSchema.safeParse(raw);
+      if (!parsed.success) throw new GhProbeError(args, r, `unexpected issue list: ${parsed.error.message}`);
+      for (const i of parsed.data) if (i.pull_request === undefined) out.push({ number: i.number, body: i.body ?? '' });
+      if (parsed.data.length < ISSUES_PER_PAGE) return out;
+    }
+    throw new Error(`issues of ${repo} with the label ${label}: ${ISSUE_PAGES_MAX} pages in a row hold ${ISSUES_PER_PAGE} entries, so the list may be partial`);
+  }
+
+  /** Creates (or updates) `label` and makes no other call; throws, naming the call, when it fails. */
+  ensureLabel(repo: string, label: string, cwd?: string): void {
+    const labelArgs = ['label', 'create', label, '--repo', repo, '--force', '--description', 'aidlc review follow-ups'];
+    const l = this.gh(labelArgs, cwd);
+    if (l.exitCode !== 0 || l.timedOut) throw new GhProbeError(labelArgs, l);
+  }
+
+  /**
+   * Creates an issue with `label` and `body` on stdin and makes no other call; returns the issue number from the URL gh
+   * prints last. Throws, naming the call, on a failed call or stdout whose last line is not an issue URL of `repo`.
+   */
+  submitIssue(repo: string, title: string, body: string, label: string, cwd?: string): number {
+    const issueArgs = ['issue', 'create', '--repo', repo, '--title', title, '--label', label, '--body-file', '-'];
+    const r = this.runner('gh', issueArgs, { cwd, timeoutMs: 120_000, input: body });
+    if (r.exitCode !== 0 || r.timedOut) throw new GhProbeError(issueArgs, r);
+    const last = r.stdout.trimEnd().split('\n').pop()?.trim() ?? '';
+    const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)$/.exec(last);
+    if (!m || m[1]!.toLowerCase() !== repo.toLowerCase()) throw new GhProbeError(issueArgs, r, `no issue URL of ${repo} on the last line of stdout`);
+    return Number(m[2]);
   }
 
   login(cwd?: string): string | undefined {
+    return this.account(cwd).login;
+  }
+
+  /**
+   * One `gh api user -q .login` call: `login` as `GhProbe.login` returns it, and `unavailable`, the reason, for a call
+   * that gave no login and is neither of the two answers below. Exit code 4, the code gh gives a command that requires
+   * authentication, sets neither field, timed out or not (card T0-SHIP-AUTH-EXIT-CODE). So does exit 1, not timed out,
+   * with a stderr line (one CR before its LF removed) that matches `^gh: .* \(HTTP 401\)$`, the answer to a token GitHub
+   * rejects (card T0-SHIP-AUTH-HTTP-401). The rule reads the HTTP status, not gh's words.
+   */
+  account(cwd?: string): { login?: string; unavailable?: string } {
     const r = this.runner('gh', ['api', 'user', '-q', '.login'], { cwd, timeoutMs: 60_000, env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
-    return r.exitCode === 0 ? r.stdout.trim() : undefined;
+    const login = r.exitCode === 0 ? r.stdout.trim() : undefined;
+    const rejected = r.exitCode === 1 && !r.timedOut && r.stderr.split(/\r?\n/).some((line) => /^gh: .* \(HTTP 401\)$/.test(line));
+    if (login || r.exitCode === 4 || rejected) return { login };
+    const unavailable = r.timedOut ? 'timed out after 60000 ms' : r.exitCode === null ? 'ended without an exit code' : r.exitCode === 0 ? 'exit 0 with no login' : `exit ${r.exitCode}: ${r.stderr}`;
+    return { login, unavailable: `gh api user ${unavailable}` };
   }
 }
 

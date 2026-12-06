@@ -31,7 +31,7 @@ export function resolveCardGoal(goals: readonly CardGoalCandidate[], cardId: str
   if (active.length > 1) return { ok: false, error: `card ${cardId} is projected by ${active.length} active goals (${active.map((g) => g.id).join(', ')}); pass --goal <id>` };
   if (projecting.length === 1) return { ok: true, goalId: projecting[0]!.id };
   if (projecting.length > 1) return { ok: false, error: `card ${cardId} is projected by no active goal and by ${projecting.length} terminal goals (${projecting.map((g) => g.id).join(', ')}); pass --goal <id>` };
-  return { ok: false, error: `no goal projects card ${cardId}; create one with \`aidlc goal new --card ${cardId}\`` };
+  return { ok: false, error: `no goal projects card ${cardId}; create one with \`aidlc goal new --card ${cardId} "<request>"\`` };
 }
 
 /** The goal fields the terminal-goal refusal reads (card T0-CARD-TERMINAL-GOAL). */
@@ -39,7 +39,7 @@ export interface CardGoalState {
   id: string;
   state: string;
   terminal: boolean;
-  stop?: { reason: string };
+  stop?: { reason: string; cards?: readonly string[] };
 }
 
 /**
@@ -47,11 +47,30 @@ export interface CardGoalState {
  * STOP or DONE (`GoalController.next`). Returns the text naming the goal, its state, the stop reason and the one command
  * that re-admits it, or nothing when the goal admits card work. A stop for time, and a goal a resume of a time stop left
  * in STOP, is re-admitted by `aidlc goal extend`; any other is re-admitted by `aidlc goal resume`.
+ *
+ * `ruling` is `aidlc review rule`, the one exception (card T1-REVIEW-RULE-GOAL-2): it runs on a goal in STOP with stop reason
+ * `review`, where it records the owner's ruling, and on no other stopped, terminal or DONE goal. `'continue'` is the
+ * continuation of a stopped card (card T1-CONTINUE-AUDIT): it runs on a goal in STOP with stop reason `review`, `ci` or `auth` (card T0-CONTINUE-AUTH-STOP).
+ * `{ adopt: C }` is `aidlc card adopt-merge` of card C (card T0-ADOPT-MERGE-STOPPED-GOAL): it runs on a goal in STOP whose stop's
+ * `cards` holds C, whatever the stop reason; any other stopped, terminal or DONE goal gets the refusal of no flag.
  */
-export function terminalGoalRefusal(goal: CardGoalState): string | undefined {
+export function terminalGoalRefusal(goal: CardGoalState, ruling: boolean | 'continue' | { adopt: string } = false): string | undefined {
   if (!goal.terminal && goal.state !== 'STOP' && goal.state !== 'DONE') return undefined;
+  if (typeof ruling === 'object' && goal.state === 'STOP' && goal.stop?.cards?.includes(ruling.adopt)) return undefined;
+  if (ruling === true && goal.state === 'STOP' && goal.stop?.reason === 'review') return undefined;
+  if (ruling === 'continue' && goal.state === 'STOP' && (goal.stop?.reason === 'review' || goal.stop?.reason === 'ci' || goal.stop?.reason === 'auth')) return undefined;
   const reason = goal.stop ? ` (stop reason: ${goal.stop.reason})` : '';
   const forTime = goal.stop?.reason === 'time' || (goal.state === 'STOP' && !goal.terminal);
   const readmit = forTime ? `aidlc goal extend ${goal.id} --until <iso> --by <who> --reason "..."` : `aidlc goal resume ${goal.id} --reason "..."`;
   return `goal ${goal.id} is ${goal.state}${reason}; card commands do no card work on it; re-admit it with \`${readmit}\``;
+}
+
+/**
+ * The report of `aidlc goal takeover` and `aidlc card takeover` on a DONE goal (card T0-TAKEOVER-DONE-GOAL, issue 379): a DONE
+ * goal has no work left to own, so the takeover takes no lease and journals nothing, and exits 0. Returns nothing for any other
+ * state; a goal in STOP keeps the takeover as a recovery command (T0-CARD-TERMINAL-GOAL-2 R4).
+ */
+export function doneGoalTakeover(goal: { id: string; state: string }): string | undefined {
+  if (goal.state !== 'DONE') return undefined;
+  return `goal ${goal.id} is DONE: nothing to take over; no lease was taken and no event was journaled`;
 }

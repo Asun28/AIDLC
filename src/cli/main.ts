@@ -2,42 +2,50 @@
  * aidlc CLI. Every command that reads or writes goal state prints ONE JSON document with
  * `--json` (default when stdout is not a TTY) so an agent can consume it as the only next move.
  */
-import { Command } from 'commander';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { Command, CommanderError } from 'commander';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { ConfigError, loadProjectConfig, resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
-import { resolveRepoIdentity, resolveStatePaths, type RepoIdentity, type StatePaths } from '../state/paths.ts';
+import { canonical, fixTaskMarkerPath, resolveRepoIdentity, resolveStatePaths, type RepoIdentity, type StatePaths } from '../state/paths.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { readErrorCode, workingTreeReport } from '../state/claims.ts';
 import { PLAIN_ID, readWatch, renderWatch, watchRegistry, type WatchReads } from '../state/board.ts';
+import { statusRows } from '../state/status.ts';
 import { GitProbe, oneLine } from '../probes/git.ts';
 import { sweepWorktrees } from '../loop/worktree-reclaim.ts';
 import { baseSyncReport } from '../probes/base-sync.ts';
-import { hookWiringReport } from '../probes/hook-wiring.ts';
+import { hookActivityReport, hookWiringReport, type HookMarker } from '../probes/hook-wiring.ts';
+import { strayProcessesReport } from '../probes/processes.ts';
+import { toolchainReport } from '../probes/toolchain.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner } from '../probes/exec.ts';
+import { envValue } from '../core/env-name.ts';
 import { Journal, currentActor, resolveSessionId } from '../state/journal.ts';
-import { StoreError, createExclusive } from '../state/store.ts';
+import { StoreError, createExclusive, interruptedWritesReport } from '../state/store.ts';
 import { GoalController } from '../loop/controller.ts';
 import { runGoal } from '../loop/run-driver.ts';
-import { CardRunner } from '../loop/card-runner.ts';
+import { CardRunner, ReviewPoolWaitError } from '../loop/card-runner.ts';
 import { ReleaseRunner } from '../loop/release-runner.ts';
 import { ReportInput } from '../loop/directive.ts';
-import { loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
+import { MAX_CODE_CARD_BUDGET, findRegistryCard, loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
+import { cardDrift, cardImpact } from '../artifacts/card-impact.ts';
 import { parseIntent, renderIntent, slugify } from '../artifacts/intent.ts';
 import { parseSpec } from '../artifacts/spec.ts';
+import { lessonsPath, retireLesson, retirementsReport } from '../artifacts/lessons.ts';
 import { evaluatePlanReadiness, parsePlanCards } from '../artifacts/plan.ts';
 import { formatRouting } from '../core/router.ts';
 import { formatStop } from '../core/stop.ts';
-import { resolveCardGoal, terminalGoalRefusal } from '../core/card-goal.ts';
+import { doneGoalTakeover, resolveCardGoal, terminalGoalRefusal } from '../core/card-goal.ts';
 import { classifyCiFailure } from '../core/ci-policy.ts';
 import { detectDataImpact, buildMigrationPlan, checkMigrationOrdering, assessRecovery } from '../core/migrate.ts';
-import { ReviewQueue } from '../coordination/review-queue.ts';
+import { ReviewQueue, poolLimitRefusal } from '../coordination/review-queue.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
-import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
+import { LeaseStore, resourceKeys, type ReconcileReport } from '../coordination/lease.ts';
 import { loadDeliveryOps, lookupOperation, resolveRoles } from '../delivery/ops.ts';
+import { taskPs1Args } from '../delivery/ship.ts';
 import { summarizeReviews, formatReviewStats } from '../review/stats.ts';
 import { BoundsReadError, asciiJson, formatBounds, readBoundRecords, summarizeBounds } from '../state/bounds.ts';
 import { compareBenchReports, exportBenchCases, formatBenchExport, formatBenchReport, runReviewBench } from '../review/bench.ts';
@@ -48,15 +56,18 @@ import { MockProvider } from '../providers/mock.ts';
 import { ClaudeApiProvider } from '../providers/claude-api.ts';
 import { ClaudeCodeProvider } from '../providers/claude-code.ts';
 import type { ModelProvider } from '../providers/types.ts';
-import { EvidenceStore, Manifest } from '../audit/manifest.ts';
-import { verifyAudit } from '../audit/verifier.ts';
+import type { OrchInput } from '../core/orch.ts';
+import type { LedgerResult } from '../state/orch-ledger.ts';
+import { CANDIDATE_BOUND_KINDS, EvidenceStore } from '../audit/manifest.ts';
+import { staleCandidateRefusal, verifyAudit } from '../audit/verifier.ts';
 import { evaluateBands, parseBandsYaml, type Sample } from '../maintain/bands.ts';
 import { IncidentLedger, intentFromBreach, writeIncidentIntent } from '../maintain/incident.ts';
-import { readStdinJson, renewSessionCardLeases, runHook, type HookName } from '../hooks/index.ts';
+import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCardLeases, runHook, type HookName } from '../hooks/index.ts';
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
-import { initProject } from '../scaffold/init.ts';
-import { Goal, OperationKind, nowIso, type DeliveryTarget, type DisputeKind, type RequestSize, type RoundCoverage } from '../core/types.ts';
-import { disputeKindOf, parseDisputeKind } from '../core/review-policy.ts';
+import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
+import { resolveRoleProfile } from '../core/roles.ts';
+import { Goal, OperationKind, OrchDirective, OrchVerdict, nowIso, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
+import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
 interface Ctx {
   root: string;
@@ -81,6 +92,28 @@ function ctx(opts: { json?: boolean; cwd?: string }): Ctx {
   return { root: repo.mainRoot, repo, config, configFound: found, paths, store, json, get controller() { return (controller ??= new GoalController({ paths, repo, config, store, boardMirror: path.join(repo.mainRoot, '_local', 'aidlc-board.md') })); } };
 }
 
+type OrchModules = typeof import('../core/orch.ts') & typeof import('../state/orch-ledger.ts');
+/** The input of `selectOrch` and `admitClaim` for `ledger` now: the registry, the open goals and the live claims; no read takes a lock (spec R21). */
+function orchInput(c: Ctx, liveClaims: OrchModules['liveClaims'], ledger: OrchLedger, target: number): OrchInput {
+  const cards = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => p.card);
+  const status = Object.fromEntries(ledger.claims.flatMap((claim) => Object.values(claim.goals)).map((id) => ((goal) => [id, goal === undefined ? 'missing' : goal.terminal ? 'terminal' : 'open'] as const)(c.store.getGoal(id))));
+  const goals = c.store.listGoals().filter((goal) => !goal.terminal).map((goal) => ({ id: goal.id, cards: goal.cards }));
+  const implementer = resolveRoleProfile({ role: 'implementer', family: c.config.family });
+  const claims = liveClaims(ledger, nowIso(), c.config.orch.claimTtlMs, status);
+  const merged = cards.filter((card) => card.status === 'merged').map((card) => card.id);
+  return { cards, merged, goals, claims, holds: ledger.holds, target, smallBugBudget: MAX_CODE_CARD_BUDGET, model: implementer.model, ladder: implementer.supportedEfforts };
+}
+
+/** The record accessors of `board --watch` and `status` for one goal: reads only, no controller, session, journal or board file. */
+function recordReads(c: Ctx, id: string): Omit<WatchReads, 'registry'> {
+  const leases = new LeaseStore(c.paths.leases);
+  return {
+    goal: () => c.store.getGoal(id),
+    run: (cardId) => c.store.getCardRun(id, cardId),
+    lease: (label) => leases.read(label === 'goal' ? resourceKeys.goal(c.repo.key, id) : resourceKeys.card(c.repo.key, label)),
+  };
+}
+
 /** A line for the operator, written synchronously: a stderr that cannot take it fails here and reaches no caller. */
 function note(line: string): void {
   try {
@@ -101,6 +134,16 @@ function sweepAfter(c: Ctx): void {
   }
 }
 
+/** The `card status` line of the DoD the loop ran on the last attempt that carries one (card T1-DOD-RECORD R7), else `loopDod=-`. */
+function loopDodLine(run: CardRun): string {
+  const attempt = run.effort?.attempts.findLast((a) => a.loopDod);
+  const d = attempt?.loopDod;
+  if (!attempt || !d) return 'loopDod=-';
+  if (!d.ran) return `loopDod=attempt ${attempt.n} not run: ${d.reason}`;
+  const verdict = !d.timedOut && d.exitCode === d.expectedExit ? 'matches' : 'DIFFERS';
+  return `loopDod=attempt ${attempt.n} exit=${d.exitCode ?? 'none'} dod_exit=${d.expectedExit} ${verdict} timedOut=${d.timedOut} commit=${d.commit ?? '-'} clean=${d.clean ?? '-'} durationMs=${d.durationMs} sha256=${d.outputSha256}`;
+}
+
 function out(c: { json: boolean }, data: unknown, human?: () => string): void {
   if (c.json || !human) process.stdout.write(JSON.stringify(data, null, 2) + '\n');
   else process.stdout.write(human() + '\n');
@@ -109,6 +152,32 @@ function out(c: { json: boolean }, data: unknown, human?: () => string): void {
 function fail(message: string, code = 1): never {
   process.stderr.write(`aidlc: ${message}\n`);
   process.exit(code);
+}
+
+/**
+ * A path value the CLI opens, classified by its leading characters (card T0-CLI-CWD-FILE-ARGS-2 R3): resolved against `base`,
+ * used as given when fully qualified, or refused with a message that names `option`. `isAbsolute` alone would accept
+ * `\x` and `\\x` under win32; the first means the root of the base's drive, the second is refused.
+ */
+export function resolvePathArg(value: string, option: string, base: string, flavour: path.PlatformPath = path): { ok: true; path: string } | { ok: false; message: string } {
+  const refuse = (why: string) => ({ ok: false as const, message: `${option} ${JSON.stringify(value)}: ${why}` });
+  if (/^\s*$/.test(value)) return refuse('the value is empty; pass a path relative to the -C directory or a fully qualified path');
+  if (flavour === path.win32) {
+    if (/^[A-Za-z]:(?![\\/])/.test(value)) return refuse(`a drive letter without a separator names the current directory of that drive; pass ${value.slice(0, 2)}\\ and the full path, or a path relative to the -C directory`);
+    // A device path (`\\?\C:\x`, `\\.\C:\x`) has the same shape as a complete UNC path: two separators, a name, a separator, a name.
+    if (/^[\\/]{2}/.test(value) && !/^[\\/]{2}[^\\/]+[\\/]+[^\\/]/.test(value)) return refuse('a network path needs a server and a share; pass \\\\server\\share\\path, or a path relative to the -C directory');
+  }
+  // A fully qualified value is returned normalized without reading `base`; `\x` takes the root of the base's drive.
+  return { ok: true, path: flavour.resolve(base, value) };
+}
+
+/** What `card adopt-merge` prints for an adopted run (card T0-ADOPT-EXTERNAL-MERGE-3 R1): the same facts and next step in both modes. */
+export function adoptMergeReport(cardId: string, goalId: string, run: CardRun): { json: { state: CardRun['state']; mergeVerified: boolean; pr: CardRun['pr']; next: string }; text: string } {
+  const next = `aidlc card next ${cardId} --goal ${goalId}`;
+  return {
+    json: { state: run.state, mergeVerified: run.mergeVerified, pr: run.pr, next },
+    text: `adopted PR #${run.pr?.number} (merge commit ${run.pr?.mergeCommit}); state=${run.state} mergeVerified=${run.mergeVerified}; next: ${next}`,
+  };
 }
 
 /**
@@ -126,6 +195,27 @@ export function watchLoop(screen: () => string, out: NodeJS.WritableStream & { i
   });
 }
 
+/** Doctor's `hookActivity` (card T0-DOCTOR-HOOK-ACTIVITY): the heartbeat marker of the session `AIDLC_SESSION` names, else `CLAUDE_CODE_SESSION_ID`, read and never written. */
+function doctorHookActivity(paths: StatePaths): string {
+  const session = process.env['AIDLC_SESSION'] || process.env['CLAUDE_CODE_SESSION_ID'] || undefined;
+  let marker: HookMarker = null;
+  let hasLeases = false;
+  try {
+    hasLeases = statSync(paths.leases).isDirectory();
+  } catch {
+    /* no leases directory */
+  }
+  if (session && hasLeases) {
+    try {
+      marker = { text: readFileSync(heartbeatMarkerPath(paths.root, session), 'utf8') };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') marker = { code: code ?? String(err) };
+    }
+  }
+  return hookActivityReport({ session, hasLeases, marker, now: nowIso(), windowMs: HEARTBEAT_WINDOW_MS });
+}
+
 /** Doctor's `workingTree` (card T0-PLANNING-CLAIMS): `workingTreeReport` over the main checkout's git status, goals, plans and goal leases. */
 function doctorWorkingTree(c: Ctx): ReturnType<typeof workingTreeReport> {
   const leases = new LeaseStore(c.paths.leases);
@@ -133,7 +223,7 @@ function doctorWorkingTree(c: Ctx): ReturnType<typeof workingTreeReport> {
     isGit: c.repo.isGit,
     status: () => new GitProbe().status(c.repo.mainRoot),
     dirs: c.config,
-    goals: () => (existsSync(c.paths.goals) ? c.store.listGoals() : []),
+    goals: () => c.store.listGoals(),
     readPlan: (ref) => {
       const file = path.join(c.root, ref);
       return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
@@ -172,24 +262,30 @@ function parseData(raw: string | undefined): Record<string, unknown> {
   }
 }
 
+/** The card from the registry, or nothing: a lookup that never exits, for a caller that holds a lock. */
+function findCard(c: Ctx, cardId: string): ParsedCard | undefined {
+  return findRegistryCard(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir), cardId);
+}
+
+const cardMissing = (c: Ctx, cardId: string): string => `card ${cardId} not found in ${c.config.cardsDir}`;
+
 function cardOf(c: Ctx, cardId: string): ParsedCard {
-  const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir));
-  const hit = registry.cards.find((p) => p.card.id === cardId);
-  if (!hit) fail(`card ${cardId} not found in ${c.config.cardsDir}`);
+  const hit = findCard(c, cardId);
+  if (!hit) fail(cardMissing(c, cardId));
   return hit;
 }
 
-function providerFor(name: string | undefined, config: ProjectConfig): ModelProvider {
+export function providerFor(name: string | undefined, config: ProjectConfig, runner?: Runner): ModelProvider {
   const p = name ?? config.provider;
   if (p === 'mock') return new MockProvider();
-  if (p === 'claude-code') return new ClaudeCodeProvider();
+  if (p === 'claude-code') return new ClaudeCodeProvider({ forwardEffort: config.claudeCode.forwardEffort, ...(runner ? { runner } : {}) });
   return new ClaudeApiProvider();
 }
 
 /** Bind the worker to the resolved state root and disable native shipping commands. */
-export function runProviderFor(stateRoot: string, runner: Runner = run): ClaudeCodeProvider {
+export function runProviderFor(stateRoot: string, runner: Runner = run, forwardEffort = false): ClaudeCodeProvider {
   const session = currentActor().session;
-  return new ClaudeCodeProvider({ runner: (command, args, options) => runner(command, args, { ...options, env: { ...process.env, ...options?.env, AIDLC_STATE_DIR: path.resolve(stateRoot), AIDLC_RUN_NO_SHIP: '1', AIDLC_SESSION: session } }) });
+  return new ClaudeCodeProvider({ forwardEffort, runner: (command, args, options) => runner(command, args, { ...options, env: { ...process.env, ...options?.env, AIDLC_STATE_DIR: path.resolve(stateRoot), AIDLC_RUN_NO_SHIP: '1', AIDLC_SESSION: session } }) });
 }
 
 /** The acceptance coverage line of a pre-review round: what the angles accounted for, and the items left over. Absent when the round asked for no coverage. */
@@ -204,13 +300,138 @@ export function preReviewSummaryText(summary: { reviewer: string; round: number;
   return `pre-review ${summary.reviewer} round ${summary.round}/${summary.maxRounds} (cycle ${summary.cycle}): ${summary.outcome} (${summary.runStatus}, ${summary.durationMs} ms) [${summary.perspectives.join(' ')}]${coverageLine(summary.coverage)}\n${summary.reasons.map((x) => `  - ${x}`).join('\n') || '  no findings'}${summary.advisory.length ? `\n  advisory: ${summary.advisory.join(' | ')}` : ''}\nstate=${summary.state}; next: \`aidlc card next ${cardId}\``;
 }
 
+/** The text of one finding (`aidlc review findings`): its line, with the ruling of a ruled finding (card T1-REVIEW-RULE-GOAL-2), then its reason. */
+export function findingLine(f: { id: string; stage: string; round: number; perspective?: string; disposition: string; advisory?: boolean; outsideDelta?: boolean; disputes: Array<{ note: string; kind?: DisputeKind }>; reraised: Array<{ round: number; stage: string; answeredDispute?: number }>; resolvedAt?: string; ruling?: { decision: string; by: string; reason: string; issue?: number }; reason: string }): string {
+  return `${f.id.padEnd(4)} ${f.resolvedAt ? 'resolved' : f.disposition}${f.advisory ? ' (advisory)' : ''}${f.outsideDelta ? ' (first-round miss)' : ''} ${f.stage === 'pre' ? `R2 round ${f.round}${f.perspective ? ` (${f.perspective})` : ''}` : `R3 decision ${f.round}`}${f.reraised.length ? `; re-raised ${f.reraised.map((r) => `${r.stage === 'pre' ? 'R2' : 'R3'} ${r.round}${r.answeredDispute !== undefined ? ` answering dispute ${r.answeredDispute + 1}` : ''}`).join(', ')}` : ''}${f.disputes.length ? `; disputed ${f.disputes.length}x, last note (${disputeKindOf(f.disputes.at(-1))}): ${f.disputes.at(-1)?.note}` : ''}${f.ruling ? `; ruled ${f.ruling.decision}${f.ruling.issue ? ` (issue ${f.ruling.issue})` : ''} by ${f.ruling.by}: ${f.ruling.reason}` : ''}\n     ${f.reason}`;
+}
+
+/** A refusal of the caller's input to a `web` command found before its action runs: printed as class `refused`. */
+class WebInputRefusal extends Error {}
+
+/** Whether `args` (argv after the script) invokes the `web` group: its first operand past the global options and the `-C` value. */
+function invokesWeb(args: string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '-C' || a === '--cwd') i++;
+    else if (!a.startsWith('-')) return a === 'web';
+  }
+  return false;
+}
+
+/** Spec R9 for a failure of a `web` invocation outside its action: one `web:` line through `failureLine`, exit code 1. */
+async function webFailure(err: Error): Promise<void> {
+  let line = 'web: internal: the web adapter cannot be loaded';
+  try {
+    const web = await import('../delivery/web.ts');
+    line = web.failureLine(err instanceof CommanderError || err instanceof WebInputRefusal ? new web.WebError('refused', err instanceof CommanderError && err.code === 'commander.help' ? 'a subcommand is missing; see aidlc web --help' : err.message.replace(/^error: /, '')) : err);
+  } catch {
+    /* the fixed line above */
+  }
+  process.stderr.write(`${line}\n`);
+  process.exitCode = 1;
+}
+
+/** The options of the program without a value; Commander reads them at any place in argv. */
+const PROGRAM_FLAGS = new Set(['--json', '--no-json', '-V', '--version', '-h', '--help']);
+
+/**
+ * For `web devtools run <session> <tool> ...`: argv up to the tool, which Commander parses, and every token after the tool, which
+ * no parser reads and `run` hands to the tool unchanged. Before the tool, an option of the program (`PROGRAM_FLAGS`, `-C` or
+ * `--cwd` with its value, `--cwd=<dir>`, `-C<dir>`) may stand at any place; any other dash-led token there, `--` included,
+ * is a refusal, since Commander would then read the tail as its own. Undefined for every other command.
+ */
+function splitToolArgs(args: string[]): { head: string[]; tail: string[] } | { refusal: string } | undefined {
+  const operands: string[] = [];
+  let unknown: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '-C' || a === '--cwd') i++;
+    else if (PROGRAM_FLAGS.has(a) || a.startsWith('--cwd=') || (a.startsWith('-C') && a.length > 2)) continue;
+    else if (a.startsWith('-')) unknown ??= a;
+    else {
+      operands.push(a);
+      if (operands.length <= 3 && a !== ['web', 'devtools', 'run'][operands.length - 1]) return undefined;
+      if (operands.length === 5) return unknown === undefined ? { head: args.slice(0, i + 1), tail: args.slice(i + 1) } : { refusal: `${unknown} before the tool name of web devtools run is not an option of aidlc` };
+    }
+  }
+  return undefined;
+}
+
 export async function main(argv: string[] = process.argv): Promise<void> {
+  const web = invokesWeb(argv.slice(2));
+  const split = web ? splitToolArgs(argv.slice(2)) : undefined;
+  try {
+    if (split && 'refusal' in split) throw new WebInputRefusal(split.refusal);
+    await mainProgram(split ? [...argv.slice(0, 2), ...split.head] : argv, web, split?.tail);
+  } catch (err) {
+    // Any other command keeps what it printed; a value that is not an Error (the exit of a test harness) passes on.
+    if (!web || !(err instanceof Error)) throw err;
+    await webFailure(err);
+  }
+}
+
+async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: string[]): Promise<void> {
   const program = new Command();
-  program.name('aidlc').description('AI-native SDLC orchestrator: intent -> spec -> plan -> cards -> verified delivery').version('0.1.0');
+  if (webInvoked) {
+    // Inherited by every command created below. A parse error, and the help a group prints for a missing subcommand, go to
+    // writeErr and are thrown to main's catch, which prints the web line; `--help` goes to writeOut and exits 0 as before.
+    program.configureOutput({ writeErr: () => {} });
+    program.exitOverride((err) => {
+      if (err.code !== 'commander.helpDisplayed' && err.code !== 'commander.version') throw err;
+    });
+  }
+  program.name('aidlc').description('AI-native SDLC orchestrator: intent -> spec -> plan -> cards -> verified delivery').version('0.2.0');
   program.option('--json', 'print JSON (default when stdout is not a TTY)');
   program.option('--no-json', 'print the human line even when stdout is not a TTY');
   program.option('-C, --cwd <dir>', 'run as if started in <dir>');
-  const g = () => program.opts<{ json?: boolean; cwd?: string }>();
+  /**
+   * The directory an explicit -C names, as R3 resolves it (lexical) and checked (card T0-CLI-CWD-FILE-ARGS-2 R1): every reader of the
+   * working directory below takes it. -C changes neither the process directory nor the environment.
+   */
+  let workDir: string | undefined;
+  // The -C text as typed is read only by the check below, to resolve it and to print it.
+  const g = () => ({ ...program.opts<{ json?: boolean }>(), cwd: workDir });
+  // An explicit -C is checked before any action reads or writes (R1, R2).
+  program.hook('preAction', (_program, action) => {
+    const given = program.opts<{ cwd?: string }>().cwd;
+    if (given === undefined) return;
+    const code = action.name() === 'hook' ? 2 : 1; // a hook process that exits 1 lets the tool call through
+    let refusal: string | undefined;
+    let base: string | undefined;
+    // The process directory is read first, before any check of the value, and a failed read is refused as such (card
+    // T0-CWD-REFUSAL-TEXT R1, R2): ENOENT on Linux when the directory was removed before node started.
+    try {
+      base = process.cwd();
+    } catch (err) {
+      refusal = `--cwd ${JSON.stringify(given)}: the process working directory could not be read (${(err as NodeJS.ErrnoException).code ?? 'unreadable'}); start aidlc in an existing directory`;
+    }
+    let at = given;
+    if (base !== undefined) try {
+      const r = resolvePathArg(given, '--cwd', base);
+      if (!r.ok) refusal = r.message;
+      else {
+        at = r.path;
+        if (!statSync(at).isDirectory()) refusal = `--cwd ${JSON.stringify(given)}: no directory at ${at} (a file); pass an existing directory`;
+        else workDir = at;
+      }
+    } catch (err) {
+      // Nothing there, a regular file on the way (ENOTDIR on POSIX) or a parent that cannot be read (EACCES): the same refusal, never a throw.
+      refusal = `--cwd ${JSON.stringify(given)}: no directory at ${at} (${(err as NodeJS.ErrnoException).code ?? 'unreadable'}); pass an existing directory`;
+    }
+    if (refusal !== undefined) {
+      if (webInvoked) throw new WebInputRefusal(refusal);
+      fail(refusal, code);
+    }
+  });
+  /**
+   * A path value the command opens, or the CLI's refusal (R3). With -C it is resolved against the -C directory; without -C it is
+   * handed on as given, so the file system reads it against the process directory exactly as on main (R9).
+   */
+  const fileArg = (value: string, option: string): string => {
+    const r = resolvePathArg(value, option, workDir ?? process.cwd());
+    if (!r.ok) return fail(r.message);
+    return workDir === undefined ? value : r.path;
+  };
 
   // ------------------------------------------------------------------ init / doctor
   program
@@ -223,9 +444,12 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--no-hooks', 'write the same files and deny list and merge no hook entry into .claude/settings.json')
     .action((dir: string | undefined, o: { force?: boolean; cardsDir: string; shipPath?: 'scaffold' | 'github' | 'dry-run'; dryRun?: boolean; hooks: boolean }) => {
       // The same relative path holds from src/cli/main.ts and dist/cli/main.js.
+      const target = dir === undefined ? (g().cwd ?? process.cwd()) : fileArg(dir, '[dir]');
       const hookEntry = fileURLToPath(new URL('../../bin/aidlc-hook.js', import.meta.url));
-      const report = initProject({ target: dir ?? g().cwd ?? process.cwd(), force: o.force, cardsDir: o.cardsDir, shipPath: o.shipPath, dryRun: o.dryRun, hooks: o.hooks, hookEntry: existsSync(hookEntry) ? hookEntry : undefined });
-      out({ json: Boolean(g().json) }, report, () => [`created: ${report.created.length}`, ...report.created.map((f) => `  + ${f}`), `merged: ${report.merged.join(', ') || '-'}`, `skipped (exists): ${report.skipped.length}`, ...report.skipped.map((f) => `  = ${f}`), `next: review aidlc.config.json, then \`aidlc doctor\``].join('\n'));
+      const report = initProject({ target, force: o.force, cardsDir: o.cardsDir, shipPath: o.shipPath, dryRun: o.dryRun, hooks: o.hooks, hookEntry: existsSync(hookEntry) ? hookEntry : undefined });
+      // The command a session types next: `aidlc` only when PATH holds it (card T0-INIT-CLI-PATH).
+      const cli = initCli(fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url)), aidlcOnPath());
+      out({ json: Boolean(g().json) }, { ...report, cli }, () => [`created: ${report.created.length}`, ...report.created.map((f) => `  + ${f}`), `merged: ${report.merged.join(', ') || '-'}`, `skipped (exists): ${report.skipped.length}`, ...report.skipped.map((f) => `  = ${f}`), ...(cli.note === undefined ? [] : [cli.note]), initNextLine(cli)].join('\n'));
     });
 
   program
@@ -235,34 +459,28 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       let c: Ctx;
       // Only a configuration that does not parse is a config error; any other failure ends doctor as it ends every command.
       try { c = ctx(g()); } catch (err) { if (err instanceof ConfigError) return fail(`config: ERROR ${err.message}`); throw err; }
-      // Toolchain probes run concurrently: doctor is the entry check of every route and wakeup.
-      const probe = (cmd: string, args: string[]) =>
-        new Promise<string | undefined>((resolve) => {
-          let out = '';
-          const child = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-          child.stdout.on('data', (d: Buffer) => (out += d.toString()));
-          child.stderr.on('data', (d: Buffer) => (out += d.toString()));
-          child.on('error', () => resolve(undefined));
-          child.on('close', (code) => resolve(code === 0 ? out.trim().split(/\r?\n/)[0] : undefined));
-        });
       const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir));
       const validation = validateRegistry(registry, c.config.tierPaths);
       const blocking = [...validation.values()].flat().filter((f) => f.severity === 'block').length;
       const ops = loadDeliveryOps(c.root);
       const provider = providerFor(undefined, c.config);
-      const [gitVersion, ghVersion, pwshVersion, avail] = await Promise.all([probe('git', ['--version']), probe('gh', ['--version']), probe('pwsh', ['-v']), provider.available()]);
+      // Toolchain probes run concurrently, each ended at its bound: doctor is the entry check of every route and wakeup.
+      const [toolchain, avail, strayProcesses] = await Promise.all([toolchainReport(), provider.available(), strayProcessesReport({ isGit: c.repo.isGit, mainRoot: c.repo.mainRoot, config: c.config, runner: run, now: nowIso() })]);
       // The session line names the source token (env, claude, default) and what it means; default is a warning.
       const describeSessionSource = (source: 'env' | 'claude' | 'default'): string =>
         source === 'env' ? 'env: AIDLC_SESSION' : source === 'claude' ? 'claude: the Claude Code session, CLAUDE_CODE_SESSION_ID' : 'default: DEFAULT: every window shares this identity; run under Claude Code, which exports CLAUDE_CODE_SESSION_ID, or set AIDLC_SESSION per window for multi-session coordination';
+      const retirements = retirementsReport(lessonsPath(c.repo.mainRoot));
       const checks = {
         node: process.version,
-        git: gitVersion ?? 'MISSING',
-        gh: ghVersion ?? 'MISSING (needed for remote ship)',
-        pwsh: pwshVersion ?? 'MISSING (needed for scaffold ship path)',
+        git: toolchain.git,
+        gh: toolchain.gh,
+        pwsh: toolchain.pwsh,
         repository: c.repo.isGit ? c.repo.mainRoot : `${c.root} (not a git repository)`,
         config: c.configFound ? 'aidlc.config.json' : 'defaults (run aidlc init)',
         shipPath: c.config.shipPath,
         stateDir: c.paths.root,
+        interruptedWrites: interruptedWritesReport(c.paths),
+        strayProcesses,
         cards: `${registry.cards.length} cards, ${registry.errors.length} unparseable, ${blocking} blocking findings`,
         deliveryOps: ops.status === 'configured' ? `configured (${ops.config.operations.length} operations)` : ops.status === 'unreadable' ? `UNREADABLE: ${ops.error}` : 'NOT CONFIGURED (development-only is fine)',
         provider: `${provider.name}: ${avail.ok ? 'ok' : avail.detail}`,
@@ -272,8 +490,11 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         workingTree: doctorWorkingTree(c),
         baseSync: baseSyncReport({ isGit: c.repo.isGit, cwd: c.repo.mainRoot, base: c.config.base }),
         hookCommand: hookWiringReport(c.repo.worktreeRoot),
+        hookActivity: doctorHookActivity(c.paths),
+        lessonRetirements: { entries: retirements.entries, problems: retirements.problems },
       };
-      out(c, checks, () => Object.entries(checks).map(([k, v]) => `${k.padEnd(12)} ${Array.isArray(v) ? v.join('\n' + ' '.repeat(13)) : v}`).join('\n'));
+      const shown = { ...checks, lessonRetirements: !retirements.present ? 'none' : retirements.problems.length === 0 ? `ok (${retirements.entries} entries)` : `PROBLEMS: ${retirements.problems.map((p) => `entry ${p.line}: ${p.check}`).join('; ')}` };
+      out(c, checks, () => Object.entries(shown).map(([k, v]) => `${k.padEnd(12)} ${Array.isArray(v) ? v.join('\n' + ' '.repeat(13)) : v}`).join('\n'));
     });
 
   // ------------------------------------------------------------------ goals
@@ -376,7 +597,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         const role = op.kind === 'deploy' ? 'deploy' : op.kind === 'rollback' ? 'recover' : op.kind === 'migrate' ? 'migration-apply' : undefined;
         const binding = load.status === 'configured' && role ? load.config.operations.find((b) => b.role === role) : undefined;
         if (binding && op.providerOperationId) {
-          const looked = lookupOperation(binding, op.providerOperationId);
+          const looked = lookupOperation(binding, op.providerOperationId, c.repo.mainRoot);
           const rec = ledger.reconcile(op.id, () => (looked.status === 'UNKNOWN' ? { status: 'UNKNOWN', detail: looked.detail } : { status: looked.status, providerOperationId: op.providerOperationId }));
           Journal.forGoal(c.paths.journal, id).append({ type: 'OPERATION_RECONCILED', goalId: id, cardId: op.cardId, data: { operationId: op.id, status: rec.status } });
           return { id: op.id, kind: op.kind, status: rec.status, via: 'provider lookup' };
@@ -393,17 +614,38 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const leases = new LeaseStore(c.paths.leases);
       const ops = new OperationLedger(c.paths.operations);
       const key = resourceKeys.goal(c.repo.key, id);
-      const result = leases.takeover(key, () => {
+      // A DONE goal has nothing to take over (cards T0-TAKEOVER-DONE-GOAL, -2): no lease, no event, exit 0. The command's one
+      // goal read runs inside the goal lease section, where goal close saves DONE (card T0-TAKEOVER-DONE-RACE, issue 387), so a
+      // DONE saved by another session cannot land between the read and the lease write. The section is `LeaseStore.takeover`'s
+      // (the successor, then the reconciliation) behind that read; on a DONE goal it returns the lease record as it is.
+      let done: { state: string; detail: string } | undefined;
+      let report: ReconcileReport | undefined;
+      const lease = leases.update(key, (existing) => {
+        const goalRec = c.store.getGoal(id);
+        if (!goalRec) throw new Error(`unknown goal ${id}`);
+        const detail = doneGoalTakeover(goalRec);
+        if (detail) {
+          done = { state: goalRec.state, detail };
+          return existing;
+        }
+        const next = leases.successor(key, existing, { operation: 'coordinate' });
         const unresolved = ops.unresolved(id).map((o) => o.id);
-        return { reconciled: unresolved.length === 0, unresolvedOperations: unresolved, note: unresolved.length ? 'reconcile with `aidlc ops reconcile` first' : undefined };
-      }, { operation: 'coordinate' });
+        report = { reconciled: unresolved.length === 0, unresolvedOperations: unresolved, note: unresolved.length ? 'reconcile with `aidlc ops reconcile` first' : undefined };
+        if (!report.reconciled) throw new Error(`takeover refused: old owner effects not reconciled (${report.unresolvedOperations.join(',') || report.note || 'unknown'})`);
+        return next;
+      });
+      if (done) {
+        const { state, detail } = done;
+        return out(c, { goalId: id, state, takenOver: false, detail }, () => detail);
+      }
+      const result = { lease: lease!, report: report! };
       Journal.forGoal(c.paths.journal, id).append({ type: 'GOAL_TAKEOVER', goalId: id, data: { leaseGeneration: result.lease.generation, report: result.report } });
       out(c, result, () => `took over ${id} at lease generation ${result.lease.generation}`);
     });
 
   program
     .command('next [goalId]')
-    .description('derive the single next directive for a goal (read-only apart from derived transitions)')
+    .description('derive the single next directive for a goal (writes only derived transitions and the board view)')
     .option('--goal <id>', 'goal id (alternative to the positional argument)')
     .action((goalId: string | undefined, o: { goal?: string }) => {
       const c = ctx(g());
@@ -422,7 +664,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const c = ctx(g());
       if (c.config.provider !== 'claude-code') fail(`aidlc run needs a command-capable provider (claude-code); configured ${c.config.provider}`);
       let failure: string | undefined;
-      const directive = await runGoal(o.goal, maxSteps, { controller: c.controller, store: c.store, queue: new ReviewQueue(c.paths.reviewQueue), provider: runProviderFor(c.paths.root), cwd: c.root, onFailure: (reason) => { failure = reason; } });
+      const directive = await runGoal(o.goal, maxSteps, { controller: c.controller, store: c.store, queue: new ReviewQueue(c.paths.reviewQueue), provider: runProviderFor(c.paths.root, run, c.config.claudeCode.forwardEffort), cwd: c.root, onFailure: (reason) => { failure = reason; } });
       out(c, directive, () => `[${directive.kind}] goal=${directive.goalId} gen=${directive.generation} state=${directive.goalState} deadline=${directive.deadline}\n${directive.narration}`);
       if (failure) {
         process.stderr.write(`aidlc run: ${failure}\n`);
@@ -501,13 +743,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         if (!PLAIN_ID.test(id)) fail('board --watch: INVALID_GOAL_ID');
         if (!existsSync(c.store.goalFile(id))) fail(`unknown goal ${id}`);
         // Read-only accessors only (R2): no controller, no session, no journal, no board file.
-        const leases = new LeaseStore(c.paths.leases);
-        const reads: WatchReads = {
-          goal: () => c.store.getGoal(id),
-          run: (cardId) => c.store.getCardRun(id, cardId),
-          lease: (label) => leases.read(label === 'goal' ? resourceKeys.goal(c.repo.key, id) : resourceKeys.card(c.repo.key, label)),
-          registry: () => watchRegistry(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards),
-        };
+        const reads: WatchReads = { ...recordReads(c, id), registry: () => watchRegistry(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards) };
         const stop = new AbortController();
         process.once('SIGINT', () => stop.abort());
         const error = await watchLoop(() => renderWatch(readWatch(id, reads), nowIso()), process.stdout, Number(o.interval ?? 5) * 1000, stop.signal);
@@ -515,11 +751,30 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         process.exit(0);
       }
       const goalRec = c.controller.mustGoal(latestActiveGoalId(c, goalId ?? o.goal));
-      const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir));
-      const cards = goalRec.cards.map((id) => registry.cards.find((p) => p.card.id === id)?.card).filter((x): x is NonNullable<typeof x> => Boolean(x));
-      // One render: the text the board file gets is the text the command prints, prerequisites resolved once.
-      const text = c.controller.writeBoard(goalRec, cards);
+      // One render from one registry load: the text the board file gets is the text the command prints.
+      const text = c.controller.writeBoard(goalRec);
       process.stdout.write(text + '\n');
+    });
+
+  program
+    .command('status')
+    .description('one row per card of every open goal from the stored records (view only; no next step is computed)')
+    .action(() => {
+      const c = ctx(g());
+      let goals: Goal[];
+      try { goals = c.store.listGoals().filter((x) => !x.terminal); } catch (err) { fail(`status: ${readErrorCode(err)}`); }
+      const at = nowIso();
+      // Card T0-STATUS-CMD: the accessors of `board --watch`; statusRows reads no registry, so none is loaded.
+      const rows = goals.flatMap((x) => statusRows(readWatch(x.id, { ...recordReads(c, x.id), registry: () => new Set<string>() }), at)).map((r) => ({
+        ...r,
+        command: !PLAIN_ID.test(r.goal) || (r.card !== null && !PLAIN_ID.test(r.card)) ? null : r.card === null ? `aidlc goal status ${r.goal}` : `aidlc card status ${r.card} --goal ${r.goal}`,
+      }));
+      const shown = (id: string): string => (PLAIN_ID.test(id) ? id : asciiJson(id));
+      const line = (r: (typeof rows)[number]): string => [
+        shown(r.goal), r.card === null ? '-' : shown(r.card), r.error ? `unreadable:${r.error}` : (r.recordedState ?? '-'), `stop=${r.stop ?? '-'}`, `lease=${r.leaseStatus}`,
+        ...(r.holder !== null ? [`holder=${shown(r.holder)}`, `until=${r.expiresAt}`] : []), `actor=${r.nextActor}`, `age=${r.ageSeconds === null ? '-' : `${r.ageSeconds}s`}`, ':', r.command ?? '-',
+      ].join(' ');
+      out(c, { at, rows }, () => [`aidlc status at ${at}: stored records of ${goals.length} open goals (view only; no next step is computed)`, ...(rows.length ? rows.map(line) : ['(none)'])].join('\n'));
     });
 
   program
@@ -549,10 +804,10 @@ export async function main(argv: string[] = process.argv): Promise<void> {
    * `cardGoalId` does and, with `guard`, refused when it is stopped or done; a named terminal goal is refused before
    * `holdsRun` reads a run. The command then uses this record, never a reload, up to its first card-run access.
    */
-  const checkedGoal = (c: Ctx, cardId: string, explicit: string | undefined, guard = true): Goal => {
+  const checkedGoal = (c: Ctx, cardId: string, explicit: string | undefined, guard: boolean | 'rule' | 'continue' | 'adopt' = true): Goal => {
     const goals = c.store.listGoals();
     const refuse = (goalRec: Goal | undefined) => {
-      const refusal = guard && goalRec ? terminalGoalRefusal(goalRec) : undefined;
+      const refusal = guard && goalRec ? terminalGoalRefusal(goalRec, guard === 'adopt' ? { adopt: cardId } : guard === 'continue' ? guard : guard === 'rule') : undefined;
       if (refusal) fail(refusal);
     };
     if (explicit !== undefined) refuse(goals.find((x) => x.id === explicit));
@@ -565,12 +820,25 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   const runCtx = (c: Ctx, goalRec: Goal, cardId: string) => ({ goalRec, parsed: cardOf(c, cardId), run: c.controller.ensureCardRun(goalRec, cardId) });
   // `guard: false` is `card ci-reconcile`: it records an observed CI rerun, so it runs on a stopped goal too.
   const cardCtx = (c: Ctx, cardId: string, goalId?: string, guard = true) => runCtx(c, checkedGoal(c, cardId, goalId, guard), cardId);
+  /**
+   * `review pre` and `review r3` (card T0-REVIEW-NO-RUN-2, issue 328): after the goal checks, the existing run of the goal,
+   * read and never created, refused when there is none or none of its attempts succeeded, so no reviewer runs on a
+   * checkout no attempt bound and nothing is written. A withdrawn candidate keeps the runner's own refusal.
+   */
+  const reviewCtx = (c: Ctx, cardId: string, goalId?: string) => {
+    const goalRec = checkedGoal(c, cardId, goalId);
+    const parsed = cardOf(c, cardId);
+    const run = c.store.getCardRun(goalRec.id, cardId);
+    if (!run) fail(`${cardId} has no card run in goal ${goalRec.id}; run \`aidlc card next ${cardId} --goal ${goalRec.id}\` first`);
+    if (!run.effort?.attempts.some((a) => a.outcome === 'success') && run.pendingRepair?.kind !== 'withdrawn') fail(`${cardId} has no successful attempt in goal ${goalRec.id}; record one first with \`aidlc card attempt ${cardId} --outcome success --dod-receipt "<command: exit code and counts>"\``);
+    return { goalRec, parsed, run };
+  };
   card
     .command('next <cardId>')
     .description('gather evidence, select the card state and perform its bounded action')
     .option('--goal <id>')
     .option('--effort <level>')
-    .action((cardId: string, o: { goal?: string; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' }) => {
+    .action((cardId: string, o: { goal?: string; effort?: EffortLevel }) => {
       const c = ctx(g());
       const { goalRec, parsed, run } = cardCtx(c, cardId, o.goal);
       const r = runnerFor(c).next(goalRec, parsed.card, run, { effort: o.effort });
@@ -586,7 +854,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--not-counted <reason>', 'expected-red|quota|admission-hold|tool-outage|env-setup')
     .option('--progress', 'verified progress since the previous attempt')
     .option('--evidence <text>')
-    .option('--dod-receipt <text>')
+    .option('--dod-receipt <text>', 'the DoD command, its exit code and counts (required on success)')
     .option('--red-receipt <text>')
     .option('--candidate-sha <sha>')
     .action((cardId: string, o: { goal?: string; outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCounted?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string }) => {
@@ -597,7 +865,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     });
   card
     .command('withdraw <cardId>')
-    .description('withdraw the bound candidate before R3 has decided it: its success becomes a counted failure with this cause and the repair is the next attempt')
+    .description('withdraw the bound candidate before R3 has decided it, or after an advisory (non-merge-blocking) R3 block: its success becomes a counted failure with this cause and the repair is the next attempt')
     .option('--goal <id>')
     .requiredOption('--cause <text>', 'the finding that refutes the candidate')
     .action((cardId: string, o: { goal?: string; cause: string }) => {
@@ -611,6 +879,56 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       out(c, { effort: updated.effort, candidate: updated.candidate, pendingRepair: updated.pendingRepair }, () => `withdrew candidate ${updated.candidate?.sha.slice(0, 12)}; the attempt that bound it counts as failed; run \`aidlc card next ${cardId}\``);
     });
   card
+    .command('adopt-merge <cardId>')
+    .description('record a merge made outside a ship operation once gh and git verify it: the run gets mergeVerified and moves to CLOSE (card T0-ADOPT-EXTERNAL-MERGE-3)')
+    .option('--goal <id>')
+    .requiredOption('--pr <n>', 'the merged PR of the card branch into the base')
+    .action((cardId: string, o: { goal?: string; pr: string }) => {
+      if (!/^[1-9]\d*$/.test(o.pr)) fail(`--pr must be a positive integer, got ${JSON.stringify(o.pr)}`);
+      const c = ctx(g());
+      // A goal in STOP whose stop names the card admits the adoption, which re-admits it (card T0-ADOPT-MERGE-STOPPED-GOAL).
+      const goalRec = checkedGoal(c, cardId, o.goal, 'adopt');
+      // The controller reads the existing run and the card file after its goal checks, a goal that owes a journal event included (R3).
+      const { run: updated, goal: goalNow } = c.controller.adoptMerge(runnerFor(c), goalRec.id, { id: cardId, read: () => cardOf(c, cardId).card }, undefined, Number(o.pr));
+      c.controller.writeBoard(goalNow);
+      const report = adoptMergeReport(cardId, goalRec.id, updated);
+      out(c, report.json, () => report.text);
+    });
+  card
+    .command('continue <cardId>')
+    .description("record the owner's continuation of a run stopped for review, ci or auth: a review stop is lifted with further R3 decisions, a ci stop returns the run to BUILD with the failure counted as a failed attempt, an auth stop (after gh auth login) is lifted with every receipt and the candidate kept, and a goal stopped for that stop is re-admitted (cards T1-CONTINUE-COMMAND, T1-CONTINUE-CI, T0-CONTINUE-AUTH-STOP)")
+    .requiredOption('--by <who>', 'who continues the run, as recorded')
+    .requiredOption('--reason <text>', 'why the run goes on')
+    .option('--decisions <n>', 'the further R3 decisions admitted, 1 to 4 (default 1); a review stop only')
+    .option('--goal <id>')
+    .action((cardId: string, o: { by: string; reason: string; decisions?: string; goal?: string }) => {
+      const c = ctx(g());
+      // The existing run only, never created; the command runs on a goal stopped for review, ci or auth too. Every write is the controller's.
+      const goalRec = checkedGoal(c, cardId, o.goal, 'continue');
+      const act = { by: o.by, reason: o.reason, ...(o.decisions === undefined ? {} : { decisions: Number(o.decisions) }) };
+      const { run, goal: goalNow, continued, readmitted } = c.controller.continueCard(runnerFor(c), goalRec.id, cardOf(c, cardId).card, act);
+      const continuation = run.continuations.at(-1)!;
+      // No deadline moves: the deadline is read on the real clock.
+      const late = Date.parse(run.deadline) <= Date.parse(nowIso());
+      const next = `${late ? `the card deadline ${run.deadline} has passed, so run \`aidlc goal extend ${goalRec.id} --until <iso> --by <who> --reason <text>\` and then ` : ''}\`aidlc card next ${cardId}\`${readmitted ? `; goal ${goalNow.id} is re-admitted (${goalNow.state})` : ''}`;
+      out(c, { cardId, state: run.state, continuation, continued, readmitted, next }, () => `${cardId} state=${run.state} continued=${continued} readmitted=${readmitted}; continuation at ${continuation.at} by ${continuation.by}: ${continuation.reason}; lifted stop ${continuation.stop.reason} at ${continuation.stop.at}: ${continuation.stop.detail}${continuation.decisions === undefined ? '' : `; decisions=${continuation.decisions} admits=${continuation.admits}`}; next: ${next}`);
+    });
+  card
+    .command('amend <cardId>')
+    .description("record the owner's amendment of a started card: the contract fields changed in the card file of the main checkout since the run's contract, and the evidence they invalidate (card T1-AMEND-COMMAND); starts no run and lifts no stop")
+    .requiredOption('--by <who>', 'who amends the card, as recorded')
+    .requiredOption('--reason <text>', 'why the card changed')
+    .option('--goal <id>')
+    .action((cardId: string, o: { by: string; reason: string; goal?: string }) => {
+      const c = ctx(g());
+      // The existing run only, never created, on a goal in any state; every write and every refusal of the act are the runner's.
+      const goalRec = checkedGoal(c, cardId, o.goal, false);
+      const run = runnerFor(c).amendCard(goalRec, cardOf(c, cardId).card, { by: o.by, reason: o.reason });
+      const amendment = run.amendments.at(-1)!;
+      const next = run.stop ? `the run stays in STOP for ${run.stop.reason}; on the owner's instruction run \`aidlc card continue ${cardId} --by <who> --reason <text>\`` : `\`aidlc card next ${cardId}\``;
+      out(c, { cardId, state: run.state, amendment, next }, () => `${cardId} state=${run.state}; amendment revision ${amendment.revision} at ${amendment.at} by ${amendment.by}: ${amendment.reason}; changed=${amendment.changed.join(',')} invalidated=${amendment.invalidated.join(',') || 'none'}; next: ${next}`);
+    });
+  card
     .command('close <cardId>')
     .description('do the cleanup and metadata steps and record the closure predicates')
     .option('--goal <id>')
@@ -619,10 +937,15 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--findings')
     .option('--evidence', 'check that the goal manifest holds an intact file retained with evidence retain --card')
     .option('--cleanup', 'copy .review/ into the evidence tree and remove the worktree')
-    .option('--all', 'the five mechanical steps; the lesson step stays open until a disposition is recorded')
+    .option('--followups', 'record the GitHub issue of the advisory and deferred findings: the one found by its marker, else one submitted; or why there is none')
+    .option('--skip-followups <why>', 'record the follow-up step with no issue and no gh call; not with --followups or --all')
+    .option('--all', 'the five mechanical steps and --followups; the lesson step stays open until a disposition is recorded')
     .option('--lesson <text>', 'record the lesson: "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)"')
     .option('--skip-lesson <why>', 'record why this card taught no rule (commander reserves the --no- prefix, so not --no-lesson)')
-    .action((cardId: string, o: { goal?: string; metadata?: boolean; docSync?: boolean; findings?: boolean; evidence?: boolean; cleanup?: boolean; all?: boolean; lesson?: string; skipLesson?: string }) => {
+    .action((cardId: string, o: { goal?: string; metadata?: boolean; docSync?: boolean; findings?: boolean; evidence?: boolean; cleanup?: boolean; followups?: boolean; skipFollowups?: string; all?: boolean; lesson?: string; skipLesson?: string }) => {
+      // Before anything is read or written: a value that is itself an option is a missing reason.
+      if (o.skipFollowups !== undefined && (!o.skipFollowups.trim() || o.skipFollowups.startsWith('--'))) fail('--skip-followups needs a reason: --skip-followups "<why>"');
+      if (o.skipFollowups !== undefined && (o.followups || o.all)) fail('--skip-followups is not combined with --followups or --all');
       const c = ctx(g());
       // The goal is resolved and checked before the sweep is registered, so a refusal of a stopped goal runs no sweep.
       const checked = checkedGoal(c, cardId, o.goal);
@@ -630,9 +953,9 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       if (o.all || o.cleanup) process.once('exit', () => sweepAfter(c));
       const { goalRec, parsed, run } = runCtx(c, checked, cardId);
       const lessons = o.lesson !== undefined || o.skipLesson !== undefined ? true : undefined;
-      const flags = o.all ? { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons } : { metadata: o.metadata, docSync: o.docSync, findings: o.findings, evidence: o.evidence, cleanup: o.cleanup, lessons };
+      const flags = o.all ? { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, followups: true, lessons } : { metadata: o.metadata, docSync: o.docSync, findings: o.findings, evidence: o.evidence, cleanup: o.cleanup, followups: o.followups, lessons };
       const defined = Object.fromEntries(Object.entries(flags).filter(([, v]) => v !== undefined)) as Partial<typeof run.closure>;
-      const updated = runnerFor(c).markClosure(goalRec, parsed.card, run, defined, { lessonText: o.lesson, skipped: o.skipLesson });
+      const updated = runnerFor(c).markClosure(goalRec, parsed.card, run, defined, { lessonText: o.lesson, skipped: o.skipLesson, skipFollowups: o.skipFollowups });
       out(c, updated.closure, () => Object.entries(updated.closure).map(([k, v]) => `${k}=${v}`).join(' '));
     });
   card
@@ -665,9 +988,9 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const id = cardGoalId(c, cardId, o.goal);
       const run = c.store.getCardRun(id, cardId);
       if (!run) fail(`no run record for ${cardId} in ${id}`);
-      // The card lease next to the run: a run stopped for ownership before PREPARE names no owner in its stop, and
-      // the owner session is the AIDLC_SESSION value that continues the card (docs/OPERATIONS.md, Sessions). An
-      // unreadable record is named by its store error code only, never by its contents.
+      // The card lease next to the run: the stop of a dispatch under another session's live lease names the holder and
+      // is not saved, and the owner session is the AIDLC_SESSION value that continues the card (docs/OPERATIONS.md,
+      // Sessions). An unreadable record is named by its store error code only, never by its contents.
       const me = currentActor();
       let lease: { owner: { session: string; host: string; pid: number }; generation: number; expiresAt: string; released: boolean; ownedByThisSession: boolean } | { unreadable: string } | null = null;
       let leaseLine = '-';
@@ -682,7 +1005,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         lease = { unreadable: code };
         leaseLine = `unreadable (${code})`;
       }
-      out(c, { ...run, lease }, () => `${cardId} state=${run.state} worktree=${run.worktree ?? '-'} pr=${run.pr?.number ?? '-'} merge=${run.mergeVerified} deadline=${run.deadline} ownerGeneration=${run.ownerGeneration ?? '-'}\nlease=${leaseLine}${run.stop ? `\n${formatStop(run.stop)}` : ''}`);
+      out(c, { ...run, lease }, () => `${cardId} state=${run.state} worktree=${run.worktree ?? '-'} pr=${run.pr?.number ?? '-'} merge=${run.mergeVerified} deadline=${run.deadline} ownerGeneration=${run.ownerGeneration ?? '-'}\nlease=${leaseLine}\n${loopDodLine(run)}${run.stop ? `\n${formatStop(run.stop)}` : ''}`);
     });
   card
     .command('takeover <cardId>')
@@ -690,12 +1013,43 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--goal <id>')
     .action((cardId: string, o: { goal?: string }) => {
       const c = ctx(g());
-      const id = cardGoalId(c, cardId, o.goal);
-      const goalRec = c.controller.mustGoal(id);
+      // A card of a DONE goal has nothing to take over (cards T0-TAKEOVER-DONE-GOAL, -2): no lease, no event, exit 0, decided on
+      // one read of the goal records that the command then uses; a named DONE goal is reported before `holdsRun` reads a card
+      // run, the resolved one before the stored run is read. A DONE saved by another session after this read is caught by the
+      // re-read inside the goal lease section below (card T0-TAKEOVER-DONE-RACE, issue 387).
+      const goals = c.store.listGoals();
+      const doneReport = (goalRec: Goal | undefined): boolean => {
+        const done = goalRec ? doneGoalTakeover(goalRec) : undefined;
+        if (done) out(c, { cardId, goalId: goalRec!.id, state: goalRec!.state, takenOver: false, detail: done }, () => `${cardId}: ${done}`);
+        return done !== undefined;
+      };
+      if (o.goal !== undefined && doneReport(goals.find((x) => x.id === o.goal))) return;
+      const resolved = resolveCardGoal(goals, cardId, { explicit: o.goal, holdsRun: (goalId) => c.store.getCardRun(goalId, cardId) !== undefined });
+      if (!resolved.ok) fail(resolved.error);
+      const id = resolved.goalId;
+      const goalRec = goals.find((x) => x.id === id)!;
+      if (doneReport(goalRec)) return;
       // The stored run only: a takeover owns an existing run, it never creates one.
       const run = c.store.getCardRun(id, cardId);
       if (!run) fail(`no run record for ${cardId} in ${id}; nothing to take over`);
-      const r = runnerFor(c).takeover(goalRec, cardOf(c, cardId).card, run);
+      // The card takeover runs inside the goal lease section, where goal close saves DONE, and re-reads the goal there first:
+      // a goal saved DONE after the read above writes no card lease, run or event. The goal lease lock is taken before the
+      // card-run and card lease locks; the section returns the goal lease record as it is, so the file is not written. Nothing
+      // in it exits the process (an exit would skip the lock release): a missing card is reported once the section has ended.
+      let taken: ReturnType<CardRunner['takeover']> | undefined;
+      let doneNow = false;
+      let missing = false;
+      new LeaseStore(c.paths.leases).update(resourceKeys.goal(c.repo.key, id), (existing) => {
+        doneNow = doneReport(c.store.getGoal(id));
+        if (doneNow) return existing;
+        const hit = findCard(c, cardId);
+        if (!hit) missing = true;
+        else taken = runnerFor(c).takeover(goalRec, hit.card, run);
+        return existing;
+      });
+      if (missing) fail(cardMissing(c, cardId));
+      if (doneNow || !taken) return;
+      const r = taken;
       c.controller.writeBoard(goalRec);
       // A completed takeover finished the run update of one this session had already taken (the lease was already its own).
       const from = r.previousOwner && r.previousGeneration !== undefined ? { session: r.previousOwner.session, host: r.previousOwner.host, generation: r.previousGeneration } : undefined;
@@ -726,7 +1080,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         return;
       }
       const base = cardRun.base?.oid ?? c.config.base;
-      const { report, path: reportPath } = await runMutants({ card: parsed.card, worktree, base, max: Number(o.max), timeoutMs: Number(o.timeoutMs) }, { git: runSync, dod: run, now: nowIso, progress: (line) => process.stderr.write(`${line}\n`) });
+      const { report, path: reportPath } = await runMutants({ card: parsed.card, worktree, base, max: Number(o.max), timeoutMs: Number(o.timeoutMs), shipPath: c.config.shipPath }, { git: runSync, dod: run, now: nowIso, progress: (line) => process.stderr.write(`${line}\n`) });
       out(c, { ...report, path: reportPath }, () => mutantSummaryText(report, reportPath));
     });
   card
@@ -735,7 +1089,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--clear')
     .action((cardId: string | undefined, o: { clear?: boolean }) => {
       const c = ctx(g());
-      const file = path.join(c.paths.root, 'fix-task');
+      const file = fixTaskMarkerPath(c.paths.root);
       // A marker file that exists is active, empty or not (fixTaskMarker), so a clear deletes it.
       if (o.clear) rmSync(file, { force: true });
       else {
@@ -754,9 +1108,10 @@ export async function main(argv: string[] = process.argv): Promise<void> {
         const c = ctx(g());
         if (phase === 'ship' && process.env['AIDLC_RUN_NO_SHIP'] === '1') fail('shipping requires a separate operator invocation outside aidlc run');
         if (c.config.shipPath !== 'scaffold') fail(`ship path is ${c.config.shipPath}; task.ps1 phases apply to the scaffold path only`);
-        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(c.root, 'scripts', 'task.ps1'), '-TaskId', cardId, '-Phase', phase];
+        const args = taskPs1Args(path.join(c.root, 'scripts', 'task.ps1'), cardId, phase);
         if (o.base ?? c.config.base) args.push('-Base', o.base ?? c.config.base);
         if (o.local || c.config.mode === 'local') args.push('-Local');
+        // Not the ship path adapter: the operator sees the output of task.ps1 as it is printed (stdio inherit).
         const r = spawnSync('pwsh', args, { cwd: c.root, stdio: 'inherit', windowsHide: true });
         process.exit(r.status ?? 1);
       });
@@ -766,16 +1121,59 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   cards
     .command('validate')
     .option('--card <id>')
-    .action((o: { card?: string }) => {
+    .option('--worktree', 'read the cards of the checkout the command runs in; the configuration stays the main checkout\'s')
+    .action((o: { card?: string; worktree?: boolean }) => {
       const c = ctx(g());
-      const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir));
+      // Card T0-CARDS-VALIDATE-WORKTREE: the card files of this checkout, named in the output; without the option, main's.
+      const root = o.worktree ? c.repo.worktreeRoot : c.root;
+      const registry = loadCardRegistry(path.join(root, c.config.cardsDir), path.join(root, c.config.archiveDir));
       const validation = validateRegistry(registry, c.config.tierPaths);
-      const entries = [...validation.entries()].filter(([id]) => !o.card || id === o.card);
-      const blocking = entries.flatMap(([id, fs]) => fs.filter((f) => f.severity === 'block').map((f) => `${id}: ${f.sentinel} ${f.message}`));
+      const entries = [...validation.entries()].filter(([id]) => o.card === undefined || id === o.card);
+      // An id no card has (an empty one too) is a refusal of its own, not an empty PASS (card T0-VALIDATE-ONE-CARD).
+      const notFound = o.card !== undefined && !validation.has(o.card);
+      const missing = notFound ? [`BLOCK ${o.card} [CARD-NOT-FOUND] no card has this id`] : [];
+      const blocking = [...(notFound ? [`${o.card}: [CARD-NOT-FOUND] no card has this id`] : []), ...entries.flatMap(([id, fs]) => fs.filter((f) => f.severity === 'block').map((f) => `${id}: ${f.sentinel} ${f.message}`))];
       const errors = registry.errors.map((e) => `${path.basename(e.file)}: ${e.error} ${e.findings.map((f) => f.sentinel).join(' ')}`);
       const ok = blocking.length === 0 && errors.length === 0;
-      out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries) }, () => [...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
+      out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries), ...(o.worktree ? { checkout: root } : {}) }, () => [...(o.worktree ? [`checkout: ${root}`] : []), ...missing, ...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
       if (!ok) process.exitCode = 1;
+    });
+  cards
+    .command('impact <id>')
+    .description('test files and open cards that touch the files a card may change: candidates read from text, never a complete list')
+    .option('--worktree', 'read the cards and the tests of the checkout the command runs in')
+    .action((id: string, o: { worktree?: boolean }) => {
+      const c = ctx(g());
+      // Card T0-CARDS-IMPACT-CLI: the registry and the tests of one checkout, main's unless --worktree.
+      const root = o.worktree ? c.repo.worktreeRoot : c.root;
+      const all = loadCardRegistry(path.join(root, c.config.cardsDir), path.join(root, c.config.archiveDir)).cards.map((p) => p.card);
+      const card = all.find((x) => x.id === id);
+      if (!card) fail(cardMissing(c, id));
+      // Every file below tests/, `/` separators; a directory link is neither a directory nor a file here, so it is not followed.
+      const walk = (dir: string): string[] => readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(`${dir}/${d.name}`) : d.isFile() ? [`${dir}/${d.name}`] : []));
+      // A read that fails (a `tests` entry that is a file) throws before any output: the catch of main prints it and exits 1.
+      // A `tests` entry that is itself a link is not followed either (R3 decision 1, F1): lstat does not resolve it.
+      const top = lstatSync(path.join(root, 'tests'), { throwIfNoEntry: false });
+      const files = !top || top.isSymbolicLink() ? [] : walk('tests');
+      const entries = cardImpact(card, all, {
+        testFiles: () => files,
+        text: (f) => readFileSync(path.join(root, f), 'utf8'),
+        kind: (p) => {
+          const s = statSync(path.join(root, p), { throwIfNoEntry: false });
+          return !s ? 'missing' : s.isDirectory() ? 'directory' : 'file';
+        },
+      });
+      const testFiles = files.filter((f) => f.endsWith('.ts')).length;
+      // Card T0-CARD-DRIFT-REPORT: the base of R3 from the local refs (no fetch), every git read in `root`.
+      // No lazy fetch and no transport (R3 decision 1): a missing object of a partial clone is `unknown`, never a remote read.
+      // `GitProbe` passes the process environment in `opts.env` on every call; main reads no `process.env` (cli-cwd-paths rule c).
+      const git = new GitProbe((cmd, args, opts) => runSync(cmd, args, { ...opts, env: { ...opts?.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }));
+      const base = git.resolveBase(root, c.config.base, c.config.mode === 'local')?.oid;
+      const drift = cardDrift(`${c.config.cardsDir}/${id}.md`, card.allow_paths, base, { lastCommitOf: (tip, f) => git.lastCommitOf(root, tip, f), changedBetween: (from, to, fs) => git.changedBetween(root, from, to, fs) });
+      out(c, { card: id, checkout: root, complete: false, testFiles, entries, drift }, () => [
+        `impact ${id} in ${root}: candidates read from the text of ${testFiles} test files, not a complete list`,
+        ...entries.flatMap((e) => [`${e.path} [${e.kind}]`, ...(['references', 'mentions', 'cards'] as const).filter((k) => e[k].length > 0).map((k) => `  ${k} ${e[k].length}: ${e[k].join(', ')}`)]),
+      ].join('\n'));
     });
   cards
     .command('project')
@@ -784,12 +1182,15 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--write', 'write missing card files into the registry')
     .option('--dod <command>', 'default dod_command for drafted cards', 'npm test')
     .action((o: { plan: string; write?: boolean; dod: string }) => {
+      const planFile = fileArg(o.plan, '--plan');
       const c = ctx(g());
-      const rows = parsePlanCards(readFileSync(o.plan, 'utf8'));
+      const rows = parsePlanCards(readFileSync(planFile, 'utf8'));
+      // R7: without -C main's expression on the value as typed; with -C the plan and the directory both canonical.
+      const planRef = workDir === undefined ? path.relative(c.root, o.plan) : path.relative(canonical(c.root), canonical(planFile));
       const dir = path.join(c.root, c.config.cardsDir);
       const drafted: string[] = [];
       for (const row of rows) {
-        const text = renderCard({ id: row.id, title: row.output || row.id, allowPaths: ['path/to/change'], dodCommand: o.dod, acceptance: [`1. ${row.output || 'the requested behaviour holds'}. [dod arm 1]`], dependsOn: row.dependsOn, planRef: `${path.relative(c.root, o.plan).replace(/\\/g, '/')}#7`, worktreeRoot: resolveWorktreeRoot(c.config, c.root), deliverable: row.output, freeze: row.freezePoint });
+        const text = renderCard({ id: row.id, title: row.output || row.id, allowPaths: ['path/to/change'], dodCommand: o.dod, acceptance: [`1. ${row.output || 'the requested behaviour holds'}. [dod arm 1]`], dependsOn: row.dependsOn, planRef: `${planRef.replace(/\\/g, '/')}#7`, worktreeRoot: resolveWorktreeRoot(c.config, c.root), deliverable: row.output, freeze: row.freezePoint });
         const file = path.join(dir, `${row.id}.md`);
         if (o.write && !existsSync(file)) {
           mkdirSync(dir, { recursive: true });
@@ -826,6 +1227,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   intent
     .command('validate <file>')
     .action((file: string) => {
+      file = fileArg(file, '<file>');
       const c = ctx(g());
       const v = parseIntent(readFileSync(file, 'utf8'));
       out(c, v, () => (v.ok ? `intent: PASS` : `intent: FAIL\n${v.problems.map((p) => `  - ${p}`).join('\n')}`));
@@ -836,6 +1238,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .description('stage 2 artifact')
     .command('validate <file>')
     .action((file: string) => {
+      file = fileArg(file, '<file>');
       const c = ctx(g());
       const v = parseSpec(readFileSync(file, 'utf8'));
       out(c, v, () => (v.ok ? `spec: PASS (${v.requirements.length} EARS requirements)` : `spec: FAIL\n${v.problems.map((p) => `  - ${p}`).join('\n')}`));
@@ -847,6 +1250,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .description('definition-of-ready gates for a plan')
     .option('--light', 'T0 plan (no task split required)')
     .action((file: string, o: { light?: boolean }) => {
+      file = fileArg(file, '<file>');
       const c = ctx(g());
       const r = evaluatePlanReadiness(readFileSync(file, 'utf8'), { light: o.light, fileExists: (p) => existsSync(path.resolve(c.root, p)) });
       out(c, r, () => [`plan: ${r.overall}`, ...r.gates.map((gt) => `  ${gt.verdict.padEnd(4)} ${gt.severity === 'block' ? 'B' : 'w'} #${gt.gateId} ${gt.name}${gt.finding ? ` — ${gt.finding}` : ''}`), ...r.questions.map((q) => `  ? ${q}`)].join('\n'));
@@ -861,6 +1265,20 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const r = c.controller.report({ goalId, generation: c.controller.mustGoal(goalId).generation, result: 'approved', data: { kind: 'plan-checkpoint', by: o.by ?? defaultApprover(c) } });
       out(c, r.directive, () => `[${r.directive.kind}] ${r.directive.narration}`);
     });
+  program
+    .command('lessons')
+    .description('docs/LESSONS.md of the checkout the command runs in')
+    .command('retire')
+    .description('append one validated entry to docs/LESSONS-RETIRED.md: lesson line <n> retired by lesson line <m>')
+    .requiredOption('--line <n>', 'the lesson line to retire (1-based line number of docs/LESSONS.md)')
+    .requiredOption('--by <m>', 'the lesson line that replaces it')
+    .requiredOption('--reason <text>', 'why, on one line')
+    .action((o: { line: string; by: string; reason: string }) => {
+      const c = ctx(g());
+      const r = retireLesson(lessonsPath(c.repo.worktreeRoot), { line: Number(o.line), by: Number(o.by), reason: o.reason, date: nowIso().slice(0, 10) });
+      if (!r.ok) return fail(`lessons retire: ${r.check}`);
+      out(c, { entry: r.entry, file: r.file }, () => `${r.entry}\n${r.file}`);
+    });
 
   // ------------------------------------------------------------------ review / ci / ops
   const review = program.command('review').description('shared review admission queue, the R2 and R3 review commands, and the findings of a card run');
@@ -871,7 +1289,23 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const c = ctx(g());
       const q = new ReviewQueue(c.paths.reviewQueue);
       const pool = o.pool ?? c.config.reviewPool;
-      out(c, { pool: q.pool(pool), requests: q.list(pool) }, () => `pool ${pool}: active=${q.pool(pool).active.length}/${q.pool(pool).maxConcurrent} resetAt=${q.pool(pool).resetAt ?? '-'}\n${q.list(pool).map((r) => `  ${r.seq} ${r.state.padEnd(11)} ${r.candidateDigest.slice(0, 12)} ${r.requesters.join('+')}`).join('\n') || '  (empty)'}`);
+      const record = q.pool(pool);
+      const limit = record.limit ? ` limit set ${record.limit.at} by ${record.limit.by.session} (${record.limit.evidence ?? '-'})` : '';
+      out(c, { pool: record, requests: q.list(pool) }, () => `pool ${pool}: active=${record.active.length}/${record.maxConcurrent} resetAt=${record.resetAt ?? '-'}${limit}\n${q.list(pool).map((r) => `  ${r.seq} ${r.state.padEnd(11)} ${r.candidateDigest.slice(0, 12)} ${r.requesters.join('+')}`).join('\n') || '  (empty)'}`);
+    });
+  review
+    .command('limit')
+    .description('set how many requests a review pool admits at once; above 1 only on the owner\'s instruction, with the evidence for it')
+    .requiredOption('--pool <name>', 'the review pool, as `aidlc review status` names it')
+    .requiredOption('--max <n>', 'the limit: decimal digits, 1 or more')
+    .option('--evidence <text>', 'why the pool can take this many at once; required above 1, one line of at most 500 characters')
+    .action((o: { pool: string; max: string; evidence?: string }) => {
+      const refusal = /\S/.test(o.pool) && !/^[0-9]+$/.test(o.max) ? { option: 'max', rule: 'the limit must be decimal digits only' } : poolLimitRefusal(o.pool, Number(o.max), o.evidence);
+      if (refusal) return fail(`review limit --${refusal.option}: ${refusal.rule}`);
+      const c = ctx(g());
+      let was = 1;
+      const record = new ReviewQueue(c.paths.reviewQueue).setPoolLimit(o.pool, Number(o.max), o.evidence, { before: (current) => (was = current.maxConcurrent) });
+      out(c, record, () => `pool ${o.pool} limit ${record.maxConcurrent} (was ${was})`);
     });
   review
     .command('release <key>')
@@ -880,19 +1314,78 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .action((key: string, o: { reason: string }) => {
       const c = ctx(g());
       const released = new ReviewQueue(c.paths.reviewQueue).release(key, o.reason, {
-        // Inside the release's section: each goal journals before the slot is freed, once per key, pool and seq (a seq is local to its pool and a cancelled key can move pools), so a run that failed part way is finished by running it again.
+        // Inside the release's section: each goal journals before the slot is freed, once per stored key, pool and seq (a seq is local to its pool and a cancelled key can move pools), so a run that failed part way is finished by running it again.
         before: (request) => {
-          for (const requester of request.requesters) {
+          // Every requester goal is read before any NOTE is appended, so a goal record that cannot be read leaves every journal as it was.
+          const requesters = request.requesters.map((requester) => {
             const [goalId, cardId] = requester.split(':');
-            const goal = goalId ? c.store.getGoal(goalId) : undefined;
+            return { goal: goalId ? c.store.getGoal(goalId) : undefined, cardId };
+          });
+          for (const { goal, cardId } of requesters) {
             if (!goal) continue;
             const journal = Journal.forGoal(c.paths.journal, goal.id);
-            if (journal.readAll().some((e) => e.type === 'NOTE' && e.data['kind'] === 'review-slot-released' && e.data['key'] === key && e.data['pool'] === request.pool && e.data['seq'] === request.seq)) continue;
-            journal.append({ type: 'NOTE', goalId: goal.id, cardId, generation: goal.generation, data: { kind: 'review-slot-released', key, pool: request.pool, seq: request.seq, reason: o.reason } });
+            if (journal.readAll().some((e) => e.type === 'NOTE' && e.data['kind'] === 'review-slot-released' && e.data['key'] === request.key && e.data['pool'] === request.pool && e.data['seq'] === request.seq)) continue;
+            journal.append({ type: 'NOTE', goalId: goal.id, cardId, generation: goal.generation, data: { kind: 'review-slot-released', key: request.key, pool: request.pool, seq: request.seq, reason: o.reason } });
           }
         },
       });
       out(c, released, () => `released ${key}`);
+    });
+  review
+    .command('resolve <key>')
+    .description('settle a lost review request with the outcome of its lookup and free its pool slot: --verdict <file> completes it, --no-result requeues it')
+    .option('--verdict <file>', 'the verdict document the lookup found')
+    .option('--no-result', 'the lookup found no result')
+    .requiredOption('--reason <text>', 'why, kept in the journal of each requester goal')
+    .action((key: string, o: { verdict?: string; result: boolean; reason: string }) => {
+      if (o.verdict !== undefined && o.result === false) return fail('review resolve: --verdict and --no-result exclude each other; give one');
+      if (o.verdict === undefined && o.result !== false) return fail("review resolve: give --verdict <file> (the lookup found the review's result) or --no-result (it found none)");
+      if (/^\s*$/.test(o.reason)) return fail('review resolve: --reason must not be blank');
+      let verdict: { ref: string; sha256: string } | undefined;
+      if (o.verdict !== undefined) {
+        const file = fileArg(o.verdict, '--verdict');
+        let bytes: Buffer;
+        try {
+          bytes = readFileSync(file);
+        } catch (err) {
+          return fail(`review resolve: --verdict ${JSON.stringify(file)}: cannot read the file (${(err as NodeJS.ErrnoException | undefined)?.code ?? 'UNREADABLE'})`);
+        }
+        let document: unknown;
+        try {
+          document = JSON.parse(bytes.toString('utf8'));
+        } catch {
+          return fail(`review resolve: --verdict ${JSON.stringify(file)} is not JSON`);
+        }
+        let accepted = false;
+        try {
+          accepted = parseVerdictDocument(document) !== undefined;
+        } catch {
+          accepted = false;
+        }
+        if (!accepted) return fail(`review resolve: --verdict ${JSON.stringify(file)} is not a review verdict that the verdict-file parser accepts`);
+        // The path read: with -C the resolved path; without it the value as the file system read it, made absolute without collapsing `..`.
+        const ref = g().cwd !== undefined ? file : process.platform === 'win32' ? path.resolve(file) : file.startsWith('/') ? file : `${process.cwd()}/${file}`;
+        verdict = { ref, sha256: createHash('sha256').update(bytes).digest('hex') };
+      }
+      const c = ctx(g());
+      const outcome = verdict ? 'found' : 'not-found';
+      const resolved = new ReviewQueue(c.paths.reviewQueue).resolveLost(key, verdict ? { found: true, verdictRef: verdict.ref } : { found: false }, nowIso(), (request) => {
+        // Inside the queue's section, before any queue write: each existing goal journals once per key, pool, seq, attempts, outcome and verdict digest, so a run that failed part way is finished by running it again.
+        // Every requester goal is read before any NOTE is appended, so a goal record that cannot be read leaves every journal as it was.
+        const requesters = request.requesters.map((requester) => {
+          const [goalId, cardId] = requester.split(':');
+          return { goal: goalId ? c.store.getGoal(goalId) : undefined, cardId };
+        });
+        for (const { goal, cardId } of requesters) {
+          if (!goal) continue;
+          const journal = Journal.forGoal(c.paths.journal, goal.id);
+          const same = (e: { type: string; data: Record<string, unknown> }): boolean =>
+            e.type === 'NOTE' && e.data['kind'] === 'review-lost-resolved' && e.data['key'] === request.key && e.data['pool'] === request.pool && e.data['seq'] === request.seq && e.data['attempts'] === request.attempts && e.data['outcome'] === outcome && e.data['verdictSha256'] === verdict?.sha256;
+          if (journal.readAll().some(same)) continue;
+          journal.append({ type: 'NOTE', goalId: goal.id, cardId, generation: goal.generation, data: { kind: 'review-lost-resolved', key: request.key, pool: request.pool, seq: request.seq, attempts: request.attempts, outcome, reason: o.reason, ...(verdict ? { verdictSha256: verdict.sha256 } : {}) } });
+        }
+      });
+      out(c, resolved, () => `resolved ${resolved.key}: ${resolved.state}`);
     });
   review
     .command('pre <cardId>')
@@ -900,7 +1393,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--goal <id>')
     .action(async (cardId: string, o: { goal?: string }) => {
       const c = ctx(g());
-      const { goalRec, parsed, run } = cardCtx(c, cardId, o.goal);
+      const { goalRec, parsed, run } = reviewCtx(c, cardId, o.goal);
       const r = await runnerFor(c).preReview(goalRec, parsed.card, run);
       c.controller.writeBoard(goalRec);
       const summary = { outcome: r.result.outcome, runStatus: r.result.runStatus, cycle: r.round.cycle, round: r.round.round, maxRounds: c.config.preReview.rounds, reviewer: r.round.reviewer, candidateSha: r.round.candidateSha, durationMs: r.result.durationMs, perspectives: (r.round.perspectives ?? []).map((p) => `${p.name}:${p.outcome}:${p.durationMs}ms`), reasons: r.result.reasons, advisory: r.result.advisory ?? [], coverage: r.round.coverage, policyHash: r.round.policyHash, verdictRef: r.result.verdictRef, logRef: r.result.logRef, state: r.run.state };
@@ -912,14 +1405,27 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--goal <id>')
     .action(async (cardId: string, o: { goal?: string }) => {
       const c = ctx(g());
-      const { goalRec, parsed, run } = cardCtx(c, cardId, o.goal);
-      const r = await runnerFor(c).formalReview(goalRec, parsed.card, run);
+      const { goalRec, parsed, run } = reviewCtx(c, cardId, o.goal);
+      let r: Awaited<ReturnType<CardRunner['formalReview']>>;
+      try {
+        r = await runnerFor(c).formalReview(goalRec, parsed.card, run);
+      } catch (err) {
+        if (!(err instanceof ReviewPoolWaitError)) throw err;
+        // An expected wait, not a failure (card T0-R3-POOL-WAIT): the directive `card next` gives for the same state, exit 75.
+        out(c, err.waitDirective());
+        process.exitCode = 75;
+        return;
+      }
       c.controller.writeBoard(goalRec);
-      const summary = { outcome: r.classified.outcome, mergeBlocking: r.classified.mergeBlocking, runStatus: r.classified.runStatus, decisions: r.run.review.substantiveDecisions, blocks: r.run.review.substantiveBlocks, reviewer: r.reviewer, durationMs: r.durationMs, reasons: r.classified.reasons, advisory: r.advisory, verdictRef: r.verdictRef, logRef: r.logRef, state: r.run.state };
-      out(c, summary, () => `formal review ${summary.reviewer}: ${summary.outcome} (${summary.runStatus}, ${summary.durationMs} ms); decisions ${summary.decisions}/2, blocks ${summary.blocks}\n${summary.reasons.map((x) => `  - ${x}`).join('\n') || '  no findings'}${summary.advisory.length ? `\n  advisory: ${summary.advisory.join(' | ')}` : ''}\nstate=${summary.state}; next: \`aidlc card next ${cardId}\``);
+      // A decided review groups its reasons by review area (card T0-REVIEW-R3-AREAS), from the dimension each reason names; a reason the advisory list holds is in no area.
+      const decided = r.classified.outcome === 'pass' || r.classified.outcome === 'block-defect' || r.classified.outcome === 'block-advisory';
+      const areas = decided ? areaReport(r.classified.reasons.filter((x) => !r.advisory.includes(x))) : undefined;
+      const summary = { outcome: r.classified.outcome, mergeBlocking: r.classified.mergeBlocking, runStatus: r.classified.runStatus, decisions: r.run.review.substantiveDecisions, blocks: r.run.review.substantiveBlocks, reviewer: r.reviewer, durationMs: r.durationMs, reasons: r.classified.reasons, advisory: r.advisory, ...(areas ? { areas: areas.map((a) => ({ area: a.area, findings: a.reasons.length })) } : {}), verdictRef: r.verdictRef, logRef: r.logRef, state: r.run.state };
+      const findingLines = areas
+        ? areas.filter((a) => a.area !== UNCLASSIFIED_AREA || a.reasons.length).map((a) => `  ${a.area}: ${a.reasons.length ? [a.reasons.length, ...a.reasons.map((x) => `    - ${x}`)].join('\n') : 'No findings reported'}`).join('\n')
+        : summary.reasons.map((x) => `  - ${x}`).join('\n') || '  no findings';
+      out(c, summary, () => `formal review ${summary.reviewer}: ${summary.outcome} (${summary.runStatus}, ${summary.durationMs} ms); decisions ${summary.decisions}, blocks ${summary.blocks}\n${findingLines}${summary.advisory.length ? `\n  advisory: ${summary.advisory.join(' | ')}` : ''}\nstate=${summary.state}; next: \`aidlc card next ${cardId}\``);
     });
-  const findingLine = (f: { id: string; stage: string; round: number; perspective?: string; disposition: string; advisory?: boolean; outsideDelta?: boolean; disputes: Array<{ note: string; kind?: DisputeKind }>; reraised: Array<{ round: number; stage: string; answeredDispute?: number }>; resolvedAt?: string; reason: string }) =>
-    `${f.id.padEnd(4)} ${f.resolvedAt ? 'resolved' : f.disposition}${f.advisory ? ' (advisory)' : ''}${f.outsideDelta ? ' (first-round miss)' : ''} ${f.stage === 'pre' ? `R2 round ${f.round}${f.perspective ? ` (${f.perspective})` : ''}` : `R3 decision ${f.round}`}${f.reraised.length ? `; re-raised ${f.reraised.map((r) => `${r.stage === 'pre' ? 'R2' : 'R3'} ${r.round}${r.answeredDispute !== undefined ? ` answering dispute ${r.answeredDispute + 1}` : ''}`).join(', ')}` : ''}${f.disputes.length ? `; disputed ${f.disputes.length}x, last note (${disputeKindOf(f.disputes.at(-1))}): ${f.disputes.at(-1)?.note}` : ''}\n     ${f.reason}`;
   review
     .command('findings <cardId>')
     .description('list the findings of the card run with their dispositions, disputes, re-raises and resolution')
@@ -951,6 +1457,32 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const f = next.findings.find((x) => x.id === findingId.toUpperCase())!;
       const shipPathNote = f.stage === 'formal' && !c.config.formalReview.command.length ? '\nnote: the ship-path reviewer re-reads a verdict file and receives no notes; the dispute is recorded for the human adjudicator, and the candidate ships again only once it changes' : '';
       out(c, { cardId, finding: f }, () => `${findingLine(f)}${shipPathNote}\nnext: dispute or repair the other open findings, then \`aidlc card next ${cardId}\``);
+    });
+  review
+    .command('rule <cardId> <findingId>')
+    .description("record the owner's ruling on a merge-blocking finding of the R3 decision that stopped the card; the ruling that settles the last one lifts the stop")
+    .option('--reject', 'the finding does not hold')
+    .option('--defer', 'the finding holds and is left to follow-up work')
+    .requiredOption('--by <who>', 'who rules, as recorded')
+    .requiredOption('--reason <text>', 'why')
+    .option('--issue <n>', 'the follow-up issue number, only with --defer')
+    .option('--goal <id>')
+    .action((cardId: string, findingId: string, o: { reject?: boolean; defer?: boolean; by: string; reason: string; issue?: string; goal?: string }) => {
+      // Refused before any record is read. The run is read under its lock and never created. The command runs on a goal stopped for
+      // review too, and the ruling that lifts the card's stop re-admits that goal (card T1-REVIEW-RULE-GOAL-2).
+      const ruling = parseRuling(o);
+      const c = ctx(g());
+      const goalRec = checkedGoal(c, cardId, o.goal, 'rule');
+      const { run: next, goal: goalNow, ruled, readmitted } = c.controller.ruleFinding(runnerFor(c), goalRec.id, cardOf(c, cardId).card, findingId, ruling);
+      const f = next.findings.find((x) => x.id === findingId.toUpperCase())!;
+      // The lift (card T1-REVIEW-RULE-SHIP): the run left STOP in the ruling's own update. The deadline is read on the real clock and never moved.
+      const lifted = next.state !== 'STOP';
+      const late = lifted && Date.parse(next.deadline) <= Date.parse(nowIso());
+      const then = !lifted
+        ? 'the card run stays stopped: another merge-blocking finding of the stopping decision is unruled'
+        : `the stop is lifted and candidate ${next.candidate?.sha ?? next.candidate?.digest ?? 'unknown'} passes by ruling; next: ${late ? `the card deadline ${next.deadline} has passed, so run \`aidlc goal extend ${goalRec.id} --until <iso> --by <who> --reason <text>\` and then ` : ''}\`aidlc card next ${cardId}\``;
+      const goalNote = readmitted ? `; goal ${goalNow.id} is re-admitted (${goalNow.state})` : '';
+      out(c, { cardId, finding: f, lifted, ruled, readmitted, next: `${then}${goalNote}` }, () => `${f.id} ${ruled ? 'ruled' : 'was already ruled'} ${f.ruling?.decision}${f.ruling?.issue ? ` (issue ${f.ruling.issue})` : ''}; ${then}${goalNote}`);
     });
   review
     .command('repro <cardId> <findingId>')
@@ -1011,14 +1543,20 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--include-unconfirmed', 'score the unconfirmed cases too')
     .option('--rules <rules>', 'how the learned rules are chosen: newest or matched', 'newest')
     .option('--trials <n>', 'review every selected case n times (1 to 20) and report the median and range', '1')
-    .action(async (o: { stage: string; dir?: string; case?: string; includeUnconfirmed?: boolean; rules: string; trials: string }) => {
+    .option('--rounds <n>', 'formal stage: review a blocked candidate again inside one decision while a round adds a new P0 or P1 reason (1 to 3)', '1')
+    .option('--order <order>', 'where the verdict stands in the schema and the contract line: verdict-first or analysis-first (reasons and axes before the verdict)', 'verdict-first')
+    .option('--pre-command <file>', 'pre stage: a JSON file whose command, reviewer and optional answerMarker, timeoutMs and maxDiffBytes replace those of preReview for this run (no configuration is written)')
+    .option('--formal-command <file>', 'formal stage: a JSON file whose command, reviewer and optional timeoutMs, maxDiffBytes and effort replace those of formalReview for this run, with no fallback or base-sync reviewer (no configuration is written)')
+    .action(async (o: { stage: string; dir?: string; case?: string; includeUnconfirmed?: boolean; rules: string; trials: string; rounds: string; order: string; preCommand?: string; formalCommand?: string }) => {
       if (o.stage !== 'pre' && o.stage !== 'formal') fail(`--stage must be pre or formal, not ${o.stage}`);
+      if (o.order !== 'verdict-first' && o.order !== 'analysis-first') fail(`--order must be verdict-first or analysis-first, not ${o.order}`);
       if (o.rules !== 'newest' && o.rules !== 'matched') fail(`--rules must be newest or matched, not ${o.rules}`);
       if (!/^[0-9]+$/.test(o.trials)) fail(`--trials must be an integer from 1 to 20, not ${JSON.stringify(o.trials)}`);
+      if (!/^[0-9]+$/.test(o.rounds)) fail(`--rounds must be an integer from 1 to 3, not ${JSON.stringify(o.rounds)}`);
       // The checkout this command runs in, not the main one: a card worktree scores its own policy, prompts and config.
       // No ctx(): the bench reads no goal state and writes nothing under the state directory.
       const root = resolveRepoIdentity(g().cwd ?? process.cwd()).worktreeRoot;
-      const report = await runReviewBench({ root, stage: o.stage, dir: o.dir, caseId: o.case, includeUnconfirmed: o.includeUnconfirmed, rules: o.rules, trials: Number(o.trials) });
+      const report = await runReviewBench({ root, stage: o.stage, dir: o.dir, caseId: o.case, includeUnconfirmed: o.includeUnconfirmed, rules: o.rules, trials: Number(o.trials), rounds: Number(o.rounds), order: o.order, preCommand: o.preCommand, formalCommand: o.formalCommand });
       out({ json: g().json ?? !process.stdout.isTTY }, report, () => formatBenchReport(report));
       if (report.leftCheckouts.length) process.exitCode = 1;
     });
@@ -1027,6 +1565,8 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .description('the verdict on two saved bench reports: better, worse, no-measurable-difference or inconclusive (never a gate)')
     .action((before: string, after: string) => {
       let result: ReturnType<typeof compareBenchReports>;
+      before = fileArg(before, '<before.json>');
+      after = fileArg(after, '<after.json>');
       try {
         result = compareBenchReports(before, after);
       } catch (err) {
@@ -1058,11 +1598,85 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .command('classify')
     .requiredOption('--log <file>')
     .action((o: { log: string }) => {
+      const log = fileArg(o.log, '--log');
       const c = ctx(g());
-      const r = classifyCiFailure([{ name: 'log', aggregate: true, conclusion: 'failure', logExcerpt: readFileSync(o.log, 'utf8') }], undefined, { transientSteps: c.config.ci.transientSteps, scanSetupSteps: c.config.ci.scanSetupSteps });
+      const r = classifyCiFailure([{ name: 'log', aggregate: true, conclusion: 'failure', logExcerpt: readFileSync(log, 'utf8') }], undefined, { transientSteps: c.config.ci.transientSteps, scanSetupSteps: c.config.ci.scanSetupSteps });
       const note = 'a log alone cannot be transient: a rerun needs structured step evidence (ci.transientSteps)';
       out(c, { ...r, note }, () => `${r.class}: ${r.evidence.slice(0, 5).join('; ')}\n${note}`);
     });
+  const orch = program
+    .command('orch')
+    .description('one JSON directive of the orchestrator: the CPU sample, the lanes, the items to start and the holds; writes no file')
+    .action(async () => {
+      const c = ctx(g());
+      // Loaded here, not at start: cli.start has one module of headroom (card T1-ORCH-CLI).
+      const [{ laneTarget, liveClaims, selectOrch }, { sampleCpuBusy }, { orchLedgerFile, readOrchLedger }] = await Promise.all([import('../core/orch.ts'), import('../probes/cpu.ts'), import('../state/orch-ledger.ts')]);
+      const cpuBusy = await sampleCpuBusy();
+      const ledger = readOrchLedger(orchLedgerFile(c.paths.root));
+      const { lanes, items, reasons } = selectOrch(orchInput(c, liveClaims, ledger, laneTarget(cpuBusy, c.config.orch.minLanes, c.config.orch.maxLanes)));
+      const kind = lanes.free === 0 ? 'wait' : items.length === 0 ? 'idle' : 'dispatch';
+      out({ json: true }, OrchDirective.parse({ kind, cpuBusy, lanes, items, holds: ledger.holds, reasons }));
+    });
+  /** One ledger section of `change` by the session of the -C directory, its check given the input of the ledger it reads; prints the value, or the failed name after the section (spec R17, R21). */
+  const orchLane = async (change: (m: OrchModules, file: string, input: (ledger: OrchLedger) => OrchInput, session: string, c: Ctx) => LedgerResult<unknown>) => {
+    const c = ctx(g());
+    const m: OrchModules = Object.assign({}, ...(await Promise.all([import('../core/orch.ts'), import('../state/orch-ledger.ts')])));
+    const r = change(m, m.orchLedgerFile(c.paths.root), (ledger) => orchInput(c, m.liveClaims, ledger, 0), resolveSessionId(undefined, g().cwd).session, c);
+    out({ json: true }, r.ok ? r.value : fail(r.failed));
+  };
+  const members = (item: string) => (item.startsWith('group:') ? item.slice(6).split('+') : [item]); // spec R12
+  const live = (input: OrchInput, item: string, generation: number) => (input.claims.some((x) => x.item === item && x.generation === generation) ? undefined : 'live');
+  orch.command('claim <item>').description('record a claim of a ready item disjoint from the running lanes; prints the claim')
+    .action((item: string) => orchLane((m, file, input, session) => m.recordClaim(file, { item, cards: members(item), session, at: nowIso() }, (ledger) => ((r) => (r.ok ? undefined : r.failed))(m.admitClaim(item, input(ledger))))));
+  orch.command('bind <item>').description('record the goal of a member card in the live claim of an item held by this session; prints the claim')
+    .requiredOption('--card <id>').requiredOption('--goal <id>').requiredOption('--generation <n>')
+    .action((item: string, o: { card: string; goal: string; generation: string }) => orchLane((m, file, input, session, c) => m.bindClaim(file, { item, card: o.card, goal: o.goal, generation: Number(o.generation), session }, (ledger) =>
+      ((goal) => (goal === undefined ? 'goal' : goal.terminal ? 'terminal' : !goal.cards.includes(o.card) ? 'lists' : live(input(ledger), item, Number(o.generation))))(c.store.getGoal(o.goal)))));
+  orch.command('release <item>').description('end the live claim of an item held by this session, or by any session with --force and --reason; prints the claim')
+    .requiredOption('--generation <n>').option('--force', 'end a claim another session holds').option('--reason <text>', 'why, required with --force')
+    .action((item: string, o: { generation: string; force?: true; reason?: string }) => orchLane((m, file, input, session) => m.releaseClaim(file, { item, generation: Number(o.generation), session, at: nowIso(), ...(o.force ? { force: o.reason ?? fail('reason') } : {}) }, (ledger) => live(input(ledger), item, Number(o.generation)))));
+  orch.command('hold <item>').description('hold the member cards of an item and end its live claim; prints the holds')
+    .requiredOption('--reason <text>', 'why the cards are held')
+    .action((item: string, o: { reason: string }) => orchLane((m, file, _input, session, c) => ((cards, known) => {
+      const failed = !/\S/.test(o.reason) ? 'reason' : m.itemId(cards) !== item ? 'item' : cards.some((id) => !known.has(id)) ? 'card' : undefined;
+      return failed ? { ok: false, failed } : m.holdItem(file, { item, cards, reason: o.reason, session, at: nowIso() }, (ledger) => (ledger.holds.some((h) => cards.includes(h.card)) ? 'held' : undefined));
+    })(members(item), new Set(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => p.card.id)))));
+  orch.command('unhold <card>').description('remove the hold of a card and record the reason; prints the unhold')
+    .requiredOption('--reason <text>', 'why the hold ends')
+    .action((card: string, o: { reason: string }) => orchLane((m, file, _input, session) => (/\S/.test(o.reason) ? m.unholdCard(file, { card, reason: o.reason, session, at: nowIso() }, () => undefined) : { ok: false, failed: 'reason' })));
+  orch.command('agree <item>').description('run orch.agree.command on the prompt of an item this session claims, or take --verdict when it is empty, and record the verdict; a stored verdict replays; exits 0 for agree, 2 for disagree')
+    .option('--verdict <v>', 'agree|disagree, when orch.agree.command is empty').option('--reason <text>', 'why, with --verdict')
+    .action(async (item: string, o: { verdict?: string; reason?: string }) => {
+      const c = ctx(g());
+      const [command, ...args] = c.config.orch.agree.command;
+      if (command !== undefined && o.verdict !== undefined) fail('orch.agree.command is set and --verdict is given');
+      if (command === undefined && o.verdict === undefined) fail('orch.agree.command is empty and --verdict is missing');
+      if (command === undefined && !/\S/.test(o.reason ?? '')) fail('orch.agree.command is empty and --reason has no text');
+      const m: OrchModules = Object.assign({}, ...(await Promise.all([import('../core/orch.ts'), import('../state/orch-ledger.ts')])));
+      const stored = m.latestVerdict(m.readOrchLedger(m.orchLedgerFile(c.paths.root)), item); // before the claim check, with no lock (spec R35, R37)
+      if (stored) return void ((process.exitCode = stored.verdict === 'disagree' ? 2 : 0), out({ json: true }, stored));
+      // resolveSessionId writes a default session when none exists; a session not yet made holds no claim, so the refusal writes nothing (R7).
+      const named = ['AIDLC_SESSION', 'CLAUDE_CODE_SESSION_ID'].some((k) => envValue({ ...process.env }, k, process.platform)) || ((f) => existsSync(f) && /\S/.test(readFileSync(f, 'utf8')))(path.join(c.paths.root, 'session-default'));
+      const [file, session] = [m.orchLedgerFile(c.paths.root), named ? resolveSessionId(undefined, g().cwd).session : fail('claim')];
+      const input = orchInput(c, m.liveClaims, m.readOrchLedger(file), 0); // read with no lock (spec R37)
+      const claim = input.claims.find((x) => x.item === item && x.session === session) ?? fail('claim');
+      const files = new Map(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => [p.card.id, p.file]));
+      const bound = new Set(input.claims.flatMap((x) => Object.values(x.goals)));
+      const running = [...input.claims.filter((x) => x.item !== item).flatMap((x) => x.cards), ...input.goals.filter((x) => !bound.has(x.id)).flatMap((x) => x.cards)];
+      const texts = (kind: string, ids: string[]) => ids.flatMap((id) => ((f) => (f === undefined ? [] : [`== ${kind} ${id} ==`, readFileSync(f, 'utf8')]))(files.get(id)));
+      const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...texts('member', claim.cards), ...texts('running', running), '{"verdict":"agree"|"disagree","reason":TEXT}'];
+      const r = command === undefined ? undefined : await run(command, args, { cwd: c.root, input: prompt.join('\n'), timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section (spec R29, R33)
+      if (r?.timedOut) fail('agreement timed out'); // spec R34
+      if (r && r.exitCode !== 0) fail(`agreement command exited ${r.exitCode}`);
+      const reply = ((line) => { try { return OrchVerdict.pick({ verdict: true, reason: true }).safeParse(JSON.parse(line ?? '')); } catch { return undefined; } })(r ? r.stdout.split('\n').findLast((l) => /\S/.test(l)) : JSON.stringify({ verdict: o.verdict, reason: o.reason }));
+      if (reply === undefined) fail('no verdict line');
+      if (!reply.success) fail('malformed verdict');
+      const v = m.recordVerdict(file, { item, generation: claim.generation, ...reply.data, session, at: nowIso() }, (ledger) => live(orchInput(c, m.liveClaims, ledger, 0), item, claim.generation));
+      out({ json: true }, v.ok ? v.value : fail(v.failed));
+      if (v.ok) process.exitCode = v.value.verdict === 'disagree' ? 2 : 0; // spec R31, R32, R35
+    });
+  orch.command('holds').description('print the holds of the orch ledger in ledger order; writes no file')
+    .action(async () => ((c, m) => out({ json: true }, { holds: m.readOrchLedger(m.orchLedgerFile(c.paths.root)).holds }))(ctx(g()), await import('../state/orch-ledger.ts')));
   const ops = program.command('ops').alias('op').description('external operation ledger');
   ops
     .command('list')
@@ -1112,7 +1726,9 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   const releaseCtx = (c: Ctx, attemptId: string, goalId?: string) => {
     const attempt = c.store.getRelease(attemptId);
     if (!attempt) fail(`unknown release attempt ${attemptId}`);
-    const goalRec = c.controller.mustGoal(goalId ?? attempt.goalId);
+    // The attempt names its goal: another goal's authorizations and journal are never applied to it.
+    if (goalId !== undefined && goalId !== attempt.goalId) fail(`release attempt ${attemptId} belongs to goal ${attempt.goalId}, not ${goalId}`);
+    const goalRec = c.controller.mustGoal(attempt.goalId);
     return { attempt, goalRec, runner: new ReleaseRunner({ paths: c.paths, repo: c.repo, store: c.store }) };
   };
   release
@@ -1131,14 +1747,15 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const c = ctx(g());
       const { attempt, goalRec, runner } = releaseCtx(c, attemptId, o.goal);
       const r = runner.next(goalRec, attempt);
-      if (r.attempt.state === 'STOP' || r.attempt.state === 'DONE') {
+      // A terminal goal refuses every report; the run still applies the lease cleanup of `next` (the retry it names).
+      if ((r.attempt.state === 'STOP' || r.attempt.state === 'DONE') && !goalRec.terminal) {
         c.controller.report({ goalId: goalRec.id, generation: goalRec.generation, result: 'release-result', attemptId, data: { attempt: r.attempt } });
       }
       out(c, { attempt: { id: r.attempt.id, state: r.attempt.state, disposition: r.attempt.disposition, environment: r.attempt.environment, health: r.attempt.healthResult }, directive: r.directive }, () => `[${r.directive.kind}] ${attemptId} state=${r.attempt.state}\n${r.directive.narration}`);
     });
   release
     .command('report <attemptId>')
-    .description('record an externally observed release step (stage-verify, recover-verify, package-run-proof, ...)')
+    .description('record the manual release step the attempt asks for: package-run-proof (PREPARE of a package attempt), stage-verify (STAGE), recover-verify (RECOVER)')
     .option('--goal <id>')
     .requiredOption('--step <name>')
     .requiredOption('--status <s>', 'succeeded|failed|UNKNOWN')
@@ -1169,8 +1786,10 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .action((attemptId: string) => {
       const c = ctx(g());
       const { attempt, goalRec, runner } = releaseCtx(c, attemptId);
-      const r = runner.next(goalRec, attempt);
-      out(c, r.directive, () => JSON.stringify(r.directive, null, 2));
+      // Read only: printing the packet never advances the attempt, so it never issues a deployment.
+      const directive = runner.checkpointPacket(goalRec, attempt);
+      if (!directive) fail(`release attempt ${attemptId} is at ${attempt.state}: the approval packet exists at CHECKPOINT only; \`aidlc release next ${attemptId}\` advances the attempt`);
+      out(c, directive, () => JSON.stringify(directive, null, 2));
     });
   release
     .command('ops')
@@ -1190,8 +1809,9 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .requiredOption('--paths <list>', 'comma-separated changed paths')
     .option('--diff <file>', 'diff text to scan for ORM/SQL/backfill signals')
     .action((o: { paths: string; diff?: string }) => {
+      const diff = o.diff === undefined ? undefined : fileArg(o.diff, '--diff');
       const c = ctx(g());
-      const content = o.diff ? readFileSync(o.diff, 'utf8') : undefined;
+      const content = diff ? readFileSync(diff, 'utf8') : undefined;
       const r = detectDataImpact(o.paths.split(',').map((p) => ({ path: p.trim(), content })));
       out(c, r, () => `${r.impacted ? (r.strong ? 'DATA IMPACT (strong)' : 'data impact (hint only)') : 'no data impact'}\n${r.signals.map((s) => `  ${s.strength.padEnd(6)} ${s.kind.padEnd(16)} ${s.path ?? ''} ${s.detail}`).join('\n')}`);
     });
@@ -1239,6 +1859,13 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const stateDirs: Array<[string, string]> = [[c.paths.root, 'the state directory'], [path.join(c.root, '.aidlc'), "the repository's .aidlc"]];
       for (const [p, name] of stateDirs) if (resolvesInside(p, dir)) fail(`evals run: --dir ${JSON.stringify(dir)} is inside ${name} ${JSON.stringify(p)}`);
       const cases = loadEvals(dir, { protectedDirs: stateDirs.map(([p]) => p) });
+      // Card T0-EVALS-EXIT: after the report, stdout and stderr are flushed and the process ends with the exit code, so a
+      // timer a provider left running (the SDK wait between two claude-api attempts) does not hold it; a failed flush exits 1.
+      const end = async (code: number): Promise<never> => {
+        const flushed = (s: NodeJS.WriteStream) => new Promise<boolean>((resolve) => s.write('', (err) => resolve(!err)));
+        const ok = (await Promise.all([flushed(process.stdout), flushed(process.stderr)])).every(Boolean);
+        process.exit(ok ? code : 1);
+      };
       if (o.variant !== undefined || o.trials !== undefined) {
         // No threshold gate: exit 0 for any verdict, 1 when a temporary checkout could not be created.
         let report: EvalTrialsReport;
@@ -1248,12 +1875,11 @@ export async function main(argv: string[] = process.argv): Promise<void> {
           return fail(`evals run: ${(err as Error).message}`);
         }
         out(c, report, () => formatTrials(report));
-        if (report.checkoutError !== undefined) process.exitCode = 1;
-        return;
+        return end(report.checkoutError !== undefined ? 1 : 0);
       }
       const suite = await runSuite(cases, providerFor(o.provider, c.config), { cwd: worktree, threshold: Number(o.threshold), skipModel: o.skipModel });
       out(c, suite, () => [...suite.results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.id} (${r.dimension}) ${r.checks.filter((x) => !x.ok).map((x) => `${x.check}: ${x.detail}`).join('; ')}${r.detail ? ` [${r.detail}]` : ''}`), `evals: ${suite.gate.toUpperCase()} ${suite.passed}/${suite.total} (threshold ${suite.threshold})`].join('\n'));
-      if (suite.gate === 'fail') process.exitCode = 1;
+      return end(suite.gate === 'fail' ? 1 : 0);
     });
   const audit = program.command('audit').description('evidence manifest and independent verification');
   audit
@@ -1270,7 +1896,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       const probes = { git, gh: new GhProbe(), cwd: c.root, repository: c.config.repository, base: git.resolveBase(c.root, c.config.base)?.ref ?? c.config.base };
       const reports = ids.map((id) => {
         const ev = new EvidenceStore(c.paths.evidence, id);
-        const mf = existsSync(ev.manifestFile()) ? Manifest.parse(JSON.parse(readFileSync(ev.manifestFile(), 'utf8'))) : undefined;
+        const mf = ev.read();
         return verifyAudit({ goalId: id, journal: Journal.forGoal(c.paths.journal, id), operations: new OperationLedger(c.paths.operations), evidence: ev, manifest: mf, hostCaptureBoundary: o.claimFull ? { present: Boolean(o.captureBoundary), detail: o.captureBoundary ? 'asserted by operator' : 'no host capture boundary asserted' } : undefined, finalCandidateDigest: mf?.finalCandidateDigest, probes, now: new Date().toISOString() });
       });
       out(c, reports, () => reports.map((r) => [`${r.goalId}: level=${r.level} journal=${r.journal.events} events chain=${r.journal.ok ? 'ok' : 'BROKEN'}${r.manifest ? ` manifest=${r.manifest.sealed ? (r.manifest.sealOk ? 'sealed' : 'SEAL BROKEN') : 'unsealed'}` : ''} fully-audited=${r.fullyAuditedStatus}${r.prerequisite ? ` (${r.prerequisite})` : ''}`, ...r.findings.map((f) => `  ${f.severity === 'block' ? 'BLOCK' : 'warn '} ${f.code} ${f.detail}`)].join('\n')).join('\n'));
@@ -1280,19 +1906,23 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .command('seal')
     .option('--goal <id>')
     .option('--final-sha <sha>')
-    .option('--final-digest <digest>')
-    .action((o: { goal?: string; finalSha?: string; finalDigest?: string }) => {
+    .requiredOption('--final-digest <digest>')
+    .action((o: { goal?: string; finalSha?: string; finalDigest: string }) => {
+      if (o.finalDigest.trim() === '') throw new Error('--final-digest is blank; name the final candidate digest');
       const c = ctx(g());
       const id = latestActiveGoalId(c, o.goal);
       const goalRec = c.controller.mustGoal(id);
       const ev = new EvidenceStore(c.paths.evidence, id);
       const now = new Date().toISOString();
       const mf = ev.load(id, goalRec.generation, goalRec.revision, now);
-      // The seal event is journaled first so the manifest binds to a head that includes it.
-      Journal.forGoal(c.paths.journal, id).append({ type: 'MANIFEST_SEALED', goalId: id, generation: goalRec.generation, data: { entries: mf.entries.length, finalSha: o.finalSha, finalCandidateDigest: o.finalDigest } });
-      const head = Journal.forGoal(c.paths.journal, id).head();
-      const sealed = ev.seal({ ...mf, models: goalRec.roleProfiles.map((p) => ({ role: p.role, provider: p.provider, model: p.model })) }, { journalHead: head.hash, journalEvents: head.seq + 1, finalSha: o.finalSha, finalCandidateDigest: o.finalDigest, now, host: { node: process.version, platform: process.platform, aidlc: '0.1.0' } });
-      out(c, { seal: sealed.seal, entries: sealed.entries.length, journalHead: head.hash }, () => `sealed manifest for ${id} (${sealed.entries.length} entries)`);
+      // The seal event is journaled inside the seal's lock section, counting the manifest it seals, and the seal binds to that event.
+      const sealed = ev.seal({ ...mf, models: goalRec.roleProfiles.map((p) => ({ role: p.role, provider: p.provider, model: p.model })) }, (sealing) => {
+        const unbound = sealing.entries.filter((e) => CANDIDATE_BOUND_KINDS.includes(e.kind) && !e.candidateDigest).map((e) => e.id);
+        if (unbound.length) throw new Error(`manifest of ${id} holds evidence of a candidate-bound kind with no candidate digest: ${unbound.join(', ')}; ${sealing.seal ? 'this sealed manifest cannot accept replacement evidence; its audit level remains at most traceable' : 'retain each again with --candidate <digest>, then seal'}`);
+        const event = Journal.forGoal(c.paths.journal, id).append({ type: 'MANIFEST_SEALED', goalId: id, generation: goalRec.generation, data: { entries: sealing.entries.length, finalSha: o.finalSha, finalCandidateDigest: o.finalDigest } });
+        return { journalHead: event.hash, journalEvents: event.seq + 1, finalSha: o.finalSha, finalCandidateDigest: o.finalDigest, now, host: { node: process.version, platform: process.platform, aidlc: '0.2.0' } };
+      });
+      out(c, { seal: sealed.seal, entries: sealed.entries.length, journalHead: sealed.journalHead }, () => `sealed manifest for ${id} (${sealed.entries.length} entries)`);
     });
   program
     .command('evidence')
@@ -1309,12 +1939,18 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .option('--note <text>')
     .option('--card <id>', 'the card this file is retained for; card close --evidence looks for it')
     .action((o: { goal?: string; id: string; kind: string; file?: string; content?: string; candidate?: string; env?: string; invocation?: string; note?: string; card?: string }) => {
+      const sourcePath = o.file === undefined ? undefined : fileArg(o.file, '--file');
       const c = ctx(g());
       const id = latestActiveGoalId(c, o.goal);
       const goalRec = c.controller.mustGoal(id);
       const ev = new EvidenceStore(c.paths.evidence, id);
-      const mf = ev.retain(ev.load(id, goalRec.generation, goalRec.revision, new Date().toISOString()), { id: o.id, kind: o.kind, sourcePath: o.file, content: o.content, candidateDigest: o.candidate, environment: o.env, invocationId: o.invocation, note: o.note, cardId: o.card });
-      Journal.forGoal(c.paths.journal, id).append({ type: 'EVIDENCE_RETAINED', goalId: id, generation: goalRec.generation, data: { id: o.id, kind: o.kind, candidateDigest: o.candidate, cardId: o.card } });
+      const journal = Journal.forGoal(c.paths.journal, id);
+      // Refused before any write: the entry the audit reports as stale. A journal whose chain does not verify, or that cannot be read, gives no event (card T0-RETAIN-STALE-CANDIDATE).
+      const verified = () => { try { return journal.verify().ok ? journal.readAll() : []; } catch { return []; } };
+      const stale = staleCandidateRefusal({ id: o.id, kind: o.kind, candidateDigest: o.candidate, cardId: o.card }, verified);
+      if (stale) throw new Error(stale);
+      const mf = ev.retain(ev.load(id, goalRec.generation, goalRec.revision, new Date().toISOString()), { id: o.id, kind: o.kind, sourcePath, content: o.content, candidateDigest: o.candidate, environment: o.env, invocationId: o.invocation, note: o.note, cardId: o.card });
+      journal.append({ type: 'EVIDENCE_RETAINED', goalId: id, generation: goalRec.generation, data: { id: o.id, kind: o.kind, candidateDigest: o.candidate, cardId: o.card } });
       out(c, { entries: mf.entries.length }, () => `retained ${o.id} (${mf.entries.length} entries)`);
     });
   program
@@ -1337,25 +1973,38 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     .requiredOption('--data <file>', 'JSON {baseline:number[], recent:[{at,value}]}')
     .option('--file-intent', 'write an incident intent when a breach reaches the diagnose/propose tier')
     .action((o: { bands: string; data: string; fileIntent?: boolean }) => {
+      const bands = fileArg(o.bands, '--bands');
+      const dataFile = fileArg(o.data, '--data');
       const c = ctx(g());
-      const cfg = parseBandsYaml(readFileSync(o.bands, 'utf8'));
-      const data = JSON.parse(readFileSync(o.data, 'utf8')) as { baseline: number[]; recent: Sample[] };
+      const cfg = parseBandsYaml(readFileSync(bands, 'utf8'));
+      const data = JSON.parse(readFileSync(dataFile, 'utf8')) as { baseline: number[]; recent: Sample[] };
       const breaches = evaluateBands(cfg, data.baseline, data.recent);
       const filed: string[] = [];
+      let refused: string | undefined;
       if (o.fileIntent) {
         const ledger = new IncidentLedger(c.paths.incidents);
-        for (const b of breaches) {
+        // The ledger is read once, before any breach is filed, so one that does not parse stops the command whatever the breaches (card T0-INCIDENT-INTENT-LEDGER).
+        try {
+          ledger.read();
+        } catch (err) {
+          refused = (err as Error).message;
+        }
+        for (const b of refused === undefined ? breaches : []) {
           if (b.action === 'log') continue;
           const now = new Date().toISOString();
           const decision = ledger.shouldFile(b, cfg.dedupe_window_ms, now);
           if (!decision.file) continue;
           const file = writeIncidentIntent(path.join(c.root, c.config.intentDir), intentFromBreach(b, { summary: `Deterministic band breach on ${b.metric}`, affected: 'see metric owner', proposedOutcome: 'restore the metric to baseline; add a regression eval when fixed', openQuestions: ['Is this a real regression or a data problem?'], evidence: [b.detail] }, now));
-          ledger.attachIntent(decision.record.identity, file);
+          ledger.attachIntent(decision.record.identity, file, now);
           Journal.host(c.paths.journal).append({ type: 'INTENT_FILED', data: { file, breach: b.rule, metric: b.metric } });
           filed.push(file);
         }
       }
       out(c, { breaches, filed }, () => (breaches.length ? breaches.map((b) => `${b.tier} ${b.rule} ${b.side} -> ${b.action}: ${b.detail}`).join('\n') + (filed.length ? `\nfiled: ${filed.join(', ')}` : '') : 'no breach'));
+      if (refused !== undefined) {
+        process.stderr.write(`aidlc: ${refused}\n`);
+        process.exitCode = 1;
+      }
     });
   program
     .command('security')
@@ -1367,13 +2016,88 @@ export async function main(argv: string[] = process.argv): Promise<void> {
       process.exitCode = 2;
     });
 
+  // ------------------------------------------------------------------ web (card T1-WEB-GUIDANCE-CMD)
+  // The adapter is imported only when a web command runs, so no other command loads it; every failure is one `web:` line.
+  const webGroup = program.command('web').description('the web platform tools: modern-web-guidance and chrome-devtools-mcp');
+  const guidanceGroup = webGroup.command('guidance').description('search and retrieve modern web guidance');
+  for (const [command, arg] of [['search', '<query>'], ['retrieve', '<ids>']] as const) {
+    guidanceGroup
+      .command(`${command} ${arg}`)
+      .description(command === 'search' ? 'search the guides: a query of letters, digits, spaces and . , : _ + ( ) / -' : 'print guides by id: ids of a-z, 0-9 and - separated by commas')
+      .option('--card <id>', 'skip the lookup when the forbid list of this card names the network')
+      .action(async (value: string, o: { card?: string }) => {
+        let web: typeof import('../delivery/web.ts');
+        try {
+          web = await import('../delivery/web.ts');
+        } catch {
+          process.stderr.write('web: internal: the web adapter cannot be loaded\n');
+          process.exitCode = 1;
+          return;
+        }
+        // Order of events (R11; R13 as amended on 2026-11-30): (1) `guidance` checks the value against its closed form, and a
+        // refusal starts nothing; (2) for --card the CLI's repository lookup runs (`ctx`, one `git rev-parse`); (3) the card is
+        // read from the registry every command reads (`findCard`); (4) a card that forbids the network gives the skip line
+        // before `webDeps` is built or anything of the adapter runs; (5) an id no card has is `refused`.
+        let c: Ctx | undefined;
+        const context = () => (c ??= ctx(g()));
+        const card = (id: string) => findCard(context(), id)?.card;
+        const call = { command, value, ...(o.card === undefined ? {} : { card: o.card }), get cwd() { return context().repo.worktreeRoot; } };
+        await web.webAction(() => web.guidance(call, { deps: () => web.webDeps(context().paths.root), card }));
+      });
+  }
+
+  // ------------------------------------------------------------------ web devtools (card T1-WEB-DEVTOOLS-CLI)
+  // `main` takes every token after the tool name of `run` out of argv (`splitToolArgs`), so no option of any command reads it.
+  const devtoolsGroup = webGroup.command('devtools').description('run Chrome DevTools sessions of chrome-devtools-mcp');
+  const runDevtools = async (call: import('../delivery/web-devtools.ts').DevtoolsCall): Promise<void> => {
+    let web: typeof import('../delivery/web.ts');
+    let dt: typeof import('../delivery/web-devtools.ts');
+    try {
+      [web, dt] = await Promise.all([import('../delivery/web.ts'), import('../delivery/web-devtools.ts')]);
+    } catch {
+      process.stderr.write('web: internal: the web adapter cannot be loaded\n');
+      process.exitCode = 1;
+      return;
+    }
+    let c: Ctx | undefined;
+    const context = () => (c ??= ctx(g()));
+    await dt.devtoolsAction(() => dt.devtools(call, { deps: () => web.webDeps(context().paths.root), workspace: () => context().repo.worktreeRoot }));
+  };
+  devtoolsGroup
+    .command('start')
+    .description('start a session in the worktree root; the browser may open localhost, 127.0.0.1 and each --allow-url pattern')
+    .option('--allow-url <pattern>', 'one more allowed URL pattern <scheme>://<host>[:<port>]/<path> (repeatable)', (v: string, all: string[]) => [...all, v], [] as string[])
+    .action((o: { allowUrl: string[] }) => runDevtools({ command: 'start', allowUrl: o.allowUrl }));
+  devtoolsGroup
+    .command('run <session> <tool> [args...]')
+    .description('run one tool of a session; every argument after the tool name reaches the tool as given')
+    .action((session: string, tool: string, args: string[]) => runDevtools({ command: 'run', session, tool, args: toolArgs ?? args }));
+  devtoolsGroup
+    .command('status')
+    .description('list every session record with the live state of its daemon pid')
+    .action(() => runDevtools({ command: 'status' }));
+  devtoolsGroup
+    .command('stop <session>')
+    .description('stop a session and remove its record once nothing of it is left')
+    .action((session: string) => runDevtools({ command: 'stop', session }));
+
   // ------------------------------------------------------------------ hooks
   program
     .command('hook <name>')
     .description('Claude Code hook entry (reads the event JSON from stdin); `auto` runs every guard for the event in this one process')
     .action(async (name: string) => {
       const event = readStdinJson(await readStdin());
-      const cwd = g().cwd ?? event.cwd ?? process.cwd();
+      let cwd: string;
+      try {
+        cwd = g().cwd ?? event.cwd ?? process.cwd();
+      } catch (err) {
+        // process.cwd() throws when the process directory is gone (card T0-HOOK-CWD-FAIL-CLOSED). On PreToolUse the call is
+        // blocked with exit 2, since exit 1 lets the tool call run; every other event keeps the `aidlc: <message>` exit 1 of bin/aidlc.js.
+        if (event.hook_event_name !== 'PreToolUse') throw err;
+        const message = (err instanceof Error ? err.message : String(err)).split(/\r\n|\r|\n/).join(' | ');
+        process.stderr.write(`[aidlc hook] the hook could not decide; the tool call is blocked: ${message}\n`);
+        process.exit(2);
+      }
       // A per-guard entry renews the session's card leases as the dispatcher does (card T0-CARD-LEASE-HEARTBEAT-2); `auto` renews inside dispatchHook.
       if (name !== 'auto' && (event.hook_event_name === 'PreToolUse' || event.hook_event_name === 'UserPromptSubmit')) renewSessionCardLeases(event, cwd, process.env);
       const result = name === 'auto' ? dispatchHook(event, { cwd }) : runHook(name as HookName, event, { cwd });

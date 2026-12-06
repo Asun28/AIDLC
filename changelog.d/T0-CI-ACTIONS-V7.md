@@ -1,0 +1,1 @@
+- T0-CI-ACTIONS-V7: The CI workflows of this repository and the three that `aidlc init` installs now use `actions/checkout@v7`, `actions/setup-node@v7` and `actions/upload-artifact@v7`; a self-hosted runner needs version 2.327.1 or later.

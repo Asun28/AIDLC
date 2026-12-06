@@ -15,6 +15,7 @@ import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import type { Card, CardRun, Goal } from '../../src/core/types.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 const CARD = 'T0-RAS';
 const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n';
@@ -57,7 +58,7 @@ function open(): Ctx {
   writeCard(fx, { id: CARD, title: 'review admit strand', allowPaths: ['src/t0-ras.ts'] });
   const goalId = goalForCards(fx, [CARD]).id;
   const card = fx.card(CARD);
-  const cardRunner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner });
+  const cardRunner = new CardRunner({ ...fx.deps, shipPath: ship, runner });
   const g = () => fx.goal(goalId);
   let r = cardRunner.next(g(), card, fx.controller.ensureCardRun(g(), CARD));
   assert.equal(r.directive.kind, 'prepare', r.directive.narration);
@@ -210,10 +211,7 @@ const CHANGELOG_SENTENCES = [
 
 const readDoc = (file: string): string => readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 const unreleasedOf = (changelog: string): string => {
-  const start = changelog.indexOf('\n## Unreleased\n');
-  if (start < 0) return '';
-  const end = changelog.indexOf('\n## ', start + 1);
-  return changelog.slice(start, end < 0 ? undefined : end);
+  return changelogSince010(changelog);
 };
 
 /** Each sentence of the Doc text section in its place, as `[sentence, present]`. */

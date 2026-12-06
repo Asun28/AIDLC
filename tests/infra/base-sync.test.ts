@@ -1,12 +1,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { baseSyncReport } from '../../src/probes/base-sync.ts';
 import { pathToFileURL } from 'node:url';
 import { runSync, scriptedRunner, type ExecReceipt, type SyncRunner } from '../../src/probes/exec.ts';
+import { git, tmpDir } from './helpers.ts';
 
 const GIT_OK = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true }).status === 0;
 // Whether this git knows --no-lazy-fetch (git 2.45 or newer), decided by running it, never from a version number.
@@ -21,17 +21,11 @@ const BEHIND_1 = 'behind 1 of origin/main: on main, git merge --ff-only origin/m
 const DIVERGED_2_1 = 'diverged from origin/main (ahead 2, behind 1): on main, git merge origin/main, resolve, then git push origin main';
 const NOT_PLAIN = 'n/a (base is not a plain branch name)';
 
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
-
 const commit = (cwd: string, message: string): string => git(cwd, ['commit', '-q', '--allow-empty', '-m', message]);
 
 /** A bare origin whose main has one commit, a seed repository that pushes to it, and a clone whose main tracks origin/main. */
 function cloneOfOrigin(): { dir: string; origin: string; seed: string; clone: string; cleanup: () => void } {
-  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'aidlc-base-sync-')));
+  const dir = tmpDir('aidlc-base-sync-');
   const origin = path.join(dir, 'origin.git');
   const seed = path.join(dir, 'seed');
   const clone = path.join(dir, 'clone');
@@ -176,10 +170,27 @@ describe('baseSyncReport when git cannot answer (T0-DOCTOR-BASE-SYNC acceptance 
   }
 });
 
+/** How a spawned child ended, for the message of a failed assertion. */
+function childOutcome(r: Pick<SpawnSyncReturns<string | null>, 'status' | 'signal' | 'error' | 'stdout' | 'stderr'>): string {
+  return JSON.stringify({ status: r.status, signal: r.signal, error: (r.error as NodeJS.ErrnoException | undefined)?.code ?? null, stdout: r.stdout, stderr: r.stderr });
+}
+
+describe('the message of a doctor child that did not exit 0 (T0-EXEC-TEST-PID-REUSE acceptance 3)', () => {
+  const failed = (code: string): Error => Object.assign(new Error(`spawnSync node ${code}`), { code });
+  const cases: Array<[string, Parameters<typeof childOutcome>[0], string]> = [
+    ['ended by another process on Windows', { status: 1, signal: null, stdout: '', stderr: '' }, '{"status":1,"signal":null,"error":null,"stdout":"","stderr":""}'],
+    ['ended by the spawn timeout', { status: null, signal: 'SIGTERM', error: failed('ETIMEDOUT'), stdout: 'partial', stderr: 'late' }, '{"status":null,"signal":"SIGTERM","error":"ETIMEDOUT","stdout":"partial","stderr":"late"}'],
+    ['one that cannot start', { status: null, signal: null, error: failed('ENOENT'), stdout: null, stderr: null }, '{"status":null,"signal":null,"error":"ENOENT","stdout":null,"stderr":null}'],
+  ];
+  for (const [name, r, expected] of cases) {
+    test(`${name}: the message holds status, signal, error code, stdout and stderr [R3]`, () => assert.equal(childOutcome(r), expected));
+  }
+});
+
 describe('aidlc doctor prints baseSync (T0-DOCTOR-BASE-SYNC acceptance 3)', { skip: !NO_LAZY_OK && NO_LAZY_SKIP }, () => {
   const doctor = (fx: { dir: string; clone: string }): Record<string, unknown> => {
     const r = spawnSync(process.execPath, [path.join(root, 'bin', 'aidlc.js'), 'doctor', '--json'], { cwd: fx.clone, env: { ...process.env, AIDLC_STATE_DIR: path.join(fx.dir, 'state') }, encoding: 'utf8', timeout: 120_000, windowsHide: true });
-    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.status, 0, childOutcome(r));
     return JSON.parse(r.stdout) as Record<string, unknown>;
   };
 
@@ -211,7 +222,7 @@ function holds(cwd: string, oid: string): boolean {
 
 /** A promisor clone of origin whose origin/main names a commit pushed after the clone and never fetched into it. */
 function promisorClone(): { clone: string; missing: string; cleanup: () => void } {
-  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'aidlc-base-sync-promisor-')));
+  const dir = tmpDir('aidlc-base-sync-promisor-');
   const origin = path.join(dir, 'origin.git');
   const seed = path.join(dir, 'seed');
   const clone = path.join(dir, 'clone');

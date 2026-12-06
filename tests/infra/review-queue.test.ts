@@ -276,7 +276,7 @@ describe('coordination/review-queue (Q24 shared provider admission)', () => {
   const files = (d: string): Map<string, string> => new Map(readdirSync(d).filter((f) => f.endsWith('.json')).map((f) => [f, readFileSync(path.join(d, f), 'utf8')]));
   const build = (d: string, slots: number, order: string[], stale: boolean): ReviewQueue => {
     const q = new ReviewQueue(d);
-    if (slots > 1) q.setPoolLimit('codex:acct', slots, 'two seats');
+    if (slots > 1) q.setPoolLimit('codex:acct', slots, 'two seats', { now: iso(0) });
     if (stale) {
       const s = q.enqueue(input({ candidateDigest: 'stale', requester: 'goal-3/T1-S', now: iso(1) })).request;
       q.admit('codex:acct', A, iso(2));
@@ -347,7 +347,7 @@ describe('coordination/review-queue (Q24 shared provider admission)', () => {
   // caller is Z (eligible), Zx (past its deadline), Zr (retry-after not yet due) or `absent` (a key no request carries).
   const buildTable = (d: string, slots: number, order: string[]): ReviewQueue => {
     const q = new ReviewQueue(d);
-    if (slots > 1) q.setPoolLimit('codex:acct', slots, 'two seats');
+    if (slots > 1) q.setPoolLimit('codex:acct', slots, 'two seats', { now: iso(0) });
     order.forEach((name, i) => q.enqueue(input({ candidateDigest: name, requester: `goal-1/T1-${name}`, deadline: name.startsWith('X') || name === 'Zx' ? iso(100) : iso(10_000), now: iso(10 + i) })));
     if (order.includes('Zr')) {
       q.hold(keyOf(q, 'Zr'), iso(60_000), 'HTTP 429', iso(50));

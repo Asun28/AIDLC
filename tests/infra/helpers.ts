@@ -1,11 +1,55 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { Card, CardRun, Goal, type ActorIdentity, type DeliveryTarget, type StageStatus } from '../../src/core/types.ts';
 import type { StatePaths } from '../../src/state/paths.ts';
 
-export function tmpDir(): string {
-  return mkdtempSync(path.join(os.tmpdir(), 'aidlc-'));
+const tempDirs = new Set<string>();
+let exitHandlerRegistered = false;
+
+/**
+ * Creates a directory under `parent` and registers it for removal when this process exits normally.
+ * Ownership: the process that creates a directory through `tmpDir` owns its removal. A process it starts
+ * with that directory as its working directory or argument must be done with it before the owner exits,
+ * and a child process never creates through `tmpDir` a directory its parent reads after the child exits.
+ * A process that is killed before its exit handler runs leaves its directories.
+ */
+export function tmpDir(prefix = 'aidlc-', parent = os.tmpdir()): string {
+  const dir = mkdtempSync(path.join(realpathSync.native(parent), prefix));
+  tempDirs.add(dir);
+  if (!exitHandlerRegistered) {
+    exitHandlerRegistered = true;
+    process.once('exit', () => void removeTempDirs());
+  }
+  return dir;
+}
+
+/**
+ * Removes every directory `tmpDir` recorded, synchronously. A removal that throws (on Windows EBUSY or EPERM
+ * while a process still holds the directory) is reported on stderr and the directory is left, still recorded.
+ * Returns the directories it left; never throws and never changes the exit code.
+ */
+export function removeTempDirs(remove: (dir: string) => void = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 3 })): string[] {
+  const left: string[] = [];
+  for (const dir of [...tempDirs]) {
+    try {
+      remove(dir);
+      tempDirs.delete(dir);
+    } catch (error) {
+      left.push(dir);
+      try {
+        const code = (error as { code?: unknown } | null)?.code;
+        process.stderr.write(`aidlc tests: could not remove ${dir} (${typeof code === 'string' ? code : 'unknown'})
+`);
+      } catch {
+        /* reporting is best effort */
+      }
+    }
+  }
+  return left;
 }
 
 export function cleanup(dir: string): void {
@@ -99,4 +143,33 @@ export function makeCardRun(goalId: string, cardId: string, overrides: Partial<C
     updatedAt: now,
     ...overrides,
   });
+}
+
+/** `body` with `fs[name]` throwing `error` for the path `target` and calling the real function for any other; the real function is restored after. */
+export function failingFs<T>(name: 'readFileSync' | 'readdirSync', target: string, error: unknown, body: () => T): T {
+  const mod = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const real = mod[name]!;
+  mod[name] = (...args: unknown[]) => {
+    if (args[0] === target) throw error;
+    return real(...args);
+  };
+  syncBuiltinESMExports();
+  try {
+    return body();
+  } finally {
+    mod[name] = real;
+    syncBuiltinESMExports();
+  }
+}
+
+/** An error of a row: its message, and its code unless the row has none. */
+export function fsError(code: string | undefined, message: string): Error {
+  return code === undefined ? new Error(message) : Object.assign(new Error(message), { code });
+}
+
+/** Runs git in `cwd` with a fixed test identity and signing off, asserts exit 0, and returns its trimmed stdout. */
+export function git(cwd: string, args: string[]): string {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
 }

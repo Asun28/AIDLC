@@ -14,6 +14,8 @@ import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import type { CardRun, Verdict } from '../../src/core/types.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
+import { git } from '../infra/helpers.ts';
 
 const CARD = 'T0-PIN';
 const FILE = 'src/t0-pin.ts';
@@ -26,12 +28,6 @@ const REVIEWED_CONFIG = {
   preReview: { command: ['fake-r2'], reviewer: 'fake-r2', rounds: 3, timeoutMs: 1000, onExhausted: 'stop', shell: false },
   formalReview: { command: ['fake-r3', '--schema', '{schema}', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false },
 };
-
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
 
 /** The next commit of the card branch. */
 function commitCandidate(fx: Fixture, n: number): string {
@@ -526,6 +522,5 @@ test('T0-REVIEW-CANDIDATE-PINS acceptance 9: the docs describe the pins [R5]', (
   for (const text of ['refs/aidlc/candidates/', 'core.hooksPath=/dev/null', 'candidatePinned', 'pinError', 'git update-ref -d']) assert.ok(section.includes(text), text);
   assert.ok(read('docs/ARCHITECTURE.md').includes('refs/aidlc/candidates/'));
   const changelog = read('CHANGELOG.md');
-  const unreleased = changelog.indexOf('## Unreleased');
-  assert.ok(changelog.slice(unreleased, changelog.indexOf('\n## ', unreleased + 1)).includes('- T0-REVIEW-CANDIDATE-PINS:'));
+  assert.ok(changelogSince010(changelog).includes('- T0-REVIEW-CANDIDATE-PINS:'));
 });

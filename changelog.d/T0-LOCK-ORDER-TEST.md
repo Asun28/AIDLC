@@ -1,0 +1,1 @@
+- T0-LOCK-ORDER-TEST (issue 550): the goal lease, goal record, card-run, card lease and journal sections pass their rank from the new `LOCK_ORDER` to `withLock`, which shows each lock and the sections open around it to an observer set with `setLockObserverForTests`.

@@ -1,9 +1,10 @@
-import { test, describe } from 'node:test';
+import { test, describe, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveHookCommand } from '../../src/scaffold/init.ts';
+import { initProject, resolveHookCommand, type InitReport } from '../../src/scaffold/init.ts';
+import { cleanup, tmpDir } from '../infra/helpers.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -63,7 +64,7 @@ describe('mirror (templates/claude == .claude)', () => {
 
   test('settings.json differs from its template only by the hook command', () => {
     const template = readFileSync(path.join(tpl, 'settings.json'), 'utf8');
-    const expected: unknown = JSON.parse(template.split('npx --no-install aidlc hook auto').join(resolveHookCommand(root)));
+    const expected: unknown = JSON.parse(template.split('npx --no-install aidlc hook auto').join(JSON.stringify(resolveHookCommand(root)).slice(1, -1)));
     const actual: unknown = JSON.parse(readFileSync(path.join(live, 'settings.json'), 'utf8'));
     assert.deepEqual(actual, expected);
   });
@@ -73,5 +74,90 @@ describe('mirror (templates/claude == .claude)', () => {
     const section = readFileSync(path.join(root, 'templates', 'CLAUDE.aidlc.md'), 'utf8').trim();
     const claude = readFileSync(path.join(root, 'CLAUDE.md'), 'utf8');
     assert.ok(claude.endsWith(section + '\n'), 'CLAUDE.md must end with templates/CLAUDE.aidlc.md verbatim (aidlc init appends it)');
+  });
+});
+
+/** Each path `aidlc init` writes that differs on purpose from the repository file at the same path, with its reason. */
+type Exceptions = Readonly<Record<string, string>>;
+
+/**
+ * Card T0-TEMPLATE-MIRROR-ALL [R1] [R3]: one finding for each created path (posix separators) whose file under `outDir`
+ * differs from the file at the same path under `repoRoot`, or has no file there, unless the path is in `exceptions`.
+ */
+function mirrorFindings(outDir: string, repoRoot: string, created: readonly string[], exceptions: Exceptions): string[] {
+  const findings: string[] = [];
+  for (const rel of created) {
+    if (Object.hasOwn(exceptions, rel)) continue;
+    const repoFile = path.join(repoRoot, rel);
+    if (!existsSync(repoFile)) findings.push(`${rel}: no repository copy`);
+    else if (!readFileSync(path.join(outDir, rel)).equals(readFileSync(repoFile))) findings.push(`${rel}: differs from the repository copy`);
+  }
+  return findings;
+}
+
+/** Card T0-TEMPLATE-MIRROR-ALL [R2]: the five files `aidlc init` writes that differ on purpose from this repository's copy. */
+const MIRROR_EXCEPTIONS: Exceptions = {
+  '.claude/settings.json': 'init writes the npx hook command; this repository runs its own bin/aidlc-hook.js (checked above by the hook command test)',
+  'aidlc.config.json': 'init writes the template configuration; this repository sets its own reviewers, base and paths',
+  'docs/LESSONS.md': 'init writes an empty lessons file; this repository records its own lessons',
+  'specs/tasks/_TEMPLATE.md': 'init writes the generic card template; this repository names its own worktree root and DoD note',
+  'CLAUDE.md': 'init writes a title and the aidlc section only; this repository adds its own sections before that section (checked above)',
+};
+
+describe('mirror (aidlc init output == repository) (T0-TEMPLATE-MIRROR-ALL)', () => {
+  /** A fixture with an init output directory and a repository root under one temporary directory, removed after the test. */
+  const fixture = (t: { after: (fn: () => void) => void }, out: Record<string, string>, repo: Record<string, string>): { outDir: string; repoRoot: string } => {
+    const dir = tmpDir('aidlc-mirror-');
+    t.after(() => cleanup(dir));
+    const put = (base: string, files: Record<string, string>) => {
+      for (const [rel, text] of Object.entries(files)) {
+        mkdirSync(path.dirname(path.join(base, rel)), { recursive: true });
+        writeFileSync(path.join(base, rel), text);
+      }
+    };
+    const outDir = path.join(dir, 'out');
+    const repoRoot = path.join(dir, 'repo');
+    put(outDir, out);
+    put(repoRoot, repo);
+    return { outDir, repoRoot };
+  };
+
+  test('a created file whose bytes differ from its repository copy gives one finding naming its path [R1] [R3]', (t) => {
+    const { outDir, repoRoot } = fixture(t, { 'docs/a.md': 'one\n', 'same.md': 'x' }, { 'docs/a.md': 'one\r\n', 'same.md': 'x' });
+    assert.deepEqual(mirrorFindings(outDir, repoRoot, ['docs/a.md', 'same.md'], {}), ['docs/a.md: differs from the repository copy']);
+  });
+
+  test('a created file with no repository copy gives one finding naming its path [R1] [R3]', (t) => {
+    const { outDir, repoRoot } = fixture(t, { 'intent/x.md': 'x', 'same.md': 'x' }, { 'same.md': 'x' });
+    assert.deepEqual(mirrorFindings(outDir, repoRoot, ['intent/x.md', 'same.md'], {}), ['intent/x.md: no repository copy']);
+  });
+
+  test('a differing file whose path is in the exception table gives no finding [R1] [R3]', (t) => {
+    const { outDir, repoRoot } = fixture(t, { 'CLAUDE.md': 'init\n' }, { 'CLAUDE.md': 'repository\n' });
+    assert.deepEqual(mirrorFindings(outDir, repoRoot, ['CLAUDE.md'], { 'CLAUDE.md': 'reason' }), []);
+  });
+
+  test('only an own key of the exception table excepts a path, not an inherited object member [R1]', (t) => {
+    const { outDir, repoRoot } = fixture(t, { toString: 'x' }, {});
+    assert.deepEqual(mirrorFindings(outDir, repoRoot, ['toString'], {}), ['toString: no repository copy']);
+  });
+
+  describe('the real aidlc init output', () => {
+    const outDir = tmpDir('aidlc-mirror-init-');
+    after(() => cleanup(outDir));
+    let report: InitReport;
+    before(() => {
+      report = initProject({ target: outDir });
+    });
+
+    test('every file aidlc init writes equals the repository file at the same path, apart from the exception table [R1]', () => {
+      assert.ok(report.created.length > 0, 'aidlc init created no file');
+      assert.deepEqual(mirrorFindings(outDir, root, report.created, MIRROR_EXCEPTIONS), []);
+    });
+
+    test('the exception table holds exactly the five paths of R2, each created by aidlc init [R2]', () => {
+      assert.deepEqual(Object.keys(MIRROR_EXCEPTIONS).sort(), ['.claude/settings.json', 'CLAUDE.md', 'aidlc.config.json', 'docs/LESSONS.md', 'specs/tasks/_TEMPLATE.md']);
+      for (const rel of Object.keys(MIRROR_EXCEPTIONS)) assert.ok(report.created.includes(rel), `${rel} is in the exception table but aidlc init did not create it`);
+    });
   });
 });

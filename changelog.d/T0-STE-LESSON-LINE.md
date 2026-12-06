@@ -1,0 +1,1 @@
+- T0-STE-LESSON-LINE: The lessons header asks a new entry for one rule sentence of at most 25 words, then at most two evidence sentences of at most 25 words each.

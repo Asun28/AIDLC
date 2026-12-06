@@ -1,7 +1,8 @@
 import { describe, test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { detectQuotaHold } from '../../src/core/parse-guard.ts';
-import { classifyVerdict, findingMarker, parseVerdict, recordReviewOutcome, reviewRequestKey } from '../../src/core/review-policy.ts';
+import { classifyVerdict, findingIdentity, findingMarker, parseVerdict, recordReviewOutcome, reviewRequestKey } from '../../src/core/review-policy.ts';
 // Namespace import for the finding bookkeeping (T1-REVIEW-FINDINGS): on the baseline the functions are absent and each
 // test fails at its first call, so the RED is the behaviour, not a link error that aborts the file.
 import * as policy from '../../src/core/review-policy.ts';
@@ -75,6 +76,13 @@ describe('classifyVerdict (Q6)', () => {
     assert.deepEqual(detectQuotaHold('retry-after: 30s'), { hold: true, via: 'text', evidence: 'retry-after', retryAfterMs: 30_000 });
     assert.deepEqual(detectQuotaHold('Retry-After: 2 min'), { hold: true, via: 'text', evidence: 'Retry-After', retryAfterMs: 120_000 });
     assert.deepEqual(detectQuotaHold('all good'), { hold: false, via: 'text' });
+  });
+  test('T0-CLI-LIMIT-HOLD: the Claude CLI model-limit receipt of issue 385 with no verdict is a quota hold that names the phrase [R3]', () => {
+    const stdout = "You've hit your Fable limit · resets 1pm (Pacific/Auckland). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.\n";
+    const c = classifyVerdict(undefined, { receipt: { exitCode: 1, stdout, stderr: '' } });
+    assert.equal(c.outcome, 'quota-hold');
+    assert.equal(c.runStatus, 'tool_error');
+    assert.ok(c.reasons.includes('via text: hit your Fable limit'), c.reasons.join(' | '));
     assert.deepEqual(detectQuotaHold(undefined), { hold: false, via: 'text' });
   });
 
@@ -671,7 +679,7 @@ describe('defect classes (T1-REVIEW-CLASS-SWEEP)', () => {
     assert.equal('class' in tagged.findings[1]!, false, 'an untagged reason records no class key');
     const plain = '[standards] 9 error handling @ src/a.ts:3: x -> y';
     const malformed = reason('Two Words');
-    const asMain = (text: string) => [{ id: 'F1', stage: 'formal', cycle: undefined, round: 1, perspective: undefined, reason: text, file: 'src/a.ts', candidateSha: 'sha-1', raisedAt: T0, disposition: 'open', disputes: [], reraised: [], revision: 0 }];
+    const asMain = (text: string) => [{ id: 'F1', stage: 'formal', cycle: undefined, round: 1, perspective: undefined, reason: text, file: 'src/a.ts', severity: 'P1', candidateSha: 'sha-1', raisedAt: T0, disposition: 'open', disputes: [], reraised: [], revision: 0 }];
     assert.deepEqual(rec([], 1, [plain]).findings, asMain(plain), 'an untagged reason records the finding main records');
     assert.deepEqual(rec([], 1, [malformed]).findings, asMain(malformed), 'a malformed tag records the finding main records');
 
@@ -762,5 +770,115 @@ describe('dispute kinds (T1-REVIEW-RESPONSES)', () => {
     assert.deepEqual(parsed.disputes, [{ at: LATER, note: 'the RED is tests/gate.test.ts', afterReraises: 0 }]);
     assert.equal('kind' in parsed.disputes[0]!, false, 'no kind key is added');
     assert.equal(JSON.stringify(parsed).includes('"kind"'), false, 'the written record carries no kind');
+  });
+});
+
+describe('parseVerdictDocument run_status (T0-AUDIT-FIXES R2)', () => {
+  test('a run_status member outside the five values is read as malformed, never dropped, so no reader takes it as success', () => {
+    for (const run_status of ['failed', '', 'SUCCESS', ' success', null, 0, true, {}, []]) {
+      const v = policy.parseVerdictDocument({ verdict: 'pass', reasons: [], sha: SHA, run_status });
+      assert.equal(v?.run_status, 'malformed', JSON.stringify(run_status));
+      const c = classifyVerdict(v, { candidateSha: SHA, tier: 'S' });
+      assert.equal(c.outcome, 'no-verdict', JSON.stringify(run_status));
+      assert.equal(c.runStatus, 'malformed');
+    }
+    // A document without the member has no run_status, and each of the five values is kept as written.
+    assert.equal('run_status' in policy.parseVerdictDocument({ verdict: 'pass', reasons: [] })!, false);
+    assert.equal(policy.parseVerdictDocument({ verdict: 'nope', run_status: 'failed' }), undefined);
+    for (const run_status of ['success', 'timeout', 'no_output', 'malformed', 'tool_error']) {
+      assert.equal(policy.parseVerdictDocument({ verdict: 'pass', reasons: [], run_status })?.run_status, run_status);
+    }
+    assert.equal(classifyVerdict(policy.parseVerdictDocument({ verdict: 'pass', reasons: [], sha: SHA, run_status: 'success' }), { candidateSha: SHA, tier: 'S' }).outcome, 'pass');
+  });
+});
+
+describe('recordReviewOutcome with an admitted count (card T1-CONTINUE-CORE)', () => {
+  const c = classifyVerdict(specBlock, { candidateSha: SHA, tier: 'S' });
+  const seeded = (n: number) => ReviewLedger.parse({ substantiveDecisions: n, substantiveBlocks: n });
+  const block = (n: number, admitted: number, repeated?: string[]) => recordReviewOutcome(seeded(n - 1), { ...inv(`i${n}`), decision: n }, c, specBlock, 0, repeated, admitted);
+
+  test('acceptance 4: the admitted count replaces the four-decision cap in both directions [R5]', () => {
+    const five = block(5, 5, []);
+    assert.equal(five.decision.action, 'stop-review', 'count 5, block on decision 5');
+    const detail = five.decision.action === 'stop-review' ? five.decision.detail : '';
+    assert.match(detail, /continuation/);
+    assert.match(detail, /\b5\b/);
+    assert.equal(five.ledger.invocations.at(-1)?.stopReview, detail, 'the recorded invocation carries the detail');
+    const six = block(5, 6, []);
+    assert.deepEqual(six.decision, { action: 'review-fix', remainingDecisions: 1 }, 'count 6, block on decision 5');
+    assert.deepEqual(recordReviewOutcome(six.ledger, { ...inv('i5'), decision: 5 }, c, specBlock, 0, [], 6).decision, six.decision, 'a replay decides with the same count');
+    assert.equal(block(3, 3, []).decision.action, 'stop-review', 'count 3, block on decision 3');
+  });
+
+  test('acceptance 5: the re-raise stop and a ship-path block decide as without a count [R6]', () => {
+    const reraise = block(2, 9, ['F1']);
+    assert.equal(reraise.decision.action, 'stop-review');
+    assert.match(reraise.decision.action === 'stop-review' ? reraise.decision.detail : '', /^second substantive block re-raised unresolved finding\(s\) F1$/);
+    for (const n of [1, 2, 3]) {
+      const without = recordReviewOutcome(seeded(n - 1), inv(`s${n}`), c, specBlock, 0);
+      assert.deepEqual(recordReviewOutcome(seeded(n - 1), inv(`s${n}`), c, specBlock, 0, undefined, 9), without, `ship-path block on decision ${n}`);
+    }
+  });
+});
+
+describe('review areas (T0-REVIEW-AREA-TABLE)', () => {
+  const TESTING = 'Testing and verification';
+  /** The bullets of `## Review areas` in a REVIEW.md copy: the name before the colon cut at the first comma, and the numbers after it. */
+  const sectionAreas = (rel: string) => {
+    const text = readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const section = text.split('\n## Review areas\n')[1]!.split('\n## ')[0]!;
+    return section.split('\n').filter((l) => l.startsWith('- ')).map((l) => {
+      const [head, tail] = [l.slice(2, l.indexOf(':')), l.slice(l.indexOf(':') + 1)];
+      return { name: head.split(',')[0]!, dimensions: (tail.match(/\d+/g) ?? []).map(Number) };
+    });
+  };
+
+  test('REVIEW_AREAS holds the seven areas of both REVIEW.md copies in order, each dimension 1 to 19 in one area', () => {
+    for (const rel of ['REVIEW.md', 'templates/REVIEW.md']) assert.deepEqual(policy.REVIEW_AREAS, sectionAreas(rel), rel);
+    assert.equal(policy.REVIEW_AREAS.length, 7);
+    assert.equal(policy.REVIEW_AREAS[6]!.name, 'PR hygiene and documentation (including scope)');
+    const all = policy.REVIEW_AREAS.flatMap((a) => a.dimensions).sort((a, b) => a - b);
+    assert.deepEqual(all, Array.from({ length: 19 }, (_, i) => i + 1));
+  });
+
+  test('findingDimension is the leading digit string after the opening tags and before the location', () => {
+    const full = '[spec] [P0] 6 tests (class: a-b) @ src/a.ts:3: why -> fix';
+    for (const r of [full, '[spec] 6 tests (class: a-b) @ src/a.ts:3: why -> fix', '[P0] 6 tests (class: a-b) @ src/a.ts:3: why -> fix', '[standards] [P0] 6 tests (class: a-b) @ src/a.ts:3: why -> fix']) {
+      assert.equal(policy.findingDimension(r), '6', r);
+    }
+    assert.equal(policy.findingDimension('14 scope @ src/a.ts:1: x'), '14');
+    assert.equal(policy.findingDimension('[spec] 06 tests @ src/a.ts:3: x'), '06');
+    assert.equal(policy.findingDimension('[spec] 6 tests missing'), '6');
+    for (const r of ['[spec] tests 6 missing @ src/a.ts:3: x', '[question] is 6 right @ src/a.ts:1', '[spec] tests @ src/a.ts:3: 6 missing']) {
+      assert.equal(policy.findingDimension(r), undefined, r);
+    }
+  });
+
+  test('findingIdentity keeps the dimension as written: 06 and 6 keep the identities they had', () => {
+    const read = () => ['const a = 1;'];
+    const ids = ['06', '6'].map((d) => findingIdentity(`[spec] ${d} tests @ src/a.ts:3: x`, read));
+    assert.deepEqual(ids, ['be9689ccf94e614f', 'd554bf65538efe78']);
+  });
+
+  test('findingArea maps each dimension 1 to 19 to its area and anything else to unclassified', () => {
+    const [PR, SEC, ARCH, CODE, REL] = ['PR hygiene and documentation (including scope)', 'Security and data privacy', 'Architecture and system design', 'Code quality and maintainability', 'Reliability and observability'];
+    const expected: Record<number, string> = {
+      1: PR, 2: SEC, 3: ARCH, 4: PR, 5: PR, 6: TESTING, 7: PR, 8: CODE, 9: REL, 10: REL,
+      11: TESTING, 12: REL, 13: ARCH, 14: PR, 15: ARCH, 16: CODE, 17: REL, 18: 'Performance and scalability', 19: REL,
+    };
+    for (let n = 1; n <= 19; n++) assert.equal(policy.findingArea(`${n} x @ src/a.ts:1: y`), expected[n], `dimension ${n}`);
+    assert.equal(policy.findingArea('[spec] 06 tests @ src/a.ts:3: x'), TESTING);
+    for (const r of ['0 x @ src/a.ts:1: y', '20 x @ src/a.ts:1: y', '99 x @ src/a.ts:1: y', 'naming @ src/a.ts:1: y']) {
+      assert.equal(policy.findingArea(r), 'unclassified', r);
+    }
+  });
+
+  test('areaReport lists the seven areas then unclassified, each with its reasons in the order given', () => {
+    const names = [...policy.REVIEW_AREAS.map((a) => a.name), 'unclassified'];
+    const reasons = ['6 a @ src/a.ts:1: x', '2 b @ src/a.ts:1: x', '[spec] 6 c', '99 d', 'naming'];
+    const report = policy.areaReport(reasons);
+    assert.deepEqual(report.map((e) => e.area), names);
+    assert.deepEqual(report.map((e) => e.reasons), [[reasons[1]], [], [], [reasons[0], reasons[2]], [], [], [], [reasons[3], reasons[4]]]);
+    assert.deepEqual(policy.areaReport([]), names.map((area) => ({ area, reasons: [] })));
   });
 });

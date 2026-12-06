@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actorA, actorB, candidateShaFor, goalForCards, makeFixture, T0, writeCard, type Fixture } from './_harness.ts';
@@ -14,6 +16,8 @@ import { GitProbe } from '../../src/probes/git.ts';
 import { runSync, type SyncRunner } from '../../src/probes/exec.ts';
 import { setActorForTests } from '../../src/state/journal.ts';
 import { hostName, shortKey } from '../../src/state/paths.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
+import { git } from '../infra/helpers.ts';
 
 // T0-WORKTREE-RECLAIM-2: the sweep removes the clean worktrees of finished cards and keeps every branch. Each test runs on a
 // real temporary repository, because what is at stake is what git lists, refuses and deletes.
@@ -25,12 +29,6 @@ const VERDICT = '{"verdict":"pass"}\n';
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 
 type Ending = 'review' | 'cancelled' | 'done';
-
-function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
-}
 
 /** A repository at `fx.tmp` with one branch per card. */
 function repository(fx: Fixture, cards: string[] = [CARD]): void {
@@ -654,7 +652,7 @@ test('T0-WORKTREE-RECLAIM-2 acceptance 8: a sweep that throws leaves the whole s
     assert.equal(thrown.status, 0, thrown.stderr);
     assert.equal(thrown.status, without.status);
     assert.equal(thrown.stdout, without.stdout);
-    assert.deepEqual(JSON.parse(thrown.stdout), { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons: false });
+    assert.deepEqual(JSON.parse(thrown.stdout), { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons: false, followups: true });
     assert.match(thrown.stderr, /worktree sweep did not finish/);
     assert.equal(existsSync(path.join(rootOf(broken), CARD, TRACKED)), true);
   } finally {
@@ -764,7 +762,535 @@ test('T0-WORKTREE-RECLAIM-2 acceptance 12: the guide, the architecture note and 
   for (const doc of ['docs/OPERATIONS.md', 'docs/ARCHITECTURE.md']) assert.ok(flat(doc).includes(sentence), `${doc} holds the sentence`);
   assert.ok(flat('docs/OPERATIONS.md').includes('no lock spans the check and the removal, so a `goal resume` and `card next` in another session in that window can lose a clean worktree, and `card next` then starts it again on the branch.'), 'the guide states the limit');
   assert.ok(flat('docs/OPERATIONS.md').includes('ignored path'), 'the guide states the rule on ignored paths');
-  const unreleased = readFileSync(path.resolve('CHANGELOG.md'), 'utf8').split(/^## /m).find((s) => s.startsWith('[Unreleased]') || s.startsWith('Unreleased'));
+  const unreleased = changelogSince010(readFileSync(path.resolve('CHANGELOG.md'), 'utf8'));
   assert.match(unreleased ?? '', /T0-WORKTREE-RECLAIM-2/);
   assert.deepEqual(readdirSync(path.resolve('tests/scenarios')).filter((f) => f === 'worktree-reclaim.test.ts'), ['worktree-reclaim.test.ts']);
 });
+
+// T0-RECLAIM-LEFTOVER-DIR (issue 657): after a `git worktree remove` that exits 0 the sweep removes the directory git left
+// when it is empty or holds only the `node_modules` link, and never follows the link; any other path still there is a failed row.
+
+/** A runner that passes every call to `runSync` and, after a `git worktree remove` that exits 0, calls `after`. */
+function afterRemoval(after: () => void, exitCode = 0, stderr = ''): SyncRunner {
+  return (command, args, options) => {
+    const r = runSync(command, args, options);
+    if (command !== 'git' || args[0] !== 'worktree' || args[1] !== 'remove' || r.exitCode !== 0) return r;
+    after();
+    return { ...r, exitCode, stderr };
+  };
+}
+
+/** A directory under `fx.tmp` holding one file, which the links of these tests point to. */
+function linkTarget(fx: Fixture): string {
+  const target = path.join(fx.tmp, 'target');
+  mkdirSync(target, { recursive: true });
+  writeFileSync(path.join(target, 'kept.txt'), 'kept\n');
+  return target;
+}
+
+/** A link at `at` to `target`: a junction on Windows, a symbolic link elsewhere; a creation error fails the test. */
+function link(target: string, at: string): void {
+  symlinkSync(target, at, 'junction');
+}
+
+/** What is at `at`: whether it is a link by `lstat`, the bytes of a file, the entries of a directory; a link is not followed. */
+function record(at: string): unknown {
+  const s = lstatSync(at);
+  return { at, link: s.isSymbolicLink(), ...(s.isFile() ? { bytes: readFileSync(at, 'hex') } : {}), ...(s.isDirectory() ? { entries: readdirSync(at).sort().map((name) => record(path.join(at, name))) } : {}) };
+}
+
+/** What the runner puts at the worktree path after the removal, whether the sweep then removes it, and the other paths recorded. */
+const leftRows: Array<[string, boolean, (fx: Fixture, dir: string) => string[]]> = [
+  ['1(a) an empty directory', true, (_fx, dir) => (mkdirSync(dir), [])],
+  ['1(b) a directory holding only the node_modules link', true, (fx, dir) => {
+    mkdirSync(dir);
+    link(linkTarget(fx), path.join(dir, 'node_modules'));
+    return [path.join(fx.tmp, 'target')];
+  }],
+  ['2(c) a file in the directory', false, (_fx, dir) => {
+    mkdirSync(dir);
+    writeFileSync(path.join(dir, 'left.txt'), 'left\n');
+    return [];
+  }],
+  ['2(d) a node_modules that is a real directory holding a file', false, (_fx, dir) => {
+    mkdirSync(path.join(dir, 'node_modules'), { recursive: true });
+    writeFileSync(path.join(dir, 'node_modules', 'left.txt'), 'left\n');
+    return [];
+  }],
+  ['2(e) the node_modules link beside a file', false, (fx, dir) => {
+    mkdirSync(dir);
+    link(linkTarget(fx), path.join(dir, 'node_modules'));
+    writeFileSync(path.join(dir, 'left.txt'), 'left\n');
+    return [path.join(fx.tmp, 'target')];
+  }],
+  ['2(f) one link named dist', false, (fx, dir) => {
+    mkdirSync(dir);
+    link(linkTarget(fx), path.join(dir, 'dist'));
+    return [path.join(fx.tmp, 'target')];
+  }],
+  ['2(g) the path itself a link to a directory whose one entry is a node_modules link', false, (fx, dir) => {
+    const inner = path.join(fx.tmp, 'inner');
+    mkdirSync(inner);
+    link(linkTarget(fx), path.join(inner, 'node_modules'));
+    link(inner, dir);
+    return [inner, path.join(fx.tmp, 'target')];
+  }],
+  ['2(h) the path a file', false, (_fx, dir) => (writeFileSync(dir, 'left\n'), [])],
+  ['2(i) the path a link whose target does not exist', false, (fx, dir) => (link(path.join(fx.tmp, 'missing'), dir), [])],
+  ['2(j) a detached worktree added at the path and emptied, so git lists it', false, (fx, dir) => {
+    git(fx.tmp, ['worktree', 'add', '-q', '--detach', dir, 'main']);
+    for (const name of readdirSync(dir)) rmSync(path.join(dir, name), { recursive: true, force: true });
+    return [];
+  }],
+];
+
+for (const [name, goes, put] of leftRows) {
+  test(`T0-RECLAIM-LEFTOVER-DIR acceptance ${name} after the removal: ${goes ? 'is removed and the row is removed [R1]' : 'is a failed row and nothing changes [R2]'}`, () => {
+    const fx = makeFixture();
+    try {
+      const goalId = ended(fx, CARD, 'cancelled');
+      repository(fx);
+      const dir = linked(fx);
+      let others: string[] = [];
+      let before: unknown[] = [];
+      const runner = afterRemoval(() => {
+        others = put(fx, dir);
+        before = [dir, ...others].map(record);
+      });
+      const row = only(sweepWorktrees(deps(fx, [], { git: new GitProbe(runner) })));
+      assert.equal(before.length > 0, true, 'the runner put the content there');
+      if (goes) {
+        assert.equal(lstatSync(dir, { throwIfNoEntry: false }), undefined);
+        assert.deepEqual(row, { cardId: CARD, path: dir, action: 'removed', reason: `goal ${goalId} was cancelled` });
+        assert.deepEqual(others.map(record), before.slice(1));
+      } else {
+        assert.deepEqual(row, { cardId: CARD, path: dir, action: 'failed', reason: `git worktree remove exited 0 and ${dir} is still there; the sweep left it as it is` });
+        assert.deepEqual([dir, ...others].map(record), before);
+      }
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+test('T0-RECLAIM-LEFTOVER-DIR acceptance 3: a removal that exits 255 is a failed row with the text git printed, and the directory it left stays [R1]', () => {
+  const fx = makeFixture();
+  try {
+    ended(fx, CARD, 'cancelled');
+    repository(fx);
+    const dir = linked(fx);
+    const target = linkTarget(fx);
+    const put = () => {
+      mkdirSync(dir);
+      link(target, path.join(dir, 'node_modules'));
+    };
+    const stderr = `error: failed to delete '${dir}': Permission denied`;
+    const row = only(sweepWorktrees(deps(fx, [], { git: new GitProbe(afterRemoval(put, 255, stderr)) })));
+    assert.deepEqual(row, { cardId: CARD, path: dir, action: 'failed', reason: `git worktree remove ${dir} failed (exit 255): ${stderr}` });
+    assert.deepEqual(record(dir), { at: dir, link: false, entries: [{ at: path.join(dir, 'node_modules'), link: true }] });
+    assert.equal(readFileSync(path.join(target, 'kept.txt'), 'utf8'), 'kept\n');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// T0-RECLAIM-ROOT-FOLDERS (issue 661): the sweep also gives a row to each directory directly under the worktree root at which
+// git lists no worktree, and removes the one of a merged card when it is empty or holds only the `node_modules` link.
+
+const MERGED = 'merged, no worktree listed';
+const HELD = 'not empty and not only a node_modules link';
+
+/** A directory under the root: the test name, the directory's name, its card (none, a status, or todo and superseded), what it holds, and the reason of a skipped row (none: it goes). */
+const rootRows: Array<[string, string, 'merged' | 'todo' | 'superseded' | undefined, (fx: Fixture, dir: string) => void, string | undefined]> = [
+  ['1(a) an empty directory of a merged card', CARD, 'merged', () => undefined, undefined],
+  ['1(b) a directory of a merged card whose one entry is the node_modules link', CARD, 'merged', (fx, dir) => link(linkTarget(fx), path.join(dir, 'node_modules')), undefined],
+  ['2(c) a directory of a merged card with the node_modules link beside a file', CARD, 'merged', (fx, dir) => {
+    link(linkTarget(fx), path.join(dir, 'node_modules'));
+    writeFileSync(path.join(dir, 'left.txt'), 'left\n');
+  }, HELD],
+  ['2(d) a directory of a merged card whose node_modules is a real directory holding a file', CARD, 'merged', (_fx, dir) => {
+    mkdirSync(path.join(dir, 'node_modules'));
+    writeFileSync(path.join(dir, 'node_modules', 'left.txt'), 'left\n');
+  }, HELD],
+  ['2(e) a directory of a merged card whose one entry is a link named dist', CARD, 'merged', (fx, dir) => link(linkTarget(fx), path.join(dir, 'dist')), HELD],
+  ['2(f) an empty directory whose name is the id of no card', 'T0-NO-CARD', undefined, () => undefined, 'no card file for T0-NO-CARD'],
+  ['2(g) an empty directory of a card with status todo', CARD, 'todo', () => undefined, `card ${CARD} is todo, not merged`],
+  ['2(h) an empty directory of a card with status todo and a superseded_by line', CARD, 'superseded', () => undefined, `card ${CARD} is todo, not merged`],
+];
+
+for (const [name, id, card, fill, skip] of rootRows) {
+  for (const dryRun of [false, true]) {
+    test(`T0-RECLAIM-ROOT-FOLDERS acceptance ${name}, ${dryRun ? 'with' : 'without'} dryRun: ${skip ? 'a skipped row, and it stays [R3]' : dryRun ? 'a would remove row, and it stays [R2]' : 'a removed row, and the link target stays [R2]'} [R1]`, () => {
+      const fx = makeFixture();
+      try {
+        repository(fx, []);
+        if (card) writeCard(fx, { id, title: 'closed', status: card === 'merged' ? 'merged' : 'todo' });
+        if (card === 'superseded') supersede(fx);
+        const dir = path.join(rootOf(fx), id);
+        mkdirSync(dir);
+        fill(fx, dir);
+        const target = linkTarget(fx);
+        const before = [dir, target].map(record);
+        const action = skip ? 'skipped' : dryRun ? 'would remove' : 'removed';
+        assert.deepEqual(sweepWorktrees(deps(fx), { dryRun }), [{ cardId: id, path: dir, action, reason: skip ?? MERGED }]);
+        if (action === 'removed') {
+          assert.equal(lstatSync(dir, { throwIfNoEntry: false }), undefined);
+          assert.deepEqual(record(target), before[1]);
+        } else assert.deepEqual([dir, target].map(record), before);
+      } finally {
+        fx.cleanup();
+      }
+    });
+  }
+}
+
+test('T0-RECLAIM-ROOT-FOLDERS acceptance 3: a link and a file under the root, each named as a merged card, get no row and stay [R4]', () => {
+  const fx = makeFixture();
+  try {
+    repository(fx, []);
+    for (const id of [CARD, NEXT]) writeCard(fx, { id, title: 'closed', status: 'merged' });
+    const inner = path.join(fx.tmp, 'inner');
+    mkdirSync(inner);
+    const target = linkTarget(fx);
+    link(target, path.join(inner, 'node_modules'));
+    link(inner, path.join(rootOf(fx), CARD));
+    writeFileSync(path.join(rootOf(fx), NEXT), 'a file\n');
+    const kept = [rootOf(fx), inner, target];
+    const before = kept.map(record);
+    assert.deepEqual(sweepWorktrees(deps(fx)), []);
+    assert.deepEqual(kept.map(record), before);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-RECLAIM-ROOT-FOLDERS acceptance 4: a worktree root that does not exist gives no row and is not created [R5]', () => {
+  const fx = makeFixture();
+  try {
+    repository(fx, []);
+    const absent = path.join(fx.tmp, 'no-root');
+    assert.deepEqual(sweepWorktrees(deps(fx, [], { config: { ...fx.config, shipPath: 'github', worktreeRoot: absent } })), []);
+    assert.equal(existsSync(absent), false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-RECLAIM-ROOT-FOLDERS acceptance 5: with no linked worktree a goal record that cannot be read changes no directory row [R6]', () => {
+  const fx = makeFixture();
+  try {
+    repository(fx, []);
+    writeCard(fx, { id: CARD, title: 'closed', status: 'merged' });
+    writeFileSync(path.join(fx.paths.goals, 'g-broken.json'), '{');
+    const dir = path.join(rootOf(fx), CARD);
+    mkdirSync(dir);
+    assert.deepEqual(sweepWorktrees(deps(fx)), [{ cardId: CARD, path: dir, action: 'removed', reason: MERGED }]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-RECLAIM-ROOT-FOLDERS acceptance 6: an error while one directory is removed is its failed row, and the other directory goes [R7]', () => {
+  const fx = makeFixture();
+  const real = fs.rmdirSync;
+  try {
+    repository(fx, []);
+    for (const id of [CARD, NEXT]) writeCard(fx, { id, title: 'closed', status: 'merged' });
+    const [busy, free] = [path.join(rootOf(fx), CARD), path.join(rootOf(fx), NEXT)];
+    mkdirSync(busy);
+    mkdirSync(free);
+    (fs as unknown as Record<string, unknown>)['rmdirSync'] = ((dir: fs.PathLike, ...rest: unknown[]) => {
+      if (String(dir) === busy) throw new Error('EBUSY: resource busy or locked');
+      return (real as unknown as (...a: unknown[]) => unknown)(dir, ...rest);
+    }) as typeof fs.rmdirSync;
+    syncBuiltinESMExports();
+    const rows = sweepWorktrees(deps(fx));
+    assert.equal(rows.length, 2);
+    assert.deepEqual(only(rows, CARD), { cardId: CARD, path: busy, action: 'failed', reason: 'EBUSY: resource busy or locked' });
+    assert.deepEqual(only(rows, NEXT), { cardId: NEXT, path: free, action: 'removed', reason: MERGED });
+  } finally {
+    (fs as unknown as Record<string, unknown>)['rmdirSync'] = real;
+    syncBuiltinESMExports();
+    fx.cleanup();
+  }
+});
+
+// T0-RECLAIM-ROOT-FOLDERS R3 decision 1: a read of one entry under the root that throws is that entry's row, and the sweep goes on.
+
+const DENIED = 'T0-DENIED';
+
+/** Runs `body` while each of `sites` throws `thrown` for the path `at` and passes every other call to the real function. */
+function throwingAt(at: string, thrown: unknown, sites: Array<[Record<string, unknown>, string]>, body: () => void): void {
+  const real = sites.map(([owner, key]) => owner[key] as (...a: unknown[]) => unknown);
+  try {
+    sites.forEach(([owner, key], i) => {
+      owner[key] = (p: unknown, ...rest: unknown[]) => {
+        if (String(p) === at) throw thrown;
+        return real[i]!(p, ...rest);
+      };
+    });
+    syncBuiltinESMExports();
+    body();
+  } finally {
+    sites.forEach(([owner, key], i) => (owner[key] = real[i]));
+    syncBuiltinESMExports();
+  }
+}
+
+const fsSite = (key: string): [Record<string, unknown>, string] => [fs as unknown as Record<string, unknown>, key];
+const eacces = (call: string, at: string) => Object.assign(new Error(`EACCES: permission denied, ${call} '${at}'`), { code: 'EACCES' });
+
+/** The read that throws: the path it throws at, the sites, the value thrown, and the reason of the denied directory's failed row (none: the read is of the worktree, and the directory goes). */
+const deniedReads: Array<[string, (child: string, wt: string) => { at: string; sites: Array<[Record<string, unknown>, string]>; thrown: unknown; reason?: string }]> = [
+  ['the lstat of the directory throws EACCES', (child) => ({ at: child, sites: [fsSite('lstatSync')], thrown: eacces('lstat', child), reason: `EACCES: permission denied, lstat '${child}'` })],
+  ['the listing of the directory throws EACCES', (child) => ({ at: child, sites: [fsSite('readdirSync')], thrown: eacces('scandir', child), reason: `EACCES: permission denied, scandir '${child}'` })],
+  ['the lstat of its node_modules entry throws EACCES', (child) => {
+    const at = path.join(child, 'node_modules');
+    return { at, sites: [fsSite('lstatSync')], thrown: eacces('lstat', at), reason: `EACCES: permission denied, lstat '${at}'` };
+  }],
+  ['the listing of the directory throws a value that is no Error', (child) => ({ at: child, sites: [fsSite('readdirSync')], thrown: 'EACCES as a string', reason: 'EACCES as a string' })],
+  ['the lstat and the real path of the linked worktree throw EACCES', (_child, wt) => ({ at: wt, sites: [fsSite('lstatSync'), [fs.realpathSync as unknown as Record<string, unknown>, 'native']], thrown: eacces('lstat', wt) })],
+];
+
+for (const [name, arrange] of deniedReads) {
+  for (const dryRun of [false, true]) {
+    test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 1: ${name}, ${dryRun ? 'with' : 'without'} dryRun: the sibling and the linked worktree keep their rows [R7] [R4]`, () => {
+      const fx = makeFixture();
+      try {
+        const goalId = ended(fx, CARD, 'cancelled');
+        for (const id of [DENIED, NEXT]) writeCard(fx, { id, title: 'closed', status: 'merged' });
+        repository(fx);
+        const wt = linked(fx);
+        const [child, sibling] = [path.join(rootOf(fx), DENIED), path.join(rootOf(fx), NEXT)];
+        mkdirSync(child);
+        link(linkTarget(fx), path.join(child, 'node_modules'));
+        mkdirSync(sibling);
+        const { at, sites, thrown, reason } = arrange(child, wt);
+        let rows: ReclaimRow[] = [];
+        throwingAt(at, thrown, sites, () => (rows = sweepWorktrees(deps(fx), { dryRun })));
+        const worktreeRow: ReclaimRow = reason === undefined ? { cardId: CARD, path: wt, action: 'skipped', reason: `not a card worktree at ${rootOf(fx)}` } : { cardId: CARD, path: wt, action: dryRun ? 'would remove' : 'removed', reason: `goal ${goalId} was cancelled` };
+        const goes = { action: dryRun ? 'would remove' as const : 'removed' as const, reason: MERGED };
+        const expected: ReclaimRow[] = [worktreeRow, { cardId: DENIED, path: child, ...(reason === undefined ? goes : { action: 'failed' as const, reason }) }, { cardId: NEXT, path: sibling, ...goes }];
+        const byPath = (list: ReclaimRow[]) => [...list].sort((a, b) => a.path.localeCompare(b.path));
+        assert.deepEqual(byPath(rows), byPath(expected));
+        assert.equal(rows[0]?.cardId, CARD, 'the worktree rows come first, as on the base');
+      } finally {
+        fx.cleanup();
+      }
+    });
+  }
+}
+
+// T0-RECLAIM-ROOT-FOLDERS R3 decision 2: a worktree git lists gets no directory row in every form the root can name it in.
+
+/**
+ * A form of the worktree root: the configured root, given the fixture's real directory, and whether the lstat and the real
+ * path of the listed worktree throw EACCES in every text the sweep can read them by. `only` names the platforms it runs on.
+ */
+const rootForms: Array<[string, (real: string) => string, boolean, NodeJS.Platform[]?]> = [
+  ['the relative root .', () => '.', true],
+  ['the relative root wt', () => 'wt', true],
+  ['an absolute root with . and .. segments and a trailing separator', (real) => `${path.join(real, 'wt')}${path.sep}..${path.sep}wt${path.sep}.${path.sep}`, true],
+  ['an absolute root written with forward slashes', (real) => path.join(real, 'wt').split(path.sep).join('/'), true],
+  ['an absolute root in lower case, on a file system that folds case', (real) => path.join(real, 'wt').toLowerCase(), true, ['win32']],
+  ['a root reached through a link, which only the real path matches', (real) => path.join(real, 'wtlink'), false],
+];
+
+for (const [name, rootFor, denied, only] of rootForms) {
+  for (const dryRun of [false, true]) {
+    test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 2: ${name}, ${dryRun ? 'with' : 'without'} dryRun: the listed worktree has its base row alone [R4]`, { skip: only && !only.includes(process.platform) ? `runs on ${only.join(', ')}` : false }, () => {
+      const fx = makeFixture();
+      const cwd = process.cwd();
+      try {
+        const goalId = ended(fx, CARD, 'cancelled');
+        repository(fx);
+        const real = realpathSync.native(fx.tmp);
+        const root = rootFor(real);
+        const wt = path.join(root === '.' ? real : path.join(real, 'wt'), CARD);
+        mkdirSync(path.join(real, 'wt'), { recursive: true });
+        if (!denied) link(path.join(real, 'wt'), path.join(real, 'wtlink'));
+        git(fx.tmp, ['worktree', 'add', '-q', wt, CARD]);
+        process.chdir(real);
+        let rows: ReclaimRow[] = [];
+        const sweep = (): void => {
+          rows = sweepWorktrees(deps(fx, [], { config: { ...fx.config, shipPath: 'github', worktreeRoot: root } }), { dryRun });
+        };
+        const texts = [...new Set([wt, path.join(root, CARD), path.resolve(root, CARD)])];
+        const run = texts.reduce((body, at) => () => throwingAt(at, eacces('lstat', at), [fsSite('lstatSync'), [fs.realpathSync as unknown as Record<string, unknown>, 'native']], body), sweep);
+        (denied ? run : sweep)();
+        const base: ReclaimRow = denied ? { cardId: CARD, path: wt, action: 'skipped', reason: `not a card worktree at ${root}` } : { cardId: CARD, path: wt, action: dryRun ? 'would remove' : 'removed', reason: `goal ${goalId} was cancelled` };
+        assert.deepEqual(rows.filter((r) => r.cardId === CARD), [base]);
+        assert.equal(rows[0]?.cardId, CARD, 'the worktree row comes first, as on the base');
+      } finally {
+        process.chdir(cwd);
+        fx.cleanup();
+      }
+    });
+  }
+}
+
+test('T0-RECLAIM-ROOT-FOLDERS R3 decision 2: on a file system that keeps case, a directory whose name differs from a listed worktree in case alone gets its row [R1] [R4]', { skip: process.platform === 'win32' || process.platform === 'darwin' ? 'the file system folds case' : false }, () => {
+  const fx = makeFixture();
+  try {
+    const goalId = ended(fx, CARD, 'cancelled');
+    repository(fx);
+    const wt = linked(fx);
+    const twin = path.join(rootOf(fx), CARD.toLowerCase());
+    mkdirSync(twin);
+    assert.deepEqual(sweepWorktrees(deps(fx), { dryRun: true }), [
+      { cardId: CARD, path: wt, action: 'would remove', reason: `goal ${goalId} was cancelled` },
+      { cardId: CARD.toLowerCase(), path: twin, action: 'skipped', reason: `no card file for ${CARD.toLowerCase()}` },
+    ]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// T0-RECLAIM-ROOT-FOLDERS R3 decision 3: a listed worktree is matched by the real path of its parent and its own name, never by
+// a read of the child, and a name that differs in letter case alone matches only where the file system folds case.
+
+/** Runs `body` while each of `sites` throws `thrown` for every path text `hit` accepts and passes every other call to the real function. */
+function throwingWhere(hit: (at: string) => boolean, thrown: unknown, sites: Array<[Record<string, unknown>, string]>, body: () => void): void {
+  const real = sites.map(([owner, key]) => owner[key] as (...a: unknown[]) => unknown);
+  try {
+    sites.forEach(([owner, key], i) => {
+      owner[key] = (p: unknown, ...rest: unknown[]) => {
+        if (hit(String(p))) throw thrown;
+        return real[i]!(p, ...rest);
+      };
+    });
+    syncBuiltinESMExports();
+    body();
+  } finally {
+    sites.forEach(([owner, key], i) => (owner[key] = real[i]));
+    syncBuiltinESMExports();
+  }
+}
+
+const keepsCase = process.platform !== 'win32' && process.platform !== 'darwin';
+const realpathSite = (): [Record<string, unknown>, string] => [fs.realpathSync as unknown as Record<string, unknown>, 'native'];
+const childReads = (): Array<[Record<string, unknown>, string]> => [fsSite('lstatSync'), fsSite('readdirSync'), realpathSite()];
+const enoent = (at: string) => Object.assign(new Error(`ENOENT: no such file or directory, lstat '${at}'`), { code: 'ENOENT' });
+
+/** Whether `at` is `dir` or a path under it, letter case folded where the file system folds it. */
+function within(at: string, dir: string): boolean {
+  const fold = (p: string) => (keepsCase ? path.resolve(p) : path.resolve(p).toLowerCase());
+  return fold(at) === fold(dir) || fold(at).startsWith(fold(dir) + path.sep);
+}
+
+for (const dryRun of [false, true]) {
+  test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F2): a root reached through a link, every read of the listed worktree denied, ${dryRun ? 'with' : 'without'} dryRun: the listed worktree has its base row alone [R4]`, () => {
+    const fx = makeFixture();
+    try {
+      ended(fx, CARD, 'cancelled');
+      repository(fx);
+      const real = realpathSync.native(fx.tmp);
+      const root = path.join(real, 'wtlink');
+      const wt = path.join(real, 'wt', CARD);
+      mkdirSync(path.join(real, 'wt'));
+      link(path.join(real, 'wt'), root);
+      git(fx.tmp, ['worktree', 'add', '-q', wt, CARD]);
+      let rows: ReclaimRow[] = [];
+      throwingWhere((at) => within(at, wt) || within(at, path.join(root, CARD)), eacces('lstat', wt), childReads(), () => {
+        rows = sweepWorktrees(deps(fx, [], { config: { ...fx.config, shipPath: 'github', worktreeRoot: root } }), { dryRun });
+      });
+      assert.deepEqual(rows, [{ cardId: CARD, path: wt, action: 'skipped', reason: `not a card worktree at ${root}` }]);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+for (const dryRun of [false, true]) {
+  test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): a listed worktree whose directory is gone, its name the name of a merged card's directory in other letter case, on a file system that keeps case, ${dryRun ? 'with' : 'without'} dryRun: the directory has its row [R1] [R2]`, () => {
+    const fx = makeFixture();
+    try {
+      repository(fx, [NEXT]);
+      writeCard(fx, { id: CARD, title: 'closed', status: 'merged' });
+      const stale = path.join(rootOf(fx), CARD.toLowerCase());
+      git(fx.tmp, ['worktree', 'add', '-q', stale, NEXT]);
+      rmSync(stale, { recursive: true, force: true });
+      const dir = path.join(rootOf(fx), CARD);
+      mkdirSync(dir);
+      let rows: ReclaimRow[] = [];
+      // Where the file system folds case the stale text reaches the directory, so its reads answer as on one that keeps case.
+      throwingWhere((at) => path.resolve(at) === stale, enoent(stale), [fsSite('lstatSync'), realpathSite()], () => (rows = sweepWorktrees(deps(fx), { dryRun })));
+      assert.deepEqual(rows.filter((r) => r.path === dir), [{ cardId: CARD, path: dir, action: dryRun ? 'would remove' : 'removed', reason: MERGED }]);
+      assert.equal(existsSync(dir), dryRun);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+for (const dryRun of [false, true]) {
+  test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that keeps case, a listed worktree removed earlier in the sweep, ${dryRun ? 'with' : 'without'} dryRun: its case twin under the root keeps its row [R1] [R3] [R4]`, { skip: keepsCase ? false : 'the file system folds case' }, () => {
+    const fx = makeFixture();
+    try {
+      const goalId = ended(fx, CARD, 'cancelled');
+      repository(fx);
+      const wt = linked(fx);
+      const twin = path.join(rootOf(fx), CARD.toLowerCase());
+      mkdirSync(twin);
+      assert.deepEqual(sweepWorktrees(deps(fx), { dryRun }), [
+        { cardId: CARD, path: wt, action: dryRun ? 'would remove' : 'removed', reason: `goal ${goalId} was cancelled` },
+        { cardId: CARD.toLowerCase(), path: twin, action: 'skipped', reason: `no card file for ${CARD.toLowerCase()}` },
+      ]);
+      assert.equal(existsSync(wt), dryRun);
+      assert.ok(existsSync(twin));
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+for (const denied of [false, true]) {
+  for (const dryRun of [false, true]) {
+    test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 3 (F3): on a file system that folds case, a listed worktree renamed in letter case alone${denied ? ', every read of it denied' : ''}, ${dryRun ? 'with' : 'without'} dryRun: it gets no directory row [R4]`, { skip: keepsCase ? 'the file system keeps case' : false }, () => {
+      const fx = makeFixture();
+      try {
+        ended(fx, CARD, 'cancelled');
+        repository(fx);
+        const wt = linked(fx);
+        const renamed = path.join(rootOf(fx), CARD.toLowerCase());
+        fs.renameSync(wt, renamed);
+        let rows: ReclaimRow[] = [];
+        const sweep = (): void => {
+          rows = sweepWorktrees(deps(fx), { dryRun });
+        };
+        if (denied) throwingWhere((at) => within(at, renamed), eacces('lstat', renamed), childReads(), sweep);
+        else sweep();
+        assert.equal(rows.length, 1, JSON.stringify(rows));
+        assert.equal(rows[0]?.path, wt);
+      } finally {
+        fx.cleanup();
+      }
+    });
+  }
+}
+
+const elsewhere: Array<[string, (tmp: string) => string, boolean]> = [
+  ['whose parent directory is gone', (tmp) => path.join(tmp, 'gone', 'x'), true],
+  ['outside the root, its name the name of the directory in other letter case', (tmp) => path.join(tmp, 'elsewhere', CARD.toLowerCase()), false],
+];
+
+for (const [name, listedPath, parentGone] of elsewhere) {
+  for (const dryRun of [false, true]) {
+    test(`T0-RECLAIM-ROOT-FOLDERS R3 decision 3: a listed worktree ${name}, ${dryRun ? 'with' : 'without'} dryRun: a merged card's directory under the root has its row [R1] [R2]`, () => {
+      const fx = makeFixture();
+      try {
+        repository(fx, [NEXT]);
+        writeCard(fx, { id: CARD, title: 'closed', status: 'merged' });
+        const other = listedPath(realpathSync.native(fx.tmp));
+        git(fx.tmp, ['worktree', 'add', '-q', other, NEXT]);
+        if (parentGone) rmSync(path.dirname(other), { recursive: true, force: true });
+        const dir = path.join(rootOf(fx), CARD);
+        mkdirSync(dir);
+        const rows = sweepWorktrees(deps(fx), { dryRun });
+        assert.deepEqual(rows.filter((r) => r.path === dir), [{ cardId: CARD, path: dir, action: dryRun ? 'would remove' : 'removed', reason: MERGED }]);
+      } finally {
+        fx.cleanup();
+      }
+    });
+  }
+}

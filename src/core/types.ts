@@ -109,9 +109,9 @@ export type ReleaseState = z.infer<typeof ReleaseState>;
 export const StopReason = z.enum([
   'card',
   'capability',
-  'scope',
+  'scope', // Not selected as a new reason by built-in loop decisions. Accepted in caller-supplied or persisted STOP records and propagated, journaled and displayed by generic STOP handling.
   'risk',
-  'frozen',
+  'frozen', // Not selected as a new reason by built-in loop decisions. Accepted in caller-supplied or persisted STOP records and propagated, journaled and displayed by generic STOP handling. GLOBAL_REASONS (src/core/stop.ts) holds it, so makeStop defaults its global to true.
   'checkpoint',
   'review',
   'tool',
@@ -122,7 +122,7 @@ export const StopReason = z.enum([
   'release-config',
   'release-auth',
   'release-health',
-  'migration',
+  'migration', // Not selected as a new reason by built-in loop decisions. Accepted in caller-supplied or persisted STOP records and propagated, journaled and displayed by generic STOP handling.
   'rollback-auth',
   'audit',
   'ownership',
@@ -138,6 +138,8 @@ export const StopRecord = z.object({
   global: z.boolean(),
   at: IsoTimestamp,
   unresolvedOperations: z.array(z.string()).default([]),
+  /** The stopped card runs a goal stop of `aidlc next` names, in the order of its next action; absent on every other stop (card T0-ADOPT-MERGE-STOPPED-GOAL). */
+  cards: z.array(CardId).optional(),
 });
 export type StopRecord = z.infer<typeof StopRecord>;
 
@@ -266,7 +268,7 @@ export const PreReviewOutcome = z.enum(['pass', 'block', 'no-verdict', 'quota-ho
 export type PreReviewOutcome = z.infer<typeof PreReviewOutcome>;
 
 /** A round record's outcome: the decided outcomes, or `pending` while the round is in flight (reserved before dispatch). */
-export const PreReviewRoundOutcome = z.enum(['pass', 'block', 'no-verdict', 'quota-hold', 'pending']);
+export const PreReviewRoundOutcome = z.enum([...PreReviewOutcome.options, 'pending']);
 export type PreReviewRoundOutcome = z.infer<typeof PreReviewRoundOutcome>;
 
 export const EffortLevel = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -313,7 +315,7 @@ export const ReviewInvocation = z.object({
   policyVersion: z.string().min(1),
   reviewer: z.string().min(1),
   requestedAt: IsoTimestamp,
-  outcome: z.enum(['pass', 'block', 'no-verdict', 'quota-hold', 'pending']),
+  outcome: PreReviewRoundOutcome,
   runStatus: RunStatus.optional(),
   verdictRef: z.string().optional(),
   /** Quota hold reported by a command-run reviewer: no new decision before this time. */
@@ -342,6 +344,10 @@ export const ReviewInvocation = z.object({
   advisory: z.array(z.string()).optional(),
   /** The one second pass of a card run: this R3 ran with matched rules, no delta and no advisory notes (card T1-R3-SECOND-PASS). */
   secondPass: z.boolean().optional(),
+  /** On the stopping decision: the owner's rulings settled its last merge-blocking finding, so the runner no longer reads `stopReview` as a recorded stop (card T1-REVIEW-RULE-SHIP). */
+  stopLifted: z.object({ at: IsoTimestamp, by: z.string().min(1) }).optional(),
+  /** A pass by ruling, not a reviewer decision: appended by the lift for the candidate of the stopping decision, with reviewer `ruling:<by>`; it moves no counter and gets no second pass (card T1-REVIEW-RULE-SHIP). */
+  ruled: z.boolean().optional(),
 });
 export type ReviewInvocation = z.infer<typeof ReviewInvocation>;
 
@@ -500,6 +506,14 @@ export const FindingRepro = z.object({
 });
 export type FindingRepro = z.infer<typeof FindingRepro>;
 
+/** The owner's ruling on a finding of the R3 decision that stopped the card (`aidlc review rule`, card T1-REVIEW-RULE-2): `rejected`, the finding does not hold; `deferred`, it holds and is left to follow-up work, with the issue number when given. */
+export const FindingRuling = z.object({ at: IsoTimestamp, by: z.string().min(1), decision: z.enum(['rejected', 'deferred']), reason: z.string().min(1), issue: z.number().int().positive().optional() });
+export type FindingRuling = z.infer<typeof FindingRuling>;
+
+/** The severity tag of a block reason (card T1-REVIEW-SEVERITY); no gate reads it. */
+export const FindingSeverity = z.enum(['P0', 'P1', 'P2']);
+export type FindingSeverity = z.infer<typeof FindingSeverity>;
+
 export const ReviewFinding = z.object({
   id: z.string().regex(/^F\d+$/),
   stage: FindingStage,
@@ -513,6 +527,10 @@ export const ReviewFinding = z.object({
   file: z.string().optional(),
   /** The defect class a `(class: <slug>)` tag named, on the raising reason or on the first tagged re-raise; absent on records written before card T1-REVIEW-CLASS-SWEEP. */
   class: FindingClass.optional(),
+  /** `findingSeverity` of the raising reason, kept on a re-raise; absent on records written before card T1-REVIEW-SEVERITY. */
+  severity: FindingSeverity.optional(),
+  /** `findingIdentity` of the raising reason over the candidate commit, kept on a re-raise; formal findings only, absent when the cited lines could not be read and on records written before card T1-FINDING-IDENTITY. Never links findings. */
+  identity: z.string().regex(/^[0-9a-f]{16}$/).optional(),
   candidateSha: z.string().optional(),
   raisedAt: IsoTimestamp,
   disposition: FindingDisposition.default('open'),
@@ -549,6 +567,8 @@ export const ReviewFinding = z.object({
   revision: z.number().int().nonnegative().default(0),
   /** The latest `aidlc review repro` of the finding; a later repro replaces it. Absent on records written before card T1-FINDING-REPRO-2. */
   repro: FindingRepro.optional(),
+  /** The owner's ruling; a ruled finding keeps its disposition. Absent on an unruled finding and on records written before card T1-REVIEW-RULE-2. */
+  ruling: FindingRuling.optional(),
 });
 export type ReviewFinding = z.infer<typeof ReviewFinding>;
 
@@ -597,6 +617,7 @@ export const RoleProfile = z.object({
   role: Role,
   provider: z.string().min(1),
   model: z.string().min(1),
+  /** Reserved (audit item F27): `resolveRoleProfile` (src/core/roles.ts) never sets it and no code in src reads it. A stored value is kept when the goal is read and saved again, and never selects a model version. */
   modelVersion: z.string().optional(),
   supportedEfforts: z.array(EffortLevel).min(1),
   tools: z.array(z.string()).default([]),
@@ -605,12 +626,41 @@ export const RoleProfile = z.object({
   readOnly: z.boolean().default(false),
   /** Result of the representative role check, if run. */
   roleCheck: z.enum(['passed', 'failed', 'not-run']).default('not-run'),
+  /** Reserved (audit item F27): `resolveRoleProfile` never sets it and no code in src reads it; it is not the reviewer fallback of aidlc.config.json (`preReview.fallback`, `formalReview.fallback`). A stored value is kept when the goal is read and saved again, and never selects a fallback. */
   fallback: z.string().optional(),
 });
 export type RoleProfile = z.infer<typeof RoleProfile>;
 
 export const NotCountedReason = z.enum(['expected-red', 'quota', 'admission-hold', 'tool-outage', 'env-setup', 'review-disputed']);
 export type NotCountedReason = z.infer<typeof NotCountedReason>;
+
+/**
+ * The card's DoD as `card attempt --outcome success` ran it in the card worktree (card T1-DOD-RECORD). A record only: no
+ * state, outcome, allowance, stop, review or SHIP rule reads it. `commit` and `clean` come from the candidate probe of the
+ * same call and are absent when no probe read them; `exitCode` is null when the receipt has none and on a timeout.
+ */
+export const LoopDod = z.discriminatedUnion('ran', [
+  z.object({
+    ran: z.literal(true),
+    /** The shell that ran the DoD (card T0-DOD-SCAFFOLD-SHELL); absent on a record written before that card. */
+    shell: z.enum(['pwsh', 'platform']).optional(),
+    command: z.string(),
+    worktree: z.string(),
+    /** The Python virtualenv the DoD ran with (card T0-DOD-VENV); absent when neither root held one, and on older records. */
+    virtualenv: z.string().optional(),
+    commit: z.string().optional(),
+    clean: z.boolean().optional(),
+    exitCode: z.number().int().nullable(),
+    timedOut: z.boolean(),
+    expectedExit: z.number().int(),
+    timeoutMs: z.number().int().positive(),
+    durationMs: z.number().nonnegative(),
+    outputSha256: z.string(),
+    outputTail: z.string(),
+  }),
+  z.object({ ran: z.literal(false), command: z.string(), reason: z.enum(['no-worktree', 'no-directory']) }),
+]);
+export type LoopDod = z.infer<typeof LoopDod>;
 
 export const Attempt = z.object({
   n: z.number().int().positive(),
@@ -626,6 +676,8 @@ export const Attempt = z.object({
   checksGained: z.array(z.string()).default([]),
   checksLost: z.array(z.string()).default([]),
   nextHypothesis: z.string().optional(),
+  /** The DoD the loop ran on a recorded success (card T1-DOD-RECORD); absent on records written before it. */
+  loopDod: LoopDod.optional(),
 });
 export type Attempt = z.infer<typeof Attempt>;
 
@@ -654,7 +706,7 @@ export const Deadlines = z.object({
   extensions: z
     .array(z.object({ at: IsoTimestamp, by: z.string(), newDeadline: IsoTimestamp, reason: z.string() }))
     .default([]),
-  graceMs: z.number().int().nonnegative().default(5 * 60 * 1000),
+  graceMs: z.number().int().nonnegative().default(() => RECONCILE_GRACE_MS),
 });
 export type Deadlines = z.infer<typeof Deadlines>;
 
@@ -674,6 +726,8 @@ export const AuthorizationRecord = z.object({
   /** Host/project permission record this approval refers to. */
   ref: z.string().optional(),
   goalRevision: z.number().int().nonnegative().optional(),
+  /** The goal generation the record was granted in; absent on records written before card T0-PROD-GATE-GENERATION. */
+  goalGeneration: z.number().int().nonnegative().optional(),
   candidateDigest: z.string().optional(),
   sourceSha: z.string().optional(),
   configDigest: z.string().optional(),
@@ -814,15 +868,29 @@ export type ShippedFacts = z.infer<typeof ShippedFacts>;
 /**
  * A decision event a card-run write owes to the goal journal (card T0-JOURNAL-FAULT-EVENTS): the write that commits the
  * decision records it, and the command appends it after that write; an append that did not land is made by the next
- * `card next`, `card attempt`, `review pre` or `review r3` on the card.
+ * `card next`, `card attempt`, `review pre` or `review r3` on the card. `FINDING_RULED` is the event the ruling write of
+ * `aidlc review rule` owes (card T1-REVIEW-RULE-2). `CARD_STATE` is the event the write recording the continuation of a
+ * stopped run owes (card T1-CONTINUE-REVIEW), and `NOTE` the event the write recording the amendment of a started card
+ * owes (card T1-CARD-AMEND) (card T1-OWED-EVENT-TYPES).
  */
 export const OwedEvent = z.object({
   key: z.string().min(1),
-  type: z.enum(['CARD_DISPATCHED', 'ATTEMPT_STARTED', 'ATTEMPT_FINISHED', 'PRE_REVIEW_DECIDED', 'REVIEW_DECIDED', 'OPERATION_RESULT']),
+  type: z.enum(['CARD_DISPATCHED', 'ATTEMPT_STARTED', 'ATTEMPT_FINISHED', 'PRE_REVIEW_DECIDED', 'REVIEW_DECIDED', 'OPERATION_RESULT', 'FINDING_RULED', 'MERGE_ADOPTED', 'CARD_STATE', 'NOTE']),
   generation: z.number().int().nonnegative(),
   data: z.record(z.string(), z.unknown()),
 });
 export type OwedEvent = z.infer<typeof OwedEvent>;
+
+/**
+ * An event a goal write owes to the goal journal (card T1-GOAL-OWED): the write records it, and the command appends it after
+ * that write, in the same section of the goal lock; an append that did not land is made by the next goal command that writes
+ * the goal, or by `aidlc next`. `cardId` is the card of a `CARD_RESULT`.
+ */
+export const GoalOwedEvent = OwedEvent.extend({
+  type: z.enum(['GOAL_STATE', 'GOAL_STOPPED', 'GOAL_DONE', 'GOAL_REVISED', 'PLAN_ACCEPTED', 'PLAN_INVOKED', 'CARDS_PROJECTED', 'AUTHORIZATION_GRANTED', 'CARD_RESULT', 'RELEASE_STATE', 'NOTE']),
+  cardId: z.string().optional(),
+});
+export type GoalOwedEvent = z.infer<typeof GoalOwedEvent>;
 
 /** A repository path as git prints it: relative, forward slashes, no empty, `.` or `..` segment. */
 const RepoPath = z.string().refine((p) => !p.includes('\\') && !/^[A-Za-z]:/.test(p) && !p.split('/').some((s) => s === '' || s === '.' || s === '..'), 'expected a relative repository path: forward slashes, no drive, no empty, . or .. segment');
@@ -844,10 +912,40 @@ export const ReviewBenchCase = z
   .refine((c) => !c.confirmed || c.confirmedBy !== undefined, { message: 'a confirmed case names confirmedBy', path: ['confirmedBy'] });
 export type ReviewBenchCase = z.infer<typeof ReviewBenchCase>;
 
+/**
+ * A recorded act that lifts a stop for review, ci or auth and lets the run go on (cards T1-CONTINUE-CORE, T0-CONTINUE-AUTH-STOP):
+ * who, when and why, the lifted stop, and for a review stop `decisions`, the further R3 decisions admitted, and `admits`, the
+ * decision count the run may reach.
+ */
+export const Continuation = z.object({
+  at: IsoTimestamp,
+  by: z.string().min(1),
+  reason: z.string().min(1),
+  stop: z.object({ reason: z.enum(['review', 'ci', 'auth']), detail: z.string(), at: IsoTimestamp }),
+  decisions: z.number().int().nonnegative().optional(),
+  admits: z.number().int().nonnegative().optional(),
+});
+export type Continuation = z.infer<typeof Continuation>;
+
+/** The contract fields of a card, in the order `src/core/contract.ts` digests and reports them (card T1-CARD-CONTRACT-2). */
+export const CONTRACT_FIELDS = ['requirements', 'acceptance', 'allow_paths', 'forbid', 'non_goals', 'dod_command', 'dod_exit', 'budget', 'tdd'] as const;
+export const ContractField = z.enum(CONTRACT_FIELDS);
+export type ContractField = z.infer<typeof ContractField>;
+
+/** One amendment of a run's card: who, when, why, the new card revision, the fields that changed and the evidence they invalidated. */
+export const CardAmendment = z.object({ at: IsoTimestamp, by: z.string().min(1), reason: z.string().min(1), revision: z.number().int().nonnegative(), changed: z.array(ContractField), invalidated: z.array(z.enum(['dod', 'review'])) });
+export type CardAmendment = z.infer<typeof CardAmendment>;
+
+/** Where a card's base is read and shipped: the local branch (`local`) or the origin remote (`remote`). */
+export const ShipMode = z.enum(['local', 'remote']);
+export type ShipMode = z.infer<typeof ShipMode>;
+
 export const CardRun = z.object({
   goalId: z.string().min(1),
   cardId: CardId,
+  /** Creation provenance (audit item F27): set by name only in `GoalController.ensureCardRun` when it creates the run, from the goal's `cardRevisions` entry for the card (0 without one); a raw `card-result` patch can replace it like any field the loop does not own. Nothing in src reads it. Required: a run stored without it does not parse. */
   cardRevision: z.number().int().nonnegative(),
+  /** Creation provenance (audit item F27): set by name only in `GoalController.ensureCardRun` when it creates the run, from the goal's `generation`; a raw `card-result` patch can replace it like any field the loop does not own. Nothing in src reads it. Required: a run stored without it does not parse. */
   goalGeneration: z.number().int().nonnegative(),
   state: CardState,
   /** Fixed no later than the first PREPARE; never reset. */
@@ -857,7 +955,7 @@ export const CardRun = z.object({
   worktree: z.string().optional(),
   branch: z.string().optional(),
   base: z.object({ ref: z.string(), oid: z.string().optional() }).optional(),
-  mode: z.enum(['local', 'remote']).default('remote'),
+  mode: ShipMode.default('remote'),
   candidate: CandidateInfo.optional(),
   pr: PrInfo.optional(),
   review: ReviewLedger.prefault({}),
@@ -873,8 +971,10 @@ export const CardRun = z.object({
   redReceipt: z.string().optional(),
   dodReceipt: z.string().optional(),
   mergeVerified: z.boolean().default(false),
-  closure: z
-    .object({
+  /** A run without a closure record has the `followups` step open; a stored closure without the key was written before the step and has it done (card T1-REVIEW-FOLLOWUP-ISSUE-2). */
+  closure: z.preprocess(
+    (stored) => (stored === undefined ? { followups: false } : typeof stored === 'object' && stored !== null && !Array.isArray(stored) && !('followups' in stored) ? { ...stored, followups: true } : stored),
+    z.object({
       metadata: z.boolean().default(false),
       docSync: z.boolean().default(false),
       findings: z.boolean().default(false),
@@ -882,10 +982,24 @@ export const CardRun = z.object({
       cleanup: z.boolean().default(false),
       /** A lesson line appended to docs/LESSONS.md or a recorded reason to skip; `--all` never asserts it. Always false by default: a run persisted as DONE before the predicate existed stays DONE through the state evidence, not through this default. */
       lessons: z.boolean().default(false),
-    })
-    .prefault({}),
+      /** The follow-up issue of the run is recorded, or why there is none (`card close --followups` and `--skip-followups`). */
+      followups: z.boolean(),
+    }),
+  ),
+  /** The follow-up issue the `followups` step recorded, or null when it filed none (card T1-REVIEW-FOLLOWUP-ISSUE-2). */
+  followupIssue: z.number().int().positive().refine(Number.isSafeInteger, 'not a safe integer').nullable().optional(),
+  /** Why the `followups` step filed no issue. */
+  followupNote: z.string().min(1).optional(),
+  /** The one issue submission of the run, stored before the request: while it is stored no other submission is made. */
+  followupPending: z.object({ repository: z.string().min(1), marker: z.string().min(1), at: IsoTimestamp, by: z.string().min(1) }).optional(),
   evidence: z.array(EvidenceRef).default([]),
   stop: StopRecord.optional(),
+  /** The continuations of this run, oldest first (card T1-CONTINUE-CORE); a run written before the field has none. */
+  continuations: z.array(Continuation).default([]),
+  /** The SHA-256 of each contract field of the card when `ensureCardRun` created the run (card T1-CARD-CONTRACT-2); a run created before the field has none. */
+  contract: z.record(ContractField, z.string()).optional(),
+  /** The amendments of the run's card, oldest first; a run written before the field has none. */
+  amendments: z.array(CardAmendment).default([]),
   blocker: z.string().optional(),
   /** A ship-side setback awaiting repair (merge conflict, rejected RED receipt); cleared by the next successful attempt (a failed repair keeps it, and with it the rejected receipt) so a resumed worker still gets the skill and the detail. */
   pendingRepair: z.object({ kind: z.enum(['merge-conflict', 'red-missing', 'withdrawn']), detail: z.string(), at: IsoTimestamp, rejectedReceipt: z.string().optional(), /** The candidate a `withdrawn` repair replaces: the repair's success must record another one (card T0-CANDIDATE-WITHDRAW). */ candidateDigest: z.string().optional() }).optional(),
@@ -910,7 +1024,9 @@ export const ReleaseAttempt = z.object({
   candidateDigest: z.string().optional(),
   sourceSha: z.string().optional(),
   configDigest: z.string().optional(),
+  /** Reserved (audit item F27): no code in src sets or reads it by name. A stored value (a hand edit, or a raw `aidlc report --result release-result` patch) is kept when the attempt is read and saved again, and never names a recovery target. */
   previousHealthyRelease: z.string().optional(),
+  /** Reserved (audit item F27): no code in src sets or reads it by name. A stored value (a hand edit, or a raw `aidlc report --result release-result` patch) is kept when the attempt is read and saved again, and never establishes authority. */
   authorizationRef: z.string().optional(),
   ownerGeneration: z.number().int().nonnegative().optional(),
   steps: z
@@ -926,6 +1042,7 @@ export const ReleaseAttempt = z.object({
   healthWindow: z.object({ from: IsoTimestamp, to: IsoTimestamp }).optional(),
   healthResult: z.enum(['PASS', 'BREACH', 'INSUFFICIENT_DATA']).optional(),
   disposition: z.enum(['delivered', 'recovered', 'failed', 'pending']).default('pending'),
+  /** Reserved (audit item F27): no code in src sets or reads it by name. A stored value (a hand edit, or a raw `aidlc report --result release-result` patch) is kept when the attempt is read and saved again, and links no attempt and names no recovery target. */
   linkedAttempt: z.string().optional(),
   startedAt: IsoTimestamp,
   deadline: IsoTimestamp,
@@ -997,6 +1114,10 @@ export const Goal = z.object({
   stop: StopRecord.optional(),
   terminal: z.boolean().default(false),
   linkedFrom: z.string().optional(),
+  /** The writes of this record after its first, counted by the store; `GoalStore.saveGoal` refuses a snapshot with another count. */
+  writes: z.number().int().nonnegative().default(0),
+  /** The events of the last write, owed to the goal journal until it holds them (card T1-GOAL-OWED); absent when that write owed none. */
+  journalOwed: z.array(GoalOwedEvent).optional(),
   createdAt: IsoTimestamp,
   updatedAt: IsoTimestamp,
 });
@@ -1029,6 +1150,7 @@ export const JournalEventType = z.enum([
   'PRE_REVIEW_DECIDED',
   'FINDING_DISPUTED',
   'FINDING_ACCEPTED',
+  'FINDING_RULED',
   'CI_CLASSIFIED',
   'CI_RERUN',
   'OPERATION_INTENT',
@@ -1045,6 +1167,8 @@ export const JournalEventType = z.enum([
   'MANIFEST_SEALED',
   'INTENT_FILED',
   'NOTE',
+  'MERGE_ADOPTED',
+  'SESSION_STOPPED',
 ]);
 export type JournalEventType = z.infer<typeof JournalEventType>;
 
@@ -1113,6 +1237,8 @@ export const ReviewPool = z.object({
   nextSeq: z.number().int().nonnegative().default(0),
   usageKnown: z.boolean().default(false),
   updatedAt: IsoTimestamp,
+  /** The last `ReviewQueue.setPoolLimit` (`aidlc review limit`): its evidence when one was given, who set it and when. */
+  limit: z.object({ evidence: z.string().optional(), by: ActorIdentity, at: IsoTimestamp }).optional(),
 });
 export type ReviewPool = z.infer<typeof ReviewPool>;
 
@@ -1139,6 +1265,140 @@ export const HealthResult = z.enum(['PASS', 'BREACH', 'INSUFFICIENT_DATA']);
 export type HealthResult = z.infer<typeof HealthResult>;
 
 // ---------------------------------------------------------------------------
+// Incident ledger (`incidents/incidents.json`)
+// ---------------------------------------------------------------------------
+
+/** One breach identity of the incident ledger; a key the schema does not name is kept as read. */
+export const IncidentRecord = z.looseObject({
+  identity: z.string().min(1),
+  firstSeen: IsoTimestamp,
+  lastSeen: IsoTimestamp,
+  count: z.number().int().positive(),
+  intentFile: z.string().optional(),
+  /** When the latest intent was attached: the start of the dedupe window. A record written before this field has none, and `firstSeen` stands in. */
+  filedAt: IsoTimestamp.optional(),
+  disposition: z.enum(['open', 'fix-now', 'scheduled', 'dismissed']),
+  dismissReason: z.string().optional(),
+});
+export type IncidentRecord = z.infer<typeof IncidentRecord>;
+
+/** Containers (objects and arrays) a ledger may nest, the ledger object itself counting as 1: a record is 2, an object-valued field of a record is 3. */
+const MAX_LEDGER_DEPTH = 64;
+
+/**
+ * The first problem of parsed ledger JSON that the record parse would hide or the store's serializer could not survive, in the order a depth-first search
+ * meets them (a container is checked for the limit, then for an own `__proto__` key, and its children follow in key order):
+ * a container nested deeper than `MAX_LEDGER_DEPTH`, reported at its own path, or an own `__proto__` key, which the record parse and the serializer drop.
+ * An explicit stack, not recursion: a value nested thousands of levels deep (which `JSON.parse` reads) must not overflow the call stack, and the search stops at the first container past the limit.
+ */
+function ledgerIssue(root: unknown): { path: string[]; message: string } | undefined {
+  type Step = { key: string; up: Step | undefined };
+  const stack: Array<{ value: unknown; at: Step | undefined; depth: number }> = [{ value: root, at: undefined, depth: 1 }];
+  const pathOf = (at: Step | undefined): string[] => {
+    const keys: string[] = [];
+    for (let step = at; step; step = step.up) keys.push(step.key);
+    return keys.reverse();
+  };
+  while (stack.length > 0) {
+    const { value, at, depth } = stack.pop()!;
+    if (typeof value !== 'object' || value === null) continue;
+    if (depth > MAX_LEDGER_DEPTH) return { path: pathOf(at), message: `nesting deeper than ${MAX_LEDGER_DEPTH} levels is not allowed` };
+    if (Object.hasOwn(value, '__proto__')) return { path: [...pathOf(at), '__proto__'], message: 'an own "__proto__" key is not allowed' };
+    // The children are the ones the store's serializer visits (`sortKeys` in src/state/store.ts): an array by index from 0 to its length (`Array.prototype.map`
+    // reaches an element that is not enumerable; a hole reads as undefined and is skipped), an object by its enumerable own keys. They are pushed in reverse so that they are searched in order.
+    const keys = Array.isArray(value) ? undefined : Object.keys(value);
+    for (let i = (keys ? keys.length : (value as unknown[]).length) - 1; i >= 0; i--) {
+      const key = keys ? keys[i]! : String(i);
+      stack.push({ value: (value as Record<string, unknown>)[key], at: { key, up: at }, depth: depth + 1 });
+    }
+  }
+  return undefined;
+}
+
+export const IncidentLedgerFile = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    const issue = ledgerIssue(value);
+    if (issue) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+  })
+  .pipe(z.record(z.string(), IncidentRecord));
+export type IncidentLedgerFile = z.infer<typeof IncidentLedgerFile>;
+
+// ---------------------------------------------------------------------------
+// Orchestrator records (aidlc orch; spec orchestrator, Interfaces and contracts)
+// ---------------------------------------------------------------------------
+
+/** A non-empty string: a session, an item id, a model or a goal id. */
+const OrchText = z.string().min(1);
+/** A reason that holds a character that is not white space. */
+const OrchReason = z.string().regex(/\S/, 'reason must hold a character that is not white space');
+/** The generation of an item, counting its claims from 1. */
+const OrchGeneration = z.number().int().min(1);
+/** The cards of a claim or an item: 1 to 3 distinct card ids. */
+const OrchCards = z.array(CardId).min(1).max(3).refine((cards) => new Set(cards).size === cards.length, 'cards must be distinct');
+
+/** A hold on a card (spec R26). */
+export const OrchHold = z.object({ card: CardId, item: OrchText, reason: OrchReason, by: OrchText, at: IsoTimestamp });
+export type OrchHold = z.infer<typeof OrchHold>;
+
+/** The release of a hold on a card (spec R27). */
+export const OrchUnhold = z.object({ card: CardId, reason: OrchReason, by: OrchText, at: IsoTimestamp });
+export type OrchUnhold = z.infer<typeof OrchUnhold>;
+
+/** The verdict on one generation of an item (spec R31, R32). */
+export const OrchVerdict = z.object({ item: OrchText, generation: OrchGeneration, verdict: z.enum(['agree', 'disagree']), reason: OrchReason, by: OrchText, at: IsoTimestamp });
+export type OrchVerdict = z.infer<typeof OrchVerdict>;
+
+/**
+ * A claim of an item's cards (spec R18, R24 to R26, R32). Each own key of the raw `goals` must be one of the raw `cards`, refused at `goals`.
+ * The check reads the raw keys because the record parse drops an own `__proto__` key and reports a key that is not a card id at a deeper path.
+ */
+export const OrchClaim = z
+  .unknown()
+  .superRefine((raw, ctx) => {
+    const { cards, goals } = Object(raw) as { cards?: unknown; goals?: unknown };
+    if (Object.keys(Object(goals)).some((card) => !(Array.isArray(cards) && cards.includes(card)))) ctx.addIssue({ code: 'custom', path: ['goals'], message: 'each key of goals must be a card of the claim' });
+  })
+  .pipe(z.object({
+    item: OrchText,
+    cards: OrchCards,
+    session: OrchText,
+    at: IsoTimestamp,
+    generation: OrchGeneration,
+    goals: z.record(CardId, OrchText).default({}),
+    ended: z.object({ at: IsoTimestamp, by: OrchText, cause: z.enum(['release', 'hold', 'disagree']), reason: OrchText.optional() }).optional(),
+  }));
+export type OrchClaim = z.infer<typeof OrchClaim>;
+
+/** The orch ledger (spec R16). */
+export const OrchLedger = z.object({ claims: z.array(OrchClaim).default([]), holds: z.array(OrchHold).default([]), verdicts: z.array(OrchVerdict).default([]), unholds: z.array(OrchUnhold).default([]) });
+export type OrchLedger = z.infer<typeof OrchLedger>;
+
+/** One unit of dispatch: one card, or a group of 2 or 3 cards (spec R12, R14). */
+export const OrchItem = z
+  .object({ id: OrchText, kind: z.enum(['card', 'group']), cards: OrchCards, model: OrchText, effort: EffortLevel })
+  .superRefine((item, ctx) => {
+    if (item.kind === 'card' ? item.cards.length !== 1 : item.cards.length < 2) ctx.addIssue({ code: 'custom', path: ['cards'], message: 'a card item has one card and a group 2 or 3' });
+  });
+export type OrchItem = z.infer<typeof OrchItem>;
+
+/** The one move of `aidlc orch`: `wait` has 0 free lanes, `idle` free lanes and no item, `dispatch` 1 to `free` items (spec R13, R19). */
+export const OrchDirective = z
+  .object({
+    kind: z.enum(['dispatch', 'wait', 'idle']),
+    cpuBusy: z.number().min(0).max(100),
+    lanes: z.object({ target: z.number().int().min(1), running: z.number().int().min(0), free: z.number().int().min(0) }),
+    items: z.array(OrchItem),
+    holds: z.array(OrchHold),
+    reasons: z.array(z.string()),
+  })
+  .superRefine(({ kind, lanes, items }, ctx) => {
+    if (kind === 'wait' ? lanes.free > 0 : kind === 'idle' && lanes.free === 0) ctx.addIssue({ code: 'custom', path: ['lanes', 'free'], message: 'wait has 0 free lanes and idle has free lanes' });
+    if (kind === 'dispatch' ? items.length === 0 || items.length > lanes.free : items.length > 0) ctx.addIssue({ code: 'custom', path: ['items'], message: 'wait and idle have no item; dispatch has 1 to free items' });
+  });
+export type OrchDirective = z.infer<typeof OrchDirective>;
+
+// ---------------------------------------------------------------------------
 // Utility
 // ---------------------------------------------------------------------------
 
@@ -1159,6 +1419,8 @@ export const MINUTE_MS = 60 * 1000;
 export const CARD_LIMIT_MS = 3 * HOUR_MS;
 export const ARC_LIMIT_MS = 12 * HOUR_MS;
 export const RECONCILE_GRACE_MS = 5 * MINUTE_MS;
+/** The lease TTL when a claim or heartbeat names none; the lease store and the hook heartbeat both read it here. */
+export const DEFAULT_LEASE_TTL_MS = 10 * 60 * 1000;
 export const MAX_WORKERS_DEFAULT = 2;
 export const MAX_SUBSTANTIVE_REVIEW_DECISIONS = 2;
 /** R3 decisions of a command reviewer on one card run while its blocks raise new findings (card T1-EFF-R3-PROGRESS). */

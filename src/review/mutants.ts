@@ -10,10 +10,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import type { ProjectConfig } from '../config.ts';
 import { nulList } from '../core/parse-guard.ts';
 import { MUTATION_OPERATORS, MutantReport, MutantPending, type Card, type MutantOutcome, type MutantResult } from '../core/types.ts';
 import type { ExecReceipt, Runner, SyncRunner } from '../probes/exec.ts';
 import { GitProbe } from '../probes/git.ts';
+import { virtualenvFor } from '../probes/virtualenv.ts';
 import { atomicWriteJson, createExclusive, readJson } from '../state/store.ts';
 import { applyMutant, changedSourceLines, mutantsFor, type Mutant } from './mutant-gen.ts';
 
@@ -34,6 +36,8 @@ const REFUSAL_ENTRIES = 5;
 const DIFF = ['-c', 'core.quotePath=false', 'diff', '--text', '--unified=0', '--inter-hunk-context=0', '--find-renames', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff', '--no-textconv'];
 /** Before every git command: `git status` writes no index and starts no fsmonitor program. */
 const GIT_READ_ONLY = ['--no-optional-locks', '-c', 'core.fsmonitor=false'];
+/** The bound of the diff and tree reads: a git that does not exit is ended with its process tree (card T0-REVIEW-GIT-BOUNDS). */
+const GIT_READ_BOUND = { timeoutMs: 60_000, killTree: true } as const;
 
 export const mutantsReportPath = (worktree: string, card: string): string => path.join(worktree, '.review', `${card}.mutants.json`);
 export const mutantsMarkerPath = (worktree: string, card: string): string => path.join(worktree, '.review', `${card}.mutants.pending.json`);
@@ -45,6 +49,8 @@ export interface RunMutantsInput {
   base: string;
   max?: number;
   timeoutMs?: number;
+  /** The configured ship path, which picks the DoD call (`dodCall`); absent, the platform shell runs it. */
+  shipPath?: ProjectConfig['shipPath'];
 }
 
 export interface MutantsDeps {
@@ -119,7 +125,8 @@ function markerOf(worktree: string, card: string): string {
 }
 
 function diffOf(runner: SyncRunner, worktree: string, range: string): string {
-  const diff = runner('git', [...DIFF, range], { cwd: worktree });
+  const diff = runner('git', [...DIFF, range], { cwd: worktree, ...GIT_READ_BOUND });
+  if (diff.timedOut) throw new Error(`git diff ${range} timed out after ${GIT_READ_BOUND.timeoutMs} ms in ${worktree}: no mutant DoD is run`);
   if (diff.exitCode !== 0) throw new Error(`git diff ${range} failed in ${worktree}: ${diff.stderr.trim() || `exit ${diff.exitCode}`}`);
   return diff.stdout;
 }
@@ -130,7 +137,8 @@ function diffOf(runner: SyncRunner, worktree: string, range: string): string {
  * of a regular file start with 100, a symlink is 120000 and a submodule 160000.
  */
 function regularFiles(runner: SyncRunner, worktree: string, candidate: string): Set<string> {
-  const tree = runner('git', ['ls-tree', '-r', '-z', candidate, '--', 'src'], { cwd: worktree });
+  const tree = runner('git', ['ls-tree', '-r', '-z', candidate, '--', 'src'], { cwd: worktree, ...GIT_READ_BOUND });
+  if (tree.timedOut) throw new Error(`git ls-tree ${candidate} timed out after ${GIT_READ_BOUND.timeoutMs} ms in ${worktree}: no mutant DoD is run`);
   if (tree.exitCode !== 0) throw new Error(`git ls-tree ${candidate} failed in ${worktree}: ${tree.stderr.trim() || `exit ${tree.exitCode}`}`);
   return new Set(nulList(tree.stdout).filter((entry) => entry.startsWith('100')).map((entry) => entry.slice(entry.indexOf('\t') + 1)));
 }
@@ -157,9 +165,26 @@ function outcomeOf(receipt: ExecReceipt, dodExit: number): MutantOutcome {
   return receipt.exitCode === dodExit ? 'survived' : 'killed';
 }
 
+/** The payload prefix of the scaffold ship's DoD leg (`Get-ScaffoldDodPayload`, scripts/_cards.ps1 of a scaffold repository). */
+const SCAFFOLD_DOD_PREFIX = "$ErrorActionPreference='Stop'; $PSNativeCommandUseErrorActionPreference=$true; ";
+
+/**
+ * The one call of a card's DoD, shared by the sweep and `card attempt` (card T1-DOD-RECORD), in the worktree. On the scaffold
+ * ship path it is the program the scaffold ship's DoD leg runs, `pwsh -NoProfile -Command` with the two preferences before the
+ * `dod_command` (card T0-DOD-SCAFFOLD-SHELL); on the github and dry-run paths the `dod_command` runs through the platform shell.
+ * When one of `roots` holds a Python virtualenv (`virtualenvFor`), the call carries the environment with its scripts
+ * directory first on PATH (card T0-DOD-VENV); otherwise it has no `env` and the child inherits the caller's.
+ */
+export function dodCall(card: Pick<Card, 'dod_command'>, worktree: string, timeoutMs: number, shipPath: ProjectConfig['shipPath'], roots: readonly string[] = [worktree]): [string, string[], { cwd: string; shell?: true; timeoutMs: number; env?: NodeJS.ProcessEnv }] {
+  const venv = virtualenvFor(roots);
+  const env = venv ? { env: venv.env } : {};
+  if (shipPath === 'scaffold') return ['pwsh', ['-NoProfile', '-Command', SCAFFOLD_DOD_PREFIX + card.dod_command], { cwd: worktree, timeoutMs, ...env }];
+  return [card.dod_command, [], { cwd: worktree, shell: true, timeoutMs, ...env }];
+}
+
 /** Apply the mutants of a committed candidate one at a time under the card's DoD and write the report bound to that commit. */
 export async function runMutants(input: RunMutantsInput, deps: MutantsDeps): Promise<{ report: MutantReport; path: string }> {
-  const { card, worktree, base, max = MUTANT_MAX_DEFAULT, timeoutMs = MUTANT_TIMEOUT_DEFAULT_MS } = input;
+  const { card, worktree, base, max = MUTANT_MAX_DEFAULT, timeoutMs = MUTANT_TIMEOUT_DEFAULT_MS, shipPath = 'dry-run' } = input;
   if (!positive(max)) throw new Error(`--max must be a positive integer, got ${max}`);
   if (!positive(timeoutMs) || timeoutMs > MAX_TIMEOUT_MS) throw new Error(`--timeout-ms must be a positive integer of at most ${MAX_TIMEOUT_MS}, got ${timeoutMs}`);
   if (base.startsWith('-')) throw new Error(`the base ${JSON.stringify(base)} starts with -, which git would read as an option`);
@@ -176,7 +201,7 @@ export async function runMutants(input: RunMutantsInput, deps: MutantsDeps): Pro
   const candidate = git.head(worktree);
   const targets = targetsOf(worktree, diffOf(read, worktree, `${base}...${candidate}`), regularFiles(read, worktree, candidate));
   const chosen = targets.slice(0, max);
-  const dod = () => deps.dod(card.dod_command, [], { cwd: worktree, shell: true, timeoutMs });
+  const dod = () => deps.dod(...dodCall(card, worktree, timeoutMs, shipPath));
 
   const baseline = await dod();
   if (baseline.timedOut) throw new Error(`the DoD timed out after ${timeoutMs} ms on the unmutated candidate; raise --timeout-ms`);

@@ -9,8 +9,9 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { z } from 'zod';
 import { ActorIdentity, JournalEvent, JournalEventType, nowIso } from '../core/types.ts';
-import { canonicalJson } from './store.ts';
+import { StoreError, canonicalJson, readJson, withLock } from './store.ts';
 import { hostName, resolveStatePaths } from './paths.ts';
 
 export const GENESIS_HASH = '0'.repeat(64);
@@ -103,16 +104,24 @@ export class Journal {
     return existsSync(this.file);
   }
 
+  /** Every event of the journal, each line parsed; a journal file that cannot be read throws READ_FAILED (`readRawLines`). */
   readAll(): JournalEvent[] {
-    if (!existsSync(this.file)) return [];
-    const lines = readFileSync(this.file, 'utf8').split('\n').filter((l) => l.trim().length > 0);
-    return lines.map((line) => JournalEvent.parse(JSON.parse(line)));
+    return this.readRawLines().map((line) => JournalEvent.parse(JSON.parse(line)));
   }
 
-  /** Raw lines for verification (does not throw on malformed lines). */
+  /**
+   * The non-blank lines of the journal file, for verification (does not throw on malformed lines). A file that is not there
+   * (its read fails with the code ENOENT) has none; any other failure to read it throws READ_FAILED naming the file.
+   */
   private readRawLines(): string[] {
-    if (!existsSync(this.file)) return [];
-    return readFileSync(this.file, 'utf8').split('\n').filter((l) => l.trim().length > 0);
+    let text: string;
+    try {
+      text = readFileSync(this.file, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return [];
+      throw new StoreError('READ_FAILED', this.file, (err as Error).message);
+    }
+    return text.split('\n').filter((l) => l.trim().length > 0);
   }
 
   head(): { seq: number; hash: string } {
@@ -123,24 +132,41 @@ export class Journal {
     return { seq: parsed.seq, hash: parsed.hash };
   }
 
+  /**
+   * Read the head and append one event in one section of the journal lock (`<file>.append.lock`, through `withLock` on the
+   * record path `<file>.append`, which is never written), so appenders in separate processes keep one chain. The actor is
+   * resolved before the lock (it may write `session-default`); `ts` is the clock as read inside the section, recorded as
+   * read even when the clock moved back, and an `input.ts` the caller passes is recorded as given. The journal lock is the
+   * innermost lock: a caller takes any other lock first, and an append reached from inside another append waits and is
+   * refused with `LOCKED`. A held lock refuses after the 2 s deadline with `LOCKED` (a lock file that cannot be read at that
+   * moment gives its read error instead) and nothing is appended; an error of the head read or the append is rethrown once
+   * `withLock` has ended the section as it ends any section that throws. A lock file left behind for any reason refuses
+   * later appends until an operator removes it.
+   */
   append(input: AppendInput): JournalEvent {
     mkdirSync(path.dirname(this.file), { recursive: true });
-    const { seq, hash: prevHash } = this.head();
-    const body = {
-      seq: seq + 1,
-      ts: input.ts ?? nowIso(),
-      type: input.type,
-      goalId: input.goalId,
-      cardId: input.cardId,
-      generation: input.generation,
-      actor: input.actor ?? currentActor(),
-      data: input.data ?? {},
-      prevHash,
-    };
-    const hash = sha256(canonicalJson(body));
-    const event = JournalEvent.parse({ ...body, hash });
-    appendFileSync(this.file, JSON.stringify(event) + '\n', 'utf8');
-    return event;
+    const actor = input.actor ?? currentActor();
+    let event: JournalEvent | undefined;
+    const record = `${this.file}.append`;
+    withLock(record, () => {
+      readJson(record, z.unknown()); // never written, and read so that a file there that is not JSON refuses the append
+      const { seq, hash: prevHash } = this.head();
+      const body = {
+        seq: seq + 1,
+        ts: input.ts ?? nowIso(),
+        type: input.type,
+        goalId: input.goalId,
+        cardId: input.cardId,
+        generation: input.generation,
+        actor,
+        data: input.data ?? {},
+        prevHash,
+      };
+      const hash = sha256(canonicalJson(body));
+      event = JournalEvent.parse({ ...body, hash });
+      appendFileSync(this.file, JSON.stringify(event) + '\n', 'utf8');
+    }, { rank: 'journal' });
+    return event!;
   }
 
   verify(): JournalVerification {

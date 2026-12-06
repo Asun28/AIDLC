@@ -26,6 +26,18 @@ export interface WorktreeEntry {
 export const oneLine = (text: string) => text.trim().replace(/\s+/g, ' ');
 
 /**
+ * The doctor value for the first line of `git --version` (card T1-GIT-MIN-VERSION): the line as given for 2.45 or newer, the
+ * line marked UNSUPPORTED for an older version, UNREADABLE for a line that names none, MISSING for no line. Nothing decides from it.
+ */
+export function gitVersionLine(firstLine: string | undefined): string {
+  if (firstLine === undefined) return 'MISSING';
+  const version = /^git version (\d+)\.(\d+)/.exec(firstLine);
+  if (!version) return `UNREADABLE: ${JSON.stringify(firstLine)} names no git version; aidlc needs git 2.45 or newer`;
+  const [major, minor] = [Number(version[1]), Number(version[2])];
+  return major > 2 || (major === 2 && minor >= 45) ? firstLine : `${firstLine} (UNSUPPORTED: aidlc needs git 2.45 or newer)`;
+}
+
+/**
  * The `-c` options that turn every hook off for one command and change no config file. `core.hooksPath` covers a hooks
  * directory; a hook defined by `hook.<name>.event` (git 2.54 and later) still runs under it, so each one is disabled by name.
  */
@@ -51,8 +63,12 @@ export class GitProbe {
     this.runner = runner;
   }
 
+  /**
+   * GIT_OPTIONAL_LOCKS=0: a read such as `git status` does not write refreshed stat data back to the index, so it takes no
+   * `index.lock` that a `git add` beside it would be refused on (issue 616). A lock a command needs is taken as before.
+   */
   private git(cwd: string, args: string[]): ExecReceipt {
-    return this.runner('git', args, { cwd, timeoutMs: 60_000 });
+    return this.runner('git', args, { cwd, timeoutMs: 60_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
   }
 
   private must(cwd: string, args: string[]): string {
@@ -110,11 +126,6 @@ export class GitProbe {
     return this.must(cwd, ['rev-parse', '--verify', 'HEAD']);
   }
 
-  currentBranch(cwd: string): string | undefined {
-    const r = this.git(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
-    return r.exitCode === 0 ? r.stdout.trim() : undefined;
-  }
-
   /** The git identity of the repository (card T0-APPROVER-IDENTITY): `user.email`, else `user.name`; a failed or blank read is unset. */
   userIdentity(cwd: string): string | undefined {
     for (const key of ['user.email', 'user.name']) {
@@ -139,14 +150,18 @@ export class GitProbe {
     return { dirty: entries.length > 0, entries, untracked };
   }
 
-  /** Candidate digest binds HEAD to the working-tree status and any relevant input manifest. */
-  candidate(cwd: string, inputManifest: string[] = []): { sha: string; dirty: boolean; untracked: string[]; digest: string } {
+  /**
+   * Candidate digest binds HEAD to the working-tree status and any relevant input manifest. `entries` are the status entries
+   * hashed into it, as `status` returns them (the first without the blank `must` trims), so a caller names the entries of
+   * the same `git status` call that decided it.
+   */
+  candidate(cwd: string, inputManifest: string[] = []): { sha: string; dirty: boolean; untracked: string[]; entries: string[]; digest: string } {
     const sha = this.head(cwd);
     const st = this.status(cwd);
     const h = createHash('sha256').update(sha);
     for (const e of st.entries) h.update('\n' + e);
     for (const m of inputManifest) h.update('\nin:' + m);
-    return { sha, dirty: st.dirty, untracked: st.untracked, digest: h.digest('hex') };
+    return { sha, dirty: st.dirty, untracked: st.untracked, entries: st.entries, digest: h.digest('hex') };
   }
 
   /** Resolve a fully-qualified base ref (remote first, then local), verified as a commit. */
@@ -201,6 +216,18 @@ export class GitProbe {
   /** `git rev-parse <oid>^{tree}`: the tree of a commit, or undefined when git cannot resolve it (card T1-AUDIT-FACTS). */
   treeOf(cwd: string, oid: string): string | undefined {
     return this.answer(cwd, ['rev-parse', `${oid}^{tree}`]);
+  }
+
+  /** The newest commit reachable from `tip` that changes `file`, read with literal pathspecs; undefined when git prints no id or fails. */
+  lastCommitOf(cwd: string, tip: string, file: string): string | undefined {
+    return this.answer(cwd, ['--literal-pathspecs', 'log', '-1', '--format=%H', tip, '--', file]) || undefined;
+  }
+
+  /** The names among `files` that differ between two commits (literal pathspecs; `-z`, `--no-renames` as `changedPaths`); undefined when git fails. */
+  changedBetween(cwd: string, from: string, to: string, files: readonly string[]): string[] | undefined {
+    if (files.length === 0) return [];
+    const r = this.git(cwd, ['--literal-pathspecs', 'diff', '--name-only', '-z', '--no-renames', from, to, '--', ...files]);
+    return r.exitCode === 0 ? nulList(r.stdout) : undefined;
   }
 
   private answer(cwd: string, args: string[]): string | undefined {

@@ -16,6 +16,8 @@ Skill: `.claude/skills/aidlc-loop/SKILL.md`. Review policy: `REVIEW.md`.
 - `aidlc audit verify --goal <id>`     journal chain, operations, manifest, level
 - `aidlc release start --goal <id>`     release attempt for the target set by `aidlc goal new --target`
 - `aidlc monitor check --bands bands.yaml --data <file>`  control bands -> intent
+- `aidlc orch`                         orchestrator directive: lanes, items, holds (skill `orch`)
+- No `aidlc` on PATH: run `node <aidlc checkout>/bin/aidlc.js` in its place, or `npm link` in that checkout; `aidlc init` prints the path.
 
 ### Artifact chain (each stage commits what the next consumes)
 intent/<slug>.md -> specs/<slug>.md -> plans/<slug>.md -> specs/tasks/<id>.md
@@ -33,8 +35,7 @@ Paste the DoD output before reporting a task complete. The card machine
 refuses SHIP without a DoD receipt; the Stop hook only reminds.
 
 ### Hard limits
-- Never weaken, skip or delete tests to go green; if a test fails, fix the
-  code, not the test.
+- Never weaken, skip or delete tests to go green; if a test fails, fix the code, not the test.
 - "Done" has exactly one definition: the machine gate passed (DoD, review,
   CI, integrated acceptance). Green cards alone do not deliver a goal.
 - No `--no-verify`; no force-push, reset --hard or history rewrite on shared
@@ -43,7 +44,23 @@ refuses SHIP without a DoD receipt; the Stop hook only reminds.
   production, tag/publish and data operations require recorded authority.
 - Maker/checker deadlock: after two rounds of mutual non-acceptance, stop
   for a human ruling; do not fan out reviewers or switch accounts.
+- A review ruling (`aidlc review rule`) is recorded only on the owner's instruction in the session.
+- Review a candidate only through the configured gates (`aidlc review r3`,
+  and `aidlc review pre` first where `preReview.command` is set); run no
+  other review of it.
+- After a card run starts, a session does not change the card's contract on
+  its own. The owner's amendment is recorded with `aidlc card amend` and a
+  stopped run continues with `aidlc card continue`, each only on the owner's
+  instruction in the session or under a delegation the owner gave and the
+  record names. A point the card does not cover and the owner does not amend
+  becomes a follow-up issue.
 - Never echo or commit secrets; never fabricate endpoints, keys or results.
+- Never feed a script to an interpreter on standard input (`python -`, a
+  heredoc into `node`): write it to a file outside the worktree and run the
+  file.
+- Leave no process running: before you report, find any process you started
+  that has not ended, check it is that process, stop its tree by pid (never
+  by name) and name it in the report.
 
 ### Docs
 When adding, removing or renaming files, commands or flags, grep `docs/` and
@@ -59,3 +76,9 @@ as "a dial worth turning" for "a parameter worth varying". It makes the
 reader work harder and carries connotations the writer did not choose. When
 a literal phrase is available, use it. Remove mannered prose wherever you
 find it in text you are editing.
+
+New card/doc prose, not chat/console output: STE-inspired targets. Result
+first. One action or fact per sentence. At most 25 words a sentence (literal
+= 1); 40 per EARS requirement. Name actors in active voice. One term per
+thing. No openers or recaps. Keep needed conditions, exceptions and exact
+terms over brevity. Targets, not gates or reason to rewrite old prose.

@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Independent read-only code reviewer applying REVIEW.md to one candidate diff. Use for the formal R3 review of a card or PR; never for the agent that wrote the code.
+description: Independent read-only code reviewer applying REVIEW.md to one candidate diff. Use for the formal R3 review of a card or PR only where formalReview.command is empty; where it is set, aidlc review r3 runs R3 and this agent reviews nothing. Never for the agent that wrote the code.
 tools: Read, Grep, Glob
 model: opus
 effort: medium
@@ -13,7 +13,7 @@ Procedure:
 1. Judge only this diff against this card. Exhaust the diff in one pass.
 2. Two axes, never merged: `spec` (does the diff do what the card closed;
    acceptance list, allow_paths, non_goals) and `standards` (is the code
-   sound; REVIEW.md dimensions 7-17).
+   sound; every REVIEW.md dimension other than 1, 6 and 14).
 3. Must-block dimensions 1-6 in REVIEW.md are blocks on first hit. When
    uncertain, block; do not self-excuse.
 4. Cap nits at five; summarize the rest as a count.

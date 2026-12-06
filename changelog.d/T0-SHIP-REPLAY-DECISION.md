@@ -1,0 +1,1 @@
+- T0-SHIP-REPLAY-DECISION: a replayed ship result whose standing block follows two substantive decisions now stops the card for review (`a further required review exceeds the two-decision allowance`) instead of routing to REVIEW_FIX with no decision left; the replay uses the core review rule `decideStanding` (issue 581).

@@ -10,7 +10,7 @@
   "mode": "remote",
   "shipPath": "github",
   "reviewPool": "default",
-  "reviewPolicyVersion": "REVIEW.md@6",
+  "reviewPolicyVersion": "REVIEW.md@9",
   "reviewer": "reviewer",
   "maxWorkers": 2,
   "family": "claude",
@@ -162,6 +162,22 @@
       "effort": {
         "default": "medium"
       }
+    }
+  },
+  "orch": {
+    "agree": {
+      "command": [
+        "codex",
+        "exec",
+        "-m",
+        "gpt-6-astra",
+        "-c",
+        "model_reasoning_effort=medium",
+        "--sandbox",
+        "read-only",
+        "-"
+      ],
+      "timeoutMs": 1200000
     }
   }
 }

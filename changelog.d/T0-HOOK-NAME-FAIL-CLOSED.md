@@ -1,0 +1,1 @@
+- T0-HOOK-NAME-FAIL-CLOSED: `aidlc hook <name>` exits 2 and blocks a PreToolUse event whose config load throws, where it exited 1 and Claude Code ran the tool call; every other event keeps its result.

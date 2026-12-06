@@ -1,0 +1,1 @@
+- T0-STORE-LOCK-SECTION (issue 548): `src/state/store.ts` exports `withLock`, the lock section of `<file>.lock` that `updateJson` runs in.

@@ -22,7 +22,7 @@ export const REPRO_REQUEST =
   'For each fixed finding of the Bugs or Security pass, record `aidlc review repro <cardId> <findingId> --argv \'<JSON array>\' --files <paths>` with the test that catches it, and attach one to a `wrong` dispute; a repro is evidence for the next decision and changes no gate.';
 
 /** The timeout of each run: the DoD timeout `aidlc review mutants` gives each DoD run. */
-export const REPRO_TIMEOUT_MS = MUTANT_TIMEOUT_DEFAULT_MS;
+const REPRO_TIMEOUT_MS = MUTANT_TIMEOUT_DEFAULT_MS;
 
 export interface ReproOptions {
   /** The main checkout: the repository the temporary checkouts are added to, and whose `node_modules` they link. */
@@ -51,7 +51,7 @@ export interface ReproResult {
 const q = (text: string): string => JSON.stringify(text);
 
 /** `--argv` as a non-empty array of strings; anything else is refused. */
-export function parseReproArgv(raw: string): string[] {
+function parseReproArgv(raw: string): string[] {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -66,7 +66,7 @@ export function parseReproArgv(raw: string): string[] {
  * `--files` split on commas, each in git's form (a backslash is a separator on Windows; `.` segments and a trailing slash
  * dropped). Refused: an absolute path, a path that contains `..`, a path whose first segment is `.aidlc`.
  */
-export function parseReproFiles(raw: string | undefined): string[] {
+function parseReproFiles(raw: string | undefined): string[] {
   if (raw === undefined) return [];
   return raw.split(',').map((p) => {
     if (path.isAbsolute(p) || path.posix.isAbsolute(p) || path.win32.isAbsolute(p)) throw new Error(`--files path ${q(p)} is absolute; name it relative to the repository root`);
@@ -85,6 +85,13 @@ const git = (args: string[], cwd: string): ExecReceipt | undefined => {
     return undefined;
   }
 };
+
+/** The full name of the commit `sha` resolves to in the main checkout (`git rev-parse --verify <sha>^{commit}`); refused when there is none. */
+function resolveCommit(root: string, sha: string): string {
+  const parsed = git(['rev-parse', '--verify', '--quiet', '--end-of-options', `${sha}^{commit}`], root);
+  if (parsed?.exitCode !== 0 || !parsed.stdout.trim()) throw new Error(`${q(sha)} does not resolve to a commit in ${q(root)}: ${q(parsed?.stderr.trim() || 'git rev-parse --verify found none')}`);
+  return parsed.stdout.trim();
+}
 
 /** Each path's entry in the current candidate: refused when it has none or when it is a symbolic link (mode 120000). */
 function checkFiles(root: string, sha: string, files: string[]): void {
@@ -202,6 +209,9 @@ export async function runRepro(o: ReproOptions): Promise<ReproResult> {
   if (!finding.candidateSha) throw new Error(`finding ${findingId} records no candidateSha: there is no reviewed candidate to run at`);
   const currentSha = found.candidate?.sha;
   if (!currentSha) throw new Error(`card ${q(o.cardId)} has no current candidate: record an attempt first`);
+  // Before the repair attempt is recorded the current candidate is still the reviewed one, and both runs would test it.
+  const reviewedCommit = resolveCommit(o.root, finding.candidateSha);
+  if (reviewedCommit === resolveCommit(o.root, currentSha)) throw new Error(`the current candidate of card ${q(o.cardId)} is ${q(reviewedCommit)}, the commit finding ${findingId} was raised on, so both runs would test it: record the repair attempt first with \`aidlc card attempt ${o.cardId} --outcome success --candidate-sha <sha>\``);
   checkFiles(o.root, currentSha, files);
 
   const timeoutMs = o.timeoutMs ?? REPRO_TIMEOUT_MS;

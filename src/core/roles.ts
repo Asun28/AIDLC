@@ -7,7 +7,7 @@
  * fallback that changes independence or evidence validity needs a new policy decision.
  */
 import { EFFORT_LADDERS } from './effort.ts';
-import type { EffortLevel, Role, RoleProfile } from './types.ts';
+import type { Card, EffortLevel, Role, RoleProfile } from './types.ts';
 
 export interface ProfileRequest {
   role: Role;
@@ -21,7 +21,7 @@ export interface ProfileRequest {
 
 export const DEFAULT_MODELS: Record<'gpt' | 'claude', Record<Role, { provider: string; model: string }>> = {
   claude: {
-    // Opus 5.5 is the default for consequential roles; a project may pin `claude-fable-5-1` for the
+    // Opus 5.5 is the default for consequential roles; a project may pin `claude-fable-5-2` for the
     // planner/reviewer seats once its availability and retention requirements are verified (MA1).
     planner: { provider: 'anthropic', model: 'claude-opus-5-5' },
     implementer: { provider: 'anthropic', model: 'claude-opus-5-5' },
@@ -30,11 +30,11 @@ export const DEFAULT_MODELS: Record<'gpt' | 'claude', Record<Role, { provider: s
     'release-specialist': { provider: 'anthropic', model: 'claude-opus-5-5' },
   },
   gpt: {
-    planner: { provider: 'openai', model: 'gpt-5.6-sol' },
-    implementer: { provider: 'openai', model: 'gpt-5.6-sol' },
-    investigator: { provider: 'openai', model: 'gpt-5.6-sol' },
-    reviewer: { provider: 'openai', model: 'gpt-5.6-sol' },
-    'release-specialist': { provider: 'openai', model: 'gpt-5.6-sol' },
+    planner: { provider: 'openai', model: 'gpt-6.2-sol' },
+    implementer: { provider: 'openai', model: 'gpt-6.2-sol' },
+    investigator: { provider: 'openai', model: 'gpt-6.2-sol' },
+    reviewer: { provider: 'openai', model: 'gpt-6.2-sol' },
+    'release-specialist': { provider: 'openai', model: 'gpt-6.2-sol' },
   },
 };
 
@@ -82,10 +82,7 @@ export function assessTaskEffort(task: { uncertainty: 'low' | 'medium' | 'high';
   return usable[Math.max(0, idx)] ?? ladder[0]!;
 }
 
-/** MA3: reviewer independence check. */
-export function reviewerIndependent(author: RoleProfile, reviewer: RoleProfile, requireCrossFamily: boolean): { ok: boolean; detail: string } {
-  if (!reviewer.readOnly) return { ok: false, detail: 'formal reviewer must be read-only' };
-  if (author.model === reviewer.model && author.pool === reviewer.pool) return { ok: false, detail: 'reviewer shares the author model and pool; no author self-approval' };
-  if (requireCrossFamily && author.provider === reviewer.provider) return { ok: false, detail: 'cross-family reviewer required' };
-  return { ok: true, detail: 'independent reviewer' };
+/** The baseline effort `GoalController` gives a card with no stored baseline (spec R15). */
+export function baselineEffort(card: Card, ladder: EffortLevel[]): EffortLevel {
+  return assessTaskEffort({ uncertainty: card.diagnosis ? 'medium' : 'low', scope: card.allow_paths.length > 3 ? 'moderate' : 'narrow', risk: card.tier === 'S' ? 'high' : 'medium', verificationBurden: card.tdd ? 'moderate' : 'light' }, ladder);
 }

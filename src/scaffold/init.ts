@@ -104,6 +104,20 @@ function defaultBranch(target: string): string {
   return remote || branchIn(path.join(gitDir, 'HEAD'), 'refs/heads/');
 }
 
+/** Where init writes the GitHub pull request template (card T0-PR-TEMPLATE). */
+const PR_TEMPLATE_GITHUB = '.github/pull_request_template.md';
+
+/**
+ * Whether `target` holds a pull request template GitHub reads: an entry, file or directory, in the root, `docs/` or `.github/`
+ * whose lower-case name is `pull_request_template` or starts with `pull_request_template.`.
+ */
+function holdsPullRequestTemplate(target: string): boolean {
+  return ['', 'docs', '.github'].some((dir) => {
+    const abs = path.join(target, dir);
+    return existsSync(abs) && statSync(abs).isDirectory() && readdirSync(abs).some((name) => /^pull_request_template(\.|$)/.test(name.toLowerCase()));
+  });
+}
+
 export function initProject(options: InitOptions): InitReport {
   const tpl = templatesDir();
   const report: InitReport = { created: [], skipped: [], merged: [], templatesDir: tpl };
@@ -139,6 +153,7 @@ export function initProject(options: InitOptions): InitReport {
   copyTree('claude/agents', '.claude/agents');
   mergeSettings(target, path.join(tpl, 'claude', 'settings.json'), report, options);
   write('REVIEW.md', readFileSync(path.join(tpl, 'REVIEW.md')));
+  write('PR-TEMPLATE.md', readFileSync(path.join(tpl, 'PR-TEMPLATE.md')));
   write('bands.yaml', readFileSync(path.join(tpl, 'bands.yaml')));
   copyTree('intent', 'intent');
   for (const name of ['README.md', '_TEMPLATE.md']) {
@@ -149,6 +164,9 @@ export function initProject(options: InitOptions): InitReport {
   write(`${cardsDir}/_TEMPLATE.md`, readFileSync(path.join(tpl, 'cards', '_TEMPLATE.md')));
   copyTree('evals', 'evals');
   copyTree('github/workflows', '.github/workflows');
+  // With or without --force, a pull request template GitHub already reads stays the only one (card T0-PR-TEMPLATE).
+  if (holdsPullRequestTemplate(target)) report.skipped.push(`${PR_TEMPLATE_GITHUB} (a pull request template exists)`);
+  else write(PR_TEMPLATE_GITHUB, readFileSync(path.join(tpl, 'github', 'pull_request_template.md')));
   copyTree('docs', 'docs');
   // config
   const cfgSrc = path.join(tpl, 'aidlc.config.json');
@@ -196,8 +214,16 @@ const TEMPLATE_HOOK_COMMAND = 'npx --no-install aidlc hook auto';
 const LEGACY_HOOK_COMMAND = /\baidlc hook (production-gate|protect-paths|protect-tests|secrets-guard|verify-before-done|route-new-work)$/;
 /** The `PreToolUse` matcher before PowerShell joined it. */
 const OLD_PRE_TOOL_MATCHER = 'Bash|Edit|Write|MultiEdit';
-/** Every spelling of the dispatcher `resolveHookCommand` can write. */
-const DISPATCHER_COMMANDS = new Set([TEMPLATE_HOOK_COMMAND, 'node node_modules/aidlc/bin/aidlc-hook.js', 'node bin/aidlc-hook.js']);
+/** The entry a local install starts, and the entry inside the aidlc repository, each relative to the project root. */
+const LOCAL_HOOK_ENTRY = 'node_modules/aidlc/bin/aidlc-hook.js';
+const OWN_HOOK_ENTRY = 'bin/aidlc-hook.js';
+/**
+ * The start of `entry` from the project root (card T0-HOOK-COMMAND-ROOT). Claude Code starts a hook in the session's current
+ * directory and sets `CLAUDE_PROJECT_DIR`; the double quotes keep a root that holds a space in one argument.
+ */
+const rootedHookCommand = (entry: string): string => 'node "${CLAUDE_PROJECT_DIR}/' + entry + '"';
+/** Every spelling of the dispatcher `resolveHookCommand` can write, and the two relative ones it wrote before it wrote the rooted ones. */
+const DISPATCHER_COMMANDS = new Set([TEMPLATE_HOOK_COMMAND, `node ${LOCAL_HOOK_ENTRY}`, `node ${OWN_HOOK_ENTRY}`, rootedHookCommand(LOCAL_HOOK_ENTRY), rootedHookCommand(OWN_HOOK_ENTRY)]);
 /**
  * The absolute spelling. An absolute path cannot be read as a Node option. The path holds no shell expansion or separator
  * character and no NUL, which no process argument can carry; `(` and `)` stay, for `C:/Program Files (x86)`. It does not
@@ -211,20 +237,72 @@ export function isDispatcherCommand(command: unknown): command is string {
 }
 
 /**
- * Fastest hook command available in the target: a direct `node` start of the hook entry (no npx
+ * Fastest hook command available in the target: a direct `node` start of the hook entry from the project root (no npx
  * resolution, no CLI module graph) when the package is installed locally or the target is aidlc itself;
  * a direct start of `hookEntry` when the target has no aidlc package at all, because the `npx` form exits 1 there
  * and a hook that exits 1 stops nothing; otherwise the portable `npx --no-install` form.
  */
 export function resolveHookCommand(target: string, hookEntry?: string): string {
-  if (existsSync(path.join(target, 'node_modules', 'aidlc', 'bin', 'aidlc-hook.js'))) return 'node node_modules/aidlc/bin/aidlc-hook.js';
+  if (existsSync(path.join(target, LOCAL_HOOK_ENTRY))) return rootedHookCommand(LOCAL_HOOK_ENTRY);
   const pkg = readPackage(target);
-  if (pkg.name === 'aidlc') return existsSync(path.join(target, 'bin', 'aidlc-hook.js')) ? 'node bin/aidlc-hook.js' : TEMPLATE_HOOK_COMMAND;
+  if (pkg.name === 'aidlc') return existsSync(path.join(target, OWN_HOOK_ENTRY)) ? rootedHookCommand(OWN_HOOK_ENTRY) : TEMPLATE_HOOK_COMMAND;
   if (hookEntry && !holdsAidlc(pkg.dependencies) && !holdsAidlc(pkg.devDependencies)) {
     const direct = `node "${hookEntry.replace(/\\/g, '/')}"`;
     if (isDispatcherCommand(direct)) return direct;
   }
   return TEMPLATE_HOOK_COMMAND;
+}
+
+/** The value of `name` in `env`; on Windows, where variable names have no case, the first key equal to it without case. */
+function envValue(env: Record<string, string | undefined>, name: string, platform: NodeJS.Platform): string | undefined {
+  if (platform !== 'win32') return env[name];
+  const key = Object.getOwnPropertyNames(env).find((k) => k.toUpperCase() === name);
+  return key === undefined ? undefined : env[key];
+}
+
+/** Whether `p` names a regular file; a path that names nothing, or cannot be read, does not. */
+function isRegularFile(p: string): boolean {
+  try {
+    return statSync(p, { throwIfNoEntry: false })?.isFile() ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a shell would find `aidlc` through PATH (card T0-INIT-CLI-PATH): a file `aidlc` in a listed directory, on Windows
+ * `aidlc` with a PATHEXT extension. Empty entries are skipped, so the current directory is never searched by accident.
+ */
+export function aidlcOnPath(env: Record<string, string | undefined> = process.env, platform: NodeJS.Platform = process.platform, isFile: (p: string) => boolean = isRegularFile): boolean {
+  const win = platform === 'win32';
+  const dirs = (envValue(env, 'PATH', platform) ?? '').split(win ? ';' : ':').map((d) => (win ? d.replace(/^"(.*)"$/, '$1') : d)).filter((d) => d !== '');
+  const names = win ? (envValue(env, 'PATHEXT', platform) || '.COM;.EXE;.BAT;.CMD').split(';').filter((e) => e !== '').map((e) => `aidlc${e.toLowerCase()}`) : ['aidlc'];
+  const join = win ? path.win32.join : path.posix.join;
+  return dirs.some((d) => names.some((n) => isFile(join(d, n))));
+}
+
+/** Characters a shell can expand inside double quotes, or that end the quote or a code span: the four the owner ruled on, a subset of those `ABSOLUTE_DISPATCHER` refuses. */
+const SHELL_SPECIAL = /[$`%"]/;
+
+/** What `init` prints about running the CLI; `command` is absent when no command can be printed safely. */
+export type InitCli = { onPath: boolean; command?: string; note?: string };
+
+/**
+ * The command `init` names for running the CLI: `aidlc` when it is on PATH, else a direct `node` start of `entry` and a note
+ * that says so. A path holding a character of `SHELL_SPECIAL` gets a plain-text note and no command, since a shell would
+ * expand it or end the quote at it.
+ */
+export function initCli(entry: string, onPath: boolean): InitCli {
+  if (onPath) return { onPath: true, command: 'aidlc' };
+  const file = entry.replace(/\\/g, '/');
+  const checkout = path.posix.dirname(path.posix.dirname(file));
+  if (SHELL_SPECIAL.test(file)) return { onPath: false, note: `aidlc is not on PATH, and the path of this CLI holds $, a backtick, % or a double quote, which a shell can expand or end a quote at, so no command is printed: run node with bin/aidlc.js under the aidlc checkout at ${checkout}, quoted for your shell, or run npm link in that checkout to put aidlc on PATH` };
+  return { onPath: false, command: `node "${file}"`, note: `aidlc is not on PATH: run each aidlc command as node "${file}" <command>, or run npm link in "${checkout}" to put aidlc on PATH` };
+}
+
+/** The last line of the text output of `init`: the doctor command in a code span, or a plain line when `cli` has no command. */
+export function initNextLine(cli: InitCli): string {
+  return cli.command === undefined ? 'next: review aidlc.config.json, then run doctor through node as the line above says' : `next: review aidlc.config.json, then \`${cli.command} doctor\``;
 }
 
 /** The target's `package.json`; a file that is absent or does not parse lists nothing. */

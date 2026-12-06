@@ -1,0 +1,1 @@
+- T0-FRONTMATTER-LAZY-YAML: `splitFrontMatter` runs its strict parse of the whole front matter at the first read of `yaml` or `yamlError`, once for a document; the card, plan and spec readers no longer run that parse, and intent validation reads it as before, with the same `front matter:` problem.

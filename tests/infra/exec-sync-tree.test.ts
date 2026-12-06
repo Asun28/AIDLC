@@ -15,6 +15,7 @@ import { GitProbe } from '../../src/probes/git.ts';
 import { GhProbe } from '../../src/probes/gh.ts';
 import { createRunSync, ok, runSync, scriptedRunner } from '../../src/probes/exec.ts';
 import type { ExecOptions, SpawnSyncFn, SyncRunner } from '../../src/probes/exec.ts';
+import { changelogSince010 } from './changelog.ts';
 
 /** A runner that records the options of every call and answers exit 0 with `stdout`. */
 function recording(stdout = ''): { runner: SyncRunner; options: (ExecOptions | undefined)[] } {
@@ -37,14 +38,14 @@ describe('T0-EXEC-SYNC-TREE-KILL callers of the synchronous runner [R3] [R4]', (
 
   it("acceptance 4: executeOperation passes killTree with the binding's timeoutMs, 30 min by default", () => {
     const { runner, options } = recording();
-    executeOperation(OperationBinding.parse({ role: 'deploy', command: ['deploy-tool', 'up'] }), 'staging', { runner });
-    executeOperation(OperationBinding.parse({ role: 'deploy', command: ['deploy-tool', 'up'], timeoutMs: 4321 }), 'staging', { runner });
+    executeOperation(OperationBinding.parse({ role: 'deploy', command: ['deploy-tool', 'up'] }), 'staging', { root: '/main', runner });
+    executeOperation(OperationBinding.parse({ role: 'deploy', command: ['deploy-tool', 'up'], timeoutMs: 4321 }), 'staging', { root: '/main', runner });
     assert.deepEqual(optIn(options), [[true, 1_800_000], [true, 4321]]);
   });
 
   it('acceptance 4: lookupOperation passes killTree with its 5 min timeout', () => {
     const { runner, options } = recording('succeeded');
-    lookupOperation(OperationBinding.parse({ role: 'status', command: ['deploy-tool', 'up'], statusLookup: ['deploy-tool', 'status', '{id}'] }), 'op-1', runner);
+    lookupOperation(OperationBinding.parse({ role: 'status', command: ['deploy-tool', 'up'], statusLookup: ['deploy-tool', 'status', '{id}'] }), 'op-1', '/main', runner);
     assert.deepEqual(optIn(options), [[true, 300_000]]);
   });
 
@@ -93,8 +94,7 @@ function docsHold(ops: string, architecture: string, changelog: string): boolean
   if (ops.includes(OLD_OPERATIONS_SENTENCE) || ops.includes(OLD_DIRECT_PATH_SENTENCE)) return false;
   const probes = architecture.split('\n').find((line) => line.startsWith('`src/probes/` gathers evidence.')) ?? '';
   if (!probes.includes(" `exec.ts` runs commands and returns receipts (exit, output digest, timing), the async runner ending a timed-out command's whole process tree" + ARCHITECTURE_CLAUSE + ' with a scripted runner for tests. ')) return false;
-  const start = changelog.indexOf('## Unreleased');
-  const unreleased = changelog.slice(start, changelog.indexOf('\n## ', start + 1));
+  const unreleased = changelogSince010(changelog);
   return unreleased.split('\n').includes(CHANGELOG_ENTRY);
 }
 

@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { Card, CARD_ID_REGEX, type ProjectTier } from '../core/types.ts';
+import { Card, CARD_ID_REGEX, ProjectTier } from '../core/types.ts';
 import { blockList, flowItems, hasKey, referenceCuts, renderFrontMatter, scalar, scalarRange, splitFrontMatter, stripComment } from './frontmatter.ts';
 
 export interface CardFinding {
@@ -24,13 +24,16 @@ export interface ParsedCard {
   file?: string;
   findings: CardFinding[];
   body: string;
+  /** Set by `loadCardRegistry`: whether the card was read from the archive directory. */
+  archived?: boolean;
 }
 
 /**
- * The largest budget a card that changes `src/` may declare without a `size_exception` (card T0-CARD-SIZE). On the
- * records of 2026-11-10, such cards stopped on R3 review in 10 to 15 percent of runs at or below it and 44 to 60 above.
+ * The largest budget a card that changes `src/` may declare without a `size_exception` (card T0-CARD-SIZE; 250 until
+ * card T0-CARD-SIZE-150). On the records of 2026-11-28, such cards passed their first R3 decision in 51 of 73 runs at a
+ * budget of 150 or less, in 50 of 108 from 151 to 250 and in 62 of 178 above.
  */
-export const MAX_CODE_CARD_BUDGET = 250;
+export const MAX_CODE_CARD_BUDGET = 150;
 
 /**
  * The `size_exception` value of its own line, decoded as a YAML scalar, so a comment, an empty block scalar or an escaped
@@ -129,10 +132,10 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
     freeze: parseBool(scalar(fm, 'freeze')) ?? false,
     migration_phase: scalar(fm, 'migration_phase') || undefined,
     resources: parseList(fm, 'resources') ?? [],
-  };
+  } satisfies Record<Exclude<keyof Card, 'diagnosis'>, unknown>;
   if (rawCard.forbid && rawCard.forbid.length === 0) rawCard.forbid = undefined;
   if (rawCard.non_goals && rawCard.non_goals.length === 0) rawCard.non_goals = undefined;
-  if (rawCard.tier && !['S', '1', '0'].includes(rawCard.tier)) {
+  if (rawCard.tier && !ProjectTier.safeParse(rawCard.tier).success) {
     findings.push({ sentinel: '[CARD-TIER-BADVALUE]', severity: 'block', message: `tier "${rawCard.tier}" is not S, 1 or 0` });
     rawCard.tier = undefined;
   }
@@ -233,6 +236,7 @@ export function loadCardRegistry(dir: string, archiveDir?: string, options: Card
         continue;
       }
       if (archived) result.findings = [];
+      result.archived = archived;
       cards.push(result);
     }
   };
@@ -241,16 +245,57 @@ export function loadCardRegistry(dir: string, archiveDir?: string, options: Card
   return { dir, archiveDir, cards, errors };
 }
 
-/** Cross-card checks: dangling references, duplicate ids, parallel overlap. */
+/**
+ * What `loadCardRegistry(dir, archiveDir).cards.find` returns for `id`, with the loader's read errors (card
+ * T0-FIND-CARD-SCAN): every file the loader reads is read, but only a file whose first front-matter `id` is `id` is
+ * parsed, up to the first that parses.
+ */
+export function findRegistryCard(dir: string, archiveDir: string | undefined, id: string): ParsedCard | undefined {
+  let hit: ParsedCard | undefined;
+  const read = (d: string, archived: boolean) => {
+    if (!existsSync(d)) return;
+    for (const name of readdirSync(d).sort()) {
+      if (!name.endsWith('.md') || name.startsWith('_')) continue;
+      const file = path.join(d, name);
+      const text = readFileSync(file, 'utf8');
+      const doc = hit ? undefined : splitFrontMatter(text);
+      if (!doc || scalar(doc.frontMatter, 'id') !== id) continue;
+      const result = parseCardText(text, file);
+      if ('error' in result) continue;
+      if (archived) result.findings = [];
+      result.archived = archived;
+      hit = result;
+    }
+  };
+  read(dir, false);
+  if (archiveDir) read(archiveDir, true);
+  return hit;
+}
+
+/** The first `(replaces <id>` of a card title; the id is the longest text there that matches CARD_ID_REGEX (card T0-REPLACES-LINK). */
+const REPLACES_IN_TITLE = new RegExp(`\\(replaces (${CARD_ID_REGEX.source.replace(/^\^|\$$/g, '')})`);
+
+/** Cross-card checks: dangling references, duplicate ids, replacement links, parallel overlap. */
 export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: string[]; tier0?: string[]; frozen?: string[] } = {}): Map<string, CardFinding[]> {
   const out = new Map<string, CardFinding[]>();
   const ids = new Set(registry.cards.map((c) => c.card.id));
   for (const parsed of registry.cards) {
     const findings = [...parsed.findings];
-    const isArchived = registry.archiveDir !== undefined && parsed.file?.startsWith(registry.archiveDir);
+    // A card is archived when the registry read it from the archive directory. A card with no record of that (a registry
+    // built by hand) is archived when its file lies inside that directory, which a sibling whose name starts with the
+    // directory's name does not.
+    const isArchived = parsed.archived ?? (registry.archiveDir !== undefined && parsed.file !== undefined && liesInside(registry.archiveDir, parsed.file));
     if (!isArchived) {
+      // One id, one card: a second file with the id (a copy left in the archive or beside the card) makes every lookup by id ambiguous.
+      const twins = registry.cards.filter((other) => other !== parsed && other.card.id === parsed.card.id && !sameFile(other.file, parsed.file));
+      if (twins.length) findings.push({ sentinel: '[CARD-ID-DUPLICATE]', severity: 'block', message: `id ${parsed.card.id} is also the id of ${twins.map((t) => t.file ?? 'another card').join(', ')}` });
       for (const dep of parsed.card.depends_on) if (!ids.has(dep)) findings.push({ sentinel: '[CARD-REF-DANGLING]', severity: 'block', message: `depends_on ${dep} does not resolve` });
       for (const p of parsed.card.parallelizable_with) if (!ids.has(p)) findings.push({ sentinel: '[CARD-REF-DANGLING]', severity: 'block', message: `parallelizable_with ${p} does not resolve` });
+      // The card a title says this card replaces must name it in superseded_by, the link the board, worktree reclaim and
+      // review stats follow; without it the replaced card still reads as work to do. Only the first `(replaces <id>` is read.
+      const replacedId = REPLACES_IN_TITLE.exec(parsed.card.title)?.[1];
+      const replaced = replacedId === undefined ? undefined : registry.cards.find((c) => c.card.id === replacedId)?.card;
+      if (replaced && replaced.superseded_by !== parsed.card.id) findings.push({ sentinel: '[CARD-REPLACES-UNLINKED]', severity: 'block', message: `the title of ${parsed.card.id} says it replaces ${replacedId}, but ${replacedId} has ${replaced.superseded_by ? `superseded_by ${replaced.superseded_by}` : 'no superseded_by'}; add the line \`superseded_by: ${parsed.card.id}\` to ${replacedId}` });
       const computed = computeTier(parsed.card.allow_paths, tierPaths);
       if (parsed.card.tier && rank(parsed.card.tier) < rank(computed)) findings.push({ sentinel: '[CARD-TIER-LOWER]', severity: 'block', message: `declared tier ${parsed.card.tier} is below computed ${computed}` });
       findings.push({ sentinel: '[CARD-TIER]', severity: 'warn', message: `id=${parsed.card.id} tier=${parsed.card.tier ?? computed} reason=${parsed.card.tier ? 'declared' : 'computed from allow_paths'}` });
@@ -262,9 +307,21 @@ export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: st
         }
       }
     }
-    out.set(parsed.card.id, findings);
+    // Findings are keyed by id, so two cards with one id share an entry: each adds to it and neither replaces the other's.
+    out.set(parsed.card.id, [...(out.get(parsed.card.id) ?? []), ...findings]);
   }
   return out;
+}
+
+/** Whether `file` lies inside `dir`, compared as paths, so `tasks-active/x.md` is not inside `tasks`. */
+function liesInside(dir: string, file: string): boolean {
+  const rel = path.relative(dir, file);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/** Whether two cards were read from one file: a directory named as both the card and the archive directory holds each card once. */
+function sameFile(a: string | undefined, b: string | undefined): boolean {
+  return a !== undefined && b !== undefined && path.relative(a, b) === '';
 }
 
 function rank(t: ProjectTier): number {

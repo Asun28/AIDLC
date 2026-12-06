@@ -6,17 +6,27 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeFixture, writeCard, goalForCards } from './_harness.ts';
 import { makeStop } from '../../src/core/stop.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 
 /** The CLI from the sources (what `npm run dev` runs), never a compiled build that may be stale. */
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
+const BIN = fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url));
 const CARD = 'T1-HELLO';
+// R2 of T0-TEST-INPROC-608-REST: the first call of each command in this file runs bin/aidlc.js as a child; the others run in-process.
+const childRun = new Set<string>();
 
 /** A goal that projects T1-HELLO, and the CLI against its state directory as session win-A. */
 function setup() {
   const fx = makeFixture();
   writeCard(fx, { id: CARD, title: 'say hello' });
   const goal = goalForCards(fx, [CARD]);
-  const cli = (...args: string[]) => spawnSync(process.execPath, [MAIN, ...args, '--json'], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: 'win-A' }, encoding: 'utf8', timeout: 60_000 });
+  const cli = async (...args: string[]) => {
+    const env = { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: 'win-A' };
+    const command = args.slice(0, 2).join(' ');
+    if (childRun.has(command)) return runCliInProcess([...args, '--json'], { cwd: fx.tmp, env });
+    childRun.add(command);
+    return spawnSync(process.execPath, [BIN, ...args, '--json'], { cwd: fx.tmp, env, encoding: 'utf8', timeout: 60_000 });
+  };
   const types = () => fx.events(goal.id).map((e) => e.type);
   return { fx, goalId: goal.id, cli, types };
 }
@@ -33,14 +43,14 @@ const REFUSED: string[][] = [
   ['review', 'accept', CARD, 'F1'],
 ];
 
-test('T0-CARD-TERMINAL-GOAL acceptance 2: on a cancelled goal every card command of R1, with --goal and without, is refused naming the goal, STOP, the reason and goal resume, and writes nothing [R1] [R2]', () => {
+test('T0-CARD-TERMINAL-GOAL acceptance 2: on a cancelled goal every card command of R1, with --goal and without, is refused naming the goal, STOP, the reason and goal resume, and writes nothing [R1] [R2]', async () => {
   const { fx, goalId, cli, types } = setup();
   try {
     fx.controller.report({ goalId, generation: 0, result: 'cancel', data: { detail: 'stopped' } });
     for (const base of REFUSED) {
       for (const args of [base, [...base, '--goal', goalId]]) {
         const before = types();
-        const r = cli(...args);
+        const r = await cli(...args);
         const label = args.join(' ');
         assert.notEqual(r.status, 0, `${label} exits non-zero: ${r.stdout}`);
         for (const part of [goalId, 'STOP', 'cancelled', `aidlc goal resume ${goalId}`]) assert.ok(r.stderr.includes(part), `${label}: the refusal names ${part}: ${r.stderr}`);
@@ -53,7 +63,7 @@ test('T0-CARD-TERMINAL-GOAL acceptance 2: on a cancelled goal every card command
   }
 });
 
-test('T0-CARD-TERMINAL-GOAL acceptance 2: with --goal naming a stopped goal that holds a run of a card it no longer projects, card next and card attempt are refused before that run is read [R1] [R2]', () => {
+test('T0-CARD-TERMINAL-GOAL acceptance 2: with --goal naming a stopped goal that holds a run of a card it no longer projects, card next and card attempt are refused before that run is read [R1] [R2]', async () => {
   const { fx, goalId, cli, types } = setup();
   try {
     writeCard(fx, { id: 'T1-GONE', title: 'a card the goal no longer projects' });
@@ -64,7 +74,7 @@ test('T0-CARD-TERMINAL-GOAL acceptance 2: with --goal naming a stopped goal that
     writeFileSync(file, '{', 'utf8');
     const before = types();
     for (const args of [['card', 'next', 'T1-GONE', '--goal', goalId], ['card', 'attempt', 'T1-GONE', '--goal', goalId, '--outcome', 'success']]) {
-      const r = cli(...args);
+      const r = await cli(...args);
       const label = args.join(' ');
       assert.notEqual(r.status, 0, `${label} exits non-zero: ${r.stdout}`);
       for (const part of [goalId, 'cancelled', `aidlc goal resume ${goalId}`]) assert.ok(r.stderr.includes(part), `${label}: the refusal names ${part}, not a store error: ${r.stderr}`);
@@ -81,7 +91,7 @@ function git(cwd: string, args: string[]): void {
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
 }
 
-test('T0-CARD-TERMINAL-GOAL acceptance 2: card close --cleanup and --all on a stopped goal are refused without the worktree sweep, which would remove the card worktree of the cancelled goal [R1] [R2]', () => {
+test('T0-CARD-TERMINAL-GOAL acceptance 2: card close --cleanup and --all on a stopped goal are refused without the worktree sweep, which would remove the card worktree of the cancelled goal [R1] [R2]', async () => {
   for (const flag of ['--cleanup', '--all']) {
     const { fx, goalId, cli } = setup();
     try {
@@ -99,7 +109,7 @@ test('T0-CARD-TERMINAL-GOAL acceptance 2: card close --cleanup and --all on a st
       const worktree = path.join(root, CARD);
       git(fx.tmp, ['worktree', 'add', '-q', worktree, CARD]);
       writeFileSync(path.join(fx.tmp, 'aidlc.config.json'), JSON.stringify({ shipPath: 'github', worktreeRoot: root, cardsDir: 'specs/tasks', base: 'main' }));
-      const r = cli('card', 'close', CARD, '--goal', goalId, flag);
+      const r = await cli('card', 'close', CARD, '--goal', goalId, flag);
       assert.notEqual(r.status, 0, `card close ${flag} exits non-zero: ${r.stdout}`);
       assert.ok(r.stderr.includes(`aidlc goal resume ${goalId}`), `card close ${flag}: ${r.stderr}`);
       assert.doesNotMatch(r.stderr, /worktree /, `card close ${flag} runs no sweep`);
@@ -124,14 +134,14 @@ function stoppedInBuild() {
   return s;
 }
 
-test('T0-CARD-TERMINAL-GOAL acceptance 3: on a goal stopped for ownership with a running attempt, card next and card attempt are refused and the run and journal stay as they were [R1]', () => {
+test('T0-CARD-TERMINAL-GOAL acceptance 3: on a goal stopped for ownership with a running attempt, card next and card attempt are refused and the run and journal stay as they were [R1]', async () => {
   const { fx, goalId, cli, types } = stoppedInBuild();
   try {
     const file = fx.store.cardFile(goalId, CARD);
     const bytes = readFileSync(file, 'utf8');
     const before = types().length;
     for (const args of [['card', 'next', CARD, '--goal', goalId], ['card', 'attempt', CARD, '--goal', goalId, '--outcome', 'success']]) {
-      const r = cli(...args);
+      const r = await cli(...args);
       assert.notEqual(r.status, 0, `${args.join(' ')} exits non-zero: ${r.stdout}`);
       assert.ok(r.stderr.includes('ownership') && r.stderr.includes(`aidlc goal resume ${goalId}`), `${args.join(' ')}: ${r.stderr}`);
     }
@@ -143,14 +153,14 @@ test('T0-CARD-TERMINAL-GOAL acceptance 3: on a goal stopped for ownership with a
   }
 });
 
-test('T0-CARD-TERMINAL-GOAL acceptance 4: on the same stopped goal card status prints the run, and card takeover and card ci-reconcile are not refused by the goal guard [R4]', () => {
+test('T0-CARD-TERMINAL-GOAL acceptance 4: on the same stopped goal card status prints the run, and card takeover and card ci-reconcile are not refused by the goal guard [R4]', async () => {
   const { fx, goalId, cli } = stoppedInBuild();
   try {
-    const status = cli('card', 'status', CARD, '--goal', goalId);
+    const status = await cli('card', 'status', CARD, '--goal', goalId);
     assert.equal(status.status, 0, status.stderr);
     assert.equal((JSON.parse(status.stdout) as { cardId: string; state: string }).state, 'BUILD');
     for (const args of [['card', 'takeover', CARD, '--goal', goalId], ['card', 'ci-reconcile', CARD, '--goal', goalId, '--run', '42']]) {
-      const r = cli(...args);
+      const r = await cli(...args);
       assert.ok(!r.stderr.includes('aidlc goal resume'), `${args.join(' ')} prints no refusal of R2: ${r.stderr}`);
     }
   } finally {
@@ -158,16 +168,16 @@ test('T0-CARD-TERMINAL-GOAL acceptance 4: on the same stopped goal card status p
   }
 });
 
-test('T0-CARD-TERMINAL-GOAL acceptance 5: after goal resume the same card next is not refused [R1]', () => {
+test('T0-CARD-TERMINAL-GOAL acceptance 5: after goal resume the same card next is not refused [R1]', async () => {
   const { fx, goalId, cli } = setup();
   try {
     fx.controller.report({ goalId, generation: 0, result: 'cancel', data: { detail: 'stopped' } });
     // The CLI runs on the real clock, past the fixture's goal deadline: a fixed far deadline keeps the resumed goal from a time stop.
     const g = fx.goal(goalId);
     fx.store.saveGoal({ ...g, deadlines: { ...g.deadlines, goalDeadline: '2099-01-01T00:00:00.000Z' } });
-    const resume = cli('goal', 'resume', goalId, '--reason', 'continue the card');
+    const resume = await cli('goal', 'resume', goalId, '--reason', 'continue the card');
     assert.equal(resume.status, 0, resume.stderr);
-    const r = cli('card', 'next', CARD, '--goal', goalId);
+    const r = await cli('card', 'next', CARD, '--goal', goalId);
     assert.ok(!r.stderr.includes('aidlc goal resume'), `card next is not refused after the resume: ${r.stderr}`);
     assert.equal(r.status, 0, r.stderr);
   } finally {

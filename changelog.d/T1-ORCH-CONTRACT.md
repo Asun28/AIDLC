@@ -1,0 +1,1 @@
+- T1-ORCH-CONTRACT: `src/core/types.ts` exports the zod schemas of the `aidlc orch` records: OrchDirective, OrchItem, OrchLedger, OrchClaim, OrchHold, OrchVerdict and OrchUnhold.

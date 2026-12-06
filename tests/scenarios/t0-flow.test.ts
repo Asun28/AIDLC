@@ -13,15 +13,17 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { CardRunner, hasConflictDiagnostic } from '../../src/loop/card-runner.ts';
+import { GoalStore } from '../../src/state/goal-store.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import { GitProbe } from '../../src/probes/git.ts';
 import * as cli from '../../src/cli/main.ts';
 import { reopenAfterReviewBlock, startAttempt } from '../../src/core/effort.ts';
-import { atomicWriteJson } from '../../src/state/store.ts';
+import { atomicWriteJson, setRenameRetryForTests } from '../../src/state/store.ts';
 import { detectQuotaHold } from '../../src/core/parse-guard.ts';
 import { acceptFinding, reviewRequestKey } from '../../src/core/review-policy.ts';
 import { RECONCILE_GRACE_MS } from '../../src/core/types.ts';
 import { resolveWorktreeRoot } from '../../src/config.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 /** Test-only: write a run record wholesale, past the store's stale-write check, to rewind a scenario to an earlier ledger state. */
 function rewindCardRun(fx: ReturnType<typeof makeFixture>, run: CardRun): CardRun {
@@ -86,12 +88,12 @@ test('Q1/Q8/Q10/Q15: a T0 card flows PREPARE -> BUILD -> SHIP -> CLOSE -> DONE a
     assert.equal(r.directive.kind, 'close');
     assert.equal(r.run.state, 'CLOSE');
     assert.equal(r.run.mergeVerified, true);
-    if (r.directive.kind === 'close') assert.deepEqual(r.directive.missing, ['metadata', 'docSync', 'findings', 'evidence', 'cleanup', 'lessons']);
+    if (r.directive.kind === 'close') assert.deepEqual(r.directive.missing, ['metadata', 'docSync', 'findings', 'evidence', 'cleanup', 'lessons', 'followups']);
 
     setActorForTests(actorB);
     assert.throws(() => runner.markClosure(fx.goal(goal.id), card, r.run, { metadata: true }), (e: unknown) => e instanceof FencedError, 'a foreign session cannot assert closure');
     setActorForTests(actorA);
-    const run2 = runner.markClosure(fx.goal(goal.id), card, r.run, { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true });
+    const run2 = runner.markClosure(fx.goal(goal.id), card, r.run, { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, followups: true });
     r = runner.next(fx.goal(goal.id), card, run2);
     assert.equal(r.directive.kind, 'close', 'the five mechanical steps leave the lesson step open');
     if (r.directive.kind === 'close') assert.deepEqual(r.directive.missing, ['lessons']);
@@ -245,7 +247,7 @@ test('WAIT resumes: a goal polled while its only card was running parks in WAIT 
     const run1 = runner.recordAttempt(fx.goal(goal.id), card, r.run, { outcome: 'success', dodReceipt: 'dod:ok', redReceipt: 'red:ok', candidateSha: candidateShaFor('T1-PARK') });
     r = runner.next(fx.goal(goal.id), card, run1);
     assert.equal(r.directive.kind, 'close');
-    r = runner.next(fx.goal(goal.id), card, runner.markClosure(fx.goal(goal.id), card, r.run, { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons: true }, { skipped: 'parked scenario: no rule learned' }));
+    r = runner.next(fx.goal(goal.id), card, runner.markClosure(fx.goal(goal.id), card, r.run, { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons: true, followups: true }, { skipped: 'parked scenario: no rule learned' }));
     assert.equal(r.directive.kind, 'done');
     assert.equal(fx.events(goal.id).filter((e) => e.type === 'EVIDENCE_RETAINED').at(-1)?.data['lessonSkipped'], 'parked scenario: no rule learned', 'the skip reason is journaled and no file is written');
     assert.equal(existsSync(path.join(fx.repo.mainRoot, 'docs', 'LESSONS.md')), false);
@@ -404,7 +406,7 @@ test('formal review (R3) command: R2 pass first, then a review directive; a bloc
         return { stderr: out, exitCode: 1 }; // a held reviewer reports the hold on stderr and exits non-zero
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged', 'merged']), runner: script });
     writeCard(fx, { id: 'T1-R3', title: 'formal review command' });
     const goal = fx.controller.createGoal({ text: 'implement T1-R3', source: 'card', ref: 'T1-R3', affectedSurfaces: [] }, { cards: ['T1-R3'] });
     fx.controller.next(goal.id);
@@ -496,7 +498,7 @@ test('formal review guards: an advisory block proceeds, a hold blocks the comman
     });
     // What the ship path re-reads: the published advisory document, a consistent pass with the findings under advisory.
     const PUBLISHED: Verdict = { verdict: 'pass', reasons: [], axes: { spec: { verdict: 'pass', reasons: [] }, standards: { verdict: 'pass', reasons: [] } }, sha: 'sha-1', run_status: 'success' };
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged', 'merged', 'merged'], PUBLISHED), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged', 'merged', 'merged'], PUBLISHED), runner: script });
     writeCard(fx, { id: 'T1-GUARD', title: 'review guards' });
     const goal = fx.controller.createGoal({ text: 'implement T1-GUARD', source: 'card', ref: 'T1-GUARD', affectedSurfaces: [] }, { cards: ['T1-GUARD'] });
     fx.controller.next(goal.id);
@@ -613,7 +615,7 @@ test('review panel: perspectives run concurrently in R2 and R3, any block blocks
         return { stdout: out };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-PANEL', title: 'review panel' });
     const goal = fx.controller.createGoal({ text: 'implement T1-PANEL', source: 'card', ref: 'T1-PANEL', affectedSurfaces: [] }, { cards: ['T1-PANEL'] });
     fx.controller.next(goal.id);
@@ -673,7 +675,7 @@ test('review panel: perspectives run concurrently in R2 and R3, any block blocks
     assert.ok(!f.run.review.invocations.some((i) => i.outcome === 'pending'));
     // The scope gate blocks an R2 round and refuses an R3 dispatch with no reviewer process at all.
     let spawns = 0;
-    const scoped = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-panel.ts\u0000src/outside.ts\u0000' }, 'git diff': { stdout: 'diff\n' }, 'fake-r2': () => { spawns += 1; return { stdout: PASS }; }, 'fake-r3': () => { spawns += 1; return { stdout: PASS }; } }) });
+    const scoped = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-panel.ts\u0000src/outside.ts\u0000' }, 'git diff': { stdout: 'diff\n' }, 'fake-r2': () => { spawns += 1; return { stdout: PASS }; }, 'fake-r3': () => { spawns += 1; return { stdout: PASS }; } }) });
     const outside = rewindCardRun(fx, { ...stopDuringReview, state: 'BUILD', stop: undefined, candidate: { sha: 'sha-4', dirty: false, untracked: [], digest: 'sha-4' }, dodReceipt: 'dod:4' });
     const gated = await scoped.preReview(fx.goal(goal.id), card, outside);
     assert.equal(gated.result.outcome, 'block');
@@ -1085,7 +1087,7 @@ test('R11: an R3 command block on the escalated success reopens the episode and 
     const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n';
     const BLOCK = '{"verdict":"block","reasons":["[spec] 6 tests @ src/t1-up.ts:1: no RED -> add a failing test"],"axes":{"spec":{"verdict":"block","reasons":["tests"]},"standards":{"verdict":"pass","reasons":[]}}}\n';
     const script = scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-up.ts\u0000' }, 'git diff': { stdout: 'diff --git a/src/t1-up.ts b/src/t1-up.ts\n+export const up = 1;\n' }, 'fake-r2': { stdout: PASS }, 'fake-r3': { stdout: BLOCK } });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-UP', title: 'escalated success blocked by the R3 command' });
     const goal = fx.controller.createGoal({ text: 'implement T1-UP', source: 'card', ref: 'T1-UP', affectedSurfaces: [] }, { cards: ['T1-UP'] });
     fx.controller.next(goal.id);
@@ -1140,13 +1142,14 @@ test('T1-REVIEW-FINDINGS: an R2 block records findings, the unchanged candidate 
         return { stdout: verdicts.shift() ?? PASS };
       },
     });
-    const mk = (onExhausted: 'stop' | 'ship') =>
-      new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, preReview: { ...fx.config.preReview, onExhausted } }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const mk = (onExhausted: 'stop' | 'ship', store = fx.store) =>
+      new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, preReview: { ...fx.config.preReview, onExhausted } }, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
     writeCard(fx, { id: 'T1-FIND', title: 'review findings' });
     const goal = fx.controller.createGoal({ text: 'implement T1-FIND', source: 'card', ref: 'T1-FIND', affectedSurfaces: [] }, { cards: ['T1-FIND'] });
     fx.controller.next(goal.id);
     fx.controller.report({ goalId: goal.id, generation: 0, result: 'cards-projected', data: { cards: ['T1-FIND'] } });
-    const runner = mk('ship');
+    // The refused acceptFinding below waits 30 ms on the held lock, not the 2 s default (issue 605).
+    const runner = mk('ship', new GoalStore(fx.paths, { lockTimeoutMs: 30 }));
     const card = fx.card('T1-FIND');
     const g = () => fx.goal(goal.id);
     let r = runner.next(g(), card, fx.controller.ensureCardRun(g(), 'T1-FIND'));
@@ -1286,7 +1289,7 @@ test('T1-REVIEW-FINDINGS: an R3 block on the same candidate is re-decided only w
         return { stdout: r3.shift() ?? PASS };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-FR3', title: 'formal review findings' });
     const goal = fx.controller.createGoal({ text: 'implement T1-FR3', source: 'card', ref: 'T1-FR3', affectedSurfaces: [] }, { cards: ['T1-FR3'] });
     fx.controller.next(goal.id);
@@ -1355,7 +1358,7 @@ test('T1-REVIEW-FINDINGS: accept withdraws a dispute, the finding stays open and
       'git diff': { stdout: 'diff --git a/src/t1-acc.ts b/src/t1-acc.ts\n+export const acc = 1;\n' },
       'fake-r2': () => ({ stdout: verdicts.shift() ?? '{"verdict":"pass","reasons":[]}\n' }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-ACC', title: 'accept a finding' });
     const goal = fx.controller.createGoal({ text: 'implement T1-ACC', source: 'card', ref: 'T1-ACC', affectedSurfaces: [] }, { cards: ['T1-ACC'] });
     fx.controller.next(goal.id);
@@ -1396,7 +1399,7 @@ test('T1-REVIEW-FINDINGS: a routed skip is not a decision on the findings: an op
       'fake-r2': () => ({ stdout: PASS }),
       'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-SKIP', title: 'routed skip' });
     const goal = fx.controller.createGoal({ text: 'implement T1-SKIP', source: 'card', ref: 'T1-SKIP', affectedSurfaces: [] }, { cards: ['T1-SKIP'] });
     fx.controller.next(goal.id);
@@ -1437,7 +1440,7 @@ test('T1-REVIEW-FINDINGS acceptance 5: a finding that reached two non-acceptance
       'fake-r2': () => ({ stdout: r2.shift() ?? PASS }),
       'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-DL', title: 'deadlock across stages' });
     const goal = fx.controller.createGoal({ text: 'implement T1-DL', source: 'card', ref: 'T1-DL', affectedSurfaces: [] }, { cards: ['T1-DL'] });
     fx.controller.next(goal.id);
@@ -1494,7 +1497,7 @@ test('T1-REVIEW-FINDINGS-2: review r3 on exhausted R2 rounds journals the residu
       'fake-r2': () => ({ stdout: r2.shift() ?? PASS }),
       'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-HO', title: 'hand-off once', tier: '1' });
     const goal = fx.controller.createGoal({ text: 'implement T1-HO', source: 'card', ref: 'T1-HO', affectedSurfaces: [] }, { cards: ['T1-HO'] });
     fx.controller.next(goal.id);
@@ -1560,7 +1563,7 @@ test('T1-REVIEW-FINDINGS-2 acceptance 4: the DoD receipt restored for a disputed
     });
     // The ship reports a red CI run with code-defect evidence: the card returns to BUILD with its receipts cleared.
     const ship = new InjectedShipPath(['ci-red', 'merged'], 'FAIL tests/drop.test.ts\nAssertionError: expected 1 to equal 2');
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     writeCard(fx, { id: 'T1-DROP', title: 'drop the restored receipt' });
     const goal = fx.controller.createGoal({ text: 'implement T1-DROP', source: 'card', ref: 'T1-DROP', affectedSurfaces: [] }, { cards: ['T1-DROP'] });
     fx.controller.next(goal.id);
@@ -1596,7 +1599,7 @@ test('T1-REVIEW-FINDINGS-2 acceptance 7: a write computed from a stale read neve
       'git diff': { stdout: 'diff --git a/src/t1-stale.ts b/src/t1-stale.ts\n+export const stale = 1;\n' },
       'fake-r2': () => ({ stdout: '{"verdict":"pass","reasons":[]}\n' }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-STALE', title: 'stale writer' });
     const goal = fx.controller.createGoal({ text: 'implement T1-STALE', source: 'card', ref: 'T1-STALE', affectedSurfaces: [] }, { cards: ['T1-STALE'] });
     fx.controller.next(goal.id);
@@ -1655,7 +1658,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: a single-angle panel names its angle o
       'git diff': { stdout: 'diff --git a/src/t1-ax.ts b/src/t1-ax.ts\n+export const ax = 1;\n' },
       'fake-r2': () => ({ stdout: '{"verdict":"block","reasons":["[spec] 6 tests @ src/t1-ax.ts:1: no RED -> add one"],"axes":{"spec":{"verdict":"block","reasons":["[spec] 6 tests @ src/t1-ax.ts:1: no RED -> add one"]},"standards":{"verdict":"block","reasons":["[standards] 9 error handling @ src/t1-ax.ts:9: swallowed -> rethrow"]}}}\n' }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-AX');
     assert.equal(s.directive.kind, 'pre-review', s.directive.narration);
     const round = await runner.preReview(s.g(), s.card, s.run);
@@ -1713,7 +1716,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: R2 and R3 re-check the same-candidate 
       'fake-r2': () => { dispatched += 1; return { stdout: r2.shift() ?? R2_PASS }; },
       'fake-r3': () => { dispatched += 1; return { stdout: r3.shift() ?? R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-RC');
     const { card, g, goal } = s;
     /** Between the command's first read and its reservation another window withdraws the dispute of `id`. */
@@ -1770,7 +1773,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: a failed attempt drops the retained re
       'git diff': { stdout: 'diff --git a/src/t1-fs.ts b/src/t1-fs.ts\n+export const fs = 1;\n' },
       'fake-r2': () => { onDispatch?.(); return { stdout: verdicts.shift() ?? R2_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-FS');
     const { card, g, goal } = s;
     verdicts.push(r2Block('src/t1-fs.ts'));
@@ -1819,7 +1822,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: a result for a superseded candidate is
       'git diff': { stdout: 'diff --git a/src/t1-sup.ts b/src/t1-sup.ts\n+export const sup = 1;\n' },
       'fake-r2': () => { onDispatch?.(); return { stdout: verdicts.shift() ?? R2_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-SUP');
     const { card, g, goal } = s;
     // While sha-1 is reviewed, the author records sha-2 with its own DoD; sha-1's block is history and leaves sha-2 alone.
@@ -1870,7 +1873,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: the gate abandons a round only when it
       'git diff': { stdout: 'diff --git a/src/t1-gate.ts b/src/t1-gate.ts\n+export const gate = 1;\n' },
       'fake-r2': () => ({ stdout: r2Block('src/t1-gate.ts') }),
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-GATE');
     const { card, g, goal } = s;
     const blocked = (await runner.preReview(g(), card, s.run)).run;
@@ -1899,7 +1902,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: the R3 counters and the action are com
       'fake-r2': () => ({ stdout: R2_PASS }),
       'fake-r3': () => { onDispatch?.(); return { stdout: r3Block('src/t1-cc.ts') }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const otherBlock = (sha: string) => ({ invocationId: `r3:other-${sha}`, candidateDigest: sha, candidateSha: sha, base: 'main', policyVersion: fx.config.reviewPolicyVersion, reviewer: 'fake-r3', requestedAt: fx.now(), outcome: 'block' as const, runStatus: 'success' as const, mergeBlocking: true });
     /** Another window's decision on the same candidate lands in the store now (computed from the current record). */
     const landOtherBlock = (goalId: string, cardId: string, sha: string) => {
@@ -1972,7 +1975,7 @@ async function atDecisionTwo(id: string, opts: { gateRequired?: boolean; first?:
     'fake-r2': () => ({ stdout: R2_PASS }),
     'fake-r3': (args) => { hooks.onDispatch?.(args); return { stdout: r3.shift() ?? R2_PASS }; },
   });
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+  const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
   const s = cardAtShip(fx, runner, id, 'sha-1', [file]);
   let r = runner.next(s.g(), s.card, (await runner.preReview(s.g(), s.card, s.run)).run);
   assert.equal(r.directive.kind, 'review', r.directive.narration);
@@ -2103,6 +2106,7 @@ test('R5: PREPARE carries the count and the most recent lessons from docs/LESSON
       assert.deepEqual(r.directive.lessons?.recent, lines.slice(1), 'the five most recent lines');
     }
     assert.ok(r.directive.narration.includes('6 lessons so far'), r.directive.narration);
+    assert.ok(r.directive.narration.includes('docs/LESSONS.md') && !/\bread\b[^.]*docs\/LESSONS\.md/i.test(r.directive.narration), `names docs/LESSONS.md with no instruction to read it: ${r.directive.narration}`);
   } finally {
     fx.cleanup();
   }
@@ -2139,7 +2143,7 @@ test('R6: closure.lessons is never set by a raw card patch, a stale goal snapsho
     const after = runner.next(fx.goal(goal.id), card, r.run);
     assert.equal(fx.store.getCardRun(goal.id, 'T1-GUARD')?.closure.lessons, true, 'the stale snapshot of card next does not undo the recorded disposition');
     assert.equal(after.directive.kind, 'close');
-    if (after.directive.kind === 'close') assert.deepEqual(after.directive.missing, ['metadata', 'docSync', 'findings', 'evidence', 'cleanup']);
+    if (after.directive.kind === 'close') assert.deepEqual(after.directive.missing, ['metadata', 'docSync', 'findings', 'evidence', 'cleanup', 'followups']);
     const stale = fx.goal(goal.id);
     assert.throws(() => runner.markClosure({ ...stale, generation: stale.generation + 1 }, card, recorded, { metadata: true }), /generation/);
     fx.controller.report({ goalId: goal.id, generation: 0, result: 'cancel', data: { detail: 'cancelled under the closer' } });
@@ -2169,11 +2173,13 @@ test('R6: a replacement session reclaims the card lease in CLOSE once the old le
     assert.equal(early.directive.kind, 'stop', 'a live lease of another session is not taken');
     assert.equal(early.run.stop?.reason, 'ownership');
     fx.advance(DEFAULT_LEASE_TTL_MS + 1000);
+    const intended = fx.ops.recordIntent({ kind: 'merge', goalId: goal.id, cardId: 'T1-TAKE', target: 'main', candidateDigest: 'sha-take', ownerGeneration: 0, timeoutMs: 60_000, effects: ['merge'] }, fx.now());
     const taken = runner.next(fx.goal(goal.id), card, early.run);
     assert.equal(taken.directive.kind, 'close', `the ownership stop is reconciled once the blocking lease expired: ${taken.directive.narration}`);
+    fx.ops.markResult(intended.id, 'cancelled', {}, fx.now());
     assert.equal(taken.run.stop, undefined);
     assert.ok(taken.run.ownerGeneration !== undefined && before !== undefined && taken.run.ownerGeneration > before, 'the expired lease is taken over with a new generation');
-    const closed = runner.markClosure(fx.goal(goal.id), card, taken.run, { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons: true }, { skipped: 'the replacement session found no rule to record' });
+    const closed = runner.markClosure(fx.goal(goal.id), card, taken.run, { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons: true, followups: true }, { skipped: 'the replacement session found no rule to record' });
     const done = runner.next(fx.goal(goal.id), card, closed);
     assert.equal(done.directive.kind, 'done');
     // A record persisted as DONE before the lessons predicate existed stays DONE: the predicate defaults to false, the state evidence keeps the closure complete.
@@ -2203,7 +2209,7 @@ test('T1-REVIEW-FINDINGS-2 R2 cycle 1 round 2: a candidate recorded between the 
       'fake-r2': () => { dispatched += 1; return { stdout: R2_PASS }; },
       'fake-r3': () => { dispatched += 1; return { stdout: R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-MV');
     const { card, g, goal } = s;
     /** Between the command's first read and its reservation the author records a new candidate in another window. */
@@ -2253,7 +2259,7 @@ test('T1-REVIEW-FINDINGS-3 acceptance 11: one pre-review round and one formal re
       'fake-r2': () => { dispatched += 1; return { stdout: R2_PASS }; },
       'fake-r3': () => { dispatched += 1; return { stdout: R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-ONE');
     const { card, g, goal } = s;
     // Another window reserved a round for sha-1; this window holds sha-2 with its own receipt.
@@ -2358,7 +2364,7 @@ test('T1-REVIEW-FINDINGS-3 R3 decision 1: a stop persisted before the gate reloa
   const fx = makeFixture({ config: { preReview: { command: ['fake-r2'], reviewer: 'fake-r2', rounds: 3, timeoutMs: 1000, onExhausted: 'ship', shell: false } } });
   try {
     const ship = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-rv.ts\u0000' }, 'git diff': { stdout: 'diff\n' }, 'fake-r2': { stdout: R2_PASS } }) });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-rv.ts\u0000' }, 'git diff': { stdout: 'diff\n' }, 'fake-r2': { stdout: R2_PASS } }) });
     const s = cardAtShip(fx, runner, 'T1-RV');
     const { card, g, goal } = s;
     // A round reserved by another window expires; this window still holds the snapshot with the reservation and no stop.
@@ -2388,7 +2394,9 @@ test('T1-REVIEW-FINDINGS-3 R3 decision 1: a formal result whose commit lost the 
       'fake-r2': () => ({ stdout: R2_PASS }),
       'fake-r3': () => { dispatched += 1; onDispatch?.(); return { stdout: r3Block('src/t1-lk.ts') }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    // A commit this runner makes on a held lock is refused after 30 ms, not the 2 s default (issue 605).
+    const store = new GoalStore(fx.paths, { lockTimeoutMs: 30 });
+    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
     const s = cardAtShip(fx, runner, 'T1-LK');
     const { card, g, goal } = s;
     let r = runner.next(g(), card, (await runner.preReview(g(), card, s.run)).run);
@@ -2429,7 +2437,9 @@ test('T1-REVIEW-FINDINGS-3 R2 cycle 1 round 1: a formal dispatch that fails neve
       'fake-r2': () => ({ stdout: R2_PASS }),
       'fake-r3': () => { dispatched += 1; onDispatch?.(); return { stdout: R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    // A commit this runner makes on a held lock is refused after 30 ms, not the 2 s default (issue 605).
+    const store = new GoalStore(fx.paths, { lockTimeoutMs: 30 });
+    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
     const s = cardAtShip(fx, runner, 'T1-TH');
     const { card, g, goal } = s;
     const r = runner.next(g(), card, (await runner.preReview(g(), card, s.run)).run);
@@ -2453,7 +2463,7 @@ test('T1-REVIEW-FINDINGS-3 R2 cycle 1 round 1: a formal dispatch that fails neve
     assert.equal(persisted.review.noVerdictRetriesUsed, 1);
     // (2) The dispatch fails before any receipt exists (an empty review command) and the lock is held again when the failure
     // is retained: the reservation cannot be released at once; the next command releases it from the retained failure.
-    const empty = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, formalReview: { ...fx.config.formalReview, command: [''] } }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const empty = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, formalReview: { ...fx.config.formalReview, command: [''] } }, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
     const realWrite = fs.writeFileSync;
     (fs as unknown as Record<string, unknown>)['writeFileSync'] = ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
       if (String(file).endsWith('.failed.json')) held();
@@ -2499,7 +2509,9 @@ test('T1-REVIEW-FINDINGS-3 R2 cycle 1 round 2: a retained formal result is commi
         return out.includes('429') ? { stderr: out, exitCode: 1 } : { stdout: out }; // a held reviewer reports the hold on stderr
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    // A commit this runner makes on a held lock is refused after 30 ms, not the 2 s default (issue 605).
+    const store = new GoalStore(fx.paths, { lockTimeoutMs: 30 });
+    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
     const s = cardAtShip(fx, runner, 'T1-RT');
     const { card, g, goal } = s;
     const lock = `${fx.store.cardFile(goal.id, 'T1-RT')}.lock`;
@@ -2566,7 +2578,7 @@ test('T1-REVIEW-FINDINGS-4 acceptance 15: a formal result is recovered only from
         return out.includes('429') ? { stderr: out, exitCode: 1 } : { stdout: out }; // a held reviewer reports the hold on stderr
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-ENV');
     const { card, g, goal } = s;
     const reviewDir = path.join(fx.repo.mainRoot, '.review');
@@ -2663,7 +2675,7 @@ test('T1-REVIEW-FINDINGS-4 acceptance 15: a second completion of an already-deci
       'fake-r3': () => { onDispatch?.(); return { stdout: r3Block('src/t1-dbl.ts') }; },
     });
     const ship = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     const s = cardAtShip(fx, runner, 'T1-DBL');
     const { card, g, goal } = s;
     // Three blocks are already on the ledger: the decision in flight is the fourth, the one that stops (T1-EFF-R3-PROGRESS).
@@ -2715,7 +2727,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 1: an envelope is recovered only when com
       'fake-r2': () => ({ stdout: R2_PASS }),
       'fake-r3': () => { dispatched += 1; return { stdout: R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-ENV2');
     const { card, g, goal } = s;
     const reviewDir = path.join(fx.repo.mainRoot, '.review');
@@ -2780,7 +2792,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 1: the gate re-validates after the hand-o
       'fake-r3': () => ({ stdout: R3_PASS }),
     });
     const ship = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     const s = cardAtShip(fx, runner, 'T1-HO2');
     const { card, g, goal } = s;
     // (1) The only round blocks; the exhausted cycle hands the residual to R3. Between card next's own writes and the
@@ -2826,16 +2838,21 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 1: the gate re-validates after the hand-o
       return realRename(from, to);
     }) as typeof fs.renameSync;
     syncBuiltinESMExports();
+    // The store repeats a refused rename for 2 s (T0-STORE-RENAME-RETRY): a fake clock that each wait moves, no real sleep.
+    let retryClock = Date.parse(T0);
+    setRenameRetryForTests({ now: () => retryClock, wait: (ms) => void (retryClock += ms) });
     let passed: Awaited<ReturnType<typeof runner.formalReview>> | undefined;
     try {
       passed = await runner.formalReview(g(), card, fx.store.getCardRun(goal.id, 'T1-HO2')!);
     } catch {
       /* the publication failure may surface as an error; the decision is committed either way */
     } finally {
+      setRenameRetryForTests(undefined);
       (fs as unknown as Record<string, unknown>)['renameSync'] = realRename;
       syncBuiltinESMExports();
     }
-    assert.equal(faulted, 1, 'the fault fired at the publication seam');
+    // Contract change of T0-STORE-RENAME-RETRY: a lasting EACCES is repeated for 2 s, 24 renames, before the write fails.
+    assert.equal(faulted, 24, 'the fault fired at the publication seam on each of the 24 renames');
     const committed = fx.store.getCardRun(goal.id, 'T1-HO2')!;
     const passInvocation = committed.review.invocations.at(-1)!;
     assert.equal(passInvocation.outcome, 'pass', passed ? 'the pass is committed' : 'the pass is committed even when the publication threw');
@@ -2873,7 +2890,7 @@ test('T1-REVIEW-FINDINGS-4 R2 cycle 1 round 1: the envelope carries the verdict 
       'fake-r2': () => ({ stdout: R2_PASS }),
       'fake-r3': () => { dispatched += 1; return { stdout: R3_PASS }; },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-ENV3');
     const { card, g, goal } = s;
     const reviewDir = path.join(fx.repo.mainRoot, '.review');
@@ -3007,7 +3024,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 2 (finding 4): the locked re-read before 
       'fake-r3': () => ({ stdout: R3_PASS }),
     });
     const ship = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     const s = cardAtShip(fx, runner, 'T1-CY');
     const { card, g, goal } = s;
     // The only round blocks; the exhausted cycle 0 hands the residual to R3, which passes: the candidate is admitted to the ship
@@ -3121,7 +3138,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 2 (finding 11): an advisory block is a pu
       'fake-r3': () => ({ stdout: `${JSON.stringify({ verdict: 'block', reasons: [reason], axes: { spec: { verdict: 'pass', reasons: [] }, standards: { verdict: 'block', reasons: [reason] } } })}\n` }),
     });
     const ship = new DryRunShipPath(['merged']);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     // A tier 1 card without a required gate: a standards block is advisory.
     writeCard(fx, { id: 'T1-ADV3', title: 'advisory canonical', tier: '1' });
     const goal = fx.controller.createGoal({ text: 'implement T1-ADV3', source: 'card', ref: 'T1-ADV3', affectedSurfaces: [] }, { cards: ['T1-ADV3'] });
@@ -3172,7 +3189,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 2 (findings 6, 12, 13, 14): a retained re
         return { stdout: R3_PASS };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-REC');
     const { card, g, goal } = s;
     const reviewDir = path.join(fx.repo.mainRoot, '.review');
@@ -3382,7 +3399,7 @@ test('T1-REVIEW-INPUTS acceptance 2-4: every round and decision records the poli
         return { stdout: r3.shift() ?? PASS };
       },
     });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-IN', title: 'review inputs', allowPaths: ['src/t1-in.ts', 'src/t1-in2.ts', 'REVIEW.md'] });
     const goal = fx.controller.createGoal({ text: 'implement T1-IN', source: 'card', ref: 'T1-IN', affectedSurfaces: [] }, { cards: ['T1-IN'] });
     fx.controller.next(goal.id);
@@ -3532,7 +3549,7 @@ test('T1-REVIEW-INPUTS R3 decision 1 (F9): a result envelope whose policy hash c
   const fx = makeFixture({ config: { gateRequired: true, preReview: { command: ['fake-r2'], reviewer: 'fake-r2', rounds: 3, timeoutMs: 1000, onExhausted: 'stop', shell: false }, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
   try {
     const script = scriptedRunner({ 'git diff --name-only': { stdout: 'src/t1-env3.ts\u0000' }, 'git diff': { stdout: 'diff --git a/src/t1-env3.ts b/src/t1-env3.ts\n+export const env3 = 1;\n' }, 'fake-r2': () => ({ stdout: R2_PASS }), 'fake-r3': () => ({ stdout: R3_PASS }) });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     const s = cardAtShip(fx, runner, 'T1-ENV3');
     const { card, g, goal } = s;
     const reviewDir = path.join(fx.repo.mainRoot, '.review');
@@ -3613,7 +3630,7 @@ test('T1-REVIEW-INPUTS R3 decision 2 (F6 re-raised, F10): a ship-path decision w
     // The ship path's own reviewer wrote a block on the same sha the command decision passed: another document, a second decision.
     const reason = '[standards] 9 error handling @ src/t1-sd.ts:9: swallowed error -> rethrow';
     const shipDoc: Verdict = { verdict: 'block', reasons: [reason], axes: { spec: { verdict: 'pass', reasons: [] }, standards: { verdict: 'block', reasons: [reason] } }, run_status: 'success' };
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['review-blocked'], shipDoc), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['review-blocked'], shipDoc), runner: script });
     const s = cardAtShip(fx, runner, 'T1-SD');
     const { card, g, goal } = s;
     let r = runner.next(g(), card, (await runner.preReview(g(), card, s.run)).run);
@@ -3681,7 +3698,7 @@ test('T1-REVIEW-INVARIANTS acceptance 3: the lessons of the main checkout reach 
       }) as unknown;
     }
     syncBuiltinESMExports();
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
     writeCard(fx, { id: 'T1-INV', title: 'learned invariants' });
     const goal = fx.controller.createGoal({ text: 'implement T1-INV', source: 'card', ref: 'T1-INV', affectedSurfaces: [] }, { cards: ['T1-INV'] });
     fx.controller.next(goal.id);
@@ -3753,15 +3770,8 @@ test('T1-REVIEW-COVERAGE acceptance 5: in shadow the decided round, its journal 
       'fake-r3': { stdout: plain + '\n' },
     });
     const runner = new CardRunner({
-      paths: fx.paths,
-      repo: fx.repo,
-      config: fx.config,
-      store: fx.store,
-      leases: fx.leases,
-      queue: fx.queue,
-      ops: fx.ops,
+      ...fx.deps,
       shipPath: new DryRunShipPath(['merged']),
-      now: fx.now,
       // The reviewer process is the boundary: the prompt it receives is what the loop sent it.
       runner: (command, args, options) => {
         if (command !== 'git') prompts[[command, ...args].join(' ')] = String(options?.input ?? '');
@@ -4029,7 +4039,7 @@ test('T0-SHIP-QUOTA-RESET: docs/OPERATIONS.md and the CHANGELOG Unreleased secti
   const sentence = "A quota wait of the formal review or of the ship path names the later of its hold and the reset the reviewer's review pool already keeps, which is when that pool admits a review again (card T0-SHIP-QUOTA-RESET, issue 54).";
   assert.ok(read('docs/OPERATIONS.md').includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
   const changelog = read('CHANGELOG.md');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = "- Quota wait reset, card T0-SHIP-QUOTA-RESET (issue 54): a quota wait of the formal review or of the ship path names the later of its hold and the reset the reviewer's review pool already keeps (`ReviewQueue.heldUntil`), in its `pollSeconds` and its narration, instead of the invocation's hold or now plus 15 minutes; the pre-review wait has no pool and is unchanged.";
   assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
 });
@@ -4092,7 +4102,7 @@ test('T0-SHIP-QUOTA-WAIT-3 acceptance 4: docs/OPERATIONS.md and the CHANGELOG Un
   const root = path.resolve(import.meta.dirname, '..', '..');
   const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const docSentences = [
     'A `review-no-verdict` ship outcome whose receipt carries a quota message is a quota hold on the ship path as well: the ship returns a `wait` directive on `review-quota`, holds the review pool for 15 minutes, leaves the card out of STOP and spends neither the no-verdict retry nor a substantive decision (card T0-SHIP-QUOTA-WAIT-3).',
     'While the hold stands, `aidlc card next` waits on the held pool and ships nothing; once it has passed, `aidlc card next` ships the same candidate again, and the hold never extends the card deadline.',
@@ -4124,7 +4134,7 @@ test('T0-R2-ANSWER-MARKER acceptance 4: a pre-review round with the answer marke
         },
         'fake-r3': () => ({ stdout: fenced }),
       });
-      const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
+      const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
       writeCard(fx, { id: 'T0-MARK', title: 'answer marker' });
       const goal = goalForCards(fx, ['T0-MARK']);
       const card = fx.card('T0-MARK');
@@ -4251,7 +4261,7 @@ test('T0-SHIP-HOLD-OUTCOME acceptance 4: docs/OPERATIONS.md and the CHANGELOG Un
   const root = path.resolve(import.meta.dirname, '..', '..');
   const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const docSentences = [
     'Only a `review-no-verdict` ship outcome holds the review pool on a quota message (card T0-SHIP-HOLD-OUTCOME): the receipt of the ship path is the output of the whole ship command (git, gh and the CI gate log), not only of its reviewer, so a ship that merged, whose CI gate failed or that ended with any other outcome settles its pool request without a hold (the request is completed, or marked lost when the ship timed out), sets no pool `resetAt` and journals no `REVIEW_HOLD`, whatever quota message its receipt carries.',
     'A hold set by such a ship left its request in `retry-after` after the card had closed; once the hold passed, the pool admitted that request as running, and nothing completed it.',
@@ -4301,7 +4311,7 @@ test('T0-BASE-SYNC-CHANGELOG acceptance 3: a CHANGELOG base-sync merge is a new 
       'fake-r3': { stdout: PASS },
     });
     const ship = new ChangelogMergeShipPath(2);
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: fx.config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     writeCard(fx, { id: 'T0-BS', title: 'base-sync changelog merge', allowPaths: ['src/t0-bs.ts'] });
     const goal = fx.controller.createGoal({ text: 'implement T0-BS', source: 'card', ref: 'T0-BS', affectedSurfaces: [] }, { cards: ['T0-BS'] });
     fx.controller.next(goal.id);
@@ -4490,7 +4500,7 @@ test('T0-SHIP-REPAIR-ATTEMPT acceptance 5: docs/OPERATIONS.md and the CHANGELOG 
   const root = path.resolve(import.meta.dirname, '..', '..');
   const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const docSentences = [
     "A ship that fails on the candidate's own code is a failed attempt (card T0-SHIP-REPAIR-ATTEMPT): a CI failure classified as a code defect and the ship outcomes `dod-failed`, `verify-failed`, `scope-blocked` and `budget-over` turn the success that bound the candidate into a counted failure whose cause names the outcome (`ship <outcome>: <detail>`, appended to the attempt's evidence and journaled as `ATTEMPT_FINISHED` with `refutedBy`), and reopen the effort episode.",
     "The next step is the ladder's on that episode, the same one `aidlc card attempt` admits: the repair attempt, the single justified escalation, or STOP/card once the ladder is spent or the same cause repeats without progress.",
@@ -4624,7 +4634,7 @@ test('T0-RUNNING-REPAIR-STOP acceptance 4: docs/OPERATIONS.md and the CHANGELOG 
   const root = path.resolve(import.meta.dirname, '..', '..');
   const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const docSentences = [
     'A repair attempt that a review fix opened and that is still running when such a failure stops the ladder stays in the stopped episode, and `aidlc card attempt` refuses to finish it with any outcome, naming the stop (card T0-RUNNING-REPAIR-STOP): a success recorded after the stop would otherwise turn the stopped episode back into a succeeded one.',
     "When the ladder instead promotes that running repair to the single escalation, the promotion is journaled as an `ATTEMPT_STARTED` of the same attempt number with the new effort, `escalated: true`, `promoted: true`, the effort it started at as `from` and `reason: 'ship-failure'`.",
@@ -4716,7 +4726,7 @@ test('T0-SHIP-NOTHING-REFUTED acceptance 3: docs/OPERATIONS.md and the CHANGELOG
   const root = path.resolve(import.meta.dirname, '..', '..');
   const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const paragraph = operations.split('\n').find((l) => l.startsWith("A ship that fails on the candidate's own code is a failed attempt")) ?? '';
   const docSentences = [
     `A ship failure that refutes no recorded success (the run has no effort episode, or its last evaluated attempt is not a success) counts no attempt, and its build directive ends with "${SHIP_FAILURE_NOTHING_REFUTED}" instead of "${SHIP_FAILURE_COUNTED}" (card T0-SHIP-NOTHING-REFUTED).`,
@@ -4739,7 +4749,7 @@ type FactsBroken = 'gh' | 'no-merge-commit' | 'fetch' | 'tree';
  * number of `card next` calls (default 1). Each step records its directive, the merge results journaled so far and the merge
  * operation's status.
  */
-function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?: FactsBroken; calls?: number } = {}) {
+function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?: FactsBroken; calls?: number; flaky?: boolean } = {}) {
   const [HEAD, MERGE, TREE, OTHER] = ['a', 'b', 'c', 'e'].map((c) => c.repeat(40)) as [string, string, string, string];
   /** The GitHub ship path whose output names another commit, tree, head and PR than gh and git report. */
   class NoisyGitHubShipPath extends GitHubShipPath {
@@ -4766,24 +4776,30 @@ function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?:
     let fetched = false;
     let viewsAfterMerge = 0;
     let merges = 0;
+    let creates = 0;
+    // `flaky` (card T0-SHIP-CALL-RETRY): the ship's first fetch, listing, push and view after the merge each fail once.
+    const failed = new Set<string>();
+    const failsOnce = (what: string): boolean => !!options.flaky && !failed.has(what) && !!failed.add(what);
     const script = scriptedRunner({
       'gh api user -q .login': { stdout: 'alice\n' },
       'git add -A': {},
       'git diff --cached --quiet': {},
       'git rev-parse --verify HEAD': { stdout: `${HEAD}\n` },
       'git fetch': () => {
+        if (failsOnce('fetch')) return { exitCode: 128, stderr: 'fatal: unable to access the remote' };
         if (merged && broken === 'fetch') return { exitCode: 128, stderr: 'fatal: unable to access the remote' };
         fetched ||= merged;
         return {};
       },
       'git rev-parse --verify --quiet refs/remotes/origin/main^{commit}': { stdout: `${'d'.repeat(40)}\n` },
       'git merge-tree --write-tree HEAD': { stdout: `${'f'.repeat(40)}\n` },
-      'git push': {},
-      'gh pr list': { stdout: '[]' },
-      'gh pr create': { stdout: 'https://github.com/o/r/pull/42\n' },
+      'git push': () => (failsOnce('push') ? { exitCode: 1, stderr: 'remote: Internal Server Error' } : {}),
+      'gh pr list': () => (failsOnce('list') ? { exitCode: 1, stderr: 'HTTP 502' } : { stdout: '[]' }),
+      'gh pr create': () => ((creates += 1), { stdout: 'https://github.com/o/r/pull/42\n' }),
       'gh api repos/o/r/commits': { stdout: JSON.stringify({ check_runs: [{ name: 'ci', status: 'completed', conclusion: 'success' }] }) },
       'gh pr merge': () => ((merges += 1), (merged = true), {}),
       'gh pr view 42 --repo o/r --json': () => {
+        if (merged && failsOnce('view')) return { exitCode: 1, stderr: 'HTTP 502' };
         const runnerRead = merged && (viewsAfterMerge += 1) > 1;
         if (runnerRead && broken === 'gh') return { exitCode: 1, stderr: 'HTTP 502' };
         return { stdout: JSON.stringify({ number: 42, state: 'MERGED', headRefOid: options.ghHead ?? HEAD, baseRefName: 'main', mergeCommit: runnerRead && broken === 'no-merge-commit' ? null : { oid: MERGE } }) };
@@ -4791,8 +4807,11 @@ function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?:
       [`git rev-parse ${MERGE}^{tree}`]: () => ((fetched || broken === 'fetch') && broken !== 'tree' ? { stdout: `${TREE}\n` } : { exitCode: 128, stderr: `fatal: ambiguous argument '${MERGE}^{tree}'` }),
     });
     const github = { requiredChecks: ['ci'], requireVerdict: false, ciTimeoutMs: 0, ciPollMs: 1 };
-    const ship = new NoisyGitHubShipPath({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot, repository: 'o/r', runner: script, ...github, sleep: () => {} });
-    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, shipPath: 'github', repository: 'o/r', github }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
+    // Every git and gh call, the ship's and the runner's, in order, the fixture directory written as <tmp>.
+    const calls: string[] = [];
+    const recorded: typeof script = (cmd, args, o) => (calls.push([cmd, ...args].join(' ').split(fx.tmp).join('<tmp>')), script(cmd, args, o));
+    const ship = new NoisyGitHubShipPath({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot, repository: 'o/r', runner: recorded, ...github, sleep: () => {} });
+    const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, shipPath: 'github', repository: 'o/r', github }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: recorded });
     const steps: Array<{ kind: string; narration: string; state: string; results: JournalEvent[]; opStatus?: string }> = [];
     let run = built;
     for (let call = 1; call <= (options.calls ?? 1); call += 1) {
@@ -4802,7 +4821,7 @@ function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?:
       const opId = events.find((e) => e.type === 'OPERATION_INTENT' && e.data['kind'] === 'merge')?.data['operationId'];
       steps.push({ kind: step.directive.kind, narration: step.directive.narration, state: step.run.state, results: events.filter((e) => e.type === 'OPERATION_RESULT' && e.data['operationId'] === opId), opStatus: typeof opId === 'string' ? fx.ops.get(opId)?.status : undefined });
     }
-    return { steps, merges, facts: { headSha: options.ghHead ?? HEAD, mergeSha: MERGE, tree: TREE, pr: 42 } };
+    return { steps, merges, creates, calls, facts: { headSha: options.ghHead ?? HEAD, mergeSha: MERGE, tree: TREE, pr: 42 } };
   } finally {
     fx.cleanup();
   }
@@ -4838,6 +4857,21 @@ test('T1-AUDIT-FACTS-2 acceptance 1: a verified merge whose facts cannot all be 
     }
     assert.equal(shipped.merges, 1, `${broken}: the merge ran once`);
   }
+});
+
+test('T0-SHIP-CALL-RETRY acceptance 5: a GitHub ship whose first fetch, listing, push and view after the merge each fail once closes the card with one merge result [R1]', () => {
+  const shipped = shipOnGitHub('a'.repeat(40), { flaky: true });
+  const [first] = shipped.steps;
+  // The calls of a ship without failures, the first fetch, listing, push and view after the merge each made twice in place.
+  const failing = ['git fetch', 'gh pr list', 'git push', 'gh pr view 42'];
+  const twice = new Set<string>();
+  const expected = shipOnGitHub('a'.repeat(40)).calls.flatMap((c) => {
+    const key = failing.find((k) => c.startsWith(k) && !twice.has(k));
+    if (key) twice.add(key);
+    return key ? [c, c] : [c];
+  });
+  assert.deepEqual([twice.size, shipped.calls], [4, expected]);
+  assert.deepEqual([first?.kind, first?.opStatus, first?.results.map((e) => e.data['status']), shipped.creates, shipped.merges], ['close', 'succeeded', ['succeeded'], 1, 1], first?.narration);
 });
 
 /** The output of a ship refused for a reason that is not a conflict, as a ship path prints it: the sentinel, the saga lines and the resume marker. */
@@ -4877,10 +4911,10 @@ test('T0-TOOL-STOP-TEXT (issue 85 item 2): an unclassified ship outcome stops wi
     assert.equal(r.directive.kind, 'stop', r.directive.narration);
     const stop = r.run.stop!;
     assert.equal(stop.reason, 'tool');
-    assert.equal(stop.nextAction, `inspect the ship output and the retained receipt; this stop is final for card T1-TOOLSHIP: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${goal.id} --reason "..." --replace '{"T1-TOOLSHIP":"<replacement>"}'\``);
+    assert.equal(stop.nextAction, `read the ship failure text in this stop's detail; this stop is final for card T1-TOOLSHIP: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${goal.id} --reason "..." --replace '{"T1-TOOLSHIP":"<replacement>"}'\`; when the card's PR was merged outside the loop, run \`aidlc card adopt-merge T1-TOOLSHIP --pr 7\` in place of the replacement card`);
     assert.ok(!stop.nextAction.includes('card next'), stop.nextAction);
     // The ship detail and the resume marker come from the ship output, so each is a JSON string (card T0-NARRATION-QUOTE).
-    assert.equal(stop.detail, `unclassified ship outcome (exit 1): ${JSON.stringify('sentinel \\[SHIP-MERGE-FAIL\\]')}; the ship path's resume marker, a diagnostic that does not lift this stop: ${JSON.stringify('aidlc card next T1-TOOLSHIP')}`);
+    assert.equal(stop.detail, `unclassified ship outcome (exit 1): ${JSON.stringify('sentinel \\[SHIP-MERGE-FAIL\\]')}; failure text: ${JSON.stringify('%5BSHIP-MERGE-FAIL%5D Pull request #7 is not mergeable: the base branch policy prohibits the merge')}; the ship path's resume marker, a diagnostic that does not lift this stop: ${JSON.stringify('aidlc card next T1-TOOLSHIP')}`);
     if (r.directive.kind === 'stop') assert.deepEqual(r.directive.stop, stop);
     const again = runner.next(fx.goal(goal.id), card, r.run);
     assert.equal(again.directive.kind, 'stop', 'card next returns the stop');
@@ -4895,11 +4929,11 @@ test('T0-TOOL-STOP-TEXT: docs/OPERATIONS.md and the CHANGELOG Unreleased section
   const read = (file: string) => readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
   const ops = read('docs/OPERATIONS.md');
   for (const sentence of [
-    "| `tool` | unclassified ship outcome, no usable pre-review verdict twice in one cycle, or a worktree probe that failed at PREPARE | final for the card: fix the cause, register a replacement card (carrying the candidate when one was built), then `aidlc goal resume <goal> --reason \"...\" --replace '{\"<card>\":\"<replacement>\"}'`; `card next` returns the same stop, and a `[SAGA-RESUME]` command in the detail is a diagnostic only (a recorded card resume is issue 109) |",
+    "| `tool` | unclassified ship outcome, no usable pre-review verdict twice in one cycle, or a worktree probe that failed at PREPARE | final for the card: fix the cause, register a replacement card (carrying the candidate when one was built), then `aidlc goal resume <goal> --reason \"...\" --replace '{\"<card>\":\"<replacement>\"}'`; `card next` returns the same stop, and a `[SAGA-RESUME]` command in the detail is a diagnostic only (a recorded card resume is issue 109); a refused merge (`merge-failed` with no conflict diagnostic) adds: when the card's PR was merged outside the loop, run `aidlc card adopt-merge <card> --pr <n>` in place of the replacement card, with the PR number the ship output names, else the literal `<n>` |",
     'STOP/tool, with the `[SAGA-RESUME]` command in its detail as a diagnostic only, and nothing pushed.',
   ]) assert.ok(ops.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
   const changelog = read('CHANGELOG.md');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = "- Tool stop text, card T0-TOOL-STOP-TEXT (issue 85 item 2): a `tool` stop (an unclassified ship outcome, or no usable pre-review verdict twice in one cycle) says it is final for the card and names the one way on: fix the cause, register a replacement card that carries the candidate, then `aidlc goal resume <goal> --reason \"...\" --replace '{\"<card>\":\"<replacement>\"}'`. It never names `card next`, which returns the same stop; the ship's `[SAGA-RESUME]` command moves to the stop's detail as a labelled diagnostic. A recorded card resume is issue 109.";
   assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
 });
@@ -4977,7 +5011,7 @@ test('T0-PROBE-STOP-TEXT: docs/OPERATIONS.md and the CHANGELOG Unreleased sectio
   const root = path.resolve(import.meta.dirname, '..', '..');
   const read = (file: string) => readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
   const changelog = read('CHANGELOG.md');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = "- Probe stop text, card T0-PROBE-STOP-TEXT (issue 111): the PREPARE stop for a failed worktree probe (the worktree list or the common git directory) takes the tool-stop next action of T0-TOOL-STOP-TEXT: it names the git error, says the stop is final for the card and names the replacement path through `aidlc goal resume --replace`, without the candidate when none was built. An ownership stop from the same check keeps its own next action.";
   assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
 });

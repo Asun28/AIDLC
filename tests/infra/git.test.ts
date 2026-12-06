@@ -1,12 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { GitProbe, GitProbeError } from '../../src/probes/git.ts';
 import { runSync, scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
 import { collectCandidateDiff } from '../../src/review/pre-review.ts';
+import { tmpDir } from './helpers.ts';
 
 // Drive-neutral fixture paths: Windows keeps a drive letter, POSIX runners use an absolute root.
 const D = process.platform === 'win32' ? 'C:' : '';
@@ -60,7 +60,6 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
   it('a failing git command throws GitProbeError with the receipt (errors are not empty results)', () => {
     const probe = new GitProbe(scriptedRunner({ 'git rev-parse --verify HEAD': { exitCode: 128, stderr: 'fatal: not a git repository' } }));
     assert.throws(() => probe.head(`${D}/nowhere`), (e: unknown) => e instanceof GitProbeError && /not a git repository/.test(e.message) && e.receipt.exitCode === 128);
-    assert.equal(probe.currentBranch(`${D}/nowhere`), undefined);
   });
 
   it('userIdentity reads user.email, else user.name, trimmed; a failed or blank read is unset and never throws (T0-APPROVER-IDENTITY acceptance 1)', () => {
@@ -86,10 +85,15 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
     assert.equal(clean.sha, 'abcdef');
     assert.equal(clean.dirty, false);
     assert.deepEqual(clean.untracked, []);
+    // T0-DIRTY-SUCCESS R6: the entries hashed into the digest are returned; the digests stay those of main at 92796d4f.
+    assert.deepEqual(clean.entries, []);
+    assert.equal(clean.digest, 'bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721', 'sha256 of the HEAD sha alone');
     status = ' M src/a.ts\n?? tests/new.test.ts\n';
     const dirty = probe.candidate(`${D}/wt`);
     assert.equal(dirty.dirty, true);
     assert.deepEqual(dirty.untracked, ['tests/new.test.ts']);
+    assert.deepEqual(dirty.entries, ['M src/a.ts', '?? tests/new.test.ts'], 'the first entry without the blank the trim of the output removes');
+    assert.equal(dirty.digest, 'c62e86903469b45d4a7b990307055c966c5d90ca8efc0c4bcf4136e9f8faeedf', 'sha256 of "abcdef\\nM src/a.ts\\n?? tests/new.test.ts"');
     assert.notEqual(dirty.digest, clean.digest);
     status = '';
     assert.equal(probe.candidate(`${D}/wt`).digest, clean.digest);
@@ -147,7 +151,7 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
   });
 
   it('lists a renamed file by its source and its destination, unquoted, in GitProbe and in the review listing (T1-RENAME-PATHS acceptance 1) [R3]', () => {
-    const repo = mkdtempSync(path.join(tmpdir(), 'aidlc-rename-'));
+    const repo = tmpDir('aidlc-rename-');
     const git = (args: string[]) => {
       const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8', windowsHide: true });
       assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);

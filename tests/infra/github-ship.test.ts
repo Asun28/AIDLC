@@ -1,16 +1,18 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GitHubShipPath } from '../../src/delivery/github-ship.ts';
 import * as ship from '../../src/delivery/github-ship.ts';
 import { spawnSync } from 'node:child_process';
 import { scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
+import { GhProbeError } from '../../src/probes/gh.ts';
 import { CardRunner, hasConflictDiagnostic } from '../../src/loop/card-runner.ts';
 import { makeFixture, writeCard, goalForCards } from '../scenarios/_harness.ts';
 import { classifyCiFailure } from '../../src/core/ci-policy.ts';
+import { tmpDir } from './helpers.ts';
+import { changelogSince010 } from './changelog.ts';
 
 const HEAD = 'a'.repeat(40);
 const BASE_OID = 'd'.repeat(40);
@@ -30,7 +32,7 @@ const CONFLICT_TREE = `${'e'.repeat(40)}\n100644 ${'1'.repeat(40)} 1\tCHANGELOG.
 const CONFLICT_MERGE = 'Auto-merging CHANGELOG.md\nCONFLICT (content): Merge conflict in CHANGELOG.md\nAutomatic merge failed; fix conflicts and then commit the result.\n';
 
 function fixture(verdict?: Record<string, unknown>) {
-  const root = mkdtempSync(path.join(tmpdir(), 'aidlc-ghship-'));
+  const root = tmpDir('aidlc-ghship-');
   const wtRoot = path.join(root, 'wt');
   const wt = path.join(wtRoot, 'T1-A');
   mkdirSync(path.join(wt, '.review'), { recursive: true });
@@ -106,10 +108,63 @@ describe('GitHubShipPath', () => {
     assert.equal(new GitHubShipPath({ mainRoot: blocked.root, worktreeRoot: blocked.wtRoot, repository: 'o/r', runner: runnerWith(), sleep: () => {} }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' }).outcome, 'review-blocked');
   });
 
+  test('a pass verdict whose run_status is not success is no verdict: nothing is pushed or merged', () => {
+    for (const run_status of ['tool_error', 'timeout', 'no_output', 'malformed']) {
+      const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD, run_status });
+      dirs.push(f.root);
+      const calls: string[] = [];
+      const base = runnerWith();
+      const runner: typeof base = (cmd, args, o) => {
+        calls.push([cmd, ...args].join(' '));
+        return base(cmd, args, o);
+      };
+      const r = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: () => {} }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+      assert.equal(r.outcome, 'review-no-verdict', `${run_status}: ${r.receipt.stdout}`);
+      assert.ok(r.receipt.stdout.includes(`run_status ${run_status}`), r.receipt.stdout);
+      assert.ok(!calls.some((c) => c.startsWith('git push') || c.startsWith('gh pr merge')), `${run_status}: ${calls.join('\n')}`);
+    }
+    const done = fixture({ verdict: 'pass', reasons: [], sha: HEAD, run_status: 'success' });
+    dirs.push(done.root);
+    assert.equal(new GitHubShipPath({ mainRoot: done.root, worktreeRoot: done.wtRoot, repository: 'o/r', runner: runnerWith(), sleep: () => {} }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' }).outcome, 'merged');
+  });
+
+  test('R3 decision 1: a run_status member that is not the string success is no verdict whatever its value, and it is read before the block and the stale sha', () => {
+    const shipWith = (verdict: Record<string, unknown>, requireVerdict?: boolean) => {
+      const f = fixture(verdict);
+      dirs.push(f.root);
+      const calls: string[] = [];
+      const base = runnerWith();
+      const runner: typeof base = (cmd, args, o) => {
+        calls.push([cmd, ...args].join(' '));
+        return base(cmd, args, o);
+      };
+      const r = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: () => {}, requireVerdict }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+      return { out: r.receipt.stdout, outcome: r.outcome, remote: calls.filter((c) => c.startsWith('git push') || c.startsWith('gh pr ')) };
+    };
+    // A value outside the five a review writes is not success: a word, a blank, another letter case, null, a number, an object.
+    for (const run_status of ['failed', '', 'SUCCESS', null, 0, {}]) {
+      const r = shipWith({ verdict: 'pass', reasons: [], sha: HEAD, run_status });
+      assert.equal(r.outcome, 'review-no-verdict', `${JSON.stringify(run_status)}: ${r.out}`);
+      assert.ok(r.out.includes('[R3-NO-VERDICT-JSON]'), r.out);
+      assert.deepEqual(r.remote, [], JSON.stringify(run_status));
+    }
+    // The status is read first: a current block and a stale pass of a review that did not complete are no verdict.
+    const block = shipWith({ verdict: 'block', reasons: ['[spec] 1 x @ src/a.ts:1: y -> z'], sha: HEAD, run_status: 'timeout' });
+    assert.ok(block.out.includes('[R3-NO-VERDICT-JSON]') && !block.out.includes('[R3-SPEC-BLOCK]'), block.out);
+    const stale = shipWith({ verdict: 'pass', reasons: [], sha: 'b'.repeat(40), run_status: 'timeout' });
+    assert.ok(stale.out.includes('[R3-NO-VERDICT-JSON]') && !stale.out.includes('[R3-STALE-VERDICT-SHA]'), stale.out);
+    assert.deepEqual([...block.remote, ...stale.remote], []);
+    // Without the member the file is read as before: a current block blocks, a stale pass is stale.
+    assert.ok(shipWith({ verdict: 'block', reasons: ['[spec] 1 x @ src/a.ts:1: y -> z'], sha: HEAD }).out.includes('[R3-SPEC-BLOCK]'));
+    assert.ok(shipWith({ verdict: 'pass', reasons: [], sha: 'b'.repeat(40) }).out.includes('[R3-STALE-VERDICT-SHA]'));
+    // With requireVerdict off a current block is still never waived, whatever its run_status.
+    assert.ok(shipWith({ verdict: 'block', reasons: ['[spec] 1 x @ src/a.ts:1: y -> z'], sha: HEAD, run_status: 'timeout' }, false).out.includes('[R3-SPEC-BLOCK]'));
+  });
+
   test('auth failure is auth-failed, never a silent local merge', () => {
     const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
     dirs.push(f.root);
-    const ship = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner: runnerWith({ 'gh api user -q .login': { exitCode: 1, stderr: 'not logged in' } }), sleep: () => {} });
+    const ship = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner: runnerWith({ 'gh api user -q .login': { exitCode: 4, stderr: 'not logged in' } }), sleep: () => {} });
     assert.equal(ship.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' }).outcome, 'auth-failed');
   });
 
@@ -557,7 +612,6 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
       ['a step named Run diagnostics printing that group without a shell line', job([{ ...CHECK_STEP, title: 'Run diagnostics', lines: ['npm run check', ...FAILING_TEST, '##[group]Run diagnostics', 'npm error code ECONNRESET', '##[endgroup]'] }]), 'step unknown'],
       ['a headerless earlier step of the second', job([{ name: 'echo fast', at: 5, header: false, lines: ['fast'] }, CHECK_STEP]), 'step unknown'],
       ['a headerless step opening with a group reading its own name', job([{ ...CHECK_STEP, title: 'check', header: false, lines: ['##[group]check', 'shell: zsh', '##[endgroup]'] }]), 'step unknown'],
-      ['a group reading the name of a step with a name of its own', job([{ ...CHECK_STEP, title: 'check', lines: ['##[group]check', 'shell: zsh', '##[endgroup]'] }]), 'step unknown'],
       ['two run headers with the step name in its first second', job([{ ...CHECK_STEP, lines: ['##[group]Run npm run check', 'shell: /usr/bin/bash -e {0}', '##[endgroup]'] }]), 'step unknown'],
       ['not a run step', job([{ ...CHECK_STEP, action: true }]), 'step unknown'],
       ['no end time and no exit line', ((j) => ({ ...j, record: { steps: j.record.steps.map((s) => (s['conclusion'] === 'failure' ? { ...s, completed_at: null } : s)) } }))(job([CHECK_STEP], { exit: false })), 'step unknown'],
@@ -572,6 +626,11 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
       assert.deepEqual(lines, [], `${label}: no log lines`);
       if (label.startsWith('record')) assert.ok(!r.receipt.stdout.includes('[CI-GATE-STEP]'), `${label}: no transient step evidence`);
     }
+
+    // T0-CI-STEP-NAMED acceptance 3: a step with a name of its own is placed by the run-header count of its first second.
+    const ownName = logged(f, job([{ ...CHECK_STEP, title: 'check', lines: ['##[group]check', 'shell: zsh', '##[endgroup]'] }]));
+    assert.equal(ownName.header, '[CI-GATE-LOG] actions/runs/123/job/456', 'a group reading the name of a step with a name of its own');
+    assert.deepEqual(ownName.lines, [...STEP_HEAD, '##%5Bgroup%5Dcheck', 'shell: zsh', '##%5Bendgroup%5D'], 'a group reading the name of a step with a name of its own: its lines from its header');
 
     const one = actionsJob('ci', 5, 6);
     const notJobs: Runs = [
@@ -618,7 +677,7 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
     assert.equal(diagnosed.counted, 1);
     assert.equal(diagnosed.reruns, 0);
     const lookalike = shipThroughConfig(runs, github, undefined, jobApi(job([{ ...CHECK_STEP, title: 'Run diagnostics', lines: ['npm run check', ...FAILING_TEST, '##[group]Run diagnostics', 'shell: /usr/bin/bash -e {0}', 'npm error code ECONNRESET', '##[endgroup]'] }])));
-    assert.equal(lookalike.kind, 'stop', `a step with a name of its own is step unknown (T0-CI-RED-LOGS-BOUNDS): ${lookalike.narration}`);
+    assert.equal(lookalike.kind, 'stop', `a step with a name of its own whose output prints a second run header in its first second is step unknown (T0-CI-STEP-NAMED): ${lookalike.narration}`);
     assert.equal(lookalike.stopReason, 'ci');
     // T0-CI-RERUN-STRUCTURED: the failed step Run npm run check is a project step, so its network error is no rerun by default;
     // listed in ci.transientSteps it is (the same-second later step still adds no code evidence).
@@ -667,7 +726,7 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
     );
   const TEST_HEAD = ['##%5Bgroup%5DRun npm test', 'shell: /usr/bin/bash -e {0}', '##%5Bendgroup%5D'];
 
-  test('T0-CI-RED-LOGS-BOUNDS acceptance 1: run headers an earlier composite step printed in the failed step first second never place its start; a step with a name of its own is step unknown', () => {
+  test('T0-CI-RED-LOGS-BOUNDS acceptance 1: run headers an earlier composite step printed in the failed step first second never place its start; a step with a name of its own is placed by the run-header count (T0-CI-STEP-NAMED)', () => {
     const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
     dirs.push(f.root);
     for (const [label, j] of [
@@ -678,7 +737,6 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
       ['composite started in the second, a sub-step header with the failed step name', job([{ name: './.github/actions/check', action: true, at: 5, lines: ['##[group]Run npm test', 'shell: /usr/bin/bash -e {0}', '##[endgroup]', 'composite says expected 0 to equal 0', '##[group]Run npm run check', 'shell: /usr/bin/bash -e {0}', '##[endgroup]'] }, { ...CHECK_STEP, header: false, lines: ['npm error code ECONNRESET'] }])],
       // R3 decision 1: an earlier action (its header has no shell line) and a step named Run diagnostics printing that group with one.
       ['an earlier action, then a named step printing a group with its name', job([{ name: 'actions/cache@v4', action: true, at: 5, lines: ['cache hit'] }, { name: 'npm test', title: 'Run diagnostics', at: 5, lines: ['npm test', ...FAILING_TEST, '##[group]Run diagnostics', 'shell: /usr/bin/bash -e {0}', 'npm error code ECONNRESET', '##[endgroup]'], failed: true }])],
-      ['a step with a name of its own', job([{ ...CHECK_STEP, title: 'check' }])],
       ['a step named Run diagnostics printing that group', job([{ ...CHECK_STEP, title: 'Run diagnostics', lines: ['npm run check', ...FAILING_TEST, '##[group]Run diagnostics', 'shell: /usr/bin/bash -e {0}', 'npm error code ECONNRESET', '##[endgroup]'] }])],
     ] as const) {
       const { header, lines, r } = logged(f, j);
@@ -687,6 +745,10 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
       if (label.startsWith('record')) assert.ok(!r.receipt.stdout.includes('[CI-GATE-STEP]'), `${label}: no transient step evidence`);
       assert.ok(!r.receipt.stdout.includes('composite says'), `${label}: the composite step's output never reaches the excerpt`);
     }
+    // T0-CI-STEP-NAMED acceptance 3: a step with a name of its own is placed by the run-header count of its first second.
+    const ownName = logged(f, job([{ ...CHECK_STEP, title: 'check' }]));
+    assert.equal(ownName.header, '[CI-GATE-LOG] actions/runs/123/job/456', 'a step with a name of its own');
+    assert.deepEqual(ownName.lines, [...STEP_HEAD, 'npm run check'], 'a step with a name of its own: its lines from its header');
     const finishing = logged(f, job([{ name: './.github/actions/check', action: true, at: 3, end: 5, lines: ['early'], later: COMPOSITE }, { ...CHECK_STEP, lines: ['npm error code ECONNRESET'] }]));
     assert.equal(finishing.header, '[CI-GATE-LOG] actions/runs/123/job/456 step unknown', 'a composite step finishing in the second puts run headers before the failed step own: no earlier step of the second accounts for them');
     assert.ok(!finishing.r.receipt.stdout.includes('composite says'), 'the composite lines never reach the output');
@@ -760,17 +822,113 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
     const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
     const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-    const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+    const unreleased = changelogSince010(changelog);
     assert.equal(BOUNDS_DOC_SENTENCES.length, 3);
     for (const sentence of BOUNDS_DOC_SENTENCES) assert.ok(operations.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
     for (const sentence of BOUNDS_CHANGELOG_SENTENCES) assert.ok(unreleased.includes(sentence), `CHANGELOG.md Unreleased states: ${sentence}`);
+  });
+
+  // T0-CI-STEP-NAMED: a failed step with a name of its own (issue 316 item 1), placed by the run-header count of its first second.
+  /** The pytest failure of job 132368615236 (step 10 `Knowledge bench runner tests`), cut to its evidence lines. */
+  const BENCH_FAIL = [
+    '...............................ss..F........                             [100%]',
+    '=================================== FAILURES ===================================',
+    '_______________ test_unlistable_guarded_directory_fails_the_run ________________',
+    'E       TypeError: expected str, bytes or os.PathLike object, not int',
+    'bench/knowledge/tests/test_runner.py:463: TypeError',
+    '=========================== short test summary info ============================',
+    'FAILED bench/knowledge/tests/test_runner.py::test_unlistable_guarded_directory_fails_the_run - TypeError: expected str, bytes or os.PathLike object, not int',
+    '1 failed, 41 passed, 2 skipped in 3.09s',
+  ];
+  /** Job 132368615236: named steps back to back, the failed one starting in the end second of the previous one, post steps in its end second. */
+  const job147 = (failing: string[] = BENCH_FAIL) =>
+    job(
+      [
+        { name: 'ruff check src/ tests/ bench/', title: 'Ruff check', at: 2, lines: ['ruff check src/ tests/ bench/', 'All checks passed!'] },
+        { name: 'python -m pytest -q', title: 'Pytest full suite (strict — cycle 36 closure)', at: 3, end: 5, lines: ['python -m pytest -q'], later: ['3747 passed, 20 skipped, 17 xfailed, 54 warnings in 122.95s (0:02:02)'] },
+        { name: 'python -m pytest bench/knowledge/tests -q', title: 'Knowledge bench runner tests', at: 5, end: 9, lines: ['python -m pytest bench/knowledge/tests -q'], later: failing, failed: true },
+      ],
+      { postSame: true },
+    );
+  /** Job 132209813313: the failed named step started in the same second as the named step `Ruff check` before it (k = 1). */
+  const job145 = job(
+    [
+      { name: 'python -m pip install build twine pip-audit', title: 'Install CI tooling (build, twine, pip-audit)', at: 2, end: 3, lines: ['python -m pip install build twine pip-audit'], later: ['Requirement already satisfied: more-itertools'] },
+      { name: 'ruff check src/ tests/ bench/', title: 'Ruff check', at: 3, lines: ['ruff check src/ tests/ bench/', 'All checks passed!'] },
+      { name: 'python -m pytest --collect-only -q', title: 'Pytest collection (smoke check)', at: 3, end: 8, lines: ['python -m pytest --collect-only -q'], later: ['tests/test_workflow_e2e.py::test_e2e_ingest_then_query', '10 snapshots unused.', '3784 tests collected in 9.07s'], failed: true },
+    ],
+    { postSame: true },
+  );
+  const NAMED: Step = { ...CHECK_STEP, title: 'check' };
+
+  test('T0-CI-STEP-NAMED acceptance 1: the two job shapes of issue 316 give the failed named step from its own header to its exit line; a first second with an extra or a missing run header is step unknown [R1]', () => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const bench = logged(f, job147());
+    assert.equal(bench.header, '[CI-GATE-LOG] actions/runs/123/job/456', 'job 132368615236');
+    assert.deepEqual(
+      bench.lines,
+      ['##%5Bgroup%5DRun python -m pytest bench/knowledge/tests -q', 'shell: /usr/bin/bash -e {0}', '##%5Bendgroup%5D', 'python -m pytest bench/knowledge/tests -q', '...............................ss..F........                             %5B100%25%5D', ...BENCH_FAIL.slice(1)],
+      'job 132368615236: the failed step only, no line of the previous step, no exit or post-step line',
+    );
+    const collection = logged(f, job145);
+    assert.equal(collection.header, '[CI-GATE-LOG] actions/runs/123/job/456', 'job 132209813313');
+    assert.deepEqual(
+      collection.lines,
+      ['##%5Bgroup%5DRun python -m pytest --collect-only -q', 'shell: /usr/bin/bash -e {0}', '##%5Bendgroup%5D', 'python -m pytest --collect-only -q', 'tests/test_workflow_e2e.py::test_e2e_ingest_then_query', '10 snapshots unused.', '3784 tests collected in 9.07s'],
+      'job 132209813313: k = 1, the second run header of the second',
+    );
+    const late = logged(f, job([{ ...NAMED, end: 7, later: ['##[group]Run npm test', 'shell: /usr/bin/bash -e {0}', '##[endgroup]', 'sub-step output'] }]));
+    assert.deepEqual(late.lines, [...STEP_HEAD, 'npm run check', '##%5Bgroup%5DRun npm test', 'shell: /usr/bin/bash -e {0}', '##%5Bendgroup%5D', 'sub-step output'], 'a run header after the first second (a composite sub-step) is not counted');
+    for (const [label, j] of [
+      ['its own output prints a Run group with a shell line in its first second', job([{ ...NAMED, lines: ['npm run check', '##[group]Run npm test', 'shell: /usr/bin/bash -e {0}', '##[endgroup]', 'sub-step output'] }])],
+      ['an earlier step that started in that second printed a second run header', job([{ name: 'echo fast', title: 'Fast', at: 5, lines: ['##[group]Run inner', 'shell: /usr/bin/bash -e {0}', '##[endgroup]', 'fast'] }, NAMED])],
+      ['an earlier composite step that completed in that second printed two run headers', job([{ name: './.github/actions/check', title: 'Composite', action: true, at: 3, end: 5, lines: ['early'], later: COMPOSITE }, NAMED])],
+      ['a uses step, its header without a shell line', job([{ ...NAMED, action: true }])],
+    ] as const) {
+      const { header, lines } = logged(f, j);
+      assert.equal(header, '[CI-GATE-LOG] actions/runs/123/job/456 step unknown', label);
+      assert.deepEqual(lines, [], `${label}: no log lines`);
+    }
+  });
+
+  test('T0-CI-STEP-NAMED acceptance 2: through the card runner, a failing test in a named step is a counted repair, a listed named step with a network error is the rerun of run 123, and a named step left unplaced stops with STOP/ci [R2]', () => {
+    const github = { requiredChecks: ['check (ubuntu-latest, 22)'], requireVerdict: false, ciTimeoutMs: 60_000, ciPollMs: 1 };
+    const runs: Runs = [actionsJob('check (ubuntu-latest, 22)', 123, 456)];
+    const code = shipThroughConfig(runs, github, undefined, jobApi(job147()));
+    assert.equal(code.kind, 'build', code.narration);
+    assert.equal(code.counted, 1, 'the pytest TypeError counts the candidate attempt as failed');
+    assert.equal(code.reruns, 0);
+    const network = jobApi(job147(['npm error code ECONNRESET', 'npm error network request to https://registry.npmjs.org/zod failed']));
+    const transient = shipThroughConfig(runs, github, undefined, network, { transientSteps: ['Set up job', 'Complete job', 'Knowledge bench runner tests'] });
+    assert.equal(transient.kind, 'ship', transient.narration);
+    assert.deepEqual(transient.rerunIds, ['123'], 'the rerun is recorded under the run of the job header');
+    assert.equal(transient.counted, 0);
+    const unplaced = shipThroughConfig(runs, github, undefined, jobApi(job([{ ...NAMED, lines: ['npm run check', '##[group]Run npm test', 'shell: /usr/bin/bash -e {0}', '##[endgroup]', ...FAILING_TEST] }])));
+    assert.equal(unplaced.kind, 'stop', unplaced.narration);
+    assert.equal(unplaced.stopReason, 'ci');
+    assert.equal(unplaced.counted, 0);
+    assert.equal(unplaced.reruns, 0);
+  });
+
+  test('T0-CI-STEP-NAMED acceptance 4: docs/OPERATIONS.md (Ship gates) and the CHANGELOG Unreleased section state the count rule and its limit [R3]', () => {
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+    const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
+    const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
+    const unreleased = changelog.slice(changelog.indexOf('## Unreleased\n'), changelog.indexOf('\n## 0.2.0 '));
+    assert.ok(unreleased.startsWith('## Unreleased'), 'the Unreleased section is read');
+    const from = operations.indexOf('## Ship gates (GitHub ship path)\n');
+    const gates = operations.slice(from, operations.indexOf('\n## ', from + 1));
+    assert.ok(from >= 0, 'the Ship gates section is read');
+    for (const sentence of NAMED_DOC_SENTENCES) assert.ok(gates.includes(sentence), `docs/OPERATIONS.md Ship gates states: ${sentence}`);
+    for (const sentence of NAMED_CHANGELOG_SENTENCES) assert.ok(unreleased.includes(sentence), `CHANGELOG.md Unreleased states: ${sentence}`);
   });
 
   test('T0-CI-RED-LOGS-2 acceptance 4: docs/OPERATIONS.md (Ship gates) and the CHANGELOG Unreleased section state the log lines, the step bound and how the loop reads them', () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
     const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
     const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-    const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+    const unreleased = changelogSince010(changelog);
     for (const sentence of DOC_SENTENCES) assert.ok(operations.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
     for (const sentence of CHANGELOG_SENTENCES) assert.ok(unreleased.includes(sentence), `CHANGELOG.md Unreleased states: ${sentence}`);
   });
@@ -779,7 +937,7 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
 const DOC_SENTENCES = [
   "A red check run of a GitHub Actions job of the repository (its app is `github-actions`, its details URL is `https://github.com/<repository>/actions/runs/<run>/job/<job>` and the job id is the check run's id) puts the failed step of its log on the gate output (card T0-CI-RED-LOGS-2): right after the `[CI-GATE-RED]` line, one `[CI-GATE-LOG] actions/runs/<run>/job/<job>` line per such job, at most three in gate order, followed by the lines of the failed step, with the byte order mark, the timestamps and the colour codes removed and every other control character, tab and the Unicode line and paragraph separators included, replaced by a space, the last 60 non-empty lines, each capped at 240 characters and encoded like a check name.",
   "The job record (`gh api repos/<repo>/actions/jobs/<job>`) bounds the step, never a group title alone: the first step whose conclusion is `failure` gives the window from the start of its `started_at` second to the end of its `completed_at` second (a line without a timestamp takes the time of the line before it; with no end time the end is not placed); the step starts at its own header, the only line of its first second that reads `##[group]<step name>` (a group without a `shell: ` line counts), provided its group holds the runner's `shell: ` line and exactly as many `##[group]Run ` lines precede it in that second as earlier steps (step 1 aside) started there (a `uses:` step's header, without a `shell: ` line, counts) (card T0-CI-RED-LOGS-BOUNDS), and at the window start for step 1 (`Set up job`, which prints no header); it ends before the first `##[error]Process completed with exit code N.` line after its start, or, without one, at the window end when no later step started in that second; when a later step started in the end second, the exit line must come before every later step's first line of that second after the start (a `##[group]Run ` header, or the runner's `Post job cleanup.`).",
-  "The limit: the job log has no step boundaries (the run log archive holds one file per job), the record times are whole seconds, and only a step named after its command prints a header that reads its name, so a start or an end these cannot establish (a step with a name of its own, a step that is not a `run` step, no such header, two of them or another count of such lines before it, no end time, no exit line while a later step started in the end second, an exit line after a later step's first line of that second) is `step unknown` and the card stops with STOP/ci, never a guess; a later step whose first line is neither a `Run ` header nor `Post job cleanup.`, and a `run` step printing no header, are not shapes the runner writes; the one shape these rules cannot refuse needs the failed step to print no header while an earlier step that completed in its first second prints a `##[group]Run ` line with the failed step's name and a `shell: ` line.",
+  "The limit: the job log has no step boundaries (the run log archive holds one file per job) and the record times are whole seconds, so a start or an end these cannot establish (a step that is not a `run` step, no header either rule places, no end time, no exit line while a later step started in the end second, an exit line after a later step's first line of that second) is `step unknown` and the card stops with STOP/ci, never a guess; a later step whose first line is neither a `Run ` header nor `Post job cleanup.`, and a `run` step printing no header, are not shapes the runner writes; the one shape the name rule cannot refuse needs the failed step to print no header while an earlier step that completed in its first second prints a `##[group]Run ` line with the failed step's name and a `shell: ` line.",
   "A log or record the ship path cannot read (the command exits non-zero, as for an expired log, or a step of the record is not an object with a numeric number, a string or null conclusion and both times present as a string or null) gets `log unavailable` on its `[CI-GATE-LOG]` line, and a record with no failed step, a start or an end that is not placed, or a placed step of blank lines only, gets `step unknown`; neither has log lines, and a red check that is not such a job gets no `[CI-GATE-LOG]` line and nothing read.",
   "The gate lines write every `/` of a check name escaped as `\\/`, so no check name forms the `runs/<id>` the card runner reads as the run of a rerun.",
   "The card runner classifies those lines like any CI log: a failing test or a compile error is a code defect, a counted repair attempt; a network or runner failure is transient only on the structured evidence below and then takes its one rerun under the run of the first `[CI-GATE-LOG]` line; with no log line, none the classifier recognises, or transient text without that evidence, the failure is unknown and the card stops with STOP/ci as before."
@@ -789,6 +947,15 @@ const CHANGELOG_SENTENCES = [
   'A log that cannot be read, or a failed step the job record does not place, still stops with STOP/ci (docs/OPERATIONS.md, Ship gates).',
 ];
 
+const NAMED_DOC_SENTENCES = [
+  "When no line of that second is the step's own header by that rule, as for a step with a name of its own (a workflow step with `name:` prints `##[group]Run <command>`, not its name), the step starts at the (k+1)-th `##[group]Run ` line of its first second, k being the number of earlier steps (step 1 aside) that started there, provided that second holds exactly k+1 `##[group]Run ` lines (a `uses:` step's header, without a `shell: ` line, counts) and the group of that line holds the runner's `shell: ` line (card T0-CI-STEP-NAMED).",
+  "The limit of that count: a failed `run` step whose own header is printed after its first second, while an earlier step that completed in that second printed there exactly the one `##[group]Run ` line with a `shell: ` line the count expects, is placed at that earlier line; every other shape with an extra or a missing run header in the first second (the step's own output printing a `Run ` group there, an earlier step printing one, a composite step printing two, a failed `uses:` step) is `step unknown`.",
+];
+const NAMED_CHANGELOG_SENTENCES = [
+  "- T0-CI-STEP-NAMED (bugfix, issue 316 item 1): the failed-step excerpt of a red Actions job now places a failed step with a name of its own (a workflow step with `name:`, whose header reads `##[group]Run <command>`) at the (k+1)-th `##[group]Run ` line of its first second, k being the number of earlier steps (step 1 aside) that started there, when that second holds exactly k+1 such lines and the group of that line holds the runner's `shell: ` line.",
+  "Before, every such step was `step unknown` and the card stopped with STOP/ci, so a failing test in a named step was never a counted repair.",
+  "A first second with another count of run headers stays `step unknown`, and a failed `run` step whose own header is printed after its first second, while an earlier step that completed in that second printed the one run header the count expects, is placed at that earlier line (docs/OPERATIONS.md, Ship gates).",
+];
 describe('GitHubShipPath base sync (T0-SHIP-BASE-SYNC)', () => {
   const dirs: string[] = [];
   after(() => {
@@ -1050,6 +1217,17 @@ describe('GitHubShipPath base sync (T0-SHIP-BASE-SYNC)', () => {
     assert.equal(noPr.prNumber, undefined, 'no PR resolved, no number');
   });
 
+  test('a PR closed without a merge stops before any sync, push or CI wait, and the result names it', () => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const closed = recording({ 'gh pr list': { stdout: JSON.stringify([{ number: 3, state: 'CLOSED', headRefOid: HEAD, baseRefName: 'main' }]) } });
+    const r = pathFor(f, closed.runner).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+    assert.equal(r.outcome, 'pr-failed', r.receipt.stdout);
+    assert.equal(r.prNumber, 3);
+    assert.ok(r.receipt.stdout.includes('[SHIP-PR-BASE-UNKNOWN] PR #3 for T1-A is closed without merge; not a new start'), r.receipt.stdout);
+    assert.ok(!closed.calls.some((c) => c.key.startsWith('git fetch') || c.key.startsWith('git merge') || c.key.startsWith('git push') || c.key.startsWith('gh pr merge') || c.key.startsWith('gh api repos')), closed.calls.map((c) => c.key).join('\n'));
+  });
+
   test('R3 decision 1 (-2): a failed or malformed PR listing is [SHIP-PR-BASE-UNKNOWN] before any sync, never an exception', () => {
     const cases: Array<[string, Partial<ExecReceipt>, RegExp]> = [
       ['transport', { exitCode: 1, stdout: '', stderr: 'HTTP 502: Bad Gateway (https://api.github.com/graphql)\n' }, /^\[SHIP-PR-BASE-UNKNOWN\] gh pr list .* failed \(exit 1\): HTTP 502: Bad Gateway \(https:\/\/api\.github\.com\/graphql\)$/m],
@@ -1098,7 +1276,7 @@ describe('GitHubShipPath base sync (T0-SHIP-BASE-SYNC)', () => {
     const expectations: Array<[string, RegExp[]]> = [
       ['docs/ARCHITECTURE.md', [/read-only PR reconciliation/, /base sync, push, PR/, /git symbolic-ref --quiet HEAD/, /`MERGE_HEAD` proves the merge is in progress/, /\[SHIP-BASE-SYNC-CONFLICT\]/, /\[SHIP-BASE-SYNC-FAIL\]/, /git 2\.38 or newer/]],
       ['docs/OPERATIONS.md', [/## Ship gates \(GitHub ship path\)/, /read-only PR reconciliation/, /main checkout has `refs\/heads\/<base>` checked out by its full symbolic ref/, /`MERGE_HEAD` proves the merge is in progress/, /merge-tree --write-tree HEAD <ref>`, which needs git 2\.38 or newer/, /conflict markers are there for the `merge-conflicts` skill/, /\[SHIP-BASE-SYNC-CONFLICT\]/, /\[SHIP-BASE-SYNC-FAIL\]/]],
-      ['README.md', [/candidate-bound verdict, base sync, push, PR/, /2\.38 or newer for the `github` ship path/]],
+      ['README.md', [/candidate-bound verdict, base sync, push, PR/, /^- git 2\.45 or newer \(/m]],
       ['CHANGELOG.md', [/## Unreleased[\s\S]*T0-SHIP-BASE-SYNC completed as T0-SHIP-BASE-SYNC-2/, /`MERGE_HEAD` proves it is in progress/, /read-only PR reconciliation/]],
       ['src/delivery/github-ship.ts', [/^ \* Mirrors the scaffold chain: commit -> require a fresh candidate-bound verdict[\s\S]*?read-only PR reconciliation[\s\S]*?-> base sync[\s\S]*?`MERGE_HEAD` proves the merge is in progress[\s\S]*?-> push -> PR -> CI check runs green/m]],
     ];
@@ -1324,7 +1502,7 @@ describe('GitHubShipPath base sync of CHANGELOG entries (T0-BASE-SYNC-CHANGELOG)
   });
 
   test('the resolver reads the diff3 file real git writes for two entries added at the top of Unreleased', () => {
-    const repo = mkdtempSync(path.join(tmpdir(), 'aidlc-changelog-union-'));
+    const repo = tmpDir('aidlc-changelog-union-');
     dirs.push(repo);
     const git = (...args: string[]) => {
       const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' });
@@ -1444,7 +1622,7 @@ describe('GitHubShipPath base sync of CHANGELOG entries (T0-BASE-SYNC-CHANGELOG)
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
     const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
     const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-    const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+    const unreleased = changelogSince010(changelog);
     for (const sentence of EDGES_DOC_SENTENCES) assert.ok(operations.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
     assert.ok(unreleased.includes(EDGES_CHANGELOG_SENTENCE), `CHANGELOG.md Unreleased states: ${EDGES_CHANGELOG_SENTENCE}`);
   });
@@ -1453,7 +1631,7 @@ describe('GitHubShipPath base sync of CHANGELOG entries (T0-BASE-SYNC-CHANGELOG)
     const root = path.resolve(import.meta.dirname, '..', '..');
     const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
     const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-    const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+    const unreleased = changelogSince010(changelog);
     const docSentences = [
       'When the only unmerged path of a base-sync conflict is `CHANGELOG.md`, the path rewrites it with `git checkout --conflict=diff3` and resolves it only when every hunk lies in `## Unreleased`, has an empty base part (both sides only added lines there) and adds no `## ` heading: each hunk keeps the card\'s lines, then the base\'s, the merge is committed, and the ship ends with `[SHIP-BASE-SYNC-MERGED]` naming the merge commit, pushing and merging nothing (card T0-BASE-SYNC-CHANGELOG-2).',
       'Any other conflict, another path, a hunk outside `## Unreleased`, a hunk with a base part or one that adds a heading, is left whole for the merge-conflicts skill.',
@@ -1483,3 +1661,263 @@ const EDGES_DOC_SENTENCES = [
 ];
 const EDGES_CHANGELOG_SENTENCE =
   '- Base-sync CHANGELOG edges, card T0-BASE-SYNC-CHANGELOG-EDGES (issue 60): a CHANGELOG merge the ship path committed but cannot read back ends with `[SHIP-BASE-SYNC-COMMITTED]` and a repair that records the worktree HEAD instead of resolving hunks; a failed listing, read or diff3 checkout names its error instead of posing as a conflict; a failed write says the file may be partly written and how to write the markers again; the resolver takes only entries and third-level subsection headings.';
+
+describe('GitHubShipPath subprocess timeouts and effects of unknown outcome (T0-SHIP-TIMEOUT)', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  type Call = { key: string; timeoutMs?: number; killTree?: boolean };
+  /** One ship over the scripted defaults, every call recorded with the bounds it was given. */
+  const shipWith = (mode: 'local' | 'remote', overrides: Parameters<typeof runnerWith>[0] = {}, timeoutMs?: number) => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const calls: Call[] = [];
+    const scripted = runnerWith({ 'git merge --no-ff --no-edit T1-A': {}, ...overrides });
+    const runner: typeof scripted = (cmd, args, o) => {
+      calls.push({ key: [cmd, ...args].join(' '), timeoutMs: o?.timeoutMs, killTree: o?.killTree });
+      return scripted(cmd, args, o);
+    };
+    const shipPath = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: () => {} });
+    const r = shipPath.ship({ cardId: 'T1-A', base: 'main', mode, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
+    return { r, calls, token: shipPath.readMergeToken('T1-A') };
+  };
+  /** The seven direct calls of the ship and the bound of each (R1). */
+  const DIRECT: Array<[string, number]> = [
+    ['git add -A', 60_000],
+    ['git diff --cached --quiet', 60_000],
+    ['git commit -m', 60_000],
+    ['git merge --no-ff --no-edit T1-A', 60_000],
+    ['git push -u origin T1-A', 300_000],
+    ['gh pr create', 120_000],
+    ['gh pr merge', 120_000],
+  ];
+  const direct = (calls: Call[]) => calls.flatMap((c) => DIRECT.filter(([prefix]) => c.key.startsWith(prefix)).map(([prefix, bound]) => ({ prefix, bound, call: c })));
+
+  test('every subprocess call of the ship carries a timeout [R1]', () => {
+    const remote = shipWith('remote');
+    const local = shipWith('local');
+    assert.equal(remote.r.outcome, 'merged', remote.r.receipt.stdout);
+    assert.equal(local.r.outcome, 'merged', local.r.receipt.stdout);
+    for (const calls of [remote.calls, local.calls]) {
+      assert.deepEqual(calls.filter((c) => !(typeof c.timeoutMs === 'number' && c.timeoutMs > 0)).map((c) => c.key), [], 'no call without a positive timeoutMs');
+    }
+    const seen = [...direct(remote.calls), ...direct(local.calls)];
+    assert.deepEqual([...new Set(seen.map((d) => d.prefix))].sort(), DIRECT.map(([p]) => p).sort(), 'the remote and the local ship make all seven direct calls');
+    for (const d of seen) assert.deepEqual([d.call.timeoutMs, d.call.killTree], [d.bound, true], d.call.key);
+    // The request value caps each of the seven calls; a value that is not a whole number from 1 to 2147483647 leaves the bound.
+    for (const [request, cap] of [[1, 1], [5000, 5000], [2147483647, undefined], [0, undefined], [-1, undefined], [1.5, undefined], [Number.NaN, undefined], [2147483648, undefined]] as const) {
+      const got = direct([...shipWith('remote', {}, request).calls, ...shipWith('local', {}, request).calls]);
+      assert.equal(new Set(got.map((d) => d.prefix)).size, 7, `request ${request}`);
+      for (const d of got) assert.deepEqual([d.call.timeoutMs, d.call.killTree], [cap ?? d.bound, true], `request ${request}: ${d.call.key}`);
+    }
+  });
+
+  const OPEN_PR = { 'gh pr list': { stdout: JSON.stringify([{ number: 7, state: 'OPEN', headRefOid: HEAD, baseRefName: 'main' }]) } };
+  /** Each effect call, its mode, the scripted context that reaches it, the PR number known when it runs and its sentinel on main. */
+  const EFFECTS: Array<{ name: string; key: string; mode: 'local' | 'remote'; context: Parameters<typeof runnerWith>[0]; pr?: number; bound: number; sentinel: string }> = [
+    { name: 'git push', key: 'git push', mode: 'remote', context: OPEN_PR, pr: 7, bound: 300_000, sentinel: '[SHIP-PUSH-FAIL]' },
+    { name: 'gh pr create', key: 'gh pr create', mode: 'remote', context: {}, pr: undefined, bound: 120_000, sentinel: '[SHIP-PR-NUMBER-FAIL]' },
+    { name: 'gh pr merge', key: 'gh pr merge', mode: 'remote', context: {}, pr: 42, bound: 120_000, sentinel: '[SHIP-MERGE-FAIL]' },
+    { name: 'git merge', key: 'git merge --no-ff --no-edit T1-A', mode: 'local', context: {}, pr: undefined, bound: 60_000, sentinel: '[SHIP-LOCAL-MERGE-FAIL]' },
+  ];
+
+  test('a push, PR create or merge that timed out or ended without an exit code is an effect of unknown outcome [R2] [R4]', () => {
+    const unknown: Array<[string, Partial<ExecReceipt>]> = [
+      ['timed out, no exit code', { timedOut: true, exitCode: null }],
+      ['timed out, exit 1 (taskkill on Windows)', { timedOut: true, exitCode: 1, signal: null }],
+      ['no exit code after a signal', { timedOut: false, exitCode: null, signal: 'SIGTERM' }],
+      ['timed out, exit 0', { timedOut: true, exitCode: 0 }],
+    ];
+    for (const e of EFFECTS) {
+      for (const [label, receipt] of unknown) {
+        const what = `${e.name}, ${label}`;
+        const { r, calls, token } = shipWith(e.mode, { ...e.context, [e.key]: receipt });
+        assert.equal(r.outcome, 'effect-unknown', `${what}: ${r.receipt.stdout}`);
+        const line = r.receipt.stdout.split('\n').find((l) => l.startsWith('[SHIP-EFFECT-UNKNOWN] '));
+        assert.ok(line?.includes(e.name), `${what}: the line names the command: ${line}`);
+        assert.ok(line?.includes(receipt.timedOut ? `timed out after ${e.bound} ms; it may have taken effect` : 'ended without an exit code; it may have taken effect'), `${what}: ${line}`);
+        if (e.pr !== undefined) assert.ok(line?.includes(`PR #${e.pr}`), `${what}: the known PR: ${line}`);
+        assert.equal(r.detail, line, what);
+        assert.equal(r.prNumber, e.pr, what);
+        const at = calls.findIndex((c) => c.key.startsWith(e.key));
+        assert.deepEqual(calls.slice(at + 1).map((c) => c.key), [], `${what}: no later step`);
+        assert.equal(token, undefined, `${what}: no merge token`);
+      }
+      // Regression controls: a numeric failure, a spawn error included, keeps the sentinel of main.
+      for (const [label, receipt] of [['exit 1', { timedOut: false, exitCode: 1, stderr: 'refused' }], ['spawn error', { timedOut: false, exitCode: -4058, stderr: '[spawn error] spawnSync gh ENOENT' }]] as const) {
+        const { r } = shipWith(e.mode, { ...e.context, [e.key]: receipt });
+        assert.ok(r.sentinels.includes(e.sentinel) && !r.sentinels.includes('[SHIP-EFFECT-UNKNOWN]'), `${e.name}, ${label}: ${r.receipt.stdout}`);
+        assert.notEqual(r.outcome, 'effect-unknown', `${e.name}, ${label}`);
+      }
+    }
+  });
+
+  test('a staged-diff read that timed out or failed never commits [R3]', () => {
+    const unfinished: Array<[string, Partial<ExecReceipt>, string]> = [
+      ['timed out, no exit code', { timedOut: true, exitCode: null }, 'timed out after 60000 ms'],
+      ['timed out, exit 1', { timedOut: true, exitCode: 1, signal: null }, 'timed out after 60000 ms'],
+      ['no exit code', { exitCode: null }, 'ended without an exit code'],
+      ['timed out, exit 0', { timedOut: true, exitCode: 0 }, 'timed out after 60000 ms'],
+    ];
+    const rows: Array<[string, string, Partial<ExecReceipt>, string]> = [
+      ...['git add -A', 'git commit', 'git diff --cached --quiet'].flatMap((command) => unfinished.map(([label, receipt, clause]) => [command, label, receipt, clause] as [string, string, Partial<ExecReceipt>, string])),
+      ['git diff --cached --quiet', 'exit 128', { exitCode: 128, stderr: 'fatal: index file corrupt' }, 'exit 128'],
+    ];
+    for (const [command, label, receipt, clause] of rows) {
+      const what = `${command}, ${label}`;
+      const { r, calls } = shipWith('remote', { [command]: receipt });
+      const line = r.receipt.stdout.split('\n').find((l) => l.startsWith('[SHIP-COMMIT-FAIL] '));
+      assert.ok(line?.includes(command) && line.includes(clause), `${what}: ${r.receipt.stdout}`);
+      assert.equal(r.outcome, 'merge-failed', what);
+      assert.equal(calls.at(-1)?.key.startsWith(command), true, `${what}: nothing after the failed call: ${calls.map((c) => c.key).join(' | ')}`);
+      if (command === 'git diff --cached --quiet') assert.ok(!calls.some((c) => c.key.startsWith('git commit')), `${what}: no commit`);
+    }
+    // Regression controls: exit 1 of the diff commits, exit 0 does not, and both ship.
+    const changed = shipWith('remote', { 'git diff --cached --quiet': { exitCode: 1 } });
+    assert.ok(changed.calls.some((c) => c.key.startsWith('git commit')) && changed.r.outcome === 'merged', changed.r.receipt.stdout);
+    const clean = shipWith('remote', { 'git diff --cached --quiet': { exitCode: 0 } });
+    assert.ok(!clean.calls.some((c) => c.key.startsWith('git commit')) && clean.r.outcome === 'merged', clean.r.receipt.stdout);
+  });
+});
+
+describe('T1-CI-SHARD shard checks on the ship gate', () => {
+  const U = 'check (ubuntu-latest, 22)';
+  const W = 'check (windows-latest, 22)';
+  const S = (k: number): string => `check-windows-shard (${k})`;
+  /** The check runs of one read: U, S(1) to S(4), W, each completed and success unless `over` names another conclusion. */
+  const runs = (over: Record<string, string> = {}) => [U, S(1), S(2), S(3), S(4), W].map((name) => ({ name, status: 'completed', conclusion: over[name] ?? 'success' }));
+  function shipRow(atHead: Record<string, string>, elsewhere: Record<string, string>) {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    const urls: string[] = [];
+    let merges = 0;
+    const runner = runnerWith({
+      'gh api repos/o/r/commits': (args) => {
+        urls.push(args[1]!);
+        return { stdout: JSON.stringify({ check_runs: runs(args[1]!.includes(HEAD) ? atHead : elsewhere) }) };
+      },
+      'gh pr merge': () => { merges += 1; return {}; },
+    });
+    const ship = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: () => {}, requiredChecks: [U, W] });
+    return { r: ship.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' }), urls, merges: () => merges };
+  }
+
+  test('T1-CI-SHARD acceptance 5 - the gate reads the check runs of the candidate head only, so a cancelled run of an older head stops nothing, and a red or cancelled shard on the head is ci-red', () => {
+    const a = shipRow({}, { [S(1)]: 'cancelled', [S(2)]: 'cancelled', [S(3)]: 'cancelled', [S(4)]: 'cancelled', [W]: 'failure' });
+    assert.equal(a.r.outcome, 'merged', a.r.receipt.stdout);
+    assert.ok(a.urls.length > 0 && a.urls.every((u) => u.startsWith(`repos/o/r/commits/${HEAD}/check-runs`)), a.urls.join('\n'));
+    const b = shipRow({ [S(2)]: 'cancelled', [W]: 'failure' }, {});
+    assert.equal(b.r.outcome, 'ci-red', b.r.receipt.stdout);
+    assert.ok(b.r.receipt.stdout.includes(`[CI-GATE-RED] [{"name":"${S(2)}","conclusion":"cancelled"},{"name":"${W}","conclusion":"failure"}]`), b.r.receipt.stdout);
+    assert.equal(b.merges(), 0);
+    const c = shipRow({ [S(3)]: 'failure' }, {});
+    assert.equal(c.r.outcome, 'ci-red', c.r.receipt.stdout);
+    assert.deepEqual(c.r.receipt.stdout.split('\n').filter((l) => l.startsWith('[CI-GATE-RED] ')), [`[CI-GATE-RED] [{"name":"${S(3)}","conclusion":"failure"}]`]);
+    assert.equal(c.merges(), 0);
+  });
+});
+
+describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after the merge (T0-SHIP-CALL-RETRY)', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  /** One remote ship whose calls starting with `key` answer `fails` in turn, then the default; every call and wait recorded. */
+  const shipFailing = (key: string, fails: Array<Partial<ExecReceipt>>, over: Parameters<typeof runnerWith>[0] = {}) => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const [calls, waits, scripted] = [[] as string[], [] as number[], runnerWith(over)];
+    const runner: typeof scripted = (cmd, args, o) => {
+      calls.push([cmd, ...args].join(' '));
+      return { ...scripted(cmd, args, o), ...(calls.at(-1)!.startsWith(key) ? fails.shift() : undefined) };
+    };
+    try {
+      return { r: new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: (ms) => waits.push(ms) }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' }), calls, waits };
+    } catch (err) {
+      return { thrown: err, calls, waits };
+    }
+  };
+  const fails = (n: number, exitCode = 1) => Array.from({ length: n }, (_, i) => ({ exitCode, stderr: `fail ${i + 1}` }));
+  const LIST = 'gh pr list';
+  const VIEW = 'gh pr view';
+  const PUSH = 'git push';
+
+  test('acceptance 1: a fetch, listing or view failing once or twice and a push failing once are made again after 5000 ms, and the ship merges [R1]', () => {
+    const clean = shipFailing('none', []).calls;
+    for (const [key, n, code] of [[FETCH, 1, 1], [FETCH, 2, 1], [FETCH, 1, 128], [FETCH, 2, 128], [LIST, 1, 1], [LIST, 2, 1], [VIEW, 1, 1], [VIEW, 2, 1], [PUSH, 1, 1]] as const) {
+      const { r, calls, waits } = shipFailing(key, fails(n, code));
+      assert.equal(r?.outcome, 'merged', `${key} x${n}: ${r?.receipt.stdout}`);
+      const at = clean.findIndex((c) => c.startsWith(key));
+      assert.deepEqual(calls, [...clean.slice(0, at), ...Array(n).fill(clean[at]), ...clean.slice(at)], `${key} x${n}`);
+      assert.deepEqual(waits, Array(n).fill(5000), `${key} x${n}`);
+    }
+  });
+
+  /** The calls of `clean` before the first one starting with `key`, then that call `n` times and nothing after it. */
+  const endsAt = (clean: string[], key: string, n: number) => {
+    const at = clean.findIndex((c) => c.startsWith(key));
+    return [...clean.slice(0, at), ...Array<string>(n).fill(clean[at]!)];
+  };
+  /** How a ship ended: its outcome and the failure line before `[SAGA-FAIL]`, or the message of the `GhProbeError` it threw. */
+  const end = (s: ReturnType<typeof shipFailing>) => {
+    if (!s.r) return s.thrown instanceof GhProbeError ? `GhProbeError: ${s.thrown.message}` : `not a GhProbeError: ${String(s.thrown)}`;
+    const lines = s.r.receipt.stdout.split('\n');
+    return [s.r.outcome, lines[lines.indexOf('[SAGA-FAIL]') - 1]];
+  };
+
+  test('acceptance 2: after a full first page, a search listing that fails once is made again with the same arguments [R1]', () => {
+    const page = JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ number: i + 1, state: 'CLOSED', headRefOid: HEAD, baseRefName: 'main' })));
+    const over = { 'gh pr list': (args: string[]) => ({ stdout: args.includes('--search') ? '[]' : page }) };
+    const SEARCH = 'gh pr list --repo o/r --state all --search';
+    const clean = shipFailing('none', [], over);
+    const s = shipFailing(SEARCH, fails(1), over);
+    assert.deepEqual(s.calls, endsAt(clean.calls, SEARCH, 2), 'the first page once, the search twice in place, nothing after it');
+    assert.deepEqual(clean.calls, endsAt(clean.calls, SEARCH, 1), 'without a failure the ship also ends at the search');
+    assert.deepEqual([end(s), s.waits], [['pr-failed', '[SHIP-PR-BASE-UNKNOWN] PR #1 for T1-A is closed without merge; not a new start'], [5000]]);
+  });
+
+  test('acceptance 3: the last failure the retries allow ends the ship as on main with its stderr, and a time-out after a failure is not repeated [R3]', () => {
+    const clean = shipFailing('none', []).calls;
+    for (const [key, n, line, outcome] of [[FETCH, 3, '[SHIP-BASE-SYNC-FAIL] fetch of origin/main failed: fail 3', 'merge-failed'], [LIST, 3, `[SHIP-PR-BASE-UNKNOWN] gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url --limit 100 failed (exit 1): fail 3`, 'pr-failed'], [PUSH, 2, '[SHIP-PUSH-FAIL] fail 2', 'push-failed']] as const) {
+      const s = shipFailing(key, fails(n + 1));
+      assert.deepEqual([end(s), s.calls, s.waits], [[outcome, line], endsAt(clean, key, n), Array(n - 1).fill(5000)], key);
+    }
+    const view = shipFailing(VIEW, fails(4));
+    assert.deepEqual([end(view), view.calls, view.waits], [`GhProbeError: gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url failed (exit 1): fail 3`, endsAt(clean, VIEW, 3), [5000, 5000]]);
+    for (const key of [FETCH, LIST, VIEW, PUSH]) {
+      const timeout = { exitCode: null, timedOut: true, stderr: 'killed' };
+      const main = shipFailing(key, [timeout]);
+      const later = shipFailing(key, [...fails(1), timeout]);
+      assert.deepEqual([main.calls, main.waits], [endsAt(clean, key, 1), []], `${key}: a time-out alone ends at that call`);
+      assert.deepEqual([end(later), later.calls, later.waits], [end(main), endsAt(clean, key, 2), [5000]], key);
+    }
+    assert.deepEqual(end(shipFailing(PUSH, [...fails(1), { exitCode: null, timedOut: true }])), ['effect-unknown', '[SHIP-EFFECT-UNKNOWN] git push -u origin T1-A timed out after 300000 ms; it may have taken effect']);
+  });
+
+  test('acceptance 4: exit 0 or 127, a time-out, no exit code and every other call are made once, with no wait, and the ship ends there as on main [R2]', () => {
+    const clean = shipFailing('none', []).calls;
+    const view = (exit: string) => new RegExp(`^GhProbeError: gh pr view 42 --repo o/r --json \\S+ failed \\(exit ${exit}\\): `);
+    const cases: Array<[string, Partial<ExecReceipt>, [string, RegExp] | RegExp]> = [
+      [FETCH, { exitCode: 127, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] fetch of origin\/main failed: x$/]],
+      [PUSH, { exitCode: 1, timedOut: true }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push -u origin T1-A timed out after 300000 ms; it may have taken effect$/]],
+      [FETCH, { exitCode: 1, timedOut: true, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] fetch of origin\/main failed: x$/]],
+      [LIST, { exitCode: 1, timedOut: true, stderr: 'x' }, ['pr-failed', /^\[SHIP-PR-BASE-UNKNOWN\] gh pr list .* failed \(exit 1\): x$/]],
+      [VIEW, { exitCode: 1, timedOut: true }, view('1')],
+      [PUSH, { exitCode: null }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push -u origin T1-A ended without an exit code; it may have taken effect$/]],
+      [VIEW, { exitCode: null }, view('null')],
+      [LIST, { exitCode: 0, stdout: 'not json' }, ['pr-failed', /^\[SHIP-PR-BASE-UNKNOWN\] gh pr list .* failed \(exit 0\): malformed JSON: /]],
+      [VIEW, { exitCode: 0, stdout: 'not json' }, view('0')],
+      ['gh pr create', { exitCode: 1, stderr: 'x' }, ['pr-failed', /^\[SHIP-PR-NUMBER-FAIL\] x$/]],
+      ['git commit', { exitCode: 1, stderr: 'x' }, ['merge-failed', /^\[SHIP-COMMIT-FAIL\] git commit exit 1: x$/]],
+      ['gh api user', { exitCode: 1, stderr: 'x' }, ['pr-failed', /^\[SHIP-GH-UNAVAILABLE\] gh api user exit 1: x$/]],
+    ];
+    for (const [key, answer, expected] of cases) {
+      const what = `${key} ${JSON.stringify(answer)}`;
+      const s = shipFailing(key, [answer, answer]);
+      assert.deepEqual([s.calls, s.waits], [endsAt(clean, key, 1), []], what);
+      const got = end(s);
+      if (expected instanceof RegExp) assert.ok(typeof got === 'string' && expected.test(got), `${what}: ${got}`);
+      else assert.ok(Array.isArray(got) && got[0] === expected[0] && expected[1].test(got[1] ?? ''), `${what}: ${JSON.stringify(got)}`);
+    }
+  });
+});

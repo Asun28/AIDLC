@@ -16,7 +16,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { ActorIdentity, ReviewPool, ReviewRequest, nowIso } from '../core/types.ts';
 import { reviewRequestKey } from '../core/review-policy.ts';
-import { atomicWriteJson, listJsonFiles, processAlive, readJson, updateJson } from '../state/store.ts';
+import { atomicWriteJson, listJsonFiles, processAlive, readJson, withLock } from '../state/store.ts';
 import { currentActor } from '../state/journal.ts';
 import { hostName, shortKey } from '../state/paths.ts';
 
@@ -45,14 +45,36 @@ export interface ReleaseOptions {
 /** The largest pid `process.kill` accepts; above it a signal throws, which would read as a process that is gone. */
 const MAX_PID = 2 ** 31 - 1;
 
+/** The longest evidence `setPoolLimit` accepts for a limit above 1, in characters. */
+const MAX_LIMIT_EVIDENCE = 500;
+
+/**
+ * Why `setPoolLimit` refuses a call, checked in this order, or undefined: a pool name with no character outside white space;
+ * a limit that is not a safe integer of 1 or more; for a limit above 1, evidence with no character outside white space, with
+ * a control character, or longer than 500 characters. `option` names the `aidlc review limit` option the rule is about.
+ */
+export function poolLimitRefusal(pool: string, maxConcurrent: number, evidence: string | undefined): { option: 'pool' | 'max' | 'evidence'; rule: string } | undefined {
+  if (!/\S/.test(pool)) return { option: 'pool', rule: 'the pool name must hold a character that is not white space' };
+  if (!Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1) return { option: 'max', rule: 'the limit must be a safe integer of 1 or more' };
+  if (maxConcurrent === 1) return undefined;
+  const text = evidence ?? '';
+  if (!/\S/.test(text)) return { option: 'evidence', rule: 'raising the pool limit above one requires provider/project evidence' };
+  if (/\p{Cc}/u.test(text)) return { option: 'evidence', rule: 'the evidence must hold no control character' };
+  if ([...text].length > MAX_LIMIT_EVIDENCE) return { option: 'evidence', rule: `the evidence must be at most ${MAX_LIMIT_EVIDENCE} characters` };
+  return undefined;
+}
+
 /** The record whose lock is the queue's one lock. It holds nothing and is never written; only its `.lock` file ever exists. */
 const LOCK_RECORD = '_queue.json';
 
 export class ReviewQueue {
   readonly dir: string;
+  private readonly lock: { timeoutMs?: number };
 
-  constructor(dir: string) {
+  /** `lock.timeoutMs` is the wait of each section for the queue's lock; left out, it is the default of `withLock`. */
+  constructor(dir: string, lock: { timeoutMs?: number } = {}) {
     this.dir = dir;
+    this.lock = lock;
   }
 
   private poolFile(pool: string): string {
@@ -64,15 +86,17 @@ export class ReviewQueue {
   }
 
   /**
-   * One section of the queue's lock around `body`, which refuses with `LOCKED` after the default wait of `updateJson`. The
-   * change returns the record it received, so the lock itself writes nothing and every write is `body`'s.
+   * One section of the queue's lock around `body`, which refuses with `LOCKED` after the queue's wait (the constructor's
+   * `timeoutMs`, else the default of `withLock`). The section reads the lock record, which is never written, so a file there
+   * that is not JSON refuses every mutation; every write is `body`'s.
    */
   private section<T>(body: () => T): T {
     let result: T;
-    updateJson(path.join(this.dir, LOCK_RECORD), z.unknown(), (current) => {
+    const record = path.join(this.dir, LOCK_RECORD);
+    withLock(record, () => {
+      readJson(record, z.unknown());
       result = body();
-      return current;
-    });
+    }, this.lock);
     return result!;
   }
 
@@ -101,10 +125,21 @@ export class ReviewQueue {
     atomicWriteJson(this.poolFile(p.pool), p);
   }
 
-  setPoolLimit(pool: string, maxConcurrent: number, evidence: string): ReviewPool {
-    if (maxConcurrent > 1 && !evidence.trim()) throw new Error('raising the pool limit above one requires provider/project evidence');
+  /**
+   * Set how many requests `pool` admits at once, in one section, and keep in `limit` the evidence when one is given, empty or
+   * white space only included, the actor and the time. A refusal of `poolLimitRefusal` throws its rule before any write. Requests
+   * already running are left alone when the limit drops. `options.before` runs in the section with the record as stored,
+   * before the write; it must not call this queue's mutations.
+   */
+  setPoolLimit(pool: string, maxConcurrent: number, evidence?: string, options: { now?: string; actor?: ActorIdentity; before?: (current: ReviewPool) => void } = {}): ReviewPool {
+    const refusal = poolLimitRefusal(pool, maxConcurrent, evidence);
+    if (refusal) throw new Error(refusal.rule);
+    const now = options.now ?? nowIso();
+    const by = options.actor ?? currentActor();
     return this.section(() => {
-      const p = { ...this.pool(pool), maxConcurrent, updatedAt: nowIso() };
+      const current = this.pool(pool, now);
+      options.before?.(current);
+      const p: ReviewPool = { ...current, maxConcurrent, updatedAt: now, limit: { ...(evidence === undefined ? {} : { evidence }), by, at: now } };
       this.writePool(p);
       return p;
     });
@@ -243,7 +278,7 @@ export class ReviewQueue {
     return done;
   }
 
-  /** Mark a lost response; the slot stays occupied until `resolveLost` records the looked-up outcome. */
+  /** Mark a lost response; the slot stays occupied until `resolveLost` frees it, just before it writes the looked-up outcome. */
   markLost(key: string, detail: string): ReviewRequest {
     return this.requestSection(key, (r) => {
       const lost: ReviewRequest = { ...r, state: 'lost', lastError: detail };
@@ -252,14 +287,16 @@ export class ReviewQueue {
     });
   }
 
-  resolveLost(key: string, outcome: { found: true; verdictRef: string } | { found: false }, now: string = nowIso()): ReviewRequest {
+  resolveLost(key: string, outcome: { found: true; verdictRef: string } | { found: false }, now: string = nowIso(), before?: (request: ReviewRequest) => void): ReviewRequest {
     return this.requestSection(key, (r) => {
       if (r.state !== 'lost') throw new Error(`request ${key} is not lost`);
-      if (outcome.found) return this.completeInSection(r, outcome.verdictRef, now);
-      const requeued: ReviewRequest = { ...r, state: 'queued', startedAt: undefined, slotOwner: undefined, lastError: 'lost response; looked up, no result; requeued in order' };
-      atomicWriteJson(this.requestFile(key), requeued);
-      this.releaseSlot(r.pool, key, now);
-      return requeued;
+      before?.(r);
+      this.releaseSlot(r.pool, r.key, now);
+      const settled: ReviewRequest = outcome.found
+        ? { ...r, state: 'completed', finishedAt: now, verdictRef: outcome.verdictRef }
+        : { ...r, state: 'queued', startedAt: undefined, slotOwner: undefined, lastError: 'lost response; looked up, no result; requeued in order' };
+      atomicWriteJson(this.requestFile(r.key), settled);
+      return settled;
     });
   }
 
@@ -268,7 +305,7 @@ export class ReviewQueue {
     return this.requestSection(key, (r) => {
       const held: ReviewRequest = { ...r, state: 'retry-after', retryAfter, lastError: `quota/admission hold: ${evidence}`, startedAt: undefined, slotOwner: undefined };
       atomicWriteJson(this.requestFile(key), held);
-      this.releaseSlot(r.pool, key, now);
+      this.releaseSlot(r.pool, r.key, now);
       const p = this.pool(r.pool, now);
       const resetAt = p.resetAt && Date.parse(p.resetAt) > Date.parse(retryAfter) ? p.resetAt : retryAfter;
       this.writePool({ ...p, resetAt, notificationOwner: p.notificationOwner ?? currentActor(), updatedAt: now });
@@ -291,7 +328,7 @@ export class ReviewQueue {
       if (!r) return undefined;
       const cancelled: ReviewRequest = { ...r, state: 'cancelled', finishedAt: now, lastError: reason };
       atomicWriteJson(this.requestFile(key), cancelled);
-      this.releaseSlot(r.pool, key, now);
+      this.releaseSlot(r.pool, r.key, now);
       return cancelled;
     });
   }
@@ -321,7 +358,7 @@ export class ReviewQueue {
       if (refusal) throw new Error(refusal);
       options.before?.(r);
       const now = options.now ?? nowIso();
-      this.releaseSlot(r.pool, key, now);
+      this.releaseSlot(r.pool, r.key, now);
       const cancelled: ReviewRequest = { ...r, state: 'cancelled', finishedAt: now, lastError: reason };
       atomicWriteJson(this.requestFile(key), cancelled);
       return cancelled;

@@ -5,6 +5,7 @@
  * file is created by one exclusive append of the embedded header and the first line, and every
  * lesson is one literal appended line. The `- (none yet)` placeholder of a fresh file is not a lesson; it stays.
  */
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -45,7 +46,7 @@ const HEADER = [
   'a superseded lesson gets a new line that names it. PREPARE reads this',
   'file once per card.',
   '',
-  'Format: `- YYYY-MM-DD <card or incident>: NEVER|ALWAYS|NOTE <rule> (source: <verdict, PR or incident ref>)`',
+  'Format: `- YYYY-MM-DD <card or incident>: NEVER|ALWAYS|NOTE <rule> (source: <verdict, PR or incident ref>)` For a new entry, aim for one rule sentence of at most 25 words that keeps its necessary condition, then at most two evidence sentences of at most 25 words each, all on the one line.',
   '',
   '## Lessons',
   '',
@@ -130,10 +131,142 @@ export function appendLesson(file: string, entry: LessonEntry): string {
   return line;
 }
 
-/** The context PREPARE hands the card: the file, the number of valid lessons and the most recent lines. */
+/** `- <date> RETIRE <old date> <old ref> <old sha256> BY <new date> <new ref> <new sha256>: <reason>`, one line of `LESSONS-RETIRED.md`. */
+export const RETIRED_LINE = /^- (\d{4}-\d{2}-\d{2}) RETIRE (\d{4}-\d{2}-\d{2}) (\S+) ([0-9a-f]{64}) BY (\d{4}-\d{2}-\d{2}) (\S+) ([0-9a-f]{64}): (.+)$/;
+export type RetirementCheck = 'format' | 'old line' | 'replacement' | 'date or ref' | 'order';
+export interface LessonRetirements {
+  /** The texts of the retired lesson lines. */
+  retired: Set<string>;
+  /** One per resolving entry line, in file order; line numbers are 1-based. */
+  entries: { line: number; old: number[]; by: number }[];
+  /** One per non-resolving entry line: the first check it failed. */
+  problems: { line: number; check: RetirementCheck }[];
+}
+
+/**
+ * The lesson lines that the entries of the retired text retire. An entry resolves only when its old hash is that of one
+ * or more valid lesson lines, its new hash that of a valid lesson line after the last of them, and each side's date and
+ * ref equal those of the lines it names; any other entry retires nothing and is a problem.
+ */
+export function lessonRetirements(lessonsText: string, retiredText: string): LessonRetirements {
+  const byHash = new Map<string, { at: number; entry: LessonEntry }[]>();
+  const lessonLines = lessonsText.split(/\r?\n/);
+  lessonLines.forEach((text, i) => {
+    const entry = parseLessonLine(text);
+    if (!entry) return;
+    const hash = createHash('sha256').update(text, 'utf8').digest('hex');
+    byHash.set(hash, [...(byHash.get(hash) ?? []), { at: i + 1, entry }]);
+  });
+  const result: LessonRetirements = { retired: new Set(), entries: [], problems: [] };
+  retiredText.split(/\r?\n/).forEach((text, i) => {
+    if (!text.startsWith('- ')) return;
+    const line = i + 1;
+    const check = (): RetirementCheck | undefined => {
+      const m = text.match(RETIRED_LINE);
+      if (!m) return 'format';
+      const old = byHash.get(m[4]!);
+      if (!old) return 'old line';
+      const next = byHash.get(m[7]!);
+      if (!next) return 'replacement';
+      if (old[0]!.entry.date !== m[2] || old[0]!.entry.ref !== m[3] || next[0]!.entry.date !== m[5] || next[0]!.entry.ref !== m[6]) return 'date or ref';
+      const last = old[old.length - 1]!.at;
+      const by = next.find((n) => n.at > last);
+      if (!by) return 'order';
+      result.retired.add(lessonLines[last - 1]!);
+      result.entries.push({ line, old: old.map((o) => o.at), by: by.at });
+      return undefined;
+    };
+    const failed = check();
+    if (failed) result.problems.push({ line, check: failed });
+  });
+  return result;
+}
+
+const RETIRED_HEADER = [
+  '# Retired lessons',
+  '',
+  'Append-only: one entry per retirement of a line of LESSONS.md beside this file,',
+  'written by `aidlc lessons retire`. An entry that does not resolve retires nothing.',
+  '',
+  'Format: `- <date> RETIRE <old date> <old ref> <old sha256> BY <new date> <new ref> <new sha256>: <reason>`',
+  '',
+  '## Entries',
+  '',
+].join('\n');
+
+/** The retired file beside a lessons file. */
+export function retiredPath(lessonsFile: string): string {
+  return path.join(path.dirname(lessonsFile), 'LESSONS-RETIRED.md');
+}
+
+/** Append one entry line as `appendLesson` appends a lesson: the header and the entry in one exclusive append, else one literal line. */
+export function appendRetirement(file: string, entryLine: string): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    appendFileSync(file, `${RETIRED_HEADER}${entryLine}\n`, { flag: 'ax' });
+    return;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+  }
+  const current = readFileSync(file, 'utf8');
+  appendFileSync(file, `${current.length > 0 && !current.endsWith('\n') ? '\n' : ''}${entryLine}\n`, { flag: 'a' });
+}
+
+export type RetireResult = { ok: true; entry: string; file: string } | { ok: false; check: string };
+
+/**
+ * Retire lesson line `line` by lesson line `by` (1-based) of the lessons file: the entry carries the date, ref and SHA-256 of
+ * each line as the file holds it, and is appended to the retired file beside it only when both are lesson lines, the reason
+ * is one non-empty line, `line` is not retired already, and the validator resolves the entry; otherwise nothing is written.
+ */
+export function retireLesson(lessonsFile: string, o: { line: number; by: number; reason: string; date: string }): RetireResult {
+  const file = path.resolve(retiredPath(lessonsFile));
+  const lessonsText = existsSync(lessonsFile) ? readFileSync(lessonsFile, 'utf8') : '';
+  const retiredText = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+  const lines = lessonsText.split(/\r?\n/);
+  const lessonAt = (n: number) => parseLessonLine(lines[n - 1] ?? '');
+  const old = lessonAt(o.line);
+  if (!old) return { ok: false, check: `line ${o.line} is not a lesson line` };
+  const next = lessonAt(o.by);
+  if (!next) return { ok: false, check: `line ${o.by} is not a lesson line` };
+  if (!o.reason.trim() || !ONE_LINE.test(o.reason)) return { ok: false, check: 'the reason must be one non-empty line' };
+  if (lessonRetirements(lessonsText, retiredText ?? '').entries.some((e) => e.old.includes(o.line))) return { ok: false, check: `line ${o.line} is already retired` };
+  const hash = (n: number) => createHash('sha256').update(lines[n - 1]!, 'utf8').digest('hex');
+  const entry = `- ${o.date} RETIRE ${old.date} ${old.ref} ${hash(o.line)} BY ${next.date} ${next.ref} ${hash(o.by)}: ${o.reason}`;
+  const before = retiredText === undefined ? RETIRED_HEADER : retiredText.length > 0 && !retiredText.endsWith('\n') ? `${retiredText}\n` : retiredText;
+  const at = before.split(/\r?\n/).length;
+  const problem = lessonRetirements(lessonsText, `${before}${entry}\n`).problems.find((p) => p.line === at);
+  if (problem) return { ok: false, check: `the entry does not resolve: ${problem.check}` };
+  appendRetirement(file, entry);
+  return { ok: true, entry, file };
+}
+
+/** The doctor view of the retired file beside a lessons file: absent, or its entry lines and the validator's problems. */
+export function retirementsReport(lessonsFile: string): { present: boolean; entries: number; problems: LessonRetirements['problems'] } {
+  const file = retiredPath(lessonsFile);
+  if (!existsSync(file)) return { present: false, entries: 0, problems: [] };
+  const r = lessonRetirements(existsSync(lessonsFile) ? readFileSync(lessonsFile, 'utf8') : '', readFileSync(file, 'utf8'));
+  return { present: true, entries: r.entries.length + r.problems.length, problems: r.problems };
+}
+
+/** The lines of a lessons file without those that `LESSONS-RETIRED.md` beside it retires; an absent file has none. */
+function activeLines(file: string): string[] {
+  if (!existsSync(file)) return [];
+  const lines = readFileSync(file, 'utf8');
+  const retiredFile = path.join(path.dirname(file), 'LESSONS-RETIRED.md');
+  return withoutRetired(lines, existsSync(retiredFile) ? readFileSync(retiredFile, 'utf8') : '');
+}
+
+/** The lines of the lessons text that no resolving entry of the retired text retires. */
+export function withoutRetired(lessonsText: string, retiredText: string): string[] {
+  const { retired } = lessonRetirements(lessonsText, retiredText);
+  return lessonsText.split(/\r?\n/).filter((l) => !retired.has(l));
+}
+
+/** The context PREPARE hands the card: the file, the number of valid lessons and the most recent lines, retired lines left out. */
 export function readLessons(file: string, recent = 5): LessonsContext {
   if (!existsSync(file)) return { file, count: 0, recent: [] };
-  const lines = readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => parseLessonLine(l) !== undefined);
+  const lines = activeLines(file).filter((l) => parseLessonLine(l) !== undefined);
   return { file, count: lines.length, recent: lines.slice(-recent) };
 }
 
@@ -161,11 +294,10 @@ export interface LessonMatchInput {
   history: readonly { subject: string; files: readonly string[] }[];
 }
 
-/** The NEVER and ALWAYS lines of the file, newest (last written) first; an absent file carries none. */
+/** The active NEVER and ALWAYS lines of the file, newest (last written) first; an absent file carries none. */
 function ruleLines(file: string): string[] {
-  if (!existsSync(file)) return [];
   const rules: string[] = [];
-  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+  for (const line of activeLines(file)) {
     const entry = parseLessonLine(line);
     if (entry && entry.kind !== 'NOTE') rules.unshift(line);
   }

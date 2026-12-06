@@ -1,15 +1,16 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_HOOK_CONFIG, isBlock, runHook, type HookEvent, type HookResult } from '../../src/hooks/index.ts';
 import { dispatchHook, hookNamesFor } from '../../src/hooks/entry.ts';
 import { initProject } from '../../src/scaffold/init.ts';
+import { tmpDir } from '../infra/helpers.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const NEW_MATCHER = 'Bash|PowerShell|Edit|Write|MultiEdit';
+const NEW_MATCHER = 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit';
 const OLD_MATCHER = 'Bash|Edit|Write|MultiEdit';
 const TEMPLATE_COMMAND = 'npx --no-install aidlc hook auto';
 const DISPATCHERS = [TEMPLATE_COMMAND, 'node node_modules/aidlc/bin/aidlc-hook.js', 'node bin/aidlc-hook.js'];
@@ -23,7 +24,7 @@ after(() => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'aidlc-ps-guard-'));
+  const dir = tmpDir('aidlc-ps-guard-');
   dirs.push(dir);
   return dir;
 }
@@ -70,7 +71,7 @@ describe('T1-PS-GUARD-WIRE: wiring', () => {
 
   test('acceptance 2: a PowerShell event selects the guard list of a Bash event [R2]', () => {
     const list = hookNamesFor({ hook_event_name: 'PreToolUse', tool_name: 'PowerShell' });
-    assert.deepEqual(list, ['production-gate', 'protect-paths', 'secrets-guard']);
+    assert.deepEqual(list, ['production-gate', 'protect-paths', 'secrets-guard', 'stdin-script', 'protect-git']);
     assert.deepEqual(list, hookNamesFor({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }));
   });
 
@@ -138,16 +139,15 @@ test('T1-PS-GUARD-WIRE acceptance 6: under a config that cannot be used, a Power
 test('T1-PS-GUARD-WIRE acceptance 7: OPERATIONS and the CHANGELOG hold the exact texts [R5] [R6]', () => {
   const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8');
   for (const text of [
-    '`templates/claude/settings.json` (merged by `init`) wires a single command for `PreToolUse` (matcher `Bash|PowerShell|Edit|Write|MultiEdit`), `Stop` and `UserPromptSubmit`',
+    '`templates/claude/settings.json` (merged by `init`) wires a single command for `PreToolUse` (matcher `Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit`), `Stop` and `UserPromptSubmit`',
     '| `production-gate` | PreToolUse Bash, PowerShell | ',
-    '| `protect-paths` | PreToolUse Edit, Write, MultiEdit, Bash, PowerShell | ',
-    '| `secrets-guard` | PreToolUse Edit, Write, MultiEdit, Bash, PowerShell | ',
+    '| `protect-paths` | PreToolUse Edit, Write, MultiEdit, NotebookEdit, Bash, PowerShell | ',
+    '| `secrets-guard` | PreToolUse Edit, Write, MultiEdit, NotebookEdit, Bash, PowerShell | ',
   ]) {
     assert.ok(operations.includes(text), `docs/OPERATIONS.md states: ${text}`);
   }
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
-  const start = changelog.indexOf('## Unreleased');
-  const unreleased = changelog.slice(start, changelog.indexOf('\n## ', start + 1));
+  const unreleased = changelogSince010(changelog);
   const entry = '- T1-PS-GUARD-WIRE (bugfix, issue 117): a PowerShell tool call now runs the Bash guard set (`production-gate`, `protect-paths`, `secrets-guard`), through the `PreToolUse` matcher `Bash|PowerShell|Edit|Write|MultiEdit` in both settings files, and `aidlc init` takes the dispatcher off an old-matcher entry, so it runs once per tool call and a foreign hook keeps its matcher.';
   assert.ok(unreleased.includes(entry), `CHANGELOG Unreleased states: ${entry}`);
 });

@@ -9,9 +9,13 @@
  *
  * Hooks:
  *  - production-gate   (PreToolUse Bash|PowerShell): deploy+production needs a matching release authorization.
- *  - protect-paths     (PreToolUse Edit|Write|Bash|PowerShell): frozen paths cannot be edited in place.
- *  - protect-tests     (PreToolUse Edit|Write): test files are locked while a fix task is active.
- *  - secrets-guard     (PreToolUse Write|Edit|Bash|PowerShell): credential-looking content never enters a diff.
+ *  - protect-paths     (PreToolUse Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell): frozen paths cannot be edited in place.
+ *  - protect-tests     (PreToolUse Edit|Write|MultiEdit|NotebookEdit): test files are locked while a fix task is active.
+ *  - secrets-guard     (PreToolUse Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell): credential-looking content never enters a diff.
+ *  An edit names its path in `file_path`, or in `notebook_path` for a NotebookEdit (`editPaths`); a NotebookEdit's text is `new_source`.
+ *  - stdin-script      (PreToolUse Bash|PowerShell): python, node and pwsh never read their program from standard input.
+ *  - protect-git       (PreToolUse Bash|PowerShell): a git command that cannot be taken back (force push, reset --hard,
+ *                      clean -f, checkout of paths, --no-verify) is refused in every spelling `./protect-git.ts` reads.
  *  - verify-before-done(Stop): an active card of this session without a fresh DoD receipt is not done (not said
  *                      while Claude Code reports running background work), and a goal whose lease this session
  *                      holds commits its planning artifacts first; nothing is said while Claude Code is already
@@ -31,13 +35,16 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { droppedCards } from '../core/amendments.ts';
 import { requireAuthority } from '../core/authorization.ts';
-import { AuthorizationRecord, nowIso, type ActorIdentity, type Goal, type Lease } from '../core/types.ts';
-import { canonical, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
+import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, nowIso, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
+import { amendedDigest } from '../core/contract.ts';
+import { canonical, fixTaskMarkerPath, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { StoreError, atomicWriteText } from '../state/store.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
 import { CONFIG_FILE, ProjectConfig, loadProjectConfig } from '../config.ts';
 import { GitProbe } from '../probes/git.ts';
 import * as lazy from './lazy.ts';
+import { stdinScript } from './stdin-script.ts';
+import { protectGit } from './protect-git.ts';
 
 export interface HookEvent {
   hook_event_name?: string;
@@ -266,6 +273,19 @@ function isDoctorCommand(cmd: string, cwd: string): boolean {
 const CONFIG_REPAIR = 'Fix it with Edit or Write; read with Read, Grep or Glob; diagnose with one of `aidlc doctor`, `npx --no-install aidlc doctor`, `node bin/aidlc.js doctor` or `node node_modules/aidlc/bin/aidlc.js doctor`, each alone or followed by ` --json`, ` 2>&1` or ` --json 2>&1`.';
 
 /** Whether a tool's target is the config file that failed, however its path is spelled. */
+/**
+ * The paths an edit event names: `file_path`, then `notebook_path` (a NotebookEdit, card T0-NOTEBOOK-EDIT-GUARDS), each
+ * only when it is a string. Each guard decides on a path in either field as on a `file_path`.
+ */
+function editPaths(event: HookEvent): string[] {
+  const paths: string[] = [];
+  for (const k of ['file_path', 'notebook_path']) {
+    const v = event.tool_input?.[k];
+    if (typeof v === 'string') paths.push(v);
+  }
+  return paths;
+}
+
 function isConfigFile(target: string, cwd: string, error: HookConfigError): boolean {
   return path.relative(error.file, path.resolve(cwd, target)) === '';
 }
@@ -309,16 +329,18 @@ function legacyDecision(guard: ConfigGuard, event: HookEvent, cwd: string, env: 
 function unusableConfig(guard: ConfigGuard, event: HookEvent, cwd: string, env: NodeJS.ProcessEnv, error: HookConfigError): HookResult {
   const before = legacyDecision(guard, event, cwd, env, error.legacy);
   if (isBlock(before)) return before;
-  const file = event.tool_input?.['file_path'];
+  const files = editPaths(event);
   const cmd = event.tool_input?.['command'];
+  // An edit passes only when every path it names is the config file.
+  const onlyConfig = files.every((file) => isConfigFile(file, cwd, error));
   if (guard === 'protect-tests') {
-    return typeof file !== 'string' || !fixTaskMarker(cwd, env) || isConfigFile(file, cwd, error) ? { exitCode: 0 } : configDenial(guard, error, undefined, cwd);
+    return !files.length || !fixTaskMarker(cwd, env) || onlyConfig ? { exitCode: 0 } : configDenial(guard, error, undefined, cwd);
   }
   // A command is compared with the doctor list whatever else the event carries, so a file path beside it (the config's
   // own included) never lets it through, and whatever its type: a present value that is not one of the doctor strings is
   // denied (card T0-HOOK-CONFIG-NONSTRING); only an absent command is left to the file rule.
   if (cmd !== undefined && !(typeof cmd === 'string' && isDoctorCommand(cmd, cwd))) return configDenial(guard, error, event.tool_name === 'PowerShell' ? 'PowerShell' : 'Bash', cwd);
-  if (guard === 'protect-paths' && typeof file === 'string') return isConfigFile(file, cwd, error) ? { exitCode: 0 } : configDenial(guard, error, undefined, cwd);
+  if (guard === 'protect-paths' && files.length) return onlyConfig ? { exitCode: 0 } : configDenial(guard, error, undefined, cwd);
   return { exitCode: 0 };
 }
 
@@ -433,23 +455,26 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
   // The segments main tested come first, in main's order and classified as main classified them, so every match and every
   // pattern error main reached is reached first and the gate decides as main did wherever main denied or threw; then the
   // segments of the new split with the new classification. `classic`, the legacy decision of a config that cannot be used
-  // and the first pass of `dispatchHook`, tests main's segments alone, so it decides exactly as main did.
+  // and the first pass of `dispatchHook`, tests main's segments alone, classified as main classified them.
   const main = mainSegments(cmd).filter(mainMutating);
   const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd), ...(event.tool_name === 'PowerShell' ? powerShellSegments(cmd).filter(isMutating) : [])])];
   const hit = segments.some((seg) => config.productionPatterns.some((p) => new RegExp(p, 'i').test(seg)));
   if (!hit) return { exitCode: 0 };
   // 1. Explicit release approval reference in the environment (playbook RELEASE_APPROVAL).
   const approvalRef = env['RELEASE_APPROVAL'] ?? env['AIDLC_RELEASE_APPROVAL'];
-  // 2. A matching production authorization record on an active goal.
+  // 2. A matching production authorization record of the current generation on an active goal.
   let matched = false;
   if (approvalRef) {
     try {
       const paths = resolveStatePaths(cwd, env);
       const store = new (lazy.goalStore().GoalStore)(paths);
       for (const goal of store.listGoals()) {
+        // A finished goal grants nothing (card T0-PROD-GATE-GENERATION); the same three conditions as `GoalController.next`.
+        if (goal.terminal || goal.state === 'DONE' || goal.state === 'STOP') continue;
         const records = goal.authorizations.map((a) => AuthorizationRecord.parse(a));
         const hitRecord = records.find((r) => r.id === approvalRef || r.ref === approvalRef);
-        if (hitRecord) {
+        // Main's first match counts only when it was granted in the goal's current generation, an absent `goalGeneration` as 0.
+        if (hitRecord && (hitRecord.goalGeneration ?? 0) === goal.generation) {
           const decision = requireAuthority([hitRecord], 'production', { environment: hitRecord.environment, candidateDigest: hitRecord.candidateDigest, operations: hitRecord.operations }, new Date().toISOString());
           matched = decision.status === 'authorized';
           if (matched) break;
@@ -470,7 +495,6 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
 
 export function protectPaths(event: HookEvent, config: Required<HookConfig>, classic = false): HookResult {
   if (!config.frozenPaths.length) return { exitCode: 0 };
-  const file = event.tool_input?.['file_path'];
   const cmd = event.tool_input?.['command'];
   const matches = (target: string) => config.frozenPaths.some((f) => {
     try {
@@ -480,7 +504,7 @@ export function protectPaths(event: HookEvent, config: Required<HookConfig>, cla
     }
   });
   const reason = 'FROZEN: this path is a frozen contract/schema (aidlc.config.json hooks.frozenPaths). Changes go through version review, not in-place edits. Stop and ask the user how to proceed.';
-  if (typeof file === 'string' && matches(file)) return deny('PreToolUse', reason);
+  if (editPaths(event).some(matches)) return deny('PreToolUse', reason);
   if (typeof cmd === 'string' && matches(cmd)) {
     if (classic ? WRITE_VERBS.test(cmd) : writesFiles(cmd) || (event.tool_name === 'PowerShell' && powerShellWrites(cmd))) return deny('PreToolUse', reason);
     return defer('PreToolUse', 'Note: this command references a frozen path. Read-only use may continue; any write must go through version review.');
@@ -489,11 +513,11 @@ export function protectPaths(event: HookEvent, config: Required<HookConfig>, cla
 }
 
 export function protectTests(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv, config: Required<HookConfig>): HookResult {
-  const file = event.tool_input?.['file_path'];
-  if (typeof file !== 'string') return { exitCode: 0 };
+  const files = editPaths(event);
+  if (!files.length) return { exitCode: 0 };
   const marker = fixTaskMarker(cwd, env);
   if (!marker) return { exitCode: 0 };
-  if (config.testPathPatterns.some((p) => new RegExp(p, 'i').test(normalise(file)))) {
+  if (files.some((file) => config.testPathPatterns.some((p) => new RegExp(p, 'i').test(normalise(file))))) {
     return deny('PreToolUse', `A fix task is active (${JSON.stringify(marker)}); test files are locked. Fix the code, not the test. If the test itself is wrong, record the evidence and clear the fix-task marker explicitly.`);
   }
   return { exitCode: 0 };
@@ -503,7 +527,7 @@ export function fixTaskMarker(cwd: string, env: NodeJS.ProcessEnv): string | und
   if (env['AIDLC_FIX_TASK']) return env['AIDLC_FIX_TASK'];
   try {
     const paths = resolveStatePaths(cwd, env);
-    const f = path.join(paths.root, 'fix-task');
+    const f = fixTaskMarkerPath(paths.root);
     if (existsSync(f)) return readFileSync(f, 'utf8').trim() || 'fix-task';
   } catch {
     /* no state */
@@ -511,29 +535,69 @@ export function fixTaskMarker(cwd: string, env: NodeJS.ProcessEnv): string | und
   return undefined;
 }
 
+/** An entry: the pattern of its token forms and its name in the reason. */
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/(?:sk|rk)-ant-[A-Za-z0-9_-]{20,}/, 'Anthropic API key'],
   [/sk-[A-Za-z0-9]{32,}/, 'OpenAI-style secret key'],
+  // The newer token forms, and the ghp_ and github_pat_ forms, are entries of their own, so a placeholder match of one
+  // form cannot take in a token of another form.
+  [/sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{32,}/, 'OpenAI-style secret key'],
   [/AKIA[0-9A-Z]{16}/, 'AWS access key id'],
-  [/ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}/, 'GitHub token'],
+  [/ghp_[A-Za-z0-9]{36}/, 'GitHub token'],
+  [/github_pat_[A-Za-z0-9_]{22,}/, 'GitHub token'],
+  [/gh[ousr]_[A-Za-z0-9]{36}/, 'GitHub token'],
   [/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, 'private key'],
   [/xox[baprs]-[A-Za-z0-9-]{10,}/, 'Slack token'],
   [/(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*['"][^'"\s]{12,}['"]/i, 'inline credential assignment'],
 ];
 
+/** A placeholder word, in any case. */
+const PLACEHOLDER = /example|placeholder|xxxx|<your|\$\{/i;
+const PLACEHOLDER_AT = new RegExp(PLACEHOLDER.source, 'iy');
+
+/**
+ * Where the last placeholder word of a match starts, as an index into the match itself: the match is not case-mapped,
+ * since U+0130 has a lower case of two UTF-16 units and would move the index (R3 decision 1, finding F1).
+ */
+function lastPlaceholderStart(match: string): number {
+  for (let i = match.length - 1; i >= 0; i--) {
+    PLACEHOLDER_AT.lastIndex = i;
+    if (PLACEHOLDER_AT.test(match)) return i;
+  }
+  return -1;
+}
+
 export function secretsGuard(event: HookEvent): HookResult {
   const texts: string[] = [];
-  for (const k of ['content', 'new_string', 'command']) {
+  // A NotebookEdit carries its text in `new_source`, read whatever `edit_mode` holds.
+  for (const k of ['content', 'new_string', 'command', 'new_source']) {
     const v = event.tool_input?.[k];
     if (typeof v === 'string') texts.push(v);
   }
-  const file = event.tool_input?.['file_path'];
-  if (typeof file === 'string' && /(^|\/)\.env(\.(?!example$|sample$|template$)|$)|\.pem$|\.key$|id_rsa|\.secrets\//i.test(normalise(file))) {
+  // A MultiEdit carries its text in `edits`: each entry's `new_string` is what the edit writes.
+  const edits = event.tool_input?.['edits'];
+  if (Array.isArray(edits)) {
+    for (const edit of edits as unknown[]) {
+      const v = edit && typeof edit === 'object' ? (edit as Record<string, unknown>)['new_string'] : undefined;
+      if (typeof v === 'string') texts.push(v);
+    }
+  }
+  const file = editPaths(event).find((p) => /(^|\/)\.env(\.(?!example$|sample$|template$)|$)|\.pem$|\.key$|id_rsa|\.secrets\//i.test(normalise(p)));
+  if (file !== undefined) {
     return deny('PreToolUse', `Writing to ${JSON.stringify(file)} is blocked: secret-bearing files are never edited by the agent. Use .env.example placeholders.`);
   }
   for (const t of texts) {
     for (const [re, name] of SECRET_PATTERNS) {
-      if (re.test(t) && !/example|placeholder|xxxx|<your|\$\{/i.test(t.match(re)?.[0] ?? '')) return deny('PreToolUse', `Blocked: content looks like a ${name}. Credentials never enter a diff; use environment variables or a placeholder.`);
+      // Every match is read: a placeholder that matches first does not excuse a credential that matches after it.
+      const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+      for (let m = g.exec(t); m; m = g.exec(t)) {
+        if (PLACEHOLDER.test(m[0])) {
+          // Every entry reads on from just after the last placeholder word, so a token that starts inside the match is read too.
+          g.lastIndex = m.index + lastPlaceholderStart(m[0]) + 1;
+          continue;
+        }
+        return deny('PreToolUse', `Blocked: content looks like a ${name}. Credentials never enter a diff; use environment variables or a placeholder.`);
+      }
     }
   }
   return { exitCode: 0 };
@@ -549,12 +613,15 @@ export function hookSession(event: HookEvent, env: NodeJS.ProcessEnv): string | 
   return typeof event.session_id === 'string' && event.session_id ? event.session_id : undefined;
 }
 
-/** `DEFAULT_LEASE_TTL_MS` of `../coordination/lease.ts`, repeated so an event with no lease to renew loads no lease module. */
-const LEASE_TTL_MS = 10 * 60 * 1000;
 /** How long a heartbeat waits for a lease lock another process holds before it skips that lease. */
 const HEARTBEAT_LOCK_MS = 50;
 /** A session scans the lease files at most once per UTC window of this length: a scan of a few hundred files costs about as much as loading zod. */
-const HEARTBEAT_WINDOW_MS = 60 * 1000;
+export const HEARTBEAT_WINDOW_MS = 60 * 1000;
+
+/** The heartbeat marker of `session` under the state root `root`: `<root>/heartbeat/<sha256(session) first 16 hex>` (doctor's `hookActivity` reads it, card T0-DOCTOR-HOOK-ACTIVITY). */
+export function heartbeatMarkerPath(root: string, session: string): string {
+  return path.join(root, 'heartbeat', createHash('sha256').update(session).digest('hex').slice(0, 16));
+}
 
 /**
  * Card T0-CARD-LEASE-HEARTBEAT, R1 to R3: renew every card lease of the event's session on this host that is unreleased
@@ -577,7 +644,7 @@ export function renewSessionCardLeases(event: HookEvent, cwd: string, env: NodeJ
     const dir = paths.leases;
     const nowMs = Date.parse(now);
     if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
-    const marker = path.join(paths.root, 'heartbeat', createHash('sha256').update(session).digest('hex').slice(0, 16));
+    const marker = heartbeatMarkerPath(paths.root, session);
     const window = Math.floor(nowMs / HEARTBEAT_WINDOW_MS);
     let last = -Infinity;
     try {
@@ -598,7 +665,7 @@ export function renewSessionCardLeases(event: HookEvent, cwd: string, env: NodeJ
         const raw = JSON.parse(readFileSync(path.join(dir, name), 'utf8')) as Partial<Lease> | null;
         if (!raw || typeof raw.resourceKey !== 'string' || !raw.resourceKey.startsWith('card:') || raw.released === true) continue;
         if (raw.owner?.session !== session || raw.owner.host !== host || !Number.isInteger(raw.generation)) continue;
-        if (Date.parse(String(raw.expiresAt)) - nowMs < LEASE_TTL_MS / 2) due.push({ resourceKey: raw.resourceKey, generation: raw.generation!, owner: raw.owner });
+        if (Date.parse(String(raw.expiresAt)) - nowMs < DEFAULT_LEASE_TTL_MS / 2) due.push({ resourceKey: raw.resourceKey, generation: raw.generation!, owner: raw.owner });
       } catch {
         /* unreadable: skipped */
       }
@@ -607,7 +674,7 @@ export function renewSessionCardLeases(event: HookEvent, cwd: string, env: NodeJ
     const leases = openLeases ? openLeases(dir) : new (lazy.lease().LeaseStore)(dir, { timeoutMs: HEARTBEAT_LOCK_MS });
     for (const lease of due) {
       try {
-        leases.heartbeat(lease.resourceKey, lease.generation, { actor: lease.owner, now, ttlMs: LEASE_TTL_MS });
+        leases.heartbeat(lease.resourceKey, lease.generation, { actor: lease.owner, now, ttlMs: DEFAULT_LEASE_TTL_MS });
       } catch {
         /* malformed, released, fenced or locked: skipped */
       }
@@ -622,6 +689,28 @@ const LEASE_READ_CODES = new Set(['READ_FAILED', 'MALFORMED_JSON', 'SCHEMA_VIOLA
 
 function leaseReadCode(err: unknown): string {
   return err instanceof StoreError && LEASE_READ_CODES.has(err.code) ? err.code : 'UNREADABLE';
+}
+
+type ReceiptFreshness = 'none' | 'fresh' | 'stale' | 'unknown';
+
+/**
+ * Whether a run's DoD receipt still describes its worktree (card T0-STOP-JOURNAL): `fresh` when the candidate digest of the
+ * worktree now, as the card runner computes it at a successful attempt (`GitProbe.candidate`, then `amendedDigest` once per
+ * amendment that invalidated review), equals the run's candidate digest; `stale` when it differs; `unknown` when the run has
+ * no candidate or worktree, the directory is gone, or git does not answer. An edit to a file already modified at the attempt
+ * keeps the `git status` entries, and so the digest, as they were.
+ */
+function receiptFreshness(run: CardRun): ReceiptFreshness {
+  if (!run.dodReceipt) return 'none';
+  if (!run.candidate || !run.worktree || !existsSync(run.worktree)) return 'unknown';
+  let digest: string;
+  try {
+    digest = new GitProbe().candidate(run.worktree).digest;
+  } catch {
+    return 'unknown';
+  }
+  const amended = run.amendments.filter((a) => a.invalidated.includes('review')).length;
+  return digest === run.candidate.digest || amendedDigest(digest, amended) === run.candidate.digest ? 'fresh' : 'stale';
 }
 
 export function verifyBeforeDone(cwd: string, env: NodeJS.ProcessEnv, session?: string, event: HookEvent = {}): HookResult {
@@ -664,18 +753,38 @@ export function verifyBeforeDone(cwd: string, env: NodeJS.ProcessEnv, session?: 
     // check alone, and a failure of the planning check ends that reminder alone; neither hides the other.
     try {
       const pending: string[] = [];
+      const stops: Array<{ goalId: string; runs: Array<{ cardId: string; state: string; receipt: ReceiptFreshness }> }> = [];
       for (const goal of active) {
         // A card a revision removed or superseded keeps its run as evidence; it is no longer the goal's work to verify,
         // unless the projection lists it again. Its lease is not read.
         const dropped = droppedCards(goal);
+        const runs: Array<{ cardId: string; state: string; receipt: ReceiptFreshness }> = [];
         for (const run of store.listCardRuns(goal.id)) {
           if (dropped.has(run.cardId)) continue;
-          if (['BUILD', 'SHIP', 'REVIEW_FIX'].includes(run.state) && !run.dodReceipt && ownedHere(run.cardId)) pending.push(`${run.cardId} (${run.state})`);
+          if (!['BUILD', 'SHIP', 'REVIEW_FIX'].includes(run.state) || !ownedHere(run.cardId)) continue;
+          const receipt = receiptFreshness(run);
+          runs.push({ cardId: run.cardId, state: run.state, receipt });
+          if (receipt === 'none') pending.push(`${run.cardId} (${run.state})`);
+          else if (receipt === 'stale') pending.push(`${run.cardId} (${run.state}, DoD receipt of an earlier candidate)`);
         }
+        if (runs.length) stops.push({ goalId: goal.id, runs });
       }
-      if (pending.length && !waiting) {
+      const reminded = pending.length > 0 && !waiting;
+      if (reminded) {
         const note = unreadable.length ? ` Card lease records could not be read, so these runs are listed for every session: ${unreadable.join('; ')}.` : '';
         contexts.push(`[aidlc] Verification is part of done: ${pending.join(', ')} have no fresh DoD receipt. Run the card's dod_command and paste the output before reporting the task complete. If a test fails, fix the code, not the test.${note}`);
+      }
+      // How the session ended, per goal with listed runs (card T0-STOP-JOURNAL, issue 499): the measurement a blocking Stop
+      // would rest on. A failed append is dropped; the guard's answer does not depend on it.
+      for (const { goalId, runs } of stops) {
+        try {
+          if (acting === undefined) acting = lazy.journal().resolveSessionId(env, cwd).session;
+          // The event is the acting session's, which the hook event names; the process default session may be another one.
+          const actor = { ...lazy.journal().currentActor(env), session: acting };
+          lazy.journal().Journal.forGoal(paths.journal, goalId).append({ type: 'SESSION_STOPPED', goalId, actor, data: { session: acting, waiting, reminded, runs } });
+        } catch (err) {
+          lazy.rethrowLoadError(err);
+        }
       }
     } catch (err) {
       lazy.rethrowLoadError(err);
@@ -783,7 +892,7 @@ export function readStdinJson(text: string): HookEvent {
 }
 
 /** The guards `aidlc hook <name>` runs by name; `auto` is the CLI's own name for `dispatchHook`. */
-export const HOOK_NAMES = ['production-gate', 'protect-paths', 'protect-tests', 'secrets-guard', 'verify-before-done', 'route-new-work'] as const;
+export const HOOK_NAMES = ['production-gate', 'protect-paths', 'protect-tests', 'secrets-guard', 'stdin-script', 'protect-git', 'verify-before-done', 'route-new-work'] as const;
 export type HookName = (typeof HOOK_NAMES)[number];
 
 /**
@@ -801,19 +910,36 @@ export function runHook(name: HookName, event: HookEvent, options: { cwd?: strin
   if (!(HOOK_NAMES as readonly string[]).includes(name)) return unknownHookName(name);
   const cwd = options.cwd ?? event.cwd ?? process.cwd();
   const env = options.env ?? process.env;
-  const config = options.config ?? loadHookConfig(cwd);
-  // A config that cannot be used is never replaced by the defaults; the Stop output does not name it, since Stop context
-  // starts another model turn at every turn end, while a prompt names it once per user turn.
-  const error = isHookConfigError(config) ? config : undefined;
+  try {
+    // The load is inside the try, so a throw of it on PreToolUse blocks as a guard's throw does (card T0-HOOK-NAME-FAIL-CLOSED).
+    const config = options.config ?? loadHookConfig(cwd);
+    // A config that cannot be used is never replaced by the defaults; the Stop output does not name it, since Stop context
+    // starts another model turn at every turn end, while a prompt names it once per user turn.
+    const error = isHookConfigError(config) ? config : undefined;
+    return decideGuard(name, event, cwd, env, config, error, options.classic);
+  } catch (err) {
+    // A guard or config load that throws on PreToolUse blocks the call (card T0-HOOK-FAIL-CLOSED): the hook entry would exit 0 and
+    // `aidlc hook` 1, and Claude Code runs the tool on both. On any other event the throw reaches the entry as before.
+    if (event.hook_event_name !== 'PreToolUse') throw err;
+    const message = (err instanceof Error ? err.message : String(err)).split(/\r\n|\r|\n/).join(' | ');
+    return { exitCode: 2, stderr: `[aidlc hook] ${name} could not decide; the tool call is blocked: ${message}` };
+  }
+}
+
+function decideGuard(name: HookName, event: HookEvent, cwd: string, env: NodeJS.ProcessEnv, config: LoadedHookConfig, error: HookConfigError | undefined, classic?: boolean): HookResult {
   switch (name) {
     case 'production-gate':
-      return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : productionGate(event, env, config, cwd, options.classic);
+      return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : productionGate(event, env, config, cwd, classic);
     case 'protect-paths':
-      return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : protectPaths(event, config, options.classic);
+      return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : protectPaths(event, config, classic);
     case 'protect-tests':
       return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : protectTests(event, cwd, env, config);
     case 'secrets-guard':
       return secretsGuard(event);
+    case 'stdin-script':
+      return stdinScript(event);
+    case 'protect-git':
+      return protectGit(event);
     case 'verify-before-done':
       return verifyBeforeDone(cwd, env, hookSession(event, env), event);
     case 'route-new-work':

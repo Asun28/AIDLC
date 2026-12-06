@@ -1,0 +1,1 @@
+- T0-SHIP-SKIPRED-DECLARED: The scaffold ship path passes `-SkipRed` to a `scripts/task.ps1` it can read only when the parameter block of the script declares it; a script it cannot read gets `-SkipRed` as before.

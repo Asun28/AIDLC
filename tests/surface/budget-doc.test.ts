@@ -10,7 +10,7 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..', '..');
 const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8');
 const TEMPLATES = ['specs/tasks/_TEMPLATE.md', 'templates/cards/_TEMPLATE.md'];
-const LINE = '# budget: 400          # declared net changed lines (added+deleted); a merge gate only on the scaffold ship path, advisory on github and dry-run';
+const LINE = '# budget: 150          # declared net changed lines (added+deleted); a merge gate only on the scaffold ship path, advisory on github and dry-run';
 const SENTENCE = 'The `budget-over` outcome comes only from the `[CARD-BUDGET-OVER]`, `[CARD-BUDGET-UNDECIDABLE]` and `[R3-DIFF-TOO-LARGE]` sentinels the scaffold prints: the `github` and `dry-run` ship paths compare no diff with the card\'s `budget`, so on those paths the budget is advisory and a card can merge over it (card T0-BUDGET-DOC-TRUTH).';
 
 for (const file of TEMPLATES) {

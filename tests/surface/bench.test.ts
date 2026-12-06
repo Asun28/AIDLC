@@ -2,13 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 import YAML from 'yaml';
 import { compare, GATED, median, ratchet, type Baseline, type Measured, type Metric } from '../../bench/ratchet.ts';
 import { benchEnv, JOURNEYS, runJourney, timeJourney } from '../../bench/journeys.ts';
+import { tmpDir } from '../infra/helpers.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const counterUrl = pathToFileURL(path.join(root, 'bench', 'counter.ts')).href;
@@ -16,17 +18,11 @@ const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8')
 
 /** The child environment, built at each call without any variable the loop reads or that changes what Node loads, in every letter case. */
 function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    const upper = k.toUpperCase();
-    if (upper.startsWith('AIDLC_') || ['CLAUDE_CODE_SESSION_ID', 'RELEASE_APPROVAL', 'NODE_OPTIONS', 'NODE_COMPILE_CACHE'].includes(upper)) continue;
-    env[k] = v;
-  }
-  return { ...env, ...extra };
+  return benchEnv(process.env, extra);
 }
 
 function withTemp<T>(fn: (dir: string) => T): T {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'aidlc-bench-test-'));
+  const dir = tmpDir('aidlc-bench-test-');
   try {
     return fn(dir);
   } finally {
@@ -156,6 +152,33 @@ test('T0-LOOP-BENCH acceptance 3: the child environment drops the loop, session 
   assert.deepEqual(env, { PATH: 'p', AIDLC_STATE_DIR: 'bench-state', AIDLC_SESSION: 'bench' });
 });
 
+/** Cards T0-CHILDENV-BENCHENV and T0-CHILDENV-HOOK-REST: the only function that holds benchEnv's loop, as `file#top-level function`. */
+const LOOP_COPIES = ['bench/journeys.ts#benchEnv'];
+
+test('T0-CHILDENV-BENCHENV: under bench/ and tests/ only benchEnv and the listed copies hold an array of its four excluded names [R3]', () => {
+  const names = 'CLAUDE_CODE_SESSION_ID RELEASE_APPROVAL NODE_OPTIONS NODE_COMPILE_CACHE'.split(' ');
+  const found: string[] = [];
+  for (const dir of ['bench', 'tests']) {
+    for (const rel of readdirSync(path.join(root, dir), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'))) {
+      const file = `${dir}/${rel.replaceAll('\\', '/')}`;
+      const text = readFileSync(path.join(root, file), 'utf8');
+      if (!names.every((n) => text.includes(n))) continue;
+      const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node): void => {
+        const texts = ts.isArrayLiteralExpression(node) ? node.elements.flatMap((e) => (ts.isStringLiteralLike(e) ? [e.text] : [])) : [];
+        if (names.every((n) => texts.includes(n))) {
+          let top = node;
+          while (top.parent !== sf) top = top.parent;
+          found.push(`${file}#${ts.isFunctionDeclaration(top) && top.name ? top.name.text : `line ${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1}`}`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+  }
+  assert.deepEqual(found.sort(), [...LOOP_COPIES].sort());
+});
+
 test('T0-LOOP-BENCH acceptance 4: bench/run.ts reports every journey against bench/baseline.json, and --check fails over a zero baseline [R4] [R5]', () => {
   const plain = spawnSync(process.execPath, ['bench/run.ts', '--json'], { cwd: root, env: childEnv(), encoding: 'utf8', windowsHide: true });
   assert.equal(plain.status, 0, plain.stderr);
@@ -262,8 +285,7 @@ function docsHold(ops: string, architecture: string, claude: string, changelog: 
   if (!architecture.split('\n').includes(ARCHITECTURE_SENTENCE)) return false;
   const commands = claude.split('```bash\n')[1]?.split('```')[0] ?? '';
   if (!commands.split('\n').includes(CLAUDE_LINE)) return false;
-  const start = changelog.indexOf('## Unreleased');
-  const unreleased = changelog.slice(start, changelog.indexOf('\n## ', start + 1));
+  const unreleased = changelogSince010(changelog);
   return unreleased.split('\n').includes(CHANGELOG_ENTRY);
 }
 

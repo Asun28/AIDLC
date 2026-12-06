@@ -9,7 +9,7 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { OperationRecord, nowIso, type OperationKind, type OperationStatus } from '../core/types.ts';
-import { atomicWriteJson, listJsonFiles, readJson } from '../state/store.ts';
+import { atomicWriteJson, listJsonFiles, readJson, updateJson } from '../state/store.ts';
 
 export interface OperationIntent {
   kind: OperationKind;
@@ -25,13 +25,21 @@ export interface OperationIntent {
   externallyVisible?: boolean;
 }
 
+/** Statuses of an operation that has no result yet: it must be reconciled before a new mutation. */
+export const OPEN_OPERATION_STATUSES: readonly OperationStatus[] = Object.freeze(['intended', 'issued', 'running', 'UNKNOWN']);
+/** Open statuses of an operation past its intent: it was issued, or its outcome is unknown. */
+export const OPEN_PAST_INTENT_STATUSES: readonly OperationStatus[] = Object.freeze(['issued', 'running', 'UNKNOWN']);
+
 export type LookupResult = { status: 'succeeded' | 'failed' | 'running' | 'cancelled'; providerOperationId?: string; evidenceRef?: string; error?: string } | { status: 'UNKNOWN'; detail: string };
 
 export class OperationLedger {
   readonly dir: string;
+  private readonly lock: { timeoutMs?: number };
 
-  constructor(dir: string) {
+  /** `lockTimeoutMs` is the wait of each update for a held record lock; left out, it is the default of `withLock` (2 s). */
+  constructor(dir: string, options: { lockTimeoutMs?: number } = {}) {
     this.dir = dir;
+    this.lock = { timeoutMs: options.lockTimeoutMs };
   }
 
   private file(id: string): string {
@@ -97,7 +105,7 @@ export class OperationLedger {
 
   /** Operations that must be reconciled before any new mutation is admitted. */
   unresolved(goalId: string, cardId?: string): OperationRecord[] {
-    return this.list({ goalId }).filter((r) => (cardId ? r.cardId === cardId : true) && ['intended', 'issued', 'running', 'UNKNOWN'].includes(r.status));
+    return this.list({ goalId }).filter((r) => (cardId ? r.cardId === cardId : true) && OPEN_OPERATION_STATUSES.includes(r.status));
   }
 
   /** Whether an equivalent externally visible operation already exists (idempotency guard). */
@@ -107,11 +115,12 @@ export class OperationLedger {
     );
   }
 
+  /** One `updateJson` section of the record. The operation lock is a leaf: the change takes no other lock. */
   private update(id: string, patch: Partial<OperationRecord>): OperationRecord {
-    const record = this.mustGet(id);
-    const next = OperationRecord.parse({ ...record, ...patch });
-    atomicWriteJson(this.file(id), next);
-    return next;
+    return updateJson(this.file(id), OperationRecord, (record) => {
+      if (!record) throw new Error(`unknown operation ${id}`);
+      return OperationRecord.parse({ ...record, ...patch });
+    }, this.lock)!;
   }
 
   private mustGet(id: string): OperationRecord {
@@ -119,13 +128,4 @@ export class OperationLedger {
     if (!r) throw new Error(`unknown operation ${id}`);
     return r;
   }
-}
-
-/** Decide whether an unattended external mutation may proceed (LC4). */
-export function unattendedMutationAllowed(intent: OperationIntent, providerSupports: { idempotencyKey: boolean; statusLookup: boolean }): { allowed: boolean; detail: string } {
-  // Fail closed: an intent that does not say it is internal is treated as externally visible.
-  if (intent.externallyVisible === false) return { allowed: true, detail: 'no external effect' };
-  if (providerSupports.idempotencyKey && intent.idempotencyKey) return { allowed: true, detail: 'provider idempotency key present' };
-  if (providerSupports.statusLookup) return { allowed: true, detail: 'provider status lookup permits unambiguous reconciliation' };
-  return { allowed: false, detail: 'neither idempotency key nor status lookup: exactly-once cannot be established; stop the unattended path' };
 }

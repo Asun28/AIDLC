@@ -3,14 +3,14 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
-import os from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProjectConfig, resolveWorktreeRoot } from '../../src/config.ts';
 import { resolveRepoIdentity } from '../../src/state/paths.ts';
 import { writeTables, type Row } from '../../bench/outcome/ingest.ts';
 import { attribute, claudeUsage, codexUsage, priceOf, reviewLogUsage, type Prices } from '../../bench/outcome/usage.ts';
+import { tmpDir } from '../infra/helpers.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const X = 'x-private-text';
@@ -18,7 +18,7 @@ const temps: string[] = [];
 after(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 function tempDir(): string {
-  const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'aidlc-usage-')));
+  const dir = tmpDir('aidlc-usage-');
   temps.push(dir);
   return dir;
 }
@@ -219,13 +219,14 @@ test('T1-OUTCOME-USAGE acceptance 7: priceOf returns the list-price cost of a ro
   assert.equal(priceOf(claudeRow({ model: 'constructor' }), prices), null);
   assert.equal(priceOf({ ...logRow, model: 'model-a' }, prices), null);
   const stored = JSON.parse(readFileSync(path.join(root, 'bench', 'outcome', 'prices.json'), 'utf8')) as Prices;
-  assert.deepEqual(Object.keys(stored).sort(), ['claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5.6-sol', 'gpt-6-astra']);
+  assert.deepEqual(Object.keys(stored).sort(), ['claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5.6-sol', 'gpt-6-astra', 'gpt-6.2-sol']);
   for (const [model, entry] of Object.entries(stored)) {
     assert.deepEqual([entry.input, entry.cacheRead, entry.cacheWrite, entry.cacheWriteLong, entry.output].map((price) => typeof price === 'number' && price > 0), [true, true, true, true, true], model);
     assert.deepEqual([entry.cacheWriteTier, entry.cacheWriteLongTier], model.startsWith('claude-') ? ['5 minutes', '1 hour'] : ['30 minutes', '12 hours'], model);
     assert.match(entry.source, /^https:\/\/\S+$/, model);
-    assert.equal(entry.date, '2026-11-10', model);
+    assert.equal(entry.date, model === 'gpt-6.2-sol' ? '2026-12-06' : '2026-11-10', model);
   }
+  assert.deepEqual(stored['gpt-6.2-sol'], { input: 2, cacheRead: 0.1, cacheWrite: 2.5, cacheWriteLong: 5, output: 10, cacheWriteTier: '30 minutes', cacheWriteLongTier: '12 hours', source: 'https://developers.openai.com/api/docs/pricing', date: '2026-12-06', note: 'Standard tier, short context (up to 272K input tokens). The page lists the cache writes as 30m write and 12h write.' });
 });
 
 test('T1-OUTCOME-USAGE acceptance 12: writeTables writes the tables and the error of a Claude directory whose path cannot be resolved, and still refuses an output directory inside it [R4] [R11]', () => {
@@ -316,7 +317,7 @@ test('T1-OUTCOME-USAGE acceptance 8, 10 and 11: run.ts writes the list-price cos
 
   const noUsage = spawnRun(path.join(dir, 'out-no-usage'), '--no-usage');
   assert.equal(noUsage.status, 0, noUsage.stderr);
-  assert.deepEqual([...noUsage.views.keys()], ['summary_lead_time', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
+  assert.deepEqual([...noUsage.views.keys()], ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
   assert.deepEqual(['cards.jsonl', 'usage.jsonl', 'usage_errors.jsonl'].map((name) => existsSync(path.join(dir, 'out-no-usage', name))), [true, false, false]);
   const refused = spawnRun(path.join(claudeDir, 'out'));
   assert.equal(refused.status, 1, refused.stderr);

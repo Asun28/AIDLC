@@ -1,12 +1,13 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { GitHubShipPath } from '../../src/delivery/github-ship.ts';
 import { GhProbe, GhProbeError } from '../../src/probes/gh.ts';
 import { scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
 import { hasConflictDiagnostic } from '../../src/loop/card-runner.ts';
+import { tmpDir } from './helpers.ts';
+import { changelogSince010, fragmentEntry } from './changelog.ts';
 
 // Card T0-SHIP-MERGE-REFUSED (issue #85): a `gh pr merge` refusal after the base moved goes through the base sync again.
 const HEAD = 'a'.repeat(40);
@@ -29,10 +30,14 @@ type Call = { key: string; args: string[]; cwd?: string };
 
 /**
  * A ship whose first base sync is clean and whose `gh pr merge` is refused. `states` are the successive answers of the
- * merge state read (JSON bodies, or a receipt); `resync` is what the second merge test reports.
+ * merge state read (JSON bodies, or a receipt); `resync` is what the second merge test reports. `merges` are the successive
+ * answers of `gh pr merge`, every call refused when absent; `mergeCommands` is how many merge commands the ship is to run
+ * (card T0-SHIP-MERGE-BLOCKED-WAIT), and `outcome` an outcome checked before that count.
  */
-function refusedShip(opts: { states: Array<string | Partial<ExecReceipt>>; resync?: Partial<ExecReceipt>; overrides?: Record<string, Step>; changelog?: { diff3: string } } = { states: [] }) {
-  const root = mkdtempSync(path.join(tmpdir(), 'aidlc-refused-'));
+function refusedShip(
+  opts: { states: Array<string | Partial<ExecReceipt>>; merges?: Array<Partial<ExecReceipt>>; mergeCommands?: number; outcome?: string; resync?: Partial<ExecReceipt>; overrides?: Record<string, Step>; changelog?: { diff3: string } } = { states: [] },
+) {
+  const root = tmpDir('aidlc-refused-');
   const wtRoot = path.join(root, 'wt');
   const wt = path.join(wtRoot, 'T1-A');
   mkdirSync(path.join(wt, '.review'), { recursive: true });
@@ -41,6 +46,7 @@ function refusedShip(opts: { states: Array<string | Partial<ExecReceipt>>; resyn
   if (opts.changelog) writeFileSync(path.join(wt, 'CHANGELOG.md'), `as the merge wrote it\n${opts.changelog.diff3}`, 'utf8');
   let trees = 0;
   let reads = 0;
+  let merged = 0;
   let added = false;
   const sleeps: number[] = [];
   const calls: Call[] = [];
@@ -59,7 +65,12 @@ function refusedShip(opts: { states: Array<string | Partial<ExecReceipt>>; resyn
     'gh pr list': { stdout: '[]' },
     'gh pr create': { stdout: 'https://github.com/o/r/pull/42\n' },
     'gh api repos/o/r/commits': { stdout: JSON.stringify({ check_runs: [{ name: 'ci', status: 'completed', conclusion: 'success' }] }) },
-    'gh pr merge': { exitCode: 1, stderr: REFUSAL },
+    'gh pr merge': () => {
+      // A ship that would try the merge without end stops here, so a loosened guard fails a test instead of hanging it.
+      if (merged >= 4) throw new Error('the ship tried the merge a fifth time');
+      return opts.merges?.[Math.min(merged++, opts.merges.length - 1)] ?? { exitCode: 1, stderr: REFUSAL };
+    },
+    'gh pr view 42 --repo o/r --json number,state': { stdout: JSON.stringify({ number: 42, state: 'MERGED' }) },
     [MERGE_STATE]: () => {
       const s = opts.states[Math.min(reads++, opts.states.length - 1)];
       return typeof s === 'string' ? { stdout: s } : (s ?? { exitCode: 1, stderr: 'no state scripted' });
@@ -90,21 +101,26 @@ function refusedShip(opts: { states: Array<string | Partial<ExecReceipt>>; resyn
   const after = keys.slice(mergeAt + 1);
   const result = { r, calls, keys, after, sleeps, reads: () => reads, file: opts.changelog ? readFileSync(path.join(wt, 'CHANGELOG.md'), 'utf8') : '' };
   rmSync(root, { recursive: true, force: true });
-  // Acceptance 5, enforced for every refused ship of this file rather than per test (R3 decision 1).
-  noRetry(keys, after, JSON.stringify(opts.states).slice(0, 80));
+  const label = JSON.stringify(opts.states).slice(0, 80);
+  if (opts.outcome !== undefined) assert.equal(r.outcome, opts.outcome, `${label}: ${r.receipt.stdout}`);
+  // Acceptance 5 of T0-SHIP-MERGE-REFUSED, enforced for every refused ship of this file rather than per test (R3 decision 1).
+  noRetry(keys, after, label, opts.mergeCommands);
   return result;
 }
 
 const state = (mergeable: unknown, mergeStateStatus: unknown) => JSON.stringify({ mergeable, mergeStateStatus });
 const count = (keys: string[], prefix: string) => keys.filter((k) => k.startsWith(prefix)).length;
 
-/** After a refusal the same ship never pushes, never opens a PR and never retries the merge, whatever the sync finds. */
-function noRetry(keys: string[], after: string[], label: string) {
-  assert.equal(count(keys, 'gh pr merge'), 1, `${label}: the merge is tried once`);
+/**
+ * After a refusal the same ship never pushes and never opens a PR, whatever the sync finds, and it runs `merges` merge
+ * commands: one, or two where the test names a second try (card T0-SHIP-MERGE-BLOCKED-WAIT).
+ */
+function noRetry(keys: string[], after: string[], label: string, merges = 1) {
+  assert.equal(count(keys, 'gh pr merge'), merges, `${label}: the merge is tried ${merges} time(s)`);
   assert.ok(keys.findIndex((k) => k.startsWith('gh pr merge')) >= 0, `${label}: the ship reached the merge`);
   assert.equal(count(after, 'git push'), 0, `${label}: nothing is pushed after the refusal`);
   assert.equal(count(after, 'gh pr create'), 0, `${label}: no PR is opened after the refusal`);
-  assert.equal(count(after, 'gh pr merge'), 0, `${label}: the merge is not retried`);
+  assert.equal(count(after, 'gh pr merge'), merges - 1, `${label}: the merge is not tried beyond that`);
 }
 
 /** A refusal that went through the base sync again: one fresh fetch after the refusal, the sync's sentinel, git's diagnostic. */
@@ -192,8 +208,8 @@ describe('GitHubShipPath merge refusal (T0-SHIP-MERGE-REFUSED)', () => {
     resynced(conflict, '[SHIP-BASE-SYNC-CONFLICT]', 'UNKNOWN conflict');
   });
 
-  test('a refusal that is not a conflict (MERGEABLE: BLOCKED, BEHIND, UNSTABLE, CLEAN) starts no base sync and keeps [SHIP-MERGE-FAIL] naming the state [R2]', () => {
-    for (const status of ['BLOCKED', 'BEHIND', 'UNSTABLE', 'CLEAN']) {
+  test('a refusal that is not a conflict (MERGEABLE: BEHIND, UNSTABLE, DRAFT, HAS_HOOKS) starts no base sync and keeps [SHIP-MERGE-FAIL] naming the state [R2]', () => {
+    for (const status of ['BEHIND', 'UNSTABLE', 'DRAFT', 'HAS_HOOKS']) {
       const s = refusedShip({ states: [state('MERGEABLE', status)] });
       assert.equal(count(s.after, FETCH), 0, `${status}: no base sync`);
       assert.equal(s.reads(), 1, `${status}: a settled state is read once`);
@@ -237,6 +253,94 @@ describe('GitHubShipPath merge refusal (T0-SHIP-MERGE-REFUSED)', () => {
   });
 });
 
+// Card T0-SHIP-MERGE-BLOCKED-WAIT (issue #651): GitHub can report a PR as blocked for some seconds after its last required
+// check completes, so a refusal read back as MERGEABLE with BLOCKED is read again, and a CLEAN read tries the merge once more.
+const BLOCKED_WAIT_MS = 15000;
+const BLOCKED_WAITS = 12;
+const BLOCKED = state('MERGEABLE', 'BLOCKED');
+const CLEAN = state('MERGEABLE', 'CLEAN');
+const REFUSED: Partial<ExecReceipt> = { exitCode: 1, stderr: REFUSAL };
+const REFUSED_AGAIN: Partial<ExecReceipt> = { exitCode: 1, stderr: 'X Pull request #42 is not mergeable: refused again.\n' };
+
+describe('GitHubShipPath merge refused as BLOCKED (T0-SHIP-MERGE-BLOCKED-WAIT)', () => {
+  test('acceptance 2: BLOCKED is read again 15 seconds apart, and a CLEAN read merges on the second try [R1] [R2]', () => {
+    const s = refusedShip({ states: [BLOCKED, BLOCKED, CLEAN], merges: [REFUSED, {}], mergeCommands: 2, outcome: 'merged' });
+    assert.deepEqual(s.sleeps, [BLOCKED_WAIT_MS, BLOCKED_WAIT_MS]);
+    assert.equal(s.reads(), 3);
+    const merges = s.calls.filter((c) => c.key.startsWith('gh pr merge'));
+    assert.deepEqual(merges[1]!.args, merges[0]!.args, 'the second merge has the argv of the first');
+    assert.equal(count(s.after, FETCH), 0, 'no base sync');
+    assert.ok(s.r.sentinels.includes('[SAGA-DONE]') && !s.r.sentinels.includes('[SHIP-MERGE-FAIL]'), s.r.sentinels.join(' '));
+    assert.ok(s.r.receipt.stdout.split('\n').includes('merge refused: PR #42 mergeable MERGEABLE (mergeStateStatus CLEAN) after 3 reads; merge retried'), s.r.receipt.stdout);
+  });
+
+  test('acceptance 3: CLEAN at the first read merges on the second try with no wait [R2]', () => {
+    const s = refusedShip({ states: [CLEAN], merges: [REFUSED, {}], mergeCommands: 2, outcome: 'merged' });
+    assert.deepEqual(s.sleeps, []);
+    assert.equal(s.reads(), 1);
+    assert.ok(s.r.sentinels.includes('[SAGA-DONE]') && !s.r.sentinels.includes('[SHIP-MERGE-FAIL]'), s.r.sentinels.join(' '));
+    assert.ok(s.r.receipt.stdout.split('\n').includes('merge refused: PR #42 mergeable MERGEABLE (mergeStateStatus CLEAN); merge retried'), s.r.receipt.stdout);
+  });
+
+  test('acceptance 4: BLOCKED at every read keeps [SHIP-MERGE-FAIL] after twelve waits and one merge [R1] [R4]', () => {
+    const s = refusedShip({ states: [BLOCKED] });
+    assert.deepEqual(s.sleeps, Array(BLOCKED_WAITS).fill(BLOCKED_WAIT_MS));
+    assert.equal(s.reads(), BLOCKED_WAITS + 1);
+    assert.equal(count(s.after, FETCH), 0, 'no base sync');
+    keptRefusal(s, 'BLOCKED at the bound');
+    assert.ok(s.r.receipt.stdout.includes('[SHIP-MERGE-FAIL] PR #42 mergeable MERGEABLE (mergeStateStatus BLOCKED) after 13 reads: X Pull request #42 is not mergeable'), s.r.receipt.stdout);
+  });
+
+  test('acceptance 5 (a): a second refusal read back as CLEAN keeps [SHIP-MERGE-FAIL] and is not tried a third time [R3]', () => {
+    const s = refusedShip({ states: [CLEAN], merges: [REFUSED, REFUSED_AGAIN], mergeCommands: 2 });
+    assert.deepEqual(s.sleeps, []);
+    assert.equal(s.reads(), 2);
+    keptRefusal(s, 'CLEAN twice');
+    assert.ok(s.r.receipt.stdout.includes('[SHIP-MERGE-FAIL] PR #42 mergeable MERGEABLE (mergeStateStatus CLEAN), merge retried once: X Pull request #42 is not mergeable: refused again.'), s.r.receipt.stdout);
+  });
+
+  test('acceptance 5 (b): a second refusal read back as BLOCKED is not waited for [R3]', () => {
+    const s = refusedShip({ states: [CLEAN, BLOCKED], merges: [REFUSED, REFUSED_AGAIN], mergeCommands: 2 });
+    assert.deepEqual(s.sleeps, []);
+    assert.equal(s.reads(), 2);
+    keptRefusal(s, 'CLEAN then BLOCKED');
+    assert.ok(s.r.receipt.stdout.includes('[SHIP-MERGE-FAIL] PR #42 mergeable MERGEABLE (mergeStateStatus BLOCKED), merge retried once: X Pull request #42 is not mergeable: refused again.'), s.r.receipt.stdout);
+  });
+
+  test('acceptance 5 (c): a second refusal read back as a conflict runs the base sync [R3]', () => {
+    const s = refusedShip({ states: [CLEAN, state('CONFLICTING', 'DIRTY')], merges: [REFUSED, REFUSED_AGAIN], mergeCommands: 2, resync: { exitCode: 1, stdout: CONFLICT_TREE } });
+    resynced(s, '[SHIP-BASE-SYNC-CONFLICT]', 'CLEAN then CONFLICTING');
+    assert.ok(s.r.receipt.stdout.includes('merge refused: PR #42 mergeable CONFLICTING (mergeStateStatus DIRTY), merge retried once; base sync again'), s.r.receipt.stdout);
+  });
+
+  test('acceptance 6: a second merge that times out ends the ship as effect-unknown [R2]', () => {
+    const s = refusedShip({ states: [CLEAN], merges: [REFUSED, { timedOut: true }], mergeCommands: 2, outcome: 'effect-unknown' });
+    assert.ok(s.r.sentinels.includes('[SHIP-EFFECT-UNKNOWN]') && !s.r.sentinels.includes('[SHIP-MERGE-FAIL]'), s.r.sentinels.join(' '));
+  });
+
+  test('acceptance 7: a wait that ends on BEHIND keeps [SHIP-MERGE-FAIL] naming it, with one merge [R5]', () => {
+    const s = refusedShip({ states: [BLOCKED, state('MERGEABLE', 'BEHIND')] });
+    assert.deepEqual(s.sleeps, [BLOCKED_WAIT_MS]);
+    assert.equal(count(s.after, FETCH), 0, 'no base sync');
+    keptRefusal(s, 'BLOCKED then BEHIND');
+    assert.ok(s.r.receipt.stdout.includes('[SHIP-MERGE-FAIL] PR #42 mergeable MERGEABLE (mergeStateStatus BEHIND) after 2 reads: X Pull request #42 is not mergeable'), s.r.receipt.stdout);
+  });
+
+  test('acceptance 7: a wait that ends on a conflict runs the base sync [R5]', () => {
+    const s = refusedShip({ states: [BLOCKED, state('CONFLICTING', 'DIRTY')], resync: { exitCode: 1, stdout: CONFLICT_TREE } });
+    assert.deepEqual(s.sleeps, [BLOCKED_WAIT_MS]);
+    resynced(s, '[SHIP-BASE-SYNC-CONFLICT]', 'BLOCKED then CONFLICTING');
+  });
+
+  test('acceptance 7: a wait that ends on UNKNOWN re-reads it five times, counted apart from the BLOCKED read, then syncs [R5]', () => {
+    const s = refusedShip({ states: [BLOCKED, state('UNKNOWN', 'UNKNOWN')] });
+    assert.deepEqual(s.sleeps, [BLOCKED_WAIT_MS, ...Array(READS - 1).fill(WAIT_MS)]);
+    assert.equal(s.reads(), READS + 1);
+    assert.equal(count(s.after, FETCH), 1, 'the sync runs at the UNKNOWN bound');
+    assert.match(s.r.receipt.stdout, /^\[SHIP-MERGE-FAIL\] PR #42 mergeable UNKNOWN \(mergeStateStatus UNKNOWN\) after 6 reads; main merges cleanly into HEAD a{40} after a fresh fetch: /m, s.r.receipt.stdout);
+  });
+});
+
 test('T0-SHIP-MERGE-REFUSED: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the rule [R5]', () => {
   const root = path.resolve(import.meta.dirname, '..', '..');
   const read = (...parts: string[]) => readFileSync(path.join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
@@ -244,12 +348,20 @@ test('T0-SHIP-MERGE-REFUSED: docs/OPERATIONS.md and the CHANGELOG Unreleased sec
   for (const sentence of [
     'A merge GitHub refuses after the checks passed (card T0-SHIP-MERGE-REFUSED) is read back with `gh pr view --json mergeable,mergeStateStatus`: `UNKNOWN` is re-read up to five times three seconds apart, `CONFLICTING` or `DIRTY` runs the base sync again on a fresh fetch, and so does an `UNKNOWN` still unsettled at the fifth read, as the local test of what GitHub has not decided.',
     'The sync ends the ship as it does before a push: a CHANGELOG merge (`[SHIP-BASE-SYNC-MERGED]`) or a conflict for the merge-conflicts skill, each a new candidate reviewed from scratch, or `[SHIP-BASE-SYNC-FAIL]`; nothing is pushed and the merge is not retried in that ship.',
-    'A refusal GitHub reports `MERGEABLE` (a required check, review or rule, or a branch behind a base that requires it up to date) or an unreadable state starts no sync and keeps `[SHIP-MERGE-FAIL]`, now naming the state, as does a sync that finds the base merging cleanly.',
+    // Card T0-SHIP-MERGE-BLOCKED-WAIT R6: these two sentences stand where the third sentence of T0-SHIP-MERGE-REFUSED stood.
+    'A refusal GitHub reports `MERGEABLE` with `BLOCKED` (card T0-SHIP-MERGE-BLOCKED-WAIT, issue #651) is read again after 15 seconds, up to 12 times, because GitHub can report a pull request as blocked for some seconds after its last required check completes; a read of `MERGEABLE` with `CLEAN`, at once or after those waits, tries the merge once more for the same head, and a merge that then succeeds ends the ship as merged.',
+    'A state still `BLOCKED` after the twelfth wait, a second refusal that is not a conflict, any other `MERGEABLE` state (a review or rule, or a branch behind a base that requires it up to date) and an unreadable state start no sync and keep `[SHIP-MERGE-FAIL]`, naming the state, as does a sync that finds the base merging cleanly.',
   ]) assert.ok(ops.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
   const changelog = read('CHANGELOG.md');
-  const start = changelog.indexOf('## Unreleased');
-  const end = changelog.indexOf('\n## ', start + 1);
-  const unreleased = changelog.slice(start, end === -1 ? changelog.length : end);
+  const unreleased = changelogSince010(changelog);
   const entry = '- Merge refusal, card T0-SHIP-MERGE-REFUSED: when GitHub refuses the merge of a PR whose base moved after the ship\'s base sync, the GitHub ship path reads the merge state and runs the base sync again, so the conflict becomes a CHANGELOG merge or a merge-conflict repair on a new candidate instead of a `tool` stop; a refusal for another reason keeps `[SHIP-MERGE-FAIL]` and names the state (issue #85).';
   assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
+});
+
+test('T0-SHIP-MERGE-BLOCKED-WAIT acceptance 9: the changelog fragment holds the entry [R7]', () => {
+  const root = path.resolve(import.meta.dirname, '..', '..');
+  assert.equal(
+    fragmentEntry(root, 'T0-SHIP-MERGE-BLOCKED-WAIT'),
+    '- T0-SHIP-MERGE-BLOCKED-WAIT: when GitHub refuses a merge and reports the pull request `MERGEABLE` with `BLOCKED`, the GitHub ship path reads the merge state again every 15 seconds, up to 12 times, and tries the merge once more when it reads `CLEAN`, so a merge refused in the seconds after the last required check completes no longer stops the card for `tool`; a state still `BLOCKED` at the bound and a refused second merge keep `[SHIP-MERGE-FAIL]` (issue #651).',
+  );
 });

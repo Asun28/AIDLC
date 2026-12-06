@@ -1,7 +1,8 @@
-import { closeSync, constants, openSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import type { Card } from '../core/types.ts';
+import { withoutRetired } from '../artifacts/lessons.ts';
 
 export interface ContextSources { planSection: string; lessons: string; modules?: string[]; missingSources?: string[] }
 
@@ -35,19 +36,22 @@ public static class ContextFile {
   }
 }
 '@
-try { [ContextFile]::Read(([Console]::In.ReadToEnd() | ConvertFrom-Json)) }
+try { foreach ($source in ([Console]::In.ReadToEnd() | ConvertFrom-Json)) { [ContextFile]::Read($source) } }
 catch {
   if ($_.Exception.GetBaseException().Message -eq 'Opened path changed') { exit 42 }
   exit 43
 }
 `;
 
-function readOpenedSource(resolved: string): string {
-  if (process.platform === 'win32') {
+/** Reads the sources in order; on Windows one helper process reads all of them and prints one base64 line for each. */
+function readOpenedSources(resolved: string[]): string[] {
+  if (process.platform === 'win32' && resolved.length) {
     try {
       const shell = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
       const encoded = execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command', windowsRead], { input: JSON.stringify(resolved), encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
-      return Buffer.from(encoded.trim(), 'base64').toString('utf8');
+      const lines = encoded.split(/\r?\n/);
+      if (lines.pop() !== '' || lines.length !== resolved.length) throw new Error('one line per source');
+      return lines.map((line) => Buffer.from(line, 'base64').toString('utf8'));
     } catch (error) {
       const failure = error as { status?: number; code?: string };
       if (failure.status === 42) throw new Error('Opened context source path changed');
@@ -55,7 +59,21 @@ function readOpenedSource(resolved: string): string {
       throw new Error(`Opened context source helper failed (${detail})`);
     }
   }
-  if (process.platform !== 'linux') throw new Error('Opened context source verification requires Windows or Linux');
+  return resolved.map(readOpenedSource);
+}
+
+function readOpenedSource(resolved: string): string {
+  if (process.platform !== 'linux') {
+    const fd = openSync(resolved, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      // The second resolution refuses a swapped parent directory, which lstat follows; the device and inode refuse another file at the path.
+      if (realpathSync.native(resolved) !== resolved) throw new Error('Opened context source path changed');
+      const opened = fstatSync(fd, { bigint: true });
+      const named = lstatSync(resolved, { bigint: true });
+      if (opened.dev !== named.dev || opened.ino !== named.ino) throw new Error('Opened context source path changed');
+      return readFileSync(fd, 'utf8');
+    } finally { closeSync(fd); }
+  }
   const fd = openSync(resolved, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     if (realpathSync(`/proc/self/fd/${fd}`) !== resolved) throw new Error('Opened context source path changed');
@@ -74,7 +92,7 @@ export function contextPack(card: Card, sources: ContextSources, tokenBudget = 8
   });
   const pack = { tokenBudget, planRef: card.plan_ref ?? null, planSection: sources.planSection, acceptance: card.acceptance, allow_paths: card.allow_paths, non_goals: card.non_goals ?? [], lessons: sources.lessons.split(/\r?\n/).filter((l) => l.startsWith('- ') && relevant(l)), missingSources: sources.missingSources ?? [], truncated: { lessons: 0, plan: false } };
   const fits = () => Buffer.byteLength(JSON.stringify(pack), 'utf8') <= tokenBudget;
-  while (!fits() && pack.lessons.length) { pack.lessons.pop(); pack.truncated.lessons++; }
+  while (!fits() && pack.lessons.length) { pack.lessons.shift(); pack.truncated.lessons++; }
   if (!fits()) {
     const points = Array.from(pack.planSection);
     pack.planSection = '';
@@ -97,7 +115,8 @@ export function loadContextPack(card: Card, root: string, modules: string[], pla
   const missingSources: string[] = [];
   const within = (file: string, dir: string) => { const rel = path.relative(dir, file); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
   const isPlan = (file: string) => path.extname(file).toLowerCase() === '.md' && [plansDir, 'docs/plans'].some((dir) => within(file, path.resolve(root, dir)));
-  const read = (ref: string, plan = false): string => {
+  // A lesson source (docs/LESSONS.md or docs/LESSONS-RETIRED.md) must resolve to its own path; a missing optional one is not reported.
+  const resolve = (ref: string, plan = false, optional = false): string | undefined => {
     const target = path.resolve(root, ref);
     if (!within(target, root)) throw new Error('Context source outside repository');
     if (plan && !isPlan(target)) throw new Error('Context plan source must be Markdown in plansDir or docs/plans');
@@ -105,15 +124,19 @@ export function loadContextPack(card: Card, root: string, modules: string[], pla
     try { resolved = realpathSync.native(target); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      missingSources.push(ref);
-      return '';
+      if (!optional) missingSources.push(ref);
+      return undefined;
     }
     if (!within(resolved, root)) throw new Error('Context source outside repository');
-    if (plan ? !isPlan(resolved) : path.relative(resolved, path.join(root, 'docs', 'LESSONS.md')) !== '') throw new Error(`Context ${plan ? 'plan' : 'lesson'} source resolves outside its allowed location`);
-    return readOpenedSource(resolved);
+    if (plan ? !isPlan(resolved) : path.relative(resolved, path.join(root, ref)) !== '') throw new Error(`Context ${plan ? 'plan' : 'lesson'} source resolves outside its allowed location`);
+    return resolved;
   };
   const [, file, anchor] = (card.plan_ref ?? '').match(/^([^#]*)(?:#([\s\S]*))?$/)!;
-  let planSection = file ? read(file, true) : '';
+  // Every path check runs before the one read; a missing docs/LESSONS.md is listed after the plan entries.
+  const paths = [file ? resolve(file, true) : undefined, resolve('docs/LESSONS.md', false, true), resolve('docs/LESSONS-RETIRED.md', false, true)];
+  const texts = readOpenedSources(paths.filter((p) => p !== undefined));
+  const [planText, lessonsText, retiredText] = paths.map((p) => p === undefined ? '' : texts.shift()!);
+  let planSection = planText!;
   if (!file) missingSources.push('plan_ref');
   if (file && anchor !== undefined && !missingSources.includes(file)) {
     const lines = planSection.split(/\r?\n/);
@@ -134,6 +157,7 @@ export function loadContextPack(card: Card, root: string, modules: string[], pla
     planSection = start < 0 ? '' : lines.slice(start, end < 0 ? undefined : end).join('\n').trim();
     if (start < 0) missingSources.push(card.plan_ref!);
   }
-  const lessons = read('docs/LESSONS.md');
+  if (paths[1] === undefined) missingSources.push('docs/LESSONS.md');
+  const lessons = withoutRetired(lessonsText!, retiredText!).join('\n');
   return contextPack(card, { planSection, lessons, modules, missingSources });
 }

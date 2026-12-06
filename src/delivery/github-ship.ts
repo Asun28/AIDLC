@@ -10,7 +10,8 @@
  * carry the check runs as JSON with encoded names) -> squash merge matching the head commit -> merge token. Every
  * failing step prints a sentinel `classifyShipOutput` classifies, and every exit-0 path prints `[SAGA-DONE]`, the merge
  * contract (card T0-EXIT-ZERO-NOT-MERGED); a scaffold success prints no sentinel and is reconciled as `merge-unconfirmed`.
- * Authentication failure never silently becomes local mode.
+ * Authentication failure never silently becomes local mode. Every direct call has a timeout, and a push, PR create or merge
+ * that timed out or ended without an exit code ends the ship with `[SHIP-EFFECT-UNKNOWN]` (card T0-SHIP-TIMEOUT).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -18,9 +19,23 @@ import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { GitProbe } from '../probes/git.ts';
 import { GhProbe, type CheckRun, type JobStep } from '../probes/gh.ts';
 import { nulList } from '../core/parse-guard.ts';
-import { parseVerdict } from '../core/review-policy.ts';
+import { parseVerdictDocument } from '../core/review-policy.ts';
 import { classifyShipOutput, encodeUntrusted, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
-import { PrInfo, type Verdict } from '../core/types.ts';
+import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
+
+/**
+ * The failure sentinels this path prints, each through `fail` (card T0-SHIP-SENTINEL-UNION): a name outside the list fails
+ * the typecheck, and tests/infra/github-ship-sentinels.test.ts checks that `classifyShipOutput` classifies each one.
+ */
+export const GITHUB_SHIP_FAILURES = [
+  '[SHIP-SCOPE-CARD-ABSENT]', '[SHIP-GH-UNAVAILABLE]', '[SHIP-AUTH]', '[SHIP-COMMIT-FAIL]', '[R3-NO-VERDICT-JSON]', '[R3-SPEC-BLOCK]',
+  '[R3-STALE-VERDICT-SHA]', '[SHIP-PR-BASE-UNKNOWN]', '[SHIP-EFFECT-UNKNOWN]', '[SHIP-LOCAL-MERGE-FAIL]', '[SHIP-PUSH-FAIL]',
+  '[SHIP-PR-NUMBER-FAIL]', '[CI-GATE-TIMEOUT]', '[CI-GATE-RED]', '[SHIP-MERGE-FAIL]', '[SHIP-BASE-SYNC-FAIL]',
+  '[SHIP-BASE-SYNC-CONFLICT]', '[SHIP-BASE-SYNC-COMMITTED]', '[SHIP-BASE-SYNC-MERGED]',
+] as const;
+export type GitHubShipFailure = (typeof GITHUB_SHIP_FAILURES)[number];
+/** A failure of the base sync, for `fail`. */
+type SyncFailure = { sentinel: GitHubShipFailure; detail: string };
 
 export interface GitHubShipOptions {
   mainRoot: string;
@@ -36,6 +51,8 @@ export interface GitHubShipOptions {
   sleep?: (ms: number) => void;
   /** Whether a verdict is required before merge (default true). False tolerates a missing or stale verdict only; a block verdict for the head always fails the ship. */
   requireVerdict?: boolean;
+  /** The directory of the card files in the worktree, `specs/tasks` when undefined (card T0-PR-SUMMARY-CARDS-DIR). */
+  cardsDir?: string;
   /** The writer of the base-sync CHANGELOG.md merge (card T0-BASE-SYNC-CHANGELOG-EDGES); injectable for tests. */
   writeFile?: (file: string, text: string) => void;
 }
@@ -53,6 +70,15 @@ const CI_LOG_WIDTH = 240;
 /** Reads of GitHub's merge state after a refused merge, and the fixed wait between them (T0-SHIP-MERGE-REFUSED). */
 const MERGE_STATE_READS = 5;
 const MERGE_STATE_WAIT_MS = 3000;
+/** Waits for a merge state GitHub reports MERGEABLE with BLOCKED after a refused merge, and the wait before each further read (T0-SHIP-MERGE-BLOCKED-WAIT). */
+const MERGE_BLOCKED_WAITS = 12;
+const MERGE_BLOCKED_WAIT_MS = 15_000;
+/** The bounds of the ship's direct calls (card T0-SHIP-TIMEOUT): a git call's of `GitProbe`, the push the longest git bound, a gh call's of `GhProbe`. */
+const GIT_MS = 60_000;
+const PUSH_MS = 300_000;
+const GH_MS = 120_000;
+/** The wait before a failed fetch, PR listing, push or view after the merge is made again (card T0-SHIP-CALL-RETRY). */
+const CALL_RETRY_WAIT_MS = 5000;
 
 /** The start of the second an ISO time falls in, in milliseconds; undefined when it is not a time. */
 function secondOf(iso: string | null | undefined): number | undefined {
@@ -66,7 +92,8 @@ function secondOf(iso: string | null | undefined): number | undefined {
  * `started_at` second to the end of its `completed_at` second (a line without a timestamp takes the time of the line
  * before it); the step starts at its own header, a `run` step's `##[group]Run ` line whose group holds the runner's
  * `shell: ` line, the (k+1)-th such header in its first second when that second holds one per step after step 1 that
- * started in it (k counting the earlier ones), or at the window start for step 1 (`Set up job`, which prints none); it ends
+ * started in it (k counting the earlier ones; for a step with a name of its own, card T0-CI-STEP-NAMED, when that
+ * second holds exactly k+1 run headers), or at the window start for step 1 (`Set up job`, which prints none); it ends
  * before the first `##[error]Process completed with exit code N.` line after its start, or, without one, at the window
  * end when the record has an end time and no later step started in that second; when a later step started in the end
  * second, the exit line must come before every `##[group]Run ` line of that second after the start. The lines lose the byte order mark, the timestamps and the colour codes, every other
@@ -107,7 +134,13 @@ export function failedStepLines(log: string, steps: JobStep[]): string[] | undef
   const own = window.flatMap((l, i) => (l.time < start + 1000 && l.text.trimEnd() === `##[group]${(failed.name ?? '').trimEnd()}` ? [i] : []));
   const before = own[0] === undefined ? -1 : window.slice(0, own[0]).filter((l) => l.text.startsWith('##[group]Run ')).length;
   const earlier = steps.filter((s) => s.number > 1 && s.number < failed.number && secondOf(s.started_at) === start).length;
-  const from = failed.number === 1 ? 0 : own.length === 1 && runHeader(own[0]!) && before === earlier ? own[0] : undefined;
+  const named = own.length === 1 && runHeader(own[0]!) && before === earlier ? own[0] : undefined;
+  // A step with a name of its own (T0-CI-STEP-NAMED) prints `##[group]Run <command>`: when the name rule does not place
+  // it, the start is the (k+1)-th run header of its first second, k = `earlier`, only when that second holds exactly k+1
+  // run headers (a `uses:` step's one counts) and that header's group holds the `shell: ` line.
+  const heads = window.flatMap((l, i) => (l.time < start + 1000 && l.text.startsWith('##[group]Run ') ? [i] : []));
+  const counted = heads.length === earlier + 1 && runHeader(heads[earlier]!) ? heads[earlier] : undefined;
+  const from = failed.number === 1 ? 0 : (named ?? counted);
   if (from === undefined) return undefined;
   const exit = window.findIndex((l, i) => i > from && /^##\[error\]Process completed with exit code \d+\.?\s*$/.test(l.text));
   const laterInEnd = steps.some((s) => s.number > failed.number && secondOf(s.started_at) === end);
@@ -218,6 +251,56 @@ function checksJson(runs: Array<{ name: string; status?: string; conclusion: str
     .replace(/\//g, '\\/'); // escaped, a check name never forms the `runs/<id>` the card runner reads as a rerun's run (T0-CI-RED-LOGS)
 }
 
+/** The headings of a card's `## PR summary`, in order, and the largest summary in characters (card T0-PR-SUMMARY). */
+const PR_SUMMARY_HEADINGS = ['What', 'Why / Intent', 'How / Behaviour', 'System impact', 'Security', 'Tests and review', 'Risk', 'Ownership', 'Docs'].map((h) => `### ${h}`);
+const PR_SUMMARY_MAX = 6000;
+
+/**
+ * The text of a new pull request (card T0-PR-SUMMARY): the `## PR summary` section of the card file, which the author
+ * writes for a person, then a rule and one line that names the card and the formal review. The section runs from the
+ * first line that reads `## PR summary` (trailing white space ignored) to the next line that starts with `# ` or `## `.
+ * Any other text gets the fixed line and the first reason that applies; with no `@` in the text GitHub notifies no account.
+ * Both lines name `<cardsDir>/<cardId>.md`, `cardsDir` as given and `specs/tasks` when undefined (card T0-PR-SUMMARY-CARDS-DIR).
+ */
+export function prBody(cardText: string | undefined, cardId: string, reviewed: boolean, cardsDir?: string): { body: string; reason?: string } {
+  const card = `${cardsDir ?? 'specs/tasks'}/${cardId}.md`;
+  const fixed = (reason: string) => ({ body: `Closed loop: worktree + TDD + independent review. DoD in ${card}.`, reason });
+  if (cardText === undefined) return fixed('no card file');
+  const text = cardText.replace(/\r\n/g, '\n').split('\n');
+  const start = text.findIndex((l) => l.trimEnd() === '## PR summary');
+  if (start < 0) return fixed('no PR summary section');
+  const after = text.slice(start + 1);
+  const end = after.findIndex((l) => /^##? /.test(l));
+  const summary = (end < 0 ? after : after.slice(0, end)).join('\n').trim();
+  const lines = summary.split('\n');
+  const heads = lines.flatMap((l, i) => (l.startsWith('### ') ? [i] : []));
+  if (heads.length !== PR_SUMMARY_HEADINGS.length || heads.some((at, n) => lines[at]!.trimEnd() !== PR_SUMMARY_HEADINGS[n])) return fixed('the headings are not the nine in order');
+  if (heads.some((at, n) => lines.slice(at + 1, heads[n + 1]).every((l) => l.trim() === ''))) return fixed('no text under a heading');
+  if (summary.length > PR_SUMMARY_MAX) return fixed(`over ${PR_SUMMARY_MAX} characters`);
+  if (summary.includes('@')) return fixed('the character @');
+  // No process starts with an argument that holds U+0000, so such a summary cannot be the `--body` of `gh pr create`.
+  if (summary.includes('\0')) return fixed('a NUL character');
+  return { body: `${summary}\n\n---\nCard: ${card}. Formal review: ${reviewed ? 'pass' : 'no pass recorded for this commit'}.` };
+}
+
+/** A pull request text with each CRLF made LF and trailing white space removed: the form two texts are compared in. */
+const normalBody = (body: string): string => body.replace(/\r\n/g, '\n').trimEnd();
+
+/**
+ * Whether the ship wrote a pull request text (card T0-PR-SUMMARY-REUSED): after `normalBody`, the text is the fixed line
+ * or its last line is one of the two `Card:` lines `prBody` writes, for the card path of `cardsDir` (`specs/tasks` when
+ * undefined) or of `specs/tasks`, the path of every text written before card T0-PR-SUMMARY-CARDS-DIR. Any other text is
+ * one a person wrote, and the ship keeps it.
+ */
+export function shipWroteBody(body: string, cardId: string, cardsDir?: string): boolean {
+  const text = normalBody(body);
+  const last = text.slice(text.lastIndexOf('\n') + 1);
+  return [cardsDir ?? 'specs/tasks', 'specs/tasks'].some((dir) => {
+    const card = `${dir}/${cardId}.md`;
+    return text === prBody(undefined, cardId, false, dir).body || last === `Card: ${card}. Formal review: pass.` || last === `Card: ${card}. Formal review: no pass recorded for this commit.`;
+  });
+}
+
 export class GitHubShipPath implements ShipPath {
   readonly name = 'github';
   readonly options: GitHubShipOptions;
@@ -250,33 +333,66 @@ export class GitHubShipPath implements ShipPath {
     // encoded exactly once here, so no detail can form a sentinel, a resume marker or a merge diagnostic; the CI gate
     // lines are the one verbatim detail (their JSON already carries encoded names and is decoded by the runner). The
     // resume command and the PR identity come from this path's own state, never from the output text.
-    const fail = (sentinel: string, detail: string, prNumber?: number, opts: { verbatim?: boolean; lines?: string[]; after?: string[] } = {}): ShipResult => {
+    const fail = (sentinel: GitHubShipFailure, detail: string, prNumber?: number, opts: { verbatim?: boolean; lines?: string[]; after?: string[] } = {}): ShipResult => {
       log.push(`${sentinel} ${opts.verbatim ? detail : encodeUntrusted(flat(detail))}`, ...(opts.lines ?? []), '[SAGA-FAIL]', `[SAGA-RESUME] ${resume}`, ...(opts.after ?? []));
       return { ...classifyShipOutput(this.receipt(log, 1, started)), resumeCommand: resume, prNumber };
     };
+    // Each direct call runs under its bound and a tree kill, capped by a request `timeoutMs` that is a whole number from 1 to
+    // 2147483647; the request value is never a deadline of the whole ship, which would cut the CI wait (card T0-SHIP-TIMEOUT).
+    const requested = req.timeoutMs;
+    // Every bound is below 2147483647, so a larger request leaves the bound as the cap does.
+    const limit = (bound: number): number => (requested !== undefined && Number.isSafeInteger(requested) && requested >= 1 ? Math.min(bound, requested) : bound);
+    const unfinished = (label: string, r: ExecReceipt, bound: number): string | undefined => (r.timedOut ? `${label} timed out after ${limit(bound)} ms` : r.exitCode === null ? `${label} ended without an exit code` : undefined);
+    // A push, PR create or merge that timed out or ended without an exit code may have taken effect: the ship ends there with
+    // this detail. It writes nothing to the log; the caller's `fail` does.
+    const effectUnknown = (label: string, r: ExecReceipt, bound: number, pr?: number): string | undefined => {
+      const why = unfinished(label, r, bound);
+      return why === undefined ? undefined : `${why}; it may have taken effect${pr ? ` (PR #${pr})` : ''}`;
+    };
+    const sleep = this.options.sleep ?? ((ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
+    // A call through this runner that exits other than 0 and 127, not timed out, is made again with the same arguments after
+    // the wait, up to `calls` calls in all; the last answer is returned (card T0-SHIP-CALL-RETRY).
+    const retrying = (calls: number): SyncRunner => (command, args, options) => {
+      for (let call = 1; ; call += 1) {
+        const r = this.runner(command, args, options);
+        if (call >= calls || r.timedOut || r.exitCode === null || r.exitCode === 0 || r.exitCode === 127) return r;
+        sleep(CALL_RETRY_WAIT_MS);
+      }
+    };
+    const reads = new GhProbe(retrying(3));
+    const commitFailure = (label: string, r: ExecReceipt): string => unfinished(label, r, GIT_MS) ?? `${label} exit ${r.exitCode}: ${r.stderr}`;
     if (!existsSync(wt)) return fail('[SHIP-SCOPE-CARD-ABSENT]', `worktree ${wt} missing`);
     // auth guard
-    const login = this.gh.login(wt);
+    // Exit code 4 of the lookup, timed out or not, or exit 1, not timed out, with a `gh: ... (HTTP 401)` stderr line, is not
+    // logged in; any other answer without a login is gh unavailable (cards T0-SHIP-AUTH-EXIT-CODE, T0-SHIP-AUTH-HTTP-401).
+    const { login, unavailable } = this.gh.account(wt);
+    if (unavailable !== undefined) return fail('[SHIP-GH-UNAVAILABLE]', unavailable);
     if (!login) return fail('[SHIP-AUTH]', 'gh auth login required (无法确认 GitHub 账号)');
     log.push(`账号校验通过：个人账号 ${login} ✓`);
-    // commit
-    const add = this.runner('git', ['add', '-A'], { cwd: wt });
-    if (add.exitCode !== 0) return fail('[SHIP-COMMIT-FAIL]', add.stderr);
-    const staged = this.runner('git', ['diff', '--cached', '--quiet'], { cwd: wt });
+    // commit: a staged-diff read that did not exit 0 or 1 is no answer, and nothing is committed on it
+    const add = this.runner('git', ['add', '-A'], { cwd: wt, timeoutMs: limit(GIT_MS), killTree: true });
+    if (add.exitCode !== 0 || add.timedOut) return fail('[SHIP-COMMIT-FAIL]', commitFailure('git add -A', add));
+    const staged = this.runner('git', ['diff', '--cached', '--quiet'], { cwd: wt, timeoutMs: limit(GIT_MS), killTree: true });
+    if (staged.timedOut || (staged.exitCode !== 0 && staged.exitCode !== 1)) return fail('[SHIP-COMMIT-FAIL]', commitFailure('git diff --cached --quiet', staged));
     if (staged.exitCode !== 0) {
-      const commit = this.runner('git', ['commit', '-m', `feat(${req.cardId}): implement to DoD green\n\nSee specs/tasks/${req.cardId}.md`], { cwd: wt });
-      if (commit.exitCode !== 0) return fail('[SHIP-COMMIT-FAIL]', commit.stderr);
+      const commit = this.runner('git', ['commit', '-m', `feat(${req.cardId}): implement to DoD green\n\nSee specs/tasks/${req.cardId}.md`], { cwd: wt, timeoutMs: limit(GIT_MS), killTree: true });
+      if (commit.exitCode !== 0 || commit.timedOut) return fail('[SHIP-COMMIT-FAIL]', commitFailure('git commit', commit));
       log.push('[SHIP-TIME] commit');
     }
     const head = this.git.head(wt);
     // verdict (fresh, candidate-bound) before any remote effect
     const v = this.readVerdict(req.cardId);
-    // A block verdict is never waived: requireVerdict false only tolerates a missing or stale verdict, not a blocking one.
-    if (v.verdict?.verdict === 'block' && (!v.verdict.sha || v.verdict.sha === head)) return fail('[R3-SPEC-BLOCK]', v.verdict.reasons.join('; '));
     if (this.options.requireVerdict !== false) {
       if (!v.verdict) return fail('[R3-NO-VERDICT-JSON]', `no verdict at ${v.file}`);
-      if (v.verdict.sha && v.verdict.sha !== head) return fail('[R3-STALE-VERDICT-SHA]', `verdict sha ${v.verdict.sha} != HEAD ${head}`);
+      // A review that timed out, printed nothing, printed a malformed document or failed in a tool decided nothing, whatever
+      // its verdict and sha fields say, so its status is read first: a block or a stale sha of such a file is no verdict
+      // either. `readVerdict` keeps a `run_status` member outside the five values as `malformed`, so a value this
+      // gate does not know is not success.
+      if (v.verdict.run_status && v.verdict.run_status !== 'success') return fail('[R3-NO-VERDICT-JSON]', `verdict at ${v.file} has run_status ${v.verdict.run_status}: the review did not complete`);
     }
+    // A block verdict is never waived: requireVerdict false only tolerates a missing or stale verdict, not a blocking one.
+    if (v.verdict?.verdict === 'block' && (!v.verdict.sha || v.verdict.sha === head)) return fail('[R3-SPEC-BLOCK]', v.verdict.reasons.join('; '));
+    if (this.options.requireVerdict !== false && v.verdict?.sha && v.verdict.sha !== head) return fail('[R3-STALE-VERDICT-SHA]', `verdict sha ${v.verdict.sha} != HEAD ${head}`);
     // The base name, normalised exactly once: the branch the PR targets and the ref the sync fetches and tests.
     const base = req.base.replace(/^origin\//, '');
     // Read-only PR reconciliation before the sync: a branch whose PR is already merged ends here (the runner verifies
@@ -285,7 +401,7 @@ export class GitHubShipPath implements ShipPath {
     if (req.mode === 'remote') {
       let resolved: ReturnType<GhProbe['resolvePr']>;
       try {
-        resolved = this.gh.resolvePr(this.options.repository, req.cardId, base, undefined, wt);
+        resolved = reads.resolvePr(this.options.repository, req.cardId, base, undefined, wt);
       } catch (err) {
         // A transport failure or a malformed listing is a reconciliation problem the runner records like any other
         // ship failure; an exception here would skip the operation result and the review slot.
@@ -297,6 +413,9 @@ export class GitHubShipPath implements ShipPath {
         // it parses as a PR record, otherwise nothing is reused, synced or pushed on its account.
         const parsed = PrInfo.safeParse(resolved.pr);
         if (!parsed.success) return fail('[SHIP-PR-BASE-UNKNOWN]', `malformed PR listing entry: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'entry'} ${i.message}`).join('; ')}`);
+        // A problem that comes with a PR (one closed without a merge) stops here too, with its number: a sync, a push
+        // and a CI wait on a PR that cannot merge would end in a CI or merge failure that names the wrong cause.
+        if (resolved.problem) return fail('[SHIP-PR-BASE-UNKNOWN]', resolved.problem, parsed.data.number);
       }
       prNumber = resolved.pr?.number;
       if (prNumber && resolved.pr?.state === 'MERGED') {
@@ -305,29 +424,49 @@ export class GitHubShipPath implements ShipPath {
       }
     }
     // Base sync before any remote effect or local merge: the reviewed head must merge cleanly into the base it targets.
-    const sync = this.baseSync(req.mode, base, wt, head, log);
+    const sync = this.baseSync(req.mode, base, wt, head, log, retrying(3));
     if (sync) return fail(sync.sentinel, sync.detail, prNumber);
     if (req.mode === 'local') {
-      const merge = this.runner('git', ['merge', '--no-ff', '--no-edit', req.cardId], { cwd: this.options.mainRoot });
+      const merge = this.runner('git', ['merge', '--no-ff', '--no-edit', req.cardId], { cwd: this.options.mainRoot, timeoutMs: limit(GIT_MS), killTree: true });
+      const unknownMerge = effectUnknown(`git merge --no-ff --no-edit ${req.cardId}`, merge, GIT_MS);
+      if (unknownMerge) return fail('[SHIP-EFFECT-UNKNOWN]', unknownMerge);
       if (merge.exitCode !== 0) return fail('[SHIP-LOCAL-MERGE-FAIL]', merge.stderr);
       this.writeToken(req.cardId, `tip=${head}\nmerged=${this.git.head(this.options.mainRoot)}\nutc=${new Date().toISOString()}`);
       log.push('[SAGA-DONE] local merge');
       return { ...classifyShipOutput(this.receipt(log, 0, started)), resumeCommand: undefined, prNumber: undefined };
     }
     // push + PR
-    const push = this.runner('git', ['push', '-u', 'origin', req.cardId], { cwd: wt });
+    const push = retrying(2)('git', ['push', '-u', 'origin', req.cardId], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
+    const unknownPush = effectUnknown(`git push -u origin ${req.cardId}`, push, PUSH_MS, prNumber);
+    if (unknownPush) return fail('[SHIP-EFFECT-UNKNOWN]', unknownPush, prNumber);
     if (push.exitCode !== 0) return fail('[SHIP-PUSH-FAIL]', push.stderr, prNumber);
+    // The text of the pull request (card T0-PR-SUMMARY): a card file that cannot be read is no text, and the review counts
+    // as passed only for a pass verdict whose `sha` is absent or this head and whose review completed. An empty `sha` is
+    // not absent (R3 decision 1): the gates above take it as none, this line does not.
+    let cardText: string | undefined;
+    try {
+      cardText = readFileSync(path.join(wt, this.options.cardsDir ?? 'specs/tasks', `${req.cardId}.md`), 'utf8');
+    } catch {
+      cardText = undefined;
+    }
+    const reviewed = v.verdict?.verdict === 'pass' && (v.verdict.sha === undefined || v.verdict.sha === head) && (v.verdict.run_status ?? 'success') === 'success';
+    const text = prBody(cardText, req.cardId, reviewed, this.options.cardsDir);
+    const which = text.reason === undefined ? 'the PR summary of the card' : `the fixed line (${text.reason})`;
     if (!prNumber) {
-      const create = this.runner('gh', ['pr', 'create', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', `feat: [${req.cardId}]`, '--body', `Closed loop: worktree + TDD + independent review. DoD in specs/tasks/${req.cardId}.md.`], { cwd: wt });
+      const create = this.runner('gh', ['pr', 'create', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', `feat: [${req.cardId}]`, '--body', text.body], { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
+      const unknownCreate = effectUnknown(`gh pr create --base ${base} --head ${req.cardId}`, create, GH_MS);
+      if (unknownCreate) return fail('[SHIP-EFFECT-UNKNOWN]', unknownCreate);
       if (create.exitCode !== 0) return fail('[SHIP-PR-NUMBER-FAIL]', create.stderr);
       prNumber = Number(create.stdout.match(/\/pull\/(\d+)/)?.[1]);
       if (!prNumber) return fail('[SHIP-PR-NUMBER-FAIL]', create.stdout);
+      log.push(`PR body: ${which}`);
+    } else {
+      log.push(this.rewriteBody(prNumber, text.body, which, req.cardId, wt, limit, unfinished));
     }
     log.push(`PR #${prNumber}`);
     // CI gate
     const timeout = this.options.ciTimeoutMs ?? 30 * 60 * 1000;
     const poll = this.options.ciPollMs ?? 20_000;
-    const sleep = this.options.sleep ?? ((ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
     const deadline = Date.now() + timeout;
     for (;;) {
       let runs: ReturnType<GhProbe['checkRuns']>;
@@ -361,15 +500,29 @@ export class GitHubShipPath implements ShipPath {
       sleep(poll);
     }
     log.push('[CI-GATE-PASS]');
-    const merge = this.runner('gh', ['pr', 'merge', String(prNumber), '--repo', this.options.repository, '--squash', '--match-head-commit', head], { cwd: wt });
-    if (merge.exitCode !== 0) {
+    const mergeArgs = ['pr', 'merge', String(prNumber), '--repo', this.options.repository, '--squash', '--match-head-commit', head];
+    const tryMerge = (): ExecReceipt => this.runner('gh', mergeArgs, { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
+    let merge = tryMerge();
+    let retried = false;
+    for (;;) {
+      const unknownMerge = effectUnknown(`gh pr merge ${prNumber} --squash`, merge, GH_MS, prNumber);
+      if (unknownMerge) return fail('[SHIP-EFFECT-UNKNOWN]', unknownMerge, prNumber);
+      if (merge.exitCode === 0) break;
       // A refusal after the checks (T0-SHIP-MERGE-REFUSED, issue #85): the base may have moved since the sync. GitHub's
       // merge state is read back; a conflict (CONFLICTING or DIRTY), or an UNKNOWN GitHub has not settled by the last read,
       // runs the same base sync on a fresh fetch, so the ship ends where a sync conflict ends (a CHANGELOG merge or the
-      // merge-conflict repair, each a new candidate) and never pushes or merges again here. Any other state keeps the
-      // refusal as it is, naming the state.
-      const settled = this.mergeStateAfterRefusal(prNumber, wt, sleep);
-      const named = `PR #${prNumber} ${settled.text}`;
+      // merge-conflict repair, each a new candidate) and never pushes again here. GitHub can also report the PR as blocked
+      // for some seconds after its last required check completes (T0-SHIP-MERGE-BLOCKED-WAIT, issue #651): a state that
+      // reads MERGEABLE with CLEAN, at once or after the waits for BLOCKED, tries the merge once more, and a refusal of
+      // that second merge is read back with no wait and no third merge. Any other state keeps the refusal, naming the state.
+      const settled = this.mergeStateAfterRefusal(prNumber, wt, sleep, !retried);
+      const named = `PR #${prNumber} ${settled.text}${retried ? ', merge retried once' : ''}`;
+      if (settled.retry) {
+        log.push(encodeUntrusted(flat(`merge refused: ${named}; merge retried`)));
+        merge = tryMerge();
+        retried = true;
+        continue;
+      }
       if (settled.sync) {
         log.push(encodeUntrusted(flat(`merge refused: ${named}; base sync again`)));
         const again = this.baseSync(req.mode, base, wt, head, log);
@@ -378,7 +531,7 @@ export class GitHubShipPath implements ShipPath {
       }
       return fail('[SHIP-MERGE-FAIL]', `${named}: ${merge.stderr}`, prNumber);
     }
-    const view = this.gh.prView(this.options.repository, prNumber, wt);
+    const view = reads.prView(this.options.repository, prNumber, wt);
     if (view.state !== 'MERGED') return fail('[SHIP-MERGE-FAIL]', `PR #${prNumber} state ${view.state} after merge`, prNumber);
     this.writeToken(req.cardId, `tip=${head}\nmerged_pr=#${prNumber}\nutc=${new Date().toISOString()}`);
     log.push('[SAGA-DONE]');
@@ -386,25 +539,78 @@ export class GitHubShipPath implements ShipPath {
   }
 
   /**
+   * The text of an open pull request the ship uses again (card T0-PR-SUMMARY-REUSED): the current text is read, and the new
+   * one is written only when it differs and the ship wrote the current one (`shipWroteBody`). Returns the one `PR body:` line
+   * of the ship output. The text is no gate: a read or an edit that fails, times out or ends without an exit code is that
+   * line, its detail flattened and encoded as every failure detail of the path, and the ship goes on.
+   */
+  private rewriteBody(
+    prNumber: number,
+    body: string,
+    which: string,
+    cardId: string,
+    wt: string,
+    limit: (bound: number) => number,
+    unfinished: (label: string, r: ExecReceipt, bound: number) => string | undefined,
+  ): string {
+    const notUpdated = (detail: string): string => `PR body: not updated (${encodeUntrusted(flat(detail))})`;
+    const view = this.runner('gh', ['pr', 'view', String(prNumber), '--repo', this.options.repository, '--json', 'body'], { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
+    const unread = (why: string): string => notUpdated(`could not read the current text: ${why}`);
+    const viewUnfinished = unfinished(`gh pr view ${prNumber}`, view, GH_MS);
+    if (viewUnfinished) return unread(viewUnfinished);
+    if (view.exitCode !== 0) return unread(`gh pr view ${prNumber} exit ${view.exitCode}: ${view.stderr}`);
+    let current: unknown;
+    try {
+      current = (JSON.parse(view.stdout) as { body?: unknown } | null)?.body;
+    } catch {
+      return unread('the output is not JSON');
+    }
+    if (typeof current !== 'string') return unread('no string body in the output');
+    if (normalBody(current) === normalBody(body)) return 'PR body: unchanged';
+    if (!shipWroteBody(current, cardId, this.options.cardsDir)) return 'PR body: kept (the current text was not written by the ship)';
+    const edit = this.runner('gh', ['pr', 'edit', String(prNumber), '--repo', this.options.repository, '--body', body], { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
+    const editUnfinished = unfinished(`gh pr edit ${prNumber}`, edit, GH_MS);
+    if (editUnfinished) return notUpdated(`${editUnfinished}; it may have taken effect`);
+    if (edit.exitCode !== 0) return notUpdated(`gh pr edit ${prNumber} exit ${edit.exitCode}: ${edit.stderr}`);
+    return `PR body: updated, ${which}`;
+  }
+
+  /**
    * GitHub's merge state after a refused merge (T0-SHIP-MERGE-REFUSED). GitHub computes `mergeable` lazily, so an UNKNOWN
    * is read again up to MERGE_STATE_READS times, MERGE_STATE_WAIT_MS apart through the injected sleep. `sync` is true for
    * a conflict (CONFLICTING, or DIRTY whatever `mergeable` says) and for an UNKNOWN still unsettled at the last read, where
    * the base sync is the local test of what GitHub has not decided; never for MERGEABLE (a required check, review or rule,
-   * or BEHIND) or an unreadable state. `text` names the state for the ship output; `fail` encodes it once.
+   * or BEHIND) or an unreadable state. `text` names the state for the ship output, with the number of reads when there
+   * was more than one; `fail` encodes it once.
+   *
+   * After the first refusal of a ship (`first`, T0-SHIP-MERGE-BLOCKED-WAIT) MERGEABLE with BLOCKED is read again after
+   * MERGE_BLOCKED_WAIT_MS, up to MERGE_BLOCKED_WAITS waits, and `retry` is true for MERGEABLE with CLEAN: the caller tries
+   * the merge once more. After the refusal of that second merge neither applies. The two bounds count their own reads.
    */
-  private mergeStateAfterRefusal(prNumber: number, wt: string, sleep: (ms: number) => void): { sync: boolean; text: string } {
+  private mergeStateAfterRefusal(prNumber: number, wt: string, sleep: (ms: number) => void, first: boolean): { sync: boolean; retry: boolean; text: string } {
+    let blockedWaits = 0;
+    let unknownReads = 0;
     for (let read = 1; ; read += 1) {
+      const counted = (text: string): string => (read > 1 ? `${text} after ${read} reads` : text);
       let state: ReturnType<GhProbe['prMergeState']>;
       try {
         state = this.gh.prMergeState(this.options.repository, prNumber, wt);
       } catch (err) {
-        return { sync: false, text: `mergeable unreadable (${(err as Error).message})` };
+        return { sync: false, retry: false, text: counted(`mergeable unreadable (${(err as Error).message})`) };
       }
-      if (!state.mergeable) return { sync: false, text: 'mergeable unreadable (no value GitHub defines)' };
-      const text = `mergeable ${state.mergeable}${state.mergeStateStatus ? ` (mergeStateStatus ${state.mergeStateStatus})` : ''}`;
-      if (state.mergeable === 'CONFLICTING' || state.mergeStateStatus === 'DIRTY') return { sync: true, text };
-      if (state.mergeable === 'MERGEABLE') return { sync: false, text };
-      if (read >= MERGE_STATE_READS) return { sync: true, text: `${text} after ${read} reads` };
+      if (!state.mergeable) return { sync: false, retry: false, text: counted('mergeable unreadable (no value GitHub defines)') };
+      const text = counted(`mergeable ${state.mergeable}${state.mergeStateStatus ? ` (mergeStateStatus ${state.mergeStateStatus})` : ''}`);
+      if (state.mergeable === 'CONFLICTING' || state.mergeStateStatus === 'DIRTY') return { sync: true, retry: false, text };
+      if (state.mergeable === 'MERGEABLE') {
+        if (first && state.mergeStateStatus === 'BLOCKED' && blockedWaits < MERGE_BLOCKED_WAITS) {
+          blockedWaits += 1;
+          sleep(MERGE_BLOCKED_WAIT_MS);
+          continue;
+        }
+        return { sync: false, retry: first && state.mergeStateStatus === 'CLEAN', text };
+      }
+      unknownReads += 1;
+      if (unknownReads >= MERGE_STATE_READS) return { sync: true, retry: false, text };
       sleep(MERGE_STATE_WAIT_MS);
     }
   }
@@ -426,15 +632,15 @@ export class GitHubShipPath implements ShipPath {
    * `LC_ALL=C` so the diagnostic is the English line the runner matches. Returns the failure to report, or undefined
    * when the chain may continue.
    */
-  private baseSync(mode: 'local' | 'remote', base: string, wt: string, head: string, log: string[]): { sentinel: string; detail: string } | undefined {
+  private baseSync(mode: ShipMode, base: string, wt: string, head: string, log: string[], fetchRunner: SyncRunner = this.runner): SyncFailure | undefined {
     const env = { ...process.env, LC_ALL: 'C' };
     const git = (args: string[]): ExecReceipt => this.runner('git', args, { cwd: wt, env, timeoutMs: 60_000 });
-    const failed = (detail: string) => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail });
+    const failed = (detail: string): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail });
     const ref = mode === 'remote' ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
     // Every detail returned here is flattened by `flat` and encoded once by `fail`; a configured base name or a
     // worktree path never places git's diagnostic at the start of a line. The command arguments stay raw.
     if (mode === 'remote') {
-      const fetch = git(['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`]);
+      const fetch = fetchRunner('git', ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`], { cwd: wt, env, timeoutMs: 60_000 });
       if (fetch.exitCode !== 0) return failed(`fetch of origin/${base} failed: ${flat(fetch.stderr)}`);
     } else {
       // The full symbolic ref, never the short name: under a tag named like the branch the short form is ambiguous.
@@ -477,10 +683,10 @@ export class GitHubShipPath implements ShipPath {
    * checkout, a write) is `[SHIP-BASE-SYNC-FAIL]` naming it and its error, and a merge committed whose commit cannot be
    * read back is `[SHIP-BASE-SYNC-COMMITTED]` (card T0-BASE-SYNC-CHANGELOG-EDGES).
    */
-  private mergeChangelog(git: (args: string[]) => ExecReceipt, wt: string, ref: string, head: string, log: string[]): { sentinel: string; detail: string } | undefined {
+  private mergeChangelog(git: (args: string[]) => ExecReceipt, wt: string, ref: string, head: string, log: string[]): SyncFailure | undefined {
     // A failure of any step names the step and its error and leaves the merge for the skill, never posing as the conflict
     // the caller reports for a shape the resolver does not take (card T0-BASE-SYNC-CHANGELOG-EDGES).
-    const failedStep = (what: string) => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${what}; the merge is left in ${wt} for the merge-conflicts skill, HEAD ${head} unchanged` });
+    const failedStep = (what: string): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${what}; the merge is left in ${wt} for the merge-conflicts skill, HEAD ${head} unchanged` });
     const errorCode = (err: unknown): string => (err as NodeJS.ErrnoException).code ?? 'UNKNOWN';
     const unmerged = git(['diff', '--name-only', '--diff-filter=U', '-z']);
     if (unmerged.exitCode !== 0) return failedStep(`listing the unmerged paths failed in ${wt} (exit ${unmerged.exitCode}): ${flat(unmerged.stderr) || 'no output'}`);
@@ -524,7 +730,7 @@ export class GitHubShipPath implements ShipPath {
     }
     const code = write(resolved);
     if (code) return { sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `writing the CHANGELOG.md resolution failed in ${wt} (${code}): ${partly}; the merge is still in progress, HEAD ${head} unchanged` };
-    const failed = (step: string, r: ExecReceipt) => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${step} of the CHANGELOG.md merge failed in ${wt} (exit ${r.exitCode}): ${flat(r.stderr || r.stdout)}; the resolution is written and the merge is still in progress, HEAD ${head} unchanged` });
+    const failed = (step: string, r: ExecReceipt): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${step} of the CHANGELOG.md merge failed in ${wt} (exit ${r.exitCode}): ${flat(r.stderr || r.stdout)}; the resolution is written and the merge is still in progress, HEAD ${head} unchanged` });
     const add = git(['add', '--', 'CHANGELOG.md']);
     if (add.exitCode !== 0) return failed('git add', add);
     const message = `Merge ${ref} into HEAD ${head}: CHANGELOG.md Unreleased keeps the entries both sides added, the card's first (base sync, card T0-BASE-SYNC-CHANGELOG)`;
@@ -583,7 +789,7 @@ export class GitHubShipPath implements ShipPath {
     if (!existsSync(file)) return { file };
     const raw = readFileSync(file, 'utf8');
     try {
-      return { verdict: parseVerdict(JSON.parse(raw)), raw, file };
+      return { verdict: parseVerdictDocument(JSON.parse(raw)), raw, file };
     } catch {
       return { raw, file };
     }

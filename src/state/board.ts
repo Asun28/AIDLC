@@ -3,7 +3,7 @@
  * per-card status/dependencies/wave/worktree/PR/counters/blocker. It is never the only store
  * of clocks, approvals or history.
  */
-import type { Card, CardRun, Goal, Lease } from '../core/types.ts';
+import { MAX_INTEGRATION_REPAIR_CYCLES, MAX_PLANNING_INVOCATIONS, type Card, type CardRun, type Goal, type Lease } from '../core/types.ts';
 import { effectiveGoalDeadline } from '../core/deadlines.ts';
 import { selectArc, type CardOutcome } from '../core/arc.ts';
 import { formatStop } from '../core/stop.ts';
@@ -60,7 +60,7 @@ export function renderBoard(goal: Goal, cards: Card[], runs: CardRun[], now: str
   lines.push(`- **Route**: size=${goal.routing.size} kind=${goal.routing.kind} target=${goal.target} modules=${goal.routing.modules.join('+')}`);
   lines.push(`- **Deadline**: ${effectiveGoalDeadline(goal.deadlines)} (created ${goal.deadlines.createdAt})`);
   lines.push(`- **Stages**: ${Object.entries(goal.stages).map(([k, v]) => `${k}=${v}`).join(' ')}`);
-  lines.push(`- **Counters**: planning=${goal.counters.planningInvocations}/2 integration-repair=${goal.counters.integrationRepairCycles}/1`);
+  lines.push(`- **Counters**: planning=${goal.counters.planningInvocations}/${MAX_PLANNING_INVOCATIONS} integration-repair=${goal.counters.integrationRepairCycles}/${MAX_INTEGRATION_REPAIR_CYCLES}`);
   lines.push(`- **Arc**: verdict=${arc.verdict} workers=${arc.workers} wave=${arc.wave.join(',') || '-'} ready=${arc.ready.join(',') || '-'}`);
   if (goal.stop) lines.push(`- **STOP**: ${formatStop(goal.stop)}`);
   lines.push(`- **Rendered**: ${now} (view only; clocks, approvals and history live in .aidlc/)`);
@@ -69,16 +69,20 @@ export function renderBoard(goal: Goal, cards: Card[], runs: CardRun[], now: str
   lines.push('|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const card of cards) {
     const run = runById.get(card.id);
-    const state = card.status === 'merged' && !run ? 'DONE' : (run?.state ?? 'todo');
+    // A card replaced by another (card T0-BOARD-SUPERSEDED) says so in its row only: outcomeOf and the arc above ignore the marker.
+    const supersededBy = card.status !== 'merged' ? card.superseded_by : undefined;
+    const runState = card.status === 'merged' && !run ? 'DONE' : (run?.state ?? 'todo');
     const owner = owners.get(card.id);
-    const box = owner ? '[-]' : (CHECKBOX[state] ?? '[ ]');
+    const state = supersededBy && !owner ? (run ? `${runState} (superseded)` : 'SUPERSEDED') : runState;
+    const box = owner ? '[-]' : supersededBy && !run ? '[~]' : (CHECKBOX[runState] ?? '[ ]');
     const wave = arc.wave.includes(card.id) ? 'next' : arc.blockedByStop.includes(card.id) ? 'blocked' : arc.waitingOn.includes(card.id) ? 'waiting' : '';
     const pr = run?.pr ? `#${run.pr.number} ${run.pr.state}` : '';
-    const reviews = run ? `${run.review.substantiveDecisions}/2 blocks=${run.review.substantiveBlocks} nv=${run.review.noVerdictRetriesUsed}` : '';
+    const reviews = run ? `decisions=${run.review.substantiveDecisions} blocks=${run.review.substantiveBlocks} nv=${run.review.noVerdictRetriesUsed}` : '';
     const ci = run ? `${run.ci.reruns.length}/1` : '';
     const attempts = run?.effort ? `${run.effort.attempts.filter((a) => a.outcome !== 'not-counted').length}/4${run.effort.escalationUsed ? '↑' : ''}` : '';
     const stopText = run?.stop ? `${run.stop.reason}: ${run.stop.detail}` : (run?.blocker ?? '');
-    const blocker = owner ? `${stopText}; the goal waits on owner ${owner.owner.session} until ${owner.expiresAt}` : stopText;
+    const ownerText = owner ? `${stopText}; the goal waits on owner ${owner.owner.session} until ${owner.expiresAt}` : stopText;
+    const blocker = supersededBy ? (run ? `superseded by ${supersededBy}; ${ownerText}` : `superseded by ${supersededBy}`) : ownerText;
     lines.push(`| ${box} | ${card.id} | ${owner ? `${state} (lease live)` : state} | ${card.depends_on.join(', ') || '-'} | ${wave} | ${run?.worktree ?? ''} | ${pr} | ${reviews} | ${ci} | ${attempts} | ${run?.deadline ?? ''} | ${blocker} |`);
   }
   lines.push('');

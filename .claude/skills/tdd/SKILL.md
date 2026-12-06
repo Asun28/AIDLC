@@ -1,10 +1,10 @@
 ---
 name: tdd
 description: >-
-  Test quality reference for a card's RED receipt. Use when about to write
-  or change a test for a card in BUILD, or when judging a test against
-  REVIEW.md dimensions 6 and 11. Not a router: the loop decides when BUILD
-  runs and card-loop.md owns the process rules.
+  Test quality reference. Use when asked to add, write or change a test
+  ("add a test for X"), before a card's RED receipt in BUILD, or when
+  judging a test against REVIEW.md dimensions 6 and 11. Not a router: the
+  loop decides when BUILD runs and card-loop.md owns the process rules.
 ---
 # tdd: tests worth keeping
 
@@ -29,6 +29,14 @@ exercise; a bugfix card's `diagnosis:` may add the regression seam.
   fewer seams beat more.
 - Read the existing tests for that seam once; match their vocabulary and
   placement (new units get new files).
+
+## Guards
+A guard the change adds (a bound or comparison, a regex class, quantifier
+or anchor, an early return, a filter, sort or dedupe) is behaviour of the
+acceptance item it serves: test it at that item's seam. Before the first
+review, loosen each guard in turn, run its test file, see a test fail,
+then restore it. A guard no test catches gets an assertion there; a
+loosened form no input can detect is recorded as `equivalent:` with why.
 
 ## Anti-patterns (a fake RED)
 - Implementation-coupled: mocks internal collaborators, calls private

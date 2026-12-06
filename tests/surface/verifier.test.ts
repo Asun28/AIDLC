@@ -1,20 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { failingFs, fsError, tmpDir } from '../infra/helpers.ts';
 import path from 'node:path';
-import { Journal } from '../../src/state/journal.ts';
+import { GENESIS_HASH, Journal } from '../../src/state/journal.ts';
+import { StoreError } from '../../src/state/store.ts';
 import { EvidenceStore } from '../../src/audit/manifest.ts';
 import { verifyAudit } from '../../src/audit/verifier.ts';
 import { OperationLedger } from '../../src/coordination/reconcile.ts';
 import { scriptedRunner, type ExecReceipt, type SyncRunner } from '../../src/probes/exec.ts';
 import { GitProbe } from '../../src/probes/git.ts';
 import { GhProbe } from '../../src/probes/gh.ts';
+import { changelogSince010 } from '../infra/changelog.ts';
 
 const now = '2026-09-11T00:00:00.000Z';
 
 function fixture(goalId = 'g1') {
-  const root = mkdtempSync(path.join(tmpdir(), 'aidlc-audit-'));
+  const root = tmpDir('aidlc-audit-');
   const journal = Journal.forGoal(path.join(root, 'journal'), goalId);
   const evidence = new EvidenceStore(path.join(root, 'evidence'), goalId);
   const operations = new OperationLedger(path.join(root, 'operations'));
@@ -203,11 +205,32 @@ test('T0-AUDIT-READMIT acceptance 3: work after the last terminal disposition, l
   }
 });
 
+test('T1-CONTINUE-AUDIT acceptance 2: a GOAL_STATE from STOP to CARDS carrying continuation with a string cardId and by ends a stop for review or ci of its generation, and nothing else does', () => {
+  const lifted = (data: Record<string, unknown>, generation = 0): [string, number, Record<string, unknown>] => ['GOAL_STATE', generation, { from: 'STOP', to: 'CARDS', ...data }];
+  const BLOCKS = '1 mutation event(s) after terminal disposition';
+  const rows: Array<[string, number, [string, number, Record<string, unknown>], string | undefined]> = [];
+  for (const reason of ['review', 'ci']) {
+    rows.push(
+      [`${reason}: neither ruling nor continuation`, 0, lifted({}), BLOCKS],
+      [`${reason}: continuation without by`, 0, lifted({ continuation: { cardId: 'T0-X' } }), BLOCKS],
+      [`${reason}: continuation whose cardId is not a string`, 0, lifted({ continuation: { cardId: 7, by: 'owner' } }), BLOCKS],
+      [`${reason}: continuation in another generation`, 1, lifted({ continuation: { cardId: 'T0-X', by: 'owner' } }, 0), BLOCKS],
+      [`${reason}: continuation with a string cardId and by`, 0, lifted({ continuation: { cardId: 'T0-X', by: 'owner' } }), undefined],
+    );
+  }
+  rows.push(['card: continuation with a string cardId and by', 0, lifted({ continuation: { cardId: 'T0-X', by: 'owner' } }), BLOCKS]);
+  rows.push(['ci: ruling with a string cardId and by', 0, lifted({ ruling: { cardId: 'T0-X', by: 'owner' } }), BLOCKS]);
+  rows.forEach(([name, generation, event, expected], i) => {
+    const report = journalOf([['GOAL_STOPPED', generation, { reason: name.split(':')[0] }], event, dispatch(generation)], `g-cont-${i}`);
+    assert.equal(afterTerminal(report)?.detail, expected, `${name}: ${JSON.stringify(report.findings)}`);
+  });
+});
+
 test('T0-AUDIT-READMIT acceptance 5: docs/OPERATIONS.md and the CHANGELOG Unreleased section state which events re-admit a goal for WORK_AFTER_TERMINAL', () => {
   const root = path.resolve(import.meta.dirname, '..', '..');
   const operations = readFileSync(path.join(root, 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
-  const unreleased = changelog.slice(changelog.indexOf('## Unreleased'), changelog.indexOf('\n## ', changelog.indexOf('## Unreleased') + 1));
+  const unreleased = changelogSince010(changelog);
   const docSentences = [
     '`WORK_AFTER_TERMINAL` counts a dispatch, an issued operation or an attempt only when the latest disposition journaled before it is terminal (`GOAL_DONE` or `GOAL_STOPPED`); a user-authorised re-admission ends that state: the `GOAL_TAKEOVER` of `aidlc goal resume`, which names the generation it links from and moves to a later one, or the `GOAL_STATE` from `STOP` to `CARDS` that `aidlc goal extend` writes in the stopped generation when it re-admits a time stop, so the continuation of a resumed or extended goal is not work after a terminal disposition (card T0-AUDIT-READMIT).',
     'A lease takeover (`aidlc goal takeover`) re-admits nothing, and work journaled by a generation below the highest one a resume moved to still blocks.',
@@ -448,7 +471,7 @@ const FACT_DOC_SENTENCES = {
     'The facts ride in the one merge result only when they can all be read; a shipped card whose merge result carries none is a `FACT_MISSING` warning and blocks a "fully audited" claim.',
   ],
   readme: [
-    '- "Fully audited" is never assumed. `aidlc audit verify --claim-full` reports `verified` only with a sealed manifest, an intact journal, an asserted host capture boundary and, for every shipped card, at least one fact of its merge re-derived from git or GitHub; otherwise it reports `BLOCKED/capability` with the exact prerequisite.',
+    '- `aidlc audit verify --claim-full` reports `verified` only with a sealed manifest, an intact journal, an asserted host capture boundary and, for every shipped card, at least one fact of its merge re-derived from git or GitHub; otherwise it reports `BLOCKED/capability` with the exact prerequisite.',
   ],
   changelog: [
     '- Audit facts, card T1-AUDIT-FACTS-2 (the successor of T1-AUDIT-FACTS): the card runner journals the one merge `OPERATION_RESULT` of a merge it verifies through a PR with the PR head, the merge commit, its tree and the PR number when `gh pr view`, a fetch of the base and `git rev-parse` can all read them, never from the ship output, and without them otherwise; `aidlc audit verify` re-derives each fact from git and gh: a disagreement is a blocking `FACT_MISMATCH`, a fact it cannot re-derive is a `FACT_UNVERIFIED` warning, and a shipped card whose merge result carries no facts is a `FACT_MISSING` warning.',
@@ -460,6 +483,7 @@ test('T1-AUDIT-FACTS acceptance 8: docs/OPERATIONS.md (Audit), docs/ARCHITECTURE
   const root = path.resolve(import.meta.dirname, '..', '..');
   const section = (file: string[], heading: string) => {
     const text = readFileSync(path.join(root, ...file), 'utf8').replace(/\r\n/g, '\n');
+    if (file.join('/') === 'CHANGELOG.md') return changelogSince010(text);
     const start = text.indexOf(heading);
     assert.ok(start >= 0, `${file.join('/')} has ${heading}`);
     const end = text.indexOf('\n## ', start + 1);
@@ -475,4 +499,17 @@ test('T1-AUDIT-FACTS acceptance 8: docs/OPERATIONS.md (Audit), docs/ARCHITECTURE
     const text = section(file, heading);
     for (const sentence of sentences) assert.ok(text.includes(sentence), `${file.join('/')} (${heading}) states: ${sentence}`);
   }
+});
+
+test('T0-JOURNAL-READ-ENOENT acceptance 4 - verifyAudit refuses a goal journal it cannot read and reports a missing one as level none', () => {
+  const f = fixture();
+  assert.equal(existsSync(f.journal.file), false);
+  const audit = () => verifyAudit({ goalId: f.goalId, journal: f.journal, operations: f.operations, now });
+  const report = audit();
+  assert.deepEqual({ level: report.level, journal: report.journal, findings: report.findings }, { level: 'none', journal: { events: 0, head: GENESIS_HASH, ok: true }, findings: [] });
+  const message = 'EACCES: permission denied, open';
+  assert.throws(
+    () => failingFs('readFileSync', f.journal.file, fsError('EACCES', message), audit),
+    (err: unknown) => err instanceof StoreError && err.code === 'READ_FAILED' && err.file === f.journal.file && err.message === `READ_FAILED: ${message} (${f.journal.file})`,
+  );
 });

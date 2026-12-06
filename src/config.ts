@@ -5,8 +5,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { ReviewEffortPolicy } from './core/types.ts';
+import { ReviewEffortPolicy, ShipMode } from './core/types.ts';
 import { DEFAULT_SCAN_SETUP_STEPS, DEFAULT_TRANSIENT_STEPS } from './core/ci-policy.ts';
+import { envValue } from './core/env-name.ts';
 
 const nonBlank = z.string().regex(/\S/, 'must not be blank');
 
@@ -124,7 +125,7 @@ export const ProjectConfig = z.object({
   evalsDir: nonBlank.default('evals'),
   worktreeRoot: z.string().regex(/^$|\S/, 'must be empty or not blank').default(''),
   base: nonBlank.default('main'),
-  mode: z.enum(['local', 'remote']).default('remote'),
+  mode: ShipMode.default('remote'),
   shipPath: z.enum(['scaffold', 'github', 'dry-run']).default('dry-run'),
   reviewPool: nonBlank.default('default'),
   reviewPolicyVersion: nonBlank.default('review-v1'),
@@ -146,12 +147,25 @@ export const ProjectConfig = z.object({
   preReview: PreReviewConfig.prefault({}),
   formalReview: FormalReviewConfig.prefault({}),
   github: GitHubShipConfig.prefault({}),
+  claudeCode: z.object({ forwardEffort: z.boolean().default(false) }).prefault({}),
   /**
    * CI failure classes: the job steps whose failure is infrastructure, the structured evidence for the one rerun (card
    * T0-CI-RERUN-STRUCTURED), and the steps of a scan job that install its scanner, a failure there being no security finding
    * (card T0-SCAN-SETUP-STEP).
    */
   ci: z.object({ transientSteps: z.array(nonBlank).default([...DEFAULT_TRANSIENT_STEPS]), scanSetupSteps: z.array(nonBlank).default([...DEFAULT_SCAN_SETUP_STEPS]) }).prefault({}),
+  /** `aidlc orch` (plans/orchestrator.md, card T1-ORCH-LANES): the lane bounds `laneTarget` keeps, the claim TTL and the AGREE command. */
+  orch: z
+    .object({
+      minLanes: z.number().int().min(1).default(3),
+      maxLanes: z.number().int().max(16).default(5),
+      claimTtlMs: z.number().int().positive().default(1_800_000),
+      agree: z.object({ command: z.array(nonBlank).default([]), timeoutMs: z.number().int().positive().default(600_000) }).prefault({}),
+    })
+    .superRefine((orch, ctx) => {
+      if (orch.minLanes > orch.maxLanes) ctx.addIssue({ code: 'custom', path: ['minLanes'], message: 'orch.minLanes must not be above orch.maxLanes' });
+    })
+    .prefault({}),
 })
   .superRefine((config, ctx) => {
     // A required review cannot be waived at the ship: the two settings would let a blocked candidate merge.
@@ -223,6 +237,6 @@ export function resolveWorktreeRoot(config: ProjectConfig, mainRoot: string, env
   const p = platform === 'win32' ? path.win32 : path.posix;
   const name = p.basename(mainRoot);
   if (!name) throw new Error(`the main checkout '${mainRoot}' has no directory name to scope the worktree root by; set worktreeRoot in ${CONFIG_FILE}`);
-  if (platform === 'win32') return p.join(env['SystemDrive'] || 'C:', 'wt', name);
+  if (platform === 'win32') return p.join(envValue(env, 'SystemDrive', platform) || 'C:', 'wt', name);
   return p.join(env['HOME'] || '/tmp', '.wt', name);
 }

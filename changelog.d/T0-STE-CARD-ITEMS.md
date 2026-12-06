@@ -1,0 +1,1 @@
+- T0-STE-CARD-ITEMS: The planner and both card templates state the STE-inspired targets for a requirement and an acceptance item.

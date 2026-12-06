@@ -3,7 +3,7 @@
  * sweep over every linked worktree (card T0-WORKTREE-RECLAIM-2). The sweep writes no record. The goals, runs, leases,
  * operations and git decide what may go, and every branch stays, so `git worktree add` undoes a removal.
  */
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { loadCardRegistry } from '../artifacts/card.ts';
 import { resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
@@ -28,6 +28,36 @@ export function sameDirectory(a: string, b: string): boolean {
   }
 }
 
+/** `p` resolved, with the real path of its parent directory and its own name as written; the resolved text when that read throws. */
+function parentResolved(p: string): string {
+  const abs = path.resolve(p);
+  try {
+    return path.join(realpathSync.native(path.dirname(abs)), path.basename(abs));
+  } catch {
+    return abs;
+  }
+}
+
+/**
+ * Whether git lists a worktree at `dir`, one of the `names` the listing of the root gave (card T0-RECLAIM-ROOT-FOLDERS). Only
+ * the parent directories are read, so a child that cannot be read still matches, a root reached through a link included.
+ * A listed name that differs from the entry's in letter case alone is that entry only on a file system that folds case: the
+ * listing gave no entry of that name, and `lstat` of it finds the entry or cannot read it. Where case is kept, that name is
+ * an entry of its own, or `lstat` finds nothing there, a worktree removed earlier in the sweep included.
+ */
+function listedAt(listedPath: string, dir: string, names: string[]): boolean {
+  const [a, b] = [parentResolved(listedPath), parentResolved(dir)];
+  if (a === b) return true;
+  const name = path.basename(a);
+  if (path.dirname(a) !== path.dirname(b) || name.toLowerCase() !== path.basename(b).toLowerCase() || names.includes(name)) return false;
+  try {
+    lstatSync(a);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT';
+  }
+}
+
 /** The files directly under `.review/` go to `kept` under their own names, outside the manifest, then git removes the worktree. */
 export function retireWorktree(git: GitProbe, mainRoot: string, worktree: string, kept: string): void {
   const reviewDir = path.join(worktree, '.review');
@@ -41,6 +71,35 @@ export function retireWorktree(git: GitProbe, mainRoot: string, worktree: string
     }
   }
   git.removeWorktree(mainRoot, worktree);
+}
+
+/**
+ * The directory git can leave at a removed worktree's path (card T0-CLOSE-LEFTOVER-DIR): when one listing shows no entry or
+ * only a `node_modules` link, the link itself goes, never what it points to, then the empty directory. Any other content
+ * returns false and nothing is removed. With `dryRun` it only returns whether it would remove.
+ */
+export function removeLeftover(dir: string, dryRun = false): boolean {
+  const names = readdirSync(dir);
+  if (names.length > 1) return false;
+  if (names.length === 1) {
+    const link = path.join(dir, names[0]!);
+    if (names[0] !== 'node_modules' || !lstatSync(link).isSymbolicLink()) return false;
+    if (!dryRun) unlinkSync(link);
+  }
+  if (!dryRun) rmdirSync(dir);
+  return true;
+}
+
+/**
+ * Whether `dir` is still there after a `git worktree remove` of the sweep that exited 0 (card T0-RECLAIM-LEFTOVER-DIR): a
+ * directory git left, itself no link and no listed worktree, goes by `removeLeftover`; any other path stays as it is.
+ */
+function keptAfterRemoval(git: GitProbe, mainRoot: string, dir: string): boolean {
+  // `lstat` finds a link whose target is gone and reads a link as no directory, so a file or a link at the path stays.
+  const at = lstatSync(dir, { throwIfNoEntry: false });
+  if (!at) return false;
+  const held = !at.isDirectory() || git.worktrees(mainRoot).some((e) => sameDirectory(e.path, dir));
+  return held || !removeLeftover(dir);
 }
 
 export interface ReclaimDeps {
@@ -102,24 +161,29 @@ function decide(deps: Required<Pick<ReclaimDeps, 'leases' | 'ops' | 'git' | 'now
 }
 
 /**
- * One row for each linked worktree, the main checkout left out. A failure on one worktree is its row and the sweep goes
+ * One row for each linked worktree, the main checkout left out, then one for each directory of the root git lists no worktree at. A failure on one worktree is its row and the sweep goes
  * on. No lock spans the check and the removal: a stopped card often holds an expired lease only a takeover could claim.
  */
 export function sweepWorktrees(deps: ReclaimDeps, options: { dryRun?: boolean } = {}): ReclaimRow[] {
   const { repo, config, paths, store } = deps;
   if (config.shipPath === 'dry-run' || !repo.isGit) return [];
   const git = deps.git ?? new GitProbe(runSync);
-  const linked = git.worktrees(repo.mainRoot).filter((e) => !e.bare && !sameDirectory(e.path, repo.mainRoot));
-  if (linked.length === 0) return [];
-  const full = { ...deps, git, leases: deps.leases ?? new LeaseStore(paths.leases), ops: deps.ops ?? new OperationLedger(paths.operations), now: deps.now ?? (() => new Date().toISOString()) };
+  const listed = git.worktrees(repo.mainRoot);
+  const linked = listed.filter((e) => !e.bare && !sameDirectory(e.path, repo.mainRoot));
   const root = resolveWorktreeRoot(config, repo.mainRoot);
+  // The entries directly under the root (card T0-RECLAIM-ROOT-FOLDERS); each one is read inside its own row below.
+  const names = existsSync(root) ? readdirSync(root) : [];
+  const entries = names.map((name) => path.join(root, name));
+  if (linked.length === 0 && entries.length === 0) return [];
+  const full = { ...deps, git, leases: deps.leases ?? new LeaseStore(paths.leases), ops: deps.ops ?? new OperationLedger(paths.operations), now: deps.now ?? (() => new Date().toISOString()) };
   const cards = new Map(loadCardRegistry(path.join(repo.mainRoot, config.cardsDir), path.join(repo.mainRoot, config.archiveDir)).cards.map((p) => [p.card.id, p.card]));
-  const goals = store.listGoals();
+  // With no linked worktree no goal decides a row, so a goal record that cannot be read changes none.
+  const goals = linked.length === 0 ? [] : store.listGoals();
   const held = new Map<string, Held[]>();
   for (const goal of goals) {
     for (const run of store.listCardRuns(goal.id)) held.set(run.cardId, [...(held.get(run.cardId) ?? []), { goal, run }]);
   }
-  return linked.map((entry) => {
+  const rows = linked.map((entry) => {
     const cardId = entry.branch ?? path.basename(entry.path);
     const row = (action: ReclaimRow['action'], reason: string): ReclaimRow => ({ cardId, path: entry.path, action, reason });
     try {
@@ -127,9 +191,28 @@ export function sweepWorktrees(deps: ReclaimDeps, options: { dryRun?: boolean } 
       if ('skip' in decision) return row('skipped', decision.skip);
       if (options.dryRun) return row('would remove', decision.finished);
       retireWorktree(git, repo.mainRoot, entry.path, path.join(paths.evidence, decision.goalId, 'review', cardId));
+      if (keptAfterRemoval(git, repo.mainRoot, entry.path)) return row('failed', `git worktree remove exited 0 and ${entry.path} is still there; the sweep left it as it is`);
       return row('removed', decision.finished);
     } catch (err) {
       return row('failed', oneLine((err as Error).message));
     }
   });
+  // A directory goes only when its card is merged and it is empty or holds only the node_modules link; the link is not followed.
+  const leftovers = entries.flatMap((dir): ReclaimRow[] => {
+    const cardId = path.basename(dir);
+    const row = (action: ReclaimRow['action'], reason: string): ReclaimRow[] => [{ cardId, path: dir, action, reason }];
+    try {
+      // A path git lists gets no row (R4), and a link or a file neither.
+      if (listed.some((e) => listedAt(e.path, dir, names))) return [];
+      if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
+      const card = cards.get(cardId);
+      if (!card) return row('skipped', `no card file for ${cardId}`);
+      if (card.status !== 'merged') return row('skipped', `card ${cardId} is ${card.status}, not merged`);
+      if (!removeLeftover(dir, options.dryRun)) return row('skipped', 'not empty and not only a node_modules link');
+      return row(options.dryRun ? 'would remove' : 'removed', 'merged, no worktree listed');
+    } catch (err) {
+      return row('failed', oneLine(err instanceof Error ? err.message : String(err)));
+    }
+  });
+  return [...rows, ...leftovers];
 }
