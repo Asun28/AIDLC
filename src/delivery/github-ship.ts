@@ -20,6 +20,7 @@ import { GitProbe } from '../probes/git.ts';
 import { GhProbe, GhProbeError, type CheckRun, type JobStep } from '../probes/gh.ts';
 import { nulList } from '../core/parse-guard.ts';
 import { parseVerdictDocument } from '../core/review-policy.ts';
+import { gateChecksPayload, gateStepPayload } from '../core/ci-policy.ts';
 import { classifyShipOutput, encodeUntrusted, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
 import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
 
@@ -239,16 +240,7 @@ export function unionUnreleasedInsertions(text: string): string | undefined {
  * record, or null when the record places none; names encoded like the gate's check names, one line whatever they hold.
  */
 function gateStepLine(check: string, job: string, steps: JobStep[]): string {
-  const failed = steps.find((s) => s.conclusion === 'failure');
-  const payload = { check: encodeUntrusted(check), job, step: failed ? { number: failed.number, name: encodeUntrusted(failed.name ?? ''), conclusion: failed.conclusion } : null };
-  return `[CI-GATE-STEP] ${JSON.stringify(payload).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029').replace(/\//g, '\\/')}`;
-}
-
-function checksJson(runs: Array<{ name: string; status?: string; conclusion: string | null }>): string {
-  return JSON.stringify(runs.map((r) => ({ name: encodeUntrusted(r.name), conclusion: r.conclusion ?? null, ...(r.status && r.status !== 'completed' ? { status: r.status } : {}) })))
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029') // a JSON string may carry them literally; escaped, the gate line stays one line for every consumer
-    .replace(/\//g, '\\/'); // escaped, a check name never forms the `runs/<id>` the card runner reads as a rerun's run (T0-CI-RED-LOGS)
+  return `[CI-GATE-STEP] ${gateStepPayload(check, job, steps.find((s) => s.conclusion === 'failure'))}`;
 }
 
 /** The headings of a card's `## PR summary`, in order, and the largest summary in characters (card T0-PR-SUMMARY). */
@@ -543,12 +535,12 @@ export class GitHubShipPath implements ShipPath {
       const failed = runs.filter((r) => r.status === 'completed' && !green(r));
       if (failed.length) {
         const ci = this.ciLogLines(failed, wt);
-        return fail('[CI-GATE-RED]', checksJson(failed), prNumber, { verbatim: true, lines: ci.lines, after: ci.steps });
+        return fail('[CI-GATE-RED]', gateChecksPayload(failed), prNumber, { verbatim: true, lines: ci.lines, after: ci.steps });
       }
       if (!pending.length && runs.length > 0) break;
-      if (gateEnds()) return fail('[CI-GATE-TIMEOUT]', `mergeBy ${encodeUntrusted(flat(req.mergeBy!))} reached: ${pending.length} pending checks: ${checksJson(pending)}`, prNumber, { verbatim: true });
-      if (Date.now() > deadline) return fail('[CI-GATE-TIMEOUT]', `${pending.length} pending checks: ${checksJson(pending)}`, prNumber, { verbatim: true });
-      log.push(`[CI-GATE-WAIT] ${pending.length} pending: ${checksJson(pending)}`);
+      if (gateEnds()) return fail('[CI-GATE-TIMEOUT]', `mergeBy ${encodeUntrusted(flat(req.mergeBy!))} reached: ${pending.length} pending checks: ${gateChecksPayload(pending)}`, prNumber, { verbatim: true });
+      if (Date.now() > deadline) return fail('[CI-GATE-TIMEOUT]', `${pending.length} pending checks: ${gateChecksPayload(pending)}`, prNumber, { verbatim: true });
+      log.push(`[CI-GATE-WAIT] ${pending.length} pending: ${gateChecksPayload(pending)}`);
       sleep(poll);
     }
     log.push('[CI-GATE-PASS]');

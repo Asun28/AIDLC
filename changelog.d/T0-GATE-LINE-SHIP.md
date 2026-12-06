@@ -1,0 +1,1 @@
+- T0-GATE-LINE-SHIP (issue 551): the GitHub ship path prints the payloads of its `[CI-GATE-RED]`, `[CI-GATE-TIMEOUT]`, `[CI-GATE-WAIT]` and `[CI-GATE-STEP]` lines through `gateChecksPayload` and `gateStepPayload` of `src/core/ci-policy.ts`, with the same bytes, and its own JSON escape chains are removed.
