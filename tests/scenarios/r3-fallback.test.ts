@@ -795,3 +795,14 @@ test('T0-SHIP-QUOTA-RESET (issue 54): with both reviewers held the wait names th
     fx.cleanup();
   }
 });
+
+test('T0-PROMPT-TRANSPORT-LOOP acceptance 2: the default primary, whose argv holds {instructions}, receives the prompt as its last argv element with no fenced diff [R1]', async () => {
+  const { fx, runner, g, card, run, argv } = await atReview();
+  try {
+    assert.equal((await runner.formalReview(g(), card, run)).classified.outcome, 'pass');
+    const last = argv.primary[0]!.at(-1)!;
+    assert.deepEqual([last.includes('## Candidate'), last.includes('```diff')], [true, false]);
+  } finally {
+    fx.cleanup();
+  }
+});
