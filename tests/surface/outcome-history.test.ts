@@ -269,7 +269,42 @@ test('T1-OUTCOME-HISTORY acceptance 11, no decision: a finding whose stage has n
   assert.deepEqual([values(findingFixes(gitIn(dir), one).rows, 'changedAfter'), values(findingFixes(gitIn(dir), two).rows, 'changedAfter')], [[['F1', 'true']], [['F1', 'unknown']]]);
 });
 
-test('T1-OUTCOME-HISTORY acceptance 11, on: a subject holding overruling on x gives a null on, and Ruling on y at the start of a word gives y [R1]', () => {
+test('T1-OUTCOME-HISTORY acceptance 11, no decision in repeatBlocks: a finding is classified from the one block entry with its candidateSha, and is unknown with no git call when two block entries have it or when no entry records it [R3]', () => {
+  const { dir, sha } = repo();
+  const [a, b, k3] = [sha['k1']!, sha['k2']!, sha['k3']!];
+  const one = oneRun([a, a, b], [['F1', 2, 'a.ts', a, 'first @ a.ts:1']], false);
+  one.review_decisions[0]!['outcome'] = 'pass';
+  // Two block entries on A; a finding on k3, which no entry has; a finding of decision 5 where the entries record 1 and 2.
+  const two = oneRun([a, b, a], [['F1', 3, 'a.ts', a, 'third @ a.ts:1'], ['F2', 2, 'a.ts', k3, 'none @ a.ts:1']], false);
+  const recorded = oneRun([a, b], [['F3', 5, 'a.ts', k3, 'none @ a.ts:1']]);
+  assert.deepEqual(values(repeatBlocks(gitIn(dir), one).rows, 'predates'), [['F1', 'true']]);
+  for (const [tables, expected] of [[two, [['F1', 'unknown'], ['F2', 'unknown']]], [recorded, [['F3', 'unknown']]]] as const) {
+    const { runner, calls } = recordingGit(dir);
+    assert.deepEqual([values(repeatBlocks(runner, tables).rows, 'predates'), calls], [expected, []]);
+  }
+});
+
+test('T1-OUTCOME-HISTORY acceptance 13, citation: a first citation whose path leaves the repository or is absolute is unknown with no git call, whatever the file [R3]', () => {
+  const { dir, sha } = repo();
+  const { runner, calls } = recordingGit(dir);
+  const read = repeatBlocks(runner, oneRun([sha['k1']!, sha['k2']!], [['F1', 2, 'a.ts', sha['k2']!, 'x @ ../x:1'], ['F2', 2, 'a.ts', sha['k2']!, 'y @ ../a.ts'], ['F3', 2, 'a.ts', sha['k2']!, 'z @ /a.ts:1 and @ a.ts:1']]));
+  assert.deepEqual([values(read.rows, 'predates'), values(read.rows, 'line'), read.errors, calls], [[['F1', 'unknown'], ['F2', 'unknown'], ['F3', 'unknown']], [['F1', null], ['F2', null], ['F3', null]], [], []]);
+});
+
+test('T1-OUTCOME-HISTORY acceptance 5, thrown: a runner that throws, as spawnSync does for a NUL in an argument, is one history_errors row with a null exit, the value unknown and the other findings still classified [R6]', () => {
+  const { dir, sha } = repo();
+  const tables = oneRun([sha['k1']!, sha['k2']!, sha['k3']!], [['F1', 2, 'a\0.ts', sha['k2']!, 'nul @ c.ts'], ['F2', 2, 'c.ts', sha['k2']!, 'whole file @ c.ts']]);
+  const blocks = repeatBlocks(gitIn(dir), tables);
+  const fixes = findingFixes(gitIn(dir), tables);
+  assert.deepEqual([values(blocks.rows, 'predates'), values(fixes.rows, 'changedAfter')], [[['F1', 'unknown'], ['F2', 'true']], [['F1', 'unknown'], ['F2', 'true']]]);
+  for (const errors of [blocks.errors, fixes.errors]) {
+    assert.deepEqual(errors.map((e) => [String(e['command']).split(' ')[2], e['exit'], typeof e['stderr'] === 'string' && e['stderr'] !== '']), [['diff', null, true]]);
+  }
+  const base = rulings(gitIn(dir), 'ma\0in');
+  assert.deepEqual([base.rows, base.errors.map((e) => e['exit'])], [[], [null]]);
+});
+
+test('T1-OUTCOME-HISTORY acceptance 11, on:a subject holding overruling on x gives a null on, and Ruling on y at the start of a word gives y [R1]', () => {
   const [s1, s2] = ['1'.repeat(40), '2'.repeat(40)];
   const log = `${s1} 2026-03-01T00:00:00Z\ncard: T1-Z overruling on x by the user's ruling\n\0${s2} 2026-03-02T00:00:00Z\ncard: T1-Y by the user's Ruling on y\n\0`;
   const read = rulings(scriptedRunner({ 'git rev-parse': { stdout: `${s1}\n` }, 'git log': { stdout: log } }), 'main');
