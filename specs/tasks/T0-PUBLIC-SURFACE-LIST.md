@@ -142,7 +142,7 @@ Attempt 1, 2026-12-06 UTC, Windows 11, Node 22.23.1, base origin/main b761f894. 
 
 List: generated from the namespace of `src/index.ts` at b761f894 by a script outside the worktree. It holds 462 names, not 456: the base gained 6 exports after the card was written. `OPEN_OPERATION_STATUSES` and `OPEN_PAST_INTENT_STATUSES` are in it.
 
-Budget: added plus deleted lines against b761f894, this file included, are about 700 against 620. The list adds 6 names and the complete RED TAP below adds about 70 lines over the card's five-line summary; the orchestrator asked for the complete TAP.
+Budget: added plus deleted lines against b761f894, this file included, are 739 against 620. The list adds 6 names. The complete RED TAP below adds about 70 lines over the five-line summary of the budget table, because the orchestrator asked for the complete TAP. The guard sweep rows and `orderFault` add about 30.
 
 | Item | Proof | Result |
 |---|---|---|
