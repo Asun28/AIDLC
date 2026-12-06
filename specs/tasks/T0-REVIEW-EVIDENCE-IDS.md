@@ -171,7 +171,7 @@ DoD arm 2, candidate: node --test with the eleven DoD files (exit 0)
 ```
 | Item | Proof | Result |
 | --- | --- | --- |
-| 1 | `second-pass.test.ts` `T0-REVIEW-EVIDENCE-IDS acceptance 1`; passes on the base | pass |
+| 1 | `second-pass.test.ts` `T0-REVIEW-EVIDENCE-IDS acceptance 1`; passes on the base. Repair 1 (R3 decision 1, F1): the regex escapes its three dots; it accepts `r3:T0-TWO.r3.1.abcd1234` and refuses `r3:T0-TWOXr3X1Xaaaaaaaa`, `r3:T0-TWO.r3.3.abcd1234` and `r3-T0-TWO.r3.1.abcd1234`; the repaired test passes on the base | pass |
 | 2 | `stats.test.ts` `T0-REVIEW-EVIDENCE-IDS acceptance 2`; passes on the base | pass |
 | 3 | `review-policy.test.ts` `T0-REVIEW-EVIDENCE-IDS acceptance 3`, through `import * as policy` | pass |
 | 4 | RED above; item 3 fails at its first call, `review-policy.test.ts:887`: `TypeError: policy.r3InvocationId is not a function`. Items 1 and 2 pass on the base | recorded |

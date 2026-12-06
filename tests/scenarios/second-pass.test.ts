@@ -438,7 +438,7 @@ test('T0-REVIEW-EVIDENCE-IDS acceptance 1: a run stores each R3 id as r3:<stem> 
     const stored = fx.store.getCardRun(goalId, CARD)!;
     assert.equal(stored.review.invocations.length, 2);
     for (const { invocationId } of stored.review.invocations) {
-      assert.match(invocationId, /^r3:T0-TWO.r3.[12].[0-9a-f]{8}$/);
+      assert.match(invocationId, /^r3:T0-TWO\.r3\.[12]\.[0-9a-f]{8}$/);
       assert.equal(stored.evidence.filter((e) => e.id === 'r3-' + invocationId.slice('r3:'.length)).length, 1, invocationId);
     }
     assert.equal(summarizeReviews([stored], [])[0]!.r3.durationMs, 10000);
