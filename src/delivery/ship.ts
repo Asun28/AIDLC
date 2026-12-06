@@ -58,6 +58,8 @@ export interface ShipRequest {
   timeoutMs?: number;
   /** The candidate the caller believes it is shipping; paths may bind evidence (verdict sha) to it. */
   candidateSha?: string;
+  /** An ISO time from which the GitHub ship path starts no `gh pr merge`; a value `Date.parse` cannot read counts as reached (card T0-SHIP-CI-MERGE-BY). */
+  mergeBy?: string;
 }
 
 export interface ShipPath {

@@ -1,0 +1,1 @@
+- T0-SHIP-CI-MERGE-BY: a ship request can carry `mergeBy`, an ISO time from which the GitHub ship path starts no `gh pr merge`, a retry included, and ends a pending CI gate with `[CI-GATE-TIMEOUT]`; an unreadable value counts as reached.

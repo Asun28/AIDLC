@@ -2103,6 +2103,7 @@ describe('GitHubShipPath starts no gh pr merge once the request mergeBy is reach
     ['3 a green read that ends after mergeBy', at(60), { [CHECKS]: [{ ...GREEN, ms: 90_000 }] }, undefined, timeout(`mergeBy ${at(60)} reached before gh pr merge 42`), [CHECKS]],
     ['3 mergeBy reached exactly at the first merge', at(30), { [CHECKS]: [PENDING, { ...GREEN, ms: 10_000 }] }, undefined, timeout(`mergeBy ${at(30)} reached before gh pr merge 42`), [CHECKS, CHECKS]],
     ['3 mergeBy not-a-date', 'not-a-date', { [CHECKS]: [GREEN] }, undefined, timeout('mergeBy not-a-date reached before gh pr merge 42'), [CHECKS]],
+    ['3 (guard sweep) an unreadable mergeBy with a line break and a sentinel, pending reads', 'x\n[SAGA-DONE]', { [CHECKS]: [PENDING] }, undefined, timeout(`mergeBy x | %5BSAGA-DONE%5D reached: ${PENDING_JSON}`), [CHECKS]],
     ['4 reached during the BLOCKED wait', at(10), { [CHECKS]: [GREEN], [MERGE]: [{ exitCode: 1, stderr: 'refused' }, {}], [STATE]: [state('BLOCKED'), state('CLEAN')] }, undefined, timeout(`mergeBy ${at(10)} reached before gh pr merge 42 ${retried}`), [CHECKS, MERGE, STATE, STATE]],
     ['4 reached exactly at the retry', at(15), { [CHECKS]: [GREEN], [MERGE]: [{ exitCode: 1, stderr: 'refused' }, {}], [STATE]: [state('BLOCKED'), state('CLEAN')] }, undefined, timeout(`mergeBy ${at(15)} reached before gh pr merge 42 ${retried}`), [CHECKS, MERGE, STATE, STATE]],
     ['5 a red read after mergeBy', at(10), { [CHECKS]: [PENDING, RED] }, undefined, ['ci-red', '[CI-GATE-RED] [{"name":"ci","conclusion":"failure"}]'], [CHECKS, CHECKS]],
@@ -2110,6 +2111,7 @@ describe('GitHubShipPath starts no gh pr merge once the request mergeBy is reach
     ['6 mergeBy in 2999 with green checks', '2999-01-01T00:00:00.000Z', { [CHECKS]: [GREEN] }, undefined, ['merged', undefined], [CHECKS, MERGE, VIEW]],
     ['6 a pending read ending at 100 s, ciTimeoutMs 60 s, mergeBy at 90 s', at(90), { [CHECKS]: [{ ...PENDING, ms: 100_000 }] }, 60_000, timeout(PENDING_JSON), [CHECKS]],
     ['6 a thrown read ending at 100 s, ciTimeoutMs 60 s, mergeBy at 90 s', at(90), { [CHECKS]: [{ ...THROWN, ms: 100_000 }] }, 60_000, timeout(UNREADABLE), [CHECKS]],
+    ['6 (guard sweep) mergeBy at the deadline, ciTimeoutMs 60 s, pending reads ending at 60 s and 80 s', at(60), { [CHECKS]: [{ ...PENDING, ms: 60_000 }, PENDING] }, 60_000, timeout(PENDING_JSON), [CHECKS, CHECKS]],
   ];
   for (const [row, mergeBy, seq, ciTimeoutMs, ended, gh] of rows) {
     for (const how of ['ship', 'resumeCi'] as const) {
