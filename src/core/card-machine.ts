@@ -53,6 +53,8 @@ export interface CardDecision {
   stop?: StopRecord;
   /** True when no new delivery mutation may be admitted (reconciliation or terminal). */
   admitMutations: boolean;
+  /** The PR of the CI WAIT decision (card T0-SHIP-CI-WAIT-GUARDS R1); no other decision has it. */
+  ciWait?: number;
 }
 
 export function selectCardState(ev: CardEvidence): CardDecision {
@@ -125,7 +127,7 @@ export function selectCardState(ev: CardEvidence): CardDecision {
   if (ev.buildIncomplete) return { state: 'BUILD', reason: 'establish RED, implement/repair and run affected checks', admitMutations: true };
 
   // 11. SHIP: candidate ready; a CI wait bound to it (card T0-SHIP-CI-WAIT) selects WAIT instead.
-  if (ev.candidateReady && ev.ciWait !== undefined) return { state: 'WAIT', reason: `CI wait on PR ${ev.ciWait}: the checks of the current candidate are pending`, admitMutations: false };
+  if (ev.candidateReady && ev.ciWait !== undefined) return { state: 'WAIT', reason: `CI wait on PR ${ev.ciWait}: the checks of the current candidate are pending`, admitMutations: false, ciWait: ev.ciWait };
   if (ev.candidateReady) return { state: 'SHIP', reason: 'dispatch/resume the existing ship path with preserved base and mode', admitMutations: true };
 
   return { state: 'BUILD', reason: 'no ready candidate; continue acceptance work', admitMutations: true };

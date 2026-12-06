@@ -1312,7 +1312,7 @@ export class CardRunner {
     // A SHIP or PREPARE branch may store another state than the one selected, or none before its external effect: each of its
     // writes that changes the stored state journals that change (card T0-CARD-STATE-STORED); any other selection's CARD_STATE
     // rides the write that stores it (card T0-CARD-STATE-OWED).
-    if (decision.state === 'SHIP' || decision.state === 'PREPARE') this.storedState = { goal, card, selected: decision.state, reason: decision.reason, writer: write, deferred: [] };
+    if (decision.state === 'SHIP' || decision.state === 'PREPARE' || decision.ciWait !== undefined) this.storedState = { goal, card, selected: decision.state, reason: decision.reason, writer: write, deferred: [] };
     else if (assessed.owed) this.stateOwed = { goal, card, owed: assessed.owed, writer: write };
     try {
       return this.act(goal, card, run, assessed.next, decision, claimed, write, options);
@@ -1320,6 +1320,19 @@ export class CardRunner {
       this.stateOwed = undefined;
       this.storedState = undefined;
     }
+  }
+
+  /** The stop of the CI WAIT of `run` (card T0-SHIP-CI-WAIT-GUARDS), in this order: `ci` for another owner generation (R2) or base, one
+   * leading `origin/` removed from each (R3); `capability` for a ship path with no `resumeCi` (R4). None when the wait goes on (R6). */
+  private ciWaitStop(run: CardRun, now: string): StopRecord | undefined {
+    const wait = run.ciWait;
+    if (!wait) return undefined;
+    const kept = `the CI wait on PR ${wait.pr} is kept; no command moves it to another owner generation or base yet, so hand the card to the owner`;
+    if (wait.ownerGeneration !== run.ownerGeneration) return makeStop('ci', `the CI wait on PR ${wait.pr} is bound to owner generation ${wait.ownerGeneration}, not the run's owner generation ${run.ownerGeneration ?? 'none'}`, kept, { at: now, global: false });
+    const bare = (base: string) => base.replace(/^origin\//, '');
+    if (bare(wait.base) !== bare(this.config.base)) return makeStop('ci', `the CI wait on PR ${wait.pr} is bound to base ${wait.base}, not the configured base ${this.config.base}`, kept, { at: now, global: false });
+    if (!this.shipPath.resumeCi) return makeStop('capability', `ship path ${this.shipPath.name} has no resumeCi, so it cannot resume the CI wait on PR ${wait.pr}`, `configure a ship path that can resume CI (github); the CI wait on PR ${wait.pr} is kept`, { at: now, global: false });
+    return undefined;
   }
 
   /** The bounded action of the state `dispatch` selected; `next` is the run as the selection would save it. */
@@ -1383,6 +1396,12 @@ export class CardRunner {
         };
       }
       case 'WAIT': {
+        // A CI WAIT the run cannot resume stops and keeps `ciWait`; `storedState` journals its STOP (card T0-SHIP-CI-WAIT-GUARDS R2 to R5).
+        const stop = decision.ciWait !== undefined ? this.ciWaitStop(next, now) : undefined;
+        if (stop) {
+          next = write.save({ ...next, state: 'STOP', stop, blocker: stop.detail });
+          return { run: next, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
+        }
         next = write.save(next);
         return { run: next, directive: { kind: 'wait', cardId: card.id, on: decision.reason, pollSeconds: 60, narration: decision.reason } };
       }
