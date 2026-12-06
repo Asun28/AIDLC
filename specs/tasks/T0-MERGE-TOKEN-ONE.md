@@ -87,3 +87,205 @@ npm run typecheck && node --test tests/infra/ship.test.ts tests/infra/github-shi
 | `tests/surface/public-surface.txt` | 3 |
 | Changelog fragment | 1 |
 | Margin | 2 |
+
+## PR summary
+
+### What
+`src/delivery/ship.ts` now exports `mergeTokenPath`, `formatMergeToken` and `readMergeTokenFile`. The scaffold and GitHub ship paths read the merge token through `readMergeTokenFile`. The GitHub path writes it at `mergeTokenPath` with the text of `formatMergeToken`. The token bytes do not change.
+
+### Why / Intent
+Issue 552 found that the GitHub ship path copied the scaffold token path and reader, so the format had two parsers and two writer strings. This card is the first of two. T0-WORKTREE-PATH-ONE moves the verdict-file read and the worktree path rule.
+
+### How / Behaviour
+`mergeTokenPath` joins the main root, `.git`, `scaffold-merged` and the card id. `formatMergeToken` writes `tip=`, then `merged_pr=#<n>` or `merged=<sha>`, then `utc=`, joined by line feeds. `readMergeTokenFile` is the base parse loop, unchanged. Read `src/delivery/ship.ts`, then `src/delivery/github-ship.ts`, then the tests.
+
+### System impact
+Both ship paths write and read the same file with the same text as before.
+CLI/API/state compatibility: the public surface gains the three names. No command, option, exit code, message, stored record or `ShipPath` member changes.
+Performance and resource lifetime: the same one read and one write of the token file. No new file under `src/`.
+Concurrency and locking: Not applicable: no lock is added or removed, and the write is the same single `writeFileSync`.
+
+### Security
+Permissions and trust boundaries: Not applicable: the same file under the git common dir of the main checkout.
+Untrusted input: the token file text is parsed by the same rule as before. The card id reaches `path.join` as before.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`tests/infra/ship.test.ts` tests the path, both texts, and the parse rule rows of the card, with CRLF and final line feeds. `tests/infra/github-ship.test.ts` freezes `Date` and checks the token bytes of a remote and a local merge. `tests/surface/task-ps1-argv.test.ts` keeps the `scaffold-merged` literal in `ship.ts` only.
+Failure cases: an absent file, unknown keys, a key with no value, a bad pull request number, and a directory at the token path, which throws `EISDIR`.
+Evidence and verification limits: the DoD ran on Windows 11 with Node 22 (see Attempt evidence). The full suite and the build run in CI only.
+
+### Risk
+Low: a behaviour-preserving move of one reader and two writer strings into shared functions.
+Failure and detection: a wrong text or path would show as a missing or unreadable merge token after a ship; the acceptance 3 test and the base `readMergeToken` tests show it.
+Rollback and state recovery: revert the commit. Token files already written keep the same format.
+
+### Ownership
+Card T0-MERGE-TOKEN-ONE, goal g-20261206145846-2a743a, issue 552.
+
+### Docs
+Not applicable: no document names the token path, format or reader by line; the changelog fragment records the change.
+
+## Attempt evidence
+
+Attempt 1, 2026-12-06 UTC, Windows 11, Node 22, base origin/main 73a9e5ca (the card's sweep names 7b26efc5; every site it names is at its line on 73a9e5ca). Effort: medium. TEMP and TMP: a lane directory outside the user profile. Commits: RED tests 9110dc6a, implementation 6938e261.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/infra/ship.test.ts` `T0-MERGE-TOKEN-ONE acceptance 1`, `import * as shipApi`; RED on the base | pass |
+| 2 | Same file, `T0-MERGE-TOKEN-ONE acceptance 2`: absent file, the two texts with LF, CRLF and final line feeds, the seven Parse rule rows, `EISDIR`; RED on the base | pass |
+| 3 | `tests/infra/github-ship.test.ts` `T0-MERGE-TOKEN-ONE acceptance 3`, `Date` frozen by `mock.timers`, main head `c` x40 scripted for the main checkout; passes on the base | pass |
+| 4 | `tests/surface/task-ps1-argv.test.ts` `T0-MERGE-TOKEN-ONE acceptance 4`; RED on the base (it listed `src/delivery/github-ship.ts` too) | pass |
+| 5 | DoD run below; `git diff 73a9e5ca -- tests/` only adds lines (numstat: 0 deleted in each test file) | pass |
+| 6 | `npm run typecheck` exits 0 in the DoD run; also `node --test tests/infra/ship.test.ts tests/surface/task-ps1-argv.test.ts tests/surface/public-surface.test.ts tests/surface/layers.test.ts tests/surface/removed-surface.test.ts tests/surface/changelog-fragments.test.ts`: pass 102, fail 0 | pass |
+| 7 | `changelog.d/T0-MERGE-TOKEN-ONE.md`; `changelog-fragments.test.ts` passes in the DoD run | reviewer, pass |
+| 8 | RED receipt below: items 1, 2 and 4 fail on the base sources, item 3 passes | pass |
+| 9 | Diff: both `readMergeToken` methods return `readMergeTokenFile(mainRoot, cardId)`; `writeToken` takes its path from `mergeTokenPath` and both texts from `formatMergeToken`; `tokenFile` and both parse loops leave; `ShipPath` unchanged | reviewer |
+
+Budget (added plus deleted outside the card file, `git diff --numstat 73a9e5ca`): `ship.ts` 40, `github-ship.ts` 25, `ship.test.ts` 31, `github-ship.test.ts` 15, `task-ps1-argv.test.ts` 5, `public-surface.txt` 3, changelog 1: 120 of 125.
+
+### Guard sweep
+
+Each loosened form was applied to `src/delivery/ship.ts`, the `T0-MERGE-TOKEN-ONE` tests of `tests/infra/ship.test.ts` were run, and the source was restored (byte compare).
+
+| Guard | Loosened form | Failing rows |
+|---|---|---|
+| G1 `'mergedPr' in token` picks `merged_pr=#` | always `merged=` | acceptance 1 |
+| G2 an absent token file is `undefined` (moved from both readers) | early return removed | acceptance 2 |
+
+The parse loop guards move unchanged from the base; the Parse rule rows of acceptance 2 pin them.
+
+### DoD
+
+The card's `dod_command` on commit 6938e261, TEMP and TMP in the lane directory, 384 s:
+
+```text
+npm run typecheck (tsc, then its check:tree tests):
+# tests 215
+# suites 34
+# pass 215
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+node --test of the eleven DoD files:
+# tests 275
+# suites 30
+# pass 275
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+exit 0
+```
+
+### RED receipt
+
+The four new tests on the base sources (commit 9110dc6a, `src/` at 73a9e5ca): `node --test --test-name-pattern "T0-MERGE-TOKEN-ONE" tests/infra/ship.test.ts tests/infra/github-ship.test.ts tests/surface/task-ps1-argv.test.ts`, exit 1. Complete raw TAP:
+
+```text
+TAP version 13
+# (node:22840) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: T0-MERGE-TOKEN-ONE acceptance 3: a remote and a local merge write the base token bytes [R4]
+ok 1 - T0-MERGE-TOKEN-ONE acceptance 3: a remote and a local merge write the base token bytes [R4]
+  ---
+  duration_ms: 17.6884
+  type: 'test'
+  ...
+# Subtest: T0-MERGE-TOKEN-ONE: one merge-token path, format and reader
+    # Subtest: T0-MERGE-TOKEN-ONE acceptance 1: the token path is under the git common dir and the text lists tip, merge and time [R1] [R2]
+    not ok 1 - T0-MERGE-TOKEN-ONE acceptance 1: the token path is under the git common dir and the text lists tip, merge and time [R1] [R2]
+      ---
+      duration_ms: 0.4282
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-MERGE-TOKEN-ONE\\tests\\infra\\ship.test.ts:793:3'
+      failureType: 'testCodeFailure'
+      error: 'shipApi.mergeTokenPath is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-MERGE-TOKEN-ONE/tests/infra/ship.test.ts:794:26)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:435:3)
+        node:internal/per_context/primordials:466:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: T0-MERGE-TOKEN-ONE acceptance 2: readMergeTokenFile reads a token file by the parse rule and throws a read error [R3]
+    not ok 2 - T0-MERGE-TOKEN-ONE acceptance 2: readMergeTokenFile reads a token file by the parse rule and throws a read error [R3]
+      ---
+      duration_ms: 0.1801
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-MERGE-TOKEN-ONE\\tests\\infra\\ship.test.ts:799:3'
+      failureType: 'testCodeFailure'
+      error: 'shipApi.readMergeTokenFile is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-MERGE-TOKEN-ONE/tests/infra/ship.test.ts:800:26)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    1..2
+not ok 2 - T0-MERGE-TOKEN-ONE: one merge-token path, format and reader
+  ---
+  duration_ms: 1.7863
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T0-MERGE-TOKEN-ONE\\tests\\infra\\ship.test.ts:783:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: T0-MERGE-TOKEN-ONE acceptance 4: one file under src/ holds the scaffold-merged literal, src/delivery/ship.ts [R5]
+not ok 3 - T0-MERGE-TOKEN-ONE acceptance 4: one file under src/ holds the scaffold-merged literal, src/delivery/ship.ts [R5]
+  ---
+  duration_ms: 412.952
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-MERGE-TOKEN-ONE\\tests\\surface\\task-ps1-argv.test.ts:75:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+    +   'src/delivery/github-ship.ts',
+        'src/delivery/ship.ts'
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'src/delivery/ship.ts'
+  actual:
+    0: 'src/delivery/github-ship.ts'
+    1: 'src/delivery/ship.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-MERGE-TOKEN-ONE/tests/surface/task-ps1-argv.test.ts:77:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..3
+# tests 4
+# suites 1
+# pass 1
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1000.5345
+```

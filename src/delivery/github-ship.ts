@@ -21,7 +21,7 @@ import { GhProbe, GhProbeError, type CheckRun, type JobStep } from '../probes/gh
 import { nulList } from '../core/parse-guard.ts';
 import { parseVerdictDocument } from '../core/review-policy.ts';
 import { gateChecksPayload, gateStepPayload } from '../core/ci-policy.ts';
-import { classifyShipOutput, encodeUntrusted, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
+import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, readMergeTokenFile, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
 import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
 
 /**
@@ -465,7 +465,7 @@ export class GitHubShipPath implements ShipPath {
       const unknownMerge = effectUnknown(`git merge --no-ff --no-edit ${req.cardId}`, merge, GIT_MS);
       if (unknownMerge) return fail('[SHIP-EFFECT-UNKNOWN]', unknownMerge);
       if (merge.exitCode !== 0) return fail('[SHIP-LOCAL-MERGE-FAIL]', merge.stderr);
-      this.writeToken(req.cardId, `tip=${head}\nmerged=${this.git.head(this.options.mainRoot)}\nutc=${new Date().toISOString()}`);
+      this.writeToken(req.cardId, formatMergeToken({ tip: head, merged: this.git.head(this.options.mainRoot), utc: new Date().toISOString() }));
       log.push('[SAGA-DONE] local merge');
       return { ...classifyShipOutput(this.receipt(log, 0, started)), resumeCommand: undefined, prNumber: undefined };
     }
@@ -580,7 +580,7 @@ export class GitHubShipPath implements ShipPath {
     }
     const view = views.prView(this.options.repository, prNumber, wt);
     if (view.state !== 'MERGED') return fail('[SHIP-MERGE-FAIL]', `PR #${prNumber} state ${view.state} after merge`, prNumber);
-    this.writeToken(req.cardId, `tip=${head}\nmerged_pr=#${prNumber}\nutc=${new Date().toISOString()}`);
+    this.writeToken(req.cardId, formatMergeToken({ tip: head, mergedPr: prNumber, utc: new Date().toISOString() }));
     log.push('[SAGA-DONE]');
     return { ...classifyShipOutput(this.receipt(log, 0, started)), prNumber };
   }
@@ -821,12 +821,8 @@ export class GitHubShipPath implements ShipPath {
     return { lines, steps };
   }
 
-  private tokenFile(cardId: string): string {
-    return path.join(this.options.mainRoot, '.git', 'scaffold-merged', cardId);
-  }
-
   private writeToken(cardId: string, content: string): void {
-    const f = this.tokenFile(cardId);
+    const f = mergeTokenPath(this.options.mainRoot, cardId);
     mkdirSync(path.dirname(f), { recursive: true });
     writeFileSync(f, content, 'utf8');
   }
@@ -843,17 +839,6 @@ export class GitHubShipPath implements ShipPath {
   }
 
   readMergeToken(cardId: string): { tip?: string; mergedPr?: number; merged?: string; utc?: string } | undefined {
-    const f = this.tokenFile(cardId);
-    if (!existsSync(f)) return undefined;
-    const out: { tip?: string; mergedPr?: number; merged?: string; utc?: string } = {};
-    for (const line of readFileSync(f, 'utf8').split(/\r?\n/)) {
-      const [k, v] = line.split('=', 2);
-      if (!k || v === undefined) continue;
-      if (k === 'tip') out.tip = v.trim();
-      else if (k === 'merged_pr') out.mergedPr = Number(v.replace('#', '').trim());
-      else if (k === 'merged') out.merged = v.trim();
-      else if (k === 'utc') out.utc = v.trim();
-    }
-    return out;
+    return readMergeTokenFile(this.options.mainRoot, cardId);
   }
 }

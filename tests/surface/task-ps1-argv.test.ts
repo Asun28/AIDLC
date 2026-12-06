@@ -71,3 +71,8 @@ describe('task.ps1 argv (T0-TASK-PS1-ARGV)', () => {
     assert.ok(stdio !== undefined && ts.isStringLiteral(stdio.initializer) && stdio.initializer.text === 'inherit', 'stdio stays inherit');
   });
 });
+
+test('T0-MERGE-TOKEN-ONE acceptance 4: one file under src/ holds the scaffold-merged literal, src/delivery/ship.ts [R5]', () => {
+  const holders = sourceFiles(path.join(root, 'src'), 'src').filter((f) => holdsLiteral(parse(f), 'scaffold-merged'));
+  assert.deepEqual(holders, ['src/delivery/ship.ts']);
+});
