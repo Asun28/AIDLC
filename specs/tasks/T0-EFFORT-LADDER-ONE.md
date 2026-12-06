@@ -1,7 +1,7 @@
 ---
 id: T0-EFFORT-LADDER-ONE
 title: "`implementerLadder` in `src/core/roles.ts` is the one lookup of the implementer's effort ladder and its fallback; the goal controller and the card runner call it"
-status: todo
+status: merged
 branch: T0-EFFORT-LADDER-ONE
 worktree: D:\wt\AIDLC\T0-EFFORT-LADDER-ONE
 allow_paths:
