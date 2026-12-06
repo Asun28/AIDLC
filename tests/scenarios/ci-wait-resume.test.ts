@@ -163,6 +163,13 @@ test('acceptance 2: merge-unconfirmed on the github path: directive wait on merg
   assert.deepEqual([resume.directive.kind, resume.directive.kind === 'wait' && resume.directive.on.startsWith('merge-verify:'), resume.mergeVerified, resume.status], ['wait', true, false, ['UNKNOWN']], resume.directive.narration);
 });
 
+test('acceptance 4 (guard sweep G1): only a resume removes ciWait; a ship result keeps one bound to another candidate [R1]', () => withResume(true, (rig) => {
+  const stale = { ...rig.ciWait!, candidateSha: 'sha-other' };
+  rig.fx.store.saveCardRun({ ...stored(rig), ciWait: stale });
+  cardNext(rig, 'effect-unknown', true);
+  assert.deepEqual([rig.calls.map((c) => c[0]), stored(rig).state, stored(rig).ciWait], [['ship'], 'WAIT', stale]);
+}));
+
 test('acceptance 3: pr-failed (the retained PR refused): STOP, the operation failed, no ciWait [R1]', () => withResume(true, (rig) => {
   const { directive } = cardNext(rig, 'pr-failed');
   assert.deepEqual([directive?.kind, stored(rig).state, fresh(rig).map((o) => o.status), stored(rig).ciWait], ['stop', 'STOP', ['failed'], undefined], directive?.narration);

@@ -81,7 +81,7 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 `tests/scenarios/ci-wait-resume.test.ts` runs each result twice: in a resume of a CI wait on PR 42 and in a ship by a twin fixture without `ciWait`. Each row compares the operation status, the record and the new journal events after one normalisation.
-Failure cases: `effect-unknown`, `merge-unconfirmed` on the github path with a failing PR view, `ci-red` of class code-defect and of class transient, and `pr-failed`.
+Failure cases: `effect-unknown`, `merge-unconfirmed` on the github path with a failing PR view, `ci-red` of class code-defect and of class transient, and `pr-failed`. A ship over a `ciWait` bound to another candidate keeps it.
 Evidence and verification limits: the DoD result, the RED receipt and the guard sweep are in the card. CI runs the full suite and the build.
 
 ### Risk
