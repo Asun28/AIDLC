@@ -1,7 +1,7 @@
 ---
 id: T0-PROMPT-QUALITY-BAR
 title: "The implementer, investigator, verifier and planner agents carry the quality-bar rules of the Opus 5.5 and Fable 5.2 guides that the loop does not yet state"
-status: todo
+status: merged
 branch: T0-PROMPT-QUALITY-BAR
 worktree: D:\wt\AIDLC\T0-PROMPT-QUALITY-BAR
 allow_paths:
