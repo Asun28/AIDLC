@@ -1,0 +1,1 @@
+- T0-GRACE-STORED-GE: The card runner and the release runner end the reconciliation grace at the goal's stored `deadlines.graceMs`, and a release call at or after that end stops for time.
