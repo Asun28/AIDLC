@@ -123,11 +123,11 @@ Helpers. `settingsFile`, `hooksOf` and `commands` take an optional file name; `t
 | Item | Proof | Result |
 |---|---|---|
 | 1 | test "T1-INIT-HOOK-LOCAL acceptance 1: ..." in `tests/surface/init-no-package.test.ts`; fails in RED on its assertion | pass |
-| 2 | test "T1-INIT-HOOK-LOCAL acceptance 2: ..."; fails in RED on its assertion | pass |
-| 3 | test "T1-INIT-HOOK-LOCAL acceptance 3: ..."; fails in RED on its assertion | pass |
+| 2 | test "T1-INIT-HOOK-LOCAL acceptance 2: ..."; fails in RED on its assertion. Attempt 2 adds "a write that fails ..." (fails in RED 2) and "a link ..." (skipped on this host) | pass |
+| 3 | test "T1-INIT-HOOK-LOCAL acceptance 3: ..."; fails in RED on its assertion; its `"hooks": null` row fails in RED 2 | pass |
 | 4 | test "T1-INIT-HOOK-LOCAL acceptance 4: ..."; three rows of `NOT_ABSOLUTE` and the two rows with no dispatcher and no local file; fails in RED on its assertion | pass |
 | 5 | test "T1-INIT-HOOK-LOCAL acceptance 5: --no-hooks and --dry-run"; fails in RED on the `dryRun` row | pass |
-| 6 | test "T1-INIT-HOOK-LOCAL acceptance 6: ..."; five rows; fails in RED (no throw) | pass |
+| 6 | test "T1-INIT-HOOK-LOCAL acceptance 6: ..."; five rows; fails in RED (no throw); its eight rows of a falsy shared file fail in RED 2 | pass |
 | 7 | test "T1-INIT-HOOK-LOCAL acceptance 7: ..."; five rows; fails in RED on the `.claude/` row | pass |
 | 8 | the two "acceptance 1" tests, `runWritten` (the two "acceptance 2" tests), the six "acceptance 4: <event> entry ..." tests, the six `REPEATS` tests and the old-matcher test; all 17 fail in RED on their assertions | pass |
 | 9 | `tests/infra/init.test.ts` "T1-INIT-SURFACE acceptance 1: --no-hooks writes the file set ..."; lines :243, :245, :247 and :249 changed as detail 3 lists (:243 and :247 each became two lines); fails in RED on :244 | pass |
@@ -1489,6 +1489,139 @@ not ok 5 - T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.j
 
 DoD (attempt 1, b0024738 plus this card text): `npm run typecheck` exit 0, then the eight test files exit 0: 199 tests, 196 pass, 0 fail, 3 skipped (the three platform skips of `cli-cwd-paths.test.ts`).
 
+Attempt 2 repairs the three findings of R3 decision 1 on 2702b28e.
+
+- F1 (falsy-as-absent): a `.claude/settings.json` that parses to `null`, `false`, `0` or `""` was treated as absent and overwritten. `mergeSettings` now tests `existing === undefined`, so such a file throws a `TypeError` before any write, as on main, with and without `--no-hooks`.
+- F2 (falsy-as-absent): with the absolute command, a shared file holding `"hooks": null` kept `null`. The check is now `Object.hasOwn(existing, 'hooks')`, so the key is merged to `{}` as on main. The other truthiness checks of the change were read again: `localExisting` is an object or `undefined` (`readSettingsObject` refuses every other value), and `settings.hooks ?? {}` and `localExisting?.hooks` treat only `null` and `undefined` as absent, as main's `existing.hooks ?? {}` does.
+- F3 (non-atomic write): both settings files are now written to a sibling `<file>.<pid>.tmp` and moved over the file with one `renameSync`, so an interrupted write leaves the old file whole. A link is followed with `realpathSync`, so the file it names is replaced and the link stays. The sibling is removed in `finally`; a removal error is ignored, so the write error is the one init reports.
+
+Input forms and failure paths of the repair hunks, each with its test in `tests/surface/init-no-package.test.ts`:
+
+| Form or path | Test |
+|---|---|
+| shared file `null`, `false`, `0`, `""`, with and without `--no-hooks`: `TypeError`, bytes kept | acceptance 6 (eight rows) |
+| shared file absent | acceptance 1 |
+| shared file with `"hooks": null`, absolute command: `{}` | acceptance 3 |
+| shared file with no `hooks` key, absolute command: none added | acceptance 3 |
+| write of the sibling fails (a directory at its name): the error of the write (`syscall: 'open'`), local file bytes kept, the directory left | acceptance 2, "a write that fails" |
+| local file that is a link: stays a link, the named file gets the hooks | acceptance 2, "a link" (skipped on this host: EPERM; runs on Linux CI) |
+| rename succeeds: no sibling left | `tests/infra/init.test.ts` T1-INIT-SURFACE acceptance 1 compares the file sets of two inits |
+
+Guard sweep of the repair, each a scratch change run with the T1-INIT-HOOK-LOCAL tests and restored:
+
+| Scratch change | Tests that failed |
+|---|---|
+| `existing === undefined` back to `!existing` | acceptance 6 |
+| `Object.hasOwn(existing, 'hooks')` back to `existing.hooks` | acceptance 3 |
+| direct write of the file, no sibling and no rename | acceptance 2 "a write that fails" |
+| removal error not caught | acceptance 2 "a write that fails" (the removal error replaced the write error) |
+| `realpathSync` dropped | not run: the link test skips on this host; on Linux the rename would replace the link and the test fails on `isSymbolicLink` |
+| sibling not removed after a failed rename | equivalent: no input reaches a failed rename after a successful sibling write without fault injection inside `fs`; the sibling name holds the pid, so it cannot be read as a settings file |
+
+RED (attempt 2). Commit c85f0edd holds the new tests; `src/scaffold/init.ts` was that of b0024738 (the repair stashed). `TEMP` and `TMP` set to `D:\tmp\aidlc-red`, command `node --test --test-reporter=tap --test-name-pattern "T1-INIT-HOOK-LOCAL acceptance (2|3|6)" tests/surface/init-no-package.test.ts`, exit 1: 5 tests, 1 pass, 3 fail (each `ERR_ASSERTION`), 1 skipped. Commit 6fb8318f then pinned the error of the failed write to `syscall: 'open'`, after the sweep showed that an uncaught removal error passed. Complete output:
+
+```
+TAP version 13
+# Subtest: T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.json
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 2: an existing settings.local.json keeps its other keys and foreign hooks and gains the dispatcher once per event, and a second init changes no byte [R1] [R8]
+    ok 1 - T1-INIT-HOOK-LOCAL acceptance 2: an existing settings.local.json keeps its other keys and foreign hooks and gains the dispatcher once per event, and a second init changes no byte [R1] [R8]
+      ---
+      duration_ms: 40.6455
+      type: 'test'
+      ...
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 2: a write that fails leaves the existing settings.local.json whole [R1]
+    not ok 2 - T1-INIT-HOOK-LOCAL acceptance 2: a write that fails leaves the existing settings.local.json whole [R1]
+      ---
+      duration_ms: 21.2893
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:241:3'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      operator: 'throws'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:247:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 1)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 2: a settings.local.json that is a link stays a link, and the file it names gains the dispatcher [R1]
+    ok 3 - T1-INIT-HOOK-LOCAL acceptance 2: a settings.local.json that is a link stays a link, and the file it names gains the dispatcher [R1] # SKIP this host cannot create a file link: EPERM
+      ---
+      duration_ms: 1.2184
+      type: 'test'
+      ...
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 3: a settings.json written by an earlier init with the absolute command loses it, and the local file gains it [R1] [R2]
+    not ok 4 - T1-INIT-HOOK-LOCAL acceptance 3: a settings.json written by an earlier init with the absolute command loses it, and the local file gains it [R1] [R2]
+      ---
+      duration_ms: 83.9741
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:267:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        a hooks key holding null is merged as on main
+        
+        null !== {}
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual: ~
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:279:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 6: a settings.local.json that is not a JSON object stops init before either settings file is written [R6]
+    not ok 5 - T1-INIT-HOOK-LOCAL acceptance 6: a settings.local.json that is not a JSON object stops init before either settings file is written [R6]
+      ---
+      duration_ms: 115.6219
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:336:3'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception (TypeError): null hooks=undefined'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:349:16)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+      ...
+    1..5
+not ok 1 - T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.json
+  ---
+  duration_ms: 264.5308
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:215:1'
+  failureType: 'subtestsFailed'
+  error: '3 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 5
+# suites 1
+# pass 1
+# fail 3
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 1079.685
+```
+
+DoD (attempt 2, 8e775018 plus this card text): `npm run typecheck` exit 0, then the eight test files exit 0: 201 tests, 197 pass, 0 fail, 4 skipped (the three platform skips of `cli-cwd-paths.test.ts` and the link test). The seven impact files outside the DoD: 196 tests, 196 pass.
+
 ## PR summary
 
 ### What
@@ -1498,13 +1631,13 @@ DoD (attempt 1, b0024738 plus this card text): `npm run typecheck` exit 0, then 
 The absolute path names a file on one machine only. On a teammate's machine the committed hook exits 1, and every guard is off. The owner decided on 2026-11-16 to move that command to the local file (card T1-INIT-HOOK-LOCAL). The npx form was not put in the shared file, because it exits 1 where no aidlc package exists.
 
 ### How / Behaviour
-`mergeSettings` in `src/scaffold/init.ts` reads and parses both settings files before it writes either. When the resolved command is absolute, it settles the template entries into the local file and removes every dispatcher from the shared file. Otherwise the shared file is written as before, and a dispatcher left in the local file is removed. `initProject` adds `.claude/settings.local.json` to the `.gitignore` entries only when the local file carries the dispatcher.
+`mergeSettings` in `src/scaffold/init.ts` reads and parses both settings files before it writes either. It writes each file to a sibling and moves it over the file with one rename. When the resolved command is absolute, it settles the template entries into the local file and removes every dispatcher from the shared file. Otherwise the shared file is written as before, and a dispatcher left in the local file is removed. `initProject` adds `.claude/settings.local.json` to the `.gitignore` entries only when the local file carries the dispatcher.
 Read in this order: `src/scaffold/init.ts`, `tests/surface/init-no-package.test.ts`, `tests/infra/init.test.ts`.
 
 ### System impact
 A repository with no aidlc package gets a new ignored file. The next init removes an absolute command that an earlier init put in `.claude/settings.json`.
 CLI/API/state compatibility: No command, option or exit code changes. `init --json` can now list `.claude/settings.local.json` in `created` or `merged`. A local settings file that is not a JSON object now stops init with `.claude/settings.local.json is not a JSON object`.
-Performance and resource lifetime: Init reads and writes one more small file. It starts no process.
+Performance and resource lifetime: Init reads and writes one more small file. It starts no process. Each settings file is written to a sibling `<file>.<pid>.tmp` first, and init removes the sibling on every path.
 Concurrency and locking: Not applicable: init takes no lock, as before. A second init with the same options changes no byte.
 
 ### Security
@@ -1514,9 +1647,9 @@ Secrets and personal data: The absolute path of the CLI stays in an ignored file
 Dependency changes: Not applicable: no dependency changes.
 
 ### Tests and review
-Seven new tests in `tests/surface/init-no-package.test.ts` cover the new placement, the merge into an existing local file, the move from an earlier init, the non-absolute forms, `--no-hooks`, `--dry-run`, refused local files and the ignore entry. The assertions the card lists in the existing tests now read the local file. A revert table of 17 scratch changes to `init.ts` each turned a test red.
-Failure cases: The tests cover a local file holding `{ not json`, `[]`, `null`, `5` and `"x"`, and an existing ignore line with spaces or CRLF line ends.
-Evidence and verification limits: The DoD ran on Windows 11 with Node 22.23.1 and exited 0. Not verified: Linux, because this host has no Node in WSL; CI runs it.
+Seven new tests in `tests/surface/init-no-package.test.ts` cover the new placement, the merge into an existing local file, the move from an earlier init, the non-absolute forms, `--no-hooks`, `--dry-run`, refused local files and the ignore entry. The assertions the card lists in the existing tests now read the local file. A revert table of 17 scratch changes to `init.ts` each turned a test red. R3 decision 1 found three defects; attempt 2 adds tests for a falsy shared file, a null `hooks` key, a failed write and a linked local file.
+Failure cases: The tests cover a local file holding `{ not json`, `[]`, `null`, `5` and `"x"`, a shared file holding `null`, `false`, `0` or `""`, a failed write, and an existing ignore line with spaces or CRLF line ends.
+Evidence and verification limits: The DoD ran on Windows 11 with Node 22.23.1 and exited 0. Not verified: Linux, because this host has no Node in WSL; CI runs it. The link test skips on this host and runs on Linux.
 
 ### Risk
 Medium: the change moves where the guards of a repository with no aidlc package are wired.
