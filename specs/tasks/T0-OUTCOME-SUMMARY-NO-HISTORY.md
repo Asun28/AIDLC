@@ -1,7 +1,7 @@
 ---
 id: T0-OUTCOME-SUMMARY-NO-HISTORY
 title: "The run.ts spawns of the outcome-summary test pass --no-history, so its acceptance 2 passes with a DuckDB binary after T1-OUTCOME-HISTORY"
-status: todo
+status: merged
 branch: T0-OUTCOME-SUMMARY-NO-HISTORY
 worktree: D:\wt\AIDLC\T0-OUTCOME-SUMMARY-NO-HISTORY
 allow_paths:
