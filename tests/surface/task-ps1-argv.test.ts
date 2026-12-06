@@ -76,3 +76,8 @@ test('T0-MERGE-TOKEN-ONE acceptance 4: one file under src/ holds the scaffold-me
   const holders = sourceFiles(path.join(root, 'src'), 'src').filter((f) => holdsLiteral(parse(f), 'scaffold-merged'));
   assert.deepEqual(holders, ['src/delivery/ship.ts']);
 });
+
+test('T0-JOURNAL-PAYLOAD-AUDIT acceptance 5: src/audit/verifier.ts holds no eventKey, operationId or leaseGeneration literal [R5]', () => {
+  const sf = parse('src/audit/verifier.ts');
+  assert.deepEqual(['eventKey', 'operationId', 'leaseGeneration'].filter((key) => holdsLiteral(sf, key)), []);
+});
