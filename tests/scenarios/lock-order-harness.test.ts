@@ -28,17 +28,8 @@ test('acceptance 1: a card-run lock attempted inside a journal section fails its
 
 test('acceptance 2: the same two locks in order pass in the next test, so the record was cleared [R1] [R2]', () => passes(2));
 
-test('acceptance 3: an unranked lock and a lock of the same rank pass; an unranked section between two ranks does not hide the later one [R1] [R3]', () => {
-  passes(3);
-  misordered(4);
-});
+test('acceptance 3: an unranked lock and a lock of the same rank pass; an unranked section between two ranks does not hide the later one [R1] [R3]', () => { passes(3); misordered(4); });
 
-test('acceptance 4: asAnotherProcess judges its body only against the sections the body opened [R4]', () => {
-  passes(5);
-  misordered(6);
-});
+test('acceptance 4: asAnotherProcess judges its body only against the sections the body opened [R4]', () => { passes(5); misordered(6); });
 
-test('acceptance 5: after the body of asAnotherProcess throws or returns, a later lock is judged against the caller\'s sections [R5]', () => {
-  misordered(7);
-  misordered(8);
-});
+test('acceptance 5: after the body of asAnotherProcess throws or returns, a later lock is judged against the caller\'s sections [R5]', () => { misordered(7); misordered(8); });

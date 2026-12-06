@@ -3,11 +3,13 @@
  * `.aidlc` state, a card registry, a controllable clock and an explicit acting session.
  */
 import assert from 'node:assert/strict';
+import { afterEach } from 'node:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ProjectConfig } from '../../src/config.ts';
 import { shortKey, statePathsFromRoot, type RepoIdentity, type StatePaths } from '../../src/state/paths.ts';
 import { ensureStatePaths, tmpDir } from '../infra/helpers.ts';
+import { LOCK_ORDER, setLockObserverForTests, type HeldLock } from '../../src/state/store.ts';
 import { GoalStore } from '../../src/state/goal-store.ts';
 import { Journal, setActorForTests } from '../../src/state/journal.ts';
 import { LeaseStore } from '../../src/coordination/lease.ts';
@@ -20,6 +22,32 @@ import { DryRunShipPath, type ShipPath, type ShipOutcomeClass, type ShipRequest,
 import { DeliveryOpsConfig, type OpsLoad } from '../../src/delivery/ops.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import { addMs, type ActorIdentity, type Attempt, type Card, type CardRun, type EffortEpisode, type Goal, type JournalEvent, type Verdict } from '../../src/core/types.ts';
+
+/** Card T0-LOCK-ORDER-HARNESS: each ranked lock attempted inside a section of a later rank in LOCK_ORDER, failed when its test ends. */
+let misordered: string[] = [];
+/** One entry per open `asAnotherProcess`: the number of sections open at the first lock of its body, undefined before that lock. */
+const frames: Array<number | undefined> = [];
+const rankOf = (lock: HeldLock): number => (lock.rank === undefined ? -1 : LOCK_ORDER.indexOf(lock.rank));
+setLockObserverForTests((lock, held) => {
+  if (frames.length > 0) frames[frames.length - 1] ??= held.length;
+  const at = rankOf(lock);
+  for (const h of held.slice(frames.at(-1) ?? 0)) if (at >= 0 && rankOf(h) > at) misordered.push(`the ${lock.rank} lock ${path.basename(lock.file)} was attempted inside the ${h.rank} lock ${path.basename(h.file)}`);
+});
+afterEach(() => {
+  const found = misordered;
+  misordered = [];
+  if (found.length > 0) throw new Error(`lock order (LOCK_ORDER, outermost first): ${found.join('; ')}`);
+});
+
+/** Run `body` as another window's call: each lock it attempts is judged only against the sections `body` opened. */
+export function asAnotherProcess<R>(body: () => R): R {
+  frames.push(undefined);
+  try {
+    return body();
+  } finally {
+    frames.pop();
+  }
+}
 
 export const T0 = '2026-09-11T00:00:00.000Z';
 export const actorA: ActorIdentity = { session: 'win-A', pid: 1, processStart: T0, host: 'h' };

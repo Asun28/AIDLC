@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeFixture, writeCard, goalForCards, T0, type CardSpec } from './_harness.ts';
+import { makeFixture, writeCard, goalForCards, asAnotherProcess, T0, type CardSpec } from './_harness.ts';
 import { hostName } from '../../src/state/paths.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
@@ -433,7 +433,7 @@ test('8 [R6] aidlc card next exits 1 with the message on standard error and writ
 }));
 
 test('9 [R4] [R5] an amendment recorded during the call, which holds the card it read before, refuses the selection, the reservation or the ship', async () => {
-  const amendBudget = (s: S) => { s.changeCard(BUDGET); s.runner.amendCard(s.g(), s.fx.card(CARD), { by: BY, reason: 'budget raised' }); };
+  const amendBudget = (s: S) => asAnotherProcess(() => { s.changeCard(BUDGET); s.runner.amendCard(s.g(), s.fx.card(CARD), { by: BY, reason: 'budget raised' }); });
   // next: between the first read of the dispatch and the state selection.
   await scenario((s) => {
     s.started();

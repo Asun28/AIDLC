@@ -1,0 +1,1 @@
+- T0-LOCK-ORDER-HARNESS (issue 550): a test that imports `tests/scenarios/_harness.ts` fails when it attempts a ranked lock inside a lock of a later rank in `LOCK_ORDER`, and `asAnotherProcess` judges the locks of a simulated window apart from the sections of its caller.
