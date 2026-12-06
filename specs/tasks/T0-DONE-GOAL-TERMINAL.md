@@ -1,7 +1,7 @@
 ---
 id: T0-DONE-GOAL-TERMINAL
 title: "A DONE goal stays out of the orch lanes: `aidlc orch` reads state DONE as terminal and a resume with no revision is refused on a DONE goal"
-status: todo
+status: merged
 branch: T0-DONE-GOAL-TERMINAL
 worktree: D:\wt\AIDLC\T0-DONE-GOAL-TERMINAL
 allow_paths:
