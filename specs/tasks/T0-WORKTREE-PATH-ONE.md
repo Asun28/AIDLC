@@ -163,6 +163,32 @@ Each loosened form was applied, the named test file was run, and the file was re
 
 equivalent: the `.sort()` of the file list in acceptance 1 changes only the order of the list, and the asserted list has one entry.
 
+### DoD
+
+The card's `dod_command` on commit 40f2cc26, TEMP and TMP in the lane directory, 627 s:
+
+```text
+npm run typecheck (tsc, then its check:tree tests):
+# tests 227
+# suites 34
+# pass 227
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+node --test of the twenty-two DoD files:
+# tests 509
+# suites 34
+# pass 503
+# fail 0
+# cancelled 0
+# skipped 6
+# todo 0
+exit 0
+```
+
+The six skips are base tests that skip on this file system: case folding (`card-close-cleanup` acceptance 10, `worktree-reclaim` T0-RECLAIM-ROOT-FOLDERS rows 200, 205 and 206) and no symbolic links without privilege (`card-close-cleanup` acceptance 12, `worktree-reclaim` row 125). CI runs them on Linux.
+
 ### RED receipt
 
 The five new tests on the base sources (commit e1003b0e, `src/` at 1f12e8ee), in a temporary detached checkout: `node --test --test-name-pattern "^acceptance [1-3]: (under src|the reader|cardWorktreePath)|T0-WORKTREE-PATH-ONE" tests/surface/worktree-path-once.test.ts tests/infra/ship.test.ts`, exit 1. Complete raw TAP:
