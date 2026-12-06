@@ -13,7 +13,7 @@ import { evaluateHealth, windowElapsed } from '../core/health.ts';
 import { makeStop } from '../core/stop.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { approvalPacket } from '../core/authorization.ts';
-import { OperationRecord, ReleaseAttempt, addMs, type Goal, type HealthSignal, type Lease } from '../core/types.ts';
+import { OperationRecord, ReleaseAttempt, addMs, sameLeaseOwner, type Goal, type HealthSignal, type Lease } from '../core/types.ts';
 import { executeOperation, healthReportOf, healthSignals, loadDeliveryOps, lookupOperation, operationCwd, resolveRoles, type OpsLoad, type OperationBinding } from '../delivery/ops.ts';
 import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
 import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
@@ -182,7 +182,7 @@ export class ReleaseRunner {
   /** Whether `lease` is this session's and host's unreleased lease for this attempt (`release:<attemptId>`), expired or not. */
   private ownLease(lease: Lease | undefined, attempt: ReleaseAttempt): lease is Lease {
     const actor = currentActor();
-    return Boolean(lease && !lease.released && lease.operation === `release:${attempt.id}` && lease.owner.session === actor.session && lease.owner.host === actor.host);
+    return Boolean(lease && !lease.released && lease.operation === `release:${attempt.id}` && sameLeaseOwner(lease.owner, actor));
   }
 
   /** Runs `body` inside the section of the attempt (`release-attempt:<attemptId>`), whose record is never written. */

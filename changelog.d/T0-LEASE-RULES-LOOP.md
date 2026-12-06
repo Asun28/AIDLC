@@ -1,0 +1,1 @@
+- T0-LEASE-RULES-LOOP: the card runner, goal controller, release runner and worktree reclaim decide lease ownership and liveness through sameLeaseOwner and leaseLive, with the same results; foreignLive is removed.
