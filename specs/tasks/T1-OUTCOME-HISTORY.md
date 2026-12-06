@@ -367,8 +367,8 @@ Guard sweep (attempt 7), each guard with its loosened form, run against `outcome
 DoD (attempt 7, 2865d077): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (58 tests, 58 pass) and exit 0 without it (58 tests, 48 pass, 10 skipped `no duckdb binary`). The repros of F1 to F3 are recorded with `aidlc review repro` after this attempt.
 
 Attempt 8 repairs the two findings of R3 decision 2 on 2725ad1c (goal g-20261206023751-36681f).
-- F4 escaped-citation-classified (re F2): `CITED` read `@ C:/outside/x:1` as the path `C`. A drive letter and its colon now belong to the path when no digit follows the colon, so `repoPath` refuses the path and the finding is `unknown` with no git call. `@ C:2` stays the path `C` at line 2. Sweep: `CITED` is the one citation reader; the stored `file` already went through the drive check of `repoPath`.
-- F5 diff-orderfile-config-leak: `sameFile` passes `-O/dev/null`, which clears `diff.orderFile`. Both readers call `sameFile`, so `repeatBlocks` and `findingFixes` are repaired together. Sweep of the class over every command: `grep.lineNumber`, `grep.column`, `grep.fullName` and `core.quotePath` were set one at a time on a scratch repository, and `grep -c -z` printed the same bytes; `diff.relative` changes nothing in the root of the checkout; `log` prints only `%H`, `%cI` and `%B`, which no `log.*` or `notes.*` setting changes; `rev-parse --verify` and `merge-base --is-ancestor` print or answer the same under every setting.
+- F2 escaped-citation-classified, raised again: `CITED` read `@ C:/outside/x:1` as the path `C`. A drive letter and its colon now belong to the path when no digit follows the colon, so `repoPath` refuses the path and the finding is `unknown` with no git call. `@ C:2` stays the path `C` at line 2. Sweep: `CITED` is the one citation reader; the stored `file` already went through the drive check of `repoPath`.
+- F4 diff-orderfile-config-leak: `sameFile` passes `-O/dev/null`, which clears `diff.orderFile`. Both readers call `sameFile`, so `repeatBlocks` and `findingFixes` are repaired together. Sweep of the class over every command: `grep.lineNumber`, `grep.column`, `grep.fullName` and `core.quotePath` were set one at a time on a scratch repository, and `grep -c -z` printed the same bytes; `diff.relative` changes nothing in the root of the checkout; `log` prints only `%H`, `%cI` and `%B`, which no `log.*` or `notes.*` setting changes; `rev-parse --verify` and `merge-base --is-ancestor` print or answer the same under every setting.
 
 Input forms and failure paths of the repair hunks, each with its test (`outcome-history.test.ts`):
 - A first citation `C:/outside/a.ts:1`, `C:\outside\a.ts:1`, `C:/outside/x:1` with the file `C`, and `C:x`: `acceptance 13, drive`, each `unknown` with no git call. `C:2` with the file `C`: the same test, line 2. Citations without a drive letter: `acceptance 3`, `acceptance 11, citation`, `acceptance 13, citation`.
@@ -1005,7 +1005,7 @@ Guard sweep (attempt 8), each guard with its loosened form, run against `outcome
 - Its lookahead `(?!\d)`, removed: `acceptance 13, drive` fails (`C:2` loses its line).
 - `-O/dev/null` in `sameFile`, removed: `acceptance 12: with diff.orderFile ...` fails.
 
-DoD (attempt 8, cbc5bd39): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (60 tests, 60 pass) and exit 0 without it (60 tests, 50 pass, 10 skipped `no duckdb binary`). The repros of F4 and F5 are recorded with `aidlc review repro` after this attempt.
+DoD (attempt 8, cbc5bd39): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (60 tests, 60 pass) and exit 0 without it (60 tests, 50 pass, 10 skipped `no duckdb binary`). The repros of F2 (raised again) and F4 are recorded with `aidlc review repro` after this attempt.
 
 | Item | Test or command | Result |
 |---|---|---|
