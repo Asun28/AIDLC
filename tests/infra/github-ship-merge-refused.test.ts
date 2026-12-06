@@ -229,6 +229,15 @@ describe('GitHubShipPath merge refusal (T0-SHIP-MERGE-REFUSED)', () => {
     }
   });
 
+  // Card T0-SHIP-READ-TIMEOUTS acceptance 3: a state read that timed out is unreadable, whatever its exit code and output.
+  for (const [mergeable, status] of [['CONFLICTING', 'DIRTY'], ['MERGEABLE', 'CLEAN']] as const) {
+    test(`T0-SHIP-READ-TIMEOUTS acceptance 3: a state read that timed out with exit 0 and printed ${mergeable} with ${status} is unreadable, with no sync, wait or second merge [R2]`, () => {
+      const s = refusedShip({ states: [{ exitCode: 0, timedOut: true, stdout: state(mergeable, status), stderr: 'killed' }] });
+      const lines = s.r.receipt.stdout.split('\n');
+      assert.deepEqual([s.reads(), count(s.after, FETCH), s.sleeps, lines[lines.indexOf('[SAGA-FAIL]') - 1]], [1, 0, [], `[SHIP-MERGE-FAIL] PR #42 mergeable unreadable (${MERGE_STATE} failed (exit 0): killed): X Pull request #42 is not mergeable: the merge commit cannot be cleanly created.`]);
+    });
+  }
+
   test('a fetch or merge-tree failure in the second sync keeps [SHIP-BASE-SYNC-FAIL] [R3]', () => {
     let fetches = 0;
     const s = refusedShip({ states: [state('CONFLICTING', 'DIRTY')], overrides: { [FETCH]: () => (fetches++ === 0 ? {} : { exitCode: 128, stderr: 'fatal: unable to access' }) } });
