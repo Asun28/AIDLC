@@ -243,6 +243,14 @@ function sigkill(pid: number, killer: ProcessKiller): void {
 }
 
 /**
+ * The Windows system directory: the first non-empty of `SystemRoot` and `windir`, each read through `envValue`,
+ * else `C:\Windows`, with trailing `\` and `/` removed, followed by `\System32`.
+ */
+export function windowsSystemDirectory(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+  return `${(envValue(env, 'SystemRoot', platform) || envValue(env, 'windir', platform) || 'C:\\Windows').replace(/[\\/]+$/, '')}\\System32`;
+}
+
+/**
  * Ends the process tree rooted at the live `pid`. On Windows `%SystemRoot%\System32\taskkill.exe
  * /pid <pid> /T /F`, and SIGKILL to the root alone when taskkill cannot be started or exits non-zero.
  * Elsewhere one read of `ps -A -o pid= -o ppid=` and SIGKILL to the root and then to every process
@@ -251,8 +259,7 @@ function sigkill(pid: number, killer: ProcessKiller): void {
  */
 export function killProcessTree(pid: number, platform: NodeJS.Platform, runner: SyncRunner, killer: ProcessKiller, env: NodeJS.ProcessEnv = process.env): void {
   if (platform === 'win32') {
-    const systemRoot = (envValue(env, 'SystemRoot', platform) || envValue(env, 'windir', platform) || 'C:\\Windows').replace(/[\\/]+$/, '');
-    const receipt = runner(`${systemRoot}\\System32\\taskkill.exe`, ['/pid', String(pid), '/T', '/F'], { timeoutMs: TREE_KILL_HELPER_TIMEOUT_MS, shell: false });
+    const receipt = runner(`${windowsSystemDirectory(env, platform)}\\taskkill.exe`, ['/pid', String(pid), '/T', '/F'], { timeoutMs: TREE_KILL_HELPER_TIMEOUT_MS, shell: false });
     if (!ok(receipt)) sigkill(pid, killer);
     return;
   }
