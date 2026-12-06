@@ -367,10 +367,6 @@ class CountingLeases extends LeaseStore {
     this.count('fence');
     return super.fence(...a);
   }
-  override purgeReleased(...a: Parameters<LeaseStore['purgeReleased']>) {
-    this.count('purgeReleased');
-    return super.purgeReleased(...a);
-  }
 }
 
 test("the health command runs once per call with the attempt's environment, and touches no operation, lease or other event", (t) => {

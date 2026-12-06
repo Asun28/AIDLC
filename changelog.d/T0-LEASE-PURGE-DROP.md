@@ -1,0 +1,1 @@
+- T0-LEASE-PURGE-DROP (issue 583): `LeaseStore` has no `purgeReleased` method, so no code deletes a released lease record and restarts its key at generation 0.

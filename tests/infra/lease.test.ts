@@ -123,11 +123,13 @@ describe('coordination/lease (Q23 shared ownership, generations, fencing)', () =
       assert.equal(second.lease.generation, 1);
       assert.deepEqual(second.lease.owner, B);
     }
-    // releasing an unknown lease is a no-op; purging removes only released files
+    // releasing an unknown lease is a no-op
     store.release(resourceKeys.goal('repo1', 'unknown'), 0, A);
     store.release(key, 1, B);
-    store.purgeReleased(key);
-    assert.equal(existsSync(releasedOf(key)), false);
+  });
+
+  it('T0-LEASE-PURGE-DROP acceptance 1: a lease store has no method that deletes a released lease record', () => {
+    assert.equal('purgeReleased' in LeaseStore.prototype, false);
   });
 
   it('T1-STORE-CAS-2 acceptance 3: with a live lease lock, claim, takeover, heartbeat and release each refuse with a locked message and leave the record byte-identical', () => {
@@ -170,21 +172,6 @@ describe('coordination/lease (Q23 shared ownership, generations, fencing)', () =
     assert.ok(Date.now() - started < 1_500, 'refused at this store\'s 50 ms deadline, not the default 2 s');
     assert.equal(existsSync(lock), true);
     unlinkSync(lock);
-  });
-
-  it('T1-STORE-CAS-2: purging a released lease takes its lock: with the lock held it refuses and the record stays', () => {
-    const quick = new LeaseStore(path.join(dir, 'leases'), { timeoutMs: 50 });
-    const key = resourceKeys.card('repo1', 'T1-PURGE');
-    store.claim(key, { actor: A, now: t0 });
-    store.release(key, 0, A);
-    const lock = `${store.file(key)}.lock`;
-    writeFileSync(lock, `pid=${process.pid} at=${t0} nonce=claiming`, 'utf8');
-    assert.throws(() => quick.purgeReleased(key), /locked/);
-    assert.equal(existsSync(releasedOf(key)), true, 'the released record stays while another writer holds its lock');
-    unlinkSync(lock);
-    quick.purgeReleased(key);
-    assert.equal(existsSync(releasedOf(key)), false);
-    assert.equal(existsSync(lock), false);
   });
 
   it('T0-CARD-LEASE-HEARTBEAT acceptance 9: heartbeat refuses a released lease under its lock and leaves the record byte-identical', () => {
