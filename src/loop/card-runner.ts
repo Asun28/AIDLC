@@ -1314,7 +1314,7 @@ export class CardRunner {
     // A SHIP or PREPARE branch may store another state than the one selected, or none before its external effect: each of its
     // writes that changes the stored state journals that change (card T0-CARD-STATE-STORED); any other selection's CARD_STATE
     // rides the write that stores it (card T0-CARD-STATE-OWED).
-    if (decision.state === 'SHIP' || decision.state === 'PREPARE') this.storedState = { goal, card, selected: decision.state, reason: decision.reason, writer: write, deferred: [] };
+    if (decision.state === 'SHIP' || decision.state === 'PREPARE' || decision.ciWait !== undefined) this.storedState = { goal, card, selected: decision.state, reason: decision.reason, writer: write, deferred: [] };
     else if (assessed.owed) this.stateOwed = { goal, card, owed: assessed.owed, writer: write };
     try {
       return this.act(goal, card, run, assessed.next, decision, claimed, write, options);
@@ -1398,6 +1398,8 @@ export class CardRunner {
         };
       }
       case 'WAIT': {
+        // A CI WAIT that no stop of `assess` replaced resumes the retained PR through `ship` (card T0-SHIP-CI-WAIT-RESUME R1).
+        if (decision.ciWait !== undefined) return this.ship(goal, card, next, decision.ciWait);
         next = write.save(next);
         return { run: next, directive: { kind: 'wait', cardId: card.id, on: decision.reason, pollSeconds: 60, narration: decision.reason } };
       }
@@ -1845,7 +1847,8 @@ export class CardRunner {
     return { kind: 'wait', cardId: card.id, on: 'candidate-moved', pollSeconds: 0, narration: `Nothing was shipped: the checkout HEAD ${head.slice(0, 12)} is not the bound candidate ${sha.slice(0, 12)}. If the new commit fixes an advisory R3 finding, run \`aidlc card withdraw ${card.id} --cause "<finding>"\`, then \`aidlc card next ${card.id}\` to record the repair; otherwise check out the candidate ${sha.slice(0, 12)} and run \`aidlc card next ${card.id}\` again.` };
   }
 
-  private ship(goal: Goal, card: Card, run: CardRun): { run: CardRun; directive: CardDirective } {
+  /** Ship the candidate, or with `resume` call `resumeCi` on that PR under the same checks and fence, with no review step (card T0-SHIP-CI-WAIT-RESUME). */
+  private ship(goal: Goal, card: Card, run: CardRun, resume?: number): { run: CardRun; directive: CardDirective } {
     const now = this.clock();
     if (hasUnreconciledRerun(run.ci)) {
       // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
@@ -1897,7 +1900,7 @@ export class CardRunner {
             .list({ goalId: goal.id, cardId: card.id, kind: 'merge', status: 'intended' })
             .find((r) => r.target === intent.target && r.candidateDigest === candidateDigest && r.ownerGeneration === intent.ownerGeneration);
           if (!op) {
-            op = this.ops.recordIntent({ ...intent, timeoutMs: 60 * 60 * 1000, effects: ['push', 'pr', 'review', 'ci', 'merge'] }, now);
+            op = this.ops.recordIntent({ ...intent, timeoutMs: 60 * 60 * 1000, effects: resume === undefined ? ['push', 'pr', 'review', 'ci', 'merge'] : ['ci', 'merge'] }, now);
             recorded = true;
           }
         }
@@ -1919,8 +1922,9 @@ export class CardRunner {
     if (recorded || !this.journal(goal.id).readAll().some((e) => e.type === 'OPERATION_INTENT' && e.data['operationId'] === opId)) {
       this.journal(goal.id).append({ type: 'OPERATION_INTENT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId: op.id, kind: 'merge', candidateDigest } });
     }
-    // Shared review admission (MS3): one request per candidate/base/policy/reviewer.
-    const key = reviewRequestKey({ repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: this.config.reviewer });
+    // Shared review admission (MS3): one request per candidate/base/policy/reviewer. A resume makes no review request (R4).
+    const key = resume !== undefined ? undefined : reviewRequestKey({ repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: this.config.reviewer });
+    if (key !== undefined) {
     let enq = this.queue.enqueue({ pool: goal.reviewPool, repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: this.config.reviewer, requester: `${goal.id}:${card.id}`, deadline: run.deadline, now });
     if (enq.status === 'completed') {
       // Same candidate shipped again (no-verdict retry or CI rerun): the request is requeued in order; the
@@ -1957,6 +1961,7 @@ export class CardRunner {
       }
       throw err;
     }
+    }
     // The record is re-read under the card-run lock right before the external effect: the candidate this ship was issued
     // for must still be the record's, with its receipts, no stop, no round or decision reserved meanwhile and the same
     // owner generation; anything else cancels the intent and the pool request and sends the caller back to `card next`.
@@ -1978,7 +1983,7 @@ export class CardRunner {
         /* the journal is reconciled from the ledger */
       }
       try {
-        this.queue.cancel(key, reason, now);
+        if (key !== undefined) this.queue.cancel(key, reason, now);
       } catch {
         /* the request is reconciled from the pool */
       }
@@ -2000,7 +2005,7 @@ export class CardRunner {
         failures.push(`journal not appended (${(err as Error).message})`);
       }
       try {
-        this.queue.cancel(key, `ship not dispatched: ${drift}`, now);
+        if (key !== undefined) this.queue.cancel(key, `ship not dispatched: ${drift}`, now);
       } catch (err) {
         failures.push(`pool request ${key} not cancelled (${(err as Error).message})`);
       }
@@ -2015,12 +2020,13 @@ export class CardRunner {
     this.journal(goal.id).append({ type: 'OPERATION_ISSUED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId: op.id } });
     let result: ShipResult;
     try {
-      result = this.shipPath.ship({ cardId: card.id, base: this.config.base, mode: armed.mode, skipRed: !card.tdd, timeoutMs: 60 * 60 * 1000, candidateSha: armed.candidate?.sha });
+      // `assess` stops a CI WAIT whose ship path has no `resumeCi` (card T0-SHIP-CI-WAIT-GUARDS R4), so a resume has one here.
+      result = resume !== undefined ? this.shipPath.resumeCi!({ cardId: card.id, base: this.config.base, mode: armed.mode, candidateSha: armed.candidate?.sha, mergeBy: armed.deadline }, resume) : this.shipPath.ship({ cardId: card.id, base: this.config.base, mode: armed.mode, skipRed: !card.tdd, timeoutMs: 60 * 60 * 1000, candidateSha: armed.candidate?.sha });
     } catch (err) {
       this.settleThrownShip(goal, card, op.id, key, err);
       throw err;
     }
-    return this.applyShipResult(goal, card, armed, result, op.id, key, candidateDigest, bindings);
+    return this.applyShipResult(goal, card, armed, result, op.id, key ?? '', candidateDigest, bindings, resume);
   }
 
   /**
@@ -2029,7 +2035,7 @@ export class CardRunner {
    * slot or replace the thrown value, and each failure leaves what recovers it: the owed result for the next command, an `issued`
    * operation for `aidlc ops reconcile`, a running request for `aidlc review release`.
    */
-  private settleThrownShip(goal: Goal, card: Card, operationId: string, key: string, thrown: unknown): void {
+  private settleThrownShip(goal: Goal, card: Card, operationId: string, key: string | undefined, thrown: unknown): void {
     const error = `ship threw: ${thrownText(thrown)}`;
     const result = this.owe(goal, 'OPERATION_RESULT', { operationId, status: 'UNKNOWN', outcome: 'ship-threw' });
     const attempt = (step: () => void): boolean => {
@@ -2042,7 +2048,7 @@ export class CardRunner {
     };
     const owed = attempt(() => this.updateRun(goal.id, card.id, (run) => ({ ...run!, journalOwed: this.owedWith(goal.id, run!, result) })));
     attempt(() => this.ops.markResult(operationId, 'UNKNOWN', { error }, this.clock()));
-    attempt(() => this.queue.cancel(key, error, this.clock()));
+    attempt(() => key !== undefined && this.queue.cancel(key, error, this.clock()));
     attempt(() => {
       if (owed) this.deliverOwed(goal, card, this.store.getCardRun(goal.id, card.id)!, { keys: [result.key] });
       else this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: result.data });
@@ -3418,7 +3424,7 @@ export class CardRunner {
     }
   }
 
-  applyShipResult(goal: Goal, card: Card, run: CardRun, result: ShipResult, operationId: string, reviewKey: string, candidateDigest: string, bindings: { policyHash?: string; deltaPaths?: string[] } = {}): { run: CardRun; directive: CardDirective } {
+  applyShipResult(goal: Goal, card: Card, run: CardRun, result: ShipResult, operationId: string, reviewKey: string, candidateDigest: string, bindings: { policyHash?: string; deltaPaths?: string[] } = {}, resume?: number): { run: CardRun; directive: CardDirective } {
     const now = this.clock();
     const verdictInfo = this.shipPath.readVerdict(card.id);
     // R10 on the ship path: the document is classified with its tagged reasons moved to advisory notes (a block carried only
@@ -3469,7 +3475,8 @@ export class CardRunner {
     // same decision: it is recorded once.
     const artifactDigest = verdictInfo.verdict ? createHash('sha256').update(JSON.stringify(verdictInfo.verdict)).digest('hex') : undefined;
     const standingFor = (ledger: ReviewLedger): ReviewInvocation | undefined => (artifactDigest !== undefined ? [...ledger.invocations].reverse().find((i) => i.candidateDigest === candidateDigest && i.artifactDigest === artifactDigest && (i.outcome === 'pass' || i.outcome === 'block')) : undefined);
-    if (!sameArtifact && !ruledArtifact && (verdictInfo.verdict || ['review-blocked', 'review-no-verdict'].includes(result.outcome))) {
+    // A resume (`resume`, card T0-SHIP-CI-WAIT-RESUME R4) records no review decision and makes no pool step.
+    if (resume === undefined && !sameArtifact && !ruledArtifact && (verdictInfo.verdict || ['review-blocked', 'review-no-verdict'].includes(result.outcome))) {
       // The decision, its counters and its findings are recorded in one locked update against the record as it is at
       // completion: a failure after the write leaves a consistent ledger, and the same artifact (a CI retry re-reading an
       // unchanged verdict, a replay of this operation) is never a second decision or a second finding. The ship-path
@@ -3506,7 +3513,9 @@ export class CardRunner {
     // pool on a quota message: the receipt is the output of the whole ship command (git, gh, the CI gate log), so any other
     // outcome settles its request whatever quota words it carries, and a merged or CI-red ship never leaves its request held.
     let holdUntil = new Date(Date.parse(now) + 15 * 60 * 1000).toISOString();
-    if (result.outcome === 'review-no-verdict' && classified.outcome === 'quota-hold') {
+    if (resume !== undefined) {
+      // A resume made no review request (R4): there is none to settle.
+    } else if (result.outcome === 'review-no-verdict' && classified.outcome === 'quota-hold') {
       this.queue.hold(reviewKey, holdUntil, 'reviewer reported rate limit/quota', now);
       // The pool can keep a later reset than this hold (issue 54): the wait below names the hold the pool keeps.
       holdUntil = this.queue.heldUntil(goal.reviewPool, holdUntil, now);
@@ -3605,7 +3614,7 @@ export class CardRunner {
       const owedResult = this.owe(goal, 'OPERATION_RESULT', { operationId, status: mergeVerified ? 'succeeded' : 'UNKNOWN', ...facts });
       // The CARD_STATE of this write carries the reason of the directive it leads to (card T0-CARD-STATE-STORED R2).
     this.storedReason(mergeVerified ? 'merge verified; complete only missing closure steps' : `merge-verify:${operationId}`);
-    return finish((latest) => ({ state: mergeVerified ? 'CLOSE' : 'WAIT', mergeVerified, pr: pr && mergeVerified ? { number: pr, state: 'MERGED' as const, headRefOid: unconfirmed ? sha : token?.tip ?? run.candidate?.sha } : latest.pr, journalOwed: this.owedWith(goal.id, latest, owedResult) }), (next) => {
+    return finish((latest) => ({ ...(resume !== undefined && mergeVerified ? { ciWait: undefined } : {}), state: mergeVerified ? 'CLOSE' : 'WAIT', mergeVerified, pr: pr && mergeVerified ? { number: pr, state: 'MERGED' as const, headRefOid: unconfirmed ? sha : token?.tip ?? run.candidate?.sha } : latest.pr, journalOwed: this.owedWith(goal.id, latest, owedResult) }), (next) => {
         const noSha = unconfirmed && !sha ? `; the run has no candidate sha to compare the head of PR #${pr ?? '?'} with` : '';
         this.ops.markResult(operationId, mergeVerified ? 'succeeded' : 'UNKNOWN', { evidenceRef: `ship-${operationId}`, error: mergeVerified ? undefined : `merge reported but not verified against the intended base${noSha}` }, now);
         this.deliverOwed(goal, card, next, { keys: [owedResult.key] });
@@ -3628,6 +3637,8 @@ export class CardRunner {
     this.ops.markResult(operationId, 'failed', { error: `${result.outcome}: ${result.detail}` }, now);
     this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId, status: 'failed', outcome: result.outcome } });
     const stopWith = (stop: StopRecord, extra: Partial<CardRun> = {}) => finish(() => ({ ...extra, state: 'STOP', stop }), (next) => ({ run: next, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } }));
+    // A verdict that changed under the standing pass of a resume stops the card for a person (card T0-SHIP-CI-WAIT-RESUME R5).
+    if (resume !== undefined && (result.outcome === 'review-blocked' || result.outcome === 'review-no-verdict')) return stopWith(makeStop('review', `resumeCi on PR ${resume} returned ${result.outcome} under the standing review pass of candidate ${candidateDigest.slice(0, 12)}`, `read the verdict of the candidate and decide the review; the CI wait on PR ${resume} is kept`, { at: now, global: false }));
     const buildDirective = (next: CardRun, narration: string, effort?: EffortLevel, skills?: string[], attempt?: number): CardDirective => {
       const runningIndex = next.effort?.attempts.findIndex((a) => a.outcome === 'running') ?? -1;
       return { kind: 'build', cardId: card.id, worktree: next.worktree ?? this.worktreePath(card.id), tdd: card.tdd, redReceipt: next.redReceipt, dodCommand: card.dod_command, effort: effort ?? next.effort?.baseline ?? 'medium', attempt: attempt ?? (next.effort ? ladderNumber(next.effort, runningIndex >= 0 ? runningIndex : next.effort.attempts.length) : 1), skills: skills ?? this.buildSkills(goal, card), narration };
