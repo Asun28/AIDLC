@@ -130,6 +130,10 @@ describe('coordination/lease (Q23 shared ownership, generations, fencing)', () =
     assert.equal(existsSync(releasedOf(key)), false);
   });
 
+  it('T0-LEASE-PURGE-DROP acceptance 1: a lease store has no method that deletes a released lease record', () => {
+    assert.equal('purgeReleased' in LeaseStore.prototype, false);
+  });
+
   it('T1-STORE-CAS-2 acceptance 3: with a live lease lock, claim, takeover, heartbeat and release each refuse with a locked message and leave the record byte-identical', () => {
     const quick = new LeaseStore(path.join(dir, 'leases'), { timeoutMs: 50 });
     const key = resourceKeys.card('repo1', 'T1-LOCKED');
