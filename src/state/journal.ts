@@ -9,9 +9,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { z } from 'zod';
 import { ActorIdentity, JournalEvent, JournalEventType, nowIso } from '../core/types.ts';
-import { StoreError, canonicalJson, readJson, withLock } from './store.ts';
+import { StoreError, canonicalJson, withLock } from './store.ts';
 import { hostName, resolveStatePaths } from './paths.ts';
 
 export const GENESIS_HASH = '0'.repeat(64);
@@ -149,7 +148,6 @@ export class Journal {
     let event: JournalEvent | undefined;
     const record = `${this.file}.append`;
     withLock(record, () => {
-      readJson(record, z.unknown()); // never written, and read so that a file there that is not JSON refuses the append
       const { seq, hash: prevHash } = this.head();
       const body = {
         seq: seq + 1,

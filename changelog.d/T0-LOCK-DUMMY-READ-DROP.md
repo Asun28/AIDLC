@@ -1,0 +1,1 @@
+- T0-LOCK-DUMMY-READ-DROP (issue 548): a file at the journal lock record path `<file>.append` or the review queue lock record path `_queue.json` no longer refuses an append or a queue mutation; `Journal.append` and the queue lock section no longer read that record.

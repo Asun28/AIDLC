@@ -6,7 +6,7 @@
 import { after, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import fs, { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -267,13 +267,21 @@ describe('T0-JOURNAL-APPEND-LOCK: Journal.append under one per-journal lock', ()
     }
   });
 
-  it('T0-STORE-LOCK-CALLERS: a lock record that is not JSON refuses the append with MALFORMED_JSON, appends nothing and leaves no lock [R3] [R5]', () => {
-    const j = journalWith(1);
-    const before = readFileSync(j.file, 'utf8');
-    writeFileSync(recordOf(j), '{', 'utf8');
-    assert.throws(() => j.append({ type: 'NOTE', actor: ME }), (err: unknown) => err instanceof StoreError && err.code === 'MALFORMED_JSON' && err.file === recordOf(j));
-    assert.equal(readFileSync(j.file, 'utf8'), before, 'nothing is appended');
-    assert.equal(existsSync(lockOf(j)), false, 'no lock file is left');
+  it('T0-LOCK-DUMMY-READ-DROP: a file at the lock record path refuses no append, stays as it was and leaves no lock [R1]', async (t) => {
+    const rows: Array<[string, (record: string) => void, (record: string) => void]> = [
+      ['not JSON', (record) => writeFileSync(record, '{', 'utf8'), (record) => assert.equal(readFileSync(record, 'utf8'), '{', 'the record keeps its bytes')],
+      ['a directory', (record) => mkdirSync(record), (record) => assert.equal(statSync(record).isDirectory(), true, 'the record stays a directory')],
+    ];
+    for (const [name, put, kept] of rows) {
+      await t.test(name, () => {
+        const j = journalWith(1);
+        put(recordOf(j));
+        assert.equal(j.append({ type: 'NOTE', actor: ME }).seq, 1);
+        assert.equal(j.verify().ok, true);
+        kept(recordOf(j));
+        assert.equal(existsSync(lockOf(j)), false, 'no lock file is left');
+      });
+    }
   });
 
   it('a failed append releases the journal lock (regression control) [R3]', () => {

@@ -13,7 +13,6 @@
  * read-only method takes no lock.
  */
 import path from 'node:path';
-import { z } from 'zod';
 import { ActorIdentity, ReviewPool, ReviewRequest, nowIso } from '../core/types.ts';
 import { reviewRequestKey } from '../core/review-policy.ts';
 import { atomicWriteJson, listJsonFiles, processAlive, readJson, withLock } from '../state/store.ts';
@@ -87,14 +86,13 @@ export class ReviewQueue {
 
   /**
    * One section of the queue's lock around `body`, which refuses with `LOCKED` after the queue's wait (the constructor's
-   * `timeoutMs`, else the default of `withLock`). The section reads the lock record, which is never written, so a file there
-   * that is not JSON refuses every mutation; every write is `body`'s.
+   * `timeoutMs`, else the default of `withLock`). The section reads no lock record, so a file at `_queue.json` refuses no
+   * mutation; every write is `body`'s.
    */
   private section<T>(body: () => T): T {
     let result: T;
     const record = path.join(this.dir, LOCK_RECORD);
     withLock(record, () => {
-      readJson(record, z.unknown());
       result = body();
     }, this.lock);
     return result!;
