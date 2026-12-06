@@ -1219,12 +1219,14 @@ export class CardRunner {
       ciWait: run.ciWait && run.ciWait.candidateSha === run.candidate?.sha && run.ciWait.candidateDigest === run.candidate?.digest ? run.ciWait.pr : undefined,
     };
     const selected = selectCardState(evidence);
+    // A CI WAIT the run cannot resume is a STOP that keeps `ciWait`, decided before any save (card T0-SHIP-CI-WAIT-GUARDS R2 to R5).
+    const ciStop = selected.ciWait !== undefined ? this.ciWaitStop(run, now) : undefined;
     // A stop the machine builds here from a recorded decision (`reviewStop`) has its generic text: the runner names the ruling.
-    const decision = selected.reason === 'review allowance exhausted' && selected.stop ? { ...selected, stop: { ...selected.stop, nextAction: this.reviewNextAction(card.id, run.review, selected.stop.nextAction) } } : selected;
+    const decision: CardDecision = ciStop ? { state: 'STOP', reason: ciStop.detail, stop: ciStop, admitMutations: false } : selected.reason === 'review allowance exhausted' && selected.stop ? { ...selected, stop: { ...selected.stop, nextAction: this.reviewNextAction(card.id, run.review, selected.stop.nextAction) } } : selected;
     let next: CardRun = { ...run, state: decision.state, stop: decision.stop ?? run.stop, blocker: decision.state === 'STOP' ? decision.reason : undefined };
     // The selection's CARD_STATE is owed, not appended (card T0-CARD-STATE-OWED R1): the write that stores the selected state
     // carries it, and it is appended once that write lands. The caller makes that write; a dry assessment owes nothing.
-    const owed = !dry && next.state !== run.state ? this.owe(goal, 'CARD_STATE', { from: run.state, to: next.state, reason: decision.reason }) : undefined;
+    const owed = !dry && (next.state !== run.state || ciStop) ? this.owe(goal, 'CARD_STATE', { from: run.state, to: next.state, reason: decision.reason }) : undefined;
     // A revalidated ownership stop is persisted with the re-derived state before any action: a ship issued from this call
     // reads the record as persisted and must not find the stop it cleared. That write stores the selected state, so it
     // carries the CARD_STATE and appends it.
@@ -1320,6 +1322,19 @@ export class CardRunner {
       this.stateOwed = undefined;
       this.storedState = undefined;
     }
+  }
+
+  /** The stop of the CI WAIT of `run` (card T0-SHIP-CI-WAIT-GUARDS), in this order: `ci` for another owner generation (R2) or base, one
+   * leading `origin/` removed from each (R3); `capability` for a ship path with no `resumeCi` (R4). None when the wait goes on (R6). */
+  private ciWaitStop(run: CardRun, now: string): StopRecord | undefined {
+    const wait = run.ciWait;
+    if (!wait) return undefined;
+    const kept = `the CI wait on PR ${wait.pr} is kept; no command moves it to another owner generation or base yet, so hand the card to the owner`;
+    if (wait.ownerGeneration !== run.ownerGeneration) return makeStop('ci', `the CI wait on PR ${wait.pr} is bound to owner generation ${wait.ownerGeneration}, not the run's owner generation ${run.ownerGeneration ?? 'none'}`, kept, { at: now, global: false });
+    const bare = (base: string) => base.replace(/^origin\//, '');
+    if (bare(wait.base) !== bare(this.config.base)) return makeStop('ci', `the CI wait on PR ${wait.pr} is bound to base ${wait.base}, not the configured base ${this.config.base}`, kept, { at: now, global: false });
+    if (!this.shipPath.resumeCi) return makeStop('capability', `ship path ${this.shipPath.name} has no resumeCi, so it cannot resume the CI wait on PR ${wait.pr}`, `configure a ship path that can resume CI (github); the CI wait on PR ${wait.pr} is kept`, { at: now, global: false });
+    return undefined;
   }
 
   /** The bounded action of the state `dispatch` selected; `next` is the run as the selection would save it. */

@@ -38,18 +38,19 @@ function withWait(body: (fx: Fixture, goalId: string, ship: DryRunShipPath, ciWa
 
 const cardNext = (fx: Fixture, goalId: string, ship: DryRunShipPath) => fx.runner(ship).next(fx.goal(goalId), fx.card(CARD), fx.store.getCardRun(goalId, CARD)!);
 
-test('acceptance 4: card next on a ciWait bound to the candidate returns wait naming the PR and ships nothing [R4] [R5] [R7]', () => {
+test('acceptance 4: card next on a ciWait bound to the candidate stops for capability naming dry-run and ships nothing [R4] [R5] [R7] (T0-SHIP-CI-WAIT-GUARDS [R4] [R5])', () => {
   withWait((fx, goalId, ship, ciWait) => {
     assert.equal(fx.store.getCardRun(goalId, CARD)!.state, 'BUILD');
     const [ops, queue, start] = [files(fx.paths.operations), files(fx.paths.reviewQueue), fx.events(goalId).length];
     const quiet = () => assert.deepEqual([ship.requests, files(fx.paths.operations), files(fx.paths.reviewQueue)], [[], ops, queue], 'no ship request, and no record in the operation ledger or the review queue');
     const first = cardNext(fx, goalId, ship);
     quiet();
-    assert.equal(first.directive.kind, 'wait', first.directive.narration);
-    assert.match(first.directive.kind === 'wait' ? first.directive.on : '', /\bPR 42\b/);
-    assert.deepEqual(fx.events(goalId).slice(start).map((e) => [e.type, e.data['from'], e.data['to']]), [['CARD_STATE', 'BUILD', 'WAIT']], 'one CARD_STATE to WAIT and nothing else');
+    assert.equal(first.directive.kind, 'stop', first.directive.narration);
+    assert.equal(first.directive.kind === 'stop' ? first.directive.stop.reason : '', 'capability');
+    assert.match(first.directive.kind === 'stop' ? first.directive.stop.detail : '', /\bdry-run\b/);
+    assert.deepEqual(fx.events(goalId).slice(start).map((e) => [e.type, e.data['from'], e.data['to']]), [['CARD_STATE', 'BUILD', 'STOP']], 'one CARD_STATE to STOP and nothing else');
     const stored = fx.store.getCardRun(goalId, CARD)!;
-    assert.equal(stored.state, 'WAIT');
+    assert.equal(stored.state, 'STOP');
     assert.deepEqual((stored as CardRun & { ciWait?: unknown }).ciWait, ciWait);
     const journalLength = fx.events(goalId).length;
     assert.deepEqual(cardNext(fx, goalId, ship).directive, first.directive, 'the second card next returns the same directive');

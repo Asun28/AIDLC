@@ -1,0 +1,1 @@
+- T0-SHIP-CI-WAIT-GUARDS: `card next` stops a CI WAIT and keeps its checkpoint `ciWait`: reason `ci` when the owner generation or the base (one leading `origin/` removed from each) changed, reason `capability` when the ship path has no `resumeCi`.
