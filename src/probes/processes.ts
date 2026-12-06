@@ -11,13 +11,13 @@ import { windowsSystemDirectory, type ExecReceipt, type Runner } from './exec.ts
 /** How long the one process listing may run before the runner requests its cancellation. */
 export const PROCESS_LIST_TIMEOUT_MS = 10_000;
 /** The byte bound of the listing's output (16 MiB). */
-export const PROCESS_LIST_MAX_BUFFER = 16 * 1024 * 1024;
+const PROCESS_LIST_MAX_BUFFER = 16 * 1024 * 1024;
 /** The least age of a stray process. */
 export const STRAY_AGE_MS = 30 * 60 * 1000;
 /** The least share of its age a stray process has used in CPU time. */
 export const STRAY_CPU_RATIO = 0.5;
 /** The most entries the value lists. */
-export const STRAY_MAX_ENTRIES = 20;
+const STRAY_MAX_ENTRIES = 20;
 
 export interface ProcessRow {
   pid: number;

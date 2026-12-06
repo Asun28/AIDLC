@@ -17,6 +17,7 @@ const FILES = [
   'tests/surface/claude-md-size.test.ts',
   'tests/surface/continue-act-checks.test.ts',
   'tests/surface/convention-checks.test.ts',
+  'tests/surface/export-importers.test.ts',
   'tests/surface/fix-task-path.test.ts',
   'tests/surface/gate-line-once.test.ts',
   'tests/surface/harness-deps.test.ts',

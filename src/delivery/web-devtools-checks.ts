@@ -21,8 +21,8 @@ export const LAUNCH_OPTIONS = [
   'slim', 'viaCli', 'redactNetworkHeaders', 'allowUnrestrictedPaths', 'filesystemRoot', 'workspace', 'config', 'watchConfig', 'idleTimeout', 'sessionId',
 ] as const;
 /** The short aliases of 1.14.0 (`config/browser-options.js`). */
-export const LAUNCH_ALIASES = ['u', 'w', 'e'] as const;
-export const LIFECYCLE_TOOLS = ['start', 'stop', 'status'] as const;
+const LAUNCH_ALIASES = ['u', 'w', 'e'] as const;
+const LIFECYCLE_TOOLS = ['start', 'stop', 'status'] as const;
 
 /** Normalised name to the name the detail gives: an alias or option name, never text of the argument. */
 const NAMES = new Map<string, string>([...LAUNCH_OPTIONS, ...LAUNCH_ALIASES].map((n) => [n.toLowerCase(), n]));
