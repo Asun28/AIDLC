@@ -1,0 +1,1 @@
+- T0-JOURNAL-PAYLOAD-CARD: `src/loop/card-runner.ts` reads the `eventKey`, `operationId` and `leaseGeneration` journal payload keys through the helpers of `src/core/types.ts`, so that file alone names them as strings under `src/`; the records, journal lines and lease files it writes do not change.
