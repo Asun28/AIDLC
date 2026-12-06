@@ -366,6 +366,647 @@ Guard sweep (attempt 7), each guard with its loosened form, run against `outcome
 
 DoD (attempt 7, 2865d077): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (58 tests, 58 pass) and exit 0 without it (58 tests, 48 pass, 10 skipped `no duckdb binary`). The repros of F1 to F3 are recorded with `aidlc review repro` after this attempt.
 
+Attempt 8 repairs the two findings of R3 decision 2 on 2725ad1c (goal g-20261206023751-36681f).
+- F4 escaped-citation-classified (re F2): `CITED` read `@ C:/outside/x:1` as the path `C`. A drive letter and its colon now belong to the path when no digit follows the colon, so `repoPath` refuses the path and the finding is `unknown` with no git call. `@ C:2` stays the path `C` at line 2. Sweep: `CITED` is the one citation reader; the stored `file` already went through the drive check of `repoPath`.
+- F5 diff-orderfile-config-leak: `sameFile` passes `-O/dev/null`, which clears `diff.orderFile`. Both readers call `sameFile`, so `repeatBlocks` and `findingFixes` are repaired together. Sweep of the class over every command: `grep.lineNumber`, `grep.column`, `grep.fullName` and `core.quotePath` were set one at a time on a scratch repository, and `grep -c -z` printed the same bytes; `diff.relative` changes nothing in the root of the checkout; `log` prints only `%H`, `%cI` and `%B`, which no `log.*` or `notes.*` setting changes; `rev-parse --verify` and `merge-base --is-ancestor` print or answer the same under every setting.
+
+Input forms and failure paths of the repair hunks, each with its test (`outcome-history.test.ts`):
+- A first citation `C:/outside/a.ts:1`, `C:\outside\a.ts:1`, `C:/outside/x:1` with the file `C`, and `C:x`: `acceptance 13, drive`, each `unknown` with no git call. `C:2` with the file `C`: the same test, line 2. Citations without a drive letter: `acceptance 3`, `acceptance 11, citation`, `acceptance 13, citation`.
+- `diff.orderFile` naming a missing file, for `repeatBlocks` and `findingFixes`: `acceptance 12: with diff.orderFile ...`. The acceptance 12 loop now also compares `findingFixes` with its value before the setting, for all six settings.
+
+RED (attempt 8), commit d708f838, `TEMP` and `TMP` set to `D:\tmp\aidlc-red`, command `node --test --test-name-pattern "acceptance 13, drive|acceptance 12: with diff.orderFile" tests/surface/outcome-history.test.ts`, exit 1, complete output:
+
+```
+TAP version 13
+# Subtest: T1-OUTCOME-HISTORY acceptance 13, drive: a first citation with a drive letter, with a slash or a backslash, is unknown with no git call, and a one-letter path followed by a line number is that path and line [R3]
+not ok 1 - T1-OUTCOME-HISTORY acceptance 13, drive: a first citation with a drive letter, with a slash or a backslash, is unknown with no git call, and a one-letter path followed by a line number is that path and line [R3]
+  ---
+  duration_ms: 3748.5129
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-OUTCOME-HISTORY\\tests\\surface\\outcome-history.test.ts:294:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+    
+      [
+        [
+          [
+            'F1',
+    +       'file-changed'
+    -       'unknown'
+          ],
+          [
+            'F2',
+    +       'file-changed'
+    -       'unknown'
+          ],
+          [
+            'F3',
+    +       'true'
+    -       'unknown'
+          ],
+          [
+            'F4',
+    +       'true'
+    -       'unknown'
+          ]
+        ],
+        [
+          [
+            'F1',
+    ...
+        [],
+    +   [
+    +     'git rev-parse --verify --quiet --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8^{commit}',
+    +     'git rev-parse --verify --quiet --end-of-options 5dd68f9af4c0df4a39476af0fa3091c9a83b972a^{commit}',
+    +     'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- a.ts',
+    +     'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- C'
+    +   ]
+    -   []
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      0:
+        0: 'F1'
+        1: 'unknown'
+      1:
+        0: 'F2'
+        1: 'unknown'
+      2:
+        0: 'F3'
+        1: 'unknown'
+      3:
+        0: 'F4'
+        1: 'unknown'
+    1:
+      0:
+        0: 'F1'
+        1: ~
+      1:
+        0: 'F2'
+        1: ~
+      2:
+        0: 'F3'
+        1: ~
+      3:
+        0: 'F4'
+        1: ~
+    2:
+    3:
+  actual:
+    0:
+      0:
+        0: 'F1'
+        1: 'file-changed'
+      1:
+        0: 'F2'
+        1: 'file-changed'
+      2:
+        0: 'F3'
+        1: 'true'
+      3:
+        0: 'F4'
+        1: 'true'
+    1:
+      0:
+        0: 'F1'
+        1: ~
+      1:
+        0: 'F2'
+        1: ~
+      2:
+        0: 'F3'
+        1: ~
+      3:
+        0: 'F4'
+        1: ~
+    2:
+    3:
+      0: 'git rev-parse --verify --quiet --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8^{commit}'
+      1: 'git rev-parse --verify --quiet --end-of-options 5dd68f9af4c0df4a39476af0fa3091c9a83b972a^{commit}'
+      2: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- a.ts'
+      3: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- C'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/tests/surface/outcome-history.test.ts:298:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: T1-OUTCOME-HISTORY acceptance 12: with diff.orderFile set in the repository the rulings, every predates value and every changedAfter value are what they are without it, with no history_errors row [R6]
+not ok 2 - T1-OUTCOME-HISTORY acceptance 12: with diff.orderFile set in the repository the rulings, every predates value and every changedAfter value are what they are without it, with no history_errors row [R6]
+  ---
+  duration_ms: 1729.5357
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-OUTCOME-HISTORY\\tests\\surface\\outcome-history.test.ts:335:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+    
+      [
+        {
+          errors: [],
+          rows: [
+            {
+    ...
+        {
+    +     errors: [
+    +       {
+    +         command: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- b.ts',
+    +         exit: 128,
+    +         stderr: "fatal: failed to read orderfile 'D:\\tmp\\aidlc-red\\aidlc-outcome-history-E0bAGo\\missing-order': No such file or directory"
+    +       }
+    +     ],
+    -     errors: [],
+          rows: [
+            {
+              cardId: 'T1-A',
+              file: 'a.ts',
+              goalId: 'g-1',
+    ...
+              outsideDelta: true,
+    +         predates: 'unknown'
+    -         predates: 'file-changed'
+            },
+            {
+              cardId: 'T1-A',
+              file: 'a.ts',
+              goalId: 'g-1',
+    ...
+        {
+    +     errors: [
+    +       {
+    +         command: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- a.ts',
+    +         exit: 128,
+    +         stderr: "fatal: failed to read orderfile 'D:\\tmp\\aidlc-red\\aidlc-outcome-history-E0bAGo\\missing-order': No such file or directory"
+    +       },
+    +       {
+    +         command: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 5dd68f9af4c0df4a39476af0fa3091c9a83b972a 03e1a44e07ca4e92687807756b146bc23029db95 -- c.ts',
+    +         exit: 128,
+    +         stderr: "fatal: failed to read orderfile 'D:\\tmp\\aidlc-red\\aidlc-outcome-history-E0bAGo\\missing-order': No such file or directory"
+    +       }
+    +     ],
+    -     errors: [],
+          rows: [
+            {
+              candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8',
+              cardId: 'T1-A',
+    +         changedAfter: 'unknown',
+    -         changedAfter: 'true',
+              file: 'a.ts',
+              goalId: 'g-1',
+              id: 'F1'
+            },
+            {
+    ...
+              cardId: 'T1-A',
+    +         changedAfter: 'unknown',
+    -         changedAfter: 'true',
+              file: 'c.ts',
+              goalId: 'g-1',
+              id: 'F5'
+            },
+            {
+    ...
+              cardId: 'T1-A-2',
+    +         changedAfter: 'unknown',
+    -         changedAfter: 'true',
+              file: 'a.ts',
+              goalId: 'g-3',
+              id: 'F1'
+            },
+            {
+    ...
+              cardId: 'T1-A-2',
+    +         changedAfter: 'unknown',
+    -         changedAfter: 'true',
+              file: 'a.ts',
+              goalId: 'g-3',
+              id: 'F3'
+            }
+          ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      rows:
+        0:
+          sha: 'c442797ca6a8b780ab957802dfebc5d553d534da'
+          date: '2026-02-07T00:00:00.000Z'
+          subject: 'card: T1-D-2 replaces T1-D by the user ruling on R3 decision 4'
+          cards:
+            0: 'T1-D-2'
+            1: 'T1-D'
+          successor: 'T1-D-2'
+          predecessor: 'T1-D'
+          on: 'R3 decision 4'
+        1:
+          sha: '9752cc283839b486497a9b3dc878c0defbb34f5d'
+          date: '2026-02-06T00:00:00.000Z'
+          subject: 'card: T1-B is bounded before it starts'
+          cards:
+            0: 'T1-B'
+          successor: ~
+          predecessor: ~
+          on: ~
+        2:
+          sha: 'b6996b73616e9f8fd66d9bd73b35387cf801dcf8'
+          date: '2026-01-05T00:00:00.000Z'
+          subject: "card: T1-A-2 replaces T1-A by the user's ruling on R3 decision 4"
+          cards:
+            0: 'T1-A-2'
+            1: 'T1-A'
+          successor: 'T1-A-2'
+          predecessor: 'T1-A'
+          on: 'R3 decision 4'
+      errors:
+    1:
+      rows:
+        0:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F2'
+          file: 'a.ts'
+          line: 1
+          outsideDelta: true
+          predates: 'true'
+        1:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F3'
+          file: 'a.ts'
+          line: 2
+          outsideDelta: false
+          predates: 'false'
+        2:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F4'
+          file: 'a.ts'
+          line: 9
+          outsideDelta: ~
+          predates: 'unknown'
+        3:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F5'
+          file: 'c.ts'
+          line: ~
+          outsideDelta: ~
+          predates: 'true'
+        4:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F6'
+          file: 'b.ts'
+          line: ~
+          outsideDelta: true
+          predates: 'file-changed'
+        5:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F7'
+          file: 'a.ts'
+          line: 1
+          outsideDelta: ~
+          predates: 'unknown'
+        6:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F8'
+          file: ~
+          line: ~
+          outsideDelta: ~
+          predates: 'unknown'
+        7:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F9'
+          file: 'a.ts'
+          line: 3
+          outsideDelta: true
+          predates: 'true'
+      errors:
+    2:
+      rows:
+        0:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F1'
+          file: 'a.ts'
+          candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+          changedAfter: 'true'
+        1:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F2'
+          file: 'a.ts'
+          candidateSha: '5dd68f9af4c0df4a39476af0fa3091c9a83b972a'
+          changedAfter: 'false'
+        2:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F3'
+          file: 'a.ts'
+          candidateSha: '5dd68f9af4c0df4a39476af0fa3091c9a83b972a'
+          changedAfter: 'false'
+        3:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F4'
+          file: 'a.ts'
+          candidateSha: '5dd68f9af4c0df4a39476af0fa3091c9a83b972a'
+          changedAfter: 'false'
+        4:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F5'
+          file: 'c.ts'
+          candidateSha: '5dd68f9af4c0df4a39476af0fa3091c9a83b972a'
+          changedAfter: 'true'
+        5:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F6'
+          file: 'b.ts'
+          candidateSha: '5dd68f9af4c0df4a39476af0fa3091c9a83b972a'
+          changedAfter: 'false'
+        6:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F7'
+          file: 'a.ts'
+          candidateSha: 'ffffffffffffffffffffffffffffffffffffffff'
+          changedAfter: 'unknown'
+        7:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F9'
+          file: 'a.ts'
+          candidateSha: '03e1a44e07ca4e92687807756b146bc23029db95'
+          changedAfter: 'unknown'
+        8:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F11'
+          file: 'a.ts'
+          candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+          changedAfter: 'unknown'
+        9:
+          goalId: 'g-3'
+          cardId: 'T1-A-2'
+          id: 'F1'
+          file: 'a.ts'
+          candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+          changedAfter: 'true'
+        10:
+          goalId: 'g-3'
+          cardId: 'T1-A-2'
+          id: 'F2'
+          file: 'c.ts'
+          candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+          changedAfter: 'false'
+        11:
+          goalId: 'g-3'
+          cardId: 'T1-A-2'
+          id: 'F3'
+          file: 'a.ts'
+          candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+          changedAfter: 'true'
+      errors:
+  actual:
+    0:
+      rows:
+        0:
+          sha: 'c442797ca6a8b780ab957802dfebc5d553d534da'
+          date: '2026-02-07T00:00:00.000Z'
+          subject: 'card: T1-D-2 replaces T1-D by the user ruling on R3 decision 4'
+          cards:
+            0: 'T1-D-2'
+            1: 'T1-D'
+          successor: 'T1-D-2'
+          predecessor: 'T1-D'
+          on: 'R3 decision 4'
+        1:
+          sha: '9752cc283839b486497a9b3dc878c0defbb34f5d'
+          date: '2026-02-06T00:00:00.000Z'
+          subject: 'card: T1-B is bounded before it starts'
+          cards:
+            0: 'T1-B'
+          successor: ~
+          predecessor: ~
+          on: ~
+        2:
+          sha: 'b6996b73616e9f8fd66d9bd73b35387cf801dcf8'
+          date: '2026-01-05T00:00:00.000Z'
+          subject: "card: T1-A-2 replaces T1-A by the user's ruling on R3 decision 4"
+          cards:
+            0: 'T1-A-2'
+            1: 'T1-A'
+          successor: 'T1-A-2'
+          predecessor: 'T1-A'
+          on: 'R3 decision 4'
+      errors:
+    1:
+      rows:
+        0:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F2'
+          file: 'a.ts'
+          line: 1
+          outsideDelta: true
+          predates: 'true'
+        1:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F3'
+          file: 'a.ts'
+          line: 2
+          outsideDelta: false
+          predates: 'false'
+        2:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F4'
+          file: 'a.ts'
+          line: 9
+          outsideDelta: ~
+          predates: 'unknown'
+        3:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F5'
+          file: 'c.ts'
+          line: ~
+          outsideDelta: ~
+          predates: 'true'
+        4:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F6'
+          file: 'b.ts'
+          line: ~
+          outsideDelta: true
+          predates: 'unknown'
+        5:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F7'
+          file: 'a.ts'
+          line: 1
+          outsideDelta: ~
+          predates: 'unknown'
+        6:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F8'
+          file: ~
+          line: ~
+          outsideDelta: ~
+          predates: 'unknown'
+        7:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F9'
+          file: 'a.ts'
+          line: 3
+          outsideDelta: true
+          predates: 'true'
+      errors:
+        0:
+          command: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- b.ts'
+          exit: 128
+          stderr: "fatal: failed to read orderfile 'D:\\tmp\\aidlc-red\\aidlc-outcome-history-E0bAGo\\missing-order': No such file or directory"
+    2:
+      rows:
+        0:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F1'
+          file: 'a.ts'
+          candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+          changedAfter: 'unknown'
+        1:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F2'
+          file: 'a.ts'
+          candidateSha: '5dd68f9af4c0df4a39476af0fa3091c9a83b972a'
+          changedAfter: 'false'
+        2:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F3'
+          file: 'a.ts'
+          candidateSha: '5dd68f9af4c0df4a39476af0fa3091c9a83b972a'
+          changedAfter: 'false'
+        3:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F4'
+          file: 'a.ts'
+          candidateSha: '5dd68f9af4c0df4a39476af0fa3091c9a83b972a'
+          changedAfter: 'false'
+        4:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F5'
+          file: 'c.ts'
+          candidateSha: '5dd68f9af4c0df4a39476af0fa3091c9a83b972a'
+          changedAfter: 'unknown'
+        5:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F6'
+          file: 'b.ts'
+          candidateSha: '5dd68f9af4c0df4a39476af0fa3091c9a83b972a'
+          changedAfter: 'false'
+        6:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F7'
+          file: 'a.ts'
+          candidateSha: 'ffffffffffffffffffffffffffffffffffffffff'
+          changedAfter: 'unknown'
+        7:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F9'
+          file: 'a.ts'
+          candidateSha: '03e1a44e07ca4e92687807756b146bc23029db95'
+          changedAfter: 'unknown'
+        8:
+          goalId: 'g-1'
+          cardId: 'T1-A'
+          id: 'F11'
+          file: 'a.ts'
+          candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+          changedAfter: 'unknown'
+        9:
+          goalId: 'g-3'
+          cardId: 'T1-A-2'
+          id: 'F1'
+          file: 'a.ts'
+          candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+          changedAfter: 'unknown'
+        10:
+          goalId: 'g-3'
+          cardId: 'T1-A-2'
+          id: 'F2'
+          file: 'c.ts'
+          candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+          changedAfter: 'false'
+        11:
+          goalId: 'g-3'
+          cardId: 'T1-A-2'
+          id: 'F3'
+          file: 'a.ts'
+          candidateSha: '24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+          changedAfter: 'unknown'
+      errors:
+        0:
+          command: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- a.ts'
+          exit: 128
+          stderr: "fatal: failed to read orderfile 'D:\\tmp\\aidlc-red\\aidlc-outcome-history-E0bAGo\\missing-order': No such file or directory"
+        1:
+          command: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 5dd68f9af4c0df4a39476af0fa3091c9a83b972a 03e1a44e07ca4e92687807756b146bc23029db95 -- c.ts'
+          exit: 128
+          stderr: "fatal: failed to read orderfile 'D:\\tmp\\aidlc-red\\aidlc-outcome-history-E0bAGo\\missing-order': No such file or directory"
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/tests/surface/outcome-history.test.ts:344:14)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 0
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5935.894
+```
+
+Guard sweep (attempt 8), each guard with its loosened form, run against `outcome-history.test.ts` and then restored:
+- The drive prefix `(?:[A-Za-z]:(?!\d))?` in `CITED`, removed: `acceptance 13, drive` fails.
+- Its lookahead `(?!\d)`, removed: `acceptance 13, drive` fails (`C:2` loses its line).
+- `-O/dev/null` in `sameFile`, removed: `acceptance 12: with diff.orderFile ...` fails.
+
+DoD (attempt 8, cbc5bd39): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (60 tests, 60 pass) and exit 0 without it (60 tests, 50 pass, 10 skipped `no duckdb binary`). The repros of F4 and F5 are recorded with `aidlc review repro` after this attempt.
+
 | Item | Test or command | Result |
 |---|---|---|
 | 1 | `outcome-history.test.ts` `acceptance 1: rulings returns the first-parent commits ...` | pass |
@@ -379,8 +1020,8 @@ DoD (attempt 7, 2865d077): `npm run typecheck` exit 0; the four test files exit 
 | 9 | `acceptance 9: a base of --output=x writes no file and is one history_errors row ...` | pass |
 | 10 | `outcome-github.test.ts` `T1-OUTCOME-GITHUB-2 acceptance 12`, the run with neither flag | pass with DuckDB, else skipped |
 | 11 | `acceptance 11, base ...`, `acceptance 11, entry ...`, `acceptance 11, citation ...`, `acceptance 11, case ...`, `acceptance 11, no decision ...`, `acceptance 11, no decision in repeatBlocks ...`, `acceptance 11, on ...` | pass |
-| 12 | `acceptance 12: with <key> set in the repository ...`, one test per setting, five | pass |
-| 13 | `acceptance 13: a file b/../a.ts is classified as a.ts is ...`, `acceptance 13, citation ...` | pass |
+| 12 | `acceptance 12: with <key> set in the repository ...`, one test per setting, six (`diff.orderFile` added in attempt 8) | pass |
+| 13 | `acceptance 13: a file b/../a.ts is classified as a.ts is ...`, `acceptance 13, citation ...`, `acceptance 13, drive ...` | pass |
 
 Item 10 changed two assertions of that run, not one: the file list, and the list of printed views, which now holds the three history views.
 
@@ -455,8 +1096,8 @@ Dependency changes: Not applicable: no package is added.
 
 ### Tests and review
 `tests/surface/outcome-history.test.ts` builds a real temporary git repository and covers acceptance 1 to 6 and 9 to 13. The ingest, usage and GitHub tests pass `--no-history` in their spawns.
-Failure cases: a failing blame, a runner that throws, an invalid base, option-shaped values, upper-case ids, five git settings, `..` paths, an escaping citation and lazy fetching each have a test.
-Evidence and verification limits: the DoD passed at 2865d077 on Windows, 58 of 58 with DuckDB and 48 of 58 without. With DuckDB, `outcome-summary.test.ts` acceptance 2 now fails; CI skips it. Issue 802 tracks it.
+Failure cases: a failing blame, a runner that throws, an invalid base, option-shaped values, upper-case ids, five git settings, `..` paths, an escaping or drive-letter citation, a missing diff order file and lazy fetching each have a test.
+Evidence and verification limits: the DoD passed at cbc5bd39 on Windows, 60 of 60 with DuckDB and 50 of 60 without. With DuckDB, `outcome-summary.test.ts` acceptance 2 now fails; CI skips it. Issue 802 tracks it.
 
 ### Risk
 Low: the change is limited to the outcome bench, which no loop command calls.
