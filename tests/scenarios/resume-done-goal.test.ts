@@ -7,82 +7,56 @@ import { makeFixture, writeCard, goalForCards, driveCardToDone, type Fixture } f
 import type { Goal } from '../../src/core/types.ts';
 
 const CARD = 'T1-A';
-
-/** A one-card goal driven to DONE: its card merged and closed, the goal closed and `next` returned done. */
-function done(fx: Fixture): Goal {
-  writeCard(fx, { id: CARD, title: 'a', allowPaths: ['src/a.ts'] });
-  const g = goalForCards(fx, [CARD]);
-  driveCardToDone(fx, g.id, CARD);
-  fx.store.saveGoal({ ...fx.goal(g.id), state: 'CLOSE', stages: { ...g.stages, development: 'pass' } });
-  assert.equal(fx.controller.next(g.id).kind, 'done');
-  return fx.goal(g.id);
+/** Runs `body` on a one-card goal driven to DONE: its card merged and closed, the goal closed and `next` returned done. */
+function onDone(body: (fx: Fixture, goal: Goal) => void): void {
+  const fx = makeFixture();
+  try {
+    writeCard(fx, { id: CARD, title: 'a', allowPaths: ['src/a.ts'] });
+    const g = goalForCards(fx, [CARD]);
+    driveCardToDone(fx, g.id, CARD);
+    fx.store.saveGoal({ ...fx.goal(g.id), state: 'CLOSE', stages: { ...g.stages, development: 'pass' } });
+    assert.equal(fx.controller.next(g.id).kind, 'done');
+    body(fx, fx.goal(g.id));
+  } finally {
+    fx.cleanup();
+  }
 }
-
-/** The bytes of the goal file and of the goal journal. */
-const files = (fx: Fixture, id: string) => [fx.store.goalFile(id), path.join(fx.paths.journal, `${id}.jsonl`)].map((f) => readFileSync(f, 'utf8'));
-
-/** A resume with `{ reason }` only throws a text that names the goal, DONE and "no work to resume", and writes neither file. */
+/** A resume with `{ reason }` only throws a text that names the goal, DONE and "no work to resume", and leaves the goal file and the journal file byte-identical. */
 function refusedResume(fx: Fixture, goal: Goal): void {
-  const before = files(fx, goal.id);
+  const files = () => [fx.store.goalFile(goal.id), path.join(fx.paths.journal, `${goal.id}.jsonl`)].map((f) => readFileSync(f, 'utf8'));
+  const before = files();
   assert.throws(() => fx.controller.report({ goalId: goal.id, generation: goal.generation, result: 'resume', data: { reason: 'the owner continues' } }), (err: Error) => {
     for (const part of [goal.id, 'DONE', 'no work to resume']) assert.ok(err.message.includes(part), `${err.message} names ${part}`);
     return true;
   });
-  assert.deepEqual(files(fx, goal.id), before, 'the goal file and the journal file are byte-identical');
+  assert.deepEqual(files(), before);
 }
 
-test('T0-DONE-GOAL-TERMINAL acceptance 2: a resume with no revision on a DONE goal with terminal true is refused and writes nothing [R2] [R3]', () => {
-  const fx = makeFixture();
-  try {
-    const g = done(fx);
-    assert.deepEqual([g.state, g.terminal], ['DONE', true], 'setup: driven to DONE');
-    refusedResume(fx, g);
-  } finally {
-    fx.cleanup();
-  }
-});
+test('T0-DONE-GOAL-TERMINAL acceptance 2: a resume with no revision on a DONE goal with terminal true is refused and writes nothing [R2] [R3]', () => onDone((fx, g) => {
+  assert.deepEqual([g.state, g.terminal], ['DONE', true], 'setup: driven to DONE');
+  refusedResume(fx, g);
+}));
+// The record a resume on the base leaves: generation 1, linked from generation 0, still DONE, terminal false.
+test('T0-DONE-GOAL-TERMINAL acceptance 2: a resume with no revision on a DONE goal with terminal false is refused and writes nothing [R2] [R3]', () => onDone((fx, g) => refusedResume(fx, fx.store.saveGoal({ ...g, generation: 1, terminal: false, linkedFrom: `${g.id}@0` }))));
 
-test('T0-DONE-GOAL-TERMINAL acceptance 2: a resume with no revision on a DONE goal with terminal false is refused and writes nothing [R2] [R3]', () => {
-  const fx = makeFixture();
-  try {
-    const g = done(fx);
-    // The record a resume on the base leaves: generation 1, linked from generation 0, still DONE, terminal false.
-    const stale = fx.store.saveGoal({ ...g, generation: 1, terminal: false, linkedFrom: `${g.id}@0` });
-    refusedResume(fx, stale);
-  } finally {
-    fx.cleanup();
-  }
-});
-
-test('T0-DONE-GOAL-TERMINAL acceptance 3: a resume with text and cards on a DONE goal links generation 1 and re-enters CARDS as on the base [R5]', () => {
-  const fx = makeFixture();
-  try {
-    const g = done(fx);
-    const r = fx.controller.report({ goalId: g.id, generation: 0, result: 'resume', data: { reason: 'the owner continues', text: 'implement T1-A again', cards: [CARD] } });
-    assert.deepEqual([r.goal.generation, r.goal.state], [1, 'CARDS']);
-    // The directive and the resumed fields of the stored goal of the same run on the base (0493caa1), the goal id written as <id>.
-    const pinned = (value: unknown) => JSON.parse(JSON.stringify(value).replaceAll(g.id, '<id>'));
-    const stored = pinned(fx.goal(g.id)) as Record<string, unknown>;
-    assert.deepEqual(pinned(r.directive), BASE_DIRECTIVE);
-    assert.deepEqual(Object.fromEntries(Object.keys(BASE_GOAL).map((k) => [k, stored[k]])), BASE_GOAL);
-    assert.equal(stored['stop'], undefined);
-  } finally {
-    fx.cleanup();
-  }
-});
+test('T0-DONE-GOAL-TERMINAL acceptance 3: a resume with text and cards on a DONE goal links generation 1 and re-enters CARDS as on the base [R5]', () => onDone((fx, g) => {
+  const r = fx.controller.report({ goalId: g.id, generation: 0, result: 'resume', data: { reason: 'the owner continues', text: 'implement T1-A again', cards: [CARD] } });
+  assert.deepEqual([r.goal.generation, r.goal.state], [1, 'CARDS']);
+  // The directive and the resumed fields of the stored goal of the same run on the base (0493caa1), the goal id written as <id>.
+  const pinned = (value: unknown) => JSON.parse(JSON.stringify(value).replaceAll(g.id, '<id>'));
+  const stored = pinned(fx.goal(g.id)) as Record<string, unknown>;
+  assert.deepEqual(pinned(r.directive), BASE_DIRECTIVE);
+  assert.deepEqual(Object.fromEntries(Object.keys(BASE_GOAL).map((k) => [k, stored[k]])), BASE_GOAL);
+}));
 
 const BASE_DIRECTIVE = {
-  goalId: '<id>', generation: 1, revision: 1, goalState: 'VERIFY_ARC', deadline: '2026-09-11T03:00:00.000Z', kind: 'verify-arc', skills: ['tdd'], cards: ['T1-A'],
+  goalId: '<id>', generation: 1, revision: 1, goalState: 'VERIFY_ARC', deadline: '2026-09-11T03:00:00.000Z', kind: 'verify-arc', skills: ['tdd'], cards: ['T1-A'], integratedChecks: ['requested outcome verified on the integrated candidate'], repairCyclesLeft: 1,
   narration: 'All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified (with evidence) or arc-failed (with the coherent repair cards).',
-  integratedChecks: ['requested outcome verified on the integrated candidate'], repairCyclesLeft: 1,
 };
-const request = (text: string) => ({ text, source: 'card', ref: 'T1-A', affectedSurfaces: [] });
+const revision = (n: number, reason: string, text: string) => ({ revision: n, at: '2026-09-11T00:00:00.000Z', reason, request: { text, source: 'card', ref: 'T1-A', affectedSurfaces: [] }, supersededCards: {}, removedCards: [] });
 const BASE_GOAL = {
-  generation: 1, revision: 1, state: 'VERIFY_ARC', cards: ['T1-A'], terminal: false, linkedFrom: '<id>@0', writes: 7,
-  revisions: [
-    { revision: 0, at: '2026-09-11T00:00:00.000Z', reason: 'intake', request: request('implement T1-A'), supersededCards: {}, removedCards: [] },
-    { revision: 1, at: '2026-09-11T00:00:00.000Z', reason: 'the owner continues', request: request('implement T1-A again'), supersededCards: {}, removedCards: [] },
-  ],
+  generation: 1, revision: 1, state: 'VERIFY_ARC', cards: ['T1-A'], terminal: false, stop: undefined, linkedFrom: '<id>@0', writes: 7,
+  revisions: [revision(0, 'intake', 'implement T1-A'), revision(1, 'the owner continues', 'implement T1-A again')],
   stages: { development: 'pending', package: 'not_requested', staging: 'not_requested', production: 'not_requested', migration: 'not_requested', operations: 'not_requested' },
   journalOwed: [{ key: '<id>:7:0', type: 'GOAL_STATE', generation: 1, data: { eventKey: '<id>:7:0', from: 'RUN', to: 'VERIFY_ARC' } }],
 };
