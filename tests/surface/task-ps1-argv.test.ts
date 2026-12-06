@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { taskPs1Args } from '../../src/delivery/ship.ts';
+import * as config from '../../src/config.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 
@@ -105,4 +106,34 @@ test('T0-ENV-NAMES-ONE acceptance 2: outside src/core/env-name.ts no src literal
     visit(parse(file));
   }
   assert.deepEqual(found, []);
+});
+
+/** The number of string literals in the syntax tree with exactly this text. */
+function countLiteral(sf: ts.SourceFile, text: string): number {
+  let n = 0;
+  const visit = (node: ts.Node): void => {
+    if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && node.text === text) n += 1;
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return n;
+}
+
+test('T0-CONFIG-DEFAULTS-ONE acceptance 3: each default hook pattern is a string literal of src/config.ts only [R4]', () => {
+  const patterns = [...config.DEFAULT_TEST_PATH_PATTERNS, ...config.DEFAULT_PRODUCTION_PATTERNS];
+  assert.equal(patterns.length, 7, 'five test path patterns and two production patterns');
+  const parsed = sourceFiles(path.join(root, 'src'), 'src').map((f) => [f, parse(f)] as const);
+  const holders = patterns.map((p) => parsed.filter(([, sf]) => countLiteral(sf, p) > 0).map(([f]) => f));
+  assert.deepEqual(holders, patterns.map(() => ['src/config.ts']));
+});
+
+test('T0-CONFIG-DEFAULTS-ONE acceptance 4: the specs/tasks literal is once in src/config.ts and once, the past card path, in src/delivery/github-ship.ts [R5]', () => {
+  const counts = sourceFiles(path.join(root, 'src'), 'src').map((f) => [f, countLiteral(parse(f), 'specs/tasks')] as const).filter(([, n]) => n > 0);
+  assert.deepEqual(counts.sort(([a], [b]) => a.localeCompare(b)), [['src/config.ts', 1], ['src/delivery/github-ship.ts', 1]]);
+});
+
+test('T0-CONFIG-DEFAULTS-ONE acceptance 5: src/delivery/github-ship.ts holds no CI wait default of its own, and GH_MS stays [R6]', () => {
+  const text = readFileSync(path.join(root, 'src/delivery/github-ship.ts'), 'utf8');
+  const count = (needle: string) => text.split(needle).length - 1;
+  assert.deepEqual([count('30 * 60 * 1000'), count('?? 20_000'), count('const GH_MS = 120_000;')], [0, 0, 1]);
 });

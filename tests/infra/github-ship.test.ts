@@ -2304,3 +2304,25 @@ test('T0-MERGE-TOKEN-ONE acceptance 3: a remote and a local merge write the base
   assert.equal(tokenOf('remote'), `tip=${HEAD}\nmerged_pr=#42\nutc=2026-12-07T01:02:03.004Z`);
   assert.equal(tokenOf('local'), `tip=${HEAD}\nmerged=${MAIN}\nutc=2026-12-07T01:02:03.004Z`);
 });
+
+describe('GitHubShipPath waits with the default CI limits when its options set none (T0-CONFIG-DEFAULTS-ONE)', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+
+  test('T0-CONFIG-DEFAULTS-ONE acceptance 6: pending checks end the ship as ci-timeout after 91 waits of 20000 ms [R7]', (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-07T00:00:00.000Z') });
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const runner = runnerWith({ 'gh api repos/o/r/commits': { stdout: JSON.stringify({ check_runs: [{ name: 'ci', status: 'in_progress', conclusion: null }] }) } });
+    const waits: number[] = [];
+    const sleep = (ms: number): void => {
+      waits.push(ms);
+      t.mock.timers.tick(ms);
+    };
+    const p = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep });
+    const r = p.ship({ cardId: 'T1-A', base: 'main', mode: 'remote', candidateSha: HEAD });
+    assert.deepEqual([r.outcome, waits.length, waits.filter((ms) => ms !== 20_000)], ['ci-timeout', 91, []]);
+  });
+});

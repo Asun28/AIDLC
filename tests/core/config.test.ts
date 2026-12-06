@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ProjectConfig } from '../../src/config.ts';
 import * as config from '../../src/config.ts';
+import { DEFAULT_HOOK_CONFIG } from '../../src/hooks/index.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -110,5 +111,18 @@ describe('parseProjectConfig reads the text of aidlc.config.json, and the loader
     const count = (file: string, needle: string) => readFileSync(path.join(root, file), 'utf8').split(needle).length - 1;
     const counts = ['src/hooks/index.ts', 'src/config.ts'].map((file) => [count(file, 'ProjectConfig.safeParse'), count(file, '.issues.map(')]);
     assert.deepEqual(counts, [[0, 0], [1, 1]]);
+  });
+});
+
+describe('src/config.ts exports the defaults its read sites apply (T0-CONFIG-DEFAULTS-ONE)', () => {
+  test('T0-CONFIG-DEFAULTS-ONE acceptance 1: each default constant holds the value of the card [R1] [R8]', () => {
+    assert.deepEqual([config.DEFAULT_CARDS_DIR, config.DEFAULT_CI_TIMEOUT_MS, config.DEFAULT_CI_POLL_MS], ['specs/tasks', 1_800_000, 20_000]);
+    assert.deepEqual(config.DEFAULT_TEST_PATH_PATTERNS, DEFAULT_HOOK_CONFIG.testPathPatterns);
+    assert.deepEqual(config.DEFAULT_PRODUCTION_PATTERNS, DEFAULT_HOOK_CONFIG.productionPatterns);
+  });
+
+  test('T0-CONFIG-DEFAULTS-ONE acceptance 2: the hook lists of the installed template equal the default lists [R3]', () => {
+    const tpl = JSON.parse(readFileSync(path.join(root, 'templates', 'aidlc.config.json'), 'utf8')) as { hooks: Record<string, unknown> };
+    assert.deepEqual([tpl.hooks['testPathPatterns'], tpl.hooks['productionPatterns']], [config.DEFAULT_TEST_PATH_PATTERNS, config.DEFAULT_PRODUCTION_PATTERNS]);
   });
 });
