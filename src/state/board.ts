@@ -3,7 +3,7 @@
  * per-card status/dependencies/wave/worktree/PR/counters/blocker. It is never the only store
  * of clocks, approvals or history.
  */
-import { MAX_INTEGRATION_REPAIR_CYCLES, MAX_PLANNING_INVOCATIONS, type Card, type CardRun, type Goal, type Lease } from '../core/types.ts';
+import { MAX_INTEGRATION_REPAIR_CYCLES, MAX_PLANNING_INVOCATIONS, leaseLive, type Card, type CardRun, type Goal, type Lease } from '../core/types.ts';
 import { effectiveGoalDeadline } from '../core/deadlines.ts';
 import { selectArc, type CardOutcome } from '../core/arc.ts';
 import { formatStop } from '../core/stop.ts';
@@ -152,7 +152,7 @@ export function renderWatch(s: WatchSnapshot, now: string): string {
   lines.push('Leases:');
   // A live lease is unreleased and not expired at `now`; a missing, released or expired one is no row.
   const rows = s.leases.flatMap(({ label, lease: l }) => (!l ? [] : 'unreadable' in l ? [`  ${label} unreadable: ${l.unreadable}`]
-    : !l.released && Date.parse(l.expiresAt) >= Date.parse(now) ? [`  ${label} owner ${shown(l.owner.session)} host ${shown(l.owner.host)} generation ${l.generation} until ${l.expiresAt}`] : []));
+    : leaseLive(l, now) ? [`  ${label} owner ${shown(l.owner.session)} host ${shown(l.owner.host)} generation ${l.generation} until ${l.expiresAt}`] : []));
   lines.push(...(rows.length ? rows : ['  (none)']), `Next: not computed (view only); run aidlc next --goal ${goalId}`);
   return lines.join('\n');
 }

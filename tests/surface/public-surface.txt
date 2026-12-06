@@ -316,6 +316,7 @@ isDispatcherCommand
 isHookConfigError
 killProcessTree
 ladderNumber
+leaseLive
 liftRuledStop
 listJsonFiles
 loadCardRegistry
@@ -423,6 +424,7 @@ runHook
 runSuite
 runSync
 runTrials
+sameLeaseOwner
 samePath
 scalar
 scalarRange
