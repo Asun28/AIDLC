@@ -41,8 +41,14 @@ function settingsFile(target: string, name = 'settings.json'): string {
   return path.join(target, '.claude', name);
 }
 
+/** The text of `file`; a file init did not write fails an assertion, not a read. */
+function readText(file: string): string {
+  assert.ok(existsSync(file), `${path.basename(file)} exists`);
+  return readFileSync(file, 'utf8');
+}
+
 function hooksOf(target: string, name?: string): Record<string, Entry[]> {
-  return (JSON.parse(readFileSync(settingsFile(target, name), 'utf8')) as { hooks: Record<string, Entry[]> }).hooks;
+  return (JSON.parse(readText(settingsFile(target, name))) as { hooks: Record<string, Entry[]> }).hooks;
 }
 
 /** The commands of every hook entry; the three events are asserted so an empty list cannot pass. */
@@ -60,7 +66,7 @@ function targetWithSettings(settings: unknown, target = tempDir(), name?: string
 
 /** The text of both settings files and of .gitignore, which a second init must leave byte for byte. */
 function bytes(target: string): string[] {
-  return [settingsFile(target), settingsFile(target, LOCAL_FILE), path.join(target, '.gitignore')].map((f) => readFileSync(f, 'utf8'));
+  return [settingsFile(target), settingsFile(target, LOCAL_FILE), path.join(target, '.gitignore')].map(readText);
 }
 
 /** The template's three hook entries, each carrying `command`. */
@@ -209,16 +215,15 @@ describe('T1-INIT-HOOK-PATH: one dispatcher per matcher entry', () => {
 describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.json', () => {
   const HELD = { type: 'command', command: ABSOLUTE };
   const ENTRY_LINE = '.claude/settings.local.json';
-  const read = (file: string) => readFileSync(file, 'utf8');
 
   test('T1-INIT-HOOK-LOCAL acceptance 1: with no package the dispatcher is written to settings.local.json for the three events, settings.json holds what --no-hooks writes, and the file is ignored [R1] [R2] [R4]', () => {
     const target = tempDir();
     const report = init.initProject({ target, hookEntry: HOOK_ENTRY });
-    assert.deepEqual(JSON.parse(read(settingsFile(target, LOCAL_FILE))), { hooks: wiredHooks(ABSOLUTE) });
+    assert.deepEqual(JSON.parse(readText(settingsFile(target, LOCAL_FILE))), { hooks: wiredHooks(ABSOLUTE) });
     const other = tempDir();
     init.initProject({ target: other, hooks: false });
-    assert.equal(read(settingsFile(target)), read(settingsFile(other)));
-    assert.equal(read(path.join(target, '.gitignore')), `# aidlc runtime state (never committed)\n.aidlc/\n_local/\n.review/\n${ENTRY_LINE}\n`);
+    assert.equal(readText(settingsFile(target)), readText(settingsFile(other)));
+    assert.equal(readText(path.join(target, '.gitignore')), `# aidlc runtime state (never committed)\n.aidlc/\n_local/\n.review/\n${ENTRY_LINE}\n`);
     assert.deepEqual(report.created.filter((f) => f.startsWith('.claude/settings')), ['.claude/settings.json', '.claude/settings.local.json']);
     assert.equal(hookWiringReport(target), `ok: ${ABSOLUTE}`);
   });
@@ -227,14 +232,14 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     const kept = { permissions: { allow: ['Bash(git *)'] }, custom: 1 };
     const target = targetWithSettings({ ...kept, hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, { type: 'command', command: OTHER_PATH }] }] } }, tempDir(), LOCAL_FILE);
     init.initProject({ target, hookEntry: HOOK_ENTRY });
-    assert.deepEqual(JSON.parse(read(settingsFile(target, LOCAL_FILE))), { ...kept, hooks: { ...wiredHooks(ABSOLUTE), PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, HELD] }] } });
+    assert.deepEqual(JSON.parse(readText(settingsFile(target, LOCAL_FILE))), { ...kept, hooks: { ...wiredHooks(ABSOLUTE), PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, HELD] }] } });
     const first = bytes(target);
     init.initProject({ target, hookEntry: HOOK_ENTRY });
     assert.deepEqual(bytes(target), first);
   });
 
   test('T1-INIT-HOOK-LOCAL acceptance 3: a settings.json written by an earlier init with the absolute command loses it, and the local file gains it [R1] [R2]', () => {
-    const template = read(path.join(root, 'templates', 'claude', 'settings.json'));
+    const template = readText(path.join(root, 'templates', 'claude', 'settings.json'));
     const target = targetWithSettings(template.replaceAll(JSON.stringify(NPX), JSON.stringify(OTHER_PATH)));
     assert.deepEqual(commands(target), [OTHER_PATH, OTHER_PATH, OTHER_PATH], 'the fixture is what an earlier init wrote');
     init.initProject({ target, hookEntry: HOOK_ENTRY });
@@ -261,13 +266,13 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
       const target = targetWithSettings({ permissions: allow, hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, HELD] }] } }, row.target(), LOCAL_FILE);
       const report = init.initProject({ target, hookEntry: row.hookEntry });
       assert.deepEqual(commands(target), [row.command, row.command, row.command], row.name);
-      assert.deepEqual(JSON.parse(read(settingsFile(target, LOCAL_FILE))), { permissions: allow, hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A] }] } }, row.name);
+      assert.deepEqual(JSON.parse(readText(settingsFile(target, LOCAL_FILE))), { permissions: allow, hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A] }] } }, row.name);
       assert.ok(report.merged.includes('.claude/settings.local.json'), row.name);
     }
     const foreign = '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"gate-a"}]}]},"custom":1}';
     const untouched = targetWithSettings(foreign, tempDir(), LOCAL_FILE);
     const report = init.initProject({ target: untouched });
-    assert.equal(read(settingsFile(untouched, LOCAL_FILE)), foreign);
+    assert.equal(readText(settingsFile(untouched, LOCAL_FILE)), foreign);
     assert.ok(![...report.merged, ...report.created].includes('.claude/settings.local.json'));
     const absent = tempDir();
     assert.ok(!init.initProject({ target: absent }).created.includes('.claude/settings.local.json'));
@@ -278,13 +283,13 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     const empty = tempDir();
     init.initProject({ target: empty, hookEntry: HOOK_ENTRY, hooks: false });
     assert.equal(existsSync(settingsFile(empty, LOCAL_FILE)), false);
-    assert.ok(!read(path.join(empty, '.gitignore')).includes(ENTRY_LINE));
+    assert.ok(!readText(path.join(empty, '.gitignore')).includes(ENTRY_LINE));
     const both = { hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [HELD] }] } };
     const wired = targetWithSettings(both, targetWithSettings(both), LOCAL_FILE);
-    const local = read(settingsFile(wired, LOCAL_FILE));
+    const local = readText(settingsFile(wired, LOCAL_FILE));
     init.initProject({ target: wired, hookEntry: HOOK_ENTRY, hooks: false });
     assert.deepEqual(hooksOf(wired), both.hooks);
-    assert.equal(read(settingsFile(wired, LOCAL_FILE)), local);
+    assert.equal(readText(settingsFile(wired, LOCAL_FILE)), local);
 
     const dry = tempDir();
     const report = init.initProject({ target: dry, hookEntry: HOOK_ENTRY, dryRun: true });
@@ -296,11 +301,11 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
   test('T1-INIT-HOOK-LOCAL acceptance 6: a settings.local.json that is not a JSON object stops init before either settings file is written [R6]', () => {
     for (const text of ['{ not json', '[]', 'null', '5', '"x"']) {
       const target = targetWithSettings(text, targetWithSettings({ hooks: { Stop: [{ hooks: [FOREIGN_A] }] } }), LOCAL_FILE);
-      const shared = read(settingsFile(target));
+      const shared = readText(settingsFile(target));
       const expected = text === '{ not json' ? SyntaxError : { message: '.claude/settings.local.json is not a JSON object' };
       assert.throws(() => init.initProject({ target, hookEntry: HOOK_ENTRY }), expected, text);
-      assert.equal(read(settingsFile(target)), shared, text);
-      assert.equal(read(settingsFile(target, LOCAL_FILE)), text, text);
+      assert.equal(readText(settingsFile(target)), shared, text);
+      assert.equal(readText(settingsFile(target, LOCAL_FILE)), text, text);
     }
   });
 
@@ -316,7 +321,7 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
       const target = tempDir();
       writeFileSync(path.join(target, '.gitignore'), before);
       init.initProject({ target, hookEntry });
-      const lines = read(path.join(target, '.gitignore')).split(/\r?\n/);
+      const lines = readText(path.join(target, '.gitignore')).split(/\r?\n/);
       assert.equal(lines.filter((l) => l.trim() === ENTRY_LINE).length, count, JSON.stringify({ before, hookEntry }));
     }
   });
