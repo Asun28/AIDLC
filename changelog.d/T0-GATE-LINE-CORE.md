@@ -1,0 +1,1 @@
+- T0-GATE-LINE-CORE (issue 551): `src/core/ci-policy.ts` exports `encodeUntrusted`, `gateChecksPayload` and `gateStepPayload`, the gate reader compares each red and step payload with them, and `src/delivery/ship.ts` re-exports the core `encodeUntrusted`.
