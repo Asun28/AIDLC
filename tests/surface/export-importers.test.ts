@@ -7,6 +7,7 @@ import ts from 'typescript';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 type Files = Record<string, string>; type Group = { module: string; names: string[]; reason: string };
+const ALL = Symbol('every name'); // the mark of a form that clears every name: a symbol, since `*` is a valid export name
 /** The names that bin/ or a `require` loads [R2]. */
 const ROOTS: Record<string, string[]> = { 'src/cli/main.ts': ['main'], 'src/hooks/entry.ts': ['main'], 'src/state/claims.ts': ['planningClaims', 'uncommittedPlanningFiles', 'quotePath', 'quoteId'] };
 /** The exported values that only tests import, with what the tests do with them [R3]. */
@@ -37,16 +38,16 @@ function exportedValues(file: string, text: string): string[] {
   }
   return [...out];
 }
-/** Each module a literal relative specifier of `file` names, with the names that form clears; `*` clears every name. */
-function importsOf(file: string, text: string): [string, string[]][] {
-  const out: [string, string[]][] = [];
-  const add = (spec: ts.Node | undefined, names: string[]) => { if (spec && ts.isStringLiteralLike(spec) && spec.text.startsWith('.')) out.push([path.posix.join(path.posix.dirname(file), spec.text), names]); };
+/** Each module a literal relative specifier of `file` names, with the names that form clears; `ALL` clears every name. */
+function importsOf(file: string, text: string): [string, (string | symbol)[]][] {
+  const out: [string, (string | symbol)[]][] = [];
+  const add = (spec: ts.Node | undefined, names: (string | symbol)[]) => { if (spec && ts.isStringLiteralLike(spec) && spec.text.startsWith('.')) out.push([path.posix.join(path.posix.dirname(file), spec.text), names]); };
   const listed = (b: ts.NamedImports | ts.NamedExports) => b.elements.map((e) => (e.propertyName ?? e.name).text);
   const visit = (n: ts.Node): void => {
     const b = ts.isImportDeclaration(n) ? n.importClause?.namedBindings : undefined;
-    if (ts.isImportDeclaration(n)) add(n.moduleSpecifier, [...(n.importClause?.name ? ['default'] : []), ...(!b ? [] : ts.isNamespaceImport(b) ? ['*'] : listed(b))]);
-    else if (ts.isExportDeclaration(n)) add(n.moduleSpecifier, n.exportClause && ts.isNamedExports(n.exportClause) ? listed(n.exportClause) : ['*']);
-    else if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) add(n.arguments[0], ['*']);
+    if (ts.isImportDeclaration(n)) add(n.moduleSpecifier, [...(n.importClause?.name ? ['default'] : []), ...(!b ? [] : ts.isNamespaceImport(b) ? [ALL] : listed(b))]);
+    else if (ts.isExportDeclaration(n)) add(n.moduleSpecifier, n.exportClause && ts.isNamedExports(n.exportClause) ? listed(n.exportClause) : [ALL]);
+    else if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) add(n.arguments[0], [ALL]);
     ts.forEachChild(n, visit);
   };
   visit(parse(file, text)); return out;
@@ -55,12 +56,12 @@ function importsOf(file: string, text: string): [string, string[]][] {
 function check(files: Files, roots: Record<string, string[]>, testOnly: Group[]): string[] {
   const reexported = new Set(parse('src/index.ts', files['src/index.ts'] ?? '').statements.flatMap((s) => ts.isExportDeclaration(s) && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier) ? [path.posix.join('src', s.moduleSpecifier.text)] : []));
   const scope = Object.keys(files).filter((f) => f.startsWith('src/') && f.endsWith('.ts') && f !== 'src/index.ts' && !reexported.has(f));
-  const cleared = { src: new Map<string, Set<string>>(), tests: new Map<string, Set<string>>() };
+  const cleared = { src: new Map<string, Set<string | symbol>>(), tests: new Map<string, Set<string | symbol>>() };
   for (const [file, text] of Object.entries(files)) for (const [target, names] of importsOf(file, text)) {
     const map = !file.startsWith('tests/') ? cleared.src : file.endsWith('.ts') ? cleared.tests : undefined;
     if (map && target !== file) map.set(target, new Set([...(map.get(target) ?? []), ...names]));
   }
-  const hit = (map: Map<string, Set<string>>, m: string, n: string) => !!(map.get(m)?.has(n) || map.get(m)?.has('*'));
+  const hit = (map: Map<string, Set<string | symbol>>, m: string, n: string) => !!(map.get(m)?.has(n) || map.get(m)?.has(ALL));
   const exported = scope.flatMap((m) => exportedValues(m, files[m]!).map((n) => [m, n] as const));
   const isListed = (m: string, n: string) => testOnly.some((g) => g.module === m && g.names.includes(n));
   const report = exported.filter(([m, n]) => !hit(cleared.src, m, n) && !roots[m]?.includes(n) && !isListed(m, n)).map(([m, n]) => `no importer: ${m} ${n}`);
@@ -85,8 +86,7 @@ test('acceptance 1: no exported value of a module in scope is left without an im
   assert.deepEqual(check(tree(), ROOTS, TEST_ONLY), []);
 });
 /** The names of `src/m.ts` that `files` leave reported, with no roots and no list. */
-const M = 'export const a = 1, b = 2, c = 3, d = 4, e = 5;';
-const left = (files: Files) => check({ 'src/index.ts': '', 'src/m.ts': M, ...files }, {}, []).map((l) => l.replace(/^no importer: src\/m\.ts /, ''));
+const M = 'export const a = 1, b = 2, c = 3, d = 4, e = 5;', left = (files: Files) => check({ 'src/index.ts': '', 'src/m.ts': M, ...files }, {}, []).map((l) => l.replace(/^no importer: src\/m\.ts /, ''));
 test('acceptance 2: an exported value with no importer is reported, and a type export is not [R1]', () => {
   const m = 'export const c = 1;\nexport let { d, e: [f, , g] } = o;\nexport function h() {}\nexport class K {}\nexport enum E { A }\nconst x = 1, y = 2;\nexport { x, y as z, type T as V };\nexport { q } from "./r.ts";\nexport type T = 1;\nexport interface I {}\nexport type { T as U };\nconst o = { d: 1, e: [2, 3, 4] };';
   const files = { 'src/index.ts': "export * from './r.ts';\nexport const k = 1;\nexport { k as kk };", 'src/r.ts': 'export const q = 1;', 'src/m.ts': m, 'src/j.js': 'export const j = 1;', 'bin/b.js': 'export const w = 1;', 'src/d1.ts': 'export default function () {}', 'src/d2.ts': 'export default class {}', 'src/d3.ts': 'const v = 1;\nexport default v;', 'src/d4.ts': 'const u = 1;\nexport = u;', 'src/my m.ts': 'export const s = 1;', 'src/u.ts': "import { s } from './my m.ts';" };
@@ -100,7 +100,7 @@ test('acceptance 3: each importer form clears the names it covers from src, bin,
   const none = ["import x from './m.ts';", "import './m.ts';", "import * as n from '../m.ts';", "import * as n from 'm.ts';", "const n = import(`./${'m'}.ts`);", "const n = require('./m.ts');"];
   for (const text of none) assert.deepEqual(left({ 'src/x.ts': text }), ['a', 'b', 'c', 'd', 'e'], text);
   assert.deepEqual(left({ 'src/m.ts': `${M}\nimport * as me from './m.ts';` }), ['a', 'b', 'c', 'd', 'e']);
-  assert.deepEqual(check({ 'src/index.ts': '', 'src/f.ts': 'export default function f() {}', 'src/g.ts': 'export default class G {}', 'src/x.ts': "import { default as f } from './f.ts';\nimport G from './g.ts';" }, {}, []), []);
+  assert.deepEqual(check({ 'src/index.ts': '', 'src/f.ts': 'export default function f() {}', 'src/g.ts': 'export default class G {}', 'src/x.ts': "import { default as f } from './f.ts';\nimport G from './g.ts';", 'src/s.ts': 'const used = 1;\nexport { used as "*" };\nexport const unused = 1;', 'src/y.ts': "import { '*' as used } from './s.ts';" }, {}, []), ['no importer: src/s.ts unused']);
 });
 test('acceptance 4: a list entry is reported when it is not exported, a non-test file imports it, no test imports it or its reason is empty [R3]', () => {
   const files = { 'src/index.ts': "export * from './r.ts';", 'src/r.ts': 'export const q = 1;', 'src/m.ts': 'export const a = 1, b = 2, c = 3;', 'src/n.ts': 'export const a = 1;', 'bin/b.js': 'export const w = 1;', 'src/x.ts': "import { b } from './m.ts';", 'tests/t.test.ts': "import { a, b, z } from '../src/m.ts';\nimport * as n from '../src/n.ts';\nimport { w } from '../bin/b.js';\nimport { q } from '../src/r.ts';", 'tests/check.js': "import { c } from '../src/m.ts';" };
