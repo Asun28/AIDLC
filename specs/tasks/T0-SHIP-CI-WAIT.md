@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-WAIT
 title: "A card run can hold a `ciWait` checkpoint, and `card next` selects WAIT in place of SHIP for one bound to the current candidate; no code creates it yet"
-status: todo
+status: merged
 branch: T0-SHIP-CI-WAIT
 worktree: D:\wt\AIDLC\T0-SHIP-CI-WAIT
 allow_paths:
