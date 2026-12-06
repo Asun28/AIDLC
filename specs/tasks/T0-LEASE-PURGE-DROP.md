@@ -1,7 +1,7 @@
 ---
 id: T0-LEASE-PURGE-DROP
 title: "`LeaseStore.purgeReleased`, which no code under src/, bench/ or bin/ calls and which would restart a lease at generation 0, is removed"
-status: todo
+status: merged
 branch: T0-LEASE-PURGE-DROP
 worktree: D:\wt\AIDLC\T0-LEASE-PURGE-DROP
 allow_paths:
