@@ -3,7 +3,7 @@
  * compatible card registry). Existing files are never overwritten unless `--force`; the
  * CLAUDE.md section, .gitignore entries and the hooks of .claude/settings.json or .claude/settings.local.json are merged.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -151,7 +151,22 @@ export function initProject(options: InitOptions): InitReport {
 
   copyTree('claude/skills', '.claude/skills');
   copyTree('claude/agents', '.claude/agents');
-  const localWired = mergeSettings(target, path.join(tpl, 'claude', 'settings.json'), report, options);
+  let ignored = false;
+  const ignore = (localWired: boolean) => {
+    ignored = true;
+    const gi = path.join(target, '.gitignore');
+    // Paths the loop writes into a checkout: state, the board mirror, and the R2/R3 verdicts and logs under the review checkout;
+    // and the local settings file when it carries this machine's dispatcher command (card T1-INIT-HOOK-LOCAL).
+    const need = ['.aidlc/', '_local/', '.review/', ...(localWired ? [LOCAL_SETTINGS] : [])];
+    const current = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
+    const missing = need.filter((n) => !current.split(/\r?\n/).some((l) => l.trim() === n || l.trim() === n.replace(/\/$/, '')));
+    if (missing.length) {
+      if (!options.dryRun) writeFileSync(gi, (current ? current.trimEnd() + '\n' : '') + '# aidlc runtime state (never committed)\n' + missing.join('\n') + '\n');
+      report.merged.push('.gitignore');
+    }
+  };
+  // The ignore entry of the local file is written before the local file (R10), so a failed or stopped write leaves it ignored.
+  mergeSettings(target, path.join(tpl, 'claude', 'settings.json'), report, options, () => ignore(true));
   write('REVIEW.md', readFileSync(path.join(tpl, 'REVIEW.md')));
   write('PR-TEMPLATE.md', readFileSync(path.join(tpl, 'PR-TEMPLATE.md')));
   write('bands.yaml', readFileSync(path.join(tpl, 'bands.yaml')));
@@ -192,17 +207,8 @@ export function initProject(options: InitOptions): InitReport {
   } else {
     write('CLAUDE.md', `# ${path.basename(target)}\n\n${section.trim()}\n`);
   }
-  // .gitignore
-  const gi = path.join(target, '.gitignore');
-  // Paths the loop writes into a checkout: state, the board mirror, and the R2/R3 verdicts and logs under the review checkout;
-  // and the local settings file when it carries this machine's dispatcher command (card T1-INIT-HOOK-LOCAL).
-  const need = ['.aidlc/', '_local/', '.review/', ...(localWired ? [LOCAL_SETTINGS] : [])];
-  const current = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
-  const missing = need.filter((n) => !current.split(/\r?\n/).some((l) => l.trim() === n || l.trim() === n.replace(/\/$/, '')));
-  if (missing.length) {
-    if (!options.dryRun) writeFileSync(gi, (current ? current.trimEnd() + '\n' : '') + '# aidlc runtime state (never committed)\n' + missing.join('\n') + '\n');
-    report.merged.push('.gitignore');
-  }
+  // .gitignore, when the settings merge did not write it
+  if (!ignored) ignore(false);
   return report;
 }
 
@@ -399,9 +405,10 @@ function readSettingsObject(file: string, rel: string): (Settings & Record<strin
  * Merge the template's permissions and hooks into `.claude/settings.json`. An absolute dispatcher command names a path on
  * this machine only (card T1-INIT-HOOK-LOCAL), so its hook entries go to `.claude/settings.local.json` and the shared file
  * keeps no dispatcher. Any other command goes to the shared file as before, and a dispatcher left in the local file is
- * removed. Both files are read and parsed before either is written. Returns whether the local file carries the dispatcher.
+ * removed. Both files are read and parsed before either is written. `beforeLocal` runs just before the local file is written with the
+ * dispatcher, after the shared file.
  */
-function mergeSettings(target: string, src: string, report: InitReport, options: InitOptions): boolean {
+function mergeSettings(target: string, src: string, report: InitReport, options: InitOptions, beforeLocal: () => void): void {
   const dest = path.join(target, '.claude', 'settings.json');
   const localDest = path.join(target, LOCAL_SETTINGS);
   const incoming = JSON.parse(readFileSync(src, 'utf8')) as Settings;
@@ -413,32 +420,11 @@ function mergeSettings(target: string, src: string, report: InitReport, options:
   if (local) delete incoming.hooks;
   const existing = existsSync(dest) ? (JSON.parse(readFileSync(dest, 'utf8')) as Settings & Record<string, unknown>) : undefined;
   const localExisting = options.hooks === false ? undefined : readSettingsObject(localDest, LOCAL_SETTINGS);
-  // The whole text is staged beside the file it replaces, after a link is followed so that the link stays, and moved over the
-  // file in one rename: an interrupted write leaves the old file whole, and the stage shares the file's directory, file system
-  // and access. An existing file gives the stage its mode, under the umask, so the rename widens no access; a new file gets the
-  // umask default. A stage left by an interrupted run of any process is removed before the next stage is written.
-  const removeFile = (p: string) => {
-    try {
-      rmSync(p, { force: true });
-    } catch {
-      // a directory at that name is not a stage init wrote, and stays
-    }
-  };
+  // Each settings file is written in place with one write of its whole text, as main writes `.claude/settings.json` (R11).
   const writeJson = (file: string, rel: string, value: unknown, list: string[]) => {
     if (!options.dryRun) {
       mkdirSync(path.dirname(file), { recursive: true });
-      const real = existsSync(file) ? realpathSync(file) : file;
-      const dir = path.dirname(real);
-      const prefix = `aidlc-${path.basename(real)}.`;
-      for (const name of readdirSync(dir)) if (name.startsWith(prefix) && /^\d+\.tmp$/.test(name.slice(prefix.length))) removeFile(path.join(dir, name));
-      const tmp = path.join(dir, `${prefix}${process.pid}.tmp`);
-      const mode = existsSync(real) ? statSync(real).mode & 0o777 : undefined;
-      try {
-        writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', mode === undefined ? {} : { mode });
-        renameSync(tmp, real);
-      } finally {
-        removeFile(tmp);
-      }
+      writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
     }
     list.push(rel);
   };
@@ -461,10 +447,10 @@ function mergeSettings(target: string, src: string, report: InitReport, options:
     const settings = localExisting ?? {};
     settings.hooks = settings.hooks ?? {};
     settleAll(settings.hooks, localHooks ?? {});
+    beforeLocal();
     writeJson(localDest, LOCAL_SETTINGS, settings, localExisting ? report.merged : report.created);
   } else if (localExisting?.hooks && holdsDispatcher(localExisting.hooks)) {
     removeDispatchers(localExisting.hooks);
     writeJson(localDest, LOCAL_SETTINGS, localExisting, report.merged);
   }
-  return local;
 }
