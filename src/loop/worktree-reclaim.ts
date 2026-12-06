@@ -10,7 +10,7 @@ import { resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
 import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
 import { cardWorktreePath } from '../delivery/worktree.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
-import type { CardRun, Goal } from '../core/types.ts';
+import { leaseLive, sameLeaseOwner, type CardRun, type Goal } from '../core/types.ts';
 import { runSync } from '../probes/exec.ts';
 import { GitProbe, oneLine, type WorktreeEntry } from '../probes/git.ts';
 import type { GoalStore } from '../state/goal-store.ts';
@@ -146,7 +146,7 @@ function decide(deps: Required<Pick<ReclaimDeps, 'leases' | 'ops' | 'git' | 'now
   if (!finished) return { skip: `not merged, superseded or cancelled: goal ${latest.id} is ${latest.state}, a ruling may resume it` };
   const lease = deps.leases.read(resourceKeys.card(deps.repo.key, cardId));
   const me = currentActor();
-  if (lease && !lease.released && Date.parse(lease.expiresAt) >= Date.parse(deps.now()) && !(lease.owner.session === me.session && lease.owner.host === me.host)) return { skip: `lease held by ${lease.owner.session} until ${lease.expiresAt}` };
+  if (lease && !lease.released && leaseLive(lease, deps.now()) && !sameLeaseOwner(lease.owner, me)) return { skip: `lease held by ${lease.owner.session} until ${lease.expiresAt}` };
   const open = held.flatMap((h) => deps.ops.unresolved(h.goal.id, cardId));
   if (open[0]) return { skip: `unresolved operation ${open[0].id}` };
   if (entry.locked) return { skip: 'locked worktree' };

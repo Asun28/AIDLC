@@ -21,7 +21,7 @@ import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
 import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
-import { ActorIdentity, CardRun, type CardState, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, PreReviewOutcome, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
+import { ActorIdentity, CardRun, type CardState, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, leaseLive, sameLeaseOwner, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, PreReviewOutcome, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
 import { pathAllowed } from '../core/path-match.ts';
 import { LeaseStore, FencedError, resourceKeys, type ClaimResult } from '../coordination/lease.ts';
@@ -212,12 +212,6 @@ type RetainedFormalResult = FormalResult & { key: string };
 function journalHolds(owed: OwedEvent, events: JournalEvent[]): boolean {
   if (owed.type !== 'OPERATION_RESULT') return events.some((e) => e.type === owed.type && e.data['eventKey'] === owed.key);
   return events.some((e) => (e.type === 'OPERATION_RESULT' || e.type === 'OPERATION_RECONCILED') && e.data['operationId'] === owed.data['operationId']);
-}
-
-/** A card lease that is unreleased, not past `expiresAt` and owned by a session or host other than the acting one. */
-function foreignLive(lease: Lease, now: string): boolean {
-  const me = currentActor();
-  return !lease.released && Date.parse(lease.expiresAt) >= Date.parse(now) && !(lease.owner.session === me.session && lease.owner.host === me.host);
 }
 
 /**
@@ -889,7 +883,7 @@ export class CardRunner {
     const key = resourceKeys.card(this.repo.key, cardId);
     const lease = this.leases.read(key);
     const me = currentActor();
-    if (lease && !lease.released && lease.owner.session === me.session && lease.owner.host === me.host && run.ownerGeneration === lease.generation) this.leases.claim(key, { operation: lease.operation, now });
+    if (lease && !lease.released && sameLeaseOwner(lease.owner, me) && run.ownerGeneration === lease.generation) this.leases.claim(key, { operation: lease.operation, now });
   }
 
   /**
@@ -1117,7 +1111,7 @@ export class CardRunner {
     if (gate && ['BUILD', 'REVIEW_FIX', 'SHIP'].includes(this.assess(goal, card, run, now, undefined, { lease, dry: true, record: run, facts }).decision.state)) throw new Error(gate);
     // A merged card stopped for ownership is reconciled once the blocking lease is gone (released, expired or ours):
     // the replacement session may then reclaim the card in CLOSE instead of reading the old stop forever.
-    if (run.stop?.reason === 'ownership' && run.mergeVerified && (!lease || lease.released || Date.parse(lease.expiresAt) < Date.parse(now) || (lease.owner.session === me.session && lease.owner.host === me.host))) {
+    if (run.stop?.reason === 'ownership' && run.mergeVerified && (!lease || lease.released || Date.parse(lease.expiresAt) < Date.parse(now) || sameLeaseOwner(lease.owner, me))) {
       // Its CARD_STATE is owed in the write that stores CLOSE and appended once that write lands (card T0-CARD-STATE-OWED R1).
       const reconciled = this.owe(goal, 'CARD_STATE', { from: 'STOP', to: 'CLOSE', reason: 'ownership stop reconciled: the blocking lease is gone' });
       run = save({ ...run, state: 'CLOSE', stop: undefined, journalOwed: this.owedWith(goal.id, run, reconciled) });
@@ -1134,7 +1128,7 @@ export class CardRunner {
     // that case still fails the fence in ship(). A stop caused only by the owner's own expiry is
     // revalidated by the renewal.
     let revalidatedStop = false;
-    if (lease && !lease.released && lease.owner.session === me.session && lease.owner.host === me.host && run.ownerGeneration === lease.generation) {
+    if (lease && !lease.released && sameLeaseOwner(lease.owner, me) && run.ownerGeneration === lease.generation) {
       const wasExpired = Date.parse(lease.expiresAt) < Date.parse(now);
       // A dry assessment renews nothing: it selects the state as the renewal would leave it.
       const renewal: ClaimResult = dry ? { status: 'renewed', lease } : this.leases.claim(key, { operation: lease.operation, now });
@@ -1264,7 +1258,7 @@ export class CardRunner {
       if (owned) return write();
       let written: T | undefined;
       this.leases.update(key, (held) => {
-        if (held && foreignLive(held, now)) throw new ForeignLeaseError(held);
+        if (held && !sameLeaseOwner(held.owner, currentActor()) && leaseLive(held, now)) throw new ForeignLeaseError(held);
         written = write();
         return held;
       });
@@ -1287,7 +1281,7 @@ export class CardRunner {
     // reads the card, the plan checkpoint missing or not (cards T0-FOREIGN-DISPATCH-NO-WRITE and -2).
     const key = resourceKeys.card(this.repo.key, card.id);
     const lease = this.leases.read(key);
-    if (lease && foreignLive(lease, now)) return this.foreignDispatch(goal, card, run, lease, now);
+    if (lease && !sameLeaseOwner(lease.owner, currentActor()) && leaseLive(lease, now)) return this.foreignDispatch(goal, card, run, lease, now);
     // R4: an owed event a lost append left is journaled before anything else (card T0-JOURNAL-FAULT-EVENTS), under the card
     // lease's lock like every other dispatch write, so a lease another session holds or takes meanwhile refuses it (card
     // T0-CARD-STATE-OWED R4).
@@ -1297,7 +1291,7 @@ export class CardRunner {
     // assessment write, so a lease another session takes after the read leaves the run and the journal as they were.
     const me = currentActor();
     let claimed: ClaimResult | undefined;
-    if (!(lease && !lease.released && lease.owner.session === me.session && lease.owner.host === me.host)) {
+    if (!(lease && !lease.released && sameLeaseOwner(lease.owner, me))) {
       const selected = this.assess(goal, card, run, now, undefined, { lease, dry: true });
       if (selected.decision.state === 'PREPARE' && !checkpointMissing(selected.run)) {
         claimed = this.leases.claim(key, { operation: `card:${card.id}`, now });
@@ -1453,7 +1447,7 @@ export class CardRunner {
     const lease = this.leases.update(key, (existing) => {
       if (!existing) throw new Error(`card ${card.id} has no lease record; run ${scoped('next')} to claim it`);
       if (existing.released) throw new Error(`the lease of card ${card.id} is released (generation ${existing.generation}); run ${scoped('next')} to claim it`);
-      completed = existing.owner.session === me.session && existing.owner.host === me.host;
+      completed = sameLeaseOwner(existing.owner, me);
       if (completed && stored.ownerGeneration === existing.generation) throw owns(existing.generation);
       const next = completed ? existing : this.leases.successor(key, existing, { operation: `card:${card.id}`, now });
       const unresolved = this.ops.list({ cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
@@ -1479,7 +1473,7 @@ export class CardRunner {
     // (never the reverse), both held until the run record is on disk, and only while the lease is still this session's
     // acquisition: otherwise nothing more is journaled or written.
     const holding = (then?: () => void) => (write: () => void) => this.leases.update(key, (held) => {
-      if (!held || held.released || held.generation !== lease.generation || held.owner.session !== me.session || held.owner.host !== me.host) {
+      if (!held || held.released || held.generation !== lease.generation || !sameLeaseOwner(held.owner, me)) {
         throw new Error(`card ${card.id} changed hands after this takeover acquired generation ${lease.generation}: the lease is ${held ? `${held.released ? 'released' : `held by session ${held.owner.session}`} at generation ${held.generation}` : 'gone'}; the run is left as it is, run ${scoped('status')}`);
       }
       then?.();
@@ -3916,7 +3910,7 @@ export class CardRunner {
       // refusing it keeps an admitted ship from issuing between this check and the write (R3).
       const open = this.ops.list({ cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
       if (open.length) refuse(`unresolved operation ${open.join(', ')}; reconcile with aidlc ops reconcile first`);
-      if (lease && !lease.released && !(lease.owner.session === me.session && lease.owner.host === me.host) && Date.parse(lease.expiresAt) >= Date.parse(now)) refuse(`the card lease is held by session ${lease.owner.session} (generation ${lease.generation}) until ${lease.expiresAt}`);
+      if (lease && !sameLeaseOwner(lease.owner, me) && leaseLive(lease, now)) refuse(`the card lease is held by session ${lease.owner.session} (generation ${lease.generation}) until ${lease.expiresAt}`);
     };
     const run = this.store.getCardRun(goal.id, card.id) ?? caller;
     guard(run, this.leases.read(cardKey));

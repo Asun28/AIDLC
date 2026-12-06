@@ -62,3 +62,66 @@ npm run typecheck && node --test tests/surface/lease-ttl-once.test.ts tests/infr
 | `tests/surface/lease-ttl-once.test.ts` | 14 |
 | Changelog fragment | 1 |
 | Margin | 9 |
+
+## PR summary
+
+### What
+The loop decides lease ownership with `sameLeaseOwner` and lease liveness with `leaseLive`. Results stay the same. The private helper `foreignLive` is removed.
+
+### Why / Intent
+Issue 538, card 2 of 2: one rule for owner and liveness, defined in `src/core/types.ts`. The four session-only sites stay as they are, because the host comparison there is an open owner decision.
+
+### How / Behaviour
+Read in this order: `src/loop/card-runner.ts`, `src/loop/controller.ts`, `src/loop/release-runner.ts`, `src/loop/worktree-reclaim.ts`. Each inline session-and-host test becomes `sameLeaseOwner`, and each `!released && expiresAt >= now` test becomes `leaseLive`. The two former `foreignLive` callers still read `currentActor()` whenever a lease is present.
+
+### System impact
+No caller sees a different result. The `expiresAt < now` checks keep their text, so an unreadable `expiresAt` gives the same answer as before.
+CLI/API/state compatibility: Not applicable: no command, option, record or exit code changes.
+Performance and resource lifetime: Not applicable: the same pure comparisons run; no process, file or handle is added.
+Concurrency and locking: Not applicable: no lock is added, removed or reordered.
+
+### Security
+The owner test still compares session and host at every site that compared both.
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/lease-ttl-once.test.ts` adds acceptance 1. It counts `owner.session` comparisons per source file and checks that `foreignLive` is absent. The base scenario tests of the DoD pass unchanged.
+Failure cases: the guard sweep in Attempt evidence loosens each rewritten check and names the test that fails.
+Evidence and verification limits: the DoD result is in Attempt evidence. CI runs the full suite and the build.
+
+### Risk
+Low. The change is a behaviour-preserving rewrite of boolean conditions.
+Failure and detection: a wrong rewrite shows as a failed takeover, foreign-dispatch, ownership-wait or reclaim scenario test.
+Rollback and state recovery: revert the commit. The change leaves no stored state.
+
+### Ownership
+Card T0-LEASE-RULES-LOOP, goal g-20261206204530-2ec968, issue 538.
+
+### Docs
+`changelog.d/T0-LEASE-RULES-LOOP.md`. Not applicable for `docs/`: the loop behaviour does not change.
+
+## Attempt evidence
+
+RED: commit f54875bd, `node --test --test-name-pattern "T0-LEASE-RULES-LOOP" tests/surface/lease-ttl-once.test.ts` on base 30ff6d6d, exit 1. Complete TAP: see the RED receipt below.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/lease-ttl-once.test.ts`, test `T0-LEASE-RULES-LOOP acceptance 1` | RED on base (counts card-runner 10, controller 2, release-runner 1, worktree-reclaim 1); passes after |
+| 2 | DoD files unchanged, run by the DoD command | DOD_RESULT |
+| 3 | `tests/surface/changelog-fragments.test.ts` in the DoD | DOD_RESULT |
+| 4 | RED TAP below | fails on base, exit 1 |
+| 5 | Reviewer reads the diff | open for R3 |
+
+Guard sweep (each rewritten check loosened, test files run, source restored):
+
+| Id | Site | Loosened form | Failing test |
+|---|---|---|---|
+| G1 | `card-runner.ts` dispatch read | drop `!sameLeaseOwner(...)` | foreign-dispatch.test.ts, 6 fail, e.g. T0-FOREIGN-DISPATCH-NO-WRITE acceptance 1 |
+| G2 | `card-runner.ts` dispatch read | drop `leaseLive(...)` | foreign-dispatch.test.ts, 7 fail, e.g. T0-FOREIGN-DISPATCH-NO-WRITE acceptance 3 |
+| G3 | `card-runner.ts` dispatch writer fence | drop `!sameLeaseOwner(...)` | adopt-merge.test.ts, 2 fail, T0-ADOPT-EXTERNAL-MERGE acceptance 1 and 9 (foreign-dispatch and two-windows pass) |
+| G4 | `worktree-reclaim.ts` lease skip | drop `!sameLeaseOwner(...)` | worktree-reclaim.test.ts, T0-WORKTREE-RECLAIM-2 acceptance 4 |
+| G5 | `controller.ts` goal ownership wait | drop `leaseLive(...)` | ownership-wait.test.ts and two-windows.test.ts, 6 fail, e.g. T0-GOAL-CLOSE-LEASE acceptance 1 |
+| G6 | `release-runner.ts` own release lease | drop `sameLeaseOwner(...)` | release-lease.test.ts, "only the attempt's own lease of this session and host is released" |

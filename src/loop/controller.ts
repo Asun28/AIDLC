@@ -48,7 +48,9 @@ import {
   cardOwedEvent,
   journalHoldsOwed,
   leaseEventFor,
+  leaseLive,
   nowIso,
+  sameLeaseOwner,
   takeoverIntentFor,
   type DeliveryTarget,
   type FindingRuling,
@@ -292,7 +294,7 @@ export class GoalController {
     // at or after now (attach read-only); an absent, released or expired lease, or this session's, goes on. Nothing renews it.
     const lease = this.leases.read(resourceKeys.goal(this.repo.key, goal.id));
     const me = currentActor();
-    if (lease && !lease.released && lease.owner.session !== me.session && Date.parse(lease.expiresAt) >= Date.parse(now)) {
+    if (lease && lease.owner.session !== me.session && leaseLive(lease, now)) {
       return Directive.parse({ kind: 'wait', ...this.baseOf(goal), on: `owner:${lease.owner.session}`, until: lease.expiresAt, pollSeconds: 120, narration: `Goal is coordinated by session ${lease.owner.session} (generation ${lease.generation}). Attach read-only, or take over after reconciliation with \`aidlc goal takeover\` once the lease expires.` });
     }
 
@@ -406,7 +408,7 @@ export class GoalController {
       } catch {
         continue; // a lease that cannot be read keeps the run stopped, as before card T0-CARD-LEASE-HEARTBEAT
       }
-      if (lease && !lease.released && Date.parse(lease.expiresAt) >= Date.parse(now)) owners.set(r.cardId, lease);
+      if (lease && leaseLive(lease, now)) owners.set(r.cardId, lease);
     }
     return owners;
   }
@@ -554,7 +556,7 @@ export class GoalController {
     const key = resourceKeys.goal(this.repo.key, goal.id);
     const me = currentActor();
     const j = this.journal(goal.id);
-    const mine = (lease: Lease) => lease.owner.session === me.session && lease.owner.host === me.host;
+    const mine = (lease: Lease) => sameLeaseOwner(lease.owner, me);
     // The `GOAL_TAKEOVER` of the close takeover that acquired `lease`, when its intent is journaled and the event is not;
     // the acquirer the intent names (the lease owner) may be this session or one that never called again.
     const completeTakeover = (lease: Lease) => {
