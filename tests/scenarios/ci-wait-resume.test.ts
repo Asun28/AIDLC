@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import crypto from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { makeFixture, writeCard, goalForCards, candidateShaFor, actorA, T0, type Fixture } from './_harness.ts';
 import type { ShipOutcomeClass, ShipPath, ShipRequest, ShipResult } from '../../src/delivery/ship.ts';
 import { FencedError } from '../../src/coordination/lease.ts';
+import { CardRunner } from '../../src/loop/card-runner.ts';
+import { scriptedRunner } from '../../src/probes/exec.ts';
 import { setActorForTests } from '../../src/state/journal.ts';
 import type { CardRun, OperationRecord, Verdict } from '../../src/core/types.ts';
 
@@ -95,4 +99,78 @@ test('acceptance 7: a resumeCi that throws is rethrown, its operation UNKNOWN wi
   const { error } = cardNext(rig, thrown);
   const [op] = fresh(rig);
   assert.deepEqual([error, op?.status, rig.fx.events(rig.goalId).filter((e) => e.type === 'OPERATION_RESULT' && e.data['operationId'] === op?.id).map((e) => [e.data['status'], e.data['outcome']]), stored(rig).ciWait], [thrown, 'UNKNOWN', [['UNKNOWN', 'ship-threw']], rig.ciWait]);
+}));
+
+// Card T0-SHIP-CI-WAIT-RESULTS: a resume result other than ci-timeout or a review refusal removes ciWait and stores what a ship of it stores.
+const CODE_DEFECT = '[CI-GATE-RED] job failed: https://github.com/o/r/actions/runs/777 ... AssertionError: expected 2 to equal 3';
+const TRANSIENT = '[CI-GATE-LOG] actions/runs/12345/job/456\nError: read ECONNRESET while fetching artifact\n[CI-GATE-RED] [{"name":"build","conclusion":"failure"}]\n[CI-GATE-STEP] {"check":"build","job":"456","step":{"number":1,"name":"Set up job","conclusion":"failure"}}';
+const shipped = (outcome: ShipOutcomeClass, extra: Partial<ShipResult> = {}, stdout?: string): ShipResult => {
+  const result = scripted(outcome);
+  return { ...result, ...extra, receipt: { ...result.receipt, stdout: stdout ?? result.receipt.stdout } };
+};
+type Side = { directive: ReturnType<ReturnType<Fixture['runner']>['next']>['directive']; ciWait: unknown; mergeVerified?: boolean; status: string[]; record: unknown; events: unknown };
+/**
+ * `result` from a ship of the twin fixture (no `ciWait`) and from a resume on PR 42, with the same goal id (randomUUID counts from 1
+ * in each fixture). The record and the new events (the twin's REVIEW_REQUESTED and REVIEW_ADMITTED left out) are normalised:
+ * `updatedAt` and `ciWait` dropped, operation ids and owed-event keys (and the ids and fields that embed them) and the temporary
+ * path replaced. `github`: shipPath github, no merge token, and a `gh pr view 42` that fails.
+ */
+function twinOf(t: TestContext, result: ShipResult, github: boolean): { twin: Side; resume: Side } {
+  let n = 0;
+  t.mock.method(crypto, 'randomUUID', () => `${(++n).toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`);
+  syncBuiltinESMExports();
+  const side = (wait: boolean): Side => {
+    n = 0;
+    let out: Side | undefined;
+    withResume(wait, (rig) => {
+      const start = rig.fx.events(rig.goalId).length;
+      rig.ship.ship = (req) => (rig.calls.push(['ship', req]), result);
+      rig.ship.resumeCi = (req, pr) => (rig.calls.push(['resumeCi', req, pr]), result);
+      if (github) mkdirSync(stored(rig).worktree!, { recursive: true });
+      const runner = github ? new CardRunner({ ...rig.fx.deps, config: { ...rig.fx.config, shipPath: 'github', repository: 'o/r' }, shipPath: rig.ship, runner: scriptedRunner({ 'gh pr view 42': { exitCode: 1, stderr: 'HTTP 502' } }) }) : rig.fx.runner(rig.ship);
+      const directive = runner.next(rig.fx.goal(rig.goalId), rig.fx.card(CARD), stored(rig)).directive;
+      const tmp = JSON.stringify(rig.fx.tmp).slice(1, -1);
+      const norm = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (k, v: unknown) => (k === 'updatedAt' || k === 'ciWait' ? undefined : v)).split(tmp).join('<tmp>').replace(/op-\d{14}-[0-9a-f]{8}/g, '<op>').replace(/[0-9a-f]{8}-0000-4000-8000-0{12}/g, '<key>'));
+      const events = rig.fx.events(rig.goalId).slice(start).filter((e) => e.type !== 'REVIEW_REQUESTED' && e.type !== 'REVIEW_ADMITTED');
+      assert.deepEqual(rig.calls.map((c) => c[0]), [wait ? 'resumeCi' : 'ship']);
+      out = { directive, ciWait: stored(rig).ciWait, mergeVerified: stored(rig).mergeVerified, status: fresh(rig).map((o) => o.status), record: norm(stored(rig)), events: norm(events.map((e) => [e.type, e.data])) };
+    });
+    return out!;
+  };
+  try {
+    return { twin: side(false), resume: side(true) };
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+}
+
+for (const [row, result, github, ciClass] of [
+  ['effect-unknown', shipped('effect-unknown'), false, undefined],
+  ['merge-unconfirmed under shipPath github, no merge token and a PR view that fails', shipped('merge-unconfirmed', { prNumber: 42 }), true, undefined],
+  ['ci-red of class code-defect', shipped('ci-red', {}, CODE_DEFECT), false, 'code-defect'],
+  ['ci-red of class transient', shipped('ci-red', {}, TRANSIENT), false, 'transient'],
+] as const) {
+  test(`acceptance 1: ${row}: no ciWait; the operation status, the record and the new journal events of a ship of the same result [R1] [R2]`, (t) => {
+    const { twin, resume } = twinOf(t, result, github);
+    const classOf = (side: Side) => (side.events as Array<[string, Record<string, unknown>]>).find(([type]) => type === 'CI_CLASSIFIED')?.[1]['class'];
+    assert.deepEqual([classOf(twin), resume.ciWait, resume.status, resume.record, resume.events], [ciClass, undefined, twin.status, twin.record, twin.events]);
+  });
+}
+
+test('acceptance 2: merge-unconfirmed on the github path: directive wait on merge-verify, mergeVerified false, the operation UNKNOWN [R2]', (t) => {
+  const { resume } = twinOf(t, shipped('merge-unconfirmed', { prNumber: 42 }), true);
+  assert.deepEqual([resume.directive.kind, resume.directive.kind === 'wait' && resume.directive.on.startsWith('merge-verify:'), resume.mergeVerified, resume.status], ['wait', true, false, ['UNKNOWN']], resume.directive.narration);
+});
+
+test('acceptance 4 (guard sweep G1): only a resume removes ciWait; a ship result keeps one bound to another candidate [R1]', () => withResume(true, (rig) => {
+  const stale = { ...rig.ciWait!, candidateSha: 'sha-other' };
+  rig.fx.store.saveCardRun({ ...stored(rig), ciWait: stale });
+  cardNext(rig, 'effect-unknown', true);
+  assert.deepEqual([rig.calls.map((c) => c[0]), stored(rig).state, stored(rig).ciWait], [['ship'], 'WAIT', stale]);
+}));
+
+test('acceptance 3: pr-failed (the retained PR refused): STOP, the operation failed, no ciWait [R1]', () => withResume(true, (rig) => {
+  const { directive } = cardNext(rig, 'pr-failed');
+  assert.deepEqual([directive?.kind, stored(rig).state, fresh(rig).map((o) => o.status), stored(rig).ciWait], ['stop', 'STOP', ['failed'], undefined], directive?.narration);
 }));

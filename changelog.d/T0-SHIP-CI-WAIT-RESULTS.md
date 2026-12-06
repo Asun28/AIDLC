@@ -1,0 +1,1 @@
+- T0-SHIP-CI-WAIT-RESULTS (issue 614): a CI resume that ends other than in `ci-timeout` or a review refusal removes the `ciWait` checkpoint and stores the record, operation status and journal events that a ship of the same result stores.
