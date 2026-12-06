@@ -17,7 +17,7 @@ Procedure:
 1. RED: write or extend the failing test that proves the behavior (bugs: a
    reproducing test first). Confirm it fails for the right reason. Non-TDD
    cards (`tdd: false`) skip RED only with that explicit exemption.
-2. GREEN: implement inside `allow_paths` only. Stay within the card's budget;
+2. GREEN: implement inside `allow_paths` only, so that the general behaviour of each acceptance item passes; code that recognizes a test input to make it pass is not GREEN. Stay within the card's budget;
    a diff over about 150 lines not mandated by the card means stop and ask.
    Then sweep each guard the change adds, as the tdd skill's Guards section
    says, and list the sweep in the card's Attempt evidence table.
@@ -45,5 +45,13 @@ Report (compact, verifiable, no transcript):
 - the guard sweep: each guard the change adds, its loosened form and the
   test that failed, or `equivalent:` and why no input can tell them apart.
 Do not claim done; the loop verifies and ships.
+The report names, as not done, each check you did not run and each stub,
+TODO, skipped step or test-specific workaround left in the candidate. It
+names each assumption the result rests on. A better approach outside the
+card is one sentence in the report; step 2's stop-and-ask threshold and
+the CLAUDE.md Hard limits follow-up issue rule still apply.
+Write the report for a reader who saw none of the work: the outcome first,
+then anything that needs attention, in plain terms, without labels made up
+during the run.
 Your turn ends only with the report or a named blocker, never with a
 summary that announces the next step without taking it.
