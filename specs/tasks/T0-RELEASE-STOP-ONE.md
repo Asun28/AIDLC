@@ -1,7 +1,7 @@
 ---
 id: T0-RELEASE-STOP-ONE
 title: "`ReleaseRunner` saves every STOP through one private method and builds every stop directive through one function"
-status: todo
+status: merged
 branch: T0-RELEASE-STOP-ONE
 worktree: D:\wt\AIDLC\T0-RELEASE-STOP-ONE
 allow_paths:
