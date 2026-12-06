@@ -70,7 +70,7 @@ Stages G and H start where stage D starts and seed `ciWait` for PR 42 in the sto
 
 ### System impact
 CLI/API/state compatibility: Not applicable: test, skill and doc text only; no src file changes.
-Performance and resource lifetime: the fault-point file gains 5 tests and 9 fault points; it ran in about 320 s on a loaded Windows host.
+Performance and resource lifetime: the fault-point file gains 5 tests and 9 fault points. The whole DoD ran in 34.6 s through the loop, and in 424 to 779 s by hand with temporary files on drive D.
 Concurrency and locking: Not applicable: each fault run uses its own temporary state directory, as before.
 
 ### Security
@@ -136,7 +136,17 @@ The H pins are no guard: without them the judge row failed with the two unpinned
 
 ### DoD
 
-The card's `dod_command` on commit ef829986, TEMP and TMP in the lane directory, 779 s on a loaded Windows host. The first block is `npm run typecheck` (tsc, then its check:tree tests); the second is the node --test run of the five DoD files.
+Timing against the 540 s limit of the loop-run DoD (R3 decision 2, F1). Three runs of the unchanged `dod_command` exited 0:
+
+| Run | Commit | TEMP and TMP | Duration | Limit |
+|---|---|---|---|---|
+| By hand, while the guard sweep and the other lane's DoD had just run | ef829986 | lane directory | 779 s | over |
+| Loop-run DoD of `card attempt` (attempt 1 `loopDod`: exitCode 0, timedOut false, 171 tests pass) | 04ee9996 | the CLI's default | 34.6 s | under |
+| By hand, after R3 decision 2 | 04ee9996 | lane directory | 424 s | under |
+
+The loop run is the one the 540 s limit applies to, and it ended in 34.6 s. The slow runs used the lane directory on drive D for the fixtures' temporary state. No split is needed, so the DoD keeps its single command and every check. Attempt 2 records the loop-run DoD again on the repaired candidate.
+
+The first run below: the card's `dod_command` on commit ef829986, TEMP and TMP in the lane directory, 779 s. The first block is `npm run typecheck` (tsc, then its check:tree tests); the second is the node --test run of the five DoD files.
 
 ```text
 # tests 228
