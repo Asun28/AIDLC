@@ -1,0 +1,1 @@
+- T0-TEMP-CHECKOUT-EVALS (issue 555): a model-backed eval adds and removes its temporary checkout through `addTemporaryCheckout` and `removeTemporaryCheckout` of `src/probes/git.ts`, with the same results and messages as before, and a `check:tree` test keeps the `worktree add` argv and `samePath` in that file alone under `src/`.

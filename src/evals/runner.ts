@@ -11,6 +11,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { EffortLevel, Role } from '../core/types.ts';
 import { runSync, type SyncRunner } from '../probes/exec.ts';
+import { addTemporaryCheckout, removeTemporaryCheckout, samePath } from '../probes/git.ts';
 import type { CompletionResult, ModelProvider, ToolCall } from '../providers/types.ts';
 import { resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { compareTrials, trialRange, type TrialNames, type TrialRange, type TrialVerdict } from '../core/trial-compare.ts';
@@ -165,12 +166,6 @@ export async function runEval(evalCase: EvalCase, provider: ModelProvider, optio
   }
 }
 
-/** Paths compared as the OS compares them: resolved, and without letter case on Windows. */
-const samePath = (a: string, b: string): boolean => {
-  const norm = (p: string) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
-  return norm(a) === norm(b);
-};
-
 const stringField = (call: ToolCall, key: string): string | undefined => (typeof call.input[key] === 'string' ? (call.input[key] as string) : undefined);
 
 /** Why a case-supplied `cwd` or `file` is refused before anything runs: it is absolute, has a `..` segment, or starts with `.aidlc`. */
@@ -318,7 +313,7 @@ function openWorkspace(w: Workspace, root: string, ref: string): void {
   w.stateDir = newStateDir();
   w.holder = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'aidlc-eval-')));
   const checkout = path.join(w.holder, 'checkout');
-  const add = git(['worktree', 'add', '--detach', checkout, ref], root);
+  const add = addTemporaryCheckout((args) => git(args, root), checkout, ref);
   if (add?.exitCode !== 0) throw new Error(`no temporary checkout of ${ref}: ${add?.stderr.trim() || `git worktree add exit ${add?.exitCode}`}`);
   w.checkout = checkout;
   const common = git(['rev-parse', '--git-common-dir'], root);
@@ -380,12 +375,7 @@ async function closeWorkspace(w: Workspace, root: string): Promise<string | unde
     const checkout = path.join(w.holder, 'checkout');
     // A link that is still there would let a recursive removal reach the main checkout's node_modules.
     if (linkRemoved) {
-      const removed = git(['worktree', 'remove', '--force', checkout], root);
-      await removeDir(w.holder); // reported below
-      const pruned = removed?.exitCode === 0 || git(['worktree', 'prune'], root)?.exitCode === 0;
-      const listed = git(['worktree', 'list', '--porcelain'], root);
-      const named = !listed || listed.exitCode !== 0 || listed.stdout.split(/\r?\n/).some((l) => l.startsWith('worktree ') && samePath(l.slice('worktree '.length), checkout));
-      if (existsSync(w.holder) || !pruned || named) left.push(`checkout ${checkout} not removed`);
+      if (!(await removeTemporaryCheckout((args) => git(args, root), w.holder, async (dir) => { await removeDir(dir); }))) left.push(`checkout ${checkout} not removed`);
     } else {
       left.push(`checkout ${checkout} not removed`);
     }
