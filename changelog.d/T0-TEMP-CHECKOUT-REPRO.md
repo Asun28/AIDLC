@@ -1,0 +1,1 @@
+- T0-TEMP-CHECKOUT-REPRO (issue 555): `aidlc review repro` adds and removes each temporary checkout through `addTemporaryCheckout` and `removeTemporaryCheckout` of `src/probes/git.ts`, with the same runs, `leftOver` list and messages as before.

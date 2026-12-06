@@ -15,6 +15,7 @@ import { resolveCardGoal } from '../core/card-goal.ts';
 import type { GoalStore } from '../state/goal-store.ts';
 import { nulList } from '../core/parse-guard.ts';
 import { run, runSync, type ExecReceipt } from '../probes/exec.ts';
+import { addTemporaryCheckout, removeTemporaryCheckout } from '../probes/git.ts';
 import { MUTANT_TIMEOUT_DEFAULT_MS } from './mutants.ts';
 
 /** The sentence each formal REVIEW_FIX narration ends with (card T1-FINDING-REPRO-2, R6); it contains no `class`. */
@@ -122,16 +123,11 @@ interface Workspace {
   link?: string;
 }
 
-const samePath = (a: string, b: string): boolean => {
-  const norm = (p: string) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
-  return norm(a) === norm(b);
-};
-
 /**
  * Removes the `node_modules` link first, so a recursive removal never reaches the main checkout's `node_modules`, then the
- * checkout (`git worktree remove --force`, else delete and prune), then the state directory. Returns what is left.
+ * checkout (`removeTemporaryCheckout`), then the state directory. Returns what is left.
  */
-function closeWorkspace(w: Workspace, root: string): string[] {
+async function closeWorkspace(w: Workspace, root: string): Promise<string[]> {
   const left: string[] = [];
   let linkRemoved = true;
   if (w.link) {
@@ -145,16 +141,7 @@ function closeWorkspace(w: Workspace, root: string): string[] {
   if (w.holder) {
     const checkout = path.join(w.holder, 'checkout');
     if (linkRemoved) {
-      const removed = git(['worktree', 'remove', '--force', checkout], root);
-      try {
-        rmSync(w.holder, { recursive: true, force: true });
-      } catch {
-        // reported below
-      }
-      const pruned = removed?.exitCode === 0 || git(['worktree', 'prune'], root)?.exitCode === 0;
-      const listed = git(['worktree', 'list', '--porcelain'], root);
-      const named = !listed || listed.exitCode !== 0 || listed.stdout.split(/\r?\n/).some((l) => l.startsWith('worktree ') && samePath(l.slice('worktree '.length), checkout));
-      if (existsSync(w.holder) || !pruned || named) left.push(`checkout ${checkout}`);
+      if (!(await removeTemporaryCheckout((args) => git(args, root), w.holder, (dir) => rmSync(dir, { recursive: true, force: true })))) left.push(`checkout ${checkout}`);
     } else {
       left.push(`checkout ${checkout}`);
     }
@@ -178,7 +165,7 @@ async function runAt(root: string, sha: string, overlay: { sha: string; files: s
     w.stateDir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'aidlc-repro-state-')));
     w.holder = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'aidlc-repro-')));
     const checkout = path.join(w.holder, 'checkout');
-    const add = git(['worktree', 'add', '--detach', checkout, sha], root);
+    const add = addTemporaryCheckout((args) => git(args, root), checkout, sha);
     if (add?.exitCode !== 0) throw new Error(`no temporary checkout of ${q(sha)}: ${q(add?.stderr.trim() || `git worktree add exit ${add?.exitCode}`)}`);
     if (overlay.files.length) {
       const taken = git(['--literal-pathspecs', 'checkout', overlay.sha, '--', ...overlay.files], checkout);
@@ -193,7 +180,7 @@ async function runAt(root: string, sha: string, overlay: { sha: string; files: s
     const receipt = await run(argv[0]!, argv.slice(1), { cwd: checkout, env: { ...process.env, AIDLC_STATE_DIR: w.stateDir }, timeoutMs, shell: false });
     return { sha, exitCode: receipt.exitCode, timedOut: receipt.timedOut };
   } finally {
-    leftOver.push(...closeWorkspace(w, root));
+    leftOver.push(...(await closeWorkspace(w, root)));
   }
 }
 
