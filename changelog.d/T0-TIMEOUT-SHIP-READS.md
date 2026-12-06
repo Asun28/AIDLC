@@ -1,0 +1,1 @@
+- T0-TIMEOUT-SHIP-READS (issue 826): a GitHub ship PR listing, account lookup or `GitProbe` call through `must` that timed out is a failed read, whatever its exit code and output.

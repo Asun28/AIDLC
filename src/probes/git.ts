@@ -102,7 +102,7 @@ export class GitProbe {
 
   private must(cwd: string, args: string[]): string {
     const r = this.git(cwd, args);
-    if (r.exitCode !== 0) throw new GitProbeError(args, r);
+    if (r.exitCode !== 0 || r.timedOut) throw new GitProbeError(args, r);
     return r.stdout.trim();
   }
 
@@ -317,7 +317,7 @@ export class GitProbe {
 export class GitProbeError extends Error {
   readonly receipt: ExecReceipt;
   constructor(args: string[], receipt: ExecReceipt) {
-    super(`git ${args.join(' ')} failed (exit ${receipt.exitCode}): ${receipt.stderr.trim() || receipt.stdout.trim()}`);
+    super(`git ${args.join(' ')} failed (${receipt.timedOut ? 'timed out' : `exit ${receipt.exitCode}`}): ${receipt.stderr.trim() || receipt.stdout.trim()}`);
     this.receipt = receipt;
   }
 }
