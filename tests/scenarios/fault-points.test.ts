@@ -12,7 +12,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { goalForCards, makeFixture, writeCard, T0, type Fixture } from './_harness.ts';
-import { DryRunShipPath } from '../../src/delivery/ship.ts';
+import { DryRunShipPath, type ShipPath, type ShipRequest } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { Journal } from '../../src/state/journal.ts';
@@ -31,19 +31,19 @@ const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","r
 interface Ctx {
   fx: Fixture;
   runner: CardRunner;
-  ship: DryRunShipPath;
+  ship: DryRunShipPath & Required<Pick<ShipPath, 'resumeCi'>>;
   goalId: string;
   card: Card;
   g: () => Goal;
   /** The persisted card run; every command and recovery step starts from it. */
   run: () => CardRun;
   /** Reviewer runs and issue submissions so far, counted at the scripted runner. */
-  spawned: { r2: number; r3: number; submit: number };
+  spawned: { r2: number; r3: number; submit: number; resumeCi: number };
   /** The issues of the scripted gh, and whether its list call prints them. */
   issues: { filed: Array<{ number: number; body: string }>; listed: boolean };
 }
 
-type Stage = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
+type Stage = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H';
 
 function open(): Ctx {
   const fx = makeFixture({
@@ -53,7 +53,7 @@ function open(): Ctx {
       formalReview: { command: ['fake-p', '--schema', '{schema}', '{instructions}'], reviewer: 'primary', timeoutMs: 1000, shell: false },
     },
   });
-  const spawned = { r2: 0, r3: 0, submit: 0 };
+  const spawned = { r2: 0, r3: 0, submit: 0, resumeCi: 0 };
   const runner = scriptedRunner({
     'git diff --numstat': { stdout: '0\t0\tsrc/t1-fp.ts\n' },
     'git diff --name-only': { stdout: 'src/t1-fp.ts\u0000' },
@@ -67,7 +67,8 @@ function open(): Ctx {
       return { stdout: PASS };
     },
   });
-  const ship = new DryRunShipPath(['merged']);
+  // `resumeCi` merges through a dry-run path of its own, so it adds no `ship` request.
+  const ship = Object.assign(new DryRunShipPath(['merged']), { resumeCi: (req: ShipRequest) => ((spawned.resumeCi += 1), new DryRunShipPath(['merged']).ship(req)) });
   writeCard(fx, { id: CARD, title: 'fault points', allowPaths: ['src/t1-fp.ts'] });
   const goalId = goalForCards(fx, [CARD]).id;
   const card = fx.card(CARD);
@@ -98,6 +99,9 @@ const closeFollowups = (c: Ctx, skipFollowups?: string): CardRun => {
   return runner.markClosure(c.g(), c.card, c.run(), skipFollowups === undefined ? { followups: true } : {}, { skipFollowups });
 };
 
+/** The CI wait G and H seed, as no src code creates one yet: PR 42 bound to the candidate (on the dry-run path its digest is its sha), G's one owner generation above the run's. */
+const ciWaitAt = (stage: Stage, generation: number): NonNullable<CardRun['ciWait']> => ({ pr: 42, candidateSha: 'sha-fp', candidateDigest: 'sha-fp', base: 'main', ownerGeneration: generation + (stage === 'G' ? 1 : 0) });
+
 /** A fresh fixture driven without faults to the start of `stage`. */
 async function startAt(stage: Stage): Promise<Ctx> {
   const c = open();
@@ -110,6 +114,7 @@ async function startAt(stage: Stage): Promise<Ctx> {
   if (stage === 'C') return c;
   assert.equal((await formalReview(c)).classified.outcome, 'pass');
   if (stage === 'D') return c;
+  if (stage === 'G' || stage === 'H') return (c.fx.store.updateCardRun(c.goalId, CARD, (run) => ({ ...run!, ciWait: ciWaitAt(stage, run!.ownerGeneration!) })), c);
   if (stage === 'F') {
     assert.equal(next(c).directive.kind, 'close');
     c.fx.store.updateCardRun(c.goalId, CARD, (run) => ({ ...run!, review: { ...run!.review, invocations: run!.review.invocations.map((i) => ({ ...i, advisory: ['Name the unit.'] })) } }));
@@ -895,6 +900,22 @@ describe('fault-point check: each card-run write and journal append of six comma
       const stopped = CardRun.parse({ ...run, state: 'STOP', stop: { reason: 'time', detail: 'admission deadline reached', nextAction: 'hand off', global: false, at: T0 } });
       assert.deepEqual(check({ ...unbroken, run: stopped, deadline: true, lastDirective: 'stop' }), []);
       only({ ...unbroken, run: { ...run, state: 'SHIP' }, deadline: true, lastDirective: 'wait' }, 'I6');
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+
+  it('stage H counts one resumeCi call and no ship request, and a second resumeCi call is exactly one I5 violation [R3]', async () => {
+    const c = await startAt('H');
+    try {
+      const base = { ...c.spawned, ship: c.ship.requests.length };
+      assert.equal(next(c).directive.kind, 'close');
+      const once = observe(c, base, { steps: [], deadline: false });
+      assert.deepEqual([once.spawned.resumeCi, once.spawned.ship, check(once)], [1, 0, []]);
+      c.ship.resumeCi({ cardId: CARD, base: 'main', mode: 'remote' }, 42);
+      const twice = observe(c, base, { steps: [], deadline: false });
+      const v = check(twice);
+      assert.deepEqual([twice.spawned.resumeCi, twice.spawned.ship, v.length, v[0]?.slice(0, 3)], [2, 0, 1, 'I5:'], v.join('; '));
     } finally {
       c.fx.cleanup();
     }
