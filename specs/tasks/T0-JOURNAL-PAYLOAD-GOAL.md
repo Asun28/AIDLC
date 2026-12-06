@@ -1,7 +1,7 @@
 ---
 id: T0-JOURNAL-PAYLOAD-GOAL
 title: "`src/core/types.ts` holds the card owed-event constructor and matcher and the lease-event and takeover-intent matchers, and `src/loop/controller.ts` uses them"
-status: todo
+status: merged
 branch: T0-JOURNAL-PAYLOAD-GOAL
 worktree: D:\wt\AIDLC\T0-JOURNAL-PAYLOAD-GOAL
 allow_paths:
