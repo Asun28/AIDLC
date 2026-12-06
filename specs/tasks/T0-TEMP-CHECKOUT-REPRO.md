@@ -1,7 +1,7 @@
 ---
 id: T0-TEMP-CHECKOUT-REPRO
 title: "`aidlc review repro` adds and removes its temporary checkouts through `addTemporaryCheckout` and `removeTemporaryCheckout` of `src/probes/git.ts`"
-status: todo
+status: merged
 branch: T0-TEMP-CHECKOUT-REPRO
 worktree: D:\wt\AIDLC\T0-TEMP-CHECKOUT-REPRO
 allow_paths:
