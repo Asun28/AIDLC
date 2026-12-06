@@ -13,6 +13,7 @@ import { encodeUntrusted } from '../core/ci-policy.ts';
 import { normaliseCause } from '../core/effort.ts';
 import { parseVerdictDocument } from '../core/review-policy.ts';
 import type { ShipMode, Verdict } from '../core/types.ts';
+import { cardWorktreePath } from './worktree.ts';
 
 export type ShipOutcomeClass =
   | 'merged'
@@ -354,6 +355,18 @@ export function readMergeTokenFile(mainRoot: string, cardId: string): { tip?: st
   return out;
 }
 
+/** Reads `<worktree>/.review/<card id, each / and \ as ->.json`: the file, and its text and parsed verdict when it exists; a text that is not JSON has no verdict. */
+export function readVerdictFile(worktree: string, cardId: string): { verdict?: Verdict; raw?: string; file: string } {
+  const file = path.join(worktree, '.review', `${cardId.replace(/[\\/]/g, '-')}.json`);
+  if (!existsSync(file)) return { file };
+  const raw = readFileSync(file, 'utf8');
+  try {
+    return { verdict: parseVerdictDocument(JSON.parse(raw)), raw, file };
+  } catch {
+    return { raw, file };
+  }
+}
+
 /** Drives the claude-devops-scaffold `scripts/task.ps1` contract from the main checkout. */
 export class ScaffoldShipPath implements ShipPath {
   readonly name = 'scaffold:task.ps1';
@@ -401,26 +414,17 @@ export class ScaffoldShipPath implements ShipPath {
   }
 
   worktreePath(cardId: string): string {
-    return path.join(this.opts.worktreeRoot, cardId);
+    return cardWorktreePath(this.opts.worktreeRoot, cardId);
   }
 
   readVerdict(cardId: string): { verdict?: Verdict; raw?: string; file?: string; rounds?: number } {
-    const dir = path.join(this.worktreePath(cardId), '.review');
-    const safe = cardId.replace(/[\\/]/g, '-');
-    const file = path.join(dir, `${safe}.json`);
-    const roundsFile = path.join(dir, `${safe}.rounds`);
+    const roundsFile = path.join(this.worktreePath(cardId), '.review', `${cardId.replace(/[\\/]/g, '-')}.rounds`);
     let rounds: number | undefined;
     if (existsSync(roundsFile)) {
       const n = Number(readFileSync(roundsFile, 'utf8').trim());
       if (Number.isFinite(n)) rounds = n;
     }
-    if (!existsSync(file)) return { file, rounds };
-    const raw = readFileSync(file, 'utf8');
-    try {
-      return { verdict: parseVerdictDocument(JSON.parse(raw)), raw, file, rounds };
-    } catch {
-      return { raw, file, rounds };
-    }
+    return { ...readVerdictFile(this.worktreePath(cardId), cardId), rounds };
   }
 
   readRedReceipt(cardId: string): { taskId: string; sha: string; dodExit: number; phase: string } | undefined {

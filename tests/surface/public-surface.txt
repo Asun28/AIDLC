@@ -223,6 +223,7 @@ canRerun
 candidatePinRef
 canonical
 canonicalJson
+cardWorktreePath
 checkAdmission
 checkMigrationOrdering
 classRepairText
@@ -375,6 +376,7 @@ readErrorCode
 readJson
 readMergeTokenFile
 readStdinJson
+readVerdictFile
 readWatch
 realPathRule
 reconcileRerun

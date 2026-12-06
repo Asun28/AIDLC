@@ -8,6 +8,7 @@ import path from 'node:path';
 import { loadCardRegistry } from '../artifacts/card.ts';
 import { resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
 import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
+import { cardWorktreePath } from '../delivery/worktree.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
 import type { CardRun, Goal } from '../core/types.ts';
 import { runSync } from '../probes/exec.ts';
@@ -131,7 +132,7 @@ type Decision = { skip: string } | { finished: string; goalId: string };
 /** The conditions of card R2, then R3, with git last because it is the slowest; the first that fails names the skip. */
 function decide(deps: Required<Pick<ReclaimDeps, 'leases' | 'ops' | 'git' | 'now'>> & ReclaimDeps, entry: WorktreeEntry, root: string, cards: Map<string, { status: string; superseded_by?: string }>, goals: Goal[], held: Held[]): Decision {
   const cardId = entry.branch;
-  if (!cardId || !sameDirectory(entry.path, path.join(root, cardId))) return { skip: `not a card worktree at ${root}` };
+  if (!cardId || !sameDirectory(entry.path, cardWorktreePath(root, cardId))) return { skip: `not a card worktree at ${root}` };
   const card = cards.get(cardId);
   if (!card) return { skip: `no card file for ${cardId}` };
   const live = goals.find((g) => !g.terminal && (g.cards.includes(cardId) || held.some((h) => h.goal.id === g.id)));

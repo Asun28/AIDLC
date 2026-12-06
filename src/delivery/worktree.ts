@@ -24,8 +24,13 @@ export type WorktreeDecision =
   | { action: 'attach'; path: string; head: string; reason: string }
   | { action: 'stop'; reason: string; stopReason: 'ownership' | 'tool' };
 
+/** The worktree of card `cardId` under the worktree root: the one join of the two. */
+export function cardWorktreePath(worktreeRoot: string, cardId: string): string {
+  return path.join(worktreeRoot, cardId);
+}
+
 export function decideWorktree(probe: GitProbe, input: WorktreeAttachInput): WorktreeDecision {
-  const expected = path.join(input.worktreeRoot, input.cardId);
+  const expected = cardWorktreePath(input.worktreeRoot, input.cardId);
   let found: ReturnType<GitProbe['findWorktree']>;
   try {
     found = probe.findWorktree(input.mainRoot, input.cardId, expected);
