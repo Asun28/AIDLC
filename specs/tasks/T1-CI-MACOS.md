@@ -1,7 +1,7 @@
 ---
 id: T1-CI-MACOS
 title: ci.yml gains a check-macos job that runs npm ci, the typecheck and the suite on macos-latest on pushes, continues on error and is not a required check
-status: todo
+status: merged
 branch: T1-CI-MACOS
 worktree: D:\wt\AIDLC\T1-CI-MACOS
 plan_ref: plans/install-portability.md#7-task-split-dependencies-and-parallel-windows
@@ -186,3 +186,7 @@ Guard sweep (revert table; each a scratch change of ci.yml, restored after):
 | a `strategy` on the job | acceptance 1 red |
 | `actions/checkout@v6` in the job | acceptance 1 red |
 | test guard: `/macos/i` filter of acceptance 2 made case-sensitive | equivalent: the deep-equal on the four names fails first for any other list |
+
+## Closure
+
+Merged as PR 817, merge commit da8e2cd5. On the pull request head fa447a3f, the check run `check-macos` reported `completed` with the conclusion `skipped` (GitHub check-runs API), as the hygiene asks. The R3 decision passed with no finding, and a second R3 pass on the same candidate also passed. The loop DoD took 492 s of the 540 s limit of card attempt.
