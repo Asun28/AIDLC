@@ -1,7 +1,7 @@
 // Card T0-TEMP-CHECKOUT-BENCH: samePath, addTemporaryCheckout and removeTemporaryCheckout of src/probes/git.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import * as git from '../../src/probes/git.ts';
@@ -19,16 +19,15 @@ test('acceptance 1: samePath compares resolved paths, without letter case on Win
 test('acceptance 2: addTemporaryCheckout runs one detached worktree add and returns what the step returns [R2]', () => {
   const calls: string[][] = [];
   const own = receipt([], 0);
-  const result = git.addTemporaryCheckout((args) => (calls.push(args), own), String.raw`C:\h\checkout`, 'abc123');
-  assert.deepEqual(calls, [['worktree', 'add', '--detach', String.raw`C:\h\checkout`, 'abc123']]);
+  const result = git.addTemporaryCheckout((args) => (calls.push(args), own), 'h/checkout', 'abc123');
+  assert.deepEqual(calls, [['worktree', 'add', '--detach', 'h/checkout', 'abc123']]);
   assert.equal(result, own);
   const boom = new Error('runner threw');
   assert.throws(() => git.addTemporaryCheckout(() => { throw boom; }, 'c', 'r'), (err) => err === boom);
 });
 
 type Answer = number | 'undefined' | 'throw' | 'names';
-type Deleter = 'delete' | 'throw' | 'reject-later' | 'delete-later' | 'leave';
-interface Row { remove?: Answer; prune?: Answer; list?: Answer; deleteDir?: Deleter; pruneRuns: boolean; result: boolean }
+interface Row { remove?: Answer; prune?: Answer; list?: Answer; deleteDir?: 'throw' | 'reject-later' | 'delete-later' | 'leave'; pruneRuns: boolean; result: boolean }
 
 const rows: Record<string, Row> = {
   '(a) remove exits 0, deleteDir deletes, the listing omits the checkout: true, no prune': { pruneRuns: false, result: true },
@@ -50,37 +49,25 @@ test('acceptance 3: removeTemporaryCheckout runs its steps in order and is true 
     await t.test(name, async () => {
       const holder = tmpDir('aidlc-temp-checkout-');
       const checkout = path.join(holder, 'checkout');
-      mkdirSync(checkout);
       const events: string[] = [];
-      const answer = (args: string[], a: Answer | undefined): ExecReceipt | undefined => {
-        if (a === 'throw') throw new Error(`${args[1]} threw`);
-        if (a === 'undefined') return undefined;
-        // The listing that names the checkout spells it another way, so only a path comparison finds it.
-        if (a === 'names') return receipt(args, 0, `worktree /main\nHEAD ${'a'.repeat(40)}\n\nworktree ${checkout}${path.sep}x${path.sep}..\nHEAD ${'b'.repeat(40)}\ndetached\n\n`);
-        return receipt(args, a ?? 0, `worktree /main\nHEAD ${'a'.repeat(40)}\nbranch refs/heads/main\n\n`);
-      };
-      const step = (args: string[]) => {
+      const step = (args: string[]): ExecReceipt | undefined => {
         events.push(args.join(' '));
-        return answer(args, args[1] === 'remove' ? row.remove : args[1] === 'prune' ? row.prune : row.list);
+        const a = args[1] === 'remove' ? row.remove : args[1] === 'prune' ? row.prune : row.list;
+        if (a === 'throw') throw new Error(`${args[1]} threw`);
+        // The listing that names the checkout spells it another way, so only a path comparison finds it.
+        const named = a === 'names' ? `worktree ${checkout}${path.sep}x${path.sep}..\ndetached\n\n` : '';
+        return a === 'undefined' ? undefined : receipt(args, typeof a === 'number' ? a : 0, `worktree /main\nbranch refs/heads/main\n\n${named}`);
       };
-      // A synchronous deleter for delete, throw and leave; an async one that awaits a timer for the two later kinds.
       const deleteDir = (dir: string): void | Promise<void> => {
         events.push(`deleteDir ${dir}`);
-        const kind = row.deleteDir ?? 'delete';
-        if (kind === 'delete') rmSync(dir, { recursive: true, force: true });
-        if (kind === 'throw') throw new Error('delete threw');
-        if (kind === 'reject-later') return delay(20).then(() => (events.push('deleteDir rejected'), Promise.reject(new Error('delete rejected'))));
-        if (kind === 'delete-later') return delay(20).then(() => (rmSync(dir, { recursive: true, force: true }), void events.push('deleteDir deleted')));
+        if (row.deleteDir === undefined) rmSync(dir, { recursive: true, force: true });
+        if (row.deleteDir === 'throw') throw new Error('delete threw');
+        if (row.deleteDir === 'reject-later') return delay(20).then(() => (events.push('deleteDir rejected'), Promise.reject(new Error('delete rejected'))));
+        if (row.deleteDir === 'delete-later') return delay(20).then(() => (rmSync(dir, { recursive: true, force: true }), void events.push('deleteDir deleted')));
       };
       const result = await git.removeTemporaryCheckout(step, holder, deleteDir);
-      const expected = [
-        `worktree remove --force ${checkout}`,
-        `deleteDir ${holder}`,
-        ...(row.deleteDir === 'reject-later' ? ['deleteDir rejected'] : row.deleteDir === 'delete-later' ? ['deleteDir deleted'] : []),
-        ...(row.pruneRuns ? ['worktree prune'] : []),
-        'worktree list --porcelain',
-      ];
-      assert.deepEqual(events, expected);
+      const later = row.deleteDir === 'reject-later' ? ['deleteDir rejected'] : row.deleteDir === 'delete-later' ? ['deleteDir deleted'] : [];
+      assert.deepEqual(events, [`worktree remove --force ${checkout}`, `deleteDir ${holder}`, ...later, ...(row.pruneRuns ? ['worktree prune'] : []), 'worktree list --porcelain']);
       assert.equal(result, row.result);
       assert.equal(existsSync(holder), row.deleteDir === 'throw' || row.deleteDir === 'reject-later' || row.deleteDir === 'leave');
     });

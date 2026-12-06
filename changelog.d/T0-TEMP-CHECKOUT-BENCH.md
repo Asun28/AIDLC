@@ -1,0 +1,1 @@
+- T0-TEMP-CHECKOUT-BENCH (issue 555): `src/probes/git.ts` exports `samePath`, `addTemporaryCheckout` and `removeTemporaryCheckout`, and the reviewer bench adds and removes its detached temporary checkout through them, with the same results and `leftCheckouts` as before.
