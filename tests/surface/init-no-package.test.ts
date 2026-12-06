@@ -244,7 +244,7 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     // init runs in this process, so its sibling file takes this pid; a directory there makes the write of the sibling fail.
     const sibling = `${settingsFile(target, LOCAL_FILE)}.${process.pid}.tmp`;
     mkdirSync(sibling);
-    assert.throws(() => init.initProject({ target, hookEntry: HOOK_ENTRY }));
+    assert.throws(() => init.initProject({ target, hookEntry: HOOK_ENTRY }), { syscall: 'open' }, 'the error of the write, not of a removal');
     assert.equal(readText(settingsFile(target, LOCAL_FILE)), text);
     assert.ok(existsSync(sibling), 'a directory init did not create stays');
   });
