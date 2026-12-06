@@ -1,0 +1,1 @@
+- T0-PROMPT-QUALITY-BAR: the implementer, investigator, verifier and planner agents state the quality-bar rules: solve the general case, report what was not done and the assumptions, write the report for a reader who saw none of the work, and name the visual styles a design avoids.

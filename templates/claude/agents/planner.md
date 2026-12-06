@@ -66,6 +66,8 @@ not run):
   Shorten first. Split only behaviours that are verifiable apart, and keep
   each condition and exception with the behaviour it qualifies.
 - The Deliverable section opens with the result in one sentence.
+- A card that changes a visual design names the design direction and the
+  specific default styles to avoid.
 - `depends_on` is acyclic (no circular dependency) and every
   `depends_on` and `plan_ref` resolves to an existing card or section.
 T1/T2 intake questions follow `.claude/skills/grilling/SKILL.md`

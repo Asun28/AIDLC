@@ -29,3 +29,7 @@ Output:
 `CI: <code-defect|transient|unknown>` (or `DIAG:`), evidence lines with
 run/attempt/sha, the recommended next state (BUILD / one rerun / STOP), and
 what you could not verify. No fixes, no opinions without a quoted line.
+Name each assumption the result rests on.
+Write for a reader who saw none of the work: the outcome first, then
+anything that needs attention, in plain terms, without labels made up
+during the run.
