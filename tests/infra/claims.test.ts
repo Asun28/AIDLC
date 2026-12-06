@@ -327,6 +327,16 @@ describe('workingTreeReport: what aidlc doctor prints (acceptance 3)', () => {
     assert.equal(other, 'UNREADABLE: git status failed (UNREADABLE)');
   });
 
+  test('T0-TIMEOUT-SHIP-READS acceptance 5: a git status that timed out with exit code 0 is UNREADABLE, not exit 0 [R5]', () => {
+    const receipt: ExecReceipt = { command: 'git', args: ['status'], cwd: 'C:/repo', exitCode: 0, signal: null, timedOut: true, stdout: '', stderr: 'killed', startedAt: iso(), finishedAt: iso(), durationMs: 1, outputSha256: 'x' };
+    const report = workingTreeReport(inputs({
+      status: () => {
+        throw new GitProbeError(['status'], receipt);
+      },
+    }));
+    assert.equal(report, 'UNREADABLE: git status failed (UNREADABLE)');
+  });
+
   test('goal records that cannot be read leave every entry claim unknown with the store error code; the message, which may quote the record, never appears', () => {
     const secret = 'HUSH42XYZ';
     const report = workingTreeReport(inputs({
