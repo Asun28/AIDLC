@@ -1,7 +1,7 @@
 ---
 id: T0-WORKTREE-PATH-ONE
 title: "The ship paths share one verdict-file read, and the eight joins of the worktree root with a card id call `cardWorktreePath`"
-status: todo
+status: merged
 branch: T0-WORKTREE-PATH-ONE
 worktree: D:\wt\AIDLC\T0-WORKTREE-PATH-ONE
 allow_paths:
