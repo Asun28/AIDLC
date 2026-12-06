@@ -668,3 +668,19 @@ ok 20 - acceptance 6: a card-result report of { ciWait: { pr: 0 } } is refused a
 # todo 0
 # duration_ms 33875.4881
 ```
+
+### DoD run
+
+Commit 817c5f3b (this section added after it; the card file alone changed), Windows 11, Node 22.23.1, run in the background with no shell timeout. The typecheck passed, then:
+
+```
+# tests 472
+# suites 31
+# pass 472
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1125209.3613
+DOD-EXIT 0 seconds 1143 end 2026-12-06T13:59:36Z
+```
