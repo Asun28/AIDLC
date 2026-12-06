@@ -1,7 +1,7 @@
 ---
 id: T0-GATE-LINE-CORE
 title: "The gate-line name encoder and the two gate payload printers live in `src/core/ci-policy.ts`; the gate reader checks payloads against them, and `src/delivery/ship.ts` re-exports `encodeUntrusted`"
-status: todo
+status: merged
 branch: T0-GATE-LINE-CORE
 worktree: D:\wt\AIDLC\T0-GATE-LINE-CORE
 allow_paths:
