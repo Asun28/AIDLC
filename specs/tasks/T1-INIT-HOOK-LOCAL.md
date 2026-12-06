@@ -1,7 +1,7 @@
 ---
 id: T1-INIT-HOOK-LOCAL
 title: aidlc init writes an absolute dispatcher command to .claude/settings.local.json and adds that file to .gitignore, leaves no dispatcher in .claude/settings.json in that case, and moves an absolute command an earlier init wrote there
-status: todo
+status: merged
 branch: T1-INIT-HOOK-LOCAL
 worktree: D:\wt\AIDLC\T1-INIT-HOOK-LOCAL
 plan_ref: plans/install-portability.md#7-task-split-dependencies-and-parallel-windows
