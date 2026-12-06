@@ -110,8 +110,8 @@ RED: commit f54875bd, `node --test --test-name-pattern "T0-LEASE-RULES-LOOP" tes
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/surface/lease-ttl-once.test.ts`, test `T0-LEASE-RULES-LOOP acceptance 1` | RED on base (counts card-runner 10, controller 2, release-runner 1, worktree-reclaim 1); passes after |
-| 2 | DoD files unchanged, run by the DoD command | DOD_RESULT |
-| 3 | `tests/surface/changelog-fragments.test.ts` in the DoD | DOD_RESULT |
+| 2 | DoD files unchanged, run by the DoD command | pass: DoD exit 0 on 8460ef6b, 441 tests, 434 pass, 0 fail, 7 skipped, 654 s |
+| 3 | `tests/surface/changelog-fragments.test.ts` in the DoD | pass: DoD exit 0 on 8460ef6b, 441 tests, 434 pass, 0 fail, 7 skipped, 654 s |
 | 4 | RED TAP below | fails on base, exit 1 |
 | 5 | Reviewer reads the diff | open for R3 |
 
