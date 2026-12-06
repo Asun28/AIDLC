@@ -1,7 +1,7 @@
 ---
 id: T0-TEMP-CHECKOUT-BENCH
 title: "`src/probes/git.ts` adds and removes a detached temporary checkout and holds `samePath`; the reviewer bench calls them in place of its own copies"
-status: todo
+status: merged
 branch: T0-TEMP-CHECKOUT-BENCH
 worktree: D:\wt\AIDLC\T0-TEMP-CHECKOUT-BENCH
 allow_paths:
