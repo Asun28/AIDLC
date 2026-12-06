@@ -45,7 +45,6 @@ import {
   ReleaseAttempt,
   Role,
   StopReason,
-  addMs,
   nowIso,
   type DeliveryTarget,
   type FindingRuling,
@@ -1302,11 +1301,4 @@ export class GoalController {
     }
     return text;
   }
-
-  /** Card deadline relative to the goal (exported for the card runner). */
-  cardDeadline(goal: Goal, start: string): string {
-    return computeCardDeadline(start, goal.deadlines, this.config.userLimitMs);
-  }
-
-  static addMs = addMs;
 }

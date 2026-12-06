@@ -120,7 +120,7 @@ describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R
   });
 
   it('acceptance 3: the line form of that block lists the seven areas with their reasons and no unclassified entry [R2]', async () => {
-    const stdout = await lineForm(block([R6A, R6B, R14]), 'formal review r3: block-defect (success, <ms> ms); decisions 1/2, blocks 1');
+    const stdout = await lineForm(block([R6A, R6B, R14]), 'formal review r3: block-defect (success, <ms> ms); decisions 1, blocks 1');
     assert.deepEqual(body(stdout), [
       ...AREAS.slice(0, 3).map((a) => `  ${a}: No findings reported`),
       '  Testing and verification: 2', `    - ${R6A}`, `    - ${R6B}`,
@@ -130,7 +130,7 @@ describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R
   });
 
   it('acceptance 3: a pass prints seven No findings reported entries and its JSON counts 0 in each area [R1] [R2]', async () => {
-    assert.deepEqual(body(await lineForm(PASS, 'formal review r3: pass (success, <ms> ms); decisions 1/2, blocks 0')), AREAS.map((a) => `  ${a}: No findings reported`));
+    assert.deepEqual(body(await lineForm(PASS, 'formal review r3: pass (success, <ms> ms); decisions 1, blocks 0')), AREAS.map((a) => `  ${a}: No findings reported`));
     const r = await json(PASS);
     assert.deepEqual(r['areas'], [...AREAS, 'unclassified'].map((area) => ({ area, findings: 0 })));
     mainMembers(r, { outcome: 'pass', mergeBlocking: false, blocks: 0, reasons: [], advisory: [], state: 'SHIP' });
@@ -141,7 +141,7 @@ describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R
     const r = await json(verdict);
     assert.deepEqual(r['areas'], [...AREAS, 'unclassified'].map((area, i) => ({ area, findings: i === 7 ? 1 : 0 })));
     mainMembers(r, { outcome: 'block-advisory', mergeBlocking: false, blocks: 0, reasons: [NODIM], advisory: [], state: 'SHIP' });
-    assert.deepEqual(body(await lineForm(verdict, 'formal review r3: block-advisory (success, <ms> ms); decisions 1/2, blocks 0')), [...AREAS.map((a) => `  ${a}: No findings reported`), '  unclassified: 1', `    - ${NODIM}`]);
+    assert.deepEqual(body(await lineForm(verdict, 'formal review r3: block-advisory (success, <ms> ms); decisions 1, blocks 0')), [...AREAS.map((a) => `  ${a}: No findings reported`), '  unclassified: 1', `    - ${NODIM}`]);
   });
 
   it('acceptance 4: an uncited reason stays in advisory as written and is in no area count or area entry [R1] [R2]', async () => {
@@ -149,7 +149,7 @@ describe('T0-REVIEW-R3-AREAS: review r3 reports a decided review by area [R1] [R
     const r = await json(verdict);
     assert.deepEqual(r['areas'], [...AREAS, 'unclassified'].map((area, i) => ({ area, findings: i === 3 ? 1 : 0 })));
     mainMembers(r, { outcome: 'block-defect', mergeBlocking: true, blocks: 1, reasons: [R6A], advisory: [UNCITED], state: 'REVIEW_FIX' });
-    const lines = body(await lineForm(verdict, 'formal review r3: block-defect (success, <ms> ms); decisions 1/2, blocks 1'));
+    const lines = body(await lineForm(verdict, 'formal review r3: block-defect (success, <ms> ms); decisions 1, blocks 1'));
     assert.deepEqual(lines.slice(3, 5), ['  Testing and verification: 1', `    - ${R6A}`]);
     assert.equal(lines.at(-1), `  advisory: ${UNCITED}`);
     assert.equal(lines.filter((l) => l.includes(UNCITED)).length, 1, lines.join('\n'));
@@ -162,7 +162,7 @@ describe('T0-REVIEW-R3-AREAS: other outcomes print as on main [R3]', () => {
     const r = await json('no verdict here');
     assert.deepEqual(Object.keys(r).sort(), [...MAIN_MEMBERS].sort(), 'no areas member');
     mainMembers(r, { outcome: 'no-verdict', mergeBlocking: false, runStatus: 'malformed', decisions: 0, blocks: 0, reasons: ['missing or malformed verdict; never pass'], advisory: [], state: 'SHIP' });
-    const stdout = await lineForm('no verdict here', 'formal review r3: no-verdict (malformed, <ms> ms); decisions 0/2, blocks 0');
+    const stdout = await lineForm('no verdict here', 'formal review r3: no-verdict (malformed, <ms> ms); decisions 0, blocks 0');
     assert.deepEqual(stdout.split(/\r?\n/).slice(1), ['  - missing or malformed verdict; never pass', `state=SHIP; next: \`aidlc card next ${CARD}\``, '']);
   });
 });

@@ -193,3 +193,12 @@ test('T0-SWEEP3-PURE-CHECKS acceptance 3: the changelog fragment names the three
     'the changelog fragment',
   );
 });
+
+// Card T0-SMALL-ISSUES-542-564 (issue 542): four public members with no caller are gone; the classes and addMs stay exported.
+test('T0-SMALL-ISSUES-542-564 acceptance 1: ReleaseRunner and GoalController lose opsConfigured, nextState, cardDeadline and addMs; the library still exports both classes and addMs [R1] [R2] [R3]', () => {
+  assert.equal('opsConfigured' in lib.ReleaseRunner.prototype, false, 'ReleaseRunner.prototype.opsConfigured');
+  assert.equal(Object.hasOwn(lib.ReleaseRunner, 'nextState'), false, 'ReleaseRunner.nextState');
+  assert.equal('cardDeadline' in lib.GoalController.prototype, false, 'GoalController.prototype.cardDeadline');
+  assert.equal(Object.hasOwn(lib.GoalController, 'addMs'), false, 'GoalController.addMs');
+  for (const value of [lib.ReleaseRunner, lib.GoalController, lib.addMs]) assert.equal(typeof value, 'function');
+});

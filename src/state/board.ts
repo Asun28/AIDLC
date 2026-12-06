@@ -77,7 +77,7 @@ export function renderBoard(goal: Goal, cards: Card[], runs: CardRun[], now: str
     const box = owner ? '[-]' : supersededBy && !run ? '[~]' : (CHECKBOX[runState] ?? '[ ]');
     const wave = arc.wave.includes(card.id) ? 'next' : arc.blockedByStop.includes(card.id) ? 'blocked' : arc.waitingOn.includes(card.id) ? 'waiting' : '';
     const pr = run?.pr ? `#${run.pr.number} ${run.pr.state}` : '';
-    const reviews = run ? `${run.review.substantiveDecisions}/2 blocks=${run.review.substantiveBlocks} nv=${run.review.noVerdictRetriesUsed}` : '';
+    const reviews = run ? `decisions=${run.review.substantiveDecisions} blocks=${run.review.substantiveBlocks} nv=${run.review.noVerdictRetriesUsed}` : '';
     const ci = run ? `${run.ci.reruns.length}/1` : '';
     const attempts = run?.effort ? `${run.effort.attempts.filter((a) => a.outcome !== 'not-counted').length}/4${run.effort.escalationUsed ? '↑' : ''}` : '';
     const stopText = run?.stop ? `${run.stop.reason}: ${run.stop.detail}` : (run?.blocker ?? '');
