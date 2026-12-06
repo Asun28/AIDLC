@@ -682,22 +682,32 @@ export class GitHubShipPath implements ShipPath {
     const env = { ...process.env, LC_ALL: 'C' };
     const git = (args: string[]): ExecReceipt => this.runner('git', args, { cwd: wt, env, timeoutMs: 60_000 });
     const failed = (detail: string): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail });
+    // A read that timed out is no answer, whatever its exit code and output: the sync ends there (card T0-TIMEOUT-BASE-SYNC).
+    const late = (args: string[]): string => `git ${args.join(' ')} timed out after ${GIT_MS} ms`;
     const ref = mode === 'remote' ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
     // Every detail returned here is flattened by `flat` and encoded once by `fail`; a configured base name or a
     // worktree path never places git's diagnostic at the start of a line. The command arguments stay raw.
     if (mode === 'remote') {
-      const fetch = fetchRunner('git', ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`], { cwd: wt, env, timeoutMs: 60_000 });
+      const fetchArgs = ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`];
+      const fetch = fetchRunner('git', fetchArgs, { cwd: wt, env, timeoutMs: 60_000 });
+      if (fetch.timedOut) return failed(late(fetchArgs));
       if (fetch.exitCode !== 0) return failed(`fetch of origin/${base} failed: ${flat(fetch.stderr)}`);
     } else {
       // The full symbolic ref, never the short name: under a tag named like the branch the short form is ambiguous.
-      const checkout = this.runner('git', ['symbolic-ref', '--quiet', 'HEAD'], { cwd: this.options.mainRoot, env, timeoutMs: 60_000 });
+      const checkoutArgs = ['symbolic-ref', '--quiet', 'HEAD'];
+      const checkout = this.runner('git', checkoutArgs, { cwd: this.options.mainRoot, env, timeoutMs: 60_000 });
+      if (checkout.timedOut) return failed(late(checkoutArgs));
       const current = checkout.exitCode === 0 ? checkout.stdout.trim() : '';
       if (current !== ref) return failed(`main checkout has ${current || 'a detached HEAD'} checked out, not ${ref}${checkout.stderr.trim() ? `: ${flat(checkout.stderr)}` : ''}`);
     }
-    const resolve = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+    const resolveArgs = ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`];
+    const resolve = git(resolveArgs);
+    if (resolve.timedOut) return failed(late(resolveArgs));
     const oid = resolve.stdout.trim();
     if (resolve.exitCode !== 0 || !oid) return failed(`base ${ref} does not resolve to a commit${resolve.stderr.trim() ? `: ${flat(resolve.stderr)}` : ''}`);
-    const test = git(['merge-tree', '--write-tree', 'HEAD', ref]);
+    const testArgs = ['merge-tree', '--write-tree', 'HEAD', ref];
+    const test = git(testArgs);
+    if (test.timedOut) return failed(late(testArgs));
     if (test.exitCode === 0) {
       log.push(encodeUntrusted(flat(`base sync: ${ref} (${oid}) merges cleanly into HEAD ${head}`)));
       return undefined;
@@ -710,7 +720,10 @@ export class GitHubShipPath implements ShipPath {
       if (abort.exitCode !== 0) return failed(`merge-tree reported a conflict in ${paths} but the merge completed and the abort failed (${flat(abort.stderr)}); the index and worktree ${wt} still carry the merge, HEAD ${head} unchanged: run git merge --abort by hand before the next ship`);
       return failed(`merge-tree reported a conflict in ${paths} but the merge completed; aborted, HEAD ${head} unchanged`);
     }
-    const inProgress = git(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).exitCode === 0;
+    const mergeHeadArgs = ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'];
+    const mergeHead = git(mergeHeadArgs);
+    if (mergeHead.timedOut) return failed(`${late(mergeHeadArgs)} after the conflict merge; the index and worktree ${wt} may still carry the merge, HEAD ${head} unchanged: run git merge --abort by hand before the next ship when a merge is in progress`);
+    const inProgress = mergeHead.exitCode === 0;
     if (merge.exitCode !== 1 || !inProgress) {
       return failed(`merge exit ${merge.exitCode}: ${flat(`${merge.stdout}\n${merge.stderr}`)}${inProgress ? `; the index and worktree ${wt} still carry the merge, HEAD ${head} unchanged: run git merge --abort by hand before the next ship` : ''}`);
     }
@@ -735,6 +748,7 @@ export class GitHubShipPath implements ShipPath {
     const failedStep = (what: string): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${what}; the merge is left in ${wt} for the merge-conflicts skill, HEAD ${head} unchanged` });
     const errorCode = (err: unknown): string => (err as NodeJS.ErrnoException).code ?? 'UNKNOWN';
     const unmerged = git(['diff', '--name-only', '--diff-filter=U', '-z']);
+    if (unmerged.timedOut) return failedStep(`listing the unmerged paths timed out after ${GIT_MS} ms in ${wt}`);
     if (unmerged.exitCode !== 0) return failedStep(`listing the unmerged paths failed in ${wt} (exit ${unmerged.exitCode}): ${flat(unmerged.stderr) || 'no output'}`);
     const paths = nulList(unmerged.stdout);
     if (paths.length !== 1 || paths[0] !== 'CHANGELOG.md') return undefined;
@@ -783,6 +797,7 @@ export class GitHubShipPath implements ShipPath {
     const commit = git(['commit', '-m', message]);
     if (commit.exitCode !== 0) return failed('git commit', commit);
     const sha = git(['rev-parse', '--verify', 'HEAD']);
+    if (sha.timedOut) return { sentinel: '[SHIP-BASE-SYNC-COMMITTED]', detail: `the CHANGELOG.md merge is committed in ${wt} but its commit could not be read back (timed out after ${GIT_MS} ms); the merge is the HEAD of that worktree` };
     const mergeSha = sha.exitCode === 0 ? sha.stdout.trim() : '';
     // Committed, but no commit to name: its own sentinel, never a MERGED without its commit (T0-BASE-SYNC-CHANGELOG R3 decision 1).
     if (!mergeSha) return { sentinel: '[SHIP-BASE-SYNC-COMMITTED]', detail: `the CHANGELOG.md merge is committed in ${wt} but its commit could not be read back (exit ${sha.exitCode}): ${flat(sha.stderr) || 'no output'}; the merge is the HEAD of that worktree` };
