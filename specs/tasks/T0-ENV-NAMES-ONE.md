@@ -1,7 +1,7 @@
 ---
 id: T0-ENV-NAMES-ONE
 title: "`src/core/env-name.ts` holds the names of the environment variables aidlc reads and sets as `ENV_NAMES`, and every site under `src/` uses them with its own precedence"
-status: todo
+status: merged
 branch: T0-ENV-NAMES-ONE
 worktree: D:\wt\AIDLC\T0-ENV-NAMES-ONE
 allow_paths:
