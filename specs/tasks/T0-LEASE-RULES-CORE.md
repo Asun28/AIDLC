@@ -1,7 +1,7 @@
 ---
 id: T0-LEASE-RULES-CORE
 title: "`src/core/types.ts` defines the lease owner rule as `sameLeaseOwner` and the lease liveness rule as `leaseLive`, and the lease store, the board, the hooks and `aidlc card status` call them"
-status: todo
+status: merged
 branch: T0-LEASE-RULES-CORE
 worktree: D:\wt\AIDLC\T0-LEASE-RULES-CORE
 allow_paths:
