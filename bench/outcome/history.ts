@@ -104,7 +104,7 @@ function raisingEntry(entries: Row[], finding: Row, at: string | null): number {
 /**
  * R1: the first-parent commits of `base` whose message holds the ruling match, in the order git lists them (newest first).
  * `base` is first resolved to a commit; one that does not resolve is one error row and no further git call. `date` is the
- * commit date as UTC ISO, `cards` the card ids of the subject, `on` the subject text after the first `ruling on ` that starts a word.
+ * commit date as UTC ISO, `subject` git's subject (`%s`), `cards` its card ids, `on` its text after the first `ruling on ` that starts a word.
  */
 export function rulings(runner: SyncRunner, base: string): Read {
   const errors: Row[] = [];
@@ -125,9 +125,11 @@ function baseCommit(git: Git, base: string, errors: Row[]): string | undefined {
 
 function rulingsOf(git: Git, tip: string): Row[] {
   const rows: Row[] = [];
-  for (const record of git(['log', '--first-parent', '--no-show-signature', '--no-color', '--encoding=UTF-8', '--format=%H %cI%n%B%x00', '--end-of-options', tip, '--']).out.split('\0')) {
-    const m = /^\n?([0-9a-f]{40}) (\S+)\n([^\r\n]*)([\s\S]*)$/.exec(record);
-    if (!m || !RULING.test(m[3]! + m[4]!)) continue;
+  // `%s` is git's subject: the first paragraph of the message, its lines joined by spaces. `%B` is the whole message. The match
+  // reads both, so a ruling phrase that a line break splits in the subject is found too.
+  for (const record of git(['log', '--first-parent', '--no-show-signature', '--no-color', '--encoding=UTF-8', '--format=%H %cI%n%s%n%B%x00', '--end-of-options', tip, '--']).out.split('\0')) {
+    const m = /^\n?([0-9a-f]{40}) (\S+)\n([^\n]*)\n([\s\S]*)$/.exec(record);
+    if (!m || !RULING.test(`${m[3]!}\n${m[4]!}`)) continue;
     const [subject, time] = [m[3]!, Date.parse(m[2]!)];
     const replaces = REPLACES.exec(subject);
     rows.push({ sha: m[1]!, date: Number.isNaN(time) ? null : new Date(time).toISOString(), subject, cards: subject.match(CARD) ?? [], successor: replaces?.[1] ?? null, predecessor: replaces?.[2] ?? null, on: /\bruling on (.+)$/i.exec(subject)?.[1]!.trim() ?? null });
