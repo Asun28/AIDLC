@@ -65,14 +65,16 @@ function shellRefusals(file: string, text: string): string[] {
   }
   const imported = new Set(callees);
   const params = (n: ts.Node): void => {
-    if (ts.isParameter(n) && ts.isIdentifier(n.name) && n.type && ts.isTypeQueryNode(n.type) && ts.isIdentifier(n.type.exprName) && imported.has(n.type.exprName.text)) callees.add(n.name.text);
+    let type = ts.isParameter(n) ? n.type : undefined;
+    while (type && ts.isParenthesizedTypeNode(type)) type = type.type;
+    if (ts.isParameter(n) && ts.isIdentifier(n.name) && type && ts.isTypeQueryNode(type) && ts.isIdentifier(type.exprName) && imported.has(type.exprName.text)) callees.add(n.name.text);
     ts.forEachChild(n, params);
   };
   params(sf);
   const keyText = (k: ts.PropertyName): string | undefined => (ts.isIdentifier(k) ? k.text : ts.isComputedPropertyName(k) ? literal(bare(k.expression)) : literal(k));
+  /** Any member named `shell` (a value, a shorthand, a method or an accessor), except a value that is the literal `false`. */
   const isShell = (p: ts.ObjectLiteralElementLike): boolean =>
-    (ts.isShorthandPropertyAssignment(p) && p.name.text === 'shell')
-    || (ts.isPropertyAssignment(p) && keyText(p.name) === 'shell' && p.initializer.kind !== ts.SyntaxKind.FalseKeyword);
+    !ts.isSpreadAssignment(p) && keyText(p.name) === 'shell' && !(ts.isPropertyAssignment(p) && p.initializer.kind === ts.SyntaxKind.FalseKeyword);
   return lines(file, text, (n) => {
     const callee = ts.isCallExpression(n) ? bare(n.expression) : undefined;
     if (!ts.isCallExpression(n) || !callee || !ts.isIdentifier(callee) || !callees.has(callee.text)) return undefined;
@@ -134,11 +136,15 @@ test('acceptance 2: each refused form of section Forms reports <fixture>:<line>,
     [shellRefusals, `spawn('git', [], { shell: true } satisfies object);\n${IMPORT}`, true],
     [shellRefusals, `spawn('git', [], <object>{ shell: true }!);\n${IMPORT}`, true],
     [shellRefusals, `(spawn)('git', [], { [(\`shell\`)]: true });\n${IMPORT}`, true],
+    [shellRefusals, `function f(run: ((typeof spawn)) = spawn) { return run('git', [], { shell: 1 }); }\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { get shell() { return true; } });\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { shell() { return 'bash'; } });\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { set shell(v: boolean) {}, cwd: '.' });\n${IMPORT}`, true],
     [shellRefusals, `spawn('git', [], { shell: false });\n${IMPORT}`, false],
     [shellRefusals, `spawn('git', [], ({ [shell]: true, ['cwd']: '.' }) as const);\n${IMPORT}`, false],
     [shellRefusals, `const shell = 'pwsh';\n${IMPORT}spawn(shell, []);`, false],
     [shellRefusals, `const metadata = { shell: 'pwsh' };\n${IMPORT}log({ shell: true });`, false],
-    [shellRefusals, `spawn('git', [], { cwd, windowsHide: true });\n${IMPORT}function f(run: typeof fetch) { return run('x', { shell: true }); }`, false],
+    [shellRefusals, `spawn('git', [], { cwd, windowsHide: true, ...opts });\n${IMPORT}function f(run: typeof fetch) { return run('x', { shell: true }); }`, false],
     [shellRefusals, "spawn('git', [], { shell: true });", false],
     [realTimeReads, 'const t = Date.now();', true],
     [realTimeReads, 'const d = new Date();', true],

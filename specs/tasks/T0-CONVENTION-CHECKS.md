@@ -100,7 +100,7 @@ A new tree test refuses two convention breaks by file and line. The first is a s
 CLAUDE.md says "commands are argv arrays, never shell strings" and "use fixed ISO timestamps". Only prose enforced these rules, and a model can forget prose. The option not taken: a regular expression over source text, which matches comments and strings.
 
 ### How / Behaviour
-Three readers walk the TypeScript syntax tree of each file. R1 refuses a namespace, default or `require` import of `child_process`, and a named import of `exec` or `execSync`. R2 refuses a `shell` option other than `false` in an object passed to a process call, outside `src/probes/exec.ts`. R3 refuses `Date.now()` and `new Date()` with no argument in a test file that is not on the list of 18 real-time files. Each reader reads through parentheses, `as`, `satisfies`, `<T>` and `!`. It takes a string, a template literal with no substitution and a computed key alike.
+Three readers walk the TypeScript syntax tree of each file. R1 refuses a namespace, default or `require` import of `child_process`, and a named import of `exec` or `execSync`. R2 refuses a member named `shell` in an object passed to a process call, outside `src/probes/exec.ts`. Only the value `false` passes; a method or an accessor is refused. R3 refuses `Date.now()` and `new Date()` with no argument in a test file that is not on the list of 18 real-time files. Each reader reads through parentheses, `as`, `satisfies`, `<T>` and `!`. It takes a string, a template literal with no substitution and a computed key alike.
 
 ### System impact
 Only the test suite changes. `npm run check:tree`, and so `npm run typecheck`, runs the new test file.
@@ -133,7 +133,7 @@ Not applicable: CLAUDE.md already states both rules. `changelog.d/T0-CONVENTION-
 
 ## Attempt evidence
 
-Attempt 1, 2026-12-06 UTC, Windows 11, Node 22.23.1, base origin/main 8602c082. Effort: medium, as the directive gave. RED commit 981fda5a holds the new test file alone. Attempt 2 repairs R3 decision 1, findings F1 and F2, on candidate a96d6366.
+Attempt 1, 2026-12-06 UTC, Windows 11, Node 22.23.1, base origin/main 8602c082. Effort: medium, as the directive gave. RED commit 981fda5a holds the new test file alone. Attempt 2 repairs R3 decision 1, findings F1 and F2, on candidate a96d6366. Attempt 3 repairs R3 decision 2, findings F3 and F4, on candidate fa76e182.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -146,7 +146,7 @@ Attempt 1, 2026-12-06 UTC, Windows 11, Node 22.23.1, base origin/main 8602c082. 
 
 Real-time files: the reader of R3 at base 8602c082 finds 18 files, not 17. `tests/surface/orch-cli.test.ts` was added after cc056b17 by commit e166060b (T1-ORCH-CLI, PR 775). The list holds it, as section Real-time files directs.
 
-Budget: added plus deleted lines against 8602c082 outside this file: `tests/surface/convention-checks.test.ts` 157, `tests/surface/check-tree.test.ts` 3, `package.json` 2, fragment 1. Total 163 against the card's 144 and its budget field of 160. Attempt 1 used 140; the repair of R3 decision 1 adds 23 lines.
+Budget: added plus deleted lines against 8602c082 outside this file: `tests/surface/convention-checks.test.ts` 163, `tests/surface/check-tree.test.ts` 3, `package.json` 2, fragment 1. Total 169 against the card's 144 and its budget field of 160. Attempt 1 used 140; the repairs of R3 decisions 1 and 2 add 23 and 6 lines.
 
 ### Guard sweep
 
@@ -169,8 +169,8 @@ Each row is one edit, then `node --test tests/surface/convention-checks.test.ts`
 | M | R2: the process-callee check removed | acceptance 1, acceptance 2 |
 | N | R2: the imported-name check of a `typeof` parameter removed | acceptance 2 |
 | O | R2: `typeof` parameters no longer collected | acceptance 2 |
-| P | R2: the `shell` name check of a property removed | acceptance 1, acceptance 2 |
-| Q | R2: the `shell` name check of a shorthand property removed | acceptance 1, acceptance 2 |
+| P | R2: the `shell` name check of a member removed | acceptance 1, acceptance 2 |
+| Q | R2: a spread member no longer skipped | acceptance 2 |
 | R | R2: the string-key form removed | acceptance 2 |
 | S | R2: the `src/probes/exec.ts` exemption removed | acceptance 1 |
 | T | R3: the `now` name check removed | acceptance 1, acceptance 2 |
@@ -191,6 +191,8 @@ Each row is one edit, then `node --test tests/surface/convention-checks.test.ts`
 | AN | R3: the wrapper of an element key no longer read through | acceptance 2 |
 | AO | R3: the `Date` receiver check of an element access removed | acceptance 2 |
 | AP | the wrapper of a name no longer read through | acceptance 2 |
+| AQ | R2: a parenthesized parameter type no longer read through | acceptance 2 |
+| AR | R2: the literal `false` exemption no longer limited to a value member | acceptance 2 |
 
 A first sweep found the `.sort()` of the walk equivalent: every assertion compares with an empty list. The candidate drops it. The sweep also led to three permitted fixtures: `require('node:fs')` with a `child_process` string, `{ cwd, windowsHide: true }` with a `typeof fetch` parameter, and `new Map()` with `Date.parse(s)`. In attempt 2 the first run of row AO passed; the permitted fixture `clock['now']()` now catches it.
 
@@ -213,9 +215,24 @@ Each input form the repair hunks handle, and the fixture of acceptance 2 that co
 
 Not read: a call through a namespace member such as `cp.spawn`, because R1 refuses the namespace import itself. An option object built elsewhere or spread is non-goal 2.
 
+### Repair of R3 decision 2
+
+Each input form the repair hunks of attempt 3 handle, and the fixture of acceptance 2 that covers it:
+
+| Form | Fixture | Result |
+|---|---|---|
+| F3: a parameter type `typeof spawn` in parentheses, nested twice | `run: ((typeof spawn)) = spawn` | refused, line 2 |
+| F4: a getter named `shell` | `{ get shell() { return true; } }` | refused, line 2 |
+| F4 class: a method named `shell` | `{ shell() { return 'bash'; } }` | refused, line 2 |
+| F4 class: a setter named `shell` | `{ set shell(v: boolean) {}, cwd: '.' }` | refused, line 2 |
+| F4 class: a spread member beside other members | `{ cwd, windowsHide: true, ...opts }` | permitted |
+| F4 class: the literal `false` as a value | `{ shell: false }` | permitted |
+
+R2 now reads any member named `shell`: a value, a shorthand, a method or an accessor. Only a value that is the literal `false` passes.
+
 ### DoD
 
-Attempt 2. Command `npm run typecheck && node --test tests/surface/convention-checks.test.ts tests/surface/check-tree.test.ts tests/surface/changelog-fragments.test.ts`, exit 0. Summary lines of the `check:tree` run, then of the DoD tests:
+Attempt 3. Command `npm run typecheck && node --test tests/surface/convention-checks.test.ts tests/surface/check-tree.test.ts tests/surface/changelog-fragments.test.ts`, exit 0. Summary lines of the `check:tree` run, then of the DoD tests:
 
 ```text
 # tests 196
