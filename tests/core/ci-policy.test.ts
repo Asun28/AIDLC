@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canRerun, classifyCiFailure, hasUnreconciledRerun, reconcileRerun, recordRerunIntent, type CiJob } from '../../src/core/ci-policy.ts';
+import * as ci from '../../src/core/ci-policy.ts';
 import { classifyShipOutput, encodeUntrusted } from '../../src/delivery/ship.ts';
 import { CiLedger } from '../../src/core/types.ts';
 import { T0 } from './_fixtures.ts';
@@ -620,5 +621,40 @@ describe('scan setup steps (T0-SCAN-SETUP-STEP-2)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('gate-line printers in core (T0-GATE-LINE-CORE)', () => {
+  /** Names with each character the gate lines encode or escape: `[`, `]`, `%`, U+2028, U+2029 and `/`. */
+  const NAME = 'Gitleaks [a]%  /b';
+  const STEP = 'Install [x] 5%    a/b';
+  const gate = (text: string, scanSetupSteps: string[]) => ci.classifyCiFailure([{ name: 'ship-ci-gate', aggregate: true, conclusion: 'failure', logExcerpt: text }], undefined, { scanSetupSteps });
+
+  test('T0-GATE-LINE-CORE acceptance 1: the encoder and the two payload printers give these exact texts [R1] [R2] [R3]', () => {
+    assert.deepEqual([...NAME, ...STEP].filter((c) => c >= ' ').map((c) => c.charCodeAt(0)), [0x2028, 0x2029, 0x2028, 0x2029]);
+    assert.equal(ci.encodeUntrusted(NAME), 'Gitleaks %5Ba%5D%25  /b');
+    assert.equal(ci.encodeUntrusted('%5B a-z'), '%255B a-z');
+    const checks = String.raw`[{"name":"Gitleaks %5Ba%5D%25  \/b","conclusion":null},{"name":"build","conclusion":null,"status":"in_progress"},{"name":"test","conclusion":"failure"}]`;
+    assert.ok(checks.includes('\\u2028\\u2029\\/b'), 'the expected text holds the escapes');
+    assert.equal(ci.gateChecksPayload([{ name: NAME, conclusion: null }, { name: 'build', status: 'in_progress', conclusion: null }, { name: 'test', status: 'completed', conclusion: 'failure' }]), checks);
+    const step = String.raw`{"check":"Gitleaks %5Ba%5D%25  \/b","job":"128690143221","step":{"number":3,"name":"Install %5Bx%5D 5%25    a\/b","conclusion":"failure"}}`;
+    assert.equal(ci.gateStepPayload(NAME, '128690143221', { number: 3, name: STEP, conclusion: 'failure' }), step);
+    assert.equal(ci.gateStepPayload(NAME, '7', null), String.raw`{"check":"Gitleaks %5Ba%5D%25  \/b","job":"7","step":null}`);
+  });
+
+  test('T0-GATE-LINE-CORE acceptance 2: the reader reads the lines of the core printers, names decoded [R4]', () => {
+    const text = [`[CI-GATE-RED] ${ci.gateChecksPayload([{ name: NAME, conclusion: 'failure' }])}`, `[CI-GATE-STEP] ${ci.gateStepPayload(NAME, '128690143221', { number: 3, name: STEP, conclusion: 'failure' })}`].join('\n');
+    const c = gate(text, [STEP]);
+    assert.equal(c.class, 'unknown', c.evidence.join(' | '));
+    assert.equal(c.evidence.at(-1), 'scan-setup: "Gitleaks [a]%  /b" failed at "Install [x] 5%    a/b" before its scan');
+  });
+
+  test('T0-GATE-LINE-CORE acceptance 3: a blank step name and a step number past the safe integers stay security [R5]', () => {
+    const red = '[CI-GATE-RED] [{"name":"Gitleaks (committed history)","conclusion":"failure"}]';
+    const blank = '[CI-GATE-STEP] {"check":"Gitleaks (committed history)","job":"128690143221","step":{"number":3,"name":"","conclusion":"failure"}}';
+    const unsafe = '[CI-GATE-STEP] {"check":"Gitleaks (committed history)","job":"128690143221","step":{"number":9007199254740992,"name":"Install gitleaks (pinned version, checksum verified)","conclusion":"failure"}}';
+    assert.equal(gate([red, blank].join('\n'), ['']).class, 'security', 'an empty step name');
+    assert.equal(gate([red, unsafe].join('\n'), ['Install gitleaks (pinned version, checksum verified)']).class, 'security', 'step number 9007199254740992');
+    assert.equal(gate([red, unsafe.replace('9007199254740992', '9007199254740991')].join('\n'), ['Install gitleaks (pinned version, checksum verified)']).class, 'unknown', 'the largest safe step number is exempt');
   });
 });

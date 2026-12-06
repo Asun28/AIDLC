@@ -18,6 +18,7 @@ const FILES = [
   'tests/surface/continue-act-checks.test.ts',
   'tests/surface/convention-checks.test.ts',
   'tests/surface/fix-task-path.test.ts',
+  'tests/surface/gate-line-once.test.ts',
   'tests/surface/harness-deps.test.ts',
   'tests/surface/layers.test.ts',
   'tests/surface/lease-ttl-once.test.ts',
