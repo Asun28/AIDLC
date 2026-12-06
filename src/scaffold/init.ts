@@ -1,7 +1,7 @@
 /**
  * `aidlc init`: lay the AI-native SDLC over a repository (playbook file layout + scaffold-
  * compatible card registry). Existing files are never overwritten unless `--force`; the
- * CLAUDE.md section, .gitignore entries and .claude/settings.json hooks are merged.
+ * CLAUDE.md section, .gitignore entries and the hooks of .claude/settings.json or .claude/settings.local.json are merged.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -13,9 +13,9 @@ export interface InitOptions {
   cardsDir?: string;
   shipPath?: 'scaffold' | 'github' | 'dry-run';
   dryRun?: boolean;
-  /** Absolute path of the running CLI's `bin/aidlc-hook.js`; a target with no Node package gets a hook command that names it. */
+  /** Absolute path of the running CLI's `bin/aidlc-hook.js`; a target with no Node package gets a hook command that names it, in `.claude/settings.local.json`. */
   hookEntry?: string;
-  /** `false` (`--no-hooks`): merge no hook entry into `.claude/settings.json` and leave the hooks already there unchanged. */
+  /** `false` (`--no-hooks`): merge no hook entry into either settings file, leave the hooks already there unchanged and read no `.claude/settings.local.json`. */
   hooks?: boolean;
 }
 
@@ -151,7 +151,22 @@ export function initProject(options: InitOptions): InitReport {
 
   copyTree('claude/skills', '.claude/skills');
   copyTree('claude/agents', '.claude/agents');
-  mergeSettings(target, path.join(tpl, 'claude', 'settings.json'), report, options);
+  let ignored = false;
+  const ignore = (localWired: boolean) => {
+    ignored = true;
+    const gi = path.join(target, '.gitignore');
+    // Paths the loop writes into a checkout: state, the board mirror, and the R2/R3 verdicts and logs under the review checkout;
+    // and the local settings file when it carries this machine's dispatcher command (card T1-INIT-HOOK-LOCAL).
+    const need = ['.aidlc/', '_local/', '.review/', ...(localWired ? [LOCAL_SETTINGS] : [])];
+    const current = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
+    const missing = need.filter((n) => !current.split(/\r?\n/).some((l) => l.trim() === n || l.trim() === n.replace(/\/$/, '')));
+    if (missing.length) {
+      if (!options.dryRun) writeFileSync(gi, (current ? current.trimEnd() + '\n' : '') + '# aidlc runtime state (never committed)\n' + missing.join('\n') + '\n');
+      report.merged.push('.gitignore');
+    }
+  };
+  // The ignore entry of the local file is written before the local file (R10), so a failed or stopped write leaves it ignored.
+  mergeSettings(target, path.join(tpl, 'claude', 'settings.json'), report, options, () => ignore(true));
   write('REVIEW.md', readFileSync(path.join(tpl, 'REVIEW.md')));
   write('PR-TEMPLATE.md', readFileSync(path.join(tpl, 'PR-TEMPLATE.md')));
   write('bands.yaml', readFileSync(path.join(tpl, 'bands.yaml')));
@@ -192,16 +207,8 @@ export function initProject(options: InitOptions): InitReport {
   } else {
     write('CLAUDE.md', `# ${path.basename(target)}\n\n${section.trim()}\n`);
   }
-  // .gitignore
-  const gi = path.join(target, '.gitignore');
-  // Paths the loop writes into a checkout: state, the board mirror, and the R2/R3 verdicts and logs under the review checkout.
-  const need = ['.aidlc/', '_local/', '.review/'];
-  const current = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
-  const missing = need.filter((n) => !current.split(/\r?\n/).some((l) => l.trim() === n || l.trim() === n.replace(/\/$/, '')));
-  if (missing.length) {
-    if (!options.dryRun) writeFileSync(gi, (current ? current.trimEnd() + '\n' : '') + '# aidlc runtime state (never committed)\n' + missing.join('\n') + '\n');
-    report.merged.push('.gitignore');
-  }
+  // .gitignore, when the settings merge did not write it
+  if (!ignored) ignore(false);
   return report;
 }
 
@@ -360,33 +367,90 @@ function settleDispatcher(list: HookEntry[], entry: HookEntry): HookEntry[] {
   return list.filter((e) => e.hooks.length > 0);
 }
 
-function mergeSettings(target: string, src: string, report: InitReport, options: InitOptions): void {
+/** Whether any hook of any event is a dispatcher. */
+function holdsDispatcher(hooks: Record<string, HookEntry[]>): boolean {
+  return Object.values(hooks).some((entries) => entries.some((e) => e.hooks.some((h) => isDispatcherCommand(h.command))));
+}
+
+/** Remove every dispatcher from every entry, then drop each entry left with no hook and each event left with no entry; a foreign hook keeps its place. */
+function removeDispatchers(hooks: Record<string, HookEntry[]>): void {
+  for (const [event, entries] of Object.entries(hooks)) {
+    for (const entry of entries) entry.hooks = entry.hooks.filter((h) => !isDispatcherCommand(h.command));
+    const kept = entries.filter((e) => e.hooks.length > 0);
+    if (kept.length > 0) hooks[event] = kept;
+    else delete hooks[event];
+  }
+}
+
+/** Settle the dispatcher of each `incoming` entry into `hooks`, one event at a time. */
+function settleAll(hooks: Record<string, HookEntry[]>, incoming: Record<string, HookEntry[]>): void {
+  for (const [event, entries] of Object.entries(incoming)) {
+    let list = hooks[event] ?? [];
+    for (const entry of entries) list = settleDispatcher(list, entry);
+    hooks[event] = list;
+  }
+}
+
+const LOCAL_SETTINGS = '.claude/settings.local.json';
+
+/** A settings file parsed as an object; `undefined` when the file is absent. */
+function readSettingsObject(file: string, rel: string): (Settings & Record<string, unknown>) | undefined {
+  if (!existsSync(file)) return undefined;
+  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(`${rel} is not a JSON object`);
+  return parsed as Settings & Record<string, unknown>;
+}
+
+/**
+ * Merge the template's permissions and hooks into `.claude/settings.json`. An absolute dispatcher command names a path on
+ * this machine only (card T1-INIT-HOOK-LOCAL), so its hook entries go to `.claude/settings.local.json` and the shared file
+ * keeps no dispatcher. Any other command goes to the shared file as before, and a dispatcher left in the local file is
+ * removed. Both files are read and parsed before either is written. `beforeLocal` runs just before the local file is written with the
+ * dispatcher, after the shared file.
+ */
+function mergeSettings(target: string, src: string, report: InitReport, options: InitOptions, beforeLocal: () => void): void {
   const dest = path.join(target, '.claude', 'settings.json');
+  const localDest = path.join(target, LOCAL_SETTINGS);
   const incoming = JSON.parse(readFileSync(src, 'utf8')) as Settings;
   if (options.hooks === false) delete incoming.hooks;
   const hookCommand = resolveHookCommand(target, options.hookEntry);
   for (const entries of Object.values(incoming.hooks ?? {})) for (const entry of entries) for (const h of entry.hooks) if (h.command === TEMPLATE_HOOK_COMMAND) h.command = hookCommand;
-  if (!existsSync(dest)) {
+  const local = options.hooks !== false && ABSOLUTE_DISPATCHER.test(hookCommand);
+  const localHooks = local ? incoming.hooks : undefined;
+  if (local) delete incoming.hooks;
+  const existing = existsSync(dest) ? (JSON.parse(readFileSync(dest, 'utf8')) as Settings & Record<string, unknown>) : undefined;
+  const localExisting = options.hooks === false ? undefined : readSettingsObject(localDest, LOCAL_SETTINGS);
+  // Each settings file is written in place with one write of its whole text, as main writes `.claude/settings.json` (R11).
+  const writeJson = (file: string, rel: string, value: unknown, list: string[]) => {
     if (!options.dryRun) {
-      mkdirSync(path.dirname(dest), { recursive: true });
-      writeFileSync(dest, JSON.stringify(incoming, null, 2) + '\n');
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
     }
-    report.created.push('.claude/settings.json');
-    return;
-  }
-  const existing = JSON.parse(readFileSync(dest, 'utf8')) as Settings & Record<string, unknown>;
-  const deny = new Set([...(existing.permissions?.deny ?? []), ...(incoming.permissions?.deny ?? [])]);
-  existing.permissions = { ...(existing.permissions ?? {}), deny: [...deny] };
-  if (options.hooks !== false) {
-    existing.hooks = existing.hooks ?? {};
-    stripLegacyHooks(existing.hooks);
-    moveOffOldMatcher(existing.hooks);
-    for (const [event, entries] of Object.entries(incoming.hooks ?? {})) {
-      let list = existing.hooks[event] ?? [];
-      for (const entry of entries) list = settleDispatcher(list, entry);
-      existing.hooks[event] = list;
+    list.push(rel);
+  };
+
+  if (existing === undefined) writeJson(dest, '.claude/settings.json', incoming, report.created);
+  else {
+    const deny = new Set([...(existing.permissions?.deny ?? []), ...(incoming.permissions?.deny ?? [])]);
+    existing.permissions = { ...(existing.permissions ?? {}), deny: [...deny] };
+    if (options.hooks !== false && (!local || Object.hasOwn(existing, 'hooks'))) {
+      existing.hooks = existing.hooks ?? {};
+      stripLegacyHooks(existing.hooks);
+      moveOffOldMatcher(existing.hooks);
+      if (local) removeDispatchers(existing.hooks);
+      else settleAll(existing.hooks, incoming.hooks ?? {});
     }
+    writeJson(dest, '.claude/settings.json', existing, report.merged);
   }
-  if (!options.dryRun) writeFileSync(dest, JSON.stringify(existing, null, 2) + '\n');
-  report.merged.push('.claude/settings.json');
+
+  if (local) {
+    const settings = localExisting ?? {};
+    settings.hooks = settings.hooks ?? {};
+    settleAll(settings.hooks, localHooks ?? {});
+    beforeLocal();
+    writeJson(localDest, LOCAL_SETTINGS, settings, localExisting ? report.merged : report.created);
+  } else if (localExisting?.hooks && holdsDispatcher(localExisting.hooks)) {
+    removeDispatchers(localExisting.hooks);
+    writeJson(localDest, LOCAL_SETTINGS, localExisting, report.merged);
+  }
 }
