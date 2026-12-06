@@ -41,7 +41,7 @@ function scan(file: string, text: string): string[] {
   for (const m of text.matchAll(ARRAY)) {
     sf ??= ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const values = arrayAt(sf, m.index);
-    if (values && SETS.includes(JSON.stringify(values.sort()))) hits.push(`${file}:${text.slice(0, m.index).split('\n').length}`);
+    if (values && SETS.includes(JSON.stringify(values.sort()))) hits.push(`${file}:${sf.getLineAndCharacterOfPosition(m.index).line + 1}`);
   }
   return hits;
 }
@@ -80,4 +80,19 @@ test('test 3, R1 R2: under src/, only the two declarations in reconcile.ts write
     if (rel.endsWith('.ts')) found.push(...scan(rel, readFileSync(path.join(root, rel), 'utf8')));
   }
   assert.deepEqual(found.sort(), ['src/coordination/reconcile.ts:29', 'src/coordination/reconcile.ts:31']);
+});
+
+// Card T0-LEDGER-OPEN-SETS-LINES: the parser ends a line at CR, U+2028 and U+2029 as well as LF; the scan reports its line.
+const ENDS = ['\r', '\u2028', '\u2029'];
+
+test('T0-LEDGER-OPEN-SETS-LINES acceptance 1, R1: a set literal after a lone CR, U+2028 or U+2029 line end scans at line 2', () => {
+  assert.deepEqual(ENDS.map((e) => [e.length, e.codePointAt(0)]), [[1, 0x0d], [1, 0x2028], [1, 0x2029]]);
+  for (const end of ENDS) assert.deepEqual(scan('f.ts', `const z = 1;${end}const a = ['issued', 'running', 'UNKNOWN'];`), ['f.ts:2'], JSON.stringify(end));
+});
+
+test('T0-LEDGER-OPEN-SETS-LINES acceptance 2, R2: reconcile.ts scans the same with CR, CRLF, U+2028 or U+2029 for each line feed', () => {
+  const text = readFileSync(path.join(root, 'src/coordination/reconcile.ts'), 'utf8').replace(/\r\n/g, '\n');
+  const want = scan('r.ts', text);
+  assert.equal(want.length, 2);
+  for (const end of [...ENDS, '\r\n']) assert.deepEqual(scan('r.ts', text.replaceAll('\n', end)), want, JSON.stringify(end));
 });
