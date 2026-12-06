@@ -136,21 +136,251 @@ DoD (attempt 6, ad4c5b33): `npm run typecheck` exit 0; the four test files exit 
 
 Not covered by the card (issue 802): `tests/surface/outcome-summary.test.ts`, merged after the card was written, starts `run.ts` with `--no-usage --no-github` and no `--no-history`. With a DuckDB binary, its acceptance 2 now fails, since the summary holds the five history tables and the printed views hold the three history views. CI finds no DuckDB binary and skips it. The test is outside `allow_paths`, so this card leaves it as it is.
 
+Attempt 7 repairs the three findings of R3 decision 1 on f88c8f81 (goal g-20261206023751-36681f).
+- F1 ambiguous-finding-entry: `raisingEntry` in `history.ts` holds the entry rule of R3, and `repeatBlocks` and `findingFixes` both call it. `repeatBlocks` gives `unknown` with no git call when a finding has no raising entry. Sweep: `rulingSet` reads the last formal entry, not a raising entry, so R2 is unchanged.
+- F2 escaped-citation-classified: the first cited path goes through `repoPath` as the `file` does. A path that leaves the repository or is absolute gives `unknown` with no git call. Sweep: `findingFixes` reads no citation.
+- F3 uncaught-git-runner-error: `gitOn`, the one wrapper of every git call, catches a runner that throws. The call becomes one `history_errors` row with a null `exit` and the first line of the message. Sweep: `baseCommit`, `rulingsOf`, `holds`, `sameFile`, the `grep`, `blame` and `merge-base` calls all go through `gitOn`, and the test covers a base with a NUL.
+
+Input forms and failure paths of the repair hunks, each with its test (`outcome-history.test.ts`):
+- A finding with an entry of its decision: `acceptance 3`, `acceptance 11, case`. With no decision and one `block` entry of its commit: `acceptance 11, no decision in repeatBlocks` (`one`). With two such entries, with none, and with recorded decisions that miss its round: the same test (`two`, `recorded`).
+- A first cited path that is `../x:1`, `../a.ts` with no line, or `/a.ts:1` before a valid citation: `acceptance 13, citation`. A cited path inside the repository: `acceptance 11, citation`, `acceptance 13`.
+- A runner that throws on a `diff` in `repeatBlocks` and in `findingFixes`, and on the `rev-parse` of a base: `acceptance 5, thrown`. A runner that returns exit 128: `acceptance 5`.
+
+RED (attempt 7), commit 13d7f7b2, `TEMP` and `TMP` set to `D:	mpaidlc-red`, command `node --test --test-name-pattern "no decision in repeatBlocks|acceptance 13, citation|acceptance 5, thrown" tests/surface/outcome-history.test.ts`, exit 1, complete output:
+
+```
+TAP version 13
+# Subtest: T1-OUTCOME-HISTORY acceptance 11, no decision in repeatBlocks: a finding is classified from the one block entry with its candidateSha, and is unknown with no git call when two block entries have it or when no entry records it [R3]
+not ok 1 - T1-OUTCOME-HISTORY acceptance 11, no decision in repeatBlocks: a finding is classified from the one block entry with its candidateSha, and is unknown with no git call when two block entries have it or when no entry records it [R3]
+  ---
+  duration_ms: 4518.3229
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-OUTCOME-HISTORY\\tests\\surface\\outcome-history.test.ts:272:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+        [
+          [
+            'F1',
+    +       'true'
+    -       'unknown'
+          ],
+          [
+            'F2',
+    +       'true'
+    -       'unknown'
+          ]
+        ],
+    +   [
+    +     'git rev-parse --verify --quiet --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8^{commit}',
+    +     'git --literal-pathspecs grep -a -c -z --basic-regexp --no-color --no-recurse-submodules -e $ 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 -- a.ts',
+    +     'git blame --porcelain --ignore-revs-file= --no-textconv --diff-algorithm=myers --indent-heuristic -L 1,1 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 -- a.ts',
+    +     'git merge-base --is-ancestor 23ad5ab06a362f9d6ec3292bb0003b7b305cf5a4 24199bbbf12a73d215f90ec0ecd540686d9cd8d8',
+    +     'git rev-parse --verify --quiet --end-of-options 03e1a44e07ca4e92687807756b146bc23029db95^{commit}',
+    +     'git --literal-pathspecs grep -a -c -z --basic-regexp --no-color --no-recurse-submodules -e $ 03e1a44e07ca4e92687807756b146bc23029db95 -- a.ts',
+    +     'git blame --porcelain --ignore-revs-file= --no-textconv --diff-algorithm=myers --indent-heuristic -L 1,1 03e1a44e07ca4e92687807756b146bc23029db95 -- a.ts'
+    +   ]
+    -   []
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      0:
+        0: 'F1'
+        1: 'unknown'
+      1:
+        0: 'F2'
+        1: 'unknown'
+    1:
+  actual:
+    0:
+      0:
+        0: 'F1'
+        1: 'true'
+      1:
+        0: 'F2'
+        1: 'true'
+    1:
+      0: 'git rev-parse --verify --quiet --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8^{commit}'
+      1: 'git --literal-pathspecs grep -a -c -z --basic-regexp --no-color --no-recurse-submodules -e $ 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 -- a.ts'
+      2: 'git blame --porcelain --ignore-revs-file= --no-textconv --diff-algorithm=myers --indent-heuristic -L 1,1 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 -- a.ts'
+      3: 'git merge-base --is-ancestor 23ad5ab06a362f9d6ec3292bb0003b7b305cf5a4 24199bbbf12a73d215f90ec0ecd540686d9cd8d8'
+      4: 'git rev-parse --verify --quiet --end-of-options 03e1a44e07ca4e92687807756b146bc23029db95^{commit}'
+      5: 'git --literal-pathspecs grep -a -c -z --basic-regexp --no-color --no-recurse-submodules -e $ 03e1a44e07ca4e92687807756b146bc23029db95 -- a.ts'
+      6: 'git blame --porcelain --ignore-revs-file= --no-textconv --diff-algorithm=myers --indent-heuristic -L 1,1 03e1a44e07ca4e92687807756b146bc23029db95 -- a.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/tests/surface/outcome-history.test.ts:283:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: T1-OUTCOME-HISTORY acceptance 13, citation: a first citation whose path leaves the repository or is absolute is unknown with no git call, whatever the file [R3]
+not ok 2 - T1-OUTCOME-HISTORY acceptance 13, citation: a first citation whose path leaves the repository or is absolute is unknown with no git call, whatever the file [R3]
+  ---
+  duration_ms: 133.6977
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-OUTCOME-HISTORY\\tests\\surface\\outcome-history.test.ts:287:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+    
+      [
+        [
+          [
+            'F1',
+    +       'file-changed'
+    -       'unknown'
+          ],
+          [
+            'F2',
+    +       'file-changed'
+    -       'unknown'
+          ],
+          [
+            'F3',
+    +       'file-changed'
+    -       'unknown'
+          ]
+        ],
+        [
+          [
+            'F1',
+    ...
+        [],
+    +   [
+    +     'git rev-parse --verify --quiet --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8^{commit}',
+    +     'git rev-parse --verify --quiet --end-of-options 5dd68f9af4c0df4a39476af0fa3091c9a83b972a^{commit}',
+    +     'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- a.ts'
+    +   ]
+    -   []
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      0:
+        0: 'F1'
+        1: 'unknown'
+      1:
+        0: 'F2'
+        1: 'unknown'
+      2:
+        0: 'F3'
+        1: 'unknown'
+    1:
+      0:
+        0: 'F1'
+        1: ~
+      1:
+        0: 'F2'
+        1: ~
+      2:
+        0: 'F3'
+        1: ~
+    2:
+    3:
+  actual:
+    0:
+      0:
+        0: 'F1'
+        1: 'file-changed'
+      1:
+        0: 'F2'
+        1: 'file-changed'
+      2:
+        0: 'F3'
+        1: 'file-changed'
+    1:
+      0:
+        0: 'F1'
+        1: ~
+      1:
+        0: 'F2'
+        1: ~
+      2:
+        0: 'F3'
+        1: ~
+    2:
+    3:
+      0: 'git rev-parse --verify --quiet --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8^{commit}'
+      1: 'git rev-parse --verify --quiet --end-of-options 5dd68f9af4c0df4a39476af0fa3091c9a83b972a^{commit}'
+      2: 'git --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none --end-of-options 24199bbbf12a73d215f90ec0ecd540686d9cd8d8 5dd68f9af4c0df4a39476af0fa3091c9a83b972a -- a.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/tests/surface/outcome-history.test.ts:291:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: T1-OUTCOME-HISTORY acceptance 5, thrown: a runner that throws, as spawnSync does for a NUL in an argument, is one history_errors row with a null exit, the value unknown and the other findings still classified [R6]
+not ok 3 - T1-OUTCOME-HISTORY acceptance 5, thrown: a runner that throws, as spawnSync does for a NUL in an argument, is one history_errors row with a null exit, the value unknown and the other findings still classified [R6]
+  ---
+  duration_ms: 78.2637
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-OUTCOME-HISTORY\\tests\\surface\\outcome-history.test.ts:294:1'
+  failureType: 'testCodeFailure'
+  error: "The argument 'args[10]' must be a string without null bytes. Received 'a\\x00.ts'"
+  code: 'ERR_INVALID_ARG_VALUE'
+  name: 'TypeError'
+  stack: |-
+    validateArgumentNullCheck (node:child_process:999:11)
+    validateArgumentsNullCheck (node:child_process:1006:5)
+    normalizeSpawnArguments (node:child_process:584:3)
+    spawnSync (node:child_process:861:8)
+    file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/src/probes/exec.ts:192:15
+    file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/tests/surface/outcome-history.test.ts:35:72
+    file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/bench/outcome/history.ts:54:15
+    sameFile (file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/bench/outcome/history.ts:71:16)
+    predates (file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/bench/outcome/history.ts:143:18)
+    blocksOf (file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/bench/outcome/history.ts:179:143)
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 0
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5128.5178
+```
+
+Guard sweep (attempt 7), each guard with its loosened form, run against `outcome-history.test.ts` and then restored:
+- `raisingEntry(entries, f, at) >= 0` in `repeatBlocks`, removed: `acceptance 11, no decision in repeatBlocks` fails.
+- `citedPath !== null` in `repeatBlocks`, removed: `acceptance 13, citation` fails.
+- The `try`/`catch` around the runner in `gitOn`, removed: `acceptance 5, thrown` fails.
+- equivalent: `at !== null` in the `block` fallback of `raisingEntry`. With a null `at`, `predates` returns `unknown` before any git call, and `findingFixes` skips the finding, so no input tells the two forms apart.
+
+DoD (attempt 7, 2865d077): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (58 tests, 58 pass) and exit 0 without it (58 tests, 48 pass, 10 skipped `no duckdb binary`). The repros of F1 to F3 are recorded with `aidlc review repro` after this attempt.
+
 | Item | Test or command | Result |
 |---|---|---|
 | 1 | `outcome-history.test.ts` `acceptance 1: rulings returns the first-parent commits ...` | pass |
 | 2 | `acceptance 2: rulingSet joins a ruling to the last run of its predecessor ...` | pass |
 | 3 | `acceptance 3: repeatBlocks classifies each formal finding of round 2 or later ...` | pass |
 | 4 | `acceptance 4: findingFixes is true for a file the next reviewed commit ... changed ...` | pass |
-| 5 | `acceptance 5: a blame that exits 128 on an existing line is one history_errors row ...` | pass |
+| 5 | `acceptance 5: a blame that exits 128 on an existing line is one history_errors row ...`, `acceptance 5, thrown ...` | pass |
 | 6 | `acceptance 6: run.ts prints the repeat blocks per predates value ...` | pass with DuckDB, else skipped |
 | 7 | README sections `History tables (history.ts)` and `Views (views/40-history.sql)` | for the reviewer |
 | 8 | the three other test files, changed only in `run.ts` spawn arguments and the assertions of item 10 | pass, both ways |
 | 9 | `acceptance 9: a base of --output=x writes no file and is one history_errors row ...` | pass |
 | 10 | `outcome-github.test.ts` `T1-OUTCOME-GITHUB-2 acceptance 12`, the run with neither flag | pass with DuckDB, else skipped |
-| 11 | `acceptance 11, base ...`, `acceptance 11, entry ...`, `acceptance 11, citation ...`, `acceptance 11, case ...`, `acceptance 11, no decision ...`, `acceptance 11, on ...` | pass |
+| 11 | `acceptance 11, base ...`, `acceptance 11, entry ...`, `acceptance 11, citation ...`, `acceptance 11, case ...`, `acceptance 11, no decision ...`, `acceptance 11, no decision in repeatBlocks ...`, `acceptance 11, on ...` | pass |
 | 12 | `acceptance 12: with <key> set in the repository ...`, one test per setting, five | pass |
-| 13 | `acceptance 13: a file b/../a.ts is classified as a.ts is ...` | pass |
+| 13 | `acceptance 13: a file b/../a.ts is classified as a.ts is ...`, `acceptance 13, citation ...` | pass |
 
 Item 10 changed two assertions of that run, not one: the file list, and the list of printed views, which now holds the three history views.
 
@@ -225,8 +455,8 @@ Dependency changes: Not applicable: no package is added.
 
 ### Tests and review
 `tests/surface/outcome-history.test.ts` builds a real temporary git repository and covers acceptance 1 to 6 and 9 to 13. The ingest, usage and GitHub tests pass `--no-history` in their spawns.
-Failure cases: a failing blame, an invalid base, option-shaped values, upper-case ids, five git settings, `..` paths and lazy fetching each have a test.
-Evidence and verification limits: the DoD passed at ad4c5b33 on Windows, 55 of 55 with DuckDB and 45 of 55 without. With DuckDB, `outcome-summary.test.ts` acceptance 2 now fails; CI skips it. Issue 802 tracks it.
+Failure cases: a failing blame, a runner that throws, an invalid base, option-shaped values, upper-case ids, five git settings, `..` paths, an escaping citation and lazy fetching each have a test.
+Evidence and verification limits: the DoD passed at 2865d077 on Windows, 58 of 58 with DuckDB and 48 of 58 without. With DuckDB, `outcome-summary.test.ts` acceptance 2 now fails; CI skips it. Issue 802 tracks it.
 
 ### Risk
 Low: the change is limited to the outcome bench, which no loop command calls.
