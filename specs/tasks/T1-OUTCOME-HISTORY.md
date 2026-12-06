@@ -80,6 +80,62 @@ Attempt 5 repairs F9 and F7 of R3 decision 3. RED commit 6a53fbb7: `acceptance 1
 
 DoD (attempt 5): `npm run typecheck` exit 0; the four test files exit 0 with `DUCKDB_BIN` (51 tests, 51 pass) and exit 0 without it (51 tests, 43 pass, 8 skipped `no duckdb binary`).
 
+Attempt 6 (goal g-20261206023751-36681f, after a takeover of the expired lease of the earlier session). The branch was 1142 commits behind main. Merge 4c8be4ae takes origin/main at b761f894. Two files had conflicts. `run.ts` keeps main's `--summary`, `queryDuckdb` and `assertWritable`, and adds the history stage before the `--summary` check. The README keeps main's sections and adds `--no-history` to the intro, the command line, the flag list and the test paragraphs. No behaviour of `history.ts` or `40-history.sql` changed. Main's tree check T0-TEST-TEMP-SWEEP refused the test's own `mkdtempSync`. Commit ad4c5b33 takes the temporary directories from `tmpDir` in `tests/infra/helpers.ts` instead. No assertion changed.
+
+RED (attempt 6), the merge commit 4c8be4ae, `TEMP` and `TMP` set to `D:\tmp\aidlc-red`, command `node --test --test-name-pattern "T0-TEST-TEMP-SWEEP acceptance 1" tests/surface/test-temp.test.ts`, exit 1, complete output:
+
+```
+TAP version 13
+# Subtest: T0-TEST-TEMP-SWEEP acceptance 1: no mkdtemp call of tests/ lies outside a helper that registers its removal [R1] [R2]
+not ok 1 - T0-TEST-TEMP-SWEEP acceptance 1: no mkdtemp call of tests/ lies outside a helper that registers its removal [R1] [R2]
+  ---
+  duration_ms: 1372.4373
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-OUTCOME-HISTORY\\tests\\surface\\test-temp.test.ts:84:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    2 sites outside the four helpers:
+    tests/surface/outcome-history.test.ts:5 [module scope] reference of mkdtempSync
+    tests/surface/outcome-history.test.ts:19 [tempDir] call of mkdtempSync
+    + actual - expected
+    
+    + [
+    +   'tests/surface/outcome-history.test.ts:5 [module scope] reference of mkdtempSync',
+    +   'tests/surface/outcome-history.test.ts:19 [tempDir] call of mkdtempSync'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'tests/surface/outcome-history.test.ts:5 [module scope] reference of mkdtempSync'
+    1: 'tests/surface/outcome-history.test.ts:19 [tempDir] call of mkdtempSync'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/tests/surface/test-temp.test.ts:86:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1983.8597
+```
+
+Guard sweep (attempt 6): the attempt adds no guard. The merge resolution keeps both sides of each conflict, and the history stage runs before the `--summary` check, as the table write did on the branch.
+
+DoD (attempt 6, ad4c5b33): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (55 tests, 55 pass) and exit 0 without it (55 tests, 45 pass, 10 skipped `no duckdb binary`). The four extra tests since attempt 5 come from main.
+
+Not covered by the card (issue 802): `tests/surface/outcome-summary.test.ts`, merged after the card was written, starts `run.ts` with `--no-usage --no-github` and no `--no-history`. With a DuckDB binary, its acceptance 2 now fails, since the summary holds the five history tables and the printed views hold the three history views. CI finds no DuckDB binary and skips it. The test is outside `allow_paths`, so this card leaves it as it is.
+
 | Item | Test or command | Result |
 |---|---|---|
 | 1 | `outcome-history.test.ts` `acceptance 1: rulings returns the first-parent commits ...` | pass |
@@ -143,3 +199,42 @@ Where the eight review points are applied:
 
 Real run (read-only, main checkout state, `--no-usage --no-github`, exit 0), attempt 4: rulings 31, repeat_blocks 179 (predates false 89, true 83, unknown 7), finding_fixes 780 (changedAfter true 505, false 32, unknown 243), history_errors 0. The state grew since attempt 3 (779 findings, 500 / 32 / 247 and 89 / 82 / 7): on the same state the code of c74c7e58 and this code write the five tables byte for byte alike.
 
+
+## PR summary
+
+### What
+`node bench/outcome/run.ts` now writes five history tables and prints three history views. `--no-history` turns the stage off. Before, the run had no history tables.
+
+### Why / Intent
+Most replaced cards stopped on R3 findings about code that existed at decision 1. These tables measure that from git, per cited line. The ruling commits become labelled data for later gate changes (plan `plans/reliability-baseline.md`, step 4).
+
+### How / Behaviour
+Read in this order: `bench/outcome/history.ts`, `bench/outcome/views/40-history.sql`, `bench/outcome/run.ts`, `bench/outcome/ingest.ts`, `bench/outcome/README.md`. `rulings` reads first-parent commits that hold a user ruling. `repeatBlocks` classifies each repeat formal finding against the first reviewed commit with `git blame` or `git diff --quiet`. `findingFixes` marks a finding whose file changed before the next reviewed commit.
+
+### System impact
+The outcome bench is a development script; the loop does not change.
+CLI/API/state compatibility: `run.ts` gains `--no-history`. Five new JSONL tables are written beside the others. No stored record changes.
+Performance and resource lifetime: each git call is synchronous with a 120 s timeout. The calls grow with the number of findings, and a repeated command line runs once. Every child exits before the next starts.
+Concurrency and locking: Not applicable: the script takes no lock and only reads the repository and the state directory.
+
+### Security
+Permissions and trust boundaries: git runs read-only commands in the main checkout. Nothing is fetched, and lazy fetching is off.
+Untrusted input: the base follows `--end-of-options`. Commit ids must be 40 hex characters. Paths are normalised and must stay inside the repository.
+Secrets and personal data: tables hold commit subjects, card ids and finding reasons only. They are written under `--out`, which defaults to the gitignored `_local/outcome`.
+Dependency changes: Not applicable: no package is added.
+
+### Tests and review
+`tests/surface/outcome-history.test.ts` builds a real temporary git repository and covers acceptance 1 to 6 and 9 to 13. The ingest, usage and GitHub tests pass `--no-history` in their spawns.
+Failure cases: a failing blame, an invalid base, option-shaped values, upper-case ids, five git settings, `..` paths and lazy fetching each have a test.
+Evidence and verification limits: the DoD passed at ad4c5b33 on Windows, 55 of 55 with DuckDB and 45 of 55 without. With DuckDB, `outcome-summary.test.ts` acceptance 2 now fails; CI skips it. Issue 802 tracks it.
+
+### Risk
+Low: the change is limited to the outcome bench, which no loop command calls.
+Failure and detection: a git failure becomes a `history_errors` row and an `unknown` value. A run exits 1 only when an argument, a read or a view fails.
+Rollback and state recovery: pass `--no-history`, or revert the merge. The run leaves only files under `--out`.
+
+### Ownership
+Card T1-OUTCOME-HISTORY, goal g-20261206023751-36681f, follow-up issue 802.
+
+### Docs
+`bench/outcome/README.md` states the ruling match, the `predates` rule, the true-defect proxy and its limits.
