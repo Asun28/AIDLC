@@ -138,7 +138,7 @@ Dependency changes: Not applicable: the test uses the `typescript` package alrea
 
 ### Tests and review
 `tests/surface/export-importers.test.ts` checks the tree (items 1 and 5) and runs fixture texts for each export form, importer form and list check (items 2 to 4).
-Failure cases: an unimported value of each declaration form, anonymous and expression default exports, a module path with a space, a test-only importer, a `.js` test importer, a self import, a bare or non-literal specifier, `require`, a side-effect import, each of the four list faults and a blank entry followed by a valid duplicate.
+Failure cases: an unimported value of each declaration form, an export named `*`, anonymous and expression default exports, a module path with a space, a test-only importer, a `.js` test importer, a self import, a bare or non-literal specifier, `require`, a side-effect import, each of the four list faults and a blank entry followed by a valid duplicate.
 Evidence and verification limits: the DoD ran on Windows 11 with Node 22 (see Attempt evidence). The full suite and the build run in CI only.
 
 ### Risk
@@ -158,13 +158,15 @@ Attempt 1, 2026-12-06 UTC, Windows 11, Node 22.23.1, BUILD base origin/main 73a9
 
 Attempt 2 repairs R3 decision 1 (four findings) in the test file only, at ca1a0409: a default function, class or expression export is the exported value `default`, and a default import clears it (F1); only a `.ts` file under `tests/` is a test importer (F2); each list entry is checked on its own, so a duplicate does not hide a blank reason (F3); module and name stay a pair, so a module path with a space resolves (F4). The budget stays at 130.
 
+Attempt 3 repairs R3 decision 2 (one finding) in the test file only, at 2430d41a: a symbol, not the name `*`, marks a form that clears every name, so `import { '*' as used }` of a module with `export { used as "*" }` clears only that name. The budget stays at 130.
+
 Tables recomputed on 73a9e5ca: with an empty test-only list, the checker over the tree reported 57 names. They are exactly the 51 names of the card's Test-only table and the 6 names of its No importer table, so the tables still hold.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `export-importers.test.ts` `acceptance 1`: `[]` after the change; the RED receipt below shows the six names of the No importer table on the base | pass |
 | 2 | Same file, `acceptance 2`: `const`, destructured `let`, `function`, `class`, `enum` and `export { x, y as z }` are reported, and an anonymous default function, an anonymous default class and `export default v` are reported as `default`; a module path with a space is cleared by its importer; `export =`, a type alias, an interface, `export type { }`, `type` elements, `export { } from`, `src/index.ts`, a module it re-exports, a `src/` `.js` file and a `bin/` file are not | pass |
-| 3 | Same file, `acceptance 3`: named, `import type`, `type` element and `export { } from` clear their names; namespace, `export *`, `export * as` and `import()` clear all from each of `src/`, `bin/`, `scripts/` and `bench/`; a default import and `{ default as f }` clear a named default class and function; the same forms from `tests/` clear none; a side-effect, default import of a module with no default, wrong-relative, bare, template or `require` specifier and a self import clear none | pass |
+| 3 | Same file, `acceptance 3`: named, `import type`, `type` element and `export { } from` clear their names; namespace, `export *`, `export * as` and `import()` clear all from each of `src/`, `bin/`, `scripts/` and `bench/`; a default import and `{ default as f }` clear a named default class and function; `{ '*' as used }` clears only the export named `*`; the same forms from `tests/` clear none; a side-effect, default import of a module with no default, wrong-relative, bare, template or `require` specifier and a self import clear none | pass |
 | 4 | Same file, `acceptance 4`: not exported (missing name, `bin/` module, re-exported module), imported outside tests, no test importer (also when only `tests/check.js` imports it) and a blank reason followed by a valid duplicate are each reported | pass |
 | 5 | Same file, `acceptance 5`: the report with `{}` roots equals the report with the roots plus the six root lines; passes on the base (RED receipt) and after | pass |
 | 6 | DoD run below; `git diff 73a9e5ca -- tests/` adds the new file and one list line of `check-tree.test.ts` and changes no other line | pass |
@@ -194,7 +196,7 @@ Script `D:\tmp\aidlc-exports\sweep.mjs` (outside the tree): each mutant replaces
 | G11 scope is `.ts` | any `src/` file | 2 |
 | G12 `src/index.ts` out of scope | in scope | 2 |
 | G13 re-exported modules out of scope | in scope | 4 |
-| G14 `*` clears every name | `*` ignored | 1, 3, 4 |
+| G14 the clear-all mark clears every name | mark ignored | 1, 3, 4 |
 | G15 entry roots not reported | reported | 1, 5 |
 | G16 listed names not reported | reported | 1, 4 |
 | G17 to G20 the four list checks | each check off; reason `!g.reason` for G20 | 4 each |
@@ -211,12 +213,13 @@ Script `D:\tmp\aidlc-exports\sweep.mjs` (outside the tree): each mutant replaces
 | G31 `export =` is not a default export | counted | 2 |
 | G32 a default import clears `default` | clears none | 3 |
 | G33 each list entry is checked on its own | the last of equal entries kept | 4 |
+| G34 the clear-all mark is not an export name | the string `*` | 3 |
 
 F4 replaced the space-split key with a pair, so it adds no guard; `acceptance 2` holds the `src/my m.ts` row that the split key failed.
 
 ### DoD
 
-The card's `dod_command` at ca1a0409 with this card text, run in the background: exit 0 in 194 s. Attempt 1 at 104d30ae gave the same counts in 225 s. The `npm run typecheck` arm runs `check:tree` (219 tests, all pass, `export-importers.test.ts` and `layers.test.ts` among them). The card's files: tests 631, pass 630, fail 0, skipped 1 (`stray-processes.test.ts` row "elsewhere", a POSIX-only platform skip of an unchanged test).
+The card's `dod_command` at 2430d41a with this card text, run in the background: exit 0 in 458 s on a loaded host. Attempts 1 (104d30ae, 225 s) and 2 (ca1a0409, 194 s) gave the same counts. The `npm run typecheck` arm runs `check:tree` (219 tests, all pass, `export-importers.test.ts` and `layers.test.ts` among them). The card's files: tests 631, pass 630, fail 0, skipped 1 (`stray-processes.test.ts` row "elsewhere", a POSIX-only platform skip of an unchanged test).
 
 ```text
 # tests 219
@@ -234,21 +237,21 @@ The card's `dod_command` at ca1a0409 with this card text, run in the background:
 # cancelled 0
 # skipped 1
 # todo 0
-exit=0 seconds=194
+exit=0 seconds=458
 ```
 
 ### RED receipt
 
-Test at ca1a0409 (its final state) with the four `src/` files of the base 73a9e5ca. Command: `node --test tests/surface/export-importers.test.ts`, exit 1. Complete TAP:
+Test at 2430d41a (its final state) with the four `src/` files of the base 73a9e5ca. Command: `node --test tests/surface/export-importers.test.ts`, exit 1. Complete TAP:
 
 ```text
 TAP version 13
 # Subtest: acceptance 1: no exported value of a module in scope is left without an importer [R4] [R5]
 not ok 1 - acceptance 1: no exported value of a module in scope is left without an importer [R4] [R5]
   ---
-  duration_ms: 1448.5021
+  duration_ms: 1536.4852
   type: 'test'
-  location: 'D:\\wt\\AIDLC\\T0-EXPORT-IMPORTERS\\tests\\surface\\export-importers.test.ts:84:1'
+  location: 'D:\\wt\\AIDLC\\T0-EXPORT-IMPORTERS\\tests\\surface\\export-importers.test.ts:85:1'
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly deep-equal:
@@ -276,7 +279,7 @@ not ok 1 - acceptance 1: no exported value of a module in scope is left without 
     5: 'no importer: src/state/claims.ts planningArtifactsOf'
   operator: 'deepStrictEqual'
   stack: |-
-    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EXPORT-IMPORTERS/tests/surface/export-importers.test.ts:85:10)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EXPORT-IMPORTERS/tests/surface/export-importers.test.ts:86:10)
     Test.runInAsyncScope (node:async_hooks:214:14)
     Test.run (node:internal/test_runner/test:1047:25)
     Test.start (node:internal/test_runner/test:944:17)
@@ -285,25 +288,25 @@ not ok 1 - acceptance 1: no exported value of a module in scope is left without 
 # Subtest: acceptance 2: an exported value with no importer is reported, and a type export is not [R1]
 ok 2 - acceptance 2: an exported value with no importer is reported, and a type export is not [R1]
   ---
-  duration_ms: 1.545
+  duration_ms: 1.6868
   type: 'test'
   ...
 # Subtest: acceptance 3: each importer form clears the names it covers from src, bin, scripts and bench; a test file clears none [R1]
 ok 3 - acceptance 3: each importer form clears the names it covers from src, bin, scripts and bench; a test file clears none [R1]
   ---
-  duration_ms: 2.9882
+  duration_ms: 2.9852
   type: 'test'
   ...
 # Subtest: acceptance 4: a list entry is reported when it is not exported, a non-test file imports it, no test imports it or its reason is empty [R3]
 ok 4 - acceptance 4: a list entry is reported when it is not exported, a non-test file imports it, no test imports it or its reason is empty [R3]
   ---
-  duration_ms: 0.3959
+  duration_ms: 0.3818
   type: 'test'
   ...
 # Subtest: acceptance 5: over the tree, no entry roots add exactly the six roots to the report [R2]
 ok 5 - acceptance 5: over the tree, no entry roots add exactly the six roots to the report [R2]
   ---
-  duration_ms: 2846.1515
+  duration_ms: 3035.6753
   type: 'test'
   ...
 1..5
@@ -314,5 +317,5 @@ ok 5 - acceptance 5: over the tree, no entry roots add exactly the six roots to 
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 4697.3505
+# duration_ms 5000.8018
 ```
