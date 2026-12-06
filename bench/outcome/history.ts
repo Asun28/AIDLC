@@ -24,13 +24,15 @@ const text = (value: unknown): string | null => (typeof value === 'string' ? val
 const sha = (value: unknown): string | null => (typeof value === 'string' && /^[0-9a-fA-F]{40}$/.test(value) ? value.toLowerCase() : text(value));
 /**
  * R3: the first `@ <path>[:<line>]` of a reason, the path read and normalised as `findingLocation` of src/core/review-policy.ts
- * does, except that a drive letter and its colon, when no digit follows the colon, belong to the path (`C:/x:1`, `C:\x`), so
- * `repoPath` refuses it. A one-letter path followed by a line number (`C:2`) is that path and line.
+ * does, except that a drive letter and its colon belong to the path when the letter starts the path or follows a separator and
+ * no digit, space or end follows the colon (`C:/x:1`, `C:\x`, `./C:/x`), so `repoPath` refuses it. A one-letter path followed
+ * by a line number (`C:2`) is that path and line, and a colon after any other character ends the path (`a.ts:x` is `a.ts`).
  */
-const CITED = /@\s*((?:[A-Za-z]:(?!\d))?[^\s@:]+)(?::(\d+))?/u;
+const CITED = /@\s*((?:(?<![^\s@\\/])[A-Za-z]:(?![\d\s]|$)|[^\s@:])+)(?::(\d+))?/u;
 /**
  * R3: a path as git names it, relative to the repository root: `/` for `\`, with `.`, empty and `..` segments resolved (the
- * root itself is `.`). Null for a path that leaves the repository or is absolute; nothing is resolved against a directory.
+ * root itself is `.`). Null for a path that leaves the repository or is absolute, before or after its dot segments are resolved
+ * (`C:/x`, `./C:/x`); nothing is resolved against a directory.
  */
 function repoPath(file: string): string | null {
   const kept: string[] = [];
@@ -40,7 +42,8 @@ function repoPath(file: string): string | null {
     if (segment === '..' && kept.pop() === undefined) return null;
     if (segment !== '..' && segment !== '.' && segment !== '') kept.push(segment);
   }
-  return kept.join('/') || '.';
+  const resolved = kept.join('/') || '.';
+  return /^[A-Za-z]:/.test(resolved) ? null : resolved;
 }
 const decided = (entry: Row): boolean => entry['outcome'] === 'pass' || entry['outcome'] === 'block';
 
