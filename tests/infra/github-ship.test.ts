@@ -1659,6 +1659,16 @@ describe('GitHubShipPath base sync of CHANGELOG entries (T0-BASE-SYNC-CHANGELOG)
     ];
     for (const sentence of changelogSentences) assert.ok(unreleased.includes(sentence), `CHANGELOG.md Unreleased states: ${sentence}`);
   });
+
+  test('T0-TIMEOUT-BASE-SYNC acceptance 3: an unmerged listing that timed out with exit 0 and printed CHANGELOG.md ends with the whole R3 line and no diff3 checkout [R3]', () => {
+    const s = shipWith(INSERTIONS, { exitCode: 0, timedOut: true, stdout: 'CHANGELOG.md\u0000', stderr: 'killed' });
+    assert.deepEqual([sentinelLine(s.r, '[SHIP-BASE-SYNC-FAIL]'), s.calls.some((c) => c.key === DIFF3)], [`[SHIP-BASE-SYNC-FAIL] listing the unmerged paths timed out after 60000 ms in ${s.wt}; the merge is left in ${s.wt} for the merge-conflicts skill, HEAD ${HEAD} unchanged`, false]);
+  });
+
+  test('T0-TIMEOUT-BASE-SYNC acceptance 3: a read-back that timed out with exit 0 and printed a sha ends with the whole R4 line [R4]', () => {
+    const s = shipWith(INSERTIONS, undefined, { headAfterCommit: { exitCode: 0, timedOut: true, stdout: MERGE_SHA + '\n', stderr: 'killed' } });
+    assert.equal(sentinelLine(s.r, '[SHIP-BASE-SYNC-'), `[SHIP-BASE-SYNC-COMMITTED] the CHANGELOG.md merge is committed in ${s.wt} but its commit could not be read back (timed out after 60000 ms); the merge is the HEAD of that worktree`);
+  });
 });
 
 /** The sentences card T0-CI-RED-LOGS-BOUNDS adds or rewrites: the step bound, the limit and the unreadable record in docs/OPERATIONS.md, and its CHANGELOG entry. */
@@ -1915,7 +1925,7 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
     const cases: Array<[string, Partial<ExecReceipt>, [string, RegExp] | RegExp]> = [
       [FETCH, { exitCode: 127, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] fetch of origin\/main failed: x$/]],
       [PUSH, { exitCode: 1, timedOut: true }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push -u origin T1-A timed out after 300000 ms; it may have taken effect$/]],
-      [FETCH, { exitCode: 1, timedOut: true, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] fetch of origin\/main failed: x$/]],
+      [FETCH, { exitCode: 1, timedOut: true, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] git fetch --quiet --no-tags origin \+refs\/heads\/main:refs\/remotes\/origin\/main timed out after 60000 ms$/]],
       [LIST, { exitCode: 1, timedOut: true, stderr: 'x' }, ['pr-failed', /^\[SHIP-PR-BASE-UNKNOWN\] gh pr list .* failed \(exit 1\): x$/]],
       [VIEW, { exitCode: 1, timedOut: true }, view('1')],
       [PUSH, { exitCode: null }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push -u origin T1-A ended without an exit code; it may have taken effect$/]],
@@ -2239,6 +2249,45 @@ describe('GitHubShipPath reads a timed-out PR listing or HEAD read as a failed r
     assert.ok(s.thrown instanceof GitProbeError && s.thrown.message.startsWith('git rev-parse --verify HEAD failed (timed out)'), String(s.thrown ?? s.r?.receipt.stdout));
     assert.equal(s.calls.at(-1), 'git rev-parse --verify HEAD');
   });
+});
+
+describe('GitHubShipPath ends the base sync at a timed-out read, whatever its exit code (T0-TIMEOUT-BASE-SYNC)', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  const late = (answer: Partial<ExecReceipt>): Partial<ExecReceipt> => ({ ...answer, timedOut: true, stderr: 'killed' });
+  /** One ship in `mode` with `over` scripted: its outcome, the line before `[SAGA-FAIL]`, every call and the worktree. */
+  const run = (mode: 'remote' | 'local', over: Parameters<typeof runnerWith>[0]) => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const [calls, scripted] = [[] as string[], runnerWith(over)];
+    const runner: typeof scripted = (cmd, args, o) => (calls.push([cmd, ...args].join(' ')), scripted(cmd, args, o));
+    const r = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: () => {} }).ship({ cardId: 'T1-A', base: 'main', mode });
+    const lines = r.receipt.stdout.split('\n');
+    return { outcome: r.outcome, line: lines[lines.indexOf('[SAGA-FAIL]') - 1], lines, calls, wt: f.wt };
+  };
+  const TREE = `${MERGE_TREE} refs/remotes/origin/main`;
+  const rows: Array<[string, 'remote' | 'local', string, Parameters<typeof runnerWith>[0]]> = [
+    ['the fetch (exit 0)', 'remote', FETCH, { [FETCH]: late({}) }],
+    ['the base rev-parse (exit 0, an oid)', 'remote', RESOLVE_REMOTE, { [RESOLVE_REMOTE]: late({ stdout: BASE_OID + '\n' }) }],
+    ['merge-tree (exit 0, a tree)', 'remote', TREE, { [MERGE_TREE]: late({ stdout: 'e'.repeat(40) + '\n' }) }],
+    ['merge-tree (exit 1, a conflict tree)', 'remote', TREE, { [MERGE_TREE]: late({ exitCode: 1, stdout: CONFLICT_TREE }) }],
+    ['symbolic-ref of the main checkout (exit 0, refs/heads/main)', 'local', MAIN_BRANCH, { [MAIN_BRANCH]: late({ stdout: 'refs/heads/main\n' }) }],
+  ];
+  for (const [what, mode, call, over] of rows) {
+    test(`acceptance 1: ${what} timed out in ${mode} mode ends with merge-failed, the whole R1 line and no later call [R1]`, () => {
+      const s = run(mode, over);
+      assert.deepEqual([s.outcome, s.line, s.calls.at(-1)], ['merge-failed', `[SHIP-BASE-SYNC-FAIL] ${call} timed out after 60000 ms`, call]);
+    });
+  }
+  for (const [what, answer] of [['exit 0 and an oid', { stdout: 'f'.repeat(40) + '\n' }], ['exit 1', { exitCode: 1, stdout: '' }]] as const) {
+    test(`acceptance 2: a MERGE_HEAD read after the conflict merge that timed out with ${what} ends with the whole R2 line, no CONFLICT line and no later call [R2]`, () => {
+      const s = run('remote', { [MERGE_TREE]: { exitCode: 1, stdout: CONFLICT_TREE }, [SYNC_MERGE]: { exitCode: 1, stdout: CONFLICT_MERGE }, [MERGE_HEAD]: late(answer) });
+      const r2 = `[SHIP-BASE-SYNC-FAIL] ${MERGE_HEAD} timed out after 60000 ms after the conflict merge; the index and worktree ${s.wt} may still carry the merge, HEAD ${HEAD} unchanged: run git merge --abort by hand before the next ship when a merge is in progress`;
+      assert.deepEqual([s.line, s.lines.some((l) => l.startsWith('CONFLICT')), s.calls.at(-1)], [r2, false, MERGE_HEAD]);
+    });
+  }
 });
 
 test('T0-MERGE-TOKEN-ONE acceptance 3: a remote and a local merge write the base token bytes [R4]', (t: TestContext) => {
