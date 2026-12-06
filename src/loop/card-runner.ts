@@ -1219,12 +1219,14 @@ export class CardRunner {
       ciWait: run.ciWait && run.ciWait.candidateSha === run.candidate?.sha && run.ciWait.candidateDigest === run.candidate?.digest ? run.ciWait.pr : undefined,
     };
     const selected = selectCardState(evidence);
+    // A CI WAIT the run cannot resume is a STOP that keeps `ciWait`, decided before any save (card T0-SHIP-CI-WAIT-GUARDS R2 to R5).
+    const ciStop = selected.ciWait !== undefined ? this.ciWaitStop(run, now) : undefined;
     // A stop the machine builds here from a recorded decision (`reviewStop`) has its generic text: the runner names the ruling.
-    const decision = selected.reason === 'review allowance exhausted' && selected.stop ? { ...selected, stop: { ...selected.stop, nextAction: this.reviewNextAction(card.id, run.review, selected.stop.nextAction) } } : selected;
+    const decision: CardDecision = ciStop ? { state: 'STOP', reason: ciStop.detail, stop: ciStop, admitMutations: false } : selected.reason === 'review allowance exhausted' && selected.stop ? { ...selected, stop: { ...selected.stop, nextAction: this.reviewNextAction(card.id, run.review, selected.stop.nextAction) } } : selected;
     let next: CardRun = { ...run, state: decision.state, stop: decision.stop ?? run.stop, blocker: decision.state === 'STOP' ? decision.reason : undefined };
     // The selection's CARD_STATE is owed, not appended (card T0-CARD-STATE-OWED R1): the write that stores the selected state
     // carries it, and it is appended once that write lands. The caller makes that write; a dry assessment owes nothing.
-    const owed = !dry && next.state !== run.state ? this.owe(goal, 'CARD_STATE', { from: run.state, to: next.state, reason: decision.reason }) : undefined;
+    const owed = !dry && (next.state !== run.state || ciStop) ? this.owe(goal, 'CARD_STATE', { from: run.state, to: next.state, reason: decision.reason }) : undefined;
     // A revalidated ownership stop is persisted with the re-derived state before any action: a ship issued from this call
     // reads the record as persisted and must not find the stop it cleared. That write stores the selected state, so it
     // carries the CARD_STATE and appends it.
@@ -1312,7 +1314,7 @@ export class CardRunner {
     // A SHIP or PREPARE branch may store another state than the one selected, or none before its external effect: each of its
     // writes that changes the stored state journals that change (card T0-CARD-STATE-STORED); any other selection's CARD_STATE
     // rides the write that stores it (card T0-CARD-STATE-OWED).
-    if (decision.state === 'SHIP' || decision.state === 'PREPARE' || decision.ciWait !== undefined) this.storedState = { goal, card, selected: decision.state, reason: decision.reason, writer: write, deferred: [] };
+    if (decision.state === 'SHIP' || decision.state === 'PREPARE') this.storedState = { goal, card, selected: decision.state, reason: decision.reason, writer: write, deferred: [] };
     else if (assessed.owed) this.stateOwed = { goal, card, owed: assessed.owed, writer: write };
     try {
       return this.act(goal, card, run, assessed.next, decision, claimed, write, options);
@@ -1396,12 +1398,6 @@ export class CardRunner {
         };
       }
       case 'WAIT': {
-        // A CI WAIT the run cannot resume stops and keeps `ciWait`; `storedState` journals its STOP (card T0-SHIP-CI-WAIT-GUARDS R2 to R5).
-        const stop = decision.ciWait !== undefined ? this.ciWaitStop(next, now) : undefined;
-        if (stop) {
-          next = write.save({ ...next, state: 'STOP', stop, blocker: stop.detail });
-          return { run: next, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
-        }
         next = write.save(next);
         return { run: next, directive: { kind: 'wait', cardId: card.id, on: decision.reason, pollSeconds: 60, narration: decision.reason } };
       }
