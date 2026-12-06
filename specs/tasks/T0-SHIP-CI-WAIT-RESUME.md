@@ -819,3 +819,19 @@ not ok 19 - acceptance 7: a resumeCi that throws is rethrown, its operation UNKN
 # todo 0
 # duration_ms 134158.5119
 ```
+
+### DoD run
+
+Started on commit f98c85dd; commit 6a16ebe2 (the card file alone) landed during the run, so the end line names it. Windows 11, Node 22.23.1, run in the background with no shell timeout. The typecheck passed (check:tree 215 tests), then:
+
+```
+# tests 301
+# suites 6
+# pass 301
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1667037.1091
+DOD-EXIT 0 seconds 1693 end 2026-12-06T17:07:14Z head 6a16ebe2
+```
