@@ -131,3 +131,23 @@ describe('the CI wait checkpoint (T0-SHIP-CI-WAIT)', () => {
     });
   }
 });
+
+describe('the PR of the CI WAIT decision (T0-SHIP-CI-WAIT-GUARDS)', () => {
+  test('acceptance 1: the CI WAIT decision carries ciWait 42 [R1]', () => {
+    assert.equal(selectCardState(ev({ candidateReady: true, ciWait: 42 })).ciWait, 42);
+  });
+  // Each row: the decision, its evidence and the state it selects; a CI wait is in the evidence wherever it leaves the decision as it is.
+  const rows: Array<[string, Partial<CardEvidence>, string]> = [
+    ['SHIP', { candidateReady: true }, 'SHIP'],
+    ['BUILD', { candidateReady: true, buildIncomplete: true, ciWait: 42 }, 'BUILD'],
+    ['WAIT (running operation)', { candidateReady: true, runningOperation: 'review-1', ciWait: 42 }, 'WAIT'],
+    ['STOP (deadline)', { candidateReady: true, now: T_CARD_DEADLINE, ciWait: 42 }, 'STOP'],
+  ];
+  for (const [name, evidence, state] of rows) {
+    test(`acceptance 1: the ${name} decision carries no ciWait [R1]`, () => {
+      const d = selectCardState(ev(evidence));
+      assert.equal(d.state, state);
+      assert.equal('ciWait' in d, false, `the ${name} decision has no ciWait member`);
+    });
+  }
+});
