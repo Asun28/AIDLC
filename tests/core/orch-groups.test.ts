@@ -66,3 +66,18 @@ test('rows A1 to A4: admitClaim returns the ready item, or fails ready or disjoi
   assert.deepEqual(orch.admitClaim('T0-A', input(cards.slice(0, 2), { claims: [claim(['T0-A'])] })), { ok: false, failed: 'ready' }, 'A3');
   assert.deepEqual(orch.admitClaim('T0-C', input(cards, { goals: [{ id: 'g-1', cards: ['T0-G'] }] })), { ok: false, failed: 'disjoint' }, 'A4');
 });
+
+test('row S: a card with superseded_by is in no item, and admitClaim of an item that holds one fails ready [R1] [R2]', () => {
+  const cards = [
+    card('T0-PSUP', { allow_paths: ['src/loop/p.ts'], superseded_by: 'T0-PNEW' }),
+    bug('T0-S1', ['src/state/a.ts']),
+    bug('T0-SUP', ['src/state/s.ts'], { superseded_by: 'T0-NEW' }),
+    bug('T0-S2', ['src/state/b.ts']),
+    bug('T0-S3', ['src/state/c.ts']),
+    bug('T0-S4', ['src/state/d.ts']),
+  ];
+  const ids = ['group:T0-S1+T0-S2+T0-S3', 'T0-S4'];
+  assert.deepEqual([orch.readyItems(input(cards)).map((i) => i.id), orch.selectOrch(input(cards)).items.map((i) => i.id)], [ids, ids]);
+  const refused = { ok: false, failed: 'ready' };
+  assert.deepEqual([orch.admitClaim('T0-PSUP', input(cards)), orch.admitClaim('group:T0-S1+T0-S2+T0-SUP', input(cards))], [refused, refused]);
+});
