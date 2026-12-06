@@ -3,7 +3,7 @@
  * compatible card registry). Existing files are never overwritten unless `--force`; the
  * CLAUDE.md section, .gitignore entries and the hooks of .claude/settings.json or .claude/settings.local.json are merged.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -413,19 +413,33 @@ function mergeSettings(target: string, src: string, report: InitReport, options:
   if (local) delete incoming.hooks;
   const existing = existsSync(dest) ? (JSON.parse(readFileSync(dest, 'utf8')) as Settings & Record<string, unknown>) : undefined;
   const localExisting = options.hooks === false ? undefined : readSettingsObject(localDest, LOCAL_SETTINGS);
+  // The whole text goes to a sibling first and replaces the file in one rename, so an interrupted write leaves the old file
+  // whole. A link is followed, so the file it names is replaced and the link stays.
   const writeJson = (file: string, rel: string, value: unknown, list: string[]) => {
     if (!options.dryRun) {
       mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
+      const real = existsSync(file) ? realpathSync(file) : file;
+      const tmp = `${real}.${process.pid}.tmp`;
+      try {
+        writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
+        renameSync(tmp, real);
+      } finally {
+        // After a rename there is nothing to remove; a directory at that name is not ours, and the write error is the one to report.
+        try {
+          rmSync(tmp, { force: true });
+        } catch {
+          // left in place
+        }
+      }
     }
     list.push(rel);
   };
 
-  if (!existing) writeJson(dest, '.claude/settings.json', incoming, report.created);
+  if (existing === undefined) writeJson(dest, '.claude/settings.json', incoming, report.created);
   else {
     const deny = new Set([...(existing.permissions?.deny ?? []), ...(incoming.permissions?.deny ?? [])]);
     existing.permissions = { ...(existing.permissions ?? {}), deny: [...deny] };
-    if (options.hooks !== false && (!local || existing.hooks)) {
+    if (options.hooks !== false && (!local || Object.hasOwn(existing, 'hooks'))) {
       existing.hooks = existing.hooks ?? {};
       stripLegacyHooks(existing.hooks);
       moveOffOldMatcher(existing.hooks);
