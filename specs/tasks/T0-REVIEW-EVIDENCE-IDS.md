@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-EVIDENCE-IDS
 title: "`src/core/review-policy.ts` builds and reads the R3 invocation id `r3:<stem>` and the R3 evidence id `r3-<stem>`, and the card runner and review stats call it"
-status: todo
+status: merged
 branch: T0-REVIEW-EVIDENCE-IDS
 worktree: D:\wt\AIDLC\T0-REVIEW-EVIDENCE-IDS
 allow_paths:
