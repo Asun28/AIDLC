@@ -640,6 +640,8 @@ describe('gate-line printers in core (T0-GATE-LINE-CORE)', () => {
     const step = String.raw`{"check":"Gitleaks %5Ba%5D%25\u2028\u2029\/b","job":"128690143221","step":{"number":3,"name":"Install %5Bx%5D 5%25 \u2028\u2029 a\/b","conclusion":"failure"}}`;
     assert.equal(ci.gateStepPayload(NAME, '128690143221', { number: 3, name: STEP, conclusion: 'failure' }), step);
     assert.equal(ci.gateStepPayload(NAME, '7', null), String.raw`{"check":"Gitleaks %5Ba%5D%25\u2028\u2029\/b","job":"7","step":null}`);
+    assert.equal(ci.gateChecksPayload([{ name: 'lint', status: '', conclusion: 'failure' }]), '[{"name":"lint","conclusion":"failure"}]', 'an empty status is left out');
+    assert.equal(ci.gateStepPayload('lint', '7', { number: 2, conclusion: 'failure' }), '{"check":"lint","job":"7","step":{"number":2,"name":"","conclusion":"failure"}}', 'a step with no name');
   });
 
   test('T0-GATE-LINE-CORE acceptance 2: the reader reads the lines of the core printers, names decoded [R4]', () => {
