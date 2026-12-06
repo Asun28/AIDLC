@@ -95,3 +95,198 @@ npm run typecheck && node --test tests/surface/public-surface.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: the eight new tests pass, `check:tree` runs them, and `tests/surface/removed-surface.test.ts` passes unchanged.
+
+## PR summary
+
+### What
+A new test fails when the runtime export names of `src/index.ts` differ from `tests/surface/public-surface.txt`. Its message names each name the list lacks and each listed name not exported.
+
+### Why / Intent
+Issue 546: `src/index.ts` re-exports 53 modules with `export *`, so any new `export` becomes public API with no decision. The only guard listed names that must stay absent. The option not taken: a list of `export` lines, which `export *` hides.
+
+### How / Behaviour
+Read `tests/surface/public-surface.test.ts`, then the list. `parseList` reads the list text and refuses a carriage return, a missing final line feed, an empty line and white space. `difference` gives the names the list lacks and the listed names not exported. `orderFault` refuses names out of strict code-unit order, so it also refuses a repeated name.
+
+### System impact
+Only the test suite changes. `npm run check:tree`, and so `npm run typecheck`, runs the new test file.
+CLI/API/state compatibility: Not applicable: no command, option, exit code, key, record or export changes.
+Performance and resource lifetime: The test loads `src/index.ts` and reads one list file. It takes under one second and writes nothing.
+Concurrency and locking: Not applicable: the test only reads files.
+
+### Security
+The change adds a check that public API changes are reviewed.
+Permissions and trust boundaries: Not applicable: no runtime path changes.
+Untrusted input: Not applicable: the test reads repository files only.
+Secrets and personal data: Not applicable: a failure prints export names and the list path only.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/public-surface.test.ts` holds eight tests: the list against the exports, `difference`, the order, and five rows of list text. `tests/surface/check-tree.test.ts` lists the new file.
+Failure cases: Probes (a) to (e) and the guard sweep in Attempt evidence show each failure.
+Evidence and verification limits: The DoD passed on Windows 11 and Node 22.23.1 (Attempt evidence). CI runs the full suite and the build.
+
+### Risk
+Low: the change adds a test and changes no runtime code.
+Failure and detection: A card that adds or removes a value export fails `npm run typecheck` and names the name.
+Rollback and state recovery: Revert the commit. The change writes no state.
+
+### Ownership
+Card T0-PUBLIC-SURFACE-LIST, goal g-20261206023734-bf7ede, issue 546.
+
+### Docs
+Not applicable: no behaviour or export of the package changes, as the non_goals say.
+
+## Attempt evidence
+
+Attempt 1, 2026-12-06 UTC, Windows 11, Node 22.23.1, base origin/main b761f894. Effort: medium, as the directive gave. RED commits 68a8ec7c and 96985ff3 hold the test file alone; 96985ff3 moves the order check into `orderFault` after the guard sweep found row G6.
+
+List: generated from the namespace of `src/index.ts` at b761f894 by a script outside the worktree. It holds 462 names, not 456: the base gained 6 exports after the card was written. `OPEN_OPERATION_STATUSES` and `OPEN_PAST_INTENT_STATUSES` are in it.
+
+Budget: added plus deleted lines against b761f894, this file included, are 739 against 620. The list adds 6 names. The complete RED TAP below adds about 70 lines over the five-line summary of the budget table, because the orchestrator asked for the complete TAP. The guard sweep rows and `orderFault` add about 30.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | test 1 "acceptance 1: the sorted runtime export names ..." | pass |
+| 2 | test 2 "acceptance 2: difference returns ..." | pass |
+| 3 | test 3 "acceptance 3: the names of the list are in ascending code-unit order ..." | pass |
+| 4 | tests 4 to 8 "acceptance 4: parseList ..." | pass |
+| 5 | RED run below at 96985ff3 with no list file: tests 1 and 3 fail on `ENOENT`, the others pass | as named |
+| 6 | Probe rows (a) to (e) below | as named |
+| 7 | `npm run typecheck` in the DoD run: `check:tree` runs 24 files; check-tree test title "twenty-four test files" | pass |
+| 8 | `tests/surface/removed-surface.test.ts` in the DoD run; `git diff b761f894 --stat` names no file under `src/` and not that test | pass |
+
+### RED run
+
+`node --test tests/surface/public-surface.test.ts` at 96985ff3, list file absent, TEMP and TMP `D:\tmp\aidlc-red`, exit 1:
+
+```text
+TAP version 13
+# Subtest: acceptance 1: the sorted runtime export names of src/index.ts equal the names of the list [R1] [R4]
+not ok 1 - acceptance 1: the sorted runtime export names of src/index.ts equal the names of the list [R1] [R4]
+  ---
+  duration_ms: 1.4441
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-PUBLIC-SURFACE-LIST\\tests\\surface\\public-surface.test.ts:31:1'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'D:\\wt\\AIDLC\\T0-PUBLIC-SURFACE-LIST\\tests\\surface\\public-surface.txt'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:440:20)
+    listed (file:///D:/wt/AIDLC/T0-PUBLIC-SURFACE-LIST/tests/surface/public-surface.test.ts:10:42)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-PUBLIC-SURFACE-LIST/tests/surface/public-surface.test.ts:33:17)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: acceptance 2: difference returns the names the list lacks and the listed names not exported [R1]
+ok 2 - acceptance 2: difference returns the names the list lacks and the listed names not exported [R1]
+  ---
+  duration_ms: 0.9375
+  type: 'test'
+  ...
+# Subtest: acceptance 3: the names of the list are in ascending code-unit order and none occurs twice [R2]
+not ok 3 - acceptance 3: the names of the list are in ascending code-unit order and none occurs twice [R2]
+  ---
+  duration_ms: 0.3468
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-PUBLIC-SURFACE-LIST\\tests\\surface\\public-surface.test.ts:51:1'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'D:\\wt\\AIDLC\\T0-PUBLIC-SURFACE-LIST\\tests\\surface\\public-surface.txt'"
+  code: 'ENOENT'
+  stack: |-
+    readFileSync (node:fs:440:20)
+    listed (file:///D:/wt/AIDLC/T0-PUBLIC-SURFACE-LIST/tests/surface/public-surface.test.ts:10:42)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-PUBLIC-SURFACE-LIST/tests/surface/public-surface.test.ts:53:27)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: acceptance 4: parseList accepts lines that each hold a name and end with a line feed [R3]
+ok 4 - acceptance 4: parseList accepts lines that each hold a name and end with a line feed [R3]
+  ---
+  duration_ms: 0.3157
+  type: 'test'
+  ...
+# Subtest: acceptance 4: parseList refuses a carriage return [R3]
+ok 5 - acceptance 4: parseList refuses a carriage return [R3]
+  ---
+  duration_ms: 1.3463
+  type: 'test'
+  ...
+# Subtest: acceptance 4: parseList refuses text that does not end with a line feed [R3]
+ok 6 - acceptance 4: parseList refuses text that does not end with a line feed [R3]
+  ---
+  duration_ms: 0.2628
+  type: 'test'
+  ...
+# Subtest: acceptance 4: parseList refuses an empty line [R3]
+ok 7 - acceptance 4: parseList refuses an empty line [R3]
+  ---
+  duration_ms: 0.1649
+  type: 'test'
+  ...
+# Subtest: acceptance 4: parseList refuses a line with a space or a tab [R3]
+ok 8 - acceptance 4: parseList refuses a line with a space or a tab [R3]
+  ---
+  duration_ms: 0.1826
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 6
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 488.3288
+```
+
+### Probes and guard sweep
+
+Each row is one edit, then `node --test tests/surface/public-surface.test.ts` alone, then a restore by copy from a backup. Script: a file outside the worktree. In the first sweep, row G6 failed no test. `orderFault` and its three rows in test 3 now catch it.
+
+| Row | Edit | Failed test |
+|---|---|---|
+| a | `export const SURFACE_PROBE = 1;` appended to `src/core/router.ts` | test 1: "names the list lacks: SURFACE_PROBE; listed names not exported: none" |
+| b | `export type SurfaceProbe = number;` appended there | none, exit 0 |
+| c | `SURFACE_PROBE` added to the list in order | test 1: "names the list lacks: none; listed names not exported: SURFACE_PROBE" |
+| d | the first two names of the list swapped | tests 1 and 3 |
+| e | the first name of the list repeated on the next line | tests 1 and 3 |
+| G1 | carriage return check removed | test 5 |
+| G2 | final line feed check removed | test 6 |
+| G3 | empty line check removed | test 7 |
+| G4 | white-space class narrowed to a space | test 8 |
+| G5 | `.sort()` of the export names removed | equivalent: a module namespace lists its export names in code-unit order (ECMAScript ModuleNamespaceCreate), so no input can tell them apart |
+| G6 | strict `<` of `orderFault` loosened to `<=` | test 3 |
+| G7 | the filter of the names the list lacks removed | test 2 |
+| G8 | the filter of the listed names not exported removed | test 2 |
+| G9 | the final line feed not dropped before the split | tests 1, 3 and 4 |
+| G10 | the line number of a refusal made zero-based | test 7 |
+| G11 | the first-line skip of `orderFault` removed | test 3 |
+
+### DoD run
+
+`npm run typecheck && node --test tests/surface/public-surface.test.ts tests/surface/removed-surface.test.ts`, exit 0. Arm 1, `tsc` clean, then `check:tree` over 24 files:
+
+```text
+# tests 204
+# suites 34
+# pass 204
+# fail 0
+# cancelled 0
+```
+
+Arm 2, the new test file and `tests/surface/removed-surface.test.ts`:
+
+```text
+# tests 27
+# suites 0
+# pass 27
+# fail 0
+# cancelled 0
+```
