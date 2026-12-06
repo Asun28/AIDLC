@@ -1,7 +1,7 @@
 ---
 id: T0-PUBLIC-SURFACE-LIST
 title: "A test compares the runtime export names of `src/index.ts` with a committed list, so adding or removing a public name is a reviewed change of that list"
-status: todo
+status: merged
 branch: T0-PUBLIC-SURFACE-LIST
 worktree: D:\wt\AIDLC\T0-PUBLIC-SURFACE-LIST
 allow_paths:
