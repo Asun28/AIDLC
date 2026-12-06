@@ -54,9 +54,9 @@ test('acceptance 3: removeTemporaryCheckout runs its steps in order and is true 
         events.push(args.join(' '));
         const a = args[1] === 'remove' ? row.remove : args[1] === 'prune' ? row.prune : row.list;
         if (a === 'throw') throw new Error(`${args[1]} threw`);
-        // The listing that names the checkout spells it another way, so only a path comparison finds it.
+        // A naming listing spells the checkout another way, so only a path comparison finds it; a lock reason that names it is no worktree line.
         const named = a === 'names' ? `worktree ${checkout}${path.sep}x${path.sep}..\ndetached\n\n` : '';
-        return a === 'undefined' ? undefined : receipt(args, typeof a === 'number' ? a : 0, `worktree /main\nbranch refs/heads/main\n\n${named}`);
+        return a === 'undefined' ? undefined : receipt(args, typeof a === 'number' ? a : 0, `worktree /main\nbranch refs/heads/main\nlocked x ${checkout}\n\n${named}`);
       };
       const deleteDir = (dir: string): void | Promise<void> => {
         events.push(`deleteDir ${dir}`);
