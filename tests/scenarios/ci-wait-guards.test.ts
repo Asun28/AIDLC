@@ -9,11 +9,11 @@ import type { CardRun } from '../../src/core/types.ts';
 // Card T0-SHIP-CI-WAIT-GUARDS: a CI WAIT stops, keeping its checkpoint, on a changed owner generation or base.
 const CARD = 'T1-A';
 
-/** A ship path that records each `ship` and `resumeCi` call and does neither; with `resume` false it has no `resumeCi`. */
+/** A ship path that records each `ship` and `resumeCi` call; `ship` refuses and `resumeCi` merges; with `resume` false it has no `resumeCi`. */
 function recordingShipPath(calls: string[], resume: boolean): ShipPath {
   const dry = new DryRunShipPath(['merged']);
   const refuse = (call: string): never => (calls.push(call), assert.fail(`${call} called`));
-  return { name: 'recording', ship: () => refuse('ship'), ...(resume ? { resumeCi: () => refuse('resumeCi') } : {}), readVerdict: () => dry.readVerdict(), readMergeToken: () => dry.readMergeToken() };
+  return { name: 'recording', ship: () => refuse('ship'), ...(resume ? { resumeCi: (req, pr) => (calls.push(`resumeCi ${pr}`), dry.ship(req)) } : {}), readVerdict: () => dry.readVerdict(), readMergeToken: () => dry.readMergeToken() };
 }
 
 /** The configured base, the checkpoint's base, its owner generation less the run's, a run with none, no `resumeCi`, an ownership stop, a running merge. */
@@ -78,11 +78,11 @@ const waits: Array<[string, Seed]> = [
   ['an equal checkpoint', {}],
 ];
 for (const [name, seed] of waits) {
-  test(`acceptance 4: card next waits on PR 42 for ${name} [R3] [R6]`, () => {
+  test(`acceptance 4: card next resumes PR 42 for ${name} (T0-SHIP-CI-WAIT-RESUME acceptance 8) [R3] [R6]`, () => {
     withWait(seed, (s) => {
       const r = cardNext(s);
-      assert.match(r.directive.kind === 'wait' ? r.directive.on : r.directive.kind, /\bPR 42\b/, r.directive.narration);
-      assert.deepEqual([s.fx.store.getCardRun(s.goalId, CARD)!.state, s.calls], ['WAIT', []], 'WAIT stored, no ship path call');
+      assert.equal(r.directive.kind, 'close', r.directive.narration);
+      assert.deepEqual(s.calls, ['resumeCi 42'], 'one resumeCi call, on PR 42');
     });
   });
 }
