@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import fs, { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import { makeFixture, writeCard, goalForCards, driveCardToDone, actorB, type Fixture } from './_harness.ts';
+import { makeFixture, writeCard, goalForCards, driveCardToDone, actorB, asAnotherProcess, type Fixture } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { GoalController } from '../../src/loop/controller.ts';
@@ -416,7 +416,7 @@ test('T1-GOAL-UPDATE acceptance 5: a command that lands between the record write
     writeCard(fx, { id: CARD, title: 'a', allowPaths: ['src/a.ts'] });
     const impatient = new GoalController({ paths: fx.paths, repo: fx.repo, config: fx.config, store: new GoalStore(fx.paths, { lockTimeoutMs: 30 }), leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, cards: fx.registry });
     let landed: string | undefined = 'not run';
-    onAppend = () => { landed = attempt(() => void impatient.extendDeadline(fx.store.listGoals()[0]!.id, 'the owner', LATER, 'more time')); };
+    onAppend = () => { landed = attempt(() => void asAnotherProcess(() => impatient.extendDeadline(fx.store.listGoals()[0]!.id, 'the owner', LATER, 'more time'))); };
     const goal = fx.controller.createGoal({ text: `implement ${CARD}`, source: 'card', ref: CARD, affectedSurfaces: [], explicitSize: 'T0' }, { cards: [CARD] });
     assert.match(landed ?? 'not refused', /locked by another writer/);
     assert.deepEqual(fx.events(goal.id).map((e) => e.type), ['GOAL_CREATED', 'GOAL_ROUTED']);

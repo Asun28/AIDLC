@@ -7,7 +7,7 @@ import { CardRun, ShippedFacts, addMs, type JournalEvent, type Verdict } from '.
 import { GitHubShipPath } from '../../src/delivery/github-ship.ts';
 import { makeStop } from '../../src/core/stop.ts';
 import { setActorForTests } from '../../src/state/journal.ts';
-import { actorA, actorB } from './_harness.ts';
+import { actorA, actorB, asAnotherProcess } from './_harness.ts';
 import fs, { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
@@ -3041,7 +3041,7 @@ test('T1-REVIEW-FINDINGS-4 R3 decision 2 (finding 4): the locked re-read before 
     fx.ops.recordIntent = ((...args: Parameters<typeof realIntent>) => {
       if (!injected) {
         injected = true;
-        fx.store.updateCardRun(goal.id, 'T1-CY', (current) => ({ ...current!, review: { ...current!.review, substantiveBlocks: current!.review.substantiveBlocks + 1 } }));
+        asAnotherProcess(() => fx.store.updateCardRun(goal.id, 'T1-CY', (current) => ({ ...current!, review: { ...current!.review, substantiveBlocks: current!.review.substantiveBlocks + 1 } })));
       }
       return realIntent(...args);
     }) as typeof fx.ops.recordIntent;

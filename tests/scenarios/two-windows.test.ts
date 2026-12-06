@@ -5,7 +5,7 @@ import fs, { unlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeFixture, writeCard, goalForCards, driveCardToDone, actorA, actorB, T0, type Fixture } from './_harness.ts';
+import { makeFixture, writeCard, goalForCards, driveCardToDone, actorA, actorB, asAnotherProcess, T0, type Fixture } from './_harness.ts';
 import { Journal, setActorForTests } from '../../src/state/journal.ts';
 import { hostName } from '../../src/state/paths.ts';
 import { DEFAULT_LEASE_TTL_MS, FencedError, LeaseStore, resourceKeys } from '../../src/coordination/lease.ts';
@@ -1113,7 +1113,7 @@ test('T1-STORE-CAS-2 acceptance 6: two completions of one takeover generation jo
         if (armed && String(args[1]).includes('"LEASE_ACQUIRED"')) {
           armed = false;
           try {
-            second.takeover(fx.goal(goal.id), fx.card('T1-TWO'), current());
+            asAnotherProcess(() => second.takeover(fx.goal(goal.id), fx.card('T1-TWO'), current()));
           } catch (err) {
             secondError = err;
           }

@@ -91,3 +91,620 @@ npm run typecheck && node --test tests/scenarios/lock-order-harness.test.ts test
 | `docs/ARCHITECTURE.md` | 2 |
 | Changelog fragment | 1 |
 | Margin | 16 |
+
+## PR summary
+
+### What
+A scenario test now fails when it takes a ranked lock inside a lock of a later rank in `LOCK_ORDER`. The failure message names both ranks and both lock files.
+
+### Why / Intent
+Issue 550. T0-LOCK-ORDER-TEST added the ranks and a test observer but left the check open. Without the check, a wrong nesting shows only as `LOCKED` between two processes.
+
+### How / Behaviour
+Read `tests/scenarios/_harness.ts` first. At import it sets the lock observer, records each ranked lock attempted inside a section of a later rank, and a module-level `afterEach` fails the test and clears the record. `asAnotherProcess(body)` opens a frame, so the locks of a simulated window are judged only against the sections that window opened. Then read the child and parent tests and the four wrapped calls.
+
+### System impact
+Only test code and docs change; nothing under `src/` changes.
+CLI/API/state compatibility: Not applicable: no command, option, configuration key or stored record changes.
+Performance and resource lifetime: the observer adds one array scan per lock in test processes. The parent test starts one child `node --test` process and waits for it.
+Concurrency and locking: no lock changes. The four tests that simulate another window inside an open section now run that call through `asAnotherProcess`.
+
+### Security
+Permissions and trust boundaries: Not applicable: test code only.
+Untrusted input: Not applicable: no new input reaches production code.
+Secrets and personal data: Not applicable: the messages hold lock ranks and lock file base names only.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/lock-order-harness.test.ts` runs eight child tests and checks which ones fail and that each failure names both ranks. The four wrapped tests keep every assertion.
+Failure cases: a wrong nesting, a nesting behind an unranked lock, and a wrong nesting inside a simulated window each fail. A caller is judged again after its window throws or returns.
+Evidence and verification limits: the DoD result and the guard sweep are in the Attempt evidence section. CI runs the full suite on the candidate.
+
+### Risk
+Low. A test that nests out of order in future fails in CI with a message that names the two ranks.
+Failure and detection: a false failure shows as an `afterEach` hook failure that starts with `lock order (LOCK_ORDER, outermost first)`.
+Rollback and state recovery: revert the commit. The change leaves no stored state.
+
+### Ownership
+Card T0-LOCK-ORDER-HARNESS, issue 550.
+
+### Docs
+`docs/ARCHITECTURE.md`, `src/state/` paragraph, and `changelog.d/T0-LOCK-ORDER-HARNESS.md`.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/lock-order-harness.test.ts` acceptance 1 (child test 1) | pass; RED on the base harness (child test 1 `ok`) |
+| 2 | same file, acceptance 2 (child test 2) | pass |
+| 3 | same file, acceptance 3 (child tests 3 and 4) | pass; RED on the base harness (child test 4 `ok`) |
+| 4 | same file, acceptance 4 (child tests 5 and 6) | pass; RED on the base harness (`asAnotherProcess` missing) |
+| 5 | same file, acceptance 5 (child tests 7 and 8) | pass; RED on the base harness (child test 7 `ok`) |
+| 6 | the four DoD files pass wrapped; each test run unwrapped (HEAD copy, name pattern) fails on the harness message: card-contract-gate test 9 (card run inside card lease), goal-update acceptance 5 (goal record inside journal), t0-flow T1-REVIEW-FINDINGS-4 finding 4 (card run inside card lease), two-windows T1-STORE-CAS-2 acceptance 6 (card lease inside journal) | pass |
+| 7 | `tests/infra/lock-order.test.ts`, `tests/surface/harness-deps.test.ts` in the DoD, no line changed | pass |
+| 8 | CI on the candidate head; local probe: all 138 other test files that import the harness, with the check on, `# tests 2608 # pass 2588 # fail 0` (20 skipped), 3714 s | probe pass; CI run named at ship |
+| 9 | `docs/ARCHITECTURE.md`, `src/state/` paragraph, sentence after the nesting-order sentence | reviewer-verified |
+| 10 | `tests/surface/changelog-fragments.test.ts` in the DoD | pass |
+| 11 | `npm run typecheck` in the DoD | pass |
+
+DoD on the candidate tree (lane run, Windows, loaded host): exit 0 in 1525 s; check:tree `# tests 215 # pass 215 # fail 0`, DoD tests `# tests 188 # pass 188 # fail 0`. The child file of the RED commit needed `r!` for the typecheck; its behaviour is unchanged.
+
+Violating set at BUILD: the probe and the four unwrapped runs found the same four nestings the card names, all in test injections; no other test file and no production path nests out of order.
+
+Guard sweep, each mutant restored after its run:
+
+| Guard mutant (tests/scenarios/_harness.ts) | Failing acceptance tests |
+|---|---|
+| M1 no judgement | acceptance 1, acceptance 3, acceptance 4, acceptance 5 |
+| M2 >= for > | acceptance 3 |
+| M3 innermost only | acceptance 3 |
+| M4 no clear | acceptance 2, acceptance 3, acceptance 4 |
+| M5 no frame | acceptance 4 |
+| M6 no restore after throw | acceptance 5 |
+| M7 unranked attempt judged | acceptance 3 |
+| M8 frame start reset at each lock | acceptance 4 |
+| M9 frame start ignored | acceptance 4 |
+| each of the four wraps removed | the wrapped test fails on R2 (row 6 above) |
+
+RED receipt, base harness, commit d93bbdbe (tests only), complete TAP of `node --test tests/scenarios/lock-order-harness.test.ts`, exit 1:
+
+````text
+TAP version 13
+# Subtest: acceptance 1: a card-run lock attempted inside a journal section fails its test, naming both ranks [R1] [R2]
+not ok 1 - acceptance 1: a card-run lock attempted inside a journal section fails its test, naming both ranks [R1] [R2]
+  ---
+  duration_ms: 1.5583
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.test.ts:27:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    child test 1 fails
+    TAP version 13
+    # Subtest: 1 a ranked lock inside a section of a later rank fails
+    ok 1 - 1 a ranked lock inside a section of a later rank fails
+      ---
+      duration_ms: 113.0641
+      type: 'test'
+      ...
+    # Subtest: 2 the same locks in order pass after a failed test
+    ok 2 - 2 the same locks in order pass after a failed test
+      ---
+      duration_ms: 107.078
+      type: 'test'
+      ...
+    # Subtest: 3 an unranked lock and a lock of the same rank pass
+    ok 3 - 3 an unranked lock and a lock of the same rank pass
+      ---
+      duration_ms: 147.362
+      type: 'test'
+      ...
+    # Subtest: 4 an unranked section between the two ranks does not hide the later rank
+    ok 4 - 4 an unranked section between the two ranks does not hide the later rank
+      ---
+      duration_ms: 148.9223
+      type: 'test'
+      ...
+    # Subtest: 5 another window inside the section is judged apart
+    not ok 5 - 5 another window inside the section is judged apart
+      ---
+      duration_ms: 59.2267
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:25:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:25:89
+        withLock (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/src/state/store.ts:253:12)
+        journal (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:15:57)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:25:67)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: 6 both sections inside another window are judged
+    not ok 6 - 6 both sections inside another window are judged
+      ---
+      duration_ms: 0.1298
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:27:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:27:72)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: 7 the caller is judged again after another window throws
+    ok 7 - 7 the caller is judged again after another window throws
+      ---
+      duration_ms: 99.3747
+      type: 'test'
+      ...
+    # Subtest: 8 the caller is judged again after another window returns
+    not ok 8 - 8 the caller is judged again after another window returns
+      ---
+      duration_ms: 59.2181
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:34:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:35:11
+        withLock (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/src/state/store.ts:253:12)
+        journal (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:15:57)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:34:73)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..8
+    # tests 8
+    # suites 0
+    # pass 5
+    # fail 3
+    # cancelled 0
+    # skipped 0
+    # todo 0
+    # duration_ms 1162.7126
+    
+    
+    true !== false
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    misordered (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.test.ts:22:10)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.test.ts:27:124)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: acceptance 2: the same two locks in order pass in the next test, so the record was cleared [R1] [R2]
+ok 2 - acceptance 2: the same two locks in order pass in the next test, so the record was cleared [R1] [R2]
+  ---
+  duration_ms: 0.2154
+  type: 'test'
+  ...
+# Subtest: acceptance 3: an unranked lock and a lock of the same rank pass; an unranked section between two ranks does not hide the later one [R1] [R3]
+not ok 3 - acceptance 3: an unranked lock and a lock of the same rank pass; an unranked section between two ranks does not hide the later one [R1] [R3]
+  ---
+  duration_ms: 0.2986
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.test.ts:31:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    child test 4 fails
+    TAP version 13
+    # Subtest: 1 a ranked lock inside a section of a later rank fails
+    ok 1 - 1 a ranked lock inside a section of a later rank fails
+      ---
+      duration_ms: 113.0641
+      type: 'test'
+      ...
+    # Subtest: 2 the same locks in order pass after a failed test
+    ok 2 - 2 the same locks in order pass after a failed test
+      ---
+      duration_ms: 107.078
+      type: 'test'
+      ...
+    # Subtest: 3 an unranked lock and a lock of the same rank pass
+    ok 3 - 3 an unranked lock and a lock of the same rank pass
+      ---
+      duration_ms: 147.362
+      type: 'test'
+      ...
+    # Subtest: 4 an unranked section between the two ranks does not hide the later rank
+    ok 4 - 4 an unranked section between the two ranks does not hide the later rank
+      ---
+      duration_ms: 148.9223
+      type: 'test'
+      ...
+    # Subtest: 5 another window inside the section is judged apart
+    not ok 5 - 5 another window inside the section is judged apart
+      ---
+      duration_ms: 59.2267
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:25:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:25:89
+        withLock (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/src/state/store.ts:253:12)
+        journal (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:15:57)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:25:67)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: 6 both sections inside another window are judged
+    not ok 6 - 6 both sections inside another window are judged
+      ---
+      duration_ms: 0.1298
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:27:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:27:72)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: 7 the caller is judged again after another window throws
+    ok 7 - 7 the caller is judged again after another window throws
+      ---
+      duration_ms: 99.3747
+      type: 'test'
+      ...
+    # Subtest: 8 the caller is judged again after another window returns
+    not ok 8 - 8 the caller is judged again after another window returns
+      ---
+      duration_ms: 59.2181
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:34:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:35:11
+        withLock (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/src/state/store.ts:253:12)
+        journal (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:15:57)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:34:73)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..8
+    # tests 8
+    # suites 0
+    # pass 5
+    # fail 3
+    # cancelled 0
+    # skipped 0
+    # todo 0
+    # duration_ms 1162.7126
+    
+    
+    true !== false
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    misordered (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.test.ts:22:10)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.test.ts:33:3)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: acceptance 4: asAnotherProcess judges its body only against the sections the body opened [R4]
+not ok 4 - acceptance 4: asAnotherProcess judges its body only against the sections the body opened [R4]
+  ---
+  duration_ms: 0.1963
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.test.ts:36:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    child test 5 passes
+    TAP version 13
+    # Subtest: 1 a ranked lock inside a section of a later rank fails
+    ok 1 - 1 a ranked lock inside a section of a later rank fails
+      ---
+      duration_ms: 113.0641
+      type: 'test'
+      ...
+    # Subtest: 2 the same locks in order pass after a failed test
+    ok 2 - 2 the same locks in order pass after a failed test
+      ---
+      duration_ms: 107.078
+      type: 'test'
+      ...
+    # Subtest: 3 an unranked lock and a lock of the same rank pass
+    ok 3 - 3 an unranked lock and a lock of the same rank pass
+      ---
+      duration_ms: 147.362
+      type: 'test'
+      ...
+    # Subtest: 4 an unranked section between the two ranks does not hide the later rank
+    ok 4 - 4 an unranked section between the two ranks does not hide the later rank
+      ---
+      duration_ms: 148.9223
+      type: 'test'
+      ...
+    # Subtest: 5 another window inside the section is judged apart
+    not ok 5 - 5 another window inside the section is judged apart
+      ---
+      duration_ms: 59.2267
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:25:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:25:89
+        withLock (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/src/state/store.ts:253:12)
+        journal (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:15:57)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:25:67)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: 6 both sections inside another window are judged
+    not ok 6 - 6 both sections inside another window are judged
+      ---
+      duration_ms: 0.1298
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:27:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:27:72)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: 7 the caller is judged again after another window throws
+    ok 7 - 7 the caller is judged again after another window throws
+      ---
+      duration_ms: 99.3747
+      type: 'test'
+      ...
+    # Subtest: 8 the caller is judged again after another window returns
+    not ok 8 - 8 the caller is judged again after another window returns
+      ---
+      duration_ms: 59.2181
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:34:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:35:11
+        withLock (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/src/state/store.ts:253:12)
+        journal (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:15:57)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:34:73)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..8
+    # tests 8
+    # suites 0
+    # pass 5
+    # fail 3
+    # cancelled 0
+    # skipped 0
+    # todo 0
+    # duration_ms 1162.7126
+    
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    passes (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.test.ts:25:44)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.test.ts:37:3)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: acceptance 5: after the body of asAnotherProcess throws or returns, a later lock is judged against the caller's sections [R5]
+not ok 5 - acceptance 5: after the body of asAnotherProcess throws or returns, a later lock is judged against the caller's sections [R5]
+  ---
+  duration_ms: 0.1927
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.test.ts:41:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    child test 7 fails
+    TAP version 13
+    # Subtest: 1 a ranked lock inside a section of a later rank fails
+    ok 1 - 1 a ranked lock inside a section of a later rank fails
+      ---
+      duration_ms: 113.0641
+      type: 'test'
+      ...
+    # Subtest: 2 the same locks in order pass after a failed test
+    ok 2 - 2 the same locks in order pass after a failed test
+      ---
+      duration_ms: 107.078
+      type: 'test'
+      ...
+    # Subtest: 3 an unranked lock and a lock of the same rank pass
+    ok 3 - 3 an unranked lock and a lock of the same rank pass
+      ---
+      duration_ms: 147.362
+      type: 'test'
+      ...
+    # Subtest: 4 an unranked section between the two ranks does not hide the later rank
+    ok 4 - 4 an unranked section between the two ranks does not hide the later rank
+      ---
+      duration_ms: 148.9223
+      type: 'test'
+      ...
+    # Subtest: 5 another window inside the section is judged apart
+    not ok 5 - 5 another window inside the section is judged apart
+      ---
+      duration_ms: 59.2267
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:25:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:25:89
+        withLock (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/src/state/store.ts:253:12)
+        journal (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:15:57)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:25:67)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: 6 both sections inside another window are judged
+    not ok 6 - 6 both sections inside another window are judged
+      ---
+      duration_ms: 0.1298
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:27:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:27:72)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: 7 the caller is judged again after another window throws
+    ok 7 - 7 the caller is judged again after another window throws
+      ---
+      duration_ms: 99.3747
+      type: 'test'
+      ...
+    # Subtest: 8 the caller is judged again after another window returns
+    not ok 8 - 8 the caller is judged again after another window returns
+      ---
+      duration_ms: 59.2181
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LOCK-ORDER-HARNESS\\tests\\scenarios\\lock-order-harness.child.ts:34:1'
+      failureType: 'testCodeFailure'
+      error: 'harness.asAnotherProcess is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:35:11
+        withLock (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/src/state/store.ts:253:12)
+        journal (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:15:57)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.child.ts:34:73)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..8
+    # tests 8
+    # suites 0
+    # pass 5
+    # fail 3
+    # cancelled 0
+    # skipped 0
+    # todo 0
+    # duration_ms 1162.7126
+    
+    
+    true !== false
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    misordered (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.test.ts:22:10)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LOCK-ORDER-HARNESS/tests/scenarios/lock-order-harness.test.ts:42:3)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 1
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1320.4288
+````
