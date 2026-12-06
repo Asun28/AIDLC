@@ -1,7 +1,7 @@
 ---
 id: T0-SMALL-ISSUES-542-564
 title: "Two small fixes in one card: `GoalController` and `ReleaseRunner` lose four public members that nothing calls (issue 542), and the R3 line and the board print the decision count with no `/2` (issue 564)"
-status: todo
+status: merged
 branch: T0-SMALL-ISSUES-542-564
 worktree: D:\wt\AIDLC\T0-SMALL-ISSUES-542-564
 allow_paths:
