@@ -231,7 +231,7 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
   test('T1-INIT-HOOK-LOCAL acceptance 2: an existing settings.local.json keeps its other keys and foreign hooks and gains the dispatcher once per event, and a second init changes no byte [R1] [R8]', () => {
     const kept = { permissions: { allow: ['Bash(git *)'] }, custom: 1 };
     const target = targetWithSettings({ ...kept, hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, { type: 'command', command: OTHER_PATH }] }] } }, tempDir(), LOCAL_FILE);
-    init.initProject({ target, hookEntry: HOOK_ENTRY });
+    assert.ok(init.initProject({ target, hookEntry: HOOK_ENTRY }).merged.includes('.claude/settings.local.json'));
     assert.deepEqual(JSON.parse(readText(settingsFile(target, LOCAL_FILE))), { ...kept, hooks: { ...wiredHooks(ABSOLUTE), PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, HELD] }] } });
     const first = bytes(target);
     init.initProject({ target, hookEntry: HOOK_ENTRY });
@@ -245,6 +245,9 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     init.initProject({ target, hookEntry: HOOK_ENTRY });
     assert.deepEqual(hooksOf(target), {});
     assert.deepEqual(hooksOf(target, LOCAL_FILE), wiredHooks(ABSOLUTE));
+    const noHooks = targetWithSettings({ permissions: { deny: [] } });
+    init.initProject({ target: noHooks, hookEntry: HOOK_ENTRY });
+    assert.equal(hooksOf(noHooks), undefined, 'a file with no hooks key gets none');
   });
 
   const ROOTED_LOCAL = 'node "${CLAUDE_PROJECT_DIR}/node_modules/aidlc/bin/aidlc-hook.js"';
@@ -290,6 +293,9 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     init.initProject({ target: wired, hookEntry: HOOK_ENTRY, hooks: false });
     assert.deepEqual(hooksOf(wired), both.hooks);
     assert.equal(readText(settingsFile(wired, LOCAL_FILE)), local);
+    const unread = targetWithSettings('[]', tempDir(), LOCAL_FILE);
+    init.initProject({ target: unread, hookEntry: HOOK_ENTRY, hooks: false });
+    assert.equal(readText(settingsFile(unread, LOCAL_FILE)), '[]', 'the local file is not read');
 
     const dry = tempDir();
     const report = init.initProject({ target: dry, hookEntry: HOOK_ENTRY, dryRun: true });
