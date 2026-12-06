@@ -1,7 +1,7 @@
 ---
 id: T0-SKIPRED-TERMS-TESTS
 title: "Four test rows pin the four `-SkipRed` parameter-block statements that no test catches (issue 798)"
-status: todo
+status: merged
 branch: T0-SKIPRED-TERMS-TESTS
 worktree: D:\wt\AIDLC\T0-SKIPRED-TERMS-TESTS
 allow_paths:
