@@ -49,10 +49,10 @@ export function itemId(ids: CardId[]): string {
   return ids.length === 1 ? ids[0]! : `group:${[...ids].sort().join('+')}`;
 }
 
-/** One item per ready card in registry order (spec R7), each small bug with the next ready small bugs of its group key, up to 3 (spec R10). */
+/** One item per ready card in registry order (spec R7; a card with `superseded_by` set is not ready), each small bug with the next ready small bugs of its group key, up to 3 (spec R10). */
 export function readyItems(input: OrchInput): OrchItem[] {
   const taken = new Set([...input.goals.flatMap((g) => g.cards), ...input.holds.map((h) => h.card), ...input.claims.flatMap((c) => c.cards)]);
-  const ready = input.cards.filter((c) => c.status === 'todo' && c.depends_on.every((d) => input.merged.includes(d)) && !taken.has(c.id));
+  const ready = input.cards.filter((c) => c.status === 'todo' && c.superseded_by === undefined && c.depends_on.every((d) => input.merged.includes(d)) && !taken.has(c.id));
   const small = (c: Card) => c.diagnosis !== undefined && c.budget !== undefined && c.budget <= input.smallBugBudget && groupKey(c) !== undefined;
   const placed = new Set<CardId>();
   const items: OrchItem[] = [];
