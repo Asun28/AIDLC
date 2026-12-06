@@ -102,3 +102,37 @@ describe('card state precedence (Q8 / Q18)', () => {
     assert.equal(selectCardState(ev()).state, 'BUILD');
   });
 });
+
+describe('the CI wait checkpoint (T0-SHIP-CI-WAIT)', () => {
+  test('acceptance 2: a ready candidate with a CI wait selects WAIT, naming the CI wait and the PR [R2]', () => {
+    const d = selectCardState(ev({ candidateReady: true, ciWait: 42 }));
+    assert.equal(d.state, 'WAIT');
+    assert.match(d.reason, /CI wait/);
+    assert.match(d.reason, /42/);
+  });
+
+  const others: Array<[string, string, Partial<CardEvidence>]> = [
+    ['unknown operation', 'WAIT', { unknownOperations: ['op-1'], candidateReady: true }],
+    ['expired grace', 'STOP', { unknownOperations: ['op-1'], now: addMs(T_CARD_DEADLINE, RECONCILE_GRACE_MS), candidateReady: true }],
+    ['terminal', 'STOP', { terminal: makeStop('cancelled', 'user cancelled', 'none', { at: T0 }), candidateReady: true }],
+    ['stale ownership', 'STOP', { ownershipCurrent: false, candidateReady: true }],
+    ['capability blocker', 'STOP', { capabilityBlocker: 'advisory ship', candidateReady: true }],
+    ['DONE', 'DONE', { mergeVerified: true, closureComplete: true, candidateReady: true }],
+    ['running operation', 'WAIT', { runningOperation: 'review-1', candidateReady: true }],
+    ['CLOSE', 'CLOSE', { mergeVerified: true, candidateReady: true }],
+    ['deadline reached', 'STOP', { now: T_CARD_DEADLINE, candidateReady: true }],
+    ['review exhausted', 'STOP', { reviewExhausted: true, candidateReady: true }],
+    ['repair exhausted', 'STOP', { repairExhausted: 'same cause twice', candidateReady: true }],
+    ['PREPARE', 'PREPARE', { prepared: false, candidateReady: true }],
+    ['REVIEW_FIX', 'REVIEW_FIX', { reviewBlockPending: true, candidateReady: true }],
+    ['BUILD', 'BUILD', { buildIncomplete: true, candidateReady: true }],
+    ['final BUILD', 'BUILD', { candidateReady: false, buildIncomplete: false }],
+  ];
+  for (const [name, state, evidence] of others) {
+    test(`acceptance 3: the ${name} decision is the same with a CI wait [R3]`, () => {
+      const without = selectCardState(ev(evidence));
+      assert.equal(without.state, state, `the evidence selects the ${name} outcome`);
+      assert.deepEqual(selectCardState(ev({ ...evidence, ciWait: 42 })), without);
+    });
+  }
+});
