@@ -1,7 +1,7 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_HOOK_CONFIG } from '../../src/hooks/index.ts';
@@ -236,6 +236,32 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     const first = bytes(target);
     init.initProject({ target, hookEntry: HOOK_ENTRY });
     assert.deepEqual(bytes(target), first);
+  });
+
+  test('T1-INIT-HOOK-LOCAL acceptance 2: a write that fails leaves the existing settings.local.json whole [R1]', () => {
+    const text = JSON.stringify({ custom: 1, hooks: { Stop: [{ hooks: [FOREIGN_A] }] } });
+    const target = targetWithSettings(text, tempDir(), LOCAL_FILE);
+    // init runs in this process, so its sibling file takes this pid; a directory there makes the write of the sibling fail.
+    const sibling = `${settingsFile(target, LOCAL_FILE)}.${process.pid}.tmp`;
+    mkdirSync(sibling);
+    assert.throws(() => init.initProject({ target, hookEntry: HOOK_ENTRY }));
+    assert.equal(readText(settingsFile(target, LOCAL_FILE)), text);
+    assert.ok(existsSync(sibling), 'a directory init did not create stays');
+  });
+
+  test('T1-INIT-HOOK-LOCAL acceptance 2: a settings.local.json that is a link stays a link, and the file it names gains the dispatcher [R1]', (t) => {
+    const target = tempDir();
+    const real = path.join(tempDir(), 'real.json');
+    writeFileSync(real, '{"custom":1}');
+    mkdirSync(path.join(target, '.claude'));
+    try {
+      symlinkSync(real, settingsFile(target, LOCAL_FILE), 'file');
+    } catch (err) {
+      return t.skip(`this host cannot create a file link: ${(err as NodeJS.ErrnoException).code}`);
+    }
+    init.initProject({ target, hookEntry: HOOK_ENTRY });
+    assert.ok(lstatSync(settingsFile(target, LOCAL_FILE)).isSymbolicLink());
+    assert.deepEqual(JSON.parse(readText(real)), { custom: 1, hooks: wiredHooks(ABSOLUTE) });
   });
 
   test('T1-INIT-HOOK-LOCAL acceptance 3: a settings.json written by an earlier init with the absolute command loses it, and the local file gains it [R1] [R2]', () => {
