@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-READ-TIMEOUTS
 title: "The GitHub ship path reads a timed-out check-run read, merge-state read or PR view after the merge as a failed read, whatever its exit code"
-status: todo
+status: merged
 branch: T0-SHIP-READ-TIMEOUTS
 worktree: D:\wt\AIDLC\T0-SHIP-READ-TIMEOUTS
 allow_paths:
