@@ -125,3 +125,62 @@ Guard sweep (each rewritten check loosened, test files run, source restored):
 | G4 | `worktree-reclaim.ts` lease skip | drop `!sameLeaseOwner(...)` | worktree-reclaim.test.ts, T0-WORKTREE-RECLAIM-2 acceptance 4 |
 | G5 | `controller.ts` goal ownership wait | drop `leaseLive(...)` | ownership-wait.test.ts and two-windows.test.ts, 6 fail, e.g. T0-GOAL-CLOSE-LEASE acceptance 1 |
 | G6 | `release-runner.ts` own release lease | drop `sameLeaseOwner(...)` | release-lease.test.ts, "only the attempt's own lease of this session and host is released" |
+
+RED receipt (complete TAP, base 30ff6d6d plus test commit f54875bd):
+
+```text
+TAP version 13
+# Subtest: T0-LEASE-RULES-LOOP acceptance 1: owner session comparisons only at the five named sites and no foreignLive in card-runner.ts [R2] [R3]
+not ok 1 - T0-LEASE-RULES-LOOP acceptance 1: owner session comparisons only at the five named sites and no foreignLive in card-runner.ts [R2] [R3]
+  ---
+  duration_ms: 19.8146
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LEASE-RULES-LOOP\\tests\\surface\\lease-ttl-once.test.ts:52:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      {
+        'src/core/types.ts': 1,
+        'src/delivery/worktree.ts': 1,
+    +   'src/loop/card-runner.ts': 10,
+    +   'src/loop/controller.ts': 2,
+    +   'src/loop/release-runner.ts': 1,
+    +   'src/loop/worktree-reclaim.ts': 1
+    -   'src/loop/card-runner.ts': 2,
+    -   'src/loop/controller.ts': 1
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    src/core/types.ts: 1
+    src/delivery/worktree.ts: 1
+    src/loop/card-runner.ts: 2
+    src/loop/controller.ts: 1
+  actual:
+    src/core/types.ts: 1
+    src/delivery/worktree.ts: 1
+    src/loop/card-runner.ts: 10
+    src/loop/controller.ts: 2
+    src/loop/release-runner.ts: 1
+    src/loop/worktree-reclaim.ts: 1
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEASE-RULES-LOOP/tests/surface/lease-ttl-once.test.ts:61:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 818.9139
+```
