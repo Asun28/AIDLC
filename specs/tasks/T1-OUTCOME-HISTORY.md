@@ -1198,9 +1198,101 @@ Guard sweep (attempt 10), each guard with its loosened form, run against `outcom
 
 DoD (attempt 10, bf2214b3): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (61 tests, 61 pass) and exit 0 without it (61 tests, 51 pass, 10 skipped `no duckdb binary`). The repro of F2 is recorded with `aidlc review repro` after this attempt; F5 is a test defect, so a repro of it passes on both candidates.
 
+Attempt 11 repairs F6 of R3 decision 4 on f9c4abfb, after the owner's continuation (`aidlc card continue T1-OUTCOME-HISTORY --decisions 1`).
+- F6 truncated-git-subject: `rulingsOf` read the first line of `%B` as the subject, so a subject that git wraps lost its later lines. The log now prints `%s`, git's subject with the lines of the first paragraph joined by spaces, then `%B`. The ruling match reads the subject and the whole message, so a phrase that a line break splits is found too. Sweep: `rulingsOf` is the one reader of commit messages; `rulingSet` and the views read the `subject`, `cards`, `successor`, `predecessor` and `on` it writes.
+- The scripted log of `acceptance 11, on` now prints the subject line before the message, as the new format does. Its assertion is unchanged.
+
+Input forms of the repair hunk, each with its test (`outcome-history.test.ts`): a subject on one line (`acceptance 1`); a subject wrapped over three lines, with the ruling phrase split by a line break and a body paragraph after it (`acceptance 1, wrapped`); a ruling phrase only in the body (`acceptance 1`, `USER RULING`); `ruling on` inside a word (`acceptance 11, on`).
+
+RED (attempt 11), commit 59f50084, `TEMP` and `TMP` set to `D:\tmp\aidlc-red`, command `node --test --test-name-pattern "acceptance 1, wrapped|acceptance 11, on" tests/surface/outcome-history.test.ts`, exit 1, complete output:
+
+```
+TAP version 13
+# Subtest: T1-OUTCOME-HISTORY acceptance 11, on: a subject holding overruling on x gives a null on, and Ruling on y at the start of a word gives y [R1]
+ok 1 - T1-OUTCOME-HISTORY acceptance 11, on: a subject holding overruling on x gives a null on, and Ruling on y at the start of a word gives y [R1]
+  ---
+  duration_ms: 5.0719
+  type: 'test'
+  ...
+# Subtest: T1-OUTCOME-HISTORY acceptance 1, wrapped: a subject that git wraps over three lines is read as git's subject, the lines joined by spaces, with its cards, successor, predecessor and on, and a ruling match across a line break is found [R1]
+not ok 2 - T1-OUTCOME-HISTORY acceptance 1, wrapped: a subject that git wraps over three lines is read as git's subject, the lines joined by spaces, with its cards, successor, predecessor and on, and a ruling match across a line break is found [R1]
+  ---
+  duration_ms: 1645.2429
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-OUTCOME-HISTORY\\tests\\surface\\outcome-history.test.ts:342:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      {
+        errors: [],
+    +   rows: []
+    -   rows: [
+    -     {
+    -       cards: [
+    -         'T1-W-2',
+    -         'T1-W'
+    -       ],
+    -       date: '2026-03-01T00:00:00.000Z',
+    -       on: 'R3 decision 4',
+    -       predecessor: 'T1-W',
+    -       sha: '1625f33717161dd29f4db7512d7b6d4e5ae1ec6d',
+    -       subject: "card: T1-W-2 replaces T1-W by the user's ruling on R3 decision 4",
+    -       successor: 'T1-W-2'
+    -     }
+    -   ]
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    rows:
+      0:
+        sha: '1625f33717161dd29f4db7512d7b6d4e5ae1ec6d'
+        date: '2026-03-01T00:00:00.000Z'
+        subject: "card: T1-W-2 replaces T1-W by the user's ruling on R3 decision 4"
+        cards:
+          0: 'T1-W-2'
+          1: 'T1-W'
+        successor: 'T1-W-2'
+        predecessor: 'T1-W'
+        on: 'R3 decision 4'
+    errors:
+  actual:
+    rows:
+    errors:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-OUTCOME-HISTORY/tests/surface/outcome-history.test.ts:354:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2276.0419
+```
+
+Guard sweep (attempt 11), each guard with its loosened form, run against `outcome-history.test.ts` and then restored:
+- `%s` in the log format, removed (subject from the first line of `%B`): `acceptance 1, wrapped` fails.
+- The ruling match on the subject and the message, loosened to the message only: `acceptance 1, wrapped` fails.
+- The same match, loosened to the subject only: `acceptance 1` and the six `acceptance 12` tests fail (the body ruling `USER RULING` is lost).
+
+DoD (attempt 11, a6bf7cc1): `npm run typecheck` exit 0; the four test files exit 0 with DuckDB on PATH (62 tests, 62 pass) and exit 0 without it (62 tests, 52 pass, 10 skipped `no duckdb binary`). The repro of F6 is recorded with `aidlc review repro` after this attempt.
+
 | Item | Test or command | Result |
 |---|---|---|
-| 1 | `outcome-history.test.ts` `acceptance 1: rulings returns the first-parent commits ...` | pass |
+| 1 | `outcome-history.test.ts` `acceptance 1: rulings returns the first-parent commits ...`, `acceptance 1, wrapped ...` | pass |
 | 2 | `acceptance 2: rulingSet joins a ruling to the last run of its predecessor ...` | pass |
 | 3 | `acceptance 3: repeatBlocks classifies each formal finding of round 2 or later ...` | pass |
 | 4 | `acceptance 4: findingFixes is true for a file the next reviewed commit ... changed ...` | pass |
@@ -1287,8 +1379,8 @@ Dependency changes: Not applicable: no package is added.
 
 ### Tests and review
 `tests/surface/outcome-history.test.ts` builds a real temporary git repository and covers acceptance 1 to 6 and 9 to 13. The ingest, usage and GitHub tests pass `--no-history` in their spawns.
-Failure cases: a failing blame, a runner that throws, an invalid base, option-shaped values, upper-case ids, five git settings, `..` paths, an escaping or drive-letter citation, a missing diff order file and lazy fetching each have a test.
-Evidence and verification limits: the DoD passed at bf2214b3 on Windows, 61 of 61 with DuckDB and 51 of 61 without. With DuckDB, `outcome-summary.test.ts` acceptance 2 now fails; CI skips it. Issue 802 tracks it.
+Failure cases: a failing blame, a runner that throws, an invalid base, option-shaped values, upper-case ids, five git settings, `..` paths, an escaping or drive-letter citation, a missing diff order file, a subject git wraps and lazy fetching each have a test.
+Evidence and verification limits: the DoD passed at a6bf7cc1 on Windows, 62 of 62 with DuckDB and 52 of 62 without. With DuckDB, `outcome-summary.test.ts` acceptance 2 now fails; CI skips it. Issue 802 tracks it.
 
 ### Risk
 Low: the change is limited to the outcome bench, which no loop command calls.
