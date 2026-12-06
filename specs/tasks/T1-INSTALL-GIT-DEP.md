@@ -1,7 +1,7 @@
 ---
 id: T1-INSTALL-GIT-DEP
 title: package.json builds dist/ in a prepare script in place of prepack, so a git install starts and npm pack builds once; scripts/install-smoke.ts installs the packed tarball and a git URL of the checkout into temporary directories and starts each installed CLI; and a ci.yml job runs it on ubuntu-latest and windows-latest on pushes only
-status: todo
+status: merged
 branch: T1-INSTALL-GIT-DEP
 worktree: D:\wt\AIDLC\T1-INSTALL-GIT-DEP
 plan_ref: plans/install-portability.md#7-task-split-dependencies-and-parallel-windows
@@ -485,3 +485,10 @@ ok 7 - T1-INSTALL-GIT-DEP acceptance 7 aidlc.config.json requires no install-smo
 # todo 0
 # duration_ms 331.1225
 ```
+
+### Closure
+
+PR 810 merged candidate 145129f9 as a162ffba on 2026-12-06 after R3 decision 1 and the second R3 pass, both with no finding.
+- Pull request head 145129f9: run 47610523820 reported one check run named `install-smoke`, conclusion `skipped`.
+- Push run 47611527142 of a162ffba on main: `install-smoke (ubuntu-latest)` concluded `success` and `install-smoke (windows-latest)` concluded `success`.
+No follow-up issue: each result is the one the hygiene expects.
