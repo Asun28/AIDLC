@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { LAUNCH_OPTIONS, parseStatus, refuseToolArgs, verifyLaunch, type DaemonStatus, type LaunchSettings } from '../../src/delivery/web-devtools-checks.ts';
 import { WebError } from '../../src/delivery/web.ts';
 
-/** The launch option names of 1.14.0 as the card's Design lists them, read independently of the module. */
-const CARD_OPTIONS = `categoryInput categoryNavigation categoryEmulation categoryPerformance categoryNetwork categoryNetworkMocks categoryDebugging categoryExtensions categoryExperimentalThirdParty categoryMemory categoryExperimentalWebmcp categoryPwa categoryWebauthn autoConnect browserUrl wsEndpoint wsHeaders headless executablePath isolated userDataDir channel proxyServer chromeArg ignoreDefaultChromeArg acceptInsecureCerts blockedUrlPattern allowedUrlPattern screenshotFormat screenshotQuality screenshotMaxWidth screenshotMaxHeight logFile pageIdRouting devtoolsComments experimentalDevtools experimentalVision memoryDebugging experimentalMemory experimentalStructuredContent experimentalToonFormat experimentalDataFormat experimentalIncludeAllPages experimentalInteropTools experimentalScreencast experimentalFfmpegPath screencastFps experimentalScreencastFps performanceCrux usageStatistics javascriptEvaluation fileNavigations backgroundNewPages sourceMaps maxNavigationSaved clearcutEndpoint clearcutForceFlushIntervalMs clearcutIncludePidHeader slim viaCli redactNetworkHeaders allowUnrestrictedPaths filesystemRoot workspace config watchConfig sessionId`.split(' ');
+/** The launch option names of 1.14.0 as the card's Design lists them, with `idleTimeout` of 1.15.0, read independently of the module. */
+const CARD_OPTIONS = `idleTimeout categoryInput categoryNavigation categoryEmulation categoryPerformance categoryNetwork categoryNetworkMocks categoryDebugging categoryExtensions categoryExperimentalThirdParty categoryMemory categoryExperimentalWebmcp categoryPwa categoryWebauthn autoConnect browserUrl wsEndpoint wsHeaders headless executablePath isolated userDataDir channel proxyServer chromeArg ignoreDefaultChromeArg acceptInsecureCerts blockedUrlPattern allowedUrlPattern screenshotFormat screenshotQuality screenshotMaxWidth screenshotMaxHeight logFile pageIdRouting devtoolsComments experimentalDevtools experimentalVision memoryDebugging experimentalMemory experimentalStructuredContent experimentalToonFormat experimentalDataFormat experimentalIncludeAllPages experimentalInteropTools experimentalScreencast experimentalFfmpegPath screencastFps experimentalScreencastFps performanceCrux usageStatistics javascriptEvaluation fileNavigations backgroundNewPages sourceMaps maxNavigationSaved clearcutEndpoint clearcutForceFlushIntervalMs clearcutIncludePidHeader slim viaCli redactNetworkHeaders allowUnrestrictedPaths filesystemRoot workspace config watchConfig sessionId`.split(' ');
 
 /** Asserts a refusal of class `refused` whose detail holds `name` and none of `hidden`. */
 function refused(tool: string, args: string[], name: string, hidden: string[] = []): void {
@@ -41,6 +41,11 @@ for (const form of [
   '-headless', '--HEADLESS', '-HEADLESS', '--noHeadless', '--NO-HEADLESS', '--headless=false', '--Head-Less', '---headless', ' --headless', '\t-headless', '--headless ', '--headless.x=1',
   '--sessionid=abc', '--session-id', '--allowedUrlPattern=*', '--FILESYSTEM-ROOT=/', '--no-filesystem-root', '--Config=x.json', '-config',
 ]) test(`the written form ${JSON.stringify(form)} of a launch option is refused [R16]`, () => refused('click', ['--uid', '1', form], 'option'));
+// T0-WEB-DEVTOOLS-IDLE-TIMEOUT: the launch option idleTimeout of 1.15.0 in five written forms, and a longer name that passes.
+for (const form of ['--idle-timeout', '--idleTimeout=2s', '--idle-timeout=90s', '--no-idle-timeout', '--IDLETIMEOUT']) {
+  test(`the written form ${form} of idleTimeout is refused and its detail holds no value [R1]`, () => refused('click', [form], 'idleTimeout', ['2s', '90s']));
+}
+test('--idleTimeoutMs, a name that only starts with idleTimeout, passes [R1]', () => passes('click', ['--idleTimeoutMs']));
 test('a refusal of a written form with a value never quotes the value', () => refused('click', ['--allowed-url-pattern=*://secret-host.example:*/*'], 'allowedUrlPattern', ['secret-host']));
 
 // Acceptance 4: the short aliases in four forms each.
