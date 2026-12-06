@@ -1,7 +1,7 @@
 ---
 id: T0-LEASE-RULES-LOOP
 title: "The loop calls `sameLeaseOwner` and `leaseLive` at its session-and-host and liveness sites, `foreignLive` leaves `card-runner.ts`, and outside `src/core/types.ts` only the four session-only sites compare `owner.session`"
-status: todo
+status: merged
 branch: T0-LEASE-RULES-LOOP
 worktree: D:\wt\AIDLC\T0-LEASE-RULES-LOOP
 allow_paths:
