@@ -1292,11 +1292,11 @@ test('T1-STORE-CAS R3 decision 1 F2: the paused takeover checks the whole acquis
       assert.equal(as(actorB, () => fx.runner().takeover(fx.goal(goal.id), fx.card('T1-NEWER'), current('T1-NEWER'))).lease.generation, 3);
     }, /held by session win-B at generation 3/);
     assert.equal(current('T1-NEWER').ownerGeneration, 3, 'the run keeps the newer generation');
-    // the same generation under another owner: B's other process let the card go, the record was purged, and C claimed it
-    // twice (a purged lease restarts at generation 0), so the record is C's at generation 1
+    // the same generation under another owner: B's other process let the card go, its released file was deleted, and C claimed it
+    // twice (a key with no record restarts at generation 0), so the record is C's at generation 1
     const reclaim = (id: string, who: typeof actorA) => () => {
       fx.leases.release(key(id), 1, actorB);
-      fx.leases.purgeReleased(key(id));
+      unlinkSync(fx.leases.releasedFile(key(id)));
       assert.equal(fx.leases.claim(key(id), { actor: who, now: fx.now(), operation: `card:${id}` }).lease.generation, 0);
       fx.leases.release(key(id), 0, who);
       assert.equal(fx.leases.claim(key(id), { actor: who, now: fx.now(), operation: `card:${id}` }).lease.generation, 1);

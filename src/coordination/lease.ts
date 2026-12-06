@@ -157,14 +157,6 @@ export class LeaseStore {
     }
     return out;
   }
-
-  /** Remove both files of a released lease (housekeeping only), under the lease's lock so a claim meanwhile is never removed. */
-  purgeReleased(resourceKey: string): void {
-    this.update(resourceKey, (existing) => {
-      if (existing?.released) for (const file of [this.file(resourceKey), this.releasedFile(resourceKey)]) rmSync(file, { force: true });
-      return existing;
-    });
-  }
 }
 
 export class FencedError extends Error {
