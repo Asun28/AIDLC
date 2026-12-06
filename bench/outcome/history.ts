@@ -5,7 +5,7 @@
 // R6: each call passes the options that fix its output and its answer, so no git configuration changes a result: `log`
 // prints no signature lines and the message in UTF-8; `grep` counts with the basic pattern type, no colour, no submodule
 // and `-z`, which prints the path unquoted; `blame` ignores no revision, runs no textconv and fixes the diff algorithm;
-// `diff --quiet` runs no external diff and no textconv and ignores no submodule change.
+// `diff --quiet` runs no external diff and no textconv, ignores no submodule change and reads no order file (`-O/dev/null`).
 import type { SyncRunner } from '../../src/probes/exec.ts';
 import type { HistoryTable, Row, Tables } from './ingest.ts';
 
@@ -22,8 +22,12 @@ const REPLACES = new RegExp(`\\b(${ID}) replaces (${ID})\\b`);
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 /** A commit id from the state: 40 hex characters in either case are lowered, the form git prints and `SHA` tests; any other value is as stored. */
 const sha = (value: unknown): string | null => (typeof value === 'string' && /^[0-9a-fA-F]{40}$/.test(value) ? value.toLowerCase() : text(value));
-/** R3: the first `@ <path>[:<line>]` of a reason, the path read and normalised as `findingLocation` of src/core/review-policy.ts does. */
-const CITED = /@\s*([^\s@:]+)(?::(\d+))?/u;
+/**
+ * R3: the first `@ <path>[:<line>]` of a reason, the path read and normalised as `findingLocation` of src/core/review-policy.ts
+ * does, except that a drive letter and its colon, when no digit follows the colon, belong to the path (`C:/x:1`, `C:\x`), so
+ * `repoPath` refuses it. A one-letter path followed by a line number (`C:2`) is that path and line.
+ */
+const CITED = /@\s*((?:[A-Za-z]:(?!\d))?[^\s@:]+)(?::(\d+))?/u;
 /**
  * R3: a path as git names it, relative to the repository root: `/` for `\`, with `.`, empty and `..` segments resolved (the
  * root itself is `.`). Null for a path that leaves the repository or is absolute; nothing is resolved against a directory.
@@ -74,7 +78,7 @@ function holds(git: Git, sha: string): boolean | undefined {
 
 /** Whether `file` is the same in both commits: `diff --quiet` exits 0 when it is and 1 when it differs. Undefined after any other exit. */
 function sameFile(git: Git, from: string, to: string, file: string): boolean | undefined {
-  const exit = git(['--literal-pathspecs', 'diff', '--quiet', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', '--end-of-options', from, to, '--', file], [0, 1]).exit;
+  const exit = git(['--literal-pathspecs', 'diff', '--quiet', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', '-O/dev/null', '--end-of-options', from, to, '--', file], [0, 1]).exit;
   return exit === undefined ? undefined : exit === 0;
 }
 
