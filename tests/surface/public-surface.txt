@@ -363,6 +363,7 @@ protectedDirsFor
 quotaOutput
 quotedList
 readDirNames
+readErrorCode
 readJson
 readStdinJson
 readWatch

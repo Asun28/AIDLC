@@ -22,7 +22,7 @@
 import path from 'node:path';
 import { parsePlanCards } from '../artifacts/plan.ts';
 import type { Goal, Lease } from '../core/types.ts';
-import { StoreError } from './store.ts';
+import { readErrorCode } from './store.ts';
 import { GitProbeError } from '../probes/git.ts';
 
 /** The four planning directories of the main checkout (`ProjectConfig` keys of the same names). */
@@ -252,13 +252,6 @@ const PLAIN_ID = /^[A-Za-z0-9._:-]+$/;
 /** An identifier as data on an output line: raw when plain, JSON-quoted otherwise (a newline, a space, a bracket never reach the line raw). */
 export function quoteId(id: string): string {
   return PLAIN_ID.test(id) ? id : JSON.stringify(id);
-}
-
-/** The codes a store read fails with; anything else is UNREADABLE, so no error text (which may quote a record) is printed. */
-const STORE_READ_CODES = new Set(['READ_FAILED', 'MALFORMED_JSON', 'SCHEMA_VIOLATION']);
-
-export function readErrorCode(err: unknown): string {
-  return err instanceof StoreError && STORE_READ_CODES.has(err.code) ? err.code : 'UNREADABLE';
 }
 
 /** The lease state the doctor prints next to a claim; a lease record that cannot be read is named by its error code, never quoted. */

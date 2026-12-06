@@ -38,7 +38,7 @@ import { requireAuthority } from '../core/authorization.ts';
 import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, nowIso, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
 import { amendedDigest } from '../core/contract.ts';
 import { canonical, fixTaskMarkerPath, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
-import { StoreError, atomicWriteText } from '../state/store.ts';
+import { atomicWriteText, readErrorCode } from '../state/store.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
 import { CONFIG_FILE, ProjectConfig, loadProjectConfig } from '../config.ts';
 import { GitProbe } from '../probes/git.ts';
@@ -684,13 +684,6 @@ export function renewSessionCardLeases(event: HookEvent, cwd: string, env: NodeJ
   }
 }
 
-/** The codes a lease read fails with; anything else is UNREADABLE, so no error text reaches a session's context. */
-const LEASE_READ_CODES = new Set(['READ_FAILED', 'MALFORMED_JSON', 'SCHEMA_VIOLATION']);
-
-function leaseReadCode(err: unknown): string {
-  return err instanceof StoreError && LEASE_READ_CODES.has(err.code) ? err.code : 'UNREADABLE';
-}
-
 type ReceiptFreshness = 'none' | 'fresh' | 'stale' | 'unknown';
 
 /**
@@ -741,7 +734,7 @@ export function verifyBeforeDone(cwd: string, env: NodeJS.ProcessEnv, session?: 
         lease = leases.read(lazy.lease().resourceKeys.card(repoKey, cardId));
       } catch (err) {
         lazy.rethrowLoadError(err);
-        unreadable.push(`${cardId}: ${leaseReadCode(err)}`);
+        unreadable.push(`${cardId}: ${readErrorCode(err)}`);
         return true;
       }
       if (!lease || lease.released) return true;
@@ -795,7 +788,7 @@ export function verifyBeforeDone(cwd: string, env: NodeJS.ProcessEnv, session?: 
     } catch (err) {
       lazy.rethrowLoadError(err);
       // The session is told the check did not run, by error code only (git, config or a store read).
-      contexts.push(`[aidlc] The planning-artifacts check did not run (${lazy.claims().readErrorCode(err)}); run \`aidlc doctor\` and commit your own goal's planning artifacts before the session ends.`);
+      contexts.push(`[aidlc] The planning-artifacts check did not run (${readErrorCode(err)}); run \`aidlc doctor\` and commit your own goal's planning artifacts before the session ends.`);
     }
     if (!contexts.length) return { exitCode: 0 };
     return stopContext(contexts.join(' '));
