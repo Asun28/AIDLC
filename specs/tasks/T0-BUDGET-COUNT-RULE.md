@@ -1,7 +1,7 @@
 ---
 id: T0-BUDGET-COUNT-RULE
 title: "The docs, the card templates and the planner and lane instructions state that a card budget counts the added plus deleted lines outside the card file"
-status: todo
+status: merged
 branch: T0-BUDGET-COUNT-RULE
 worktree: D:\wt\AIDLC\T0-BUDGET-COUNT-RULE
 allow_paths:
