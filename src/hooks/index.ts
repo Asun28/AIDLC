@@ -40,7 +40,7 @@ import { amendedDigest } from '../core/contract.ts';
 import { canonical, fixTaskMarkerPath, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { atomicWriteText, readErrorCode } from '../state/store.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
-import { CONFIG_FILE, ProjectConfig, loadProjectConfig } from '../config.ts';
+import { CONFIG_FILE, loadProjectConfig, parseProjectConfig } from '../config.ts';
 import { GitProbe } from '../probes/git.ts';
 import * as lazy from './lazy.ts';
 import { stdinScript } from './stdin-script.ts';
@@ -220,15 +220,9 @@ export function loadHookConfig(cwd: string, probe: ConfigProbe = FS_PROBE): Load
     return new HookConfigError(file, code === 'ENOENT' ? 'cannot be read (changed during the read)' : `cannot be read: ${code}`);
   }
   const legacy = legacyHookConfig(text);
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    // The parser's message quotes the source, so the detail names the failure only.
-    return new HookConfigError(file, 'not valid JSON; `aidlc doctor` prints where', legacy);
-  }
-  const parsed = ProjectConfig.safeParse(raw);
-  if (!parsed.success) return new HookConfigError(file, parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '), legacy);
+  const parsed = parseProjectConfig(text);
+  // The parser's message quotes the source, so the detail names the failure only.
+  if (!parsed.ok) return new HookConfigError(file, 'jsonError' in parsed ? 'not valid JSON; `aidlc doctor` prints where' : parsed.issues, legacy);
   for (const key of ['productionPatterns', 'testPathPatterns'] as const) {
     const bad = legacy[key].findIndex((p) => {
       try {
