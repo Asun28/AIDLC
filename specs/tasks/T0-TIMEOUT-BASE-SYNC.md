@@ -1,7 +1,7 @@
 ---
 id: T0-TIMEOUT-BASE-SYNC
 title: "A git read of the ship's base sync or CHANGELOG merge that timed out ends the sync as a failed read, whatever its exit code"
-status: todo
+status: merged
 branch: T0-TIMEOUT-BASE-SYNC
 worktree: D:\wt\AIDLC\T0-TIMEOUT-BASE-SYNC
 allow_paths:
