@@ -1424,7 +1424,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const findingLines = areas
         ? areas.filter((a) => a.area !== UNCLASSIFIED_AREA || a.reasons.length).map((a) => `  ${a.area}: ${a.reasons.length ? [a.reasons.length, ...a.reasons.map((x) => `    - ${x}`)].join('\n') : 'No findings reported'}`).join('\n')
         : summary.reasons.map((x) => `  - ${x}`).join('\n') || '  no findings';
-      out(c, summary, () => `formal review ${summary.reviewer}: ${summary.outcome} (${summary.runStatus}, ${summary.durationMs} ms); decisions ${summary.decisions}/2, blocks ${summary.blocks}\n${findingLines}${summary.advisory.length ? `\n  advisory: ${summary.advisory.join(' | ')}` : ''}\nstate=${summary.state}; next: \`aidlc card next ${cardId}\``);
+      out(c, summary, () => `formal review ${summary.reviewer}: ${summary.outcome} (${summary.runStatus}, ${summary.durationMs} ms); decisions ${summary.decisions}, blocks ${summary.blocks}\n${findingLines}${summary.advisory.length ? `\n  advisory: ${summary.advisory.join(' | ')}` : ''}\nstate=${summary.state}; next: \`aidlc card next ${cardId}\``);
     });
   review
     .command('findings <cardId>')

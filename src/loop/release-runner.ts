@@ -6,13 +6,13 @@
  * first and is reconciled by provider status lookup; health is measured, never inferred; a
  * breach routes to RECOVER only with matching recovery authority and reports `recovered`.
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { assertReleaseTransition, finalStateForTarget, nextAfterObserve, transitionRelease, type ReleaseGuards } from '../core/release-machine.ts';
 import { evaluateHealth, windowElapsed } from '../core/health.ts';
 import { makeStop } from '../core/stop.ts';
 import { approvalPacket } from '../core/authorization.ts';
-import { OperationRecord, RECONCILE_GRACE_MS, ReleaseAttempt, addMs, type Goal, type HealthSignal, type Lease, type ReleaseState } from '../core/types.ts';
+import { OperationRecord, RECONCILE_GRACE_MS, ReleaseAttempt, addMs, type Goal, type HealthSignal, type Lease } from '../core/types.ts';
 import { executeOperation, healthReportOf, healthSignals, loadDeliveryOps, lookupOperation, operationCwd, resolveRoles, type OpsLoad, type OperationBinding } from '../delivery/ops.ts';
 import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
 import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
@@ -661,13 +661,5 @@ export class ReleaseRunner {
   private maxWaitMs(): number {
     if (this.opsLoad.status === 'configured' && this.opsLoad.config.health.length) return Math.max(...this.opsLoad.config.health.map((h) => h.maxWaitMs));
     return 30 * 60 * 1000;
-  }
-
-  opsConfigured(): boolean {
-    return this.opsLoad.status === 'configured' && existsSync(this.opsLoad.file);
-  }
-
-  static nextState(attempt: ReleaseAttempt): ReleaseState {
-    return attempt.state;
   }
 }
