@@ -1,7 +1,7 @@
 ---
 id: T0-TEMP-CHECKOUT-EVALS
 title: "A model-backed eval adds and removes its temporary checkout through `src/probes/git.ts`, and a `check:tree` test keeps `'worktree', 'add'` and `samePath` in that one file under `src/`"
-status: todo
+status: merged
 branch: T0-TEMP-CHECKOUT-EVALS
 worktree: D:\wt\AIDLC\T0-TEMP-CHECKOUT-EVALS
 allow_paths:
