@@ -1,7 +1,7 @@
 ---
 id: T0-LOCK-ORDER-HARNESS
 title: "The scenario harness fails a test that takes a ranked lock while it holds a lock of a later rank, and `asAnotherProcess` runs another window's call with its own open sections"
-status: todo
+status: merged
 branch: T0-LOCK-ORDER-HARNESS
 worktree: D:\wt\AIDLC\T0-LOCK-ORDER-HARNESS
 allow_paths:
