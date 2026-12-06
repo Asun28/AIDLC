@@ -265,11 +265,11 @@ export function withLock<R>(file: string, body: (owner: string, lock: string) =>
  * The one read-modify-write of a record, in one `withLock` section of `file`: `change` receives the record as stored, parsed
  * by `schema`, and the record it returns is written atomically; a change that throws, or returns the record it received or
  * nothing, writes nothing. The write is ownership-checked (a writer whose lock changed hands refuses with `LOCK_LOST`) and
- * runs inside `within` when given, so a caller holds another lock until the record is on disk.
+ * runs inside `within` when given, so a caller holds another lock until the record is on disk; `read` and `write` replace its own.
  */
-export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void; rank?: HeldLock['rank'] } = {}): T | undefined {
+export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void; rank?: HeldLock['rank']; read?: () => T | undefined; write?: (next: T) => void } = {}): T | undefined {
   return withLock(file, (owner, lock) => {
-    const current = readJson(file, schema);
+    const current = opts.read ? opts.read() : readJson(file, schema);
     const next = change(current);
     if (next === undefined || next === current) return current;
     const write = (): void => {
@@ -281,7 +281,7 @@ export function updateJson<T>(file: string, schema: ZodType<T>, change: (current
         /* unreadable: kept as this writer's */
       }
       if (holder !== owner) throw new StoreError('LOCK_LOST', file, `the lock changed hands during the update (${holder ?? 'lock gone'}); nothing written, run the command again`);
-      atomicWriteJson(file, next);
+      if (opts.write) opts.write(next); else atomicWriteJson(file, next);
     };
     if (opts.within) opts.within(write);
     else write();

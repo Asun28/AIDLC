@@ -141,7 +141,7 @@ test('T0-TAKEOVER-DONE-RACE R3 decision 1 F2: a goal takeover run right after th
   const fx = makeFixture({ actor: actorA });
   try {
     const { goalId, lockFile } = closableGoal(fx);
-    const leaseFile = lockFile.slice(0, -'.lock'.length);
+    const leaseFile = path.join(path.dirname(lockFile), 'released', path.basename(lockFile, '.lock'));
     const update = fx.leases.update.bind(fx.leases);
     let takeover: ReturnType<typeof spawnSync> | undefined;
     // At the boundary of the release section: the moment its lock is gone, another session runs `goal takeover`.

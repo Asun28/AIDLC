@@ -10,10 +10,10 @@
  * This coordinates sessions on one machine sharing one state directory. It does not claim to
  * enforce an account limit across uncoordinated machines (MS5).
  */
-import { readFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { ActorIdentity, DEFAULT_LEASE_TTL_MS, Lease, addMs, nowIso } from '../core/types.ts';
-import { readDirNames, readJson, updateJson } from '../state/store.ts';
+import { atomicWriteJson, readDirNames, readJson, updateJson } from '../state/store.ts';
 import { currentActor } from '../state/journal.ts';
 import { shortKey } from '../state/paths.ts';
 
@@ -44,17 +44,29 @@ export class LeaseStore {
   /**
    * One lease section: `change` receives the record under the lease's lock (`updateJson`); every lease write goes through it.
    * `within`, when given, runs the write and is `updateJson`'s: a caller does more after the write lands, still under the lock.
+   * The lock is always that of `file`. A released record goes to `releasedFile`, then `file` is removed; any other goes to `file`.
    */
   update(resourceKey: string, change: (existing: Lease | undefined) => Lease | undefined, within?: (write: () => void) => void): Lease | undefined {
-    return updateJson(this.file(resourceKey), Lease, change, { ...this.lock, within, rank: resourceKey.startsWith('goal:') ? 'goal lease' : resourceKey.startsWith('card:') ? 'card lease' : undefined });
+    const write = (next: Lease): void => {
+      if (!next.released) return void atomicWriteJson(this.file(resourceKey), next);
+      atomicWriteJson(this.releasedFile(resourceKey), next);
+      rmSync(this.file(resourceKey), { force: true });
+    };
+    return updateJson(this.file(resourceKey), Lease, change, { ...this.lock, within, rank: resourceKey.startsWith('goal:') ? 'goal lease' : resourceKey.startsWith('card:') ? 'card lease' : undefined, read: () => this.read(resourceKey), write });
   }
 
   file(resourceKey: string): string {
     return path.join(this.dir, `${shortKey(resourceKey)}.json`);
   }
 
+  /** Where the last released record of a key is stored: `<dir>/released/<hash>.json`. */
+  releasedFile(resourceKey: string): string {
+    return path.join(this.dir, 'released', `${shortKey(resourceKey)}.json`);
+  }
+
+  /** The record at the top-level file when it exists, else the released one. */
   read(resourceKey: string): Lease | undefined {
-    return readJson(this.file(resourceKey), Lease);
+    return readJson(this.file(resourceKey), Lease) ?? readJson(this.releasedFile(resourceKey), Lease);
   }
 
   /** Ownership is per session on a host; pid/processStart identify the process instance for reconciliation only. */
@@ -146,10 +158,10 @@ export class LeaseStore {
     return out;
   }
 
-  /** Remove a released lease file (housekeeping only), under the lease's lock so a claim meanwhile is never removed. */
+  /** Remove both files of a released lease (housekeeping only), under the lease's lock so a claim meanwhile is never removed. */
   purgeReleased(resourceKey: string): void {
     this.update(resourceKey, (existing) => {
-      if (existing?.released) unlinkSync(this.file(resourceKey));
+      if (existing?.released) for (const file of [this.file(resourceKey), this.releasedFile(resourceKey)]) rmSync(file, { force: true });
       return existing;
     });
   }

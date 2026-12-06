@@ -43,7 +43,7 @@ function leaseOf(leases: LeaseStore, cardId: string, actor: ActorIdentity, ago: 
   return leases.claim(key(cardId), { actor, now: addMs(NOW, -ago), operation: `card:${cardId}` }).lease;
 }
 
-const bytes = (leases: LeaseStore, cardId: string): string => readFileSync(leases.file(key(cardId)), 'utf8');
+const bytes = (leases: LeaseStore, cardId: string): string => readFileSync(existsSync(leases.file(key(cardId))) ? leases.file(key(cardId)) : leases.releasedFile(key(cardId)), 'utf8');
 
 /** The hook result for the same event over a state directory without leases: the decision R1 must leave unchanged. */
 function baseline(event: HookEvent): ReturnType<typeof dispatchHook> {
@@ -72,6 +72,26 @@ test('T0-CARD-LEASE-HEARTBEAT acceptance 1: a PreToolUse Bash event of session S
       assert.equal(after?.owner.session, 'sess-S', `${id}: same owner`);
     }
     assert.deepEqual(['T1-SIX', 'T1-RELEASED', 'T1-OTHER'].map((id) => bytes(leases, id)), untouched, 'the lease with 6 minutes left, the released lease and the lease of T are not written');
+    assert.equal(existsSync(leases.file(key('T1-RELEASED'))), false, 'the released lease has no top-level file');
+  });
+});
+
+test('T0-LEASE-RELEASED-DIR acceptance 6: a scan reads no path under leases/released/ and renews the due lease of its session [R7]', () => {
+  withState(({ cwd, env, leases }) => {
+    leaseOf(leases, 'T1-GONE', S, 6 * MINUTE_MS);
+    leases.release(key('T1-GONE'), 0, S);
+    leaseOf(leases, 'T1-DUE', S, 6 * MINUTE_MS);
+    const read: string[] = [];
+    const original = fs.readFileSync;
+    fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      read.push(path.resolve(String(file)));
+      return (original as (...args: unknown[]) => unknown)(file, ...rest);
+    }) as typeof fs.readFileSync;
+    syncBuiltinESMExports();
+    try { renewSessionCardLeases(bash, cwd, env, NOW); } finally { fs.readFileSync = original; syncBuiltinESMExports(); }
+    const leaseReads = [...new Set(read.filter((p) => p.startsWith(path.resolve(leases.dir)) && p.endsWith('.json')))];
+    assert.deepEqual(leaseReads, [path.resolve(leases.file(key('T1-DUE')))], 'the due lease only; no path under released/');
+    assert.equal(leases.read(key('T1-DUE'))?.expiresAt, addMs(NOW, DEFAULT_LEASE_TTL_MS));
   });
 });
 
