@@ -1,0 +1,1 @@
+- T0-DONE-GOAL-TERMINAL: A goal in DONE holds no orch lane, and a resume with no revision cannot reopen it.

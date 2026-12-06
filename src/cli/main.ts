@@ -93,11 +93,13 @@ function ctx(opts: { json?: boolean; cwd?: string }): Ctx {
 }
 
 type OrchModules = typeof import('../core/orch.ts') & typeof import('../state/orch-ledger.ts');
+/** A goal the orch readers count as ended: terminal, or in DONE whatever its `terminal` field holds (card T0-DONE-GOAL-TERMINAL). */
+const goalEnded = (goal: { terminal: boolean; state: string }): boolean => goal.terminal || goal.state === 'DONE';
 /** The input of `selectOrch` and `admitClaim` for `ledger` now: the registry, the open goals and the live claims; no read takes a lock (spec R21). */
 function orchInput(c: Ctx, liveClaims: OrchModules['liveClaims'], ledger: OrchLedger, target: number): OrchInput {
   const cards = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => p.card);
-  const status = Object.fromEntries(ledger.claims.flatMap((claim) => Object.values(claim.goals)).map((id) => ((goal) => [id, goal === undefined ? 'missing' : goal.terminal ? 'terminal' : 'open'] as const)(c.store.getGoal(id))));
-  const goals = c.store.listGoals().filter((goal) => !goal.terminal).map((goal) => ({ id: goal.id, cards: goal.cards }));
+  const status = Object.fromEntries(ledger.claims.flatMap((claim) => Object.values(claim.goals)).map((id) => ((goal) => [id, goal === undefined ? 'missing' : goalEnded(goal) ? 'terminal' : 'open'] as const)(c.store.getGoal(id))));
+  const goals = c.store.listGoals().filter((goal) => !goalEnded(goal)).map((goal) => ({ id: goal.id, cards: goal.cards }));
   const implementer = resolveRoleProfile({ role: 'implementer', family: c.config.family });
   const claims = liveClaims(ledger, nowIso(), c.config.orch.claimTtlMs, status);
   const merged = cards.filter((card) => card.status === 'merged').map((card) => card.id);
@@ -1631,7 +1633,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
   orch.command('bind <item>').description('record the goal of a member card in the live claim of an item held by this session; prints the claim')
     .requiredOption('--card <id>').requiredOption('--goal <id>').requiredOption('--generation <n>')
     .action((item: string, o: { card: string; goal: string; generation: string }) => orchLane((m, file, input, session, c) => m.bindClaim(file, { item, card: o.card, goal: o.goal, generation: Number(o.generation), session }, (ledger) =>
-      ((goal) => (goal === undefined ? 'goal' : goal.terminal ? 'terminal' : !goal.cards.includes(o.card) ? 'lists' : live(input(ledger), item, Number(o.generation))))(c.store.getGoal(o.goal)))));
+      ((goal) => (goal === undefined ? 'goal' : goalEnded(goal) ? 'terminal' : !goal.cards.includes(o.card) ? 'lists' : live(input(ledger), item, Number(o.generation))))(c.store.getGoal(o.goal)))));
   orch.command('release <item>').description('end the live claim of an item held by this session, or by any session with --force and --reason; prints the claim')
     .requiredOption('--generation <n>').option('--force', 'end a claim another session holds').option('--reason <text>', 'why, required with --force')
     .action((item: string, o: { generation: string; force?: true; reason?: string }) => orchLane((m, file, input, session) => m.releaseClaim(file, { item, generation: Number(o.generation), session, at: nowIso(), ...(o.force ? { force: o.reason ?? fail('reason') } : {}) }, (ledger) => live(input(ledger), item, Number(o.generation)))));
