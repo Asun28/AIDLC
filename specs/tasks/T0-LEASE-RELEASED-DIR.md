@@ -1,7 +1,7 @@
 ---
 id: T0-LEASE-RELEASED-DIR
 title: "A released lease is written to `leases/released/<hash>.json` and its top-level file is removed in the same lease section, and every lease read and section falls back to it"
-status: todo
+status: merged
 branch: T0-LEASE-RELEASED-DIR
 worktree: D:\wt\AIDLC\T0-LEASE-RELEASED-DIR
 allow_paths:
