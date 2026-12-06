@@ -1,0 +1,1 @@
+- T0-JOURNAL-PAYLOAD-AUDIT: `src/core/types.ts` exports `operationIdOf`, `mergeIntentOperation` and `succeededResult`, and the audit verifier reads the operation id, merge intent and succeeded result of a journal event only through them, with the same findings.

@@ -1188,6 +1188,23 @@ export const JournalEvent = z.object({
 });
 export type JournalEvent = z.infer<typeof JournalEvent>;
 
+// Readers of the operation payload keys of a journal event (card T0-JOURNAL-PAYLOAD-AUDIT); the writers keep their keys.
+/** The `operationId` of an event's data as stored, of any type, or undefined when the key is absent. */
+export function operationIdOf(data: Record<string, unknown>): unknown {
+  return data['operationId'];
+}
+
+/** The string `operationId` of a merge `OPERATION_INTENT`, or undefined for any other event. */
+export function mergeIntentOperation(event: Pick<JournalEvent, 'type' | 'data'>): string | undefined {
+  const operationId = operationIdOf(event.data);
+  return event.type === 'OPERATION_INTENT' && event.data['kind'] === 'merge' && typeof operationId === 'string' ? operationId : undefined;
+}
+
+/** Whether the event is an `OPERATION_RESULT` or `OPERATION_RECONCILED` with status `succeeded`. */
+export function succeededResult(event: Pick<JournalEvent, 'type' | 'data'>): boolean {
+  return (event.type === 'OPERATION_RESULT' || event.type === 'OPERATION_RECONCILED') && event.data['status'] === 'succeeded';
+}
+
 // ---------------------------------------------------------------------------
 // Coordination (MS1-MS5)
 // ---------------------------------------------------------------------------

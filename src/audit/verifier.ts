@@ -19,7 +19,7 @@ import { CANDIDATE_BOUND_KINDS, EARLIER_CANDIDATE_KIND, fileSha256, type Evidenc
 import type { OperationLedger } from '../coordination/reconcile.ts';
 import type { GitProbe } from '../probes/git.ts';
 import type { GhProbe } from '../probes/gh.ts';
-import { ShippedFacts, type JournalEvent } from '../core/types.ts';
+import { ShippedFacts, mergeIntentOperation, operationIdOf, succeededResult, type JournalEvent } from '../core/types.ts';
 
 export type AuditLevel = 'none' | 'recorded' | 'traceable' | 'independently-verified';
 
@@ -58,12 +58,12 @@ export interface VerifierInput {
 // The merge digests of a card: the distinct candidate digests of its merge intents that have a succeeded result or
 // reconciliation of the same operation and card, in the order of their first intent (card T0-AUDIT-BINDING).
 export function mergeDigests(events: JournalEvent[], card: string): string[] {
-  const succeeded = (operationId: string) => events.some((e) => (e.type === 'OPERATION_RESULT' || e.type === 'OPERATION_RECONCILED') && e.data['operationId'] === operationId && e.cardId === card && e.data['status'] === 'succeeded');
+  const succeeded = (operationId: string) => events.some((e) => succeededResult(e) && operationIdOf(e.data) === operationId && e.cardId === card);
   const digests: string[] = [];
   for (const e of events) {
-    const operationId = e.data['operationId'];
+    const operationId = mergeIntentOperation(e);
     const digest = e.data['candidateDigest'];
-    if (e.type === 'OPERATION_INTENT' && e.cardId === card && e.data['kind'] === 'merge' && typeof operationId === 'string' && typeof digest === 'string' && digest && !digests.includes(digest) && succeeded(operationId)) digests.push(digest);
+    if (operationId !== undefined && e.cardId === card && typeof digest === 'string' && digest && !digests.includes(digest) && succeeded(operationId)) digests.push(digest);
   }
   return digests;
 }
@@ -91,7 +91,7 @@ export function verifyAudit(input: VerifierInput): AuditReport {
     for (const op of input.operations.list({ goalId: input.goalId })) {
       if (['intended', 'issued', 'running'].includes(op.status)) findings.push({ severity: 'block', code: 'OP_UNRESOLVED', detail: `operation ${op.id} (${op.kind}) has no result; reconcile before closing` });
       if (op.status === 'UNKNOWN') findings.push({ severity: 'warn', code: 'OP_UNKNOWN', detail: `operation ${op.id} outcome remains UNKNOWN (explicit)` });
-      const intentEvent = events.find((e) => e.type === 'OPERATION_INTENT' && e.data['operationId'] === op.id);
+      const intentEvent = events.find((e) => e.type === 'OPERATION_INTENT' && operationIdOf(e.data) === op.id);
       if (!intentEvent) findings.push({ severity: 'block', code: 'OP_INTENT_MISSING', detail: `operation ${op.id} has no OPERATION_INTENT journal event` });
     }
   }
@@ -149,12 +149,16 @@ export function verifyAudit(input: VerifierInput): AuditReport {
   // result or reconciliation; the facts are read only from the result its one writer journals (OPERATION_RESULT of the intent's
   // card and operation, status succeeded) and never from narration. Each card counts the facts git or gh answered; a shipped
   // card whose merge result carries no facts is FACT_MISSING.
-  const merges = new Map(events.filter((e) => e.type === 'OPERATION_INTENT' && e.data['kind'] === 'merge' && typeof e.data['operationId'] === 'string').map((e) => [e.data['operationId'], e.cardId]));
+  const merges = new Map<unknown, string | undefined>();
+  for (const e of events) {
+    const operationId = mergeIntentOperation(e);
+    if (operationId !== undefined) merges.set(operationId, e.cardId);
+  }
   const rederived = new Map<string, number>();
   const withFacts = new Set<string>();
   for (const e of events) {
-    const card = merges.get(e.data['operationId']);
-    if (!card || e.cardId !== card || e.data['status'] !== 'succeeded' || (e.type !== 'OPERATION_RESULT' && e.type !== 'OPERATION_RECONCILED')) continue;
+    const card = merges.get(operationIdOf(e.data));
+    if (!card || e.cardId !== card || !succeededResult(e)) continue;
     const facts = e.type === 'OPERATION_RESULT' ? ShippedFacts.safeParse(e.data).data : undefined;
     if (facts) withFacts.add(card);
     rederived.set(card, (rederived.get(card) ?? 0) + (facts ? rederive(card, facts, input.probes, findings) : 0));
