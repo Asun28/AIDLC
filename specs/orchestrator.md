@@ -21,7 +21,7 @@ Lanes and CPU
 
 Selection (pure, `src/core/orch.ts`)
 - R6. The function `selectOrch` shall take `Card[]` of `src/core/types.ts`, the merged card ids, the non-terminal goals with their card lists, the live claims, the holds, the lane target, the small-bug budget limit, the implementer model and the effort ladder, and import nothing outside `src/core/`.
-- R7. The function `selectOrch` shall count as ready each card with status `todo`, every `depends_on` id merged, no non-terminal goal that lists it, no hold that names it, and no live claim that names it.
+- R7. The function `selectOrch` shall count as ready each card with status `todo`, no `superseded_by` field, every `depends_on` id merged, no non-terminal goal that lists it, no hold that names it, and no live claim that names it.
 - R8. The function `selectOrch` shall count the running lanes as the live claims plus the non-terminal goals that no live claim binds.
 - R9. The function `selectOrch` shall set the free lanes to the lane target less the running lanes, and to 0 when that difference is below 0.
 - R10. The function `selectOrch` shall make a small-bug group of up to 3 ready cards, in registry order, that each hold a `diagnosis` field and a `budget` at or below the limit and share a group key.

@@ -1,7 +1,7 @@
 ---
 id: T0-ORCH-SKIP-SUPERSEDED
 title: "`aidlc orch` offers no superseded card: `readyItems` leaves out a card with `superseded_by` set"
-status: todo
+status: merged
 branch: T0-ORCH-SKIP-SUPERSEDED
 worktree: D:\wt\AIDLC\T0-ORCH-SKIP-SUPERSEDED
 allow_paths:
