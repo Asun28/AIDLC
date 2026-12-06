@@ -1,7 +1,7 @@
 ---
 id: T0-CONFIG-PARSE-ONE
 title: "`src/config.ts` reads the text of `aidlc.config.json` in `parseProjectConfig`, and the CLI loader and the hook loader call it and keep their own errors"
-status: todo
+status: merged
 branch: T0-CONFIG-PARSE-ONE
 worktree: D:\wt\AIDLC\T0-CONFIG-PARSE-ONE
 allow_paths:
