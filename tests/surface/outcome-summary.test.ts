@@ -44,10 +44,10 @@ function fixture(): { dir: string; state: string; cards: string; out: string } {
   return { dir, state, cards, out: path.join(dir, 'out') };
 }
 
-/** `node bench/outcome/run.ts <args> --no-usage --no-github` without the variables named AIDLC_*, GIT_* or NODE_OPTIONS, in every letter case. */
+/** `node bench/outcome/run.ts <args> --no-usage --no-github --no-history` without the variables named AIDLC_*, GIT_* or NODE_OPTIONS, in every letter case. */
 function runOutcome(args: string[], cwd: string = root, extraEnv: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith('AIDLC_') && !k.toUpperCase().startsWith('GIT_') && k.toUpperCase() !== 'NODE_OPTIONS'));
-  const r = spawnSync(process.execPath, [path.join(root, 'bench', 'outcome', 'run.ts'), ...args, '--no-usage', '--no-github'], { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8', windowsHide: true });
+  const r = spawnSync(process.execPath, [path.join(root, 'bench', 'outcome', 'run.ts'), ...args, '--no-usage', '--no-github', '--no-history'], { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8', windowsHide: true });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
