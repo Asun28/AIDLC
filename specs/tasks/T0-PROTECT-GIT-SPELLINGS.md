@@ -1,7 +1,7 @@
 ---
 id: T0-PROTECT-GIT-SPELLINGS
 title: "`protect-git` reads the six spellings of issue 510 as Bash and PowerShell read them"
-status: todo
+status: merged
 branch: T0-PROTECT-GIT-SPELLINGS
 worktree: D:\wt\AIDLC\T0-PROTECT-GIT-SPELLINGS
 allow_paths:
