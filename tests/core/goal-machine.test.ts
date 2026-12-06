@@ -1,6 +1,9 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { GOAL_TRANSITIONS, GoalTransitionError, assertGoalTransition, stagesForTarget, transitionGoal } from '../../src/core/goal-machine.ts';
+import * as machine from '../../src/core/goal-machine.ts';
 import { makeStop } from '../../src/core/stop.ts';
 import { T0, goal } from './_fixtures.ts';
 
@@ -91,5 +94,43 @@ describe('goal state machine (Q10 / Q15 / Q16)', () => {
     assert.equal(stagesForTarget('package').package, 'pending');
     assert.equal(stagesForTarget('migration').migration, 'pending');
     assert.equal(stagesForTarget('operations').operations, 'pending');
+  });
+});
+
+describe('T0-GOAL-READMIT-MACHINE: the resumed and the re-admitted goal', () => {
+  const stopFor = (reason: 'time' | 'review', cards?: string[]) => ({ ...makeStop(reason, 'stopped', 'resume', { at: T0 }), ...(cards ? { cards } : {}) });
+  const rows = [
+    { state: 'STOP', reason: 'time', out: 'WAIT' },
+    { state: 'STOP', reason: 'review', out: 'WAIT' },
+    { state: 'DONE', reason: undefined, out: 'DONE' },
+    { state: 'RUN', reason: 'time', out: 'WAIT' },
+  ] as const;
+
+  test('T0-GOAL-READMIT-MACHINE acceptance 1: resumedGoal links the next generation and resumes in WAIT after a stop [R1] [R2]', async (t) => {
+    for (const row of rows) {
+      await t.test(`${row.state} stopped for ${row.reason ?? 'none'} resumes in ${row.out}`, () => {
+        const input = goal({ state: row.state, terminal: true, ...(row.reason ? { stop: stopFor(row.reason) } : {}) });
+        const before = structuredClone(input);
+        const out = machine.resumedGoal(input);
+        assert.deepEqual(out, { ...before, state: row.out, generation: 1, terminal: false, stop: undefined, linkedFrom: 'g1@0' });
+        assert.deepEqual(input, before);
+      });
+    }
+  });
+
+  test('T0-GOAL-READMIT-MACHINE acceptance 2: readmittedGoal re-admits a stopped goal through CARDS [R3]', async (t) => {
+    for (const stop of [stopFor('time'), stopFor('review', ['T1-A'])]) {
+      await t.test(`STOP for ${stop.reason}`, () => {
+        const input = goal({ state: 'STOP', terminal: true, stop });
+        const before = structuredClone(input);
+        assert.deepEqual(machine.readmittedGoal(input), { ...before, state: 'CARDS', terminal: false, stop: undefined });
+        assert.deepEqual(input, before);
+      });
+    }
+  });
+
+  test('T0-GOAL-READMIT-MACHINE acceptance 3: the controller writes terminal: false only in createGoal [R5]', () => {
+    const source = readFileSync(path.resolve(import.meta.dirname, '..', '..', 'src', 'loop', 'controller.ts'), 'utf8');
+    assert.deepEqual(source.match(/terminal: false/g), ['terminal: false']);
   });
 });

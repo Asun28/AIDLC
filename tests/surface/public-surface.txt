@@ -386,6 +386,7 @@ readMergeTokenFile
 readStdinJson
 readVerdictFile
 readWatch
+readmittedGoal
 realPathRule
 reconcileRerun
 recordFindings
@@ -419,6 +420,7 @@ resolveWorktreeRoot
 resolvesInside
 resourceKeys
 resourcesDisjoint
+resumedGoal
 reviewExhausted
 reviewRequestKey
 routeNewWork

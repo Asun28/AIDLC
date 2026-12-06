@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { selectArc, canOpenIntegrationRepair, prerequisitesClosedElsewhere, type CardOutcome } from '../core/arc.ts';
 import { checkAdmission, computeCardDeadline, computeGoalDeadlines, effectiveGoalDeadline, extendDeadline } from '../core/deadlines.ts';
-import { GoalTransitionError, stagesForTarget, transitionGoal } from '../core/goal-machine.ts';
+import { GoalTransitionError, readmittedGoal, resumedGoal, stagesForTarget, transitionGoal } from '../core/goal-machine.ts';
 import { classifyRequest, formatRouting } from '../core/router.ts';
 import { parseIntent } from '../artifacts/intent.ts';
 import { lessonsPath, readLessons, type LessonsContext } from '../artifacts/lessons.ts';
@@ -820,7 +820,7 @@ export class GoalController {
           if (d['replacements'] !== undefined && (typeof d['replacements'] !== 'object' || d['replacements'] === null || !Object.values(d['replacements'] as Record<string, unknown>).every((v) => typeof v === 'string' && v.trim()))) throw new Error('resume replacements must map old card ids to new card ids');
         }
         const generation = goal.generation + 1;
-        const takeover: Goal = { ...goal, generation, terminal: false, state: goal.stop?.reason === 'time' || goal.state === 'STOP' ? 'WAIT' : goal.state, stop: undefined, linkedFrom: `${goal.id}@${goal.generation}` };
+        const takeover = resumedGoal(goal);
         // The carried revision (replacement cards that make the projection admissible again) is computed in full before anything
         // is journaled, so a refused resume leaves no takeover behind; it applies before the projection runs.
         const last = takeover.revisions[takeover.revisions.length - 1]!;
@@ -1114,7 +1114,7 @@ export class GoalController {
       let readmitted: Goal = extended;
       if (goal.terminal && goal.stop?.reason === 'time') {
         // Re-entry runs through CARDS: the projection is re-validated and, for T2, its checkpoint re-checked before any dispatch.
-        readmitted = { ...extended, terminal: false, stop: undefined, state: 'CARDS' };
+        readmitted = readmittedGoal(extended);
         this.appendReadmission(goal.id, [note, { type: 'GOAL_STATE', generation: goal.generation, data: { from: 'STOP', to: 'CARDS', reason: `deadline extension to ${newDeadline} by ${by}` } }]);
       }
       for (const run of this.store.listCardRuns(goal.id)) {
@@ -1278,7 +1278,7 @@ export class GoalController {
       if (!journaled) this.journal(goal.id).append({ type: 'GOAL_STATE', goalId: goal.id, generation: current.generation, data: { from: 'STOP', to: 'CARDS', reason: text, [key]: { cardId, ...record } } });
       readmitted = true;
       // Re-entry runs through CARDS: the projection is re-validated before `aidlc next` reads the card run.
-      return { ...current, terminal: false, stop: undefined, state: 'CARDS' };
+      return readmittedGoal(current);
     });
     if (readmitted) this.writeBoard(saved);
     return { run: run!, goal: saved, readmitted };

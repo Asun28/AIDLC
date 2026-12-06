@@ -1,0 +1,1 @@
+- T0-GOAL-READMIT-MACHINE (issue 541): `resumedGoal` and `readmittedGoal` of `src/core/goal-machine.ts` build the resumed and the re-admitted goal, and the controller's resume, deadline extension and card-lift re-admission call them with no change to the records they write.
