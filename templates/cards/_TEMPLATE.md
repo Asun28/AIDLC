@@ -34,7 +34,7 @@ acceptance:            # CLOSED numbered list the reviewer judges against; requi
 # depends_on: []       # prerequisite card ids (topological order decides what may run in parallel)
 # parallelizable_with: []   # parallel card ids; their allow_paths must not overlap (machine-checked)
 # plan_ref: plans/<slug>.md#section   # this card's plan section
-# budget: 150          # declared net changed lines (added+deleted); a merge gate only on the scaffold ship path, advisory on github and dry-run
+# budget: 150          # declared net changed lines (added+deleted) outside the card file; a merge gate only on the scaffold ship path, advisory on github and dry-run
 # size_exception: "<who approved, why>"   # [CARD-SIZE] blocks a card that changes src/ with a budget over 150 unless this records the approval; split the card instead where you can
 # tier: S              # acceptance tier; computed from allow_paths, may only be RAISED, never lowered
 # sweep: "<the grep you ran and the faces it found>"   # REQUIRED above five allow_paths
