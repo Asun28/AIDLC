@@ -118,7 +118,10 @@ export function thrownText(thrown: unknown): string {
   }
 }
 
-/** The encoder of untrusted ship output lives beside the gate reader that decodes it (card T0-GATE-LINE-CORE). */
+/**
+ * The encoder of untrusted ship output lives beside the gate reader (card T0-GATE-LINE-CORE).
+ * `classifyCiFailure` in core/ci-policy decodes the check names when it reads the gate lines.
+ */
 export { encodeUntrusted };
 
 /**

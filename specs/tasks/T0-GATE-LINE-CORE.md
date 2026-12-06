@@ -95,7 +95,9 @@ Sweep check on c34e888a: the sites the card names are at the lines it gives (`sh
 | 8 | RED receipt below: items 1, 2 and 4 fail, item 3 passes | pass |
 | 9 | Diff: `encodeCheckName` and `printedPayload` removed; `isPrintedRed` and `isPrintedStep` keep every base check, then compare with `gateChecksPayload` / `gateStepPayload` of the decoded values; the `ship.ts` encoder body is replaced by an import and re-export; its `failureText` comment no longer spells `%5B`; `github-ship.ts` unchanged | reviewer |
 
-Budget (added plus deleted outside the card file, `git diff --numstat c34e888a`): `ci-policy.ts` 38, `ship.ts` 13, `ci-policy.test.ts` 38, `gate-line-once.test.ts` 16, `package.json` 2, `check-tree.test.ts` 1, `public-surface.txt` 2, changelog 1: 111 of 130.
+Budget (added plus deleted outside the card file, `git diff --numstat c34e888a`): `ci-policy.ts` 38, `ship.ts` 12, `ci-policy.test.ts` 38, `gate-line-once.test.ts` 16, `package.json` 2, `check-tree.test.ts` 1, `public-surface.txt` 2, changelog 1: 110 of 130.
+
+Attempt 2. CI of candidate d9a7d647 (PR 830, run 47652909933, job `check (ubuntu-latest, 22)`) failed one test outside the DoD: `tests/surface/removed-surface.test.ts:105`, "T1-SWEEP2-TEST-ONLY acceptance 4", message `ship.ts names the decoder`. That test pins the sentence "`classifyCiFailure` in core/ci-policy decodes the check names when it reads the gate lines." in `src/delivery/ship.ts`, and attempt 1 removed it with the encoder comment. The repair keeps that sentence in the comment of the re-export; no test changed. `node --test tests/surface/removed-surface.test.ts`: pass 19, fail 0. A grep of `tests/` finds no other test that reads `ship.ts` or `ci-policy.ts` as text. The guard sweep and RED receipt are unchanged: the repair changes a comment only.
 
 ### RED receipt
 
@@ -303,6 +305,27 @@ ok 45 - T0-GATE-LINE-CORE acceptance 4: under src/, only src/core/ci-policy.ts h
 # skipped 0
 # todo 0
 # duration_ms 128356.7028
+```
+
+Attempt 2 DoD run, after the repair, before card attempt. Exit 0, 225 s; the same 45 top-level results, all `ok`. `check:tree` summary, then the DoD test files summary:
+
+```text
+# tests 210
+# suites 34
+# pass 210
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 21447.7167
+# tests 226
+# suites 25
+# pass 226
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 192278.78
 ```
 
 ## PR summary
