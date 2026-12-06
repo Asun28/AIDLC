@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-RESUME
 title: "The GitHub ship path gets a CI resume entry, `resumeCi`, that checks the retained PR and then waits for the checks and merges, with no commit, push, PR creation or body edit"
-status: todo
+status: merged
 branch: T0-SHIP-CI-RESUME
 worktree: D:\wt\AIDLC\T0-SHIP-CI-RESUME
 allow_paths:
