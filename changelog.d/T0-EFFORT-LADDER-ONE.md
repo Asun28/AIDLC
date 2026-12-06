@@ -1,0 +1,1 @@
+- T0-EFFORT-LADDER-ONE (issue 567): `implementerLadder` in `src/core/roles.ts` returns the implementer's effort ladder, else a new low, medium, high array; the goal controller and the card runner call it, and `resolveRoleProfile` takes its fallback ladder from the same declaration.

@@ -307,6 +307,7 @@ heartbeatMarkerPath
 heldFindings
 hookSession
 hostName
+implementerLadder
 initCli
 initNextLine
 initProject
