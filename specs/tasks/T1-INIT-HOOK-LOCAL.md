@@ -111,3 +111,1420 @@ In tests/infra/init.test.ts, test :238:
 changelog.d/T1-INIT-HOOK-LOCAL.md (new), this one line and one line feed:
 
 "- T1-INIT-HOOK-LOCAL (owner decision of 2026-11-16): on a repository with no aidlc package, `aidlc init` writes its hook entries, whose command names the absolute path of the CLI that ran it, to `.claude/settings.local.json` and adds that file to `.gitignore` when no line names it. `.claude/settings.json` then holds no aidlc dispatcher entry: a new file is the one `--no-hooks` writes, and an absolute command an earlier init wrote there is removed on the next init. When the command is not absolute (a local install, the aidlc repository itself, or the npx form) `.claude/settings.json` is written as before and a dispatcher left in `.claude/settings.local.json` is removed. A `.claude/settings.local.json` that is not a JSON object stops init before either settings file is written. Each person who works in a repository with no aidlc package runs `aidlc init` once; this replaces the placement of T1-INIT-HOOK-PATH, which put the absolute path into the committed file."
+
+## Attempt evidence
+
+Attempt 1 (goal g-20261206042721-0ee688, base c77bfc4f). The line numbers of the card are from 35de54fe. On c77bfc4f `src/scaffold/init.ts` moved: the `.gitignore` entries are at :198, `settleDispatcher` at :343 and `mergeSettings` at :363. In `tests/surface/init-no-package.test.ts` every cited line is one later (`OTHER_PATH` is at :18). `tests/infra/init.test.ts` :238-252 is unchanged.
+
+Commits. RED: ea03c077 holds the new tests and the changed assertions. 402832be routes every settings read of the test through `readText`, which asserts that the file exists, so that a file main does not write fails an assertion and not a read (ea03c077 failed five tests on ENOENT). GREEN: the next commit changes `src/scaffold/init.ts` and adds `changelog.d/T1-INIT-HOOK-LOCAL.md`. After RED, three assertions joined the new tests for guards the revert table found uncaught: acceptance 2 requires `merged` to name the local file, acceptance 3 requires that a shared file with no `hooks` key gets none, and acceptance 5 requires that `--no-hooks` leaves a local file holding `[]` unread.
+
+Helpers. `settingsFile`, `hooksOf` and `commands` take an optional file name; `targetWithSettings` takes an optional file name and creates `.claude` recursively. New helpers: `readText`, `bytes` (the two settings files and `.gitignore`) and `wiredHooks` (the template's three entries with a given command, written as a literal).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | test "T1-INIT-HOOK-LOCAL acceptance 1: ..." in `tests/surface/init-no-package.test.ts`; fails in RED on its assertion | pass |
+| 2 | test "T1-INIT-HOOK-LOCAL acceptance 2: ..."; fails in RED on its assertion | pass |
+| 3 | test "T1-INIT-HOOK-LOCAL acceptance 3: ..."; fails in RED on its assertion | pass |
+| 4 | test "T1-INIT-HOOK-LOCAL acceptance 4: ..."; three rows of `NOT_ABSOLUTE` and the two rows with no dispatcher and no local file; fails in RED on its assertion | pass |
+| 5 | test "T1-INIT-HOOK-LOCAL acceptance 5: --no-hooks and --dry-run"; fails in RED on the `dryRun` row | pass |
+| 6 | test "T1-INIT-HOOK-LOCAL acceptance 6: ..."; five rows; fails in RED (no throw) | pass |
+| 7 | test "T1-INIT-HOOK-LOCAL acceptance 7: ..."; five rows; fails in RED on the `.claude/` row | pass |
+| 8 | the two "acceptance 1" tests, `runWritten` (the two "acceptance 2" tests), the six "acceptance 4: <event> entry ..." tests, the six `REPEATS` tests and the old-matcher test; all 17 fail in RED on their assertions | pass |
+| 9 | `tests/infra/init.test.ts` "T1-INIT-SURFACE acceptance 1: --no-hooks writes the file set ..."; lines :243, :245, :247 and :249 changed as detail 3 lists (:243 and :247 each became two lines); fails in RED on :244 | pass |
+| 10 | `tests/surface/readme.test.ts`, `init-base-ci.test.ts`, `ps-guard-wire.test.ts`, `cli-cwd-paths.test.ts` and `hook-wiring-local.test.ts` in the DoD, no line changed | pass |
+| 11 | `changelog.d/T1-INIT-HOOK-LOCAL.md` equals the quoted line of detail 4 (compared with `diff`) plus one line feed; `tests/surface/changelog-fragments.test.ts` in the DoD | pass |
+
+Impact check. `aidlc cards impact` lists seven test files outside the DoD: `tests/infra/init-cli-path.test.ts`, `tests/surface/hook-command-root.test.ts`, `mirror.test.ts`, `notebook-edit-guards.test.ts`, `templates.test.ts`, `doc-claims.test.ts` and `layers.test.ts`. They ran with the GREEN code: 196 tests, 196 pass, exit 0.
+
+Revert table and guard sweep. Each row is a scratch change to `src/scaffold/init.ts`, run with both changed test files and then restored. Rows 1 to 9 are the card's hygiene table; rows 10 to 17 loosen each guard the change adds.
+
+| Row | Scratch change | Tests that failed |
+|---|---|---|
+| 1 | the absolute command also written to the shared file | T1-INIT-HOOK-LOCAL 1 and 3; the 17 tests of item 8 except the two of `runWritten`; T1-INIT-SURFACE acceptance 1 |
+| 2 | the local file created with `permissions` | T1-INIT-HOOK-LOCAL 1 |
+| 3 | other keys of an existing local file dropped | T1-INIT-HOOK-LOCAL 2 |
+| 4 | the removal of R3 dropped | T1-INIT-HOOK-LOCAL 4 |
+| 5 | the ignore entry added on every run | T1-INIT-HOOK-LOCAL 5 and 7; three `.gitignore` tests of `tests/infra/init.test.ts` |
+| 6 | the ignore entry not added | T1-INIT-HOOK-LOCAL 1 and 7 |
+| 7 | the parse of the local file moved after the write of the shared file | T1-INIT-HOOK-LOCAL 6 |
+| 8 | the local file written under `dryRun` | T1-INIT-HOOK-LOCAL 5 |
+| 9 | an event left as an empty list in the shared file | T1-INIT-HOOK-LOCAL 3; REPEATS rows "three times with no foreign hook" and "under another matcher, with no new-matcher entry" |
+| 10 | `hooks` added to an existing shared file that has none (`(!local \|\| existing.hooks)` to `true`) | T1-INIT-HOOK-LOCAL 2 and 3 |
+| 11 | a local file rewritten when it holds no dispatcher (`holdsDispatcher` dropped) | T1-INIT-HOOK-LOCAL 4 |
+| 12 | the local file read under `--no-hooks` | T1-INIT-HOOK-LOCAL 5 |
+| 13 | `options.hooks !== false` dropped from the absolute test | T1-INIT-HOOK-LOCAL 5; T1-INIT-SURFACE acceptance 1 |
+| 14 | `Array.isArray` dropped from the object check | T1-INIT-HOOK-LOCAL 6 |
+| 15 | `parsed === null` dropped from the object check | T1-INIT-HOOK-LOCAL 6 |
+| 16 | `typeof parsed !== 'object'` dropped from the object check | T1-INIT-HOOK-LOCAL 6 |
+| 17 | an existing local file reported in `created`, not `merged` | T1-INIT-HOOK-LOCAL 2 |
+
+Not run: the changed test files on Linux. This host has no Node in WSL; CI runs the suite on Linux. `npm test` (the full suite) ran once on b0024738: 7323 tests, 7279 pass, 2 fail, 42 skipped. Neither failure is in a file this card touches. `tests/surface/evals-exit.test.ts` acceptance 1 timed out its child under the load of the full run and passed when run alone. `tests/surface/outcome-summary.test.ts` acceptance 2 also fails alone on this base; main fixed it after c77bfc4f (9e3a62b2, T0-OUTCOME-SUMMARY-NO-HISTORY, issue 802).
+
+RED. Commit 402832be, `TEMP` and `TMP` set to `D:	mpidlc-red`, command `node --test --test-reporter=tap --test-name-pattern "T1-INIT-HOOK-LOCAL|the command init writes|a real hook process|one dispatcher per matcher entry|--no-hooks writes the file set" tests/surface/init-no-package.test.ts tests/infra/init.test.ts`, exit 1: 28 tests, 3 pass, 25 fail, each failure `ERR_ASSERTION`. The three that pass are the unchanged npx, local-install and no-hookEntry tests of "the command init writes". Complete output:
+
+```
+TAP version 13
+# Subtest: T0-INIT-REVIEW-IGNORE: init ignores .review/
+    # Subtest: T1-INIT-SURFACE acceptance 1: --no-hooks writes the file set of init, the deny list and no hooks entry [R1]
+    not ok 1 - T1-INIT-SURFACE acceptance 1: --no-hooks writes the file set of init, the deny list and no hooks entry [R1]
+      ---
+      duration_ms: 3037.2109
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\infra\\init.test.ts:238:3'
+      failureType: 'testCodeFailure'
+      error: 'the plain init creates the local settings file'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/infra/init.test.ts:244:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:435:3)
+        node:internal/per_context/primordials:466:9
+        Array.map (<anonymous>)
+      ...
+    1..1
+not ok 1 - T0-INIT-REVIEW-IGNORE: init ignores .review/
+  ---
+  duration_ms: 3353.6418
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\infra\\init.test.ts:87:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: T1-INIT-HOOK-PATH: the command init writes
+    # Subtest: acceptance 1: with no package.json every hook entry gets the absolute node form, with forward slashes [R1]
+    not ok 1 - acceptance 1: with no package.json every hook entry gets the absolute node form, with forward slashes [R1]
+      ---
+      duration_ms: 398.175
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:85:3'
+      failureType: 'testCodeFailure'
+      error: 'settings.local.json exists'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        readText (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:46:10)
+        hooksOf (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:51:22)
+        commands (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:56:17)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:88:22)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+      ...
+    # Subtest: acceptance 1: a package.json that lists nothing or does not parse counts as no package [R1]
+    not ok 2 - acceptance 1: a package.json that lists nothing or does not parse counts as no package [R1]
+      ---
+      duration_ms: 116.4082
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:93:3'
+      failureType: 'testCodeFailure'
+      error: 'settings.local.json exists'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        readText (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:46:10)
+        hooksOf (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:51:22)
+        commands (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:56:17)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:97:24)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+      ...
+    # Subtest: acceptance 1: a package.json holding the key aidlc keeps the npx form, whatever its version [R1]
+    ok 3 - acceptance 1: a package.json holding the key aidlc keeps the npx form, whatever its version [R1]
+      ---
+      duration_ms: 564.0781
+      type: 'test'
+      ...
+    # Subtest: acceptance 1: a local install keeps the direct node form, and the aidlc package its own [R1]
+    ok 4 - acceptance 1: a local install keeps the direct node form, and the aidlc package its own [R1]
+      ---
+      duration_ms: 148.8267
+      type: 'test'
+      ...
+    # Subtest: acceptance 3: with no hookEntry init writes the npx form [R2]
+    ok 5 - acceptance 3: with no hookEntry init writes the npx form [R2]
+      ---
+      duration_ms: 82.2888
+      type: 'test'
+      ...
+    1..5
+not ok 2 - T1-INIT-HOOK-PATH: the command init writes
+  ---
+  duration_ms: 1312.072
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:84:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: T1-INIT-HOOK-PATH: a real hook process
+    # Subtest: acceptance 2: the written command exits 2 on a production command with no approval [R1] [R2]
+    not ok 1 - acceptance 2: the written command exits 2 on a production command with no approval [R1] [R2]
+      ---
+      duration_ms: 122.9367
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:153:3'
+      failureType: 'testCodeFailure'
+      error: 'settings.local.json exists'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        readText (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:46:10)
+        hooksOf (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:51:22)
+        commands (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:56:17)
+        runWritten (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:147:21)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:156:15)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 2: the written command exits 0 on echo hello [R1] [R2]
+    not ok 2 - acceptance 2: the written command exits 0 on echo hello [R1] [R2]
+      ---
+      duration_ms: 215.3398
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:160:3'
+      failureType: 'testCodeFailure'
+      error: 'settings.local.json exists'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        readText (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:46:10)
+        hooksOf (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:51:22)
+        commands (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:56:17)
+        runWritten (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:147:21)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:161:15)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..2
+not ok 3 - T1-INIT-HOOK-PATH: a real hook process
+  ---
+  duration_ms: 339.1444
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:133:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: T1-INIT-HOOK-PATH: one dispatcher per matcher entry
+    # Subtest: acceptance 4: PreToolUse entry holding npx --no-install aidlc hook auto and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+    not ok 1 - acceptance 4: PreToolUse entry holding npx --no-install aidlc hook auto and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+      ---
+      duration_ms: 662.8645
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:170:7'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          [
+            {
+              hooks: [
+                {
+                  command: 'gate-a',
+        ...
+                },
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+              ],
+              matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+            }
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+      actual:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+            2:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:174:16)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:435:3)
+        node:internal/per_context/primordials:466:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: acceptance 4: PreToolUse entry holding node "C:/elsewhere/aidlc/bin/aidlc-hook.js" and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+    not ok 2 - acceptance 4: PreToolUse entry holding node "C:/elsewhere/aidlc/bin/aidlc-hook.js" and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+      ---
+      duration_ms: 92.9145
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:170:7'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          [
+            {
+              hooks: [
+                {
+                  command: 'gate-a',
+        ...
+                },
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+              ],
+              matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+            }
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+      actual:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+            2:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:174:16)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: Stop entry holding npx --no-install aidlc hook auto and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+    not ok 3 - acceptance 4: Stop entry holding npx --no-install aidlc hook auto and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+      ---
+      duration_ms: 114.1637
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:170:7'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          [
+            {
+              hooks: [
+                {
+                  command: 'gate-a',
+        ...
+                },
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+              ]
+            }
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+      actual:
+        0:
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+            2:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:174:16)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: Stop entry holding node "C:/elsewhere/aidlc/bin/aidlc-hook.js" and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+    not ok 4 - acceptance 4: Stop entry holding node "C:/elsewhere/aidlc/bin/aidlc-hook.js" and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+      ---
+      duration_ms: 171.5151
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:170:7'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          [
+            {
+              hooks: [
+                {
+                  command: 'gate-a',
+        ...
+                },
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+              ]
+            }
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+      actual:
+        0:
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+            2:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:174:16)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: UserPromptSubmit entry holding npx --no-install aidlc hook auto and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+    not ok 5 - acceptance 4: UserPromptSubmit entry holding npx --no-install aidlc hook auto and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+      ---
+      duration_ms: 244.2428
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:170:7'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          [
+            {
+              hooks: [
+                {
+                  command: 'gate-a',
+        ...
+                },
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+              ]
+            }
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+      actual:
+        0:
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+            2:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:174:16)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: UserPromptSubmit entry holding node "C:/elsewhere/aidlc/bin/aidlc-hook.js" and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+    not ok 6 - acceptance 4: UserPromptSubmit entry holding node "C:/elsewhere/aidlc/bin/aidlc-hook.js" and foreign hooks ends with the absolute dispatcher once, and a second init changes no byte [R3] [R4]
+      ---
+      duration_ms: 359.0527
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:170:7'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          [
+            {
+              hooks: [
+                {
+                  command: 'gate-a',
+        ...
+                },
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+              ]
+            }
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+      actual:
+        0:
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+            2:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:174:16)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: a dispatcher twice and another spelling once ends once on the event, foreign order kept, and a second init changes no byte [R3]
+    not ok 7 - acceptance 4: a dispatcher twice and another spelling once ends once on the event, foreign order kept, and a second init changes no byte [R3]
+      ---
+      duration_ms: 44.6708
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:196:5'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+            {
+              hooks: [
+                {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       },
+        +       {
+                  command: 'gate-a',
+                  type: 'command'
+                },
+                {
+                  command: 'gate-b',
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'gate-b'
+      actual:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+            1:
+              type: 'command'
+              command: 'gate-a'
+            2:
+              type: 'command'
+              command: 'gate-b'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:199:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: a dispatcher three times with no foreign hook ends once on the event, foreign order kept, and a second init changes no byte [R3]
+    not ok 8 - acceptance 4: a dispatcher three times with no foreign hook ends once on the event, foreign order kept, and a second init changes no byte [R3]
+      ---
+      duration_ms: 280.4672
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:196:5'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   {
+        +     hooks: [
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+        +     ],
+        +     matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+        +   }
+        + ]
+        - undefined
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      actual:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:199:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: a dispatcher in two entries of one matcher ends once on the event, foreign order kept, and a second init changes no byte [R3]
+    not ok 9 - acceptance 4: a dispatcher in two entries of one matcher ends once on the event, foreign order kept, and a second init changes no byte [R3]
+      ---
+      duration_ms: 168.8
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:196:5'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          [
+            {
+              hooks: [
+                {
+                  command: 'gate-a',
+        ...
+            },
+        +   {
+        +     hooks: [
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+        +     ],
+        +     matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+        +   }
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+      actual:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+        1:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:199:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: a dispatcher only as an old spelling in a second entry of one matcher ends once on the event, foreign order kept, and a second init changes no byte [R3]
+    not ok 10 - acceptance 4: a dispatcher only as an old spelling in a second entry of one matcher ends once on the event, foreign order kept, and a second init changes no byte [R3]
+      ---
+      duration_ms: 137.7414
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:196:5'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+            {
+              hooks: [
+                {
+                  command: 'gate-a',
+                  type: 'command'
+                },
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+              ],
+              matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+            }
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+      actual:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+            1:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:199:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: a dispatcher under another matcher ends once on the event, foreign order kept, and a second init changes no byte [R3]
+    not ok 11 - acceptance 4: a dispatcher under another matcher ends once on the event, foreign order kept, and a second init changes no byte [R3]
+      ---
+      duration_ms: 224.8464
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:196:5'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          [
+            {
+              hooks: [
+                {
+                  command: 'gate-a',
+        ...
+            },
+        +   {
+        +     hooks: [
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+        +     ],
+        +     matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+        +   }
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          matcher: 'Bash'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+      actual:
+        0:
+          matcher: 'Bash'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+        1:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:199:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: a dispatcher under another matcher, with no new-matcher entry ends once on the event, foreign order kept, and a second init changes no byte [R3]
+    not ok 12 - acceptance 4: a dispatcher under another matcher, with no new-matcher entry ends once on the event, foreign order kept, and a second init changes no byte [R3]
+      ---
+      duration_ms: 514.9795
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:196:5'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   {
+        +     hooks: [
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+        +     ],
+        +     matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+        +   }
+        + ]
+        - undefined
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      actual:
+        0:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:199:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 4: an absolute dispatcher comes off an old-matcher entry and a foreign hook stays [R4]
+    not ok 13 - acceptance 4: an absolute dispatcher comes off an old-matcher entry and a foreign hook stays [R4]
+      ---
+      duration_ms: 82.7379
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:207:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          [
+            {
+              hooks: [
+                {
+                  command: 'gate-a',
+        ...
+            },
+        +   {
+        +     hooks: [
+        +       {
+        +         command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +         type: 'command'
+        +       }
+        +     ],
+        +     matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+        +   }
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          matcher: 'Bash|Edit|Write|MultiEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+      actual:
+        0:
+          matcher: 'Bash|Edit|Write|MultiEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'gate-a'
+        1:
+          matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+          hooks:
+            0:
+              type: 'command'
+              command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:210:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..13
+not ok 4 - T1-INIT-HOOK-PATH: one dispatcher per matcher entry
+  ---
+  duration_ms: 3100.265
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:166:1'
+  failureType: 'subtestsFailed'
+  error: '13 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.json
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 1: with no package the dispatcher is written to settings.local.json for the three events, settings.json holds what --no-hooks writes, and the file is ignored [R1] [R2] [R4]
+    not ok 1 - T1-INIT-HOOK-LOCAL acceptance 1: with no package the dispatcher is written to settings.local.json for the three events, settings.json holds what --no-hooks writes, and the file is ignored [R1] [R2] [R4]
+      ---
+      duration_ms: 211.5389
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:219:3'
+      failureType: 'testCodeFailure'
+      error: 'settings.local.json exists'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        readText (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:46:10)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:222:33)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:435:3)
+        node:internal/per_context/primordials:466:9
+      ...
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 2: an existing settings.local.json keeps its other keys and foreign hooks and gains the dispatcher once per event, and a second init changes no byte [R1] [R8]
+    not ok 2 - T1-INIT-HOOK-LOCAL acceptance 2: an existing settings.local.json keeps its other keys and foreign hooks and gains the dispatcher once per event, and a second init changes no byte [R1] [R8]
+      ---
+      duration_ms: 212.2315
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:231:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          {
+            custom: 1,
+            hooks: {
+              PreToolUse: [
+                {
+        ...
+                    {
+        +             command: 'node "C:/elsewhere/aidlc/bin/aidlc-hook.js"',
+        -             command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+                      type: 'command'
+                    }
+                  ],
+                  matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+                }
+              ],
+        -     Stop: [
+        -       {
+        -         hooks: [
+        -           {
+        -             command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        -             type: 'command'
+        -           }
+        -         ]
+        -       }
+        -     ],
+        -     UserPromptSubmit: [
+        -       {
+        -         hooks: [
+        -           {
+        -             command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        -             type: 'command'
+        -           }
+        -         ]
+        -       }
+        -     ]
+            },
+            permissions: {
+              allow: [
+                'Bash(git *)'
+              ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        permissions:
+          allow:
+            0: 'Bash(git *)'
+        custom: 1
+        hooks:
+          PreToolUse:
+            0:
+              matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+              hooks:
+                0:
+                  type: 'command'
+                  command: 'gate-a'
+                1:
+                  type: 'command'
+                  command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+          Stop:
+            0:
+              hooks:
+                0:
+                  type: 'command'
+                  command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+          UserPromptSubmit:
+            0:
+              hooks:
+                0: <Circular>
+      actual:
+        permissions:
+          allow:
+            0: 'Bash(git *)'
+        custom: 1
+        hooks:
+          PreToolUse:
+            0:
+              matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+              hooks:
+                0:
+                  type: 'command'
+                  command: 'gate-a'
+                1:
+                  type: 'command'
+                  command: 'node "C:/elsewhere/aidlc/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:235:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 3: a settings.json written by an earlier init with the absolute command loses it, and the local file gains it [R1] [R2]
+    not ok 3 - T1-INIT-HOOK-LOCAL acceptance 3: a settings.json written by an earlier init with the absolute command loses it, and the local file gains it [R1] [R2]
+      ---
+      duration_ms: 545.3828
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:241:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + {
+        +   PreToolUse: [
+        +     {
+        +       hooks: [
+        +         {
+        +           command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +           type: 'command'
+        +         }
+        +       ],
+        +       matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+        +     }
+        +   ],
+        +   Stop: [
+        +     {
+        +       hooks: [
+        +         {
+        +           command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +           type: 'command'
+        +         }
+        +       ]
+        +     }
+        +   ],
+        +   UserPromptSubmit: [
+        +     {
+        +       hooks: [
+        +         {
+        +           command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +           type: 'command'
+        +         }
+        +       ]
+        +     }
+        +   ]
+        + }
+        - {}
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        PreToolUse:
+          0:
+            matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+            hooks:
+              0:
+                type: 'command'
+                command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+        Stop:
+          0:
+            hooks:
+              0:
+                type: 'command'
+                command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+        UserPromptSubmit:
+          0:
+            hooks:
+              0:
+                type: 'command'
+                command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:246:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 4: with a command that is not absolute the shared file is written as before and a local dispatcher is removed [R3]
+    not ok 4 - T1-INIT-HOOK-LOCAL acceptance 4: with a command that is not absolute the shared file is written as before and a local dispatcher is removed [R3]
+      ---
+      duration_ms: 1989.6855
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:263:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        a local install
+        + actual - expected
+        ... Skipped lines
+        
+          {
+            hooks: {
+              PreToolUse: [
+                {
+                  hooks: [
+        ...
+                    },
+        +           {
+        +             command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"',
+        +             type: 'command'
+        +           }
+                  ],
+                  matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+                }
+              ]
+            },
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        permissions:
+          allow:
+            0: 'Bash(git *)'
+        hooks:
+          PreToolUse:
+            0:
+              matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+              hooks:
+                0:
+                  type: 'command'
+                  command: 'gate-a'
+      actual:
+        permissions:
+          allow:
+            0: 'Bash(git *)'
+        hooks:
+          PreToolUse:
+            0:
+              matcher: 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
+              hooks:
+                0:
+                  type: 'command'
+                  command: 'gate-a'
+                1:
+                  type: 'command'
+                  command: 'node "D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/bin/aidlc-hook.js"'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:269:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 5: --no-hooks and --dry-run [R5] [R7]
+    not ok 5 - T1-INIT-HOOK-LOCAL acceptance 5: --no-hooks and --dry-run [R5] [R7]
+      ---
+      duration_ms: 357.8873
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:282:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+            '.claude/settings.json',
+        -   '.claude/settings.local.json'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: '.claude/settings.json'
+        1: '.claude/settings.local.json'
+      actual:
+        0: '.claude/settings.json'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:297:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 6: a settings.local.json that is not a JSON object stops init before either settings file is written [R6]
+    not ok 6 - T1-INIT-HOOK-LOCAL acceptance 6: a settings.local.json that is not a JSON object stops init before either settings file is written [R6]
+      ---
+      duration_ms: 299.6362
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:301:3'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception (SyntaxError): { not json'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:306:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: T1-INIT-HOOK-LOCAL acceptance 7: the ignore entry is appended once and only when the local file is wired [R4]
+    not ok 7 - T1-INIT-HOOK-LOCAL acceptance 7: the ignore entry is appended once and only when the local file is wired [R4]
+      ---
+      duration_ms: 1230.7314
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:312:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        {"before":".claude/\n","hookEntry":"D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\bin\\aidlc-hook.js"}
+        
+        0 !== 1
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 1
+      actual: 0
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-INIT-HOOK-LOCAL/tests/surface/init-no-package.test.ts:325:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..7
+not ok 5 - T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.json
+  ---
+  duration_ms: 4847.5764
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T1-INIT-HOOK-LOCAL\\tests\\surface\\init-no-package.test.ts:215:1'
+  failureType: 'subtestsFailed'
+  error: '7 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..5
+# tests 28
+# suites 5
+# pass 3
+# fail 25
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13588.2094
+```
+
+DoD (attempt 1, b0024738 plus this card text): `npm run typecheck` exit 0, then the eight test files exit 0: 199 tests, 196 pass, 0 fail, 3 skipped (the three platform skips of `cli-cwd-paths.test.ts`).
+
+## PR summary
+
+### What
+`aidlc init` on a repository with no aidlc package now writes its hook entries to `.claude/settings.local.json`. That file joins `.gitignore`, and the committed `.claude/settings.json` keeps no aidlc dispatcher. Before, the absolute path of the CLI went into `.claude/settings.json`.
+
+### Why / Intent
+The absolute path names a file on one machine only. On a teammate's machine the committed hook exits 1, and every guard is off. The owner decided on 2026-11-16 to move that command to the local file (card T1-INIT-HOOK-LOCAL). The npx form was not put in the shared file, because it exits 1 where no aidlc package exists.
+
+### How / Behaviour
+`mergeSettings` in `src/scaffold/init.ts` reads and parses both settings files before it writes either. When the resolved command is absolute, it settles the template entries into the local file and removes every dispatcher from the shared file. Otherwise the shared file is written as before, and a dispatcher left in the local file is removed. `initProject` adds `.claude/settings.local.json` to the `.gitignore` entries only when the local file carries the dispatcher.
+Read in this order: `src/scaffold/init.ts`, `tests/surface/init-no-package.test.ts`, `tests/infra/init.test.ts`.
+
+### System impact
+A repository with no aidlc package gets a new ignored file. The next init removes an absolute command that an earlier init put in `.claude/settings.json`.
+CLI/API/state compatibility: No command, option or exit code changes. `init --json` can now list `.claude/settings.local.json` in `created` or `merged`. A local settings file that is not a JSON object now stops init with `.claude/settings.local.json is not a JSON object`.
+Performance and resource lifetime: Init reads and writes one more small file. It starts no process.
+Concurrency and locking: Not applicable: init takes no lock, as before. A second init with the same options changes no byte.
+
+### Security
+Permissions and trust boundaries: Init writes only inside the target's `.claude` directory and `.gitignore`, as before. The local file gets only the `hooks` key.
+Untrusted input: The local file is parsed as JSON. Init refuses a value that is not an object before it writes either settings file.
+Secrets and personal data: The absolute path of the CLI stays in an ignored file, so it no longer reaches the committed history.
+Dependency changes: Not applicable: no dependency changes.
+
+### Tests and review
+Seven new tests in `tests/surface/init-no-package.test.ts` cover the new placement, the merge into an existing local file, the move from an earlier init, the non-absolute forms, `--no-hooks`, `--dry-run`, refused local files and the ignore entry. The assertions the card lists in the existing tests now read the local file. A revert table of 17 scratch changes to `init.ts` each turned a test red.
+Failure cases: The tests cover a local file holding `{ not json`, `[]`, `null`, `5` and `"x"`, and an existing ignore line with spaces or CRLF line ends.
+Evidence and verification limits: The DoD ran on Windows 11 with Node 22.23.1 and exited 0. Not verified: Linux, because this host has no Node in WSL; CI runs it.
+
+### Risk
+Medium: the change moves where the guards of a repository with no aidlc package are wired.
+Failure and detection: When the local file is absent, `aidlc doctor` prints `not wired` on its `hookCommand` line.
+Rollback and state recovery: Revert the commit and run `aidlc init` again; the old init writes the absolute command into `.claude/settings.json`. The local file and its ignore line stay until removed by hand.
+
+### Ownership
+Card T1-INIT-HOOK-LOCAL, plan `plans/install-portability.md`, goal g-20261206042721-0ee688.
+
+### Docs
+`changelog.d/T1-INIT-HOOK-LOCAL.md` holds the entry. README.md and docs/OPERATIONS.md still describe the old placement; card T1-INIT-HOOK-LOCAL-DOCS rewrites them.
