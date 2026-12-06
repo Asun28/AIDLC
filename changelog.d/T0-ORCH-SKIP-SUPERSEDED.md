@@ -1,0 +1,1 @@
+- T0-ORCH-SKIP-SUPERSEDED: `aidlc orch` and `aidlc orch claim` treat a card with `superseded_by` set as not ready, so no item holds it.

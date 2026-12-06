@@ -980,7 +980,7 @@ The directive. `aidlc orch` prints one JSON object and writes no file: `kind`, `
 
 Lane target. `aidlc orch` reads the times of `os.cpus()` twice, 1 second apart, and takes the busy percentage of all logical CPUs; a sample it cannot read counts as 100. Busy below 40 gives `orch.maxLanes` lanes, 40 to 70 gives the larger of `orch.maxLanes - 1` and `orch.minLanes`, and above 70 gives `orch.minLanes` (defaults 3 and 5, each 1 to 16). The running lanes are the live claims plus the non-terminal goals that no live claim binds; the free lanes are the target less the running lanes, at least 0.
 
-Ready cards. A card is ready when its status is `todo`, every `depends_on` card is merged, and no non-terminal goal, hold or live claim names it. Items follow registry order.
+Ready cards. A card is ready when its status is `todo`, it has no `superseded_by` field, every `depends_on` card is merged, and no non-terminal goal, hold or live claim names it. Items follow registry order.
 
 Small-bug groups. A ready card with a `diagnosis` field, a `budget` of at most 150 and a group key joins the next ready small bugs of the same key, up to 3 cards, as one item. The group key is the first path segment after `src/` of the first `allow_paths` entry under `src/`, in code-unit order. The item id is the card id for one card, and `group:` with the member ids in code-unit order joined by `+` for a group, for example `group:T0-A+T0-B`.
 
