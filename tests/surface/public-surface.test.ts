@@ -42,11 +42,15 @@ test('acceptance 2: difference returns the names the list lacks and the listed n
   assert.deepEqual(difference(['a', 'b'], ['a', 'b', 'c']), { lacks: [], notExported: ['c'] });
 });
 
+/** The first line whose name does not follow the name before it in strict ascending code-unit order, or none. */
+function orderFault(names: readonly string[]): string | undefined {
+  const at = names.findIndex((n, i) => i > 0 && !(names[i - 1]! < n));
+  return at < 0 ? undefined : `${LIST}:${at + 1}: ${names[at]} does not follow ${names[at - 1]}`;
+}
+
 test('acceptance 3: the names of the list are in ascending code-unit order and none occurs twice [R2]', () => {
-  const names = listed();
-  for (let i = 1; i < names.length; i++) {
-    assert.ok(names[i - 1]! < names[i]!, `${LIST}:${i + 1}: ${names[i]} does not follow ${names[i - 1]}`);
-  }
+  assert.deepEqual([orderFault(['B', 'a', 'b']), orderFault(['b', 'a']), orderFault(['a', 'a'])], [undefined, `${LIST}:2: a does not follow b`, `${LIST}:2: a does not follow a`]);
+  assert.equal(orderFault(listed()), undefined);
 });
 
 test('acceptance 4: parseList accepts lines that each hold a name and end with a line feed [R3]', () => {
