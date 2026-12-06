@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-MERGE-BY
 title: "A ship request can carry `mergeBy`: from that moment the GitHub ship path starts no `gh pr merge`, and a CI gate still pending ends with `[CI-GATE-TIMEOUT]`"
-status: todo
+status: merged
 branch: T0-SHIP-CI-MERGE-BY
 worktree: D:\wt\AIDLC\T0-SHIP-CI-MERGE-BY
 allow_paths:
