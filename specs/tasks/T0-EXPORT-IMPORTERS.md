@@ -1,7 +1,7 @@
 ---
 id: T0-EXPORT-IMPORTERS
 title: "A syntax-tree test requires an importer for each exported value of a `src/` module that `src/index.ts` does not re-export; six values with none lose `export`"
-status: todo
+status: merged
 branch: T0-EXPORT-IMPORTERS
 worktree: D:\wt\AIDLC\T0-EXPORT-IMPORTERS
 allow_paths:
