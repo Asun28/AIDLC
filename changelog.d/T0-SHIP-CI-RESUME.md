@@ -1,0 +1,1 @@
+- T0-SHIP-CI-RESUME (issue 614, card 1 of 2): `GitHubShipPath.resumeCi(req, prNumber)` checks the candidate and the retained PR, then waits for its checks and merges it, with no commit, push, PR creation or body edit; no caller uses it yet.

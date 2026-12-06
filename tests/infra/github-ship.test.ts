@@ -8,6 +8,7 @@ import * as ship from '../../src/delivery/github-ship.ts';
 import { spawnSync } from 'node:child_process';
 import { scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
 import { GhProbeError } from '../../src/probes/gh.ts';
+import type { ShipPath, ShipRequest } from '../../src/delivery/ship.ts';
 import { CardRunner, hasConflictDiagnostic } from '../../src/loop/card-runner.ts';
 import { makeFixture, writeCard, goalForCards } from '../scenarios/_harness.ts';
 import { classifyCiFailure } from '../../src/core/ci-policy.ts';
@@ -1918,6 +1919,131 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
       const got = end(s);
       if (expected instanceof RegExp) assert.ok(typeof got === 'string' && expected.test(got), `${what}: ${got}`);
       else assert.ok(Array.isArray(got) && got[0] === expected[0] && expected[1].test(got[1] ?? ''), `${what}: ${JSON.stringify(got)}`);
+    }
+  });
+});
+
+describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merges it (T0-SHIP-CI-RESUME)', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url';
+  const STATE = 'gh pr view 42 --repo o/r --json mergeable';
+  const CHECKS = `gh api repos/o/r/commits/${HEAD}/check-runs?per_page=100&page=1`;
+  const BEFORE = ['gh api user -q .login', 'git add -A', 'git diff --cached --quiet', 'git rev-parse --verify HEAD'];
+  const FAIL = { exitCode: 1, stderr: 'fail' };
+  const view = (pr: Record<string, unknown>) => ({ stdout: JSON.stringify({ number: 42, state: 'OPEN', headRefOid: HEAD, baseRefName: 'main', ...pr }) });
+  const MERGED = view({ state: 'MERGED' });
+  const runs = (status: string, conclusion: string | null) => ({ stdout: JSON.stringify({ check_runs: [{ name: 'ci', status, conclusion }] }) });
+  /** The calls R7 names, none of which a resume makes. */
+  const r7 = (calls: string[]) => calls.filter((c) => /^git (commit|fetch|merge-tree|merge|push)\b|^gh pr (list|create|edit)\b|^gh pr view .*--json body/.test(c));
+  /** A resume of PR 42 through a `ShipPath`: a call starting with a key of `seq` takes its answers in turn, the last one repeated; every call and wait recorded. */
+  const resume = (seq: Record<string, Array<Partial<ExecReceipt>>> = {}, req: Partial<ShipRequest> = {}, ciTimeoutMs?: number) => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const [calls, waits, scripted] = [[] as string[], [] as number[], runnerWith({ 'git diff --cached --quiet': {} })];
+    const queues: Record<string, Array<Partial<ExecReceipt>>> = { [VIEW]: [view({}), MERGED], ...seq };
+    const runner: typeof scripted = (cmd, args, o) => {
+      calls.push([cmd, ...args].join(' '));
+      const q = Object.entries(queues).find(([k]) => calls.at(-1)!.startsWith(k))?.[1];
+      return { ...scripted(cmd, args, o), ...(q && q.length > 1 ? q.shift() : q?.[0]) };
+    };
+    const p: ShipPath = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: (ms) => waits.push(ms), ciPollMs: 7, ...(ciTimeoutMs === undefined ? {} : { ciTimeoutMs }) });
+    try {
+      return { r: p.resumeCi!({ cardId: 'T1-A', base: 'main', mode: 'remote', candidateSha: HEAD, ...req }, 42), calls, waits };
+    } catch (err) {
+      return { thrown: err, calls, waits };
+    }
+  };
+  /** How a resume ended: its outcome and the failure line before `[SAGA-FAIL]`, or the message of the `GhProbeError` it threw. */
+  const end = (s: ReturnType<typeof resume>) => {
+    if (!s.r) return s.thrown instanceof GhProbeError ? `GhProbeError: ${s.thrown.message}` : `not a GhProbeError: ${String(s.thrown)}`;
+    const lines = s.r.receipt.stdout.split('\n');
+    return [s.r.outcome, lines[lines.indexOf('[SAGA-FAIL]') - 1]];
+  };
+
+  test('acceptance 1: an OPEN PR at the candidate waits one poll for pending checks and merges, with no commit, sync, push or PR text call [R1] [R2] [R7] [R9]', () => {
+    const s = resume({ [CHECKS]: [runs('in_progress', null), runs('completed', 'success')] });
+    assert.deepEqual([s.r?.outcome, s.r?.prNumber, s.r?.receipt.stdout.split('\n'), s.waits], ['merged', 42, ['账号校验通过：个人账号 alice ✓', 'PR #42', '[CI-GATE-WAIT] 1 pending: [{"name":"ci","conclusion":null,"status":"in_progress"}]', '[CI-GATE-PASS]', '[SAGA-DONE]'], [7]]);
+    assert.deepEqual(s.calls, [...BEFORE, VIEW, CHECKS, CHECKS, `gh pr merge 42 --repo o/r --squash --match-head-commit ${HEAD}`, VIEW]);
+  });
+
+  test('acceptance 2: the CI gate, the merge and the view after it end as ship ends them [R9]', () => {
+    const rows: Array<[string, ReturnType<typeof resume>, unknown]> = [
+      ['pending', resume({ [CHECKS]: [runs('in_progress', null)] }, {}, 0), ['ci-timeout', '[CI-GATE-TIMEOUT] 1 pending checks: [{"name":"ci","conclusion":null,"status":"in_progress"}]']],
+      ['unreadable', resume({ [CHECKS]: [FAIL] }, {}, 0), ['ci-timeout', `[CI-GATE-TIMEOUT] check runs unreadable: gh api repos/o/r/commits/${HEAD}/check-runs?per_page=100&page=1 failed (exit 1): fail`]],
+      ['red', resume({ [CHECKS]: [runs('completed', 'failure')] }), ['ci-red', '[CI-GATE-RED] [{"name":"ci","conclusion":"failure"}]']],
+      ['merge timeout', resume({ 'gh pr merge': [{ exitCode: null, timedOut: true }] }), ['effect-unknown', '[SHIP-EFFECT-UNKNOWN] gh pr merge 42 --squash timed out after 120000 ms; it may have taken effect (PR #42)']],
+      ['open after merge', resume({ [VIEW]: [view({}), view({})] }), ['merge-failed', '[SHIP-MERGE-FAIL] PR #42 state OPEN after merge']],
+      ['view after merge fails', resume({ [VIEW]: [view({}), FAIL] }), `GhProbeError: ${VIEW} failed (exit 1): fail`],
+    ];
+    for (const [what, s, expected] of rows) assert.deepEqual([end(s), r7(s.calls)], [expected, []], what);
+    assert.ok(!rows[2]![1].calls.some((c) => c.startsWith('gh pr merge')), 'a red check merges nothing');
+    assert.deepEqual(rows[5]![1].calls.slice(-3), [VIEW, VIEW, VIEW], 'the view after the merge is made three times');
+  });
+
+  test('acceptance 3: staged changes, mode local and a missing or other candidate refuse the resume with no commit and no later call [R3] [R10]', () => {
+    assert.ok(ship.GITHUB_SHIP_FAILURES.includes('[SHIP-RESUME-REFUSED]'));
+    const rows: Array<[Record<string, Array<Partial<ExecReceipt>>>, Partial<ShipRequest>, string[], string]> = [
+      [{ 'git diff --cached --quiet': [{ exitCode: 1 }] }, {}, BEFORE.slice(0, 3), 'staged changes in the worktree; a CI resume commits nothing'],
+      [{}, { mode: 'local' }, BEFORE, `mode local; a CI resume needs mode remote`],
+      [{}, { candidateSha: undefined }, BEFORE, `no candidate; HEAD is ${HEAD}`],
+      [{}, { candidateSha: 'c'.repeat(40) }, BEFORE, `candidate ${'c'.repeat(40)} is not HEAD ${HEAD}`],
+    ];
+    for (const [seq, req, calls, why] of rows) {
+      const s = resume(seq, req);
+      assert.deepEqual([end(s), s.calls], [['pr-failed', `[SHIP-RESUME-REFUSED] ${why}`], calls], why);
+    }
+  });
+
+  test('acceptance 4: an unreadable, closed or other retained PR refuses the resume naming PR 42 before any check read [R4] [R5] [R10]', () => {
+    const unreadable = (exit: string, why: string) => `PR #42 unreadable: ${VIEW} failed (exit ${exit}): ${why}`;
+    const rows: Array<[Array<Partial<ExecReceipt>>, number[], string]> = [
+      [[FAIL], [5000, 5000], unreadable('1', 'fail')],
+      [[{ exitCode: 1, timedOut: true, stderr: 'killed' }], [], unreadable('1', 'killed')],
+      [[{ ...MERGED, exitCode: 0, timedOut: true, stderr: 'killed' }], [], unreadable('0', 'killed')],
+      [[{ ...view({}), exitCode: 0, timedOut: true, stderr: 'killed' }], [], unreadable('0', 'killed')],
+      [[{ exitCode: 127, stderr: 'x' }], [], unreadable('127', 'x')],
+      [[{ exitCode: null, stderr: 'x' }], [], unreadable('null', 'x')],
+      [[{ stdout: 'not json' }], [], unreadable('0', `malformed JSON: Unexpected token 'o', "not json" is not valid JSON`)],
+      [[view({ state: 'DRAFT' })], [], 'PR #42 view does not parse: state Invalid option: expected one of "OPEN"|"MERGED"|"CLOSED"'],
+      [[view({ number: 43 })], [], 'PR #42 view names PR #43'],
+      [[view({ state: 'CLOSED' })], [], `PR #42 is CLOSED at ${HEAD} into main, not ${HEAD} into main`],
+      [[view({ baseRefName: 'dev' })], [], `PR #42 is OPEN at ${HEAD} into dev, not ${HEAD} into main`],
+      [[view({ headRefOid: 'c'.repeat(40) })], [], `PR #42 is OPEN at ${'c'.repeat(40)} into main, not ${HEAD} into main`],
+      [[view({ headRefOid: undefined })], [], `PR #42 is OPEN at no head into main, not ${HEAD} into main`],
+    ];
+    for (const [answers, waits, why] of rows) {
+      const s = resume({ [VIEW]: answers });
+      assert.deepEqual([end(s), s.calls, s.waits], [['pr-failed', `[SHIP-RESUME-REFUSED] ${why}`], [...BEFORE, ...Array<string>(waits.length + 1).fill(VIEW)], waits], why);
+    }
+  });
+
+  test('acceptance 5: a view repeated once resumes after one 5000 wait, and the base is normalised as ship normalises it [R4] [R5] [R9]', () => {
+    const once = resume({ [VIEW]: [FAIL, view({}), MERGED] });
+    assert.deepEqual([once.r?.outcome, once.waits], ['merged', [5000]]);
+    assert.equal(resume({}, { base: 'origin/main' }).r?.outcome, 'merged');
+    assert.equal(resume({ [VIEW]: [view({ baseRefName: 'origin/main' }), MERGED] }, { base: 'origin/origin/main' }).r?.outcome, 'merged');
+  });
+
+  test('acceptance 6: a MERGED retained PR ends the resume as merged with no check read and no merge [R6]', () => {
+    const s = resume({ [VIEW]: [MERGED] });
+    assert.deepEqual([s.r?.outcome, s.r?.prNumber, s.r?.receipt.stdout.split('\n'), s.calls], ['merged', 42, ['账号校验通过：个人账号 alice ✓', 'PR #42 already MERGED', '[SAGA-DONE]'], [...BEFORE, VIEW]]);
+  });
+
+  test('acceptance 7: a refused merge for which ship syncs the base again ends with [SHIP-MERGE-FAIL] naming PR 42 and the state, without the sync [R8]', () => {
+    const state = (mergeable: string, mergeStateStatus?: string) => ({ stdout: JSON.stringify({ mergeable, mergeStateStatus }) });
+    const refused = { exitCode: 1, stderr: 'refused' };
+    const rows: Array<[Array<Partial<ExecReceipt>>, Array<Partial<ExecReceipt>>, string]> = [
+      [[refused], [state('CONFLICTING')], 'PR #42 mergeable CONFLICTING: refused'],
+      [[refused], [state('MERGEABLE', 'DIRTY')], 'PR #42 mergeable MERGEABLE (mergeStateStatus DIRTY): refused'],
+      [[refused], [state('UNKNOWN')], 'PR #42 mergeable UNKNOWN after 5 reads: refused'],
+      [[refused], [state('MERGEABLE', 'BLOCKED'), state('MERGEABLE', 'CLEAN'), state('CONFLICTING')], 'PR #42 mergeable CONFLICTING, merge retried once: refused'],
+    ];
+    for (const [merges, states, line] of rows) {
+      const s = resume({ 'gh pr merge': merges, [STATE]: states });
+      assert.deepEqual([end(s), r7(s.calls)], [['merge-failed', `[SHIP-MERGE-FAIL] ${line}`], []], line);
     }
   });
 });

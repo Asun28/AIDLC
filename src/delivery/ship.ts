@@ -63,6 +63,8 @@ export interface ShipRequest {
 export interface ShipPath {
   readonly name: string;
   ship(req: ShipRequest): ShipResult;
+  /** Wait again for the checks of the retained PR `prNumber` and merge it, with no commit, push or PR text (card T0-SHIP-CI-RESUME); only `GitHubShipPath` has it. */
+  resumeCi?(req: ShipRequest, prNumber: number): ShipResult;
   /** Read the review verdict file the path produces for a branch, if any. */
   readVerdict(cardId: string): { verdict?: Verdict; raw?: string; file?: string; rounds?: number };
   /** Read the merge token / receipt that proves the merge happened. */
@@ -88,7 +90,7 @@ const SENTINEL_MAP: Array<[RegExp, ShipOutcomeClass]> = [
   [/\[R3-SPEC-BLOCK\]|\[R3-ROUND-CAP\]|\[SHIP-REVIEW-BLOCK\]/, 'review-blocked'],
   [/\[R3-REVIEWER-TIMEOUT\]|\[R3-NO-OUTPUT\]|\[R3-BAD-VERDICT-JSON\]|\[R3-NO-VERDICT-JSON\]|\[R3-STALE-VERDICT-SHA\]|\[R3-OUTPUT-UNREADABLE\]|\[R3-VERDICT-WRITE-FAILED\]|\[R3-NONZERO-EXIT-PASS\]/, 'review-no-verdict'],
   [/\[SHIP-NO-REVIEWER\]/, 'no-reviewer'],
-  [/\[SHIP-PR-NUMBER-FAIL\]|\[SHIP-PR-BASE-UNKNOWN\]|\[SHIP-PR-RETARGET\]/, 'pr-failed'],
+  [/\[SHIP-PR-NUMBER-FAIL\]|\[SHIP-PR-BASE-UNKNOWN\]|\[SHIP-PR-RETARGET\]|\[SHIP-RESUME-REFUSED\]/, 'pr-failed'],
   [/\[SHIP-PUSH-FAIL\]/, 'push-failed'],
   [/\[CARD-BUDGET-OVER\]|\[CARD-BUDGET-UNDECIDABLE\]|\[R3-DIFF-TOO-LARGE\]/, 'budget-over'],
   [/\[SHIP-SCOPE-BLOCK\]|\[SHIP-SCOPE-ALLOW-EMPTY\]|\[SHIP-SCOPE-CARD-ABSENT\]|\[SHIP-SCOPE-BASEREF-UNREADABLE\]/, 'scope-blocked'],
