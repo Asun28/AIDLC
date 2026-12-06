@@ -6,7 +6,7 @@ import path from 'node:path';
 import { GENESIS_HASH, Journal } from '../../src/state/journal.ts';
 import { StoreError } from '../../src/state/store.ts';
 import { EvidenceStore } from '../../src/audit/manifest.ts';
-import { verifyAudit } from '../../src/audit/verifier.ts';
+import { mergeDigests, verifyAudit } from '../../src/audit/verifier.ts';
 import { OperationLedger } from '../../src/coordination/reconcile.ts';
 import { scriptedRunner, type ExecReceipt, type SyncRunner } from '../../src/probes/exec.ts';
 import { GitProbe } from '../../src/probes/git.ts';
@@ -512,4 +512,29 @@ test('T0-JOURNAL-READ-ENOENT acceptance 4 - verifyAudit refuses a goal journal i
     () => failingFs('readFileSync', f.journal.file, fsError('EACCES', message), audit),
     (err: unknown) => err instanceof StoreError && err.code === 'READ_FAILED' && err.file === f.journal.file && err.message === `READ_FAILED: ${message} (${f.journal.file})`,
   );
+});
+
+test('T0-JOURNAL-PAYLOAD-AUDIT acceptance 4: the merge digests and the facts join read the same operations as on the base [R4]', () => {
+  const f = fixture();
+  const rows: Array<[string | number, string, string, string, 'OPERATION_RESULT' | 'OPERATION_RECONCILED', string, string]> = [
+    ['op-1', 'T1-A', 'merge', 'd1', 'OPERATION_RESULT', 'T1-A', 'succeeded'],
+    ['op-2', 'T1-C', 'merge', '', 'OPERATION_RESULT', 'T1-C', 'succeeded'],
+    ['op-3', 'T1-A', 'merge', 'd1', 'OPERATION_RECONCILED', 'T1-A', 'succeeded'],
+    ['op-4', 'T1-A', 'merge', 'd2', 'OPERATION_RESULT', 'T1-B', 'succeeded'],
+    ['op-5', 'T1-A', 'merge', 'd3', 'OPERATION_RECONCILED', 'T1-A', 'succeeded'],
+    ['op-6', 'T1-A', 'deploy', 'd4', 'OPERATION_RESULT', 'T1-A', 'succeeded'],
+    [7, 'T1-A', 'merge', 'd5', 'OPERATION_RESULT', 'T1-A', 'succeeded'],
+    ['op-8', 'T1-A', 'merge', 'd6', 'OPERATION_RESULT', 'T1-A', 'failed'],
+  ];
+  for (const [operationId, card, kind, candidateDigest, type, resultCard, status] of rows) {
+    f.journal.append({ type: 'OPERATION_INTENT', goalId: f.goalId, cardId: card, data: { operationId, kind, candidateDigest } });
+    f.journal.append({ type, goalId: f.goalId, cardId: resultCard, data: { operationId, status } });
+  }
+  const events = f.journal.readAll();
+  assert.deepEqual([mergeDigests(events, 'T1-A'), mergeDigests(events, 'T1-C')], [['d1', 'd3'], []]);
+  const report = verifyAudit({ goalId: f.goalId, journal: f.journal, now });
+  assert.deepEqual(report.findings.filter((x) => x.code === 'FACT_MISSING'), [missing('T1-A'), missing('T1-C')]);
+  // A succeeded result with no operationId completes no intent: the deploy intent and the number one stay out.
+  f.journal.append({ type: 'OPERATION_RESULT', goalId: f.goalId, cardId: 'T1-A', data: { status: 'succeeded' } });
+  assert.deepEqual(mergeDigests(f.journal.readAll(), 'T1-A'), ['d1', 'd3']);
 });

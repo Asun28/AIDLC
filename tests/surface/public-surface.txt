@@ -328,6 +328,7 @@ makeStop
 mapRevision
 matchesAuthorization
 mergeDigests
+mergeIntentOperation
 mergeTokenPath
 minIso
 mutatingSegments
@@ -345,6 +346,7 @@ nulRecords
 ok
 oneLine
 operationCwd
+operationIdOf
 outcomeOf
 parseBandsYaml
 parseCardText
@@ -453,6 +455,7 @@ stopContext
 stoppingDecision
 stripComment
 stripLegacyHooks
+succeededResult
 taskPs1Args
 tempName
 templatesDir
