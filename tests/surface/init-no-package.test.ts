@@ -248,6 +248,9 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     const noHooks = targetWithSettings({ permissions: { deny: [] } });
     init.initProject({ target: noHooks, hookEntry: HOOK_ENTRY });
     assert.equal(hooksOf(noHooks), undefined, 'a file with no hooks key gets none');
+    const nullHooks = targetWithSettings({ hooks: null });
+    init.initProject({ target: nullHooks, hookEntry: HOOK_ENTRY });
+    assert.deepEqual(hooksOf(nullHooks), {}, 'a hooks key holding null is merged as on main');
   });
 
   const ROOTED_LOCAL = 'node "${CLAUDE_PROJECT_DIR}/node_modules/aidlc/bin/aidlc-hook.js"';
@@ -312,6 +315,14 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
       assert.throws(() => init.initProject({ target, hookEntry: HOOK_ENTRY }), expected, text);
       assert.equal(readText(settingsFile(target)), shared, text);
       assert.equal(readText(settingsFile(target, LOCAL_FILE)), text, text);
+    }
+    // A shared file that parses to null, false, 0 or "" stops init as on main, with or without hooks, and keeps its bytes.
+    for (const text of ['null', 'false', '0', '""']) {
+      for (const hooks of [undefined, false]) {
+        const target = targetWithSettings(text);
+        assert.throws(() => init.initProject({ target, hookEntry: HOOK_ENTRY, hooks }), TypeError, `${text} hooks=${hooks}`);
+        assert.equal(readText(settingsFile(target)), text, text);
+      }
     }
   });
 
