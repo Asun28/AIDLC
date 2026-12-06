@@ -1,0 +1,1 @@
+- T0-RELEASE-STOP-ONE (issue 539): `ReleaseRunner` saves each of its thirteen STOP writes through one private method, `saveStop`, and builds every stop directive through one function; every stored attempt and returned directive stays the same.

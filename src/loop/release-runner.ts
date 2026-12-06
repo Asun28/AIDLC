@@ -58,6 +58,11 @@ function isDirectory(directory: string): boolean {
   }
 }
 
+/** The stop directive of `attempt`, which carries a stop record; the narration is the stop detail unless `narration` is given. */
+function stopOut(attempt: ReleaseAttempt, narration = attempt.stop!.detail): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
+  return { attempt, directive: { kind: 'stop', attemptId: attempt.id, stop: attempt.stop!, narration } };
+}
+
 /** The release steps `issue` records an operation for, and the kind of that operation. */
 const RELEASE_STEP_KINDS = { 'stage-deploy': 'deploy', 'apply-deploy': 'deploy', recover: 'rollback' } as const;
 type ReleaseStep = keyof typeof RELEASE_STEP_KINDS;
@@ -131,6 +136,11 @@ export class ReleaseRunner {
 
   private save(attempt: ReleaseAttempt): ReleaseAttempt {
     return this.store.saveRelease(ReleaseAttempt.parse({ ...attempt, updatedAt: this.clock() }));
+  }
+
+  /** Saves `attempt` in STOP with `stop` and `disposition` and returns its stop directive: each STOP the runner writes itself. */
+  private saveStop(attempt: ReleaseAttempt, stop: NonNullable<ReleaseAttempt['stop']>, disposition: ReleaseAttempt['disposition']): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
+    return stopOut(this.save({ ...attempt, state: 'STOP', stop, disposition }));
   }
 
   private binding(role: OperationBinding['role']): OperationBinding | undefined {
@@ -301,7 +311,6 @@ export class ReleaseRunner {
 
   private step(goal: Goal, attempt: ReleaseAttempt): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
     const now = this.clock();
-    const stopOut = (a: ReleaseAttempt): { attempt: ReleaseAttempt; directive: ReleaseDirective } => ({ attempt: a, directive: { kind: 'stop', attemptId: a.id, stop: a.stop!, narration: a.stop!.detail } });
     if (attempt.state === 'STOP') return stopOut(attempt);
     if (attempt.state === 'DONE') return { attempt, directive: { kind: 'done', attemptId: attempt.id, disposition: attempt.disposition, narration: `Release attempt ${attempt.disposition}.` } };
 
@@ -334,16 +343,14 @@ export class ReleaseRunner {
       const claim = this.leases.claim(resourceKeys.environment(attempt.environment), { operation: `release:${attempt.id}`, now });
       if (claim.status === 'held') return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `environment:${attempt.environment}`, until: claim.lease.expiresAt, narration: `Environment ${attempt.environment} is owned by ${claim.lease.owner.session}; deployment serialises by environment.` } };
       if (claim.status === 'expired') {
-        const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('ownership', `environment ${attempt.environment} has an expired lease from ${claim.lease.owner.session}`, 'reconcile the previous controller before taking over', { at: now, global: false }) });
-        return stopOut(stopped);
+        return this.saveStop(attempt, makeStop('ownership', `environment ${attempt.environment} has an expired lease from ${claim.lease.owner.session}`, 'reconcile the previous controller before taking over', { at: now, global: false }), attempt.disposition);
       }
     }
 
     switch (attempt.state) {
       case 'PREPARE': {
         if (attempt.target === 'package' && attempt.steps.find((s) => s.name === 'package-run-proof')?.status === 'failed') {
-          const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('release-health', 'package install/run proof failed', 'diagnose; a repair card re-enters candidate preparation', { at: now, global: false }), disposition: 'failed' });
-          return stopOut(stopped);
+          return this.saveStop(attempt, makeStop('release-health', 'package install/run proof failed', 'diagnose; a repair card re-enters candidate preparation', { at: now, global: false }), 'failed');
         }
         const needs = this.prepareNeeds(attempt);
         if (attempt.target === 'package') {
@@ -353,8 +360,7 @@ export class ReleaseRunner {
         if (needs.length) {
           const cfgMissing = needs.some((n) => n.includes('NOT CONFIGURED') || n.includes('unreadable'));
           if (cfgMissing && attempt.candidateDigest) {
-            const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('release-config', needs.join('; '), 'bind the required operations in aidlc.ops.json (see docs/DELIVERY-OPS.md); an inactive optional target does not require them', { at: now, global: false }), disposition: 'failed' });
-            return stopOut(stopped);
+            return this.saveStop(attempt, makeStop('release-config', needs.join('; '), 'bind the required operations in aidlc.ops.json (see docs/DELIVERY-OPS.md); an inactive optional target does not require them', { at: now, global: false }), 'failed');
           }
           return { attempt, directive: { kind: 'prepare', attemptId: attempt.id, needs, narration: 'Resolve scope/owner/providers and select an immutable candidate; verify required source/package evidence and release checklist items.' } };
         }
@@ -366,8 +372,7 @@ export class ReleaseRunner {
       }
       case 'STAGE': {
         if (attempt.steps.find((s) => s.name === 'stage-verify')?.status === 'failed') {
-          const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('release-health', 'staging verification failed', 'diagnose; a repair card re-enters candidate preparation', { at: now, global: false }), disposition: 'failed' });
-          return stopOut(stopped);
+          return this.saveStop(attempt, makeStop('release-health', 'staging verification failed', 'diagnose; a repair card re-enters candidate preparation', { at: now, global: false }), 'failed');
         }
         const done = attempt.steps.find((s) => s.name === 'stage-deploy');
         if (!done) return this.issue(goal, attempt, 'deploy', 'stage-deploy', attempt.environment!, 'stage');
@@ -385,8 +390,7 @@ export class ReleaseRunner {
           return saved.state === 'STOP' ? stopOut(saved) : this.step(goal, saved);
         }
         if (done.status === 'failed') {
-          const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('release-health', 'staging deployment failed', 'diagnose; a repair card re-enters candidate preparation', { at: now, global: false }), disposition: 'failed' });
-          return stopOut(stopped);
+          return this.saveStop(attempt, makeStop('release-health', 'staging deployment failed', 'diagnose; a repair card re-enters candidate preparation', { at: now, global: false }), 'failed');
         }
         return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: 'stage-deploy', narration: 'Staging deployment issued; awaiting provider status.' } };
       }
@@ -435,13 +439,11 @@ export class ReleaseRunner {
           return { attempt: this.save(closed), directive: { kind: 'close', attemptId: attempt.id, narration: 'Health PASS over the declared window; preserve candidate/operation/health/authorization evidence and finish release metadata.' } };
         }
         if (nextState === 'RECOVER') return this.recoverOrStop(goal, withHealth, 'health BREACH');
-        const stopped = this.save({ ...withHealth, state: 'STOP', stop: makeStop('release-health', 'insufficient health data within the maximum wait', 'the live environment may be stable but is unproven; hand off with the telemetry gap', { at: now, global: false }), disposition: 'failed' });
-        return stopOut(stopped);
+        return this.saveStop(withHealth, makeStop('release-health', 'insufficient health data within the maximum wait', 'the live environment may be stable but is unproven; hand off with the telemetry gap', { at: now, global: false }), 'failed');
       }
       case 'RECOVER': {
         if (attempt.steps.find((s) => s.name === 'recover-verify')?.status === 'failed') {
-          const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('release-health', 'recovery verification failed', 'escalate to the named owner with environment and data state', { at: now }), disposition: 'failed' });
-          return stopOut(stopped);
+          return this.saveStop(attempt, makeStop('release-health', 'recovery verification failed', 'escalate to the named owner with environment and data state', { at: now }), 'failed');
         }
         const done = attempt.steps.find((s) => s.name === 'recover');
         if (!done) return this.issue(goal, attempt, 'recover', 'recover', attempt.environment!, 'recover');
@@ -452,8 +454,7 @@ export class ReleaseRunner {
           return { attempt: this.save({ ...closed, disposition: 'recovered' }), directive: { kind: 'close', attemptId: attempt.id, narration: 'Recovered (not delivered). Record the failed release disposition and close.' } };
         }
         if (done.status === 'failed') {
-          const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('release-health', 'recovery procedure failed', 'escalate to the named owner with environment and data state', { at: now }), disposition: 'failed' });
-          return stopOut(stopped);
+          return this.saveStop(attempt, makeStop('release-health', 'recovery procedure failed', 'escalate to the named owner with environment and data state', { at: now }), 'failed');
         }
         return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: 'recover', narration: 'Recovery issued; awaiting provider status.' } };
       }
@@ -476,7 +477,7 @@ export class ReleaseRunner {
     const rec = transitionRelease(attempt, 'RECOVER', now, { ...base, recoveryApplicable: Boolean(this.binding('recover')), effects: { ...base.effects, operations: ['recover'] } });
     const saved = this.save(rec);
     this.journal(goal.id).append({ type: 'RELEASE_STATE', goalId: goal.id, generation: goal.generation, data: { attemptId: saved.id, state: saved.state, cause } });
-    if (saved.state === 'STOP') return { attempt: saved, directive: { kind: 'stop', attemptId: saved.id, stop: saved.stop!, narration: `${cause}: ${saved.stop!.detail}` } };
+    if (saved.state === 'STOP') return stopOut(saved, `${cause}: ${saved.stop!.detail}`);
     return this.step(goal, saved);
   }
 
@@ -489,8 +490,7 @@ export class ReleaseRunner {
     const grace = checkAdmission(attempt.deadline, now, goal.deadlines.graceMs);
     const until = grace.graceEndsAt;
     if (grace.phase === 'expired') {
-      const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('time', 'reconciliation grace expired with UNKNOWN release operations', 'hand off environment and operation ids to the named owner', { at: now, unresolvedOperations: ops.map((o) => o.id) }), disposition: 'failed' });
-      return { attempt: stopped, directive: { kind: 'stop', attemptId: stopped.id, stop: stopped.stop!, narration: stopped.stop!.detail } };
+      return this.saveStop(attempt, makeStop('time', 'reconciliation grace expired with UNKNOWN release operations', 'hand off environment and operation ids to the named owner', { at: now, unresolvedOperations: ops.map((o) => o.id) }), 'failed');
     }
     const commands = ops.map((o) => `\`aidlc ops reconcile ${o.id} --status <succeeded|failed|cancelled|UNKNOWN>\` (or \`--status running --provider-id <id>\`)`).join('; ');
     const narration = `The outcome of release operation(s) ${ops.map((o) => o.id).join(', ')} is not recorded: the command of the step may still be running, and the step is not issued again until its outcome is recorded. Look the outcome up at the provider and record it with ${commands}, then run \`aidlc release next ${attempt.id}\`.`;
@@ -505,8 +505,7 @@ export class ReleaseRunner {
   private settleStep(goal: Goal, attempt: ReleaseAttempt, stepName: ReleaseStep, matches: OperationRecord[], now: string): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
     const foreign = matches.find((o) => o.kind !== RELEASE_STEP_KINDS[stepName]);
     if (foreign) {
-      const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('audit', `ledger operation ${foreign.id} of kind ${foreign.kind} carries the key of release step ${stepName}, whose operation is of kind ${RELEASE_STEP_KINDS[stepName]}`, 'reconcile the ledger record by hand; the release step is not issued again', { at: now, global: false }), disposition: 'failed' });
-      return { attempt: stopped, directive: { kind: 'stop', attemptId: stopped.id, stop: stopped.stop!, narration: stopped.stop!.detail } };
+      return this.saveStop(attempt, makeStop('audit', `ledger operation ${foreign.id} of kind ${foreign.kind} carries the key of release step ${stepName}, whose operation is of kind ${RELEASE_STEP_KINDS[stepName]}`, 'reconcile the ledger record by hand; the release step is not issued again', { at: now, global: false }), 'failed');
     }
     const open = matches.filter((o) => OPEN_OPERATION_STATUSES.includes(o.status));
     if (open.length) return this.unknownOutcome(goal, attempt, open, now);
@@ -554,16 +553,13 @@ export class ReleaseRunner {
     if (!held) return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `environment:${environment}`, narration: `The environment lease of attempt ${attempt.id} on ${environment} was released before ${stepName} was recorded, so nothing was issued; run \`aidlc release next ${attempt.id}\`.` } };
     if (matches.length) return this.settleStep(goal, attempt, stepName, matches, now);
     if (!binding) {
-      const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('release-config', `operation ${role} is NOT CONFIGURED`, 'bind it in aidlc.ops.json', { at: now, global: false }), disposition: 'failed' });
-      return { attempt: stopped, directive: { kind: 'stop', attemptId: stopped.id, stop: stopped.stop!, narration: stopped.stop!.detail } };
+      return this.saveStop(attempt, makeStop('release-config', `operation ${role} is NOT CONFIGURED`, 'bind it in aidlc.ops.json', { at: now, global: false }), 'failed');
     }
     if (unauthorizedPublication) {
-      const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('release-auth', `${role} triggers external publication and no production authority names ${environment}`, 'authorize before any tag/release action that publishes', { at: now, global: false }) });
-      return { attempt: stopped, directive: { kind: 'stop', attemptId: stopped.id, stop: stopped.stop!, narration: stopped.stop!.detail } };
+      return this.saveStop(attempt, makeStop('release-auth', `${role} triggers external publication and no production authority names ${environment}`, 'authorize before any tag/release action that publishes', { at: now, global: false }), attempt.disposition);
     }
     if (!directoryExists) {
-      const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('release-config', `operation ${role} runs in ${directory}, which is not an existing directory`, 'create the directory or correct cwd in aidlc.ops.json', { at: now, global: false }), disposition: 'failed' });
-      return { attempt: stopped, directive: { kind: 'stop', attemptId: stopped.id, stop: stopped.stop!, narration: stopped.stop!.detail } };
+      return this.saveStop(attempt, makeStop('release-config', `operation ${role} runs in ${directory}, which is not an existing directory`, 'create the directory or correct cwd in aidlc.ops.json', { at: now, global: false }), 'failed');
     }
     const intent = recorded!;
     this.journal(goal.id).append({ type: 'OPERATION_INTENT', goalId: goal.id, generation: goal.generation, data: { operationId: intent.id, kind: intent.kind, target: environment, step: stepName } });
