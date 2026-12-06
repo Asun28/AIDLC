@@ -18,7 +18,7 @@ export type TrialSummary = z.infer<typeof TrialSummary>;
 export type TrialVerdict = 'better' | 'worse' | 'no-measurable-difference' | 'inconclusive';
 
 /** The fewest trials a side needs for a verdict other than `inconclusive`. */
-export const MIN_TRIALS = 3;
+const MIN_TRIALS = 3;
 
 /** The median, minimum and maximum of the trial values; null when there is none or any is null. */
 export function trialRange(values: Array<number | null>): TrialRange | null {

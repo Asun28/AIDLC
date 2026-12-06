@@ -1,0 +1,1 @@
+- T0-EXPORT-IMPORTERS (issue 558): `tests/surface/export-importers.test.ts`, run by `npm run check:tree`, fails when an exported value of a `src/` module that `src/index.ts` does not re-export has no importer outside `tests/`; six such values lose `export`.

@@ -90,7 +90,7 @@ export interface ClaimOptions {
  * stays under the cards directory). A reference outside every planning directory is neither
  * claimed nor read.
  */
-export function planningArtifactsOf(goal: Goal, dirs: PlanningDirs, readPlan: (planRef: string) => string | undefined, onPlanError?: (code: string) => void, options: ClaimOptions = {}): string[] {
+function planningArtifactsOf(goal: Goal, dirs: PlanningDirs, readPlan: (planRef: string) => string | undefined, onPlanError?: (code: string) => void, options: ClaimOptions = {}): string[] {
   if (goal.terminal) return [];
   const roots = planningRoots(dirs, options.windows);
   const planning = (p: string | undefined): p is string => p !== undefined && roots.all.some((root) => under(p, root));
