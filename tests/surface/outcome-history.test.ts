@@ -332,9 +332,26 @@ test('T1-OUTCOME-HISTORY acceptance 5, thrown: a runner that throws, as spawnSyn
 
 test('T1-OUTCOME-HISTORY acceptance 11, on: a subject holding overruling on x gives a null on, and Ruling on y at the start of a word gives y [R1]', () => {
   const [s1, s2] = ['1'.repeat(40), '2'.repeat(40)];
-  const log = `${s1} 2026-03-01T00:00:00Z\ncard: T1-Z overruling on x by the user's ruling\n\0${s2} 2026-03-02T00:00:00Z\ncard: T1-Y by the user's Ruling on y\n\0`;
+  // The log prints `%H %cI`, the subject `%s`, then the message `%B`, which starts with the subject.
+  const [z, y] = ["card: T1-Z overruling on x by the user's ruling", "card: T1-Y by the user's Ruling on y"];
+  const log = `${s1} 2026-03-01T00:00:00Z\n${z}\n${z}\n\0${s2} 2026-03-02T00:00:00Z\n${y}\n${y}\n\0`;
   const read = rulings(scriptedRunner({ 'git rev-parse': { stdout: `${s1}\n` }, 'git log': { stdout: log } }), 'main');
   assert.deepEqual(read.rows.map((row) => [row['sha'], row['on']]), [[s1, null], [s2, 'y']]);
+});
+
+test("T1-OUTCOME-HISTORY acceptance 1, wrapped: a subject that git wraps over three lines is read as git's subject, the lines joined by spaces, with its cards, successor, predecessor and on, and a ruling match across a line break is found [R1]", () => {
+  const dir = tempDir();
+  const git = (args: string[]): string => {
+    const r = spawnSync('git', args, { cwd: dir, env: { ...process.env, GIT_AUTHOR_DATE: at(3, 1), GIT_COMMITTER_DATE: at(3, 1) }, encoding: 'utf8', windowsHide: true });
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  git(['init', '-q', '-b', 'main']);
+  for (const [key, value] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false']]) git(['config', key!, value!]);
+  git(['commit', '-q', '--allow-empty', '-m', "card: T1-W-2 replaces\nT1-W by the user's\nruling on R3 decision 4\n\nThe body is not the subject."]);
+  const sha = git(['rev-parse', 'HEAD']);
+  const subject = "card: T1-W-2 replaces T1-W by the user's ruling on R3 decision 4";
+  assert.deepEqual(rulings(gitIn(dir), 'main'), { rows: [ruling(sha, '2026-03-01T00:00:00.000Z', subject, ['T1-W-2', 'T1-W'], 'T1-W-2', 'T1-W', 'R3 decision 4')], errors: [] });
 });
 
 test('T1-OUTCOME-HISTORY acceptance 13: a file b/../a.ts is classified as a.ts is, a file ../x is unknown with no git call, and every git call is made with lazy fetching disabled [R3] [R6]', () => {
