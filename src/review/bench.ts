@@ -27,7 +27,7 @@ import { FINDING_LOCATION, classifyVerdict, findingIdentity, findingLocation, fi
 import { TrialSummary, compareTrials, trialRange, type TrialVerdict } from '../core/trial-compare.ts';
 import { FindingSeverity, MAX_SUBSTANTIVE_REVIEW_DECISIONS, ReviewBenchCase, ReviewEffortPolicy, RunStatus, type CardRun, type ReviewEffortLevel, type ReviewFinding } from '../core/types.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
-import { GitProbe, noHookOptions, oneLine } from '../probes/git.ts';
+import { GitProbe, addTemporaryCheckout, noHookOptions, oneLine, removeTemporaryCheckout } from '../probes/git.ts';
 import { COVERAGE_ANGLE, VERDICT_ORDERS, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, type PanelResult, type VerdictOrder } from './pre-review.ts';
 
 const BenchOutcome = z.enum(['hit', 'miss', 'pass', 'false-block', 'no-verdict', 'error']);
@@ -337,21 +337,16 @@ async function reviewGroup(ctx: BenchContext, cases: ReviewBenchCase[], n: numbe
     // The long, canonical form, so the path git records compares equal to the one the cleanup looks for.
     holder = realpathSync.native(holder);
     const checkout = path.join(holder, 'checkout');
-    const add = ctx.git('git', ['worktree', 'add', '--detach', checkout, candidate], { cwd: ctx.root });
+    // A runner that throws reaches the catch below.
+    const add = addTemporaryCheckout((args) => ctx.git('git', args, { cwd: ctx.root }), checkout, candidate);
     if (add.exitCode !== 0) return cases.map((c) => errorOf(c, `no checkout of ${candidate}: ${add.stderr.trim() || `git worktree add exit ${add.exitCode}`}`));
     return await reviewIn(ctx, cases, checkout, n, trial);
   } catch (err) {
     return cases.map((c) => errorOf(c, (err as Error).message));
   } finally {
-    if (holder) removeCheckout(ctx, holder);
+    if (holder) await removeCheckout(ctx, holder);
   }
 }
-
-/** Paths compared as the OS compares them: resolved, and without letter case on Windows. */
-const samePath = (a: string, b: string): boolean => {
-  const norm = (p: string) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
-  return norm(a) === norm(b);
-};
 
 /** Whether `target`, links followed, is `dir` or lies under it; both exist. */
 function resolvesInside(dir: string, target: string): boolean {
@@ -381,18 +376,8 @@ function checkoutState(ctx: Pick<BenchContext, 'git' | 'root'>): Pick<BenchInput
  * `leftCheckouts` unless every step is confirmed: the directory is gone, a prune the failed remove needed exited 0, and
  * `git worktree list --porcelain` exited 0 without naming it.
  */
-function removeCheckout(ctx: BenchContext, holder: string): void {
-  const checkout = path.join(holder, 'checkout');
-  const removed = gitStep(ctx, ['worktree', 'remove', '--force', checkout]);
-  try {
-    rmSync(holder, { recursive: true, force: true });
-  } catch {
-    // reported below
-  }
-  const pruned = removed?.exitCode === 0 || gitStep(ctx, ['worktree', 'prune'])?.exitCode === 0;
-  const listed = gitStep(ctx, ['worktree', 'list', '--porcelain']);
-  const named = !listed || listed.exitCode !== 0 || listed.stdout.split(/\r?\n/).some((l) => l.startsWith('worktree ') && samePath(l.slice('worktree '.length), checkout));
-  if (existsSync(holder) || !pruned || named) ctx.leftCheckouts.push(checkout);
+async function removeCheckout(ctx: BenchContext, holder: string): Promise<void> {
+  if (!(await removeTemporaryCheckout((args) => gitStep(ctx, args), holder, (dir) => rmSync(dir, { recursive: true, force: true })))) ctx.leftCheckouts.push(path.join(holder, 'checkout'));
 }
 
 async function reviewIn(ctx: BenchContext, cases: ReviewBenchCase[], checkout: string, n: number, trial: number): Promise<BenchCaseResult[]> {

@@ -202,6 +202,7 @@ Verdict
 VerdictValue
 acceptFinding
 addMs
+addTemporaryCheckout
 afterShipFailure
 aidlcOnPath
 approvalPacket
@@ -381,6 +382,7 @@ recoverInterruptedWrites
 referenceCuts
 releaseOperationOf
 removeDir
+removeTemporaryCheckout
 renderBoard
 renderCard
 renderFrontMatter
@@ -414,6 +416,7 @@ runHook
 runSuite
 runSync
 runTrials
+samePath
 scalar
 scalarRange
 scriptedRunner

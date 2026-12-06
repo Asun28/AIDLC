@@ -8,6 +8,7 @@
  * - Base: explicit refresh and `git rev-list --left-right --count <base>...HEAD`.
  */
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { nulList, nulRecords } from '../core/parse-guard.ts';
 import { runSync, type ExecReceipt, type SyncRunner } from './exec.ts';
@@ -48,6 +49,34 @@ export function noHookOptions(root: string, git: SyncRunner): string[] {
   const unnamed = keys.find((key) => key.includes('='));
   if (unnamed !== undefined) throw new Error(`git -c reads the first = as the end of the key, so it cannot disable the hook of ${unnamed}`);
   return ['-c', 'core.hooksPath=/dev/null', ...keys.flatMap((key) => ['-c', `${key.slice(0, -'.event'.length)}.enabled=false`])];
+}
+
+/** Paths compared as the OS compares them: resolved, and without letter case on Windows. */
+export const samePath = (a: string, b: string): boolean => {
+  const norm = (p: string) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+  return norm(a) === norm(b);
+};
+
+/** `git worktree add --detach <checkout> <ref>` through the caller's step, which decides where git runs; its result or throw reaches the caller. */
+export function addTemporaryCheckout<R>(step: (args: string[]) => R, checkout: string, ref: string): R {
+  return step(['worktree', 'add', '--detach', checkout, ref]);
+}
+
+/**
+ * Remove `<holder>/checkout`: `worktree remove --force`, `deleteDir(holder)`, `worktree prune` when the remove did not exit 0,
+ * then `worktree list --porcelain`. A step or `deleteDir` that throws counts as failed and the rest still run. True only when
+ * the holder is gone, the remove or the prune exited 0, and the listing exited 0 without naming the checkout.
+ */
+export async function removeTemporaryCheckout(step: (args: string[]) => ExecReceipt | undefined, holder: string, deleteDir: (dir: string) => void | Promise<void>): Promise<boolean> {
+  const checkout = path.join(holder, 'checkout');
+  const attempt = (args: string[]): ExecReceipt | undefined => { try { return step(args); } catch { return undefined; } };
+  const removed = attempt(['worktree', 'remove', '--force', checkout]);
+  // The async wrapper calls deleteDir at once and turns its throw into a rejection; the holder check below reports either.
+  await (async () => deleteDir(holder))().catch(() => undefined);
+  const pruned = removed?.exitCode === 0 || attempt(['worktree', 'prune'])?.exitCode === 0;
+  const listed = attempt(['worktree', 'list', '--porcelain']);
+  const named = !listed || listed.exitCode !== 0 || listed.stdout.split(/\r?\n/).some((l) => l.startsWith('worktree ') && samePath(l.slice('worktree '.length), checkout));
+  return !existsSync(holder) && pruned && !named;
 }
 
 /** The ref that keeps a commit R3 decided on, whatever happens to its branch. */
