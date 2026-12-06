@@ -183,3 +183,28 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
     }
   });
 });
+
+describe('T0-TIMEOUT-SHIP-READS acceptance 4: a GitProbe call through must that timed out with exit 0 throws, whatever it printed [R3] [R4]', () => {
+  const late = (stdout: string): Partial<ExecReceipt> => ({ exitCode: 0, timedOut: true, stdout, stderr: 'killed' });
+  const rows: Array<[string, string, string, (p: GitProbe) => unknown]> = [
+    ['worktrees', 'git worktree list --porcelain', PORCELAIN, (p) => p.worktrees(`${D}/repo`)],
+    ['head', 'git rev-parse --verify HEAD', `${'1'.repeat(40)}\n`, (p) => p.head(`${D}/repo`)],
+    ['ignored', 'git status --porcelain=v1 --ignored', '!! node_modules/\n', (p) => p.ignored(`${D}/repo`)],
+    ['status', 'git status --porcelain=v1 --untracked-files=all', ' M a.ts\n', (p) => p.status(`${D}/repo`)],
+    ['commonDir', 'git rev-parse --git-common-dir', '.git\n', (p) => p.commonDir(`${D}/repo`)],
+    ['numstat', 'git diff --numstat', '1\t2\ta.ts\n', (p) => p.numstat(`${D}/repo`, 'main')],
+    ['pinCandidate', 'git -c core.hooksPath=/dev/null update-ref', '', (p) => p.pinCandidate(`${D}/repo`, '1'.repeat(40))],
+  ];
+  for (const [method, key, stdout, call] of rows) {
+    it(`${method} throws GitProbeError with the receipt of its timed-out call and failed (timed out)`, () => {
+      const scripted = scriptedRunner({ 'git config --null --name-only': { exitCode: 1 }, [key]: late(stdout) });
+      let last: ExecReceipt | undefined;
+      const probe = new GitProbe((cmd, args, o) => (last = scripted(cmd, args, o)));
+      assert.throws(() => call(probe), (e: unknown) => {
+        assert.ok(e instanceof GitProbeError, String(e));
+        assert.deepEqual([e.receipt === last, ['git', ...e.receipt.args].join(' ').startsWith(key), e.message.endsWith(' failed (timed out): killed')], [true, true, true], e.message);
+        return true;
+      });
+    });
+  }
+});

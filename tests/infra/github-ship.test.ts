@@ -8,6 +8,7 @@ import * as ship from '../../src/delivery/github-ship.ts';
 import { spawnSync } from 'node:child_process';
 import { scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
 import { GhProbeError } from '../../src/probes/gh.ts';
+import { GitProbeError } from '../../src/probes/git.ts';
 import type { ShipPath, ShipRequest } from '../../src/delivery/ship.ts';
 import { CardRunner, hasConflictDiagnostic } from '../../src/loop/card-runner.ts';
 import { makeFixture, writeCard, goalForCards } from '../scenarios/_harness.ts';
@@ -2195,6 +2196,48 @@ describe('GitHubShipPath reads a timed-out check read, merge-state read or view 
   test('acceptance 5: a merge-state read that timed out with exit 0 and printed CONFLICTING ends a resume with [SHIP-MERGE-FAIL] naming the state unreadable, after one read and no wait [R2] [R4]', () => {
     const s = run('resumeCi', { 'gh pr merge': [{ exitCode: 1, stderr: 'refused' }], [STATE]: [late(JSON.stringify({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }))] });
     assert.deepEqual([end(s), s.calls.slice(s.calls.indexOf(MERGE)), s.waits], [['merge-failed', `[SHIP-MERGE-FAIL] PR #42 mergeable unreadable (${STATE} failed (exit 0): killed): refused`], [MERGE, STATE], []]);
+  });
+});
+
+describe('GitHubShipPath reads a timed-out PR listing or HEAD read as a failed read (T0-TIMEOUT-SHIP-READS)', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  const LIST = 'gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url --limit 100';
+  const SEARCH = 'gh pr list --repo o/r --state all --search head:T1-A base:main --json number,state,headRefOid,baseRefName,mergedAt,url --limit 500';
+  const late = (stdout: string): Partial<ExecReceipt> => ({ exitCode: 0, timedOut: true, stdout, stderr: 'killed' }); // timed out with exit 0
+  /** One remote ship with `over` scripted; every call and wait recorded. */
+  const run = (over: Parameters<typeof runnerWith>[0]) => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const [calls, waits, scripted] = [[] as string[], [] as number[], runnerWith(over)];
+    const runner: typeof scripted = (cmd, args, o) => (calls.push([cmd, ...args].join(' ')), scripted(cmd, args, o));
+    try {
+      return { r: new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: (ms) => waits.push(ms) }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' }), calls, waits };
+    } catch (err) {
+      return { thrown: err, calls, waits };
+    }
+  };
+  const entry = (number: number, state: string) => ({ number, state, headRefOid: HEAD, baseRefName: 'main' });
+  const page = JSON.stringify(Array.from({ length: 100 }, (_, i) => entry(i + 1, 'OPEN')));
+  const rows: Array<[string, Parameters<typeof runnerWith>[0], string[]]> = [
+    ['prints []', { 'gh pr list': late('[]') }, [LIST]],
+    ['prints one MERGED entry of the branch', { 'gh pr list': late(JSON.stringify([entry(7, 'MERGED')])) }, [LIST]],
+    ['is the search after a full first page of 100 OPEN entries', { 'gh pr list': (args: string[]) => (args.includes('--search') ? late('[]') : { stdout: page }) }, [LIST, SEARCH]],
+  ];
+  for (const [what, over, listed] of rows) {
+    test(`acceptance 1: a PR listing that timed out with exit 0 and ${what} ends with [SHIP-PR-BASE-UNKNOWN], no fetch, push or wait [R1]`, () => {
+      const s = run(over);
+      const lines = s.r?.receipt.stdout.split('\n') ?? [];
+      assert.deepEqual([s.r?.outcome, lines[lines.indexOf('[SAGA-FAIL]') - 1], s.calls.slice(s.calls.indexOf(LIST)), s.waits], ['pr-failed', `[SHIP-PR-BASE-UNKNOWN] ${listed.at(-1)} failed (exit 0): killed`, listed, []]);
+    });
+  }
+
+  test('acceptance 2: a worktree HEAD read that timed out with exit 0 and printed the head sha throws GitProbeError, and the calls end there [R3] [R4]', () => {
+    const s = run({ 'git rev-parse --verify HEAD': late(HEAD + '\n') });
+    assert.ok(s.thrown instanceof GitProbeError && s.thrown.message.startsWith('git rev-parse --verify HEAD failed (timed out)'), String(s.thrown ?? s.r?.receipt.stdout));
+    assert.equal(s.calls.at(-1), 'git rev-parse --verify HEAD');
   });
 });
 

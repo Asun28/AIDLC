@@ -370,8 +370,7 @@ export class GitHubShipPath implements ShipPath {
         sleep(CALL_RETRY_WAIT_MS);
       }
     };
-    const reads = new GhProbe(retrying(3));
-    // The retained-PR view and the view after the merge: a view that timed out is refused before its JSON is read.
+    // The PR listing, the retained-PR view and the view after the merge: a read that timed out is refused before its JSON is read.
     const views = new GhProbe(refuseTimedOut(retrying(3)));
     const commitFailure = (label: string, r: ExecReceipt): string => unfinished(label, r, GIT_MS) ?? `${label} exit ${r.exitCode}: ${r.stderr}`;
     if (!existsSync(wt)) return fail('[SHIP-SCOPE-CARD-ABSENT]', `worktree ${wt} missing`);
@@ -435,7 +434,7 @@ export class GitHubShipPath implements ShipPath {
     } else if (req.mode === 'remote') {
       let resolved: ReturnType<GhProbe['resolvePr']>;
       try {
-        resolved = reads.resolvePr(this.options.repository, req.cardId, base, undefined, wt);
+        resolved = views.resolvePr(this.options.repository, req.cardId, base, undefined, wt);
       } catch (err) {
         // A transport failure or a malformed listing is a reconciliation problem the runner records like any other
         // ship failure; an exception here would skip the operation result and the review slot.

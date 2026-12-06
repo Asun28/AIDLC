@@ -162,6 +162,17 @@ describe('T0-SHIP-AUTH-HTTP-401 acceptance 2: every other receipt gives what it 
   });
 });
 
+describe('T0-TIMEOUT-SHIP-READS acceptance 3: a lookup that timed out with exit 0 is gh unavailable, whatever it printed [R2]', () => {
+  const late: Partial<ExecReceipt> = { exitCode: 0, timedOut: true, stdout: 'alice\n' };
+
+  test('the ship ends with [SHIP-GH-UNAVAILABLE] naming the 60000 ms bound after one lookup', () => {
+    assertUnavailable(late, '[SHIP-GH-UNAVAILABLE] gh api user timed out after 60000 ms');
+  });
+  test('GhProbe.login returns undefined', () => {
+    assert.equal(new GhProbe(scriptedRunner({ [LOOKUP]: late })).login(), undefined);
+  });
+});
+
 /** A ship receipt with these output lines; exit code 1 unless the test sets another answer. */
 function receipt(lines: string[], answer: Partial<ExecReceipt> = {}): ExecReceipt {
   return { command: 'github-ship', args: [], cwd: '.', exitCode: 1, signal: null, timedOut: false, stdout: lines.join('\n'), stderr: '', startedAt: '2026-11-29T08:00:00.000Z', finishedAt: '2026-11-29T08:00:01.000Z', durationMs: 1000, outputSha256: '', ...answer };
