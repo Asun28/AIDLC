@@ -1,9 +1,10 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { DEFAULT_LEASE_TTL_MS, FencedError, LeaseStore, resourceKeys } from '../../src/coordination/lease.ts';
-import { StoreError } from '../../src/state/store.ts';
+import { StoreError, setLockObserverForTests, type HeldLock } from '../../src/state/store.ts';
 import { actor, cleanup, failingFs, fsError, iso, tmpDir } from './helpers.ts';
 
 describe('coordination/lease (Q23 shared ownership, generations, fencing)', () => {
@@ -13,6 +14,16 @@ describe('coordination/lease (Q23 shared ownership, generations, fencing)', () =
   const B = actor('window-b', 200);
   const t0 = iso(0);
   after(() => cleanup(dir));
+  /** The released file of a key: `<leases>/released/` and the name of its top-level file. */
+  const releasedOf = (key: string): string => path.join(store.dir, 'released', path.basename(store.file(key)));
+  /** Runs `body` while `fs[name]` throws EIO for a call that names `target`. */
+  function failingEio<T>(name: 'renameSync' | 'rmSync', target: string, body: () => T): T {
+    const mod = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
+    const real = mod[name]!;
+    mod[name] = (...args: unknown[]) => { if (args.includes(target)) throw fsError('EIO', `EIO: i/o error, ${name}`); return real(...args); };
+    syncBuiltinESMExports();
+    try { return body(); } finally { mod[name] = real; syncBuiltinESMExports(); }
+  }
 
   it('Q23: two windows claiming one card produce exactly one writer', () => {
     const key = resourceKeys.card('repo1', 'T1-FOO');
@@ -116,7 +127,7 @@ describe('coordination/lease (Q23 shared ownership, generations, fencing)', () =
     store.release(resourceKeys.goal('repo1', 'unknown'), 0, A);
     store.release(key, 1, B);
     store.purgeReleased(key);
-    assert.equal(existsSync(store.file(key)), false);
+    assert.equal(existsSync(releasedOf(key)), false);
   });
 
   it('T1-STORE-CAS-2 acceptance 3: with a live lease lock, claim, takeover, heartbeat and release each refuse with a locked message and leave the record byte-identical', () => {
@@ -169,10 +180,10 @@ describe('coordination/lease (Q23 shared ownership, generations, fencing)', () =
     const lock = `${store.file(key)}.lock`;
     writeFileSync(lock, `pid=${process.pid} at=${t0} nonce=claiming`, 'utf8');
     assert.throws(() => quick.purgeReleased(key), /locked/);
-    assert.equal(existsSync(store.file(key)), true, 'the released record stays while another writer holds its lock');
+    assert.equal(existsSync(releasedOf(key)), true, 'the released record stays while another writer holds its lock');
     unlinkSync(lock);
     quick.purgeReleased(key);
-    assert.equal(existsSync(store.file(key)), false);
+    assert.equal(existsSync(releasedOf(key)), false);
     assert.equal(existsSync(lock), false);
   });
 
@@ -180,9 +191,71 @@ describe('coordination/lease (Q23 shared ownership, generations, fencing)', () =
     const key = resourceKeys.card('repo1', 'T1-RELEASED-HB');
     store.claim(key, { actor: A, now: t0 });
     store.release(key, 0, A);
-    const before = readFileSync(store.file(key), 'utf8');
+    const before = readFileSync(releasedOf(key), 'utf8');
     assert.throws(() => store.heartbeat(key, 0, { actor: A, now: iso(1000) }), (e: unknown) => e instanceof FencedError && /lease released/.test(e.message));
-    assert.equal(readFileSync(store.file(key), 'utf8'), before);
+    assert.equal(readFileSync(releasedOf(key), 'utf8'), before);
+  });
+
+  it('T0-LEASE-RELEASED-DIR acceptance 1 and 2: a release moves the record to released/ under the top-level lock, and a claim writes the top level only and continues the generation [R1] [R2] [R3] [R4] [R5]', () => {
+    const key = resourceKeys.card('repo1', 'T1-MOVED');
+    const top = store.file(key);
+    store.claim(key, { actor: A, now: t0, operation: 'ship' });
+    const seen: HeldLock[] = [];
+    setLockObserverForTests((lock) => seen.push(lock));
+    try { store.release(key, 0, A); } finally { setLockObserverForTests(undefined); }
+    assert.deepEqual(seen, [{ file: top, rank: 'card lease' }], 'one lock: the top-level file, rank card lease');
+    const released = { resourceKey: key, generation: 0, owner: A, operation: 'ship', acquiredAt: t0, heartbeatAt: t0, expiresAt: iso(DEFAULT_LEASE_TTL_MS), released: true };
+    assert.deepEqual([existsSync(top), JSON.parse(readFileSync(releasedOf(key), 'utf8'))], [false, released]);
+    assert.deepEqual(store.read(key), released);
+    assert.doesNotThrow(() => store.release(key, 0, A), 'a release of the record under released/ again removes no file and throws nothing');
+    assert.throws(() => store.fence(key, 0, A, iso(10)), /no live lease/);
+    const live = { resourceKey: key, generation: 1, owner: B, operation: 'resume', acquiredAt: iso(10), heartbeatAt: iso(10), expiresAt: iso(10 + DEFAULT_LEASE_TTL_MS), released: false };
+    assert.deepEqual(store.claim(key, { actor: B, now: iso(10), operation: 'resume' }), { status: 'acquired', lease: live });
+    assert.deepEqual(store.read(key), live);
+    assert.deepEqual(JSON.parse(readFileSync(top, 'utf8')), live);
+    assert.deepEqual(JSON.parse(readFileSync(releasedOf(key), 'utf8')), released, 'the released file is unchanged');
+    store.release(key, 1, B);
+    assert.equal(store.takeover(key, () => ({ reconciled: true, unresolvedOperations: [] }), { actor: A, now: iso(20) }).lease.generation, 2);
+  });
+
+  it('T0-LEASE-RELEASED-DIR acceptance 3: with the top-level lock held, claim and takeover of a record stored under released/ refuse locked and write nothing [R3]', () => {
+    const quick = new LeaseStore(store.dir, { timeoutMs: 50 });
+    const key = resourceKeys.card('repo1', 'T1-RELEASED-LOCKED');
+    const top = store.file(key);
+    store.claim(key, { actor: A, now: t0 });
+    store.release(key, 0, A);
+    const before = readFileSync(releasedOf(key), 'utf8');
+    writeFileSync(`${top}.lock`, `pid=${process.pid} at=${t0} nonce=held`, 'utf8');
+    assert.throws(() => quick.claim(key, { actor: B, now: iso(10) }), /locked/);
+    assert.throws(() => quick.takeover(key, () => ({ reconciled: true, unresolvedOperations: [] }), { actor: B, now: iso(10) }), /locked/);
+    unlinkSync(`${top}.lock`);
+    assert.deepEqual([existsSync(top), readFileSync(releasedOf(key), 'utf8')], [false, before]);
+  });
+
+  it('T0-LEASE-RELEASED-DIR acceptance 4: a release whose move to released/ fails throws, and the live top-level record stays in force [R1] [R4]', () => {
+    const key = resourceKeys.card('repo1', 'T1-MOVE-FAILS');
+    const top = store.file(key);
+    store.claim(key, { actor: A, now: t0, operation: 'ship' });
+    const before = readFileSync(top, 'utf8');
+    assert.throws(() => failingEio('renameSync', releasedOf(key), () => store.release(key, 0, A)), /EIO/);
+    assert.deepEqual([readFileSync(top, 'utf8'), existsSync(releasedOf(key))], [before, false], 'the rename onto the released file fails');
+    assert.throws(() => failingEio('rmSync', top, () => store.release(key, 0, A)), /EIO/);
+    assert.deepEqual([existsSync(top), existsSync(releasedOf(key))], [true, true], 'the removal of the top-level file fails');
+    assert.deepEqual(store.read(key), JSON.parse(before), 'the unreleased top-level record wins');
+    assert.deepEqual(store.claim(key, { actor: B, now: iso(10) }), { status: 'held', lease: JSON.parse(before), expired: false });
+  });
+
+  it('T0-LEASE-RELEASED-DIR acceptance 5: a released record left at the top level stays there until a section writes its key, and the next claim continues its generation [R5] [R6]', () => {
+    const key = resourceKeys.card('repo1', 'T1-OLD-RELEASED');
+    const top = store.file(key);
+    const old = JSON.stringify({ resourceKey: key, generation: 4, owner: A, acquiredAt: t0, heartbeatAt: t0, expiresAt: iso(1000), released: true });
+    writeFileSync(top, old, 'utf8');
+    assert.throws(() => store.heartbeat(key, 4, { actor: A, now: iso(10) }), /lease released/);
+    assert.deepEqual([readFileSync(top, 'utf8'), existsSync(releasedOf(key))], [old, false]);
+    const live = { resourceKey: key, generation: 5, owner: B, operation: 'resume', acquiredAt: iso(10), heartbeatAt: iso(10), expiresAt: iso(10 + DEFAULT_LEASE_TTL_MS), released: false };
+    assert.deepEqual(store.claim(key, { actor: B, now: iso(10), operation: 'resume' }), { status: 'acquired', lease: live });
+    store.release(key, 5, B);
+    assert.equal(existsSync(top), false);
   });
 
   it('list() returns every parseable lease; resource keys are scoped and case-insensitive', () => {

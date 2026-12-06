@@ -258,7 +258,7 @@ test("only the attempt's own lease of this session and host is released", (t) =>
       const attempt = stored(fx, 'CLOSE', { target: 'production' });
       const before = c.lease(fx, attempt.id);
       // A lease left unchanged is not written either: its file keeps a modification time set in the past.
-      const file = fx.leases.file(PRODUCTION);
+      const file = before?.released ? fx.leases.releasedFile(PRODUCTION) : fx.leases.file(PRODUCTION);
       if (before) utimesSync(file, PAST, PAST);
       const r = releaseRunner(fx).next(fx.goal(attempt.goalId), attempt);
       assert.equal(r.attempt.state, 'DONE', r.directive.narration);

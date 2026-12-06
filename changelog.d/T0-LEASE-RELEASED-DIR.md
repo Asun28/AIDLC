@@ -1,0 +1,1 @@
+- T0-LEASE-RELEASED-DIR: a released lease is stored under `leases/released/`, so the heartbeat scan of `leases/` no longer reads it, and the next claim continues its generation.
