@@ -1,7 +1,7 @@
 ---
 id: T0-WIN-SYSTEM-DIR-ONE
 title: "`windowsSystemDirectory` in `src/probes/exec.ts` is the one Windows system directory rule; `killProcessTree` and `listProcesses` call it"
-status: todo
+status: merged
 branch: T0-WIN-SYSTEM-DIR-ONE
 worktree: D:\wt\AIDLC\T0-WIN-SYSTEM-DIR-ONE
 allow_paths:
