@@ -51,7 +51,13 @@ function gitOn(runner: SyncRunner, errors: Row[]): Git {
     const known = done.get(key);
     if (known) return known;
     // R6: no git child fetches a missing object. The variable is set, not the option: a git that does not know it ignores it.
-    const r = runner('git', args, { timeoutMs: TIMEOUT_MS, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } });
+    // A runner that throws, as spawnSync does for a NUL in an argument, is a command with no exit code and its message as stderr.
+    let r: { exitCode: number | null; timedOut: boolean; stdout: string; stderr: string };
+    try {
+      r = runner('git', args, { timeoutMs: TIMEOUT_MS, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } });
+    } catch (err) {
+      r = { exitCode: null, timedOut: false, stdout: '', stderr: err instanceof Error ? err.message : String(err) };
+    }
     const answered = !r.timedOut && r.exitCode !== null && answers.includes(r.exitCode);
     if (!answered) errors.push({ command: ['git', ...args].join(' '), exit: r.exitCode, stderr: r.stderr.trim().split(/\r?\n/)[0] ?? '' });
     const result = answered ? { exit: r.exitCode ?? undefined, out: r.stdout } : { exit: undefined, out: '' };
@@ -74,6 +80,19 @@ function sameFile(git: Git, from: string, to: string, file: string): boolean | u
 
 /** The review entries of the finding's run and of one stage, in the order the run stores them. */
 const entriesOf = (tables: Tables, finding: Row, stage: unknown): Row[] => tables.review_decisions.filter((d) => d['goalId'] === finding['goalId'] && d['cardId'] === finding['cardId'] && d['stage'] === stage);
+
+/**
+ * R3: the index in `entries` (its run and stage) of the entry that raised the finding: the formal entry whose `decision` is the
+ * finding's `round`, or the pre round with its `round` and `cycle`; of several stored with that number, the last. When no entry
+ * records it, as in records written before entries held a decision, the one `block` entry with the finding's `candidateSha`
+ * (`at`, lowered); -1 when there is no such entry or more than one, so it is never the first of several with that commit.
+ */
+function raisingEntry(entries: Row[], finding: Row, at: string | null): number {
+  const recorded = entries.findLastIndex((d) => (finding['stage'] === 'formal' ? d['decision'] === finding['round'] : d['round'] === finding['round'] && (d['cycle'] ?? null) === (finding['cycle'] ?? null)));
+  if (recorded >= 0) return recorded;
+  const blocks = entries.flatMap((d, index) => (at !== null && d['outcome'] === 'block' && sha(d['candidateSha']) === at ? [index] : []));
+  return blocks.length === 1 ? blocks[0]! : -1;
+}
 
 /**
  * R1: the first-parent commits of `base` whose message holds the ruling match, in the order git lists them (newest first).
@@ -161,6 +180,8 @@ function predates(git: Git, file: string | null, first: string | null, at: strin
  * R3: one row per formal finding of round 2 or later, in the order of `tables.findings`. `first` is the `candidateSha` of
  * the first formal entry the run (goal and card) stores with outcome `pass` or `block`; `line` is that of the first citation
  * of the reason when its path is the finding's `file`, both normalised alike, and null otherwise: no later citation is read.
+ * `predates` is `unknown` with no git call for a finding with no raising entry (`raisingEntry`) and for a first citation
+ * whose path leaves the repository or is absolute.
  */
 export function repeatBlocks(runner: SyncRunner, tables: Tables): Read {
   const errors: Row[] = [];
@@ -172,11 +193,14 @@ function blocksOf(git: Git, tables: Tables): Row[] {
   for (const f of tables.findings) {
     if (f['stage'] !== 'formal' || !(Number(f['round']) >= 2)) continue;
     const [stored, cited] = [text(f['file']), CITED.exec(text(f['reason']) ?? '')];
-    // `stored` is written to the row; `file` is its repository path, which is compared and given to git.
-    const file = stored === null ? null : repoPath(stored);
-    const line = file !== null && cited?.[2] !== undefined && repoPath(cited[1]!) === file ? Number(cited[2]) : null;
-    const first = sha(entriesOf(tables, f, 'formal').find(decided)?.['candidateSha']);
-    rows.push({ goalId: f['goalId'], cardId: f['cardId'], id: f['id'], file: stored, line, outsideDelta: f['outsideDelta'] ?? null, predates: predates(git, file, first, sha(f['candidateSha']), line) });
+    // `stored` is written to the row; `file` is its repository path, which is compared and given to git. A first citation
+    // whose path leaves the repository or is absolute makes the finding `unknown`, as such a `file` does, with no git call.
+    const [file, citedPath] = [stored === null ? null : repoPath(stored), cited === null ? undefined : repoPath(cited[1]!)];
+    const line = file !== null && cited?.[2] !== undefined && citedPath === file ? Number(cited[2]) : null;
+    const entries = entriesOf(tables, f, 'formal');
+    const [first, at] = [sha(entries.find(decided)?.['candidateSha']), sha(f['candidateSha'])];
+    const placed = citedPath !== null && raisingEntry(entries, f, at) >= 0;
+    rows.push({ goalId: f['goalId'], cardId: f['cardId'], id: f['id'], file: stored, line, outsideDelta: f['outsideDelta'] ?? null, predates: placed ? predates(git, file, first, at, line) : 'unknown' });
   }
   return rows;
 }
@@ -201,9 +225,7 @@ function fixesOf(git: Git, tables: Tables): Row[] {
     const [file, at] = [text(f['file']), sha(f['candidateSha'])];
     if (file === null || at === null) continue;
     const entries = entriesOf(tables, f, f['stage']);
-    const recorded = entries.findLastIndex((d) => (f['stage'] === 'formal' ? d['decision'] === f['round'] : d['round'] === f['round'] && (d['cycle'] ?? null) === (f['cycle'] ?? null)));
-    const blocks = entries.flatMap((d, index) => (d['outcome'] === 'block' && sha(d['candidateSha']) === at ? [index] : []));
-    const own = recorded >= 0 ? recorded : blocks.length === 1 ? blocks[0]! : -1;
+    const own = raisingEntry(entries, f, at);
     const next = own < 0 ? null : sha(entries.slice(own + 1).find((d) => decided(d) && sha(d['candidateSha']) !== null && sha(d['candidateSha']) !== at)?.['candidateSha']);
     const inRepo = repoPath(file);
     const same = inRepo !== null && next !== null && SHA.test(at) && SHA.test(next) && holds(git, at) === true && holds(git, next) === true ? sameFile(git, at, next, inRepo) : undefined;
