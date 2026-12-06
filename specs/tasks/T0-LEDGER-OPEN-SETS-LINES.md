@@ -1,7 +1,7 @@
 ---
 id: T0-LEDGER-OPEN-SETS-LINES
 title: "The open-set scan of `tests/surface/ledger-open-sets.test.ts` takes each hit's line from the parser's line map, so CR, U+2028 and U+2029 end a line"
-status: todo
+status: merged
 branch: T0-LEDGER-OPEN-SETS-LINES
 worktree: D:\wt\AIDLC\T0-LEDGER-OPEN-SETS-LINES
 allow_paths:
