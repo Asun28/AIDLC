@@ -90,7 +90,7 @@ Secrets and personal data: Not applicable: no new output beyond the existing cod
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-New file `tests/surface/read-error-code-once.test.ts` holds four tests: one declaration, the reader wrapper forms, the function results, and no `./claims.ts` import in board and bounds. `tests/surface/hook-lazy.test.ts` gains a Stop test with broken claims and a config that does not parse.
+New file `tests/surface/read-error-code-once.test.ts` holds four tests: one declaration, the reader wrapper forms, the function results, and no import of `src/state/claims.ts` in board and bounds. The import check resolves each specifier with the compiler, so `./claims.js` and other spellings count. `tests/surface/hook-lazy.test.ts` gains a Stop test with broken claims and a config that does not parse.
 Failure cases: a plain `Error` with a read code, a string, and `StoreError` codes outside the set each give `UNREADABLE`.
 Evidence and verification limits: the DoD ran on Windows in the card worktree. CI runs the full suite and the build.
 
@@ -112,7 +112,7 @@ No doc names the functions. The changelog fragment `changelog.d/T0-READ-ERROR-CO
 | 1 | `read-error-code-once.test.ts` `acceptance 1`; RED on base 030f09e1 got `src/hooks/index.ts`, `src/state/claims.ts` | pass |
 | 2 | `acceptance 2`: seven wrapper fixtures found, three fixtures that lack a code not found; passes on the base as required | pass |
 | 3 | `acceptance 3` through `import * as store`; RED on base: `store.readErrorCode is not a function` | pass |
-| 4 | `acceptance 4`; RED on base: `src/state/board.ts` imports `./claims.ts` | pass |
+| 4 | `acceptance 4`. Repair 1 (R3 decision 2, F1): each import and export specifier becomes a file through `ts.resolveModuleName` with the tsconfig.json options, CommonJS mode, as in `layers.test.ts`. Fixtures `./claims.ts`, `./claims.js`, `./claims.jsx`, `./../state/claims.ts` and an `export from` each resolve to `src/state/claims.ts`. RED on base: `src/state/board.ts` resolves to `src/state/claims.ts` | pass |
 | 5 | `package.json` `check:tree` and `check-tree.test.ts` `FILES` name the new file; `check-tree.test.ts` passes in `npm run typecheck` | pass |
 | 6 | `hook-lazy.test.ts` `T0-READ-ERROR-CODE-ONE acceptance 6`; RED on base: stderr `[aidlc hook] cannot load ../state/claims: broken by the test` | pass |
 | 7 | hooks, hook-lazy (`T0-HOOK-FAIL-CLOSED acceptance 1` unchanged), board, bounds, board-watch, status, store and claims tests in the DoD; `tests/infra/claims.test.ts` changes its two import lines only | pass |
@@ -126,6 +126,7 @@ Guard sweep (each mutation applied to `src/state/store.ts`, `read-error-code-onc
 - `err instanceof StoreError &&` replaced by a duck-typed `code` read: killed by `acceptance 3` (plain `Error` with `READ_FAILED`).
 - `STORE_READ_CODES.has(err.code)` removed: killed by `acceptance 3` (`LOCKED`, `NOT_FOUND`).
 - `'SCHEMA_VIOLATION'` removed from the set: killed by `acceptance 1` and `acceptance 3`.
+- Repair 1: the resolved-file comparison in `acceptance 4` replaced by the raw specifier: killed by the `./claims.js`, `./claims.jsx` and `./../state/claims.ts` fixtures. Base `src/state/board.ts` with the candidate test: `acceptance 4` fails, actual `src/state/claims.ts`.
 
 RED, `node --test tests/surface/read-error-code-once.test.ts` on base 030f09e1 (exit 1):
 
@@ -282,4 +283,109 @@ not ok 1 - T0-READ-ERROR-CODE-ONE acceptance 6: with the planning claims broken 
 # skipped 0
 # todo 0
 # duration_ms 1301.1577
+```
+
+RED after repair 1, `node --test tests/surface/read-error-code-once.test.ts` with `src/` of base 030f09e1 checked out in the worktree and then restored (exit 1):
+
+```text
+TAP version 13
+# Subtest: acceptance 1: under src/, only src/state/store.ts holds an array literal of the three read codes [R2]
+not ok 1 - acceptance 1: under src/, only src/state/store.ts holds an array literal of the three read codes [R2]
+  ---
+  duration_ms: 406.8095
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-READ-ERROR-CODE-ONE\\tests\\surface\\read-error-code-once.test.ts:43:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+    +   'src/hooks/index.ts',
+    +   'src/state/claims.ts'
+    -   'src/state/store.ts'
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'src/state/store.ts'
+  actual:
+    0: 'src/hooks/index.ts'
+    1: 'src/state/claims.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-READ-ERROR-CODE-ONE/tests/surface/read-error-code-once.test.ts:44:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: acceptance 2: the reader finds the set through each wrapper form and no array that lacks one code [R2]
+ok 2 - acceptance 2: the reader finds the set through each wrapper form and no array that lacks one code [R2]
+  ---
+  duration_ms: 0.94
+  type: 'test'
+  ...
+# Subtest: acceptance 3: store.readErrorCode returns a read code of a StoreError, and UNREADABLE for any other value [R1]
+not ok 3 - acceptance 3: store.readErrorCode returns a read code of a StoreError, and UNREADABLE for any other value [R1]
+  ---
+  duration_ms: 0.1731
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-READ-ERROR-CODE-ONE\\tests\\surface\\read-error-code-once.test.ts:66:1'
+  failureType: 'testCodeFailure'
+  error: 'store.readErrorCode is not a function'
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    file:///D:/wt/AIDLC/T0-READ-ERROR-CODE-ONE/tests/surface/read-error-code-once.test.ts:67:48
+    Array.map (<anonymous>)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-READ-ERROR-CODE-ONE/tests/surface/read-error-code-once.test.ts:67:28)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: acceptance 4: neither src/state/board.ts nor src/state/bounds.ts imports src/state/claims.ts, by any spelling the compiler resolves [R3]
+not ok 4 - acceptance 4: neither src/state/board.ts nor src/state/bounds.ts imports src/state/claims.ts, by any spelling the compiler resolves [R3]
+  ---
+  duration_ms: 14.1072
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-READ-ERROR-CODE-ONE\\tests\\surface\\read-error-code-once.test.ts:87:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    src/state/board.ts
+    + actual - expected
+    
+    + [
+    +   'src/state/claims.ts'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'src/state/claims.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-READ-ERROR-CODE-ONE/tests/surface/read-error-code-once.test.ts:91:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 1
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 924.8954
 ```

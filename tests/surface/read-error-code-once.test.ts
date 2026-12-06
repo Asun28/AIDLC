@@ -70,12 +70,24 @@ test('acceptance 3: store.readErrorCode returns a read code of a StoreError, and
   assert.deepEqual(others.map((err) => store.readErrorCode(err)), ['UNREADABLE', 'UNREADABLE', 'UNREADABLE', 'UNREADABLE']);
 });
 
-test('acceptance 4: neither src/state/board.ts nor src/state/bounds.ts imports ./claims.ts [R3]', () => {
+let options: ts.CompilerOptions | undefined;
+
+/** The files under the root that the compiler resolves the import and export specifiers of a source text to, as posix paths
+ * (`ts.resolveModuleName` with the options of tsconfig.json, CommonJS mode, as in layers.test.ts), so `./claims.js`,
+ * `./claims.jsx` and `./../state/claims.ts` each become `src/state/claims.ts`. */
+function importedFiles(file: string, text: string): string[] {
+  options ??= ts.parseJsonConfigFileContent(ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile).config, ts.sys, root).options;
+  return parse(file, text).statements
+    .flatMap((s) => ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier) ? [s.moduleSpecifier.text] : []))
+    .map((spec) => ts.resolveModuleName(spec, path.join(root, file), options!, ts.sys, undefined, undefined, ts.ModuleKind.CommonJS).resolvedModule?.resolvedFileName)
+    .filter((resolved): resolved is string => resolved !== undefined)
+    .map((resolved) => path.relative(root, resolved).split(path.sep).join('/'));
+}
+
+test('acceptance 4: neither src/state/board.ts nor src/state/bounds.ts imports src/state/claims.ts, by any spelling the compiler resolves [R3]', () => {
+  const aliases = ["import { a } from './claims.ts';", "import { a } from './claims.js';", "import { a } from './claims.jsx';", "import { a } from './../state/claims.ts';", "export { a } from './claims.ts';"];
+  for (const text of aliases) assert.deepEqual(importedFiles('src/state/board.ts', text), ['src/state/claims.ts'], text);
   for (const file of ['src/state/board.ts', 'src/state/bounds.ts']) {
-    const specs = parse(file, readFileSync(path.join(root, file), 'utf8')).statements
-      .filter(ts.isImportDeclaration)
-      .map((s) => (s.moduleSpecifier as ts.StringLiteral).text)
-      .filter((spec) => spec.startsWith('.'));
-    assert.deepEqual(specs.filter((spec) => spec === './claims.ts'), [], file);
+    assert.deepEqual(importedFiles(file, readFileSync(path.join(root, file), 'utf8')).filter((f) => f === 'src/state/claims.ts'), [], file);
   }
 });
