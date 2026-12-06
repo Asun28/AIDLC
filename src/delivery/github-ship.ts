@@ -23,6 +23,7 @@ import { gateChecksPayload, gateStepPayload } from '../core/ci-policy.ts';
 import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, readMergeTokenFile, readVerdictFile, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
 import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
 import { cardWorktreePath } from './worktree.ts';
+import { DEFAULT_CARDS_DIR, DEFAULT_CI_POLL_MS, DEFAULT_CI_TIMEOUT_MS } from '../config.ts';
 
 /**
  * The failure sentinels this path prints, each through `fail` (card T0-SHIP-SENTINEL-UNION): a name outside the list fails
@@ -255,7 +256,7 @@ const PR_SUMMARY_MAX = 6000;
  * Both lines name `<cardsDir>/<cardId>.md`, `cardsDir` as given and `specs/tasks` when undefined (card T0-PR-SUMMARY-CARDS-DIR).
  */
 export function prBody(cardText: string | undefined, cardId: string, reviewed: boolean, cardsDir?: string): { body: string; reason?: string } {
-  const card = `${cardsDir ?? 'specs/tasks'}/${cardId}.md`;
+  const card = `${cardsDir ?? DEFAULT_CARDS_DIR}/${cardId}.md`;
   const fixed = (reason: string) => ({ body: `Closed loop: worktree + TDD + independent review. DoD in ${card}.`, reason });
   if (cardText === undefined) return fixed('no card file');
   const text = cardText.replace(/\r\n/g, '\n').split('\n');
@@ -287,7 +288,7 @@ const normalBody = (body: string): string => body.replace(/\r\n/g, '\n').trimEnd
 export function shipWroteBody(body: string, cardId: string, cardsDir?: string): boolean {
   const text = normalBody(body);
   const last = text.slice(text.lastIndexOf('\n') + 1);
-  return [cardsDir ?? 'specs/tasks', 'specs/tasks'].some((dir) => {
+  return [cardsDir ?? DEFAULT_CARDS_DIR, 'specs/tasks'].some((dir) => {
     const card = `${dir}/${cardId}.md`;
     return text === prBody(undefined, cardId, false, dir).body || last === `Card: ${card}. Formal review: pass.` || last === `Card: ${card}. Formal review: no pass recorded for this commit.`;
   });
@@ -480,7 +481,7 @@ export class GitHubShipPath implements ShipPath {
     // not absent (R3 decision 1): the gates above take it as none, this line does not.
     let cardText: string | undefined;
     try {
-      cardText = readFileSync(path.join(wt, this.options.cardsDir ?? 'specs/tasks', `${req.cardId}.md`), 'utf8');
+      cardText = readFileSync(path.join(wt, this.options.cardsDir ?? DEFAULT_CARDS_DIR, `${req.cardId}.md`), 'utf8');
     } catch {
       cardText = undefined;
     }
@@ -500,8 +501,8 @@ export class GitHubShipPath implements ShipPath {
     }
     log.push(`PR #${prNumber}`);
     // CI gate
-    const timeout = this.options.ciTimeoutMs ?? 30 * 60 * 1000;
-    const poll = this.options.ciPollMs ?? 20_000;
+    const timeout = this.options.ciTimeoutMs ?? DEFAULT_CI_TIMEOUT_MS;
+    const poll = this.options.ciPollMs ?? DEFAULT_CI_POLL_MS;
     const deadline = Date.now() + timeout;
     // From `mergeBy` no `gh pr merge` starts, a retry included, and a value Date.parse cannot read is reached at once. A
     // pending or unreadable read that ends once it is reached ends the gate, when it comes before the deadline (card

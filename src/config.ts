@@ -11,6 +11,15 @@ import { envValue } from './core/env-name.ts';
 
 const nonBlank = z.string().regex(/\S/, 'must not be blank');
 
+/** The card registry directory when the configuration names none: the schema, `aidlc init` and the GitHub ship read it. */
+export const DEFAULT_CARDS_DIR = 'specs/tasks';
+/** The hook lists when the configuration names none (`DEFAULT_HOOK_CONFIG`); `templates/aidlc.config.json` lists the same. */
+export const DEFAULT_TEST_PATH_PATTERNS: readonly string[] = ['(^|/)tests?/', '\\.test\\.[cm]?[jt]sx?$', '\\.spec\\.[cm]?[jt]sx?$', '_test\\.(py|go|kt)$', '(^|/)src/test/'];
+export const DEFAULT_PRODUCTION_PATTERNS: readonly string[] = ['\\b(deploy|release|rollout|promote|apply)\\b[^\\n]*\\b(prod|production|live)\\b', '\\b(prod|production)\\b[^\\n]*\\b(deploy|release|rollout|promote|apply)\\b'];
+/** The CI wait of the GitHub ship when `github.ciTimeoutMs` or `github.ciPollMs` is unset: 30 minutes, polled every 20 seconds. */
+export const DEFAULT_CI_TIMEOUT_MS = 1_800_000;
+export const DEFAULT_CI_POLL_MS = 20_000;
+
 /**
  * The reviewer R2 dispatches while the primary holds an unexpired quota or billing hold (card T0-R2-FALLBACK), and the one an
  * angle of a primary round reruns on, once and alone, when its run ended malformed, empty, with a tool error or on a timeout
@@ -117,7 +126,7 @@ export const GitHubShipConfig = z.object({
 export type GitHubShipConfig = z.infer<typeof GitHubShipConfig>;
 export const ProjectConfig = z.object({
   schemaVersion: z.literal(1).default(1),
-  cardsDir: nonBlank.default('specs/tasks'),
+  cardsDir: nonBlank.default(DEFAULT_CARDS_DIR),
   archiveDir: nonBlank.default('specs/archive/tasks'),
   intentDir: nonBlank.default('intent'),
   specsDir: nonBlank.default('specs'),
