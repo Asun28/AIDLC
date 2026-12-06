@@ -307,6 +307,9 @@ describe('delivery/ship ScaffoldShipPath -SkipRed only when task.ps1 declares it
     ['3d: $SkipRed only in the script body below the block', `${LESS}if ($SkipRed) { Write-Host 'skip' }\n`],
     ['3e: only $SkipRedirect in the block', D.replace('$SkipRed,', '$SkipRedirect,')],
     ['3f: a script with no param( line', "[CmdletBinding()]\n$SkipRed = $true\nWrite-Host $SkipRed\n"],
+    ['G6: a script with no param( line whose last line holds $SkipRed and no line feed', '[CmdletBinding()]\nWrite-Host $SkipRed'],
+    ['G10: $SkipRed only in a param( that follows other text on its line', 'function Run { param([switch]$SkipRed) }\n'],
+    ['G11: a one-line param( block without $SkipRed, and $SkipRed on a later line', 'param([string]$TaskId)\nWrite-Host $SkipRed\n'],
   ];
   for (const [name, script] of undeclared) {
     it(`${name}: no -SkipRed`, () => {
@@ -321,6 +324,7 @@ describe('delivery/ship ScaffoldShipPath -SkipRed only when task.ps1 declares it
     ['4d: fixture D after a UTF-8 byte order mark', `﻿${D}`],
     ['4e: fixture P', P],
     ['4f: a block that closes on the line   [switch]$SkipRed)', "param(\n  [string]$TaskId,\n  [switch]$SkipRed)\nWrite-Host $TaskId\n"],
+    ['G9: a block that opens with Param(', 'Param(\n  [string]$TaskId,\n  [switch]$SkipRed\n)\n'],
   ];
   for (const [name, script] of declared) {
     it(`${name}: -SkipRed`, () => {
