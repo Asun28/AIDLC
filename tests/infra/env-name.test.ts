@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { ProjectConfig, resolveWorktreeRoot } from '../../src/config.ts';
 import { envValue } from '../../src/core/env-name.ts';
+import * as envNames from '../../src/core/env-name.ts';
 import { killProcessTree, scriptedRunner, type Runner, type SyncRunner } from '../../src/probes/exec.ts';
 import { listProcesses } from '../../src/probes/processes.ts';
 import { fragmentEntry } from './changelog.ts';
@@ -86,5 +87,12 @@ describe('the three reads take an environment whose names are upper case (card T
 describe('the change is recorded in changelog.d (card T0-ENV-CASE-2) [R3]', () => {
   test('changelog.d/T0-ENV-CASE-2.md carries the bugfix entry of issue 307', () => {
     assert.match(fragmentEntry(repo, 'T0-ENV-CASE-2'), /^- T0-ENV-CASE-2 \(bugfix, issue 307\): .*SystemRoot, windir and SystemDrive.* any letter case on win32/);
+  });
+});
+
+test('T0-ENV-NAMES-ONE acceptance 1: ENV_NAMES maps each key to the variable it names [R1]', () => {
+  assert.deepEqual(envNames.ENV_NAMES, {
+    session: 'AIDLC_SESSION', claudeSession: 'CLAUDE_CODE_SESSION_ID', stateDir: 'AIDLC_STATE_DIR', fixTask: 'AIDLC_FIX_TASK',
+    releaseApproval: 'RELEASE_APPROVAL', releaseApprovalAlias: 'AIDLC_RELEASE_APPROVAL', targetEnv: 'AIDLC_TARGET_ENV', runNoShip: 'AIDLC_RUN_NO_SHIP',
   });
 });
