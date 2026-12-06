@@ -1,0 +1,1 @@
+- T0-SHIP-CI-WAIT (issue 614): a card run can hold a `ciWait` checkpoint (PR, candidate sha and digest, base, owner generation); while it is bound to the current candidate, `card next` selects WAIT on that PR in place of SHIP and ships nothing; a raw `card-result` patch cannot set it, and no code creates it yet.

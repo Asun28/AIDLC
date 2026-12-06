@@ -737,7 +737,7 @@ export class GoalController {
         const existing = this.store.getCardRun(goal.id, input.cardId);
         if (!existing) throw new Error(`no run record for ${input.cardId}; start it with aidlc card next`);
         const patch = d['run'] && typeof d['run'] === 'object' ? (d['run'] as Record<string, unknown>) : d;
-        for (const owned of ['closure', 'mergeVerified', 'ownerGeneration', 'followupIssue', 'followupNote', 'followupPending']) {
+        for (const owned of ['closure', 'mergeVerified', 'ownerGeneration', 'followupIssue', 'followupNote', 'followupPending', 'ciWait']) {
           if (Object.prototype.hasOwnProperty.call(patch, owned)) throw new Error(`${owned} is loop-owned evidence (closure predicates come from aidlc card close, the lesson step from --lesson or --skip-lesson, the follow-up fields from --followups or --skip-followups), never set by a raw patch`);
         }
         if (patch['state'] === 'DONE' || patch['state'] === 'CLOSE') throw new Error(`${String(patch['state'])} is derived from a verified merge and the closure record, never set by a raw patch`);

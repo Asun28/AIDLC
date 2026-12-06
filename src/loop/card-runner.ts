@@ -1215,6 +1215,8 @@ export class CardRunner {
       ownershipCurrent,
       repairExhausted,
       capabilityBlocker,
+      // A stored CI wait counts only while it is bound to the run's candidate (card T0-SHIP-CI-WAIT R4).
+      ciWait: run.ciWait && run.ciWait.candidateSha === run.candidate?.sha && run.ciWait.candidateDigest === run.candidate?.digest ? run.ciWait.pr : undefined,
     };
     const selected = selectCardState(evidence);
     // A stop the machine builds here from a recorded decision (`reviewStop`) has its generic text: the runner names the ruling.

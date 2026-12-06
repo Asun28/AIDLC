@@ -272,3 +272,20 @@ describe('types: the followups closure step (T1-REVIEW-FOLLOWUP-ISSUE-2 acceptan
     for (const bad of [null, 'x', {}, ...(['repository', 'marker', 'by', 'at'] as const).flatMap((key) => [{ ...pending, [key]: undefined }, { ...pending, [key]: '' }, { ...pending, [key]: null }]), { ...pending, at: 'yesterday' }]) assert.equal(accepted({ followupPending: bad }), false, JSON.stringify(bad));
   });
 });
+
+describe('types: the ciWait checkpoint of a card run (T0-SHIP-CI-WAIT acceptance 1)', () => {
+  const ciWait = { pr: 42, candidateSha: 'c0ffee42', candidateDigest: 'sha256:d42', base: 'main', ownerGeneration: 3 };
+  test('a valid ciWait is kept, also after a JSON round trip [R1]', () => {
+    const run = cardRun({ ciWait });
+    assert.deepEqual(run.ciWait, ciWait);
+    assert.deepEqual(CardRun.parse(JSON.parse(JSON.stringify(run))).ciWait, ciWait);
+  });
+  const refused: Array<[string, unknown]> = [
+    ...Object.keys(ciWait).map((key): [string, unknown] => [`without ${key}`, Object.fromEntries(Object.entries(ciWait).filter(([k]) => k !== key))]),
+    ['pr 0', { ...ciWait, pr: 0 }], ['pr 1.5', { ...ciWait, pr: 1.5 }], ['pr "42"', { ...ciWait, pr: '42' }],
+    ['ownerGeneration -1', { ...ciWait, ownerGeneration: -1 }], ['ownerGeneration 1.5', { ...ciWait, ownerGeneration: 1.5 }],
+    ...(['candidateSha', 'candidateDigest', 'base'] as const).map((key): [string, unknown] => [`an empty ${key}`, { ...ciWait, [key]: '' }]),
+    ['null', null],
+  ];
+  for (const [name, value] of refused) test(`a ciWait ${name} is refused [R1]`, () => assert.throws(() => cardRun({ ciWait: value }), /ciWait/));
+});
