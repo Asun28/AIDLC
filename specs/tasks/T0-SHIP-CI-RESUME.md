@@ -92,7 +92,7 @@ All rows are subtests of the describe block "GitHubShipPath.resumeCi waits on th
 | 1 | "acceptance 1": `merged`, PR 42, the whole ship output, one wait of `ciPollMs` 7, and the exact call list: account, `git add -A`, staged read, HEAD read, view, two check reads, one `gh pr merge`, view | pass |
 | 2 | "acceptance 2": six rows, each with its outcome or `GhProbeError`, its whole failure line and no call R7 names; the red row makes no `gh pr merge`; the failing view after the merge is made three times | pass |
 | 3 | "acceptance 3": four rows, each `pr-failed` with its whole `[SHIP-RESUME-REFUSED]` line and the exact call list, which ends at the staged read or the HEAD read; `GITHUB_SHIP_FAILURES` includes the sentinel | pass |
-| 4 | "acceptance 4": eleven rows, each `pr-failed` with its whole `[SHIP-RESUME-REFUSED] PR #42` line, the exact calls (one or three views, no check read) and waits (two 5000 waits for three exits of 1, none otherwise) | pass |
+| 4 | "acceptance 4": thirteen rows, each `pr-failed` with its whole `[SHIP-RESUME-REFUSED] PR #42` line, the exact calls (one or three views, no check read) and waits (two 5000 waits for three exits of 1, none otherwise); two rows are views that timed out with exit 0 and valid MERGED or OPEN JSON (R3 decision 1, F1) | pass |
 | 5 | "acceptance 5": one failed view then OPEN: `merged`, waits `[5000]`; `origin/main` into `main` and `origin/origin/main` into `origin/main` both `merged` | pass |
 | 6 | "acceptance 6": `merged`, PR 42, output lines `PR #42 already MERGED` and `[SAGA-DONE]`, calls end at the view | pass |
 | 7 | "acceptance 7": four rows, each `merge-failed` with its whole `[SHIP-MERGE-FAIL] PR #42 mergeable ...` line and no call R7 names | pass |
@@ -102,13 +102,15 @@ All rows are subtests of the describe block "GitHubShipPath.resumeCi waits on th
 | 11 | `docs/ARCHITECTURE.md`: the `ShipPath` line and the end of the `GitHubShipPath` item | reviewer |
 | 12 | `changelog.d/T0-SHIP-CI-RESUME.md`; `tests/surface/changelog-fragments.test.ts` passes in the DoD run | pass |
 
-Budget: 54 changed lines in `src/` (41 added and 9 deleted in `github-ship.ts`, 3 and 1 in `ship.ts`), 124 added test lines, 4 changed lines in `docs/ARCHITECTURE.md` and 1 changelog line: 183, over the budget of 150 by 33. The tests take 124 lines for the 30 rows the acceptance items list, against the card estimate of 95.
+Budget: 62 changed lines in `src/` (48 added and 10 deleted in `github-ship.ts`, 3 and 1 in `ship.ts`), 126 added test lines, 4 changed lines in `docs/ARCHITECTURE.md` and 1 changelog line: 193, over the budget of 150 by 43. The tests take 124 lines for the 30 rows the acceptance items list, against the card estimate of 95.
 
 A test correction before GREEN: the RED commit 708474c0 built the expected `GhProbeError` text of the view as `VIEW.slice(3)`, which drops the `gh ` that the message starts with. GREEN showed the actual message. The two expected strings now use `VIEW`. The RED reason did not change: every subtest failed on `p.resumeCi is not a function`.
 
-DoD (the card's `dod_command`, exit 0): exit 0. The typecheck printed no diagnostic; the test files gave `# tests 385`, `# pass 385`, `# fail 0`, `# skipped 0`.
+DoD (the card's `dod_command`), attempts 1 and 2: exit 0. The typecheck printed no diagnostic; the test files gave `# tests 385`, `# pass 385`, `# fail 0`, `# skipped 0`.
 
 Other test files that read `docs/ARCHITECTURE.md`, `tests/infra/update-json.test.ts` and `tests/surface/pr-template.test.ts`: exit 0, `# tests 1194`, `# pass 1185`, `# fail 0`, `# skipped 9`.
+
+Attempt 2 (R3 decision 1, finding F1, class timed-out-pr-view-accepted). `GhProbe.json` reads the exit code alone, so a retained-PR view that timed out with exit 0 and valid JSON was accepted. The resume now reads the view through a runner that throws `GhProbeError` on any timed-out receipt, so the view is refused before its JSON is read. On the attempt 1 code the two new rows gave `merged` for the MERGED JSON. Input forms of the repaired read and their rows in "acceptance 4": time-out with exit 0 and MERGED JSON, time-out with exit 0 and OPEN JSON, time-out with exit 1, exit 127, no exit code, exit 1 three times, exit 0 with no JSON, and JSON that does not parse as `PrInfo`. Sites of the same class left as `ship` has them (R9, non-goals): the view after the merge, the check-run read and the merge-state read.
 
 ### Guard sweep
 
@@ -126,11 +128,12 @@ Each guard was loosened in turn, the block was run, and the guard was restored.
 | `pr.state !== 'OPEN'` | removed | acceptance 4 |
 | `pr.headRefOid !== head` | removed | acceptance 4 |
 | `pr.baseRefName !== base` | removed | acceptance 4 |
-| view through the repeating runner (`reads`) | `this.gh` | acceptance 4 and 5 |
+| view through the repeating runner (`retrying(3)`) | `this.runner` | acceptance 4 and 5 |
 | base sync skipped on a resume | sync always | acceptance 1, 2, 5 and 7 |
 | push skipped on a resume | push always | acceptance 1, 2 and 7 |
 | PR text skipped on a resume | `rewriteBody` always | acceptance 1, 2 and 7 |
 | second base sync skipped on a resume | `if (settled.sync)` | acceptance 7 |
+| timed-out view refused before its JSON is read (attempt 2) | `if (false)` | acceptance 4, the two exit-0 time-out rows |
 
 ### RED receipt
 

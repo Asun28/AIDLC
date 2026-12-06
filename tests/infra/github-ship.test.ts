@@ -2002,6 +2002,8 @@ describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merge
     const rows: Array<[Array<Partial<ExecReceipt>>, number[], string]> = [
       [[FAIL], [5000, 5000], unreadable('1', 'fail')],
       [[{ exitCode: 1, timedOut: true, stderr: 'killed' }], [], unreadable('1', 'killed')],
+      [[{ ...MERGED, exitCode: 0, timedOut: true, stderr: 'killed' }], [], unreadable('0', 'killed')],
+      [[{ ...view({}), exitCode: 0, timedOut: true, stderr: 'killed' }], [], unreadable('0', 'killed')],
       [[{ exitCode: 127, stderr: 'x' }], [], unreadable('127', 'x')],
       [[{ exitCode: null, stderr: 'x' }], [], unreadable('null', 'x')],
       [[{ stdout: 'not json' }], [], unreadable('0', `malformed JSON: Unexpected token 'o', "not json" is not valid JSON`)],

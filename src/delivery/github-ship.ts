@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { GitProbe } from '../probes/git.ts';
-import { GhProbe, type CheckRun, type JobStep } from '../probes/gh.ts';
+import { GhProbe, GhProbeError, type CheckRun, type JobStep } from '../probes/gh.ts';
 import { nulList } from '../core/parse-guard.ts';
 import { parseVerdictDocument } from '../core/review-policy.ts';
 import { classifyShipOutput, encodeUntrusted, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
@@ -413,9 +413,15 @@ export class GitHubShipPath implements ShipPath {
     if (resumePr !== undefined) {
       // The retained PR is read in place of the listing, with the repeats of the listing (card T0-SHIP-CI-RESUME).
       const refused = (why: string): ShipResult => fail('[SHIP-RESUME-REFUSED]', `PR #${resumePr} ${why}`, resumePr);
+      // `GhProbe` reads the exit code alone, so a view that timed out with exit 0 is refused here before its JSON is read.
+      const viewRunner: SyncRunner = (command, args, options) => {
+        const r = retrying(3)(command, args, options);
+        if (r.timedOut) throw new GhProbeError(args, r);
+        return r;
+      };
       let viewed: ReturnType<typeof PrInfo.safeParse>;
       try {
-        viewed = PrInfo.safeParse(reads.prView(this.options.repository, resumePr, wt));
+        viewed = PrInfo.safeParse(new GhProbe(viewRunner).prView(this.options.repository, resumePr, wt));
       } catch (err) {
         return refused(`unreadable: ${thrownText(err)}`);
       }
