@@ -19,10 +19,10 @@ import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { GitProbe } from '../probes/git.ts';
 import { GhProbe, GhProbeError, type CheckRun, type JobStep } from '../probes/gh.ts';
 import { nulList } from '../core/parse-guard.ts';
-import { parseVerdictDocument } from '../core/review-policy.ts';
 import { gateChecksPayload, gateStepPayload } from '../core/ci-policy.ts';
-import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, readMergeTokenFile, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
+import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, readMergeTokenFile, readVerdictFile, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
 import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
+import { cardWorktreePath } from './worktree.ts';
 
 /**
  * The failure sentinels this path prints, each through `fail` (card T0-SHIP-SENTINEL-UNION): a name outside the list fails
@@ -318,7 +318,7 @@ export class GitHubShipPath implements ShipPath {
   }
 
   worktreePath(cardId: string): string {
-    return path.join(this.options.worktreeRoot, cardId);
+    return cardWorktreePath(this.options.worktreeRoot, cardId);
   }
 
   private receipt(lines: string[], exitCode: number, started: Date): ExecReceipt {
@@ -828,14 +828,7 @@ export class GitHubShipPath implements ShipPath {
   }
 
   readVerdict(cardId: string): { verdict?: Verdict; raw?: string; file?: string; rounds?: number } {
-    const file = path.join(this.worktreePath(cardId), '.review', `${cardId.replace(/[\\/]/g, '-')}.json`);
-    if (!existsSync(file)) return { file };
-    const raw = readFileSync(file, 'utf8');
-    try {
-      return { verdict: parseVerdictDocument(JSON.parse(raw)), raw, file };
-    } catch {
-      return { raw, file };
-    }
+    return readVerdictFile(this.worktreePath(cardId), cardId);
   }
 
   readMergeToken(cardId: string): { tip?: string; mergedPr?: number; merged?: string; utc?: string } | undefined {

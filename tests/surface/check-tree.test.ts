@@ -37,6 +37,7 @@ const FILES = [
   'tests/surface/test-audit.test.ts',
   'tests/surface/test-git-helper.test.ts',
   'tests/surface/test-temp.test.ts',
+  'tests/surface/worktree-path-once.test.ts',
 ];
 const LINES = [
   "dod_command: npm run typecheck && node --test <tests>   # the card's own tests and fast static checks; the full suite runs in CI; only tools CI already has, or that the card installs",

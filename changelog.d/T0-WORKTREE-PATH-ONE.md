@@ -1,0 +1,1 @@
+- T0-WORKTREE-PATH-ONE (issue 552): `cardWorktreePath` of `src/delivery/worktree.ts` is the one join of the worktree root with a card id, and `readVerdictFile` of `src/delivery/ship.ts` is the one verdict-file read of both ship paths; every path and verdict read stays the same.

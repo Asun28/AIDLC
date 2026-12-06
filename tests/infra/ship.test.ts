@@ -1,6 +1,7 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DryRunShipPath, ScaffoldShipPath, classifyShipOutput, encodeUntrusted, type ShipOutcomeClass } from '../../src/delivery/ship.ts';
@@ -807,5 +808,34 @@ describe('T0-MERGE-TOKEN-ONE: one merge-token path, format and reader', () => {
     for (const [text, fields] of rows) assert.deepEqual(read(text), fields, JSON.stringify(text));
     mkdirSync(path.join(root, '.git', 'scaffold-merged', 'T1-DIR'));
     assert.throws(() => shipApi.readMergeTokenFile(root, 'T1-DIR'), { code: 'EISDIR' });
+  });
+});
+
+describe('T0-WORKTREE-PATH-ONE: one verdict-file reader', () => {
+  const wt = tmpDir('aidlc-verdict-');
+  after(() => cleanup(wt));
+  it('T0-WORKTREE-PATH-ONE acceptance 4: readVerdictFile reads <worktree>/.review/<card id, each / and \\ as ->.json by the base rule [R3]', () => {
+    const file = path.join(wt, '.review', 'T1-A.json');
+    assert.deepEqual([shipApi.readVerdictFile(wt, 'T1/A'), shipApi.readVerdictFile(wt, 'T1\\A')], [{ file }, { file }]);
+    const doc = JSON.stringify({ verdict: 'pass', reasons: [], sha: 'abc', branch: 'T1-A', run_status: 'success' });
+    mkdirSync(path.join(wt, '.review', 'T1-D.json'), { recursive: true });
+    writeFileSync(file, doc, 'utf8');
+    const read = shipApi.readVerdictFile(wt, 'T1/A');
+    assert.deepEqual({ ...read, verdict: read.verdict?.verdict }, { verdict: 'pass', raw: doc, file });
+    writeFileSync(file, 'prose, not json', 'utf8');
+    assert.deepEqual(shipApi.readVerdictFile(wt, 'T1/A'), { raw: 'prose, not json', file });
+    writeFileSync(file, '{}', 'utf8');
+    assert.deepEqual(shipApi.readVerdictFile(wt, 'T1/A'), { verdict: undefined, raw: '{}', file });
+    assert.throws(() => shipApi.readVerdictFile(wt, 'T1-D'), { code: 'EISDIR' });
+  });
+  it('T0-WORKTREE-PATH-ONE acceptance 5: ScaffoldShipPath.readVerdict reads the .rounds file before the verdict file [R5]', (t) => {
+    const dir = path.join(wt, 'wt', 'T1-B', '.review');
+    for (const name of ['T1-B.rounds', 'T1-B.json']) mkdirSync(path.join(dir, name), { recursive: true });
+    const spy = t.mock.method(fs, 'readFileSync');
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => new ScaffoldShipPath({ mainRoot: wt, worktreeRoot: path.join(wt, 'wt') }).readVerdict('T1-B'), { code: 'EISDIR' });
+    } finally { spy.mock.restore(); syncBuiltinESMExports(); }
+    assert.deepEqual(spy.mock.calls.map((c) => c.arguments[0]), [path.join(dir, 'T1-B.rounds')]);
   });
 });

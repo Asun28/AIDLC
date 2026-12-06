@@ -32,7 +32,7 @@ import { removeLeftover, retireWorktree, sameDirectory } from './worktree-reclai
 import { GitProbe, oneLine } from '../probes/git.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
-import { codeSpan, decideWorktree, shellArg, worktreeStartCommands } from '../delivery/worktree.ts';
+import { cardWorktreePath, codeSpan, decideWorktree, shellArg, worktreeStartCommands } from '../delivery/worktree.ts';
 import { appendLesson, findLesson, formatLesson, hasLesson, lessonFromText, lessonsPath, matchedLessons, parseLessonLine, readLessons, reviewLessons, type LessonsContext } from '../artifacts/lessons.ts';
 import { DryRunShipPath, ScaffoldShipPath, thrownText, type ShipPath, type ShipResult } from '../delivery/ship.ts';
 import { GitHubShipPath } from '../delivery/github-ship.ts';
@@ -385,7 +385,7 @@ export class CardRunner {
   }
 
   worktreePath(cardId: string): string {
-    return path.join(resolveWorktreeRoot(this.config, this.repo.mainRoot), cardId);
+    return cardWorktreePath(resolveWorktreeRoot(this.config, this.repo.mainRoot), cardId);
   }
 
   /** The checkout a review reads: the card worktree when it exists, else the main checkout. */
@@ -1544,14 +1544,14 @@ export class CardRunner {
     const worktreeRoot = resolveWorktreeRoot(this.config, this.repo.mainRoot);
     let decision: ReturnType<typeof decideWorktree>;
     if (this.config.shipPath === 'dry-run') {
-      decision = { action: run.worktree ? 'attach' : 'start', path: path.join(worktreeRoot, card.id), head: '', reason: 'dry-run' } as ReturnType<typeof decideWorktree>;
+      decision = { action: run.worktree ? 'attach' : 'start', path: cardWorktreePath(worktreeRoot, card.id), head: '', reason: 'dry-run' } as ReturnType<typeof decideWorktree>;
     } else {
       // A worktree git still registers for the card branch at the expected path with no directory there (deleted after an
       // attach, replaced by a file, or a locked worktree on a drive that is not mounted) would fail decideWorktree's
       // common-directory probe as a final tool stop. It is read first (card T0-PREPARE-WORKTREE R2): a failed listing is the
       // tool stop decideWorktree records for one; a stale registration is a start that names it, so the run stays in PREPARE
       // and `card next` asks again; anything else goes to decideWorktree unchanged.
-      const expected = path.join(worktreeRoot, card.id);
+      const expected = cardWorktreePath(worktreeRoot, card.id);
       decision = this.staleRegistration(card.id, expected) ?? decideWorktree(this.git, { mainRoot: this.repo.mainRoot, worktreeRoot, cardId: card.id, lease: claim.lease, session: currentActor().session });
     }
     if (decision.action === 'stop') {
@@ -4223,7 +4223,7 @@ export class CardRunner {
    */
   private reclaimWorktree(goal: Goal, card: Card): void {
     if (this.config.shipPath === 'dry-run') return;
-    const expected = path.join(resolveWorktreeRoot(this.config, this.repo.mainRoot), card.id);
+    const expected = cardWorktreePath(resolveWorktreeRoot(this.config, this.repo.mainRoot), card.id);
     const found = this.git.findWorktree(this.repo.mainRoot, card.id, expected);
     if (found.mismatch) throw new Error(found.mismatch);
     const leftover = (): void => {
