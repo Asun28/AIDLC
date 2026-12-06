@@ -1005,6 +1005,8 @@ export const CardRun = z.object({
   pendingRepair: z.object({ kind: z.enum(['merge-conflict', 'red-missing', 'withdrawn']), detail: z.string(), at: IsoTimestamp, rejectedReceipt: z.string().optional(), /** The candidate a `withdrawn` repair replaces: the repair's success must record another one (card T0-CANDIDATE-WITHDRAW). */ candidateDigest: z.string().optional() }).optional(),
   /** The decision events written to this run and owed to the goal journal until it holds them (card T0-JOURNAL-FAULT-EVENTS); a run written before the field has none. */
   journalOwed: z.array(OwedEvent).optional(),
+  /** A pending CI wait on PR `pr` for one candidate (card T0-SHIP-CI-WAIT): while `candidateSha` and `candidateDigest` are the run's candidate, `card next` selects WAIT in place of SHIP. Loop-owned: no raw patch sets it, and no code creates it yet. */
+  ciWait: z.object({ pr: z.number().int().positive(), candidateSha: z.string().min(1), candidateDigest: z.string().min(1), base: z.string().min(1), ownerGeneration: z.number().int().nonnegative() }).optional(),
   updatedAt: IsoTimestamp,
 });
 export type CardRun = z.infer<typeof CardRun>;

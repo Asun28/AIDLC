@@ -43,6 +43,8 @@ export interface CardEvidence {
   repairExhausted?: string;
   /** Capability gaps that prohibit the path (advisory ship that could merge a defect, missing reviewer). */
   capabilityBlocker?: string;
+  /** The PR of a stored CI wait bound to the current candidate (card T0-SHIP-CI-WAIT): it turns SHIP into WAIT. */
+  ciWait?: number;
 }
 
 export interface CardDecision {
@@ -122,7 +124,8 @@ export function selectCardState(ev: CardEvidence): CardDecision {
   // 10. BUILD: acceptance work incomplete.
   if (ev.buildIncomplete) return { state: 'BUILD', reason: 'establish RED, implement/repair and run affected checks', admitMutations: true };
 
-  // 11. SHIP: candidate ready.
+  // 11. SHIP: candidate ready; a CI wait bound to it (card T0-SHIP-CI-WAIT) selects WAIT instead.
+  if (ev.candidateReady && ev.ciWait !== undefined) return { state: 'WAIT', reason: `CI wait on PR ${ev.ciWait}: the checks of the current candidate are pending`, admitMutations: false };
   if (ev.candidateReady) return { state: 'SHIP', reason: 'dispatch/resume the existing ship path with preserved base and mode', admitMutations: true };
 
   return { state: 'BUILD', reason: 'no ready candidate; continue acceptance work', admitMutations: true };
