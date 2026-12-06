@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-WAIT-FAULTS
 title: "The fault-point check drives two CI WAIT commands, a guard stop and a resume to CLOSE, counts `resumeCi` calls under I5 and compares `ciWait` at rest"
-status: todo
+status: merged
 branch: T0-SHIP-CI-WAIT-FAULTS
 worktree: D:\wt\AIDLC\T0-SHIP-CI-WAIT-FAULTS
 allow_paths:

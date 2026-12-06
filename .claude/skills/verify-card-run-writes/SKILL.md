@@ -42,13 +42,13 @@ the `ciWait` kept) and `card next` at a CI WAIT that passes its stops
 both stages seed the `ciWait`. Invariants I1 to I6 and the liveness comparison are in the
 test file and in docs/OPERATIONS.md, Fault-point check.
 
-Sync commit: `4ed4d2f751ffadac31784ec562c29131b1be9c2a`
+Sync commit: `3e8ed63029d55d20bfa28a12d4ece80b8d66216e`
 
 ## Run
 ```
 node --test tests/scenarios/fault-points.test.ts
 ```
-About 330 seconds on a loaded Windows machine (39 tests). CI runs it
+About 540 seconds on a loaded Windows machine (41 tests). CI runs it
 in `npm test` on each push.
 
 ## Bounds and assumptions
