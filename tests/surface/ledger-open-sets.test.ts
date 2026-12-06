@@ -41,7 +41,7 @@ function scan(file: string, text: string): string[] {
   for (const m of text.matchAll(ARRAY)) {
     sf ??= ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const values = arrayAt(sf, m.index);
-    if (values && SETS.includes(JSON.stringify(values.sort()))) hits.push(`${file}:${text.slice(0, m.index).split('\n').length}`);
+    if (values && SETS.includes(JSON.stringify(values.sort()))) hits.push(`${file}:${sf.getLineAndCharacterOfPosition(m.index).line + 1}`);
   }
   return hits;
 }

@@ -1,0 +1,1 @@
+- T0-LEDGER-OPEN-SETS-LINES: the open-set scan of `tests/surface/ledger-open-sets.test.ts` reports each hit at the line the TypeScript parser gives it, so CR, U+2028 and U+2029 end a line.
