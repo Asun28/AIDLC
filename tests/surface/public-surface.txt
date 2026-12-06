@@ -288,6 +288,7 @@ fixTaskMarkerPath
 flowItems
 followupFindings
 followupIssueBody
+formatMergeToken
 formatRouting
 formatStop
 formatTrials
@@ -326,6 +327,7 @@ makeStop
 mapRevision
 matchesAuthorization
 mergeDigests
+mergeTokenPath
 minIso
 mutatingSegments
 needsShell
@@ -371,6 +373,7 @@ r3Stem
 readDirNames
 readErrorCode
 readJson
+readMergeTokenFile
 readStdinJson
 readWatch
 realPathRule

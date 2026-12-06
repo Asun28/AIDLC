@@ -1,0 +1,1 @@
+- T0-MERGE-TOKEN-ONE (issue 552): `src/delivery/ship.ts` holds the one merge-token path, text format and reader (`mergeTokenPath`, `formatMergeToken`, `readMergeTokenFile`); the scaffold and GitHub ship paths call them, and the token bytes do not change.

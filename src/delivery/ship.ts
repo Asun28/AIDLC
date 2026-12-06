@@ -328,6 +328,32 @@ export interface ScaffoldShipOptions {
   pwsh?: string;
 }
 
+/** The merge token file of a card, under the git common dir of the main checkout; both ship paths write and read it here. */
+export function mergeTokenPath(mainRoot: string, cardId: string): string {
+  return path.join(mainRoot, '.git', 'scaffold-merged', cardId);
+}
+
+/** The merge token text: the merged head, the pull request number or the merge commit, and the time, with no final line feed. */
+export function formatMergeToken(token: { tip: string; utc: string } & ({ mergedPr: number } | { merged: string })): string {
+  return `tip=${token.tip}\n${'mergedPr' in token ? `merged_pr=#${token.mergedPr}` : `merged=${token.merged}`}\nutc=${token.utc}`;
+}
+
+/** The fields of a card's merge token file, or undefined when the file is absent; a read error is thrown. */
+export function readMergeTokenFile(mainRoot: string, cardId: string): { tip?: string; mergedPr?: number; merged?: string; utc?: string } | undefined {
+  const file = mergeTokenPath(mainRoot, cardId);
+  if (!existsSync(file)) return undefined;
+  const out: { tip?: string; mergedPr?: number; merged?: string; utc?: string } = {};
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const [k, v] = line.split('=', 2);
+    if (!k || v === undefined) continue;
+    if (k === 'tip') out.tip = v.trim();
+    else if (k === 'merged_pr') out.mergedPr = Number(v.replace('#', '').trim());
+    else if (k === 'merged') out.merged = v.trim();
+    else if (k === 'utc') out.utc = v.trim();
+  }
+  return out;
+}
+
 /** Drives the claude-devops-scaffold `scripts/task.ps1` contract from the main checkout. */
 export class ScaffoldShipPath implements ShipPath {
   readonly name = 'scaffold:task.ps1';
@@ -408,19 +434,7 @@ export class ScaffoldShipPath implements ShipPath {
   }
 
   readMergeToken(cardId: string): { tip?: string; mergedPr?: number; merged?: string; utc?: string } | undefined {
-    const gitDir = path.join(this.opts.mainRoot, '.git');
-    const file = path.join(gitDir, 'scaffold-merged', cardId);
-    if (!existsSync(file)) return undefined;
-    const out: { tip?: string; mergedPr?: number; merged?: string; utc?: string } = {};
-    for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
-      const [k, v] = line.split('=', 2);
-      if (!k || v === undefined) continue;
-      if (k === 'tip') out.tip = v.trim();
-      else if (k === 'merged_pr') out.mergedPr = Number(v.replace('#', '').trim());
-      else if (k === 'merged') out.merged = v.trim();
-      else if (k === 'utc') out.utc = v.trim();
-    }
-    return out;
+    return readMergeTokenFile(this.opts.mainRoot, cardId);
   }
 }
 
