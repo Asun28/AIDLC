@@ -229,7 +229,6 @@ describe('GitHubShipPath merge refusal (T0-SHIP-MERGE-REFUSED)', () => {
     }
   });
 
-  // Card T0-SHIP-READ-TIMEOUTS acceptance 3: a state read that timed out is unreadable, whatever its exit code and output.
   for (const [mergeable, status] of [['CONFLICTING', 'DIRTY'], ['MERGEABLE', 'CLEAN']] as const) {
     test(`T0-SHIP-READ-TIMEOUTS acceptance 3: a state read that timed out with exit 0 and printed ${mergeable} with ${status} is unreadable, with no sync, wait or second merge [R2]`, () => {
       const s = refusedShip({ states: [{ exitCode: 0, timedOut: true, stdout: state(mergeable, status), stderr: 'killed' }] });

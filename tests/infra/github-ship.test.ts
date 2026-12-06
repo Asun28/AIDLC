@@ -2131,8 +2131,7 @@ describe('GitHubShipPath reads a timed-out check read, merge-state read or view 
   const STATE = 'gh pr view 42 --repo o/r --json mergeable,mergeStateStatus';
   const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url';
   const MERGE = `gh pr merge 42 --repo o/r --squash --match-head-commit ${HEAD}`;
-  /** A read that timed out with exit 0 and printed `stdout`. */
-  const late = (stdout: string): Partial<ExecReceipt> => ({ exitCode: 0, timedOut: true, stdout, stderr: 'killed' });
+  const late = (stdout: string): Partial<ExecReceipt> => ({ exitCode: 0, timedOut: true, stdout, stderr: 'killed' }); // timed out with exit 0
   const runs = (conclusion: string) => JSON.stringify({ check_runs: [{ name: 'ci', status: 'completed', conclusion }] });
   const pr = (state: string) => JSON.stringify({ number: 42, state, headRefOid: HEAD, baseRefName: 'main' });
   /** One run through `how`: a call starting with a key of `seq` takes its answers in turn, the last one repeated; every call and wait recorded. */
