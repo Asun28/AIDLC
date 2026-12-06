@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-WAIT-RESULTS
 title: "A CI resume result other than `ci-timeout` or a review refusal removes `ciWait`, and stores what the same result stores after a ship"
-status: todo
+status: merged
 branch: T0-SHIP-CI-WAIT-RESULTS
 worktree: D:\wt\AIDLC\T0-SHIP-CI-WAIT-RESULTS
 allow_paths:
