@@ -1205,6 +1205,29 @@ export function succeededResult(event: Pick<JournalEvent, 'type' | 'data'>): boo
   return (event.type === 'OPERATION_RESULT' || event.type === 'OPERATION_RECONCILED') && event.data['status'] === 'succeeded';
 }
 
+// Owed-event and lease-event payload keys (card T0-JOURNAL-PAYLOAD-GOAL); the goal owed writer and the intent writer keep their keys.
+/** A card-run owed event; any type but `OPERATION_RESULT` carries its key as `eventKey`, after the keys of `data`. */
+export function cardOwedEvent(key: string, type: OwedEvent['type'], generation: number, data: Record<string, unknown>): OwedEvent {
+  return { key, type, generation, data: type === 'OPERATION_RESULT' ? data : { ...data, eventKey: key } };
+}
+
+/** Whether `events` hold the owed event: an `OPERATION_RESULT` by the `operationId` of a result or reconciliation, any other type by its key as `eventKey`. */
+export function journalHoldsOwed(owed: { key: string; type: string; data: Record<string, unknown> }, events: readonly Pick<JournalEvent, 'type' | 'data'>[]): boolean {
+  if (owed.type !== 'OPERATION_RESULT') return events.some((e) => e.type === owed.type && e.data['eventKey'] === owed.key);
+  return events.some((e) => (e.type === 'OPERATION_RESULT' || e.type === 'OPERATION_RECONCILED') && operationIdOf(e.data) === operationIdOf(owed.data));
+}
+
+/** Whether the event has this type and names the lease `resource` at `generation` as its `leaseGeneration`. */
+export function leaseEventFor(event: Pick<JournalEvent, 'type' | 'data'>, type: JournalEventType, resource: string, generation: number): boolean {
+  return event.type === type && event.data['resource'] === resource && event.data['leaseGeneration'] === generation;
+}
+
+/** Whether the event is the takeover-intent `NOTE` of `kind` for the lease `at` names, acquired at `at.acquiredAt` by `at.owner`. */
+export function takeoverIntentFor(event: Pick<JournalEvent, 'type' | 'data'>, kind: string, at: { resource: string; generation: number; acquiredAt: string; owner: Pick<ActorIdentity, 'session' | 'host'> }): boolean {
+  const acquirer = event.data['acquirer'] as { session?: unknown; host?: unknown } | null | undefined;
+  return leaseEventFor(event, 'NOTE', at.resource, at.generation) && event.data['kind'] === kind && event.data['acquiredAt'] === at.acquiredAt && acquirer?.session === at.owner.session && acquirer?.host === at.owner.host;
+}
+
 // ---------------------------------------------------------------------------
 // Coordination (MS1-MS5)
 // ---------------------------------------------------------------------------

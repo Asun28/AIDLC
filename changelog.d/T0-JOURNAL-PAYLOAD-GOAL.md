@@ -1,0 +1,1 @@
+- T0-JOURNAL-PAYLOAD-GOAL: `src/core/types.ts` exports `cardOwedEvent`, `journalHoldsOwed`, `leaseEventFor` and `takeoverIntentFor`, and the goal controller builds its card owed event and matches owed events, the close takeover intent and its `GOAL_TAKEOVER` only through them, with the same records and journal lines.
