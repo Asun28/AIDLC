@@ -1256,9 +1256,11 @@ test('T0-PROMPT-TRANSPORT-PANEL acceptance 3: the bench embeds the diff in a std
     writeConfig(fx, formalConfig({ command: ['reviewer', '{head}', '{instructions}'] }));
     const argv: Call[] = [];
     await bench(fx, reviewer(fx, argv));
-    assert.equal(argv.length, 1);
-    assert.equal(argv[0]!.input, '');
-    assert.ok(!argv[0]!.args.at(-1)!.includes('```diff'), 'the argv prompt holds no fenced diff block');
+    assert.deepEqual(argv.map((c) => [c.input, c.args.at(-1)!.includes('```diff')]), [['', false]], 'the R3 argv prompt holds no fenced diff block');
+    writeConfig(fx, { preReview: { command: ['reviewer', '{head}', '{instructions}'], reviewer: 'bench-r2', rounds: 1, shell: false } });
+    const pre: Call[] = [];
+    await bench(fx, reviewer(fx, pre), { stage: 'pre' });
+    assert.deepEqual(pre.map((c) => [c.input, c.args.at(-1)!.includes('```diff')]), [['', false]], 'the R2 argv prompt holds no fenced diff block');
   } finally {
     fx.cleanup();
   }
