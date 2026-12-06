@@ -291,6 +291,16 @@ test('T1-OUTCOME-HISTORY acceptance 13, citation: a first citation whose path le
   assert.deepEqual([values(read.rows, 'predates'), values(read.rows, 'line'), read.errors, calls], [[['F1', 'unknown'], ['F2', 'unknown'], ['F3', 'unknown']], [['F1', null], ['F2', null], ['F3', null]], [], []]);
 });
 
+test('T1-OUTCOME-HISTORY acceptance 13, drive: a first citation with a drive letter, with a slash or a backslash, is unknown with no git call, and a one-letter path followed by a line number is that path and line [R3]', () => {
+  const { dir, sha } = repo();
+  const { runner, calls } = recordingGit(dir);
+  const read = repeatBlocks(runner, oneRun([sha['k1']!, sha['k2']!], [['F1', 2, 'a.ts', sha['k2']!, 'x @ C:/outside/a.ts:1'], ['F2', 2, 'a.ts', sha['k2']!, 'y @ C:\outside\a.ts:1'], ['F3', 2, 'C', sha['k2']!, 'z @ C:/outside/x:1'], ['F4', 2, 'C', sha['k2']!, 'w @ C:x']]));
+  assert.deepEqual([values(read.rows, 'predates'), values(read.rows, 'line'), read.errors, calls], [[['F1', 'unknown'], ['F2', 'unknown'], ['F3', 'unknown'], ['F4', 'unknown']], [['F1', null], ['F2', null], ['F3', null], ['F4', null]], [], []]);
+  // A file named C cited at line 2: the line is read, and the file is not in the commit, so the line count makes it unknown.
+  const letter = repeatBlocks(gitIn(dir), oneRun([sha['k1']!, sha['k2']!], [['F5', 2, 'C', sha['k2']!, 'v @ C:2']]));
+  assert.deepEqual([values(letter.rows, 'line'), values(letter.rows, 'predates'), letter.errors], [[['F5', 2]], [['F5', 'unknown']], []]);
+});
+
 test('T1-OUTCOME-HISTORY acceptance 5, thrown: a runner that throws, as spawnSync does for a NUL in an argument, is one history_errors row with a null exit, the value unknown and the other findings still classified [R6]', () => {
   const { dir, sha } = repo();
   const tables = oneRun([sha['k1']!, sha['k2']!, sha['k3']!], [['F1', 2, 'a\0.ts', sha['k2']!, 'nul @ c.ts'], ['F2', 2, 'c.ts', sha['k2']!, 'whole file @ c.ts']]);
@@ -304,7 +314,7 @@ test('T1-OUTCOME-HISTORY acceptance 5, thrown: a runner that throws, as spawnSyn
   assert.deepEqual([base.rows, base.errors.map((e) => e['exit'])], [[], [null]]);
 });
 
-test('T1-OUTCOME-HISTORY acceptance 11, on:a subject holding overruling on x gives a null on, and Ruling on y at the start of a word gives y [R1]', () => {
+test('T1-OUTCOME-HISTORY acceptance 11, on: a subject holding overruling on x gives a null on, and Ruling on y at the start of a word gives y [R1]', () => {
   const [s1, s2] = ['1'.repeat(40), '2'.repeat(40)];
   const log = `${s1} 2026-03-01T00:00:00Z\ncard: T1-Z overruling on x by the user's ruling\n\0${s2} 2026-03-02T00:00:00Z\ncard: T1-Y by the user's Ruling on y\n\0`;
   const read = rulings(scriptedRunner({ 'git rev-parse': { stdout: `${s1}\n` }, 'git log': { stdout: log } }), 'main');
@@ -321,15 +331,17 @@ test('T1-OUTCOME-HISTORY acceptance 13: a file b/../a.ts is classified as a.ts i
 });
 
 // Each setting is written to the configuration of the fixture repository with the real `git config`, and removed after the test.
-for (const key of ['grep.patternType', 'color.grep', 'color.ui', 'log.showSignature', 'blame.ignoreRevsFile']) {
-  test(`T1-OUTCOME-HISTORY acceptance 12: with ${key} set in the repository the rulings and every predates value are what they are without it, with no history_errors row [R6]`, () => {
+for (const key of ['grep.patternType', 'color.grep', 'color.ui', 'log.showSignature', 'blame.ignoreRevsFile', 'diff.orderFile']) {
+  test(`T1-OUTCOME-HISTORY acceptance 12: with ${key} set in the repository the rulings, every predates value and every changedAfter value are what they are without it, with no history_errors row [R6]`, () => {
     const { dir, sha } = repo();
     const config = (...args: string[]): void => assert.equal(spawnSync('git', ['config', ...args], { cwd: dir, windowsHide: true }).status, 0, `git config ${args.join(' ')}`);
     // The ignored revisions are k1 and k2, the commits a blame names for the cited lines 3 and 2 of a.ts.
-    const value = { 'grep.patternType': 'fixed', 'color.grep': 'always', 'color.ui': 'always', 'log.showSignature': 'true' }[key] ?? put(path.join(tempDir(), 'revs'), `${sha['k1']}\n${sha['k2']}\n`);
+    const value = { 'grep.patternType': 'fixed', 'color.grep': 'always', 'color.ui': 'always', 'log.showSignature': 'true', 'diff.orderFile': path.join(tempDir(), 'missing-order') }[key] ?? put(path.join(tempDir(), 'revs'), `${sha['k1']}\n${sha['k2']}\n`);
+    // diff.orderFile names a file that does not exist: a diff that finds a change then exits 128 unless the order is cleared.
+    const fixes = findingFixes(gitIn(dir), ingestState(fixture(sha)));
     config(key, value);
     try {
-      assert.deepEqual([rulings(gitIn(dir), 'main'), repeatBlocks(gitIn(dir), ingestState(fixture(sha)))], [{ rows: expectedRulings(sha), errors: [] }, { rows: BLOCKS, errors: [] }]);
+      assert.deepEqual([rulings(gitIn(dir), 'main'), repeatBlocks(gitIn(dir), ingestState(fixture(sha))), findingFixes(gitIn(dir), ingestState(fixture(sha)))], [{ rows: expectedRulings(sha), errors: [] }, { rows: BLOCKS, errors: [] }, { rows: fixes.rows, errors: [] }]);
     } finally {
       config('--unset', key);
     }
