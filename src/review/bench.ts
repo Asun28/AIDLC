@@ -399,7 +399,6 @@ async function reviewIn(ctx: BenchContext, cases: ReviewBenchCase[], checkout: s
     return missing ? `expected file ${missing.file} is not changed by ${base}...${candidate}` : undefined;
   };
   if (cases.every((c) => unscorable(c) !== undefined)) return cases.map((c) => errorOf(c, unscorable(c)!));
-  const includeDiff = !cfg.command.some((a) => a.includes('{instructions}'));
   const lessons = ctx.rules === 'matched' ? matchedLessons(lessonsPath(ctx.root), { changedPaths, diff, history: new GitProbe(ctx.git).commitFiles(checkout, base) }) : ctx.lessons;
   const effort = !pre && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(ctx.config.formalReview.effort, diff, changedPaths) : undefined;
   const entry: BenchReviewInputs = { trial, cases: cases.filter((c) => unscorable(c) === undefined).map((c) => c.id), command: [...cfg.command], ...(effort ? { effort } : {}), lessonsSha256: sha256Of(lessons.lines.join('\n')), promptsSha256: [] };
@@ -413,7 +412,7 @@ async function reviewIn(ctx: BenchContext, cases: ReviewBenchCase[], checkout: s
     if (!ctx.reviews.includes(entry)) ctx.reviews.push(entry);
     return ctx.runner(...args);
   };
-  const common = { reviewPolicy: ctx.reviewPolicy, lessons, card, base, head: candidate, changedPaths, diff, priorFindings: [], includeDiff, round: 1 };
+  const common = { reviewPolicy: ctx.reviewPolicy, lessons, card, base, head: candidate, changedPaths, diff, priorFindings: [], round: 1 };
   const fileStem = `${card.id}.bench-${ctx.stage}.${n}.${candidate.slice(0, 12)}`;
   const retention = { runner, command: cfg.command, cwd: checkout, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir: ctx.reviewDir, fileStem, head: candidate, reviewer: cfg.reviewer, changedPaths, changedLines: changedLineRanges(diff, changedPaths), policyHash: ctx.hash };
   const vars = { cwd: checkout, base, head: candidate, card: card.id };
@@ -421,11 +420,11 @@ async function reviewIn(ctx: BenchContext, cases: ReviewBenchCase[], checkout: s
     if (pre) {
       const r2 = ctx.config.preReview;
       const coverage = r2.coverage === 'shadow' && r2.perspectives.includes(COVERAGE_ANGLE);
-      const promptFor = (perspective?: string) => render({ ...common, stage: 'pre', perspective, coverage, order: ctx.order, maxRounds: Math.max(r2.rounds, 1) });
+      const promptFor = (perspective: string | undefined, includeDiff: boolean) => render({ ...common, includeDiff, stage: 'pre', perspective, coverage, order: ctx.order, maxRounds: Math.max(r2.rounds, 1) });
       return runReviewPanel({ ...retention, perspectives: r2.perspectives, promptFor, vars, coverage: coverage ? { expected: card.acceptance.length } : undefined, answerMarker: r2.answerMarker });
     }
     const schema = materialiseVerdictSchema(ctx.reviewDir, ctx.order);
-    const promptFor = () => render({ ...common, stage: 'formal', order: ctx.order, advisoryNotes: [], maxRounds: Math.max(MAX_SUBSTANTIVE_REVIEW_DECISIONS, 1), foundInDecision: found });
+    const promptFor = (_perspective: string | undefined, includeDiff: boolean) => render({ ...common, includeDiff, stage: 'formal', order: ctx.order, advisoryNotes: [], maxRounds: Math.max(MAX_SUBSTANTIVE_REVIEW_DECISIONS, 1), foundInDecision: found });
     return runReviewPanel({ ...retention, fileStem: round > 1 ? `${fileStem}.round-${round}` : fileStem, perspectives: [], promptFor, vars: { ...vars, schema, ...(effort ? { effort } : {}) } });
   };
   // Rounds inside one decision (card T1-BENCH-ROUNDS): round r+1 runs while round r blocks with a new P0 or P1 cited reason.
