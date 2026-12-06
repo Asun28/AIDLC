@@ -294,11 +294,26 @@ test('T1-OUTCOME-HISTORY acceptance 13, citation: a first citation whose path le
 test('T1-OUTCOME-HISTORY acceptance 13, drive: a first citation with a drive letter, with a slash or a backslash, is unknown with no git call, and a one-letter path followed by a line number is that path and line [R3]', () => {
   const { dir, sha } = repo();
   const { runner, calls } = recordingGit(dir);
-  const read = repeatBlocks(runner, oneRun([sha['k1']!, sha['k2']!], [['F1', 2, 'a.ts', sha['k2']!, 'x @ C:/outside/a.ts:1'], ['F2', 2, 'a.ts', sha['k2']!, 'y @ C:\outside\a.ts:1'], ['F3', 2, 'C', sha['k2']!, 'z @ C:/outside/x:1'], ['F4', 2, 'C', sha['k2']!, 'w @ C:x']]));
+  const read = repeatBlocks(runner, oneRun([sha['k1']!, sha['k2']!], [['F1', 2, 'a.ts', sha['k2']!, 'x @ C:/outside/a.ts:1'], ['F2', 2, 'a.ts', sha['k2']!, String.raw`y @ C:\outside\a.ts:1`], ['F3', 2, 'C', sha['k2']!, 'z @ C:/outside/x:1'], ['F4', 2, 'C', sha['k2']!, 'w @ C:x']]));
+  assert.equal(read.rows.length, 4);
+  assert.equal(String.raw`y @ C:\outside\a.ts:1`, 'y @ C:' + '\\' + 'outside' + '\\' + 'a.ts:1', 'the fixture holds two backslashes');
   assert.deepEqual([values(read.rows, 'predates'), values(read.rows, 'line'), read.errors, calls], [[['F1', 'unknown'], ['F2', 'unknown'], ['F3', 'unknown'], ['F4', 'unknown']], [['F1', null], ['F2', null], ['F3', null], ['F4', null]], [], []]);
   // A file named C cited at line 2: the line is read, and the file is not in the commit, so the line count makes it unknown.
   const letter = repeatBlocks(gitIn(dir), oneRun([sha['k1']!, sha['k2']!], [['F5', 2, 'C', sha['k2']!, 'v @ C:2']]));
   assert.deepEqual([values(letter.rows, 'line'), values(letter.rows, 'predates'), letter.errors], [[['F5', 2]], [['F5', 'unknown']], []]);
+});
+
+test('T1-OUTCOME-HISTORY acceptance 13, dot drive: a citation or a file whose drive letter follows dot segments is unknown with no git call in both readers, and a letter and colon inside a name end the cited path [R3]', () => {
+  const { dir, sha } = repo();
+  const [k1, k2, k3] = [sha['k1']!, sha['k2']!, sha['k3']!];
+  const { runner, calls } = recordingGit(dir);
+  const tables = oneRun([k1, k2, k3], [['F1', 2, 'a.ts', k2, 'x @ ./C:/outside/x:1'], ['F2', 2, 'a.ts', k2, String.raw`y @ .\C:\outside\x:1`], ['F3', 2, './C:/outside/x', k2, 'z @ a.ts:1'], ['F4', 2, 'b/../C:/outside/x', k2, 'w']]);
+  const [blocks, fixes] = [repeatBlocks(runner, tables), findingFixes(runner, tables)];
+  assert.deepEqual([values(blocks.rows, 'predates'), values(blocks.rows, 'line'), values(fixes.rows, 'changedAfter'), blocks.errors, fixes.errors], [[['F1', 'unknown'], ['F2', 'unknown'], ['F3', 'unknown'], ['F4', 'unknown']], [['F1', null], ['F2', null], ['F3', null], ['F4', null]], [['F1', 'false'], ['F2', 'false'], ['F3', 'unknown'], ['F4', 'unknown']], [], []]);
+  assert.deepEqual(calls.filter((call) => /C:/.test(call)), [], 'no git call names a drive path');
+  // A letter and a colon that follow another character of a name end the path: `a.ts:x:1` cites a.ts with no line.
+  const inName = repeatBlocks(gitIn(dir), oneRun([k1, k2], [['F5', 2, 'a.ts:x', k2, 'v @ a.ts:x:1']]));
+  assert.deepEqual(values(inName.rows, 'line'), [['F5', null]]);
 });
 
 test('T1-OUTCOME-HISTORY acceptance 5, thrown: a runner that throws, as spawnSync does for a NUL in an argument, is one history_errors row with a null exit, the value unknown and the other findings still classified [R6]', () => {
