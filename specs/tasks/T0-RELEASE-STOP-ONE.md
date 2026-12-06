@@ -84,3 +84,257 @@ npm run typecheck && node --test tests/scenarios/release-lease.test.ts tests/sce
 | `tests/scenarios/release-lease.test.ts` (fourteen rows, the loop, the scan) | 66 |
 | Changelog fragment | 1 |
 | Margin | 8 |
+
+## PR summary
+
+### What
+`ReleaseRunner` now writes each of its thirteen STOP records through one private method, `saveStop`. One module function, `stopOut`, builds every stop directive. Every stored attempt and every returned directive stays the same.
+
+### Why / Intent
+Issue 539 found thirteen copies of the STOP write and seven copies of the stop directive in `src/loop/release-runner.ts`. A change to one copy could miss the others. The owner decisions of issue 539 on dispositions stay open; this card keeps each disposition as it was.
+
+### How / Behaviour
+`saveStop(attempt, stop, disposition)` saves the attempt in STOP with the given stop record and disposition, then returns `stopOut` of the saved attempt. Each site passes its old `makeStop` call and its old disposition. The ownership stop and the `release-auth` stop of `issue` pass `attempt.disposition`; the other eleven pass `'failed'`. `stopOut(attempt, narration)` uses the stop detail as the narration unless a narration is given; `recoverOrStop` gives `<cause>: <detail>`.
+CLI/API/state compatibility: Not applicable: no command, option, exit code, key or record changes.
+Performance and resource lifetime: Not applicable: the same saves and reads run on every path.
+Concurrency and locking: Not applicable: no lock and no order of checks changes.
+
+### System impact
+None for callers or operators. The stored attempt and the directive of each STOP path are the same as on the base.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`tests/scenarios/release-lease.test.ts` acceptance 1 runs fourteen rows, one per STOP path, and compares the whole stored attempt and the whole directive with literals. It passes on the base and after. Acceptance 2 counts the STOP write and the stop directive literals in the source: thirteen and seven on the base, one and one after.
+Failure cases: each row is a failure path; a guard sweep swapped the disposition of rows 1, 7, 8 and 12 and dropped the narration prefix of row 14, and each mutant failed its row.
+Evidence and verification limits: the DoD command passed in the card worktree on Windows; the full suite and the build run in CI.
+
+### Risk
+Low. The change moves code and keeps every value; the row tests compare whole records.
+Failure and detection: a changed stop record or directive fails a row of acceptance 1 or a base release test.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T0-RELEASE-STOP-ONE, goal g-20261206215351-e0fbf3, issue 539.
+
+### Docs
+Not applicable: no loop behaviour changes; `changelog.d/T0-RELEASE-STOP-ONE.md` records the change.
+
+## Attempt evidence
+
+Base and sweep: main cc06d961 (after PR 848). All thirteen STOP writes and seven stop directive literals sit at the lines the sweep names (`:337` to `:566`); PR 848 moved none of them.
+
+RED: commit d588ba39 holds the new tests alone. Complete TAP of items 1 and 2 on the base:
+
+```
+TAP version 13
+# (node:14684) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: T0-RELEASE-STOP-ONE acceptance 1
+    # Subtest: row 1
+    ok 1 - row 1
+      ---
+      duration_ms: 185.1614
+      type: 'test'
+      ...
+    # Subtest: row 2
+    ok 2 - row 2
+      ---
+      duration_ms: 89.3786
+      type: 'test'
+      ...
+    # Subtest: row 3
+    ok 3 - row 3
+      ---
+      duration_ms: 95.5256
+      type: 'test'
+      ...
+    # Subtest: row 4
+    ok 4 - row 4
+      ---
+      duration_ms: 112.0481
+      type: 'test'
+      ...
+    # Subtest: row 5
+    ok 5 - row 5
+      ---
+      duration_ms: 114.2145
+      type: 'test'
+      ...
+    # Subtest: row 6
+    ok 6 - row 6
+      ---
+      duration_ms: 102.1759
+      type: 'test'
+      ...
+    # Subtest: row 7
+    ok 7 - row 7
+      ---
+      duration_ms: 88.549
+      type: 'test'
+      ...
+    # Subtest: row 8
+    ok 8 - row 8
+      ---
+      duration_ms: 86.607
+      type: 'test'
+      ...
+    # Subtest: row 9
+    ok 9 - row 9
+      ---
+      duration_ms: 91.9337
+      type: 'test'
+      ...
+    # Subtest: row 10
+    ok 10 - row 10
+      ---
+      duration_ms: 115.9081
+      type: 'test'
+      ...
+    # Subtest: row 11
+    ok 11 - row 11
+      ---
+      duration_ms: 102.1835
+      type: 'test'
+      ...
+    # Subtest: row 12
+    ok 12 - row 12
+      ---
+      duration_ms: 101.734
+      type: 'test'
+      ...
+    # Subtest: row 13
+    ok 13 - row 13
+      ---
+      duration_ms: 97.5486
+      type: 'test'
+      ...
+    # Subtest: row 14
+    ok 14 - row 14
+      ---
+      duration_ms: 95.9939
+      type: 'test'
+      ...
+    1..14
+ok 1 - T0-RELEASE-STOP-ONE acceptance 1
+  ---
+  duration_ms: 1484.7194
+  type: 'test'
+  ...
+# Subtest: T0-RELEASE-STOP-ONE acceptance 2
+not ok 2 - T0-RELEASE-STOP-ONE acceptance 2
+  ---
+  duration_ms: 4.1439
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-RELEASE-STOP-ONE\\tests\\scenarios\\release-lease.test.ts:972:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      {
+        state: [
+          "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'",
+    +     "state: 'STOP'"
+        ],
+        stop: [
+          "kind: 'stop', attemptId",
+    +     "kind: 'stop', attemptId",
+    +     "kind: 'stop', attemptId",
+    +     "kind: 'stop', attemptId",
+    +     "kind: 'stop', attemptId",
+    +     "kind: 'stop', attemptId",
+    +     "kind: 'stop', attemptId"
+        ]
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    state:
+      0: "state: 'STOP'"
+    stop:
+      0: "kind: 'stop', attemptId"
+  actual:
+    state:
+      0: "state: 'STOP'"
+      1: "state: 'STOP'"
+      2: "state: 'STOP'"
+      3: "state: 'STOP'"
+      4: "state: 'STOP'"
+      5: "state: 'STOP'"
+      6: "state: 'STOP'"
+      7: "state: 'STOP'"
+      8: "state: 'STOP'"
+      9: "state: 'STOP'"
+      10: "state: 'STOP'"
+      11: "state: 'STOP'"
+      12: "state: 'STOP'"
+    stop:
+      0: "kind: 'stop', attemptId"
+      1: "kind: 'stop', attemptId"
+      2: "kind: 'stop', attemptId"
+      3: "kind: 'stop', attemptId"
+      4: "kind: 'stop', attemptId"
+      5: "kind: 'stop', attemptId"
+      6: "kind: 'stop', attemptId"
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-RELEASE-STOP-ONE/tests/scenarios/release-lease.test.ts:975:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..2
+# tests 16
+# suites 0
+# pass 15
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2322.4385
+```
+
+DoD: the card `dod_command`, exit 0, 257 s by hand on candidate tree (TEMP default). `npm run typecheck`: tsc clean, check:tree 231 tests, 231 pass. Card tests: 216 tests, 213 pass, 0 fail, 3 skipped (the same three skips as the base run in the card hygiene). Also run: `tests/surface/removed-surface.test.ts` 19 pass; `npm run build && npm run bench -- --check` exit 0, every count within its ceiling.
+
+Guard sweep (each mutant run on `tests/scenarios/release-lease.test.ts`, name pattern `T0-RELEASE-STOP-ONE`, source restored after):
+
+| Guard | Loosened form | Failed |
+|---|---|---|
+| G1 ownership site keeps the incoming disposition | `'failed'` | row 1 |
+| G2 recover-verify site writes `failed` | `attempt.disposition` | row 7 |
+| G3 recover site writes `failed` | `attempt.disposition` | row 8 |
+| G4 `release-auth` site of `issue` keeps the incoming disposition | `'failed'` | row 12 |
+| G5 `recoverOrStop` narration `<cause>: <detail>` | narration dropped | row 14 |
+| G6 `stopOut` default narration is the stop detail | `stop.nextAction` | rows 1 to 13 |
+| G7 `saveStop` writes the disposition | disposition left out | rows 2 to 11 and 13 |
+
+Each row of acceptance 1 fixes the real clock at T0 with `t.mock.timers` (Date only): the store stamps `updatedAt` from `new Date()`, not from the runner clock.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-RELEASE-STOP-ONE acceptance 1`, rows 1 to 14 | pass on base and after |
+| 2 | `T0-RELEASE-STOP-ONE acceptance 2` | fail on base (13 and 7), pass after |
+| 3 | the DoD files, unchanged, and `npm run typecheck` | pass |
+| 4 | `tests/surface/changelog-fragments.test.ts` | pass |
+| 5 | RED TAP above | item 2 fails, item 1 passes |
+| 6 | reviewer-verified against the diff | for R3 |

@@ -885,8 +885,7 @@ test('a name that is not a ledger entry is not read', (t) => {
   });
 });
 
-// Card T0-RELEASE-STOP-ONE: every STOP of the runner stores and returns what it did before the thirteen writes shared one
-// method. Each row seeds one attempt, runs `next` once and compares the whole stored attempt and the whole directive.
+// Card T0-RELEASE-STOP-ONE: each row seeds one attempt, runs `next` once and compares the whole stored attempt and directive.
 type Op = Extract<OpsLoad, { status: 'configured' }>['config']['operations'][number];
 function opsWith(change: (ops: Op[]) => Op[]): OpsLoad {
   const load = opsConfigured();
@@ -897,14 +896,7 @@ const deployWith = (fields: Partial<Op>) => opsWith((ops) => ops.map((o) => (o.r
 const stopOf = (reason: string, detail: string, nextAction: string, global = false, unresolvedOperations: string[] = []) => ({ reason, detail, nextAction, global, at: T0, unresolvedOperations });
 const REPAIR = 'diagnose; a repair card re-enters candidate preparation';
 const ESCALATE = 'escalate to the named owner with environment and data state';
-interface StopRow {
-  attempt: ReleaseAttempt;
-  extra?: Partial<Deps>;
-  disposition: ReleaseAttempt['disposition'];
-  stop: ReturnType<typeof stopOf>;
-  healthResult?: ReleaseAttempt['healthResult'];
-  narration?: string;
-}
+type StopRow = { attempt: ReleaseAttempt; extra?: Partial<Deps>; disposition: ReleaseAttempt['disposition']; stop: ReturnType<typeof stopOf>; healthResult?: ReleaseAttempt['healthResult']; narration?: string };
 const STOP_ROWS: ((fx: Fx) => StopRow)[] = [
   (fx) => {
     const attempt = stored(fx, 'STAGE');
@@ -918,13 +910,7 @@ const STOP_ROWS: ((fx: Fx) => StopRow)[] = [
   (fx) => ({ attempt: stored(fx, 'PREPARE'), extra: { opsLoad: without('deploy') }, disposition: 'failed', stop: stopOf('release-config', 'operation deploy: NOT CONFIGURED', 'bind the required operations in aidlc.ops.json (see docs/DELIVERY-OPS.md); an inactive optional target does not require them') }),
   (fx) => ({ attempt: stored(fx, 'STAGE', { steps: [{ name: 'stage-deploy', status: 'succeeded' }, { name: 'stage-verify', status: 'failed' }] }), disposition: 'failed', stop: stopOf('release-health', 'staging verification failed', REPAIR) }),
   (fx) => ({ attempt: stored(fx, 'STAGE', { steps: [{ name: 'stage-deploy', status: 'failed' }] }), disposition: 'failed', stop: stopOf('release-health', 'staging deployment failed', REPAIR) }),
-  (fx) => ({
-    attempt: stored(fx, 'OBSERVE', { healthWindow: { from: addMs(T0, -2 * HOUR_MS), to: addMs(T0, -HOUR_MS) } }),
-    extra: { signals: () => [] },
-    disposition: 'failed',
-    healthResult: 'INSUFFICIENT_DATA',
-    stop: stopOf('release-health', 'insufficient health data within the maximum wait', 'the live environment may be stable but is unproven; hand off with the telemetry gap'),
-  }),
+  (fx) => ({ attempt: stored(fx, 'OBSERVE', { healthWindow: { from: addMs(T0, -2 * HOUR_MS), to: addMs(T0, -HOUR_MS) } }), extra: { signals: () => [] }, disposition: 'failed', healthResult: 'INSUFFICIENT_DATA', stop: stopOf('release-health', 'insufficient health data within the maximum wait', 'the live environment may be stable but is unproven; hand off with the telemetry gap') }),
   (fx) => ({ attempt: stored(fx, 'RECOVER', { target: 'production', disposition: 'recovered', steps: [{ name: 'recover-verify', status: 'failed' }] }), disposition: 'failed', stop: stopOf('release-health', 'recovery verification failed', ESCALATE) }),
   (fx) => ({ attempt: stored(fx, 'RECOVER', { target: 'production', disposition: 'recovered', steps: [{ name: 'recover', status: 'failed' }] }), disposition: 'failed', stop: stopOf('release-health', 'recovery procedure failed', ESCALATE) }),
   (fx) => {
@@ -935,20 +921,15 @@ const STOP_ROWS: ((fx: Fx) => StopRow)[] = [
   (fx) => {
     const attempt = stored(fx, 'STAGE');
     const id = record(fx, 1, { goalId: attempt.goalId, kind: 'rollback', idempotencyKey: `${attempt.id}:stage-deploy:c1`, status: 'succeeded' });
-    const detail = `ledger operation ${id} of kind rollback carries the key of release step stage-deploy, whose operation is of kind deploy`;
-    return { attempt, disposition: 'failed', stop: stopOf('audit', detail, 'reconcile the ledger record by hand; the release step is not issued again') };
+    return { attempt, disposition: 'failed', stop: stopOf('audit', `ledger operation ${id} of kind rollback carries the key of release step stage-deploy, whose operation is of kind deploy`, 'reconcile the ledger record by hand; the release step is not issued again') };
   },
   (fx) => ({ attempt: stored(fx, 'STAGE'), extra: { opsLoad: without('deploy') }, disposition: 'failed', stop: stopOf('release-config', 'operation deploy is NOT CONFIGURED', 'bind it in aidlc.ops.json') }),
   (fx) => ({ attempt: stored(fx, 'STAGE'), extra: { opsLoad: deployWith({ triggersPublication: true }) }, disposition: 'pending', stop: stopOf('release-auth', 'deploy triggers external publication and no production authority names staging', 'authorize before any tag/release action that publishes') }),
+  (fx) => ({ attempt: stored(fx, 'STAGE'), extra: { opsLoad: deployWith({ cwd: 'missing' }) }, disposition: 'failed', stop: stopOf('release-config', `operation deploy runs in ${path.resolve(fx.tmp, 'missing')}, which is not an existing directory`, 'create the directory or correct cwd in aidlc.ops.json') }),
   (fx) => {
-    const detail = `operation deploy runs in ${path.resolve(fx.tmp, 'missing')}, which is not an existing directory`;
-    return { attempt: stored(fx, 'STAGE'), extra: { opsLoad: deployWith({ cwd: 'missing' }) }, disposition: 'failed', stop: stopOf('release-config', detail, 'create the directory or correct cwd in aidlc.ops.json') };
-  },
-  (fx) => {
-    const attempt = stored(fx, 'APPLY', { target: 'production', steps: [{ name: 'apply-deploy', status: 'failed' }] });
     const detail = 'known recovery procedure does not apply to the current deployed/data state';
-    const stop = stopOf('rollback-auth', detail, 'establish deployed/data state and hand off with the exact condition');
-    return { attempt, extra: { opsLoad: without('recover') }, disposition: 'failed', stop, narration: `production apply failed: ${detail}` };
+    const attempt = stored(fx, 'APPLY', { target: 'production', steps: [{ name: 'apply-deploy', status: 'failed' }] });
+    return { attempt, extra: { opsLoad: without('recover') }, disposition: 'failed', stop: stopOf('rollback-auth', detail, 'establish deployed/data state and hand off with the exact condition'), narration: `production apply failed: ${detail}` };
   },
 ];
 
@@ -960,9 +941,7 @@ test('T0-RELEASE-STOP-ONE acceptance 1', async (t) => {
       inFixture(rt, (fx) => {
         const row = seed(fx);
         const r = releaseRunner(fx, row.extra).next(fx.goal(row.attempt.goalId), row.attempt);
-        const health = row.healthResult ? { healthResult: row.healthResult } : {};
-        const expected = { ...row.attempt, ...health, state: 'STOP', disposition: row.disposition, stop: row.stop, updatedAt: T0 };
-        assert.deepEqual(fx.store.getRelease(row.attempt.id), expected);
+        assert.deepEqual(fx.store.getRelease(row.attempt.id), { ...row.attempt, ...(row.healthResult && { healthResult: row.healthResult }), state: 'STOP', disposition: row.disposition, stop: row.stop, updatedAt: T0 });
         assert.deepEqual(r.directive, { kind: 'stop', attemptId: row.attempt.id, stop: row.stop, narration: row.narration ?? row.stop.detail });
       });
     });
