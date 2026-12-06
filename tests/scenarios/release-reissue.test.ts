@@ -441,3 +441,41 @@ test('a ledger record belongs to the attempt by its releaseAttempt or by one of 
     assert.equal(releaseOperationOf(op('g1', 'rel-g1-0', 'rel-g1-1:recover:c1'), attemptWith(digest)), false, `digest ${String(digest)}: :c1`);
   }
 });
+
+/** Card T0-GRACE-STORED-GE: `release next` on the interrupted staging deploy at the attempt deadline plus `afterMs`, the goal grace set to `graceMs` when given. */
+function graceRow(afterMs: number, graceMs?: number): { d: ReleaseDirective; before: ReleaseAttempt; saved: ReleaseAttempt; opId: string; at: string } {
+  const fx = makeFixture();
+  try {
+    const { release, goalId, attemptId, opId } = interruptedStagingDeploy(fx);
+    if (graceMs !== undefined) fx.store.updateGoal(goalId, (g) => ({ ...g!, deadlines: { ...g!.deadlines, graceMs } }));
+    const before = fx.store.getRelease(attemptId)!;
+    const at = addMs(before.deadline, afterMs);
+    fx.advance(Date.parse(at) - Date.parse(fx.now()));
+    const d = release.next(fx.goal(goalId), before).directive;
+    return { d, before, saved: fx.store.getRelease(attemptId)!, opId, at };
+  } finally {
+    fx.cleanup();
+  }
+}
+
+/** The attempt saved as STOP for time with the operation listed: the whole record, the stored attempt otherwise unchanged. */
+function assertGraceStop(r: ReturnType<typeof graceRow>): void {
+  assert.equal(r.d.kind, 'stop', r.d.narration);
+  const stop = { reason: 'time', detail: 'reconciliation grace expired with UNKNOWN release operations', nextAction: 'hand off environment and operation ids to the named owner', global: true, at: r.at, unresolvedOperations: [r.opId] };
+  assert.deepEqual(r.saved, { ...r.before, state: 'STOP', stop, disposition: 'failed', updatedAt: r.at });
+}
+
+test('[R2] [R3] [R4] T0-GRACE-STORED-GE: with goal graceMs 60000 the release grace ends at the attempt deadline plus 60000 ms', async (t) => {
+  await t.test('before the end, release next waits until the attempt deadline plus 60000 ms', () => {
+    const r = graceRow(59_999, 60_000);
+    assert.equal(r.d.kind, 'wait', r.d.narration);
+    if (r.d.kind === 'wait') assert.deepEqual({ on: r.d.on, until: r.d.until }, { on: `unknown:${r.opId}`, until: addMs(r.before.deadline, 60_000) });
+    assert.deepEqual(r.saved, r.before, 'the stored attempt is unchanged');
+  });
+  await t.test('at the end, release next saves STOP for time', () => assertGraceStop(graceRow(60_000, 60_000)));
+});
+
+test('[R3] T0-GRACE-STORED-GE: release next at exactly the grace end saves STOP for time', async (t) => {
+  await t.test('default grace, at the attempt deadline plus 300000 ms', () => assertGraceStop(graceRow(300_000)));
+  await t.test('goal graceMs 0, at the attempt deadline', () => assertGraceStop(graceRow(0, 0)));
+});
