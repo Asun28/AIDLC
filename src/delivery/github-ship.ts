@@ -506,6 +506,12 @@ export class GitHubShipPath implements ShipPath {
     const timeout = this.options.ciTimeoutMs ?? 30 * 60 * 1000;
     const poll = this.options.ciPollMs ?? 20_000;
     const deadline = Date.now() + timeout;
+    // From `mergeBy` no `gh pr merge` starts, a retry included, and a value Date.parse cannot read is reached at once. A
+    // pending or unreadable read that ends once it is reached ends the gate, when it comes before the deadline (card
+    // T0-SHIP-CI-MERGE-BY); a red read is red first.
+    const mergeByMs = req.mergeBy === undefined ? undefined : Date.parse(req.mergeBy);
+    const reached = (): boolean => mergeByMs !== undefined && !(Date.now() < mergeByMs);
+    const gateEnds = (): boolean => reached() && !(mergeByMs! >= deadline);
     for (;;) {
       let runs: ReturnType<GhProbe['checkRuns']>;
       try {
@@ -513,6 +519,7 @@ export class GitHubShipPath implements ShipPath {
       } catch (err) {
         // An unreadable read says nothing about the checks: it is pending until the gate's deadline (card T0-SHIP-THROW-SLOT).
         const unreadable = `check runs unreadable: ${thrownText(err)}`;
+        if (gateEnds()) return fail('[CI-GATE-TIMEOUT]', `mergeBy ${req.mergeBy} reached: ${unreadable}`, prNumber);
         if (Date.now() > deadline) return fail('[CI-GATE-TIMEOUT]', unreadable, prNumber);
         log.push(`[CI-GATE-WAIT] ${encodeUntrusted(flat(unreadable))}`);
         sleep(poll);
@@ -533,6 +540,7 @@ export class GitHubShipPath implements ShipPath {
         return fail('[CI-GATE-RED]', checksJson(failed), prNumber, { verbatim: true, lines: ci.lines, after: ci.steps });
       }
       if (!pending.length && runs.length > 0) break;
+      if (gateEnds()) return fail('[CI-GATE-TIMEOUT]', `mergeBy ${encodeUntrusted(flat(req.mergeBy!))} reached: ${pending.length} pending checks: ${checksJson(pending)}`, prNumber, { verbatim: true });
       if (Date.now() > deadline) return fail('[CI-GATE-TIMEOUT]', `${pending.length} pending checks: ${checksJson(pending)}`, prNumber, { verbatim: true });
       log.push(`[CI-GATE-WAIT] ${pending.length} pending: ${checksJson(pending)}`);
       sleep(poll);
@@ -540,6 +548,8 @@ export class GitHubShipPath implements ShipPath {
     log.push('[CI-GATE-PASS]');
     const mergeArgs = ['pr', 'merge', String(prNumber), '--repo', this.options.repository, '--squash', '--match-head-commit', head];
     const tryMerge = (): ExecReceipt => this.runner('gh', mergeArgs, { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
+    const tooLate = (detail: string): ShipResult => fail('[CI-GATE-TIMEOUT]', `mergeBy ${req.mergeBy} reached before gh pr merge ${prNumber}${detail}`, prNumber);
+    if (reached()) return tooLate('');
     let merge = tryMerge();
     let retried = false;
     for (;;) {
@@ -556,6 +566,7 @@ export class GitHubShipPath implements ShipPath {
       const settled = this.mergeStateAfterRefusal(prNumber, wt, sleep, !retried);
       const named = `PR #${prNumber} ${settled.text}${retried ? ', merge retried once' : ''}`;
       if (settled.retry) {
+        if (reached()) return tooLate(` is retried; ${named}: ${merge.stderr}`);
         log.push(encodeUntrusted(flat(`merge refused: ${named}; merge retried`)));
         merge = tryMerge();
         retried = true;
