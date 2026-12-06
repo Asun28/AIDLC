@@ -432,8 +432,10 @@ test('T1-GOAL-OWED acceptance 1: a resume given again after it failed is compare
     try {
       const g = closed('CLOSE')(dn);
       assert.equal(dn.controller.next(g.id).kind, 'done');
-      assert.ok(watched(dn, g.id, () => resume(dn, g.id), 'record 1').error);
-      resume(dn, g.id);
+      // A DONE goal resumes only with a revision (T0-DONE-GOAL-TERMINAL R2, R5).
+      const revise = () => report(dn, g.id, 'resume', { reason: 'the owner continues', text: 'implement T1-A again', cards: [CARD] });
+      assert.ok(watched(dn, g.id, revise, 'record 1').error);
+      revise();
       assert.deepEqual([dn.goal(g.id).generation, dn.events(g.id).filter((e) => e.type === 'GOAL_TAKEOVER' && e.data['linkedFrom']).length], [1, 1]);
     } finally {
       dn.cleanup();

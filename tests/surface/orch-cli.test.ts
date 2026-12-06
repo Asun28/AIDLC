@@ -373,3 +373,22 @@ test('repository config', () => {
   const codex = ['codex', 'exec', '-m', 'gpt-6-astra', '-c', 'model_reasoning_effort=medium', '--sandbox', 'read-only', '-'];
   assert.deepEqual([agree('aidlc.config.json'), agree('templates', 'aidlc.config.json').command], [{ command: codex, timeoutMs: 1_200_000 }, []]);
 });
+
+// T0-DONE-GOAL-TERMINAL (acceptance 1, R1): a goal in DONE is terminal for orch, claim and bind, whatever its `terminal` field holds.
+/** Merged T1-A, the DONE goal g-d with `terminal` false that lists it, the claim of T1-A by S2 bound to g-d, and T1-E on the path of T1-A. */
+function doneLane(): string {
+  const root = fixture({ cards: [{ id: 'T1-A', merged: true }, { id: 'T1-E' }], ledger: { claims: [claim('T1-A', { goals: { 'T1-A': 'g-d' } })] } });
+  ((f) => writeFileSync(f, readFileSync(f, 'utf8').replaceAll('src/t1-e.ts', 'src/t1-a.ts')))(path.join(root, 'specs', 'tasks', 'T1-E.md'));
+  new GoalStore(statePathsFromRoot(path.join(root, '.aidlc'))).updateGoal('g-d', () => makeGoal('g-d', { state: 'DONE', terminal: false, cards: ['T1-A'] }));
+  return root;
+}
+test('orch counts no running lane for a claim bound to a DONE goal with terminal false and dispatches a card on its paths', async () => {
+  const d = await orch(doneLane(), 0);
+  assert.deepEqual({ kind: d.kind, lanes: d.lanes, item: d.items.map((i) => i.id) }, { kind: 'dispatch', lanes: { target: 5, running: 0, free: 5 }, item: ['T1-E'] });
+});
+test('claim admits a card on the paths of a claim bound to a DONE goal with terminal false', async () => {
+  const root = doneLane();
+  const r = await lane(root, 'S1', 'claim', 'T1-E');
+  assert.deepEqual([r.status, r.stderr, claims(root).at(-1)?.item], [0, '', 'T1-E']);
+});
+test('bind to a DONE goal with terminal false refuses terminal', () => refused(doneLane(), 'S2', ['bind', 'T1-A', '--card', 'T1-A', '--goal', 'g-d', '--generation', '1'], 'terminal'));

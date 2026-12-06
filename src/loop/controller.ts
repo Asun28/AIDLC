@@ -806,9 +806,11 @@ export class GoalController {
         break;
       case 'resume': {
         // Fresh user-authorised continuation links the old terminal generation and preserves exhausted limits.
+        const carries = d['text'] !== undefined || d['cards'] !== undefined || d['replacements'] !== undefined;
+        // A DONE goal has no work left: only a revision reopens it, whatever its `terminal` field holds (card T0-DONE-GOAL-TERMINAL).
+        if (goal.state === 'DONE' && !carries) throw new Error(`goal ${goal.id} is DONE: a DONE goal has no work to resume; resume it only with a revision (--text, --cards or --replace)`);
         if (!goal.terminal) throw new Error('resume applies only to a terminal goal');
         // A carried revision is validated before anything is journaled, so a refused resume leaves no takeover behind.
-        const carries = d['text'] !== undefined || d['cards'] !== undefined || d['replacements'] !== undefined;
         if (carries) {
           if (d['text'] !== undefined && (typeof d['text'] !== 'string' || !d['text'].trim())) throw new Error('a resume with a revision requires non-empty text');
           if (d['cards'] !== undefined && (!Array.isArray(d['cards']) || !d['cards'].every((c) => typeof c === 'string' && c.trim()))) throw new Error('resume --cards must list card ids');
