@@ -1,0 +1,1 @@
+- T0-REVIEW-EVIDENCE-IDS (issue 563): `src/core/review-policy.ts` exports `r3InvocationId`, `r3Stem` and `r3EvidenceId`, which build and read the R3 ids `r3:<stem>` and `r3-<stem>`; the card runner and `aidlc review stats` call them in place of literals, and the stored ids do not change.

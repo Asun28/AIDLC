@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { afterShipFailure, createEpisode, finishAttempt, ladderNumber, nextEffortAction, reopenAfterReviewBlock, repairAction, settleDisputedRepair, startAttempt, type ShipFailureStep } from '../core/effort.ts';
-import { acceptFinding, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, nonAcceptanceRounds, parseVerdict, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, stoppingDecision, repeatedFindings, rerunAllowed, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, snapshotFindings, type BlockSelector, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
+import { acceptFinding, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, nonAcceptanceRounds, parseVerdict, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, stoppingDecision, repeatedFindings, rerunAllowed, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, snapshotFindings, type BlockSelector, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
 import { classifyCiFailure, canRerun, recordRerunIntent, reconcileRerun, hasUnreconciledRerun, type RerunDecision } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
@@ -2657,7 +2657,7 @@ export class CardRunner {
         }
         const n = current.review.invocations.filter((i) => i.reviewer === cfg.reviewer).length + 1;
         fileStem = `${card.id}.r3.${n}.${randomUUID().slice(0, 8)}`;
-        invocationId = `r3:${fileStem}`;
+        invocationId = r3InvocationId(fileStem);
         decisionNo = current.review.substantiveDecisions + 1;
         maxDecisionsNo = this.formalAllowance(current, card);
         advisoryNotes = secondPass ? [] : this.advisoryNotesFor(current, candidateSha, candidateDigest);
@@ -2763,7 +2763,8 @@ export class CardRunner {
    * journaled once; a document that already publishes this decision is left alone.
    */
   private repairCanonical(goal: Goal, card: Card, run: CardRun, decided: ReviewInvocation): void {
-    if (!decided.invocationId.startsWith('r3:')) return;
+    const stem = r3Stem(decided.invocationId);
+    if (stem === undefined) return;
     const reviewDir = path.join(this.reviewCheckout(run), '.review');
     const canonicalFile = path.join(reviewDir, `${card.id}.json`);
     const sha = decided.candidateSha ?? run.candidate?.sha;
@@ -2776,7 +2777,6 @@ export class CardRunner {
     } catch {
       /* unreadable: repaired below */
     }
-    const stem = decided.invocationId.slice(3);
     const readDoc = (file: string): Record<string, unknown> | undefined => {
       try {
         return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : undefined;
@@ -2860,9 +2860,9 @@ export class CardRunner {
     // timeout and the grace (from its request when no log exists, from the log otherwise): then the result is
     // unrecoverable and charged as a no-verdict (the reviewer ran, or nothing says it did not: a dispatch that failed
     // before any receipt leaves its own marker and is released by `releaseFailedReservation`).
-    const pending = persisted.review.invocations.find((i) => i.outcome === 'pending' && i.invocationId.startsWith('r3:'));
-    if (!pending) return undefined;
-    const fileStem = pending.invocationId.slice(3);
+    const pending = persisted.review.invocations.find((i) => i.outcome === 'pending' && r3Stem(i.invocationId) !== undefined);
+    const fileStem = pending && r3Stem(pending.invocationId);
+    if (!pending || fileStem === undefined) return undefined;
     const logRef = path.join(reviewDir, `${fileStem}.log`);
     const candidateSha = pending.candidateSha ?? pending.candidateDigest;
     const candidateDigest = pending.candidateDigest;
@@ -2958,8 +2958,8 @@ export class CardRunner {
    * cancellation that fails keeps the reservation for the next command.
    */
   private releaseFailedReservation(goal: Goal, card: Card, persisted: CardRun, reviewDir: string): CardRun {
-    const markerOf = (i: ReviewInvocation) => path.join(reviewDir, `${i.invocationId.slice(3)}.failed.json`);
-    const failed = persisted.review.invocations.filter((i) => i.outcome === 'pending' && i.invocationId.startsWith('r3:') && existsSync(markerOf(i)) && !existsSync(path.join(reviewDir, `${i.invocationId.slice(3)}.log`)));
+    const markerOf = (i: ReviewInvocation) => path.join(reviewDir, `${r3Stem(i.invocationId)}.failed.json`);
+    const failed = persisted.review.invocations.filter((i) => i.outcome === 'pending' && r3Stem(i.invocationId) !== undefined && existsSync(markerOf(i)) && !existsSync(path.join(reviewDir, `${r3Stem(i.invocationId)}.log`)));
     if (!failed.length) return persisted;
     const releasable = failed.filter((i) => {
       let marker: { key?: unknown; seq?: unknown } | undefined;
@@ -3002,7 +3002,7 @@ export class CardRunner {
   private commitFormalResult(goal: Goal, card: Card, persisted: CardRun, r: FormalResult): { run: CardRun; classified: ClassifiedVerdict; verdict?: Verdict; advisory: string[]; verdictRef?: string; logRef?: string; durationMs: number; receiptSha256: string; reviewer: string } {
     const { invocationId, fileStem, reviewDir, candidateSha, candidateDigest, seen, verdict, classified, advisory, holdUntil, reviewer } = r;
     const after = r.at;
-    const evidenceEntry = { id: `r3-${fileStem}`, kind: 'artifact' as const, createdAt: after, candidateDigest, note: `formal review ${reviewer} ${classified.outcome}${r.retained ? ' (committed from the retained verdict)' : ''}: ${classified.reasons.join(' | ')}`.slice(0, 500) };
+    const evidenceEntry = { id: r3EvidenceId(fileStem), kind: 'artifact' as const, createdAt: after, candidateDigest, note: `formal review ${reviewer} ${classified.outcome}${r.retained ? ' (committed from the retained verdict)' : ''}: ${classified.reasons.join(' | ')}`.slice(0, 500) };
     const dropReservation = (x: CardRun): ReviewLedger => ({ ...x.review, invocations: x.review.invocations.filter((i) => i.invocationId !== invocationId) });
     // The held findings this decision re-raises, from the set fixed at dispatch (card T1-EFF-R3-PROGRESS-2; a reservation
     // written before the field is judged on the record at completion); a base-sync decision keeps the second-block stop.

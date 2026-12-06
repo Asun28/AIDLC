@@ -245,6 +245,14 @@ export function reviewRequestKey(parts: { repository: string; candidateDigest: s
   return [parts.repository, parts.candidateDigest, parts.base, parts.policyVersion, parts.reviewer].map((p) => p.trim().toLowerCase()).join('|');
 }
 
+const R3_PREFIX = 'r3:';
+/** The R3 invocation id of a reservation file stem: `r3:<stem>`. */
+export function r3InvocationId(stem: string): string { return `${R3_PREFIX}${stem}`; }
+/** The reservation file stem of an R3 invocation id, or undefined for an id without the `r3:` prefix. */
+export function r3Stem(invocationId: string): string | undefined { return invocationId.startsWith(R3_PREFIX) ? invocationId.slice(R3_PREFIX.length) : undefined; }
+/** The evidence id of the R3 decision of a reservation file stem: `r3-<stem>`. */
+export function r3EvidenceId(stem: string): string { return `r3-${stem}`; }
+
 /** A finding disposition marker stable across replays (used for idempotent issue creation). */
 export function findingMarker(cardId: string, prNumber: number | undefined, sha: string, reason: string): string {
   const slug = reason

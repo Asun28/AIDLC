@@ -113,3 +113,70 @@ npm run typecheck && node --test tests/core/review-policy.test.ts tests/surface/
 ```
 - Expected exit code: 0
 - Assertion: the three new tests pass, and the other files pass with no line changed.
+## PR summary
+### What
+`src/core/review-policy.ts` exports `r3InvocationId`, `r3Stem` and `r3EvidenceId`. The card runner and `aidlc review stats` call them in place of the `r3:` and `r3-` literals and `slice(3)`.
+### Why / Intent
+Issue 563. Each side built the R3 ids inline, so a change on one side made the R3 durations fall back to other values with no error. The R2 ids follow in T0-REVIEW-EVIDENCE-IDS-2.
+### How / Behaviour
+`r3InvocationId` and `r3EvidenceId` put `r3:` or `r3-` before a reservation file stem. `r3Stem` returns the text after a leading `r3:`, or undefined. The seven sites in `card-runner.ts` and `decidedAt` in `stats.ts` call them.
+### System impact
+- CLI/API/state compatibility: the stored ids stay `r3:<stem>` and `r3-<stem>`, byte-equal to the base. The library gains three exports.
+- Performance and resource lifetime: Not applicable: no process, file or loop changes.
+- Concurrency and locking: Not applicable: no lock or write changes.
+### Security
+- Permissions and trust boundaries: Not applicable: no new path or permission.
+- Untrusted input: Not applicable: the functions read ids from the stored ledger, as before.
+- Secrets and personal data: Not applicable: no new output.
+- Dependency changes: Not applicable: no package changes.
+### Tests and review
+Three new tests: the function rows, a two-pass card run that pins the stored ids and the R3 duration, and the stats duration of an id without `r3:`.
+- Failure cases: an id without the prefix, `R3:` in upper case, and the bare prefix `r3:`.
+- Evidence and verification limits: the DoD ran on Windows in the card worktree. CI runs the full suite and the build.
+### Risk
+Low. The change replaces literals with calls that return the same text.
+- Failure and detection: a changed id form fails the item 1 and 2 tests and `journal-owed.test.ts` in the DoD.
+- Rollback and state recovery: revert the merge commit. No state changes.
+### Ownership
+Card T0-REVIEW-EVIDENCE-IDS, goal g-20261206101523-7b0c96, issue 563.
+### Docs
+Not applicable: no doc names the R3 id forms. `changelog.d/T0-REVIEW-EVIDENCE-IDS.md` records the change.
+## Attempt evidence
+Attempt 1 on base f43aac8f, TEMP and TMP `D:\tmp\aidlc-rei`. Sites moved one line from c305fd67 (`card-runner.ts:2660` to `:3005`); each still holds its literal.
+```text
+RED item 3 alone, base: node --test --test-name-pattern "T0-REVIEW-EVIDENCE-IDS acceptance 3" tests/core/review-policy.test.ts (exit 1)
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+Base, items 1 and 2: node --test --test-name-pattern "T0-REVIEW-EVIDENCE-IDS acceptance [12]" tests/scenarios/second-pass.test.ts tests/surface/stats.test.ts (exit 0)
+# tests 2
+# suites 1
+# pass 2
+# fail 0
+# cancelled 0
+DoD arm 1, candidate: npm run typecheck (exit 0)
+# tests 209
+# suites 34
+# pass 209
+# fail 0
+# cancelled 0
+DoD arm 2, candidate: node --test with the eleven DoD files (exit 0)
+# tests 357
+# suites 27
+# pass 357
+# fail 0
+# cancelled 0
+```
+| Item | Proof | Result |
+| --- | --- | --- |
+| 1 | `second-pass.test.ts` `T0-REVIEW-EVIDENCE-IDS acceptance 1`; passes on the base. Repair 1 (R3 decision 1, F1): the regex escapes its three dots; it accepts `r3:T0-TWO.r3.1.abcd1234` and refuses `r3:T0-TWOXr3X1Xaaaaaaaa`, `r3:T0-TWO.r3.3.abcd1234` and `r3-T0-TWO.r3.1.abcd1234`; the repaired test passes on the base | pass |
+| 2 | `stats.test.ts` `T0-REVIEW-EVIDENCE-IDS acceptance 2`; passes on the base | pass |
+| 3 | `review-policy.test.ts` `T0-REVIEW-EVIDENCE-IDS acceptance 3`, through `import * as policy` | pass |
+| 4 | RED above; item 3 fails at its first call, `review-policy.test.ts:887`: `TypeError: policy.r3InvocationId is not a function`. Items 1 and 2 pass on the base | recorded |
+| 5 | Guard sweep, each row alone on a backup copy, restored by copy, each item test run alone: G1 fails items 1, 2, 3; G2 item 1; G3 item 2; G4 items 2, 3; G5 items 1, 3 | pass |
+| 6 | `npm run typecheck` (arm 1) passes `public-surface.test.ts` with the three names after `quotedList` | pass |
+| 7 | Arm 2: the other DoD files pass unchanged; only the files of items 1 to 3 change under `tests/` besides `public-surface.txt` | for review |
+| 8 | `src/` diff: the R1 to R3 lines, two import lines and the sites of the Sites table | for review |
+| 9 | `changelog.d/T0-REVIEW-EVIDENCE-IDS.md`; `changelog-fragments.test.ts` in arm 2 | pass |

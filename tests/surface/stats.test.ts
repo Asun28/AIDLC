@@ -510,6 +510,11 @@ describe('review statistics (R11, R12)', () => {
     assert.equal(summary?.wallMs, 5 * MIN);
   });
 
+  test('T0-REVIEW-EVIDENCE-IDS acceptance 2: summarizeReviews measures an invocation id without the r3: prefix to the evidence r3-<id> [R7]', () => {
+    const bare = run({ review: { substantiveDecisions: 1, substantiveBlocks: 0, scriptCounter: 1, noVerdictRetriesUsed: 0, invocations: [{ invocationId: 'T1-A.r3.1.aaaaaaaa', candidateDigest: 'd1', base: 'main', policyVersion: 'REVIEW.md@3', reviewer: 'r3', requestedAt: at(10 * MIN), outcome: 'pass', candidateSha: 'sha1' }] }, evidence: [{ id: 'r3-T1-A.r3.1.aaaaaaaa', kind: 'artifact', createdAt: at(14 * MIN), candidateDigest: 'd1', note: 'formal review r3 pass' }] });
+    assert.equal(stats.summarizeReviews([bare], [])[0]?.r3.durationMs, 240000);
+  });
+
   test('T1-REVIEW-RESPONSES acceptance 5: findings.responses partitions the total by response, counting a disputed finding by the kind of its latest dispute and an absent kind as wrong [R6]', () => {
     const findings = stats.summarizeReviews([respondedRun()], [])[0]?.findings;
     assert.deepEqual(findings?.responses, { fixed: 2, wrong: 1, intentional: 1, notWorthFixing: 1, open: 1 });
