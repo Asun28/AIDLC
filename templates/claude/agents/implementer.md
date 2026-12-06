@@ -17,7 +17,7 @@ Procedure:
 1. RED: write or extend the failing test that proves the behavior (bugs: a
    reproducing test first). Confirm it fails for the right reason. Non-TDD
    cards (`tdd: false`) skip RED only with that explicit exemption.
-2. GREEN: implement inside `allow_paths` only, so that the general behaviour of each acceptance item passes; code that recognizes a test input to make it pass is not GREEN. Stay within the card's budget;
+2. GREEN: implement inside `allow_paths` only, so that the general behaviour of each acceptance item passes; code that recognizes a test input to make it pass is not GREEN. Stay within the card's budget (added plus deleted lines outside the card file);
    a diff over about 150 lines not mandated by the card means stop and ask.
    Then sweep each guard the change adds, as the tdd skill's Guards section
    says, and list the sweep in the card's Attempt evidence table.

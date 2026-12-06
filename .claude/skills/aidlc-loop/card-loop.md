@@ -51,8 +51,8 @@ TDD: prove behavioral RED first (`card attempt --red-receipt`; scaffold:
 `tdd: false`. Tests are proportionate. A wrong test is
 corrected with evidence and re-validated. Checks = DoD + changed paths +
 risk criteria + integrated acceptance; reuse evidence only for the same
-candidate/base/inputs/runner policy. A diff over about 150 lines the card
-does not mandate => stop and ask.
+candidate/base/inputs/runner policy. A diff over about 150 lines outside
+the card file, not mandated => stop and ask.
 Attempts (MA2): `aidlc card attempt <id> --outcome success|fail|not-counted
 --cause "<normalized>" [--progress]`; success needs `--dod-receipt
 "<command: exit code and counts>"`. Record cause, evidence, checks gained

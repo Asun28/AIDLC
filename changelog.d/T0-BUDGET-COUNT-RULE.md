@@ -1,0 +1,1 @@
+- T0-BUDGET-COUNT-RULE: a card's `budget` counts the added plus deleted lines of its lane outside the card file; the `## PR summary` and `## Attempt evidence` sections the lane adds to the card file do not count. `docs/OPERATIONS.md`, both card templates, the planner and implementer agents and `card-loop.md` now say so.
