@@ -86,3 +86,8 @@ test('T0-JOURNAL-PAYLOAD-GOAL acceptance 6: src/loop/controller.ts holds no even
   const sf = parse('src/loop/controller.ts');
   assert.deepEqual(['eventKey', 'operationId', 'leaseGeneration'].filter((key) => holdsLiteral(sf, key)), []);
 });
+
+test('T0-JOURNAL-PAYLOAD-CARD acceptance 1: of the src files only src/core/types.ts holds an eventKey, operationId or leaseGeneration literal [R2]', () => {
+  const holders = sourceFiles(path.join(root, 'src'), 'src').filter((f) => ['eventKey', 'operationId', 'leaseGeneration'].some((key) => holdsLiteral(parse(f), key)));
+  assert.deepEqual(holders, ['src/core/types.ts']);
+});
