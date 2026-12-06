@@ -16,8 +16,8 @@ function recordingShipPath(calls: string[], resume: boolean): ShipPath {
   return { name: 'recording', ship: () => refuse('ship'), ...(resume ? { resumeCi: () => refuse('resumeCi') } : {}), readVerdict: () => dry.readVerdict(), readMergeToken: () => dry.readMergeToken() };
 }
 
-/** The configured base, the checkpoint's base, its owner generation less the run's, a run with none, no `resumeCi`, an ownership stop. */
-type Seed = { base?: string; ciBase?: string; delta?: number; noGeneration?: boolean; noResume?: boolean; ownershipStop?: boolean };
+/** The configured base, the checkpoint's base, its owner generation less the run's, a run with none, no `resumeCi`, an ownership stop, a running merge. */
+type Seed = { base?: string; ciBase?: string; delta?: number; noGeneration?: boolean; noResume?: boolean; ownershipStop?: boolean; running?: boolean };
 type Seeded = { fx: Fixture; goalId: string; calls: string[]; ciWait: NonNullable<CardRun['ciWait']>; generation: number; ship: ShipPath };
 
 /** In a new fixture: a card built to a ready candidate, then a `ciWait` for PR 42 bound to that candidate, as `seed` says. */
@@ -36,6 +36,7 @@ function withWait(seed: Seed, body: (s: Seeded) => void): void {
     const ciWait = { pr: 42, candidateSha: built.candidate!.sha, candidateDigest: built.candidate!.digest, base: seed.ciBase ?? 'main', ownerGeneration: generation + (seed.delta ?? 0) };
     const stop = seed.ownershipStop ? { state: 'STOP' as const, stop: makeStop('ownership', 'stale', 'revalidate', { at: T0, global: false }) } : {};
     fx.store.saveCardRun({ ...built, ciWait, ownerGeneration: seed.noGeneration ? undefined : generation, ...stop });
+    if (seed.running) fx.ops.markRunning(fx.ops.recordIntent({ kind: 'merge', goalId, cardId: CARD, target: 'main', candidateDigest: ciWait.candidateDigest, ownerGeneration: generation, timeoutMs: 60_000, effects: ['merge'] }, T0).id, T0);
     body({ fx, goalId, calls, ciWait, generation, ship });
   } finally {
     setActorForTests(actorA);
@@ -92,4 +93,11 @@ test('R3 decision 1 F1: the owner revalidating an ownership stop stores the ci s
   const stored = s.fx.store.getCardRun(s.goalId, CARD)!;
   assert.deepEqual([r.directive.kind, stored.state, stored.stop?.reason, stored.ciWait, s.calls], ['stop', 'STOP', 'ci', s.ciWait, []], r.directive.narration);
   assert.deepEqual(s.fx.events(s.goalId).slice(start).filter((e) => e.type === 'CARD_STATE').map((e) => [e.data['from'], e.data['to']]), [['STOP', 'STOP']]);
+}));
+
+test('R3 decision 2: the WAIT of a running operation, with a checkpoint one owner generation higher, stays WAIT [R6]', () => withWait({ delta: 1, running: true }, (s) => {
+  const r = cardNext(s);
+  const stored = s.fx.store.getCardRun(s.goalId, CARD)!;
+  assert.match(r.directive.kind === 'wait' ? r.directive.on : r.directive.kind, /^attached to running operation op-/, r.directive.narration);
+  assert.deepEqual([stored.state, stored.ciWait, s.calls], ['WAIT', s.ciWait, []]);
 }));
