@@ -1,7 +1,7 @@
 ---
 id: T0-WEB-DEVTOOLS-IDLE-TIMEOUT
 title: "`aidlc web devtools run` refuses the launch option `idleTimeout` of chrome-devtools-mcp 1.15.0 before any process starts"
-status: todo
+status: merged
 branch: T0-WEB-DEVTOOLS-IDLE-TIMEOUT
 worktree: D:\wt\AIDLC\T0-WEB-DEVTOOLS-IDLE-TIMEOUT
 allow_paths:
