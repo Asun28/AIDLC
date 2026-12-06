@@ -55,3 +55,42 @@ npm run typecheck && node --test tests/scenarios/ci-wait-resume.test.ts tests/sc
 ```
 - Expected exit code: 0
 - Assertion: the four parity rows pass; every other DoD test passes unchanged.
+
+## PR summary
+
+### What
+A CI resume that ends other than in `ci-timeout`, `review-blocked` or `review-no-verdict` now removes the `ciWait` checkpoint. The run record, operation status and journal events then equal those a ship of the same result stores.
+Before, a resume ending in `effect-unknown` kept `ciWait` and journaled the CI wait reason. After, it drops `ciWait` and journals the reason a ship journals.
+
+### Why / Intent
+Issue 614: after card T0-SHIP-CI-WAIT-RESUME a resume removed `ciWait` only on a verified merge. A stale checkpoint could outlive the result that ended the wait. The option not taken: one removal per result branch, which would repeat the rule in each branch.
+
+### How / Behaviour
+`finish` in `applyShipResult` applies each result patch after its candidate-change and stopped-run guards. For a resume, that patch now also sets `ciWait` to undefined unless the result is one of the three that keep the wait. The CLOSE patch no longer removes `ciWait` itself. `dispatch` gives a resume the branch of a SHIP selection, so its `CARD_STATE` events carry the reasons of a ship.
+
+### System impact
+CLI/API/state compatibility: no command, option, configuration key or record schema changes. A run with a `ciWait` loses it on the results named above.
+Performance and resource lifetime: Not applicable: no new process, file or lock.
+Concurrency and locking: the removal rides the existing locked write of the result; a result applied after the candidate changed or the run stopped keeps the record, `ciWait` included.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: Not applicable: no new input; the result comes from the ship path as before.
+Secrets and personal data: Not applicable: no new text reaches logs or records.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/ci-wait-resume.test.ts` runs each result twice: in a resume of a CI wait on PR 42 and in a ship by a twin fixture without `ciWait`. Each row compares the operation status, the record and the new journal events after one normalisation.
+Failure cases: `effect-unknown`, `merge-unconfirmed` on the github path with a failing PR view, `ci-red` of class code-defect and of class transient, and `pr-failed`.
+Evidence and verification limits: the DoD result, the RED receipt and the guard sweep are in the card. CI runs the full suite and the build.
+
+### Risk
+Low: the change removes one field of a write that already exists. No code stores a `ciWait` yet, so runs on main behave as before.
+Failure and detection: a wrong removal shows as a resume that ships again from the start in place of a CI wait.
+Rollback and state recovery: revert the commit. No stored state needs repair.
+
+### Ownership
+Card T0-SHIP-CI-WAIT-RESULTS, goal g-20261206182702-a4e9a3, issue 614.
+
+### Docs
+`docs/ARCHITECTURE.md`, card state selection item 11: the resume, its checks and which results keep `ciWait`. `changelog.d/T0-SHIP-CI-WAIT-RESULTS.md`.

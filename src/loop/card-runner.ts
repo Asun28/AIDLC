@@ -1314,7 +1314,10 @@ export class CardRunner {
     // A SHIP or PREPARE branch may store another state than the one selected, or none before its external effect: each of its
     // writes that changes the stored state journals that change (card T0-CARD-STATE-STORED); any other selection's CARD_STATE
     // rides the write that stores it (card T0-CARD-STATE-OWED).
-    if (decision.state === 'SHIP' || decision.state === 'PREPARE' || decision.ciWait !== undefined) this.storedState = { goal, card, selected: decision.state, reason: decision.reason, writer: write, deferred: [] };
+    // A resume journals the CARD_STATE reasons of a ship of the same result (card T0-SHIP-CI-WAIT-RESULTS R2): its branch is
+    // that of the SHIP that `selectCardState` gives the ready candidate without a CI wait.
+    const branch = decision.ciWait !== undefined ? { selected: 'SHIP' as const, reason: 'dispatch/resume the existing ship path with preserved base and mode' } : { selected: decision.state, reason: decision.reason };
+    if (decision.state === 'SHIP' || decision.state === 'PREPARE' || decision.ciWait !== undefined) this.storedState = { goal, card, ...branch, writer: write, deferred: [] };
     else if (assessed.owed) this.stateOwed = { goal, card, owed: assessed.owed, writer: write };
     try {
       return this.act(goal, card, run, assessed.next, decision, claimed, write, options);
@@ -3548,7 +3551,9 @@ export class CardRunner {
           history.stopped = true;
           return { ...latest, evidence };
         }
-        return { ...latest, ...patchOf(latest), evidence };
+        // A resume result other than these three ends the CI wait (card T0-SHIP-CI-WAIT-RESULTS R1).
+        const endsWait = resume !== undefined && !['ci-timeout', 'review-blocked', 'review-no-verdict'].includes(result.outcome);
+        return { ...latest, ...patchOf(latest), ...(endsWait ? { ciWait: undefined } : {}), evidence };
       });
       if (!history.superseded && !history.stopped) return then(saved);
       const why = history.superseded ? `candidate ${candidateDigest.slice(0, 12)} was replaced by ${history.newer}` : `the card run was stopped (${saved.stop?.reason ?? 'STOP'})`;
@@ -3614,7 +3619,7 @@ export class CardRunner {
       const owedResult = this.owe(goal, 'OPERATION_RESULT', { operationId, status: mergeVerified ? 'succeeded' : 'UNKNOWN', ...facts });
       // The CARD_STATE of this write carries the reason of the directive it leads to (card T0-CARD-STATE-STORED R2).
     this.storedReason(mergeVerified ? 'merge verified; complete only missing closure steps' : `merge-verify:${operationId}`);
-    return finish((latest) => ({ ...(resume !== undefined && mergeVerified ? { ciWait: undefined } : {}), state: mergeVerified ? 'CLOSE' : 'WAIT', mergeVerified, pr: pr && mergeVerified ? { number: pr, state: 'MERGED' as const, headRefOid: unconfirmed ? sha : token?.tip ?? run.candidate?.sha } : latest.pr, journalOwed: this.owedWith(goal.id, latest, owedResult) }), (next) => {
+    return finish((latest) => ({ state: mergeVerified ? 'CLOSE' : 'WAIT', mergeVerified, pr: pr && mergeVerified ? { number: pr, state: 'MERGED' as const, headRefOid: unconfirmed ? sha : token?.tip ?? run.candidate?.sha } : latest.pr, journalOwed: this.owedWith(goal.id, latest, owedResult) }), (next) => {
         const noSha = unconfirmed && !sha ? `; the run has no candidate sha to compare the head of PR #${pr ?? '?'} with` : '';
         this.ops.markResult(operationId, mergeVerified ? 'succeeded' : 'UNKNOWN', { evidenceRef: `ship-${operationId}`, error: mergeVerified ? undefined : `merge reported but not verified against the intended base${noSha}` }, now);
         this.deliverOwed(goal, card, next, { keys: [owedResult.key] });
