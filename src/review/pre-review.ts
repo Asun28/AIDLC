@@ -369,13 +369,16 @@ export function materialiseVerdictSchema(reviewDir: string, order: VerdictOrder 
   return file;
 }
 
+/** Whether a reviewer command takes its prompt in argv: an element holds `{instructions}`. Its prompt then embeds no diff. */
+const promptInArgvOf = (command: string[]): boolean => command.some((a) => a.includes('{instructions}'));
+
 /**
  * Expand `{name}` placeholders in a reviewer argv. `{instructions}` present means the prompt is passed
  * in argv and stdin is closed; absent means the prompt goes to stdin (safer for multi-line prompts
  * through a shell). Unknown placeholders are left as-is.
  */
 export function expandCommand(command: string[], vars: Record<string, string>): { argv: string[]; promptInArgv: boolean } {
-  const promptInArgv = command.some((a) => a.includes('{instructions}'));
+  const promptInArgv = promptInArgvOf(command);
   const argv = command.map((a) => a.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? vars[k]! : m)));
   return { argv, promptInArgv };
 }
@@ -1282,7 +1285,8 @@ export interface PanelFallback {
   shell?: boolean;
   answerMarker?: string;
   vars: Record<string, string>;
-  promptFor: (perspective?: string) => string;
+  /** `includeDiff` is false exactly when the reviewer's command takes the prompt in argv. */
+  promptFor: (perspective: string | undefined, includeDiff: boolean) => string;
 }
 
 export interface RunReviewPanelOptions extends Omit<ReviewRetentionOptions, 'coverage'> {
@@ -1290,7 +1294,7 @@ export interface RunReviewPanelOptions extends Omit<ReviewRetentionOptions, 'cov
   command: string[];
   /** Empty = one full pass. */
   perspectives: string[];
-  promptFor: (perspective?: string) => string;
+  promptFor: PanelFallback['promptFor'];
   vars: Record<string, string>;
   cwd: string;
   timeoutMs: number;
@@ -1325,7 +1329,7 @@ export async function runReviewPanel(o: RunReviewPanelOptions): Promise<PanelRes
   const names: Array<string | undefined> = o.perspectives.length ? o.perspectives : [undefined];
   const stemOf = (p: string | undefined) => (p ? `${o.fileStem}.${p}` : o.fileStem);
   const runAngle = async (p: string | undefined, r: PanelFallback, fileStem: string): Promise<PerspectiveRun> => {
-    const prompt = r.promptFor(p);
+    const prompt = r.promptFor(p, !promptInArgvOf(r.command));
     const { argv, promptInArgv } = expandCommand(r.command, { ...r.vars, instructions: prompt, perspective: p ?? 'review' });
     const [cmd, ...args] = argv;
     if (!cmd) throw new Error('review command is empty');

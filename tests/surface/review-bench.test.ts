@@ -1243,3 +1243,25 @@ test('T0-BENCH-INPUTS acceptance 4: a dispatched review has its entry whatever i
     fx.cleanup();
   }
 });
+
+test('T0-PROMPT-TRANSPORT-PANEL acceptance 3: the bench embeds the diff in a stdin prompt and leaves it out of an argv prompt [R2]', async () => {
+  const fx = fixture();
+  try {
+    writeCase(fx, 'evals/review', cleanCase(fx, 'c-pass', fx.heads.c2));
+    writeConfig(fx, formalConfig());
+    const stdin: Call[] = [];
+    await bench(fx, reviewer(fx, stdin));
+    assert.equal(stdin.length, 1);
+    assert.match(stdin[0]!.input, /```diff\n[\s\S]*\+export const v5 = 5 as const;\n[\s\S]*\n```\n/);
+    writeConfig(fx, formalConfig({ command: ['reviewer', '{head}', '{instructions}'] }));
+    const argv: Call[] = [];
+    await bench(fx, reviewer(fx, argv));
+    assert.deepEqual(argv.map((c) => [c.input, c.args.at(-1)!.includes('```diff')]), [['', false]], 'the R3 argv prompt holds no fenced diff block');
+    writeConfig(fx, { preReview: { command: ['reviewer', '{head}', '{instructions}'], reviewer: 'bench-r2', rounds: 1, shell: false } });
+    const pre: Call[] = [];
+    await bench(fx, reviewer(fx, pre), { stage: 'pre' });
+    assert.deepEqual(pre.map((c) => [c.input, c.args.at(-1)!.includes('```diff')]), [['', false]], 'the R2 argv prompt holds no fenced diff block');
+  } finally {
+    fx.cleanup();
+  }
+});

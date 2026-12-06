@@ -1,0 +1,1 @@
+- T0-PROMPT-TRANSPORT-PANEL: `runReviewPanel` passes each reviewer's `promptFor` whether its prompt embeds the diff, decided from that reviewer's own command, a primary angle and a fallback rerun alike, and the reviewer bench builds its prompts from that value; every reviewer receives the same prompt and transport as before.
