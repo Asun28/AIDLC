@@ -215,6 +215,12 @@ describe('T1-INIT-HOOK-PATH: one dispatcher per matcher entry', () => {
 describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.json', () => {
   const HELD = { type: 'command', command: ABSOLUTE };
   const ENTRY_LINE = '.claude/settings.local.json';
+  /** Each file directly in `.claude` is one the run named in `created` or `merged` (R11). */
+  const onlyNamed = (target: string, report: init.InitReport) => {
+    const named = new Set([...report.created, ...report.merged]);
+    const files = readdirSync(path.join(target, '.claude'), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => `.claude/${e.name}`);
+    assert.deepEqual(files.filter((file) => !named.has(file)), [], 'no other file beside the settings files');
+  };
 
   test('T1-INIT-HOOK-LOCAL acceptance 1: with no package the dispatcher is written to settings.local.json for the three events, settings.json holds what --no-hooks writes, and the file is ignored [R1] [R2] [R4]', () => {
     const target = tempDir();
@@ -226,41 +232,33 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     assert.equal(readText(path.join(target, '.gitignore')), `# aidlc runtime state (never committed)\n.aidlc/\n_local/\n.review/\n${ENTRY_LINE}\n`);
     assert.deepEqual(report.created.filter((f) => f.startsWith('.claude/settings')), ['.claude/settings.json', '.claude/settings.local.json']);
     assert.equal(hookWiringReport(target), `ok: ${ABSOLUTE}`);
+    onlyNamed(target, report);
   });
 
   test('T1-INIT-HOOK-LOCAL acceptance 2: an existing settings.local.json keeps its other keys and foreign hooks and gains the dispatcher once per event, and a second init changes no byte [R1] [R8]', () => {
     const kept = { permissions: { allow: ['Bash(git *)'] }, custom: 1 };
     const target = targetWithSettings({ ...kept, hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, { type: 'command', command: OTHER_PATH }] }] } }, tempDir(), LOCAL_FILE);
-    assert.ok(init.initProject({ target, hookEntry: HOOK_ENTRY }).merged.includes('.claude/settings.local.json'));
+    const report = init.initProject({ target, hookEntry: HOOK_ENTRY });
+    assert.ok(report.merged.includes('.claude/settings.local.json'));
+    onlyNamed(target, report);
     assert.deepEqual(JSON.parse(readText(settingsFile(target, LOCAL_FILE))), { ...kept, hooks: { ...wiredHooks(ABSOLUTE), PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, HELD] }] } });
     const first = bytes(target);
-    init.initProject({ target, hookEntry: HOOK_ENTRY });
+    onlyNamed(target, init.initProject({ target, hookEntry: HOOK_ENTRY }));
     assert.deepEqual(bytes(target), first);
   });
 
-  // init runs in this process, so its staged file takes this pid; a directory at that name makes the staged write fail.
-  const STAGED = `aidlc-${LOCAL_FILE}.${process.pid}.tmp`;
-  for (const git of [false, true]) {
-    test(`T1-INIT-HOOK-LOCAL acceptance 2: a write staged beside the file, ${git ? 'with' : 'with no'} git directory, that fails leaves the existing settings.local.json whole [R1]`, () => {
-      const text = JSON.stringify({ custom: 1, hooks: { Stop: [{ hooks: [FOREIGN_A] }] } });
-      const target = targetWithSettings(text, tempDir(), LOCAL_FILE);
-      if (git) mkdirSync(path.join(target, '.git'));
-      const staged = path.join(target, '.claude', STAGED);
-      mkdirSync(staged);
-      assert.throws(() => init.initProject({ target, hookEntry: HOOK_ENTRY }), { syscall: 'open' }, 'the error of the write, not of a removal');
-      assert.equal(readText(settingsFile(target, LOCAL_FILE)), text);
-      assert.ok(existsSync(staged), 'a directory init did not create stays');
-      if (git) assert.deepEqual(readdirSync(path.join(target, '.git')), [], 'nothing is staged in the git directory');
-    });
-  }
-
-  test('T1-INIT-HOOK-LOCAL acceptance 2: a stage an interrupted run left, of another process, is removed by the next init, and no stage stays [R1]', () => {
-    const target = targetWithSettings({ custom: 1 }, tempDir(), LOCAL_FILE);
-    const left = ['aidlc-settings.local.json.1.tmp', 'aidlc-settings.json.2.tmp'];
-    for (const name of [...left, 'aidlc-settings.local.json.keep.tmp']) writeFileSync(path.join(target, '.claude', name), '{"private":1}');
-    init.initProject({ target, hookEntry: HOOK_ENTRY });
-    assert.deepEqual(readdirSync(path.join(target, '.claude')).filter((f) => f.endsWith('.tmp')), ['aidlc-settings.local.json.keep.tmp'], 'a name with no process id is not a stage and stays');
-    assert.deepEqual(hooksOf(target, LOCAL_FILE), wiredHooks(ABSOLUTE));
+  test('T1-INIT-HOOK-LOCAL acceptance 12: the ignore entry is written before the local file, and no other file is left beside the settings files [R10] [R11]', () => {
+    const target = targetWithSettings({ hooks: { Stop: [{ hooks: [FOREIGN_A] }] } }, tempDir(), LOCAL_FILE);
+    const local = settingsFile(target, LOCAL_FILE);
+    chmodSync(local, 0o444);
+    try {
+      assert.throws(() => init.initProject({ target, hookEntry: HOOK_ENTRY }));
+      assert.ok(readText(path.join(target, '.gitignore')).split(/\r?\n/).includes(ENTRY_LINE), '.gitignore holds the entry before the local write');
+      const files = readdirSync(path.join(target, '.claude'), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+      assert.deepEqual(files.sort(), ['settings.json', 'settings.local.json'], 'the failed write left no other file');
+    } finally {
+      chmodSync(local, 0o644);
+    }
   });
 
   const MODES: Array<{ name: string; existing?: number; umask: number; mode: number }> = [
