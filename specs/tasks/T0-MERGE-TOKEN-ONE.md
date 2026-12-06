@@ -1,7 +1,7 @@
 ---
 id: T0-MERGE-TOKEN-ONE
 title: "`src/delivery/ship.ts` holds the one merge-token path, format and reader; the scaffold and GitHub ship paths call them and the token bytes do not change"
-status: todo
+status: merged
 branch: T0-MERGE-TOKEN-ONE
 worktree: D:\wt\AIDLC\T0-MERGE-TOKEN-ONE
 allow_paths:
