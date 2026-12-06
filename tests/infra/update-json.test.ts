@@ -626,6 +626,12 @@ describe('lock-only sections take withLock (T0-STORE-LOCK-CALLERS)', () => {
       assert.deepEqual([callees.filter((c) => c === 'withLock').length, callees.includes('updateJson')], [1, false], `${file}: ${callees.join(', ')}`);
     }
   });
+  it('T0-LOCK-DUMMY-READ-DROP: Journal.append and ReviewQueue.section read no lock record: no readJson call [R4]', () => {
+    for (const [file, method] of [['src/state/journal.ts', 'append'], ['src/coordination/review-queue.ts', 'section']] as const) {
+      const callees = callsOf(readFileSync(path.join(root, file), 'utf8'), method).map(([callee]) => callee);
+      assert.equal(callees.includes('readJson'), false, `${file}: ${callees.join(', ')}`);
+    }
+  });
   it('no file under src holds an updateJson call whose second argument is z.unknown() [R6]', () => {
     assert.deepEqual(sourceFiles(path.join(root, 'src')).filter((file) => lockOnly(readFileSync(path.join(root, file), 'utf8')) > 0), []);
   });

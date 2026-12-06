@@ -48,12 +48,17 @@ test('acceptance 1: a queue built with timeoutMs 30 refuses a held lock with LOC
   }
 });
 
-test('T0-STORE-LOCK-CALLERS: a lock record that is not JSON refuses a queue mutation with MALFORMED_JSON, writing nothing and leaving no lock [R4] [R5]', () => {
+test('T0-LOCK-DUMMY-READ-DROP: a lock record that is not JSON refuses no queue mutation, stays as it was and leaves no lock [R2]', () => {
   const dir = tmpDir();
   try {
-    writeFileSync(path.join(dir, '_queue.json'), '{');
-    assert.throws(() => new ReviewQueue(dir).updatePool('default', (current) => ({ ...current, maxConcurrent: 2 }), AT), (err: unknown) => err instanceof StoreError && err.code === 'MALFORMED_JSON' && err.file === path.join(dir, '_queue.json'));
-    assert.deepEqual(readdirSync(dir), ['_queue.json'], 'no pool record and no lock file');
+    const record = path.join(dir, '_queue.json');
+    writeFileSync(record, '{');
+    const queue = new ReviewQueue(dir);
+    assert.equal(queue.updatePool('default', (current) => ({ ...current, maxConcurrent: 2 }), AT).maxConcurrent, 2);
+    assert.equal(readFileSync(record, 'utf8'), '{', 'the lock record keeps its bytes');
+    const poolRecord = readdirSync(dir).filter((name) => name !== '_queue.json');
+    assert.equal(poolRecord.length, 1, `the pool record and no lock file: ${poolRecord.join(', ')}`);
+    assert.equal(queue.pool('default').maxConcurrent, 2, `${poolRecord[0]} is the stored pool record`);
   } finally {
     cleanup(dir);
   }
