@@ -882,3 +882,9 @@ describe('review areas (T0-REVIEW-AREA-TABLE)', () => {
     assert.deepEqual(policy.areaReport([]), names.map((area) => ({ area, reasons: [] })));
   });
 });
+
+test('T0-REVIEW-EVIDENCE-IDS acceptance 3: r3InvocationId, r3Stem and r3EvidenceId build and read the R3 ids [R1] [R2] [R3]', () => {
+  assert.equal(policy.r3InvocationId('T1-X.r3.1.abcd1234'), 'r3:T1-X.r3.1.abcd1234');
+  assert.deepEqual(['r3:T1-X.r3.1.abcd1234', 'r3:', 'T1-X.r3.1.abcd1234', 'R3:x'].map((id) => policy.r3Stem(id)), ['T1-X.r3.1.abcd1234', '', undefined, undefined]);
+  assert.equal(policy.r3EvidenceId('T1-X.r3.1.abcd1234'), 'r3-T1-X.r3.1.abcd1234');
+});

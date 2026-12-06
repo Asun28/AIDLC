@@ -9,7 +9,7 @@
  * first-round-miss label.
  */
 import type { CardRun, PreReviewRound, ReviewFinding, ReviewInvocation } from '../core/types.ts';
-import { REVIEW_AREAS, UNCLASSIFIED_AREA, disputeKindOf, findingArea } from '../core/review-policy.ts';
+import { REVIEW_AREAS, UNCLASSIFIED_AREA, disputeKindOf, findingArea, r3EvidenceId, r3Stem } from '../core/review-policy.ts';
 import { PRE_EXISTING_TAG } from './pre-review.ts';
 
 export interface R2Stats {
@@ -187,8 +187,8 @@ function emptyFindings(): FindingStats {
  * invocation id `r3:<stem>`, with the time the decision was committed.
  */
 function decidedAt(run: CardRun, invocation: ReviewInvocation): string | undefined {
-  const stem = invocation.invocationId.startsWith('r3:') ? invocation.invocationId.slice(3) : invocation.invocationId;
-  return run.evidence.find((e) => e.id === `r3-${stem}`)?.createdAt;
+  const stem = r3Stem(invocation.invocationId) ?? invocation.invocationId;
+  return run.evidence.find((e) => e.id === r3EvidenceId(stem))?.createdAt;
 }
 
 function countR2(rounds: readonly PreReviewRound[], into: R2Counters): R2Counters {

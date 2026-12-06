@@ -362,6 +362,9 @@ protectTests
 protectedDirsFor
 quotaOutput
 quotedList
+r3EvidenceId
+r3InvocationId
+r3Stem
 readDirNames
 readErrorCode
 readJson
