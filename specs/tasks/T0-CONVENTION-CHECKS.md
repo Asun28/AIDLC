@@ -1,7 +1,7 @@
 ---
 id: T0-CONVENTION-CHECKS
 title: "A tree test refuses a shell-string child process in src/ and a new real-time read in tests/"
-status: todo
+status: merged
 branch: T0-CONVENTION-CHECKS
 worktree: D:\wt\AIDLC\T0-CONVENTION-CHECKS
 allow_paths:
