@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-WAIT-GUARDS
 title: "A CI WAIT stops, keeping its checkpoint, when the owner generation or the base changed or the ship path has no `resumeCi`"
-status: todo
+status: merged
 branch: T0-SHIP-CI-WAIT-GUARDS
 worktree: D:\wt\AIDLC\T0-SHIP-CI-WAIT-GUARDS
 allow_paths:
