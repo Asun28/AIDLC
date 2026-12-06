@@ -240,42 +240,48 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
 
   // init runs in this process, so its staged file takes this pid; a directory at that name makes the staged write fail.
   const STAGED = `aidlc-${LOCAL_FILE}.${process.pid}.tmp`;
-  const STAGES: Array<{ name: string; git: boolean }> = [{ name: 'beside the file, with no git directory', git: false }, { name: 'in the git directory', git: true }];
-  for (const { name, git } of STAGES) {
-    test(`T1-INIT-HOOK-LOCAL acceptance 2: a write staged ${name} that fails leaves the existing settings.local.json whole [R1]`, () => {
+  for (const git of [false, true]) {
+    test(`T1-INIT-HOOK-LOCAL acceptance 2: a write staged beside the file, ${git ? 'with' : 'with no'} git directory, that fails leaves the existing settings.local.json whole [R1]`, () => {
       const text = JSON.stringify({ custom: 1, hooks: { Stop: [{ hooks: [FOREIGN_A] }] } });
       const target = targetWithSettings(text, tempDir(), LOCAL_FILE);
       if (git) mkdirSync(path.join(target, '.git'));
-      const staged = path.join(target, git ? '.git' : '.claude', STAGED);
+      const staged = path.join(target, '.claude', STAGED);
       mkdirSync(staged);
       assert.throws(() => init.initProject({ target, hookEntry: HOOK_ENTRY }), { syscall: 'open' }, 'the error of the write, not of a removal');
       assert.equal(readText(settingsFile(target, LOCAL_FILE)), text);
       assert.ok(existsSync(staged), 'a directory init did not create stays');
+      if (git) assert.deepEqual(readdirSync(path.join(target, '.git')), [], 'nothing is staged in the git directory');
     });
   }
 
-  test('T1-INIT-HOOK-LOCAL acceptance 2: with a git directory nothing is staged beside the settings files, and no staged file stays [R1]', () => {
+  test('T1-INIT-HOOK-LOCAL acceptance 2: a stage an interrupted run left, of another process, is removed by the next init, and no stage stays [R1]', () => {
     const target = targetWithSettings({ custom: 1 }, tempDir(), LOCAL_FILE);
-    mkdirSync(path.join(target, '.git'));
-    // A directory at the name beside the file would fail a write staged there.
-    mkdirSync(path.join(target, '.claude', STAGED));
+    const left = ['aidlc-settings.local.json.1.tmp', 'aidlc-settings.json.2.tmp'];
+    for (const name of left) writeFileSync(path.join(target, '.claude', name), '{"private":1}');
     init.initProject({ target, hookEntry: HOOK_ENTRY });
+    assert.deepEqual(readdirSync(path.join(target, '.claude')).filter((f) => f.endsWith('.tmp')), []);
     assert.deepEqual(hooksOf(target, LOCAL_FILE), wiredHooks(ABSOLUTE));
-    assert.deepEqual(readdirSync(path.join(target, '.git')).filter((f) => f.endsWith('.tmp')), []);
   });
 
-  test('T1-INIT-HOOK-LOCAL acceptance 2: a settings file of mode 0600 keeps mode 0600 under umask 022 [R1]', (t) => {
-    if (process.platform === 'win32') return t.skip('Windows keeps no POSIX mode bits');
-    const target = targetWithSettings({ custom: 1 }, targetWithSettings({ custom: 2 }), LOCAL_FILE);
-    for (const name of [undefined, LOCAL_FILE]) chmodSync(settingsFile(target, name), 0o600);
-    const umask = process.umask(0o022);
-    try {
-      init.initProject({ target, hookEntry: HOOK_ENTRY });
-    } finally {
-      process.umask(umask);
-    }
-    for (const name of [undefined, LOCAL_FILE]) assert.equal(statSync(settingsFile(target, name)).mode & 0o777, 0o600, name ?? 'settings.json');
-  });
+  const MODES: Array<{ name: string; existing?: number; umask: number; mode: number }> = [
+    { name: 'an existing 0600 file keeps 0600 under umask 022', existing: 0o600, umask: 0o022, mode: 0o600 },
+    { name: 'a new file gets 0644 under umask 022', umask: 0o022, mode: 0o644 },
+    { name: 'a new file gets 0600 under umask 077', umask: 0o077, mode: 0o600 },
+  ];
+  for (const { name, existing, umask, mode } of MODES) {
+    test(`T1-INIT-HOOK-LOCAL acceptance 2: ${name}, both settings files [R1]`, (t) => {
+      if (process.platform === 'win32') return t.skip('Windows keeps no POSIX mode bits');
+      const target = existing === undefined ? tempDir() : targetWithSettings({ custom: 1 }, targetWithSettings({ custom: 2 }), LOCAL_FILE);
+      if (existing !== undefined) for (const file of [undefined, LOCAL_FILE]) chmodSync(settingsFile(target, file), existing);
+      const before = process.umask(umask);
+      try {
+        init.initProject({ target, hookEntry: HOOK_ENTRY });
+      } finally {
+        process.umask(before);
+      }
+      for (const file of [undefined, LOCAL_FILE]) assert.equal(statSync(settingsFile(target, file)).mode & 0o777, mode, file ?? 'settings.json');
+    });
+  }
 
   test('T1-INIT-HOOK-LOCAL acceptance 2: a settings.local.json that is a link stays a link, and the file it names gains the dispatcher [R1]', (t) => {
     const target = tempDir();
