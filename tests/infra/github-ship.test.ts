@@ -1,4 +1,4 @@
-import { test, describe, after } from 'node:test';
+import { test, describe, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -2046,4 +2046,76 @@ describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merge
       assert.deepEqual([end(s), r7(s.calls)], [['merge-failed', `[SHIP-MERGE-FAIL] ${line}`], []], line);
     }
   });
+});
+
+describe('GitHubShipPath starts no gh pr merge once the request mergeBy is reached (T0-SHIP-CI-MERGE-BY)', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  const T0 = Date.parse('2026-12-06T00:00:00.000Z');
+  /** The ISO time `s` seconds after the start of every run. */
+  const at = (s: number) => new Date(T0 + s * 1000).toISOString();
+  const CHECKS = `gh api repos/o/r/commits/${HEAD}/check-runs?per_page=100&page=1`;
+  const MERGE = `gh pr merge 42 --repo o/r --squash --match-head-commit ${HEAD}`;
+  const STATE = 'gh pr view 42 --repo o/r --json mergeable,mergeStateStatus';
+  const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url';
+  /** The gh calls before the first check read: those of ship in remote mode on a new PR 42, and those of a resume of PR 42. */
+  const PRE = {
+    ship: ['gh api user -q .login', 'gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url --limit 100', 'gh pr create --repo o/r --base main --head T1-A --title feat: [T1-A] --body Closed loop: worktree + TDD + independent review. DoD in specs/tasks/T1-A.md.'],
+    resumeCi: ['gh api user -q .login', VIEW],
+  };
+  /** A scripted answer; `ms` is how long the call takes on the mocked clock. */
+  type Answer = Partial<ExecReceipt> & { ms?: number };
+  const runs = (status: string, conclusion: string | null): Answer => ({ stdout: JSON.stringify({ check_runs: [{ name: 'ci', status, conclusion }] }) });
+  const [PENDING, GREEN, RED, THROWN] = [runs('in_progress', null), runs('completed', 'success'), runs('completed', 'failure'), { exitCode: 1, stderr: 'fail' }];
+  const state = (s: string): Answer => ({ stdout: JSON.stringify({ mergeable: 'MERGEABLE', mergeStateStatus: s }) });
+  const UNREADABLE = `check runs unreadable: ${CHECKS} failed (exit 1): fail`;
+  const PENDING_JSON = '1 pending checks: [{"name":"ci","conclusion":null,"status":"in_progress"}]';
+  /** One run through `how` at T0, with a poll of 20 s: a call starting with a key of `seq` takes its answers in turn, the last one repeated. */
+  const drive = (t: TestContext, how: 'ship' | 'resumeCi', seq: Record<string, Answer[]>, mergeBy: string, ciTimeoutMs = 30 * 60 * 1000) => {
+    t.mock.timers.enable({ apis: ['Date'], now: T0 });
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const calls: string[] = [];
+    const scripted = runnerWith(how === 'resumeCi' ? { 'git diff --cached --quiet': {} } : {});
+    const open = { stdout: JSON.stringify({ number: 42, state: 'OPEN', headRefOid: HEAD, baseRefName: 'main' }) };
+    const queues: Record<string, Answer[]> = { ...(how === 'resumeCi' ? { [VIEW]: [open, {}] } : {}), ...Object.fromEntries(Object.entries(seq).map(([k, v]) => [k, [...v]])) };
+    const runner: typeof scripted = (cmd, args, o) => {
+      calls.push([cmd, ...args].join(' '));
+      const q = Object.entries(queues).find(([k]) => calls.at(-1)!.startsWith(k))?.[1];
+      const { ms = 0, ...answer } = (q && q.length > 1 ? q.shift() : q?.[0]) ?? {};
+      t.mock.timers.tick(ms);
+      return { ...scripted(cmd, args, o), ...answer };
+    };
+    const p: ShipPath = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: (ms) => t.mock.timers.tick(ms), ciPollMs: 20_000, ciTimeoutMs });
+    const req: ShipRequest = { cardId: 'T1-A', base: 'main', mode: 'remote', candidateSha: HEAD, mergeBy };
+    const r = how === 'ship' ? p.ship(req) : p.resumeCi!(req, 42);
+    const lines = r.receipt.stdout.split('\n');
+    return [r.outcome, lines.includes('[SAGA-FAIL]') ? lines[lines.indexOf('[SAGA-FAIL]') - 1] : undefined, r.prNumber, calls.filter((c) => c.startsWith('gh '))];
+  };
+  const timeout = (detail: string) => ['ci-timeout', `[CI-GATE-TIMEOUT] ${detail}`];
+  const retried = 'is retried; PR #42 mergeable MERGEABLE (mergeStateStatus CLEAN) after 2 reads: refused';
+  // [row, mergeBy, answers, ciTimeoutMs, outcome and failure line, gh calls after PRE]
+  const rows: Array<[string, string, Record<string, Answer[]>, number | undefined, unknown[], string[]]> = [
+    ['2 pending reads', at(60), { [CHECKS]: [PENDING] }, undefined, timeout(`mergeBy ${at(60)} reached: ${PENDING_JSON}`), Array<string>(4).fill(CHECKS)],
+    ['2 reads that throw', at(60), { [CHECKS]: [THROWN] }, undefined, timeout(`mergeBy ${at(60)} reached: ${UNREADABLE}`), Array<string>(4).fill(CHECKS)],
+    ['3 a green read that ends after mergeBy', at(60), { [CHECKS]: [{ ...GREEN, ms: 90_000 }] }, undefined, timeout(`mergeBy ${at(60)} reached before gh pr merge 42`), [CHECKS]],
+    ['3 mergeBy reached exactly at the first merge', at(30), { [CHECKS]: [PENDING, { ...GREEN, ms: 10_000 }] }, undefined, timeout(`mergeBy ${at(30)} reached before gh pr merge 42`), [CHECKS, CHECKS]],
+    ['3 mergeBy not-a-date', 'not-a-date', { [CHECKS]: [GREEN] }, undefined, timeout('mergeBy not-a-date reached before gh pr merge 42'), [CHECKS]],
+    ['4 reached during the BLOCKED wait', at(10), { [CHECKS]: [GREEN], [MERGE]: [{ exitCode: 1, stderr: 'refused' }, {}], [STATE]: [state('BLOCKED'), state('CLEAN')] }, undefined, timeout(`mergeBy ${at(10)} reached before gh pr merge 42 ${retried}`), [CHECKS, MERGE, STATE, STATE]],
+    ['4 reached exactly at the retry', at(15), { [CHECKS]: [GREEN], [MERGE]: [{ exitCode: 1, stderr: 'refused' }, {}], [STATE]: [state('BLOCKED'), state('CLEAN')] }, undefined, timeout(`mergeBy ${at(15)} reached before gh pr merge 42 ${retried}`), [CHECKS, MERGE, STATE, STATE]],
+    ['5 a red read after mergeBy', at(10), { [CHECKS]: [PENDING, RED] }, undefined, ['ci-red', '[CI-GATE-RED] [{"name":"ci","conclusion":"failure"}]'], [CHECKS, CHECKS]],
+    // Row 6: the literals of main f43aac8f.
+    ['6 mergeBy in 2999 with green checks', '2999-01-01T00:00:00.000Z', { [CHECKS]: [GREEN] }, undefined, ['merged', undefined], [CHECKS, MERGE, VIEW]],
+    ['6 a pending read ending at 100 s, ciTimeoutMs 60 s, mergeBy at 90 s', at(90), { [CHECKS]: [{ ...PENDING, ms: 100_000 }] }, 60_000, timeout(PENDING_JSON), [CHECKS]],
+    ['6 a thrown read ending at 100 s, ciTimeoutMs 60 s, mergeBy at 90 s', at(90), { [CHECKS]: [{ ...THROWN, ms: 100_000 }] }, 60_000, timeout(UNREADABLE), [CHECKS]],
+  ];
+  for (const [row, mergeBy, seq, ciTimeoutMs, ended, gh] of rows) {
+    for (const how of ['ship', 'resumeCi'] as const) {
+      test(`acceptance ${row}, through ${how} [R1] [R2] [R3] [R4] [R5]`, (t) => {
+        assert.deepEqual(drive(t, how, seq, mergeBy, ciTimeoutMs), [...ended, 42, [...PRE[how], ...gh]]);
+      });
+    }
+  }
 });
