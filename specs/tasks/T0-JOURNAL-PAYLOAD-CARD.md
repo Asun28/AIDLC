@@ -1,7 +1,7 @@
 ---
 id: T0-JOURNAL-PAYLOAD-CARD
 title: "`src/loop/card-runner.ts` reads journal payload keys through `src/core/types.ts`"
-status: todo
+status: merged
 branch: T0-JOURNAL-PAYLOAD-CARD
 worktree: D:\wt\AIDLC\T0-JOURNAL-PAYLOAD-CARD
 allow_paths:
