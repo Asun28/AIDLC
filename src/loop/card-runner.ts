@@ -21,7 +21,7 @@ import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
 import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
-import { ActorIdentity, CardRun, type CardState, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, leaseLive, sameLeaseOwner, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, PreReviewOutcome, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
+import { ActorIdentity, CardRun, type CardState, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, PreReviewOutcome, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
 import { pathAllowed } from '../core/path-match.ts';
 import { LeaseStore, FencedError, resourceKeys, type ClaimResult } from '../coordination/lease.ts';
@@ -204,15 +204,6 @@ function attemptLabel(ladder: number, episode: EffortEpisode, index: number): st
 
 /** A formal result recovered from a reservation: it always names the pool request to settle. */
 type RetainedFormalResult = FormalResult & { key: string };
-
-/**
- * Whether the goal journal holds an owed event (card T0-JOURNAL-FAULT-EVENTS, R3): an attempt, R2 or R3 event by the key it
- * carries as `eventKey`, a merge result by an `OPERATION_RESULT` or `OPERATION_RECONCILED` that names its operation.
- */
-function journalHolds(owed: OwedEvent, events: JournalEvent[]): boolean {
-  if (owed.type !== 'OPERATION_RESULT') return events.some((e) => e.type === owed.type && e.data['eventKey'] === owed.key);
-  return events.some((e) => (e.type === 'OPERATION_RESULT' || e.type === 'OPERATION_RECONCILED') && e.data['operationId'] === owed.data['operationId']);
-}
 
 /**
  * A dispatch write refused because the card lease is, at the moment of the write, a live lease of another session or host.
@@ -1028,20 +1019,19 @@ export class CardRunner {
 
   /** A fresh owed entry (R1); every type but the merge result carries its key in its data as `eventKey`. */
   private owe(goal: Goal, type: OwedEvent['type'], data: Record<string, unknown>): OwedEvent {
-    const key = randomUUID();
-    return { key, type, generation: goal.generation, data: type === 'OPERATION_RESULT' ? data : { ...data, eventKey: key } };
+    return cardOwedEvent(randomUUID(), type, goal.generation, data);
   }
 
   /** R1: the owed entries of `run` the goal journal does not hold, then `fresh`. */
   private owedWith(goalId: string, run: CardRun, ...fresh: OwedEvent[]): OwedEvent[] {
     const pending = run.journalOwed ?? [];
     const events = pending.length ? this.journal(goalId).readAll() : [];
-    return [...pending.filter((o) => !journalHolds(o, events)), ...fresh];
+    return [...pending.filter((o) => !journalHoldsOwed(o, events)), ...fresh];
   }
 
   /** An owed event still to append: the journal does not hold it, and a merge result's operation shows its status (R5). */
   private owedDue(owed: OwedEvent, events: JournalEvent[]): boolean {
-    return !journalHolds(owed, events) && (owed.type !== 'OPERATION_RESULT' || this.ops.get(String(owed.data['operationId']))?.status === owed.data['status']);
+    return !journalHoldsOwed(owed, events) && (owed.type !== 'OPERATION_RESULT' || this.ops.get(String(operationIdOf(owed.data)))?.status === owed.data['status']);
   }
 
   /**
@@ -1440,7 +1430,7 @@ export class CardRunner {
     // The handoff intent and the acquisition are looked up by resource and generation in this goal's journal and in the journal
     // of each other goal that holds a run of the card, since the lease is one resource per repository and card; no other journal
     // is read, so a line the schema refuses in an unrelated goal never reaches a takeover.
-    const events = (type: 'NOTE' | 'LEASE_ACQUIRED', generation: number) => this.store.listGoals().filter((g) => g.id === goal.id || this.store.getCardRun(g.id, card.id)).flatMap((g) => Journal.forGoal(this.paths.journal, g.id).readAll().filter((e) => e.type === type && e.data['resource'] === key && e.data['leaseGeneration'] === generation));
+    const events = (type: 'NOTE' | 'LEASE_ACQUIRED', generation: number) => this.store.listGoals().filter((g) => g.id === goal.id || this.store.getCardRun(g.id, card.id)).flatMap((g) => Journal.forGoal(this.paths.journal, g.id).readAll().filter((e) => leaseEventFor(e, type, key, generation)));
     const stored = this.store.getCardRun(goal.id, card.id) ?? caller;
     let completed = false;
     let previous: { owner: ActorIdentity; generation: number } | undefined;
@@ -1455,10 +1445,7 @@ export class CardRunner {
       if (completed) {
         // The previous owner comes from the intent journaled before the lease write, when that write is the acquisition this
         // session holds: the intent names the acquiring session and the acquisition time the lease carries.
-        const intent = events('NOTE', existing.generation).reverse().find((e) => {
-          const acquirer = e.data['acquirer'] as { session?: unknown; host?: unknown } | undefined;
-          return e.data['kind'] === 'card-takeover-intent' && acquirer?.session === me.session && acquirer?.host === me.host && e.data['acquiredAt'] === existing.acquiredAt;
-        });
+        const intent = events('NOTE', existing.generation).reverse().find((e) => takeoverIntentFor(e, 'card-takeover-intent', { resource: key, generation: existing.generation, acquiredAt: existing.acquiredAt, owner: me }));
         const owner = intent ? ActorIdentity.safeParse(intent.data['previousOwner']) : undefined;
         if (intent && owner?.success && typeof intent.data['previousGeneration'] === 'number') previous = { owner: owner.data, generation: intent.data['previousGeneration'] };
       } else {
@@ -1916,7 +1903,7 @@ export class CardRunner {
       return { run: next, directive: { kind: 'wait', cardId: card.id, on: `operation:${duplicate!.id}`, pollSeconds: 60, narration: `A ship for this candidate is already ${duplicate!.status} (${duplicate!.id}); reconcile it instead of launching a second one.` } };
     }
     const opId = op.id;
-    if (recorded || !this.journal(goal.id).readAll().some((e) => e.type === 'OPERATION_INTENT' && e.data['operationId'] === opId)) {
+    if (recorded || !this.journal(goal.id).readAll().some((e) => e.type === 'OPERATION_INTENT' && operationIdOf(e.data) === opId)) {
       this.journal(goal.id).append({ type: 'OPERATION_INTENT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId: op.id, kind: 'merge', candidateDigest } });
     }
     // Shared review admission (MS3): one request per candidate/base/policy/reviewer. A resume makes no review request (R4).
