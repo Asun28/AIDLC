@@ -1,7 +1,7 @@
 ---
 id: T0-TIMEOUT-SHIP-READS
 title: "The GitHub ship path reads a timed-out PR listing or account lookup as a failed read, and a `GitProbe` call through `must` that timed out throws, whatever the exit code"
-status: todo
+status: merged
 branch: T0-TIMEOUT-SHIP-READS
 worktree: D:\wt\AIDLC\T0-TIMEOUT-SHIP-READS
 allow_paths:
