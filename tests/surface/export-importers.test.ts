@@ -89,8 +89,8 @@ test('acceptance 1: no exported value of a module in scope is left without an im
 const M = 'export const a = 1, b = 2, c = 3, d = 4, e = 5;';
 const left = (files: Files) => check({ 'src/index.ts': '', 'src/m.ts': M, ...files }, {}, []).map((l) => l.replace(/^no importer: src\/m\.ts /, ''));
 test('acceptance 2: an exported value with no importer is reported, and a type export is not [R1]', () => {
-  const m = 'export const c = 1;\nexport let { d, e: [f, , g] } = o;\nexport function h() {}\nexport class K {}\nexport enum E { A }\nconst x = 1, y = 2;\nexport { x, y as z, type T as V };\n' + 'export type T = 1;\nexport interface I {}\nexport type { T as U };\nconst o = { d: 1, e: [2, 3, 4] };';
-  const files = { 'src/index.ts': "export * from './r.ts';", 'src/r.ts': 'export const q = 1;', 'src/m.ts': m, 'bin/b.js': 'export const w = 1;' };
+  const m = 'export const c = 1;\nexport let { d, e: [f, , g] } = o;\nexport function h() {}\nexport class K {}\nexport enum E { A }\nconst x = 1, y = 2;\nexport { x, y as z, type T as V };\nexport { q } from "./r.ts";\nexport type T = 1;\nexport interface I {}\nexport type { T as U };\nconst o = { d: 1, e: [2, 3, 4] };';
+  const files = { 'src/index.ts': "export * from './r.ts';\nexport const k = 1;\nexport { k as kk };", 'src/r.ts': 'export const q = 1;', 'src/m.ts': m, 'src/j.js': 'export const j = 1;', 'bin/b.js': 'export const w = 1;' };
   assert.deepEqual(check(files, {}, []), ['E', 'K', 'c', 'd', 'f', 'g', 'h', 'x', 'z'].map((n) => `no importer: src/m.ts ${n}`));
 });
 test('acceptance 3: each importer form clears the names it covers from src, bin, scripts and bench; a test file clears none [R1]', () => {
@@ -98,14 +98,14 @@ test('acceptance 3: each importer form clears the names it covers from src, bin,
   const all = ["import * as n from '../src/m.ts';", "export * from '../src/m.ts';", "export * as n from '../src/m.ts';", "const n = import('../src/m.ts');"];
   for (const dir of ['src', 'bin', 'scripts', 'bench']) for (const text of all) assert.deepEqual(left({ [`${dir}/x.ts`]: text }), [], `${dir}: ${text}`);
   for (const text of [...all, "import { a, b, c, d, e } from '../src/m.ts';"]) assert.deepEqual(left({ 'tests/x.test.ts': text }), ['a', 'b', 'c', 'd', 'e'], text);
-  const none = ["import x from '../src/m.ts';", "import '../src/m.ts';", "import * as n from './m.ts';", "import * as n from 'src/m.ts';", "const n = import(`../src/${'m'}.ts`);"];
-  for (const text of none) assert.deepEqual(left({ 'bin/x.js': text }), ['a', 'b', 'c', 'd', 'e'], text);
+  const none = ["import x from './m.ts';", "import './m.ts';", "import * as n from '../m.ts';", "import * as n from 'm.ts';", "const n = import(`./${'m'}.ts`);", "const n = require('./m.ts');"];
+  for (const text of none) assert.deepEqual(left({ 'src/x.ts': text }), ['a', 'b', 'c', 'd', 'e'], text);
   assert.deepEqual(left({ 'src/m.ts': `${M}\nimport * as me from './m.ts';` }), ['a', 'b', 'c', 'd', 'e']);
 });
 test('acceptance 4: a list entry is reported when it is not exported, a non-test file imports it, no test imports it or its reason is empty [R3]', () => {
-  const files = { 'src/index.ts': '', 'src/m.ts': 'export const a = 1, b = 2, c = 3;', 'src/n.ts': 'export const a = 1;', 'bin/b.js': 'export const w = 1;', 'src/x.ts': "import { b } from './m.ts';", 'tests/t.test.ts': "import { a, b, z } from '../src/m.ts';\nimport * as n from '../src/n.ts';\nimport { w } from '../bin/b.js';" };
-  const list = [{ module: 'src/m.ts', names: ['a', 'b', 'c', 'z'], reason: 'r' }, { module: 'src/n.ts', names: ['a'], reason: ' ' }, { module: 'bin/b.js', names: ['w'], reason: 'r' }];
-  assert.deepEqual(check(files, {}, list), ['listed, imported outside tests: src/m.ts b', 'listed, no reason: src/n.ts a', 'listed, no test imports it: src/m.ts c', 'listed, not exported: bin/b.js w', 'listed, not exported: src/m.ts z']);
+  const files = { 'src/index.ts': "export * from './r.ts';", 'src/r.ts': 'export const q = 1;', 'src/m.ts': 'export const a = 1, b = 2, c = 3;', 'src/n.ts': 'export const a = 1;', 'bin/b.js': 'export const w = 1;', 'src/x.ts': "import { b } from './m.ts';", 'tests/t.test.ts': "import { a, b, z } from '../src/m.ts';\nimport * as n from '../src/n.ts';\nimport { w } from '../bin/b.js';\nimport { q } from '../src/r.ts';" };
+  const list = [{ module: 'src/m.ts', names: ['a', 'b', 'c', 'z'], reason: 'r' }, { module: 'src/n.ts', names: ['a'], reason: ' ' }, { module: 'bin/b.js', names: ['w'], reason: 'r' }, { module: 'src/r.ts', names: ['q'], reason: 'r' }];
+  assert.deepEqual(check(files, {}, list), ['listed, imported outside tests: src/m.ts b', 'listed, imported outside tests: src/r.ts q', 'listed, no reason: src/n.ts a', 'listed, no test imports it: src/m.ts c', 'listed, not exported: bin/b.js w', 'listed, not exported: src/m.ts z', 'listed, not exported: src/r.ts q']);
 });
 test('acceptance 5: over the tree, no entry roots add exactly the six roots to the report [R2]', () => {
   const files = tree(), roots = Object.entries(ROOTS).flatMap(([m, names]) => names.map((n) => `no importer: ${m} ${n}`));
