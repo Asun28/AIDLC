@@ -56,3 +56,41 @@ npm run typecheck && node --test tests/scenarios/fault-points.test.ts tests/scen
 ```
 - Expected exit code: 0
 - Assertion: stages G and H and the `resumeCi` count subtest pass; every other test passes unchanged.
+
+## PR summary
+
+### What
+The fault-point check now drives eight card-run commands. Stage G runs `card next` on a CI WAIT of another owner generation and must end at STOP/ci with the `ciWait` kept. Stage H runs `card next` on a CI WAIT that passes its stops and must end at CLOSE through `resumeCi`. I5 counts `resumeCi` calls on their own, and the liveness end state compares `ciWait`.
+
+### Why / Intent
+Issue 614: cards T0-SHIP-CI-WAIT-GUARDS and -RESUME gave `card next` two write paths that no stage failed. The check must cover them before card T0-SHIP-CI-WAIT-ON lets code create a CI wait. The option not taken: wait for -ON and drive the real checkpoint write; that leaves two shipped paths unchecked meanwhile.
+
+### How / Behaviour
+Stages G and H start where stage D starts and seed `ciWait` for PR 42 in the store. The fixture ship path gets a `resumeCi` stub that merges through a separate dry-run path, so it adds no `ship` request. `observe` counts its calls, and `endState` records the stored `ciWait`. Two pins on H repeat the known H9 and H10 defects of stage D.
+
+### System impact
+CLI/API/state compatibility: Not applicable: test, skill and doc text only; no src file changes.
+Performance and resource lifetime: the fault-point file gains 5 tests and 9 fault points; it ran in about 320 s on a loaded Windows host.
+Concurrency and locking: Not applicable: each fault run uses its own temporary state directory, as before.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: Not applicable: the stages read only fixture data.
+Secrets and personal data: Not applicable: no new text reaches logs or records.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/fault-points.test.ts` gains stages G and H, each with its fault-free end, and a subtest that a second `resumeCi` call is exactly one I5 violation.
+Failure cases: under a scratch break that dropped the stage G STOP write in `CardRunner.act`, stage G failed with `at least one card-run record write`; the break was reverted before the commit.
+Evidence and verification limits: the DoD result, the RED receipt and the guard sweep are in the card. CI runs the full suite and the build.
+
+### Risk
+Low: no product code changes. The new pins name existing defects with a documented recovery.
+Failure and detection: a later change to the CI WAIT write paths fails the G or H tests of the fault-point check in CI.
+Rollback and state recovery: revert the commit. No stored state changes.
+
+### Ownership
+Card T0-SHIP-CI-WAIT-FAULTS, goal g-20261206194408-c33f93, issue 614.
+
+### Docs
+`docs/OPERATIONS.md`, Fault-point check: the eight commands, the ends of G and H, the seeded `ciWait`, the I5 `resumeCi` count and the CI wait in the liveness comparison. `.claude/skills/verify-card-run-writes/SKILL.md`: the coverage record and the run time.
