@@ -87,3 +87,343 @@ npm run typecheck && node --test tests/scenarios/grace-stored.test.ts tests/scen
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 fail on main and pass after; the existing release tests pass with no line changed.
+
+## PR summary
+
+### What
+The card runner and the release runner now end the reconciliation grace at the goal's stored `deadlines.graceMs`. A release call at or after that end now stops for time; before, it waited at the exact end.
+
+### Why / Intent
+Issue 540 parts (a) and (b), owner ruling of 2026-12-05. The controller already read the stored grace. The card and release runners used the 5-minute default, so one goal had two grace ends.
+
+### How / Behaviour
+`CardRunner` passes `goal.deadlines.graceMs` into the card evidence, and `selectCardState` gives it to `checkAdmission`. `ReleaseRunner.unknownOutcome` now takes the goal and calls `checkAdmission(attempt.deadline, now, goal.deadlines.graceMs)`. It stops on phase `expired` and waits until `graceEndsAt` otherwise.
+
+### System impact
+No command, option, exit code or stored record changes. A goal with the default grace behaves as before, except that a release call at exactly the grace end now stops instead of waiting.
+CLI/API/state compatibility: No schema change. An older goal record has `graceMs` from its schema default, 300000 ms.
+Performance and resource lifetime: Not applicable: one arithmetic check replaces another; no process, file or lock is added.
+Concurrency and locking: Not applicable: no lock or write order changes.
+
+### Security
+No new input path.
+Permissions and trust boundaries: Not applicable: no new command or file access.
+Untrusted input: Not applicable: `graceMs` comes from the goal record, which its zod schema parses.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/grace-stored.test.ts` shows the card waits at the deadline plus 59999 ms and stops at plus 60000 ms with goal grace 60000. Two new tests in `release-reissue.test.ts` cover the release grace end for goal grace 60000, the default and 0.
+Failure cases: Each stop row pins the whole saved stop record. The release rows also pin the whole saved attempt except the real-clock `updatedAt`.
+Evidence and verification limits: The DoD command passed in the card worktree on Windows. CI runs the full suite and the build.
+
+### Risk
+Low. The change touches two grace checks, and the default grace keeps its value.
+Failure and detection: A wrong grace end shows as a `wait` or `stop` directive at the wrong time, with `until` in the wait.
+Rollback and state recovery: Revert the commit. The change writes no new state.
+
+### Ownership
+Card T0-GRACE-STORED-GE, goal g-20261206040044-aeaa9d, issue 540.
+
+### Docs
+`README.md` row "Reconciliation grace", `docs/OPERATIONS.md` section "Deadline extensions" and `changelog.d/T0-GRACE-STORED-GE.md`.
+
+## Attempt evidence
+
+Attempt 1, base fef87a92. RED commit 219b5a3f (tests only, source unchanged).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/grace-stored.test.ts` subtests "59999 ms ... waits" and "60000 ms ... stops for time" | RED on base: wait row ok, stop row fails ('wait' for 'stop'); pass after |
+| 2 | `release-reissue.test.ts` "[R2] [R3] [R4] T0-GRACE-STORED-GE", two subtests | RED on base: until 03:05 for 03:01, and 'wait' for 'stop'; pass after |
+| 3 | `release-reissue.test.ts` "[R3] T0-GRACE-STORED-GE", two subtests | RED on base: both 'wait' for 'stop'; pass after |
+| 4 | Existing tests of `release-reissue.test.ts` and `release-lease.test.ts` in the DoD, lines unchanged (`git diff` adds lines only at the end of `release-reissue.test.ts`) | pass |
+| 5 | `tests/surface/grace-once.test.ts` test 1 pins `checkAdmission(attempt.deadline, now, goal.deadlines.graceMs)` and no `5 * 60 * 1000` | pass |
+| 6 | RED receipt below | 8 of 9 TAP tests fail on base, the 59999 ms card row passes as main also waits there |
+| 7 | Guard sweep below | each mutant fails its item |
+| 8 | `tests/surface/changelog-fragments.test.ts` in the DoD | pass |
+| 9 | README and OPERATIONS text in the diff; a card stop is stated for an `UNKNOWN` operation, a release stop for `intended` or `UNKNOWN` only | reviewer-verified |
+| 10 | `npm run typecheck` in the DoD | exit 0 |
+
+Guard sweep. Each row was run alone and restored by copy from a backup; `cmp` with the backup confirmed each restore.
+
+| Guard | Loosened form | Test run | Result |
+|---|---|---|---|
+| `graceMs: goal.deadlines.graceMs` in the card evidence | line removed | `grace-stored.test.ts` | fails: 60000 ms row 'wait' for 'stop' |
+| `checkAdmission(attempt.deadline, now, goal.deadlines.graceMs)` | `RECONCILE_GRACE_MS` imported and passed in place of `goal.deadlines.graceMs` | item 2 test | fails: until 03:05 for 03:01; 'wait' for 'stop' |
+| `grace.phase === 'expired'` | `Date.parse(now) > Date.parse(until)` | item 3 test | fails: both rows 'wait' for 'stop' |
+
+Budget: 96 added plus deleted lines outside this card file, against 80. The tests take 70 lines against the 36 the table estimated: each stop row pins the whole saved record (lesson of T0-DONE-GOAL-TERMINAL) and each row is its own subtest so that every RED shows.
+
+RED receipt, complete TAP of `node --test --test-name-pattern "R1] a card run|GRACE-STORED" tests/scenarios/grace-stored.test.ts tests/scenarios/release-reissue.test.ts` at 219b5a3f with the source of the base, TEMP and TMP under `D:	mp`. Exit 1.
+
+```text
+TAP version 13
+# Subtest: [R1] a card run with an UNKNOWN operation ends its grace at the card deadline plus the goal graceMs
+    # Subtest: at the card deadline plus 59999 ms, card next waits
+    ok 1 - at the card deadline plus 59999 ms, card next waits
+      ---
+      duration_ms: 6974.2643
+      type: 'test'
+      ...
+    # Subtest: at the card deadline plus 60000 ms, card next stops for time and lists the operation
+    not ok 2 - at the card deadline plus 60000 ms, card next stops for time and lists the operation
+      ---
+      duration_ms: 6421.3079
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-GRACE-STORED-GE\\tests\\scenarios\\grace-stored.test.ts:31:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          {
+        +   kind: 'wait',
+        +   state: 'WAIT',
+        +   stop: undefined
+        -   kind: 'stop',
+        -   state: 'STOP',
+        -   stop: {
+        -     at: '2026-09-11T03:01:00.000Z',
+        -     detail: 'reconciliation grace expired; outcomes remain UNKNOWN',
+        -     global: true,
+        -     nextAction: 'hand off the exact environment and unresolved operation ids to the named owner',
+        -     reason: 'time',
+        -     unresolvedOperations: [
+        -       'op-20260911000000-32f6fdd3'
+        -     ]
+        -   }
+          }
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        kind: 'stop'
+        state: 'STOP'
+        stop:
+          reason: 'time'
+          detail: 'reconciliation grace expired; outcomes remain UNKNOWN'
+          nextAction: 'hand off the exact environment and unresolved operation ids to the named owner'
+          global: true
+          unresolvedOperations:
+            0: 'op-20260911000000-32f6fdd3'
+          at: '2026-09-11T03:01:00.000Z'
+      actual:
+        kind: 'wait'
+        state: 'WAIT'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/grace-stored.test.ts:34:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/grace-stored.test.ts:31:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    1..2
+not ok 1 - [R1] a card run with an UNKNOWN operation ends its grace at the card deadline plus the goal graceMs
+  ---
+  duration_ms: 13397.2078
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-GRACE-STORED-GE\\tests\\scenarios\\grace-stored.test.ts:26:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: [R2] [R3] [R4] T0-GRACE-STORED-GE: with goal graceMs 60000 the release grace ends at the attempt deadline plus 60000 ms
+    # Subtest: before the end, release next waits until the attempt deadline plus 60000 ms
+    not ok 1 - before the end, release next waits until the attempt deadline plus 60000 ms
+      ---
+      duration_ms: 19010.1885
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-GRACE-STORED-GE\\tests\\scenarios\\release-reissue.test.ts:467:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        ... Skipped lines
+        
+          {
+            kind: 'wait',
+            on: 'unknown:op-20260911000000-d70d8db6',
+            saved: {
+              candidateDigest: 'c1',
+        ...
+            },
+        +   until: '2026-09-11T03:05:00.000Z'
+        -   until: '2026-09-11T03:01:00.000Z'
+          }
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        kind: 'wait'
+        on: 'unknown:op-20260911000000-d70d8db6'
+        until: '2026-09-11T03:01:00.000Z'
+        saved:
+          id: 'rel-g-20260911000000-97fa79-1'
+          goalId: 'g-20260911000000-97fa79'
+          generation: 0
+          target: 'staging'
+          environment: 'staging'
+          state: 'STAGE'
+          candidateDigest: 'c1'
+          sourceSha: 'sha-t1-hello'
+          steps:
+          operations:
+          disposition: 'pending'
+          startedAt: '2026-09-11T00:00:00.000Z'
+          deadline: '2026-09-11T03:00:00.000Z'
+          evidence:
+          updatedAt: '2026-12-06T04:20:03.402Z'
+      actual:
+        kind: 'wait'
+        on: 'unknown:op-20260911000000-d70d8db6'
+        until: '2026-09-11T03:05:00.000Z'
+        saved:
+          id: 'rel-g-20260911000000-97fa79-1'
+          goalId: 'g-20260911000000-97fa79'
+          generation: 0
+          target: 'staging'
+          environment: 'staging'
+          state: 'STAGE'
+          candidateDigest: 'c1'
+          sourceSha: 'sha-t1-hello'
+          steps:
+          operations:
+          disposition: 'pending'
+          startedAt: '2026-09-11T00:00:00.000Z'
+          deadline: '2026-09-11T03:00:00.000Z'
+          evidence:
+          updatedAt: '2026-12-06T04:20:03.402Z'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:469:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:467:11)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+      ...
+    # Subtest: at the end, release next saves STOP for time
+    not ok 2 - at the end, release next saves STOP for time
+      ---
+      duration_ms: 15508.3026
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-GRACE-STORED-GE\\tests\\scenarios\\release-reissue.test.ts:471:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        The outcome of release operation(s) op-20260911000000-b0b73f45 is not recorded: the command of the step may still be running, and the step is not issued again until its outcome is recorded. Look the outcome up at the provider and record it with `aidlc ops reconcile op-20260911000000-b0b73f45 --status <succeeded|failed|cancelled|UNKNOWN>` (or `--status running --provider-id <id>`), then run `aidlc release next rel-g-20260911000000-c40ef7-1`.
+        
+        'wait' !== 'stop'
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 'stop'
+      actual: 'wait'
+      operator: 'strictEqual'
+      stack: |-
+        assertGraceStop (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:462:10)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:471:70)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:471:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    1..2
+not ok 2 - [R2] [R3] [R4] T0-GRACE-STORED-GE: with goal graceMs 60000 the release grace ends at the attempt deadline plus 60000 ms
+  ---
+  duration_ms: 34519.135
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-GRACE-STORED-GE\\tests\\scenarios\\release-reissue.test.ts:466:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: [R3] T0-GRACE-STORED-GE: release next at exactly the grace end saves STOP for time
+    # Subtest: default grace, at the attempt deadline plus 300000 ms
+    not ok 1 - default grace, at the attempt deadline plus 300000 ms
+      ---
+      duration_ms: 20827.271
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-GRACE-STORED-GE\\tests\\scenarios\\release-reissue.test.ts:475:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        The outcome of release operation(s) op-20260911000000-20bde198 is not recorded: the command of the step may still be running, and the step is not issued again until its outcome is recorded. Look the outcome up at the provider and record it with `aidlc ops reconcile op-20260911000000-20bde198 --status <succeeded|failed|cancelled|UNKNOWN>` (or `--status running --provider-id <id>`), then run `aidlc release next rel-g-20260911000000-15e5e1-1`.
+        
+        'wait' !== 'stop'
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 'stop'
+      actual: 'wait'
+      operator: 'strictEqual'
+      stack: |-
+        assertGraceStop (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:462:10)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:475:79)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:475:11)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+      ...
+    # Subtest: goal graceMs 0, at the attempt deadline
+    not ok 2 - goal graceMs 0, at the attempt deadline
+      ---
+      duration_ms: 20684.2409
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-GRACE-STORED-GE\\tests\\scenarios\\release-reissue.test.ts:476:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        The outcome of release operation(s) op-20260911000000-4a9182ae is not recorded: the command of the step may still be running, and the step is not issued again until its outcome is recorded. Look the outcome up at the provider and record it with `aidlc ops reconcile op-20260911000000-4a9182ae --status <succeeded|failed|cancelled|UNKNOWN>` (or `--status running --provider-id <id>`), then run `aidlc release next rel-g-20260911000000-46ab60-1`.
+        
+        'wait' !== 'stop'
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 'stop'
+      actual: 'wait'
+      operator: 'strictEqual'
+      stack: |-
+        assertGraceStop (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:462:10)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:476:65)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-GRACE-STORED-GE/tests/scenarios/release-reissue.test.ts:476:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..2
+not ok 3 - [R3] T0-GRACE-STORED-GE: release next at exactly the grace end saves STOP for time
+  ---
+  duration_ms: 41512.0152
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-GRACE-STORED-GE\\tests\\scenarios\\release-reissue.test.ts:474:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..3
+# tests 9
+# suites 0
+# pass 1
+# fail 8
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 76840.4419
+```

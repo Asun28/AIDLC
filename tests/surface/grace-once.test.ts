@@ -8,9 +8,9 @@ import { Deadlines } from '../../src/core/types.ts';
 const root = path.resolve(import.meta.dirname, '..', '..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 
-test('T0-GRACE-CONST: the release runner ends the grace at addMs(attempt.deadline, RECONCILE_GRACE_MS)', () => {
+test('T0-GRACE-STORED-GE: the release runner ends the grace with checkAdmission(attempt.deadline, now, goal.deadlines.graceMs)', () => {
   const src = read('src/loop/release-runner.ts');
-  assert.ok(src.includes('addMs(attempt.deadline, RECONCILE_GRACE_MS)'), 'release-runner.ts: addMs(attempt.deadline, RECONCILE_GRACE_MS)');
+  assert.ok(src.includes('checkAdmission(attempt.deadline, now, goal.deadlines.graceMs)'), 'release-runner.ts: checkAdmission(attempt.deadline, now, goal.deadlines.graceMs)');
   assert.ok(!src.includes('5 * 60 * 1000'), 'release-runner.ts holds 5 * 60 * 1000');
 });
 

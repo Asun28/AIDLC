@@ -1189,6 +1189,7 @@ export class CardRunner {
     const evidence: CardEvidence = {
       now,
       deadline: run.deadline,
+      graceMs: goal.deadlines.graceMs,
       unknownOperations: unknownOps.filter((o) => o.status === 'UNKNOWN').map((o) => o.id),
       runningOperation: runningOp?.id,
       terminal: run.stop,

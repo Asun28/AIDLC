@@ -11,8 +11,9 @@ import path from 'node:path';
 import { assertReleaseTransition, finalStateForTarget, nextAfterObserve, transitionRelease, type ReleaseGuards } from '../core/release-machine.ts';
 import { evaluateHealth, windowElapsed } from '../core/health.ts';
 import { makeStop } from '../core/stop.ts';
+import { checkAdmission } from '../core/deadlines.ts';
 import { approvalPacket } from '../core/authorization.ts';
-import { OperationRecord, RECONCILE_GRACE_MS, ReleaseAttempt, addMs, type Goal, type HealthSignal, type Lease } from '../core/types.ts';
+import { OperationRecord, ReleaseAttempt, addMs, type Goal, type HealthSignal, type Lease } from '../core/types.ts';
 import { executeOperation, healthReportOf, healthSignals, loadDeliveryOps, lookupOperation, operationCwd, resolveRoles, type OpsLoad, type OperationBinding } from '../delivery/ops.ts';
 import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
 import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
@@ -326,7 +327,7 @@ export class ReleaseRunner {
     if (still.length) return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `operations:${still.map((o) => o.id).join(',')}`, narration: 'Provider operations still running; wait on the known operation ids.' } };
     // An `intended` operation is one of unknown outcome: its command may have run before the process ended.
     const unknown = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && ['intended', 'UNKNOWN'].includes(o.status));
-    if (unknown.length) return this.unknownOutcome(attempt, unknown, now);
+    if (unknown.length) return this.unknownOutcome(goal, attempt, unknown, now);
 
     // Environment ownership for external mutation states.
     if (['STAGE', 'APPLY', 'RECOVER'].includes(attempt.state) && attempt.environment) {
@@ -481,11 +482,13 @@ export class ReleaseRunner {
 
   /**
    * Operations of the attempt whose outcome is not recorded: a wait naming the commands that record it until the
-   * reconciliation grace (the attempt deadline plus 5 minutes) ends, then a saved STOP for time listing them.
+   * reconciliation grace (the attempt deadline plus the goal's stored `deadlines.graceMs`) ends, then, at or after that end, a
+   * saved STOP for time listing them.
    */
-  private unknownOutcome(attempt: ReleaseAttempt, ops: OperationRecord[], now: string): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
-    const until = addMs(attempt.deadline, RECONCILE_GRACE_MS);
-    if (Date.parse(now) > Date.parse(until)) {
+  private unknownOutcome(goal: Goal, attempt: ReleaseAttempt, ops: OperationRecord[], now: string): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
+    const grace = checkAdmission(attempt.deadline, now, goal.deadlines.graceMs);
+    const until = grace.graceEndsAt;
+    if (grace.phase === 'expired') {
       const stopped = this.save({ ...attempt, state: 'STOP', stop: makeStop('time', 'reconciliation grace expired with UNKNOWN release operations', 'hand off environment and operation ids to the named owner', { at: now, unresolvedOperations: ops.map((o) => o.id) }), disposition: 'failed' });
       return { attempt: stopped, directive: { kind: 'stop', attemptId: stopped.id, stop: stopped.stop!, narration: stopped.stop!.detail } };
     }
@@ -506,7 +509,7 @@ export class ReleaseRunner {
       return { attempt: stopped, directive: { kind: 'stop', attemptId: stopped.id, stop: stopped.stop!, narration: stopped.stop!.detail } };
     }
     const open = matches.filter((o) => OPEN_OPERATION_STATUSES.includes(o.status));
-    if (open.length) return this.unknownOutcome(attempt, open, now);
+    if (open.length) return this.unknownOutcome(goal, attempt, open, now);
     const op = matches[matches.length - 1]!;
     const steps = [...attempt.steps.filter((s) => s.name !== stepName), { name: stepName, status: op.status === 'succeeded' ? ('succeeded' as const) : ('failed' as const), operationId: op.id }];
     const operations = attempt.operations.includes(op.id) ? attempt.operations : [...attempt.operations, op.id];

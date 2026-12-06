@@ -95,7 +95,7 @@ Values are defaults. A shorter admission limit, set with `aidlc goal new --limit
 |---|---|---|
 | Card admission | 3 h from first PREPARE, or the goal deadline when that is earlier | `src/core/deadlines.ts` |
 | Arc admission | 12 h for an explicit T1 or T2 goal, a standalone release included, and for an unknown or multiple card count; 3 h for one card and for any other standalone release | `src/core/deadlines.ts`, `src/loop/controller.ts` |
-| Reconciliation grace | 5 min after a deadline; unresolved outcomes stay UNKNOWN | `src/core/deadlines.ts`, `src/core/card-machine.ts` |
+| Reconciliation grace | The goal's `deadlines.graceMs` after a deadline, default 5 min; unresolved outcomes stay UNKNOWN. From the grace end, a card with an `UNKNOWN` operation stops for time, and a release attempt stops so only for an `intended` or `UNKNOWN` operation | `src/core/deadlines.ts`, `src/core/card-machine.ts`, `src/loop/release-runner.ts` |
 | Substantive review decisions | 2 (initial + one for a repaired candidate); with a command reviewer up to 4 for repairs; from decision 2 a block re-raising a finding the author disputed, or a block on decision 4, stops (a ship-path reviewer: second block stops); a continuation the owner records with `aidlc card continue` admits the further decisions it names | `src/core/review-policy.ts` |
 | No-verdict retry | 1 total across script and driver | `src/core/review-policy.ts` |
 | Transient CI rerun | 1 per run/attempt/candidate, persisted before the request | `src/core/ci-policy.ts` |
