@@ -1,0 +1,1 @@
+- T0-WEB-DEVTOOLS-IDLE-TIMEOUT: `aidlc web devtools run` refuses the launch option `idleTimeout` of chrome-devtools-mcp 1.15.0 in a tool call, with `web: refused`, before any process starts.

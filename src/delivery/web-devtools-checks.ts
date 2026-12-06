@@ -6,7 +6,7 @@
 import { WebError } from './web.ts';
 
 /**
- * The launch option names of chrome-devtools-mcp 1.14.0 (`config/mcp-options.js`, read 2026-11-30), with `sessionId`.
+ * The launch option names of chrome-devtools-mcp 1.15.0 (`config/mcp-options.js`, read 2026-12-06), with `sessionId`.
  * The list goes stale when a release adds an option; the read-back of `verifyLaunch` still catches such a launch.
  */
 export const LAUNCH_OPTIONS = [
@@ -18,7 +18,7 @@ export const LAUNCH_OPTIONS = [
   'experimentalStructuredContent', 'experimentalToonFormat', 'experimentalDataFormat', 'experimentalIncludeAllPages', 'experimentalInteropTools',
   'experimentalScreencast', 'experimentalFfmpegPath', 'screencastFps', 'experimentalScreencastFps', 'performanceCrux', 'usageStatistics', 'javascriptEvaluation',
   'fileNavigations', 'backgroundNewPages', 'sourceMaps', 'maxNavigationSaved', 'clearcutEndpoint', 'clearcutForceFlushIntervalMs', 'clearcutIncludePidHeader',
-  'slim', 'viaCli', 'redactNetworkHeaders', 'allowUnrestrictedPaths', 'filesystemRoot', 'workspace', 'config', 'watchConfig', 'sessionId',
+  'slim', 'viaCli', 'redactNetworkHeaders', 'allowUnrestrictedPaths', 'filesystemRoot', 'workspace', 'config', 'watchConfig', 'idleTimeout', 'sessionId',
 ] as const;
 /** The short aliases of 1.14.0 (`config/browser-options.js`). */
 export const LAUNCH_ALIASES = ['u', 'w', 'e'] as const;

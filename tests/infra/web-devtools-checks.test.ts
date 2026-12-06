@@ -46,7 +46,7 @@ for (const form of ['--idle-timeout', '--idleTimeout=2s', '--idle-timeout=90s', 
   test(`the written form ${form} of idleTimeout is refused and its detail holds no value [R1]`, () => refused('click', [form], 'idleTimeout', ['2s', '90s']));
 }
 test('--idleTimeoutMs, a name that only starts with idleTimeout, passes [R1]', () => passes('click', ['--idleTimeoutMs']));
-test('a refusal of a written form with a value never quotes the value',() => refused('click', ['--allowed-url-pattern=*://secret-host.example:*/*'], 'allowedUrlPattern', ['secret-host']));
+test('a refusal of a written form with a value never quotes the value', () => refused('click', ['--allowed-url-pattern=*://secret-host.example:*/*'], 'allowedUrlPattern', ['secret-host']));
 
 // Acceptance 4: the short aliases in four forms each.
 for (const alias of ['u', 'w', 'e']) {
