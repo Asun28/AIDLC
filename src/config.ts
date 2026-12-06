@@ -208,16 +208,26 @@ export class ConfigError extends Error {
 export function loadProjectConfig(root: string): { config: ProjectConfig; file: string; found: boolean } {
   const file = path.join(root, CONFIG_FILE);
   if (!existsSync(file)) return { config: ProjectConfig.parse({}), file, found: false };
-  const text = readFileSync(file, 'utf8');
+  const parsed = parseProjectConfig(readFileSync(file, 'utf8'));
+  if (parsed.ok) return { config: parsed.config, file, found: true };
+  if ('jsonError' in parsed) throw new ConfigError(`${CONFIG_FILE}: ${parsed.jsonError.message}`, { cause: parsed.jsonError });
+  throw new ConfigError(`${CONFIG_FILE}: ${parsed.issues}`);
+}
+
+/**
+ * The text of an `aidlc.config.json`, read with `ProjectConfig`: its config, the error `JSON.parse` threw, or each schema
+ * issue as `<path joined with .>: <message>`, joined with `; `. Each caller turns a failure into its own error.
+ */
+export function parseProjectConfig(text: string): { ok: true; config: ProjectConfig } | { ok: false; jsonError: Error } | { ok: false; issues: string } {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch (err) {
-    throw new ConfigError(`${CONFIG_FILE}: ${(err as Error).message}`, { cause: err });
+    return { ok: false, jsonError: err as Error };
   }
   const parsed = ProjectConfig.safeParse(raw);
-  if (!parsed.success) throw new ConfigError(`${CONFIG_FILE}: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
-  return { config: parsed.data, file, found: true };
+  if (!parsed.success) return { ok: false, issues: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') };
+  return { ok: true, config: parsed.data };
 }
 
 /**

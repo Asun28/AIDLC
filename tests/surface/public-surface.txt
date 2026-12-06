@@ -357,6 +357,7 @@ parseCardText
 parseDisputeKind
 parseIntent
 parsePlanCards
+parseProjectConfig
 parseRuling
 parseSpec
 parseVerdict

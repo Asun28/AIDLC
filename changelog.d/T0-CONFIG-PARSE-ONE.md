@@ -1,0 +1,1 @@
+- T0-CONFIG-PARSE-ONE (issue 545): `parseProjectConfig(text)` of `src/config.ts` reads an `aidlc.config.json` text and gives its config, the `JSON.parse` error or the schema issues; `loadProjectConfig` and the hook loader `loadHookConfig` call it and keep their own errors.
