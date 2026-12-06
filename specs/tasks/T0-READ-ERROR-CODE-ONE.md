@@ -1,7 +1,7 @@
 ---
 id: T0-READ-ERROR-CODE-ONE
 title: "`readErrorCode` and its three read codes are declared once, in `src/state/store.ts`; the planning-claims copy and the Stop hook copy go"
-status: todo
+status: merged
 branch: T0-READ-ERROR-CODE-ONE
 worktree: D:\wt\AIDLC\T0-READ-ERROR-CODE-ONE
 allow_paths:
