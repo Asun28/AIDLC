@@ -16,6 +16,7 @@ const FILES = [
   'tests/surface/claude-md-dupes.test.ts',
   'tests/surface/claude-md-size.test.ts',
   'tests/surface/continue-act-checks.test.ts',
+  'tests/surface/convention-checks.test.ts',
   'tests/surface/fix-task-path.test.ts',
   'tests/surface/harness-deps.test.ts',
   'tests/surface/layers.test.ts',
@@ -25,6 +26,7 @@ const FILES = [
   'tests/surface/module-map.test.ts',
   'tests/surface/path-match-core.test.ts',
   'tests/surface/prose.test.ts',
+  'tests/surface/public-surface.test.ts',
   'tests/surface/readme.test.ts',
   'tests/surface/review-allowance-literals.test.ts',
   'tests/surface/task-ps1-argv.test.ts',
@@ -45,7 +47,7 @@ function unlisted(texts: Record<string, string>, listed: readonly string[]): str
   return Object.keys(texts).filter((p) => CALL_FORM.test(texts[p]!) && !listed.includes(p));
 }
 
-test('acceptance 1: check:tree runs the twenty-two test files, and each exists [R2]', () => {
+test('acceptance 1: check:tree runs the twenty-four test files, and each exists [R2]', () => {
   assert.equal(scripts()['check:tree'], `node --test ${FILES.join(' ')}`);
   for (const file of FILES) assert.ok(existsSync(path.join(root, file)), file);
 });

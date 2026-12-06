@@ -1,0 +1,163 @@
+// Card T0-CONVENTION-CHECKS: a shell-string child process in src/ and a new real-time read in tests/, read from the syntax tree.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+import { fragmentEntry } from '../infra/changelog.ts';
+
+const root = path.resolve(import.meta.dirname, '..', '..');
+
+/** The files under `tests/` that may read the real clock [R4]. */
+const REAL_TIME_FILES = [
+  'tests/infra/exec.test.ts', 'tests/infra/gh.test.ts', 'tests/infra/git-lookup-timeout.test.ts', 'tests/infra/goal-store.test.ts',
+  'tests/infra/lease.test.ts', 'tests/infra/ledger-update.test.ts', 'tests/infra/ship.test.ts', 'tests/infra/toolchain-probe.test.ts',
+  'tests/infra/update-json.test.ts', 'tests/infra/web-run-bin.test.ts', 'tests/scenarios/base-sync-committed.test.ts',
+  'tests/scenarios/base-sync-review.test.ts', 'tests/scenarios/dispute-running-attempt.test.ts', 'tests/scenarios/run-driver.test.ts',
+  'tests/scenarios/t0-flow.test.ts', 'tests/surface/doctor-interrupted-writes.test.ts', 'tests/surface/lesson-retire.test.ts', 'tests/surface/orch-cli.test.ts',
+];
+
+const CHILD_PROCESS = new Set(['node:child_process', 'child_process']);
+const SHELL_STRING_EXPORTS = new Set(['exec', 'execSync']);
+
+/** The expression inside parentheses, `as`, `satisfies`, `<T>` and `!`. */
+const bare = (e: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e) ? bare(e.expression) : e;
+
+/** The text of a string or no-substitution template literal, else none. */
+const literal = (n: ts.Node | undefined): string | undefined => (n && ts.isStringLiteralLike(n) ? n.text : undefined);
+
+/** Whether `e`, without wrappers, is the identifier `name`. */
+const isName = (e: ts.Expression, name: string): boolean => { const b = bare(e); return ts.isIdentifier(b) && b.text === name; };
+
+/** The `<file>:<line>` of each node `pick` selects in the syntax tree of `text`. */
+function lines(file: string, text: string, pick: (n: ts.Node) => ts.Node | undefined): string[] {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const out: string[] = [];
+  const visit = (n: ts.Node): void => {
+    const hit = pick(n);
+    if (hit) out.push(`${file}:${sf.getLineAndCharacterOfPosition(hit.getStart(sf)).line + 1}`);
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/** R1: a namespace, default or `require` import of `child_process`, or a named import of `exec` or `execSync`. */
+function importRefusals(file: string, text: string): string[] {
+  return lines(file, text, (n) => {
+    if (ts.isCallExpression(n) && isName(n.expression, 'require') && n.arguments[0] && CHILD_PROCESS.has(literal(bare(n.arguments[0])) ?? '')) return n;
+    if (!ts.isImportClause(n) || !ts.isImportDeclaration(n.parent) || !ts.isStringLiteral(n.parent.moduleSpecifier) || !CHILD_PROCESS.has(n.parent.moduleSpecifier.text)) return undefined;
+    if (n.name || (n.namedBindings && ts.isNamespaceImport(n.namedBindings))) return n;
+    const named = n.namedBindings && ts.isNamedImports(n.namedBindings) ? n.namedBindings.elements : [];
+    return named.find((e) => SHELL_STRING_EXPORTS.has((e.propertyName ?? e.name).text));
+  });
+}
+
+/** R2: a `shell` property whose value is not the literal `false`, in an object passed to a process call; wrappers are read through. */
+function shellRefusals(file: string, text: string): string[] {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const callees = new Set<string>();
+  for (const s of sf.statements) {
+    if (!ts.isImportDeclaration(s) || !ts.isStringLiteral(s.moduleSpecifier) || !CHILD_PROCESS.has(s.moduleSpecifier.text)) continue;
+    const bindings = s.importClause?.namedBindings;
+    if (bindings && ts.isNamedImports(bindings)) for (const e of bindings.elements) callees.add(e.name.text);
+  }
+  const imported = new Set(callees);
+  const params = (n: ts.Node): void => {
+    let type = ts.isParameter(n) ? n.type : undefined;
+    while (type && ts.isParenthesizedTypeNode(type)) type = type.type;
+    if (ts.isParameter(n) && ts.isIdentifier(n.name) && type && ts.isTypeQueryNode(type) && ts.isIdentifier(type.exprName) && imported.has(type.exprName.text)) callees.add(n.name.text);
+    ts.forEachChild(n, params);
+  };
+  params(sf);
+  const keyText = (k: ts.PropertyName): string | undefined => (ts.isIdentifier(k) ? k.text : ts.isComputedPropertyName(k) ? literal(bare(k.expression)) : literal(k));
+  /** Any member named `shell` (a value, a shorthand, a method or an accessor), except a value that is the literal `false`. */
+  const isShell = (p: ts.ObjectLiteralElementLike): boolean =>
+    !ts.isSpreadAssignment(p) && keyText(p.name) === 'shell' && !(ts.isPropertyAssignment(p) && p.initializer.kind === ts.SyntaxKind.FalseKeyword);
+  return lines(file, text, (n) => {
+    const callee = ts.isCallExpression(n) ? bare(n.expression) : undefined;
+    if (!ts.isCallExpression(n) || !callee || !ts.isIdentifier(callee) || !callees.has(callee.text)) return undefined;
+    return n.arguments.map(bare).flatMap((a) => (ts.isObjectLiteralExpression(a) ? a.properties.filter(isShell) : []))[0];
+  });
+}
+
+/** R3: a call `Date.now()`, or `new Date()` with no argument. */
+function realTimeReads(file: string, text: string): string[] {
+  return lines(file, text, (n) => {
+    const callee = ts.isCallExpression(n) ? bare(n.expression) : undefined;
+    if (callee && ts.isPropertyAccessExpression(callee) && callee.name.text === 'now' && isName(callee.expression, 'Date')) return n;
+    if (callee && ts.isElementAccessExpression(callee) && literal(bare(callee.argumentExpression)) === 'now' && isName(callee.expression, 'Date')) return n;
+    if (ts.isNewExpression(n) && isName(n.expression, 'Date') && (n.arguments?.length ?? 0) === 0) return n;
+    return undefined;
+  });
+}
+
+/** The `.ts` files under `<root>/<dir>`, as posix paths from the root, with their text. */
+function tree(dir: 'src' | 'tests'): [string, string][] {
+  return readdirSync(path.join(root, dir), { recursive: true }).map((e) => `${dir}/${String(e).replace(/\\/g, '/')}`)
+    .filter((f) => f.endsWith('.ts')).map((f) => [f, readFileSync(path.join(root, f), 'utf8')]);
+}
+
+test('acceptance 1: no file under src/ refuses R1 or R2, and the real-time list equals the test files that read the clock [R1] [R2] [R3] [R4]', () => {
+  const src = tree('src');
+  assert.ok(src.some(([f]) => f === 'src/state/paths.ts'), 'the walk reads src/');
+  assert.deepEqual(src.flatMap(([f, t]) => importRefusals(f, t)), [], 'R1: use spawn, spawnSync, execFile or execFileSync with an argv array');
+  assert.deepEqual(src.filter(([f]) => f !== 'src/probes/exec.ts').flatMap(([f, t]) => shellRefusals(f, t)), [], 'R2: pass an argv array, no shell');
+  const tests = tree('tests');
+  const readers = tests.filter(([f, t]) => realTimeReads(f, t).length > 0).map(([f]) => f);
+  assert.deepEqual(tests.filter(([f]) => !REAL_TIME_FILES.includes(f)).flatMap(([f, t]) => realTimeReads(f, t)), [], 'R3: use a fixed ISO timestamp');
+  assert.deepEqual(REAL_TIME_FILES.filter((f) => !readers.includes(f)), [], 'R4: remove each listed file that no longer reads the clock');
+});
+
+const fx = (body: string): string => `// fixture\n${body}`;
+const IMPORT = "import { spawn, spawnSync } from 'node:child_process';\n";
+
+test('acceptance 2: each refused form of section Forms reports <fixture>:<line>, and each permitted form reports nothing [R5]', () => {
+  const cases: [(f: string, t: string) => string[], string, boolean][] = [
+    [importRefusals, "import * as cp from 'node:child_process';", true],
+    [importRefusals, "import cp from 'child_process';", true],
+    [importRefusals, "const cp = require('node:child_process');", true],
+    [importRefusals, "import { exec } from 'node:child_process';", true],
+    [importRefusals, "import { spawn, execSync as run } from 'child_process';", true],
+    [importRefusals, 'const cp = (require)((`node:child_process`) as string);', true],
+    [importRefusals, "import { spawn, spawnSync, execFile, execFileSync, fork } from 'node:child_process';", false],
+    [importRefusals, "import type { SpawnSyncReturns } from 'node:child_process';", false],
+    [importRefusals, "import { exec } from './run.ts';", false],
+    [importRefusals, "const fs = require('node:fs'), m = load('child_process');", false],
+    [importRefusals, "// import * as cp from 'node:child_process'; require('child_process')\nconst s = \"import { exec } from 'child_process'\";", false],
+    [shellRefusals, `spawn('git', [], { shell: true });\n${IMPORT}`, true],
+    [shellRefusals, `spawnSync('git', [], { cwd: '.', shell });\nconst shell = true;\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { 'shell': 'bash' });\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { shell: flag });\n${IMPORT}`, true],
+    [shellRefusals, `function f(run: typeof spawnSync = spawnSync) { return run('git', [], { shell: 1 }); }\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], ({ shell: true }));\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { shell: true } as const);\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { shell: true } satisfies object);\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], <object>{ shell: true }!);\n${IMPORT}`, true],
+    [shellRefusals, `(spawn)('git', [], { [(\`shell\`)]: true });\n${IMPORT}`, true],
+    [shellRefusals, `function f(run: ((typeof spawn)) = spawn) { return run('git', [], { shell: 1 }); }\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { get shell() { return true; } });\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { shell() { return 'bash'; } });\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { set shell(v: boolean) {}, cwd: '.' });\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { shell: false });\n${IMPORT}`, false],
+    [shellRefusals, `spawn('git', [], ({ [shell]: true, ['cwd']: '.' }) as const);\n${IMPORT}`, false],
+    [shellRefusals, `const shell = 'pwsh';\n${IMPORT}spawn(shell, []);`, false],
+    [shellRefusals, `const metadata = { shell: 'pwsh' };\n${IMPORT}log({ shell: true });`, false],
+    [shellRefusals, `spawn('git', [], { cwd, windowsHide: true, ...opts });\n${IMPORT}function f(run: typeof fetch) { return run('x', { shell: true }); }`, false],
+    [shellRefusals, "spawn('git', [], { shell: true });", false],
+    [realTimeReads, 'const t = Date.now();', true],
+    [realTimeReads, 'const d = new Date();', true],
+    [realTimeReads, 'const d = new Date;', true],
+    [realTimeReads, 'const t = ((Date).now)();', true],
+    [realTimeReads, "const t = Date[('now')]();", true],
+    [realTimeReads, 'const d = new (Date)();', true],
+    [realTimeReads, "const a = new Date('2026-12-05T00:00:00Z'), b = new Date(t), c = Date.now, d = Date.parse(s), m = new Map(), n = clock['now'](), p = performance.now();", false],
+    [realTimeReads, "// Date.now() and new Date()\nconst s = 'Date.now() new Date()';", false],
+  ];
+  for (const [reader, body, refused] of cases) assert.deepEqual(reader('fixture.ts', fx(body)), refused ? ['fixture.ts:2'] : [], `${reader.name}: ${body}`);
+});
+
+test('acceptance 3: changelog.d/T0-CONVENTION-CHECKS.md holds the entry of the card [R7]', () => {
+  assert.match(fragmentEntry(root, 'T0-CONVENTION-CHECKS'), /^- T0-CONVENTION-CHECKS: \S/);
+});
