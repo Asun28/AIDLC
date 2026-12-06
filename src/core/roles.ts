@@ -38,11 +38,19 @@ export const DEFAULT_MODELS: Record<'gpt' | 'claude', Record<Role, { provider: s
   },
 };
 
+/** The effort ladder of a family or role that names none. */
+const FALLBACK_LADDER: readonly EffortLevel[] = ['low', 'medium', 'high'];
+
+/** The implementer's effort ladder: the first implementer profile's own, else a new copy of the fallback ladder. */
+export function implementerLadder(profiles: readonly RoleProfile[]): EffortLevel[] {
+  return profiles.find((p) => p.role === 'implementer')?.supportedEfforts ?? [...FALLBACK_LADDER];
+}
+
 export function resolveRoleProfile(req: ProfileRequest): RoleProfile {
   const family = req.role === 'reviewer' && req.crossFamilyReviewer ? (req.family === 'gpt' ? 'claude' : 'gpt') : req.family;
   const configured = req.configured?.[req.role];
   const base = configured ?? DEFAULT_MODELS[family][req.role];
-  const ladder: EffortLevel[] = EFFORT_LADDERS[family] ?? ['low', 'medium', 'high'];
+  const ladder: EffortLevel[] = EFFORT_LADDERS[family] ?? [...FALLBACK_LADDER];
   return {
     role: req.role,
     provider: base.provider,

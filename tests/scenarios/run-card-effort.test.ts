@@ -38,3 +38,23 @@ test('T1-ORCH-EFFORT-RULE acceptance 4: a stored effort baseline of low wins ove
     fx.cleanup();
   }
 });
+
+test('T0-EFFORT-LADDER-ONE acceptance 4: with no implementer profile, the run-card effort, the BUILD effort and the stored episodes keep the low, medium, high ladder [R3]', () => {
+  const { fx, goal } = setup();
+  try {
+    fx.store.saveGoal({ ...goal, roleProfiles: goal.roleProfiles.filter((p) => p.role !== 'implementer') });
+    const g = () => fx.goal(goal.id), card = fx.card(ID), runner = fx.runner();
+    assert.deepEqual(g().roleProfiles.map((p) => p.role), ['planner', 'investigator', 'reviewer', 'release-specialist']);
+    assert.equal(runCardEffort(fx.controller.next(goal.id)), 'medium');
+    const prepared = runner.next(g(), card, fx.controller.ensureCardRun(g(), ID));
+    assert.equal(prepared.directive.kind, 'prepare', prepared.directive.narration);
+    const build = runner.next(g(), card, prepared.run).directive;
+    assert.deepEqual(build.kind === 'build' ? [build.kind, build.effort] : [build.kind, build.narration], ['build', 'medium']);
+    assert.deepEqual(fx.store.getCardRun(goal.id, ID)!.effort, { taskId: ID, role: 'implementer', baseline: 'medium', ladder: ['low', 'medium', 'high'], attempts: [{ n: 1, effort: 'medium', startedAt: '2026-09-11T00:00:00.000Z', outcome: 'running', progress: false, checksGained: [], checksLost: [] }], escalationUsed: false });
+    fx.store.updateCardRun(goal.id, ID, (current) => ({ ...current!, effort: undefined }));
+    runner.recordAttempt(g(), card, fx.store.getCardRun(goal.id, ID)!, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-1' });
+    assert.deepEqual(fx.store.getCardRun(goal.id, ID)!.effort, { taskId: ID, role: 'implementer', baseline: 'medium', ladder: ['low', 'medium', 'high'], attempts: [{ n: 1, effort: 'medium', startedAt: '2026-09-11T00:00:00.000Z', finishedAt: '2026-09-11T00:00:00.000Z', outcome: 'success', progress: false, checksGained: [], checksLost: [], loopDod: { ran: false, command: 'node --test tests/t1-effort-run.test.ts', reason: 'no-directory' } }], escalationUsed: false, terminal: 'succeeded' });
+  } finally {
+    fx.cleanup();
+  }
+});

@@ -23,6 +23,7 @@ import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } 
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
 import { ActorIdentity, CardRun, type CardState, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, PreReviewOutcome, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
+import { implementerLadder } from '../core/roles.ts';
 import { pathAllowed } from '../core/path-match.ts';
 import { LeaseStore, FencedError, resourceKeys, type ClaimResult } from '../coordination/lease.ts';
 import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
@@ -1618,8 +1619,7 @@ export class CardRunner {
 
   private build(goal: Goal, card: Card, run: CardRun, effortOverride?: EffortLevel, save: (run: CardRun) => CardRun = (r) => this.save(r)): { run: CardRun; directive: CardDirective } {
     const now = this.clock();
-    const profile = goal.roleProfiles.find((p) => p.role === 'implementer');
-    const ladder = profile?.supportedEfforts ?? ['low', 'medium', 'high'];
+    const ladder = implementerLadder(goal.roleProfiles);
     let episode = run.effort ?? createEpisode(card.id, 'implementer', effortOverride ?? (ladder.includes('medium') ? 'medium' : ladder[0]!), ladder);
     const running = episode.attempts.find((a) => a.outcome === 'running');
     const attemptIndex = running ? episode.attempts.indexOf(running) : episode.attempts.length;
@@ -1702,7 +1702,7 @@ export class CardRunner {
     // A success on a tdd card binds the candidate and ends the episode; without a RED receipt the card could never ship, so
     // it is refused before anything is recorded and the caller records it again with the receipt.
     if (input.outcome === 'success' && card.tdd && !run.redReceipt && !input.redReceipt) throw new Error(`a successful attempt on tdd card ${card.id} needs a RED receipt: none is recorded on the run and the attempt carries none; record it again with --red-receipt "<sha>:<test>"`);
-    const ladder = goal.roleProfiles.find((p) => p.role === 'implementer')?.supportedEfforts ?? ['low', 'medium', 'high'];
+    const ladder = implementerLadder(goal.roleProfiles);
     let episode = run.effort ?? createEpisode(card.id, 'implementer', ladder.includes('medium') ? 'medium' : ladder[0]!, ladder);
     const owed: OwedEvent[] = [];
     if (!episode.attempts.some((a) => a.outcome === 'running')) {

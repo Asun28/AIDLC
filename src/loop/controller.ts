@@ -30,7 +30,7 @@ import { terminalGoalRefusal } from '../core/card-goal.ts';
 import { refuseAuthDecisions, refuseCiDecisions, requireActText, requireDecisionRange, type ContinuationAct } from '../core/continuation.ts';
 import { findingsOfCandidate } from '../core/review-policy.ts';
 import { approvalPacket, requireAuthority } from '../core/authorization.ts';
-import { resolveRoleProfile, baselineEffort } from '../core/roles.ts';
+import { resolveRoleProfile, baselineEffort, implementerLadder } from '../core/roles.ts';
 import { mapRevision } from '../core/amendments.ts';
 import { contractDigests } from '../core/contract.ts';
 import {
@@ -458,7 +458,7 @@ export class GoalController {
     const run = runs.find((r) => r.cardId === cardId);
     const cardStart = run?.startedAt ?? now;
     const cardDeadline = run?.deadline ?? computeCardDeadline(cardStart, goal.deadlines, this.config.userLimitMs);
-    const ladder = goal.roleProfiles.find((p) => p.role === 'implementer')?.supportedEfforts ?? ['low', 'medium', 'high'];
+    const ladder = implementerLadder(goal.roleProfiles);
     const effort = run?.effort?.baseline ?? baselineEffort(card, ladder);
     return Directive.parse({
       kind: 'run-card',
