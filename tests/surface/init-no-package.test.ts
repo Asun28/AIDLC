@@ -257,9 +257,9 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
   test('T1-INIT-HOOK-LOCAL acceptance 2: a stage an interrupted run left, of another process, is removed by the next init, and no stage stays [R1]', () => {
     const target = targetWithSettings({ custom: 1 }, tempDir(), LOCAL_FILE);
     const left = ['aidlc-settings.local.json.1.tmp', 'aidlc-settings.json.2.tmp'];
-    for (const name of left) writeFileSync(path.join(target, '.claude', name), '{"private":1}');
+    for (const name of [...left, 'aidlc-settings.local.json.keep.tmp']) writeFileSync(path.join(target, '.claude', name), '{"private":1}');
     init.initProject({ target, hookEntry: HOOK_ENTRY });
-    assert.deepEqual(readdirSync(path.join(target, '.claude')).filter((f) => f.endsWith('.tmp')), []);
+    assert.deepEqual(readdirSync(path.join(target, '.claude')).filter((f) => f.endsWith('.tmp')), ['aidlc-settings.local.json.keep.tmp'], 'a name with no process id is not a stage and stays');
     assert.deepEqual(hooksOf(target, LOCAL_FILE), wiredHooks(ABSOLUTE));
   });
 
