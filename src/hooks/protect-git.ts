@@ -22,6 +22,7 @@ const PWSH_VALUES = new Set(['-executionpolicy', '-ep', '-ex', '-workingdirector
 interface Heredoc {
   delimiter: string;
   tabs: boolean;
+  quoted: boolean; // a quote or backslash in the delimiter word: no body line is joined at a backslash-newline
 }
 
 const ANSI_C: Record<string, string> = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
@@ -56,15 +57,29 @@ function scan(text: string, powershell: boolean): string[][] {
   /** Above zero inside double quotes: the commands read there are dropped. */
   let muted = 0;
   const at = (s: string): boolean => text.startsWith(s, i);
+  /** Reads the PowerShell escape at the backtick `text[i]` and moves past it; `u{<hex>}` up to 10FFFF is a code point. */
+  const psEscape = (): string => {
+    const u = /^`u\{([0-9A-Fa-f]{1,6})\}/.exec(text.slice(i, i + 10));
+    const code = u ? parseInt(u[1]!, 16) : NaN;
+    const next = text[i + 1] ?? '';
+    i += code <= 0x10ffff ? u![0].length : 2;
+    return code <= 0x10ffff ? String.fromCodePoint(code) : (PS_ESCAPES[next] ?? next);
+  };
 
   /** Moves past the bodies of the heredocs a command list opened on the line that just ended. */
   const readHeredocs = (heredocs: Heredoc[]): void => {
-    for (const { delimiter, tabs } of heredocs.splice(0)) {
+    for (const { delimiter, tabs, quoted } of heredocs.splice(0)) {
       while (i < text.length) {
-        const end = text.indexOf('\n', i);
-        let line = text.slice(i, end < 0 ? text.length : end).replace(/\r$/, '');
+        // With an unquoted delimiter, a line that ends in an odd number of backslashes loses the last one and joins the next.
+        let line = '';
+        for (let join = true; join && i < text.length; ) {
+          const end = text.indexOf('\n', i);
+          line += text.slice(i, end < 0 ? text.length : end).replace(/\r$/, '');
+          i = end < 0 ? text.length : end + 1;
+          join = !quoted && /\\*$/.exec(line)![0].length % 2 === 1;
+          if (join) line = line.slice(0, -1);
+        }
         if (tabs) line = line.replace(/^\t+/, '');
-        i = end < 0 ? text.length : end + 1;
         if (line === delimiter) break;
       }
     }
@@ -79,9 +94,10 @@ function scan(text: string, powershell: boolean): string[][] {
         raw += '"';
         i += 2;
       } else if (text[i] === '"') break;
+      else if (powershell && text[i] === '`') raw += psEscape();
       else if (text[i] === escape) {
         const next = text[i + 1] ?? '';
-        raw += powershell ? (PS_ESCAPES[next] ?? next) : /[$`"\\\n]/.test(next) ? (next === '\n' ? '' : next) : `\\${next}`;
+        raw += /[$`"\\\n]/.test(next) ? (next === '\n' ? '' : next) : `\\${next}`;
         i += 2;
       } else if (at('$(')) {
         i += 2;
@@ -133,8 +149,9 @@ function scan(text: string, powershell: boolean): string[][] {
       } else if (c === escape) {
         const next = text[i + 1];
         if (next === '\n' || next === '\r') i += text.startsWith('\r\n', i + 1) ? 3 : 2;
+        else if (powershell) add(psEscape());
         else {
-          add(powershell ? (PS_ESCAPES[next ?? ''] ?? next ?? '') : (next ?? ''));
+          add(next ?? '');
           i += 2;
         }
       } else if (powershell && word === undefined && at('<#')) {
@@ -147,7 +164,11 @@ function scan(text: string, powershell: boolean): string[][] {
         const quote = text[i + 1]!;
         const open = text.indexOf('\n', i);
         const end = text.indexOf(`\n${quote}@`, open);
-        add(end > open ? text.slice(open + 1, end).replace(/\r$/, '') : text.slice(open + 1));
+        const stop = end > open ? end - (text[end - 1] === '\r' ? 1 : 0) : text.length;
+        // An `@"` body reads its backtick escapes as double quotes do.
+        let body = '';
+        for (i = open + 1; i < stop; ) body += quote === '"' && text[i] === '`' ? psEscape() : text[i++];
+        add(body);
         i = end < 0 ? text.length : end + 3;
       } else if (c === "'" && powershell) {
         let raw = '';
@@ -185,6 +206,7 @@ function scan(text: string, powershell: boolean): string[][] {
         i += tabs ? 3 : 2;
         while (text[i] === ' ' || text[i] === '\t') i += 1;
         let delimiter = '';
+        const start = i;
         while (i < text.length && !/[\s;&|<>()]/.test(text[i]!)) {
           if (at("$'")) {
             let j = i + 2;
@@ -192,7 +214,15 @@ function scan(text: string, powershell: boolean): string[][] {
             delimiter += ansiC(text.slice(i + 2, j));
             i = j + 1;
           } else if (at('$"')) i += 1;
-          else if (text[i] === "'" || text[i] === '"') {
+          else if (text[i] === '"') {
+            // A double-quoted part drops a backslash before `$`, a backtick, `"`, `\` or a line feed, and that line feed too.
+            for (i += 1; i < text.length && text[i] !== '"'; i += 1) {
+              const escaped = text[i] === '\\' && /[$`"\\\n]/.test(text[i + 1] ?? '');
+              if (escaped) i += 1;
+              if (!escaped || text[i] !== '\n') delimiter += text[i];
+            }
+            i += 1;
+          } else if (text[i] === "'") {
             const end = text.indexOf(text[i]!, i + 1);
             const stop = end < 0 ? text.length : end;
             delimiter += text.slice(i + 1, stop);
@@ -202,7 +232,7 @@ function scan(text: string, powershell: boolean): string[][] {
             i += 2;
           } else delimiter += text[i++];
         }
-        heredocs.push({ delimiter, tabs });
+        heredocs.push({ delimiter, tabs, quoted: /['"\\]/.test(text.slice(start, i)) });
       } else if (c === '>' || c === '<' || (c === '&' && text[i + 1] === '>')) {
         endWord();
         i += 1;
@@ -289,7 +319,10 @@ function innerCommand(name: string, words: string[]): { text: string; powershell
       const w = words[k]!;
       if (w === '--' || w === '-') return command ? (words[k + 1] === undefined ? undefined : { text: words[k + 1]!, powershell: false }) : undefined;
       if (/^[-+][oO]$/.test(w) || w === '--rcfile' || w === '--init-file') k += 1;
-      else if (/^-[A-Za-z]+$/.test(w)) command ||= w.includes('c');
+      else if (/^-[A-Za-z]+$/.test(w)) {
+        command ||= w.includes('c');
+        if (name === 'bash') k += w.replace(/[^oO]/g, '').length; // each `o` or `O` of a `bash` cluster takes the next word
+      }
       else if (!/^(?:--|\+)/.test(w)) return command ? { text: w, powershell: false } : undefined;
     }
     return undefined;

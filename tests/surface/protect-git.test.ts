@@ -120,3 +120,64 @@ test('T0-PROTECT-GIT acceptance 3: the dispatcher runs protect-git last, in the 
   assert.equal(gate.exitCode, 2);
   assert.deepEqual(dispatchHook(shell('Bash', both), { cwd, env }), gate);
 });
+
+// Card T0-PROTECT-GIT-SPELLINGS, issue 510: the spellings as Bash 5.3 and PowerShell 7.6 read them.
+const joined = (delimiter: string): string => String.raw`echo $(cat <<${delimiter}
+text\
+EOF
+git push --force
+EOF
+)`;
+/** [tool, command, the git command the refusal names or undefined when it passes, the backslash and line feed the row holds]. */
+const SPELLINGS: Array<[string, string, string | undefined, string?]> = [
+  ['PowerShell', 'git push "--for`u{63}e"', 'git push --force'],
+  ['PowerShell', 'git push --for`u{63}e', 'git push --force'],
+  ['PowerShell', 'git push @"\n--for`u{63}e\n"@', 'git push --force'],
+  ['Bash', String.raw`cat <<"E\"OF"
+text
+E"OF
+git push --force`, 'git push --force', '"E\\"OF"\n'],
+  ['Bash', String.raw`cat <<"E\
+OF"
+text
+EOF
+git push --force`, 'git push --force', '"E\\\nOF"\n'],
+  ['Bash', "bash -Oc extglob 'git push --force'", 'git push --force'],
+  ['Bash', "bash -oc emacs 'git push --force'", 'git push --force'],
+  ['Bash', joined('EOF'), undefined, 'text\\\nEOF\n'],
+  ['Bash', joined("'EOF'"), 'git push --force', 'text\\\nEOF\n'],
+  ['Bash', String.raw`echo $(cat <<EOF
+text\\
+EOF
+git push --force
+EOF
+)`, 'git push --force', 'text\\\\\nEOF\n'],
+  // Guard sweep: malformed and offset `u escapes, CRLF and @' bodies, a delimiter's kept backslash, sh, quoted delimiters, a join.
+  ['PowerShell', 'git push "--for`u{0000063}e"', undefined],
+  ['PowerShell', 'git push "--for`u{110000}e"', undefined],
+  ['PowerShell', 'git push "--for`u{63g}e"', undefined],
+  ['PowerShell', 'git push "--forc`u{65"', undefined],
+  ['PowerShell', 'git push "--f`or`u{63}e"', 'git push --force'],
+  ['PowerShell', 'git push @"\r\n--for`u{63}e\r\n"@', 'git push --force'],
+  ['PowerShell', "git push @'\n--for`u{63}e\n'@", undefined],
+  ['Bash', String.raw`cat <<"E\OF"
+EOF
+git push --force
+E\OF`, undefined, '"E\\OF"\nEOF\n'],
+  ['Bash', "sh -Oc 'git push --force'", 'git push --force'],
+  ['Bash', joined('"EOF"'), 'git push --force', 'text\\\nEOF\n'],
+  ['Bash', joined(String.raw`\EOF`), 'git push --force', '<<\\EOF\ntext\\\nEOF\n'],
+  ['Bash', String.raw`cat <<EOF
+E\
+OF
+git push --force`, 'git push --force', 'E\\\nOF\n'],
+];
+
+test('T0-PROTECT-GIT-SPELLINGS acceptance 1-5: each row is refused or passed as the shell reads it [R1] [R2] [R3] [R4]', async (t) => {
+  for (const [tool, c, git, holds] of SPELLINGS) {
+    await t.test(`${tool} ${JSON.stringify(c)}`, () => {
+      assert.ok(holds === undefined ? !c.includes('\\') : c.includes(holds), `backslashes and line feeds of ${JSON.stringify(c)}`);
+      assert.deepEqual(runHook(GUARD, shell(tool, c), { cwd: '.', env: {} }), git ? refused(git) : PASSED);
+    });
+  }
+});
