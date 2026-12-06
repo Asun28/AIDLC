@@ -2121,3 +2121,66 @@ describe('GitHubShipPath starts no gh pr merge once the request mergeBy is reach
     }
   }
 });
+
+describe('GitHubShipPath reads a timed-out check read, merge-state read or view after the merge as a failed read (T0-SHIP-READ-TIMEOUTS)', () => {
+  const dirs: string[] = [];
+  after(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  const CHECKS = `gh api repos/o/r/commits/${HEAD}/check-runs?per_page=100&page=1`;
+  const STATE = 'gh pr view 42 --repo o/r --json mergeable,mergeStateStatus';
+  const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url';
+  const MERGE = `gh pr merge 42 --repo o/r --squash --match-head-commit ${HEAD}`;
+  const late = (stdout: string): Partial<ExecReceipt> => ({ exitCode: 0, timedOut: true, stdout, stderr: 'killed' }); // timed out with exit 0
+  const runs = (conclusion: string) => JSON.stringify({ check_runs: [{ name: 'ci', status: 'completed', conclusion }] });
+  const pr = (state: string) => JSON.stringify({ number: 42, state, headRefOid: HEAD, baseRefName: 'main' });
+  /** One run through `how`: a call starting with a key of `seq` takes its answers in turn, the last one repeated; every call and wait recorded. */
+  const run = (how: 'ship' | 'resumeCi', seq: Record<string, Array<Partial<ExecReceipt>>>, ciTimeoutMs?: number) => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const [calls, waits, scripted] = [[] as string[], [] as number[], runnerWith(how === 'resumeCi' ? { 'git diff --cached --quiet': {} } : {})];
+    const queues: Record<string, Array<Partial<ExecReceipt>>> = { [VIEW]: how === 'resumeCi' ? [{ stdout: pr('OPEN') }, { stdout: pr('MERGED') }] : [{ stdout: pr('MERGED') }], ...seq };
+    const runner: typeof scripted = (cmd, args, o) => {
+      calls.push([cmd, ...args].join(' '));
+      const q = Object.entries(queues).find(([k]) => calls.at(-1)!.startsWith(k))?.[1];
+      return { ...scripted(cmd, args, o), ...(q && q.length > 1 ? q.shift() : q?.[0]) };
+    };
+    const p = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: (ms) => waits.push(ms), ciPollMs: 7, ...(ciTimeoutMs === undefined ? {} : { ciTimeoutMs }) });
+    const req: ShipRequest = { cardId: 'T1-A', base: 'main', mode: 'remote', candidateSha: HEAD };
+    try {
+      return { r: how === 'ship' ? p.ship(req) : p.resumeCi(req, 42), calls, waits, token: p.readMergeToken('T1-A') };
+    } catch (err) {
+      return { thrown: err, calls, waits, token: p.readMergeToken('T1-A') };
+    }
+  };
+  /** How a run ended: its outcome and the failure line before `[SAGA-FAIL]`, or the message of the `GhProbeError` it threw. */
+  const end = (s: ReturnType<typeof run>) => {
+    if (!s.r) return s.thrown instanceof GhProbeError ? `GhProbeError: ${s.thrown.message}` : `not a GhProbeError: ${String(s.thrown)}`;
+    const lines = s.r.receipt.stdout.split('\n');
+    return [s.r.outcome, lines[lines.indexOf('[SAGA-FAIL]') - 1]];
+  };
+  const unreadable = `check runs unreadable: ${CHECKS} failed (exit 0): killed`;
+
+  for (const how of ['ship', 'resumeCi'] as const) {
+    test(`acceptance ${how === 'ship' ? 1 : 5}: a check read that timed out with exit 0 and printed a red run is pending, and the next green read merges, through ${how} [R1] [R4]`, () => {
+      const s = run(how, { [CHECKS]: [late(runs('failure')), { stdout: runs('success') }] });
+      const gate = s.r?.receipt.stdout.split('\n').filter((l) => l.startsWith('[CI-GATE'));
+      assert.deepEqual([s.r?.outcome, gate, s.waits], ['merged', [`[CI-GATE-WAIT] ${unreadable}`, '[CI-GATE-PASS]'], [7]]);
+    });
+
+    test(`acceptance ${how === 'ship' ? 2 : 5}: check reads that all time out with exit 0 and print green runs end at ciTimeoutMs 0 with no merge, through ${how} [R1] [R4]`, () => {
+      const s = run(how, { [CHECKS]: [late(runs('success'))] }, 0);
+      assert.deepEqual([end(s), s.calls.filter((c) => c.startsWith('gh pr merge'))], [['ci-timeout', `[CI-GATE-TIMEOUT] ${unreadable}`], []]);
+    });
+
+    test(`acceptance ${how === 'ship' ? 4 : 5}: a view after the merge that timed out with exit 0 and printed a MERGED PR throws GhProbeError, with no repeat, wait or merge token, through ${how} [R3] [R4]`, () => {
+      const s = run(how, { [VIEW]: how === 'resumeCi' ? [{ stdout: pr('OPEN') }, late(pr('MERGED'))] : [late(pr('MERGED'))] });
+      assert.deepEqual([end(s), s.calls.slice(s.calls.indexOf(MERGE)), s.waits, s.token], [`GhProbeError: ${VIEW} failed (exit 0): killed`, [MERGE, VIEW], [], undefined]);
+    });
+  }
+
+  test('acceptance 5: a merge-state read that timed out with exit 0 and printed CONFLICTING ends a resume with [SHIP-MERGE-FAIL] naming the state unreadable, after one read and no wait [R2] [R4]', () => {
+    const s = run('resumeCi', { 'gh pr merge': [{ exitCode: 1, stderr: 'refused' }], [STATE]: [late(JSON.stringify({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }))] });
+    assert.deepEqual([end(s), s.calls.slice(s.calls.indexOf(MERGE)), s.waits], [['merge-failed', `[SHIP-MERGE-FAIL] PR #42 mergeable unreadable (${STATE} failed (exit 0): killed): refused`], [MERGE, STATE], []]);
+  });
+});

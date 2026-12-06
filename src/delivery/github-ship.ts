@@ -301,18 +301,28 @@ export function shipWroteBody(body: string, cardId: string, cardsDir?: string): 
   });
 }
 
+/** A runner that throws `GhProbeError` on a timed-out receipt, whatever its exit code, since `GhProbe` reads the exit code alone (card T0-SHIP-READ-TIMEOUTS). */
+const refuseTimedOut = (runner: SyncRunner): SyncRunner => (command, args, options) => {
+  const r = runner(command, args, options);
+  if (r.timedOut) throw new GhProbeError(args, r);
+  return r;
+};
+
 export class GitHubShipPath implements ShipPath {
   readonly name = 'github';
   readonly options: GitHubShipOptions;
   private readonly runner: SyncRunner;
   private readonly git: GitProbe;
   private readonly gh: GhProbe;
+  /** The check-run and merge-state reads: a read that timed out is a failed read (card T0-SHIP-READ-TIMEOUTS). */
+  private readonly checked: GhProbe;
 
   constructor(opts: GitHubShipOptions) {
     this.options = opts;
     this.runner = opts.runner ?? runSync;
     this.git = new GitProbe(this.runner);
     this.gh = new GhProbe(this.runner);
+    this.checked = new GhProbe(refuseTimedOut(this.runner));
   }
 
   worktreePath(cardId: string): string {
@@ -369,6 +379,8 @@ export class GitHubShipPath implements ShipPath {
       }
     };
     const reads = new GhProbe(retrying(3));
+    // The retained-PR view and the view after the merge: a view that timed out is refused before its JSON is read.
+    const views = new GhProbe(refuseTimedOut(retrying(3)));
     const commitFailure = (label: string, r: ExecReceipt): string => unfinished(label, r, GIT_MS) ?? `${label} exit ${r.exitCode}: ${r.stderr}`;
     if (!existsSync(wt)) return fail('[SHIP-SCOPE-CARD-ABSENT]', `worktree ${wt} missing`);
     // auth guard
@@ -413,15 +425,9 @@ export class GitHubShipPath implements ShipPath {
     if (resumePr !== undefined) {
       // The retained PR is read in place of the listing, with the repeats of the listing (card T0-SHIP-CI-RESUME).
       const refused = (why: string): ShipResult => fail('[SHIP-RESUME-REFUSED]', `PR #${resumePr} ${why}`, resumePr);
-      // `GhProbe` reads the exit code alone, so a view that timed out with exit 0 is refused here before its JSON is read.
-      const viewRunner: SyncRunner = (command, args, options) => {
-        const r = retrying(3)(command, args, options);
-        if (r.timedOut) throw new GhProbeError(args, r);
-        return r;
-      };
       let viewed: ReturnType<typeof PrInfo.safeParse>;
       try {
-        viewed = PrInfo.safeParse(new GhProbe(viewRunner).prView(this.options.repository, resumePr, wt));
+        viewed = PrInfo.safeParse(views.prView(this.options.repository, resumePr, wt));
       } catch (err) {
         return refused(`unreadable: ${thrownText(err)}`);
       }
@@ -515,7 +521,7 @@ export class GitHubShipPath implements ShipPath {
     for (;;) {
       let runs: ReturnType<GhProbe['checkRuns']>;
       try {
-        runs = this.gh.checkRuns(this.options.repository, head, wt);
+        runs = this.checked.checkRuns(this.options.repository, head, wt);
       } catch (err) {
         // An unreadable read says nothing about the checks: it is pending until the gate's deadline (card T0-SHIP-THROW-SLOT).
         const unreadable = `check runs unreadable: ${thrownText(err)}`;
@@ -580,7 +586,7 @@ export class GitHubShipPath implements ShipPath {
       }
       return fail('[SHIP-MERGE-FAIL]', `${named}: ${merge.stderr}`, prNumber);
     }
-    const view = reads.prView(this.options.repository, prNumber, wt);
+    const view = views.prView(this.options.repository, prNumber, wt);
     if (view.state !== 'MERGED') return fail('[SHIP-MERGE-FAIL]', `PR #${prNumber} state ${view.state} after merge`, prNumber);
     this.writeToken(req.cardId, `tip=${head}\nmerged_pr=#${prNumber}\nutc=${new Date().toISOString()}`);
     log.push('[SAGA-DONE]');
@@ -643,7 +649,7 @@ export class GitHubShipPath implements ShipPath {
       const counted = (text: string): string => (read > 1 ? `${text} after ${read} reads` : text);
       let state: ReturnType<GhProbe['prMergeState']>;
       try {
-        state = this.gh.prMergeState(this.options.repository, prNumber, wt);
+        state = this.checked.prMergeState(this.options.repository, prNumber, wt);
       } catch (err) {
         return { sync: false, retry: false, text: counted(`mergeable unreadable (${(err as Error).message})`) };
       }
