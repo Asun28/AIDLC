@@ -20,6 +20,16 @@ const REAL_TIME_FILES = [
 const CHILD_PROCESS = new Set(['node:child_process', 'child_process']);
 const SHELL_STRING_EXPORTS = new Set(['exec', 'execSync']);
 
+/** The expression inside parentheses, `as`, `satisfies`, `<T>` and `!`. */
+const bare = (e: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e) ? bare(e.expression) : e;
+
+/** The text of a string or no-substitution template literal, else none. */
+const literal = (n: ts.Node | undefined): string | undefined => (n && ts.isStringLiteralLike(n) ? n.text : undefined);
+
+/** Whether `e`, without wrappers, is the identifier `name`. */
+const isName = (e: ts.Expression, name: string): boolean => { const b = bare(e); return ts.isIdentifier(b) && b.text === name; };
+
 /** The `<file>:<line>` of each node `pick` selects in the syntax tree of `text`. */
 function lines(file: string, text: string, pick: (n: ts.Node) => ts.Node | undefined): string[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -36,7 +46,7 @@ function lines(file: string, text: string, pick: (n: ts.Node) => ts.Node | undef
 /** R1: a namespace, default or `require` import of `child_process`, or a named import of `exec` or `execSync`. */
 function importRefusals(file: string, text: string): string[] {
   return lines(file, text, (n) => {
-    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'require' && n.arguments[0] && ts.isStringLiteral(n.arguments[0]) && CHILD_PROCESS.has(n.arguments[0].text)) return n;
+    if (ts.isCallExpression(n) && isName(n.expression, 'require') && n.arguments[0] && CHILD_PROCESS.has(literal(bare(n.arguments[0])) ?? '')) return n;
     if (!ts.isImportClause(n) || !ts.isImportDeclaration(n.parent) || !ts.isStringLiteral(n.parent.moduleSpecifier) || !CHILD_PROCESS.has(n.parent.moduleSpecifier.text)) return undefined;
     if (n.name || (n.namedBindings && ts.isNamespaceImport(n.namedBindings))) return n;
     const named = n.namedBindings && ts.isNamedImports(n.namedBindings) ? n.namedBindings.elements : [];
@@ -44,7 +54,7 @@ function importRefusals(file: string, text: string): string[] {
   });
 }
 
-/** R2: a `shell` property whose value is not the literal `false`, in an object passed to a process call. */
+/** R2: a `shell` property whose value is not the literal `false`, in an object passed to a process call; wrappers are read through. */
 function shellRefusals(file: string, text: string): string[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const callees = new Set<string>();
@@ -59,21 +69,24 @@ function shellRefusals(file: string, text: string): string[] {
     ts.forEachChild(n, params);
   };
   params(sf);
+  const keyText = (k: ts.PropertyName): string | undefined => (ts.isIdentifier(k) ? k.text : ts.isComputedPropertyName(k) ? literal(bare(k.expression)) : literal(k));
   const isShell = (p: ts.ObjectLiteralElementLike): boolean =>
     (ts.isShorthandPropertyAssignment(p) && p.name.text === 'shell')
-    || (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === 'shell' && p.initializer.kind !== ts.SyntaxKind.FalseKeyword);
+    || (ts.isPropertyAssignment(p) && keyText(p.name) === 'shell' && p.initializer.kind !== ts.SyntaxKind.FalseKeyword);
   return lines(file, text, (n) => {
-    if (!ts.isObjectLiteralExpression(n) || !ts.isCallExpression(n.parent)) return undefined;
-    const callee = n.parent.expression;
-    return ts.isIdentifier(callee) && callees.has(callee.text) ? n.properties.find(isShell) : undefined;
+    const callee = ts.isCallExpression(n) ? bare(n.expression) : undefined;
+    if (!ts.isCallExpression(n) || !callee || !ts.isIdentifier(callee) || !callees.has(callee.text)) return undefined;
+    return n.arguments.map(bare).flatMap((a) => (ts.isObjectLiteralExpression(a) ? a.properties.filter(isShell) : []))[0];
   });
 }
 
 /** R3: a call `Date.now()`, or `new Date()` with no argument. */
 function realTimeReads(file: string, text: string): string[] {
   return lines(file, text, (n) => {
-    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression) && n.expression.expression.text === 'Date' && n.expression.name.text === 'now') return n;
-    if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'Date' && (n.arguments?.length ?? 0) === 0) return n;
+    const callee = ts.isCallExpression(n) ? bare(n.expression) : undefined;
+    if (callee && ts.isPropertyAccessExpression(callee) && callee.name.text === 'now' && isName(callee.expression, 'Date')) return n;
+    if (callee && ts.isElementAccessExpression(callee) && literal(bare(callee.argumentExpression)) === 'now' && isName(callee.expression, 'Date')) return n;
+    if (ts.isNewExpression(n) && isName(n.expression, 'Date') && (n.arguments?.length ?? 0) === 0) return n;
     return undefined;
   });
 }
@@ -105,6 +118,7 @@ test('acceptance 2: each refused form of section Forms reports <fixture>:<line>,
     [importRefusals, "const cp = require('node:child_process');", true],
     [importRefusals, "import { exec } from 'node:child_process';", true],
     [importRefusals, "import { spawn, execSync as run } from 'child_process';", true],
+    [importRefusals, 'const cp = (require)((`node:child_process`) as string);', true],
     [importRefusals, "import { spawn, spawnSync, execFile, execFileSync, fork } from 'node:child_process';", false],
     [importRefusals, "import type { SpawnSyncReturns } from 'node:child_process';", false],
     [importRefusals, "import { exec } from './run.ts';", false],
@@ -115,7 +129,13 @@ test('acceptance 2: each refused form of section Forms reports <fixture>:<line>,
     [shellRefusals, `spawn('git', [], { 'shell': 'bash' });\n${IMPORT}`, true],
     [shellRefusals, `spawn('git', [], { shell: flag });\n${IMPORT}`, true],
     [shellRefusals, `function f(run: typeof spawnSync = spawnSync) { return run('git', [], { shell: 1 }); }\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], ({ shell: true }));\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { shell: true } as const);\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], { shell: true } satisfies object);\n${IMPORT}`, true],
+    [shellRefusals, `spawn('git', [], <object>{ shell: true }!);\n${IMPORT}`, true],
+    [shellRefusals, `(spawn)('git', [], { [(\`shell\`)]: true });\n${IMPORT}`, true],
     [shellRefusals, `spawn('git', [], { shell: false });\n${IMPORT}`, false],
+    [shellRefusals, `spawn('git', [], ({ [shell]: true, ['cwd']: '.' }) as const);\n${IMPORT}`, false],
     [shellRefusals, `const shell = 'pwsh';\n${IMPORT}spawn(shell, []);`, false],
     [shellRefusals, `const metadata = { shell: 'pwsh' };\n${IMPORT}log({ shell: true });`, false],
     [shellRefusals, `spawn('git', [], { cwd, windowsHide: true });\n${IMPORT}function f(run: typeof fetch) { return run('x', { shell: true }); }`, false],
@@ -123,7 +143,10 @@ test('acceptance 2: each refused form of section Forms reports <fixture>:<line>,
     [realTimeReads, 'const t = Date.now();', true],
     [realTimeReads, 'const d = new Date();', true],
     [realTimeReads, 'const d = new Date;', true],
-    [realTimeReads, "const a = new Date('2026-12-05T00:00:00Z'), b = new Date(t), c = Date.now, d = Date.parse(s), m = new Map(), p = performance.now();", false],
+    [realTimeReads, 'const t = ((Date).now)();', true],
+    [realTimeReads, "const t = Date[('now')]();", true],
+    [realTimeReads, 'const d = new (Date)();', true],
+    [realTimeReads, "const a = new Date('2026-12-05T00:00:00Z'), b = new Date(t), c = Date.now, d = Date.parse(s), m = new Map(), n = clock['now'](), p = performance.now();", false],
     [realTimeReads, "// Date.now() and new Date()\nconst s = 'Date.now() new Date()';", false],
   ];
   for (const [reader, body, refused] of cases) assert.deepEqual(reader('fixture.ts', fx(body)), refused ? ['fixture.ts:2'] : [], `${reader.name}: ${body}`);

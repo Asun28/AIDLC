@@ -100,7 +100,7 @@ A new tree test refuses two convention breaks by file and line. The first is a s
 CLAUDE.md says "commands are argv arrays, never shell strings" and "use fixed ISO timestamps". Only prose enforced these rules, and a model can forget prose. The option not taken: a regular expression over source text, which matches comments and strings.
 
 ### How / Behaviour
-Three readers walk the TypeScript syntax tree of each file. R1 refuses a namespace, default or `require` import of `child_process`, and a named import of `exec` or `execSync`. R2 refuses a `shell` option other than `false` in an object passed to a process call, outside `src/probes/exec.ts`. R3 refuses `Date.now()` and `new Date()` with no argument in a test file that is not on the list of 18 real-time files.
+Three readers walk the TypeScript syntax tree of each file. R1 refuses a namespace, default or `require` import of `child_process`, and a named import of `exec` or `execSync`. R2 refuses a `shell` option other than `false` in an object passed to a process call, outside `src/probes/exec.ts`. R3 refuses `Date.now()` and `new Date()` with no argument in a test file that is not on the list of 18 real-time files. Each reader reads through parentheses, `as`, `satisfies`, `<T>` and `!`. It takes a string, a template literal with no substitution and a computed key alike.
 
 ### System impact
 Only the test suite changes. `npm run check:tree`, and so `npm run typecheck`, runs the new test file.
@@ -133,7 +133,7 @@ Not applicable: CLAUDE.md already states both rules. `changelog.d/T0-CONVENTION-
 
 ## Attempt evidence
 
-Attempt 1, 2026-12-06 UTC, Windows 11, Node 22.23.1, base origin/main 8602c082. Effort: medium, as the directive gave. RED commit 981fda5a holds the new test file alone.
+Attempt 1, 2026-12-06 UTC, Windows 11, Node 22.23.1, base origin/main 8602c082. Effort: medium, as the directive gave. RED commit 981fda5a holds the new test file alone. Attempt 2 repairs R3 decision 1, findings F1 and F2, on candidate a96d6366.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -146,7 +146,7 @@ Attempt 1, 2026-12-06 UTC, Windows 11, Node 22.23.1, base origin/main 8602c082. 
 
 Real-time files: the reader of R3 at base 8602c082 finds 18 files, not 17. `tests/surface/orch-cli.test.ts` was added after cc056b17 by commit e166060b (T1-ORCH-CLI, PR 775). The list holds it, as section Real-time files directs.
 
-Budget: added plus deleted lines against 8602c082 outside this file: `tests/surface/convention-checks.test.ts` 134, `tests/surface/check-tree.test.ts` 3, `package.json` 2, fragment 1. Total 140 against the card's 144.
+Budget: added plus deleted lines against 8602c082 outside this file: `tests/surface/convention-checks.test.ts` 157, `tests/surface/check-tree.test.ts` 3, `package.json` 2, fragment 1. Total 163 against the card's 144 and its budget field of 160. Attempt 1 used 140; the repair of R3 decision 1 adds 23 lines.
 
 ### Guard sweep
 
@@ -179,12 +179,43 @@ Each row is one edit, then `node --test tests/surface/convention-checks.test.ts`
 | W | R3: the `Date` constructor check removed | acceptance 1, acceptance 2 |
 | X | the `.ts` file filter of the walk removed | acceptance 1 |
 | Y | the one-based line number made zero-based | acceptance 2 |
+| AA to AE | the wrapper reader drops one of parentheses, `as`, `satisfies`, `<T>`, `!` (five rows) | acceptance 2 |
+| AF | a template literal no longer read as a string | acceptance 2 |
+| AG | R2: the computed key form removed | acceptance 2 |
+| AH | R2: the wrapper of a computed key no longer read through | acceptance 2 |
+| AI | R2: the wrapper of an argument no longer read through | acceptance 2 |
+| AJ | R2: the wrapper of a callee no longer read through | acceptance 2 |
+| AK | R1: the wrapper of a `require` argument no longer read through | acceptance 2 |
+| AL | R3: the wrapper of a callee no longer read through | acceptance 2 |
+| AM | R3: the element access form `Date['now']()` removed | acceptance 2 |
+| AN | R3: the wrapper of an element key no longer read through | acceptance 2 |
+| AO | R3: the `Date` receiver check of an element access removed | acceptance 2 |
+| AP | the wrapper of a name no longer read through | acceptance 2 |
 
-A first sweep found the `.sort()` of the walk equivalent: every assertion compares with an empty list. The candidate drops it. The sweep also led to three permitted fixtures: `require('node:fs')` with a `child_process` string, `{ cwd, windowsHide: true }` with a `typeof fetch` parameter, and `new Map()` with `Date.parse(s)`.
+A first sweep found the `.sort()` of the walk equivalent: every assertion compares with an empty list. The candidate drops it. The sweep also led to three permitted fixtures: `require('node:fs')` with a `child_process` string, `{ cwd, windowsHide: true }` with a `typeof fetch` parameter, and `new Map()` with `Date.parse(s)`. In attempt 2 the first run of row AO passed; the permitted fixture `clock['now']()` now catches it.
+
+### Repair of R3 decision 1
+
+Each input form the repair hunks handle, and the fixture of acceptance 2 that covers it:
+
+| Form | Fixture | Result |
+|---|---|---|
+| F1: `require` with a template literal specifier, callee and argument wrapped | ``(require)((`node:child_process`) as string)`` | refused, line 2 |
+| F2: an option object in parentheses | `spawn('git', [], ({ shell: true }))` | refused, line 2 |
+| F2: an option object with `as const` | `{ shell: true } as const` | refused, line 2 |
+| F2: an option object with `satisfies` | `{ shell: true } satisfies object` | refused, line 2 |
+| F2: an option object with `<T>` and `!` | `<object>{ shell: true }!` | refused, line 2 |
+| F2 class: a wrapped callee and a computed template key | ``(spawn)('git', [], { [(`shell`)]: true })`` | refused, line 2 |
+| F2 class: a computed key that is not `shell` | `({ [shell]: true, ['cwd']: '.' }) as const` | permitted |
+| F1 and F2 class in R3: wrapped receiver and callee | `((Date).now)()`, `new (Date)()` | refused, line 2 |
+| F1 class in R3: element access with a wrapped key | `Date[('now')]()` | refused, line 2 |
+| F1 class in R3: element access on another receiver | `clock['now']()` | permitted |
+
+Not read: a call through a namespace member such as `cp.spawn`, because R1 refuses the namespace import itself. An option object built elsewhere or spread is non-goal 2.
 
 ### DoD
 
-Command `npm run typecheck && node --test tests/surface/convention-checks.test.ts tests/surface/check-tree.test.ts tests/surface/changelog-fragments.test.ts`, exit 0. Summary lines of the `check:tree` run, then of the DoD tests:
+Attempt 2. Command `npm run typecheck && node --test tests/surface/convention-checks.test.ts tests/surface/check-tree.test.ts tests/surface/changelog-fragments.test.ts`, exit 0. Summary lines of the `check:tree` run, then of the DoD tests:
 
 ```text
 # tests 196
