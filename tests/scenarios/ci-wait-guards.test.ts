@@ -81,8 +81,7 @@ for (const [name, seed] of waits) {
   test(`acceptance 4: card next resumes PR 42 for ${name} (T0-SHIP-CI-WAIT-RESUME acceptance 8) [R3] [R6]`, () => {
     withWait(seed, (s) => {
       const r = cardNext(s);
-      assert.equal(r.directive.kind, 'close', r.directive.narration);
-      assert.deepEqual(s.calls, ['resumeCi 42'], 'one resumeCi call, on PR 42');
+      assert.deepEqual([r.directive.kind, s.calls], ['close', ['resumeCi 42']], r.directive.narration);
     });
   });
 }

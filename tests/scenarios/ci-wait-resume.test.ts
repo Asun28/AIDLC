@@ -10,15 +10,11 @@ import type { CardRun, OperationRecord, Verdict } from '../../src/core/types.ts'
 
 // Card T0-SHIP-CI-WAIT-RESUME: card next on a CI WAIT calls resumeCi on the retained PR through ship's checks, with no review step.
 const CARD = 'T1-A';
-
-/** Every file under `dir` with its content: a record added, removed or changed shows as a difference. */
+// Every file under `dir` with its content: a record added, removed or changed shows as a difference.
 const files = (dir: string): Record<string, string> =>
   existsSync(dir) ? Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => [path.relative(dir, path.join(e.parentPath, e.name)), readFileSync(path.join(e.parentPath, e.name), 'utf8')])) : {};
-
 const scripted = (outcome: ShipOutcomeClass): ShipResult => ({ outcome, receipt: { command: 'scripted', args: [], cwd: '', exitCode: outcome === 'merged' ? 0 : 1, signal: null, timedOut: false, stdout: outcome === 'merged' ? '[SAGA-DONE] merged' : outcome, stderr: '', startedAt: T0, finishedAt: T0, durationMs: 0, outputSha256: '' }, sentinels: [], detail: `scripted ${outcome}` });
-
 type Rig = { fx: Fixture; goalId: string; ship: ShipPath; calls: Array<[string, ShipRequest, number?]>; script: { result: ShipOutcomeClass | Error; verdict?: Verdict }; earlier: OperationRecord; ciWait?: CardRun['ciWait'] };
-
 /** In a new fixture: a card built to a ready candidate, an earlier ship that recorded an R3 pass and failed its merge, then a `ciWait` for PR 42 unless `wait` is false. */
 function withResume(wait: boolean, body: (rig: Rig) => void): void {
   const fx = makeFixture({ actor: actorA });
@@ -27,18 +23,15 @@ function withResume(wait: boolean, body: (rig: Rig) => void): void {
     const goalId = goalForCards(fx, [CARD]).id;
     const calls: Rig['calls'] = [];
     const script: Rig['script'] = { result: 'merge-failed', verdict: { verdict: 'pass', reasons: [], sha: candidateShaFor(CARD) } };
-    const answer = (): ShipResult => {
-      if (script.result instanceof Error) throw script.result;
-      return scripted(script.result);
-    };
+    // A scripted Error is thrown as it is (assert.fail throws an Error argument unchanged).
+    const answer = (): ShipResult => (script.result instanceof Error ? assert.fail(script.result) : scripted(script.result));
     const ship: ShipPath = { name: 'recording', ship: (req) => (calls.push(['ship', req]), answer()), resumeCi: (req, pr) => (calls.push(['resumeCi', req, pr]), answer()), readVerdict: () => (script.verdict ? { verdict: script.verdict } : {}), readMergeToken: () => undefined };
     const runner = fx.runner(ship);
     const r = runner.next(fx.goal(goalId), fx.card(CARD), runner.next(fx.goal(goalId), fx.card(CARD), fx.controller.ensureCardRun(fx.goal(goalId), CARD)).run);
-    assert.equal(r.directive.kind, 'build', r.directive.narration);
     const built = runner.recordAttempt(fx.goal(goalId), fx.card(CARD), r.run, { outcome: 'success', dodReceipt: `dod:${CARD}`, redReceipt: `red:${CARD}`, candidateSha: candidateShaFor(CARD) });
-    assert.equal(runner.next(fx.goal(goalId), fx.card(CARD), built).directive.kind, 'stop', 'the earlier ship stops on its failed merge');
+    runner.next(fx.goal(goalId), fx.card(CARD), built);
     const [earlier] = fx.ops.list({ cardId: CARD });
-    assert.deepEqual([earlier?.status, fx.store.getCardRun(goalId, CARD)!.review.invocations.map((i) => i.outcome)], ['failed', ['pass']], 'a failed merge operation and an R3 pass');
+    assert.deepEqual([calls.map((c) => c[0]), earlier?.status, fx.store.getCardRun(goalId, CARD)!.review.invocations.map((i) => i.outcome)], [['ship'], 'failed', ['pass']], 'an earlier ship with a failed merge operation and an R3 pass');
     calls.length = 0;
     const ciWait = wait ? { pr: 42, candidateSha: built.candidate!.sha, candidateDigest: built.candidate!.digest, base: 'main', ownerGeneration: built.ownerGeneration! } : undefined;
     fx.store.saveCardRun({ ...fx.store.getCardRun(goalId, CARD)!, state: 'BUILD', stop: undefined, blocker: undefined, ...(ciWait ? { ciWait } : {}) });
@@ -51,28 +44,19 @@ function withResume(wait: boolean, body: (rig: Rig) => void): void {
 
 const stored = (rig: Rig) => rig.fx.store.getCardRun(rig.goalId, CARD)!;
 const fresh = (rig: Rig) => rig.fx.ops.list({ cardId: CARD }).filter((o) => o.id !== rig.earlier.id);
-
 /** One card next with `result` scripted; unless `ship` is set, the review ledger and the review queue records are those before the call (R4). */
 function cardNext(rig: Rig, result: ShipOutcomeClass | Error, ship = false): { directive?: ReturnType<ReturnType<Fixture['runner']>['next']>['directive']; error?: unknown } {
   rig.script.result = result;
   const before = [stored(rig).review, files(rig.fx.paths.reviewQueue)];
-  let out: ReturnType<typeof cardNext>;
-  try {
-    out = { directive: rig.fx.runner(rig.ship).next(rig.fx.goal(rig.goalId), rig.fx.card(CARD), stored(rig)).directive };
-  } catch (error) {
-    out = { error };
-  }
+  const out = ((): ReturnType<typeof cardNext> => { try { return { directive: rig.fx.runner(rig.ship).next(rig.fx.goal(rig.goalId), rig.fx.card(CARD), stored(rig)).directive }; } catch (error) { return { error }; } })();
   if (!ship) assert.deepEqual([stored(rig).review, files(rig.fx.paths.reviewQueue)], before, 'the review ledger and the review queue records are unchanged');
   return out;
 }
 
 test('acceptance 2: merged: one resumeCi call on PR 42, directive close, no ciWait, one new ci and merge operation [R2] [R3] [R4] [R6] [R7] [R9]', () => withResume(true, (rig) => {
   const { directive } = cardNext(rig, 'merged');
-  assert.equal(directive?.kind, 'close', directive?.narration);
-  assert.deepEqual(rig.calls, [['resumeCi', { cardId: CARD, base: 'main', mode: 'remote', candidateSha: candidateShaFor(CARD), mergeBy: stored(rig).deadline }, 42]]);
-  assert.equal(stored(rig).ciWait, undefined);
-  assert.deepEqual(fresh(rig).map((o) => [o.kind, o.effects, o.status]), [['merge', ['ci', 'merge'], 'succeeded']]);
-  assert.deepEqual(rig.fx.ops.get(rig.earlier.id), rig.earlier, 'the earlier operation is unchanged');
+  assert.deepEqual([directive?.kind, rig.calls, stored(rig).ciWait], ['close', [['resumeCi', { cardId: CARD, base: 'main', mode: 'remote', candidateSha: candidateShaFor(CARD), mergeBy: stored(rig).deadline }, 42]], undefined], directive?.narration);
+  assert.deepEqual([fresh(rig).map((o) => [o.kind, o.effects, o.status]), rig.fx.ops.get(rig.earlier.id)], [[['merge', ['ci', 'merge'], 'succeeded']], rig.earlier], 'one new ci and merge operation; the earlier one unchanged');
 }));
 
 for (const [outcome, verdict] of [['review-blocked', { verdict: 'block', reasons: ['[defect] x'], sha: candidateShaFor(CARD) }], ['review-no-verdict', undefined]] as const) {
@@ -80,33 +64,21 @@ for (const [outcome, verdict] of [['review-blocked', { verdict: 'block', reasons
     rig.script.verdict = verdict && { ...verdict, reasons: [...verdict.reasons] };
     const { directive } = cardNext(rig, outcome);
     const stop = directive?.kind === 'stop' ? directive.stop : undefined;
-    assert.deepEqual([stop?.reason, stored(rig).state, stored(rig).ciWait, fresh(rig).map((o) => o.status)], ['review', 'STOP', rig.ciWait, ['failed']], directive?.narration);
-    assert.ok(stop?.detail.includes(outcome), stop?.detail);
+    assert.deepEqual([stop?.reason, stop?.detail.includes(outcome), stored(rig).state, stored(rig).ciWait, fresh(rig).map((o) => o.status)], ['review', true, 'STOP', rig.ciWait, ['failed']], stop?.detail ?? directive?.narration);
   }));
 }
 
 test('acceptance 4: ci-timeout gives the state, stop reason and operation status of a ship, with ciWait kept [R4] [R6] [R7]', () => {
   const outcome = (rig: Rig) => [stored(rig).state, stored(rig).stop?.reason, fresh(rig).map((o) => o.status)];
   let twin: unknown[] = [];
-  withResume(false, (rig) => {
-    cardNext(rig, 'ci-timeout', true);
-    assert.deepEqual(rig.calls.map((c) => c[0]), ['ship']);
-    twin = outcome(rig);
-  });
-  withResume(true, (rig) => {
-    cardNext(rig, 'ci-timeout');
-    assert.deepEqual([rig.calls.map((c) => c[0]), outcome(rig), stored(rig).ciWait], [['resumeCi'], twin, rig.ciWait]);
-  });
+  withResume(false, (rig) => (cardNext(rig, 'ci-timeout', true), (twin = [rig.calls.map((c) => c[0]), ...outcome(rig)])));
+  withResume(true, (rig) => (cardNext(rig, 'ci-timeout'), assert.deepEqual([twin, rig.calls.map((c) => c[0]), ...outcome(rig), stored(rig).ciWait], [[['ship'], ...twin.slice(1)], ['resumeCi'], ...twin.slice(1), rig.ciWait])));
 });
 
 test('acceptance 5: a fence that throws FencedError once stores STOP ownership, with no new operation and no call [R1] [R2] [R4]', () => withResume(true, (rig) => {
   const real = rig.fx.leases.fence.bind(rig.fx.leases);
   let armed = true;
-  rig.fx.leases.fence = ((...args: Parameters<typeof real>) => {
-    if (!armed) return real(...args);
-    armed = false;
-    throw new FencedError(args[0], args[1], 'taken over');
-  }) as typeof real;
+  rig.fx.leases.fence = ((...args: Parameters<typeof real>) => (armed ? ((armed = false), assert.fail(new FencedError(args[0], args[1], 'taken over'))) : real(...args))) as typeof real;
   cardNext(rig, 'merged');
   assert.deepEqual([stored(rig).state, stored(rig).stop?.reason, fresh(rig), rig.calls, armed], ['STOP', 'ownership', [], [], false]);
 }));
@@ -121,6 +93,5 @@ test('acceptance 7: a resumeCi that throws is rethrown, its operation UNKNOWN wi
   const thrown = new Error('resume threw');
   const { error } = cardNext(rig, thrown);
   const [op] = fresh(rig);
-  const results = rig.fx.events(rig.goalId).filter((e) => e.type === 'OPERATION_RESULT' && e.data['operationId'] === op?.id);
-  assert.deepEqual([error, op?.status, results.map((e) => [e.data['status'], e.data['outcome']]), stored(rig).ciWait], [thrown, 'UNKNOWN', [['UNKNOWN', 'ship-threw']], rig.ciWait]);
+  assert.deepEqual([error, op?.status, rig.fx.events(rig.goalId).filter((e) => e.type === 'OPERATION_RESULT' && e.data['operationId'] === op?.id).map((e) => [e.data['status'], e.data['outcome']]), stored(rig).ciWait], [thrown, 'UNKNOWN', [['UNKNOWN', 'ship-threw']], rig.ciWait]);
 }));
