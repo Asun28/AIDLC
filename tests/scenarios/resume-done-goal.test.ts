@@ -49,6 +49,9 @@ test('T0-DONE-GOAL-TERMINAL acceptance 3: a resume with text and cards on a DONE
   assert.deepEqual(Object.fromEntries(Object.keys(BASE_GOAL).map((k) => [k, stored[k]])), BASE_GOAL);
 }));
 
+// A resume that carries only --replace carries a revision too (R2): it is not refused as a resume with no revision.
+test('T0-DONE-GOAL-TERMINAL acceptance 2: a resume with only replacements on a DONE goal links generation 1 [R2] [R5]', () => onDone((fx, g) => assert.equal(fx.controller.report({ goalId: g.id, generation: 0, result: 'resume', data: { reason: 'r', replacements: {} } }).goal.generation, 1)));
+
 const BASE_DIRECTIVE = {
   goalId: '<id>', generation: 1, revision: 1, goalState: 'VERIFY_ARC', deadline: '2026-09-11T03:00:00.000Z', kind: 'verify-arc', skills: ['tdd'], cards: ['T1-A'], integratedChecks: ['requested outcome verified on the integrated candidate'], repairCyclesLeft: 1,
   narration: 'All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified (with evidence) or arc-failed (with the coherent repair cards).',
