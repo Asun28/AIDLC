@@ -91,3 +91,18 @@ test('T0-JOURNAL-PAYLOAD-CARD acceptance 1: of the src files only src/core/types
   const holders = sourceFiles(path.join(root, 'src'), 'src').filter((f) => ['eventKey', 'operationId', 'leaseGeneration'].some((key) => holdsLiteral(parse(f), key)));
   assert.deepEqual(holders, ['src/core/types.ts']);
 });
+
+test('T0-ENV-NAMES-ONE acceptance 2: outside src/core/env-name.ts no src literal or identifier is an environment variable name of aidlc [R2]', () => {
+  const files = sourceFiles(path.join(root, 'src'), 'src');
+  assert.ok(files.includes('src/state/journal.ts') && files.includes('src/cli/main.ts'), 'the listing walks src/');
+  const name = /^(AIDLC_[A-Z_]+|CLAUDE_CODE_SESSION_ID|RELEASE_APPROVAL)$/;
+  const found: Array<[string, string]> = [];
+  for (const file of files.filter((f) => f !== 'src/core/env-name.ts')) {
+    const visit = (n: ts.Node): void => {
+      if ((ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isIdentifier(n)) && name.test(n.text)) found.push([file, n.text]);
+      ts.forEachChild(n, visit);
+    };
+    visit(parse(file));
+  }
+  assert.deepEqual(found, []);
+});

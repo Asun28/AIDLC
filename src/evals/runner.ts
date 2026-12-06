@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { EffortLevel, Role } from '../core/types.ts';
+import { ENV_NAMES } from '../core/env-name.ts';
 import { runSync, type SyncRunner } from '../probes/exec.ts';
 import { addTemporaryCheckout, removeTemporaryCheckout, samePath } from '../probes/git.ts';
 import type { CompletionResult, ModelProvider, ToolCall } from '../providers/types.ts';
@@ -140,7 +141,7 @@ export async function runEval(evalCase: EvalCase, provider: ModelProvider, optio
   try {
     if (options.skipModel && !options.checkout) {
       ws.stateDir = newStateDir();
-      result = done(runChecks(evalCase, runner, options.cwd, undefined, { AIDLC_STATE_DIR: ws.stateDir }));
+      result = done(runChecks(evalCase, runner, options.cwd, undefined, { [ENV_NAMES.stateDir]: ws.stateDir }));
     } else {
       result = await runInWorkspace(ws, options.cwd);
     }
@@ -157,7 +158,7 @@ export async function runEval(evalCase: EvalCase, provider: ModelProvider, optio
     } catch (err) {
       return done([{ check: 'checkout', ok: false, detail: (err as Error).message }]);
     }
-    const env = { AIDLC_STATE_DIR: w.stateDir! };
+    const env = { [ENV_NAMES.stateDir]: w.stateDir! };
     if (options.skipModel) return done(runChecks(evalCase, runner, w.checkout!, undefined, env));
     const recordToolCalls = evalCase.checks.some((c) => TOOL_CALL_CHECKS.has(c.type));
     const r = await provider.complete({ role: evalCase.role, system: EVAL_SYSTEM_PROMPT, prompt: evalCase.prompt, effort: evalCase.effort, allowedTools: evalCase.allowedTools, cwd: w.checkout, env, ...(recordToolCalls ? { recordToolCalls } : {}) });

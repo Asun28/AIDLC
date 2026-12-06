@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FindingRepro, nowIso, type CardRun, type ReproRun } from '../core/types.ts';
+import { ENV_NAMES } from '../core/env-name.ts';
 import { resolveCardGoal } from '../core/card-goal.ts';
 import type { GoalStore } from '../state/goal-store.ts';
 import { nulList } from '../core/parse-guard.ts';
@@ -177,7 +178,7 @@ async function runAt(root: string, sha: string, overlay: { sha: string; files: s
       symlinkSync(modules, link, 'junction');
       w.link = link;
     }
-    const receipt = await run(argv[0]!, argv.slice(1), { cwd: checkout, env: { ...process.env, AIDLC_STATE_DIR: w.stateDir }, timeoutMs, shell: false });
+    const receipt = await run(argv[0]!, argv.slice(1), { cwd: checkout, env: { ...process.env, [ENV_NAMES.stateDir]: w.stateDir }, timeoutMs, shell: false });
     return { sha, exitCode: receipt.exitCode, timedOut: receipt.timedOut };
   } finally {
     leftOver.push(...(await closeWorkspace(w, root)));

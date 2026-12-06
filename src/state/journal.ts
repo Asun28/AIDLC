@@ -10,6 +10,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { ActorIdentity, JournalEvent, JournalEventType, nowIso } from '../core/types.ts';
+import { ENV_NAMES } from '../core/env-name.ts';
 import { StoreError, canonicalJson, withLock } from './store.ts';
 import { hostName, resolveStatePaths } from './paths.ts';
 
@@ -30,8 +31,9 @@ let cachedActor: ActorIdentity | undefined;
  * (`hooks/index.ts`, `hookSession`): that is the same Claude Code session.
  */
 export function resolveSessionId(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): { session: string; source: 'env' | 'claude' | 'default' } {
-  if (env['AIDLC_SESSION']) return { session: env['AIDLC_SESSION'], source: 'env' };
-  const claude = env['CLAUDE_CODE_SESSION_ID'];
+  const own = env[ENV_NAMES.session];
+  if (own) return { session: own, source: 'env' };
+  const claude = env[ENV_NAMES.claudeSession];
   if (claude) return { session: claude, source: 'claude' };
   try {
     const root = resolveStatePaths(cwd, env).root;
