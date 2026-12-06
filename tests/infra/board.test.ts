@@ -61,8 +61,15 @@ describe('state/board (regenerated view, never the store of record)', () => {
     assert.match(row('T1-F'), /^\| \[\?\] \| T1-F \| WAIT \|/);
     assert.match(row('T1-F'), /\| #42 OPEN \|/);
     // review / ci / attempt counters for a run
-    assert.match(row('T1-A'), /\| 0\/2 blocks=0 nv=0 \| 0\/1 \|/);
+    assert.match(row('T1-A'), /\| decisions=0 blocks=0 nv=0 \| 0\/1 \|/);
     assert.match(row('T1-A'), /C:\\wt\\T1-A/);
+  });
+
+  it('T0-SMALL-ISSUES-542-564 acceptance 4a: the Reviews cell prints the stored decision, block and no-verdict counts with no denominator [R5]', () => {
+    const review = { substantiveDecisions: 4, substantiveBlocks: 1, scriptCounter: 0, noVerdictRetriesUsed: 1, invocations: [] };
+    const out = renderBoard(goal, [makeCard('T1-R')], [makeCardRun(goal.id, 'T1-R', { review })], iso());
+    const row = out.split('\n').find((l) => l.includes('| T1-R |')) ?? '';
+    assert.ok(row.includes('| decisions=4 blocks=1 nv=1 |'), row);
   });
 
   it('renders the STOP line for a stopped goal and arc notes when the arc has reasons', () => {
@@ -245,7 +252,7 @@ describe('board owner wait (T0-BOARD-OWNER-WAIT)', () => {
   it('T0-BOARD-OWNER-WAIT acceptance 4: a run stopped for ownership with an owner lease renders as the wait on that owner [R1]', () => {
     const out = renderBoard(goal, cards, runs, iso(), {}, new Map([['T1-O', owner]]));
     assert.match(out, /^- \*\*Arc\*\*: verdict=wait /m);
-    assert.equal(row(out), `| [-] | T1-O | STOP (lease live) | - |  |  |  | 0/2 blocks=0 nv=0 | 0/1 |  | 2026-09-11T13:00:00.000Z | ownership: lease held by win-B; the goal waits on owner win-B until ${expiresAt} |`);
+    assert.equal(row(out), `| [-] | T1-O | STOP (lease live) | - |  |  |  | decisions=0 blocks=0 nv=0 | 0/1 |  | 2026-09-11T13:00:00.000Z | ownership: lease held by win-B; the goal waits on owner win-B until ${expiresAt} |`);
   });
 
   it('T0-BOARD-OWNER-WAIT acceptance 4: without owners a run stopped for ownership renders the stop as before [R3]', () => {
