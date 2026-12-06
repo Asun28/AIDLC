@@ -1,7 +1,7 @@
 ---
 id: T0-PROMPT-TRANSPORT-PANEL
 title: "`runReviewPanel` passes each reviewer's `promptFor` whether its prompt embeds the diff, from that reviewer's command, and the reviewer bench builds its prompts from that value"
-status: todo
+status: merged
 branch: T0-PROMPT-TRANSPORT-PANEL
 worktree: D:\wt\AIDLC\T0-PROMPT-TRANSPORT-PANEL
 allow_paths:
