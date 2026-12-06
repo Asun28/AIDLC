@@ -53,9 +53,10 @@ function cardNext(rig: Rig, result: ShipOutcomeClass | Error, ship = false): { d
   return out;
 }
 
-test('acceptance 2: merged: one resumeCi call on PR 42, directive close, no ciWait, one new ci and merge operation [R2] [R3] [R4] [R6] [R7] [R9]', () => withResume(true, (rig) => {
+test('acceptance 2: merged: one resumeCi call on PR 42, directive close, no ciWait, one new ci and merge operation, one CARD_STATE BUILD to CLOSE [R2] [R3] [R4] [R6] [R7] [R9]', () => withResume(true, (rig) => {
+  const start = rig.fx.events(rig.goalId).length;
   const { directive } = cardNext(rig, 'merged');
-  assert.deepEqual([directive?.kind, rig.calls, stored(rig).ciWait], ['close', [['resumeCi', { cardId: CARD, base: 'main', mode: 'remote', candidateSha: candidateShaFor(CARD), mergeBy: stored(rig).deadline }, 42]], undefined], directive?.narration);
+  assert.deepEqual([directive?.kind, rig.calls, stored(rig).ciWait, rig.fx.events(rig.goalId).slice(start).filter((e) => e.type === 'CARD_STATE').map((e) => [e.data['from'], e.data['to']])], ['close', [['resumeCi', { cardId: CARD, base: 'main', mode: 'remote', candidateSha: candidateShaFor(CARD), mergeBy: stored(rig).deadline }, 42]], undefined, [['BUILD', 'CLOSE']]], directive?.narration);
   assert.deepEqual([fresh(rig).map((o) => [o.kind, o.effects, o.status]), rig.fx.ops.get(rig.earlier.id)], [[['merge', ['ci', 'merge'], 'succeeded']], rig.earlier], 'one new ci and merge operation; the earlier one unchanged');
 }));
 

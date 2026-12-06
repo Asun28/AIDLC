@@ -1,0 +1,1 @@
+- T0-SHIP-CI-WAIT-RESUME: `card next` on a CI wait now calls `resumeCi` on the retained PR under the checks and the fenced merge operation of a ship, spends no review request or decision, and merges only before the card deadline.
