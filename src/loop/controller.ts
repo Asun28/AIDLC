@@ -45,14 +45,17 @@ import {
   ReleaseAttempt,
   Role,
   StopReason,
+  cardOwedEvent,
+  journalHoldsOwed,
+  leaseEventFor,
   nowIso,
+  takeoverIntentFor,
   type DeliveryTarget,
   type FindingRuling,
   type GoalOwedEvent,
   type JournalEvent,
   type Lease,
   type OperationRecord,
-  type OwedEvent,
   type StopRecord,
 } from '../core/types.ts';
 import { finalStateForTarget } from '../core/release-machine.ts';
@@ -556,11 +559,9 @@ export class GoalController {
     // the acquirer the intent names (the lease owner) may be this session or one that never called again.
     const completeTakeover = (lease: Lease) => {
       const events = j.readAll();
-      const intent = events.filter((e) => {
-        const acquirer = e.data['acquirer'] as { session?: unknown; host?: unknown } | undefined;
-        return e.type === 'NOTE' && e.data['kind'] === 'goal-close-takeover-intent' && e.data['resource'] === key && e.data['leaseGeneration'] === lease.generation && e.data['acquiredAt'] === lease.acquiredAt && acquirer?.session === lease.owner.session && acquirer?.host === lease.owner.host;
-      }).pop();
-      if (!intent || events.some((e) => e.type === 'GOAL_TAKEOVER' && e.data['resource'] === key && e.data['leaseGeneration'] === lease.generation)) return;
+      const at = { resource: key, generation: lease.generation, acquiredAt: lease.acquiredAt, owner: lease.owner };
+      const intent = events.filter((e) => takeoverIntentFor(e, 'goal-close-takeover-intent', at)).pop();
+      if (!intent || events.some((e) => leaseEventFor(e, 'GOAL_TAKEOVER', key, lease.generation))) return;
       const previousOwner = (intent.data['previousOwner'] as { session?: unknown } | undefined)?.session;
       j.append({ type: 'GOAL_TAKEOVER', goalId: goal.id, generation: goal.generation, data: { resource: key, leaseGeneration: lease.generation, previousOwner, previousGeneration: intent.data['previousGeneration'], acquirer: lease.owner.session } });
     };
@@ -853,7 +854,7 @@ export class GoalController {
     const now = this.clock();
     const deadline = computeCardDeadline(now, goal.deadlines, this.config.userLimitMs);
     const key = randomUUID();
-    const dispatched: OwedEvent = { key, type: 'CARD_DISPATCHED', generation: goal.generation, data: { startedAt: now, deadline, childRef: `card:${cardId}`, eventKey: key } };
+    const dispatched = cardOwedEvent(key, 'CARD_DISPATCHED', goal.generation, { startedAt: now, deadline, childRef: `card:${cardId}` });
     const run = CardRun.parse({
       contract: contractDigests(card),
       goalId: goal.id,
@@ -959,7 +960,7 @@ export class GoalController {
   private missingOwed(goal: Goal): GoalOwedEvent[] {
     if (!goal.journalOwed?.length) return [];
     const events = this.journal(goal.id).readAll();
-    return goal.journalOwed.filter((o) => !events.some((e) => e.type === o.type && e.data['eventKey'] === o.key));
+    return goal.journalOwed.filter((o) => !journalHoldsOwed(o, events));
   }
 
   /** Appends, with `completed` true, the events an earlier command left owed on `current`, the record as stored, inside a section of the goal lock. */
@@ -1247,7 +1248,7 @@ export class GoalController {
   private adoptedSinceStop(goalId: string, cardId: string, run: CardRun): boolean {
     if (this.sinceDisposition(goalId).some((e) => e.type === 'MERGE_ADOPTED' && e.cardId === cardId)) return true;
     const events = this.journal(goalId).readAll();
-    return (run.journalOwed ?? []).some((o) => o.type === 'MERGE_ADOPTED' && !events.some((e) => e.type === 'MERGE_ADOPTED' && e.data['eventKey'] === o.key));
+    return (run.journalOwed ?? []).some((o) => o.type === 'MERGE_ADOPTED' && !journalHoldsOwed(o, events));
   }
 
   /**

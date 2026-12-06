@@ -223,6 +223,7 @@ canRerun
 candidatePinRef
 canonical
 canonicalJson
+cardOwedEvent
 cardWorktreePath
 checkAdmission
 checkMigrationOrdering
@@ -314,8 +315,10 @@ interruptedWritesReport
 isBlock
 isDispatcherCommand
 isHookConfigError
+journalHoldsOwed
 killProcessTree
 ladderNumber
+leaseEventFor
 leaseLive
 liftRuledStop
 listJsonFiles
@@ -458,6 +461,7 @@ stoppingDecision
 stripComment
 stripLegacyHooks
 succeededResult
+takeoverIntentFor
 taskPs1Args
 tempName
 templatesDir
