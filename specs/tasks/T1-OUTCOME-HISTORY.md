@@ -1,7 +1,7 @@
 ---
 id: T1-OUTCOME-HISTORY
 title: "The outcome bench builds the ruling set from git history, classifies each repeat R3 finding by whether its cited code predates decision 1, marks each finding followed by a change to its file, and reports the three"
-status: todo
+status: merged
 branch: T1-OUTCOME-HISTORY
 worktree: D:\wt\AIDLC\T1-OUTCOME-HISTORY
 plan_ref: plans/reliability-baseline.md#order-of-work
