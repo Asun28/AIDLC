@@ -1,6 +1,6 @@
 /**
  * Fault-point check (card T1-VERIFY-FAULT-POINTS, spec review-verification R1 to R3): each card-run record write and each
- * goal journal append of six card-run commands fails in turn, one write per run, by a throw from the `node:fs` call every
+ * goal journal append of eight card-run commands fails in turn, one write per run, by a throw from the `node:fs` call every
  * writer passes through; the card then takes its next step, and six invariants are checked over the persisted card run and
  * the goal journal after the fault-free run, after the faulted command and after the next step.
  */
@@ -12,7 +12,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { goalForCards, makeFixture, writeCard, T0, type Fixture } from './_harness.ts';
-import { DryRunShipPath } from '../../src/delivery/ship.ts';
+import { DryRunShipPath, type ShipPath, type ShipRequest } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { Journal } from '../../src/state/journal.ts';
@@ -31,19 +31,19 @@ const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","r
 interface Ctx {
   fx: Fixture;
   runner: CardRunner;
-  ship: DryRunShipPath;
+  ship: DryRunShipPath & Required<Pick<ShipPath, 'resumeCi'>>;
   goalId: string;
   card: Card;
   g: () => Goal;
   /** The persisted card run; every command and recovery step starts from it. */
   run: () => CardRun;
   /** Reviewer runs and issue submissions so far, counted at the scripted runner. */
-  spawned: { r2: number; r3: number; submit: number };
+  spawned: { r2: number; r3: number; submit: number; resumeCi: number };
   /** The issues of the scripted gh, and whether its list call prints them. */
   issues: { filed: Array<{ number: number; body: string }>; listed: boolean };
 }
 
-type Stage = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
+type Stage = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H';
 
 function open(): Ctx {
   const fx = makeFixture({
@@ -53,7 +53,7 @@ function open(): Ctx {
       formalReview: { command: ['fake-p', '--schema', '{schema}', '{instructions}'], reviewer: 'primary', timeoutMs: 1000, shell: false },
     },
   });
-  const spawned = { r2: 0, r3: 0, submit: 0 };
+  const spawned = { r2: 0, r3: 0, submit: 0, resumeCi: 0 };
   const runner = scriptedRunner({
     'git diff --numstat': { stdout: '0\t0\tsrc/t1-fp.ts\n' },
     'git diff --name-only': { stdout: 'src/t1-fp.ts\u0000' },
@@ -67,7 +67,8 @@ function open(): Ctx {
       return { stdout: PASS };
     },
   });
-  const ship = new DryRunShipPath(['merged']);
+  // `resumeCi` merges through a dry-run path of its own, so it adds no `ship` request.
+  const ship = Object.assign(new DryRunShipPath(['merged']), { resumeCi: (req: ShipRequest) => ((spawned.resumeCi += 1), new DryRunShipPath(['merged']).ship(req)) });
   writeCard(fx, { id: CARD, title: 'fault points', allowPaths: ['src/t1-fp.ts'] });
   const goalId = goalForCards(fx, [CARD]).id;
   const card = fx.card(CARD);
@@ -98,6 +99,9 @@ const closeFollowups = (c: Ctx, skipFollowups?: string): CardRun => {
   return runner.markClosure(c.g(), c.card, c.run(), skipFollowups === undefined ? { followups: true } : {}, { skipFollowups });
 };
 
+/** The CI wait G and H seed, as no src code creates one yet: PR 42 bound to the candidate (on the dry-run path its digest is its sha), G's one owner generation above the run's. */
+const ciWaitAt = (stage: Stage, generation: number): NonNullable<CardRun['ciWait']> => ({ pr: 42, candidateSha: 'sha-fp', candidateDigest: 'sha-fp', base: 'main', ownerGeneration: generation + (stage === 'G' ? 1 : 0) });
+
 /** A fresh fixture driven without faults to the start of `stage`. */
 async function startAt(stage: Stage): Promise<Ctx> {
   const c = open();
@@ -110,6 +114,7 @@ async function startAt(stage: Stage): Promise<Ctx> {
   if (stage === 'C') return c;
   assert.equal((await formalReview(c)).classified.outcome, 'pass');
   if (stage === 'D') return c;
+  if (stage === 'G' || stage === 'H') return (c.fx.store.updateCardRun(c.goalId, CARD, (run) => ({ ...run!, ciWait: ciWaitAt(stage, run!.ownerGeneration!) })), c);
   if (stage === 'F') {
     assert.equal(next(c).directive.kind, 'close');
     c.fx.store.updateCardRun(c.goalId, CARD, (run) => ({ ...run!, review: { ...run!.review, invocations: run!.review.invocations.map((i) => ({ ...i, advisory: ['Name the unit.'] })) } }));
@@ -146,7 +151,8 @@ const pollOf = (value: unknown): { pollSeconds?: number } => {
 // The CardRunner methods each covered command reaches (the coverage record of .claude/skills/verify-card-run-writes/SKILL.md):
 // A recordAttempt -> deliverOwed, save; B preReview -> deliverOwed, commitReviewed, deliverOwed; C formalReview -> deliverOwed,
 // commitFormalResult -> commitReviewed, deliverOwed; D next -> deliverOwed, ship -> save, applyShipResult -> deliverOwed, close
-// -> save; E next -> deliverOwed, save; F markClosure -> recordFollowups -> writeFollowups -> writeClosure (reservation, record).
+// -> save; E next -> deliverOwed, save; F markClosure -> recordFollowups -> writeFollowups -> writeClosure (reservation, record);
+// G next -> deliverOwed, save (the ci stop); H next -> deliverOwed, ship (resumeCi) -> save, applyShipResult -> deliverOwed, close -> save.
 const COVERED: Covered[] = [
   {
     stage: 'A', name: 'A recordAttempt success (card attempt)', run: attempt,
@@ -172,6 +178,14 @@ const COVERED: Covered[] = [
     stage: 'F', name: 'F markClosure followups (card close --followups)', run: (c) => closeFollowups(c), again: (c) => closeFollowups(c),
     writes: ['renameSync', 'appendFileSync NOTE', 'renameSync'],
     ends: (_v, run) => differ(['state', run?.state, 'CLOSE'], ['closure.followups', run?.closure.followups, true], ['followupIssue', run?.followupIssue, 200], ['followupPending', run?.followupPending, undefined], ['followupNote', run?.followupNote, undefined]),
+  },
+  {
+    stage: 'G', name: 'G next at a CI WAIT of another owner generation (card next, STOP/ci)', run: next,
+    ends: (v, run, shipped) => differ(['directive', directiveOf(v), 'stop'], ['state', run?.state, 'STOP'], ['stop.reason', run?.stop?.reason, 'ci'], ['ciWait.pr', run?.ciWait?.pr, 42], ['ship requests', shipped, 0]),
+  },
+  {
+    stage: 'H', name: 'H next at a CI WAIT that passes its stops (card next, resumeCi to CLOSE)', run: next,
+    ends: (v, run, shipped) => differ(['directive', directiveOf(v), 'close'], ['state', run?.state, 'CLOSE'], ['mergeVerified', run?.mergeVerified, true], ['ciWait', run?.ciWait, undefined], ['ship requests', shipped, 0]),
   },
 ];
 
@@ -201,6 +215,8 @@ interface EndState {
   followups: { recorded: boolean | null; issue: number | null; note: string | null; pending: boolean; submitted: number };
   /** Counts per `TYPE outcome` (or `TYPE status`) of the counted journal events, decision events of a discard left out. */
   journal: Record<string, number>;
+  /** The stored CI wait (cards T0-SHIP-CI-WAIT-GUARDS, -RESUME). */
+  ciWait: CardRun['ciWait'] | null;
 }
 
 const NO_FOLLOWUP: EndState['followups'] = { recorded: false, issue: null, note: null, pending: false, submitted: 0 };
@@ -222,6 +238,7 @@ const FAULT_FREE_CLOSE: EndState = {
   operations: [['merge', 'succeeded', true]],
   followups: NO_FOLLOWUP,
   journal: { ATTEMPT_STARTED: 1, 'ATTEMPT_FINISHED success': 1, 'PRE_REVIEW_DECIDED pass': 1, 'REVIEW_DECIDED pass': 1, 'OPERATION_RESULT succeeded': 1 },
+  ciWait: null,
 };
 
 // E: the same attempt, R2 and R3 entries, no ship: the formal request alone, no operation, and the deadline stop.
@@ -239,10 +256,17 @@ const FAULT_FREE_TIME: EndState = {
   operations: [],
   followups: NO_FOLLOWUP,
   journal: { ATTEMPT_STARTED: 1, 'ATTEMPT_FINISHED success': 1, 'PRE_REVIEW_DECIDED pass': 1, 'REVIEW_DECIDED pass': 1 },
+  ciWait: null,
 };
 
 // F: the end of D with the one issue submitted and recorded.
 const FAULT_FREE_FOLLOWUPS: EndState = { ...FAULT_FREE_CLOSE, followups: { recorded: true, issue: 200, note: null, pending: false, submitted: 1 } };
+
+// G: the entries of E, stopped for ci with the seeded CI wait of owner generation 1 kept (the run holds generation 0).
+const FAULT_FREE_CI_STOP: EndState = { ...FAULT_FREE_TIME, stop: 'ci', ciWait: ciWaitAt('G', 0) };
+
+// H: the end of D through resumeCi, which takes no review-pool request, with the CI wait cleared.
+const FAULT_FREE_RESUME: EndState = { ...FAULT_FREE_CLOSE, requests: [['primary', 'completed']] };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Fault points: the k-th renameSync onto a card-run record or appendFileSync onto a goal journal throws EIO.
@@ -334,14 +358,14 @@ interface Observation {
   /** The recovery steps taken so far. */
   steps: Step[];
   /** Runs of the R2 reviewer, the R3 reviewer and the ship path, and issue submissions, since the covered command started. */
-  spawned: { r2: number; r3: number; ship: number; submit?: number };
+  spawned: { r2: number; r3: number; ship: number; submit?: number; resumeCi?: number };
   /** The observation ends a fault-free run or a recovery of E: the deadline stop must hold (I6). */
   deadline: boolean;
   /** The directive of the last `next` (the command's own for a fault-free `next`). */
   lastDirective?: string;
 }
 
-function observe(c: Ctx, base: { r2: number; r3: number; ship: number; submit: number }, extra: Pick<Observation, 'steps' | 'deadline' | 'lastDirective'>): Observation {
+function observe(c: Ctx, base: { r2: number; r3: number; ship: number; submit: number; resumeCi: number }, extra: Pick<Observation, 'steps' | 'deadline' | 'lastDirective'>): Observation {
   let run: CardRun | undefined;
   let runError: string | undefined;
   try {
@@ -366,7 +390,7 @@ function observe(c: Ctx, base: { r2: number; r3: number; ship: number; submit: n
     stray,
     journal: { ok: verified.ok, problems: verified.problems.map((p) => `line ${p.line}: ${p.problem}`) },
     events,
-    spawned: { r2: c.spawned.r2 - base.r2, r3: c.spawned.r3 - base.r3, ship: c.ship.requests.length - base.ship, submit: c.spawned.submit - base.submit },
+    spawned: { r2: c.spawned.r2 - base.r2, r3: c.spawned.r3 - base.r3, ship: c.ship.requests.length - base.ship, submit: c.spawned.submit - base.submit, resumeCi: c.spawned.resumeCi - base.resumeCi },
     ...extra,
   };
 }
@@ -405,7 +429,7 @@ function check(o: Observation): string[] {
   const passes = rounds.filter((r) => r.outcome === 'pass').length;
   if (passes > 1) v.push(`I4: ${passes} R2 passes (preReview.rounds)`);
   // I5: no reviewer and no ship runs twice over one command and its recovery.
-  for (const [who, n] of Object.entries(o.spawned)) if (n > 1) v.push(`I5: the ${who === 'ship' ? 'ship path' : who === 'submit' ? 'issue submission' : `${who.toUpperCase()} reviewer`} ran ${n} times`);
+  for (const [who, n] of Object.entries(o.spawned)) if (n > 1) v.push(`I5: the ${who === 'ship' ? 'ship path' : who === 'resumeCi' ? 'ship path resumeCi' : who === 'submit' ? 'issue submission' : `${who.toUpperCase()} reviewer`} ran ${n} times`);
   // I6: a deadline stop is kept.
   if (o.deadline && (o.run?.stop?.reason !== 'time' || o.lastDirective !== 'stop')) v.push(`I6: the deadline run ends at ${o.run?.state ?? 'no run'} with stop ${o.run?.stop?.reason ?? 'none'} and directive ${o.lastDirective ?? 'none'} (stop.reason)`);
   return v;
@@ -540,6 +564,7 @@ function endState(c: Ctx, directive: string | undefined): EndState {
     activeSlots: [...new Set(requests.map((r) => r.pool))].sort().map((p): [string, number] => [p, c.fx.queue.pool(p, c.fx.now()).active.length]),
     operations: c.fx.ops.list({ goalId: c.goalId, cardId: CARD }).map((o): [string, string, boolean] => [o.kind, o.status, intents.has(o.id)]).sort(byText),
     journal,
+    ciWait: run?.ciWait ?? null,
   };
 }
 
@@ -645,6 +670,16 @@ const KNOWN_VIOLATIONS: Pin[] = [
     counterexample: 'CardRunner.applyShipResult completes the pool request and then writes CLOSE and mergeVerified in `finish`; the lost write after the dry-run merge leaves the operation `issued` (ops.markResult runs only after the write), and every card next selects WAIT "attached to running operation <id>" (selectCardState, runningOperation) until a person reconciles the operation.',
     docRecovery: 'aidlc ops reconcile',
   },
+  // H: the resume issues its operation through CardRunner.ship as D's ship does, so H9 and H10 reproduce, with the CI wait kept.
+  ...(['H/append OPERATION_ISSUED', 'H/record 1'] as const).map((faultPoint, n): Pin => ({
+    faultPoint,
+    difference: { directive: ['close', 'wait'], state: ['CLOSE', 'WAIT'], mergeVerified: [true, false], operations: [[SHIPPED], [['merge', 'issued', true]]], 'journal.OPERATION_RESULT succeeded': [1, 0], ciWait: [null, ciWaitAt('H', 0)] },
+    hypothesis: n === 0 ? 'H9' : 'H10',
+    counterexample: n === 0
+      ? 'CardRunner.ship on a CI WAIT calls ops.markIssued and then appends OPERATION_ISSUED; the lost append ends the call before shipPath.resumeCi runs, the operation stays `issued` and ciWait stays stored, and every card next selects WAIT "attached to running operation <id>" (selectCardState, runningOperation) until a person reconciles the operation.'
+      : 'After shipPath.resumeCi merges, CardRunner.applyShipResult writes CLOSE, mergeVerified and the removal of ciWait in `finish`; the lost write leaves the operation `issued` (ops.markResult runs only after the write) and ciWait stored, and every card next selects WAIT "attached to running operation <id>" (selectCardState, runningOperation) until a person reconciles the operation.',
+    docRecovery: 'aidlc ops reconcile',
+  })),
 ];
 
 /**
@@ -735,10 +770,12 @@ const decideInOrder: Covered = { stage: 'A', name: 'decideInOrder', run: (c) => 
 // ---------------------------------------------------------------------------------------------------------------------
 
 const DOC_SENTENCES = [
-  '`tests/scenarios/fault-points.test.ts` (card T1-VERIFY-FAULT-POINTS) fails each card-run record write and each goal journal append of six card-run commands, one write per run, then takes the card\'s next step and checks the persisted card run and the goal journal.',
-  'The covered commands are `card attempt` (a success at BUILD), `review pre` (an R2 pass), `review r3` (an R3 pass), `card next` at SHIP after the R3 pass (the dry-run ship merges and the card reaches CLOSE), `card next` at SHIP once the card deadline has passed (STOP/time) and `card close --followups` at CLOSE (one issue submitted to a scripted gh and recorded, card T1-REVIEW-FOLLOWUP-ISSUE-2).',
+  '`tests/scenarios/fault-points.test.ts` (card T1-VERIFY-FAULT-POINTS) fails each card-run record write and each goal journal append of eight card-run commands, one write per run, then takes the card\'s next step and checks the persisted card run and the goal journal.',
+  'The covered commands are `card attempt` (a success at BUILD), `review pre` (an R2 pass), `review r3` (an R3 pass), `card next` at SHIP after the R3 pass (the dry-run ship merges and the card reaches CLOSE), `card next` at SHIP once the card deadline has passed (STOP/time), `card close --followups` at CLOSE (one issue submitted to a scripted gh and recorded, card T1-REVIEW-FOLLOWUP-ISSUE-2), `card next` at a CI WAIT whose `ciWait` names an owner generation one above the run\'s (STOP/ci, the `ciWait` kept) and `card next` at a CI WAIT that passes its stops (`resumeCi` merges, and the card reaches CLOSE with no `ciWait` and no review-pool request).',
+  'The two CI WAIT stages seed the `ciWait` in the store, as no command creates one yet (card T0-SHIP-CI-WAIT-FAULTS).',
   'A write fails by a throw from `fs.renameSync` onto the card-run record or from `fs.appendFileSync` onto the goal journal; the next step is `card next`, the `review pre` or `review r3` it directs, or the same `card close --followups` again after a fault in it, and `card next` again, and a refusal of that review or close command is printed, not failed.',
   'After the faulted command and after the next step the test checks six invariants: the records and the journal chain are intact (I1), every `card next` returns a directive (I2), every `REVIEW_DECIDED` and `PRE_REVIEW_DECIDED` event names a decision the card run holds (I3), no decision is recorded twice (I4), no reviewer, ship or issue submission runs twice (I5), and a deadline stop is kept (I6).',
+  'I5 counts the `resumeCi` calls of the ship path on their own, apart from its `ship` requests.',
   'It does not fail lease, review-queue, operation-ledger or `.review/` writes, does not model a process that dies mid-command or a torn journal line, and does not require every card-run change to reach the journal.',
   'Run it with `node --test tests/scenarios/fault-points.test.ts`; `npm test` runs it, so CI runs it on every push.',
 ];
@@ -746,7 +783,7 @@ const DOC_SENTENCES = [
 const CHANGELOG_ENTRY = '- T1-VERIFY-FAULT-POINTS: `tests/scenarios/fault-points.test.ts` fails each card-run record write and goal journal append of `card attempt`, `review pre`, `review r3` and two `card next` steps (the ship to CLOSE and the deadline stop) one at a time, takes the card\'s next step, and checks six invariants over the card run and the goal journal; a self-test shows that it reports a component that journals a decision before it writes the record.';
 
 const LIVENESS_SENTENCES = [
-  'The liveness check (card T1-VERIFY-LIVENESS) continues each fault run until `card next` returns `close`, `done` or `stop`, or for 12 `card next` calls, taking the move each directive names (`card attempt`, `review pre`, `review r3`, or a wait of `pollSeconds` on the fixture clock), and compares the end state with the fault-free run\'s: the card state and stop, the attempts, both review ledgers, the review-pool requests and slots, the card\'s operations, the follow-up fields and the decision events of the journal.',
+  'The liveness check (card T1-VERIFY-LIVENESS) continues each fault run until `card next` returns `close`, `done` or `stop`, or for 12 `card next` calls, taking the move each directive names (`card attempt`, `review pre`, `review r3`, or a wait of `pollSeconds` on the fixture clock), and compares the end state with the fault-free run\'s: the card state and stop, the attempts, both review ledgers, the review-pool requests and slots, the card\'s operations, the follow-up fields, the stored CI wait and the decision events of the journal.',
   'A fault point whose end state differs fails the test unless `KNOWN_VIOLATIONS` in the test file pins it with that difference and its counterexample; a pin that no longer reproduces fails the test too, so a fix removes its pin in the same change.',
   'Each pin is a defect to file as a T0-bugfix card, except where the pin names a recovery these docs assign to a person, such as `aidlc ops reconcile` for an operation left `issued`.',
 ];
@@ -759,7 +796,10 @@ const lf = (file: string): string => readFileSync(path.join(root, file), 'utf8')
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-describe('fault-point check: each card-run write and journal append of six commands fails in turn (T1-VERIFY-FAULT-POINTS)', { timeout: 30_000 }, () => {
+/** The end each stage's fault-free run rests at, with its name. */
+const endOf = (cmd: Covered): [string, EndState] => cmd.stage === 'G' ? ['stop with FAULT_FREE_CI_STOP', FAULT_FREE_CI_STOP] : cmd.stage === 'H' ? ['close with FAULT_FREE_RESUME', FAULT_FREE_RESUME] : cmd.deadline ? ['stop with FAULT_FREE_TIME', FAULT_FREE_TIME] : cmd.again ? ['close with FAULT_FREE_FOLLOWUPS', FAULT_FREE_FOLLOWUPS] : ['close with FAULT_FREE_CLOSE', FAULT_FREE_CLOSE];
+
+describe('fault-point check: each card-run write and journal append of eight commands fails in turn (T1-VERIFY-FAULT-POINTS)', { timeout: 30_000 }, () => {
   const rested = new Map<Stage, Rest>();
   for (const cmd of COVERED) {
     it(`${cmd.name}: the fault-free run has fault points and no violation, and every fault point and its recovery keep I1 to I6 [R1] [R2] [R3]`, async (t) => {
@@ -773,16 +813,16 @@ describe('fault-point check: each card-run write and journal append of six comma
       assert.deepEqual(out.violations, []);
     });
 
-    it(`${cmd.name}: the fault-free run rests at ${cmd.deadline ? 'stop with FAULT_FREE_TIME' : cmd.again ? 'close with FAULT_FREE_FOLLOWUPS' : 'close with FAULT_FREE_CLOSE'} inside ${NEXT_BOUND} next calls [R1] [R3] [R4]`, () => {
+    it(`${cmd.name}: the fault-free run rests at ${endOf(cmd)[0]} inside ${NEXT_BOUND} next calls [R1] [R3] [R4]`, () => {
       const ff = rested.get(cmd.stage)?.faultFree;
       assert.ok(ff, `${cmd.name}: the fault-free run was driven`);
       const trail = `drive: ${ff.steps.map(driveText).join(', ')}`;
-      assert.deepEqual(ff.end, cmd.deadline ? FAULT_FREE_TIME : cmd.again ? FAULT_FREE_FOLLOWUPS : FAULT_FREE_CLOSE, trail);
+      assert.deepEqual(ff.end, endOf(cmd)[1], trail);
       assert.ok(ff.nexts <= NEXT_BOUND, `${ff.nexts} next calls; ${trail}`);
     });
   }
 
-  it('every fault point of A to F reaches its command\'s fault-free end state or matches its pin exactly, and no pin is stale [R5] [R6]', () => {
+  it('every fault point of A to H reaches its command\'s fault-free end state or matches its pin exactly, and no pin is stale [R5] [R6]', () => {
     assert.deepEqual([...rested.keys()], COVERED.map((c) => c.stage));
     for (const [stage, rest] of rested) assert.ok(rest.counted > 0 && rest.points.length === rest.counted, `${stage}: ${rest.points.length} of ${rest.counted} fault points driven to rest`);
     const observed = [...rested.values()].flatMap((r) => r.points);
@@ -792,7 +832,7 @@ describe('fault-point check: each card-run write and journal append of six comma
   it('every pin names a fault point, a difference, its hypothesis and a counterexample, and a documented recovery where it names one [R5]', () => {
     const ops = lf('docs/OPERATIONS.md');
     for (const pin of KNOWN_VIOLATIONS) {
-      assert.match(pin.faultPoint, /^[A-F]\/(record \d+|append [A-Z_]+( \d+)?)$/, pin.faultPoint);
+      assert.match(pin.faultPoint, /^[A-H]\/(record \d+|append [A-Z_]+( \d+)?)$/, pin.faultPoint);
       assert.ok(Object.keys(pin.difference).length > 0, `${pin.faultPoint}: a difference`);
       assert.match(pin.hypothesis, /^(H([1-9]|10)|new)$/, `${pin.faultPoint}: ${pin.hypothesis}`);
       assert.ok(pin.counterexample.length > 80, `${pin.faultPoint}: a counterexample`);
@@ -895,6 +935,22 @@ describe('fault-point check: each card-run write and journal append of six comma
       const stopped = CardRun.parse({ ...run, state: 'STOP', stop: { reason: 'time', detail: 'admission deadline reached', nextAction: 'hand off', global: false, at: T0 } });
       assert.deepEqual(check({ ...unbroken, run: stopped, deadline: true, lastDirective: 'stop' }), []);
       only({ ...unbroken, run: { ...run, state: 'SHIP' }, deadline: true, lastDirective: 'wait' }, 'I6');
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+
+  it('stage H counts one resumeCi call and no ship request, and a second resumeCi call is exactly one I5 violation [R3]', async () => {
+    const c = await startAt('H');
+    try {
+      const base = { ...c.spawned, ship: c.ship.requests.length };
+      assert.equal(next(c).directive.kind, 'close');
+      const once = observe(c, base, { steps: [], deadline: false });
+      assert.deepEqual([once.spawned.resumeCi, once.spawned.ship, check(once)], [1, 0, []]);
+      c.ship.resumeCi({ cardId: CARD, base: 'main', mode: 'remote' }, 42);
+      const twice = observe(c, base, { steps: [], deadline: false });
+      const v = check(twice);
+      assert.deepEqual([twice.spawned.resumeCi, twice.spawned.ship, v.length, v[0]?.slice(0, 3)], [2, 0, 1, 'I5:'], v.join('; '));
     } finally {
       c.fx.cleanup();
     }

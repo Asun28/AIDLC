@@ -35,7 +35,11 @@ write),
 write of the issue. Its recovery runs the same close again and
 submits nothing once the pending record is stored; a submission that
 never reached GitHub ends without an issue, by
-`card close --skip-followups`. Invariants I1 to I6 and the liveness comparison are in the
+`card close --skip-followups`. The check also drives `card next` at a CI
+WAIT whose `ciWait` names an owner generation one above the run's (STOP/ci,
+the `ciWait` kept) and `card next` at a CI WAIT that passes its stops
+(`resumeCi` merges; CLOSE with no `ciWait` and no review-pool request);
+both stages seed the `ciWait`. Invariants I1 to I6 and the liveness comparison are in the
 test file and in docs/OPERATIONS.md, Fault-point check.
 
 Sync commit: `4ed4d2f751ffadac31784ec562c29131b1be9c2a`
@@ -44,7 +48,7 @@ Sync commit: `4ed4d2f751ffadac31784ec562c29131b1be9c2a`
 ```
 node --test tests/scenarios/fault-points.test.ts
 ```
-About 40 seconds on a loaded Windows machine (34 tests). CI runs it
+About 330 seconds on a loaded Windows machine (39 tests). CI runs it
 in `npm test` on each push.
 
 ## Bounds and assumptions
