@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DryRunShipPath, ScaffoldShipPath, classifyShipOutput, encodeUntrusted, type ShipOutcomeClass } from '../../src/delivery/ship.ts';
+import * as shipApi from '../../src/delivery/ship.ts';
 import type { ExecReceipt } from '../../src/probes/exec.ts';
 import { normaliseCause } from '../../src/core/effort.ts';
 import { cleanup, tmpDir } from './helpers.ts';
@@ -778,3 +779,33 @@ const SAGA_LEG_ARCHITECTURE_SENTENCES = [
 /** The CHANGELOG entry of card T0-SHIP-SAGA-LEG, one line under Unreleased. */
 const SAGA_LEG_CHANGELOG_ENTRY =
   "- T0-SHIP-SAGA-LEG (bugfix, issue 347): `classifyShipOutput` reads the scaffold's saga report, the last `[SAGA-FAIL] <leg>` line, before the order of the sentinel map. A ship that failed at its `DoD`, `verify`, `license-gate` or `leak-gate` leg gets that leg's class (`dod-failed`, `verify-failed`, `license-blocked`, `secrets-blocked`), so a DoD failure whose output holds license words, such as a card text naming docs/LICENSE-POLICY.md, is a counted failed attempt instead of a final risk stop. A report naming another leg, or a between-legs failure, keeps the license, secrets, verify and DoD text rules from deciding; an output with no leg report is classified as before.";
+
+describe('T0-MERGE-TOKEN-ONE: one merge-token path, format and reader', () => {
+  const root = tmpDir('aidlc-mtoken-');
+  after(() => cleanup(root));
+  const read = (text: string) => {
+    const file = path.join(root, '.git', 'scaffold-merged', 'T1-A');
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text, 'utf8');
+    return shipApi.readMergeTokenFile(root, 'T1-A');
+  };
+
+  it('T0-MERGE-TOKEN-ONE acceptance 1: the token path is under the git common dir and the text lists tip, merge and time [R1] [R2]', () => {
+    assert.equal(shipApi.mergeTokenPath('M', 'T1-A'), path.join('M', '.git', 'scaffold-merged', 'T1-A'));
+    assert.equal(shipApi.formatMergeToken({ tip: 'a', merged: 'b', utc: 'u' }), 'tip=a\nmerged=b\nutc=u');
+    assert.equal(shipApi.formatMergeToken({ tip: 'a', mergedPr: 42, utc: 'u' }), 'tip=a\nmerged_pr=#42\nutc=u');
+  });
+
+  it('T0-MERGE-TOKEN-ONE acceptance 2: readMergeTokenFile reads a token file by the parse rule and throws a read error [R3]', () => {
+    assert.equal(shipApi.readMergeTokenFile(root, 'T1-NONE'), undefined);
+    const rows: Array<[string, Record<string, unknown>]> = [
+      ['tip=a\nmerged=b\nutc=u', { tip: 'a', merged: 'b', utc: 'u' }], ['tip=a\r\nmerged=b\r\nutc=u\r\n', { tip: 'a', merged: 'b', utc: 'u' }],
+      ['tip=a\nmerged_pr=#42\nutc=u\n', { tip: 'a', mergedPr: 42, utc: 'u' }], ['tip=a\r\nmerged_pr=#42\r\nutc=u\r\n', { tip: 'a', mergedPr: 42, utc: 'u' }],
+      ['tip= a \nmerged= b \nutc= u =ignored', { tip: 'a', merged: 'b', utc: 'u' }], [' tip=x', {}], ['tip=a\ntip=b', { tip: 'b' }],
+      ['merged_pr=x', { mergedPr: NaN }], ['merged_pr=##7', { mergedPr: NaN }], ['other=1\ntip', {}], ['', {}],
+    ];
+    for (const [text, fields] of rows) assert.deepEqual(read(text), fields, JSON.stringify(text));
+    mkdirSync(path.join(root, '.git', 'scaffold-merged', 'T1-DIR'));
+    assert.throws(() => shipApi.readMergeTokenFile(root, 'T1-DIR'), { code: 'EISDIR' });
+  });
+});

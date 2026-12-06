@@ -2197,3 +2197,18 @@ describe('GitHubShipPath reads a timed-out check read, merge-state read or view 
     assert.deepEqual([end(s), s.calls.slice(s.calls.indexOf(MERGE)), s.waits], [['merge-failed', `[SHIP-MERGE-FAIL] PR #42 mergeable unreadable (${STATE} failed (exit 0): killed): refused`], [MERGE, STATE], []]);
   });
 });
+
+test('T0-MERGE-TOKEN-ONE acceptance 3: a remote and a local merge write the base token bytes [R4]', (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-07T01:02:03.004Z') });
+  const MAIN = 'c'.repeat(40);
+  const tokenOf = (mode: 'local' | 'remote') => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    const scripted = runnerWith({ 'git merge --no-ff --no-edit T1-A': {} });
+    const runner: typeof scripted = (cmd, args, o) => (o?.cwd === f.root && args.join(' ') === 'rev-parse --verify HEAD' ? { ...scripted(cmd, args, o), stdout: `${MAIN}\n` } : scripted(cmd, args, o));
+    const r = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: () => {} }).ship({ cardId: 'T1-A', base: 'main', mode });
+    assert.equal(r.outcome, 'merged', r.receipt.stdout);
+    try { return readFileSync(path.join(f.root, '.git', 'scaffold-merged', 'T1-A'), 'utf8'); } finally { rmSync(f.root, { recursive: true, force: true }); }
+  };
+  assert.equal(tokenOf('remote'), `tip=${HEAD}\nmerged_pr=#42\nutc=2026-12-07T01:02:03.004Z`);
+  assert.equal(tokenOf('local'), `tip=${HEAD}\nmerged=${MAIN}\nutc=2026-12-07T01:02:03.004Z`);
+});
