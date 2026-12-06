@@ -33,6 +33,7 @@ const FILES = [
   'tests/surface/readme.test.ts',
   'tests/surface/review-allowance-literals.test.ts',
   'tests/surface/task-ps1-argv.test.ts',
+  'tests/surface/temp-checkout-once.test.ts',
   'tests/surface/test-audit.test.ts',
   'tests/surface/test-git-helper.test.ts',
   'tests/surface/test-temp.test.ts',
