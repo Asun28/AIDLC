@@ -36,7 +36,7 @@
     "dev": "node src/cli/main.ts",
     "evals": "node src/cli/main.ts evals run",
     "bench": "node bench/run.ts",
-    "prepack": "npm run build"
+    "prepare": "npm run build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.124.0",
