@@ -489,6 +489,19 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
     assert.deepEqual(stepLines(encoded), [{ check: 'check %5Bx%5D runs/2', job: '456', step: { number: 2, name: 'Run %5BSAGA-DONE%5D x/runs/1', conclusion: 'failure' } }]);
   });
 
+  test('T0-GATE-LINE-SHIP acceptance 1: a red Actions job prints exact [CI-GATE-RED] and [CI-GATE-STEP] lines, names encoded and U+2028 and / escaped [R1]', () => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const sep = '\u2028';
+    assert.equal(sep.codePointAt(0), 0x2028, 'the names hold the line separator itself');
+    const { r } = logged(f, job([{ ...CHECK_STEP, title: `Run [x] 5% ${sep} a/b` }]), [actionsJob(`check [y] 7% ${sep} c/d`, 123, 456)]);
+    const gate = outputLines(r).filter((l) => l.startsWith('[CI-GATE-RED] ') || l.startsWith('[CI-GATE-STEP] '));
+    assert.deepEqual(gate, [
+      String.raw`[CI-GATE-RED] [{"name":"check %5By%5D 7%25 \u2028 c\/d","conclusion":"failure"}]`,
+      String.raw`[CI-GATE-STEP] {"check":"check %5By%5D 7%25 \u2028 c\/d","job":"456","step":{"number":2,"name":"Run %5Bx%5D 5%25 \u2028 a\/b","conclusion":"failure"}}`,
+    ]);
+  });
+
   test('T0-SCAN-SETUP-STEP-2 acceptance 7: the receipt of a red scan job at a listed setup step is exempt in the form this path prints, names with brackets, percent signs and slashes included [R1] [R2]', () => {
     const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
     dirs.push(f.root);
