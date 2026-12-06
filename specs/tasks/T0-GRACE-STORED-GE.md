@@ -1,7 +1,7 @@
 ---
 id: T0-GRACE-STORED-GE
 title: "The card runner and the release runner end the reconciliation grace at the goal's stored `graceMs`, and a call at or after that end stops"
-status: todo
+status: merged
 branch: T0-GRACE-STORED-GE
 worktree: D:\wt\AIDLC\T0-GRACE-STORED-GE
 allow_paths:
