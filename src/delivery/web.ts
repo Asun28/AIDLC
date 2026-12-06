@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import { envValue } from '../core/env-name.ts';
+import { ENV_NAMES, envValue } from '../core/env-name.ts';
 import { CARD_ID_REGEX } from '../core/types.ts';
 import { run, type ExecReceipt, type Runner } from '../probes/exec.ts';
 import { listProcesses } from '../probes/processes.ts';
@@ -445,7 +445,7 @@ export async function selectVersion(deps: WebDeps, pkg: WebPackage): Promise<Web
 
 async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
   // The journal's identity; its default session lives in the state directory of these records.
-  const session = resolveSessionId({ ...deps.env, AIDLC_STATE_DIR: deps.stateRoot }).session;
+  const session = resolveSessionId({ ...deps.env, [ENV_NAMES.stateDir]: deps.stateRoot }).session;
   const pinFile = path.join(deps.stateRoot, 'web', 'pins', `${shortKey(session)}.json`);
   const freshFile = path.join(deps.stateRoot, 'web', 'freshness.json');
   const otherSession = () => new WebError('internal', 'the pin file of this session holds another session');
