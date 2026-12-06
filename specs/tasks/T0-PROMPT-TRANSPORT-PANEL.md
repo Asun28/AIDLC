@@ -75,3 +75,223 @@ npm run typecheck && node --test tests/surface/prompt-transport.test.ts tests/su
 | Tests | 76 |
 | Changelog | 1 |
 | Margin | 14 |
+
+## PR summary
+
+### What
+`runReviewPanel` now tells each reviewer's `promptFor` whether the prompt embeds the diff. It decides this from that reviewer's own command. The reviewer bench builds its prompts from that value. Every reviewer gets the same prompt and transport as before.
+
+### Why / Intent
+Issue 561, card 1 of 2. Each caller tested the command for `{instructions}` itself, so the panel and its callers could disagree, most of all for a fallback with another command. The card runner's builders move in card T0-PROMPT-TRANSPORT-LOOP.
+
+### How / Behaviour
+One unexported predicate `promptInArgvOf` in `src/review/pre-review.ts` serves `expandCommand` and the panel. The panel calls `promptFor(perspective, includeDiff)` for a primary angle and for a fallback rerun, from the command that runs. `src/review/bench.ts` drops its own test and takes `includeDiff` from that argument.
+
+### System impact
+The prompt bytes, argv and stdin of every reviewer stay the same.
+CLI/API/state compatibility: `promptFor` gains a second parameter; a one-parameter builder stays assignable, so other callers compile unchanged. No command, key or record changes.
+Performance and resource lifetime: Not applicable: one array scan per angle; no process, file or lifetime changes.
+Concurrency and locking: Not applicable: no lock or write order changes.
+
+### Security
+The change moves one condition into a shared predicate.
+Permissions and trust boundaries: Not applicable: an argv prompt still forces a direct spawn with no shell.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: nothing new reaches logs or records.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+New `tests/surface/prompt-transport.test.ts` checks the panel rows and the fallback rows of the card, and that the bench holds no `{instructions}` text. A new bench test checks the stdin prompt holds the diff and an argv prompt does not, for R3 and R2.
+Failure cases: a fallback whose command differs from the primary's; a `{instructions}` inside a longer element.
+Evidence and verification limits: the DoD result, the RED receipt and the guard sweep are in the Attempt evidence section of the card. CI runs the full suite and the build.
+
+### Risk
+Low. The predicate holds the removed condition, and the base tests, the prompt hashes among them, pass unchanged.
+Failure and detection: a wrong value shows as a reviewer prompt with or without a diff block; the bench prompt hash tests catch it.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T0-PROMPT-TRANSPORT-PANEL, goal g-20261206222710-bf3683, issue 561.
+
+### Docs
+Not applicable: no command, file or flag changes; `changelog.d/T0-PROMPT-TRANSPORT-PANEL.md` records the change.
+
+## Attempt evidence
+
+Attempt 1, 2026-12-07 UTC, Windows 11, Node 22, base origin/main 81ea6f2d. Effort: medium. TEMP and TMP: default. Commits: RED tests fadb15f6 and 0bde9ad1 (compacted, R2 argv row added), implementation 4ddcf427, card text after it.
+
+The sweep names main 429b550a. On 81ea6f2d the sites are: `expandCommand` `pre-review.ts:378`, `bench.ts:402`, the bench prompts `:424` and `:428` (one line later), `card-runner.ts:2689` and `:3305` (T0-PROMPT-TRANSPORT-LOOP; untouched). No site changed form.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/prompt-transport.test.ts` `T0-PROMPT-TRANSPORT-PANEL acceptance 1`, four Panel rows | pass |
+| 2 | Same file, `acceptance 2`, two Fallback rows | pass |
+| 3 | `tests/surface/review-bench.test.ts` `T0-PROMPT-TRANSPORT-PANEL acceptance 3`: R3 stdin and argv, plus an R2 argv row the guard sweep needed (G5); passes on the base | pass |
+| 4 | `prompt-transport.test.ts` `acceptance 4`; `changelog.d/T0-PROMPT-TRANSPORT-PANEL.md` | pass; text reviewer |
+| 5 | DoD run below; `git diff 81ea6f2d -- tests/` deletes no line; `pre-review.test.ts:197` and `review-bench.test.ts:1144` pass. Also run, outside the DoD: `temp-checkout-once`, `removed-surface`, `export-importers`, `path-match-core` tests, 32 of 32 pass | pass |
+| 6 | RED receipt below: items 1, 2 and 4 fail, item 3 passes on the base sources | pass |
+| 7 | Diff: `promptInArgvOf` (unexported) serves `expandCommand` and `runAngle` in `runReviewPanel` | reviewer |
+
+Budget (added plus deleted outside the card file, `git diff --numstat 81ea6f2d`): `pre-review.ts` 12, `bench.ts` 7, `prompt-transport.test.ts` 63, `review-bench.test.ts` 22, changelog 1: 105 of 105.
+
+### Guard sweep
+
+A script file outside the worktree applied each mutant, ran the named test file with `--test-name-pattern T0-PROMPT-TRANSPORT-PANEL`, and restored the file.
+
+| Guard | Mutant | Failing rows |
+|---|---|---|
+| G1 `includeDiff` from the predicate | `r.promptFor(p, true)` | acceptance 1, acceptance 2 |
+| G2 the running reviewer's command | `!promptInArgvOf(o.command)` | acceptance 2 |
+| G3 predicate matches inside an element | `a === '{instructions}'` | acceptance 1 (`--prompt={instructions}` row) |
+| G4 bench formal prompt uses `includeDiff` | `includeDiff: true` in the formal builder | acceptance 3 |
+| G5 bench pre prompt uses `includeDiff` | `includeDiff: true` in the pre builder | acceptance 3 (survived until the R2 argv row was added) |
+
+### DoD
+
+The card's `dod_command` on 4ddcf427, run by hand in the background: `npm run typecheck` exits 0, then `node --test` of the fourteen files.
+
+```text
+# tests 279
+# suites 13
+# pass 279
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 418911.4063
+exit 0, 453 s wall time
+```
+
+### RED receipt
+
+`node --test --test-name-pattern "T0-PROMPT-TRANSPORT-PANEL" tests/surface/prompt-transport.test.ts tests/surface/review-bench.test.ts` with the tests of 0bde9ad1 on the base sources 81ea6f2d and no changelog fragment; exit 1. Complete raw TAP:
+
+```text
+TAP version 13
+# Subtest: T0-PROMPT-TRANSPORT-PANEL acceptance 1: runReviewPanel tells promptFor the prompt embeds the diff exactly when the command holds no {instructions} [R1]
+not ok 1 - T0-PROMPT-TRANSPORT-PANEL acceptance 1: runReviewPanel tells promptFor the prompt embeds the diff exactly when the command holds no {instructions} [R1]
+  ---
+  duration_ms: 10.9202
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-PROMPT-TRANSPORT-PANEL\\tests\\surface\\prompt-transport.test.ts:30:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    r {instructions}
+    + actual - expected
+    
+      [
+        [
+          undefined,
+    +     undefined
+    -     false
+        ]
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      1: false
+  actual:
+    0:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-PROMPT-TRANSPORT-PANEL/tests/surface/prompt-transport.test.ts:41:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: T0-PROMPT-TRANSPORT-PANEL acceptance 2: a fallback rerun tells its own promptFor whether its own command embeds the diff [R1]
+not ok 2 - T0-PROMPT-TRANSPORT-PANEL acceptance 2: a fallback rerun tells its own promptFor whether its own command embeds the diff [R1]
+  ---
+  duration_ms: 21.716
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-PROMPT-TRANSPORT-PANEL\\tests\\surface\\prompt-transport.test.ts:46:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    p {instructions}
+    + actual - expected
+    
+      [
+        [
+          [
+            undefined,
+    +       undefined
+    -       false
+          ]
+        ],
+        [
+          [
+            undefined,
+    +       undefined
+    -       true
+          ]
+        ]
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      0:
+        1: false
+    1:
+      0:
+        1: true
+  actual:
+    0:
+      0:
+    1:
+      0:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-PROMPT-TRANSPORT-PANEL/tests/surface/prompt-transport.test.ts:56:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: T0-PROMPT-TRANSPORT-PANEL acceptance 4: the bench holds no {instructions} text and the changelog fragment names the card [R3] [R4]
+not ok 3 - T0-PROMPT-TRANSPORT-PANEL acceptance 4: the bench holds no {instructions} text and the changelog fragment names the card [R3] [R4]
+  ---
+  duration_ms: 0.6255
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-PROMPT-TRANSPORT-PANEL\\tests\\surface\\prompt-transport.test.ts:60:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + [
+    +   '{instructions}'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: '{instructions}'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-PROMPT-TRANSPORT-PANEL/tests/surface/prompt-transport.test.ts:61:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: T0-PROMPT-TRANSPORT-PANEL acceptance 3: the bench embeds the diff in a stdin prompt and leaves it out of an argv prompt [R2]
+ok 4 - T0-PROMPT-TRANSPORT-PANEL acceptance 3: the bench embeds the diff in a stdin prompt and leaves it out of an argv prompt [R2]
+  ---
+  duration_ms: 3468.8092
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 1
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3898.1001
+```
