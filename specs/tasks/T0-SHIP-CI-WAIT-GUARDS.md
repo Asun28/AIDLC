@@ -87,8 +87,8 @@ Secrets and personal data: Not applicable: the stop text holds a PR number, two 
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-`card-machine.test.ts` proves only the CI WAIT decision carries `ciWait`. `ci-wait-guards.test.ts` proves seven stop rows and three wait rows, with the stored checkpoint, the journal and the ship path calls. One more row revalidates an ownership stop and expects one `CARD_STATE`, to STOP (R3 decision 1, F1). `ci-wait-select.test.ts` now expects the `capability` stop for `DryRunShipPath`.
-Failure cases: Another generation, no run generation, another base, a doubled `origin/`, `origin/` inside a name, no `resumeCi`, the order of the three checks, and a run already in STOP.
+`card-machine.test.ts` proves only the CI WAIT decision carries `ciWait`. `ci-wait-guards.test.ts` proves seven stop rows and three wait rows, with the stored checkpoint, the journal and the ship path calls. One row revalidates an ownership stop and expects one `CARD_STATE`, to STOP (R3 decision 1, F1). One row keeps the WAIT of a running operation (R3 decision 2, F2). `ci-wait-select.test.ts` now expects the `capability` stop for `DryRunShipPath`.
+Failure cases: Another generation, no run generation, another base, a doubled `origin/`, `origin/` inside a name, no `resumeCi`, the order of the three checks, a run already in STOP, and a running operation with a checkpoint of another generation.
 Evidence and verification limits: The card DoD ran on Windows 11 with Node 22.23.1; the receipt is in the card. CI runs the full suite and the build; they were not run locally.
 
 ### Risk
@@ -114,7 +114,7 @@ Sites named by the card, checked on ebb0dc2f: `CardDecision` moved from `card-ma
 | 2 | `tests/scenarios/ci-wait-guards.test.ts`, five named rows "acceptance 2: card next stops for ci when ...": one higher generation, no run generation, base `dev`, base `origin/origin/main`, both differing (generation named). Each: stop reason `ci`, detail names both values, stored `[state, ciWait, calls]` deep-equals `['STOP', seeded ciWait, []]`, journal slice `[['CARD_STATE', 'STOP']]`. RED on base (all five) | pass |
 | 3 | `tests/scenarios/ci-wait-select.test.ts`, acceptance 4 row: `stop`, reason `capability`, detail `/\bdry-run\b/`, journal `[['CARD_STATE', 'BUILD', 'STOP']]`, stored STOP with the seeded `ciWait`; second call same directive, no event; the no-request, no-operation and no-queue `quiet()` checks kept. RED on base. The seed did not need to change: the built run's `ownerGeneration` and base already match | pass |
 | 4 | `ci-wait-guards.test.ts`, three rows "acceptance 4: card next waits for ...": `origin/main` against `main`, `main` against `origin/main`, equal. Each: `on` matches `/\bPR 42\b/`, stored WAIT, no call | pass (also on base) |
-| 5 | DoD runs below (attempts 1 and 2): every DoD file passes; `git diff ebb0dc2f -- tests/` changes no existing line except the acceptance 4 row of `ci-wait-select.test.ts` (title, directive, journal and state lines) | pass |
+| 5 | DoD runs below (attempts 1 to 3): every DoD file passes; `git diff ebb0dc2f -- tests/` changes no existing line except the acceptance 4 row of `ci-wait-select.test.ts` (title, directive, journal and state lines) | pass |
 | 6 | `docs/ARCHITECTURE.md`, precedence item 11: (a) generation or base mismatch, reason `ci`; (b) no `resumeCi`, reason `capability`; (c) `ciWait` kept; (d) one leading `origin/` removed from each | reviewer |
 | 7 | `changelog.d/T0-SHIP-CI-WAIT-GUARDS.md`; `tests/surface/changelog-fragments.test.ts` passes in the DoD run | reviewer, pass |
 
@@ -783,4 +783,32 @@ Commit 3d38610b (the card file alone changed after it), Windows 11, Node 22.23.1
 # todo 0
 # duration_ms 1264662.0152
 DOD-EXIT 0 seconds 1299 end 2026-12-06T14:36:33Z
+```
+
+## Attempt 3: repair of R3 decision 2, F2
+
+R3 decision 2 blocked on F2 (class `running-wait-coverage-deleted`): attempt 2 removed the row that keeps the WAIT of a running operation when a checkpoint of another owner generation is stored. Repair, commit dfbcca51: the row is back as "R3 decision 2: the WAIT of a running operation, with a checkpoint one owner generation higher, stays WAIT". It asserts the `on` `/^attached to running operation op-/`, the stored WAIT, the kept `ciWait` and no ship path call. The `running` seed option records a merge intent and marks it running at the fixed time T0. No source line changed.
+
+The row passes on the candidate, as the code was right. It fails on the guard-sweep mutant G2 (the CI guard on every selection), run on the scratch copy of dfbcca51:
+
+```
+G2 ciWaitStop on every selection: exit 1 KILLED by not ok 15 - R3 decision 2: the WAIT of a running operation, with a checkpoint one owner generation higher, stays WAIT [R6] | not ok 16 - acceptance 4: card next on a ciWait bound to the candidate stops for capability naming dry-run and ships nothing [R4] [R5] [R7] (T0-SHIP-CI-WAIT-GUARDS [R4] [R5]) | not ok 17 - acceptance 5: a ciWait bound to another candidateSha ships as on main [R4] | not ok 18 - acceptance 5: a ciWait bound to another candidateDigest ships as on main [R4]
+```
+
+Budget (`git diff --numstat ebb0dc2f`, card file excluded): `card-machine.ts` 4, `card-runner.ts` 19, `ARCHITECTURE.md` 2, changelog 1, `card-machine.test.ts` 14, `ci-wait-guards.test.ts` 103, `ci-wait-select.test.ts` 11: 154 of 140. The 14 lines over are the two rows the R3 decisions asked for (F1 and F2) and their seed options.
+
+### DoD run, attempt 3
+
+Commit dfbcca51 (the card file alone changed after it), Windows 11, Node 22.23.1, run in the background with no shell timeout. The typecheck passed, then:
+
+```
+# tests 473
+# suites 31
+# pass 473
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1390339.0755
+DOD-EXIT 0 seconds 1421 end 2026-12-06T15:11:42Z
 ```
