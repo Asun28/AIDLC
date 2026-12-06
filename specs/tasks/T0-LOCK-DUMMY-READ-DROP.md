@@ -1,7 +1,7 @@
 ---
 id: T0-LOCK-DUMMY-READ-DROP
 title: "`Journal.append` and the review queue no longer read their never-written lock record, so a file at that path no longer refuses an append or a queue mutation"
-status: todo
+status: merged
 branch: T0-LOCK-DUMMY-READ-DROP
 worktree: D:\wt\AIDLC\T0-LOCK-DUMMY-READ-DROP
 allow_paths:
