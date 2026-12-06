@@ -112,3 +112,19 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/install-smoke.ts
+
+  # The suite on macOS. It is not a required check and continues on error. It is skipped on pull requests, because the
+  # ship path requires every check reported on a pull request head to pass. Each failure becomes a follow-up issue.
+  check-macos:
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
