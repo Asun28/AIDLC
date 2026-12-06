@@ -1,0 +1,1 @@
+- T0-WIN-SYSTEM-DIR-ONE (issue 557): `windowsSystemDirectory` in `src/probes/exec.ts` is the one Windows system directory rule, and `killProcessTree` and `listProcesses` call it.

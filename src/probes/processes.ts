@@ -6,8 +6,7 @@
  */
 import path from 'node:path';
 import { resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
-import { envValue } from '../core/env-name.ts';
-import type { ExecReceipt, Runner } from './exec.ts';
+import { windowsSystemDirectory, type ExecReceipt, type Runner } from './exec.ts';
 
 /** How long the one process listing may run before the runner requests its cancellation. */
 export const PROCESS_LIST_TIMEOUT_MS = 10_000;
@@ -131,8 +130,7 @@ function parsePs(stdout: string, nowMs: number): ProcessRow[] | undefined {
 export async function listProcesses(runner: Runner, platform: NodeJS.Platform, env: NodeJS.ProcessEnv, nowMs: number): Promise<ProcessRow[] | string> {
   try {
     const win = platform === 'win32';
-    // The SystemRoot expression of killProcessTree (src/probes/exec.ts).
-    const command = win ? `${(envValue(env, 'SystemRoot', platform) || envValue(env, 'windir', platform) || 'C:\\Windows').replace(/[\\/]+$/, '')}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe` : 'ps';
+    const command = win ? `${windowsSystemDirectory(env, platform)}\\WindowsPowerShell\\v1.0\\powershell.exe` : 'ps';
     const args = win ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', CIM_SCRIPT] : [...PS_ARGS];
     let receipt: ExecReceipt;
     try {

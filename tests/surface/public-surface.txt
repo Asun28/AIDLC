@@ -460,6 +460,7 @@ verifyBeforeDone
 watchRegistry
 webSkillsFor
 windowElapsed
+windowsSystemDirectory
 withCardStatus
 withLock
 worktreeStartCommands
