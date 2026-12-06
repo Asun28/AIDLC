@@ -1,7 +1,7 @@
 ---
 id: T0-GOAL-READMIT-MACHINE
 title: "`src/core/goal-machine.ts` builds the resumed goal as `resumedGoal` and the re-admitted goal as `readmittedGoal`, and the controller's resume, deadline extension and card-lift re-admission call them"
-status: todo
+status: merged
 branch: T0-GOAL-READMIT-MACHINE
 worktree: D:\wt\AIDLC\T0-GOAL-READMIT-MACHINE
 allow_paths:
