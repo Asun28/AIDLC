@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
+import { encodeUntrusted } from '../core/ci-policy.ts';
 import { normaliseCause } from '../core/effort.ts';
 import { parseVerdictDocument } from '../core/review-policy.ts';
 import type { ShipMode, Verdict } from '../core/types.ts';
@@ -117,14 +118,8 @@ export function thrownText(thrown: unknown): string {
   }
 }
 
-/**
- * Untrusted text on the ship output (check names in the gate lines, git's lines and paths from the base sync, the
- * failing line of a ship failure) travels with brackets and percent signs encoded, so it can never form a sentinel or a
- * `[SAGA-RESUME]` marker; everything else stays verbatim. `classifyCiFailure` in core/ci-policy decodes the check names when it reads the gate lines.
- */
-export function encodeUntrusted(text: string): string {
-  return text.replace(/%/g, '%25').replace(/\[/g, '%5B').replace(/\]/g, '%5D');
-}
+/** The encoder of untrusted ship output lives beside the gate reader that decodes it (card T0-GATE-LINE-CORE). */
+export { encodeUntrusted };
 
 /**
  * The ship failures that count on the effort ladder, and where the failing line their detail names is read (card
@@ -230,7 +225,7 @@ const FAILURE_TEXT_WIDTH = 500;
 
 /**
  * The line a sentinel rule matched, for a stop to quote (card T0-SHIP-FAILURE-TEXT): read as `failingLine` reads a line,
- * never normalised, decoded for `%25`, `%5B` and `%5D` in one pass, cut to 500 code points and encoded again, so text
+ * never normalised, decoded for each escape `encodeUntrusted` writes in one pass, cut to 500 code points and encoded again, so text
  * the ship path already encoded is unchanged and no bracket remains.
  */
 function failureText(text: string, sentinel: RegExp): string | undefined {

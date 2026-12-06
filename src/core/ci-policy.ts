@@ -169,19 +169,33 @@ function readGate(text: string): GateRead {
   return { checks, redChecks, structured, ambiguousRed, unresolvedRed, log: log.join('\n'), steps, foreignGate };
 }
 
-/** A name as the GitHub ship path writes it (`encodeUntrusted` in src/delivery/ship.ts): brackets and percent signs encoded. */
-function encodeCheckName(name: string): string {
-  return name.replace(/%/g, '%25').replace(/\[/g, '%5B').replace(/\]/g, '%5D');
+/**
+ * Untrusted text on the ship output (check names in the gate lines, git's lines and paths from the base sync, the failing
+ * line of a ship failure) travels with brackets and percent signs encoded, so it can never form a sentinel or a
+ * `[SAGA-RESUME]` marker; everything else stays verbatim. `decodeCheckName` reverses it when the gate lines are read.
+ */
+export function encodeUntrusted(text: string): string {
+  return text.replace(/%/g, '%25').replace(/\[/g, '%5B').replace(/\]/g, '%5D');
+}
+
+/** JSON with U+2028, U+2029 and `/` escaped: a gate line stays one line for every consumer, and a name never forms `runs/<id>`. */
+const gateJson = (value: unknown): string => JSON.stringify(value).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029').replace(/\//g, '\\/');
+
+/** The payload of a `[CI-GATE-RED]` or `[CI-GATE-TIMEOUT]` line: each run's encoded name, its conclusion, and its status while not completed. */
+export function gateChecksPayload(runs: Array<{ name: string; status?: string; conclusion: string | null }>): string {
+  return gateJson(runs.map((r) => ({ name: encodeUntrusted(r.name), conclusion: r.conclusion ?? null, ...(r.status && r.status !== 'completed' ? { status: r.status } : {}) })));
+}
+
+/** The payload of a `[CI-GATE-STEP]` line: the encoded check, the job id and the failed step of the job record, or null. */
+export function gateStepPayload(check: string, job: string, step: { number: number; name?: string; conclusion: string | null } | null | undefined): string {
+  return gateJson({ check: encodeUntrusted(check), job, step: step ? { number: step.number, name: encodeUntrusted(step.name ?? ''), conclusion: step.conclusion } : null });
 }
 
 /** A non-blank name in the encoding the ship path prints: no `[` or `]`, and every `%` one of `%25`, `%5B` and `%5D`. */
-const isPrintedName = (name: unknown): name is string => typeof name === 'string' && name.trim() !== '' && encodeCheckName(decodeCheckName(name)) === name;
+const isPrintedName = (name: unknown): name is string => typeof name === 'string' && name.trim() !== '' && encodeUntrusted(decodeCheckName(name)) === name;
 
 /** A plain JSON object, not an array. */
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** The payload of a gate line as the ship path prints it: one space, then the JSON with U+2028, U+2029 and `/` escaped. */
-const printedPayload = (value: unknown): string => ` ${JSON.stringify(value).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029').replace(/\//g, '\\/')}`;
 
 /** Parse a gate line payload; undefined when it is not JSON. */
 function parsePayload(payload: string): unknown {
@@ -202,12 +216,12 @@ function parsePayload(payload: string): unknown {
 function isPrintedRed(payload: string): boolean {
   const v = parsePayload(payload);
   if (!Array.isArray(v) || v.length === 0) return false;
-  const printed: unknown[] = [];
+  const printed: Array<{ name: string; conclusion: string | null }> = [];
   for (const c of v) {
     if (!isRecord(c) || !isPrintedName(c.name) || (c.conclusion !== null && (typeof c.conclusion !== 'string' || c.conclusion.toLowerCase() === 'success'))) return false;
-    printed.push({ name: c.name, conclusion: c.conclusion });
+    printed.push({ name: decodeCheckName(c.name), conclusion: c.conclusion });
   }
-  return payload === printedPayload(printed);
+  return payload === ` ${gateChecksPayload(printed)}`;
 }
 
 /**
@@ -226,9 +240,9 @@ function isPrintedStep(payload: string): boolean {
     if (!isRecord(v.step)) return false;
     const { number, name, conclusion } = v.step;
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || !isPrintedName(name) || conclusion !== 'failure') return false;
-    step = { number, name, conclusion };
+    step = { number, name: decodeCheckName(name), conclusion };
   }
-  return payload === printedPayload({ check: v.check, job: v.job, step });
+  return payload === ` ${gateStepPayload(decodeCheckName(v.check), v.job, step)}`;
 }
 
 /**

@@ -290,6 +290,8 @@ followupIssueBody
 formatRouting
 formatStop
 formatTrials
+gateChecksPayload
+gateStepPayload
 gitOut
 gitVersionLine
 hasConflictDiagnostic
