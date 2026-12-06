@@ -31,7 +31,7 @@ export const GITHUB_SHIP_FAILURES = [
   '[SHIP-SCOPE-CARD-ABSENT]', '[SHIP-GH-UNAVAILABLE]', '[SHIP-AUTH]', '[SHIP-COMMIT-FAIL]', '[R3-NO-VERDICT-JSON]', '[R3-SPEC-BLOCK]',
   '[R3-STALE-VERDICT-SHA]', '[SHIP-PR-BASE-UNKNOWN]', '[SHIP-EFFECT-UNKNOWN]', '[SHIP-LOCAL-MERGE-FAIL]', '[SHIP-PUSH-FAIL]',
   '[SHIP-PR-NUMBER-FAIL]', '[CI-GATE-TIMEOUT]', '[CI-GATE-RED]', '[SHIP-MERGE-FAIL]', '[SHIP-BASE-SYNC-FAIL]',
-  '[SHIP-BASE-SYNC-CONFLICT]', '[SHIP-BASE-SYNC-COMMITTED]', '[SHIP-BASE-SYNC-MERGED]',
+  '[SHIP-BASE-SYNC-CONFLICT]', '[SHIP-BASE-SYNC-COMMITTED]', '[SHIP-BASE-SYNC-MERGED]', '[SHIP-RESUME-REFUSED]',
 ] as const;
 export type GitHubShipFailure = (typeof GITHUB_SHIP_FAILURES)[number];
 /** A failure of the base sync, for `fail`. */
@@ -325,6 +325,15 @@ export class GitHubShipPath implements ShipPath {
   }
 
   ship(req: ShipRequest): ShipResult {
+    return this.run(req);
+  }
+
+  /** The calls of `ship` on the retained PR `prNumber`, with no commit, base sync, push, PR listing, creation or text (card T0-SHIP-CI-RESUME). */
+  resumeCi(req: ShipRequest, prNumber: number): ShipResult {
+    return this.run(req, prNumber);
+  }
+
+  private run(req: ShipRequest, resumePr?: number): ShipResult {
     const started = new Date();
     const log: string[] = [];
     const wt = this.worktreePath(req.cardId);
@@ -375,11 +384,14 @@ export class GitHubShipPath implements ShipPath {
     const staged = this.runner('git', ['diff', '--cached', '--quiet'], { cwd: wt, timeoutMs: limit(GIT_MS), killTree: true });
     if (staged.timedOut || (staged.exitCode !== 0 && staged.exitCode !== 1)) return fail('[SHIP-COMMIT-FAIL]', commitFailure('git diff --cached --quiet', staged));
     if (staged.exitCode !== 0) {
+      if (resumePr !== undefined) return fail('[SHIP-RESUME-REFUSED]', 'staged changes in the worktree; a CI resume commits nothing');
       const commit = this.runner('git', ['commit', '-m', `feat(${req.cardId}): implement to DoD green\n\nSee specs/tasks/${req.cardId}.md`], { cwd: wt, timeoutMs: limit(GIT_MS), killTree: true });
       if (commit.exitCode !== 0 || commit.timedOut) return fail('[SHIP-COMMIT-FAIL]', commitFailure('git commit', commit));
       log.push('[SHIP-TIME] commit');
     }
     const head = this.git.head(wt);
+    const why = resumePr === undefined ? undefined : req.mode !== 'remote' ? `mode ${req.mode}; a CI resume needs mode remote` : !req.candidateSha ? `no candidate; HEAD is ${head}` : req.candidateSha !== head ? `candidate ${req.candidateSha} is not HEAD ${head}` : undefined;
+    if (why) return fail('[SHIP-RESUME-REFUSED]', why);
     // verdict (fresh, candidate-bound) before any remote effect
     const v = this.readVerdict(req.cardId);
     if (this.options.requireVerdict !== false) {
@@ -398,7 +410,25 @@ export class GitHubShipPath implements ShipPath {
     // Read-only PR reconciliation before the sync: a branch whose PR is already merged ends here (the runner verifies
     // the merge against the PR head), so a retried candidate never starts a merge against a base that moved since.
     let prNumber: number | undefined;
-    if (req.mode === 'remote') {
+    if (resumePr !== undefined) {
+      // The retained PR is read in place of the listing, with the repeats of the listing (card T0-SHIP-CI-RESUME).
+      const refused = (why: string): ShipResult => fail('[SHIP-RESUME-REFUSED]', `PR #${resumePr} ${why}`, resumePr);
+      let viewed: ReturnType<typeof PrInfo.safeParse>;
+      try {
+        viewed = PrInfo.safeParse(reads.prView(this.options.repository, resumePr, wt));
+      } catch (err) {
+        return refused(`unreadable: ${thrownText(err)}`);
+      }
+      if (!viewed.success) return refused(`view does not parse: ${viewed.error.issues.map((i) => `${i.path.join('.') || 'view'} ${i.message}`).join('; ')}`);
+      const pr = viewed.data;
+      if (pr.number !== resumePr) return refused(`view names PR #${pr.number}`);
+      if (pr.state === 'MERGED') {
+        log.push(`PR #${resumePr} already MERGED`, '[SAGA-DONE]');
+        return { ...classifyShipOutput(this.receipt(log, 0, started)), resumeCommand: undefined, prNumber: resumePr };
+      }
+      if (pr.state !== 'OPEN' || pr.headRefOid !== head || pr.baseRefName !== base) return refused(`is ${pr.state} at ${pr.headRefOid ?? 'no head'} into ${pr.baseRefName ?? 'no base'}, not ${head} into ${base}`);
+      prNumber = resumePr;
+    } else if (req.mode === 'remote') {
       let resolved: ReturnType<GhProbe['resolvePr']>;
       try {
         resolved = reads.resolvePr(this.options.repository, req.cardId, base, undefined, wt);
@@ -424,7 +454,7 @@ export class GitHubShipPath implements ShipPath {
       }
     }
     // Base sync before any remote effect or local merge: the reviewed head must merge cleanly into the base it targets.
-    const sync = this.baseSync(req.mode, base, wt, head, log, retrying(3));
+    const sync = resumePr === undefined ? this.baseSync(req.mode, base, wt, head, log, retrying(3)) : undefined;
     if (sync) return fail(sync.sentinel, sync.detail, prNumber);
     if (req.mode === 'local') {
       const merge = this.runner('git', ['merge', '--no-ff', '--no-edit', req.cardId], { cwd: this.options.mainRoot, timeoutMs: limit(GIT_MS), killTree: true });
@@ -436,10 +466,12 @@ export class GitHubShipPath implements ShipPath {
       return { ...classifyShipOutput(this.receipt(log, 0, started)), resumeCommand: undefined, prNumber: undefined };
     }
     // push + PR
-    const push = retrying(2)('git', ['push', '-u', 'origin', req.cardId], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
-    const unknownPush = effectUnknown(`git push -u origin ${req.cardId}`, push, PUSH_MS, prNumber);
-    if (unknownPush) return fail('[SHIP-EFFECT-UNKNOWN]', unknownPush, prNumber);
-    if (push.exitCode !== 0) return fail('[SHIP-PUSH-FAIL]', push.stderr, prNumber);
+    if (resumePr === undefined) {
+      const push = retrying(2)('git', ['push', '-u', 'origin', req.cardId], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
+      const unknownPush = effectUnknown(`git push -u origin ${req.cardId}`, push, PUSH_MS, prNumber);
+      if (unknownPush) return fail('[SHIP-EFFECT-UNKNOWN]', unknownPush, prNumber);
+      if (push.exitCode !== 0) return fail('[SHIP-PUSH-FAIL]', push.stderr, prNumber);
+    }
     // The text of the pull request (card T0-PR-SUMMARY): a card file that cannot be read is no text, and the review counts
     // as passed only for a pass verdict whose `sha` is absent or this head and whose review completed. An empty `sha` is
     // not absent (R3 decision 1): the gates above take it as none, this line does not.
@@ -460,7 +492,7 @@ export class GitHubShipPath implements ShipPath {
       prNumber = Number(create.stdout.match(/\/pull\/(\d+)/)?.[1]);
       if (!prNumber) return fail('[SHIP-PR-NUMBER-FAIL]', create.stdout);
       log.push(`PR body: ${which}`);
-    } else {
+    } else if (resumePr === undefined) {
       log.push(this.rewriteBody(prNumber, text.body, which, req.cardId, wt, limit, unfinished));
     }
     log.push(`PR #${prNumber}`);
@@ -523,7 +555,7 @@ export class GitHubShipPath implements ShipPath {
         retried = true;
         continue;
       }
-      if (settled.sync) {
+      if (settled.sync && resumePr === undefined) {
         log.push(encodeUntrusted(flat(`merge refused: ${named}; base sync again`)));
         const again = this.baseSync(req.mode, base, wt, head, log);
         if (again) return fail(again.sentinel, again.detail, prNumber);

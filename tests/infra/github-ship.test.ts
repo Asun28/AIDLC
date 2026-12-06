@@ -1976,7 +1976,7 @@ describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merge
       ['red', resume({ [CHECKS]: [runs('completed', 'failure')] }), ['ci-red', '[CI-GATE-RED] [{"name":"ci","conclusion":"failure"}]']],
       ['merge timeout', resume({ 'gh pr merge': [{ exitCode: null, timedOut: true }] }), ['effect-unknown', '[SHIP-EFFECT-UNKNOWN] gh pr merge 42 --squash timed out after 120000 ms; it may have taken effect (PR #42)']],
       ['open after merge', resume({ [VIEW]: [view({}), view({})] }), ['merge-failed', '[SHIP-MERGE-FAIL] PR #42 state OPEN after merge']],
-      ['view after merge fails', resume({ [VIEW]: [view({}), FAIL] }), `GhProbeError: ${VIEW.slice(3)} failed (exit 1): fail`],
+      ['view after merge fails', resume({ [VIEW]: [view({}), FAIL] }), `GhProbeError: ${VIEW} failed (exit 1): fail`],
     ];
     for (const [what, s, expected] of rows) assert.deepEqual([end(s), r7(s.calls)], [expected, []], what);
     assert.ok(!rows[2]![1].calls.some((c) => c.startsWith('gh pr merge')), 'a red check merges nothing');
@@ -1998,7 +1998,7 @@ describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merge
   });
 
   test('acceptance 4: an unreadable, closed or other retained PR refuses the resume naming PR 42 before any check read [R4] [R5] [R10]', () => {
-    const unreadable = (exit: string, why: string) => `PR #42 unreadable: ${VIEW.slice(3)} failed (exit ${exit}): ${why}`;
+    const unreadable = (exit: string, why: string) => `PR #42 unreadable: ${VIEW} failed (exit ${exit}): ${why}`;
     const rows: Array<[Array<Partial<ExecReceipt>>, number[], string]> = [
       [[FAIL], [5000, 5000], unreadable('1', 'fail')],
       [[{ exitCode: 1, timedOut: true, stderr: 'killed' }], [], unreadable('1', 'killed')],
