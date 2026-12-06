@@ -37,10 +37,10 @@ function lines(file: string, text: string, pick: (n: ts.Node) => ts.Node | undef
 function importRefusals(file: string, text: string): string[] {
   return lines(file, text, (n) => {
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'require' && n.arguments[0] && ts.isStringLiteral(n.arguments[0]) && CHILD_PROCESS.has(n.arguments[0].text)) return n;
-    if (!ts.isImportClause(n) || n.isTypeOnly || !ts.isImportDeclaration(n.parent) || !ts.isStringLiteral(n.parent.moduleSpecifier) || !CHILD_PROCESS.has(n.parent.moduleSpecifier.text)) return undefined;
+    if (!ts.isImportClause(n) || !ts.isImportDeclaration(n.parent) || !ts.isStringLiteral(n.parent.moduleSpecifier) || !CHILD_PROCESS.has(n.parent.moduleSpecifier.text)) return undefined;
     if (n.name || (n.namedBindings && ts.isNamespaceImport(n.namedBindings))) return n;
     const named = n.namedBindings && ts.isNamedImports(n.namedBindings) ? n.namedBindings.elements : [];
-    return named.find((e) => !e.isTypeOnly && SHELL_STRING_EXPORTS.has((e.propertyName ?? e.name).text));
+    return named.find((e) => SHELL_STRING_EXPORTS.has((e.propertyName ?? e.name).text));
   });
 }
 
@@ -63,7 +63,7 @@ function shellRefusals(file: string, text: string): string[] {
     (ts.isShorthandPropertyAssignment(p) && p.name.text === 'shell')
     || (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === 'shell' && p.initializer.kind !== ts.SyntaxKind.FalseKeyword);
   return lines(file, text, (n) => {
-    if (!ts.isObjectLiteralExpression(n) || !ts.isCallExpression(n.parent) || !n.parent.arguments.includes(n)) return undefined;
+    if (!ts.isObjectLiteralExpression(n) || !ts.isCallExpression(n.parent)) return undefined;
     const callee = n.parent.expression;
     return ts.isIdentifier(callee) && callees.has(callee.text) ? n.properties.find(isShell) : undefined;
   });
@@ -81,7 +81,7 @@ function realTimeReads(file: string, text: string): string[] {
 /** The `.ts` files under `<root>/<dir>`, as posix paths from the root, with their text. */
 function tree(dir: 'src' | 'tests'): [string, string][] {
   return readdirSync(path.join(root, dir), { recursive: true }).map((e) => `${dir}/${String(e).replace(/\\/g, '/')}`)
-    .filter((f) => f.endsWith('.ts')).sort().map((f) => [f, readFileSync(path.join(root, f), 'utf8')]);
+    .filter((f) => f.endsWith('.ts')).map((f) => [f, readFileSync(path.join(root, f), 'utf8')]);
 }
 
 test('acceptance 1: no file under src/ refuses R1 or R2, and the real-time list equals the test files that read the clock [R1] [R2] [R3] [R4]', () => {
@@ -107,6 +107,8 @@ test('acceptance 2: each refused form of section Forms reports <fixture>:<line>,
     [importRefusals, "import { spawn, execSync as run } from 'child_process';", true],
     [importRefusals, "import { spawn, spawnSync, execFile, execFileSync, fork } from 'node:child_process';", false],
     [importRefusals, "import type { SpawnSyncReturns } from 'node:child_process';", false],
+    [importRefusals, "import { exec } from './run.ts';", false],
+    [importRefusals, "const fs = require('node:fs'), m = load('child_process');", false],
     [importRefusals, "// import * as cp from 'node:child_process'; require('child_process')\nconst s = \"import { exec } from 'child_process'\";", false],
     [shellRefusals, `spawn('git', [], { shell: true });\n${IMPORT}`, true],
     [shellRefusals, `spawnSync('git', [], { cwd: '.', shell });\nconst shell = true;\n${IMPORT}`, true],
@@ -116,11 +118,12 @@ test('acceptance 2: each refused form of section Forms reports <fixture>:<line>,
     [shellRefusals, `spawn('git', [], { shell: false });\n${IMPORT}`, false],
     [shellRefusals, `const shell = 'pwsh';\n${IMPORT}spawn(shell, []);`, false],
     [shellRefusals, `const metadata = { shell: 'pwsh' };\n${IMPORT}log({ shell: true });`, false],
+    [shellRefusals, `spawn('git', [], { cwd, windowsHide: true });\n${IMPORT}function f(run: typeof fetch) { return run('x', { shell: true }); }`, false],
     [shellRefusals, "spawn('git', [], { shell: true });", false],
     [realTimeReads, 'const t = Date.now();', true],
     [realTimeReads, 'const d = new Date();', true],
     [realTimeReads, 'const d = new Date;', true],
-    [realTimeReads, "const a = new Date('2026-12-05T00:00:00Z'), b = new Date(t), c = Date.now, p = performance.now();", false],
+    [realTimeReads, "const a = new Date('2026-12-05T00:00:00Z'), b = new Date(t), c = Date.now, d = Date.parse(s), m = new Map(), p = performance.now();", false],
     [realTimeReads, "// Date.now() and new Date()\nconst s = 'Date.now() new Date()';", false],
   ];
   for (const [reader, body, refused] of cases) assert.deepEqual(reader('fixture.ts', fx(body)), refused ? ['fixture.ts:2'] : [], `${reader.name}: ${body}`);
