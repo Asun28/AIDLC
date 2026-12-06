@@ -1,7 +1,7 @@
 ---
 id: T0-JOURNAL-PAYLOAD-AUDIT
 title: "`src/core/types.ts` reads the operation id, the merge intent and the succeeded result of a journal event, and `src/audit/verifier.ts` reads them only through it"
-status: todo
+status: merged
 branch: T0-JOURNAL-PAYLOAD-AUDIT
 worktree: D:\wt\AIDLC\T0-JOURNAL-PAYLOAD-AUDIT
 allow_paths:
