@@ -1,7 +1,7 @@
 ---
 id: T0-CLI-PROTOCOLS-REVIEW
 title: "`ReviewQueue.releaseNoted` and `ReviewQueue.resolveLostNoted` journal the requester notes of `aidlc review release` and `aidlc review resolve` through one shared loop, and the handlers parse, call and print"
-status: todo
+status: merged
 branch: T0-CLI-PROTOCOLS-REVIEW
 worktree: D:\wt\AIDLC\T0-CLI-PROTOCOLS-REVIEW
 allow_paths:
