@@ -1,7 +1,7 @@
 ---
 id: T0-CLI-PROTOCOLS-TAKEOVER
 title: "`GoalController.takeoverGoal` runs the goal takeover of `aidlc goal takeover` through `LeaseStore.takeoverRecord`, and the handler parses, calls and prints"
-status: todo
+status: merged
 branch: T0-CLI-PROTOCOLS-TAKEOVER
 worktree: D:\wt\AIDLC\T0-CLI-PROTOCOLS-TAKEOVER
 allow_paths:
