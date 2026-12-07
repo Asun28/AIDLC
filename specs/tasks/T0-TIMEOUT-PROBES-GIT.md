@@ -1,7 +1,7 @@
 ---
 id: T0-TIMEOUT-PROBES-GIT
 title: "A timed-out read of `noHookOptions` or of ten `GitProbe` methods outside `must` is a failed read of that method, whatever its exit code"
-status: todo
+status: merged
 branch: T0-TIMEOUT-PROBES-GIT
 worktree: D:\wt\AIDLC\T0-TIMEOUT-PROBES-GIT
 allow_paths:
