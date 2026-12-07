@@ -1,7 +1,7 @@
 ---
 id: T0-WAIT-TOKEN-ONCE
 title: "The seven direct WAIT sequences of the card runner store WAIT through one private method that takes the wait token once, as the directive's `on` and the `CARD_STATE` reason"
-status: todo
+status: merged
 branch: T0-WAIT-TOKEN-ONCE
 worktree: D:\wt\AIDLC\T0-WAIT-TOKEN-ONCE
 allow_paths:
