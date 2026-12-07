@@ -113,7 +113,7 @@ changelog.d/T1-SHIP-PUBLISH.md (new), this one line and one line feed: "- T1-SHI
 Owner decision of 2026-11-16 (`intent/execution-gate.md`): open the pull request as a draft when R3 is requested, so CI runs while R3 reviews. Owner decision of 2026-11-17: push early only after a clean local secret scan. The draft ready step moved to card T1-SHIP-DRAFT-READY.
 
 ### How / Behaviour
-`publish` refuses with no command run outside remote mode, without the worktree, or without a `github.secretScan` command. It then checks the `gh` login, HEAD against the candidate, and the branch pull request. It calls `scanCandidate` and pushes only on a clean receipt. It pushes the scanned commit by its sha, then runs `gh pr create --draft` when no open pull request exists.
+`publish` refuses with no command run outside remote mode, without the worktree, or without a `github.secretScan` command. It then checks the `gh` login, HEAD against the candidate, and the branch pull request, which must parse as a PR record. It calls `scanCandidate` and pushes only on a clean receipt. It pushes the scanned commit by its sha, then runs `gh pr create --draft` when no open pull request exists.
 
 ### System impact
 CLI/API/state compatibility: One new optional interface method and the exported type `PublishResult`; `run`, `ship`, `resumeCi` and every sentinel are unchanged.
@@ -146,7 +146,9 @@ Card T1-SHIP-PUBLISH, goal g-20261207085403-450191, plan `plans/execution-gate.m
 
 RED receipt: commit 7d958857 (test file only, code of card revision 1's base), `node --test tests/infra/github-ship-publish.test.ts`: tests 4, fail 4, each on `publish is not a function`. The first run's RED commit 93484033 covered the contract before the split.
 
-Budget: 196 added plus deleted lines outside the card file (budget 200).
+Budget: 198 added plus deleted lines outside the card file (budget 200).
+
+R3 decision 1 repair (finding `unvalidated-publish-pr`): an OPEN listing entry without a number passed the pull request check, and `publish` pushed and returned no `prNumber`. `publish` now parses the resolved entry with `PrInfo.safeParse`, as `ship` does, and refuses an entry that does not parse, with nothing pushed. Acceptance 3 has the new row `open entry without a number`; it failed before the repair.
 
 | Acceptance | Proof | Result |
 |---|---|---|
@@ -176,6 +178,7 @@ Guard sweep (each loosened form applied alone to github-ship.ts, `node --test te
 | Login | check dropped | red: acceptance 1, 3 |
 | HEAD is the candidate (absent candidate included) | check dropped | red: acceptance 3 |
 | Scan status clean | only `none` refused | red: acceptance 3 |
+| Listing entry parses as a PR record | a failed parse accepted | red: acceptance 3 |
 | Timed out | branch dropped | red: acceptance 4 |
 | No exit code | branch dropped | red: acceptance 4 |
 | Non-zero exit | branch dropped | red: acceptance 4 |

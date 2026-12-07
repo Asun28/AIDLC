@@ -387,7 +387,8 @@ export class GitHubShipPath implements ShipPath {
       step = 'gh pr list';
       const resolved = this.gh.resolvePr(this.options.repository, req.cardId, base, undefined, wt);
       if (resolved.problem) return end(false, `${resolved.problem}; nothing pushed`);
-      if (resolved.pr && resolved.pr.state !== 'OPEN') return end(false, `PR #${resolved.pr.number} is ${resolved.pr.state}; nothing pushed`);
+      const pr = resolved.pr === undefined ? undefined : PrInfo.safeParse(resolved.pr);
+      if (pr && (!pr.success || pr.data.state !== 'OPEN')) return end(false, `${pr.success ? `PR #${pr.data.number} is ${pr.data.state}` : 'a PR listing entry does not parse as a PR record'}; nothing pushed`);
       step = 'secret scan';
       const scanned = this.scanCandidate(req.cardId, base, sha);
       if (scanned.status !== 'clean') return end(false, `${scanned.status === 'none' ? 'no secret scan ran' : scanned.detail}; nothing pushed`);
@@ -397,7 +398,7 @@ export class GitHubShipPath implements ShipPath {
       const push = this.runner('git', ['push', 'origin', `${sha}:refs/heads/${req.cardId}`], { cwd: wt, timeoutMs: PUSH_MS, killTree: true });
       const pushFailed = failed(`git push origin ${sha}:refs/heads/${req.cardId}`, push, PUSH_MS);
       if (pushFailed) return end(false, pushFailed);
-      if (resolved.pr) return end(true, `pushed ${sha}; PR #${resolved.pr.number} is open`, resolved.pr.number);
+      if (pr?.success) return end(true, `pushed ${sha}; PR #${pr.data.number} is open`, pr.data.number);
       let cardText: string | undefined;
       try {
         cardText = readFileSync(path.join(wt, this.options.cardsDir ?? DEFAULT_CARDS_DIR, `${req.cardId}.md`), 'utf8');
