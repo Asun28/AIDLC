@@ -1,7 +1,7 @@
 ---
 id: T0-LESSON-CASING-MACOS
 title: "On a case-insensitive filesystem, a lesson source whose real path differs from docs/LESSONS.md only in letter case is read when no component of its path is a link (issue 819)"
-status: todo
+status: merged
 branch: T0-LESSON-CASING-MACOS
 worktree: D:\wt\AIDLC\T0-LESSON-CASING-MACOS
 allow_paths:
