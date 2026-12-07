@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-START-BLOCK
 title: "T0-HOOK-START-BLOCK: A PreToolUse dispatcher that cannot start blocks the tool call"
-status: todo
+status: merged
 branch: T0-HOOK-START-BLOCK
 worktree: D:\wt\AIDLC\T0-HOOK-START-BLOCK
 allow_paths:
