@@ -21,7 +21,7 @@ import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
 import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
-import { ActorIdentity, CardRun, type CardState, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, PreReviewOutcome, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
+import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, PreReviewOutcome, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
 import { implementerLadder } from '../core/roles.ts';
 import { pathAllowed } from '../core/path-match.ts';
@@ -527,6 +527,32 @@ export class CardRunner {
     if (!this.repo.isGit) return;
     const status = this.git.status(cwd);
     if (status.dirty) throw new Error(`the review checkout ${cwd} has uncommitted or untracked changes (${status.entries.slice(0, 5).join(', ')}${status.entries.length > 5 ? ', ...' : ''}); commit them, record the attempt, then review`);
+  }
+
+  /** A stopped run takes no review: the refusal of both review stages and of their admissions. */
+  private refuseStopped(run: CardRun): void {
+    if (run.stop || run.state === 'STOP') throw new Error(`card run is stopped (${run.stop?.reason ?? 'STOP'}); no review may run: ${run.stop?.nextAction ?? 'resolve the stop first'}`);
+  }
+
+  /** The read-only inputs both review stages share, read after the recovery of a retained result or an owed event and before a new
+   * reservation or pool request. The contract gate (card T0-CONTRACT-GATE-2 R3) runs again under the reservation lock (R5). */
+  private reviewInputs(card: Card, run: CardRun): { now: string; cwd: string; baseRef: string; candidateSha: string; candidateDigest: string } {
+    this.refuseStopped(run);
+    const gate = this.contractGate(card, run);
+    if (gate) throw new Error(gate);
+    const now = this.clock();
+    const cwd = this.reviewCheckout(run);
+    this.refuseDirtyCandidate(run, cwd);
+    const baseRef = run.base?.oid ?? this.config.base;
+    const candidateSha = this.pinnedCandidate(run, cwd);
+    return { now, cwd, baseRef, candidateSha, candidateDigest: run.candidate?.digest ?? candidateSha };
+  }
+
+  /** The committed candidate diff a review receives, under its cap; an empty diff is refused. */
+  private candidateDiff(cwd: string, baseRef: string, candidateSha: string, maxBytes: number, capName: string): ReturnType<typeof collectCandidateDiff> {
+    const collected = collectCandidateDiff(this.runner, cwd, baseRef, maxBytes, this.repo.isGit ? candidateSha : 'HEAD', capName);
+    if (!collected.diff.trim()) throw new Error(`no committed candidate diff against ${baseRef} in ${cwd}; commit the candidate first`);
+    return collected;
   }
 
   /** The run's unresolved findings as the prompt renders them: open ones to verify, disputed ones with the author's note. */
@@ -2490,7 +2516,7 @@ export class CardRunner {
 
   /** The R3 guards over one record: stop, R2 eligibility, an in-flight decision, a quota hold, the same-candidate rule, the allowances. */
   private formalAdmission(current: CardRun, card: Card, candidateSha: string, candidateDigest: string, now: string, cfg: FormalReviewer): void {
-    if (current.stop || current.state === 'STOP') throw new Error(`card run is stopped (${current.stop?.reason ?? 'STOP'}); no review may run: ${current.stop?.nextAction ?? 'resolve the stop first'}`);
+    this.refuseStopped(current);
     // A decision recorded as a stop ends the review even when its commit landed only as history behind a newer candidate:
     // no further decision is admitted, here and on the record locked at reservation (card T1-EFF-R3-PROGRESS-2).
     const recordedStop = current.review.invocations.find((i) => i.stopReview && !i.stopLifted)?.stopReview;
@@ -2563,17 +2589,7 @@ export class CardRunner {
       if (!stoppedBefore) return committed;
       persisted = this.store.getCardRun(goal.id, card.id) ?? committed.run;
     }
-    if (persisted.stop || persisted.state === 'STOP') throw new Error(`card run is stopped (${persisted.stop?.reason ?? 'STOP'}); no review may run: ${persisted.stop?.nextAction ?? 'resolve the stop first'}`);
-    // The contract gate (card T0-CONTRACT-GATE-2 R3) after the commit of a retained result and the stop refusal, before any
-    // reservation or pool request; it is asked again on the record locked for the reservation (R5).
-    const gate = this.contractGate(card, persisted);
-    if (gate) throw new Error(gate);
-    const now = this.clock();
-    const cwd = this.reviewCheckout(persisted);
-    this.refuseDirtyCandidate(persisted, cwd);
-    const baseRef = persisted.base?.oid ?? this.config.base;
-    const candidateSha = this.pinnedCandidate(persisted, cwd);
-    const candidateDigest = persisted.candidate?.digest ?? candidateSha;
+    const { now, cwd, baseRef, candidateSha, candidateDigest } = this.reviewInputs(card, persisted);
     // The primary, or the fallback while the primary holds a quota hold (on the card when a fallback is configured); admission
     // re-checks it under the lock.
     const cfg = this.formalReviewerNow(persisted, candidateDigest, now).cfg;
@@ -2589,8 +2605,7 @@ export class CardRunner {
     const mutantEvidence = this.mutantEvidence(cwd, card.id, candidateSha);
     // The cap is checked first (R7): a candidate diff or a delta above it is refused before the hand-off, the release of a
     // failed reservation, the pool request and the reservation, so nothing records the refused review.
-    const { changedPaths, diff } = collectCandidateDiff(this.runner, cwd, baseRef, cfg.maxDiffBytes, this.repo.isGit ? candidateSha : 'HEAD', capName);
-    if (!diff.trim()) throw new Error(`no committed candidate diff against ${baseRef} in ${cwd}; commit the candidate first`);
+    const { changedPaths, diff } = this.candidateDiff(cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);
     // A second pass takes the rules that match this diff, so it follows the diff and still comes before the first mutation.
     const lessons = secondPass ? matchedLessons(this.lessonsFile(), { changedPaths, diff, history: this.git.commitFiles(cwd, baseRef) }) : reviewLessons(this.lessonsFile());
     // The changed lines a [pre-existing] reason is judged against (card T1-REVIEW-PRE-EXISTING), from the diff the reviewer receives.
@@ -2742,7 +2757,7 @@ export class CardRunner {
     const verdict: Verdict | undefined = decided && panel?.verdict ? { ...panel.verdict, sha: panel.verdict.sha ?? candidateSha, branch: panel.verdict.branch ?? card.id, run_status: panel.runStatus } : undefined;
     const classified = this.classifyFormal(card, candidateSha, verdict, outcome, runStatus, reasons);
     // Timed from the clock after the run: a review can outlast the hold it reports.
-    const holdUntil = classified.outcome === 'quota-hold' ? addMs(after, panel?.retryAfterMs ?? 15 * 60 * 1000) : undefined;
+    const holdUntil = classified.outcome === 'quota-hold' ? addMs(after, panel?.retryAfterMs ?? DEFAULT_QUOTA_HOLD_MS) : undefined;
     const result: FormalResult = { invocationId, fileStem, reviewDir, candidateSha, candidateDigest, changedPaths, seen, decision: decisionNo, secondPass, held, policyHash: hash, deltaPaths: delta?.changedPaths, requestedAt: now, at: after, verdict, classified, advisory: panel?.advisory ?? [], verdictRef: panel?.verdictRef, logRef: panel?.logRef, durationMs: panel?.durationMs ?? 0, receiptSha256: panel?.receiptSha256 ?? '', holdUntil, reviewer: cfg.reviewer, effort, ...(baseSyncDecision ? { baseSync: true } : {}), timeoutMs: cfg.timeoutMs };
     // The complete result is published next to its verdict, atomically, before the pool request is settled and the decision
     // committed: a later step that does not land is redone from the envelope (`retainedFormalResult`), never from the log.
@@ -2901,7 +2916,7 @@ export class CardRunner {
     const verdict: Verdict | undefined = envelope.verdict ? { ...envelope.verdict, sha: envelope.verdict.sha ?? candidateSha, branch: envelope.verdict.branch ?? persisted.cardId, run_status: envelope.verdict.run_status ?? 'success' } : undefined;
     const classified = this.classifyFormal(card, candidateSha, verdict, envelope.outcome, envelope.runStatus, envelope.reasons);
     // A recovered hold keeps the deadline the envelope recorded (from its completion, never from the recovery).
-    const holdUntil = classified.outcome === 'quota-hold' ? (envelope.holdUntil ?? addMs(envelope.at, envelope.retryAfterMs ?? 15 * 60 * 1000)) : undefined;
+    const holdUntil = classified.outcome === 'quota-hold' ? (envelope.holdUntil ?? addMs(envelope.at, envelope.retryAfterMs ?? DEFAULT_QUOTA_HOLD_MS)) : undefined;
     return { invocationId: pending.invocationId, fileStem, reviewDir, candidateSha, candidateDigest, changedPaths: envelope.changedPaths, seen: envelope.seen, decision: pending.decision, secondPass: pending.secondPass, held: pending.held, policyHash: pending.policyHash ?? envelope.policyHash, deltaPaths: envelope.deltaPaths, requestedAt: pending.requestedAt, at, verdict: classified.outcome === 'quota-hold' ? undefined : verdict, classified, advisory: envelope.advisory, verdictRef: existsSync(verdictFile) ? verdictFile : undefined, logRef: existsSync(logRef) ? logRef : undefined, durationMs: envelope.durationMs, receiptSha256: envelope.receiptSha256, holdUntil, reviewer: pending.reviewer, effort: pending.effort, baseSync: pending.baseSync, timeoutMs: pending.timeoutMs, retained: true, key: envelope.key, seq: envelope.seq };
   }
 
@@ -3187,7 +3202,7 @@ export class CardRunner {
   /** The R2 guards over one record: stop, an in-flight round, a quota hold, exhausted rounds, the same-candidate rule. Returns the round numbering and the pre-reviewer to run. */
   private preReviewAdmission(current: CardRun, card: Card, candidateSha: string, candidateDigest: string, now: string): { cycle: number; round: number; attemptNo: number; reviewer: PreReviewer } {
     const cfg = this.config.preReview;
-    if (current.stop || current.state === 'STOP') throw new Error(`card run is stopped (${current.stop?.reason ?? 'STOP'}); no review may run: ${current.stop?.nextAction ?? 'resolve the stop first'}`);
+    this.refuseStopped(current);
     // As for R3 (`formalAdmission`): a candidate that passed by ruling takes no pre-review round, so none can be in flight or block it (card T1-REVIEW-RULE-SHIP).
     if (this.ruledPass(current)) throw new Error(`candidate ${candidateSha.slice(0, 12)} passed by ruling; no review may run: ship it with \`aidlc card next ${card.id}\``);
     const cycle = current.review.substantiveBlocks; // an R3 block restarts the pre-review cycle; an R3 pass does not
@@ -3219,17 +3234,7 @@ export class CardRunner {
     // R4: an owed event a lost append left is journaled before the round is reserved or refused (card T0-JOURNAL-FAULT-EVENTS).
     this.deliverOwed(goal, card, persisted);
     if (!primary.command.length) throw new Error('preReview.command is not configured (aidlc.config.json)');
-    if (persisted.stop || persisted.state === 'STOP') throw new Error(`card run is stopped (${persisted.stop?.reason ?? 'STOP'}); no review may run: ${persisted.stop?.nextAction ?? 'resolve the stop first'}`);
-    // The contract gate (card T0-CONTRACT-GATE-2 R3) after the stop refusal, before the round is reserved; it is asked again
-    // on the record locked for the reservation (R5).
-    const gate = this.contractGate(card, persisted);
-    if (gate) throw new Error(gate);
-    const now = this.clock();
-    const cwd = this.reviewCheckout(persisted);
-    this.refuseDirtyCandidate(persisted, cwd);
-    const baseRef = persisted.base?.oid ?? this.config.base;
-    const candidateSha = this.pinnedCandidate(persisted, cwd);
-    const candidateDigest = persisted.candidate?.digest ?? candidateSha;
+    const { now, cwd, baseRef, candidateSha, candidateDigest } = this.reviewInputs(card, persisted);
     // The primary, or its fallback while the primary holds (card T0-R2-FALLBACK); re-checked on the locked record below.
     const cfg = this.preReviewAdmission(persisted, card, candidateSha, candidateDigest, now).reviewer;
     const capName = cfg.reviewer === primary.reviewer ? 'preReview.maxDiffBytes' : 'preReview.fallback.maxDiffBytes';
@@ -3239,8 +3244,7 @@ export class CardRunner {
     // sends, before its first mutation (T1-REVIEW-INPUTS), so a lesson written later never changes what the reviewer receives.
     const lessons = reviewLessons(this.lessonsFile());
     // A diff above the cap is refused here, before the reservation: no round, receipt or event records it (R7).
-    const { changedPaths, diff } = collectCandidateDiff(this.runner, cwd, baseRef, cfg.maxDiffBytes, this.repo.isGit ? candidateSha : 'HEAD', capName);
-    if (!diff.trim()) throw new Error(`no committed candidate diff against ${baseRef} in ${cwd}; commit the candidate first`);
+    const { changedPaths, diff } = this.candidateDiff(cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);
     // The changed lines a [pre-existing] reason is judged against (card T1-REVIEW-PRE-EXISTING), from the diff the reviewer receives; an R2 angle rerun on the fallback reads them too.
     const changedLines = changedLineRanges(diff, changedPaths);
     // `{effort}` in the fallback's argv expands to the level its policy selects over the collected diff, as for R3; the primary
@@ -3328,7 +3332,7 @@ export class CardRunner {
     }
     const after = this.clock();
     // Timed from the clock after the run: a review can outlast the hold it reports.
-    const holdUntil = result.outcome === 'quota-hold' ? addMs(after, result.retryAfterMs ?? 15 * 60 * 1000) : undefined;
+    const holdUntil = result.outcome === 'quota-hold' ? addMs(after, result.retryAfterMs ?? DEFAULT_QUOTA_HOLD_MS) : undefined;
     // A rerun angle records the fallback that decided it and its primary run (card T1-EFF-R2-ANGLE-FALLBACK).
     const perspectives = result.perspectives.map((p) => ({ name: p.perspective, outcome: p.outcome, runStatus: p.runStatus, reasons: p.reasons, durationMs: p.durationMs, verdictRef: p.verdictRef, receiptSha256: p.receiptSha256, ...(p.fallback ? { fallback: { reviewer: p.fallback.reviewer, ...(fallbackEffort ? { effort: fallbackEffort } : {}), primaryRunStatus: p.fallback.primaryRunStatus, primaryReceiptSha256: p.fallback.primaryReceiptSha256 } } : {}) }));
     const fallbackAngles = perspectives.flatMap((p) => (p.fallback ? [{ name: p.name, outcome: p.outcome, reviewer: p.fallback.reviewer, ...(p.fallback.effort ? { effort: p.fallback.effort } : {}), primaryRunStatus: p.fallback.primaryRunStatus }] : []));
@@ -3498,7 +3502,7 @@ export class CardRunner {
     // The queue slot and the operation are settled before the outcome is applied. Only a review-no-verdict outcome holds the
     // pool on a quota message: the receipt is the output of the whole ship command (git, gh, the CI gate log), so any other
     // outcome settles its request whatever quota words it carries, and a merged or CI-red ship never leaves its request held.
-    let holdUntil = new Date(Date.parse(now) + 15 * 60 * 1000).toISOString();
+    let holdUntil = new Date(Date.parse(now) + DEFAULT_QUOTA_HOLD_MS).toISOString();
     if (resume !== undefined) {
       // A resume made no review request (R4): there is none to settle.
     } else if (result.outcome === 'review-no-verdict' && classified.outcome === 'quota-hold') {
