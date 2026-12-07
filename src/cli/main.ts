@@ -1296,22 +1296,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .requiredOption('--reason <text>', 'why the slot is released, kept on the request and in the journal')
     .action((key: string, o: { reason: string }) => {
       const c = ctx(g());
-      const released = new ReviewQueue(c.paths.reviewQueue).release(key, o.reason, {
-        // Inside the release's section: each goal journals before the slot is freed, once per stored key, pool and seq (a seq is local to its pool and a cancelled key can move pools), so a run that failed part way is finished by running it again.
-        before: (request) => {
-          // Every requester goal is read before any NOTE is appended, so a goal record that cannot be read leaves every journal as it was.
-          const requesters = request.requesters.map((requester) => {
-            const [goalId, cardId] = requester.split(':');
-            return { goal: goalId ? c.store.getGoal(goalId) : undefined, cardId };
-          });
-          for (const { goal, cardId } of requesters) {
-            if (!goal) continue;
-            const journal = Journal.forGoal(c.paths.journal, goal.id);
-            if (journal.readAll().some((e) => e.type === 'NOTE' && e.data['kind'] === 'review-slot-released' && e.data['key'] === request.key && e.data['pool'] === request.pool && e.data['seq'] === request.seq)) continue;
-            journal.append({ type: 'NOTE', goalId: goal.id, cardId, generation: goal.generation, data: { kind: 'review-slot-released', key: request.key, pool: request.pool, seq: request.seq, reason: o.reason } });
-          }
-        },
-      });
+      const released = new ReviewQueue(c.paths.reviewQueue).releaseNoted(key, o.reason, { goal: (id) => c.store.getGoal(id), journal: (id) => Journal.forGoal(c.paths.journal, id) });
       out(c, released, () => `released ${key}`);
     });
   review
@@ -1351,23 +1336,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         verdict = { ref, sha256: createHash('sha256').update(bytes).digest('hex') };
       }
       const c = ctx(g());
-      const outcome = verdict ? 'found' : 'not-found';
-      const resolved = new ReviewQueue(c.paths.reviewQueue).resolveLost(key, verdict ? { found: true, verdictRef: verdict.ref } : { found: false }, nowIso(), (request) => {
-        // Inside the queue's section, before any queue write: each existing goal journals once per key, pool, seq, attempts, outcome and verdict digest, so a run that failed part way is finished by running it again.
-        // Every requester goal is read before any NOTE is appended, so a goal record that cannot be read leaves every journal as it was.
-        const requesters = request.requesters.map((requester) => {
-          const [goalId, cardId] = requester.split(':');
-          return { goal: goalId ? c.store.getGoal(goalId) : undefined, cardId };
-        });
-        for (const { goal, cardId } of requesters) {
-          if (!goal) continue;
-          const journal = Journal.forGoal(c.paths.journal, goal.id);
-          const same = (e: { type: string; data: Record<string, unknown> }): boolean =>
-            e.type === 'NOTE' && e.data['kind'] === 'review-lost-resolved' && e.data['key'] === request.key && e.data['pool'] === request.pool && e.data['seq'] === request.seq && e.data['attempts'] === request.attempts && e.data['outcome'] === outcome && e.data['verdictSha256'] === verdict?.sha256;
-          if (journal.readAll().some(same)) continue;
-          journal.append({ type: 'NOTE', goalId: goal.id, cardId, generation: goal.generation, data: { kind: 'review-lost-resolved', key: request.key, pool: request.pool, seq: request.seq, attempts: request.attempts, outcome, reason: o.reason, ...(verdict ? { verdictSha256: verdict.sha256 } : {}) } });
-        }
-      });
+      const resolved = new ReviewQueue(c.paths.reviewQueue).resolveLostNoted(key, verdict, o.reason, { goal: (id) => c.store.getGoal(id), journal: (id) => Journal.forGoal(c.paths.journal, id) }, nowIso());
       out(c, resolved, () => `resolved ${resolved.key}: ${resolved.state}`);
     });
   review

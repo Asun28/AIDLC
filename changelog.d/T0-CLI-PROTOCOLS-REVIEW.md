@@ -1,0 +1,1 @@
+- T0-CLI-PROTOCOLS-REVIEW (issue 568): `ReviewQueue.releaseNoted` and `ReviewQueue.resolveLostNoted` journal the requester notes of `aidlc review release` and `aidlc review resolve` through one shared step in the queue section; both commands print, write and journal as before.

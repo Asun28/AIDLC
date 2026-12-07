@@ -16,7 +16,7 @@ import path from 'node:path';
 import { ActorIdentity, ReviewPool, ReviewRequest, nowIso } from '../core/types.ts';
 import { reviewRequestKey } from '../core/review-policy.ts';
 import { atomicWriteJson, listJsonFiles, processAlive, readJson, withLock } from '../state/store.ts';
-import { currentActor } from '../state/journal.ts';
+import { currentActor, type Journal } from '../state/journal.ts';
 import { hostName, shortKey } from '../state/paths.ts';
 
 export interface EnqueueInput {
@@ -39,6 +39,24 @@ export interface ReleaseOptions {
   now?: string;
   /** Runs in the section, after the check and before any write; a throw writes nothing and is rethrown. It must not call this queue's mutations: the lock is not reentrant. */
   before?: (request: ReviewRequest) => void;
+}
+
+/** The goal reader and journal opener of the requester notes, so the queue needs no goal store (card T0-CLI-PROTOCOLS-REVIEW). */
+export interface RequesterJournals {
+  goal(goalId: string): { id: string; generation: number } | undefined;
+  journal(goalId: string): Pick<Journal, 'readAll' | 'append'>;
+}
+
+/** In the section, before any queue write: every goal is read before any append, so an unreadable goal record leaves every journal
+ * as it was; each goal with no NOTE equal on `same` then gets `data`, so running a failed call again finishes it. */
+function noteRequesters(request: ReviewRequest, goals: RequesterJournals, data: Record<string, unknown>, same: readonly string[]): void {
+  const requesters = request.requesters.map((requester) => requester.split(':')).map(([goalId, cardId]) => ({ goal: goalId ? goals.goal(goalId) : undefined, cardId }));
+  for (const { goal, cardId } of requesters) {
+    if (!goal) continue;
+    const journal = goals.journal(goal.id);
+    if (journal.readAll().some((e) => e.type === 'NOTE' && same.every((k) => e.data[k] === data[k]))) continue;
+    journal.append({ type: 'NOTE', goalId: goal.id, cardId, generation: goal.generation, data });
+  }
 }
 
 /** The largest pid `process.kill` accepts; above it a signal throws, which would read as a process that is gone. */
@@ -298,6 +316,12 @@ export class ReviewQueue {
     });
   }
 
+  /** `resolveLost` that journals the outcome to each requester goal (`noteRequesters`); a seq is local to its pool. */
+  resolveLostNoted(key: string, verdict: { ref: string; sha256: string } | undefined, reason: string, goals: RequesterJournals, now?: string): ReviewRequest {
+    const outcome = verdict ? 'found' : 'not-found';
+    return this.resolveLost(key, verdict ? { found: true, verdictRef: verdict.ref } : { found: false }, now, (r) => noteRequesters(r, goals, { kind: 'review-lost-resolved', key: r.key, pool: r.pool, seq: r.seq, attempts: r.attempts, outcome, reason, ...(verdict ? { verdictSha256: verdict.sha256 } : {}) }, ['kind', 'key', 'pool', 'seq', 'attempts', 'outcome', 'verdictSha256']));
+  }
+
   /** MS4: a confirmed quota/rate limit queues the request with the provider's retry-after evidence. */
   hold(key: string, retryAfter: string, evidence: string, now: string = nowIso()): ReviewRequest {
     return this.requestSection(key, (r) => {
@@ -361,6 +385,11 @@ export class ReviewQueue {
       atomicWriteJson(this.requestFile(key), cancelled);
       return cancelled;
     });
+  }
+
+  /** `release` that journals the release to each requester goal (`noteRequesters`); a cancelled key can move pools. */
+  releaseNoted(key: string, reason: string, goals: RequesterJournals, now?: string): ReviewRequest {
+    return this.release(key, reason, { now, before: (r) => noteRequesters(r, goals, { kind: 'review-slot-released', key: r.key, pool: r.pool, seq: r.seq, reason }, ['kind', 'key', 'pool', 'seq']) });
   }
 
   /** The single registered reset/status notification owner for a pool (MS4). */
