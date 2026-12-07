@@ -1,7 +1,7 @@
 ---
 id: T0-CI-DUCKDB
 title: "T0-CI-DUCKDB: The Linux check job runs the outcome view tests with a pinned DuckDB"
-status: todo
+status: merged
 branch: T0-CI-DUCKDB
 worktree: D:\wt\AIDLC\T0-CI-DUCKDB
 allow_paths:
@@ -121,7 +121,7 @@ RED: commit 6fe58387 holds the two test changes of `ci-shard.test.ts` alone; on 
 | 3 | `tests/surface/outcome-usage.test.ts` acceptance 8, 10 and 11, one changed line | pass on Windows with DuckDB 1.5.6 on PATH (DoD); WSL Ubuntu probe of 99343b9d with the five lines of section Step (`python3 -m zipfile` for `unzip`): every `tests/surface/outcome-*.test.ts` file, 132 pass, 0 skipped; CI log, item 6 |
 | 4 | every other DoD test, no line changed (`ci-shard` acceptance 1, `ci-macos` acceptance 1) | pass (DoD) |
 | 5 | diff: `shell: bash` gives `-eo pipefail`; `curl -f`, `sha256sum -c`, `unzip`, `--version` | reviewer-verified |
-| 6 | CI log of `check (ubuntu-latest, 22)` on the pull request | after ship |
+| 6 | CI log of `check (ubuntu-latest, 22)` on PR 892, run 47927745537, job 147007546095 | success; `sha256sum -c` OK, DuckDB v1.5.6; 0 `no duckdb binary` lines (main: 25); 7739 tests, 7709 pass, 0 fail, 30 skipped for other reasons; no follow-up issue needed |
 | 7 | `bench/outcome/README.md` :235, statements (a) and (b) | reviewer-verified |
 | 8 | `changelog.d/T0-CI-DUCKDB.md`; `tests/surface/changelog-fragments.test.ts` | pass (DoD) |
 
