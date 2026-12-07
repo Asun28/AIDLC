@@ -255,7 +255,7 @@ test('T1-OUTCOME-USAGE acceptance 8, 10 and 11: run.ts writes the list-price cos
   const dir = tempDir();
   const [stateDir, cardsDir, claudeDir, codexDir] = ['state', 'tasks', 'claude', 'codex'].map((name) => path.join(dir, name)) as [string, string, string, string];
   const mainRoot = resolveRepoIdentity(root).mainRoot;
-  const worktreeRoot = resolveWorktreeRoot(loadProjectConfig(mainRoot).config, mainRoot);
+  const worktreeRoot = path.resolve(root, resolveWorktreeRoot(loadProjectConfig(mainRoot).config, mainRoot));
   // The models prices.json prices, USD per million tokens: claude-opus-5-5 at 4 input, 0.2 cache read, 5 and 8 cache write, 20 output; gpt-5.6-sol at 4, 0.4, 5 and 20.
   const opus = (line: string): string => line.replace('"model-a"', '"claude-opus-5-5"');
   const sol = (lines: string[]): string[] => lines.map((line) => line.replace('"model-b"', '"gpt-5.6-sol"'));

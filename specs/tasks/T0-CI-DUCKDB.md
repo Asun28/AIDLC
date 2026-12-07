@@ -70,3 +70,59 @@ npm run typecheck && node --test tests/surface/ci-shard.test.ts tests/surface/ci
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 fail on main and pass after; item 3 changes one line; every other DoD test passes with no line changed.
+
+## PR summary
+
+### What
+The Linux `check` job of CI now downloads a pinned DuckDB 1.5.6 CLI and checks its SHA-256. It sets `DUCKDB_BIN`, so `npm test` runs the 25 outcome view tests that CI skipped with `no duckdb binary`.
+
+### Why / Intent
+Issue 734, option A. CI skipped every outcome view test, so a broken view passed CI. The Windows shards and the macOS job keep the skip, to hold their run time.
+
+### How / Behaviour
+One new step in `.github/workflows/ci.yml`, between `npm run typecheck` and `npm test`, with `shell: bash`. It downloads the release zip, checks the digest with `sha256sum -c`, unpacks it, starts `--version` and writes `DUCKDB_BIN` to `$GITHUB_ENV`. One test line in `tests/surface/outcome-usage.test.ts` resolves the worktree root against the repository root, because `D:\wt\AIDLC` is a relative path on Linux.
+
+### System impact
+Each `check` run downloads about 21 MB and runs 25 more tests.
+CLI/API/state compatibility: Not applicable: no command, option, configuration key or stored record changes.
+Performance and resource lifetime: the download takes a few seconds; the files stay in `$RUNNER_TEMP`, which the runner removes.
+Concurrency and locking: Not applicable: each job has its own runner.
+
+### Security
+Permissions and trust boundaries: the step runs with the job's `contents: read` token and uses no secret.
+Untrusted input: the downloaded zip. The step refuses it unless its SHA-256 equals the pinned digest.
+Secrets and personal data: Not applicable: the step logs only the DuckDB version.
+Dependency changes: DuckDB CLI 1.5.6 (MIT) in CI only; no npm package changes.
+
+### Tests and review
+`tests/surface/ci-shard.test.ts` gains `T0-CI-DUCKDB acceptance 1`, which pins the step and its place. `T1-CI-SHARD acceptance 2` pins the run list of `check` with the step.
+Failure cases: a missing step, a step without `shell: bash`, a changed command or a step after `npm test` fails these tests.
+Evidence and verification limits: the DoD passed on Windows. The Linux run of the outcome tests is checked in this pull request's CI log.
+
+### Risk
+Low. Only the Linux CI job changes.
+Failure and detection: a DuckDB download outage or a digest mismatch fails the step and the required check `check (ubuntu-latest, 22)`.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T0-CI-DUCKDB, goal g-20261207212844-a85356, issue 734.
+
+### Docs
+`bench/outcome/README.md` Tests states that the Linux `check` job runs these tests and the Windows and macOS jobs skip them.
+
+## Attempt evidence
+
+RED: commit 6fe58387 holds the two test changes of `ci-shard.test.ts` alone; on base 3758ca21 both failed by assertion, the `check` run list held no DuckDB step.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/ci-shard.test.ts` `T0-CI-DUCKDB acceptance 1` | RED on base, pass on candidate |
+| 2 | `tests/surface/ci-shard.test.ts` `T1-CI-SHARD acceptance 2`, one changed line | RED on base, pass on candidate |
+| 3 | `tests/surface/outcome-usage.test.ts` acceptance 8, 10 and 11, one changed line | pass on Windows with DuckDB 1.5.6 on PATH (DoD); Linux: CI log, item 6 |
+| 4 | every other DoD test, no line changed (`ci-shard` acceptance 1, `ci-macos` acceptance 1) | pass (DoD) |
+| 5 | diff: `shell: bash` gives `-eo pipefail`; `curl -f`, `sha256sum -c`, `unzip`, `--version` | reviewer-verified |
+| 6 | CI log of `check (ubuntu-latest, 22)` on the pull request | after ship |
+| 7 | `bench/outcome/README.md` :235, statements (a) and (b) | reviewer-verified |
+| 8 | `changelog.d/T0-CI-DUCKDB.md`; `tests/surface/changelog-fragments.test.ts` | pass (DoD) |
+
+Guard sweep: ci.yml and the README add no code guard. The test of item 1 filters run steps by `duckdb` and pins index 2. Mutants, each run against `ci-shard.test.ts`: step without `shell: bash` failed item 1; `sha256sum -` without `-c` failed items 1 and 2; step after `npm test` failed items 1 and 2; a second `duckdb` step before `npm run build` failed items 1 and 2. `equivalent:` on Windows for item 3: `path.resolve(root, D:\wt\AIDLC)` returns the path as given, so only the Linux run shows the change.
