@@ -1,7 +1,7 @@
 ---
 id: T1-DOD-GATE
 title: A success whose loop-run DoD ran and did not end with dod_exit (another exit code, a timeout, no exit code) is stored as a counted failed attempt with the DoD result as its cause; it keeps the loopDod record, binds no candidate, stores no DoD receipt and leaves the card in BUILD (closes issue 124)
-status: todo
+status: merged
 branch: T1-DOD-GATE
 worktree: D:\wt\AIDLC\T1-DOD-GATE
 plan_ref: plans/execution-gate.md#7-task-split-dependencies-and-parallel-windows
