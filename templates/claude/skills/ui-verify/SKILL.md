@@ -3,53 +3,58 @@ name: ui-verify
 description: >-
   Runtime check of a user-visible interface change: run the app, drive the
   changed flow, keep screenshots, and video when motion or timing matters.
-  Use when an acceptance item asks for it or the card changes a file that
+  Use when an acceptance item asks for it or the card changes a file
   the project's interface verify skill covers. Never otherwise.
 ---
-# ui-verify: run it, drive it, keep the proof
+# ui-verify
 
-Optional. It applies when an acceptance item asks for it, or when the card
-changes a file that the project's interface verify skill covers. Otherwise
-do nothing. It adds no gate: the DoD and the reviews decide as before.
+Optional; it adds no gate.
 
 ## Set up once per interface
-When an acceptance item asks for the check and the project has no verify
-skill for that interface, write `.claude/skills/verify-<surface>/SKILL.md`
-from what the repository holds, with no placeholder left:
-- Coverage: the interface paths, and the sync commit, the commit on the
-  base branch at which the check was last confirmed.
-- Launch: the start command, the sign that the app is usable (not only
-  that a process answers), and the stop command.
-- Drive: the harness the project has (its browser tests, a device bridge),
-  or `web-devtools` for a web page with none. Prefer roles, labels and test
+With no verify skill for the interface, write
+`.claude/skills/verify-<surface>/SKILL.md` from the repository, no
+placeholder left:
+- Coverage: the interface paths and the sync commit (base-branch
+  commit of the last confirmed check).
+- Launch: start command, a sign the app is usable (not just a process
+  answering), stop command.
+- Drive: the project's harness (browser tests, a device bridge), or
+  `web-devtools` for a web page with none. Prefer roles, labels and test
   ids to coordinates. Add no dependency.
-- Flows: for each main flow, how a user reaches it and the end state that
-  proves it.
-- Cleanup: stop by pid what this run started; keep the captures.
-Run it end to end once before it is committed.
+- Flows: per main flow, how a user reaches it and its end state.
+- Cleanup: stop only what this run started. Match host processes by pid
+  and start time, with children and tool-started servers, restarted ones
+  too (adb). Stop a device recorder on the device. Wait until each ends.
+  A Windows job object can hold the host processes. Remove no app or
+  data that existed before.
+Run it end to end before committing it.
 
-## Evidence for each interface acceptance item
-1. Capture before (on the base) and after (on the candidate), at the same
-   viewport and with the same data. A new screen has no before: say so.
-2. Assert the end state as text, role or stored data, and record the
-   assertion beside its capture: one row per capture, in the columns of
-   `.claude/agents/verifier.md`, with the expected state, the observed
-   state, the capture and the verdict. A picture alone is not a pass.
-3. Record video only when the item concerns motion, timing or a flow of
-   several steps. With no recorder, take one numbered capture per step.
-4. Use made-up data only: no real user data, secret or signed-in account.
-5. A flow you did not run is a row too: `Unverified` with the reason, never
-   a pass.
+## Evidence per acceptance item
+1. Capture before (base) and after (candidate), same viewport and data.
+   A new screen has no before: say so.
+2. Assert the end state as text, role or stored data: one row per capture
+   in the columns of `.claude/agents/verifier.md`. A picture alone is not
+   a pass. Presence is not visibility: when it matters, compare the
+   element's bounds with what covers it and look at the capture.
+3. Video only for motion, timing or a multi-step flow; with no
+   recorder, one numbered capture per step.
+4. Made-up data only: no real user data, secret or signed-in account.
+   Keep host data off the screen: no shared clipboard, keyboard
+   suggestions or notifications (a windowless emulator). Look at
+   each capture before keeping it.
+5. A flow not run is a row too: `Unverified` with the reason.
 
 ## Keep it
-Write captures outside the worktree and never commit them. After
-`aidlc card attempt` records the success, read `candidate.digest` from
-`aidlc card status <card> --json` and keep each file:
+Captures stay outside the worktree. After `aidlc card attempt` records
+the success, read `candidate.digest` from `aidlc card status <card>
+--json` and keep each file:
 
-    aidlc evidence retain --goal <goal> --card <card> --candidate <digest> --kind <screenshot|video> --id <card>-<sha7>-<item>-<capture>.<ext> --file <path> --note "<expected>; <observed>; <verdict>"
+    aidlc evidence retain --goal <goal> --card <card> --candidate <digest> --kind <screenshot|video> --id <card>-<sha7>-<item>-<capture>.<ext> --file <path> --note "<expected>; <observed>; <verdict>; <commit>; <build sha256>"
 
-`<sha7>` is the start of the candidate commit, `<item>` the number of
-the acceptance item and `<capture>` is `before`, `after`, `step-<n>` or
-`video`. Give every file its own id: an id used again replaces the
-earlier file. After a candidate that changes a covered file, take new
-captures: the audit does not report an old one as stale.
+`<sha7>` starts the candidate commit, `<item>` the item number and
+`<capture>` a unique row name (`before`, `after`, `step-<n>`, `video`,
+`negative`). A reused id replaces its file. `<commit>` is the capture's
+commit, `<build sha256>` the installed build's. Keep a capture of the
+candidate only if no covered file changed from its commit to the
+candidate; say so in the note. Else retake it; the audit does not report
+a stale capture.
