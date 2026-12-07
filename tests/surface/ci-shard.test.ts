@@ -19,6 +19,18 @@ const ci = (): Workflow => YAML.parse(read('.github/workflows/ci.yml')) as Workf
 const runsOf = (job: Job | undefined): string[] => (job?.steps ?? []).filter((s) => s.run !== undefined).map((s) => s.run!);
 const TEST_SCRIPT = 'node --test --test-reporter=spec "tests/**/*.test.ts"';
 const DOCTOR = 'node bin/aidlc.js doctor --json || true';
+/** The step of card T0-CI-DUCKDB: a pinned DuckDB 1.5.6 CLI, its SHA-256 checked, named by DUCKDB_BIN for the later steps. */
+const DUCKDB: Step = {
+  name: 'duckdb for the outcome view tests',
+  shell: 'bash',
+  run: [
+    'curl -fsSL --retry 3 -o "$RUNNER_TEMP/duckdb.zip" https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-linux-amd64.zip',
+    'echo "6e89deac1ebbc36eed0291caf8b567b030c7b86ac35998f71854e22b3c5d5e2f  $RUNNER_TEMP/duckdb.zip" | sha256sum -c -',
+    'unzip -q "$RUNNER_TEMP/duckdb.zip" -d "$RUNNER_TEMP/duckdb"',
+    '"$RUNNER_TEMP/duckdb/duckdb" --version',
+    'echo "DUCKDB_BIN=$RUNNER_TEMP/duckdb/duckdb" >> "$GITHUB_ENV"',
+  ].map((line) => `${line}\n`).join(''),
+};
 
 /** The `test` script of package.json with the shard option inserted before the quoted pattern. */
 function shardCommand(): string {
@@ -55,7 +67,7 @@ test('T1-CI-SHARD acceptance 2 - the job named check (windows-latest, 22) needs 
   assert.deepEqual(agg.steps, [{ env: { RESULT: '${{ needs.check-windows-shard.result }}' }, run: 'test "$RESULT" = success' }]);
   assert.deepEqual(Object.keys(jobs).filter((id) => jobs[id]!.name === 'check (windows-latest, 22)'), ['check-windows']);
   assert.deepEqual(jobs['check']!.strategy?.matrix, { os: ['ubuntu-latest'], node: [22] });
-  assert.deepEqual(runsOf(jobs['check']), ['npm ci', 'npm run typecheck', 'npm test', 'npm run build', DOCTOR]);
+  assert.deepEqual(runsOf(jobs['check']), ['npm ci', 'npm run typecheck', DUCKDB.run, 'npm test', 'npm run build', DOCTOR]);
 });
 
 test('T1-CI-SHARD acceptance 3 - one concurrency group per pull request cancels only pull-request runs, and the triggers and permissions are unchanged', () => {
@@ -99,4 +111,11 @@ test('T1-CI-SHARD acceptance 4 - the shard command of ci.yml, run for shards 1 t
     named.push(...names);
   }
   assert.deepEqual([...named].sort(), [...files].sort());
+});
+
+test('T0-CI-DUCKDB acceptance 1 - the check job runs one bash step that installs the pinned DuckDB, third of its run steps, directly before npm test', () => {
+  const steps = ci().jobs['check']!.steps ?? [];
+  const runSteps = steps.filter((s) => s.run !== undefined);
+  assert.deepEqual(runSteps.filter((s) => s.run!.includes('duckdb')), [DUCKDB]);
+  assert.deepEqual(runSteps[2], DUCKDB);
 });

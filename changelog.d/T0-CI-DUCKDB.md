@@ -1,0 +1,1 @@
+- T0-CI-DUCKDB: The Linux `check` job of CI downloads a pinned DuckDB 1.5.6 CLI, checks its SHA-256 and runs the 25 outcome view tests that CI skipped before.
