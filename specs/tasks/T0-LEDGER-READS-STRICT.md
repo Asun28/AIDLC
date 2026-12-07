@@ -1,7 +1,7 @@
 ---
 id: T0-LEDGER-READS-STRICT
 title: "`OperationLedger.listStrict` reads the operation ledger strictly, and `ReleaseRunner` reads it through that method in place of its own `strictLedger`"
-status: todo
+status: merged
 branch: T0-LEDGER-READS-STRICT
 worktree: D:\wt\AIDLC\T0-LEDGER-READS-STRICT
 allow_paths:
