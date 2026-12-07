@@ -129,11 +129,17 @@ export class GhProbe {
   }
 
   prView(repo: string, number: number, cwd?: string): PrInfo {
-    const v = this.json<{ number: number; state: 'OPEN' | 'MERGED' | 'CLOSED'; mergedAt?: string | null; headRefOid?: string; baseRefName?: string; mergeCommit?: { oid: string } | null; url?: string }>(
-      ['pr', 'view', String(number), '--repo', repo, '--json', 'number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url'],
+    return this.prViewDraft(repo, number, cwd).pr;
+  }
+
+  /** The one `prView` call, with `draft: true` only when the view reads `isDraft` exactly true (card T1-SHIP-RESUME-DRAFT-READY). */
+  prViewDraft(repo: string, number: number, cwd?: string): { pr: PrInfo; draft?: true } {
+    const v = this.json<{ number: number; state: 'OPEN' | 'MERGED' | 'CLOSED'; mergedAt?: string | null; headRefOid?: string; baseRefName?: string; mergeCommit?: { oid: string } | null; url?: string; isDraft?: unknown }>(
+      ['pr', 'view', String(number), '--repo', repo, '--json', 'number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url,isDraft'],
       cwd,
     );
-    return { number: v.number, url: v.url, state: v.state, headRefOid: v.headRefOid, baseRefName: v.baseRefName, mergedAt: v.mergedAt ?? undefined, mergeCommit: v.mergeCommit?.oid };
+    const pr: PrInfo = { number: v.number, url: v.url, state: v.state, headRefOid: v.headRefOid, baseRefName: v.baseRefName, mergedAt: v.mergedAt ?? undefined, mergeCommit: v.mergeCommit?.oid };
+    return v.isDraft === true ? { pr, draft: true } : { pr };
   }
 
   /**

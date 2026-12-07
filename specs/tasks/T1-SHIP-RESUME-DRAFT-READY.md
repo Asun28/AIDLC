@@ -83,3 +83,68 @@ docs/ARCHITECTURE.md, the `GitHubShipPath` bullet: the sentence "Otherwise it wa
 docs/OPERATIONS.md, Ship gates, the paragraph that starts `Draft pull requests at the merge (card T1-SHIP-DRAFT-READY).`: its last sentence "`resumeCi` reads no draft state and runs no `gh pr ready`." becomes "`resumeCi` reads `isDraft` in its view of the retained pull request and, for a draft, runs the same `gh pr ready` with the same failure rule and `mergeBy` re-check (card T1-SHIP-RESUME-DRAFT-READY)."
 
 changelog.d/T1-SHIP-RESUME-DRAFT-READY.md (new), this one line and one line feed: "- T1-SHIP-RESUME-DRAFT-READY: `resumeCi` of the `github` ship path reads `isDraft` in its view of the retained pull request and runs `gh pr ready` on a draft after the CI gate passes and before the merge; a call that fails or times out ends the resume with `[SHIP-MERGE-FAIL]` before any merge call, and a `mergeBy` reached by the end of the call ends it with `[CI-GATE-TIMEOUT]` before the merge call (issue 869)."
+
+## PR summary
+
+### What
+`resumeCi` of the `github` ship path now marks a draft pull request ready before it merges it. The view of the retained pull request asks GitHub for `isDraft`.
+
+### Why / Intent
+GitHub does not merge a draft. Before this change a resumed ship of a draft ran `gh pr merge` with no `gh pr ready` (issue 869). A second `gh pr view --json isDraft` call was not taken, because it adds a call to every resume.
+
+### How / Behaviour
+`GhProbe.prViewDraft` makes the one view call and returns `{ pr, draft: true }` only when `isDraft` is exactly true. `prView` returns its `pr`, so `PrInfo` and every caller read the same value. `resumeCi` sets the draft flag from that view and reuses the ready step of `ship`. Read `src/probes/gh.ts`, then `src/delivery/github-ship.ts`, then the new test file.
+
+### System impact
+CLI/API/state compatibility: `GhProbe` gains `prViewDraft`. Every `prView` call asks for `isDraft` too. The stored card run and `PrInfo` do not change.
+Performance and resource lifetime: a resume of a draft makes one more `gh` call, bounded at 120 seconds with a tree kill. Other resumes make the same calls as before.
+Concurrency and locking: Not applicable: the change adds no shared state and takes no lock.
+
+### Security
+Permissions and trust boundaries: `gh pr ready` uses the same account and repository as the merge.
+Untrusted input: the view value `isDraft` counts only when it is the boolean true. The stderr of `gh pr ready` is flattened and encoded as every other failure detail.
+Secrets and personal data: Not applicable: the change reads and writes no secret.
+Dependency changes: Not applicable: no package is added or changed.
+
+### Tests and review
+`tests/infra/github-ship-resume-draft-ready.test.ts` adds acceptance tests 1 to 3. Five existing test lines gain `,isDraft` in the pinned `--json` list.
+Failure cases: a ready call that exits 1, times out or ends without an exit code, and a `mergeBy` reached during the call.
+Evidence and verification limits: the DoD ran green in the card worktree on Windows. The real `gh pr ready` was not run. The full suite and the build run in CI.
+
+### Risk
+Low: the new call runs only for a resume whose retained view reads `isDraft` true.
+Failure and detection: a failed ready ends the resume with `[SHIP-MERGE-FAIL]` and names `gh pr ready` in the failure text.
+Rollback and state recovery: revert the commit. A pull request already marked ready stays ready.
+
+### Ownership
+Card T1-SHIP-RESUME-DRAFT-READY, plan plans/execution-gate.md, issue 869.
+
+### Docs
+`docs/ARCHITECTURE.md` (the `GitHubShipPath` bullet), `docs/OPERATIONS.md` Ship gates, and `changelog.d/T1-SHIP-RESUME-DRAFT-READY.md`.
+
+## Attempt evidence
+
+RED commit 3dace28d: with the base sources, acceptance 1 failed on the view argv without `isDraft`, and acceptance 2 and 3 failed by assertion (outcome `merged`). The five R7 pin lines failed existing tests in gh.test.ts and github-ship.test.ts by their changed value (RED commit fdb2c4d2).
+
+Budget: 100 changed lines outside the card file (`git diff 0da23c43 --numstat`): src 18, tests 77, docs 4, changelog 1.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | github-ship-resume-draft-ready.test.ts acceptance 1 | pass |
+| 2 | github-ship-resume-draft-ready.test.ts acceptance 2 | pass |
+| 3 | github-ship-resume-draft-ready.test.ts acceptance 3 | pass |
+| 4 | the DoD `node --test` arm: 832 tests, 830 pass, 0 fail, 2 skipped (skips are in existing files) | pass |
+| 5 | `git diff 0da23c43 -- tests src/core src/loop` read: five lines, each with `,isDraft` after `mergeCommit,url`; no src/core or src/loop change; one `gh pr ready` call site | pass |
+| 6 | changelog-fragments.test.ts; doc texts compared with Acceptance detail 2 | pass |
+
+Guard sweep (each loosened form run against the new test file, G1 also against gh.test.ts, then restored):
+
+| Guard | Loosened form | Red test |
+|---|---|---|
+| G1 `isDraft` in the `prView` `--json` list | dropped | acceptance 1; gh.test.ts T0-TIMEOUT-PROBES-GH |
+| G2 `prView` returns only `pr` | returns `draft` too | acceptance 1 |
+| G3 `isDraft === true` | truthy | acceptance 1 (the `'true'` string row) |
+| G4 resume sets `draft` from the view | not set | acceptance 1, 2, 3 |
+| G5 `draft` only for `draft: true` | set on every view | acceptance 1 |
+| G6 return on a failed ready (shared step) | merge goes on | acceptance 2 |
+| G7 `mergeBy` re-check after ready (shared step) | dropped | acceptance 3 |

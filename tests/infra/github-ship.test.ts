@@ -1936,7 +1936,7 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
       assert.deepEqual([end(s), s.calls, s.waits], [[outcome, line], endsAt(clean, key, n), Array(n - 1).fill(5000)], key);
     }
     const view = shipFailing(VIEW, fails(4));
-    assert.deepEqual([end(view), view.calls, view.waits], [`GhProbeError: gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url failed (exit 1): fail 3`, endsAt(clean, VIEW, 3), [5000, 5000]]);
+    assert.deepEqual([end(view), view.calls, view.waits], [`GhProbeError: gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url,isDraft failed (exit 1): fail 3`, endsAt(clean, VIEW, 3), [5000, 5000]]);
     for (const key of [FETCH, LIST, VIEW, PUSH]) {
       const timeout = { exitCode: null, timedOut: true, stderr: 'killed' };
       const main = shipFailing(key, [timeout]);
@@ -1980,7 +1980,7 @@ describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merge
   after(() => {
     for (const d of dirs) rmSync(d, { recursive: true, force: true });
   });
-  const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url';
+  const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url,isDraft';
   const STATE = 'gh pr view 42 --repo o/r --json mergeable';
   const CHECKS = `gh api repos/o/r/commits/${HEAD}/check-runs?per_page=100&page=1`;
   const BEFORE = ['gh api user -q .login', 'git add -A', 'git diff --cached --quiet', 'git rev-parse --verify HEAD'];
@@ -2111,7 +2111,7 @@ describe('GitHubShipPath starts no gh pr merge once the request mergeBy is reach
   const CHECKS = `gh api repos/o/r/commits/${HEAD}/check-runs?per_page=100&page=1`;
   const MERGE = `gh pr merge 42 --repo o/r --squash --match-head-commit ${HEAD}`;
   const STATE = 'gh pr view 42 --repo o/r --json mergeable,mergeStateStatus';
-  const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url';
+  const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url,isDraft';
   /** The gh calls before the first check read: those of ship in remote mode on a new PR 42, and those of a resume of PR 42. */
   const PRE = {
     ship: ['gh api user -q .login', 'gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url,isDraft --limit 100', 'gh pr create --repo o/r --base main --head T1-A --title feat: [T1-A] --body Closed loop: worktree + TDD + independent review. DoD in specs/tasks/T1-A.md.'],
@@ -2181,7 +2181,7 @@ describe('GitHubShipPath reads a timed-out check read, merge-state read or view 
   });
   const CHECKS = `gh api repos/o/r/commits/${HEAD}/check-runs?per_page=100&page=1`;
   const STATE = 'gh pr view 42 --repo o/r --json mergeable,mergeStateStatus';
-  const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url';
+  const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url,isDraft';
   const MERGE = `gh pr merge 42 --repo o/r --squash --match-head-commit ${HEAD}`;
   const late = (stdout: string): Partial<ExecReceipt> => ({ exitCode: 0, timedOut: true, stdout, stderr: 'killed' }); // timed out with exit 0
   const runs = (conclusion: string) => JSON.stringify({ check_runs: [{ name: 'ci', status: 'completed', conclusion }] });
