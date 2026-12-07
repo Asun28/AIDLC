@@ -1,0 +1,1 @@
+- T0-TIMEOUT-BASE-SYNC-EFFECTS: a git effect of the ship's base sync or CHANGELOG merge that timed out (the conflict merge, its abort, the diff3 checkout, the add or the merge commit) now ends the sync with `[SHIP-BASE-SYNC-FAIL]` naming the call, its 60000 ms bound and that it may have taken effect, whatever its exit code, and makes no later git call (issue 859).
