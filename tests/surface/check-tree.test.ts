@@ -28,6 +28,7 @@ const FILES = [
   'tests/surface/mirror.test.ts',
   'tests/surface/module-map.test.ts',
   'tests/surface/path-match-core.test.ts',
+  'tests/surface/prompt-transport.test.ts',
   'tests/surface/prose.test.ts',
   'tests/surface/public-surface.test.ts',
   'tests/surface/read-error-code-once.test.ts',
