@@ -23,7 +23,7 @@ import { parseCardText } from '../artifacts/card.ts';
 import { lessonsPath, matchedLessons, reviewLessons, type ReviewLessons } from '../artifacts/lessons.ts';
 import { loadProjectConfig, type ProjectConfig } from '../config.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
-import { FINDING_LOCATION, classifyVerdict, findingIdentity, findingLocation, findingSeverity } from '../core/review-policy.ts';
+import { classifyVerdict, findingCitation, findingIdentity, findingSeverity } from '../core/review-policy.ts';
 import { TrialSummary, compareTrials, trialRange, type TrialVerdict } from '../core/trial-compare.ts';
 import { FindingSeverity, MAX_SUBSTANTIVE_REVIEW_DECISIONS, ReviewBenchCase, ReviewEffortPolicy, RunStatus, type CardRun, type ReviewEffortLevel, type ReviewFinding } from '../core/types.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
@@ -478,13 +478,12 @@ export function checkoutLines(checkout: string): (file: string, from: number, to
 }
 
 /** The file and line range a cited reason names: the `:n` or `:n-m` that ends its `FINDING_LOCATION` match. */
-function citedSite(reason: string): { file: string; from: number; to: number } | undefined {
-  const file = findingLocation(reason);
-  const range = /:(\d+)(?:-(\d+))?$/.exec(FINDING_LOCATION.exec(reason)?.[0] ?? '');
-  if (!file || !range) return undefined;
-  const a = Number(range[1]);
-  const b = range[2] === undefined ? a : Number(range[2]);
-  return { file, from: Math.min(a, b), to: Math.max(a, b) };
+export function citedSite(reason: string): { file: string; from: number; to: number } | undefined {
+  const c = findingCitation(reason);
+  if (c?.from === undefined) return undefined;
+  const a = Number(c.from);
+  const b = c.to === undefined ? a : Number(c.to);
+  return { file: c.file, from: Math.min(a, b), to: Math.max(a, b) };
 }
 
 /**

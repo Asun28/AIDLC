@@ -23,7 +23,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { detectQuotaHold, nulList, quotaOutput } from '../core/parse-guard.ts';
 import { limitResetMs } from '../core/limit-reset.ts';
-import { ADVISORY_TAG, findingLocation, parseVerdictDocument } from '../core/review-policy.ts';
+import { ADVISORY_TAG, findingCitation, findingLocation, parseVerdictDocument } from '../core/review-policy.ts';
 import { CoverageEntry } from '../core/types.ts';
 import type { ReviewLessons } from '../artifacts/lessons.ts';
 import type { Card, CoverageEntry as CoverageEntryType, MutantResult, FindingDisposition, FindingRepro, PreReviewOutcome, RoundCoverage, RunStatus, Verdict } from '../core/types.ts';
@@ -215,9 +215,6 @@ export function changedLineRanges(diff: string, changedPaths: readonly string[])
   return out;
 }
 
-/** The location a reason cites, read as `findingLocation` reads it (the first `@`), with its line range when it gives one. */
-const CITED_LINES = /@\s*[^\s@:]+(?::(\d+)(?:-(\d+))?)?/u;
-
 /**
  * A `[pre-existing]` reason the changed-line rule makes advisory (card T1-REVIEW-PRE-EXISTING): the tag in its position, a
  * location naming a file and a line or range, and no cited line changed. No map or an empty one, no file, no line, or a cited line inside a
@@ -226,15 +223,14 @@ const CITED_LINES = /@\s*[^\s@:]+(?::(\d+)(?:-(\d+))?)?/u;
 export function preExistingAdvisory(reason: string, changedLines?: ChangedLines): boolean {
   // An empty map (an empty or unread diff) is no map: the tag is ignored, never read as every line unchanged.
   if (!changedLines?.size || !PRE_EXISTING_TAG.test(reason)) return false;
-  const file = findingLocation(reason);
-  const m = CITED_LINES.exec(reason);
-  if (!file || m?.[1] === undefined) return false;
-  const a = Number(m[1]);
-  const b = m[2] === undefined ? a : Number(m[2]);
+  const cited = findingCitation(reason);
+  if (cited?.from === undefined) return false;
+  const a = Number(cited.from);
+  const b = cited.to === undefined ? a : Number(cited.to);
   const lo = Math.min(a, b);
   const hi = Math.max(a, b);
   // The map keys and the cited path are compared in one normal form (findingLocation already gives it; kept explicit here).
-  const changed = changedLines.get(normPath(file));
+  const changed = changedLines.get(normPath(cited.file));
   if (changed === undefined) return true;
   if (changed === 'all') return false;
   return !changed.some(([start, end]) => start <= hi && end >= lo);

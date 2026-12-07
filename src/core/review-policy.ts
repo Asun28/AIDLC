@@ -307,7 +307,7 @@ export function followupIssueBody(cardId: string, prNumber: number | undefined, 
 const FINDING_REFERENCE = /\bre:\s?(F\d+)\b/i;
 
 /** `@ <path>[:line[-line]]`: the path is any run of non-space characters (dot-leading and non-ASCII included) up to an optional `:line`. */
-export const FINDING_LOCATION = /@\s*([^\s@:]+)(?::\d+(?:-\d+)?)?/u;
+export const FINDING_LOCATION = /@\s*([^\s@:]+)(?::(\d+)(?:-(\d+))?)?/u;
 
 export function findingReference(reason: string): string | undefined {
   const m = FINDING_REFERENCE.exec(reason);
@@ -320,6 +320,13 @@ export function findingLocation(reason: string): string | undefined {
   if (!m) return undefined;
   const file = m[1]!.replace(/\\/g, '/').replace(/^\.\//, '');
   return /[\p{L}\p{N}]/u.test(file) ? file : undefined;
+}
+
+/** The location a reason cites: the file of `findingLocation` and the digit strings of the first location's `:n` or `:n-m` as written. */
+export function findingCitation(reason: string): { file: string; from: string | undefined; to: string | undefined } | undefined {
+  const file = findingLocation(reason);
+  const m = FINDING_LOCATION.exec(reason);
+  return file && m ? { file, from: m[2], to: m[3] } : undefined;
 }
 
 /**
@@ -366,18 +373,16 @@ const IDENTITY_MAX_LINES = 40;
  * without a file, a line, readable lines or text. Recorded and counted only: `re:F<n>` stays the only link between findings.
  */
 export function findingIdentity(reason: string, readLines: (file: string, from: number, to: number) => string[] | undefined): string | undefined {
-  const file = findingLocation(reason);
-  const m = FINDING_LOCATION.exec(reason);
-  const range = m ? /:(\d+)(?:-(\d+))?$/.exec(m[0]) : null;
-  if (!file || !m || !range) return undefined;
-  const from = Number(range[1]);
-  const to = Math.min(range[2] === undefined ? from : Number(range[2]), from + IDENTITY_MAX_LINES - 1);
-  const lines = readLines(file, from, to);
+  const c = findingCitation(reason);
+  if (c?.from === undefined) return undefined;
+  const from = Number(c.from);
+  const to = Math.min(c.to === undefined ? from : Number(c.to), from + IDENTITY_MAX_LINES - 1);
+  const lines = readLines(c.file, from, to);
   if (!lines) return undefined;
   const text = lines.map((l) => l.trim().replace(/\s+/g, ' ')).filter((l) => l.length > 0).join('\n');
   if (!text) return undefined;
   const category = findingClass(reason) ?? findingDimension(reason) ?? '';
-  return createHash('sha256').update(`${file}\n${category}\n${text}`).digest('hex').slice(0, 16);
+  return createHash('sha256').update(`${c.file}\n${category}\n${text}`).digest('hex').slice(0, 16);
 }
 
 /**
@@ -419,9 +424,8 @@ export function areaReport(reasons: readonly string[]): { area: string; reasons:
 
 /** The `file:line` a reason cites: the normalised file of `findingLocation` with the line range the reason gives. */
 function findingSite(reason: string): string | undefined {
-  const file = findingLocation(reason);
-  const m = FINDING_LOCATION.exec(reason);
-  return file && m ? file + m[0].slice(m[0].indexOf(m[1]!) + m[1]!.length) : undefined;
+  const c = findingCitation(reason);
+  return c && c.file + (c.from === undefined ? '' : `:${c.from}`) + (c.to === undefined ? '' : `-${c.to}`);
 }
 
 /** One defect class of a block: the ids of its open findings and the sites they cite. */
