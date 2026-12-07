@@ -1,0 +1,1 @@
+- T0-TIMEOUT-PROBES-GH (issue 853): a `GhProbe` read through `json` that timed out throws `GhProbeError`, whatever its exit code, for every caller.

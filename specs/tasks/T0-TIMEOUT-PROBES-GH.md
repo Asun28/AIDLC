@@ -52,3 +52,241 @@ npm run typecheck && node --test tests/infra/gh.test.ts tests/infra/github-ship.
 ```
 - Expected exit code: 0
 - Assertion: the rows of item 1 fail on main and pass after; every other DoD test passes with no line changed.
+
+## PR summary
+
+### What
+A `GhProbe` read through `json` that timed out now throws `GhProbeError` for every caller. This holds whatever the exit code and output of the killed call.
+
+### Why / Intent
+Issue 853, card 2 of 2: a killed `gh` read with exit 0 and plausible JSON was trusted as an answer. The ship path already refused such reads through its `refuseTimedOut` wrapper, but card-runner and audit callers did not. Card T0-TIMEOUT-PROBES-GIT did the same for `GitProbe`.
+
+### How / Behaviour
+`GhProbe.json` checks `timedOut` beside the exit code and throws `GhProbeError` with the receipt. `prsForBranch`, `resolvePr`, `prView`, `prFacts`, `prMergeState`, `runView` and `checkRuns` read through it. The ship path keeps its wrapper; only its comment changes.
+
+### System impact
+CLI/API/state compatibility: No command, option, configuration key or stored record changes. A read that did not time out behaves as before, and the error text keeps `failed (exit <code>)`.
+Performance and resource lifetime: No new process, file or wait. A timed-out read is not repeated.
+Concurrency and locking: Not applicable: the change adds no lock and no shared state.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, permission or command.
+Untrusted input: The output of a timed-out gh read is no longer parsed.
+Secrets and personal data: Not applicable: the error text is the same as for a failed read.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Eight new subtests in `tests/infra/gh.test.ts` time out each read with exit 0, stderr `killed` and JSON the method parses. Each expects `GhProbeError` with that receipt and the exact message. A guard sweep removed the new check, and all eight failed.
+Evidence and verification limits: The DoD ran on Windows with scripted runners only; see Attempt evidence. The full suite runs in CI only.
+
+### Risk
+Low: a timed-out read now ends as a failed read of that method already ends.
+Failure and detection: A missing guard would show as an answer from a killed read; the new tests fail on it.
+Rollback and state recovery: Revert the commit. The change leaves no stored state.
+
+### Ownership
+Card T0-TIMEOUT-PROBES-GH, goal g-20261207015522-ac38b0, issue 853.
+
+### Docs
+`docs/ARCHITECTURE.md`, the `src/probes/` paragraph, and `changelog.d/T0-TIMEOUT-PROBES-GH.md`.
+
+## Attempt evidence
+
+Sites checked on main eeb3d02f: gh.ts `json` :87-95, `GhProbeError` :265; github-ship.ts `refuseTimedOut` comment :297; card-runner.ts :3563, :3809, :3919; audit/verifier.ts :250; ARCHITECTURE.md :22. No site moved. The ARCHITECTURE.md text of T0-TIMEOUT-PROBES-GIT is kept; the new sentence follows the `gh.ts` sentence.
+
+RED receipt: commit 2b3c8dc5 (tests only, main code), `node --test --test-name-pattern "T0-TIMEOUT-PROBES-GH" tests/infra/gh.test.ts`: tests 8, pass 0, fail 8, each `Missing expected exception.` Complete TAP below.
+
+Guard sweep: G1, the added `|| r.timedOut` in `GhProbe.json`. Loosened form (the check removed) is the RED run: all eight acceptance 1 rows failed. No other guard was added.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | gh.test.ts, `T0-TIMEOUT-PROBES-GH` block, eight acceptance 1 rows | pass (RED on main) |
+| 2 | DoD files, no existing line changed (`git diff origin/main -- tests/` adds the block and one type import only) | DOD_RESULT |
+| 3 | github-ship.ts:297 comment no longer says `GhProbe` reads the exit code alone; wrapper unchanged | diff, reviewer |
+| 4 | ARCHITECTURE.md probes paragraph, new `GhProbe.json` sentence; exec, exec-sync-tree, stray-processes tests in the DoD | DOD_RESULT |
+| 5 | changelog.d/T0-TIMEOUT-PROBES-GH.md, one line; changelog-fragments.test.ts in the DoD | DOD_RESULT |
+
+DoD: DOD_LINE
+
+RED TAP (complete):
+
+```
+TAP version 13
+# Subtest: T0-TIMEOUT-PROBES-GH
+    # Subtest: acceptance 1: prsForBranch throws GhProbeError holding the receipt of a call that timed out with exit 0
+    not ok 1 - acceptance 1: prsForBranch throws GhProbeError holding the receipt of a call that timed out with exit 0
+      ---
+      duration_ms: 2.1508
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-TIMEOUT-PROBES-GH\\tests\\infra\\gh.test.ts:316:5'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-TIMEOUT-PROBES-GH/tests/infra/gh.test.ts:324:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:435:3)
+        node:internal/per_context/primordials:466:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: acceptance 1: prsForBranch search listing after a full page throws GhProbeError holding the receipt of a call that timed out with exit 0
+    not ok 2 - acceptance 1: prsForBranch search listing after a full page throws GhProbeError holding the receipt of a call that timed out with exit 0
+      ---
+      duration_ms: 0.3171
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-TIMEOUT-PROBES-GH\\tests\\infra\\gh.test.ts:316:5'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-TIMEOUT-PROBES-GH/tests/infra/gh.test.ts:324:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: acceptance 1: resolvePr throws GhProbeError holding the receipt of a call that timed out with exit 0
+    not ok 3 - acceptance 1: resolvePr throws GhProbeError holding the receipt of a call that timed out with exit 0
+      ---
+      duration_ms: 0.5438
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-TIMEOUT-PROBES-GH\\tests\\infra\\gh.test.ts:316:5'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-TIMEOUT-PROBES-GH/tests/infra/gh.test.ts:324:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 1: prView throws GhProbeError holding the receipt of a call that timed out with exit 0
+    not ok 4 - acceptance 1: prView throws GhProbeError holding the receipt of a call that timed out with exit 0
+      ---
+      duration_ms: 0.2974
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-TIMEOUT-PROBES-GH\\tests\\infra\\gh.test.ts:316:5'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-TIMEOUT-PROBES-GH/tests/infra/gh.test.ts:324:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 1: prFacts throws GhProbeError holding the receipt of a call that timed out with exit 0
+    not ok 5 - acceptance 1: prFacts throws GhProbeError holding the receipt of a call that timed out with exit 0
+      ---
+      duration_ms: 0.1721
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-TIMEOUT-PROBES-GH\\tests\\infra\\gh.test.ts:316:5'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-TIMEOUT-PROBES-GH/tests/infra/gh.test.ts:324:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 1: prMergeState throws GhProbeError holding the receipt of a call that timed out with exit 0
+    not ok 6 - acceptance 1: prMergeState throws GhProbeError holding the receipt of a call that timed out with exit 0
+      ---
+      duration_ms: 0.2496
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-TIMEOUT-PROBES-GH\\tests\\infra\\gh.test.ts:316:5'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-TIMEOUT-PROBES-GH/tests/infra/gh.test.ts:324:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 1: runView throws GhProbeError holding the receipt of a call that timed out with exit 0
+    not ok 7 - acceptance 1: runView throws GhProbeError holding the receipt of a call that timed out with exit 0
+      ---
+      duration_ms: 0.1381
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-TIMEOUT-PROBES-GH\\tests\\infra\\gh.test.ts:316:5'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-TIMEOUT-PROBES-GH/tests/infra/gh.test.ts:324:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: acceptance 1: checkRuns throws GhProbeError holding the receipt of a call that timed out with exit 0
+    not ok 8 - acceptance 1: checkRuns throws GhProbeError holding the receipt of a call that timed out with exit 0
+      ---
+      duration_ms: 0.4203
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-TIMEOUT-PROBES-GH\\tests\\infra\\gh.test.ts:316:5'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-TIMEOUT-PROBES-GH/tests/infra/gh.test.ts:324:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..8
+not ok 1 - T0-TIMEOUT-PROBES-GH
+  ---
+  duration_ms: 5.2191
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T0-TIMEOUT-PROBES-GH\\tests\\infra\\gh.test.ts:300:1'
+  failureType: 'subtestsFailed'
+  error: '8 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 8
+# suites 1
+# pass 0
+# fail 8
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 229.2718
+```
