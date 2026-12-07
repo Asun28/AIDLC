@@ -76,3 +76,29 @@ npm run typecheck && node --test tests/infra/github-ship.test.ts tests/infra/git
 ```
 - Expected exit code: 0
 - Assertion: the eight timed-out rows of items 1 to 4 fail on main and pass after; every other DoD test passes with no line changed.
+
+## Attempt evidence
+
+Sites checked on main 5dd43b42 (after PRs 871 and 877): `baseSync` :784, `late` :789, conflict merge :820, abort :822-823, MERGE_HEAD read :826-828, git lines logged :833; `mergeChangelog` :848, `failedStep` :851, diff3 :865-866, `partly` :879, `failed` :896, add :897-898, commit :900-901, read-back :902-903. Tests: T0-BASE-SYNC-CHANGELOG block :1352 (`recording` :1370, `ShipOpts` :1394, `shipWith` :1405), T0-TIMEOUT-BASE-SYNC block :2254 (`run` :2261). The code read is as the diagnosis states.
+
+RED receipt: commit 520e0196 (tests only, main code), `node --test --test-name-pattern "T0-TIMEOUT-BASE-SYNC-EFFECTS" tests/infra/github-ship.test.ts`: pass 0, fail 8, each an assertion failure on the line.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | github-ship.test.ts, describe `T0-TIMEOUT-BASE-SYNC-EFFECTS` in the T0-TIMEOUT-BASE-SYNC block, two "acceptance 1" subtests | pass (RED on main) |
+| 2 | same block, two "acceptance 2" subtests | pass (RED on main) |
+| 3 | T0-BASE-SYNC-CHANGELOG block, "T0-TIMEOUT-BASE-SYNC-EFFECTS acceptance 3" | pass (RED on main) |
+| 4 | same block, three "T0-TIMEOUT-BASE-SYNC-EFFECTS acceptance 4" subtests | pass (RED on main) |
+| 5 | every other DoD test, no line changed | pass |
+| 6 | changelog.d/T0-TIMEOUT-BASE-SYNC-EFFECTS.md; changelog-fragments.test.ts in DoD | pass |
+
+Guard sweep (each guard made `if (<x>.timedOut && false)`, github-ship.test.ts run whole, then the file written back):
+- G1 `merge.timedOut`: both acceptance 1 rows fail.
+- G2 `abort.timedOut`: both acceptance 2 rows fail.
+- G3 `diff3.timedOut`: the acceptance 3 row fails.
+- G4 `add.timedOut`: the acceptance 4 add row fails.
+- G5 `commit.timedOut`: both acceptance 4 merge-commit rows fail.
+
+Budget: 73 of 90 (github-ship.ts 19, github-ship.test.ts 53, changelog 1).
+
+DoD (session run on Windows, main 5dd43b42 + this change): typecheck clean; exit 0; tests 195, pass 195, fail 0, skipped 0.

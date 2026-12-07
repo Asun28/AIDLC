@@ -817,9 +817,15 @@ export class GitHubShipPath implements ShipPath {
     }
     if (test.exitCode !== 1) return failed(`merge-tree exit ${test.exitCode}: ${flat(test.stderr)}`);
     const paths = conflictedPaths(test.stdout).map(flat).join(', ') || 'unnamed paths';
-    const merge = git(['merge', '--no-ff', '--no-commit', ref]);
+    // An effect that timed out may have taken effect, whatever its exit code: the sync ends there and says so (card T0-TIMEOUT-BASE-SYNC-EFFECTS).
+    const byHand = 'run git merge --abort by hand before the next ship when a merge is in progress';
+    const mergeArgs = ['merge', '--no-ff', '--no-commit', ref];
+    const merge = git(mergeArgs);
+    if (merge.timedOut) return failed(`${late(mergeArgs)}; it may have taken effect: the index and worktree ${wt} may carry the merge, HEAD ${head} unchanged: ${byHand}`);
     if (merge.exitCode === 0) {
-      const abort = git(['merge', '--abort']);
+      const abortArgs = ['merge', '--abort'];
+      const abort = git(abortArgs);
+      if (abort.timedOut) return failed(`merge-tree reported a conflict in ${paths} but the merge completed, and ${late(abortArgs)}; it may have taken effect: the index and worktree ${wt} may still carry the merge, HEAD ${head} unchanged: ${byHand}`);
       if (abort.exitCode !== 0) return failed(`merge-tree reported a conflict in ${paths} but the merge completed and the abort failed (${flat(abort.stderr)}); the index and worktree ${wt} still carry the merge, HEAD ${head} unchanged: run git merge --abort by hand before the next ship`);
       return failed(`merge-tree reported a conflict in ${paths} but the merge completed; aborted, HEAD ${head} unchanged`);
     }
@@ -843,7 +849,8 @@ export class GitHubShipPath implements ShipPath {
    * the DoD, R2 and R3 judge anew, never shipped on the reviews of the head it replaces. Undefined leaves the merge, and
    * the file as git wrote it, to the merge-conflicts skill. A step that fails (the unmerged listing, a read, the diff3
    * checkout, a write) is `[SHIP-BASE-SYNC-FAIL]` naming it and its error, and a merge committed whose commit cannot be
-   * read back is `[SHIP-BASE-SYNC-COMMITTED]` (card T0-BASE-SYNC-CHANGELOG-EDGES).
+   * read back is `[SHIP-BASE-SYNC-COMMITTED]` (card T0-BASE-SYNC-CHANGELOG-EDGES). A diff3 checkout, add or commit that
+   * timed out is `[SHIP-BASE-SYNC-FAIL]` saying it may have taken effect, whatever its exit code (card T0-TIMEOUT-BASE-SYNC-EFFECTS).
    */
   private mergeChangelog(git: (args: string[]) => ExecReceipt, wt: string, ref: string, head: string, log: string[]): SyncFailure | undefined {
     // A failure of any step names the step and its error and leaves the merge for the skill, never posing as the conflict
@@ -862,7 +869,9 @@ export class GitHubShipPath implements ShipPath {
     } catch (err) {
       return failedStep(`reading CHANGELOG.md failed in ${wt} (${errorCode(err)})`);
     }
+    const partly = 'the file may be partly written; git checkout --conflict=diff3 -- CHANGELOG.md writes the conflict markers again from the index';
     const diff3 = git(['checkout', '--conflict=diff3', '--', 'CHANGELOG.md']);
+    if (diff3.timedOut) return failedStep(`git checkout --conflict=diff3 -- CHANGELOG.md timed out after ${GIT_MS} ms in ${wt}; it may have taken effect: ${partly}`);
     if (diff3.exitCode !== 0) return failedStep(`git checkout --conflict=diff3 -- CHANGELOG.md failed in ${wt} (exit ${diff3.exitCode}): ${flat(diff3.stderr) || 'no output'}`);
     // A write that throws (a locked file, EACCES, a full disk) must end as a failure the runner records: `ship` is called
     // without a catch, and an exception would leave the ship operation without a result. It may have written part of the
@@ -876,7 +885,6 @@ export class GitHubShipPath implements ShipPath {
         return errorCode(err);
       }
     };
-    const partly = 'the file may be partly written; git checkout --conflict=diff3 -- CHANGELOG.md writes the conflict markers again from the index';
     let rewritten: string;
     try {
       rewritten = readFileSync(file, 'utf8');
@@ -894,10 +902,13 @@ export class GitHubShipPath implements ShipPath {
     const code = write(resolved);
     if (code) return { sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `writing the CHANGELOG.md resolution failed in ${wt} (${code}): ${partly}; the merge is still in progress, HEAD ${head} unchanged` };
     const failed = (step: string, r: ExecReceipt): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${step} of the CHANGELOG.md merge failed in ${wt} (exit ${r.exitCode}): ${flat(r.stderr || r.stdout)}; the resolution is written and the merge is still in progress, HEAD ${head} unchanged` });
+    const late = (step: string, state: string): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${step} of the CHANGELOG.md merge timed out after ${GIT_MS} ms in ${wt}; it may have taken effect: ${state}` });
     const add = git(['add', '--', 'CHANGELOG.md']);
+    if (add.timedOut) return late('git add -- CHANGELOG.md', `the resolution is written and the merge is still in progress, HEAD ${head} unchanged`);
     if (add.exitCode !== 0) return failed('git add', add);
     const message = `Merge ${ref} into HEAD ${head}: CHANGELOG.md Unreleased keeps the entries both sides added, the card's first (base sync, card T0-BASE-SYNC-CHANGELOG)`;
     const commit = git(['commit', '-m', message]);
+    if (commit.timedOut) return late('git commit', `the HEAD of that worktree is the merge, or HEAD ${head} with the merge still in progress`);
     if (commit.exitCode !== 0) return failed('git commit', commit);
     const sha = git(['rev-parse', '--verify', 'HEAD']);
     if (sha.timedOut) return { sentinel: '[SHIP-BASE-SYNC-COMMITTED]', detail: `the CHANGELOG.md merge is committed in ${wt} but its commit could not be read back (timed out after ${GIT_MS} ms); the merge is the HEAD of that worktree` };
