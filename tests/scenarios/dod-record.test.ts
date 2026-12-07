@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { goalForCards, makeFixture, writeCard } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
-import { runSync, scriptedRunner, type ExecOptions } from '../../src/probes/exec.ts';
+import { runSync, scriptedRunner, type ExecOptions, type ExecReceipt } from '../../src/probes/exec.ts';
 import type { CardRun, LoopDod } from '../../src/core/types.ts';
 
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
@@ -27,7 +27,7 @@ const OUT_TAIL = `�${'x'.repeat(4091)}tail`;
 const LINE_FORM = /^loopDod=attempt \d+ exit=(\d+|none) dod_exit=\d+ (matches|DIFFERS) timedOut=(true|false) commit=([0-9a-f]{40}|-) clean=(true|false|-) durationMs=\d+ sha256=[0-9a-f]{64}$/;
 
 /** Acceptance detail 2: a card at BUILD with its worktree directory and dod.mjs, and a runner that records each call. */
-function atBuild(dodCommand: string, options: { ship?: 'github' | 'dry-run'; dodTimeoutMs?: number } = {}) {
+function atBuild(dodCommand: string, options: { ship?: 'github' | 'dry-run'; dodTimeoutMs?: number; dod?: Partial<ExecReceipt> } = {}) {
   const fx = makeFixture();
   writeCard(fx, { id: CARD, title: 'dod record', allowPaths: ['src/t1-dr.ts'], dodCommand });
   const goalId = goalForCards(fx, [CARD]).id;
@@ -45,16 +45,18 @@ function atBuild(dodCommand: string, options: { ship?: 'github' | 'dry-run'; dod
   const script = scriptedRunner({
     'git rev-parse --verify HEAD': { stdout: `${HEAD}\n` },
     'git status --porcelain=v1 --untracked-files=all': () => ({ stdout: git.status, exitCode: git.exit, stderr: git.exit ? 'fatal: not a git repository' : '' }),
+    ...(options.dod ? { [dodCommand]: options.dod } : {}),
   });
   const calls: [string, string[], ExecOptions | undefined][] = [];
-  const recording = (command: string, args: string[], opts?: ExecOptions) => (calls.push([command, args, opts]), command === 'git' ? script(command, args, opts) : runSync(command, args, opts));
+  const recording = (command: string, args: string[], opts?: ExecOptions) => (calls.push([command, args, opts]), command === 'git' || options.dod ? script(command, args, opts) : runSync(command, args, opts));
   const ship = options.ship ?? 'github';
   const config = { ...fx.config, shipPath: ship, ...(ship === 'github' ? { repository: 'o/r' } : {}) };
   const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: recording, ...(options.dodTimeoutMs ? { dodTimeoutMs: options.dodTimeoutMs } : {}) });
   const run = () => fx.store.getCardRun(goalId, CARD)!;
   const succeed = (input: Input = SUCCESS) => runner.recordAttempt(g(), card, run(), input);
   const patch = (change: (run: CardRun) => CardRun) => fx.store.updateCardRun(goalId, CARD, (stored) => change(stored!));
-  return { fx, goalId, worktree, git, succeed, patch, nonGit: () => calls.filter((c) => c[0] !== 'git') };
+  const next = () => runner.next(g(), card, run());
+  return { fx, goalId, worktree, git, succeed, patch, next, nonGit: () => calls.filter((c) => c[0] !== 'git') };
 }
 type Ctx = ReturnType<typeof atBuild>;
 
@@ -70,7 +72,9 @@ async function withCtx(make: () => Ctx, body: (c: Ctx) => void | Promise<void>):
 type Input = Parameters<CardRunner['recordAttempt']>[3];
 const SUCCESS: Input = { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1' };
 const loopDodOf = (run: CardRun) => (run.effort!.attempts.at(-1) as { loopDod?: LoopDod & Record<string, unknown> }).loopDod;
-const projection = (run: CardRun) => [run.state, run.effort?.terminal, run.effort?.attempts.map((a) => [a.n, a.outcome]), run.dodReceipt, run.candidate];
+const firstOf = (run: CardRun) => run.effort!.attempts[0]!;
+/** `card attempt` as a success through the CLI from the sources, as `status` starts `card status` (T1-DOD-GATE acceptance 6). */
+const attemptCli = (c: Ctx, format: string) => spawnSync(process.execPath, [MAIN, 'card', 'attempt', CARD, '--goal', c.goalId, '--outcome', 'success', '--dod-receipt', 'dod:1', '--red-receipt', 'red:1', format], { cwd: c.fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: c.fx.paths.root, AIDLC_SESSION: 'win-A' }, encoding: 'utf8', timeout: 60_000 });
 /** `card status` through the CLI from the sources, text output (`--no-json`: stdout is not a TTY). */
 const status = (c: Ctx) => spawnSync(process.execPath, [MAIN, 'card', 'status', CARD, '--goal', c.goalId, '--no-json'], { cwd: c.fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: c.fx.paths.root, AIDLC_SESSION: 'win-A' }, encoding: 'utf8', timeout: 60_000 });
 function statusLine(c: Ctx): string {
@@ -96,18 +100,28 @@ describe('T1-DOD-RECORD', () => {
     });
   });
 
-  it('a failing DoD is recorded and changes nothing else [R3] [R6] [R7]', async () => {
-    let passing: unknown;
-    await withCtx(() => atBuild('node dod.mjs 0'), (c) => void (passing = projection(c.succeed())));
+  it('T1-DOD-GATE acceptance 1 - a DoD that exits with another code than dod_exit stores the success as a failed attempt [R1] [R2] [R3] [R4]', async () => {
     await withCtx(() => atBuild('node dod.mjs 3'), (c) => {
       const run = c.succeed();
+      const first = firstOf(run);
+      assert.deepEqual([first.n, first.outcome, first.cause, first.progress, first.evidence], [1, 'fail', 'loop DoD exit 3, expected 0', false, 'worker receipt: dod:1']);
       const rec = loopDodOf(run);
       assert.ok(rec, 'the attempt carries loopDod');
       assert.deepEqual([rec.exitCode, rec.expectedExit], [3, 0]);
-      assert.deepEqual(projection(run), passing);
+      assert.equal(run.state, 'BUILD');
+      assert.equal(run.effort?.terminal, undefined);
+      assert.equal(run.dodReceipt, undefined);
+      assert.equal(run.candidate, undefined);
+      assert.equal(run.redReceipt, 'red:1');
+      const finished = c.fx.events(c.goalId).filter((e) => e.type === 'ATTEMPT_FINISHED');
+      assert.equal(finished.length, 1);
+      assert.deepEqual([finished[0]!.data?.['outcome'], finished[0]!.data?.['cause'], finished[0]!.data?.['refutedBy']], ['fail', 'loop DoD exit 3, expected 0', 'loop-dod']);
       const line = statusLine(c);
       assert.ok(line.includes('exit=3 dod_exit=0 DIFFERS'), line);
       assert.match(line, LINE_FORM);
+      const directive = c.next().directive;
+      assert.equal(directive.kind, 'build', directive.narration);
+      assert.equal(directive.kind === 'build' && directive.attempt, 2);
     });
   });
 
@@ -127,7 +141,8 @@ describe('T1-DOD-RECORD', () => {
         assert.ok(rec, 'the attempt carries loopDod');
         assert.deepEqual([rec.timedOut, rec.exitCode], [true, null]);
         assert.ok(Number(rec.durationMs) >= 10000, `durationMs ${rec.durationMs} is at least the timeout`);
-        assert.deepEqual([run.effort?.terminal, run.dodReceipt], ['succeeded', 'dod:1']);
+        assert.deepEqual([firstOf(run).outcome, firstOf(run).cause], ['fail', 'loop DoD timed out after 10000 ms']);
+        assert.deepEqual([run.effort?.terminal, run.dodReceipt], [undefined, undefined]);
         assert.ok(pids.length === 2 && pids.every((p) => Number.isInteger(p) && p > 0), `both pid files hold a pid: ${pids}`);
         for (const pid of pids) {
           let code: string | undefined;
@@ -206,5 +221,73 @@ describe('T1-DOD-RECORD', () => {
         assert.deepEqual(['commit' in rec, 'clean' in rec], [false, false], `${ship}: no commit key and no clean key`);
       });
     }
+  });
+
+  it('T1-DOD-GATE acceptance 3 - a DoD receipt with no exit code and no timeout is a failed attempt [R1] [R2]', async () => {
+    await withCtx(() => atBuild('node dod.mjs 0', { dod: { exitCode: null, timedOut: false } }), (c) => {
+      const first = firstOf(c.succeed());
+      assert.deepEqual([first.outcome, first.cause], ['fail', 'loop DoD ended without an exit code, expected 0']);
+    });
+  });
+
+  it('T1-DOD-GATE acceptance 4 - two refuted successes in a row with an exit code stop the card by the same-cause rule, also when the codes differ, and not when the second reports progress [R1] [R3]', async () => {
+    const twice = (c: Ctx, between: () => void, second: Input) => {
+      assert.equal(firstOf(c.succeed()).outcome, 'fail');
+      const directive = c.next().directive;
+      assert.equal(directive.kind, 'build', directive.narration);
+      between();
+      return c.succeed(second);
+    };
+    await withCtx(() => atBuild('node dod.mjs 3'), (c) => {
+      const run = twice(c, () => {}, SUCCESS);
+      assert.equal(run.effort?.terminal, 'same-cause-stop');
+      const r = c.next();
+      assert.equal(r.directive.kind, 'stop', r.directive.narration);
+      assert.equal(r.run.stop?.reason, 'card');
+    });
+    await withCtx(() => atBuild('node dod.mjs 3'), (c) => {
+      const plusOne = () => writeFileSync(path.join(c.worktree, 'dod.mjs'), 'process.exitCode = Number(process.argv[2]) + 1;\n', 'utf8');
+      const run = twice(c, plusOne, SUCCESS);
+      assert.deepEqual(run.effort?.attempts.map((a) => a.cause), ['loop DoD exit 3, expected 0', 'loop DoD exit 4, expected 0']);
+      assert.equal(run.effort?.terminal, 'same-cause-stop');
+    });
+    await withCtx(() => atBuild('node dod.mjs 3'), (c) => {
+      const run = twice(c, () => {}, { ...SUCCESS, progress: true });
+      assert.equal(run.effort?.terminal, undefined);
+      const directive = c.next().directive;
+      assert.equal(directive.kind, 'build', directive.narration);
+      assert.equal(directive.kind === 'build' && directive.attempt, 3);
+    });
+  });
+
+  it('T1-DOD-GATE acceptance 5 - a refuted success keeps the stored candidate and the pending repair, clears the stored receipts and stores the RED receipt it carries [R4]', async () => {
+    await withCtx(() => atBuild('node dod.mjs 3'), (c) => {
+      const candidate = { sha: PRIOR, dirty: false, untracked: [], digest: PRIOR };
+      const pendingRepair = { kind: 'merge-conflict' as const, detail: 'x', at: c.fx.now() };
+      c.patch((run) => ({ ...run, candidate, dodReceipt: 'old', blockedReceipt: { dodReceipt: 'old', candidateDigest: PRIOR, stage: 'formal' }, pendingRepair }));
+      const run = c.succeed({ ...SUCCESS, redReceipt: 'red:2' });
+      assert.equal(firstOf(run).outcome, 'fail');
+      assert.deepEqual(run.candidate, candidate);
+      assert.deepEqual(run.pendingRepair, pendingRepair);
+      assert.equal(run.dodReceipt, undefined);
+      assert.equal(run.blockedReceipt, undefined);
+      assert.equal(run.redReceipt, 'red:2');
+    });
+  });
+
+  it('T1-DOD-GATE acceptance 6 - card attempt prints that the loop-run DoD refuted the success and exits 0 [R6]', async () => {
+    await withCtx(() => atBuild('node dod.mjs 3'), (c) => {
+      const r = attemptCli(c, '--no-json');
+      assert.equal(r.status, 0, r.stderr);
+      const want = 'recorded fail: the loop-run DoD refuted the success (loop DoD exit 3, expected 0); attempts=1 terminal=-; run `aidlc card next T1-DR`';
+      assert.ok(r.stdout.split(/\r?\n/).includes(want), r.stdout);
+    });
+    await withCtx(() => atBuild('node dod.mjs 3'), (c) => {
+      const r = attemptCli(c, '--json');
+      assert.equal(r.status, 0, r.stderr);
+      const doc = JSON.parse(r.stdout) as { effort: { attempts: { outcome: string }[] } };
+      assert.equal(doc.effort.attempts[0]!.outcome, 'fail');
+      assert.equal('dodReceipt' in doc, false);
+    });
   });
 });
