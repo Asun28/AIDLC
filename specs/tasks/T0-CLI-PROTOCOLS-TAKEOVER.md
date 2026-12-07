@@ -69,3 +69,71 @@ npm run typecheck && node --test tests/scenarios/goal-takeover.test.ts tests/sce
 | `tests/scenarios/goal-takeover.test.ts` | 50 |
 | Changelog fragment | 1 |
 | Margin | 11 |
+
+## PR summary
+
+### What
+`GoalController.takeoverGoal` now runs the goal takeover. `aidlc goal takeover <id>` calls it and prints the same JSON, text and exit code as before.
+
+### Why / Intent
+Issue 568 moves protocol logic out of the CLI handlers into the loop layer. This is card 2 of 3, after T0-CLI-PROTOCOLS-TAKEOVER-STEP. The handler kept its own successor and refusal code; it now uses `LeaseStore.takeoverRecord`.
+
+### How / Behaviour
+Read `src/loop/controller.ts` first, then `src/cli/main.ts`. `takeoverGoal` reads the goal inside one goal lease section. A DONE goal returns `{ done }` and writes nothing. Otherwise `takeoverRecord` runs with operation `coordinate` and the controller clock, then one `GOAL_TAKEOVER` event is journaled.
+CLI/API/state compatibility: no command, option, message, exit code, lease record or journal event changes.
+
+### System impact
+Callers of the CLI see no change. The controller gains one public method.
+Performance and resource lifetime: the same lease lock, the same goal read and the same writes as before.
+Concurrency and locking: the goal read stays inside the goal lease lock, so a DONE saved by goal close cannot land between the read and the lease write.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path or input.
+Untrusted input: Not applicable: the goal id is used as before.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`tests/scenarios/goal-takeover.test.ts` covers the live-lease refusal, the unreconciled refusal, the takeover, the DONE goal and the absent goal. A fourth test checks that `main.ts` no longer holds the refusal or a successor call. The existing CLI takeover tests pass unchanged.
+Failure cases: each refusal leaves the lease files and the goal journal byte-identical.
+Evidence and verification limits: the DoD command passed on the candidate in the card worktree on Windows. The full suite runs in CI.
+
+### Risk
+Low. The code moved with its order of steps kept, and the shared CLI tests pin the output.
+Failure and detection: a regression shows as a failed `aidlc goal takeover` with a nonzero exit and its error text.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T0-CLI-PROTOCOLS-TAKEOVER, goal g-20261207193133-70931d, issue 568.
+
+### Docs
+Not applicable: no doc names the handler code.
+
+## Attempt evidence
+
+Attempt 1 RED: commit 517c7ca1 holds `tests/scenarios/goal-takeover.test.ts` alone. On the base a230896a, items 1 and 3 failed with `fx.controller.takeoverGoal is not a function`, and item 4 failed with counts `[1, 1]` against `[0, 0]`. The test was then compacted to fit the budget (`t.after` cleanup, one-line snapshot), with no assertion changed; that form, run on a detached base checkout, failed the same three ways.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `goal-takeover.test.ts` `T0-CLI-PROTOCOLS-TAKEOVER acceptance 1 ...`: `still held by win-A`, then `takeover refused: old owner effects not reconciled (<op id>)`, snapshot equal after each | pass |
+| 2 | same test: generation 1, owner `win-B`, `expiresAt` clock plus TTL, whole `report`, one `GOAL_TAKEOVER` with whole data | pass |
+| 3 | `goal-takeover.test.ts` `T0-CLI-PROTOCOLS-TAKEOVER acceptance 3 ...` | pass |
+| 4 | `goal-takeover.test.ts` `T0-CLI-PROTOCOLS-TAKEOVER acceptance 4 ...` | pass |
+| 5 | `takeover-done-goal.test.ts` and `takeover-done-race.test.ts` in the DoD, no line changed | pass |
+| 6 | RED TAP above | fail on base, as required |
+| 7 | guard sweep table below | each mutant caught |
+| 8 | handler in `src/cli/main.ts` calls `c.controller.takeoverGoal(id)` and prints the base JSON and text | reviewer |
+| 9 | `npm run typecheck` in the DoD; no new module or export file | pass |
+| 10 | `changelog-fragments.test.ts` in the DoD | pass |
+
+### Guard sweep
+
+Each row is one edit of `src/loop/controller.ts`, run alone against the named file, then restored by copy.
+
+| Guard | Loosened form | File run | Failed test |
+|---|---|---|---|
+| G1 | goal read moved before `leases.update` | `takeover-done-race.test.ts` | 1a (goal read while the lock is held) |
+| G2 | `if (false && detail)` | `goal-takeover.test.ts` | acceptance 3 (`still held by win-A` thrown on the DONE goal) |
+| G3 | `GOAL_TAKEOVER` append skipped | `goal-takeover.test.ts` | acceptance 1/2 (journal events) |
+| G4 | `takeoverRecord` without `now` | `goal-takeover.test.ts` | acceptance 1 (live-lease refusal: got `takeover refused`) |
+| G5 | `note` always set | `goal-takeover.test.ts` | acceptance 1/2 (`report` deep-equal) |
