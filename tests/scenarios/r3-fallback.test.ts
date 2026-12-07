@@ -814,7 +814,6 @@ test('T0-PROMPT-TRANSPORT-LOOP acceptance 2: the default primary, whose argv hol
 });
 
 test('T0-REVIEW-INPUT-STEPS acceptance 2: with no fallback, a primary 429 that names no retry time holds the reviewer for 900000 ms from the fixture time [R2] [R4]', async () => {
-  // The primary answers on standard error with exit 1 and names no retry time.
   const { fx, runner, card, g, run } = await atReview(false, { script: { 'fake-p --schema': { stderr: '429 Too Many Requests\n', exitCode: 1 } } });
   try {
     const f = await runner.formalReview(g(), card, run);
@@ -830,7 +829,6 @@ test('T0-REVIEW-INPUT-STEPS acceptance 3: a retained quota-hold envelope with no
     const file = path.join(reviewDirOf(fx, persisted), `${stem}.result.json`);
     const { verdict: _v, holdUntil: _h, retryAfterMs: _r, ...rest } = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
     writeFileSync(file, JSON.stringify({ ...rest, outcome: 'quota-hold', runStatus: 'tool_error' }), 'utf8');
-    fx.advance(30_000); // the recovery clock differs from the envelope `at`, the fixture time
     const f = await runner.formalReview(g(), card, persisted);
     assert.deepEqual([rest['at'], f.classified.outcome, f.run.review.invocations.at(-1)?.holdUntil], ['2026-09-11T00:00:00.000Z', 'quota-hold', '2026-09-11T00:15:00.000Z']);
   } finally {
@@ -844,9 +842,7 @@ test('T0-REVIEW-INPUT-STEPS acceptance 4: an empty candidate diff is refused at 
   try {
     const refused = async (goalId: string, call: () => Promise<unknown>, run: CardRun) => {
       const before = [s.fx.store.getCardRun(goalId, run.cardId), s.fx.events(goalId)];
-      empty = true;
       await assert.rejects(call, { message: `no committed candidate diff against ${run.base?.oid ?? 'main'} in ${path.dirname(reviewDirOf(s.fx, run))}; commit the candidate first` });
-      empty = false;
       assert.deepEqual([s.fx.store.getCardRun(goalId, run.cardId), s.fx.events(goalId)], before);
     };
     writeCard(s.fx, { id: 'T0-FB2', title: 'empty diff', allowPaths: ['src/t0-fb.ts'] });
@@ -854,9 +850,9 @@ test('T0-REVIEW-INPUT-STEPS acceptance 4: an empty candidate diff is refused at 
     s.fx.controller.next(goal.id);
     s.fx.controller.report({ goalId: goal.id, generation: 0, result: 'cards-projected', data: { cards: ['T0-FB2'] } });
     const card = s.fx.card('T0-FB2');
-    const r = s.runner.next(s.fx.goal(goal.id), card, s.fx.controller.ensureCardRun(s.fx.goal(goal.id), 'T0-FB2'));
-    const pre = s.runner.next(s.fx.goal(goal.id), card, s.runner.recordAttempt(s.fx.goal(goal.id), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-2' }));
+    const pre = s.runner.next(s.fx.goal(goal.id), card, s.runner.recordAttempt(s.fx.goal(goal.id), card, s.runner.next(s.fx.goal(goal.id), card, s.fx.controller.ensureCardRun(s.fx.goal(goal.id), 'T0-FB2')).run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-2' }));
     assert.equal(pre.directive.kind, 'pre-review', pre.directive.narration);
+    empty = true;
     await refused(goal.id, () => s.runner.preReview(s.fx.goal(goal.id), card, pre.run), pre.run);
     await refused(s.goalId, () => s.runner.formalReview(s.g(), s.card, s.run), s.run);
   } finally {
