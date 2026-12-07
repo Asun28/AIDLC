@@ -1,0 +1,1 @@
+- T0-CLI-PROTOCOLS-TAKEOVER: `GoalController.takeoverGoal` runs the goal takeover of `aidlc goal takeover` through `LeaseStore.takeoverRecord`; the command prints its result as before.
