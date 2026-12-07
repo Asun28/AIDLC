@@ -308,6 +308,7 @@ gateChecksPayload
 gateStepPayload
 gitOut
 gitVersionLine
+goalFinished
 hasConflictDiagnostic
 hasKey
 hasUnreconciledRerun

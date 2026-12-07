@@ -9,6 +9,7 @@ const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace
 const scripts = () => (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
 
 const FILES = [
+  'tests/core/goal-finished.test.ts',
   'tests/core/parse-guard.test.ts',
   'tests/infra/goal-update.test.ts',
   'tests/infra/update-json.test.ts',

@@ -1,3 +1,5 @@
+import { goalFinished } from './types.ts';
+
 /**
  * The goal a command that names a card acts on (card T0-CARD-GOAL-RESOLVE, issue #72). Pure: the caller passes the goal
  * records, newest first as the goal store lists them, and for an explicit goal whether it holds a run of the card.
@@ -55,7 +57,7 @@ export interface CardGoalState {
  * `cards` holds C, whatever the stop reason; any other stopped, terminal or DONE goal gets the refusal of no flag.
  */
 export function terminalGoalRefusal(goal: CardGoalState, ruling: boolean | 'continue' | { adopt: string } = false): string | undefined {
-  if (!goal.terminal && goal.state !== 'STOP' && goal.state !== 'DONE') return undefined;
+  if (!goalFinished(goal)) return undefined;
   if (typeof ruling === 'object' && goal.state === 'STOP' && goal.stop?.cards?.includes(ruling.adopt)) return undefined;
   if (ruling === true && goal.state === 'STOP' && goal.stop?.reason === 'review') return undefined;
   if (ruling === 'continue' && goal.state === 'STOP' && (goal.stop?.reason === 'review' || goal.stop?.reason === 'ci' || goal.stop?.reason === 'auth')) return undefined;
