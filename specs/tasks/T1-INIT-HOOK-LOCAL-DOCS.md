@@ -1,7 +1,7 @@
 ---
 id: T1-INIT-HOOK-LOCAL-DOCS
 title: README.md and docs/OPERATIONS.md describe the local settings file that aidlc init writes on a repository with no aidlc package, and the four test literals that pin the old sentences pin the new ones
-status: todo
+status: merged
 branch: T1-INIT-HOOK-LOCAL-DOCS
 worktree: D:\wt\AIDLC\T1-INIT-HOOK-LOCAL-DOCS
 plan_ref: plans/install-portability.md#7-task-split-dependencies-and-parallel-windows
