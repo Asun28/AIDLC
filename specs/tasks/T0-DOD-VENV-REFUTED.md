@@ -1,7 +1,7 @@
 ---
 id: T0-DOD-VENV-REFUTED
 title: "The no-virtualenv test of dod-virtualenv.test.ts asserts that its success is stored as a failed attempt (issue 868)"
-status: todo
+status: merged
 branch: T0-DOD-VENV-REFUTED
 worktree: D:\wt\AIDLC\T0-DOD-VENV-REFUTED
 allow_paths:
