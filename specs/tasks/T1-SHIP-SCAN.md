@@ -168,7 +168,9 @@ RED receipt: commit 27545a49 (test file only, main code), `node --test tests/inf
 
 Placement note: the OPERATIONS paragraph is directly after the T0-SHIP-TIMEOUT paragraph, as the hygiene asks. The `Pull request text (card T0-PR-SUMMARY)` paragraph now sits between that paragraph and `aidlc review resolve <key>`, so the new paragraph is not directly before the resolve paragraph. It is not at the end of Ship gates.
 
-Budget: 179 added plus deleted lines outside the card file (budget 180).
+Budget: 180 added plus deleted lines outside the card file (budget 180).
+
+R3 decision 1 repair (finding `clean-push-assertion-weakened`, acceptance 5): the clean row's `pushed` flag also accepted `gh pr create`, and the order check allowed a ship with no push. The clean row now asserts on its own that `git push` is recorded after the scan. The failure rows keep their no-push and no-create checks.
 
 Guard sweep (each loosened form applied alone, `node --test tests/infra/github-ship-scan.test.ts`, restored):
 

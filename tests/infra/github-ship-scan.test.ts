@@ -110,14 +110,15 @@ test('T1-SHIP-SCAN acceptance 5 - a ship scans after the base sync and before th
     const at = (prefix: string) => lines.findIndex((l) => l.startsWith(prefix));
     assert.ok(r.outcome === outcome && out.includes(line), r.receipt.stdout);
     assert.ok(at(MERGE_TREE) >= 0 && at('scan') > at(MERGE_TREE) && (at('git push') < 0 || at('scan') < at('git push')), lines.join('\n'));
-    return { out, pushed: lines.some((l) => l.startsWith('git push') || l.startsWith('gh pr create')) };
+    return { out, at, pushed: lines.some((l) => l.startsWith('git push') || l.startsWith('gh pr create')) };
   };
   const findingLine = `check-secrets: secret scan exit 2, the finding exit code, on ${RANGE}; nothing pushed`;
   const finding = shipWith({ exitCode: 2 }, 'secrets-blocked', findingLine);
   assert.ok(finding.out[finding.out.indexOf(findingLine) + 1] === '[SAGA-FAIL]' && !finding.pushed, finding.out.join('\n'));
   // A tree kill can end a timed-out scan with the finding exit code; the timeout decides.
   assert.equal(shipWith({ exitCode: 2, timedOut: true }, 'push-failed', `[SHIP-PUSH-FAIL] ${U}timed out after 1000 ms on ${RANGE}; nothing pushed`).pushed, false);
-  assert.equal(shipWith({ exitCode: 0 }, 'merged', `secret scan clean: ${RANGE}`).pushed, true);
+  const clean = shipWith({ exitCode: 0 }, 'merged', `secret scan clean: ${RANGE}`);
+  assert.ok(clean.at('scan') >= 0 && clean.at('git push') > clean.at('scan'), 'the clean ship records git push after the scan');
 });
 
 test('T1-SHIP-SCAN acceptance 6 - without a scan command a ship runs the commands and prints the lines of a ship built without the option', () => {
