@@ -12,6 +12,7 @@
  * contract (card T0-EXIT-ZERO-NOT-MERGED); a scaffold success prints no sentinel and is reconciled as `merge-unconfirmed`.
  * Authentication failure never silently becomes local mode. Every direct call has a timeout, and a push, PR create or merge
  * that timed out or ended without an exit code ends the ship with `[SHIP-EFFECT-UNKNOWN]` (card T0-SHIP-TIMEOUT).
+ * With `github.secretScan` set, a remote-mode ship runs that scan on `<base>..<head>` after the base sync and before the push, and pushes only on exit 0 (card T1-SHIP-SCAN).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -33,7 +34,7 @@ export const GITHUB_SHIP_FAILURES = [
   '[SHIP-SCOPE-CARD-ABSENT]', '[SHIP-GH-UNAVAILABLE]', '[SHIP-AUTH]', '[SHIP-COMMIT-FAIL]', '[R3-NO-VERDICT-JSON]', '[R3-SPEC-BLOCK]',
   '[R3-STALE-VERDICT-SHA]', '[SHIP-PR-BASE-UNKNOWN]', '[SHIP-EFFECT-UNKNOWN]', '[SHIP-LOCAL-MERGE-FAIL]', '[SHIP-PUSH-FAIL]',
   '[SHIP-PR-NUMBER-FAIL]', '[CI-GATE-TIMEOUT]', '[CI-GATE-RED]', '[SHIP-MERGE-FAIL]', '[SHIP-BASE-SYNC-FAIL]',
-  '[SHIP-BASE-SYNC-CONFLICT]', '[SHIP-BASE-SYNC-COMMITTED]', '[SHIP-BASE-SYNC-MERGED]', '[SHIP-RESUME-REFUSED]',
+  '[SHIP-BASE-SYNC-CONFLICT]', '[SHIP-BASE-SYNC-COMMITTED]', '[SHIP-BASE-SYNC-MERGED]', '[SHIP-RESUME-REFUSED]', 'check-secrets:',
 ] as const;
 export type GitHubShipFailure = (typeof GITHUB_SHIP_FAILURES)[number];
 /** A failure of the base sync, for `fail`. */
@@ -57,7 +58,12 @@ export interface GitHubShipOptions {
   cardsDir?: string;
   /** The writer of the base-sync CHANGELOG.md merge (card T0-BASE-SYNC-CHANGELOG-EDGES); injectable for tests. */
   writeFile?: (file: string, text: string) => void;
+  /** The local secret scan before the push (card T1-SHIP-SCAN); absent or an empty command runs none. */
+  secretScan?: { command: string[]; timeoutMs: number; findingExitCode: number };
 }
+
+/** What `scanCandidate` found: no scan configured, a clean scan with its range, a finding, or no answer. */
+export type ScanResult = { status: 'none' } | { status: 'clean'; receipt: { base: string; head: string } } | { status: 'finding' | 'unavailable'; detail: string };
 
 /** Git's non-empty output lines, each encoded as untrusted text, so every message keeps its own line on the ship output and none can carry a marker. */
 function lines(text: string): string[] {
@@ -331,6 +337,31 @@ export class GitHubShipPath implements ShipPath {
     return this.run(req);
   }
 
+  /** The secret scan of `origin/<base>..<head>` in the card worktree (card T1-SHIP-SCAN): exit 0, not timed out, is clean, the finding exit code a finding, every other end unavailable. No detail carries the scanner's output but the rest of a `[spawn error] ` line. */
+  scanCandidate(cardId: string, base: string, head: string): ScanResult {
+    const scan = this.options.secretScan;
+    if (!scan || scan.command.length === 0) return { status: 'none' };
+    const [wt, ref] = [this.worktreePath(cardId), `refs/remotes/origin/${base}`];
+    const unavailable = (why: string): ScanResult => ({ status: 'unavailable', detail: `secret scan unavailable: ${why}` });
+    try {
+      const resolved = this.runner('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: wt, timeoutMs: GIT_MS, killTree: true });
+      const from = resolved.stdout.trim();
+      if (resolved.exitCode !== 0 || from === '') return unavailable(`${ref} does not resolve to a commit`);
+      const [command, ...args] = scan.command.map((a) => a.replaceAll('{base}', from).replaceAll('{head}', head));
+      const r = this.runner(command!, args, { cwd: wt, timeoutMs: scan.timeoutMs, killTree: true });
+      if (!r.timedOut && r.exitCode === 0) return { status: 'clean', receipt: { base: from, head } };
+      const range = `${from}..${head}`;
+      const spawn = r.stderr.split(/\r?\n/).find((l) => l.startsWith('[spawn error] '));
+      const tail = spawn === undefined ? '' : `; ${spawn.slice('[spawn error] '.length)}`;
+      if (r.timedOut) return unavailable(`timed out after ${scan.timeoutMs} ms on ${range}${tail}`);
+      if (r.exitCode === null) return unavailable(`no exit code on ${range}${tail}`);
+      if (r.exitCode === scan.findingExitCode) return { status: 'finding', detail: `secret scan exit ${r.exitCode}, the finding exit code, on ${range}${tail}` };
+      return unavailable(`exit ${r.exitCode} on ${range}, neither 0 nor the finding exit code ${scan.findingExitCode}${tail}`);
+    } catch (err) {
+      return unavailable(thrownText(err));
+    }
+  }
+
   /** The calls of `ship` on the retained PR `prNumber`, with no commit, base sync, push, PR listing, creation or text (card T0-SHIP-CI-RESUME). */
   resumeCi(req: ShipRequest, prNumber: number): ShipResult {
     return this.run(req, prNumber);
@@ -471,6 +502,10 @@ export class GitHubShipPath implements ShipPath {
     }
     // push + PR
     if (resumePr === undefined) {
+      // The secret scan after the base sync and before the push (card T1-SHIP-SCAN): only a clean scan or none lets it go on.
+      const scan = this.scanCandidate(req.cardId, base, head);
+      if (scan.status === 'finding' || scan.status === 'unavailable') return fail(scan.status === 'finding' ? 'check-secrets:' : '[SHIP-PUSH-FAIL]', `${scan.detail}; nothing pushed`, prNumber);
+      if (scan.status === 'clean') log.push(encodeUntrusted(`secret scan clean: ${scan.receipt.base}..${scan.receipt.head}`));
       const push = retrying(2)('git', ['push', '-u', 'origin', req.cardId], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
       const unknownPush = effectUnknown(`git push -u origin ${req.cardId}`, push, PUSH_MS, prNumber);
       if (unknownPush) return fail('[SHIP-EFFECT-UNKNOWN]', unknownPush, prNumber);
