@@ -1,7 +1,7 @@
 ---
 id: T1-SHIP-SCAN
 title: The github ship path gains an optional local secret scan, github.secretScan { command, timeoutMs, findingExitCode }, run by GitHubShipPath.scanCandidate on the range from origin/<base> to the candidate with a receipt only for exit 0; a remote-mode ship runs it after the base sync and before the push, a finding ends the ship as secrets-blocked and an unavailable scanner as push-failed, nothing pushed; without a command the ship runs as on main
-status: todo
+status: merged
 branch: T1-SHIP-SCAN
 worktree: D:\wt\AIDLC\T1-SHIP-SCAN
 plan_ref: plans/execution-gate.md#7-task-split-dependencies-and-parallel-windows
