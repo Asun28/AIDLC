@@ -1,7 +1,7 @@
 ---
 id: T1-DOD-GATE-FIXTURES-SCAFFOLD
 title: The scaffold fixture of tests/scenarios/dirty-success.test.ts answers the scaffold DoD call with exit 0, so its successes carry a loop-run DoD that met dod_exit before T1-DOD-GATE reads it
-status: todo
+status: merged
 branch: T1-DOD-GATE-FIXTURES-SCAFFOLD
 worktree: D:\wt\AIDLC\T1-DOD-GATE-FIXTURES-SCAFFOLD
 plan_ref: plans/execution-gate.md#7-task-split-dependencies-and-parallel-windows
