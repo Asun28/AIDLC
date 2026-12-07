@@ -1,5 +1,6 @@
 // Card T0-LEDGER-OPEN-SETS: src/coordination/reconcile.ts exports the two open-status sets of the operation ledger, frozen.
 // Card T0-LEDGER-OPEN-SETS-GUARD: no .ts file under src/ other than reconcile.ts writes either set as an array literal.
+// Card T0-LEDGER-READS-STRICT: release-runner.ts reads the operation ledger only through OperationLedger.listStrict.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -95,4 +96,9 @@ test('T0-LEDGER-OPEN-SETS-LINES acceptance 2, R2: reconcile.ts scans the same wi
   const want = scan('r.ts', text);
   assert.equal(want.length, 2);
   for (const end of [...ENDS, '\r\n']) assert.deepEqual(scan('r.ts', text.replaceAll('\n', end)), want, JSON.stringify(end));
+});
+
+test('T0-LEDGER-READS-STRICT acceptance 4, R7: release-runner.ts holds no readdirSync, readFileSync or strictLedger', () => {
+  const text = readFileSync(path.join(root, 'src/loop/release-runner.ts'), 'utf8');
+  assert.deepEqual([...text.matchAll(/\b(?:readdirSync|readFileSync|strictLedger)\b/g)].map((m) => m[0]), []);
 });

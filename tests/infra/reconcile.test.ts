@@ -1,8 +1,10 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { OperationLedger, type OperationIntent } from '../../src/coordination/reconcile.ts';
+import { OperationRecord } from '../../src/core/types.ts';
+import { StoreError } from '../../src/state/store.ts';
 import { cleanup, iso, tmpDir } from './helpers.ts';
 
 function intent(overrides: Partial<OperationIntent> = {}): OperationIntent {
@@ -140,4 +142,71 @@ describe('recordIntent refuses a record the ledger cannot read (T0-OPS-INTENT-KI
     assert.deepEqual(readdirSync(ledger.dir), [`${kept.id}.json`]);
     assert.deepEqual(ledger.list().map((r) => r.id), [kept.id]);
   });
+});
+
+// Card T0-LEDGER-READS-STRICT: OperationLedger.listStrict reads every listed `.json` entry, and one that cannot be read fails the read.
+function writeRecord(dir: string, id: string, at: string): void {
+  writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ ...intent(), id, intentRecordedAt: at, status: 'intended' }));
+}
+
+function thrown(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (err) {
+    return err;
+  }
+  return undefined;
+}
+
+describe('T0-LEDGER-READS-STRICT', () => {
+  const root = tmpDir();
+  after(() => cleanup(root));
+
+  it('T0-LEDGER-READS-STRICT acceptance 1, R1: listStrict returns each .json record, sorted by intentRecordedAt then id', () => {
+    const dir = path.join(root, 'a1');
+    mkdirSync(dir);
+    writeRecord(dir, 'op-z', iso(0));
+    writeRecord(dir, 'op-a', iso(1));
+    writeRecord(dir, 'op-a-b', iso(1));
+    writeFileSync(path.join(dir, 'op-c.json.tmp-1-0123abcd'), '{');
+    writeFileSync(path.join(dir, 'op-d.JSON'), '{');
+    assert.deepEqual(new OperationLedger(dir).listStrict().map((r) => r.id), ['op-z', 'op-a', 'op-a-b']);
+  });
+
+  it('T0-LEDGER-READS-STRICT acceptance 2, R2: listStrict of a ledger whose directory does not exist is empty', () => {
+    assert.deepEqual(new OperationLedger(path.join(root, 'absent')).listStrict(), []);
+  });
+
+  const rows: Array<[string, (dir: string) => { code: string; file: string; detail: string }]> = [
+    ['R3: a listed link to a missing target throws READ_FAILED with its path', (dir) => {
+      mkdirSync(dir);
+      const file = path.join(dir, 'op-gone.json');
+      symlinkSync(path.join(root, 'missing-target'), file, 'junction');
+      return { code: 'READ_FAILED', file, detail: (thrown(() => readFileSync(file, 'utf8')) as Error).message };
+    }],
+    ['R4: an entry that is not JSON throws MALFORMED_JSON', (dir) => {
+      mkdirSync(dir);
+      writeFileSync(path.join(dir, 'op-x.json'), '{');
+      return { code: 'MALFORMED_JSON', file: path.join(dir, 'op-x.json'), detail: (thrown(() => JSON.parse('{')) as Error).message };
+    }],
+    ['R4: an entry that fails the OperationRecord schema throws SCHEMA_VIOLATION', (dir) => {
+      mkdirSync(dir);
+      writeFileSync(path.join(dir, 'op-x.json'), '{}');
+      const issues = OperationRecord.safeParse({}).error?.issues ?? [];
+      return { code: 'SCHEMA_VIOLATION', file: path.join(dir, 'op-x.json'), detail: issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') };
+    }],
+    ['R9: a regular file at the ledger path throws READ_FAILED with that path', (dir) => {
+      writeFileSync(dir, '');
+      return { code: 'READ_FAILED', file: dir, detail: (thrown(() => readdirSync(dir)) as Error).message };
+    }],
+  ];
+  for (const [i, [name, setup]] of rows.entries()) {
+    it(`T0-LEDGER-READS-STRICT acceptance 3, ${name}`, () => {
+      const dir = path.join(root, `a3-${i}`);
+      const want = setup(dir);
+      const err = thrown(() => new OperationLedger(dir).listStrict());
+      assert.ok(err instanceof StoreError, String(err));
+      assert.deepEqual({ code: err.code, file: err.file, message: err.message }, { code: want.code, file: want.file, message: `${want.code}: ${want.detail} (${want.file})` });
+    });
+  }
 });
