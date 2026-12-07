@@ -1,7 +1,7 @@
 ---
 id: T0-INIT-NO-HOOKS-HELP
 title: "aidlc init --help describes --no-hooks as docs/OPERATIONS.md Setup does (issue 864)"
-status: todo
+status: merged
 branch: T0-INIT-NO-HOOKS-HELP
 worktree: D:\wt\AIDLC\T0-INIT-NO-HOOKS-HELP
 allow_paths:
