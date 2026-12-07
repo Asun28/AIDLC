@@ -21,7 +21,7 @@ import { GitProbe } from '../probes/git.ts';
 import { GhProbe, GhProbeError, type CheckRun, type JobStep } from '../probes/gh.ts';
 import { nulList } from '../core/parse-guard.ts';
 import { gateChecksPayload, gateStepPayload } from '../core/ci-policy.ts';
-import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, readMergeTokenFile, readVerdictFile, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
+import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, readMergeTokenFile, readVerdictFile, thrownText, type PublishResult, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
 import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
 import { cardWorktreePath } from './worktree.ts';
 import { DEFAULT_CARDS_DIR, DEFAULT_CI_POLL_MS, DEFAULT_CI_TIMEOUT_MS } from '../config.ts';
@@ -359,6 +359,61 @@ export class GitHubShipPath implements ShipPath {
       return unavailable(`exit ${r.exitCode} on ${range}, neither 0 nor the finding exit code ${scan.findingExitCode}${tail}`);
     } catch (err) {
       return unavailable(thrownText(err));
+    }
+  }
+
+  /**
+   * Push the committed candidate and open a draft pull request, or reuse the open one (card T1-SHIP-PUBLISH): remote mode, the
+   * worktree and a scan command first, then a login, HEAD at the candidate, a branch PR that is open or none, and a clean scan
+   * of the candidate. It pushes the scanned commit by its sha; it commits, syncs, reads a verdict or merges nothing, and never throws.
+   */
+  publish(req: ShipRequest): PublishResult {
+    const wt = this.worktreePath(req.cardId);
+    if (req.mode !== 'remote') return { ok: false, detail: `mode ${req.mode}; publish needs mode remote` };
+    if (!existsSync(wt)) return { ok: false, detail: `worktree ${wt} missing` };
+    if (!this.options.secretScan || this.options.secretScan.command.length === 0) return { ok: false, detail: 'no secret scan is configured (github.secretScan): nothing is pushed before the R3 pass' };
+    let scan: { base: string; head: string } | undefined;
+    let step = 'gh api user';
+    const end = (ok: boolean, detail: string, prNumber?: number): PublishResult => ({ ok, ...(prNumber === undefined ? {} : { prNumber }), detail, ...(scan ? { scan } : {}) });
+    const failed = (label: string, r: ExecReceipt, bound: number): string | undefined =>
+      r.timedOut ? `${label} timed out after ${bound} ms` : r.exitCode === null ? `${label} ended without an exit code` : r.exitCode !== 0 ? `${label} exit ${r.exitCode}: ${r.stderr.trim()}` : undefined;
+    try {
+      if (!this.gh.login(wt)) return end(false, 'gh auth login required; nothing pushed');
+      const sha = req.candidateSha;
+      step = 'git rev-parse --verify HEAD';
+      const head = this.git.head(wt);
+      if (head !== sha) return end(false, `HEAD ${head} is not the candidate ${sha ?? '(no candidateSha)'}; nothing pushed`);
+      const base = req.base.replace(/^origin\//, '');
+      step = 'gh pr list';
+      const resolved = this.gh.resolvePr(this.options.repository, req.cardId, base, undefined, wt);
+      if (resolved.problem) return end(false, `${resolved.problem}; nothing pushed`);
+      const pr = resolved.pr === undefined ? undefined : PrInfo.safeParse(resolved.pr);
+      if (pr && (!pr.success || pr.data.state !== 'OPEN')) return end(false, `${pr.success ? `PR #${pr.data.number} is ${pr.data.state}` : 'a PR listing entry does not parse as a PR record'}; nothing pushed`);
+      step = 'secret scan';
+      const scanned = this.scanCandidate(req.cardId, base, sha);
+      if (scanned.status !== 'clean') return end(false, `${scanned.status === 'none' ? 'no secret scan ran' : scanned.detail}; nothing pushed`);
+      if (scanned.receipt.head !== sha) return end(false, `secret scan receipt names ${scanned.receipt.head}, not ${sha}; nothing pushed`);
+      scan = scanned.receipt;
+      step = 'git push';
+      const push = this.runner('git', ['push', 'origin', `${sha}:refs/heads/${req.cardId}`], { cwd: wt, timeoutMs: PUSH_MS, killTree: true });
+      const pushFailed = failed(`git push origin ${sha}:refs/heads/${req.cardId}`, push, PUSH_MS);
+      if (pushFailed) return end(false, pushFailed);
+      if (pr?.success) return end(true, `pushed ${sha}; PR #${pr.data.number} is open`, pr.data.number);
+      let cardText: string | undefined;
+      try {
+        cardText = readFileSync(path.join(wt, this.options.cardsDir ?? DEFAULT_CARDS_DIR, `${req.cardId}.md`), 'utf8');
+      } catch {
+        cardText = undefined;
+      }
+      step = 'gh pr create';
+      const args = ['pr', 'create', '--draft', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', `feat: [${req.cardId}]`, '--body', prBody(cardText, req.cardId, false, this.options.cardsDir).body];
+      const create = this.runner('gh', args, { cwd: wt, timeoutMs: GH_MS, killTree: true });
+      const prNumber = Number(create.stdout.match(/\/pull\/(\d+)/)?.[1]);
+      const createFailed = failed('gh pr create --draft', create, GH_MS) ?? (prNumber ? undefined : `gh pr create --draft printed no pull request number: ${create.stdout.trim()}`);
+      if (createFailed) return end(false, createFailed);
+      return end(true, `pushed ${sha}; draft PR #${prNumber} created`, prNumber);
+    } catch (err) {
+      return end(false, `${step} threw: ${thrownText(err)}`);
     }
   }
 

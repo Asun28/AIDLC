@@ -103,3 +103,84 @@ changelog.d/T1-SHIP-PUBLISH.md (new), this one line and one line feed: "- T1-SHI
 
 ### 3. The refusal without a scan command
 `publish` on a path without the `secretScan` option, or with an empty `command`, returns `{ ok: false, detail: 'no secret scan is configured (github.secretScan): nothing is pushed before the R3 pass' }` and records no command.
+
+## PR summary
+
+### What
+`ShipPath` gains the optional method `publish`, and `GitHubShipPath` implements it. It pushes a committed candidate and opens a draft pull request, or reuses the open one. Nothing calls it yet.
+
+### Why / Intent
+Owner decision of 2026-11-16 (`intent/execution-gate.md`): open the pull request as a draft when R3 is requested, so CI runs while R3 reviews. Owner decision of 2026-11-17: push early only after a clean local secret scan. The draft ready step moved to card T1-SHIP-DRAFT-READY.
+
+### How / Behaviour
+`publish` refuses with no command run outside remote mode, without the worktree, or without a `github.secretScan` command. It then checks the `gh` login, HEAD against the candidate, and the branch pull request, which must parse as a PR record. It calls `scanCandidate` and pushes only on a clean receipt. It pushes the scanned commit by its sha, then runs `gh pr create --draft` when no open pull request exists.
+
+### System impact
+CLI/API/state compatibility: One new optional interface method and the exported type `PublishResult`; `run`, `ship`, `resumeCi` and every sentinel are unchanged.
+Performance and resource lifetime: Not applicable: no caller runs `publish` yet; each of its calls has a bound and a tree kill.
+Concurrency and locking: Not applicable: no lock or stored state is added.
+
+### Security
+Permissions and trust boundaries: Every call is an argv array through the injected runner, never a shell string.
+Untrusted input: The scan detail comes from `scanCandidate`, which keeps the scanner output out of every detail.
+Secrets and personal data: No push happens without a clean scan of the exact candidate range; this repository sets no scan command, so here `publish` pushes nothing.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+New `tests/infra/github-ship-publish.test.ts`, acceptance 1 to 4, scripted runners only.
+Failure cases: Each refusal of R2, a scan finding and a scan timeout, and a failed, timed-out, unfinished or thrown push or create.
+Evidence and verification limits: The DoD and the guard sweep are in Attempt evidence. No real `gh` or `git push` ran.
+
+### Risk
+Low: no source file calls `publish`, so no ship changes.
+Failure and detection: `publish` returns `ok` false with a detail that names the call; it never throws.
+Rollback and state recovery: Revert the commit. No stored state changes.
+
+### Ownership
+Card T1-SHIP-PUBLISH, goal g-20261207085403-450191, plan `plans/execution-gate.md` section 7.
+
+### Docs
+`docs/ARCHITECTURE.md` (Ship path adapters), `docs/OPERATIONS.md` (Ship gates) and `changelog.d/T1-SHIP-PUBLISH.md`.
+
+## Attempt evidence
+
+RED receipt: commit 7d958857 (test file only, code of card revision 1's base), `node --test tests/infra/github-ship-publish.test.ts`: tests 4, fail 4, each on `publish is not a function`. The first run's RED commit 93484033 covered the contract before the split.
+
+Budget: 198 added plus deleted lines outside the card file (budget 200).
+
+R3 decision 1 repair (finding `unvalidated-publish-pr`): an OPEN listing entry without a number passed the pull request check, and `publish` pushed and returned no `prNumber`. `publish` now parses the resolved entry with `PrInfo.safeParse`, as `ship` does, and refuses an entry that does not parse, with nothing pushed. Acceptance 3 has the new row `open entry without a number`; it failed before the repair.
+
+| Acceptance | Proof | Result |
+|---|---|---|
+| 1 | github-ship-publish.test.ts acceptance 1 | pass (DoD exit 0: tests 531, pass 529, fail 0, skipped 2) |
+| 2 | github-ship-publish.test.ts acceptance 2 | pass (DoD exit 0: tests 531, pass 529, fail 0, skipped 2) |
+| 3 | github-ship-publish.test.ts acceptance 3 | pass (DoD exit 0: tests 531, pass 529, fail 0, skipped 2) |
+| 4 | github-ship-publish.test.ts acceptance 4 | pass (DoD exit 0: tests 531, pass 529, fail 0, skipped 2) |
+| 5 | the other DoD test files, no existing test line changed | pass (DoD exit 0: tests 531, pass 529, fail 0, skipped 2) |
+| 6 | `git diff origin/main` holds no change to `run`, `ship`, `resumeCi`, `scanCandidate`, the sentinels or src/probes/gh.ts, and no call of `publish` | reviewer-verified |
+| 7 | docs and changelog texts compared with Acceptance detail 2 by a script (exact match, position after the scan paragraph); changelog-fragments.test.ts | pass (DoD exit 0: tests 531, pass 529, fail 0, skipped 2) |
+
+Guard sweep (each loosened form applied alone to github-ship.ts, `node --test tests/infra/github-ship-publish.test.ts`, restored):
+
+| Guard | Loosened form | Result |
+|---|---|---|
+| Pull request checks before the push | problem and state checks dropped | red: acceptance 3 |
+| `--draft` | dropped | red: acceptance 1 |
+| Reuse an open pull request | create run although one is open | red: acceptance 2 |
+| Scan call | replaced by a clean receipt | red: acceptance 1, 3, 4 |
+| Scan command check first | moved after the login | red: acceptance 3 |
+| Push names the commit | push of `req.cardId` | red: acceptance 1 |
+| `scan` on a failed push | left out | red: acceptance 4 |
+| try and catch | dropped | red: acceptance 3, 4 |
+| Remote mode | check dropped | red: acceptance 3 |
+| Worktree exists | check dropped | red: acceptance 3 |
+| Empty scan command | `!secretScan` only | red: acceptance 3 |
+| Login | check dropped | red: acceptance 1, 3 |
+| HEAD is the candidate (absent candidate included) | check dropped | red: acceptance 3 |
+| Scan status clean | only `none` refused | red: acceptance 3 |
+| Listing entry parses as a PR record | a failed parse accepted | red: acceptance 3 |
+| Timed out | branch dropped | red: acceptance 4 |
+| No exit code | branch dropped | red: acceptance 4 |
+| Non-zero exit | branch dropped | red: acceptance 4 |
+| Pull request number in the create output | check dropped | red: acceptance 4 |
+| Receipt `head` is the candidate | check dropped | equivalent: `scanCandidate` returns the `head` it was given (github-ship.ts:352), and this card may not change it |
