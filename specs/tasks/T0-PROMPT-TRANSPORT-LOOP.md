@@ -1,7 +1,7 @@
 ---
 id: T0-PROMPT-TRANSPORT-LOOP
 title: "The card runner builds its R2 and R3 prompts from the `includeDiff` value the review panel passes, and only `src/review/pre-review.ts` tests a command for `{instructions}`"
-status: todo
+status: merged
 branch: T0-PROMPT-TRANSPORT-LOOP
 worktree: D:\wt\AIDLC\T0-PROMPT-TRANSPORT-LOOP
 allow_paths:
