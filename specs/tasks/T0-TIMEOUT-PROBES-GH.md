@@ -101,12 +101,12 @@ Guard sweep: G1, the added `|| r.timedOut` in `GhProbe.json`. Loosened form (the
 | Item | Proof | Result |
 |---|---|---|
 | 1 | gh.test.ts, `T0-TIMEOUT-PROBES-GH` block, eight acceptance 1 rows | pass (RED on main) |
-| 2 | DoD files, no existing line changed (`git diff origin/main -- tests/` adds the block and one type import only) | DOD_RESULT |
+| 2 | DoD files, no existing line changed (`git diff origin/main -- tests/` adds the block and one type import only) | pass (DoD) |
 | 3 | github-ship.ts:297 comment no longer says `GhProbe` reads the exit code alone; wrapper unchanged | diff, reviewer |
-| 4 | ARCHITECTURE.md probes paragraph, new `GhProbe.json` sentence; exec, exec-sync-tree, stray-processes tests in the DoD | DOD_RESULT |
-| 5 | changelog.d/T0-TIMEOUT-PROBES-GH.md, one line; changelog-fragments.test.ts in the DoD | DOD_RESULT |
+| 4 | ARCHITECTURE.md probes paragraph, new `GhProbe.json` sentence; exec, exec-sync-tree, stray-processes tests in the DoD | pass (DoD) |
+| 5 | changelog.d/T0-TIMEOUT-PROBES-GH.md, one line; changelog-fragments.test.ts in the DoD | pass (DoD) |
 
-DoD: DOD_LINE
+DoD on 455efb41 (Windows, scripted runners only), `dod_command` exit 0 in 116 s: typecheck clean, `check:tree` 237 tests, 237 pass; node --test files 676 tests, 675 pass, 0 fail, 1 skipped (skipped on main too; main had 668 tests). Doc readers outside the DoD also pass: ship, candidate-pins, card-close-cleanup, dispute-running-attempt, mutants-review, op-intent-dup, review-admit-foreign, review-admit-strand, worktree-reclaim, layers, loop-evidence-docs, mutants, pre-review, review-bench and removed-surface tests.
 
 RED TAP (complete):
 
