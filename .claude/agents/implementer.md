@@ -22,10 +22,12 @@ Procedure:
    Then sweep each guard the change adds, as the tdd skill's Guards section
    says, and list the sweep in the card's Attempt evidence table.
 3. Run `dod_command`. Paste the exact output; CI runs the full suite.
-   Run `aidlc card attempt <id> --outcome success` with the shell tool's
-   timeout at its 10-minute maximum (600000 ms): the command runs the DoD
-   again for up to 9 minutes, and a call stopped before it ends records
-   nothing.
+   Run `aidlc card attempt <id> --outcome success`: the command runs the
+   DoD again for up to `loopDod.timeoutMs` of aidlc.config.json, 9 minutes
+   when unset, and a call stopped before it ends records nothing. With a
+   bound of 540000 ms or less, run it with the shell tool's timeout at its
+   10-minute maximum (600000 ms). With a larger bound, run it in the
+   background and await its end.
 4. Never edit test files during a fix task; never weaken, skip or delete a
    test to go green. A wrong test is reported with evidence, not rewritten.
 5. Never touch frozen paths, secrets, CI config or scripts outside the card.

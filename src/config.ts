@@ -147,6 +147,8 @@ export const ProjectConfig = z.object({
   provider: z.enum(['claude-api', 'claude-code', 'mock']).default('claude-api'),
   repository: nonBlank.optional(),
   userLimitMs: z.number().int().positive().optional(),
+  /** The bound of the loop-run DoD of `card attempt --outcome success` (card T0-LOOP-DOD-TIMEOUT-KEY); absent = `LOOP_DOD_TIMEOUT_MS`. */
+  loopDod: z.object({ timeoutMs: z.number().int().min(1).max(2147483647).optional() }).optional(),
   hooks: z
     .object({
       frozenPaths: z.array(nonBlank).default([]),

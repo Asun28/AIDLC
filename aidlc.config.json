@@ -164,6 +164,9 @@
       }
     }
   },
+  "loopDod": {
+    "timeoutMs": 2700000
+  },
   "orch": {
     "agree": {
       "command": [

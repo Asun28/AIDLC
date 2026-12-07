@@ -778,7 +778,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
 
   // ------------------------------------------------------------------ cards
   const card = program.command('card').description('single-card execution');
-  const runnerFor = (c: Ctx) => new CardRunner({ paths: c.paths, repo: c.repo, config: c.config, store: c.store, allowShip: process.env[ENV_NAMES.runNoShip] !== '1' });
+  const runnerFor = (c: Ctx) => new CardRunner({ paths: c.paths, repo: c.repo, config: c.config, store: c.store, allowShip: process.env[ENV_NAMES.runNoShip] !== '1', dodTimeoutMs: c.config.loopDod?.timeoutMs });
   /**
    * The card's goal from one read of the goal records (cards T0-CARD-TERMINAL-GOAL, T0-CARD-TERMINAL-GOAL-2): resolved as
    * `cardGoalId` does and, with `guard`, refused when it is stopped or done; a named terminal goal is refused before
