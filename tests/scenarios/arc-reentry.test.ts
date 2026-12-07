@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, rmSync } from 'node:fs';
-import { makeFixture, writeCard, driveCardToDone, goalForCards, type Fixture } from './_harness.ts';
+import { makeFixture, writeCard, driveCardToDone, type Fixture } from './_harness.ts';
 import { GoalController } from '../../src/loop/controller.ts';
 import { Goal, type CardRun, type DeliveryTarget } from '../../src/core/types.ts';
 import { MockProvider } from '../../src/providers/mock.ts';
@@ -24,9 +24,17 @@ function refusal(fn: () => unknown): Error | undefined {
   return undefined;
 }
 
+/** A goal that names no card at intake and gets `cards` by `cards-projected`, so no intake reuses a card of an earlier goal. */
+function projectedGoal(fx: Fixture, cards: string[], options: { size?: 'T1' | 'T2'; target?: DeliveryTarget } = {}): Goal {
+  const goal = fx.controller.createGoal({ text: cards.length === 1 ? 'implement the card' : 'build the hello feature', source: 'natural-language', affectedSurfaces: [], explicitSize: options.size, explicitTarget: options.target });
+  if (goal.routing.size !== 'T0') fx.controller.report({ goalId: goal.id, generation: 0, result: 'plan-produced', data: { planRef: 'plans/hello.md' } });
+  fx.controller.report({ goalId: goal.id, generation: 0, result: 'cards-projected', data: { cards } });
+  return fx.goal(goal.id);
+}
+
 /** A goal for `cards`, every card driven to DONE, and `next` at `verify-arc`. */
 function atVerifyArc(fx: Fixture, cards: string[], options: { size?: 'T1' | 'T2'; target?: DeliveryTarget } = {}): string {
-  const goal = goalForCards(fx, cards, options);
+  const goal = projectedGoal(fx, cards, options);
   if (options.size === 'T2') fx.controller.report({ goalId: goal.id, generation: 0, result: 'approved', data: { kind: 'plan-checkpoint', by: 'user' } });
   for (const id of cards) driveCardToDone(fx, goal.id, id);
   const d = fx.controller.next(goal.id);
@@ -277,7 +285,7 @@ test('a revision in DELIVER or CLOSE that adds a card is refused before any writ
     const planning = fx.controller.createGoal({ text: 'build the hello feature', source: 'natural-language', affectedSurfaces: [], explicitSize: 'T1' });
     fx.controller.report({ goalId: planning.id, generation: 0, result: 'revision', data: { text: 'add b', cards: ['T1-B'] } });
     assert.deepEqual([fx.goal(planning.id).state, fx.goal(planning.id).revision], ['PLAN', 1]);
-    const projecting = goalForCards(fx, ['T1-A'], { size: 'T2' });
+    const projecting = projectedGoal(fx, ['T1-A'], { size: 'T2' });
     assert.equal(projecting.state, 'CARDS', 'a T2 projection waits in CARDS for its checkpoint');
     fx.controller.report({ goalId: projecting.id, generation: 0, result: 'revision', data: { text: 'add b', cards: ['T1-A', 'T1-B'] } });
     assert.deepEqual([fx.goal(projecting.id).state, fx.goal(projecting.id).revision], ['CARDS', 1]);

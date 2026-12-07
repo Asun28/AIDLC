@@ -1,0 +1,1 @@
+- T0-WAIT-TOKEN-ONCE (issue 566): the seven direct WAIT sequences of the card runner store WAIT through one private method, `waitOn`, which takes the wait token once as the directive's `on` and the `CARD_STATE` reason; every token, poll time, narration, write and journal event stays the same.

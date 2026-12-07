@@ -1,7 +1,7 @@
 ---
 id: T0-CLI-PROTOCOLS-TAKEOVER-STEP
 title: "`LeaseStore.takeoverRecord` is the successor-then-reconcile step of a takeover with its refusal, and `LeaseStore.takeover` runs it inside its lease section"
-status: todo
+status: merged
 branch: T0-CLI-PROTOCOLS-TAKEOVER-STEP
 worktree: D:\wt\AIDLC\T0-CLI-PROTOCOLS-TAKEOVER-STEP
 allow_paths:
@@ -61,3 +61,129 @@ npm run typecheck && node --test tests/infra/lease.test.ts tests/scenarios/two-w
 | `tests/infra/lease.test.ts` | 30 |
 | Changelog fragment | 1 |
 | Margin | 13 |
+
+## PR summary
+### What
+`LeaseStore.takeoverRecord` is a new method that runs the takeover step of a lease and writes nothing. `LeaseStore.takeover` now calls it inside its lease section and behaves as before.
+
+### Why / Intent
+Issue 568, card 1 of 3. The goal takeover of `src/cli/main.ts` repeats this step inside its own lease section. Card T0-CLI-PROTOCOLS-TAKEOVER moves that handler to call this method. This card does not change that handler.
+
+### How / Behaviour
+`takeoverRecord` calls `successor` first, so a missing or live lease of another session refuses before reconciliation. It then calls `reconcile` with the stored record. A report that is not reconciled throws the same `takeover refused` text as before. `takeover` returns the `lease` of the step from its `update` change and keeps the report.
+CLI/API/state compatibility: one new public method. No command, option, exit code, configuration key or stored record changes.
+
+### System impact
+Callers of `takeover` see the same writes, results and errors. The new method reads and writes no file.
+Performance and resource lifetime: Not applicable: no process, file or handle is added.
+Concurrency and locking: `takeover` takes the same lease lock as before. `takeoverRecord` takes no lock; its caller holds the lease section.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path for a user or process.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: the error texts are unchanged.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/infra/lease.test.ts` adds `T0-CLI-PROTOCOLS-TAKEOVER-STEP acceptance 1`. It proves the live-lease refusal before reconciliation, the unreconciled refusal, the returned successor and report, and that no lease bytes change.
+Failure cases: a live lease of another owner, an unreconciled report with an operation id, and three guard mutants. Each mutant fails the new test.
+Evidence and verification limits: the card DoD passes on Windows with Node 22. CI runs the full suite and the build. The full suite was not run locally.
+
+### Risk
+Low. The change moves four lines of `takeover` into a method with the same order and text.
+Failure and detection: a wrong order or a lost refusal fails the takeover rows of `lease.test.ts` and the new test.
+Rollback and state recovery: revert the commit. No stored state changes.
+
+### Ownership
+Card T0-CLI-PROTOCOLS-TAKEOVER-STEP, goal g-20261207092111-68f66e, issue 568.
+
+### Docs
+`changelog.d/T0-CLI-PROTOCOLS-TAKEOVER-STEP.md` states the change. Not applicable for `docs/`: the loop behaviour does not change.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/infra/lease.test.ts` test `T0-CLI-PROTOCOLS-TAKEOVER-STEP acceptance 1`: `still held by window-a` with count 0 at `iso(500)`; the exact `takeover refused: old owner effects not reconciled (op-1)` text with count 1 at `iso(5000)` | pass |
+| 2 | Same test: `lease` deep-equals `successor(key, stored, options)`, `report` is the same object, `reconcile` got the stored record (`Object.is`), and the lease file bytes are equal after each of the three calls | pass |
+| 3 | Same test: `split('takeover refused').length - 1` on `src/coordination/lease.ts` is 1; also 1 on the base, where the method throws first | pass |
+| 4 | DoD files unchanged apart from the new test, which is appended at the end of `lease.test.ts`, so the cited rows stay at `:65`, `:79`, `:135`, `:208` | pass (DoD exit 0) |
+| 5 | RED TAP below, on the base `14d0be5a` plus the test (commit `6971d54c`): `store.takeoverRecord is not a function` | fail on base, as required |
+| 6 | Guard sweep below; each mutant run alone against `lease.test.ts` and restored by copy from a saved original (`cmp` equal after) | each mutant fails item 1 or 2 |
+| 7 | `takeover` keeps its signature and `{ lease; report }` result; its `update` change returns `step.lease`, where `step = this.takeoverRecord(...)` | reviewer-verified |
+| 8 | `tests/surface/changelog-fragments.test.ts` in the DoD | pass |
+
+Guard sweep (each guard the change adds is a step of `takeoverRecord`):
+| Row | Loosened form | Result |
+|---|---|---|
+| G1 | `reconcile` called before `successor` | `lease.test.ts` 16 pass, 1 fail: acceptance 1, `a live lease refuses before reconcile` |
+| G2 | refusal check dropped (`if (false)`) | 15 pass, 2 fail: acceptance 1, `Missing expected exception (refused)`; also Q23 `:65` |
+| G3 | `reconcile` given `undefined` | 15 pass, 2 fail: acceptance 1, `reconcile gets the stored record`; also Q23 `:79` |
+
+Lines outside the card file: `src/coordination/lease.ts` +11 -4 (15 of 16), `tests/infra/lease.test.ts` +26 -1 (27 of 30), changelog 1; total 43 of 60.
+
+RED receipt (complete raw TAP, `node --test --test-name-pattern "T0-CLI-PROTOCOLS-TAKEOVER-STEP acceptance 1" tests/infra/lease.test.ts`, exit 1):
+```text
+TAP version 13
+# Subtest: coordination/lease (Q23 shared ownership, generations, fencing)
+    # Subtest: T0-CLI-PROTOCOLS-TAKEOVER-STEP acceptance 1: takeoverRecord refuses a live lease before reconciling and an unreconciled one with the takeover text, else returns the successor and the report, and writes no lease [R1] [R2] [R3] [R4] [R6]
+    not ok 1 - T0-CLI-PROTOCOLS-TAKEOVER-STEP acceptance 1: takeoverRecord refuses a live lease before reconciling and an unreconciled one with the takeover text, else returns the successor and the report, and writes no lease [R1] [R2] [R3] [R4] [R6]
+      ---
+      duration_ms: 199.6543
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-CLI-PROTOCOLS-TAKEOVER-STEP\\tests\\infra\\lease.test.ts:286:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        The input did not match the regular expression /still held by window-a/. Input:
+        
+        'TypeError: store.takeoverRecord is not a function'
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+      error: 'store.takeoverRecord is not a function'
+      name: 'TypeError'
+      stack: |-
+        file:///D:/wt/AIDLC/T0-CLI-PROTOCOLS-TAKEOVER-STEP/tests/infra/lease.test.ts:293:31
+        getActual (node:assert:609:5)
+        Function.throws (node:assert:757:24)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-CLI-PROTOCOLS-TAKEOVER-STEP/tests/infra/lease.test.ts:293:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+      operator: 'throws'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-CLI-PROTOCOLS-TAKEOVER-STEP/tests/infra/lease.test.ts:293:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:435:3)
+        node:internal/per_context/primordials:466:9
+        Array.map (<anonymous>)
+      ...
+    1..1
+not ok 1 - coordination/lease (Q23 shared ownership, generations, fencing)
+  ---
+  duration_ms: 208.1056
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T0-CLI-PROTOCOLS-TAKEOVER-STEP\\tests\\infra\\lease.test.ts:10:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 1
+# suites 1
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1520.4554
+```

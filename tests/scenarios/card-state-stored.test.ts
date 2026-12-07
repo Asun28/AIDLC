@@ -339,6 +339,7 @@ test('T0-CARD-STATE-STORED R3 decisions 2 and 3: from a record stored in BUILD o
         else if (to === 'STOP') assert.equal(reason, stored.stop?.detail, `${from} ${outcome}: a STOP carries its stop detail`);
         else assert.notEqual(reason, SHIP_REASON, `${from} ${outcome}: ${to} does not carry the SHIP selection reason (${reason})`);
         if (to === 'WAIT' && r.directive.kind === 'wait') assert.equal(reason, r.directive.on, `${from} ${outcome}: a WAIT carries its directive's on`);
+        if (to === 'REVIEW_FIX') assert.equal(reason, 'resolve candidate defects or document dispute within remaining review allowance', `${from} ${outcome}: a REVIEW_FIX carries the REVIEW_FIX text`);
       }
       assert.ok(transitions(events, 'CLOSE', 'DONE').length <= 1, `${from} ${outcome}: at most one CLOSE to DONE`);
     } finally {
@@ -360,4 +361,9 @@ test('T0-CARD-STATE-STORED R3 decision 2: a merged ship whose closure is already
     setActorForTests(actorA);
     fx.cleanup();
   }
+});
+test('T0-WAIT-TOKEN-ONCE acceptance 1: the card runner stores a direct WAIT through one save of WAIT, and names the CARD_STATE rule of that WAIT at most once [R1] [R2] [R5]', () => {
+  const source = fs.readFileSync(new URL('../../src/loop/card-runner.ts', import.meta.url), 'utf8');
+  assert.deepEqual(source.match(/this\.save\(\{ \.\.\.run, state: 'WAIT' \}\)/g), ["this.save({ ...run, state: 'WAIT' })"], 'one save of WAIT');
+  assert.ok((source.match(/The CARD_STATE of this WAIT carries/g) ?? []).length <= 1, 'the CARD_STATE rule of a WAIT is named at most once');
 });

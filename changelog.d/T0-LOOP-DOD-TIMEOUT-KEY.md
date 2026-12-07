@@ -1,0 +1,1 @@
+- T0-LOOP-DOD-TIMEOUT-KEY (issue 825): the `aidlc.config.json` key `loopDod.timeoutMs`, an integer from 1 to 2147483647, sets the bound of the loop-run DoD of `aidlc card attempt --outcome success`; absent, the bound stays 540000 ms. This repository sets 2700000 ms.

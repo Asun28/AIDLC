@@ -16,6 +16,7 @@ export interface PrListEntry {
   baseRefName: string;
   mergedAt?: string | null;
   url?: string;
+  isDraft?: boolean;
 }
 
 export interface RunView {
@@ -98,10 +99,10 @@ export class GhProbe {
   /** All PRs for head/base, paginated (limit 100 with a full-page check). */
   prsForBranch(repo: string, head: string, base: string, cwd?: string): PrListEntry[] {
     const limit = 100;
-    const list = this.json<PrListEntry[]>(['pr', 'list', '--repo', repo, '--state', 'all', '--head', head, '--base', base, '--json', 'number,state,headRefOid,baseRefName,mergedAt,url', '--limit', String(limit)], cwd);
+    const list = this.json<PrListEntry[]>(['pr', 'list', '--repo', repo, '--state', 'all', '--head', head, '--base', base, '--json', 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft', '--limit', String(limit)], cwd);
     if (list.length >= limit) {
       // Full page: use a search-based query to make sure nothing was cut off.
-      const more = this.json<PrListEntry[]>(['pr', 'list', '--repo', repo, '--state', 'all', '--search', `head:${head} base:${base}`, '--json', 'number,state,headRefOid,baseRefName,mergedAt,url', '--limit', '500'], cwd);
+      const more = this.json<PrListEntry[]>(['pr', 'list', '--repo', repo, '--state', 'all', '--search', `head:${head} base:${base}`, '--json', 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft', '--limit', '500'], cwd);
       const seen = new Set(list.map((p) => p.number));
       for (const p of more) if (!seen.has(p.number)) list.push(p);
     }
@@ -109,7 +110,7 @@ export class GhProbe {
   }
 
   /** Resolve the retained PR identity or report why a new start is not allowed. */
-  resolvePr(repo: string, head: string, base: string, retainedNumber?: number, cwd?: string): { pr?: PrInfo; problem?: string } {
+  resolvePr(repo: string, head: string, base: string, retainedNumber?: number, cwd?: string): { pr?: PrInfo; problem?: string; draft?: true } {
     const prs = this.prsForBranch(repo, head, base, cwd);
     if (retainedNumber !== undefined) {
       const view = this.prView(repo, retainedNumber, cwd);
@@ -120,18 +121,25 @@ export class GhProbe {
     const open = prs.filter((p) => p.state === 'OPEN');
     const merged = prs.filter((p) => p.state === 'MERGED');
     if (open.length > 1) return { problem: `multiple open PRs for ${head}: ${open.map((p) => p.number).join(',')}` };
-    if (open.length === 1) return { pr: toPrInfo(open[0]!) };
+    // `draft` marks the one open PR when it is a draft (card T1-SHIP-DRAFT-READY); no other result carries the key.
+    if (open.length === 1) return open[0]!.isDraft === true ? { pr: toPrInfo(open[0]!), draft: true } : { pr: toPrInfo(open[0]!) };
     if (merged.length === 1) return { pr: toPrInfo(merged[0]!) };
     if (merged.length > 1) return { problem: `multiple merged PRs for ${head}` };
     return { pr: toPrInfo(prs[0]!), problem: `PR #${prs[0]!.number} for ${head} is closed without merge; not a new start` };
   }
 
   prView(repo: string, number: number, cwd?: string): PrInfo {
-    const v = this.json<{ number: number; state: 'OPEN' | 'MERGED' | 'CLOSED'; mergedAt?: string | null; headRefOid?: string; baseRefName?: string; mergeCommit?: { oid: string } | null; url?: string }>(
-      ['pr', 'view', String(number), '--repo', repo, '--json', 'number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url'],
+    return this.prViewDraft(repo, number, cwd).pr;
+  }
+
+  /** The one `prView` call, with `draft: true` only when the view reads `isDraft` exactly true (card T1-SHIP-RESUME-DRAFT-READY). */
+  prViewDraft(repo: string, number: number, cwd?: string): { pr: PrInfo; draft?: true } {
+    const v = this.json<{ number: number; state: 'OPEN' | 'MERGED' | 'CLOSED'; mergedAt?: string | null; headRefOid?: string; baseRefName?: string; mergeCommit?: { oid: string } | null; url?: string; isDraft?: unknown }>(
+      ['pr', 'view', String(number), '--repo', repo, '--json', 'number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url,isDraft'],
       cwd,
     );
-    return { number: v.number, url: v.url, state: v.state, headRefOid: v.headRefOid, baseRefName: v.baseRefName, mergedAt: v.mergedAt ?? undefined, mergeCommit: v.mergeCommit?.oid };
+    const pr: PrInfo = { number: v.number, url: v.url, state: v.state, headRefOid: v.headRefOid, baseRefName: v.baseRefName, mergedAt: v.mergedAt ?? undefined, mergeCommit: v.mergeCommit?.oid };
+    return v.isDraft === true ? { pr, draft: true } : { pr };
   }
 
   /**

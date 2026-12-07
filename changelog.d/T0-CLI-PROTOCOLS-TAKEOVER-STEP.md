@@ -1,0 +1,1 @@
+- T0-CLI-PROTOCOLS-TAKEOVER-STEP (issue 568): `LeaseStore.takeoverRecord` of `src/coordination/lease.ts` is the takeover step, the successor and then the reconciliation with its refusal, and writes no lease; `LeaseStore.takeover` runs it inside its lease section and writes, returns and throws as before.

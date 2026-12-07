@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs, { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import { DEFAULT_LEASE_TTL_MS, FencedError, LeaseStore, resourceKeys } from '../../src/coordination/lease.ts';
+import { DEFAULT_LEASE_TTL_MS, FencedError, LeaseStore, resourceKeys, type ReconcileReport } from '../../src/coordination/lease.ts';
 import { StoreError, setLockObserverForTests, type HeldLock } from '../../src/state/store.ts';
 import { actor, cleanup, failingFs, fsError, iso, tmpDir } from './helpers.ts';
 
@@ -281,5 +281,30 @@ describe('coordination/lease (Q23 shared ownership, generations, fencing)', () =
     const plain = path.join(base, 'plain');
     writeFileSync(plain, 'text', 'utf8');
     assert.throws(() => new LeaseStore(plain).list(), (err: unknown) => err instanceof StoreError && err.code === 'READ_FAILED' && err.file === plain && err.message.includes('ENOTDIR'), 'a regular file at the directory path');
+  });
+
+  it('T0-CLI-PROTOCOLS-TAKEOVER-STEP acceptance 1: takeoverRecord refuses a live lease before reconciling and an unreconciled one with the takeover text, else returns the successor and the report, and writes no lease [R1] [R2] [R3] [R4] [R6]', () => {
+    const key = resourceKeys.card('repo1', 'T0-TAKEOVER-STEP');
+    store.claim(key, { actor: A, now: t0, ttlMs: 1000 });
+    const stored = store.read(key)!;
+    const bytes = readFileSync(store.file(key));
+    const seen: unknown[] = [];
+    const counting = (report: ReconcileReport) => (old: unknown): ReconcileReport => (seen.push(old), report);
+    assert.throws(() => store.takeoverRecord(key, stored, counting({ reconciled: true, unresolvedOperations: [] }), { actor: B, now: iso(500) }), /still held by window-a/);
+    assert.equal(seen.length, 0, 'a live lease refuses before reconcile');
+    assert.deepEqual(readFileSync(store.file(key)), bytes);
+    const refused = (e: unknown): boolean => e instanceof Error && e.message === 'takeover refused: old owner effects not reconciled (op-1)';
+    assert.throws(() => store.takeoverRecord(key, stored, counting({ reconciled: false, unresolvedOperations: ['op-1'] }), { actor: B, now: iso(5000) }), refused);
+    assert.equal(seen.length, 1);
+    assert.deepEqual(readFileSync(store.file(key)), bytes);
+    const report: ReconcileReport = { reconciled: true, unresolvedOperations: [], note: 'old ship finished' };
+    const options = { actor: B, now: iso(5000), operation: 'resume' };
+    const result = store.takeoverRecord(key, stored, counting(report), options);
+    assert.deepEqual(result.lease, store.successor(key, stored, options));
+    assert.equal(result.report, report);
+    assert.equal(seen[1], stored, 'reconcile gets the stored record');
+    assert.deepEqual(readFileSync(store.file(key)), bytes);
+    const source = readFileSync(path.resolve(import.meta.dirname, '..', '..', 'src', 'coordination', 'lease.ts'), 'utf8');
+    assert.equal(source.split('takeover refused').length - 1, 1);
   });
 });

@@ -92,12 +92,19 @@ export class LeaseStore {
   takeover(resourceKey: string, reconcile: (old: Lease) => ReconcileReport, options: { ttlMs?: number; operation?: string; actor?: ActorIdentity; now?: string } = {}): { lease: Lease; report: ReconcileReport } {
     let report: ReconcileReport | undefined;
     const lease = this.update(resourceKey, (existing) => {
-      const next = this.successor(resourceKey, existing, options);
-      report = reconcile(existing!);
-      if (!report.reconciled) throw new Error(`takeover refused: old owner effects not reconciled (${report.unresolvedOperations.join(',') || report.note || 'unknown'})`);
-      return next;
+      const step = this.takeoverRecord(resourceKey, existing, reconcile, options);
+      report = step.report;
+      return step.lease;
     })!;
     return { lease, report: report! };
+  }
+
+  /** The takeover step over `existing`, writing nothing: its `successor`, then `reconcile` of the old record, which must report it reconciled. */
+  takeoverRecord(resourceKey: string, existing: Lease | undefined, reconcile: (old: Lease) => ReconcileReport, options: { ttlMs?: number; operation?: string; actor?: ActorIdentity; now?: string } = {}): { lease: Lease; report: ReconcileReport } {
+    const lease = this.successor(resourceKey, existing, options);
+    const report = reconcile(existing!);
+    if (!report.reconciled) throw new Error(`takeover refused: old owner effects not reconciled (${report.unresolvedOperations.join(',') || report.note || 'unknown'})`);
+    return { lease, report };
   }
 
   /** The record a takeover writes over `existing`: the next generation, owned by the acting session. A missing lease and a live lease of another session refuse. */

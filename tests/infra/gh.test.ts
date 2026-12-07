@@ -299,14 +299,14 @@ describe('probes/gh (review follow-up issues)', () => {
 
 describe('T0-TIMEOUT-PROBES-GH', () => {
   const LIST = ['pr', 'list', '--repo', REPO, '--state', 'all'];
-  const FIELDS = ['--json', 'number,state,headRefOid,baseRefName,mergedAt,url'];
+  const FIELDS = ['--json', 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft'];
   const FULL_PAGE = JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ number: i + 1, state: 'CLOSED', headRefOid: 'h', baseRefName: 'main' })));
   const killed = (stdout: string) => ({ exitCode: 0, timedOut: true, stderr: 'killed', stdout });
   const rows: Array<[string, Record<string, Partial<ExecReceipt>>, (p: GhProbe) => unknown, string[]]> = [
     ['prsForBranch', { 'gh pr list': killed('[]') }, (p) => p.prsForBranch(REPO, 'T1-FOO', 'main'), [...LIST, '--head', 'T1-FOO', '--base', 'main', ...FIELDS, '--limit', '100']],
     ['prsForBranch search listing after a full page', { 'gh pr list --repo Asun28/repo --state all --head': { stdout: FULL_PAGE }, 'gh pr list --repo Asun28/repo --state all --search': killed('[]') }, (p) => p.prsForBranch(REPO, 'T1-FOO', 'main'), [...LIST, '--search', 'head:T1-FOO base:main', ...FIELDS, '--limit', '500']],
     ['resolvePr', { 'gh pr list': killed('[]') }, (p) => p.resolvePr(REPO, 'T1-FOO', 'main'), [...LIST, '--head', 'T1-FOO', '--base', 'main', ...FIELDS, '--limit', '100']],
-    ['prView', { 'gh pr view': killed('{"number":12,"state":"OPEN"}') }, (p) => p.prView(REPO, 12), ['pr', 'view', '12', '--repo', REPO, '--json', 'number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url']],
+    ['prView', { 'gh pr view': killed('{"number":12,"state":"OPEN"}') }, (p) => p.prView(REPO, 12), ['pr', 'view', '12', '--repo', REPO, '--json', 'number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url,isDraft']],
     ['prFacts', { 'gh pr view': killed('{"number":12,"state":"MERGED"}') }, (p) => p.prFacts(REPO, 12), ['pr', 'view', '12', '--repo', REPO, '--json', 'number,state,mergeCommit,headRefOid']],
     ['prMergeState', { 'gh pr view': killed('{"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"}') }, (p) => p.prMergeState(REPO, 12), ['pr', 'view', '12', '--repo', REPO, '--json', 'mergeable,mergeStateStatus']],
     ['runView', { 'gh run view': killed('{"databaseId":99,"attempt":1,"status":"completed","conclusion":"success","headSha":"abc","jobs":[]}') }, (p) => p.runView(REPO, '99'), ['run', 'view', '99', '--repo', REPO, '--json', 'databaseId,attempt,status,conclusion,headSha,jobs,url']],

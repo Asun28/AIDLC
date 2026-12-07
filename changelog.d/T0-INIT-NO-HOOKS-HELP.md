@@ -1,0 +1,1 @@
+- T0-INIT-NO-HOOKS-HELP (issue 864): `aidlc init --help` describes `--no-hooks` as docs/OPERATIONS.md Setup does: it writes the same `permissions.deny` list, merges no hook entry into `.claude/settings.json` and writes no `.claude/settings.local.json`.

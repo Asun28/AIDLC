@@ -64,9 +64,19 @@ export interface ShipRequest {
   mergeBy?: string;
 }
 
+/** What `publish` did (card T1-SHIP-PUBLISH): `scan` is the receipt of the clean secret scan, on every result after it. */
+export interface PublishResult {
+  ok: boolean;
+  prNumber?: number;
+  detail: string;
+  scan?: { base: string; head: string };
+}
+
 export interface ShipPath {
   readonly name: string;
   ship(req: ShipRequest): ShipResult;
+  /** Push the committed candidate after a clean secret scan and open a draft pull request, or reuse the open one; never throws (card T1-SHIP-PUBLISH); only `GitHubShipPath` has it. */
+  publish?(req: ShipRequest): PublishResult;
   /** Wait again for the checks of the retained PR `prNumber` and merge it, with no commit, push or PR text (card T0-SHIP-CI-RESUME); only `GitHubShipPath` has it. */
   resumeCi?(req: ShipRequest, prNumber: number): ShipResult;
   /** Read the review verdict file the path produces for a branch, if any. */

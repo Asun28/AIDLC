@@ -1,0 +1,1 @@
+- T0-LESSON-CASING-MACOS: On a case-insensitive filesystem such as macOS, the context pack reads a lesson source stored as `docs/lessons.md` and still refuses a link at `docs/LESSONS.md`.

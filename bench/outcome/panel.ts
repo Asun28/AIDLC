@@ -6,10 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { parseLessonLine } from '../../src/artifacts/lessons.ts';
-import { FINDING_LOCATION, findingLocation } from '../../src/core/review-policy.ts';
 import { FindingSeverity, RunStatus, type ReviewBenchCase } from '../../src/core/types.ts';
 import { runSync } from '../../src/probes/exec.ts';
-import { loadBenchCases, type BenchCaseResult } from '../../src/review/bench.ts';
+import { citedSite, loadBenchCases, type BenchCaseResult } from '../../src/review/bench.ts';
 
 export type CaseResult = BenchCaseResult;
 export interface Tally { hits: number; falseBlocks: number }
@@ -181,14 +180,6 @@ function brokenRounds(c: CaseResult, rs: NonNullable<CaseResult['rounds']>): str
   const total = rs.reduce((sum, x) => sum + x.cited, 0);
   if (c.outcome !== 'error' && (c.cited.length > total || (c.cited.length === 0 && total > 0))) return `rule 4: ${c.cited.length} cited reasons in all, ${total} over its rounds`;
   return undefined;
-}
-/** The file and line range a cited reason names; mirrors `citedSite` (src/review/bench.ts:437-444), which is not exported. */
-function citedSite(reason: string): { file: string; from: number; to: number } | undefined {
-  const file = findingLocation(reason);
-  const range = /:(\d+)(?:-(\d+))?$/.exec(FINDING_LOCATION.exec(reason)?.[0] ?? '');
-  if (!file || !range) return undefined;
-  const a = Number(range[1]), b = range[2] === undefined ? a : Number(range[2]);
-  return { file, from: Math.min(a, b), to: Math.max(a, b) };
 }
 /**
  * The saved-case rule (c) to (f) a case breaks; mirrors `brokenRule` (src/review/bench.ts:741-750), which is not exported: the

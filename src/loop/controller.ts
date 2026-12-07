@@ -26,7 +26,7 @@ import { classifyRequest, formatRouting } from '../core/router.ts';
 import { parseIntent } from '../artifacts/intent.ts';
 import { lessonsPath, readLessons, type LessonsContext } from '../artifacts/lessons.ts';
 import { makeStop } from '../core/stop.ts';
-import { terminalGoalRefusal } from '../core/card-goal.ts';
+import { doneGoalTakeover, terminalGoalRefusal } from '../core/card-goal.ts';
 import { refuseAuthDecisions, refuseCiDecisions, requireActText, requireDecisionRange, type ContinuationAct } from '../core/continuation.ts';
 import { findingsOfCandidate } from '../core/review-policy.ts';
 import { approvalPacket, requireAuthority } from '../core/authorization.ts';
@@ -61,7 +61,7 @@ import {
   type StopRecord,
 } from '../core/types.ts';
 import { finalStateForTarget } from '../core/release-machine.ts';
-import { FencedError, LeaseStore, resourceKeys } from '../coordination/lease.ts';
+import { FencedError, LeaseStore, resourceKeys, type ReconcileReport } from '../coordination/lease.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
 import { ReleaseRunner } from './release-runner.ts';
 import { ReviewQueue } from '../coordination/review-queue.ts';
@@ -600,6 +600,32 @@ export class GoalController {
         write();
       });
     });
+  }
+
+  /** `aidlc goal takeover` through `LeaseStore.takeoverRecord`; the one goal read is inside the goal lease section, where close saves DONE (issue 387). */
+  takeoverGoal(goalId: string): { done: { state: 'DONE'; detail: string } } | { lease: Lease; report: ReconcileReport } {
+    const key = resourceKeys.goal(this.repo.key, goalId);
+    let done: { state: 'DONE'; detail: string } | undefined;
+    let report: ReconcileReport | undefined;
+    const lease = this.leases.update(key, (existing) => {
+      const goal = this.store.getGoal(goalId);
+      if (!goal) throw new Error(`unknown goal ${goalId}`);
+      const detail = doneGoalTakeover(goal);
+      if (detail) {
+        done = { state: 'DONE', detail };
+        return existing;
+      }
+      const reconcile = (): ReconcileReport => {
+        const unresolved = this.ops.unresolved(goalId).map((o) => o.id);
+        return { reconciled: unresolved.length === 0, unresolvedOperations: unresolved, note: unresolved.length ? 'reconcile with `aidlc ops reconcile` first' : undefined };
+      };
+      const step = this.leases.takeoverRecord(key, existing, reconcile, { operation: 'coordinate', now: this.clock() });
+      report = step.report;
+      return step.lease;
+    });
+    if (done) return { done };
+    this.journal(goalId).append({ type: 'GOAL_TAKEOVER', goalId, data: { leaseGeneration: lease!.generation, report: report! } });
+    return { lease: lease!, report: report! };
   }
 
   // ---------------------------------------------------------------------------------------

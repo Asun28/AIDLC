@@ -1,0 +1,9 @@
+{
+  "shipPath": "github",
+  "provider": "claude-code",
+  "gateRequired": true,
+  "formalReview": {
+    "command": ["claude", "-p", "--model", "<reviewer-model>", "--effort", "{effort}", "--tools", "Read,Grep,Glob", "--setting-sources=", "--strict-mcp-config", "--no-session-persistence"],
+    "reviewer": "<reviewer-model>"
+  }
+}
