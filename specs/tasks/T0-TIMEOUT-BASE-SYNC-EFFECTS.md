@@ -1,7 +1,7 @@
 ---
 id: T0-TIMEOUT-BASE-SYNC-EFFECTS
 title: "A git effect of the ship's base sync or CHANGELOG merge that timed out ends the sync with a line that names the call, its 60000 ms bound and that it may have taken effect, whatever its exit code (issue 859)"
-status: todo
+status: merged
 branch: T0-TIMEOUT-BASE-SYNC-EFFECTS
 worktree: D:\wt\AIDLC\T0-TIMEOUT-BASE-SYNC-EFFECTS
 allow_paths:
