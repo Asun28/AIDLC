@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-REASONS-CITATION
 title: "`src/core/review-policy.ts` reads the location a review reason cites as `findingCitation`, and the finding identity, the class sites, the `[pre-existing]` rule, the reviewer bench and the outcome panel read it only through that reader"
-status: todo
+status: merged
 branch: T0-REVIEW-REASONS-CITATION
 worktree: D:\wt\AIDLC\T0-REVIEW-REASONS-CITATION
 allow_paths:
