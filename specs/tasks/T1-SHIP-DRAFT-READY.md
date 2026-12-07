@@ -1,7 +1,7 @@
 ---
 id: T1-SHIP-DRAFT-READY
 title: The pull request listing of GhProbe asks for isDraft and resolvePr reports an open draft; ship marks a draft pull request ready after the CI gate and before the merge, ends with [SHIP-MERGE-FAIL] when that call fails, and checks mergeBy again before the merge
-status: todo
+status: merged
 branch: T1-SHIP-DRAFT-READY
 worktree: D:\wt\AIDLC\T1-SHIP-DRAFT-READY
 plan_ref: plans/execution-gate.md#7-task-split-dependencies-and-parallel-windows
