@@ -145,10 +145,6 @@ describe('recordIntent refuses a record the ledger cannot read (T0-OPS-INTENT-KI
 });
 
 // Card T0-LEDGER-READS-STRICT: OperationLedger.listStrict reads every listed `.json` entry, and one that cannot be read fails the read.
-function writeRecord(dir: string, id: string, at: string): void {
-  writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ ...intent(), id, intentRecordedAt: at, status: 'intended' }));
-}
-
 function thrown(fn: () => unknown): unknown {
   try {
     fn();
@@ -165,11 +161,8 @@ describe('T0-LEDGER-READS-STRICT', () => {
   it('T0-LEDGER-READS-STRICT acceptance 1, R1: listStrict returns each .json record, sorted by intentRecordedAt then id', () => {
     const dir = path.join(root, 'a1');
     mkdirSync(dir);
-    writeRecord(dir, 'op-z', iso(0));
-    writeRecord(dir, 'op-a', iso(1));
-    writeRecord(dir, 'op-a-b', iso(1));
-    writeFileSync(path.join(dir, 'op-c.json.tmp-1-0123abcd'), '{');
-    writeFileSync(path.join(dir, 'op-d.JSON'), '{');
+    for (const [id, at] of [['op-z', iso(0)], ['op-a', iso(1)], ['op-a-b', iso(1)]]) writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ ...intent(), id, intentRecordedAt: at, status: 'intended' }));
+    for (const name of ['op-c.json.tmp-1-0123abcd', 'op-d.JSON']) writeFileSync(path.join(dir, name), '{');
     assert.deepEqual(new OperationLedger(dir).listStrict().map((r) => r.id), ['op-z', 'op-a', 'op-a-b']);
   });
 

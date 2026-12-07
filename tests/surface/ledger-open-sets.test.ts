@@ -80,7 +80,7 @@ test('test 3, R1 R2: under src/, only the two declarations in reconcile.ts write
     const rel = `src/${String(entry).replace(/\\/g, '/')}`;
     if (rel.endsWith('.ts')) found.push(...scan(rel, readFileSync(path.join(root, rel), 'utf8')));
   }
-  assert.deepEqual(found.sort(), ['src/coordination/reconcile.ts:29', 'src/coordination/reconcile.ts:31']);
+  assert.deepEqual(found.sort(), ['src/coordination/reconcile.ts:30', 'src/coordination/reconcile.ts:32']);
 });
 
 // Card T0-LEDGER-OPEN-SETS-LINES: the parser ends a line at CR, U+2028 and U+2029 as well as LF; the scan reports its line.

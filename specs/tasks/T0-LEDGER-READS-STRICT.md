@@ -81,3 +81,273 @@ Net changed lines, added plus deleted.
 | `tests/surface/ledger-open-sets.test.ts` (one test, header line, the pinned line of test 3) | 9 |
 | Changelog fragment | 1 |
 | Margin | 11 |
+
+## Attempt evidence
+
+Base b7902cba. RED commit 7b5b9f3d (tests only). Diff outside this card file: 138 lines (budget 140).
+
+Site check on base b7902cba against the card sweep (main 5882b793): every cited line holds its cited text. `strictLedger` and its doc comment are at `release-runner.ts:206-235`, the calls at `:262` and `:284`, the imports at `:9`, `:10` and `:22`, `statSync` at `:55`. `list` is at `reconcile.ts:53-59`, `readDirNames` at `store.ts:166`, the pinned scan at `ledger-open-sets.test.ts:82`. No site moved.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/infra/reconcile.test.ts` `T0-LEDGER-READS-STRICT acceptance 1` | fails on base (`listStrict is not a function`), passes |
+| 2 | same file, `acceptance 2` | fails on base (`listStrict is not a function`), passes |
+| 3 | same file, `acceptance 3`, four tests: link (R3), `{` (R4), `{}` (R4), regular file (R9) | each fails on base (`listStrict is not a function`), passes |
+| 4 | `tests/surface/ledger-open-sets.test.ts` `acceptance 4` | fails on base with seven matches, passes |
+| 5 | DoD files; the one base line changed is test 3 of `ledger-open-sets.test.ts` (`:29`, `:31` to `:30`, `:32`) | passes, DoD exit 0 |
+| 6 | `npm run typecheck` (tsc, `check:tree`) in the DoD | passes, DoD exit 0 |
+| 7 | `tests/surface/changelog-fragments.test.ts` in the DoD | passes, DoD exit 0 |
+| 8 | RED TAP below, the final test text run against the base sources of `reconcile.ts` and `release-runner.ts` | items 1 to 4 fail, 7 of 7 |
+| 9 | guard sweep table below | G1, G2, G3 fail their named test |
+| 10 | reviewer, against the diff | for R3 |
+
+`tests/surface/removed-surface.test.ts` run alone on the candidate: 19 of 19 pass.
+
+### Guard sweep
+Each edit of `listStrict` was run alone against `tests/infra/reconcile.test.ts`, then restored by copy (`D:\tmp\aidlc-ledger\mutate.mjs`, outside the worktree).
+
+| Guard | Loosened form | Result |
+|---|---|---|
+| G1 `id` tie-break of the sort | sort by `intentRecordedAt` only | fails `acceptance 1` |
+| G2 entry read keeps the read error | `readJson`, then a new `READ_FAILED` on `undefined` | fails `acceptance 3, R3` (link row) |
+| G3 listing errors other than ENOENT throw | `[]` for every listing error | fails `acceptance 3, R9` (regular-file row) |
+| G4 `.json` name filter | names that hold `.json` in any letter case | fails `acceptance 1` |
+
+### RED TAP
+Command: `node --test --test-name-pattern "T0-LEDGER-READS-STRICT" tests/infra/reconcile.test.ts tests/surface/ledger-open-sets.test.ts`, exit 1.
+
+```
+TAP version 13
+# Subtest: T0-LEDGER-READS-STRICT
+    # Subtest: T0-LEDGER-READS-STRICT acceptance 1, R1: listStrict returns each .json record, sorted by intentRecordedAt then id
+    not ok 1 - T0-LEDGER-READS-STRICT acceptance 1, R1: listStrict returns each .json record, sorted by intentRecordedAt then id
+      ---
+      duration_ms: 16.3584
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LEDGER-READS-STRICT\\tests\\infra\\reconcile.test.ts:161:3'
+      failureType: 'testCodeFailure'
+      error: '(intermediate value).listStrict is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEDGER-READS-STRICT/tests/infra/reconcile.test.ts:166:47)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:435:3)
+        node:internal/per_context/primordials:466:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: T0-LEDGER-READS-STRICT acceptance 2, R2: listStrict of a ledger whose directory does not exist is empty
+    not ok 2 - T0-LEDGER-READS-STRICT acceptance 2, R2: listStrict of a ledger whose directory does not exist is empty
+      ---
+      duration_ms: 0.2147
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LEDGER-READS-STRICT\\tests\\infra\\reconcile.test.ts:169:3'
+      failureType: 'testCodeFailure'
+      error: '(intermediate value).listStrict is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEDGER-READS-STRICT/tests/infra/reconcile.test.ts:170:69)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: T0-LEDGER-READS-STRICT acceptance 3, R3: a listed link to a missing target throws READ_FAILED with its path
+    not ok 3 - T0-LEDGER-READS-STRICT acceptance 3, R3: a listed link to a missing target throws READ_FAILED with its path
+      ---
+      duration_ms: 1.8087
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LEDGER-READS-STRICT\\tests\\infra\\reconcile.test.ts:197:5'
+      failureType: 'testCodeFailure'
+      error: 'TypeError: (intermediate value).listStrict is not a function'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEDGER-READS-STRICT/tests/infra/reconcile.test.ts:201:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: T0-LEDGER-READS-STRICT acceptance 3, R4: an entry that is not JSON throws MALFORMED_JSON
+    not ok 4 - T0-LEDGER-READS-STRICT acceptance 3, R4: an entry that is not JSON throws MALFORMED_JSON
+      ---
+      duration_ms: 1.1087
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LEDGER-READS-STRICT\\tests\\infra\\reconcile.test.ts:197:5'
+      failureType: 'testCodeFailure'
+      error: 'TypeError: (intermediate value).listStrict is not a function'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEDGER-READS-STRICT/tests/infra/reconcile.test.ts:201:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: T0-LEDGER-READS-STRICT acceptance 3, R4: an entry that fails the OperationRecord schema throws SCHEMA_VIOLATION
+    not ok 5 - T0-LEDGER-READS-STRICT acceptance 3, R4: an entry that fails the OperationRecord schema throws SCHEMA_VIOLATION
+      ---
+      duration_ms: 7.0359
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LEDGER-READS-STRICT\\tests\\infra\\reconcile.test.ts:197:5'
+      failureType: 'testCodeFailure'
+      error: 'TypeError: (intermediate value).listStrict is not a function'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEDGER-READS-STRICT/tests/infra/reconcile.test.ts:201:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: T0-LEDGER-READS-STRICT acceptance 3, R9: a regular file at the ledger path throws READ_FAILED with that path
+    not ok 6 - T0-LEDGER-READS-STRICT acceptance 3, R9: a regular file at the ledger path throws READ_FAILED with that path
+      ---
+      duration_ms: 1.3314
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-LEDGER-READS-STRICT\\tests\\infra\\reconcile.test.ts:197:5'
+      failureType: 'testCodeFailure'
+      error: 'TypeError: (intermediate value).listStrict is not a function'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEDGER-READS-STRICT/tests/infra/reconcile.test.ts:201:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..6
+not ok 1 - T0-LEDGER-READS-STRICT
+  ---
+  duration_ms: 34.4562
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T0-LEDGER-READS-STRICT\\tests\\infra\\reconcile.test.ts:157:1'
+  failureType: 'subtestsFailed'
+  error: '6 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: T0-LEDGER-READS-STRICT acceptance 4, R7: release-runner.ts holds no readdirSync, readFileSync or strictLedger
+not ok 2 - T0-LEDGER-READS-STRICT acceptance 4, R7: release-runner.ts holds no readdirSync, readFileSync or strictLedger
+  ---
+  duration_ms: 2.8783
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-LEDGER-READS-STRICT\\tests\\surface\\ledger-open-sets.test.ts:101:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + [
+    +   'readFileSync',
+    +   'readdirSync',
+    +   'strictLedger',
+    +   'readdirSync',
+    +   'readFileSync',
+    +   'strictLedger',
+    +   'strictLedger'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'readFileSync'
+    1: 'readdirSync'
+    2: 'strictLedger'
+    3: 'readdirSync'
+    4: 'readFileSync'
+    5: 'strictLedger'
+    6: 'strictLedger'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-LEDGER-READS-STRICT/tests/surface/ledger-open-sets.test.ts:103:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..2
+# tests 7
+# suites 1
+# pass 0
+# fail 7
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 614.475
+```
+
+## PR summary
+
+### What
+`OperationLedger` gains `listStrict()`, which reads the operation ledger strictly. `ReleaseRunner` now calls it and no longer reads ledger files itself.
+
+### Why / Intent
+Issue 536, card 2: the strict reader lived in `ReleaseRunner` as `strictLedger`, beside the ledger class it read. The option not taken was to read entries through `readJson`. That would drop the ENOENT message that the lease cleanup narration prints.
+
+### How / Behaviour
+The body of `strictLedger` moved to `src/coordination/reconcile.ts` as it was. It lists the directory with `readDirNames`, which has the same rule: ENOENT gives none, other errors throw `READ_FAILED`. The `.json` filter, entry reads, error codes, read order and sort do not change.
+Read `src/coordination/reconcile.ts`, then `src/loop/release-runner.ts`, then the two test files.
+
+### System impact
+Callers, operators and stored state see no change.
+CLI/API/state compatibility: Not applicable: no command, option, exit code, key or record changes. `listStrict` is a method, not a new export.
+Performance and resource lifetime: The same directory listing and file reads as before, in the same order.
+Concurrency and locking: Both reads stay at their old places, the first before the attempt section and the second inside the lease section of its key.
+
+### Security
+Permissions and trust boundaries: Not applicable: the code reads the same ledger directory as before.
+Untrusted input: Ledger files are parsed with the `OperationRecord` schema, as before.
+Secrets and personal data: Not applicable: error text is the same as before.
+Dependency changes: Not applicable: `node:fs` is a built-in.
+
+### Tests and review
+`tests/infra/reconcile.test.ts` adds acceptance 1 to 3: the filter and sort, the missing directory, and four error rows. `tests/surface/ledger-open-sets.test.ts` adds acceptance 4: no direct ledger read in `release-runner.ts`.
+Failure cases: a link to nothing, bad JSON, a schema failure and a file at the ledger path each have a test.
+Evidence and verification limits: The card DoD passed on Windows with Node 22. CI runs the full suite and the build.
+
+### Risk
+Low: the method body moved unchanged, and the release lease tests pass unchanged.
+Failure and detection: A wrong read shows in the cleanup narration as "The operation ledger could not be read", with the store error.
+Rollback and state recovery: Revert the commit. The change writes no state.
+
+### Ownership
+Card T0-LEDGER-READS-STRICT, goal g-20261207010452-187e1a, issue 536.
+
+### Docs
+Not applicable: `docs/OPERATIONS.md` describes the strict read and stays true. The changelog fragment records the change.
