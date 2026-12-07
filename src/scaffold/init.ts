@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_CARDS_DIR } from '../config.ts';
 
 export interface InitOptions {
   target: string;
@@ -122,7 +123,7 @@ export function initProject(options: InitOptions): InitReport {
   const tpl = templatesDir();
   const report: InitReport = { created: [], skipped: [], merged: [], templatesDir: tpl };
   const target = path.resolve(options.target);
-  const cardsDir = options.cardsDir ?? 'specs/tasks';
+  const cardsDir = options.cardsDir ?? DEFAULT_CARDS_DIR;
   // Read before the first write, since init itself creates entries.
   const noPackage = holdsContent(target) && !existsSync(path.join(target, 'package.json'));
   const write = (rel: string, content: string | Buffer, mode: 'create' | 'force' = 'create') => {

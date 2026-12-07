@@ -41,7 +41,7 @@ import { ENV_NAMES } from '../core/env-name.ts';
 import { canonical, fixTaskMarkerPath, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { atomicWriteText, readErrorCode } from '../state/store.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
-import { CONFIG_FILE, loadProjectConfig, parseProjectConfig } from '../config.ts';
+import { CONFIG_FILE, DEFAULT_PRODUCTION_PATTERNS, DEFAULT_TEST_PATH_PATTERNS, loadProjectConfig, parseProjectConfig } from '../config.ts';
 import { GitProbe } from '../probes/git.ts';
 import * as lazy from './lazy.ts';
 import { stdinScript } from './stdin-script.ts';
@@ -98,8 +98,8 @@ export interface HookConfig {
 
 export const DEFAULT_HOOK_CONFIG: Required<HookConfig> = {
   frozenPaths: [],
-  testPathPatterns: ['(^|/)tests?/', '\\.test\\.[cm]?[jt]sx?$', '\\.spec\\.[cm]?[jt]sx?$', '_test\\.(py|go|kt)$', '(^|/)src/test/'],
-  productionPatterns: ['\\b(deploy|release|rollout|promote|apply)\\b[^\\n]*\\b(prod|production|live)\\b', '\\b(prod|production)\\b[^\\n]*\\b(deploy|release|rollout|promote|apply)\\b'],
+  testPathPatterns: [...DEFAULT_TEST_PATH_PATTERNS],
+  productionPatterns: [...DEFAULT_PRODUCTION_PATTERNS],
 };
 
 const WRITE_VERBS = /set-content|out-file|add-content|new-item|tee-object|\btee\b|\bcp\b|copy-item|\bmv\b|move-item|remove-item|\brm\b|\bdel\b|\bri\b|sed\s+-i|perl\s+-i|awk\s+-i|git\s+apply|git\s+checkout|git\s+restore|\bpatch\b|>>|>/i;

@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { ConfigError, loadProjectConfig, resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
+import { ConfigError, DEFAULT_CARDS_DIR, loadProjectConfig, resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
 import { canonical, fixTaskMarkerPath, resolveRepoIdentity, resolveStatePaths, type RepoIdentity, type StatePaths } from '../state/paths.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { workingTreeReport } from '../state/claims.ts';
@@ -440,7 +440,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .command('init [dir]')
     .description('lay the AI-native SDLC files over a repository (never overwrites without --force)')
     .option('--force', 'overwrite existing files')
-    .option('--cards-dir <dir>', 'card registry directory', 'specs/tasks')
+    .option('--cards-dir <dir>', 'card registry directory', DEFAULT_CARDS_DIR)
     .option('--ship-path <name>', 'scaffold | github | dry-run')
     .option('--dry-run', 'print what would be written')
     .option('--no-hooks', 'write the same files and deny list and merge no hook entry into .claude/settings.json')
