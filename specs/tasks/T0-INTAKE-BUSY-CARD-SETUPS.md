@@ -1,7 +1,7 @@
 ---
 id: T0-INTAKE-BUSY-CARD-SETUPS
 title: "Ten scenario tests give each goal at intake a card that no open goal lists and no card run has a verified merge for, so the busy-card guards of issue 663 admit their setups"
-status: todo
+status: merged
 branch: T0-INTAKE-BUSY-CARD-SETUPS
 worktree: D:\wt\AIDLC\T0-INTAKE-BUSY-CARD-SETUPS
 allow_paths:
