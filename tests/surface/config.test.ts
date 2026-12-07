@@ -626,3 +626,9 @@ test('T0-CLAUDE-EFFORT-OPT-IN: claudeCode.forwardEffort is a boolean that defaul
     assert.throws(() => loadProjectConfig(dir), (err: unknown) => err instanceof ConfigError && err.message.includes(expected), expected);
   }
 });
+
+test('T0-LOOP-DOD-TIMEOUT-KEY acceptance 8: this repository sets loopDod.timeoutMs to 2700000 and the template sets no loopDod [R7]', () => {
+  const parsed = (file: string) => ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', file), 'utf8')));
+  assert.equal(parsed('aidlc.config.json').loopDod?.timeoutMs, 2700000);
+  assert.equal('loopDod' in parsed('templates/aidlc.config.json'), false);
+});

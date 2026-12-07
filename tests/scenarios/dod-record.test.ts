@@ -298,3 +298,30 @@ describe('T1-DOD-RECORD', () => {
     });
   });
 });
+
+describe('T0-LOOP-DOD-TIMEOUT-KEY', () => {
+  type Attempted = { effort: { attempts: { outcome: string; cause?: string; loopDod?: { timedOut?: boolean; timeoutMs?: number } }[] } };
+  it('T0-LOOP-DOD-TIMEOUT-KEY acceptance 1 - card attempt runs the loop DoD with the configured bound [R1]', async () => {
+    await withCtx(() => atBuild('node sleep.mjs'), (c) => {
+      writeFileSync(path.join(c.worktree, 'sleep.mjs'), 'setTimeout(() => {}, 10000);\n', 'utf8');
+      writeFileSync(path.join(c.fx.tmp, 'aidlc.config.json'), JSON.stringify({ loopDod: { timeoutMs: 3000 } }), 'utf8');
+      const r = attemptCli(c, '--json');
+      assert.equal(r.status, 0, r.stderr);
+      const first = (JSON.parse(r.stdout) as Attempted).effort.attempts[0]!;
+      assert.equal(first.outcome, 'fail');
+      assert.equal(first.cause, 'loop DoD timed out after 3000 ms');
+      assert.equal(first.loopDod?.timedOut, true);
+      assert.equal(first.loopDod?.timeoutMs, 3000);
+    });
+  });
+
+  it('T0-LOOP-DOD-TIMEOUT-KEY acceptance 2 - with no aidlc.config.json the bound stays 540000 ms [R2]', async () => {
+    await withCtx(() => atBuild('node dod.mjs 0'), (c) => {
+      const r = attemptCli(c, '--json');
+      assert.equal(r.status, 0, r.stderr);
+      const first = (JSON.parse(r.stdout) as Attempted).effort.attempts[0]!;
+      assert.equal(first.outcome, 'success');
+      assert.equal(first.loopDod?.timeoutMs, 540000);
+    });
+  });
+});
