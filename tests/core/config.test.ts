@@ -126,3 +126,13 @@ describe('src/config.ts exports the defaults its read sites apply (T0-CONFIG-DEF
     assert.deepEqual([tpl.hooks['testPathPatterns'], tpl.hooks['productionPatterns']], [config.DEFAULT_TEST_PATH_PATTERNS, config.DEFAULT_PRODUCTION_PATTERNS]);
   });
 });
+
+test('T0-LOOP-DOD-TIMEOUT-KEY acceptance 3: loopDod.timeoutMs is absent by default and else an integer from 1 to 2147483647 [R2] [R3]', () => {
+  assert.equal(ProjectConfig.parse({}).loopDod?.timeoutMs, undefined);
+  for (const ok of [1, 2147483647]) assert.equal(ProjectConfig.parse({ loopDod: { timeoutMs: ok } }).loopDod?.timeoutMs, ok, String(ok));
+  for (const bad of [0, -1, 1.5, 2147483648, '600000']) {
+    const r = ProjectConfig.safeParse({ loopDod: { timeoutMs: bad } });
+    assert.equal(r.success, false, JSON.stringify(bad));
+    assert.deepEqual(r.error?.issues.map((i) => i.path), [['loopDod', 'timeoutMs']], JSON.stringify(bad));
+  }
+});
