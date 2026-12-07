@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-EVIDENCE-IDS-2
 title: "`src/core/review-policy.ts` builds and reads the R2 reservation id and the R2 evidence id, and a scan of `src/` finds each review id text once"
-status: todo
+status: merged
 branch: T0-REVIEW-EVIDENCE-IDS-2
 worktree: D:\wt\AIDLC\T0-REVIEW-EVIDENCE-IDS-2
 allow_paths:
