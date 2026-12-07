@@ -71,6 +71,8 @@ npm run typecheck && node --test tests/scenarios/review-notes.test.ts tests/scen
 ## Attempt evidence
 RED on base 14d0be5a: `tests/scenarios/review-notes.test.ts` 4 of 4 fail. Items 1 to 3 fail with `fx.queue.releaseNoted is not a function` and `fx.queue.resolveLostNoted is not a function`. Item 4 fails with counts 2, 2, 0 and 0. Raw TAP: `.review/T0-CLI-PROTOCOLS-REVIEW.red.tap` in the worktree.
 
+RED again on base 4ab3fe78 after the merge of main: the same 4 failures with the same errors and counts. Raw TAP: `.review/T0-CLI-PROTOCOLS-REVIEW.red-4ab3fe78.tap`. Between 14d0be5a and 4ab3fe78 no file of the guard sweep changed except `src/cli/main.ts`, which merged with no conflict.
+
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `T0-CLI-PROTOCOLS-REVIEW acceptance 1` | pass (failed at RED) |
