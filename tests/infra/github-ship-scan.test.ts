@@ -1,6 +1,5 @@
-// Card T1-SHIP-SCAN: the github ship path runs an optional local secret scan, github.secretScan, after the base sync and
-// before the push; a finding is secrets-blocked, an unavailable scanner push-failed, and nothing is pushed in either case.
-import { test, describe, after } from 'node:test';
+// Card T1-SHIP-SCAN: github.secretScan runs after the base sync and before the push; a finding or an unavailable scanner pushes nothing.
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -11,182 +10,122 @@ import { CardRunner } from '../../src/loop/card-runner.ts';
 import { makeFixture, writeCard, goalForCards } from '../scenarios/_harness.ts';
 import { tmpDir } from './helpers.ts';
 
-const HEAD = 'a'.repeat(40);
-const BASE_OID = 'd'.repeat(40);
+const [HEAD, BASE_OID] = ['a'.repeat(40), 'd'.repeat(40)];
 const RANGE = `${BASE_OID}..${HEAD}`;
-const FETCH = 'git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main';
-const RESOLVE_REMOTE = 'git rev-parse --verify --quiet refs/remotes/origin/main^{commit}';
-const MERGE_TREE = 'git merge-tree --write-tree HEAD';
-const SCAN = { command: ['scan', '--range={base}..{head}', '{head}'], timeoutMs: 1000, findingExitCode: 2 };
-const U = 'secret scan unavailable: ';
+const [RESOLVE_REMOTE, MERGE_TREE] = ['git rev-parse --verify --quiet refs/remotes/origin/main^{commit}', 'git merge-tree --write-tree HEAD'];
+const [SCAN, U] = [{ command: ['scan', '--range={base}..{head}', '{head}'], timeoutMs: 1000, findingExitCode: 2 }, 'secret scan unavailable: '];
+type Script = Record<string, Partial<ExecReceipt>>;
+const dirs: string[] = [];
+after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-type Script = Record<string, Partial<ExecReceipt> | ((args: string[]) => Partial<ExecReceipt>)>;
-
-function fixture() {
-  const root = tmpDir('aidlc-ghscan-');
-  const wtRoot = path.join(root, 'wt');
-  const wt = path.join(wtRoot, 'T1-A');
-  mkdirSync(path.join(wt, '.review'), { recursive: true });
-  mkdirSync(path.join(root, '.git'), { recursive: true });
-  writeFileSync(path.join(wt, '.review', 'T1-A.json'), JSON.stringify({ verdict: 'pass', reasons: [], sha: HEAD }));
-  return { root, wtRoot, wt };
-}
-
-function script(overrides: Script = {}): Script {
-  return {
-    'gh api user -q .login': { stdout: 'alice\n' },
-    'git add -A': {},
-    'git diff --cached --quiet': { exitCode: 1 },
-    'git commit': {},
-    'git rev-parse --verify HEAD': { stdout: HEAD + '\n' },
-    [FETCH]: {},
-    [RESOLVE_REMOTE]: { stdout: BASE_OID + '\n' },
-    [MERGE_TREE]: { stdout: 'e'.repeat(40) + '\n' },
-    'git diff --name-only --diff-filter=U -z': { stdout: '' },
-    'git push': {},
-    'gh pr list': { stdout: '[]' },
-    'gh pr create': { stdout: 'https://github.com/o/r/pull/42\n' },
-    'gh api repos/o/r/commits': { stdout: JSON.stringify({ check_runs: [{ name: 'ci', status: 'completed', conclusion: 'success' }] }) },
-    'gh pr merge': {},
-    'gh pr view': { stdout: JSON.stringify({ number: 42, state: 'MERGED', headRefOid: HEAD, baseRefName: 'main', mergedAt: '2026-09-11T00:00:00.000Z', mergeCommit: { oid: 'b'.repeat(40) } }) },
-    ...overrides,
-  };
-}
-
-/** A scripted runner that records each call as the command and its arguments joined by one space, with its options. */
+/** A scripted runner as `runnerWith` of tests/infra/github-ship.test.ts that records each call as the command and its arguments joined by one space, with its options. */
 function recording(overrides: Script = {}, throwOn?: string) {
   const calls: Array<{ line: string; options: ExecOptions | undefined }> = [];
-  const inner = scriptedRunner(script(overrides));
-  const runner: SyncRunner = (command, args, options) => {
-    const line = [command, ...args].join(' ');
-    calls.push({ line, options });
-    if (throwOn !== undefined && line.startsWith(throwOn)) throw new Error('boom');
-    return inner(command, args, options);
-  };
+  const inner = scriptedRunner({
+    'gh api user -q .login': { stdout: 'alice\n' }, 'git add -A': {}, 'git diff --cached --quiet': { exitCode: 1 }, 'git commit': {}, 'git rev-parse --verify HEAD': { stdout: HEAD + '\n' },
+    'git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main': {}, [RESOLVE_REMOTE]: { stdout: BASE_OID + '\n' }, [MERGE_TREE]: { stdout: 'e'.repeat(40) + '\n' },
+    'git diff --name-only --diff-filter=U -z': { stdout: '' }, 'git push': {}, 'gh pr list': { stdout: '[]' }, 'gh pr create': { stdout: 'https://github.com/o/r/pull/42\n' }, 'gh pr merge': {},
+    'gh api repos/o/r/commits': { stdout: JSON.stringify({ check_runs: [{ name: 'ci', status: 'completed', conclusion: 'success' }] }) },
+    'gh pr view': { stdout: JSON.stringify({ number: 42, state: 'MERGED', headRefOid: HEAD, baseRefName: 'main', mergedAt: '2026-09-11T00:00:00.000Z', mergeCommit: { oid: 'b'.repeat(40) } }) }, ...overrides,
+  });
+  const runner: SyncRunner = (command, args, options) => (calls.push({ line: [command, ...args].join(' '), options }), command === throwOn ? assert.fail(new Error('boom')) : inner(command, args, options));
   return { runner, calls, lines: () => calls.map((c) => c.line) };
 }
 
-describe('T1-SHIP-SCAN', () => {
-  const dirs: string[] = [];
-  after(() => {
-    for (const d of dirs) rmSync(d, { recursive: true, force: true });
-  });
-  const pathWith = (runner: SyncRunner, secretScan?: GitHubShipOptions['secretScan']) => {
-    const f = fixture();
-    dirs.push(f.root);
-    return { f, path: new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', sleep: () => {}, runner, ...(secretScan ? { secretScan } : {}) }) };
-  };
+/** The fixture of tests/infra/github-ship.test.ts (worktree T1-A, a pass verdict for HEAD) with a path built on `runner`. */
+function pathWith(runner: SyncRunner, secretScan?: GitHubShipOptions['secretScan']) {
+  const root = tmpDir('aidlc-ghscan-');
+  const wt = path.join(root, 'wt', 'T1-A');
+  dirs.push(root);
+  [path.join(wt, '.review'), path.join(root, '.git')].forEach((d) => mkdirSync(d, { recursive: true }));
+  writeFileSync(path.join(wt, '.review', 'T1-A.json'), JSON.stringify({ verdict: 'pass', reasons: [], sha: HEAD }));
+  return { wt, path: new GitHubShipPath({ mainRoot: root, worktreeRoot: path.join(root, 'wt'), repository: 'o/r', sleep: () => {}, runner, ...(secretScan ? { secretScan } : {}) }) };
+}
 
-  test('T1-SHIP-SCAN acceptance 1 - github.secretScan parses with its defaults, is absent without the key, and refuses a blank argument and out-of-range numbers', () => {
-    assert.deepEqual(ProjectConfig.parse({ github: { secretScan: { command: ['scan'] } } }).github.secretScan, { command: ['scan'], timeoutMs: 120000, findingExitCode: 1 });
-    assert.equal(ProjectConfig.parse({}).github.secretScan, undefined);
-    assert.ok(ProjectConfig.safeParse({ github: { secretScan: { command: [] } } }).success, 'an empty command parses');
-    const refused = [{ command: ['scan', '  '] }, { command: ['scan'], timeoutMs: 0 }, { command: ['scan'], timeoutMs: 2147483648 }, { command: ['scan'], timeoutMs: 1.5 }, { command: ['scan'], findingExitCode: 0 }, { command: ['scan'], findingExitCode: 256 }, { command: ['scan'], findingExitCode: 1.5 }];
-    for (const secretScan of refused) assert.equal(ProjectConfig.safeParse({ github: { secretScan } }).success, false, JSON.stringify(secretScan));
-  });
+test('T1-SHIP-SCAN acceptance 1 - github.secretScan parses with its defaults, is absent without the key, and refuses a blank argument and out-of-range numbers', () => {
+  assert.deepEqual(ProjectConfig.parse({ github: { secretScan: { command: ['scan'] } } }).github.secretScan, { command: ['scan'], timeoutMs: 120000, findingExitCode: 1 });
+  assert.equal(ProjectConfig.parse({}).github.secretScan, undefined);
+  assert.ok(ProjectConfig.safeParse({ github: { secretScan: { command: [] } } }).success, 'an empty command parses');
+  for (const bad of [{ command: ['scan', '  '] }, { timeoutMs: 0 }, { timeoutMs: 2147483648 }, { timeoutMs: 1.5 }, { findingExitCode: 0 }, { findingExitCode: 256 }, { findingExitCode: 1.5 }]) assert.equal(ProjectConfig.safeParse({ github: { secretScan: { command: ['scan'], ...bad } } }).success, false, JSON.stringify(bad));
+});
 
-  function shipThroughConfig(scanExit: number) {
+test('T1-SHIP-SCAN acceptance 2 - a card runner built from the config scans before the push; a finding stops the card with reason risk, an unavailable scanner with reason tool, and neither pushes', () => {
+  const shipThroughConfig = (scanExit: number) => {
     const fx = makeFixture();
     try {
       writeCard(fx, { id: 'T1-GATE', title: 'scan from config' });
-      const goal = goalForCards(fx, ['T1-GATE']);
-      const card = fx.card('T1-GATE');
-      const dry = fx.runner();
-      let r = dry.next(fx.goal(goal.id), card, fx.controller.ensureCardRun(fx.goal(goal.id), 'T1-GATE'));
-      r = dry.next(fx.goal(goal.id), card, r.run);
-      const built = dry.recordAttempt(fx.goal(goal.id), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: HEAD });
+      const [goal, card, dry] = [goalForCards(fx, ['T1-GATE']), fx.card('T1-GATE'), fx.runner()];
+      const r = dry.next(fx.goal(goal.id), card, fx.controller.ensureCardRun(fx.goal(goal.id), 'T1-GATE'));
+      const built = dry.recordAttempt(fx.goal(goal.id), card, dry.next(fx.goal(goal.id), card, r.run).run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: HEAD });
       mkdirSync(path.join(fx.config.worktreeRoot, 'T1-GATE', '.review'), { recursive: true });
-      const rec = recording({ scan: { exitCode: scanExit } });
-      const github = { requiredChecks: ['ci'], requireVerdict: false, ciTimeoutMs: 0, ciPollMs: 1, secretScan: SCAN };
-      // No ship path is injected: the runner builds it from the config, so the block below is the only way the option reaches the path.
+      const [rec, github] = [recording({ scan: { exitCode: scanExit } }), { requiredChecks: ['ci'], requireVerdict: false, ciTimeoutMs: 0, ciPollMs: 1, secretScan: SCAN }];
       const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, gateRequired: true, shipPath: 'github', repository: 'o/r', github }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, runner: rec.runner });
       const shipped = runner.next(fx.goal(goal.id), card, built);
-      return { kind: shipped.directive.kind, state: shipped.run.state, stopReason: shipped.run.stop?.reason, narration: shipped.directive.narration, pushes: rec.lines().filter((l) => l.startsWith('git push')).length };
-    } finally {
-      fx.cleanup();
-    }
+      return { got: [shipped.run.state, shipped.run.stop?.reason, rec.lines().filter((l) => l.startsWith('git push')).length], narration: shipped.directive.narration };
+    } finally { fx.cleanup(); }
+  };
+  for (const [exit, want] of [[2, ['STOP', 'risk', 0]], [1, ['STOP', 'tool', 0]], [0, ['CLOSE', undefined, 1]]] as const) assert.deepEqual(shipThroughConfig(exit).got, want, `scan exit ${exit}`);
+});
+
+test('T1-SHIP-SCAN acceptance 3 - scanCandidate runs nothing without a command, and on exit 0 returns the receipt of the resolved base and the head', () => {
+  const none = recording();
+  assert.deepEqual(pathWith(none.runner).path.scanCandidate('T1-A', 'main', HEAD), { status: 'none' });
+  assert.deepEqual(pathWith(none.runner, { command: [], timeoutMs: 1000, findingExitCode: 2 }).path.scanCandidate('T1-A', 'main', HEAD), { status: 'none' });
+  assert.deepEqual(none.lines(), []);
+  const rec = recording({ scan: { exitCode: 0 } });
+  const { wt, path: ship } = pathWith(rec.runner, SCAN);
+  assert.deepEqual(ship.scanCandidate('T1-A', 'main', HEAD), { status: 'clean', receipt: { base: BASE_OID, head: HEAD } });
+  assert.deepEqual(rec.lines(), [RESOLVE_REMOTE, `scan --range=${RANGE} ${HEAD}`]);
+  assert.deepEqual([rec.calls[1]!.options!.cwd, rec.calls[1]!.options!.timeoutMs, rec.calls[1]!.options!.killTree], [wt, 1000, true]);
+});
+
+test("T1-SHIP-SCAN acceptance 4 - a finding and every way the scanner fails give the texts of detail 2 and no receipt, and no detail holds the scanner's output", () => {
+  const out = { stdout: 'SECRET-abc', stderr: 'leak SECRET-abc' };
+  const neither = (code: number) => `${U}exit ${code} on ${RANGE}, neither 0 nor the finding exit code 2`;
+  const rows: Array<[string, Script, string, string, string?]> = [
+    ['exit 2', { scan: { ...out, exitCode: 2 } }, 'finding', `secret scan exit 2, the finding exit code, on ${RANGE}`],
+    ['exit 1', { scan: { ...out, exitCode: 1 } }, 'unavailable', neither(1)],
+    ['exit 126', { scan: { ...out, exitCode: 126 } }, 'unavailable', neither(126)],
+    ['exit -4058', { scan: { ...out, stderr: `${out.stderr}\n[spawn error] spawn scan ENOENT`, exitCode: -4058 } }, 'unavailable', `${neither(-4058)}; spawn scan ENOENT`],
+    ['no exit code', { scan: { ...out, exitCode: null } }, 'unavailable', `${U}no exit code on ${RANGE}`],
+    ['timed out', { scan: { ...out, exitCode: 0, timedOut: true } }, 'unavailable', `${U}timed out after 1000 ms on ${RANGE}`],
+    ['throws', { scan: out }, 'unavailable', `${U}boom`, 'scan'],
+    ['base exit 128', { [RESOLVE_REMOTE]: { exitCode: 128, stdout: BASE_OID }, scan: out }, 'unavailable', `${U}refs/remotes/origin/main does not resolve to a commit`],
+    ['base empty', { [RESOLVE_REMOTE]: { stdout: '' }, scan: out }, 'unavailable', `${U}refs/remotes/origin/main does not resolve to a commit`],
+  ];
+  for (const [name, overrides, status, detail, throwOn] of rows) {
+    const rec = recording(overrides, throwOn);
+    const result = pathWith(rec.runner, SCAN).path.scanCandidate('T1-A', 'main', HEAD);
+    assert.deepEqual(result, { status, detail }, name);
+    assert.ok(!JSON.stringify(result).includes('SECRET'), name);
+    if (name.startsWith('base')) assert.ok(!rec.lines().some((l) => l.startsWith('scan')), `${name}: no scan after a failed base call`);
   }
+});
 
-  test('T1-SHIP-SCAN acceptance 2 - a card runner built from the config scans before the push; a finding stops the card with reason risk, an unavailable scanner with reason tool, and neither pushes', () => {
-    const finding = shipThroughConfig(2);
-    assert.deepEqual([finding.state, finding.stopReason, finding.pushes], ['STOP', 'risk', 0], finding.narration);
-    const unavailable = shipThroughConfig(1);
-    assert.deepEqual([unavailable.state, unavailable.stopReason, unavailable.pushes], ['STOP', 'tool', 0], unavailable.narration);
-    const clean = shipThroughConfig(0);
-    assert.equal(clean.pushes, 1, clean.narration);
-    assert.notEqual(clean.state, 'STOP', clean.narration);
-  });
+test('T1-SHIP-SCAN acceptance 5 - a ship scans after the base sync and before the push; a finding is secrets-blocked and an unavailable scanner push-failed, with nothing pushed', () => {
+  const shipWith = (scan: Partial<ExecReceipt>, outcome: string, line: string) => {
+    const rec = recording({ scan });
+    const r = pathWith(rec.runner, SCAN).path.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+    const [lines, out] = [rec.lines(), r.receipt.stdout.split('\n')];
+    const at = (prefix: string) => lines.findIndex((l) => l.startsWith(prefix));
+    assert.ok(r.outcome === outcome && out.includes(line), r.receipt.stdout);
+    assert.ok(at(MERGE_TREE) >= 0 && at('scan') > at(MERGE_TREE) && (at('git push') < 0 || at('scan') < at('git push')), lines.join('\n'));
+    return { out, pushed: lines.some((l) => l.startsWith('git push') || l.startsWith('gh pr create')) };
+  };
+  const findingLine = `check-secrets: secret scan exit 2, the finding exit code, on ${RANGE}; nothing pushed`;
+  const finding = shipWith({ exitCode: 2 }, 'secrets-blocked', findingLine);
+  assert.ok(finding.out[finding.out.indexOf(findingLine) + 1] === '[SAGA-FAIL]' && !finding.pushed, finding.out.join('\n'));
+  // A tree kill can end a timed-out scan with the finding exit code; the timeout decides.
+  assert.equal(shipWith({ exitCode: 2, timedOut: true }, 'push-failed', `[SHIP-PUSH-FAIL] ${U}timed out after 1000 ms on ${RANGE}; nothing pushed`).pushed, false);
+  assert.equal(shipWith({ exitCode: 0 }, 'merged', `secret scan clean: ${RANGE}`).pushed, true);
+});
 
-  test('T1-SHIP-SCAN acceptance 3 - scanCandidate runs nothing without a command, and on exit 0 returns the receipt of the resolved base and the head', () => {
-    const none = recording();
-    assert.deepEqual(pathWith(none.runner).path.scanCandidate('T1-A', 'main', HEAD), { status: 'none' });
-    assert.deepEqual(pathWith(none.runner, { command: [], timeoutMs: 1000, findingExitCode: 2 }).path.scanCandidate('T1-A', 'main', HEAD), { status: 'none' });
-    assert.deepEqual(none.lines(), []);
-    const rec = recording({ scan: { exitCode: 0 } });
-    const { f, path: ship } = pathWith(rec.runner, SCAN);
-    assert.deepEqual(ship.scanCandidate('T1-A', 'main', HEAD), { status: 'clean', receipt: { base: BASE_OID, head: HEAD } });
-    assert.deepEqual(rec.lines(), [RESOLVE_REMOTE, `scan --range=${RANGE} ${HEAD}`]);
-    const scan = rec.calls[1]!.options!;
-    assert.deepEqual([scan.cwd, scan.timeoutMs, scan.killTree], [f.wt, 1000, true]);
-  });
-
-  test("T1-SHIP-SCAN acceptance 4 - a finding and every way the scanner fails give the texts of detail 2 and no receipt, and no detail holds the scanner's output", () => {
-    const out = { stdout: 'SECRET-abc', stderr: 'leak SECRET-abc' };
-    const rows: Array<{ name: string; overrides: Script; throwOn?: string; status: string; detail: string }> = [
-      { name: 'exit 2', overrides: { scan: { ...out, exitCode: 2 } }, status: 'finding', detail: `secret scan exit 2, the finding exit code, on ${RANGE}` },
-      { name: 'exit 1', overrides: { scan: { ...out, exitCode: 1 } }, status: 'unavailable', detail: `${U}exit 1 on ${RANGE}, neither 0 nor the finding exit code 2` },
-      { name: 'exit 126', overrides: { scan: { ...out, exitCode: 126 } }, status: 'unavailable', detail: `${U}exit 126 on ${RANGE}, neither 0 nor the finding exit code 2` },
-      { name: 'exit -4058', overrides: { scan: { stdout: out.stdout, stderr: `${out.stderr}\n[spawn error] spawn scan ENOENT`, exitCode: -4058 } }, status: 'unavailable', detail: `${U}exit -4058 on ${RANGE}, neither 0 nor the finding exit code 2; spawn scan ENOENT` },
-      { name: 'no exit code', overrides: { scan: { ...out, exitCode: null } }, status: 'unavailable', detail: `${U}no exit code on ${RANGE}` },
-      { name: 'timed out', overrides: { scan: { ...out, exitCode: 0, timedOut: true } }, status: 'unavailable', detail: `${U}timed out after 1000 ms on ${RANGE}` },
-      { name: 'throws', overrides: { scan: out }, throwOn: 'scan', status: 'unavailable', detail: `${U}boom` },
-      { name: 'base exit 128', overrides: { [RESOLVE_REMOTE]: { exitCode: 128 }, scan: out }, status: 'unavailable', detail: `${U}refs/remotes/origin/main does not resolve to a commit` },
-      { name: 'base empty', overrides: { [RESOLVE_REMOTE]: { stdout: '' }, scan: out }, status: 'unavailable', detail: `${U}refs/remotes/origin/main does not resolve to a commit` },
-    ];
-    for (const row of rows) {
-      const rec = recording(row.overrides, row.throwOn);
-      const result = pathWith(rec.runner, SCAN).path.scanCandidate('T1-A', 'main', HEAD);
-      assert.deepEqual(result, { status: row.status, detail: row.detail }, row.name);
-      assert.ok(!JSON.stringify(result).includes('SECRET'), row.name);
-      if (row.name.startsWith('base')) assert.ok(!rec.lines().some((l) => l.startsWith('scan')), `${row.name}: no scan after a failed base call`);
-    }
-  });
-
-  test('T1-SHIP-SCAN acceptance 5 - a ship scans after the base sync and before the push; a finding is secrets-blocked and an unavailable scanner push-failed, with nothing pushed', () => {
-    const shipWith = (scan: Partial<ExecReceipt>) => {
-      const rec = recording({ scan });
-      const r = pathWith(rec.runner, SCAN).path.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
-      const lines = rec.lines();
-      const at = (prefix: string) => lines.findIndex((l) => l.startsWith(prefix));
-      return { r, out: r.receipt.stdout.split('\n'), lines, at };
-    };
-    const finding = shipWith({ exitCode: 2 });
-    assert.equal(finding.r.outcome, 'secrets-blocked', finding.r.receipt.stdout);
-    const line = finding.out.indexOf(`check-secrets: secret scan exit 2, the finding exit code, on ${RANGE}; nothing pushed`);
-    assert.ok(line >= 0 && finding.out[line + 1] === '[SAGA-FAIL]', finding.r.receipt.stdout);
-    assert.ok(!finding.lines.some((l) => l.startsWith('git push') || l.startsWith('gh pr create')), finding.lines.join('\n'));
-    assert.ok(finding.at('scan') > finding.at(MERGE_TREE) && finding.at(MERGE_TREE) >= 0);
-    const timedOut = shipWith({ exitCode: 0, timedOut: true });
-    assert.equal(timedOut.r.outcome, 'push-failed', timedOut.r.receipt.stdout);
-    assert.ok(timedOut.out.includes(`[SHIP-PUSH-FAIL] ${U}timed out after 1000 ms on ${RANGE}; nothing pushed`), timedOut.r.receipt.stdout);
-    assert.ok(!timedOut.lines.some((l) => l.startsWith('git push')));
-    assert.ok(timedOut.at('scan') > timedOut.at(MERGE_TREE) && timedOut.at(MERGE_TREE) >= 0);
-    const clean = shipWith({ exitCode: 0 });
-    assert.equal(clean.r.outcome, 'merged', clean.r.receipt.stdout);
-    assert.ok(clean.out.includes(`secret scan clean: ${RANGE}`), clean.r.receipt.stdout);
-    assert.ok(clean.at('scan') > clean.at(MERGE_TREE) && clean.at(MERGE_TREE) >= 0 && clean.at('scan') < clean.at('git push'), clean.lines.join('\n'));
-  });
-
-  test('T1-SHIP-SCAN acceptance 6 - without a scan command a ship runs the commands and prints the lines of a ship built without the option', () => {
-    const shipWith = (secretScan?: GitHubShipOptions['secretScan']) => {
-      const rec = recording({ scan: { exitCode: 2 } });
-      const r = pathWith(rec.runner, secretScan).path.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
-      return { lines: rec.lines(), out: r.receipt.stdout.split('\n') };
-    };
-    const without = shipWith();
-    const empty = shipWith({ command: [], timeoutMs: 1000, findingExitCode: 2 });
-    assert.deepEqual(empty.lines, without.lines);
-    assert.deepEqual(empty.out, without.out);
-    assert.ok(!empty.out.some((l) => l.includes('secret scan')), empty.out.join('\n'));
-  });
+test('T1-SHIP-SCAN acceptance 6 - without a scan command a ship runs the commands and prints the lines of a ship built without the option', () => {
+  const shipWith = (secretScan?: GitHubShipOptions['secretScan']) => {
+    const rec = recording({ scan: { exitCode: 2 } });
+    return { lines: rec.lines, out: pathWith(rec.runner, secretScan).path.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' }).receipt.stdout.split('\n') };
+  };
+  const [without, empty] = [shipWith(), shipWith({ command: [], timeoutMs: 1000, findingExitCode: 2 })];
+  assert.deepEqual([empty.lines(), empty.out], [without.lines(), without.out]);
+  assert.ok(!empty.out.some((l) => l.includes('secret scan')), empty.out.join('\n'));
 });
