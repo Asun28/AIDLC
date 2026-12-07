@@ -34,14 +34,16 @@ test('T0-REVIEW-REASONS-CITATION acceptance 2: FINDING_LOCATION gives the match 
 });
 
 test('T0-REVIEW-REASONS-CITATION acceptance 3: findingIdentity, preExistingAdvisory and blockClasses keep their policies [R3]', () => {
-  for (const [reason, call] of [['[spec] 6 x @ src/a.ts:3-100: y', ['src/a.ts', 3, 42]], ['[spec] 6 x @ src/a.ts:12-10: y', ['src/a.ts', 12, 10]]] as const) {
+  const rows = [['[spec] 6 x @ src/a.ts:3-100: y', [['src/a.ts', 3, 42]]], ['[spec] 6 x @ src/a.ts:12-10: y', [['src/a.ts', 12, 10]]], ['[spec] 6 x @ src/a.ts: y', []]] as const;
+  for (const [reason, expected] of rows) {
     const calls: unknown[][] = [];
     policy.findingIdentity(reason, (...args) => (calls.push(args), ['x']));
-    assert.deepStrictEqual(calls, [call], reason);
+    assert.deepStrictEqual(calls, expected, reason);
   }
   const P = '[spec] [pre-existing] 6 x @ src/a.ts:12-10: y';
   assert.equal(preExistingAdvisory(P, new Map([['src/a.ts', [[11, 11]]]])), false);
   assert.equal(preExistingAdvisory(P, new Map([['src/a.ts', [[13, 13]]]])), true);
+  assert.equal(preExistingAdvisory('[spec] [pre-existing] 6 x @ src/a.ts: y', new Map([['src/b.ts', 'all']])), false, 'a reason without a line stays a block');
   const f1 = ReviewFinding.parse({ id: 'F1', stage: 'formal', round: 1, reason: '[spec] 6 x (class: c) @ src/a.ts:007-9: y', class: 'c', raisedAt: '2026-12-07T00:00:00.000Z' });
   assert.deepStrictEqual(policy.blockClasses([f1]), [{ class: 'c', ids: ['F1'], sites: ['src/a.ts:007-9'] }]);
 });
