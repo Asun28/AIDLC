@@ -287,3 +287,11 @@ test('T1-INIT-PROFILE acceptance 7: every aidlc command of docs/QUICKSTART.md is
     for (const option of tokens.filter((t) => t.startsWith('--') && t !== '--no-install')) assert.ok(stdout.includes(option), `${line}: ${option}`);
   }
 });
+
+test('T0-INIT-NO-HOOKS-HELP acceptance 1: init --help describes --no-hooks as docs/OPERATIONS.md Setup does [R1]', () => {
+  const r = initCli('init', '--help');
+  assert.equal(r.status, 0, r.stderr);
+  const help = r.stdout.replace(/\s+/g, ' ');
+  const option = '--no-hooks write the same permissions.deny list, merge no hook entry into .claude/settings.json and write no .claude/settings.local.json -h, --help';
+  assert.ok(help.includes(option), help);
+});

@@ -445,7 +445,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--profile <name>', 'lay templates/profiles/<name>.json over the configuration (claude-github); needs --reviewer-model')
     .option('--reviewer-model <id>', 'the model id the formal reviewer of the profile runs; aidlc names none')
     .option('--dry-run', 'print what would be written')
-    .option('--no-hooks', 'write the same files and deny list and merge no hook entry into .claude/settings.json')
+    .option('--no-hooks', 'write the same permissions.deny list, merge no hook entry into .claude/settings.json and write no .claude/settings.local.json')
     .action((dir: string | undefined, o: { force?: boolean; cardsDir: string; shipPath?: 'scaffold' | 'github' | 'dry-run'; dryRun?: boolean; hooks: boolean; profile?: string; reviewerModel?: string }) => {
       // The same relative path holds from src/cli/main.ts and dist/cli/main.js.
       const target = dir === undefined ? (g().cwd ?? process.cwd()) : fileArg(dir, '[dir]');
