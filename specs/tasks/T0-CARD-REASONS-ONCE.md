@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-REASONS-ONCE
 title: "`src/core/card-machine.ts` exports four `selectCardState` reasons as constants, and the card runner uses them in place of its five string copies"
-status: todo
+status: merged
 branch: T0-CARD-REASONS-ONCE
 worktree: D:\wt\AIDLC\T0-CARD-REASONS-ONCE
 allow_paths:
