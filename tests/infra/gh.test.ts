@@ -299,7 +299,7 @@ describe('probes/gh (review follow-up issues)', () => {
 
 describe('T0-TIMEOUT-PROBES-GH', () => {
   const LIST = ['pr', 'list', '--repo', REPO, '--state', 'all'];
-  const FIELDS = ['--json', 'number,state,headRefOid,baseRefName,mergedAt,url'];
+  const FIELDS = ['--json', 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft'];
   const FULL_PAGE = JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ number: i + 1, state: 'CLOSED', headRefOid: 'h', baseRefName: 'main' })));
   const killed = (stdout: string) => ({ exitCode: 0, timedOut: true, stderr: 'killed', stdout });
   const rows: Array<[string, Record<string, Partial<ExecReceipt>>, (p: GhProbe) => unknown, string[]]> = [

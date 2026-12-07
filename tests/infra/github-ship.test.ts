@@ -1903,7 +1903,7 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
 
   test('acceptance 3: the last failure the retries allow ends the ship as on main with its stderr, and a time-out after a failure is not repeated [R3]', () => {
     const clean = shipFailing('none', []).calls;
-    for (const [key, n, line, outcome] of [[FETCH, 3, '[SHIP-BASE-SYNC-FAIL] fetch of origin/main failed: fail 3', 'merge-failed'], [LIST, 3, `[SHIP-PR-BASE-UNKNOWN] gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url --limit 100 failed (exit 1): fail 3`, 'pr-failed'], [PUSH, 2, '[SHIP-PUSH-FAIL] fail 2', 'push-failed']] as const) {
+    for (const [key, n, line, outcome] of [[FETCH, 3, '[SHIP-BASE-SYNC-FAIL] fetch of origin/main failed: fail 3', 'merge-failed'], [LIST, 3, `[SHIP-PR-BASE-UNKNOWN] gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url,isDraft --limit 100 failed (exit 1): fail 3`, 'pr-failed'], [PUSH, 2, '[SHIP-PUSH-FAIL] fail 2', 'push-failed']] as const) {
       const s = shipFailing(key, fails(n + 1));
       assert.deepEqual([end(s), s.calls, s.waits], [[outcome, line], endsAt(clean, key, n), Array(n - 1).fill(5000)], key);
     }
@@ -2086,7 +2086,7 @@ describe('GitHubShipPath starts no gh pr merge once the request mergeBy is reach
   const VIEW = 'gh pr view 42 --repo o/r --json number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url';
   /** The gh calls before the first check read: those of ship in remote mode on a new PR 42, and those of a resume of PR 42. */
   const PRE = {
-    ship: ['gh api user -q .login', 'gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url --limit 100', 'gh pr create --repo o/r --base main --head T1-A --title feat: [T1-A] --body Closed loop: worktree + TDD + independent review. DoD in specs/tasks/T1-A.md.'],
+    ship: ['gh api user -q .login', 'gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url,isDraft --limit 100', 'gh pr create --repo o/r --base main --head T1-A --title feat: [T1-A] --body Closed loop: worktree + TDD + independent review. DoD in specs/tasks/T1-A.md.'],
     resumeCi: ['gh api user -q .login', VIEW],
   };
   /** A scripted answer; `ms` is how long the call takes on the mocked clock. */
@@ -2214,8 +2214,8 @@ describe('GitHubShipPath reads a timed-out PR listing or HEAD read as a failed r
   after(() => {
     for (const d of dirs) rmSync(d, { recursive: true, force: true });
   });
-  const LIST = 'gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url --limit 100';
-  const SEARCH = 'gh pr list --repo o/r --state all --search head:T1-A base:main --json number,state,headRefOid,baseRefName,mergedAt,url --limit 500';
+  const LIST = 'gh pr list --repo o/r --state all --head T1-A --base main --json number,state,headRefOid,baseRefName,mergedAt,url,isDraft --limit 100';
+  const SEARCH = 'gh pr list --repo o/r --state all --search head:T1-A base:main --json number,state,headRefOid,baseRefName,mergedAt,url,isDraft --limit 500';
   const late = (stdout: string): Partial<ExecReceipt> => ({ exitCode: 0, timedOut: true, stdout, stderr: 'killed' }); // timed out with exit 0
   /** One remote ship with `over` scripted; every call and wait recorded. */
   const run = (over: Parameters<typeof runnerWith>[0]) => {

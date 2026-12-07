@@ -500,6 +500,8 @@ export class GitHubShipPath implements ShipPath {
     // Read-only PR reconciliation before the sync: a branch whose PR is already merged ends here (the runner verifies
     // the merge against the PR head), so a retried candidate never starts a merge against a base that moved since.
     let prNumber: number | undefined;
+    // The reconciliation found one open PR that is a draft: it is marked ready after the CI gate (card T1-SHIP-DRAFT-READY).
+    let draft = false;
     if (resumePr !== undefined) {
       // The retained PR is read in place of the listing, with the repeats of the listing (card T0-SHIP-CI-RESUME).
       const refused = (why: string): ShipResult => fail('[SHIP-RESUME-REFUSED]', `PR #${resumePr} ${why}`, resumePr);
@@ -538,6 +540,7 @@ export class GitHubShipPath implements ShipPath {
         if (resolved.problem) return fail('[SHIP-PR-BASE-UNKNOWN]', resolved.problem, parsed.data.number);
       }
       prNumber = resolved.pr?.number;
+      draft = resolved.draft === true;
       if (prNumber && resolved.pr?.state === 'MERGED') {
         log.push(`PR #${prNumber} already MERGED`, '[SAGA-DONE]');
         return { ...classifyShipOutput(this.receipt(log, 0, started)), resumeCommand: undefined, prNumber };
@@ -638,6 +641,15 @@ export class GitHubShipPath implements ShipPath {
     const tryMerge = (): ExecReceipt => this.runner('gh', mergeArgs, { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
     const tooLate = (detail: string): ShipResult => fail('[CI-GATE-TIMEOUT]', `mergeBy ${req.mergeBy} reached before gh pr merge ${prNumber}${detail}`, prNumber);
     if (reached()) return tooLate('');
+    // GitHub does not merge a draft: it is marked ready once, with no retry. A call that does not exit 0 ends the ship before
+    // any merge call, and `mergeBy` is checked again after it (card T1-SHIP-DRAFT-READY).
+    if (draft) {
+      const label = `gh pr ready ${prNumber}`;
+      const ready = this.runner('gh', ['pr', 'ready', String(prNumber), '--repo', this.options.repository], { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
+      const why = unfinished(label, ready, GH_MS) ?? (ready.exitCode !== 0 ? `${label} exit ${ready.exitCode}: ${ready.stderr}` : undefined);
+      if (why !== undefined) return fail('[SHIP-MERGE-FAIL]', `PR #${prNumber} not marked ready, no merge: ${why}`, prNumber);
+      if (reached()) return tooLate('; gh pr ready exited 0');
+    }
     let merge = tryMerge();
     let retried = false;
     for (;;) {
