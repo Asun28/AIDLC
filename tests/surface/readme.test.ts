@@ -6,6 +6,11 @@ import { HOOK_NAMES, type HookName } from '../../src/hooks/index.ts';
 import { initProject } from '../../src/scaffold/init.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
+import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { loadProjectConfig } from '../../src/config.ts';
 
 const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 /** The text under `## <heading>` of `doc`, from the end of the heading line to the next `## ` heading. */
@@ -140,7 +145,7 @@ const OPERATIONS_SENTENCES: Array<[heading: string, text: string]> = [
   ['Hooks', 'Each guard prints repository content and environment values as JSON strings, apart from an id that is one plain word (`[A-Za-z0-9._:-]+`).'],
   ['Hooks', 'Beyond that, `production-gate` and `protect-paths` deny every Bash command except exactly `aidlc doctor`, `npx --no-install aidlc doctor`, `node bin/aidlc.js doctor` or `node node_modules/aidlc/bin/aidlc.js doctor`, each alone or followed by ` --json`, ` 2>&1` or ` --json 2>&1`, and `protect-paths`, like `protect-tests` while a fix task is active, denies every edit of a file other than the config.'],
 ];
-const SETUP_USAGE = 'node bin/aidlc.js init [dir] [--cards-dir specs/tasks] [--ship-path scaffold|github|dry-run] [--force] [--dry-run] [--no-hooks]';
+const SETUP_USAGE = 'node bin/aidlc.js init [dir] [--cards-dir specs/tasks] [--ship-path scaffold|github|dry-run] [--profile claude-github --reviewer-model <id>] [--force] [--dry-run] [--no-hooks]';
 const SETUP_SENTENCE = '`--no-hooks` writes the same `permissions.deny` list, merges no hook entry into `.claude/settings.json` and writes no `.claude/settings.local.json`; a hook already in either file stays as it is and keeps running, so a repository with no hooks wired runs no guard, and `aidlc doctor` prints `not wired` on its `hookCommand` line when neither file wires a dispatcher.';
 const CHANGELOG_ENTRY = '- T1-INIT-SURFACE: `aidlc init --no-hooks` writes the same files and the same `permissions.deny` list, merges no hook entry into `.claude/settings.json` and leaves a hook already in the file as it is. The README section `What aidlc init writes` lists every path init writes and, for each guard, the event, what it reads and when it blocks. `production-gate`, `protect-tests` and `secrets-guard` print the approval reference, the fix task marker and the file path as JSON strings.';
 
@@ -173,4 +178,112 @@ test('T1-INIT-SURFACE acceptance 6: the README section, OPERATIONS Setup and Hoo
   assert.ok(!initSection().includes('so no guard runs') && !setup.includes('so no guard runs'), 'a hook already in the file keeps running, so the text cannot say no guard runs');
   const unreleased = changelogSince010(read('CHANGELOG.md'));
   assert.ok(unreleased?.split('\n').includes(CHANGELOG_ENTRY), CHANGELOG_ENTRY);
+});
+
+/** Card T1-INIT-PROFILE: what init writes with `--profile claude-github --reviewer-model <id>`, and the refusals before any write. */
+const PROFILE = 'claude-github';
+const cfgText = (target: string) => readFileSync(path.join(target, 'aidlc.config.json'), 'utf8');
+/** A target path inside a new temporary directory; init creates it. */
+const freshTarget = () => path.join(tmpDir('aidlc-profile-'), 't');
+const reviewerCommand = (model: string) => ['claude', '-p', '--model', model, '--effort', '{effort}', '--tools', 'Read,Grep,Glob', '--setting-sources=', '--strict-mcp-config', '--no-session-persistence'];
+const UNKNOWN = (name: string) => `unknown profile ${JSON.stringify(name)}; profiles: claude-github`;
+const NEEDS_MODEL = '--profile claude-github needs --reviewer-model <id>: the profile names no reviewer model';
+const BAD_MODEL = (m: string) => `--reviewer-model <id> must start with a letter or digit and hold only letters, digits and the characters . _ : @ / - (got ${JSON.stringify(m)})`;
+const NEEDS_PROFILE = '--reviewer-model needs --profile';
+const initCli = (...args: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url)), ...args], { encoding: 'utf8', windowsHide: true });
+
+test('T1-INIT-PROFILE acceptance 1: init with the profile writes provider claude-code, shipPath github, gateRequired true and the named reviewer model, and every other key as without it', () => {
+  const plain = tmpDir('aidlc-profile-');
+  initProject({ target: plain });
+  const without = JSON.parse(cfgText(plain)) as { formalReview: Record<string, unknown> };
+  for (const model of ['test-model-a', 'vendor.test-model:1@2026/b']) {
+    const target = tmpDir('aidlc-profile-');
+    initProject({ target, profile: PROFILE, reviewerModel: model });
+    const text = cfgText(target);
+    const formalReview = { ...without.formalReview, command: reviewerCommand(model), reviewer: model };
+    assert.deepEqual(JSON.parse(text), { ...without, shipPath: 'github', provider: 'claude-code', gateRequired: true, formalReview }, model);
+    assert.ok(!text.includes('<reviewer-model>'), model);
+    assert.equal(loadProjectConfig(target).config.gateRequired, true, model);
+  }
+});
+
+test('T1-INIT-PROFILE acceptance 2: every file but aidlc.config.json is byte for byte the file init writes without the profile', () => {
+  const [plain, profiled] = [freshTarget(), freshTarget()];
+  const reports = [initProject({ target: plain }), initProject({ target: profiled, profile: PROFILE, reviewerModel: 'test-model-a' })];
+  for (const key of ['created', 'skipped', 'merged'] as const) assert.deepEqual(reports[1]![key], reports[0]![key], key);
+  const files = (dir: string) => (readdirSync(dir, { recursive: true }) as string[]).sort();
+  assert.deepEqual(files(profiled), files(plain));
+  for (const rel of files(plain).filter((f) => f !== 'aidlc.config.json' && statSync(path.join(plain, f)).isFile())) {
+    assert.ok(readFileSync(path.join(profiled, rel)).equals(readFileSync(path.join(plain, rel))), rel);
+  }
+});
+
+test('T1-INIT-PROFILE acceptance 3: an unknown profile, a missing or malformed reviewer model, or a reviewer model without a profile throws before any write', () => {
+  const rows: Array<[profile: string | undefined, reviewerModel: string | undefined, message: string]> = [
+    ...['nope', '', '../claude-github', 'claude-github.json', 'Claude-GitHub', 'a/b', 'a\\b', ' claude-github'].map((n): [string, string, string] => [n, 'test-model-a', UNKNOWN(n)]),
+    ['nope', undefined, UNKNOWN('nope')],
+    [PROFILE, undefined, NEEDS_MODEL],
+    ...['', ' ', '-x', 'a b', 'a;b', 'a"b', 'a\\b', 'modèle'].map((m): [string, string, string] => [PROFILE, m, BAD_MODEL(m)]),
+    [undefined, 'test-model-a', NEEDS_PROFILE],
+  ];
+  for (const [profile, reviewerModel, message] of rows) {
+    for (const dryRun of [false, true]) {
+      const target = freshTarget();
+      assert.throws(() => initProject({ target, profile, reviewerModel, dryRun }), { message }, JSON.stringify([profile, reviewerModel, dryRun]));
+      assert.equal(existsSync(target), false, JSON.stringify([profile, reviewerModel, dryRun]));
+    }
+  }
+});
+
+test('T1-INIT-PROFILE acceptance 4: the CLI exits 1 with the message for an unknown profile and for a profile without --reviewer-model, writes nothing, and exits 0 with both options', () => {
+  const rows: Array<[args: string[], status: number, stderr: string]> = [
+    [['--profile', 'nope', '--reviewer-model', 'test-model-a'], 1, UNKNOWN('nope')],
+    [['--profile', PROFILE], 1, NEEDS_MODEL],
+    [['--profile', PROFILE, '--reviewer-model', 'test-model-a'], 0, ''],
+  ];
+  for (const [args, status, stderr] of rows) {
+    const target = freshTarget();
+    const r = initCli('init', target, '--json', ...args);
+    assert.equal(r.status, status, `${args.join(' ')}: ${r.stderr}`);
+    assert.ok(r.stderr.includes(stderr), r.stderr);
+    assert.equal(existsSync(target), status === 0, args.join(' '));
+  }
+});
+
+test('T1-INIT-PROFILE acceptance 5: --ship-path wins over the profile, an existing aidlc.config.json is skipped, and --dry-run writes nothing', () => {
+  const options = { profile: PROFILE, reviewerModel: 'test-model-a' };
+  const shipped = tmpDir('aidlc-profile-');
+  initProject({ target: shipped, ...options, shipPath: 'dry-run' });
+  const cfg = JSON.parse(cfgText(shipped)) as { shipPath: string; provider: string };
+  assert.deepEqual([cfg.shipPath, cfg.provider], ['dry-run', 'claude-code']);
+  const existing = tmpDir('aidlc-profile-');
+  writeFileSync(path.join(existing, 'aidlc.config.json'), '{ "kept": true }\n');
+  assert.ok(initProject({ target: existing, ...options }).skipped.includes('aidlc.config.json'));
+  assert.equal(cfgText(existing), '{ "kept": true }\n');
+  const dry = freshTarget();
+  initProject({ target: dry, ...options, dryRun: true });
+  assert.equal(existsSync(dry), false);
+});
+
+test('T1-INIT-PROFILE acceptance 6: without the profile the configuration is the template with cardsDir alone set', () => {
+  const target = tmpDir('aidlc-profile-');
+  initProject({ target });
+  const template = JSON.parse(read('templates/aidlc.config.json')) as Record<string, unknown>;
+  assert.equal(cfgText(target), JSON.stringify({ ...template, cardsDir: 'specs/tasks' }, null, 2) + '\n');
+});
+
+test('T1-INIT-PROFILE acceptance 7: every aidlc command of docs/QUICKSTART.md is a registered command with the options the line names', () => {
+  const blocks = read('docs/QUICKSTART.md').split('```').filter((_, i) => i % 2 === 1);
+  const lines = blocks.flatMap((b) => b.split('\n')).filter((l) => l.startsWith('npx --no-install aidlc '));
+  assert.ok(lines.length >= 5, `${lines.length} aidlc commands`);
+  const init = lines.find((l) => l.startsWith('npx --no-install aidlc init '));
+  assert.ok(init?.includes('--profile') && init.includes('--reviewer-model'), String(init));
+  for (const line of lines) {
+    const tokens = line.trim().split(/\s+/);
+    const end = tokens.findIndex((t, i) => i > 2 && /^[-<"]/.test(t));
+    const words = tokens.slice(3, end < 0 ? undefined : end);
+    const stdout = initCli(...words, '--help').stdout;
+    assert.ok(stdout.split('\n')[0]!.startsWith(`Usage: aidlc ${words.join(' ')} `), `${line}: ${stdout.split('\n')[0]}`);
+    for (const option of tokens.filter((t) => t.startsWith('--') && t !== '--no-install')) assert.ok(stdout.includes(option), `${line}: ${option}`);
+  }
 });
