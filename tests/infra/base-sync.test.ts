@@ -152,6 +152,8 @@ describe('baseSyncReport when git cannot answer (T0-DOCTOR-BASE-SYNC acceptance 
     ['rev-parse exits 128', { 'git --no-lazy-fetch rev-parse': { exitCode: 128, stderr: SECRET, stdout: SECRET } }, 'UNREADABLE: git rev-parse failed (exit 128)'],
     ['rev-list exits 0 with empty output', { 'git --no-lazy-fetch rev-parse': { stdout: `${OID}\n` }, 'git --no-lazy-fetch rev-list': { stdout: '' } }, 'UNREADABLE: git rev-list failed (exit 0)'],
     ['rev-list has no exit code', { 'git --no-lazy-fetch rev-parse': { stdout: `${OID}\n` }, 'git --no-lazy-fetch rev-list': { exitCode: null, timedOut: true, stderr: SECRET } }, 'UNREADABLE: git rev-list failed (UNREADABLE)'],
+    ['rev-parse times out with exit 0 and an oid (T0-TIMEOUT-PROBES-GIT acceptance 5)', { 'git --no-lazy-fetch rev-parse': { timedOut: true, stdout: `${OID}\n` } }, 'UNREADABLE: git rev-parse failed (UNREADABLE)'],
+    ['rev-list times out with exit 0 and 0\\t0 (T0-TIMEOUT-PROBES-GIT acceptance 5)', { 'git --no-lazy-fetch rev-parse': { stdout: `${OID}\n` }, 'git --no-lazy-fetch rev-list': { timedOut: true, stdout: '0\t0\n' } }, 'UNREADABLE: git rev-list failed (UNREADABLE)'],
   ];
   test('a runner that throws instead of answering: the value is unreadable without an exit code, and nothing throws [R1]', () => {
     const runner: SyncRunner = () => { throw new Error(SECRET); };

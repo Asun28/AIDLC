@@ -14,6 +14,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { IsoTimestamp, type HealthSignal } from '../core/types.ts';
+import { ENV_NAMES } from '../core/env-name.ts';
 
 export const OperationRole = z.enum(['build', 'package', 'deploy', 'status', 'environment', 'health', 'recover', 'migration-status', 'migration-apply', 'backup-verify', 'restore']);
 export type OperationRole = z.infer<typeof OperationRole>;
@@ -155,7 +156,7 @@ export function executeOperation(binding: OperationBinding, target: string | und
   if (binding.targetSelection === 'arg' && target) args.push(...(binding.targetArg ? [binding.targetArg, target] : [target]));
   if (binding.idempotencyKeyArg && options.idempotencyKey) args.push(binding.idempotencyKeyArg, options.idempotencyKey);
   const env = { ...process.env };
-  if (binding.targetSelection === 'env' && target) env['AIDLC_TARGET_ENV'] = target;
+  if (binding.targetSelection === 'env' && target) env[ENV_NAMES.targetEnv] = target;
   const receipt = runner(cmd!, args, { cwd: operationCwd(binding, options.root), timeoutMs: binding.timeoutMs, env, killTree: true });
   const text = `${receipt.stdout}\n${receipt.stderr}`;
   const id = binding.operationIdPattern ? text.match(new RegExp(binding.operationIdPattern, 'm'))?.[1] : undefined;

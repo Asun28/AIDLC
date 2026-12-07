@@ -11,6 +11,7 @@ CANDIDATE_BOUND_KINDS
 CARD_ID_REGEX
 CARD_LIMIT_MS
 CARD_RULES
+CLOSE_REASON
 CONFIG_FILE
 CONTRACT_FIELDS
 CandidateInfo
@@ -31,10 +32,15 @@ ConfigError
 Continuation
 ContractField
 CoverageEntry
+DEFAULT_CARDS_DIR
+DEFAULT_CI_POLL_MS
+DEFAULT_CI_TIMEOUT_MS
 DEFAULT_HOOK_CONFIG
 DEFAULT_LEASE_TTL_MS
 DEFAULT_MODELS
+DEFAULT_PRODUCTION_PATTERNS
 DEFAULT_SCAN_SETUP_STEPS
+DEFAULT_TEST_PATH_PATTERNS
 DEFAULT_TRANSIENT_STEPS
 Deadlines
 DeliveryOpsConfig
@@ -159,6 +165,8 @@ RECONCILE_GRACE_MS
 RELEASE_TRANSITIONS
 REQUIRED_ROLES
 REVIEW_AREAS
+REVIEW_EXHAUSTED_REASON
+REVIEW_FIX_REASON
 ReleaseAttempt
 ReleaseRunner
 ReleaseState
@@ -186,6 +194,7 @@ RoundCoverage
 RoutingResult
 RunStatus
 SECURITY_CHECK_NAME
+SHIP_REASON
 SYNC_MAX_BUFFER
 ScaffoldShipPath
 Sha256Hex
@@ -274,6 +283,7 @@ finalStateForTarget
 findInterruptedWrites
 findRegistryCard
 findingArea
+findingCitation
 findingClass
 findingDimension
 findingIdentity
@@ -298,6 +308,7 @@ gateChecksPayload
 gateStepPayload
 gitOut
 gitVersionLine
+goalFinished
 hasConflictDiagnostic
 hasKey
 hasUnreconciledRerun
@@ -386,6 +397,7 @@ readMergeTokenFile
 readStdinJson
 readVerdictFile
 readWatch
+readmittedGoal
 realPathRule
 reconcileRerun
 recordFindings
@@ -419,6 +431,7 @@ resolveWorktreeRoot
 resolvesInside
 resourceKeys
 resourcesDisjoint
+resumedGoal
 reviewExhausted
 reviewRequestKey
 routeNewWork

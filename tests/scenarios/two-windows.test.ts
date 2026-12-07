@@ -18,6 +18,13 @@ import { StoreError } from '../../src/state/store.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
+/** A second goal on `cardId`: its intake names no card, and it gets the card by `cards-projected`, so no intake reuses an open goal's card. */
+function projectedGoal(fx: Fixture, cardId: string) {
+  const goal = fx.controller.createGoal({ text: 'implement the card', source: 'natural-language', affectedSurfaces: [] });
+  fx.controller.report({ goalId: goal.id, generation: 0, result: 'cards-projected', data: { cards: [cardId] } });
+  return goal;
+}
+
 /** The CLI from the sources (what `npm run dev` runs), never a compiled build that may be stale. */
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 
@@ -280,7 +287,7 @@ test('T0-CARD-TAKEOVER, prepared: the takeover refuses a live or unreconciled le
     fx.ops.markResult(op.id, 'succeeded', {}, fx.now());
     // the lease is one resource per repository and card: an operation of the card unresolved in another goal that lists it
     // refuses too, named by id, nothing written
-    const other = goalForCards(fx, ['T1-HELLO']);
+    const other = projectedGoal(fx, 'T1-HELLO');
     const elsewhere = fx.ops.recordIntent({ kind: 'merge', goalId: other.id, cardId: 'T1-HELLO', target: 'main', candidateDigest: 'c2', ownerGeneration: 0, timeoutMs: 1000 }, fx.now());
     const foreign = records();
     assert.throws(() => fx.runner().takeover(fx.goal(goal.id), card, foreign.run!), new RegExp(`not reconciled \\(${elsewhere.id}\\)`));
@@ -791,7 +798,7 @@ test('T0-CARD-TAKEOVER-2, across goals: the handoff intent and the acquisition a
   try {
     writeCard(fx, { id: 'T1-HELLO', title: 'print hello' });
     const first = goalForCards(fx, ['T1-HELLO']);
-    const second = goalForCards(fx, ['T1-HELLO']);
+    const second = projectedGoal(fx, 'T1-HELLO');
     const card = fx.card('T1-HELLO');
     // window A prepares the card under the first goal and ends; the second goal, which lists the same card, has a run of its own
     const prepared = fx.runner().next(fx.goal(first.id), card, fx.controller.ensureCardRun(fx.goal(first.id), 'T1-HELLO'));

@@ -1,0 +1,1 @@
+- T0-TIMEOUT-BASE-SYNC (issue 826): a git read of the GitHub ship base sync or CHANGELOG merge that timed out ends the sync as a failed read, whatever its exit code and output.

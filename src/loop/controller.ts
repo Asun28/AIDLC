@@ -21,12 +21,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { selectArc, canOpenIntegrationRepair, prerequisitesClosedElsewhere, type CardOutcome } from '../core/arc.ts';
 import { checkAdmission, computeCardDeadline, computeGoalDeadlines, effectiveGoalDeadline, extendDeadline } from '../core/deadlines.ts';
-import { GoalTransitionError, stagesForTarget, transitionGoal } from '../core/goal-machine.ts';
+import { GoalTransitionError, readmittedGoal, resumedGoal, stagesForTarget, transitionGoal } from '../core/goal-machine.ts';
 import { classifyRequest, formatRouting } from '../core/router.ts';
 import { parseIntent } from '../artifacts/intent.ts';
 import { lessonsPath, readLessons, type LessonsContext } from '../artifacts/lessons.ts';
 import { makeStop } from '../core/stop.ts';
-import { terminalGoalRefusal } from '../core/card-goal.ts';
+import { doneGoalTakeover, terminalGoalRefusal } from '../core/card-goal.ts';
 import { refuseAuthDecisions, refuseCiDecisions, requireActText, requireDecisionRange, type ContinuationAct } from '../core/continuation.ts';
 import { findingsOfCandidate } from '../core/review-policy.ts';
 import { approvalPacket, requireAuthority } from '../core/authorization.ts';
@@ -46,6 +46,7 @@ import {
   Role,
   StopReason,
   cardOwedEvent,
+  goalFinished,
   journalHoldsOwed,
   leaseEventFor,
   leaseLive,
@@ -61,7 +62,7 @@ import {
   type StopRecord,
 } from '../core/types.ts';
 import { finalStateForTarget } from '../core/release-machine.ts';
-import { FencedError, LeaseStore, resourceKeys } from '../coordination/lease.ts';
+import { FencedError, LeaseStore, resourceKeys, type ReconcileReport } from '../coordination/lease.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
 import { ReleaseRunner } from './release-runner.ts';
 import { ReviewQueue } from '../coordination/review-queue.ts';
@@ -266,7 +267,7 @@ export class GoalController {
     this.completeOwed(goal);
     const now = this.clock();
 
-    if (goal.terminal || goal.state === 'DONE' || goal.state === 'STOP') {
+    if (goalFinished(goal)) {
       return goal.state === 'DONE'
         ? Directive.parse({ kind: 'done', ...this.baseOf(goal), evidence: { stages: goal.stages, cards: goal.cards }, narration: 'Goal is DONE. Return the existing result; perform no further task work.' })
         : Directive.parse({ kind: 'stop', ...this.baseOf(goal), stop: goal.stop ?? makeStop('cancelled', 'terminal', 'none', { at: now }), narration: 'Goal is terminal. Late wakeups do no new work.' });
@@ -398,7 +399,7 @@ export class GoalController {
    */
   private liveOwners(goal: Goal, cards: Card[], runs: CardRun[], now: string): Map<string, Lease> {
     const owners = new Map<string, Lease>();
-    if (goal.terminal || goal.state === 'STOP' || goal.state === 'DONE') return owners;
+    if (goalFinished(goal)) return owners;
     for (const r of runs) {
       const card = cards.find((c) => c.id === r.cardId);
       if (!card || !goal.cards.includes(r.cardId) || r.state !== 'STOP' || r.stop?.reason !== 'ownership' || outcomeOf(r, card) !== 'stopped') continue;
@@ -600,6 +601,32 @@ export class GoalController {
         write();
       });
     });
+  }
+
+  /** `aidlc goal takeover` through `LeaseStore.takeoverRecord`; the one goal read is inside the goal lease section, where close saves DONE (issue 387). */
+  takeoverGoal(goalId: string): { done: { state: 'DONE'; detail: string } } | { lease: Lease; report: ReconcileReport } {
+    const key = resourceKeys.goal(this.repo.key, goalId);
+    let done: { state: 'DONE'; detail: string } | undefined;
+    let report: ReconcileReport | undefined;
+    const lease = this.leases.update(key, (existing) => {
+      const goal = this.store.getGoal(goalId);
+      if (!goal) throw new Error(`unknown goal ${goalId}`);
+      const detail = doneGoalTakeover(goal);
+      if (detail) {
+        done = { state: 'DONE', detail };
+        return existing;
+      }
+      const reconcile = (): ReconcileReport => {
+        const unresolved = this.ops.unresolved(goalId).map((o) => o.id);
+        return { reconciled: unresolved.length === 0, unresolvedOperations: unresolved, note: unresolved.length ? 'reconcile with `aidlc ops reconcile` first' : undefined };
+      };
+      const step = this.leases.takeoverRecord(key, existing, reconcile, { operation: 'coordinate', now: this.clock() });
+      report = step.report;
+      return step.lease;
+    });
+    if (done) return { done };
+    this.journal(goalId).append({ type: 'GOAL_TAKEOVER', goalId, data: { leaseGeneration: lease!.generation, report: report! } });
+    return { lease: lease!, report: report! };
   }
 
   // ---------------------------------------------------------------------------------------
@@ -820,7 +847,7 @@ export class GoalController {
           if (d['replacements'] !== undefined && (typeof d['replacements'] !== 'object' || d['replacements'] === null || !Object.values(d['replacements'] as Record<string, unknown>).every((v) => typeof v === 'string' && v.trim()))) throw new Error('resume replacements must map old card ids to new card ids');
         }
         const generation = goal.generation + 1;
-        const takeover: Goal = { ...goal, generation, terminal: false, state: goal.stop?.reason === 'time' || goal.state === 'STOP' ? 'WAIT' : goal.state, stop: undefined, linkedFrom: `${goal.id}@${goal.generation}` };
+        const takeover = resumedGoal(goal);
         // The carried revision (replacement cards that make the projection admissible again) is computed in full before anything
         // is journaled, so a refused resume leaves no takeover behind; it applies before the projection runs.
         const last = takeover.revisions[takeover.revisions.length - 1]!;
@@ -1114,7 +1141,7 @@ export class GoalController {
       let readmitted: Goal = extended;
       if (goal.terminal && goal.stop?.reason === 'time') {
         // Re-entry runs through CARDS: the projection is re-validated and, for T2, its checkpoint re-checked before any dispatch.
-        readmitted = { ...extended, terminal: false, stop: undefined, state: 'CARDS' };
+        readmitted = readmittedGoal(extended);
         this.appendReadmission(goal.id, [note, { type: 'GOAL_STATE', generation: goal.generation, data: { from: 'STOP', to: 'CARDS', reason: `deadline extension to ${newDeadline} by ${by}` } }]);
       }
       for (const run of this.store.listCardRuns(goal.id)) {
@@ -1278,7 +1305,7 @@ export class GoalController {
       if (!journaled) this.journal(goal.id).append({ type: 'GOAL_STATE', goalId: goal.id, generation: current.generation, data: { from: 'STOP', to: 'CARDS', reason: text, [key]: { cardId, ...record } } });
       readmitted = true;
       // Re-entry runs through CARDS: the projection is re-validated before `aidlc next` reads the card run.
-      return { ...current, terminal: false, stop: undefined, state: 'CARDS' };
+      return readmittedGoal(current);
     });
     if (readmitted) this.writeBoard(saved);
     return { run: run!, goal: saved, readmitted };

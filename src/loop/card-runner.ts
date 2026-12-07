@@ -12,7 +12,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
+import { CLOSE_REASON, REVIEW_EXHAUSTED_REASON, REVIEW_FIX_REASON, SHIP_REASON, selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { afterShipFailure, createEpisode, finishAttempt, ladderNumber, nextEffortAction, reopenAfterReviewBlock, repairAction, settleDisputedRepair, startAttempt, type ShipFailureStep } from '../core/effort.ts';
 import { acceptFinding, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, nonAcceptanceRounds, parseVerdict, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, stoppingDecision, repeatedFindings, rerunAllowed, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, snapshotFindings, type BlockSelector, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
@@ -254,7 +254,7 @@ export function shipPathFor(config: ProjectConfig, mainRoot: string, runner: Syn
   if (config.shipPath === 'scaffold') return new ScaffoldShipPath({ mainRoot, worktreeRoot: resolveWorktreeRoot(config, mainRoot), runner });
   if (config.shipPath === 'github') {
     const gh = config.github;
-    return new GitHubShipPath({ mainRoot, worktreeRoot: resolveWorktreeRoot(config, mainRoot), repository: config.repository ?? '', runner, requiredChecks: gh.requiredChecks, requireVerdict: gh.requireVerdict, ciTimeoutMs: gh.ciTimeoutMs, ciPollMs: gh.ciPollMs, cardsDir: config.cardsDir });
+    return new GitHubShipPath({ mainRoot, worktreeRoot: resolveWorktreeRoot(config, mainRoot), repository: config.repository ?? '', runner, requiredChecks: gh.requiredChecks, requireVerdict: gh.requireVerdict, ciTimeoutMs: gh.ciTimeoutMs, ciPollMs: gh.ciPollMs, cardsDir: config.cardsDir, secretScan: gh.secretScan });
   }
   return new DryRunShipPath();
 }
@@ -925,6 +925,16 @@ export class CardRunner {
   }
 
   /**
+   * Store WAIT and return the wait directive on `on`. The CARD_STATE of this WAIT carries the directive's reason (card
+   * T0-CARD-STATE-STORED R2): `on` is that reason and the directive's `on` (card T0-WAIT-TOKEN-ONCE).
+   */
+  private waitOn(run: CardRun, card: Card, on: string, pollSeconds: number, narration: string): { run: CardRun; directive: CardDirective } {
+    this.storedReason(on);
+    const next = this.save({ ...run, state: 'WAIT' });
+    return { run: next, directive: { kind: 'wait', cardId: card.id, on, pollSeconds, narration } };
+  }
+
+  /**
    * The CARD_STATE a write from `current` to `next` owes while a SHIP or PREPARE branch runs (`storedState`, R2): one when
    * the write changes the stored state, none otherwise. The reason is the selection's when the write stores the selected state,
    * else the one the branch set for that write (`storedReason`), else the stop's detail for a STOP.
@@ -1207,7 +1217,7 @@ export class CardRunner {
     // A CI WAIT the run cannot resume is a STOP that keeps `ciWait`, decided before any save (card T0-SHIP-CI-WAIT-GUARDS R2 to R5).
     const ciStop = selected.ciWait !== undefined ? this.ciWaitStop(run, now) : undefined;
     // A stop the machine builds here from a recorded decision (`reviewStop`) has its generic text: the runner names the ruling.
-    const decision: CardDecision = ciStop ? { state: 'STOP', reason: ciStop.detail, stop: ciStop, admitMutations: false } : selected.reason === 'review allowance exhausted' && selected.stop ? { ...selected, stop: { ...selected.stop, nextAction: this.reviewNextAction(card.id, run.review, selected.stop.nextAction) } } : selected;
+    const decision: CardDecision = ciStop ? { state: 'STOP', reason: ciStop.detail, stop: ciStop, admitMutations: false } : selected.reason === REVIEW_EXHAUSTED_REASON && selected.stop ? { ...selected, stop: { ...selected.stop, nextAction: this.reviewNextAction(card.id, run.review, selected.stop.nextAction) } } : selected;
     let next: CardRun = { ...run, state: decision.state, stop: decision.stop ?? run.stop, blocker: decision.state === 'STOP' ? decision.reason : undefined };
     // The selection's CARD_STATE is owed, not appended (card T0-CARD-STATE-OWED R1): the write that stores the selected state
     // carries it, and it is appended once that write lands. The caller makes that write; a dry assessment owes nothing.
@@ -1301,7 +1311,7 @@ export class CardRunner {
     // rides the write that stores it (card T0-CARD-STATE-OWED).
     // A resume journals the CARD_STATE reasons of a ship of the same result (card T0-SHIP-CI-WAIT-RESULTS R2): its branch is
     // that of the SHIP that `selectCardState` gives the ready candidate without a CI wait.
-    const branch = decision.ciWait !== undefined ? { selected: 'SHIP' as const, reason: 'dispatch/resume the existing ship path with preserved base and mode' } : { selected: decision.state, reason: decision.reason };
+    const branch = decision.ciWait !== undefined ? { selected: 'SHIP' as const, reason: SHIP_REASON } : { selected: decision.state, reason: decision.reason };
     if (decision.state === 'SHIP' || decision.state === 'PREPARE' || decision.ciWait !== undefined) this.storedState = { goal, card, ...branch, writer: write, deferred: [] };
     else if (assessed.owed) this.stateOwed = { goal, card, owed: assessed.owed, writer: write };
     try {
@@ -1713,8 +1723,10 @@ export class CardRunner {
       owed.push(this.owe(goal, 'ATTEMPT_STARTED', { n: action.n, effort: action.effort, escalated: action.escalated, implicit: true, startedAt: now }));
     }
     const finishedN = episode.attempts.find((a) => a.outcome === 'running')?.n;
+    const started = episode;
     episode = finishAttempt(episode, { finishedAt: now, outcome: input.outcome, cause: input.cause, notCountedReason: input.notCountedReason, progress: input.progress, evidence: input.evidence, checksGained: input.checksGained, checksLost: input.checksLost });
-    owed.push(this.owe(goal, 'ATTEMPT_FINISHED', { outcome: input.outcome, cause: input.cause, progress: input.progress, evidence: input.evidence }));
+    const finishedEvent = owed.push(this.owe(goal, 'ATTEMPT_FINISHED', { outcome: input.outcome, cause: input.cause, progress: input.progress, evidence: input.evidence })) - 1;
+    let outcome = input.outcome;
     let candidate = run.candidate;
     if (input.outcome === 'success') {
       // What the probe of this call read, for the DoD record; a probe that threw, or none, leaves it unset.
@@ -1750,15 +1762,26 @@ export class CardRunner {
       if (candidate && (clearsMerge || repairsBaseSync)) candidate = { ...candidate, baseSync: true };
       // The DoD receipt is the session's own statement and has no default (card T0-DOD-RECEIPT-REQUIRED): after every refusal above, before the save.
       if (typeof input.dodReceipt !== 'string' || input.dodReceipt.trim() === '') throw new Error(`a successful attempt on card ${card.id} needs a DoD receipt: the attempt carries none or a blank one, and nothing was recorded; record it again with --dod-receipt "<command: exit code and counts>"`);
-      // Every refusal has passed: the loop runs the DoD once and records what it gave on the attempt; nothing reads the
-      // record, and it rides on the one save below (card T1-DOD-RECORD).
+      // Every refusal has passed: the loop runs the DoD once and records what it gave on the attempt; the record rides on
+      // the one save below (card T1-DOD-RECORD).
       const loopDod = this.loopDod(card, run.worktree, probed);
+      // A DoD that ran and did not end with dod_exit refutes the success (card T1-DOD-GATE, issue 124): the attempt is finished
+      // again from the episode before this call finished it, as a counted failure, and the stored candidate stays.
+      const refuted = !loopDod.ran ? undefined : loopDod.timedOut ? `loop DoD timed out after ${loopDod.timeoutMs} ms` : loopDod.exitCode === null ? `loop DoD ended without an exit code, expected ${loopDod.expectedExit}` : loopDod.exitCode !== loopDod.expectedExit ? `loop DoD exit ${loopDod.exitCode}, expected ${loopDod.expectedExit}` : undefined;
+      if (refuted) {
+        const evidence = [input.evidence, `worker receipt: ${input.dodReceipt}`].filter((e) => e).join('; ');
+        episode = finishAttempt(started, { finishedAt: now, outcome: 'fail', cause: refuted, progress: input.progress, evidence, checksGained: input.checksGained, checksLost: input.checksLost });
+        // The event queued above keeps its key and place and takes the outcome of the refutation.
+        owed[finishedEvent] = cardOwedEvent(owed[finishedEvent]!.key, 'ATTEMPT_FINISHED', goal.generation, { outcome: 'fail', cause: refuted, progress: input.progress, evidence, refutedBy: 'loop-dod' });
+        outcome = 'fail';
+        candidate = run.candidate;
+      }
       episode = { ...episode, attempts: episode.attempts.map((a) => (a.n === finishedN ? { ...a, loopDod } : a)) };
     }
     // A failed check, or lost checks, leave no DoD evidence: neither the active receipt nor the one a block retained.
     const checksHold = input.outcome === 'not-counted' && !input.checksLost?.length;
     // The finished attempt and its owed events land in one write; the events are appended after it (card T0-JOURNAL-FAULT-EVENTS).
-    const saved = this.save({ ...run, effort: episode, dodReceipt: input.outcome === 'success' ? input.dodReceipt : checksHold ? run.dodReceipt : undefined, redReceipt: input.redReceipt ?? run.redReceipt, candidate, pendingRepair: clearsPendingRepair(run.pendingRepair, input) ? undefined : run.pendingRepair, blockedReceipt: checksHold ? run.blockedReceipt : undefined, journalOwed: this.owedWith(goal.id, run, ...owed) });
+    const saved = this.save({ ...run, effort: episode, dodReceipt: outcome === 'success' ? input.dodReceipt : checksHold ? run.dodReceipt : undefined, redReceipt: input.redReceipt ?? run.redReceipt, candidate, pendingRepair: clearsPendingRepair(run.pendingRepair, { ...input, outcome }) ? undefined : run.pendingRepair, blockedReceipt: checksHold ? run.blockedReceipt : undefined, journalOwed: this.owedWith(goal.id, run, ...owed) });
     this.deliverOwed(goal, card, saved, { keys: owed.map((o) => o.key) });
     return saved;
   }
@@ -1835,10 +1858,7 @@ export class CardRunner {
   private ship(goal: Goal, card: Card, run: CardRun, resume?: number): { run: CardRun; directive: CardDirective } {
     const now = this.clock();
     if (hasUnreconciledRerun(run.ci)) {
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason('ci-rerun');
-      const next = this.save({ ...run, state: 'WAIT' });
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: 'ci-rerun', pollSeconds: 90, narration: 'A CI rerun is persisted but not reconciled; look it up (aidlc card ci-reconcile) before shipping again.' } };
+      return this.waitOn(run, card, 'ci-rerun', 90, 'A CI rerun is persisted but not reconciled; look it up (aidlc card ci-reconcile) before shipping again.');
     }
     // R2: a fresh pre-review pass for this candidate is required before any ship is issued. The gate may have
     // written the run (a dropped abandoned round, a recorded hand-off): the ship continues from that record.
@@ -1897,10 +1917,7 @@ export class CardRunner {
       return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
     }
     if (!op) {
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason(`operation:${duplicate!.id}`);
-      const next = this.save({ ...run, state: 'WAIT' });
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: `operation:${duplicate!.id}`, pollSeconds: 60, narration: `A ship for this candidate is already ${duplicate!.status} (${duplicate!.id}); reconcile it instead of launching a second one.` } };
+      return this.waitOn(run, card, `operation:${duplicate!.id}`, 60, `A ship for this candidate is already ${duplicate!.status} (${duplicate!.id}); reconcile it instead of launching a second one.`);
     }
     const opId = op.id;
     if (recorded || !this.journal(goal.id).readAll().some((e) => e.type === 'OPERATION_INTENT' && operationIdOf(e.data) === opId)) {
@@ -1918,20 +1935,14 @@ export class CardRunner {
     this.journal(goal.id).append({ type: 'REVIEW_REQUESTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, status: enq.status } });
     if (enq.status === 'joined' && enq.request.state === 'running') {
       if (recorded) this.ops.markResult(op.id, 'cancelled', { error: 'joined running review request' }, now);
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason(`review:${key}`);
-      const next = this.save({ ...run, state: 'WAIT' });
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: `review:${key}`, pollSeconds: 60, narration: 'A matching review is already running in the shared pool; join it instead of launching another.' } };
+      return this.waitOn(run, card, `review:${key}`, 60, 'A matching review is already running in the shared pool; join it instead of launching another.');
     }
     const admit = this.admitReview(goal, card, key, now);
     // `admitReview` asks with its key, so an admission is always this request's own.
     if (admit.status !== 'admitted') {
       if (recorded) this.ops.markResult(op.id, 'cancelled', { error: `review not admitted: ${admit.status}` }, now);
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason(`review-pool:${goal.reviewPool}:${admit.status}`);
-      const next = this.save({ ...run, state: 'WAIT' });
       const until = admit.status === 'reset-pending' ? ` until ${admit.resetAt}` : admit.status === 'behind' ? ` the request of ${admit.ahead.requesters.join(', ')}` : '';
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: `review-pool:${goal.reviewPool}:${admit.status}`, pollSeconds: 120, narration: `Review pool ${goal.reviewPool} is ${admit.status}${until}; waiting holds no active slot. Continue independent work within limits.` } };
+      return this.waitOn(run, card, `review-pool:${goal.reviewPool}:${admit.status}`, 120, `Review pool ${goal.reviewPool} is ${admit.status}${until}; waiting holds no active slot. Continue independent work within limits.`);
     }
     try {
       this.journal(goal.id).append({ type: 'REVIEW_ADMITTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, seq: admit.request.seq } });
@@ -2125,10 +2136,7 @@ export class CardRunner {
       const timeoutOf = (r: PreReviewRound) => (r.timeoutMs ?? cfg.timeoutMs) + (r.fallbackTimeoutMs ?? 0);
       const expiry = (r: PreReviewRound) => (failedBeforeDispatch(r) ? Date.parse(r.requestedAt) : Date.parse(r.requestedAt) + timeoutOf(r) + RECONCILE_GRACE_MS);
       if (Date.parse(now) < expiry(pending)) {
-        // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-        this.storedReason(`pre-review:${pending.reservationId ?? pending.requestedAt}`);
-        const next = this.save({ ...run, state: 'WAIT' });
-        return { run: next, directive: { kind: 'wait', cardId: card.id, on: `pre-review:${pending.reservationId ?? pending.requestedAt}`, pollSeconds: 60, narration: `A pre-review round of this candidate is in flight (requested ${pending.requestedAt}); wait for it instead of dispatching another. A round is dropped ${Math.round((timeoutOf(pending) + RECONCILE_GRACE_MS) / 60_000)} minutes after its dispatch when nothing came back.` } };
+        return this.waitOn(run, card, `pre-review:${pending.reservationId ?? pending.requestedAt}`, 60, `A pre-review round of this candidate is in flight (requested ${pending.requestedAt}); wait for it instead of dispatching another. A round is dropped ${Math.round((timeoutOf(pending) + RECONCILE_GRACE_MS) / 60_000)} minutes after its dispatch when nothing came back.`);
       }
       // Abandonment is decided on the locked record: only a round still pending and still expired there is dropped, and
       // only that drop is journaled; a round decided meanwhile stays and drives the gate from here on.
@@ -2195,12 +2203,9 @@ export class CardRunner {
     const { cfg: reviewer, waitUntil } = this.preReviewerNow(run, digest, now);
     // A quota hold is WAIT, never a decision: park the card until the hold clears; no round is consumed.
     if (waitUntil) {
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason('pre-review-quota');
-      const next = this.save({ ...run, state: 'WAIT' });
       const pollSeconds = Math.max(60, Math.ceil((Date.parse(waitUntil) - Date.parse(now)) / 1000));
       const held = cfg.fallback ? `Pre-reviewers ${cfg.reviewer} and fallback ${cfg.fallback.reviewer} both reported a quota/rate limit` : `Pre-reviewer ${cfg.reviewer} reported a quota/rate limit`;
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: 'pre-review-quota', pollSeconds, narration: `${held}; holding until ${waitUntil} (no round consumed). Continue independent work within limits, then run \`aidlc card next ${card.id}\`.` } };
+      return this.waitOn(run, card, 'pre-review-quota', pollSeconds, `${held}; holding until ${waitUntil} (no round consumed). Continue independent work within limits, then run \`aidlc card next ${card.id}\`.`);
     }
     // One no-verdict retry per cycle (initial run plus one retry), like R3.
     const noVerdicts = rounds.filter((r) => r.outcome === 'no-verdict').length;
@@ -2273,7 +2278,7 @@ export class CardRunner {
       }
       const answered = run.candidate?.sha ? this.blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }) : { answered: false, open: [] };
       if (!answered.answered) {
-        this.storedReason('resolve candidate defects or document dispute within remaining review allowance');
+        this.storedReason(REVIEW_FIX_REASON);
         const next = this.save({ ...run, state: 'REVIEW_FIX', dodReceipt: undefined, blockedReceipt: this.keepReceipt(run, { stage: 'formal', candidateSha: run.candidate?.sha }) });
         const ids = answered.open.length ? ` Open finding(s): ${answered.open.join(', ')}; dispute one with \`aidlc review dispute ${card.id} <id> --note "<why>"\`, and the next decision runs on the unchanged candidate once every finding of the block is disputed.` : '';
         return { run: next, directive: { kind: 'review-fix', cardId: card.id, reasons: run.review.lastVerdict?.reasons ?? [], remainingDecisions: Math.max(0, this.formalAllowance(run, card) - run.review.substantiveDecisions), narration: `Formal review block still pending on candidate ${digest ?? 'unknown'}: fix within scope or revert, rebuild, and record the attempt with the new candidate sha.${ids}${this.classRepairNote(run)} ${REPRO_REQUEST}` } };
@@ -2284,9 +2289,6 @@ export class CardRunner {
     // The reviewer's pool can keep a later reset than its own hold (issue 54): the wait names the hold the pool keeps.
     const waitUntil = held && this.queue.heldUntil(this.formalPool(goal, cfg), held, now);
     if (waitUntil) {
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason('review-quota');
-      const next = this.save({ ...run, state: 'WAIT' });
       const pollSeconds = Math.max(60, Math.ceil((Date.parse(waitUntil) - Date.parse(now)) / 1000));
       // The held reviewer is the one resolved above: a due base-sync decision waits on the base-sync reviewer alone.
       const held = cfg === primary.baseSync
@@ -2294,7 +2296,7 @@ export class CardRunner {
         : primary.fallback
           ? `Formal reviewers ${primary.reviewer} and fallback ${primary.fallback.reviewer} both reported a quota/rate limit`
           : `Formal reviewer ${cfg.reviewer} reported a quota/rate limit`;
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: 'review-quota', pollSeconds, narration: `${held}; holding until ${waitUntil} (not a decision). Then run \`aidlc card next ${card.id}\`.` } };
+      return this.waitOn(run, card, 'review-quota', pollSeconds, `${held}; holding until ${waitUntil} (not a decision). Then run \`aidlc card next ${card.id}\`.`);
     }
     // R3 policy: a further required review beyond the allowance is STOP/review, except the one base-sync decision a
     // base-sync candidate gets from `formalReview.baseSync` (T0-BASE-SYNC-REVIEW). The allowance is two decisions, or up to
@@ -3599,7 +3601,7 @@ export class CardRunner {
       // The merge result is owed in `finish`'s write and appended after `markResult`, while the ledger shows it (card T0-JOURNAL-FAULT-EVENTS).
       const owedResult = this.owe(goal, 'OPERATION_RESULT', { operationId, status: mergeVerified ? 'succeeded' : 'UNKNOWN', ...facts });
       // The CARD_STATE of this write carries the reason of the directive it leads to (card T0-CARD-STATE-STORED R2).
-    this.storedReason(mergeVerified ? 'merge verified; complete only missing closure steps' : `merge-verify:${operationId}`);
+    this.storedReason(mergeVerified ? CLOSE_REASON : `merge-verify:${operationId}`);
     return finish((latest) => ({ state: mergeVerified ? 'CLOSE' : 'WAIT', mergeVerified, pr: pr && mergeVerified ? { number: pr, state: 'MERGED' as const, headRefOid: unconfirmed ? sha : token?.tip ?? run.candidate?.sha } : latest.pr, journalOwed: this.owedWith(goal.id, latest, owedResult) }), (next) => {
         const noSha = unconfirmed && !sha ? `; the run has no candidate sha to compare the head of PR #${pr ?? '?'} with` : '';
         this.ops.markResult(operationId, mergeVerified ? 'succeeded' : 'UNKNOWN', { evidenceRef: `ship-${operationId}`, error: mergeVerified ? undefined : `merge reported but not verified against the intended base${noSha}` }, now);
@@ -3672,7 +3674,7 @@ export class CardRunner {
             }
             // The two R3 decisions are the formal review's own budget: the episode reopens and the repair is the next attempt.
             const effort = latest.effort ? reopenAfterReviewBlock(latest.effort, classified.reasons[0] ?? 'review block') : latest.effort;
-            this.storedReason('resolve candidate defects or document dispute within remaining review allowance');
+            this.storedReason(REVIEW_FIX_REASON);
         return { state: 'REVIEW_FIX', effort, dodReceipt: undefined, blockedReceipt: this.keepReceipt(latest, { stage: 'formal', candidateSha: latest.candidate?.sha }) };
           },
           (next) =>

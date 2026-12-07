@@ -109,6 +109,11 @@ export function contextPack(card: Card, sources: ContextSources, tokenBudget = 8
   return JSON.stringify(pack);
 }
 
+/** True when two paths differ at most in letter case: on a case-insensitive filesystem they name the same file. */
+function sameIgnoringCase(a: string, b: string): boolean { return a.toLowerCase() === b.toLowerCase(); }
+/** True when a component of the `/`-separated `ref` below `root` is a link; lstat reports a Windows junction as a link. */
+function linkBelow(root: string, ref: string): boolean { const parts = ref.split('/'); return parts.some((_, i) => lstatSync(path.join(root, ...parts.slice(0, i + 1))).isSymbolicLink()); }
+
 /** Read only local repository sources; missing files/anchors are explicit in the projection. */
 export function loadContextPack(card: Card, root: string, modules: string[], plansDir = 'plans'): string {
   root = realpathSync.native(root);
@@ -128,7 +133,9 @@ export function loadContextPack(card: Card, root: string, modules: string[], pla
       return undefined;
     }
     if (!within(resolved, root)) throw new Error('Context source outside repository');
-    if (plan ? !isPlan(resolved) : path.relative(resolved, path.join(root, ref)) !== '') throw new Error(`Context ${plan ? 'plan' : 'lesson'} source resolves outside its allowed location`);
+    // A case-insensitive filesystem may return another letter case; that real path is accepted only when no component of `target` below the root is a link.
+    const caseVariant = () => sameIgnoringCase(resolved, target) && !linkBelow(root, path.relative(root, target).split(path.sep).join('/'));
+    if (plan ? !isPlan(resolved) && !caseVariant() : path.relative(resolved, target) !== '' && !caseVariant()) throw new Error(`Context ${plan ? 'plan' : 'lesson'} source resolves outside its allowed location`);
     return resolved;
   };
   const [, file, anchor] = (card.plan_ref ?? '').match(/^([^#]*)(?:#([\s\S]*))?$/)!;

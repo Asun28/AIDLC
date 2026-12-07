@@ -1,0 +1,1 @@
+- T0-GOAL-READMIT-FINISHED: `goalFinished` of `src/core/types.ts` is the one test of a finished goal (terminal, DONE or STOP); the controller, the card-goal refusal and the PreToolUse release-approval scan call it.

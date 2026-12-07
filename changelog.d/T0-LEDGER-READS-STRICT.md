@@ -1,0 +1,1 @@
+- T0-LEDGER-READS-STRICT: `OperationLedger.listStrict` reads the operation ledger strictly, and `ReleaseRunner` reads the ledger through it in place of its own reader.

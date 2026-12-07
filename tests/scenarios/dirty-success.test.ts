@@ -81,6 +81,7 @@ function atBuild(ship: 'github' | 'scaffold' | 'dry-run' = 'github', options: { 
     'fake-r2': { stdout: PASS },
     'fake-p': { stdout: PASS },
     'node --test tests/t0-ds.test.ts': { exitCode: 0, stdout: '', stderr: '' },
+    "pwsh -NoProfile -Command $ErrorActionPreference='Stop'; $PSNativeCommandUseErrorActionPreference=$true; node --test tests/t0-ds.test.ts": { exitCode: 0, stdout: '', stderr: '' },
   });
   const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, shipPath: ship, ...(ship === 'github' ? { repository: 'o/r' } : {}) }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
   return {
@@ -424,6 +425,17 @@ describe('T1-DOD-GATE-FIXTURES: the loop-run DoD of the github fixture [R1]', ()
   it('T1-DOD-GATE-FIXTURES acceptance 1 - a clean success of the github fixture carries a loop-run DoD that ran and exited 0', () =>
     withCtx(
       () => atBuild('github'),
+      (c) => {
+        const dod = attempt(c, SUCCESS).effort?.attempts.at(-1)?.loopDod;
+        assert.deepEqual(dod?.ran === true ? [dod.ran, dod.exitCode, dod.expectedExit, dod.timedOut] : dod, [true, 0, 0, false]);
+      },
+    ));
+});
+
+describe('T1-DOD-GATE-FIXTURES-SCAFFOLD: the loop-run DoD of the scaffold fixture [R1]', () => {
+  it('T1-DOD-GATE-FIXTURES-SCAFFOLD acceptance 1 - a clean success of the scaffold fixture carries a loop-run DoD that ran and exited 0', () =>
+    withCtx(
+      () => atBuild('scaffold'),
       (c) => {
         const dod = attempt(c, SUCCESS).effort?.attempts.at(-1)?.loopDod;
         assert.deepEqual(dod?.ran === true ? [dod.ran, dod.exitCode, dod.expectedExit, dod.timedOut] : dod, [true, 0, 0, false]);

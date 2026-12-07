@@ -9,6 +9,7 @@ const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace
 const scripts = () => (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
 
 const FILES = [
+  'tests/core/goal-finished.test.ts',
   'tests/core/parse-guard.test.ts',
   'tests/infra/goal-update.test.ts',
   'tests/infra/update-json.test.ts',
@@ -32,6 +33,7 @@ const FILES = [
   'tests/surface/read-error-code-once.test.ts',
   'tests/surface/readme.test.ts',
   'tests/surface/review-allowance-literals.test.ts',
+  'tests/surface/review-reasons-once.test.ts',
   'tests/surface/task-ps1-argv.test.ts',
   'tests/surface/temp-checkout-once.test.ts',
   'tests/surface/test-audit.test.ts',

@@ -1,0 +1,1 @@
+- T0-CARD-REASONS-ONCE (issue 566): `src/core/card-machine.ts` exports the four `selectCardState` reasons `CLOSE_REASON`, `REVIEW_EXHAUSTED_REASON`, `REVIEW_FIX_REASON` and `SHIP_REASON`, and the card runner uses them in place of its five string copies, with the same journal reasons and decisions.

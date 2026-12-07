@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { ConfigError, loadProjectConfig, resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
+import { ConfigError, DEFAULT_CARDS_DIR, loadProjectConfig, resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
 import { canonical, fixTaskMarkerPath, resolveRepoIdentity, resolveStatePaths, type RepoIdentity, type StatePaths } from '../state/paths.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { workingTreeReport } from '../state/claims.ts';
@@ -22,7 +22,7 @@ import { strayProcessesReport } from '../probes/processes.ts';
 import { toolchainReport } from '../probes/toolchain.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner } from '../probes/exec.ts';
-import { envValue } from '../core/env-name.ts';
+import { ENV_NAMES, envValue } from '../core/env-name.ts';
 import { Journal, currentActor, resolveSessionId } from '../state/journal.ts';
 import { StoreError, createExclusive, interruptedWritesReport, readErrorCode } from '../state/store.ts';
 import { GoalController } from '../loop/controller.ts';
@@ -43,7 +43,7 @@ import { classifyCiFailure } from '../core/ci-policy.ts';
 import { detectDataImpact, buildMigrationPlan, checkMigrationOrdering, assessRecovery } from '../core/migrate.ts';
 import { ReviewQueue, poolLimitRefusal } from '../coordination/review-queue.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
-import { LeaseStore, resourceKeys, type ReconcileReport } from '../coordination/lease.ts';
+import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
 import { loadDeliveryOps, lookupOperation, resolveRoles } from '../delivery/ops.ts';
 import { taskPs1Args } from '../delivery/ship.ts';
 import { summarizeReviews, formatReviewStats } from '../review/stats.ts';
@@ -199,7 +199,7 @@ export function watchLoop(screen: () => string, out: NodeJS.WritableStream & { i
 
 /** Doctor's `hookActivity` (card T0-DOCTOR-HOOK-ACTIVITY): the heartbeat marker of the session `AIDLC_SESSION` names, else `CLAUDE_CODE_SESSION_ID`, read and never written. */
 function doctorHookActivity(paths: StatePaths): string {
-  const session = process.env['AIDLC_SESSION'] || process.env['CLAUDE_CODE_SESSION_ID'] || undefined;
+  const session = process.env[ENV_NAMES.session] || process.env[ENV_NAMES.claudeSession] || undefined;
   let marker: HookMarker = null;
   let hasLeases = false;
   try {
@@ -287,7 +287,7 @@ export function providerFor(name: string | undefined, config: ProjectConfig, run
 /** Bind the worker to the resolved state root and disable native shipping commands. */
 export function runProviderFor(stateRoot: string, runner: Runner = run, forwardEffort = false): ClaudeCodeProvider {
   const session = currentActor().session;
-  return new ClaudeCodeProvider({ forwardEffort, runner: (command, args, options) => runner(command, args, { ...options, env: { ...process.env, ...options?.env, AIDLC_STATE_DIR: path.resolve(stateRoot), AIDLC_RUN_NO_SHIP: '1', AIDLC_SESSION: session } }) });
+  return new ClaudeCodeProvider({ forwardEffort, runner: (command, args, options) => runner(command, args, { ...options, env: { ...process.env, ...options?.env, [ENV_NAMES.stateDir]: path.resolve(stateRoot), [ENV_NAMES.runNoShip]: '1', [ENV_NAMES.session]: session } }) });
 }
 
 /** The acceptance coverage line of a pre-review round: what the angles accounted for, and the items left over. Absent when the round asked for no coverage. */
@@ -440,15 +440,17 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .command('init [dir]')
     .description('lay the AI-native SDLC files over a repository (never overwrites without --force)')
     .option('--force', 'overwrite existing files')
-    .option('--cards-dir <dir>', 'card registry directory', 'specs/tasks')
+    .option('--cards-dir <dir>', 'card registry directory', DEFAULT_CARDS_DIR)
     .option('--ship-path <name>', 'scaffold | github | dry-run')
+    .option('--profile <name>', 'lay templates/profiles/<name>.json over the configuration (claude-github); needs --reviewer-model')
+    .option('--reviewer-model <id>', 'the model id the formal reviewer of the profile runs; aidlc names none')
     .option('--dry-run', 'print what would be written')
-    .option('--no-hooks', 'write the same files and deny list and merge no hook entry into .claude/settings.json')
-    .action((dir: string | undefined, o: { force?: boolean; cardsDir: string; shipPath?: 'scaffold' | 'github' | 'dry-run'; dryRun?: boolean; hooks: boolean }) => {
+    .option('--no-hooks', 'write the same permissions.deny list, merge no hook entry into .claude/settings.json and write no .claude/settings.local.json')
+    .action((dir: string | undefined, o: { force?: boolean; cardsDir: string; shipPath?: 'scaffold' | 'github' | 'dry-run'; dryRun?: boolean; hooks: boolean; profile?: string; reviewerModel?: string }) => {
       // The same relative path holds from src/cli/main.ts and dist/cli/main.js.
       const target = dir === undefined ? (g().cwd ?? process.cwd()) : fileArg(dir, '[dir]');
       const hookEntry = fileURLToPath(new URL('../../bin/aidlc-hook.js', import.meta.url));
-      const report = initProject({ target, force: o.force, cardsDir: o.cardsDir, shipPath: o.shipPath, dryRun: o.dryRun, hooks: o.hooks, hookEntry: existsSync(hookEntry) ? hookEntry : undefined });
+      const report = initProject({ target, force: o.force, cardsDir: o.cardsDir, shipPath: o.shipPath, dryRun: o.dryRun, hooks: o.hooks, profile: o.profile, reviewerModel: o.reviewerModel, hookEntry: existsSync(hookEntry) ? hookEntry : undefined });
       // The command a session types next: `aidlc` only when PATH holds it (card T0-INIT-CLI-PATH).
       const cli = initCli(fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url)), aidlcOnPath());
       out({ json: Boolean(g().json) }, { ...report, cli }, () => [`created: ${report.created.length}`, ...report.created.map((f) => `  + ${f}`), `merged: ${report.merged.join(', ') || '-'}`, `skipped (exists): ${report.skipped.length}`, ...report.skipped.map((f) => `  = ${f}`), ...(cli.note === undefined ? [] : [cli.note]), initNextLine(cli)].join('\n'));
@@ -486,7 +488,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         cards: `${registry.cards.length} cards, ${registry.errors.length} unparseable, ${blocking} blocking findings`,
         deliveryOps: ops.status === 'configured' ? `configured (${ops.config.operations.length} operations)` : ops.status === 'unreadable' ? `UNREADABLE: ${ops.error}` : 'NOT CONFIGURED (development-only is fine)',
         provider: `${provider.name}: ${avail.ok ? 'ok' : avail.detail}`,
-        session: existsSync(c.paths.root) || process.env['AIDLC_SESSION'] || process.env['CLAUDE_CODE_SESSION_ID']
+        session: existsSync(c.paths.root) || process.env[ENV_NAMES.session] || process.env[ENV_NAMES.claudeSession]
           ? `${currentActor().session} (${describeSessionSource(resolveSessionId().source)})`
           : '(no state dir yet; created on first goal; run under Claude Code, which exports CLAUDE_CODE_SESSION_ID, or set AIDLC_SESSION per window for multi-session coordination)',
         workingTree: doctorWorkingTree(c),
@@ -613,36 +615,12 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .description('take over an expired goal lease after reconciling the previous owner\'s operations')
     .action((id: string) => {
       const c = ctx(g());
-      const leases = new LeaseStore(c.paths.leases);
-      const ops = new OperationLedger(c.paths.operations);
-      const key = resourceKeys.goal(c.repo.key, id);
-      // A DONE goal has nothing to take over (cards T0-TAKEOVER-DONE-GOAL, -2): no lease, no event, exit 0. The command's one
-      // goal read runs inside the goal lease section, where goal close saves DONE (card T0-TAKEOVER-DONE-RACE, issue 387), so a
-      // DONE saved by another session cannot land between the read and the lease write. The section is `LeaseStore.takeover`'s
-      // (the successor, then the reconciliation) behind that read; on a DONE goal it returns the lease record as it is.
-      let done: { state: string; detail: string } | undefined;
-      let report: ReconcileReport | undefined;
-      const lease = leases.update(key, (existing) => {
-        const goalRec = c.store.getGoal(id);
-        if (!goalRec) throw new Error(`unknown goal ${id}`);
-        const detail = doneGoalTakeover(goalRec);
-        if (detail) {
-          done = { state: goalRec.state, detail };
-          return existing;
-        }
-        const next = leases.successor(key, existing, { operation: 'coordinate' });
-        const unresolved = ops.unresolved(id).map((o) => o.id);
-        report = { reconciled: unresolved.length === 0, unresolvedOperations: unresolved, note: unresolved.length ? 'reconcile with `aidlc ops reconcile` first' : undefined };
-        if (!report.reconciled) throw new Error(`takeover refused: old owner effects not reconciled (${report.unresolvedOperations.join(',') || report.note || 'unknown'})`);
-        return next;
-      });
-      if (done) {
-        const { state, detail } = done;
+      const r = c.controller.takeoverGoal(id);
+      if ('done' in r) {
+        const { state, detail } = r.done;
         return out(c, { goalId: id, state, takenOver: false, detail }, () => detail);
       }
-      const result = { lease: lease!, report: report! };
-      Journal.forGoal(c.paths.journal, id).append({ type: 'GOAL_TAKEOVER', goalId: id, data: { leaseGeneration: result.lease.generation, report: result.report } });
-      out(c, result, () => `took over ${id} at lease generation ${result.lease.generation}`);
+      out(c, r, () => `took over ${id} at lease generation ${r.lease.generation}`);
     });
 
   program
@@ -800,7 +778,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
 
   // ------------------------------------------------------------------ cards
   const card = program.command('card').description('single-card execution');
-  const runnerFor = (c: Ctx) => new CardRunner({ paths: c.paths, repo: c.repo, config: c.config, store: c.store, allowShip: process.env['AIDLC_RUN_NO_SHIP'] !== '1' });
+  const runnerFor = (c: Ctx) => new CardRunner({ paths: c.paths, repo: c.repo, config: c.config, store: c.store, allowShip: process.env[ENV_NAMES.runNoShip] !== '1', dodTimeoutMs: c.config.loopDod?.timeoutMs });
   /**
    * The card's goal from one read of the goal records (cards T0-CARD-TERMINAL-GOAL, T0-CARD-TERMINAL-GOAL-2): resolved as
    * `cardGoalId` does and, with `guard`, refused when it is stopped or done; a named terminal goal is refused before
@@ -863,7 +841,10 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const c = ctx(g());
       const { goalRec, parsed, run } = cardCtx(c, cardId, o.goal);
       const updated = runnerFor(c).recordAttempt(goalRec, parsed.card, run, { outcome: o.outcome, cause: o.cause, notCountedReason: o.notCounted, progress: o.progress, evidence: o.evidence, dodReceipt: o.dodReceipt, redReceipt: o.redReceipt, candidateSha: o.candidateSha });
-      out(c, { effort: updated.effort, dodReceipt: updated.dodReceipt, candidate: updated.candidate }, () => `recorded ${o.outcome}; attempts=${updated.effort?.attempts.length} terminal=${updated.effort?.terminal ?? '-'}; run \`aidlc card next ${cardId}\``);
+      // A success the loop-run DoD refuted is stored as a failed attempt (card T1-DOD-GATE R6).
+      const last = updated.effort?.attempts.at(-1);
+      const refuted = o.outcome === 'success' && last?.outcome === 'fail' ? `fail: the loop-run DoD refuted the success (${last.cause})` : undefined;
+      out(c, { effort: updated.effort, dodReceipt: updated.dodReceipt, candidate: updated.candidate }, () => `recorded ${refuted ?? o.outcome}; attempts=${updated.effort?.attempts.length} terminal=${updated.effort?.terminal ?? '-'}; run \`aidlc card next ${cardId}\``);
     });
   card
     .command('withdraw <cardId>')
@@ -1108,7 +1089,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       .option('--local')
       .action((cardId: string, o: { base?: string; local?: boolean }) => {
         const c = ctx(g());
-        if (phase === 'ship' && process.env['AIDLC_RUN_NO_SHIP'] === '1') fail('shipping requires a separate operator invocation outside aidlc run');
+        if (phase === 'ship' && process.env[ENV_NAMES.runNoShip] === '1') fail('shipping requires a separate operator invocation outside aidlc run');
         if (c.config.shipPath !== 'scaffold') fail(`ship path is ${c.config.shipPath}; task.ps1 phases apply to the scaffold path only`);
         const args = taskPs1Args(path.join(c.root, 'scripts', 'task.ps1'), cardId, phase);
         if (o.base ?? c.config.base) args.push('-Base', o.base ?? c.config.base);
@@ -1658,7 +1639,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const stored = m.latestVerdict(m.readOrchLedger(m.orchLedgerFile(c.paths.root)), item); // before the claim check, with no lock (spec R35, R37)
       if (stored) return void ((process.exitCode = stored.verdict === 'disagree' ? 2 : 0), out({ json: true }, stored));
       // resolveSessionId writes a default session when none exists; a session not yet made holds no claim, so the refusal writes nothing (R7).
-      const named = ['AIDLC_SESSION', 'CLAUDE_CODE_SESSION_ID'].some((k) => envValue({ ...process.env }, k, process.platform)) || ((f) => existsSync(f) && /\S/.test(readFileSync(f, 'utf8')))(path.join(c.paths.root, 'session-default'));
+      const named = [ENV_NAMES.session, ENV_NAMES.claudeSession].some((k) => envValue({ ...process.env }, k, process.platform)) || ((f) => existsSync(f) && /\S/.test(readFileSync(f, 'utf8')))(path.join(c.paths.root, 'session-default'));
       const [file, session] = [m.orchLedgerFile(c.paths.root), named ? resolveSessionId(undefined, g().cwd).session : fail('claim')];
       const input = orchInput(c, m.liveClaims, m.readOrchLedger(file), 0); // read with no lock (spec R37)
       const claim = input.claims.find((x) => x.item === item && x.session === session) ?? fail('claim');

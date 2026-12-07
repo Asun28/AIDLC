@@ -1,0 +1,1 @@
+- T0-CONFIG-DEFAULTS-ONE: `src/config.ts` exports `DEFAULT_CARDS_DIR`, `DEFAULT_TEST_PATH_PATTERNS`, `DEFAULT_PRODUCTION_PATTERNS`, `DEFAULT_CI_TIMEOUT_MS` and `DEFAULT_CI_POLL_MS`; the schema, `aidlc init`, `DEFAULT_HOOK_CONFIG` and the GitHub ship read them in place of their own literals, with the same values.

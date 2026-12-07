@@ -1,0 +1,1 @@
+- T0-ENV-NAMES-ONE (refactor, issue 543): `src/core/env-name.ts` exports `ENV_NAMES`, the names of the eight environment variables aidlc reads and sets, and every read and set site under `src/` uses it with its own precedence and empty-value rule.

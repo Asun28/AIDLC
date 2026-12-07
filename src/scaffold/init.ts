@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_CARDS_DIR } from '../config.ts';
 
 export interface InitOptions {
   target: string;
@@ -17,6 +18,10 @@ export interface InitOptions {
   hookEntry?: string;
   /** `false` (`--no-hooks`): merge no hook entry into either settings file, leave the hooks already there unchanged and read no `.claude/settings.local.json`. */
   hooks?: boolean;
+  /** `--profile <name>` (card T1-INIT-PROFILE): `templates/profiles/<name>.json`, laid over the template configuration. */
+  profile?: string;
+  /** `--reviewer-model <id>`: the model that replaces each `<reviewer-model>` string of the profile; needed with a profile, refused without one. */
+  reviewerModel?: string;
 }
 
 export interface InitReport {
@@ -118,11 +123,44 @@ function holdsPullRequestTemplate(target: string): boolean {
   });
 }
 
+/** The profile with each `<reviewer-model>` string replaced, at any depth. */
+function withModel(value: unknown, model: string): unknown {
+  if (value === '<reviewer-model>') return model;
+  if (Array.isArray(value)) return value.map((v) => withModel(v, model));
+  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withModel(v, model)]));
+  return value;
+}
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** `base` with `over` laid over it: two objects merge key by key; any other value of `over` replaces. */
+function overlay(base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(over)) out[k] = isObject(out[k]) && isObject(v) ? overlay(out[k], v) : v;
+  return out;
+}
+
+/** The profile of `options` with its model in place, or undefined; throws, before any write, for an unknown name or a missing or malformed model. */
+function readProfile(tpl: string, options: InitOptions): Record<string, unknown> | undefined {
+  const { profile, reviewerModel } = options;
+  if (profile === undefined && reviewerModel !== undefined) throw new Error('--reviewer-model needs --profile');
+  if (profile === undefined) return undefined;
+  const dir = path.join(tpl, 'profiles');
+  // The name reaches a path only after it passed the pattern, so it cannot name a file outside `dir`.
+  const file = /^[a-z0-9]+(-[a-z0-9]+)*$/.test(profile) ? path.join(dir, `${profile}.json`) : '';
+  if (!file || !existsSync(file) || !statSync(file).isFile()) {
+    const names = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -'.json'.length)).sort() : [];
+    throw new Error(`unknown profile ${JSON.stringify(profile)}; profiles: ${names.join(', ')}`);
+  }
+  if (reviewerModel === undefined) throw new Error(`--profile ${profile} needs --reviewer-model <id>: the profile names no reviewer model`);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:@/-]*$/.test(reviewerModel)) throw new Error(`--reviewer-model <id> must start with a letter or digit and hold only letters, digits and the characters . _ : @ / - (got ${JSON.stringify(reviewerModel)})`);
+  return withModel(JSON.parse(readFileSync(file, 'utf8')), reviewerModel) as Record<string, unknown>;
+}
+
 export function initProject(options: InitOptions): InitReport {
   const tpl = templatesDir();
+  const profile = readProfile(tpl, options);
   const report: InitReport = { created: [], skipped: [], merged: [], templatesDir: tpl };
   const target = path.resolve(options.target);
-  const cardsDir = options.cardsDir ?? 'specs/tasks';
+  const cardsDir = options.cardsDir ?? DEFAULT_CARDS_DIR;
   // Read before the first write, since init itself creates entries.
   const noPackage = holdsContent(target) && !existsSync(path.join(target, 'package.json'));
   const write = (rel: string, content: string | Buffer, mode: 'create' | 'force' = 'create') => {
@@ -186,7 +224,8 @@ export function initProject(options: InitOptions): InitReport {
   // config
   const cfgSrc = path.join(tpl, 'aidlc.config.json');
   if (existsSync(cfgSrc)) {
-    const cfg = JSON.parse(readFileSync(cfgSrc, 'utf8')) as Record<string, unknown>;
+    const parsed = JSON.parse(readFileSync(cfgSrc, 'utf8')) as Record<string, unknown>;
+    const cfg = profile ? overlay(parsed, profile) : parsed;
     cfg['cardsDir'] = cardsDir;
     const base = defaultBranch(target);
     if (base) cfg['base'] = base;

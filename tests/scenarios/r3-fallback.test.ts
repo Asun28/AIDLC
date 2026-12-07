@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { makeFixture, writeCard } from './_harness.ts';
+import { makeFixture, waitReasons, writeCard } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { GoalStore } from '../../src/state/goal-store.ts';
@@ -136,7 +136,7 @@ test('a primary quota hold dispatches the fallback instead of WAIT; its pass is 
 });
 
 test('both reviewers held is WAIT until the earlier hold clears, then the reviewer whose hold cleared runs [R3]', async () => {
-  const { fx, runner, card, g, primary, backup, calls, run } = await atReview();
+  const { fx, runner, card, g, primary, backup, calls, run, goalId } = await atReview();
   try {
     primary.push(HOLD_60);
     let f = await runner.formalReview(g(), card, run);
@@ -145,12 +145,18 @@ test('both reviewers held is WAIT until the earlier hold clears, then the review
     backup.push(HOLD_120);
     f = await runner.formalReview(g(), card, r.run);
     assert.equal(f.classified.outcome, 'quota-hold');
+    let start = fx.events(goalId).length;
     r = runner.next(g(), card, f.run);
     assert.equal(r.directive.kind, 'wait', r.directive.narration);
     if (r.directive.kind === 'wait') {
       assert.equal(r.directive.on, 'review-quota');
       assert.ok(r.directive.pollSeconds <= 60, `polls at the earlier hold, got ${r.directive.pollSeconds}s`);
     }
+    assert.deepEqual(waitReasons(fx.events(goalId).slice(start), card.id), [], 'a run already stored as WAIT appends no CARD_STATE');
+    fx.store.saveCardRun({ ...fx.store.getCardRun(goalId, card.id)!, state: 'SHIP' });
+    start = fx.events(goalId).length;
+    r = runner.next(g(), card, fx.store.getCardRun(goalId, card.id)!);
+    assert.deepEqual(waitReasons(fx.events(goalId).slice(start), card.id), ['review-quota'], 'from SHIP the CARD_STATE to WAIT carries the directive on');
     await assert.rejects(() => runner.formalReview(g(), card, r.run), /quota hold/);
     fx.advance(61_000);
     r = runner.next(g(), card, r.run);

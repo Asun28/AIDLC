@@ -57,6 +57,11 @@ export interface CardDecision {
   ciWait?: number;
 }
 
+export const CLOSE_REASON = 'merge verified; complete only missing closure steps';
+export const REVIEW_EXHAUSTED_REASON = 'review allowance exhausted';
+export const REVIEW_FIX_REASON = 'resolve candidate defects or document dispute within remaining review allowance';
+export const SHIP_REASON = 'dispatch/resume the existing ship path with preserved base and mode';
+
 export function selectCardState(ev: CardEvidence): CardDecision {
   const admission = checkAdmission(ev.deadline, ev.now, ev.graceMs);
 
@@ -97,7 +102,7 @@ export function selectCardState(ev: CardEvidence): CardDecision {
   if (ev.runningOperation) return { state: 'WAIT', reason: `attached to running operation ${ev.runningOperation}`, admitMutations: false };
 
   // 5. CLOSE: merged but closure incomplete (regardless of card status text).
-  if (ev.mergeVerified) return { state: 'CLOSE', reason: 'merge verified; complete only missing closure steps', admitMutations: true };
+  if (ev.mergeVerified) return { state: 'CLOSE', reason: CLOSE_REASON, admitMutations: true };
 
   // 6. Admission deadline: stop new planned work.
   if (admission.phase !== 'open') {
@@ -111,7 +116,7 @@ export function selectCardState(ev: CardEvidence): CardDecision {
 
   // 7. Exhausted repair / review allowances.
   if (ev.reviewExhausted) {
-    return { state: 'STOP', reason: 'review allowance exhausted', stop: makeStop('review', ev.reviewStop ?? 'a review block with no decision left (a second block for a ship-path reviewer) or no verdict after the single retry', 'return the PR and retained verdict evidence for human adjudication', { at: ev.now, global: false }), admitMutations: false };
+    return { state: 'STOP', reason: REVIEW_EXHAUSTED_REASON, stop: makeStop('review', ev.reviewStop ?? 'a review block with no decision left (a second block for a ship-path reviewer) or no verdict after the single retry', 'return the PR and retained verdict evidence for human adjudication', { at: ev.now, global: false }), admitMutations: false };
   }
   if (ev.repairExhausted) {
     return { state: 'STOP', reason: ev.repairExhausted, stop: makeStop('card', ev.repairExhausted, 'record cause, evidence and the next needed action; do not attempt again from another session', { at: ev.now, global: false }), admitMutations: false };
@@ -121,14 +126,14 @@ export function selectCardState(ev: CardEvidence): CardDecision {
   if (!ev.prepared) return { state: 'PREPARE', reason: 'validate card, capabilities and owner; start or attach', admitMutations: true };
 
   // 9. REVIEW-FIX: fresh substantive block with allowance left.
-  if (ev.reviewBlockPending) return { state: 'REVIEW_FIX', reason: 'resolve candidate defects or document dispute within remaining review allowance', admitMutations: true };
+  if (ev.reviewBlockPending) return { state: 'REVIEW_FIX', reason: REVIEW_FIX_REASON, admitMutations: true };
 
   // 10. BUILD: acceptance work incomplete.
   if (ev.buildIncomplete) return { state: 'BUILD', reason: 'establish RED, implement/repair and run affected checks', admitMutations: true };
 
   // 11. SHIP: candidate ready; a CI wait bound to it (card T0-SHIP-CI-WAIT) selects WAIT instead.
   if (ev.candidateReady && ev.ciWait !== undefined) return { state: 'WAIT', reason: `CI wait on PR ${ev.ciWait}: the checks of the current candidate are pending`, admitMutations: false, ciWait: ev.ciWait };
-  if (ev.candidateReady) return { state: 'SHIP', reason: 'dispatch/resume the existing ship path with preserved base and mode', admitMutations: true };
+  if (ev.candidateReady) return { state: 'SHIP', reason: SHIP_REASON, admitMutations: true };
 
   return { state: 'BUILD', reason: 'no ready candidate; continue acceptance work', admitMutations: true };
 }

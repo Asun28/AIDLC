@@ -11,6 +11,7 @@ import ts from 'typescript';
 import { cleanup, tmpDir } from '../infra/helpers.ts';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import * as cli from '../../src/cli/main.ts';
+import * as envNames from '../../src/core/env-name.ts';
 
 const main = path.resolve(import.meta.dirname, '..', '..', 'src', 'cli', 'main.ts');
 /** The CLI entry every child process runs. */
@@ -227,10 +228,17 @@ function isDiscardedCall(once: ts.PropertyAccessExpression): boolean {
 /** The name a variable read of the second shape must have. */
 const ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
 
-/** The variable an access to `process.env` names: its property name, or a string or substitution-free template key; else undefined. */
+/** The names of ENV_NAMES of src/core/env-name.ts, by key (card T0-ENV-NAMES-ONE). */
+const ENV_NAMES_BY_KEY = new Map<string, string>(Object.entries({ ...envNames.ENV_NAMES }));
+
+/**
+ * The variable an access to `process.env` names: its property name, a string or substitution-free template key, or for a key
+ * `ENV_NAMES.<key>` the value of that key in ENV_NAMES; else undefined.
+ */
 function variableName(access: ts.PropertyAccessExpression | ts.ElementAccessExpression): string | undefined {
   if (ts.isPropertyAccessExpression(access)) return access.name.text;
   const arg = access.argumentExpression;
+  if (ts.isPropertyAccessExpression(arg)) return ts.isIdentifier(arg.expression) && arg.expression.text === 'ENV_NAMES' ? ENV_NAMES_BY_KEY.get(arg.name.text) : undefined;
   return ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg) ? arg.text : undefined;
 }
 
@@ -783,6 +791,8 @@ describe('T0-CLI-CWD-FILE-ARGS-2', () => {
       "process.env.A1_B === '1'",
       "process.env['AIDLC_SESSION'] || x",
       'process.env[`AIDLC_SESSION`] || x',
+      // A key of ENV_NAMES reads the variable it names (T0-ENV-NAMES-ONE acceptance 10).
+      'process.env[ENV_NAMES.session] || x',
       // The names of rule (d) that reach a prototype, in a comment and inside a longer string (fourth pre-review).
       '// Object.prototype.X = v',
       "const m = 'set __proto__ or defineProperty here'",
@@ -854,6 +864,10 @@ describe('T0-CLI-CWD-FILE-ARGS-2', () => {
       ["process.env[k] === '1'", ['c']],
       ["process.env[`${'A'}`] === '1'", ['c']],
       ["process.env.lower === '1'", ['c']],
+      // A key of ENV_NAMES is a name only as a read, and only for a key of that object (T0-ENV-NAMES-ONE acceptance 10).
+      ["process.env[ENV_NAMES.session] = 'x'", ['c']],
+      ['process.env[OTHER.session] || x', ['c']],
+      ['process.env[ENV_NAMES.nope] || x', ['c']],
       // A prototype reached or a property defined on one changes what a later read of an unset variable returns (fourth pre-review).
       ["Object.assign(Object.getPrototypeOf({ ...process.env }), { AIDLC_RUN_NO_SHIP: '1' })", ['d']],
       ['Object.prototype.X = v', ['d']],

@@ -397,3 +397,91 @@ test('T1-CONTEXT-PACK-POSIX acceptance 5: a final component replaced by a link a
     }));
   } finally { fx.cleanup(); rmSync(outside, { recursive: true, force: true }); }
 });
+
+/** Replaces `path.relative` by one that keeps letter case, as POSIX `path.relative` does on macOS, and `docs/LESSONS.md` by `real` in `realpathSync.native`. */
+function caseKeeping(root: string, real?: string) {
+  const relative = path.relative, resolve = fs.realpathSync.native;
+  return [mock.method(path, 'relative', (from: string, to: string) => {
+    const rel = relative(from, to);
+    return rel === '' && path.resolve(from) !== path.resolve(to) ? path.join('..', path.basename(to)) : rel;
+  }), mock.method(fs.realpathSync, 'native', (file: fs.PathLike) => real && String(file) === path.join(root, 'docs/LESSONS.md') ? path.join(root, real) : resolve(file))];
+}
+
+test('T0-LESSON-CASING-MACOS acceptance 1: a lesson source whose real path differs only in letter case is read when no component is a link', (t) => {
+  const fx = makeFixture();
+  try {
+    mkdirSync(path.join(fx.tmp, 'docs'));
+    writeFileSync(path.join(fx.tmp, 'docs/lessons.md'), '- loop: keep this');
+    if (!fs.existsSync(path.join(fx.tmp, 'docs/LESSONS.md'))) { t.skip('filesystem is case-sensitive'); return; }
+    writeCard(fx, { id: 'T1-PACK', title: 'project context', allowPaths: ['src/loop/example.ts'] });
+    for (const [real, expected] of [[undefined, '- loop: keep this'], ['docs/other.md', /^Error: Context lesson source resolves outside its allowed location$/]] as const) {
+      const spies = caseKeeping(fs.realpathSync.native(fx.tmp), real);
+      try { if (typeof expected === 'string') assert.deepEqual(JSON.parse(loadContextPack(fx.card('T1-PACK'), fx.tmp, [])).lessons, [expected]); else assert.throws(() => loadContextPack(fx.card('T1-PACK'), fx.tmp, []), expected, real); }
+      finally { for (const spy of spies) spy.mock.restore(); }
+    }
+  } finally { fx.cleanup(); }
+});
+
+test('T0-LESSON-CASING-MACOS acceptance 2: a link below the root whose real path differs only in letter case is refused', () => {
+  for (const [link, real] of [['docs/LESSONS.md', 'docs/lessons.md'], ['docs', 'DOCS/LESSONS.md']] as const) {
+    const fx = makeFixture();
+    try {
+      writeCard(fx, { id: 'T1-PACK', title: 'project context' });
+      mkdirSync(path.join(fx.tmp, 'private'));
+      if (link !== 'docs') mkdirSync(path.join(fx.tmp, 'docs')); else writeFileSync(path.join(fx.tmp, 'private/LESSONS.md'), '- loop: private');
+      symlinkSync(path.join(fx.tmp, 'private'), path.join(fx.tmp, link), process.platform === 'win32' ? 'junction' : 'dir');
+      const spies = caseKeeping(fs.realpathSync.native(fx.tmp), real);
+      try { assert.throws(() => loadContextPack(fx.card('T1-PACK'), fx.tmp, []), /^Error: Context lesson source resolves outside its allowed location$/, link); }
+      finally { for (const spy of spies) spy.mock.restore(); }
+    } finally { fx.cleanup(); }
+  }
+});
+
+/** Replaces `path.relative` by a case-sensitive one: `path.posix.relative` of both paths with `/` separators, its result with `path.sep` separators. */
+function caseSensitiveRelative() {
+  const relative = path.posix.relative, slash = (p: string) => p.split(path.sep).join('/');
+  return mock.method(path, 'relative', (from: string, to: string) => relative(slash(from), slash(to)).split('/').join(path.sep));
+}
+
+test('T0-PLAN-CASING-MACOS acceptance 1: a plan file whose real path differs only in letter case is read when no component is a link', (t) => {
+  const fx = makeFixture();
+  try {
+    mkdirSync(path.join(fx.tmp, 'Plans'));
+    writeFileSync(path.join(fx.tmp, 'Plans/plan.md'), 'cased plan');
+    if (!fs.existsSync(path.join(fx.tmp, 'plans/plan.md'))) { t.skip('filesystem is case-sensitive'); return; }
+    writeCard(fx, { id: 'T1-PACK', title: 'project context', planRef: 'plans/plan.md' });
+    const spy = caseSensitiveRelative();
+    try { assert.equal(JSON.parse(loadContextPack(fx.card('T1-PACK'), fx.tmp, [])).planSection, 'cased plan'); }
+    finally { spy.mock.restore(); }
+  } finally { fx.cleanup(); }
+});
+
+test('T0-PLAN-CASING-MACOS acceptance 2: a plan path with a link below the root whose real path differs only in letter case is refused', () => {
+  const fx = makeFixture();
+  try {
+    mkdirSync(path.join(fx.tmp, 'plans'));
+    mkdirSync(path.join(fx.tmp, 'private'));
+    writeFileSync(path.join(fx.tmp, 'private/plan.md'), 'private plan');
+    symlinkSync(path.join(fx.tmp, 'private'), path.join(fx.tmp, 'plans/sub'), process.platform === 'win32' ? 'junction' : 'dir');
+    writeCard(fx, { id: 'T1-PACK', title: 'project context', planRef: 'plans/sub/plan.md' });
+    const root = fs.realpathSync.native(fx.tmp), resolve = fs.realpathSync.native;
+    const spies = [caseSensitiveRelative(), mock.method(fs.realpathSync, 'native', (file: fs.PathLike) => String(file) === path.join(root, 'plans/sub/plan.md') ? path.join(root, 'Plans/sub/plan.md') : resolve(file))];
+    try { assert.throws(() => loadContextPack(fx.card('T1-PACK'), fx.tmp, []), /^Error: Context plan source resolves outside its allowed location$/); }
+    finally { for (const spy of spies) spy.mock.restore(); }
+  } finally { fx.cleanup(); }
+});
+
+for (const [form, ref] of [['an absolute', (root: string) => path.join(root, 'plans/plan.md')], ['a dot-segment', () => 'plans/missing/../plan.md']] as const) {
+  test(`T0-PLAN-CASING-MACOS acceptance 1: ${form} plan reference whose real path differs only in letter case is read`, (t) => {
+    const fx = makeFixture();
+    try {
+      mkdirSync(path.join(fx.tmp, 'Plans'));
+      writeFileSync(path.join(fx.tmp, 'Plans/plan.md'), 'cased plan');
+      if (!fs.existsSync(path.join(fx.tmp, 'plans/plan.md'))) { t.skip('filesystem is case-sensitive'); return; }
+      writeCard(fx, { id: 'T1-PACK', title: 'project context' });
+      const spy = caseSensitiveRelative();
+      try { assert.equal(JSON.parse(loadContextPack({ ...fx.card('T1-PACK'), plan_ref: ref(fs.realpathSync.native(fx.tmp)) }, fx.tmp, [])).planSection, 'cased plan'); }
+      finally { spy.mock.restore(); }
+    } finally { fx.cleanup(); }
+  });
+}

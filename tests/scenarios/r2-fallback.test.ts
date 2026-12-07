@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { makeFixture, writeCard, type Fixture } from './_harness.ts';
+import { makeFixture, waitReasons, writeCard, type Fixture } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
@@ -255,7 +255,9 @@ test('T0-R2-FALLBACK acceptance 4: with both held the gate waits until the earli
   assert.equal(fallbackHeld.round.reviewer, 'sonnet');
   const fallbackHold = fallbackHeld.round.holdUntil!;
   assert.equal(fallbackHold, new Date(Date.parse(s.fx.now()) + 60_000).toISOString(), 'the fallback holds for its 60 s');
+  const start = s.fx.events(s.goalId).length;
   const waiting = next(s, fallbackHeld.run);
+  assert.deepEqual(waitReasons(s.fx.events(s.goalId).slice(start), 'T1-GATE'), [waiting.directive.kind === 'wait' && waiting.directive.on], 'the CARD_STATE to WAIT carries the directive on');
   assert.deepEqual(waiting.directive, { kind: 'wait', cardId: 'T1-GATE', on: 'pre-review-quota', pollSeconds: 60, narration: `Pre-reviewers deepseek and fallback sonnet both reported a quota/rate limit; holding until ${fallbackHold} (no round consumed). Continue independent work within limits, then run \`aidlc card next T1-GATE\`.` });
   await assert.rejects(review(s, waiting.run), { message: `pre-reviewer sonnet is on a quota hold until ${fallbackHold}; do not re-run before it clears` }, 'review pre refuses while both hold');
   s.fx.advance(61_000);
@@ -311,7 +313,9 @@ function assertExpiry(s: Setup, runner: CardRunner, timeoutMs: number, minutes: 
   const expiry = Date.parse(pending.requestedAt) + timeoutMs + GRACE_MS;
   const gate = () => runner.next(s.fx.goal(s.goalId), s.card, s.fx.store.getCardRun(s.goalId, s.card.id)!);
   s.fx.advance(expiry - 1 - Date.parse(s.fx.now()));
+  const start = s.fx.events(s.goalId).length;
   let r = gate();
+  assert.deepEqual(waitReasons(s.fx.events(s.goalId).slice(start), 'T1-GATE'), [r.directive.kind === 'wait' && r.directive.on], 'the CARD_STATE to WAIT carries the directive on');
   assert.deepEqual(r.directive, { kind: 'wait', cardId: 'T1-GATE', on: `pre-review:${pending.reservationId}`, pollSeconds: 60, narration: `A pre-review round of this candidate is in flight (requested ${pending.requestedAt}); wait for it instead of dispatching another. A round is dropped ${minutes} minutes after its dispatch when nothing came back.` }, '1 ms before the expiry the round is in flight');
   assert.equal(r.run.preReview.rounds.find((x) => x.reservationId === pending.reservationId)?.outcome, 'pending');
   s.fx.advance(1);

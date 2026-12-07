@@ -9,7 +9,7 @@ import fs, { readFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { actorB, goalForCards, makeFixture, writeCard, type Fixture } from './_harness.ts';
+import { actorB, goalForCards, makeFixture, waitReasons, writeCard, type Fixture } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner, type CardDirective } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
@@ -257,8 +257,10 @@ describe('T0-OP-INTENT-DUP: what the ship never takes over [R1]', () => {
     const issued = c.fx.ops.recordIntent(shipIntent(c, { cardId: undefined }), earlier(c, 1000));
     c.fx.ops.markIssued(issued.id, undefined, earlier(c, 500));
     const before: OperationRecord[] = c.fx.ops.list({});
+    const start = c.fx.events(c.goalId).length;
     const d = next(c).directive;
     assert.equal(waitOn(d), `operation:${issued.id}`);
+    assert.deepEqual(waitReasons(c.fx.events(c.goalId).slice(start), CARD), [waitOn(d)], 'the CARD_STATE to WAIT carries the directive on');
     assert.deepEqual(c.fx.ops.list({}), before);
   });
 
@@ -304,7 +306,10 @@ describe('T0-OP-INTENT-DUP: the waits cancel only an intent the same call record
     it(`${name}: a ship that recorded its own intent waits and marks it cancelled`, async () => {
       const c = await atShip();
       setup(c);
-      assert.equal(waitOn(next(c).directive), on(c));
+      const start = c.fx.events(c.goalId).length;
+      const d = next(c).directive;
+      assert.equal(waitOn(d), on(c));
+      assert.deepEqual(waitReasons(c.fx.events(c.goalId).slice(start), CARD), [waitOn(d)], 'the CARD_STATE to WAIT carries the directive on');
       const ops = c.fx.ops.list({ goalId: c.goalId, cardId: CARD });
       assert.deepEqual(ops.map((o) => [o.kind, o.status, o.error]), [['merge', 'cancelled', error]]);
     });

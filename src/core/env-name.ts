@@ -4,6 +4,18 @@
  * WINDIR and SYSTEMDRIVE), so on win32 every spelling counts. Pure: no I/O.
  */
 
+/** The environment variables aidlc reads and sets, by key (card T0-ENV-NAMES-ONE); each site keeps its own precedence. */
+export const ENV_NAMES = {
+  session: 'AIDLC_SESSION',
+  claudeSession: 'CLAUDE_CODE_SESSION_ID',
+  stateDir: 'AIDLC_STATE_DIR',
+  fixTask: 'AIDLC_FIX_TASK',
+  releaseApproval: 'RELEASE_APPROVAL',
+  releaseApprovalAlias: 'AIDLC_RELEASE_APPROVAL',
+  targetEnv: 'AIDLC_TARGET_ENV',
+  runNoShip: 'AIDLC_RUN_NO_SHIP',
+} as const;
+
 /**
  * The value of `name` in `env`, or undefined. On win32 every own key, enumerable or not, whose upper-case form equals the upper-case name is
  * considered, the exact spelling first and then the others in key order, and the first non-empty value wins; elsewhere only

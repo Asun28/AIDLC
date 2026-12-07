@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { GhProbe, GhProbeError } from '../../src/probes/gh.ts';
-import { scriptedRunner } from '../../src/probes/exec.ts';
+import { scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
 
 const REPO = 'Asun28/repo';
 
@@ -295,4 +295,33 @@ describe('probes/gh (review follow-up issues)', () => {
       assert.throws(() => probe.submitIssue(REPO, 'Review follow-ups', 'b', 'review-followup'), (e: unknown) => e instanceof GhProbeError && /issue create/.test(e.message), JSON.stringify(failed));
     }
   });
+});
+
+describe('T0-TIMEOUT-PROBES-GH', () => {
+  const LIST = ['pr', 'list', '--repo', REPO, '--state', 'all'];
+  const FIELDS = ['--json', 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft'];
+  const FULL_PAGE = JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ number: i + 1, state: 'CLOSED', headRefOid: 'h', baseRefName: 'main' })));
+  const killed = (stdout: string) => ({ exitCode: 0, timedOut: true, stderr: 'killed', stdout });
+  const rows: Array<[string, Record<string, Partial<ExecReceipt>>, (p: GhProbe) => unknown, string[]]> = [
+    ['prsForBranch', { 'gh pr list': killed('[]') }, (p) => p.prsForBranch(REPO, 'T1-FOO', 'main'), [...LIST, '--head', 'T1-FOO', '--base', 'main', ...FIELDS, '--limit', '100']],
+    ['prsForBranch search listing after a full page', { 'gh pr list --repo Asun28/repo --state all --head': { stdout: FULL_PAGE }, 'gh pr list --repo Asun28/repo --state all --search': killed('[]') }, (p) => p.prsForBranch(REPO, 'T1-FOO', 'main'), [...LIST, '--search', 'head:T1-FOO base:main', ...FIELDS, '--limit', '500']],
+    ['resolvePr', { 'gh pr list': killed('[]') }, (p) => p.resolvePr(REPO, 'T1-FOO', 'main'), [...LIST, '--head', 'T1-FOO', '--base', 'main', ...FIELDS, '--limit', '100']],
+    ['prView', { 'gh pr view': killed('{"number":12,"state":"OPEN"}') }, (p) => p.prView(REPO, 12), ['pr', 'view', '12', '--repo', REPO, '--json', 'number,state,mergedAt,headRefOid,baseRefName,mergeCommit,url,isDraft']],
+    ['prFacts', { 'gh pr view': killed('{"number":12,"state":"MERGED"}') }, (p) => p.prFacts(REPO, 12), ['pr', 'view', '12', '--repo', REPO, '--json', 'number,state,mergeCommit,headRefOid']],
+    ['prMergeState', { 'gh pr view': killed('{"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"}') }, (p) => p.prMergeState(REPO, 12), ['pr', 'view', '12', '--repo', REPO, '--json', 'mergeable,mergeStateStatus']],
+    ['runView', { 'gh run view': killed('{"databaseId":99,"attempt":1,"status":"completed","conclusion":"success","headSha":"abc","jobs":[]}') }, (p) => p.runView(REPO, '99'), ['run', 'view', '99', '--repo', REPO, '--json', 'databaseId,attempt,status,conclusion,headSha,jobs,url']],
+    ['checkRuns', { 'gh api': killed('{"check_runs":[]}') }, (p) => p.checkRuns(REPO, 'deadbeef'), ['api', 'repos/Asun28/repo/commits/deadbeef/check-runs?per_page=100&page=1']],
+  ];
+  for (const [name, script, call, args] of rows) {
+    it(`acceptance 1: ${name} throws GhProbeError holding the receipt of a call that timed out with exit 0`, () => {
+      const receipts: ExecReceipt[] = [];
+      const scripted = scriptedRunner(script);
+      const probe = new GhProbe((command, a, options) => {
+        const r = scripted(command, a, options);
+        receipts.push(r);
+        return r;
+      });
+      assert.throws(() => call(probe), (e: unknown) => e instanceof GhProbeError && e.receipt === receipts.at(-1) && e.receipt.timedOut && e.message === `gh ${args.join(' ')} failed (exit 0): killed`);
+    });
+  }
 });

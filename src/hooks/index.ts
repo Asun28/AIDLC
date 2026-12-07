@@ -35,12 +35,13 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { droppedCards } from '../core/amendments.ts';
 import { requireAuthority } from '../core/authorization.ts';
-import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, nowIso, sameLeaseOwner, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
+import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, goalFinished, nowIso, sameLeaseOwner, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
 import { amendedDigest } from '../core/contract.ts';
+import { ENV_NAMES } from '../core/env-name.ts';
 import { canonical, fixTaskMarkerPath, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { atomicWriteText, readErrorCode } from '../state/store.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
-import { CONFIG_FILE, loadProjectConfig, parseProjectConfig } from '../config.ts';
+import { CONFIG_FILE, DEFAULT_PRODUCTION_PATTERNS, DEFAULT_TEST_PATH_PATTERNS, loadProjectConfig, parseProjectConfig } from '../config.ts';
 import { GitProbe } from '../probes/git.ts';
 import * as lazy from './lazy.ts';
 import { stdinScript } from './stdin-script.ts';
@@ -97,8 +98,8 @@ export interface HookConfig {
 
 export const DEFAULT_HOOK_CONFIG: Required<HookConfig> = {
   frozenPaths: [],
-  testPathPatterns: ['(^|/)tests?/', '\\.test\\.[cm]?[jt]sx?$', '\\.spec\\.[cm]?[jt]sx?$', '_test\\.(py|go|kt)$', '(^|/)src/test/'],
-  productionPatterns: ['\\b(deploy|release|rollout|promote|apply)\\b[^\\n]*\\b(prod|production|live)\\b', '\\b(prod|production)\\b[^\\n]*\\b(deploy|release|rollout|promote|apply)\\b'],
+  testPathPatterns: [...DEFAULT_TEST_PATH_PATTERNS],
+  productionPatterns: [...DEFAULT_PRODUCTION_PATTERNS],
 };
 
 const WRITE_VERBS = /set-content|out-file|add-content|new-item|tee-object|\btee\b|\bcp\b|copy-item|\bmv\b|move-item|remove-item|\brm\b|\bdel\b|\bri\b|sed\s+-i|perl\s+-i|awk\s+-i|git\s+apply|git\s+checkout|git\s+restore|\bpatch\b|>>|>/i;
@@ -455,7 +456,7 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
   const hit = segments.some((seg) => config.productionPatterns.some((p) => new RegExp(p, 'i').test(seg)));
   if (!hit) return { exitCode: 0 };
   // 1. Explicit release approval reference in the environment (playbook RELEASE_APPROVAL).
-  const approvalRef = env['RELEASE_APPROVAL'] ?? env['AIDLC_RELEASE_APPROVAL'];
+  const approvalRef = env[ENV_NAMES.releaseApproval] ?? env[ENV_NAMES.releaseApprovalAlias];
   // 2. A matching production authorization record of the current generation on an active goal.
   let matched = false;
   if (approvalRef) {
@@ -464,7 +465,7 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
       const store = new (lazy.goalStore().GoalStore)(paths);
       for (const goal of store.listGoals()) {
         // A finished goal grants nothing (card T0-PROD-GATE-GENERATION); the same three conditions as `GoalController.next`.
-        if (goal.terminal || goal.state === 'DONE' || goal.state === 'STOP') continue;
+        if (goalFinished(goal)) continue;
         const records = goal.authorizations.map((a) => AuthorizationRecord.parse(a));
         const hitRecord = records.find((r) => r.id === approvalRef || r.ref === approvalRef);
         // Main's first match counts only when it was granted in the goal's current generation, an absent `goalGeneration` as 0.
@@ -518,7 +519,7 @@ export function protectTests(event: HookEvent, cwd: string, env: NodeJS.ProcessE
 }
 
 export function fixTaskMarker(cwd: string, env: NodeJS.ProcessEnv): string | undefined {
-  if (env['AIDLC_FIX_TASK']) return env['AIDLC_FIX_TASK'];
+  if (env[ENV_NAMES.fixTask]) return env[ENV_NAMES.fixTask];
   try {
     const paths = resolveStatePaths(cwd, env);
     const f = fixTaskMarkerPath(paths.root);
@@ -603,7 +604,7 @@ export function secretsGuard(event: HookEvent): HookResult {
  * order of `resolveSessionId`.
  */
 export function hookSession(event: HookEvent, env: NodeJS.ProcessEnv): string | undefined {
-  if (env['AIDLC_SESSION']) return env['AIDLC_SESSION'];
+  if (env[ENV_NAMES.session]) return env[ENV_NAMES.session];
   return typeof event.session_id === 'string' && event.session_id ? event.session_id : undefined;
 }
 
@@ -632,7 +633,7 @@ export function heartbeatMarkerPath(root: string, session: string): string {
  */
 export function renewSessionCardLeases(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv, now: string = nowIso(), openLeases?: (dir: string) => LeaseStore): void {
   try {
-    const session = hookSession(event, env) ?? env['CLAUDE_CODE_SESSION_ID'];
+    const session = hookSession(event, env) ?? env[ENV_NAMES.claudeSession];
     if (!session) return;
     const paths = resolveStatePaths(cwd, env);
     const dir = paths.leases;

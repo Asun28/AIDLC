@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
+import { ENV_NAMES } from '../core/env-name.ts';
 
 export interface StatePaths {
   root: string;
@@ -224,7 +225,7 @@ export function shortKey(input: string): string {
 }
 
 export function resolveStatePaths(cwd: string = process.cwd(), env: NodeJS.ProcessEnv = process.env): StatePaths {
-  const override = env['AIDLC_STATE_DIR'];
+  const override = env[ENV_NAMES.stateDir];
   const root = override ? path.resolve(override) : path.join(resolveRepoIdentity(cwd).mainRoot, '.aidlc');
   return statePathsFromRoot(root);
 }
