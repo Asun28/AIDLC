@@ -130,7 +130,7 @@ Card T0-REVIEW-EVIDENCE-IDS-2, issue 563.
 `changelog.d/T0-REVIEW-EVIDENCE-IDS-2.md`. Not applicable for `docs/`: the loop behaviour does not change.
 
 ## Attempt evidence
-Build attempt 1. RED commit `2d5ba0f9`, tests only, on base `81719dd3`. Raw TAP of the four candidate test files on the base: 134 tests, 131 pass, 3 fail. Item 3 failed with `policy.preReviewReservationId is not a function`. Item 4 failed for `` `pre-review-${ `` and `.pre.${`, each found in `src/loop/card-runner.ts` and `src/review/stats.ts`. Items 1 and 2 and item 4 for `` `r3-${ `` and `'r3:'` passed. GREEN commit `f33641ce`; diff 72 lines outside the card file.
+Build attempt 1. RED commit `2d5ba0f9`, tests only, on base `81719dd3`. Raw TAP of the four candidate test files on the base: 134 tests, 131 pass, 3 fail. Item 3 failed with `policy.preReviewReservationId is not a function`. Item 4 failed for `` `pre-review-${ `` and `.pre.${`, each found in `src/loop/card-runner.ts` and `src/review/stats.ts`. Items 1 and 2 and item 4 for `` `r3-${ `` and `'r3:'` passed. GREEN commit `f33641ce`; diff 72 lines outside the card file. DoD on the candidate: exit 0; `check:tree` 256 of 256 pass; the DoD test files 408 of 408 pass; 72 s wall on Windows.
 
 | Item | Proof | Result |
 |---|---|---|
