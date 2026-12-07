@@ -1,7 +1,7 @@
 ---
 id: T1-SHIP-PUBLISH
 title: ShipPath gains the optional publish(req); GitHubShipPath.publish pushes the committed candidate only after a clean secret scan of its range (T1-SHIP-SCAN), naming that commit, opens a draft pull request or reuses the open one, and returns a result with the scan receipt without throwing; with no scan command it pushes nothing; nothing calls publish yet
-status: todo
+status: merged
 branch: T1-SHIP-PUBLISH
 worktree: D:\wt\AIDLC\T1-SHIP-PUBLISH
 plan_ref: plans/execution-gate.md#7-task-split-dependencies-and-parallel-windows
