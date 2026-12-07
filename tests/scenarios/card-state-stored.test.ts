@@ -339,6 +339,7 @@ test('T0-CARD-STATE-STORED R3 decisions 2 and 3: from a record stored in BUILD o
         else if (to === 'STOP') assert.equal(reason, stored.stop?.detail, `${from} ${outcome}: a STOP carries its stop detail`);
         else assert.notEqual(reason, SHIP_REASON, `${from} ${outcome}: ${to} does not carry the SHIP selection reason (${reason})`);
         if (to === 'WAIT' && r.directive.kind === 'wait') assert.equal(reason, r.directive.on, `${from} ${outcome}: a WAIT carries its directive's on`);
+        if (to === 'REVIEW_FIX') assert.equal(reason, 'resolve candidate defects or document dispute within remaining review allowance', `${from} ${outcome}: a REVIEW_FIX carries the REVIEW_FIX text`);
       }
       assert.ok(transitions(events, 'CLOSE', 'DONE').length <= 1, `${from} ${outcome}: at most one CLOSE to DONE`);
     } finally {

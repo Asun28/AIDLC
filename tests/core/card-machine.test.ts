@@ -1,5 +1,7 @@
 import { describe, test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import * as machine from '../../src/core/card-machine.ts';
 import { selectCardState, type CardEvidence } from '../../src/core/card-machine.ts';
 import { makeStop } from '../../src/core/stop.ts';
 import { RECONCILE_GRACE_MS, addMs } from '../../src/core/types.ts';
@@ -144,4 +146,13 @@ describe('the PR of the CI WAIT decision (T0-SHIP-CI-WAIT-GUARDS)', () => {
       assert.deepEqual([d.state, 'ciWait' in d], [state, false]);
     });
   }
+});
+
+test('T0-CARD-REASONS-ONCE acceptance 1: card-machine.ts holds each reason text once as its constant, and card-runner.ts holds none [R1] [R4]', () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const [src, runner] = [read('../../src/core/card-machine.ts'), read('../../src/loop/card-runner.ts')];
+  const sites = (text: string, code: string) => code.split('\n').flatMap((line, i) => (line.includes(text) ? [`:${i + 1}`] : []));
+  const reasons: Array<[string, string]> = [['CLOSE_REASON', 'merge verified; complete only missing closure steps'], ['REVIEW_EXHAUSTED_REASON', 'review allowance exhausted'], ['REVIEW_FIX_REASON', 'resolve candidate defects or document dispute within remaining review allowance'], ['SHIP_REASON', 'dispatch/resume the existing ship path with preserved base and mode']];
+  const found = reasons.map(([name, text]) => [name, src.split(text).length - 1, sites(text, runner), (machine as Record<string, unknown>)[name]]);
+  assert.deepEqual(found, reasons.map(([name, text]) => [name, 1, [], text]));
 });
