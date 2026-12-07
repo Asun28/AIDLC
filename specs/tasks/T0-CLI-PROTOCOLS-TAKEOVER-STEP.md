@@ -1,7 +1,7 @@
 ---
 id: T0-CLI-PROTOCOLS-TAKEOVER-STEP
 title: "`LeaseStore.takeoverRecord` is the successor-then-reconcile step of a takeover with its refusal, and `LeaseStore.takeover` runs it inside its lease section"
-status: todo
+status: merged
 branch: T0-CLI-PROTOCOLS-TAKEOVER-STEP
 worktree: D:\wt\AIDLC\T0-CLI-PROTOCOLS-TAKEOVER-STEP
 allow_paths:
