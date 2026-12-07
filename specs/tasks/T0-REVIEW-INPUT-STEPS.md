@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-INPUT-STEPS
 title: "`DEFAULT_QUOTA_HOLD_MS` of `src/core/types.ts` replaces the four `15 * 60 * 1000` literals of the card runner, and `preReview` and `formalReview` read their shared read-only inputs through three private methods"
-status: todo
+status: merged
 branch: T0-REVIEW-INPUT-STEPS
 worktree: D:\wt\AIDLC\T0-REVIEW-INPUT-STEPS
 allow_paths:
