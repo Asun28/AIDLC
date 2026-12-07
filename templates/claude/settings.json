@@ -52,7 +52,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx --no-install aidlc hook auto"
+            "command": "npx --no-install aidlc hook auto",
+            "onFailure": "block"
           }
         ]
       }

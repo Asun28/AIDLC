@@ -52,7 +52,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/bin/aidlc-hook.js\""
+            "command": "node \"${CLAUDE_PROJECT_DIR}/bin/aidlc-hook.js\"",
+            "onFailure": "block"
           }
         ]
       }

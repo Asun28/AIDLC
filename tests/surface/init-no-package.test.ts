@@ -71,8 +71,8 @@ function bytes(target: string): string[] {
 
 /** The template's three hook entries, each carrying `command`. */
 function wiredHooks(command: string): Record<string, Entry[]> {
-  const hook = { type: 'command', command };
-  return { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [hook] }], Stop: [{ hooks: [hook] }], UserPromptSubmit: [{ hooks: [hook] }] };
+  const hook = { type: 'command', command }, pre = { ...hook, onFailure: 'block' };
+  return { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [pre] }], Stop: [{ hooks: [hook] }], UserPromptSubmit: [{ hooks: [hook] }] };
 }
 
 function targetWithPackage(pkg: string): string {
@@ -172,7 +172,7 @@ describe('T1-INIT-HOOK-PATH: one dispatcher per matcher entry', () => {
         const target = targetWithSettings({ hooks: { [event]: [{ ...scope, hooks: [FOREIGN_A, { type: 'command', command: spelling }, FOREIGN_B] }] } });
         init.initProject({ target, hookEntry: HOOK_ENTRY });
         assert.deepEqual(hooksOf(target)[event], [{ ...scope, hooks: [FOREIGN_A, FOREIGN_B] }]);
-        assert.deepEqual(hooksOf(target, LOCAL_FILE)[event], [{ ...scope, hooks: [{ type: 'command', command: ABSOLUTE }] }]);
+        assert.deepEqual(hooksOf(target, LOCAL_FILE)[event], [{ ...scope, hooks: [{ type: 'command', command: ABSOLUTE, ...(event === 'PreToolUse' ? { onFailure: 'block' } : {}) }] }]);
         const first = bytes(target);
         init.initProject({ target, hookEntry: HOOK_ENTRY });
         assert.deepEqual(bytes(target), first);
@@ -197,7 +197,7 @@ describe('T1-INIT-HOOK-PATH: one dispatcher per matcher entry', () => {
       const target = targetWithSettings({ hooks: { PreToolUse: before } });
       init.initProject({ target, hookEntry: HOOK_ENTRY });
       assert.deepEqual(hooksOf(target)['PreToolUse'], expected);
-      assert.deepEqual(hooksOf(target, LOCAL_FILE)['PreToolUse'], [AT_NEW(HELD)]);
+      assert.deepEqual(hooksOf(target, LOCAL_FILE)['PreToolUse'], [{ matcher: NEW_MATCHER, hooks: [{ ...HELD, onFailure: 'block' }] }]);
       const first = bytes(target);
       init.initProject({ target, hookEntry: HOOK_ENTRY });
       assert.deepEqual(bytes(target), first);
@@ -208,7 +208,7 @@ describe('T1-INIT-HOOK-PATH: one dispatcher per matcher entry', () => {
     const target = targetWithSettings({ hooks: { PreToolUse: [{ matcher: OLD_MATCHER, hooks: [{ type: 'command', command: OTHER_PATH }, FOREIGN_A] }] } });
     init.initProject({ target, hookEntry: HOOK_ENTRY });
     assert.deepEqual(hooksOf(target)['PreToolUse'], [{ matcher: OLD_MATCHER, hooks: [FOREIGN_A] }]);
-    assert.deepEqual(hooksOf(target, LOCAL_FILE)['PreToolUse'], [{ matcher: NEW_MATCHER, hooks: [{ type: 'command', command: ABSOLUTE }] }]);
+    assert.deepEqual(hooksOf(target, LOCAL_FILE)['PreToolUse'], [{ matcher: NEW_MATCHER, hooks: [{ type: 'command', command: ABSOLUTE, onFailure: 'block' }] }]);
   });
 });
 
@@ -241,7 +241,7 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     const report = init.initProject({ target, hookEntry: HOOK_ENTRY });
     assert.ok(report.merged.includes('.claude/settings.local.json'));
     onlyNamed(target, report);
-    assert.deepEqual(JSON.parse(readText(settingsFile(target, LOCAL_FILE))), { ...kept, hooks: { ...wiredHooks(ABSOLUTE), PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, HELD] }] } });
+    assert.deepEqual(JSON.parse(readText(settingsFile(target, LOCAL_FILE))), { ...kept, hooks: { ...wiredHooks(ABSOLUTE), PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, { ...HELD, onFailure: 'block' }] }] } });
     const first = bytes(target);
     onlyNamed(target, init.initProject({ target, hookEntry: HOOK_ENTRY }));
     assert.deepEqual(bytes(target), first);
@@ -547,4 +547,24 @@ test('T1-INIT-HOOK-PATH acceptance 7: OPERATIONS and the CHANGELOG hold the exac
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
   const unreleased = changelogSince010(changelog);
   assert.ok(unreleased.includes(entry), `CHANGELOG Unreleased states: ${entry}`);
+});
+
+test('T0-HOOK-START-BLOCK acceptance 2: a kept PreToolUse dispatcher gains onFailure block in the shared and the local file, and a second init changes no byte [R3] [R4] [R5]', () => {
+  const NPX_TIMED = { type: 'command', command: NPX, timeout: 30 };
+  const STOP = [{ hooks: [{ type: 'command', command: NPX }] }];
+  const shared = targetWithSettings({ hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, NPX_TIMED] }], Stop: STOP } });
+  const local = targetWithSettings({ hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [{ type: 'command', command: ABSOLUTE }] }] } }, tempDir(), LOCAL_FILE);
+  const ROWS = [
+    { name: 'shared', target: shared, hookEntry: undefined, file: undefined, expected: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, { ...NPX_TIMED, onFailure: 'block' }] }] },
+    { name: 'local', target: local, hookEntry: HOOK_ENTRY, file: LOCAL_FILE, expected: [{ matcher: NEW_MATCHER, hooks: [{ type: 'command', command: ABSOLUTE, onFailure: 'block' }] }] },
+  ];
+  for (const row of ROWS) {
+    init.initProject({ target: row.target, hookEntry: row.hookEntry });
+    assert.deepEqual(hooksOf(row.target, row.file)['PreToolUse'], row.expected, row.name);
+    if (row.file === undefined) assert.deepEqual(hooksOf(row.target)['Stop'], STOP, row.name);
+    const files = [settingsFile(row.target), settingsFile(row.target, LOCAL_FILE)].filter((f) => existsSync(f));
+    const first = files.map(readText);
+    init.initProject({ target: row.target, hookEntry: row.hookEntry });
+    assert.deepEqual(files.map(readText), first, row.name);
+  }
 });

@@ -98,7 +98,7 @@ describe('T1-PS-GUARD-WIRE: aidlc init moves an old-matcher entry', () => {
     test(`acceptance 4: an old-matcher entry holding only ${command} leaves one new-matcher entry [R3]`, () => {
       const { target, settings } = targetWith([{ matcher: OLD_MATCHER, hooks: [{ type: 'command', command }] }]);
       initProject({ target });
-      assert.deepEqual(preToolUse(settings), [{ matcher: NEW_MATCHER, hooks: [{ type: 'command', command: TEMPLATE_COMMAND }] }]);
+      assert.deepEqual(preToolUse(settings), [{ matcher: NEW_MATCHER, hooks: [{ type: 'command', command: TEMPLATE_COMMAND, onFailure: 'block' }] }]);
     });
   }
 
@@ -107,7 +107,7 @@ describe('T1-PS-GUARD-WIRE: aidlc init moves an old-matcher entry', () => {
     initProject({ target });
     const expected = [
       { matcher: OLD_MATCHER, hooks: [FOREIGN] },
-      { matcher: NEW_MATCHER, hooks: [{ type: 'command', command: TEMPLATE_COMMAND }] },
+      { matcher: NEW_MATCHER, hooks: [{ type: 'command', command: TEMPLATE_COMMAND, onFailure: 'block' }] },
     ];
     assert.deepEqual(preToolUse(settings), expected);
     const first = readFileSync(settings, 'utf8');
@@ -120,7 +120,7 @@ describe('T1-PS-GUARD-WIRE: aidlc init moves an old-matcher entry', () => {
     initProject({ target });
     assert.deepEqual(preToolUse(settings), [
       { matcher: OLD_MATCHER, hooks: [FOREIGN] },
-      { matcher: NEW_MATCHER, hooks: [{ type: 'command', command: TEMPLATE_COMMAND }] },
+      { matcher: NEW_MATCHER, hooks: [{ type: 'command', command: TEMPLATE_COMMAND, onFailure: 'block' }] },
     ]);
   });
 });
