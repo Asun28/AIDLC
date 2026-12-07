@@ -1715,7 +1715,7 @@ export class CardRunner {
     const finishedN = episode.attempts.find((a) => a.outcome === 'running')?.n;
     const started = episode;
     episode = finishAttempt(episode, { finishedAt: now, outcome: input.outcome, cause: input.cause, notCountedReason: input.notCountedReason, progress: input.progress, evidence: input.evidence, checksGained: input.checksGained, checksLost: input.checksLost });
-    let finished: Record<string, unknown> = { outcome: input.outcome, cause: input.cause, progress: input.progress, evidence: input.evidence };
+    const finishedEvent = owed.push(this.owe(goal, 'ATTEMPT_FINISHED', { outcome: input.outcome, cause: input.cause, progress: input.progress, evidence: input.evidence })) - 1;
     let outcome = input.outcome;
     let candidate = run.candidate;
     if (input.outcome === 'success') {
@@ -1761,13 +1761,13 @@ export class CardRunner {
       if (refuted) {
         const evidence = [input.evidence, `worker receipt: ${input.dodReceipt}`].filter((e) => e).join('; ');
         episode = finishAttempt(started, { finishedAt: now, outcome: 'fail', cause: refuted, progress: input.progress, evidence, checksGained: input.checksGained, checksLost: input.checksLost });
-        finished = { outcome: 'fail', cause: refuted, progress: input.progress, evidence, refutedBy: 'loop-dod' };
+        // The event queued above keeps its key and place and takes the outcome of the refutation.
+        owed[finishedEvent] = cardOwedEvent(owed[finishedEvent]!.key, 'ATTEMPT_FINISHED', goal.generation, { outcome: 'fail', cause: refuted, progress: input.progress, evidence, refutedBy: 'loop-dod' });
         outcome = 'fail';
         candidate = run.candidate;
       }
       episode = { ...episode, attempts: episode.attempts.map((a) => (a.n === finishedN ? { ...a, loopDod } : a)) };
     }
-    owed.push(this.owe(goal, 'ATTEMPT_FINISHED', finished));
     // A failed check, or lost checks, leave no DoD evidence: neither the active receipt nor the one a block retained.
     const checksHold = input.outcome === 'not-counted' && !input.checksLost?.length;
     // The finished attempt and its owed events land in one write; the events are appended after it (card T0-JOURNAL-FAULT-EVENTS).

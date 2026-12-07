@@ -173,3 +173,6 @@ Guard sweep (each loosened form applied alone, `node --test tests/scenarios/dod-
 | G11 CLI `o.outcome === 'success'` | removed | acceptance 6 |
 | G12 CLI `last?.outcome === 'fail'` | removed | acceptance 6 |
 | G13 CLI refuted line | `recorded ${o.outcome}` | acceptance 6 |
+| G14 the queued `ATTEMPT_FINISHED` takes the refuted payload (repair of R3 decision 2, F1) | payload update removed | acceptance 1 |
+
+Repair of R3 decision 2, F1 (class moved-attempt-owed-event, one site in allow_paths): the `ATTEMPT_FINISHED` event is queued again directly after `finishAttempt`, as on main. A refutation replaces that queued entry in place with `cardOwedEvent` under the same key, so no owed event is added, removed or moved. Input forms the repair handles: a success the DoD refutes (acceptance 1, 2, 3: the one event has `outcome` `fail`, the cause and `refutedBy`), a success the DoD meets or that runs no DoD (acceptance 7: the payload of main), and a fail or not-counted outcome (no DoD, the payload of main; fault-points.test.ts and candidate-withdraw.test.ts). Not covered by a test: that the replaced entry keeps its key; the code reads the key from the queued entry, and no acceptance item observes the key.
