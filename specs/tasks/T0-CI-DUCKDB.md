@@ -118,7 +118,7 @@ RED: commit 6fe58387 holds the two test changes of `ci-shard.test.ts` alone; on 
 |---|---|---|
 | 1 | `tests/surface/ci-shard.test.ts` `T0-CI-DUCKDB acceptance 1` | RED on base, pass on candidate |
 | 2 | `tests/surface/ci-shard.test.ts` `T1-CI-SHARD acceptance 2`, one changed line | RED on base, pass on candidate |
-| 3 | `tests/surface/outcome-usage.test.ts` acceptance 8, 10 and 11, one changed line | pass on Windows with DuckDB 1.5.6 on PATH (DoD); Linux: CI log, item 6 |
+| 3 | `tests/surface/outcome-usage.test.ts` acceptance 8, 10 and 11, one changed line | pass on Windows with DuckDB 1.5.6 on PATH (DoD); WSL Ubuntu probe of 99343b9d with the five lines of section Step (`python3 -m zipfile` for `unzip`): every `tests/surface/outcome-*.test.ts` file, 132 pass, 0 skipped; CI log, item 6 |
 | 4 | every other DoD test, no line changed (`ci-shard` acceptance 1, `ci-macos` acceptance 1) | pass (DoD) |
 | 5 | diff: `shell: bash` gives `-eo pipefail`; `curl -f`, `sha256sum -c`, `unzip`, `--version` | reviewer-verified |
 | 6 | CI log of `check (ubuntu-latest, 22)` on the pull request | after ship |
