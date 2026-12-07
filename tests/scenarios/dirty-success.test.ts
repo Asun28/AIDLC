@@ -430,3 +430,14 @@ describe('T1-DOD-GATE-FIXTURES: the loop-run DoD of the github fixture [R1]', ()
       },
     ));
 });
+
+describe('T1-DOD-GATE-FIXTURES-SCAFFOLD: the loop-run DoD of the scaffold fixture [R1]', () => {
+  it('T1-DOD-GATE-FIXTURES-SCAFFOLD acceptance 1 - a clean success of the scaffold fixture carries a loop-run DoD that ran and exited 0', () =>
+    withCtx(
+      () => atBuild('scaffold'),
+      (c) => {
+        const dod = attempt(c, SUCCESS).effort?.attempts.at(-1)?.loopDod;
+        assert.deepEqual(dod?.ran === true ? [dod.ran, dod.exitCode, dod.expectedExit, dod.timedOut] : dod, [true, 0, 0, false]);
+      },
+    ));
+});
