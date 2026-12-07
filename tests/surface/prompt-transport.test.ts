@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { runReviewPanel, type PanelFallback } from '../../src/review/pre-review.ts';
 import { scriptedRunner, type Runner } from '../../src/probes/exec.ts';
@@ -60,4 +60,11 @@ test('T0-PROMPT-TRANSPORT-PANEL acceptance 2: a fallback rerun tells its own pro
 test('T0-PROMPT-TRANSPORT-PANEL acceptance 4: the bench holds no {instructions} text and the changelog fragment names the card [R3] [R4]', () => {
   assert.deepEqual([...readFileSync(path.join(ROOT, 'src', 'review', 'bench.ts'), 'utf8').matchAll(/\{instructions\}/g)].map((m) => m[0]), []);
   assert.ok(fragmentEntry(ROOT, 'T0-PROMPT-TRANSPORT-PANEL').startsWith('- T0-PROMPT-TRANSPORT-PANEL: '));
+});
+
+test('T0-PROMPT-TRANSPORT-LOOP acceptance 3: only src/review/pre-review.ts holds a {instructions} string literal, once, and the changelog fragment names the card [R2] [R3]', () => {
+  const files = readdirSync(path.join(ROOT, 'src'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).sort();
+  const counts = files.map((f) => [`src/${f.replaceAll('\\', '/')}`, [...readFileSync(path.join(ROOT, 'src', f), 'utf8').matchAll(/['"]\{instructions\}['"]/g)].length] as const);
+  assert.deepEqual(counts.filter(([, n]) => n > 0), [['src/review/pre-review.ts', 1]]);
+  assert.ok(fragmentEntry(ROOT, 'T0-PROMPT-TRANSPORT-LOOP').startsWith('- T0-PROMPT-TRANSPORT-LOOP: '));
 });

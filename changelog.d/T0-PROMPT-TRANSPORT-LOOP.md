@@ -1,0 +1,1 @@
+- T0-PROMPT-TRANSPORT-LOOP: the card runner builds its R2 and R3 prompts from the `includeDiff` value the review panel passes, and one R2 prompt builder serves the primary and the fallback; every reviewer receives the same argv and stdin as before.

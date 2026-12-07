@@ -59,7 +59,7 @@ function setup(options: Options = {}) {
   const calls: string[][] = [];
   const hooks: { onDiff?: () => void; onReview?: (command: string) => void } = {};
   /** The spawn options of every reviewer call: the shell, the timeout and the environment the dispatch chose. */
-  const spawned: Array<{ command: string; shell?: boolean; timeoutMs?: number; env?: NodeJS.ProcessEnv }> = [];
+  const spawned: Array<{ command: string; shell?: boolean; timeoutMs?: number; env?: NodeJS.ProcessEnv; input?: string }> = [];
   const script = scriptedRunner({
     'git diff --name-only': { stdout: `${changedPath}\u0000` },
     'git diff': () => {
@@ -78,7 +78,7 @@ function setup(options: Options = {}) {
     },
   });
   const recording: SyncRunner = (command, args, spawnOptions) => {
-    if (command.endsWith('-reviewer')) spawned.push({ command, shell: spawnOptions?.shell, timeoutMs: spawnOptions?.timeoutMs, env: spawnOptions?.env });
+    if (command.endsWith('-reviewer')) spawned.push({ command, shell: spawnOptions?.shell, timeoutMs: spawnOptions?.timeoutMs, env: spawnOptions?.env, input: spawnOptions?.input });
     return script(command, args, spawnOptions);
   };
   const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: recording });
@@ -575,3 +575,17 @@ test('T1-EFF-R2-ANGLE-FALLBACK acceptance 6: a pending primary round that may re
   });
   assertExpiry(s, s.runner, 1_000 + 600_000, 15);
 }, { fallbackTimeoutMs: 600_000 }));
+
+const FENCED = '```diff\ndiff --git a/src/t1-gate.ts b/src/t1-gate.ts\n@@ -1 +1 @@\n-export const gate = 0;\n+export const gate = 1;\n```';
+for (const row of [{ options: { primaryArgs: ['{instructions}'] }, inArgv: 'primary-reviewer' }, { options: { fallbackArgs: ['--effort', '{effort}', '{instructions}'] }, inArgv: 'fallback-reviewer' }]) {
+  test(`T0-PROMPT-TRANSPORT-LOOP acceptance 1: after a malformed primary answer, ${row.inArgv} takes the prompt in argv with no diff, the other reviewer on stdin with the diff [R1]`, withCard(async (s) => {
+    s.primary.push({ stdout: 'not json\n' });
+    assert.equal((await review(s, preReviewDirective(s, s.run).run)).result.outcome, 'pass');
+    assert.deepEqual(s.spawned.map((x) => x.command), ['primary-reviewer', 'fallback-reviewer']);
+    for (const [i, x] of s.spawned.entries()) {
+      const last = s.calls[i]!.at(-1)!;
+      const shown = x.command === row.inArgv ? [x.input ?? '', last.includes('## Candidate'), last.includes(FENCED)] : [(x.input ?? '').includes(FENCED), last.includes('## Candidate')];
+      assert.deepEqual(shown, x.command === row.inArgv ? ['', true, false] : [true, false], x.command);
+    }
+  }, row.options));
+}
