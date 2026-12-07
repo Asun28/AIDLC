@@ -129,10 +129,18 @@ test("a revised text is classed by the router's bare-number rule, and each class
   }
 });
 
+/** A goal that names no card at intake and gets `cards` by `cards-projected`, so no row reuses a card of an earlier row's goal. */
+function projectedGoal(fx: Fixture, cards: string[], options: { size: 'T1' | 'T2'; target: 'development' | 'staging' }): Goal {
+  const goal = fx.controller.createGoal({ ...request(PLAIN), explicitSize: options.size, explicitTarget: options.target });
+  fx.controller.report({ goalId: goal.id, generation: 0, result: 'plan-produced', data: { planRef: 'plans/hello.md' } });
+  fx.controller.report({ goalId: goal.id, generation: 0, result: 'cards-projected', data: { cards } });
+  return fx.goal(goal.id);
+}
+
 /** The goal of `T1-A`, `T1-B` with the first card merged, in the state the row names. */
 function twoCards(fx: Fixture, state: 'PLAN' | 'RUN' | 'WAIT' | 'CARDS' | 'VERIFY_ARC' | 'DELIVER' | 'CLOSE'): string {
   const size = state === 'CARDS' ? 'T2' : 'T1';
-  const goal = goalForCards(fx, ['T1-A', 'T1-B'], { size, target: state === 'DELIVER' ? 'staging' : 'development' });
+  const goal = projectedGoal(fx, ['T1-A', 'T1-B'], { size, target: state === 'DELIVER' ? 'staging' : 'development' });
   // A T2 goal runs its cards only after the checkpoint of revision 0; it is put back in CARDS, where the revision finds it.
   if (state === 'CARDS') fx.controller.report({ goalId: goal.id, generation: 0, result: 'approved', data: { kind: 'plan-checkpoint', by: 'user' } });
   driveCardToDone(fx, goal.id, 'T1-A');

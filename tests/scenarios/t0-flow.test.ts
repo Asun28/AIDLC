@@ -1540,7 +1540,8 @@ test('T1-REVIEW-FINDINGS-2: findRun resolves an existing card run without creati
     assert.equal(runner.findRun('T1-FR'), undefined, 'a projected card without a run is not a run');
     const runA = fx.controller.ensureCardRun(fx.goal(goalA.id), 'T1-FR');
     assert.equal(runner.findRun('T1-FR')?.goalId, goalA.id);
-    const goalB = fx.controller.createGoal({ text: 'implement T1-FR again', source: 'card', ref: 'T1-FR', affectedSurfaces: [] }, { cards: ['T1-FR'] });
+    // goalB names no card at intake, where goalA holds T1-FR: it gets the card by cards-projected.
+    const goalB = fx.controller.createGoal({ text: 'implement the card again', source: 'natural-language', affectedSurfaces: [] });
     fx.controller.next(goalB.id);
     fx.controller.report({ goalId: goalB.id, generation: 0, result: 'cards-projected', data: { cards: ['T1-FR'] } });
     fx.controller.ensureCardRun(fx.goal(goalB.id), 'T1-FR');
