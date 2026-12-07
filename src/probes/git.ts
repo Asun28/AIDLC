@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { nulList, nulRecords } from '../core/parse-guard.ts';
-import { runSync, type ExecReceipt, type SyncRunner } from './exec.ts';
+import { ok, runSync, type ExecReceipt, type SyncRunner } from './exec.ts';
 
 export interface WorktreeEntry {
   path: string;
@@ -41,10 +41,11 @@ export function gitVersionLine(firstLine: string | undefined): string {
 /**
  * The `-c` options that turn every hook off for one command and change no config file. `core.hooksPath` covers a hooks
  * directory; a hook defined by `hook.<name>.event` (git 2.54 and later) still runs under it, so each one is disabled by name.
+ * A timed-out read throws, whatever its exit code (card T0-TIMEOUT-PROBES-GIT).
  */
 export function noHookOptions(root: string, git: SyncRunner): string[] {
   const named = git('git', ['config', '--null', '--name-only', '--get-regexp', '^hook\\..*\\.event$'], { cwd: root });
-  if (named.exitCode !== 0 && named.exitCode !== 1) throw new Error(`git config failed: ${oneLine(named.stderr)}`);
+  if (named.timedOut || (named.exitCode !== 0 && named.exitCode !== 1)) throw new Error(`git config failed${named.timedOut ? ' (timed out)' : ''}: ${oneLine(named.stderr)}`);
   const keys = nulList(named.stdout);
   const unnamed = keys.find((key) => key.includes('='));
   if (unnamed !== undefined) throw new Error(`git -c reads the first = as the end of the key, so it cannot disable the hook of ${unnamed}`);
@@ -155,10 +156,11 @@ export class GitProbe {
     return this.must(cwd, ['rev-parse', '--verify', 'HEAD']);
   }
 
-  /** The git identity of the repository (card T0-APPROVER-IDENTITY): `user.email`, else `user.name`; a failed or blank read is unset. */
+  /** The git identity of the repository (card T0-APPROVER-IDENTITY): `user.email`, else `user.name`; a failed or blank read is unset; a timed-out read is unset and ends the lookup. */
   userIdentity(cwd: string): string | undefined {
     for (const key of ['user.email', 'user.name']) {
       const r = this.git(cwd, ['config', key]);
+      if (r.timedOut) return undefined;
       const value = r.exitCode === 0 ? r.stdout.trim() : '';
       if (value) return value;
     }
@@ -217,6 +219,7 @@ export class GitProbe {
   commitOf(cwd: string, ref: string): string | undefined {
     const args = ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`];
     const r = this.git(cwd, args);
+    if (r.timedOut) throw new GitProbeError(args, r);
     if (r.exitCode === 0) return r.stdout.trim();
     if (r.exitCode === 1) return undefined;
     throw new GitProbeError(args, r);
@@ -226,15 +229,15 @@ export class GitProbe {
   divergence(cwd: string, baseRef: string, head = 'HEAD'): { behind: number; ahead: number } {
     const args = ['rev-list', '--left-right', '--count', `${baseRef}...${head}`];
     const r = this.git(cwd, args);
-    const counts = r.exitCode === 0 ? /^(\d+)\s+(\d+)$/.exec(r.stdout.trim()) : null;
+    const counts = ok(r) ? /^(\d+)\s+(\d+)$/.exec(r.stdout.trim()) : null;
     if (!counts) throw new GitProbeError(args, r);
     return { behind: Number(counts[1]), ahead: Number(counts[2]) };
   }
 
-  /** Whether `base` contains `sha` (merge verification on the intended base); undefined when git cannot answer (an exit other than 0 or 1). */
+  /** Whether `base` contains `sha` (merge verification on the intended base); undefined when git cannot answer (a timed-out read, or an exit other than 0 or 1). */
   contains(cwd: string, baseRef: string, sha: string): boolean | undefined {
     const r = this.git(cwd, ['merge-base', '--is-ancestor', sha, baseRef]);
-    return r.exitCode === 0 ? true : r.exitCode === 1 ? false : undefined;
+    return r.timedOut ? undefined : r.exitCode === 0 ? true : r.exitCode === 1 ? false : undefined;
   }
 
   /** `git cat-file -t <oid>`: the object type, or undefined when git cannot read the object (card T1-AUDIT-FACTS). */
@@ -256,12 +259,12 @@ export class GitProbe {
   changedBetween(cwd: string, from: string, to: string, files: readonly string[]): string[] | undefined {
     if (files.length === 0) return [];
     const r = this.git(cwd, ['--literal-pathspecs', 'diff', '--name-only', '-z', '--no-renames', from, to, '--', ...files]);
-    return r.exitCode === 0 ? nulList(r.stdout) : undefined;
+    return ok(r) ? nulList(r.stdout) : undefined;
   }
 
   private answer(cwd: string, args: string[]): string | undefined {
     const r = this.git(cwd, args);
-    return r.exitCode === 0 ? r.stdout.trim() : undefined;
+    return ok(r) ? r.stdout.trim() : undefined;
   }
 
   commonDir(cwd: string): string {
@@ -275,7 +278,7 @@ export class GitProbe {
   changedPaths(cwd: string, baseOid: string): string[] {
     const args = ['diff', '--name-only', '-z', `${baseOid}...HEAD`, '--no-renames'];
     const r = this.git(cwd, args);
-    if (r.exitCode !== 0) throw new GitProbeError(args, r);
+    if (!ok(r)) throw new GitProbeError(args, r);
     return nulList(r.stdout);
   }
 
@@ -288,7 +291,7 @@ export class GitProbe {
       // -z: git never quotes or escapes a name. %x00 frames each commit with a double NUL (nulRecords); S keeps an empty
       // subject a field. The first name of a commit follows one newline.
       const r = this.git(cwd, ['log', '-z', '--first-parent', '--no-renames', '--format=%x00S%s', '--name-only', ref, '--']);
-      if (r.exitCode !== 0) return [];
+      if (!ok(r)) return [];
       return nulRecords(r.stdout).map(([head = 'S', first, ...rest]) => {
         const names = first === undefined ? [] : [first.startsWith('\n') ? first.slice(1) : first, ...rest];
         return { subject: head.slice(1), files: names.filter((name) => !NO_CODE_PATH.test(name)) };

@@ -12,6 +12,7 @@
  * contract (card T0-EXIT-ZERO-NOT-MERGED); a scaffold success prints no sentinel and is reconciled as `merge-unconfirmed`.
  * Authentication failure never silently becomes local mode. Every direct call has a timeout, and a push, PR create or merge
  * that timed out or ended without an exit code ends the ship with `[SHIP-EFFECT-UNKNOWN]` (card T0-SHIP-TIMEOUT).
+ * With `github.secretScan` set, a remote-mode ship runs that scan on `<base>..<head>` after the base sync and before the push, and pushes only on exit 0 (card T1-SHIP-SCAN).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,7 @@ import { GitProbe } from '../probes/git.ts';
 import { GhProbe, GhProbeError, type CheckRun, type JobStep } from '../probes/gh.ts';
 import { nulList } from '../core/parse-guard.ts';
 import { gateChecksPayload, gateStepPayload } from '../core/ci-policy.ts';
-import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, readMergeTokenFile, readVerdictFile, thrownText, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
+import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, readMergeTokenFile, readVerdictFile, thrownText, type PublishResult, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
 import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
 import { cardWorktreePath } from './worktree.ts';
 import { DEFAULT_CARDS_DIR, DEFAULT_CI_POLL_MS, DEFAULT_CI_TIMEOUT_MS } from '../config.ts';
@@ -33,7 +34,7 @@ export const GITHUB_SHIP_FAILURES = [
   '[SHIP-SCOPE-CARD-ABSENT]', '[SHIP-GH-UNAVAILABLE]', '[SHIP-AUTH]', '[SHIP-COMMIT-FAIL]', '[R3-NO-VERDICT-JSON]', '[R3-SPEC-BLOCK]',
   '[R3-STALE-VERDICT-SHA]', '[SHIP-PR-BASE-UNKNOWN]', '[SHIP-EFFECT-UNKNOWN]', '[SHIP-LOCAL-MERGE-FAIL]', '[SHIP-PUSH-FAIL]',
   '[SHIP-PR-NUMBER-FAIL]', '[CI-GATE-TIMEOUT]', '[CI-GATE-RED]', '[SHIP-MERGE-FAIL]', '[SHIP-BASE-SYNC-FAIL]',
-  '[SHIP-BASE-SYNC-CONFLICT]', '[SHIP-BASE-SYNC-COMMITTED]', '[SHIP-BASE-SYNC-MERGED]', '[SHIP-RESUME-REFUSED]',
+  '[SHIP-BASE-SYNC-CONFLICT]', '[SHIP-BASE-SYNC-COMMITTED]', '[SHIP-BASE-SYNC-MERGED]', '[SHIP-RESUME-REFUSED]', 'check-secrets:',
 ] as const;
 export type GitHubShipFailure = (typeof GITHUB_SHIP_FAILURES)[number];
 /** A failure of the base sync, for `fail`. */
@@ -57,7 +58,12 @@ export interface GitHubShipOptions {
   cardsDir?: string;
   /** The writer of the base-sync CHANGELOG.md merge (card T0-BASE-SYNC-CHANGELOG-EDGES); injectable for tests. */
   writeFile?: (file: string, text: string) => void;
+  /** The local secret scan before the push (card T1-SHIP-SCAN); absent or an empty command runs none. */
+  secretScan?: { command: string[]; timeoutMs: number; findingExitCode: number };
 }
+
+/** What `scanCandidate` found: no scan configured, a clean scan with its range, a finding, or no answer. */
+export type ScanResult = { status: 'none' } | { status: 'clean'; receipt: { base: string; head: string } } | { status: 'finding' | 'unavailable'; detail: string };
 
 /** Git's non-empty output lines, each encoded as untrusted text, so every message keeps its own line on the ship output and none can carry a marker. */
 function lines(text: string): string[] {
@@ -294,7 +300,7 @@ export function shipWroteBody(body: string, cardId: string, cardsDir?: string): 
   });
 }
 
-/** A runner that throws `GhProbeError` on a timed-out receipt, whatever its exit code, since `GhProbe` reads the exit code alone (card T0-SHIP-READ-TIMEOUTS). */
+/** A runner that throws `GhProbeError` on a timed-out receipt, whatever its exit code (card T0-SHIP-READ-TIMEOUTS), for every `GhProbe` call of the ship path. */
 const refuseTimedOut = (runner: SyncRunner): SyncRunner => (command, args, options) => {
   const r = runner(command, args, options);
   if (r.timedOut) throw new GhProbeError(args, r);
@@ -329,6 +335,86 @@ export class GitHubShipPath implements ShipPath {
 
   ship(req: ShipRequest): ShipResult {
     return this.run(req);
+  }
+
+  /** The secret scan of `origin/<base>..<head>` in the card worktree (card T1-SHIP-SCAN): exit 0, not timed out, is clean, the finding exit code a finding, every other end unavailable. No detail carries the scanner's output but the rest of a `[spawn error] ` line. */
+  scanCandidate(cardId: string, base: string, head: string): ScanResult {
+    const scan = this.options.secretScan;
+    if (!scan || scan.command.length === 0) return { status: 'none' };
+    const [wt, ref] = [this.worktreePath(cardId), `refs/remotes/origin/${base}`];
+    const unavailable = (why: string): ScanResult => ({ status: 'unavailable', detail: `secret scan unavailable: ${why}` });
+    try {
+      const resolved = this.runner('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: wt, timeoutMs: GIT_MS, killTree: true });
+      const from = resolved.stdout.trim();
+      if (resolved.exitCode !== 0 || from === '') return unavailable(`${ref} does not resolve to a commit`);
+      const [command, ...args] = scan.command.map((a) => a.replaceAll('{base}', from).replaceAll('{head}', head));
+      const r = this.runner(command!, args, { cwd: wt, timeoutMs: scan.timeoutMs, killTree: true });
+      if (!r.timedOut && r.exitCode === 0) return { status: 'clean', receipt: { base: from, head } };
+      const range = `${from}..${head}`;
+      const spawn = r.stderr.split(/\r?\n/).find((l) => l.startsWith('[spawn error] '));
+      const tail = spawn === undefined ? '' : `; ${spawn.slice('[spawn error] '.length)}`;
+      if (r.timedOut) return unavailable(`timed out after ${scan.timeoutMs} ms on ${range}${tail}`);
+      if (r.exitCode === null) return unavailable(`no exit code on ${range}${tail}`);
+      if (r.exitCode === scan.findingExitCode) return { status: 'finding', detail: `secret scan exit ${r.exitCode}, the finding exit code, on ${range}${tail}` };
+      return unavailable(`exit ${r.exitCode} on ${range}, neither 0 nor the finding exit code ${scan.findingExitCode}${tail}`);
+    } catch (err) {
+      return unavailable(thrownText(err));
+    }
+  }
+
+  /**
+   * Push the committed candidate and open a draft pull request, or reuse the open one (card T1-SHIP-PUBLISH): remote mode, the
+   * worktree and a scan command first, then a login, HEAD at the candidate, a branch PR that is open or none, and a clean scan
+   * of the candidate. It pushes the scanned commit by its sha; it commits, syncs, reads a verdict or merges nothing, and never throws.
+   */
+  publish(req: ShipRequest): PublishResult {
+    const wt = this.worktreePath(req.cardId);
+    if (req.mode !== 'remote') return { ok: false, detail: `mode ${req.mode}; publish needs mode remote` };
+    if (!existsSync(wt)) return { ok: false, detail: `worktree ${wt} missing` };
+    if (!this.options.secretScan || this.options.secretScan.command.length === 0) return { ok: false, detail: 'no secret scan is configured (github.secretScan): nothing is pushed before the R3 pass' };
+    let scan: { base: string; head: string } | undefined;
+    let step = 'gh api user';
+    const end = (ok: boolean, detail: string, prNumber?: number): PublishResult => ({ ok, ...(prNumber === undefined ? {} : { prNumber }), detail, ...(scan ? { scan } : {}) });
+    const failed = (label: string, r: ExecReceipt, bound: number): string | undefined =>
+      r.timedOut ? `${label} timed out after ${bound} ms` : r.exitCode === null ? `${label} ended without an exit code` : r.exitCode !== 0 ? `${label} exit ${r.exitCode}: ${r.stderr.trim()}` : undefined;
+    try {
+      if (!this.gh.login(wt)) return end(false, 'gh auth login required; nothing pushed');
+      const sha = req.candidateSha;
+      step = 'git rev-parse --verify HEAD';
+      const head = this.git.head(wt);
+      if (head !== sha) return end(false, `HEAD ${head} is not the candidate ${sha ?? '(no candidateSha)'}; nothing pushed`);
+      const base = req.base.replace(/^origin\//, '');
+      step = 'gh pr list';
+      const resolved = this.gh.resolvePr(this.options.repository, req.cardId, base, undefined, wt);
+      if (resolved.problem) return end(false, `${resolved.problem}; nothing pushed`);
+      const pr = resolved.pr === undefined ? undefined : PrInfo.safeParse(resolved.pr);
+      if (pr && (!pr.success || pr.data.state !== 'OPEN')) return end(false, `${pr.success ? `PR #${pr.data.number} is ${pr.data.state}` : 'a PR listing entry does not parse as a PR record'}; nothing pushed`);
+      step = 'secret scan';
+      const scanned = this.scanCandidate(req.cardId, base, sha);
+      if (scanned.status !== 'clean') return end(false, `${scanned.status === 'none' ? 'no secret scan ran' : scanned.detail}; nothing pushed`);
+      if (scanned.receipt.head !== sha) return end(false, `secret scan receipt names ${scanned.receipt.head}, not ${sha}; nothing pushed`);
+      scan = scanned.receipt;
+      step = 'git push';
+      const push = this.runner('git', ['push', 'origin', `${sha}:refs/heads/${req.cardId}`], { cwd: wt, timeoutMs: PUSH_MS, killTree: true });
+      const pushFailed = failed(`git push origin ${sha}:refs/heads/${req.cardId}`, push, PUSH_MS);
+      if (pushFailed) return end(false, pushFailed);
+      if (pr?.success) return end(true, `pushed ${sha}; PR #${pr.data.number} is open`, pr.data.number);
+      let cardText: string | undefined;
+      try {
+        cardText = readFileSync(path.join(wt, this.options.cardsDir ?? DEFAULT_CARDS_DIR, `${req.cardId}.md`), 'utf8');
+      } catch {
+        cardText = undefined;
+      }
+      step = 'gh pr create';
+      const args = ['pr', 'create', '--draft', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', `feat: [${req.cardId}]`, '--body', prBody(cardText, req.cardId, false, this.options.cardsDir).body];
+      const create = this.runner('gh', args, { cwd: wt, timeoutMs: GH_MS, killTree: true });
+      const prNumber = Number(create.stdout.match(/\/pull\/(\d+)/)?.[1]);
+      const createFailed = failed('gh pr create --draft', create, GH_MS) ?? (prNumber ? undefined : `gh pr create --draft printed no pull request number: ${create.stdout.trim()}`);
+      if (createFailed) return end(false, createFailed);
+      return end(true, `pushed ${sha}; draft PR #${prNumber} created`, prNumber);
+    } catch (err) {
+      return end(false, `${step} threw: ${thrownText(err)}`);
+    }
   }
 
   /** The calls of `ship` on the retained PR `prNumber`, with no commit, base sync, push, PR listing, creation or text (card T0-SHIP-CI-RESUME). */
@@ -414,6 +500,8 @@ export class GitHubShipPath implements ShipPath {
     // Read-only PR reconciliation before the sync: a branch whose PR is already merged ends here (the runner verifies
     // the merge against the PR head), so a retried candidate never starts a merge against a base that moved since.
     let prNumber: number | undefined;
+    // The reconciliation found one open PR that is a draft: it is marked ready after the CI gate (card T1-SHIP-DRAFT-READY).
+    let draft = false;
     if (resumePr !== undefined) {
       // The retained PR is read in place of the listing, with the repeats of the listing (card T0-SHIP-CI-RESUME).
       const refused = (why: string): ShipResult => fail('[SHIP-RESUME-REFUSED]', `PR #${resumePr} ${why}`, resumePr);
@@ -452,6 +540,7 @@ export class GitHubShipPath implements ShipPath {
         if (resolved.problem) return fail('[SHIP-PR-BASE-UNKNOWN]', resolved.problem, parsed.data.number);
       }
       prNumber = resolved.pr?.number;
+      draft = resolved.draft === true;
       if (prNumber && resolved.pr?.state === 'MERGED') {
         log.push(`PR #${prNumber} already MERGED`, '[SAGA-DONE]');
         return { ...classifyShipOutput(this.receipt(log, 0, started)), resumeCommand: undefined, prNumber };
@@ -471,6 +560,10 @@ export class GitHubShipPath implements ShipPath {
     }
     // push + PR
     if (resumePr === undefined) {
+      // The secret scan after the base sync and before the push (card T1-SHIP-SCAN): only a clean scan or none lets it go on.
+      const scan = this.scanCandidate(req.cardId, base, head);
+      if (scan.status === 'finding' || scan.status === 'unavailable') return fail(scan.status === 'finding' ? 'check-secrets:' : '[SHIP-PUSH-FAIL]', `${scan.detail}; nothing pushed`, prNumber);
+      if (scan.status === 'clean') log.push(encodeUntrusted(`secret scan clean: ${scan.receipt.base}..${scan.receipt.head}`));
       const push = retrying(2)('git', ['push', '-u', 'origin', req.cardId], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
       const unknownPush = effectUnknown(`git push -u origin ${req.cardId}`, push, PUSH_MS, prNumber);
       if (unknownPush) return fail('[SHIP-EFFECT-UNKNOWN]', unknownPush, prNumber);
@@ -548,6 +641,15 @@ export class GitHubShipPath implements ShipPath {
     const tryMerge = (): ExecReceipt => this.runner('gh', mergeArgs, { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
     const tooLate = (detail: string): ShipResult => fail('[CI-GATE-TIMEOUT]', `mergeBy ${req.mergeBy} reached before gh pr merge ${prNumber}${detail}`, prNumber);
     if (reached()) return tooLate('');
+    // GitHub does not merge a draft: it is marked ready once, with no retry. A call that does not exit 0 ends the ship before
+    // any merge call, and `mergeBy` is checked again after it (card T1-SHIP-DRAFT-READY).
+    if (draft) {
+      const label = `gh pr ready ${prNumber}`;
+      const ready = this.runner('gh', ['pr', 'ready', String(prNumber), '--repo', this.options.repository], { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
+      const why = unfinished(label, ready, GH_MS) ?? (ready.exitCode !== 0 ? `${label} exit ${ready.exitCode}: ${ready.stderr}` : undefined);
+      if (why !== undefined) return fail('[SHIP-MERGE-FAIL]', `PR #${prNumber} not marked ready, no merge: ${why}`, prNumber);
+      if (reached()) return tooLate('; gh pr ready exited 0');
+    }
     let merge = tryMerge();
     let retried = false;
     for (;;) {
@@ -715,9 +817,15 @@ export class GitHubShipPath implements ShipPath {
     }
     if (test.exitCode !== 1) return failed(`merge-tree exit ${test.exitCode}: ${flat(test.stderr)}`);
     const paths = conflictedPaths(test.stdout).map(flat).join(', ') || 'unnamed paths';
-    const merge = git(['merge', '--no-ff', '--no-commit', ref]);
+    // An effect that timed out may have taken effect, whatever its exit code: the sync ends there and says so (card T0-TIMEOUT-BASE-SYNC-EFFECTS).
+    const byHand = 'run git merge --abort by hand before the next ship when a merge is in progress';
+    const mergeArgs = ['merge', '--no-ff', '--no-commit', ref];
+    const merge = git(mergeArgs);
+    if (merge.timedOut) return failed(`${late(mergeArgs)}; it may have taken effect: the index and worktree ${wt} may carry the merge, HEAD ${head} unchanged: ${byHand}`);
     if (merge.exitCode === 0) {
-      const abort = git(['merge', '--abort']);
+      const abortArgs = ['merge', '--abort'];
+      const abort = git(abortArgs);
+      if (abort.timedOut) return failed(`merge-tree reported a conflict in ${paths} but the merge completed, and ${late(abortArgs)}; it may have taken effect: the index and worktree ${wt} may still carry the merge, HEAD ${head} unchanged: ${byHand}`);
       if (abort.exitCode !== 0) return failed(`merge-tree reported a conflict in ${paths} but the merge completed and the abort failed (${flat(abort.stderr)}); the index and worktree ${wt} still carry the merge, HEAD ${head} unchanged: run git merge --abort by hand before the next ship`);
       return failed(`merge-tree reported a conflict in ${paths} but the merge completed; aborted, HEAD ${head} unchanged`);
     }
@@ -741,7 +849,8 @@ export class GitHubShipPath implements ShipPath {
    * the DoD, R2 and R3 judge anew, never shipped on the reviews of the head it replaces. Undefined leaves the merge, and
    * the file as git wrote it, to the merge-conflicts skill. A step that fails (the unmerged listing, a read, the diff3
    * checkout, a write) is `[SHIP-BASE-SYNC-FAIL]` naming it and its error, and a merge committed whose commit cannot be
-   * read back is `[SHIP-BASE-SYNC-COMMITTED]` (card T0-BASE-SYNC-CHANGELOG-EDGES).
+   * read back is `[SHIP-BASE-SYNC-COMMITTED]` (card T0-BASE-SYNC-CHANGELOG-EDGES). A diff3 checkout, add or commit that
+   * timed out is `[SHIP-BASE-SYNC-FAIL]` saying it may have taken effect, whatever its exit code (card T0-TIMEOUT-BASE-SYNC-EFFECTS).
    */
   private mergeChangelog(git: (args: string[]) => ExecReceipt, wt: string, ref: string, head: string, log: string[]): SyncFailure | undefined {
     // A failure of any step names the step and its error and leaves the merge for the skill, never posing as the conflict
@@ -760,7 +869,9 @@ export class GitHubShipPath implements ShipPath {
     } catch (err) {
       return failedStep(`reading CHANGELOG.md failed in ${wt} (${errorCode(err)})`);
     }
+    const partly = 'the file may be partly written; git checkout --conflict=diff3 -- CHANGELOG.md writes the conflict markers again from the index';
     const diff3 = git(['checkout', '--conflict=diff3', '--', 'CHANGELOG.md']);
+    if (diff3.timedOut) return failedStep(`git checkout --conflict=diff3 -- CHANGELOG.md timed out after ${GIT_MS} ms in ${wt}; it may have taken effect: ${partly}`);
     if (diff3.exitCode !== 0) return failedStep(`git checkout --conflict=diff3 -- CHANGELOG.md failed in ${wt} (exit ${diff3.exitCode}): ${flat(diff3.stderr) || 'no output'}`);
     // A write that throws (a locked file, EACCES, a full disk) must end as a failure the runner records: `ship` is called
     // without a catch, and an exception would leave the ship operation without a result. It may have written part of the
@@ -774,7 +885,6 @@ export class GitHubShipPath implements ShipPath {
         return errorCode(err);
       }
     };
-    const partly = 'the file may be partly written; git checkout --conflict=diff3 -- CHANGELOG.md writes the conflict markers again from the index';
     let rewritten: string;
     try {
       rewritten = readFileSync(file, 'utf8');
@@ -792,10 +902,13 @@ export class GitHubShipPath implements ShipPath {
     const code = write(resolved);
     if (code) return { sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `writing the CHANGELOG.md resolution failed in ${wt} (${code}): ${partly}; the merge is still in progress, HEAD ${head} unchanged` };
     const failed = (step: string, r: ExecReceipt): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${step} of the CHANGELOG.md merge failed in ${wt} (exit ${r.exitCode}): ${flat(r.stderr || r.stdout)}; the resolution is written and the merge is still in progress, HEAD ${head} unchanged` });
+    const late = (step: string, state: string): SyncFailure => ({ sentinel: '[SHIP-BASE-SYNC-FAIL]', detail: `${step} of the CHANGELOG.md merge timed out after ${GIT_MS} ms in ${wt}; it may have taken effect: ${state}` });
     const add = git(['add', '--', 'CHANGELOG.md']);
+    if (add.timedOut) return late('git add -- CHANGELOG.md', `the resolution is written and the merge is still in progress, HEAD ${head} unchanged`);
     if (add.exitCode !== 0) return failed('git add', add);
     const message = `Merge ${ref} into HEAD ${head}: CHANGELOG.md Unreleased keeps the entries both sides added, the card's first (base sync, card T0-BASE-SYNC-CHANGELOG)`;
     const commit = git(['commit', '-m', message]);
+    if (commit.timedOut) return late('git commit', `the HEAD of that worktree is the merge, or HEAD ${head} with the merge still in progress`);
     if (commit.exitCode !== 0) return failed('git commit', commit);
     const sha = git(['rev-parse', '--verify', 'HEAD']);
     if (sha.timedOut) return { sentinel: '[SHIP-BASE-SYNC-COMMITTED]', detail: `the CHANGELOG.md merge is committed in ${wt} but its commit could not be read back (timed out after ${GIT_MS} ms); the merge is the HEAD of that worktree` };

@@ -442,13 +442,15 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--force', 'overwrite existing files')
     .option('--cards-dir <dir>', 'card registry directory', DEFAULT_CARDS_DIR)
     .option('--ship-path <name>', 'scaffold | github | dry-run')
+    .option('--profile <name>', 'lay templates/profiles/<name>.json over the configuration (claude-github); needs --reviewer-model')
+    .option('--reviewer-model <id>', 'the model id the formal reviewer of the profile runs; aidlc names none')
     .option('--dry-run', 'print what would be written')
     .option('--no-hooks', 'write the same files and deny list and merge no hook entry into .claude/settings.json')
-    .action((dir: string | undefined, o: { force?: boolean; cardsDir: string; shipPath?: 'scaffold' | 'github' | 'dry-run'; dryRun?: boolean; hooks: boolean }) => {
+    .action((dir: string | undefined, o: { force?: boolean; cardsDir: string; shipPath?: 'scaffold' | 'github' | 'dry-run'; dryRun?: boolean; hooks: boolean; profile?: string; reviewerModel?: string }) => {
       // The same relative path holds from src/cli/main.ts and dist/cli/main.js.
       const target = dir === undefined ? (g().cwd ?? process.cwd()) : fileArg(dir, '[dir]');
       const hookEntry = fileURLToPath(new URL('../../bin/aidlc-hook.js', import.meta.url));
-      const report = initProject({ target, force: o.force, cardsDir: o.cardsDir, shipPath: o.shipPath, dryRun: o.dryRun, hooks: o.hooks, hookEntry: existsSync(hookEntry) ? hookEntry : undefined });
+      const report = initProject({ target, force: o.force, cardsDir: o.cardsDir, shipPath: o.shipPath, dryRun: o.dryRun, hooks: o.hooks, profile: o.profile, reviewerModel: o.reviewerModel, hookEntry: existsSync(hookEntry) ? hookEntry : undefined });
       // The command a session types next: `aidlc` only when PATH holds it (card T0-INIT-CLI-PATH).
       const cli = initCli(fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url)), aidlcOnPath());
       out({ json: Boolean(g().json) }, { ...report, cli }, () => [`created: ${report.created.length}`, ...report.created.map((f) => `  + ${f}`), `merged: ${report.merged.join(', ') || '-'}`, `skipped (exists): ${report.skipped.length}`, ...report.skipped.map((f) => `  = ${f}`), ...(cli.note === undefined ? [] : [cli.note]), initNextLine(cli)].join('\n'));
@@ -863,7 +865,10 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const c = ctx(g());
       const { goalRec, parsed, run } = cardCtx(c, cardId, o.goal);
       const updated = runnerFor(c).recordAttempt(goalRec, parsed.card, run, { outcome: o.outcome, cause: o.cause, notCountedReason: o.notCounted, progress: o.progress, evidence: o.evidence, dodReceipt: o.dodReceipt, redReceipt: o.redReceipt, candidateSha: o.candidateSha });
-      out(c, { effort: updated.effort, dodReceipt: updated.dodReceipt, candidate: updated.candidate }, () => `recorded ${o.outcome}; attempts=${updated.effort?.attempts.length} terminal=${updated.effort?.terminal ?? '-'}; run \`aidlc card next ${cardId}\``);
+      // A success the loop-run DoD refuted is stored as a failed attempt (card T1-DOD-GATE R6).
+      const last = updated.effort?.attempts.at(-1);
+      const refuted = o.outcome === 'success' && last?.outcome === 'fail' ? `fail: the loop-run DoD refuted the success (${last.cause})` : undefined;
+      out(c, { effort: updated.effort, dodReceipt: updated.dodReceipt, candidate: updated.candidate }, () => `recorded ${refuted ?? o.outcome}; attempts=${updated.effort?.attempts.length} terminal=${updated.effort?.terminal ?? '-'}; run \`aidlc card next ${cardId}\``);
     });
   card
     .command('withdraw <cardId>')

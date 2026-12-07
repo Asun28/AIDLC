@@ -6,10 +6,11 @@
  * remains. An exactly-once outcome cannot be assumed from an exit code: use a provider
  * idempotency key or unambiguous reconciliation; otherwise the unattended path stops.
  */
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { OperationRecord, nowIso, type OperationKind, type OperationStatus } from '../core/types.ts';
-import { atomicWriteJson, listJsonFiles, readJson, updateJson } from '../state/store.ts';
+import { StoreError, atomicWriteJson, listJsonFiles, readDirNames, readJson, updateJson } from '../state/store.ts';
 
 export interface OperationIntent {
   kind: OperationKind;
@@ -56,6 +57,29 @@ export class OperationLedger {
       .filter((r): r is OperationRecord => Boolean(r))
       .filter((r) => Object.entries(filter).every(([k, v]) => v === undefined || (r as Record<string, unknown>)[k] === v))
       .sort((a, b) => a.intentRecordedAt.localeCompare(b.intentRecordedAt));
+  }
+
+  /**
+   * Every record of the operation ledger, read strictly: each listed `.json` entry is read and parsed, and one that cannot be
+   * fails the read with a store error (`OperationLedger.list` drops a listed entry whose read finds no entry, such as a link to
+   * nothing). A directory that does not exist (ENOENT) is an empty ledger; any other listing error (ENOTDIR, EACCES) fails the read.
+   */
+  listStrict(): OperationRecord[] {
+    const records = readDirNames(this.dir)
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => {
+        const file = path.join(this.dir, name);
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(readFileSync(file, 'utf8'));
+        } catch (err) {
+          throw new StoreError(err instanceof SyntaxError ? 'MALFORMED_JSON' : 'READ_FAILED', file, (err as Error).message);
+        }
+        const result = OperationRecord.safeParse(parsed);
+        if (!result.success) throw new StoreError('SCHEMA_VIOLATION', file, result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+        return result.data;
+      });
+    return records.sort((a, b) => a.intentRecordedAt.localeCompare(b.intentRecordedAt) || a.id.localeCompare(b.id));
   }
 
   /** LC4: durably record intent BEFORE issuing. Returns the record whose id is the fencing token. */

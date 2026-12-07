@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { GitProbe, GitProbeError } from '../../src/probes/git.ts';
+import { GitProbe, GitProbeError, noHookOptions } from '../../src/probes/git.ts';
 import { runSync, scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
 import { collectCandidateDiff } from '../../src/review/pre-review.ts';
 import { tmpDir } from './helpers.ts';
@@ -205,6 +205,55 @@ describe('T0-TIMEOUT-SHIP-READS acceptance 4: a GitProbe call through must that 
         assert.deepEqual([e.receipt === last, ['git', ...e.receipt.args].join(' ').startsWith(key), e.message.endsWith(' failed (timed out): killed')], [true, true, true], e.message);
         return true;
       });
+    });
+  }
+});
+
+describe('T0-TIMEOUT-PROBES-GIT: a timed-out read fails as a failed read of its method, whatever its exit code [R1] [R2] [R3] [R4] [R5]', () => {
+  const OID = '1'.repeat(40);
+  const late = (exitCode: number, stdout = ''): Partial<ExecReceipt> => ({ exitCode, timedOut: true, stdout, stderr: 'killed' });
+  const recorded = (script: Record<string, Partial<ExecReceipt>>) => {
+    const calls: ExecReceipt[] = [];
+    const scripted = scriptedRunner(script);
+    return { calls, probe: new GitProbe((cmd, args, o) => { const r = scripted(cmd, args, o); calls.push(r); return r; }) };
+  };
+  const throwing: Array<[string, string, Partial<ExecReceipt>, (p: GitProbe) => unknown]> = [
+    ['commitOf with exit 0 and an oid', 'git rev-parse --verify --quiet', late(0, `${OID}\n`), (p) => p.commitOf(`${D}/repo`, 'refs/heads/main')],
+    ['commitOf with exit 1', 'git rev-parse --verify --quiet', late(1), (p) => p.commitOf(`${D}/repo`, 'refs/heads/main')],
+    ['divergence with exit 0 and 2\t3', 'git rev-list --left-right --count', late(0, '2\t3\n'), (p) => p.divergence(`${D}/repo`, 'refs/remotes/origin/main')],
+    ['changedPaths with exit 0 and a.ts', 'git diff --name-only -z', late(0, 'a.ts\u0000'), (p) => p.changedPaths(`${D}/repo`, 'base')],
+  ];
+  for (const [name, key, receipt, call] of throwing) {
+    it(`${name}: throws GitProbeError holding that receipt, failed (timed out) (acceptance 1) [R2]`, () => {
+      const { calls, probe } = recorded({ [key]: receipt });
+      assert.throws(() => call(probe), (e: unknown) => {
+        assert.ok(e instanceof GitProbeError, String(e));
+        assert.deepEqual([e.receipt === calls[0], calls.length, e.message.endsWith(' failed (timed out): killed')], [true, 1, true], e.message);
+        return true;
+      });
+    });
+  }
+  for (const [name, receipt] of [['exit 1', late(1)], ['exit 0 and hook.x.event', late(0, 'hook.x.event\u0000')]] as const) {
+    it(`noHookOptions with a git config read timed out with ${name}: throws git config failed (timed out) (acceptance 2) [R1]`, () => {
+      assert.throws(() => noHookOptions(`${D}/repo`, scriptedRunner({ 'git config --null --name-only': receipt })), /^Error: git config failed \(timed out\)/);
+    });
+  }
+  const unanswered: Array<[string, string, Partial<ExecReceipt>, (p: GitProbe) => unknown, unknown]> = [
+    ['contains with exit 0', 'git merge-base --is-ancestor', late(0), (p) => p.contains(`${D}/repo`, 'refs/remotes/origin/main', OID), undefined],
+    ['contains with exit 1', 'git merge-base --is-ancestor', late(1), (p) => p.contains(`${D}/repo`, 'refs/remotes/origin/main', OID), undefined],
+    ['objectType with commit', 'git cat-file -t', late(0, 'commit\n'), (p) => p.objectType(`${D}/repo`, OID), undefined],
+    ['treeOf with an oid', 'git rev-parse', late(0, `${OID}\n`), (p) => p.treeOf(`${D}/repo`, OID), undefined],
+    ['lastCommitOf with an oid', 'git --literal-pathspecs log', late(0, `${OID}\n`), (p) => p.lastCommitOf(`${D}/repo`, 'HEAD', 'a.ts'), undefined],
+    ['changedBetween with a.ts', 'git --literal-pathspecs diff', late(0, 'a.ts\u0000'), (p) => p.changedBetween(`${D}/repo`, 'base', 'HEAD', ['a.ts']), undefined],
+    ['commitFiles with one commit record', 'git log -z', late(0, '\u0000Sfeat: x\u0000\nsrc/a.ts\u0000'), (p) => p.commitFiles(`${D}/repo`, 'HEAD'), []],
+  ];
+  for (const [name, key, receipt, call, expected] of unanswered) {
+    it(`${name}: a timed-out read is no answer (acceptance 3) [R3] [R4]`, () => assert.deepEqual(call(recorded({ [key]: receipt }).probe), expected));
+  }
+  for (const [name, email] of [['exit 0 and an address', late(0, 'approver@example.com\n')], ['exit 1', late(1)]] as const) {
+    it(`userIdentity with user.email timed out with ${name}: undefined after one git call (acceptance 4) [R5]`, () => {
+      const { calls, probe } = recorded({ 'git config user.email': email, 'git config user.name': { stdout: 'Approver Name\n' } });
+      assert.deepEqual([probe.userIdentity(`${D}/repo`), calls.length], [undefined, 1]);
     });
   }
 });

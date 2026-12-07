@@ -55,10 +55,14 @@ function linked(fx: Fixture, card: string = CARD): string {
   return dir;
 }
 
-/** A goal that projects the card, with a run of it unless the test says otherwise, ended as the test says. */
+/**
+ * A goal that projects the card, with a run of it unless the test says otherwise, ended as the test says.
+ * Its intake names no card, so it may open beside an older open goal of the card.
+ */
 function ended(fx: Fixture, card: string, ending: Ending, withRun = true): string {
   if (!existsSync(path.join(fx.cardsDir, `${card}.md`))) writeCard(fx, { id: card, title: 'finishes' });
-  const goal = goalForCards(fx, [card]);
+  const goal = fx.controller.createGoal({ text: 'implement the card', source: 'natural-language', affectedSurfaces: [] });
+  fx.controller.report({ goalId: goal.id, generation: 0, result: 'cards-projected', data: { cards: [card] } });
   if (withRun) fx.controller.ensureCardRun(fx.goal(goal.id), card);
   const current = fx.goal(goal.id);
   fx.store.saveGoal(ending === 'done' ? { ...current, state: 'DONE', terminal: true } : { ...current, state: 'STOP', terminal: true, stop: makeStop(ending, 'ended by the test', 'none', { at: T0 }) });

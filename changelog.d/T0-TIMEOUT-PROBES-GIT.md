@@ -1,0 +1,1 @@
+- T0-TIMEOUT-PROBES-GIT (issue 853): a timed-out read of `noHookOptions` or of ten `GitProbe` methods fails as a failed read of that method, whatever its exit code, and doctor `baseSync` reads it as UNREADABLE.
