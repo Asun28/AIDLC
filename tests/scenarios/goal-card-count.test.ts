@@ -16,6 +16,17 @@ function withCards() {
   return { fx, create };
 }
 
+/** One fixture per intake, so that no intake names a card that an open goal of its fixture lists; `cleanup` ends them all. */
+function fixturePerIntake() {
+  const fixtures: Array<ReturnType<typeof withCards>['fx']> = [];
+  const create: ReturnType<typeof withCards>['create'] = (request, cards) => {
+    const own = withCards();
+    fixtures.push(own.fx);
+    return own.create(request, cards);
+  };
+  return { create, cleanup: () => fixtures.forEach((fx) => fx.cleanup()) };
+}
+
 const ISSUE_73 = 'v5.1 hardening wave 1: T1-PARSE-GUARD then T1-STORE-CAS, per docs/plans/PLAN-v5.1-hardening.md';
 
 test('T0-GOAL-CARD-COUNT acceptance 2: the issue #73 request, with an explicit T1 or no size, starts with no card and the 12 h arc deadline [R2]', () => {
@@ -32,7 +43,7 @@ test('T0-GOAL-CARD-COUNT acceptance 2: the issue #73 request, with an explicit T
 });
 
 test('T0-GOAL-CARD-COUNT acceptance 2: --card with an explicit T1 or T2 keeps that card and gets the 12 h arc deadline [R3]', () => {
-  const { fx, create } = withCards();
+  const { create, cleanup } = fixturePerIntake();
   try {
     for (const explicitSize of ['T1', 'T2'] as RequestSize[]) {
       const goal = create({ text: 'Execute card T1-PARSE-GUARD', source: 'card', ref: 'T1-PARSE-GUARD', explicitSize }, ['T1-PARSE-GUARD']);
@@ -40,12 +51,12 @@ test('T0-GOAL-CARD-COUNT acceptance 2: --card with an explicit T1 or T2 keeps th
       assert.equal(goal.deadlines.goalDeadline, addMs(T0, 12 * HOUR_MS), `${explicitSize}: never the one-card limit`);
     }
   } finally {
-    fx.cleanup();
+    cleanup();
   }
 });
 
 test('T0-GOAL-CARD-COUNT acceptance 2: one named card with no size or an explicit T0, from the text or --card, keeps the card and the 3 h limit [R2] [R3]', () => {
-  const { fx, create } = withCards();
+  const { create, cleanup } = fixturePerIntake();
   try {
     const goals = [
       create({ text: 'implement T1-PARSE-GUARD' }),
@@ -60,7 +71,7 @@ test('T0-GOAL-CARD-COUNT acceptance 2: one named card with no size or an explici
       assert.equal(goal.deadlines.goalDeadline, addMs(T0, 3 * HOUR_MS));
     }
   } finally {
-    fx.cleanup();
+    cleanup();
   }
 });
 
@@ -83,7 +94,7 @@ test('T0-GOAL-CARD-COUNT acceptance 2: a release goal with an explicit T1 or T2 
 });
 
 test('T0-GOAL-CARD-COUNT-3 acceptance 3: the issue #73 request with --card one of its two cards keeps that card and gets 12 h; --card on a one-card text keeps 3 h [R3]', () => {
-  const { fx, create } = withCards();
+  const { create, cleanup } = fixturePerIntake();
   try {
     const several = create({ text: ISSUE_73, source: 'card', ref: 'T1-PARSE-GUARD' }, ['T1-PARSE-GUARD']);
     assert.deepEqual(several.cards, ['T1-PARSE-GUARD'], '--card sets the goal cards');
@@ -91,7 +102,7 @@ test('T0-GOAL-CARD-COUNT-3 acceptance 3: the issue #73 request with --card one o
     const one = create({ text: 'Execute card T1-PARSE-GUARD', source: 'card', ref: 'T1-PARSE-GUARD' }, ['T1-PARSE-GUARD']);
     assert.equal(one.deadlines.goalDeadline, addMs(T0, 3 * HOUR_MS), 'a one-card text with --card keeps the card limit');
   } finally {
-    fx.cleanup();
+    cleanup();
   }
 });
 
