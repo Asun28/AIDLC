@@ -294,7 +294,7 @@ export function shipWroteBody(body: string, cardId: string, cardsDir?: string): 
   });
 }
 
-/** A runner that throws `GhProbeError` on a timed-out receipt, whatever its exit code, since `GhProbe` reads the exit code alone (card T0-SHIP-READ-TIMEOUTS). */
+/** A runner that throws `GhProbeError` on a timed-out receipt, whatever its exit code (card T0-SHIP-READ-TIMEOUTS), for every `GhProbe` call of the ship path. */
 const refuseTimedOut = (runner: SyncRunner): SyncRunner => (command, args, options) => {
   const r = runner(command, args, options);
   if (r.timedOut) throw new GhProbeError(args, r);

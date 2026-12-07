@@ -86,7 +86,8 @@ export class GhProbe {
 
   private json<T>(args: string[], cwd?: string): T {
     const r = this.gh(args, cwd);
-    if (r.exitCode !== 0) throw new GhProbeError(args, r);
+    // A call that timed out throws, whatever its exit code (card T0-TIMEOUT-PROBES-GH).
+    if (r.exitCode !== 0 || r.timedOut) throw new GhProbeError(args, r);
     try {
       return JSON.parse(r.stdout) as T;
     } catch (err) {
