@@ -1,0 +1,1 @@
+- T0-REVIEW-EVIDENCE-IDS-2 (issue 563): `src/core/review-policy.ts` builds and reads the R2 reservation id and the R2 evidence id through `preReviewReservationId`, `preReviewAttempt` and `preReviewEvidenceId`, which the card runner and `summarizeReviews` call, and a scan of `src/` finds each review id text once.

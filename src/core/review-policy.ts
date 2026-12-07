@@ -263,6 +263,12 @@ export function r3InvocationId(stem: string): string { return `${R3_PREFIX}${ste
 export function r3Stem(invocationId: string): string | undefined { return invocationId.startsWith(R3_PREFIX) ? invocationId.slice(R3_PREFIX.length) : undefined; }
 /** The evidence id of the R3 decision of a reservation file stem: `r3-<stem>`. */
 export function r3EvidenceId(stem: string): string { return `r3-${stem}`; }
+/** The R2 reservation id, also the round's file stem: `<card>.pre.<cycle>.<round>.<attempt>.<nonce>`. */
+export function preReviewReservationId(cardId: string, cycle: number, round: number, attempt: number, nonce: string): string { return `${cardId}.pre.${cycle}.${round}.${attempt}.${nonce}`; }
+/** The attempt part of an R2 reservation id (its second-to-last part), or undefined for an id without a dot. */
+export function preReviewAttempt(reservationId: string | undefined): string | undefined { return reservationId?.split('.').at(-2); }
+/** The evidence id of an R2 round: `pre-review-<cycle>-<round>-<attempt>`. */
+export function preReviewEvidenceId(cycle: number, round: number, attempt: number | string): string { return `pre-review-${cycle}-${round}-${attempt}`; }
 
 /** A finding disposition marker stable across replays (used for idempotent issue creation). */
 export function findingMarker(cardId: string, prNumber: number | undefined, sha: string, reason: string): string {

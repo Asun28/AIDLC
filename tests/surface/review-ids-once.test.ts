@@ -1,0 +1,17 @@
+// Card T0-REVIEW-EVIDENCE-IDS-2: each review id text is held once under src/, by src/core/review-policy.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve(import.meta.dirname, '..', '..');
+/** The id texts of the card's section Id texts. */
+const ID_TEXTS = ['`pre-review-${', '.pre.${', '`r3-${', "'r3:'"];
+
+for (const text of ID_TEXTS) {
+  test(`T0-REVIEW-EVIDENCE-IDS-2 acceptance 4: only src/core/review-policy.ts holds ${text}, once [R7]`, () => {
+    const files = readdirSync(path.join(root, 'src'), { recursive: true, encoding: 'utf8' }).map((f) => `src/${f.split(path.sep).join('/')}`);
+    const counts = files.filter((f) => f.endsWith('.ts')).sort().map((f) => [f, readFileSync(path.join(root, f), 'utf8').split(text).length - 1] as const).filter(([, n]) => n > 0);
+    assert.deepEqual(counts, [['src/core/review-policy.ts', 1]]);
+  });
+}
