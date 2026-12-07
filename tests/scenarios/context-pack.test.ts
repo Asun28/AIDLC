@@ -470,3 +470,18 @@ test('T0-PLAN-CASING-MACOS acceptance 2: a plan path with a link below the root 
     finally { for (const spy of spies) spy.mock.restore(); }
   } finally { fx.cleanup(); }
 });
+
+for (const [form, ref] of [['an absolute', (root: string) => path.join(root, 'plans/plan.md')], ['a dot-segment', () => 'plans/missing/../plan.md']] as const) {
+  test(`T0-PLAN-CASING-MACOS acceptance 1: ${form} plan reference whose real path differs only in letter case is read`, (t) => {
+    const fx = makeFixture();
+    try {
+      mkdirSync(path.join(fx.tmp, 'Plans'));
+      writeFileSync(path.join(fx.tmp, 'Plans/plan.md'), 'cased plan');
+      if (!fs.existsSync(path.join(fx.tmp, 'plans/plan.md'))) { t.skip('filesystem is case-sensitive'); return; }
+      writeCard(fx, { id: 'T1-PACK', title: 'project context' });
+      const spy = caseSensitiveRelative();
+      try { assert.equal(JSON.parse(loadContextPack({ ...fx.card('T1-PACK'), plan_ref: ref(fs.realpathSync.native(fx.tmp)) }, fx.tmp, [])).planSection, 'cased plan'); }
+      finally { spy.mock.restore(); }
+    } finally { fx.cleanup(); }
+  });
+}
