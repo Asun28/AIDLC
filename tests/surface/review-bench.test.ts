@@ -13,7 +13,7 @@ import { runSync, scriptedRunner, type ExecReceipt, type Runner } from '../../sr
 import { GitProbe } from '../../src/probes/git.ts';
 import { collectCandidateDiff } from '../../src/review/pre-review.ts';
 import { tmpDir } from '../infra/helpers.ts';
-import { changelogSince010 } from '../infra/changelog.ts';
+import { changelogSince010, fragmentEntry } from '../infra/changelog.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 const read = (rel: string) => readFileSync(path.join(repoRoot, rel), 'utf8');
@@ -1264,4 +1264,29 @@ test('T0-PROMPT-TRANSPORT-PANEL acceptance 3: the bench embeds the diff in a std
   } finally {
     fx.cleanup();
   }
+});
+
+test('T0-VERDICT-BINDING-BENCH acceptance 2: a formal case bound to another sha or branch scores no-verdict with the reason of the binding it breaks, sha first [R3]', async () => {
+  const fx = fixture();
+  try {
+    writeCase(fx, 'evals/review', bugCase(fx, 'a-hit', fx.heads.c1, 12, 2));
+    writeCase(fx, 'evals/review', cleanCase(fx, 'c-pass', fx.heads.c2));
+    writeConfig(fx, formalConfig());
+    const rows: Array<[(head: string) => Record<string, string>, string]> = [
+      [() => ({ sha: fx.base, branch: 'T1-OTHER' }), 'stale verdict sha'],
+      [() => ({ sha: fx.base }), 'stale verdict sha'],
+      [() => ({ branch: 'T1-OTHER' }), 'stale verdict branch T1-OTHER'],
+    ];
+    for (const [bindingFor, detail] of rows) {
+      const report = await bench(fx, boundReviewer(fx, bindingFor));
+      assert.deepEqual(report.cases.map((c) => [c.id, c.outcome, c.detail]), [['a-hit', 'no-verdict', detail], ['c-pass', 'no-verdict', detail]], JSON.stringify(bindingFor(fx.heads.c1)));
+    }
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-VERDICT-BINDING-BENCH acceptance 3: the bench holds no copy of the branch reason, and the changelog fragment states the deliverable [R4] [R5]', () => {
+  assert.deepEqual([...read('src/review/bench.ts').matchAll(/stale verdict branch/g)].map((m) => m[0]), []);
+  assert.ok(fragmentEntry(repoRoot, 'T0-VERDICT-BINDING-BENCH').startsWith('- T0-VERDICT-BINDING-BENCH: '));
 });

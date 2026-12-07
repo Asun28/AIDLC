@@ -112,6 +112,17 @@ export function classifyVerdict(verdict: Verdict | undefined, options: ClassifyO
   };
 }
 
+/** A copy of an R3 verdict bound to the candidate and card: an absent sha or branch takes theirs, and the run status is the reviewer run's. */
+export function bindVerdict(verdict: Verdict, candidateSha: string, cardId: string, runStatus: RunStatus): Verdict {
+  return { ...verdict, sha: verdict.sha ?? candidateSha, branch: verdict.branch ?? cardId, run_status: runStatus };
+}
+
+/** The no-verdict of an R3 verdict bound to another branch than the card's; `undefined` when the branch is the card's. */
+export function staleBranchVerdict(verdict: Verdict, cardId: string): ClassifiedVerdict | undefined {
+  if (verdict.branch === cardId) return undefined;
+  return { outcome: 'no-verdict', mergeBlocking: false, runStatus: 'malformed', reasons: [`stale verdict branch ${verdict.branch}`], stale: true };
+}
+
 export type LedgerDecision =
   | { action: 'proceed-merge' }
   | { action: 'review-fix'; remainingDecisions: number }
