@@ -103,21 +103,22 @@ test('T1-SHIP-PUBLISH acceptance 3 - each refusal before the push returns ok fal
 });
 
 test('T1-SHIP-PUBLISH acceptance 4 - a failed, timed-out or thrown push or create returns ok false, runs nothing after it and does not throw', () => {
-  const rows: Array<[string, Script, string, string?]> = [
-    ['push exit 1', { 'git push': { exitCode: 1, stderr: 'rejected' } }, 'git push'],
-    ['push timedOut', { 'git push': { timedOut: true } }, 'git push'],
-    ['push exitCode null', { 'git push': { exitCode: null } }, 'git push'],
-    ['push throws', {}, 'git push', 'git push'],
-    ['create exit 1', { 'gh pr create': { exitCode: 1, stderr: 'denied' } }, 'gh pr create'],
-    ['create timedOut', { 'gh pr create': { timedOut: true } }, 'gh pr create'],
-    ['create without number', { 'gh pr create': { stdout: 'created\n' } }, 'gh pr create'],
+  const rows: Array<[string, Script, string, string, string?]> = [
+    ['push exit 1', { 'git push': { exitCode: 1, stderr: 'rejected' } }, 'git push', 'exit 1: rejected'],
+    ['push timedOut', { 'git push': { timedOut: true } }, 'git push', 'timed out after 300000 ms'],
+    ['push exitCode null', { 'git push': { exitCode: null } }, 'git push', 'ended without an exit code'],
+    ['push throws', {}, 'git push', 'boom', 'git push'],
+    ['create exit 1', { 'gh pr create': { exitCode: 1, stderr: 'denied' } }, 'gh pr create', 'exit 1: denied'],
+    ['create timedOut', { 'gh pr create': { timedOut: true } }, 'gh pr create', 'timed out after 120000 ms'],
+    ['create without number', { 'gh pr create': { stdout: 'created\n' } }, 'gh pr create', 'no pull request number: created'],
   ];
-  for (const [name, script, call, throwOn] of rows) {
+  for (const [name, script, call, gave, throwOn] of rows) {
     const rec = recording(script, throwOn);
     let r: PublishResult | undefined;
     assert.doesNotThrow(() => (r = pathWith(rec.runner, SCAN).path.publish!(REQ)), name);
     assert.equal(r!.ok, false, name);
     assert.ok(r!.detail.includes(call), `${name}: ${r!.detail}`);
+    assert.ok(r!.detail.includes(gave), `${name}: ${r!.detail}`);
     assert.deepEqual(r!.scan, { base: BASE_OID, head: HEAD }, name);
     assert.ok(rec.lines().at(-1)!.startsWith(call), `${name}: ${rec.lines().join('\n')}`);
   }
