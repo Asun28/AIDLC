@@ -9,7 +9,7 @@
  * first-round-miss label.
  */
 import type { CardRun, PreReviewRound, ReviewFinding, ReviewInvocation } from '../core/types.ts';
-import { REVIEW_AREAS, UNCLASSIFIED_AREA, disputeKindOf, findingArea, r3EvidenceId, r3Stem } from '../core/review-policy.ts';
+import { REVIEW_AREAS, UNCLASSIFIED_AREA, disputeKindOf, findingArea, preReviewAttempt, preReviewEvidenceId, r3EvidenceId, r3Stem } from '../core/review-policy.ts';
 import { PRE_EXISTING_TAG } from './pre-review.ts';
 
 export interface R2Stats {
@@ -350,8 +350,8 @@ function countPreExisting(run: CardRun): number {
  */
 function roundDecision(run: CardRun, round: PreReviewRound): { at: string; authoritative: boolean } {
   const measured = ms(round.requestedAt) + round.durationMs;
-  const attempt = round.reservationId?.split('.').at(-2);
-  const artifact = attempt ? run.evidence.find((e) => e.id === `pre-review-${round.cycle}-${round.round}-${attempt}`) : undefined;
+  const attempt = preReviewAttempt(round.reservationId);
+  const artifact = attempt ? run.evidence.find((e) => e.id === preReviewEvidenceId(round.cycle, round.round, attempt)) : undefined;
   return { at: new Date(artifact ? Math.max(measured, ms(artifact.createdAt)) : measured).toISOString(), authoritative: Boolean(artifact) };
 }
 

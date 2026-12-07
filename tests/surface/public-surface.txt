@@ -377,7 +377,10 @@ parseVerdict
 parseVerdictDocument
 poolLimitRefusal
 prBody
+preReviewAttempt
+preReviewEvidenceId
 preReviewFallbackSettings
+preReviewReservationId
 prefetchRepoIdentity
 prerequisitesClosedElsewhere
 previousDecisionFindings
