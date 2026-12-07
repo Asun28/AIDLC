@@ -1,7 +1,7 @@
 ---
 id: T1-INIT-PROFILE
 title: aidlc init --profile claude-github --reviewer-model <id> lays templates/profiles/claude-github.json over the template configuration (claude-code provider, github ship path, gateRequired true, a Claude formal reviewer running the named model), refuses an unknown profile or a missing or malformed reviewer model before any write, and docs/QUICKSTART.md lists the commands from install to a first pull request
-status: todo
+status: merged
 branch: T1-INIT-PROFILE
 worktree: D:\wt\AIDLC\T1-INIT-PROFILE
 plan_ref: plans/install-portability.md#7-task-split-dependencies-and-parallel-windows
