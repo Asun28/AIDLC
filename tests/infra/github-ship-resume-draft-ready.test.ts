@@ -27,7 +27,7 @@ function resumeOn(first: Record<string, unknown>, ready: Partial<ExecReceipt> = 
   const scripted = scriptedRunner({
     'gh api user -q .login': { stdout: 'alice\n' }, 'git add -A': {}, 'git diff --cached --quiet': {}, 'git rev-parse --verify HEAD': { stdout: HEAD + '\n' },
     'gh api repos/o/r/commits': { stdout: JSON.stringify({ check_runs: [{ name: 'ci', status: 'completed', conclusion: 'success' }] }) },
-    'gh pr ready': ready, 'gh pr merge': {},
+    'gh pr view 42': {}, 'gh pr ready': ready, 'gh pr merge': {},
   });
   const queue = [view(first), view({ state: 'MERGED' })];
   const calls: string[] = [];
