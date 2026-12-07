@@ -147,3 +147,78 @@ The new usage line: `node bin/aidlc.js init [dir] [--cards-dir specs/tasks] [--s
 changelog.d/T1-INIT-PROFILE.md (new), this one line and one line feed:
 
 "- T1-INIT-PROFILE: `aidlc init --profile claude-github --reviewer-model <id>` writes an `aidlc.config.json` with the `claude-code` provider, the `github` ship path, `gateRequired: true` and a Claude formal reviewer that runs the model `<id>`, by laying `templates/profiles/claude-github.json` over the template configuration. The profile names no model, so init exits 1 before anything is written when `--reviewer-model` is missing or is not a model id, when it is given without a profile, and when the name is not a profile. Every other file is the one init writes without the option, and `--ship-path` wins for its key. `docs/QUICKSTART.md` lists the commands from `npm i -D github:Asun28/AIDLC` to a first pull request, with what to set in `aidlc.config.json` and what a teammate runs."
+
+## PR summary
+
+### What
+`aidlc init --profile claude-github --reviewer-model <id>` writes an `aidlc.config.json` that can ship a pull request. Before, init wrote the `mock` provider, the `dry-run` ship path and no formal reviewer. `docs/QUICKSTART.md` lists the commands from install to a first pull request.
+
+### Why / Intent
+No document led from `aidlc init` to a real pull request (spec specs/install-portability.md R11 and R12). The owner decided that the reader names the reviewer model, so the profile names none and init refuses to guess one.
+
+### How / Behaviour
+`readProfile` in `src/scaffold/init.ts` checks the name pattern, the profile file and the model id before any write. `overlay` merges the profile into the template configuration key by key, and `--ship-path` then applies as before. Read `src/scaffold/init.ts`, then `templates/profiles/claude-github.json`, `src/cli/main.ts` and the tests.
+
+### System impact
+CLI/API/state compatibility: `init` gains `--profile <name>` and `--reviewer-model <id>`, with no default value. Without them, init writes every file as before. A refusal exits 1 with one message on stderr.
+Performance and resource lifetime: init reads one more small JSON file. It starts no process.
+Concurrency and locking: Not applicable: init takes no lock, and the change adds no shared state.
+
+### Security
+Permissions and trust boundaries: init writes only the files it wrote before. It does not copy `templates/profiles` into the target.
+Untrusted input: the profile name must match `^[a-z0-9]+(-[a-z0-9]+)*$` before it reaches a path. The model id must match `^[A-Za-z0-9][A-Za-z0-9._:@/-]*$`, so it cannot read as an option or carry shell characters.
+Secrets and personal data: Not applicable: the change reads and writes no secret.
+Dependency changes: Not applicable: no package is added or changed.
+
+### Tests and review
+`tests/surface/readme.test.ts` adds acceptance tests 1 to 7 and changes the `SETUP_USAGE` literal. They cover the written configuration, the byte-equal other files, each refusal row and the CLI exit codes.
+Failure cases: each malformed name and model id, a model without a profile, a profile without a model, and the dry-run and CLI forms.
+Evidence and verification limits: the DoD ran green in the card worktree on Windows. The full suite and the build run in CI.
+
+### Risk
+Low: the new path runs only with the new options.
+Failure and detection: a wrong model id shows at the first R3 run, because init checks only its form.
+Rollback and state recovery: revert the commit. A written `aidlc.config.json` stays and can be edited by hand.
+
+### Ownership
+Card T1-INIT-PROFILE, plan plans/install-portability.md.
+
+### Docs
+`docs/QUICKSTART.md` (new), `docs/OPERATIONS.md` Setup, and `changelog.d/T1-INIT-PROFILE.md`.
+
+## Attempt evidence
+
+RED commit d5465b04: acceptance 1, 3, 4, 5 and 8 failed by assertion, 7 failed with no `docs/QUICKSTART.md`, and 2 and 6 passed.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | readme.test.ts T1-INIT-PROFILE acceptance 1 | pass |
+| 2 | readme.test.ts T1-INIT-PROFILE acceptance 2 | pass |
+| 3 | readme.test.ts T1-INIT-PROFILE acceptance 3 | pass |
+| 4 | readme.test.ts T1-INIT-PROFILE acceptance 4 | pass |
+| 5 | readme.test.ts T1-INIT-PROFILE acceptance 5 | pass |
+| 6 | readme.test.ts T1-INIT-PROFILE acceptance 6 | pass |
+| 7 | readme.test.ts T1-INIT-PROFILE acceptance 7 | pass |
+| 8 | readme.test.ts T1-INIT-SURFACE acceptance 6 with the new `SETUP_USAGE` | pass |
+| 9 | the DoD files init, init-no-package, init-base-ci, cli-cwd-paths, templates, prose and config tests, no line changed | pass |
+| 10 | changelog-fragments.test.ts; no model id in the profile, init.ts, main.ts or the quickstart (diff read) | pass |
+
+Guard sweep (each loosened form run against readme.test.ts, then restored):
+
+| Guard | Loosened form | Red test |
+|---|---|---|
+| profile name pattern | dropped | acceptance 3 |
+| model id pattern | dropped | acceptance 3 |
+| reviewer model without a profile | allowed | acceptance 3 |
+| profile without a reviewer model | allowed | acceptance 3, 4 |
+| presence read `=== undefined` | truthiness | acceptance 3 |
+| checks before the first write | moved after a write | acceptance 3, 4, 5 |
+| overlay applied | dropped | acceptance 1, 5 |
+| objects merged key by key | replaced whole | acceptance 1 |
+| `<reviewer-model>` replaced | dropped; a fixed model | acceptance 1 |
+| `--ship-path` after the overlay | applied before it | acceptance 5 |
+| CLI passes both options | dropped | acceptance 4 |
+| quickstart command | misspelt | acceptance 7 |
+| profile path is a file | equivalent: no directory named `<name>.json` ships in templates/profiles, so no input reaches the branch |  |
+| whole-string marker match | equivalent: no string of the profile holds the marker inside other text |  |
+| profile names sorted | equivalent: one profile ships, so a sort cannot change the list |  |
