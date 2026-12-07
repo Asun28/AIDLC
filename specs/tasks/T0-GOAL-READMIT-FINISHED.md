@@ -1,7 +1,7 @@
 ---
 id: T0-GOAL-READMIT-FINISHED
 title: "`src/core/types.ts` defines the finished-goal test as `goalFinished`, and the four checks of `terminal`, `DONE` and `STOP` in the controller, the card-goal refusal and the hooks call it"
-status: todo
+status: merged
 branch: T0-GOAL-READMIT-FINISHED
 worktree: D:\wt\AIDLC\T0-GOAL-READMIT-FINISHED
 allow_paths:
