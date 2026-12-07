@@ -172,6 +172,11 @@ export function countedFailures(episode: EffortEpisode): Attempt[] {
   return episode.attempts.filter((a) => a.outcome === 'fail');
 }
 
+/** The reasons of the `CARD_STATE` events to WAIT of card `cardId` in `events`, in order (card T0-WAIT-TOKEN-ONCE). */
+export function waitReasons(events: JournalEvent[], cardId: string): unknown[] {
+  return events.filter((e) => e.type === 'CARD_STATE' && e.cardId === cardId && e.data['to'] === 'WAIT').map((e) => e.data['reason']);
+}
+
 /** Drive one card PREPARE -> BUILD -> SHIP (dry-run merged) -> CLOSE -> DONE. */
 export function driveCardToDone(fx: Fixture, goalId: string, cardId: string, shipPath?: ShipPath): CardRun {
   const runner = fx.runner(shipPath);

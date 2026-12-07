@@ -362,3 +362,8 @@ test('T0-CARD-STATE-STORED R3 decision 2: a merged ship whose closure is already
     fx.cleanup();
   }
 });
+test('T0-WAIT-TOKEN-ONCE acceptance 1: the card runner stores a direct WAIT through one save of WAIT, and names the CARD_STATE rule of that WAIT at most once [R1] [R2] [R5]', () => {
+  const source = fs.readFileSync(new URL('../../src/loop/card-runner.ts', import.meta.url), 'utf8');
+  assert.deepEqual(source.match(/this\.save\(\{ \.\.\.run, state: 'WAIT' \}\)/g), ["this.save({ ...run, state: 'WAIT' })"], 'one save of WAIT');
+  assert.ok((source.match(/The CARD_STATE of this WAIT carries/g) ?? []).length <= 1, 'the CARD_STATE rule of a WAIT is named at most once');
+});
