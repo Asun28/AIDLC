@@ -67,3 +67,27 @@ npm run typecheck && node --test tests/scenarios/review-notes.test.ts tests/scen
 | `tests/scenarios/review-notes.test.ts` | 50 |
 | Changelog fragment | 1 |
 | Margin | 6 |
+
+## Attempt evidence
+RED on base 14d0be5a: `tests/scenarios/review-notes.test.ts` 4 of 4 fail. Items 1 to 3 fail with `fx.queue.releaseNoted is not a function` and `fx.queue.resolveLostNoted is not a function`. Item 4 fails with counts 2, 2, 0 and 0. Raw TAP: `.review/T0-CLI-PROTOCOLS-REVIEW.red.tap` in the worktree.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-CLI-PROTOCOLS-REVIEW acceptance 1` | pass (failed at RED) |
+| 2 | `T0-CLI-PROTOCOLS-REVIEW acceptance 2` | pass (failed at RED) |
+| 3 | `T0-CLI-PROTOCOLS-REVIEW acceptance 3` | pass (failed at RED) |
+| 4 | `T0-CLI-PROTOCOLS-REVIEW acceptance 4` | pass (failed at RED) |
+| 5 | DoD files, no test line changed | 237 of 237 and 343 pass, 6 skipped, 0 fail |
+| 9 | `npm run typecheck` | exit 0 |
+| 10 | `tests/surface/changelog-fragments.test.ts` | pass |
+
+Lines: `src/cli/main.ts` 35, `src/coordination/review-queue.ts` 31, test 58, changelog 1; 125 of 125.
+
+Guard sweep, each mutant alone against the named file, then restored by copy:
+
+| Guard | Loosened form | Failed test |
+|---|---|---|
+| G1 | release equality `['kind', 'key', 'pool']`, no `seq` | `review-release.test.ts` acceptance 5 (line 463); also acceptance 7 |
+| G2 | resolve equality without `attempts` | `review-notes.test.ts` acceptance 3 |
+| G3 | goals read lazily by a generator, each NOTE appended as its goal is read | `review-release.test.ts` T0-STORE-READ-ENOENT-2 acceptance 9 |
+| G4 | `verdictSha256: verdict ? verdict.sha256 : null` | `review-notes.test.ts` acceptance 2 |
