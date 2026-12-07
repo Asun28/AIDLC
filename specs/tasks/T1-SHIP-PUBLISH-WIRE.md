@@ -32,7 +32,7 @@ acceptance:
   - 7. tests/scenarios/review-r3-wait.test.ts (a pool wait leaves the run and the journal unchanged), tests/scenarios/fault-points.test.ts (the writes of `review r3`, on `DryRunShipPath`), tests/scenarios/run-driver.test.ts (the driver boundary), the two tests that pin the end of the Ship gates section of docs/OPERATIONS.md (tests/scenarios/review-release.test.ts:727 and tests/scenarios/review-resolve.test.ts:950), tests/core/types.test.ts, tests/surface/base-sync-jsdoc.test.ts (:27-28 reads card-runner.ts and types.ts), tests/infra/update-json.test.ts (:221-233 reads every file under src), tests/surface/prose.test.ts and tests/surface/templates.test.ts pass with no line changed. [R4] [R5] [dod arm 2]
   - 8. tests/scenarios/review-rule-ship.test.ts, tests/scenarios/journal-owed.test.ts, tests/scenarios/ship-effect-unknown.test.ts and tests/infra/github-ship.test.ts, which run `formalReview` or a ship on a real `GitHubShipPath`, pass with no line changed. [R4] [dod arm 2]
   - 9. docs/OPERATIONS.md and docs/ARCHITECTURE.md carry the texts of Acceptance detail 3, and changelog.d/T1-SHIP-PUBLISH-WIRE.md holds the entry of Acceptance detail 3 followed by one line feed (reviewer-verified against the diff); tests/surface/changelog-fragments.test.ts passes with the new file. [R6] [dod arm 2]
-depends_on: [T1-SHIP-PUBLISH, T1-SHIP-DRAFT-READY, T1-DOD-GATE, T1-CHANGELOG-FRAGMENTS]
+depends_on: [T1-SHIP-PUBLISH, T1-SHIP-DRAFT-READY, T1-SHIP-RESUME-DRAFT-READY, T1-DOD-GATE, T1-CHANGELOG-FRAGMENTS]
 budget: 196
 size_exception: "approved by Claude and Codex on accepting R5 of T0-CARD-SIZE-150; preserves this pre-existing budget during the limit change"
 tdd: true
