@@ -10,6 +10,8 @@ allow_paths:
   - tests/scenarios/r3-fallback.test.ts
   - tests/surface/prompt-transport.test.ts
   - changelog.d/T0-PROMPT-TRANSPORT-LOOP.md
+  - package.json
+  - tests/surface/check-tree.test.ts
   - specs/tasks/T0-PROMPT-TRANSPORT-LOOP.md
 dod_command: npm run typecheck && node --test tests/surface/prompt-transport.test.ts tests/scenarios/r2-fallback.test.ts tests/scenarios/r3-fallback.test.ts tests/scenarios/delta-no-merge.test.ts tests/surface/pre-review.test.ts tests/surface/enum-once.test.ts tests/surface/base-sync-jsdoc.test.ts tests/scenarios/ship-replay-decision.test.ts tests/scenarios/op-clock.test.ts tests/surface/bench.test.ts tests/surface/review-bench.test.ts tests/scenarios/fault-points.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
@@ -25,6 +27,7 @@ acceptance:
   - 4. The base tests of the DoD files pass with no line changed, `fault-points.test.ts` and the stdin diff of `delta-no-merge.test.ts:98` among them. [R1] [dod arm 2]
   - 5. RED receipt. The complete raw TAP of items 1 to 3 on the base. Item 3 fails; items 1 and 2 pass. [R2]
   - 6. Reviewer-verified against the diff. The R2 and R3 builders take `includeDiff` from their second parameter; `preReview` passes one builder to the panel and to the fallback. [R1]
+  - 7. `tests/surface/prompt-transport.test.ts` is added to the `check:tree` script of `package.json` and to `FILES` of `tests/surface/check-tree.test.ts`, at its sorted place in both. `npm run typecheck` exits 0, with acceptance 1 and 4 of `check-tree.test.ts`. [R2] [dod arm 1]
 depends_on: [T0-PROMPT-TRANSPORT-PANEL]
 budget: 60
 tdd: true
