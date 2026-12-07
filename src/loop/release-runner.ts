@@ -6,8 +6,7 @@
  * first and is reconciled by provider status lookup; health is measured, never inferred; a
  * breach routes to RECOVER only with matching recovery authority and reports `recovered`.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import path from 'node:path';
+import { statSync } from 'node:fs';
 import { assertReleaseTransition, finalStateForTarget, nextAfterObserve, transitionRelease, type ReleaseGuards } from '../core/release-machine.ts';
 import { evaluateHealth, windowElapsed } from '../core/health.ts';
 import { makeStop } from '../core/stop.ts';
@@ -19,7 +18,6 @@ import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } f
 import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
-import { StoreError } from '../state/store.ts';
 import type { StatePaths, RepoIdentity } from '../state/paths.ts';
 import type { SyncRunner } from '../probes/exec.ts';
 import { runSync } from '../probes/exec.ts';
@@ -204,37 +202,6 @@ export class ReleaseRunner {
   }
 
   /**
-   * Every record of the operation ledger, read strictly: each listed `.json` entry is read and parsed, and one that cannot be
-   * fails the read with a store error (`OperationLedger.list` drops a listed entry whose read finds no entry, such as a link to
-   * nothing). A directory that does not exist (ENOENT) is an empty ledger; any other listing error (ENOTDIR, EACCES) fails the read.
-   */
-  private strictLedger(): OperationRecord[] {
-    const dir = this.ops.dir;
-    let names: string[];
-    try {
-      names = readdirSync(dir);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw new StoreError('READ_FAILED', dir, (err as Error).message);
-    }
-    const records = names
-      .filter((name) => name.endsWith('.json'))
-      .map((name) => {
-        const file = path.join(dir, name);
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(readFileSync(file, 'utf8'));
-        } catch (err) {
-          throw new StoreError(err instanceof SyntaxError ? 'MALFORMED_JSON' : 'READ_FAILED', file, (err as Error).message);
-        }
-        const result = OperationRecord.safeParse(parsed);
-        if (!result.success) throw new StoreError('SCHEMA_VIOLATION', file, result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
-        return result.data;
-      });
-    return records.sort((a, b) => a.intentRecordedAt.localeCompare(b.intentRecordedAt) || a.id.localeCompare(b.id));
-  }
-
-  /**
    * The exit of `next`. A terminal attempt releases each environment lease it claimed (its environment and the target of each of
    * its records). Inside the attempt section, for one key at a time, the key's lease section reads the ledger again and releases
    * the lease only when it is the attempt's own (`ownLease`) and no record of the attempt, and no record targeting that
@@ -259,7 +226,7 @@ export class ReleaseRunner {
     };
     let records: OperationRecord[];
     try {
-      records = this.strictLedger().filter((o) => releaseOperationOf(o, attempt));
+      records = this.ops.listStrict().filter((o) => releaseOperationOf(o, attempt));
     } catch (err) {
       ledgerNote = ledgerFailure(err, 'every environment lease of the attempt');
       return finish();
@@ -281,7 +248,7 @@ export class ReleaseRunner {
           this.leases.update(key, (lease) => {
             if (!this.ownLease(lease, attempt)) return lease;
             try {
-              open = this.strictLedger().filter((o) => OPEN_OPERATION_STATUSES.includes(o.status) && (releaseOperationOf(o, attempt) || leaseOf(resourceKeys.environment(o.target)) === leaseOf(key)));
+              open = this.ops.listStrict().filter((o) => OPEN_OPERATION_STATUSES.includes(o.status) && (releaseOperationOf(o, attempt) || leaseOf(resourceKeys.environment(o.target)) === leaseOf(key)));
             } catch (err) {
               ledgerError = err;
               return lease;
