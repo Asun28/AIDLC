@@ -500,14 +500,16 @@ export class GitHubShipPath implements ShipPath {
     // Read-only PR reconciliation before the sync: a branch whose PR is already merged ends here (the runner verifies
     // the merge against the PR head), so a retried candidate never starts a merge against a base that moved since.
     let prNumber: number | undefined;
-    // The reconciliation found one open PR that is a draft: it is marked ready after the CI gate (card T1-SHIP-DRAFT-READY).
+    // The reconciliation or the retained view found an open draft: it is marked ready after the CI gate (cards T1-SHIP-DRAFT-READY, T1-SHIP-RESUME-DRAFT-READY).
     let draft = false;
     if (resumePr !== undefined) {
       // The retained PR is read in place of the listing, with the repeats of the listing (card T0-SHIP-CI-RESUME).
       const refused = (why: string): ShipResult => fail('[SHIP-RESUME-REFUSED]', `PR #${resumePr} ${why}`, resumePr);
       let viewed: ReturnType<typeof PrInfo.safeParse>;
       try {
-        viewed = PrInfo.safeParse(views.prView(this.options.repository, resumePr, wt));
+        const read = views.prViewDraft(this.options.repository, resumePr, wt);
+        viewed = PrInfo.safeParse(read.pr);
+        draft = read.draft === true;
       } catch (err) {
         return refused(`unreadable: ${thrownText(err)}`);
       }
