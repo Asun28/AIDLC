@@ -35,14 +35,14 @@ test('T0-REVIEW-REASONS-CITATION acceptance 3: findingIdentity, preExistingAdvis
   const P = '[spec] [pre-existing] 6 x @ src/a.ts:12-10: y';
   assert.equal(preExistingAdvisory(P, new Map([['src/a.ts', [[11, 11]]]])), false);
   assert.equal(preExistingAdvisory(P, new Map([['src/a.ts', [[13, 13]]]])), true);
-  const f1 = ReviewFinding.parse({ id: 'F1', stage: 'formal', round: 1, reason: '[spec] 6 x (class: c) @ src/a.ts:007-9: y', class: 'c', raisedAt: '2026-12-07T00:00:00.000Z' });
-  assert.deepStrictEqual(policy.blockClasses([f1]), [{ class: 'c', ids: ['F1'], sites: ['src/a.ts:007-9'] }]);
+  const fd = (id: string, reason: string) => ReviewFinding.parse({ id, stage: 'formal', round: 1, reason, class: 'c', raisedAt: '2026-12-07T00:00:00.000Z' });
+  assert.deepStrictEqual(policy.blockClasses([fd('F1', '[spec] 6 x (class: c) @ src/a.ts:007-9: y')]), [{ class: 'c', ids: ['F1'], sites: ['src/a.ts:007-9'] }]);
+  assert.deepStrictEqual(policy.blockClasses([fd('F2', '[spec] 6 x (class: c) @ src/a.ts: y')]), [{ class: 'c', ids: ['F2'], sites: ['src/a.ts'] }], 'a site without a line');
 });
 test('T0-REVIEW-REASONS-CITATION acceptance 4: the exported citedSite of the bench orders the range and needs a line [R3] [R4]', () => {
   assert.deepStrictEqual(bench.citedSite('[spec] 6 x @ src/a.ts:12-10: y'), { file: 'src/a.ts', from: 10, to: 12 });
   assert.deepStrictEqual(bench.citedSite('[spec] 6 x @ ./src/a.ts:3: y'), { file: 'src/a.ts', from: 3, to: 3 });
-  assert.equal(bench.citedSite('[spec] 6 x @ src/a.ts: y'), undefined);
-  assert.equal(bench.citedSite('[spec] 6 x @ ->: y'), undefined);
+  for (const reason of ['[spec] 6 x @ src/a.ts: y', '[spec] 6 x @ ->: y']) assert.equal(bench.citedSite(reason), undefined, reason);
 });
 test('T0-REVIEW-REASONS-CITATION acceptance 8: the changelog fragment states the deliverable in one entry [R7]', () => {
   assert.ok(fragmentEntry(path.resolve(import.meta.dirname, '..', '..'), 'T0-REVIEW-REASONS-CITATION').startsWith('- T0-REVIEW-REASONS-CITATION: '));
