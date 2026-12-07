@@ -888,3 +888,9 @@ test('T0-REVIEW-EVIDENCE-IDS acceptance 3: r3InvocationId, r3Stem and r3Evidence
   assert.deepEqual(['r3:T1-X.r3.1.abcd1234', 'r3:', 'T1-X.r3.1.abcd1234', 'R3:x'].map((id) => policy.r3Stem(id)), ['T1-X.r3.1.abcd1234', '', undefined, undefined]);
   assert.equal(policy.r3EvidenceId('T1-X.r3.1.abcd1234'), 'r3-T1-X.r3.1.abcd1234');
 });
+
+test('T0-REVIEW-EVIDENCE-IDS-2 acceptance 3: preReviewReservationId, preReviewAttempt and preReviewEvidenceId build and read the R2 ids [R1] [R2] [R3]', () => {
+  assert.equal(policy.preReviewReservationId('T1-X', 0, 1, 2, 'abcd1234'), 'T1-X.pre.0.1.2.abcd1234');
+  assert.deepEqual(['T1-X.pre.0.1.2.abcd1234', 'a.b', 'legacy', '', undefined].map((id) => policy.preReviewAttempt(id)), ['2', 'a', undefined, undefined, undefined]);
+  assert.deepEqual([policy.preReviewEvidenceId(0, 1, 2), policy.preReviewEvidenceId(0, 1, '2')], ['pre-review-0-1-2', 'pre-review-0-1-2']);
+});

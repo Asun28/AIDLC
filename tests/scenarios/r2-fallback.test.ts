@@ -7,6 +7,7 @@ import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import type { CardRun, PreReviewRound } from '../../src/core/types.ts';
 import { reviewerEnv } from '../../src/review/pre-review.ts';
+import { summarizeReviews } from '../../src/review/stats.ts';
 
 /** The stderr the DeepSeek CLI printed on each round-3 angle of issue #92: a billing hold since T0-R2-BILLING-HOLD. */
 const INSUFFICIENT_BALANCE = 'ERROR 402: {"error":{"message":"Insufficient Balance (request_id: e1f8c686-3ba1-4d72-bbba-204d56dbd462)","type":"unknown_error","param":null,"code":"invalid_request_error"}}\n';
@@ -575,6 +576,15 @@ test('T1-EFF-R2-ANGLE-FALLBACK acceptance 6: a pending primary round that may re
   });
   assertExpiry(s, s.runner, 1_000 + 600_000, 15);
 }, { fallbackTimeoutMs: 600_000 }));
+
+test('T0-REVIEW-EVIDENCE-IDS-2 acceptance 1: a passed round stores its reservation id and its evidence id as before, and its wall time ends at its evidence [R5] [R6]', withCard(async (s) => {
+  s.hooks.onReview = () => { s.fx.advance(5_000); };
+  const passed = await review(s, preReviewDirective(s, s.run).run);
+  assert.equal(passed.result.outcome, 'pass');
+  assert.match(passed.round.reservationId ?? '', /^T1-GATE\.pre\.0\.1\.1\.[0-9a-f]{8}$/);
+  assert.deepEqual(passed.run.evidence.map((e) => e.id).filter((id) => id === 'pre-review-0-1-1'), ['pre-review-0-1-1']);
+  assert.equal(summarizeReviews([passed.run], [])[0]?.wallMs, 5_000);
+}, { fallback: false }));
 
 const FENCED = '```diff\ndiff --git a/src/t1-gate.ts b/src/t1-gate.ts\n@@ -1 +1 @@\n-export const gate = 0;\n+export const gate = 1;\n```';
 for (const row of [{ options: { primaryArgs: ['{instructions}'] }, inArgv: 'primary-reviewer' }, { options: { fallbackArgs: ['--effort', '{effort}', '{instructions}'] }, inArgv: 'fallback-reviewer' }]) {

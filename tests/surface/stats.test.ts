@@ -256,6 +256,19 @@ describe('review statistics (R11, R12)', () => {
     assert.equal(stats.summarizeReviews([legacy], [])[0]?.wallMs, 5_000);
   });
 
+  test('T0-REVIEW-EVIDENCE-IDS-2 acceptance 2: an R2 round ends at the later of its attempt evidence and the measured end, else at the measured end [R6]', () => {
+    const wallOf = (reservationId: string, evidence: Array<[string, number]>) => stats.summarizeReviews([run({
+      preReview: { rounds: [{ round: 1, cycle: 0, reviewer: 'deepseek', candidateDigest: 'd1', requestedAt: at(0), durationMs: 5_000, outcome: 'pass', reasons: [], reservationId }], handoffs: [] },
+      evidence: evidence.map(([id, t]) => ({ id, kind: 'artifact', createdAt: at(t), candidateDigest: 'd1', note: 'pre-review deepseek pass' })),
+    })], [])[0]?.wallMs;
+    assert.deepEqual([
+      wallOf('T1-A.pre.0.1.2.abcd1234', [['pre-review-0-1-2', 65_000]]),
+      wallOf('T1-A.pre.0.1.2.abcd1234', [['pre-review-0-1-2', 1_000]]),
+      wallOf('T1-A.pre.0.1.2.abcd1234', [['pre-review-0-1-1', 65_000]]),
+      wallOf('legacy', [['pre-review-0-1-2', 65_000]]),
+    ], [65_000, 5_000, 5_000, 5_000]);
+  });
+
   test('formatReviewStats prints one line per card, with the family members and the family total under the card that supersedes them', () => {
     const line = stats.formatReviewStats(stats.summarizeReviews([reviewedRun()], []));
     assert.equal(
