@@ -1713,8 +1713,10 @@ export class CardRunner {
       owed.push(this.owe(goal, 'ATTEMPT_STARTED', { n: action.n, effort: action.effort, escalated: action.escalated, implicit: true, startedAt: now }));
     }
     const finishedN = episode.attempts.find((a) => a.outcome === 'running')?.n;
+    const started = episode;
     episode = finishAttempt(episode, { finishedAt: now, outcome: input.outcome, cause: input.cause, notCountedReason: input.notCountedReason, progress: input.progress, evidence: input.evidence, checksGained: input.checksGained, checksLost: input.checksLost });
-    owed.push(this.owe(goal, 'ATTEMPT_FINISHED', { outcome: input.outcome, cause: input.cause, progress: input.progress, evidence: input.evidence }));
+    let finished: Record<string, unknown> = { outcome: input.outcome, cause: input.cause, progress: input.progress, evidence: input.evidence };
+    let outcome = input.outcome;
     let candidate = run.candidate;
     if (input.outcome === 'success') {
       // What the probe of this call read, for the DoD record; a probe that threw, or none, leaves it unset.
@@ -1750,15 +1752,26 @@ export class CardRunner {
       if (candidate && (clearsMerge || repairsBaseSync)) candidate = { ...candidate, baseSync: true };
       // The DoD receipt is the session's own statement and has no default (card T0-DOD-RECEIPT-REQUIRED): after every refusal above, before the save.
       if (typeof input.dodReceipt !== 'string' || input.dodReceipt.trim() === '') throw new Error(`a successful attempt on card ${card.id} needs a DoD receipt: the attempt carries none or a blank one, and nothing was recorded; record it again with --dod-receipt "<command: exit code and counts>"`);
-      // Every refusal has passed: the loop runs the DoD once and records what it gave on the attempt; nothing reads the
-      // record, and it rides on the one save below (card T1-DOD-RECORD).
+      // Every refusal has passed: the loop runs the DoD once and records what it gave on the attempt; the record rides on
+      // the one save below (card T1-DOD-RECORD).
       const loopDod = this.loopDod(card, run.worktree, probed);
+      // A DoD that ran and did not end with dod_exit refutes the success (card T1-DOD-GATE, issue 124): the attempt is finished
+      // again from the episode before this call finished it, as a counted failure, and the stored candidate stays.
+      const refuted = !loopDod.ran ? undefined : loopDod.timedOut ? `loop DoD timed out after ${loopDod.timeoutMs} ms` : loopDod.exitCode === null ? `loop DoD ended without an exit code, expected ${loopDod.expectedExit}` : loopDod.exitCode !== loopDod.expectedExit ? `loop DoD exit ${loopDod.exitCode}, expected ${loopDod.expectedExit}` : undefined;
+      if (refuted) {
+        const evidence = [input.evidence, `worker receipt: ${input.dodReceipt}`].filter((e) => e).join('; ');
+        episode = finishAttempt(started, { finishedAt: now, outcome: 'fail', cause: refuted, progress: input.progress, evidence, checksGained: input.checksGained, checksLost: input.checksLost });
+        finished = { outcome: 'fail', cause: refuted, progress: input.progress, evidence, refutedBy: 'loop-dod' };
+        outcome = 'fail';
+        candidate = run.candidate;
+      }
       episode = { ...episode, attempts: episode.attempts.map((a) => (a.n === finishedN ? { ...a, loopDod } : a)) };
     }
+    owed.push(this.owe(goal, 'ATTEMPT_FINISHED', finished));
     // A failed check, or lost checks, leave no DoD evidence: neither the active receipt nor the one a block retained.
     const checksHold = input.outcome === 'not-counted' && !input.checksLost?.length;
     // The finished attempt and its owed events land in one write; the events are appended after it (card T0-JOURNAL-FAULT-EVENTS).
-    const saved = this.save({ ...run, effort: episode, dodReceipt: input.outcome === 'success' ? input.dodReceipt : checksHold ? run.dodReceipt : undefined, redReceipt: input.redReceipt ?? run.redReceipt, candidate, pendingRepair: clearsPendingRepair(run.pendingRepair, input) ? undefined : run.pendingRepair, blockedReceipt: checksHold ? run.blockedReceipt : undefined, journalOwed: this.owedWith(goal.id, run, ...owed) });
+    const saved = this.save({ ...run, effort: episode, dodReceipt: outcome === 'success' ? input.dodReceipt : checksHold ? run.dodReceipt : undefined, redReceipt: input.redReceipt ?? run.redReceipt, candidate, pendingRepair: clearsPendingRepair(run.pendingRepair, { ...input, outcome }) ? undefined : run.pendingRepair, blockedReceipt: checksHold ? run.blockedReceipt : undefined, journalOwed: this.owedWith(goal.id, run, ...owed) });
     this.deliverOwed(goal, card, saved, { keys: owed.map((o) => o.key) });
     return saved;
   }

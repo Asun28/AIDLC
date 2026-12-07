@@ -863,7 +863,10 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const c = ctx(g());
       const { goalRec, parsed, run } = cardCtx(c, cardId, o.goal);
       const updated = runnerFor(c).recordAttempt(goalRec, parsed.card, run, { outcome: o.outcome, cause: o.cause, notCountedReason: o.notCounted, progress: o.progress, evidence: o.evidence, dodReceipt: o.dodReceipt, redReceipt: o.redReceipt, candidateSha: o.candidateSha });
-      out(c, { effort: updated.effort, dodReceipt: updated.dodReceipt, candidate: updated.candidate }, () => `recorded ${o.outcome}; attempts=${updated.effort?.attempts.length} terminal=${updated.effort?.terminal ?? '-'}; run \`aidlc card next ${cardId}\``);
+      // A success the loop-run DoD refuted is stored as a failed attempt (card T1-DOD-GATE R6).
+      const last = updated.effort?.attempts.at(-1);
+      const refuted = o.outcome === 'success' && last?.outcome === 'fail' ? `fail: the loop-run DoD refuted the success (${last.cause})` : undefined;
+      out(c, { effort: updated.effort, dodReceipt: updated.dodReceipt, candidate: updated.candidate }, () => `recorded ${refuted ?? o.outcome}; attempts=${updated.effort?.attempts.length} terminal=${updated.effort?.terminal ?? '-'}; run \`aidlc card next ${cardId}\``);
     });
   card
     .command('withdraw <cardId>')

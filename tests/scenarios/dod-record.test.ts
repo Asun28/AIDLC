@@ -1,6 +1,7 @@
 /**
  * Card T1-DOD-RECORD: a successful `card attempt` runs the card's dod_command in the card worktree through the DoD call
- * of the mutant sweep and records it on the attempt (`loopDod`); the record changes no state, and `card status` prints it.
+ * of the mutant sweep and records it on the attempt (`loopDod`), and `card status` prints it. Card T1-DOD-GATE: a DoD that ran
+ * and did not end with dod_exit makes the success a counted failed attempt.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -281,6 +282,12 @@ describe('T1-DOD-RECORD', () => {
       assert.equal(r.status, 0, r.stderr);
       const want = 'recorded fail: the loop-run DoD refuted the success (loop DoD exit 3, expected 0); attempts=1 terminal=-; run `aidlc card next T1-DR`';
       assert.ok(r.stdout.split(/\r?\n/).includes(want), r.stdout);
+      const fail = spawnSync(process.execPath, [MAIN, 'card', 'attempt', CARD, '--goal', c.goalId, '--outcome', 'fail', '--cause', 'x', '--no-json'], { cwd: c.fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: c.fx.paths.root, AIDLC_SESSION: 'win-A' }, encoding: 'utf8', timeout: 60_000 });
+      assert.ok(fail.stdout.includes('recorded fail; attempts=2 terminal=-; run `aidlc card next T1-DR`'), `${fail.stdout}${fail.stderr}`);
+    });
+    await withCtx(() => atBuild('node dod.mjs 0'), (c) => {
+      const r = attemptCli(c, '--no-json');
+      assert.ok(r.stdout.includes('recorded success; attempts=1 terminal=succeeded; run `aidlc card next T1-DR`'), `${r.stdout}${r.stderr}`);
     });
     await withCtx(() => atBuild('node dod.mjs 3'), (c) => {
       const r = attemptCli(c, '--json');
