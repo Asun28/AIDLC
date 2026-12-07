@@ -548,3 +548,23 @@ test('T1-INIT-HOOK-PATH acceptance 7: OPERATIONS and the CHANGELOG hold the exac
   const unreleased = changelogSince010(changelog);
   assert.ok(unreleased.includes(entry), `CHANGELOG Unreleased states: ${entry}`);
 });
+
+test('T0-HOOK-START-BLOCK acceptance 2: a kept PreToolUse dispatcher gains onFailure block in the shared and the local file, and a second init changes no byte [R3] [R4] [R5]', () => {
+  const NPX_TIMED = { type: 'command', command: NPX, timeout: 30 };
+  const STOP = [{ hooks: [{ type: 'command', command: NPX }] }];
+  const shared = targetWithSettings({ hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, NPX_TIMED] }], Stop: STOP } });
+  const local = targetWithSettings({ hooks: { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [{ type: 'command', command: ABSOLUTE }] }] } }, tempDir(), LOCAL_FILE);
+  const ROWS = [
+    { name: 'shared', target: shared, hookEntry: undefined, file: undefined, expected: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, { ...NPX_TIMED, onFailure: 'block' }] }] },
+    { name: 'local', target: local, hookEntry: HOOK_ENTRY, file: LOCAL_FILE, expected: [{ matcher: NEW_MATCHER, hooks: [{ type: 'command', command: ABSOLUTE, onFailure: 'block' }] }] },
+  ];
+  for (const row of ROWS) {
+    init.initProject({ target: row.target, hookEntry: row.hookEntry });
+    assert.deepEqual(hooksOf(row.target, row.file)['PreToolUse'], row.expected, row.name);
+    if (row.file === undefined) assert.deepEqual(hooksOf(row.target)['Stop'], STOP, row.name);
+    const files = [settingsFile(row.target), settingsFile(row.target, LOCAL_FILE)].filter((f) => existsSync(f));
+    const first = files.map(readText);
+    init.initProject({ target: row.target, hookEntry: row.hookEntry });
+    assert.deepEqual(files.map(readText), first, row.name);
+  }
+});

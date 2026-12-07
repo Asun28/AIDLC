@@ -78,6 +78,14 @@ describe('templates (Q14 packaging)', () => {
     assert.ok(settings.hooks['Stop']?.length, 'Stop hook missing');
   });
 
+  test('T0-HOOK-START-BLOCK acceptance 1: only the PreToolUse dispatcher of each settings file blocks on failure [R1] [R2]', () => {
+    for (const file of [path.join(tpl, 'claude', 'settings.json'), path.join(root, '.claude', 'settings.json')]) {
+      const hooks = (JSON.parse(readFileSync(file, 'utf8')) as { hooks: Record<string, Array<{ hooks: Array<{ onFailure?: string }> }>> }).hooks;
+      const byEvent = Object.fromEntries(Object.entries(hooks).map(([event, entries]) => [event, entries.flatMap((e) => e.hooks.map((h) => h.onFailure))]));
+      assert.deepEqual(byEvent, { PreToolUse: ['block'], Stop: [undefined], UserPromptSubmit: [undefined] }, file);
+    }
+  });
+
   test('the secret scan is a gate: both copies of security-scanners.yml are identical and carry no continue-on-error', () => {
     const live = readFileSync(path.join(root, '.github', 'workflows', 'security-scanners.yml'), 'utf8');
     const template = readFileSync(path.join(tpl, 'github', 'workflows', 'security-scanners.yml'), 'utf8');
