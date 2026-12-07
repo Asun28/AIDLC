@@ -1367,7 +1367,7 @@ describe('GitHubShipPath base sync of CHANGELOG entries (T0-BASE-SYNC-CHANGELOG)
   const RESOLVED = [HEAD_OF(['- Card entry, card T1-A: one line.', '', '- Base entry, card T0-OTHER: another line.', '']), TAIL].join('\n');
 
   type Call = { key: string; args: string[]; cwd?: string };
-  function recording(unmerged: Partial<ExecReceipt>, onDiff3: () => Partial<ExecReceipt>, headAfterCommit: Partial<ExecReceipt> = { stdout: MERGE_SHA + '\n' }) {
+  function recording(unmerged: Partial<ExecReceipt>, onDiff3: () => Partial<ExecReceipt>, headAfterCommit: Partial<ExecReceipt> = { stdout: MERGE_SHA + '\n' }, receipts: Pick<ShipOpts, 'addReceipt' | 'mergeCommitReceipt'> = {}) {
     const calls: Call[] = [];
     let added = false;
     const scripted = runnerWith({
@@ -1377,8 +1377,10 @@ describe('GitHubShipPath base sync of CHANGELOG entries (T0-BASE-SYNC-CHANGELOG)
       [DIFF3]: () => onDiff3(),
       [ADD]: () => {
         added = true;
-        return {};
+        return receipts.addReceipt ?? {};
       },
+      // Only the merge commit takes the scripted receipt; the ship's own commit keeps the runnerWith default.
+      ...(receipts.mergeCommitReceipt ? { 'git commit': (args: string[]) => (args[1] === '-m' && args[2]!.startsWith('Merge ') ? receipts.mergeCommitReceipt! : {}) } : {}),
       // The merge commit is HEAD only once the resolution is staged and committed.
       'git rev-parse --verify HEAD': () => (added ? headAfterCommit : { stdout: HEAD + '\n' }),
     });
@@ -1397,6 +1399,9 @@ describe('GitHubShipPath base sync of CHANGELOG entries (T0-BASE-SYNC-CHANGELOG)
     headAfterCommit?: Partial<ExecReceipt>;
     /** The receipt of `git checkout --conflict=diff3`; a non-zero exit leaves the file as the merge wrote it. */
     diff3Receipt?: Partial<ExecReceipt>;
+    /** The receipts of `git add -- CHANGELOG.md` and of the merge commit (card T0-TIMEOUT-BASE-SYNC-EFFECTS). */
+    addReceipt?: Partial<ExecReceipt>;
+    mergeCommitReceipt?: Partial<ExecReceipt>;
     /** Runs on the file before the ship, and after the rewrite. */
     beforeShip?: (file: string) => void;
     afterDiff3?: (file: string) => void;
@@ -1413,9 +1418,10 @@ describe('GitHubShipPath base sync of CHANGELOG entries (T0-BASE-SYNC-CHANGELOG)
         if (opts.diff3Receipt && opts.diff3Receipt.exitCode !== 0) return opts.diff3Receipt;
         writeFileSync(file, diff3, 'utf8');
         opts.afterDiff3?.(file);
-        return {};
+        return opts.diff3Receipt ?? {};
       },
       opts.headAfterCommit,
+      opts,
     );
     const r = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: () => {}, ...(opts.writeFile ? { writeFile: opts.writeFile } : {}) }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
     let text: string;
@@ -1669,6 +1675,28 @@ describe('GitHubShipPath base sync of CHANGELOG entries (T0-BASE-SYNC-CHANGELOG)
     const s = shipWith(INSERTIONS, undefined, { headAfterCommit: { exitCode: 0, timedOut: true, stdout: MERGE_SHA + '\n', stderr: 'killed' } });
     assert.equal(sentinelLine(s.r, '[SHIP-BASE-SYNC-'), `[SHIP-BASE-SYNC-COMMITTED] the CHANGELOG.md merge is committed in ${s.wt} but its commit could not be read back (timed out after 60000 ms); the merge is the HEAD of that worktree`);
   });
+
+  const late = { timedOut: true, stderr: 'killed' };
+  test('T0-TIMEOUT-BASE-SYNC-EFFECTS acceptance 3: a diff3 checkout that wrote the diff3 text and timed out with exit 0 ends with the whole R3 line, no git add and the diff3 text in CHANGELOG.md [R3]', () => {
+    const s = shipWith(INSERTIONS, undefined, { diff3Receipt: { exitCode: 0, ...late } });
+    const r3 = `[SHIP-BASE-SYNC-FAIL] git checkout --conflict=diff3 -- CHANGELOG.md timed out after 60000 ms in ${s.wt}; it may have taken effect: the file may be partly written; git checkout --conflict=diff3 -- CHANGELOG.md writes the conflict markers again from the index; the merge is left in ${s.wt} for the merge-conflicts skill, HEAD ${HEAD} unchanged`;
+    assert.deepEqual([sentinelLine(s.r, '[SHIP-BASE-SYNC-'), s.calls.some((c) => c.key === ADD), s.file], [r3, false, INSERTIONS]);
+  });
+
+  test('T0-TIMEOUT-BASE-SYNC-EFFECTS acceptance 4: a git add of CHANGELOG.md that timed out with exit 0 ends with the whole R4 line and no merge commit [R4]', () => {
+    const s = shipWith(INSERTIONS, undefined, { addReceipt: { exitCode: 0, ...late } });
+    const r4 = `[SHIP-BASE-SYNC-FAIL] git add -- CHANGELOG.md of the CHANGELOG.md merge timed out after 60000 ms in ${s.wt}; it may have taken effect: the resolution is written and the merge is still in progress, HEAD ${HEAD} unchanged`;
+    assert.deepEqual([sentinelLine(s.r, '[SHIP-BASE-SYNC-'), s.calls.some((c) => c.key.startsWith('git commit -m Merge '))], [r4, false]);
+  });
+
+  for (const [what, exitCode] of [['exit 0', 0], ['exit 1', 1]] as const) {
+    test(`T0-TIMEOUT-BASE-SYNC-EFFECTS acceptance 4: a merge commit that timed out with ${what} ends with the whole R5 line and no HEAD read after it [R5]`, () => {
+      const s = shipWith(INSERTIONS, undefined, { mergeCommitReceipt: { exitCode, ...late } });
+      const r5 = `[SHIP-BASE-SYNC-FAIL] git commit of the CHANGELOG.md merge timed out after 60000 ms in ${s.wt}; it may have taken effect: the HEAD of that worktree is the merge, or HEAD ${HEAD} with the merge still in progress`;
+      const after = s.calls.slice(s.calls.findIndex((c) => c.key.startsWith('git commit -m Merge ')) + 1);
+      assert.deepEqual([sentinelLine(s.r, '[SHIP-BASE-SYNC-'), after.some((c) => c.key === 'git rev-parse --verify HEAD')], [r5, false]);
+    });
+  }
 });
 
 /** The sentences card T0-CI-RED-LOGS-BOUNDS adds or rewrites: the step bound, the limit and the unreadable record in docs/OPERATIONS.md, and its CHANGELOG entry. */
@@ -2288,6 +2316,25 @@ describe('GitHubShipPath ends the base sync at a timed-out read, whatever its ex
       assert.deepEqual([s.line, s.lines.some((l) => l.startsWith('CONFLICT')), s.calls.at(-1)], [r2, false, MERGE_HEAD]);
     });
   }
+
+  describe('T0-TIMEOUT-BASE-SYNC-EFFECTS', () => {
+    const conflict = { [MERGE_TREE]: { exitCode: 1, stdout: CONFLICT_TREE } };
+    const MERGE = `${SYNC_MERGE} refs/remotes/origin/main`;
+    for (const [what, answer] of [['exit 1 and the conflict output', { exitCode: 1, stdout: CONFLICT_MERGE }], ['exit 0', {}]] as const) {
+      test(`acceptance 1: a conflict merge that timed out with ${what} ends with merge-failed, the whole R1 line, no CONFLICT line and no later call [R1]`, () => {
+        const s = run('remote', { ...conflict, [SYNC_MERGE]: late(answer) });
+        const r1 = `[SHIP-BASE-SYNC-FAIL] ${MERGE} timed out after 60000 ms; it may have taken effect: the index and worktree ${s.wt} may carry the merge, HEAD ${HEAD} unchanged: run git merge --abort by hand before the next ship when a merge is in progress`;
+        assert.deepEqual([s.outcome, s.line, s.lines.some((l) => l.startsWith('CONFLICT')), s.calls.at(-1)], ['merge-failed', r1, false, MERGE]);
+      });
+    }
+    for (const [what, answer] of [['exit 0', {}], ['exit 128', { exitCode: 128 }]] as const) {
+      test(`acceptance 2: an abort after a completed conflict merge that timed out with ${what} ends with merge-failed, the whole R2 line and no later call [R2]`, () => {
+        const s = run('remote', { ...conflict, [SYNC_MERGE]: { stdout: 'Automatic merge went well; stopped before committing as requested\n' }, 'git merge --abort': late(answer) });
+        const r2 = `[SHIP-BASE-SYNC-FAIL] merge-tree reported a conflict in CHANGELOG.md but the merge completed, and git merge --abort timed out after 60000 ms; it may have taken effect: the index and worktree ${s.wt} may still carry the merge, HEAD ${HEAD} unchanged: run git merge --abort by hand before the next ship when a merge is in progress`;
+        assert.deepEqual([s.outcome, s.line, s.calls.at(-1)], ['merge-failed', r2, 'git merge --abort']);
+      });
+    }
+  });
 });
 
 test('T0-MERGE-TOKEN-ONE acceptance 3: a remote and a local merge write the base token bytes [R4]', (t: TestContext) => {
