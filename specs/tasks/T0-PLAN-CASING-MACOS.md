@@ -1,7 +1,7 @@
 ---
 id: T0-PLAN-CASING-MACOS
 title: "On a case-insensitive filesystem, a plan file whose real path differs from its reference only in letter case is read when no component of its path is a link (issue 870)"
-status: todo
+status: merged
 branch: T0-PLAN-CASING-MACOS
 worktree: D:\wt\AIDLC\T0-PLAN-CASING-MACOS
 allow_paths:
