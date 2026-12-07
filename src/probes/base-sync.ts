@@ -61,8 +61,8 @@ export function baseSyncReport(input: BaseSyncInputs): string {
   return `diverged from ${origin} (ahead ${ahead}, behind ${behind}): on ${name}, git merge ${origin}, resolve, then git push origin ${name}`;
 }
 
-/** A failed git step by its exit code from the probe's receipt, `UNREADABLE` when there is none; git's text never appears. */
+/** A failed git step by its exit code from the probe's receipt, `UNREADABLE` when there is none or the read timed out; git's text never appears. */
 function unreadable(command: 'rev-parse' | 'rev-list', err: unknown): string {
-  const code = err instanceof GitProbeError && typeof err.receipt.exitCode === 'number' ? `exit ${err.receipt.exitCode}` : 'UNREADABLE';
+  const code = err instanceof GitProbeError && !err.receipt.timedOut && typeof err.receipt.exitCode === 'number' ? `exit ${err.receipt.exitCode}` : 'UNREADABLE';
   return `UNREADABLE: git ${command} failed (${code})`;
 }
