@@ -1,0 +1,1 @@
+- T0-PLAN-CASING-MACOS (issue 870): on a case-insensitive filesystem such as macOS, the context pack reads a plan file whose real path differs from its reference only in letter case, and still refuses it when a component of that path below the root is a link.
