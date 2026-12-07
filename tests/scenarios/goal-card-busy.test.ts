@@ -5,10 +5,10 @@ import path from 'node:path';
 import { actorA, actorB, goalForCards, makeFixture, writeCard, type Fixture } from './_harness.ts';
 import { resourceKeys } from '../../src/coordination/lease.ts';
 import { setActorForTests } from '../../src/state/journal.ts';
-import type { ActorIdentity, Goal } from '../../src/core/types.ts';
+import type { ActorIdentity, Goal, GoalRequest } from '../../src/core/types.ts';
 
-const FIX = { text: 'Fix the thing', source: 'card', ref: 'T0-A', affectedSurfaces: [] } as const;
-const NO_CARD = { text: 'build the hello feature', source: 'natural-language', affectedSurfaces: [] } as const;
+const FIX: GoalRequest = { text: 'Fix the thing', source: 'card', ref: 'T0-A', affectedSurfaces: [] };
+const NO_CARD: GoalRequest = { text: 'build the hello feature', source: 'natural-language', affectedSurfaces: [] };
 
 /** Runs `body` on a fixture whose registry holds T0-A and T0-B, with goal A open on `cards` as actorA. */
 function withHolder(cards: string[], body: (fx: Fixture, a: Goal, until: (g?: Goal) => string) => void): void {
@@ -88,10 +88,10 @@ test('T0-INTAKE-BUSY-CARD-HELD acceptance 3: one error joins every holder, cards
 });
 
 test('T0-INTAKE-BUSY-CARD-HELD acceptance 4: a terminal holder, another card, no card and a card-text amendment are created as on the base [R1] [R6]', async (t) => {
-  const created = (cards: string[], request: object, options: { cards?: string[] }, before?: (fx: Fixture, a: Goal) => void) => withHolder(cards, (fx, a) => {
+  const created = (cards: string[], request: GoalRequest, options: { cards?: string[] }, before?: (fx: Fixture, a: Goal) => void) => withHolder(cards, (fx, a) => {
     before?.(fx, a);
     setActorForTests(actorB);
-    const goal = fx.controller.createGoal(request as typeof FIX, options);
+    const goal = fx.controller.createGoal(request, options);
     assert.deepEqual(fx.store.listGoals().map((g) => g.id).sort(), [a.id, goal.id].sort());
     if (request === FIX) assert.deepEqual(goal.cards, ['T0-A']);
   });
