@@ -398,13 +398,13 @@ test('T1-CONTEXT-PACK-POSIX acceptance 5: a final component replaced by a link a
   } finally { fx.cleanup(); rmSync(outside, { recursive: true, force: true }); }
 });
 
-/** Replaces `path.relative` by one that keeps letter case, as POSIX `path.relative` does on macOS. */
-function caseKeepingRelative() {
-  const relative = path.relative;
-  return mock.method(path, 'relative', (from: string, to: string) => {
+/** Replaces `path.relative` by one that keeps letter case, as POSIX `path.relative` does on macOS, and `docs/LESSONS.md` by `real` in `realpathSync.native`. */
+function caseKeeping(root: string, real?: string) {
+  const relative = path.relative, resolve = fs.realpathSync.native;
+  return [mock.method(path, 'relative', (from: string, to: string) => {
     const rel = relative(from, to);
     return rel === '' && path.resolve(from) !== path.resolve(to) ? path.join('..', path.basename(to)) : rel;
-  });
+  }), mock.method(fs.realpathSync, 'native', (file: fs.PathLike) => real && String(file) === path.join(root, 'docs/LESSONS.md') ? path.join(root, real) : resolve(file))];
 }
 
 test('T0-LESSON-CASING-MACOS acceptance 1: a lesson source whose real path differs only in letter case is read when no component is a link', (t) => {
@@ -414,9 +414,11 @@ test('T0-LESSON-CASING-MACOS acceptance 1: a lesson source whose real path diffe
     writeFileSync(path.join(fx.tmp, 'docs/lessons.md'), '- loop: keep this');
     if (!fs.existsSync(path.join(fx.tmp, 'docs/LESSONS.md'))) { t.skip('filesystem is case-sensitive'); return; }
     writeCard(fx, { id: 'T1-PACK', title: 'project context', allowPaths: ['src/loop/example.ts'] });
-    const spy = caseKeepingRelative();
-    try { assert.deepEqual(JSON.parse(loadContextPack(fx.card('T1-PACK'), fx.tmp, [])).lessons, ['- loop: keep this']); }
-    finally { spy.mock.restore(); }
+    for (const [real, expected] of [[undefined, '- loop: keep this'], ['docs/other.md', /^Error: Context lesson source resolves outside its allowed location$/]] as const) {
+      const spies = caseKeeping(fs.realpathSync.native(fx.tmp), real);
+      try { if (typeof expected === 'string') assert.deepEqual(JSON.parse(loadContextPack(fx.card('T1-PACK'), fx.tmp, [])).lessons, [expected]); else assert.throws(() => loadContextPack(fx.card('T1-PACK'), fx.tmp, []), expected, real); }
+      finally { for (const spy of spies) spy.mock.restore(); }
+    }
   } finally { fx.cleanup(); }
 });
 
@@ -426,12 +428,9 @@ test('T0-LESSON-CASING-MACOS acceptance 2: a link below the root whose real path
     try {
       writeCard(fx, { id: 'T1-PACK', title: 'project context' });
       mkdirSync(path.join(fx.tmp, 'private'));
-      mkdirSync(path.join(fx.tmp, 'docs'), { recursive: true });
-      if (link === 'docs') { rmSync(path.join(fx.tmp, 'docs'), { recursive: true }); writeFileSync(path.join(fx.tmp, 'private/LESSONS.md'), '- loop: private'); }
+      if (link !== 'docs') mkdirSync(path.join(fx.tmp, 'docs')); else writeFileSync(path.join(fx.tmp, 'private/LESSONS.md'), '- loop: private');
       symlinkSync(path.join(fx.tmp, 'private'), path.join(fx.tmp, link), process.platform === 'win32' ? 'junction' : 'dir');
-      const root = fs.realpathSync.native(fx.tmp);
-      const resolve = fs.realpathSync.native;
-      const spies = [caseKeepingRelative(), mock.method(fs.realpathSync, 'native', (file: fs.PathLike) => String(file) === path.join(root, 'docs/LESSONS.md') ? path.join(root, real) : resolve(file))];
+      const spies = caseKeeping(fs.realpathSync.native(fx.tmp), real);
       try { assert.throws(() => loadContextPack(fx.card('T1-PACK'), fx.tmp, []), /^Error: Context lesson source resolves outside its allowed location$/, link); }
       finally { for (const spy of spies) spy.mock.restore(); }
     } finally { fx.cleanup(); }
