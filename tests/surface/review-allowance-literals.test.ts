@@ -50,3 +50,11 @@ test('acceptance 2: no .ts file under src/ outside src/core/ sets a number liter
   }
   assert.deepEqual(found, [], `read the allowance constant of src/core/types.ts in place of each literal: ${found.join('; ')}`);
 });
+
+test('T0-REVIEW-INPUT-STEPS acceptance 1: no src/ file holds the quota-hold literal; card-runner.ts reads the constant and keeps one copy of each review input step [R1] [R2] [R3] [R5] [R6] [R7]', async () => {
+  const held = readdirSync(path.join(root, 'src'), { recursive: true }).map((e) => `src/${String(e).replace(/\\/g, '/')}`).filter((rel) => rel.endsWith('.ts') && readFileSync(path.join(root, rel), 'utf8').includes('15 * 60 * 1000'));
+  assert.deepEqual(held, []);
+  const counts = [/\bDEFAULT_QUOTA_HOLD_MS\b/g, /no review may run: \$\{/g, /no committed candidate diff against/g, /collectCandidateDiff\(/g, /this\.refuseDirtyCandidate\(/g].map((re) => readFileSync(path.join(root, 'src/loop/card-runner.ts'), 'utf8').match(re)?.length ?? 0);
+  assert.deepEqual(counts, [5, 1, 1, 3, 2]);
+  assert.equal(((await import('../../src/core/types.ts')) as Record<string, unknown>)['DEFAULT_QUOTA_HOLD_MS'], 900000);
+});

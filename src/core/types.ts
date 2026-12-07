@@ -1481,6 +1481,8 @@ export const MAX_SUBSTANTIVE_REVIEW_DECISIONS = 2;
 /** R3 decisions of a command reviewer on one card run while its blocks raise new findings (card T1-EFF-R3-PROGRESS). */
 export const MAX_R3_DECISIONS = 4;
 export const MAX_NO_VERDICT_RETRIES = 1;
+/** The quota hold of a reviewer or the ship-path pool when the answer names no retry time (card T0-REVIEW-INPUT-STEPS). */
+export const DEFAULT_QUOTA_HOLD_MS = 15 * MINUTE_MS;
 export const MAX_CI_TRANSIENT_RERUNS = 1;
 export const MAX_INTEGRATION_REPAIR_CYCLES = 1;
 export const MAX_PLANNING_INVOCATIONS = 2;
