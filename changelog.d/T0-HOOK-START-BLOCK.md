@@ -1,0 +1,1 @@
+- T0-HOOK-START-BLOCK: the `PreToolUse` dispatcher of both settings files carries `"onFailure": "block"`, so on Claude Code 2.1.332 or later a dispatcher that cannot start, times out or fails blocks the tool call, and `aidlc init` sets the key on a `PreToolUse` dispatcher it keeps.

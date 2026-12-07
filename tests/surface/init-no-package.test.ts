@@ -71,8 +71,8 @@ function bytes(target: string): string[] {
 
 /** The template's three hook entries, each carrying `command`. */
 function wiredHooks(command: string): Record<string, Entry[]> {
-  const hook = { type: 'command', command };
-  return { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [hook] }], Stop: [{ hooks: [hook] }], UserPromptSubmit: [{ hooks: [hook] }] };
+  const hook = { type: 'command', command }, pre = { ...hook, onFailure: 'block' };
+  return { PreToolUse: [{ matcher: NEW_MATCHER, hooks: [pre] }], Stop: [{ hooks: [hook] }], UserPromptSubmit: [{ hooks: [hook] }] };
 }
 
 function targetWithPackage(pkg: string): string {
@@ -172,7 +172,7 @@ describe('T1-INIT-HOOK-PATH: one dispatcher per matcher entry', () => {
         const target = targetWithSettings({ hooks: { [event]: [{ ...scope, hooks: [FOREIGN_A, { type: 'command', command: spelling }, FOREIGN_B] }] } });
         init.initProject({ target, hookEntry: HOOK_ENTRY });
         assert.deepEqual(hooksOf(target)[event], [{ ...scope, hooks: [FOREIGN_A, FOREIGN_B] }]);
-        assert.deepEqual(hooksOf(target, LOCAL_FILE)[event], [{ ...scope, hooks: [{ type: 'command', command: ABSOLUTE }] }]);
+        assert.deepEqual(hooksOf(target, LOCAL_FILE)[event], [{ ...scope, hooks: [{ type: 'command', command: ABSOLUTE, ...(event === 'PreToolUse' ? { onFailure: 'block' } : {}) }] }]);
         const first = bytes(target);
         init.initProject({ target, hookEntry: HOOK_ENTRY });
         assert.deepEqual(bytes(target), first);
@@ -197,7 +197,7 @@ describe('T1-INIT-HOOK-PATH: one dispatcher per matcher entry', () => {
       const target = targetWithSettings({ hooks: { PreToolUse: before } });
       init.initProject({ target, hookEntry: HOOK_ENTRY });
       assert.deepEqual(hooksOf(target)['PreToolUse'], expected);
-      assert.deepEqual(hooksOf(target, LOCAL_FILE)['PreToolUse'], [AT_NEW(HELD)]);
+      assert.deepEqual(hooksOf(target, LOCAL_FILE)['PreToolUse'], [{ matcher: NEW_MATCHER, hooks: [{ ...HELD, onFailure: 'block' }] }]);
       const first = bytes(target);
       init.initProject({ target, hookEntry: HOOK_ENTRY });
       assert.deepEqual(bytes(target), first);
@@ -208,7 +208,7 @@ describe('T1-INIT-HOOK-PATH: one dispatcher per matcher entry', () => {
     const target = targetWithSettings({ hooks: { PreToolUse: [{ matcher: OLD_MATCHER, hooks: [{ type: 'command', command: OTHER_PATH }, FOREIGN_A] }] } });
     init.initProject({ target, hookEntry: HOOK_ENTRY });
     assert.deepEqual(hooksOf(target)['PreToolUse'], [{ matcher: OLD_MATCHER, hooks: [FOREIGN_A] }]);
-    assert.deepEqual(hooksOf(target, LOCAL_FILE)['PreToolUse'], [{ matcher: NEW_MATCHER, hooks: [{ type: 'command', command: ABSOLUTE }] }]);
+    assert.deepEqual(hooksOf(target, LOCAL_FILE)['PreToolUse'], [{ matcher: NEW_MATCHER, hooks: [{ type: 'command', command: ABSOLUTE, onFailure: 'block' }] }]);
   });
 });
 
@@ -241,7 +241,7 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     const report = init.initProject({ target, hookEntry: HOOK_ENTRY });
     assert.ok(report.merged.includes('.claude/settings.local.json'));
     onlyNamed(target, report);
-    assert.deepEqual(JSON.parse(readText(settingsFile(target, LOCAL_FILE))), { ...kept, hooks: { ...wiredHooks(ABSOLUTE), PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, HELD] }] } });
+    assert.deepEqual(JSON.parse(readText(settingsFile(target, LOCAL_FILE))), { ...kept, hooks: { ...wiredHooks(ABSOLUTE), PreToolUse: [{ matcher: NEW_MATCHER, hooks: [FOREIGN_A, { ...HELD, onFailure: 'block' }] }] } });
     const first = bytes(target);
     onlyNamed(target, init.initProject({ target, hookEntry: HOOK_ENTRY }));
     assert.deepEqual(bytes(target), first);

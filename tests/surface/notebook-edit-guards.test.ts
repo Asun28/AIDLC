@@ -373,7 +373,7 @@ describe('T0-NOTEBOOK-EDIT-GUARDS: aidlc init moves the dispatcher onto the new 
   test('acceptance 8 (a): an old-matcher entry holding only the dispatcher becomes one new-matcher entry [R7]', () => {
     const settings = targetWith([{ type: 'command', command: TEMPLATE_COMMAND }]);
     initProject({ target: path.dirname(path.dirname(settings)) });
-    assert.deepEqual(preToolUse(settings), [{ matcher: MATCHER, hooks: [{ type: 'command', command: TEMPLATE_COMMAND }] }]);
+    assert.deepEqual(preToolUse(settings), [{ matcher: MATCHER, hooks: [{ type: 'command', command: TEMPLATE_COMMAND, onFailure: 'block' }] }]);
   });
 
   test('acceptance 8 (b): a foreign hook stays on the old matcher, the dispatcher moves, and a second init changes no byte [R7]', () => {
@@ -383,7 +383,7 @@ describe('T0-NOTEBOOK-EDIT-GUARDS: aidlc init moves the dispatcher onto the new 
     initProject({ target });
     assert.deepEqual(preToolUse(settings), [
       { matcher: OLD_MATCHER, hooks: [foreign] },
-      { matcher: MATCHER, hooks: [{ type: 'command', command: TEMPLATE_COMMAND }] },
+      { matcher: MATCHER, hooks: [{ type: 'command', command: TEMPLATE_COMMAND, onFailure: 'block' }] },
     ]);
     const first = readFileSync(settings, 'utf8');
     initProject({ target });

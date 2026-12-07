@@ -251,7 +251,7 @@ export function initProject(options: InitOptions): InitReport {
   return report;
 }
 
-type HookEntry = { matcher?: string; hooks: Array<{ type: string; command: string }> };
+type HookEntry = { matcher?: string; hooks: Array<{ type: string; command: string; onFailure?: string }> };
 type Settings = { permissions?: { deny?: string[]; allow?: string[] }; hooks?: Record<string, HookEntry[]> };
 
 /** The template's portable dispatcher command; `init` swaps in a direct `node` entry when it can see one. */
@@ -384,7 +384,8 @@ function moveOffOldMatcher(hooks: Record<string, HookEntry[]>): void {
 /**
  * The hooks of one event with `entry`'s dispatcher exactly once, in an entry of its matcher, where it already stands if it
  * does. Every other spelling and repeat comes off every entry of the event, and an entry left empty is dropped. The new
- * matcher covers every tool a guard reads, so no guard is lost. A foreign hook stays in its place.
+ * matcher covers every tool a guard reads, so no guard is lost. A foreign hook stays in its place. A kept dispatcher takes
+ * the keys of the template handler, so a `PreToolUse` one gains `onFailure: block` (card T0-HOOK-START-BLOCK).
  */
 function settleDispatcher(list: HookEntry[], entry: HookEntry): HookEntry[] {
   const isHome = (e: HookEntry) => (e.matcher ?? '') === (entry.matcher ?? '');
@@ -395,6 +396,7 @@ function settleDispatcher(list: HookEntry[], entry: HookEntry): HookEntry[] {
         if (!isDispatcherCommand(x.command)) return true;
         const keep = !held && isHome(e) && x.command === h.command;
         held ||= keep;
+        if (keep) Object.assign(x, h);
         return keep;
       });
     }
