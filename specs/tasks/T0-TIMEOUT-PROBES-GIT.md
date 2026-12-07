@@ -137,7 +137,9 @@ Guard sweep (each loosened form applied, git.test.ts and base-sync.test.ts run, 
 
 Budget: 83 of 105 (git.ts 23, base-sync.ts 4, git.test.ts 51, base-sync.test.ts 2, ARCHITECTURE.md 2, changelog 1).
 
-DoD: DOD_RESULT_PLACEHOLDER
+DoD (session run on Windows, main 39e4693c + this change, TEMP default): exit 0; typecheck and check:tree green; tests 433, pass 430, fail 0, skipped 3; 192 s including typecheck. The loop-run DoD time is in the `card attempt` record.
+
+Other tests that `aidlc cards impact` lists or that read docs/ARCHITECTURE.md, outside the DoD (removed-surface, claims, git-min-version, git-optional-locks, github-ship, temp-checkout, worktree, prepare-worktree, worktree-reclaim, stop-journal, op-intent-dup, loop-evidence-docs, roles, ship, candidate-pins, init): exit 0; tests 470, pass 465, fail 0, skipped 5.
 
 RED TAP (complete):
 
