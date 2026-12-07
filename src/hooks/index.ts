@@ -35,7 +35,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { droppedCards } from '../core/amendments.ts';
 import { requireAuthority } from '../core/authorization.ts';
-import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, nowIso, sameLeaseOwner, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
+import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, goalFinished, nowIso, sameLeaseOwner, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
 import { amendedDigest } from '../core/contract.ts';
 import { ENV_NAMES } from '../core/env-name.ts';
 import { canonical, fixTaskMarkerPath, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
@@ -465,7 +465,7 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
       const store = new (lazy.goalStore().GoalStore)(paths);
       for (const goal of store.listGoals()) {
         // A finished goal grants nothing (card T0-PROD-GATE-GENERATION); the same three conditions as `GoalController.next`.
-        if (goal.terminal || goal.state === 'DONE' || goal.state === 'STOP') continue;
+        if (goalFinished(goal)) continue;
         const records = goal.authorizations.map((a) => AuthorizationRecord.parse(a));
         const hitRecord = records.find((r) => r.id === approvalRef || r.ref === approvalRef);
         // Main's first match counts only when it was granted in the goal's current generation, an absent `goalGeneration` as 0.

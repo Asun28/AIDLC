@@ -46,6 +46,7 @@ import {
   Role,
   StopReason,
   cardOwedEvent,
+  goalFinished,
   journalHoldsOwed,
   leaseEventFor,
   leaseLive,
@@ -266,7 +267,7 @@ export class GoalController {
     this.completeOwed(goal);
     const now = this.clock();
 
-    if (goal.terminal || goal.state === 'DONE' || goal.state === 'STOP') {
+    if (goalFinished(goal)) {
       return goal.state === 'DONE'
         ? Directive.parse({ kind: 'done', ...this.baseOf(goal), evidence: { stages: goal.stages, cards: goal.cards }, narration: 'Goal is DONE. Return the existing result; perform no further task work.' })
         : Directive.parse({ kind: 'stop', ...this.baseOf(goal), stop: goal.stop ?? makeStop('cancelled', 'terminal', 'none', { at: now }), narration: 'Goal is terminal. Late wakeups do no new work.' });
@@ -398,7 +399,7 @@ export class GoalController {
    */
   private liveOwners(goal: Goal, cards: Card[], runs: CardRun[], now: string): Map<string, Lease> {
     const owners = new Map<string, Lease>();
-    if (goal.terminal || goal.state === 'STOP' || goal.state === 'DONE') return owners;
+    if (goalFinished(goal)) return owners;
     for (const r of runs) {
       const card = cards.find((c) => c.id === r.cardId);
       if (!card || !goal.cards.includes(r.cardId) || r.state !== 'STOP' || r.stop?.reason !== 'ownership' || outcomeOf(r, card) !== 'stopped') continue;

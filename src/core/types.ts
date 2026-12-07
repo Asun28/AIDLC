@@ -88,6 +88,9 @@ export type RoutingResult = z.infer<typeof RoutingResult>;
 
 export const GoalState = z.enum(['PLAN', 'CARDS', 'RUN', 'WAIT', 'VERIFY_ARC', 'DELIVER', 'CLOSE', 'DONE', 'STOP']);
 export type GoalState = z.infer<typeof GoalState>;
+/** A goal takes no more work when it is terminal or in DONE or STOP (card T0-GOAL-READMIT-FINISHED, issue 541). */
+export const goalFinished = (goal: { terminal: boolean; state: string }): boolean =>
+  goal.terminal || ['DONE', 'STOP'].includes(goal.state);
 
 export const CardState = z.enum(['PREPARE', 'BUILD', 'SHIP', 'REVIEW_FIX', 'WAIT', 'CLOSE', 'DONE', 'STOP']);
 export type CardState = z.infer<typeof CardState>;
