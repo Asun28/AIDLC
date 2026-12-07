@@ -19,11 +19,7 @@ const entry = (extra: Record<string, unknown> = {}) => ({ number: 7, state: 'OPE
 function recording(script: Record<string, Partial<ExecReceipt>>, onCall: (line: string) => void = () => {}) {
   const calls: string[] = [];
   const inner = scriptedRunner(script);
-  const runner: SyncRunner = (command, args, options) => {
-    calls.push([command, ...args].join(' '));
-    onCall(calls.at(-1)!);
-    return inner(command, args, options);
-  };
+  const runner: SyncRunner = (command, args, options) => (calls.push([command, ...args].join(' ')), onCall(calls.at(-1)!), inner(command, args, options));
   return { runner, calls };
 }
 
