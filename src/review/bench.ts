@@ -23,7 +23,7 @@ import { parseCardText } from '../artifacts/card.ts';
 import { lessonsPath, matchedLessons, reviewLessons, type ReviewLessons } from '../artifacts/lessons.ts';
 import { loadProjectConfig, type ProjectConfig } from '../config.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
-import { bindVerdict, classifyVerdict, findingCitation, findingIdentity, findingSeverity, staleBranchVerdict } from '../core/review-policy.ts';
+import { FINDING_CLASS_TAG, bindVerdict, classifyVerdict, findingCitation, findingIdentity, findingSeverity, staleBranchVerdict } from '../core/review-policy.ts';
 import { TrialSummary, compareTrials, trialRange, type TrialVerdict } from '../core/trial-compare.ts';
 import { FindingSeverity, MAX_SUBSTANTIVE_REVIEW_DECISIONS, ReviewBenchCase, ReviewEffortPolicy, RunStatus, type CardRun, type ReviewEffortLevel, type ReviewFinding } from '../core/types.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
@@ -603,7 +603,7 @@ const MAX_SITE_WINDOW = 50;
 
 /** The class of a draft, from the reason text alone: its `(class: <slug>)` tag, else its REVIEW.md dimension, else `unclassified`. */
 function draftClass(reason: string): string {
-  const tag = /\(class: ?([^)]*)\)/i.exec(reason)?.[1]?.toLowerCase();
+  const tag = FINDING_CLASS_TAG.exec(reason)?.[1]?.toLowerCase();
   if (tag !== undefined && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(tag)) return tag;
   const dimension = /\[(?:spec|standards)\]\s*(\d+)\b/i.exec(reason)?.[1];
   return dimension === undefined ? 'unclassified' : `dim-${dimension}`;

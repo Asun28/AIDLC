@@ -23,7 +23,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { detectQuotaHold, nulList, quotaOutput } from '../core/parse-guard.ts';
 import { limitResetMs } from '../core/limit-reset.ts';
-import { ADVISORY_TAG, findingCitation, findingLocation, parseVerdictDocument } from '../core/review-policy.ts';
+import { ADVISORY_TAG, findingCitation, findingLocation, parseVerdictDocument, specAxisReason } from '../core/review-policy.ts';
 import { CoverageEntry } from '../core/types.ts';
 import type { ReviewLessons } from '../artifacts/lessons.ts';
 import type { Card, CoverageEntry as CoverageEntryType, MutantResult, FindingDisposition, FindingRepro, PreReviewOutcome, RoundCoverage, RunStatus, Verdict } from '../core/types.ts';
@@ -910,7 +910,7 @@ export function enforceCitations(verdict: Verdict, changedPaths?: string[], chan
   if (!keptRoot.length && !keptSpec.length && !keptStandards.length) {
     return { verdict: { ...verdict, verdict: 'pass', reasons: [], axes: { spec: { verdict: 'pass', reasons: [] }, standards: { verdict: 'pass', reasons: [] } } }, advisory, inconsistent: false };
   }
-  const specBlock = keptSpec.length > 0 || keptRoot.some((r) => /^\s*\[spec\]/i.test(r));
+  const specBlock = keptSpec.length > 0 || keptRoot.some(specAxisReason);
   const standardsBlock = keptStandards.length > 0 || keptRoot.some((r) => /^\s*\[standards\]/i.test(r));
   const axes = {
     spec: { verdict: specBlock ? ('block' as const) : ('pass' as const), reasons: specBlock ? keptSpec : [] },

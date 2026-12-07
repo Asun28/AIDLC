@@ -60,6 +60,7 @@ EvidenceRef
 EvidenceStore
 FINDING_CLASS_MAX
 FINDING_CLASS_PATTERN
+FINDING_CLASS_TAG
 FINDING_LOCATION
 FencedError
 FindingClass
@@ -469,6 +470,7 @@ shipWroteBody
 shortKey
 slugify
 snapshotFindings
+specAxisReason
 splitFrontMatter
 stableStringify
 stagesForTarget

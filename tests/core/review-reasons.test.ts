@@ -54,6 +54,7 @@ test('T0-REVIEW-REASONS-TAGS acceptance 1: FINDING_CLASS_TAG reads the class slu
   assert.equal(tag('[spec] 6 x (class: a-b) @ src/a.ts:1: y'), 'a-b');
   assert.equal(tag('x (Class:a) y'), 'a');
   assert.equal(policy.FINDING_CLASS_TAG.exec('x class: a y'), null);
+  assert.equal(policy.FINDING_CLASS_TAG.exec('x class: a) y'), null, 'the tag opens with a parenthesis');
   for (const reason of ['[spec] 6 x', '  [SPEC] 6 x', '[Spec]6 x']) assert.equal(policy.specAxisReason(reason), true, reason);
   for (const reason of ['[standards] 6 x', '[P1] [spec] 6 x', 'x [spec] 6']) assert.equal(policy.specAxisReason(reason), false, reason);
 });

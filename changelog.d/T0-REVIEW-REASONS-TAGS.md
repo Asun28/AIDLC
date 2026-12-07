@@ -1,0 +1,1 @@
+- T0-REVIEW-REASONS-TAGS: `src/core/review-policy.ts` exports the class-tag pattern `FINDING_CLASS_TAG` and the spec-axis predicate `specAxisReason`; the bench `draftClass`, the citation rule, the review stats and the R3 repeat filter read them in place of their own copies, with their results unchanged.
