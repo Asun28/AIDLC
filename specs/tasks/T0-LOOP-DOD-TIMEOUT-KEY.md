@@ -1,7 +1,7 @@
 ---
 id: T0-LOOP-DOD-TIMEOUT-KEY
 title: "The configuration key `loopDod.timeoutMs` sets the bound of the loop-run DoD of `aidlc card attempt --outcome success`; absent, the bound stays 540000 ms"
-status: todo
+status: merged
 branch: T0-LOOP-DOD-TIMEOUT-KEY
 worktree: D:\wt\AIDLC\T0-LOOP-DOD-TIMEOUT-KEY
 allow_paths:
