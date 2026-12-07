@@ -1,0 +1,1 @@
+- T0-VERDICT-BINDING-BENCH: `bindVerdict` and `staleBranchVerdict` of `src/core/review-policy.ts` state the R3 binding rule of a verdict to its candidate sha and card branch; the reviewer bench applies it through them and scores as before.

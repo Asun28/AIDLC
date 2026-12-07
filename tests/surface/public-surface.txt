@@ -223,6 +223,7 @@ assessTaskEffort
 atomicWriteJson
 atomicWriteText
 baselineEffort
+bindVerdict
 blockClasses
 blockList
 breachIdentity
@@ -467,6 +468,7 @@ snapshotFindings
 splitFrontMatter
 stableStringify
 stagesForTarget
+staleBranchVerdict
 staleCandidateRefusal
 staleLedger
 startAttempt

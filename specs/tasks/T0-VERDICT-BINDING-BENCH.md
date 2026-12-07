@@ -79,3 +79,69 @@ npm run typecheck && node --test tests/core/verdict-binding.test.ts tests/core/r
 | Tests | 58 |
 | `public-surface.txt`, changelog | 3 |
 | Margin | 17 |
+
+## PR summary
+
+### What
+`src/core/review-policy.ts` exports `bindVerdict` and `staleBranchVerdict`, the R3 rule that binds a verdict to its candidate sha and card branch. The reviewer bench now applies the rule through them. Bench scores do not change.
+
+### Why / Intent
+Issue 560, card 1 of 2. The bench wrote its own copy of the binding rule and of the `stale verdict branch` reason. The loop side moves to the same functions in card T0-VERDICT-BINDING-LOOP. One precedence for a verdict stale on both sha and branch stays an owner decision; the bench keeps sha first.
+
+### How / Behaviour
+`bindVerdict` returns a copy of the verdict: an absent sha takes the candidate sha, an absent branch takes the card id, and the run status is the one given. `staleBranchVerdict` returns `undefined` for the card's branch, else the stale no-verdict with the reason `stale verdict branch <branch>`. `bindToCandidate` in `src/review/bench.ts` keeps its outcome filter, then checks `classifyVerdict` before `staleBranchVerdict`.
+
+### System impact
+CLI/API/state compatibility: the library exports two new names; no command, option, reason text, run status or record changes.
+Performance and resource lifetime: Not applicable: no new module, process or file read.
+Concurrency and locking: Not applicable: no lock or write order changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: the functions read a verdict that the callers already parse.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`tests/core/verdict-binding.test.ts` checks each binding row of the card. `tests/surface/review-bench.test.ts` acceptance 2 checks the outcome and detail of each bench row and passed on the base. Acceptance 3 finds no copy of the branch reason in the bench.
+Failure cases: the guard sweep loosened each default, the branch check and each bench check; a test failed each time.
+Evidence and verification limits: the DoD passed on Windows; CI runs the full suite and the build.
+
+### Risk
+Low: the bench keeps the same rule and the same reason texts through two functions.
+Failure and detection: a wrong rule fails acceptance 1, acceptance 2 or the binding test of `review-bench.test.ts`.
+Rollback and state recovery: revert the commit; no state is written differently.
+
+### Ownership
+Card T0-VERDICT-BINDING-BENCH, issue 560.
+
+### Docs
+`changelog.d/T0-VERDICT-BINDING-BENCH.md`. Not applicable for `docs/`: the loop behaviour does not change.
+
+## Attempt evidence
+Build attempt 1. RED commit `c6bca130`, tests only, on base `0e0c4635`. On the base, item 1 failed with `TypeError: policy.bindVerdict is not a function`. Item 3 failed at its first assertion: `src/review/bench.ts` held one `stale verdict branch`. Item 2 passed. DoD on the candidate: exit 0, 305 tests, 305 pass, 235 s wall on Windows.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-VERDICT-BINDING-BENCH acceptance 1` in `tests/core/verdict-binding.test.ts` | pass (failed at RED) |
+| 2 | `T0-VERDICT-BINDING-BENCH acceptance 2` in `tests/surface/review-bench.test.ts` | pass (passed at RED too) |
+| 3 | `T0-VERDICT-BINDING-BENCH acceptance 3`, same file | pass (failed at RED) |
+| 4 | every base test of the DoD files, no line changed, `:330` and `:419` among them | pass, DoD exit 0 |
+| 5 | `npm run typecheck`, with `public-surface.test.ts` in `check:tree` | exit 0; the list gains `bindVerdict` and `staleBranchVerdict` |
+| 6 | raw TAP of items 1 to 3 on the base | items 1 and 3 not ok, item 2 ok |
+| 7 | `git diff` of `bindToCandidate` | reviewer-verified |
+
+Guard sweep, one mutant at a time in the worktree, the file restored after each run:
+
+| Row | Mutant | Test that failed |
+|---|---|---|
+| G1 | `bindVerdict` sha always the candidate sha | acceptance 1 |
+| G1b | `bindVerdict` sha with no default | acceptance 1 |
+| G2 | `bindVerdict` branch always the card id | acceptance 1 |
+| G2b | `bindVerdict` branch with no default | acceptance 1 |
+| G3 | `bindVerdict` keeps the verdict's run status | acceptance 1 |
+| G4 | `staleBranchVerdict` without its early return | acceptance 1 |
+| G4b | `staleBranchVerdict` early return negated | acceptance 1 |
+| G5 | `bindToCandidate` checks the branch before the sha | acceptance 2 |
+| G6 | `bindToCandidate` without the branch check | acceptance 2, `R3 decision 1 F1` |
+| G7 | `bindToCandidate` without the sha check | acceptance 2, `R3 decision 1 F1` |
