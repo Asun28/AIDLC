@@ -1,7 +1,7 @@
 ---
 id: T0-TIMEOUT-PROBES-GH
 title: "A `GhProbe` read through `json` that timed out throws `GhProbeError`, whatever its exit code, for every caller"
-status: todo
+status: merged
 branch: T0-TIMEOUT-PROBES-GH
 worktree: D:\wt\AIDLC\T0-TIMEOUT-PROBES-GH
 allow_paths:
