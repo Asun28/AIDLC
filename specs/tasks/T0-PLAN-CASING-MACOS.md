@@ -60,7 +60,7 @@ On a case-insensitive filesystem such as macOS, the context pack now reads a pla
 Issue 870. A card that names `plans/plan.md` failed on macOS when the folder on disk is `Plans/`. Windows read it, because win32 `path.relative` ignores letter case. The option not taken was a case-insensitive `isPlan`, which would also accept a plan directory that differs in case on a case-sensitive host.
 
 ### How / Behaviour
-In `src/loop/context-pack.ts`, the plan check and the lesson check now call one closure, `caseVariant`. It accepts the real path when it equals the resolved reference under `toLowerCase()` (`sameIgnoringCase`) and no component of the reference below the root is a link (`linkBelow`). A plan whose real path passes `isPlan` is checked as before.
+In `src/loop/context-pack.ts`, the plan check and the lesson check now call one closure, `caseVariant`. It accepts the real path when it equals the resolved reference under `toLowerCase()` (`sameIgnoringCase`) and no component of the resolved reference below the root is a link (`linkBelow`). The walk uses the normalised path, so an absolute or dot-segment reference walks the real components. A plan whose real path passes `isPlan` is checked as before.
 
 ### System impact
 Callers of `loadContextPack` get a plan section where macOS refused it. Linux and Windows behaviour does not change.
@@ -75,7 +75,7 @@ Secrets and personal data: Not applicable: no new log or record content.
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-`tests/scenarios/context-pack.test.ts` adds acceptance 1 and 2 under a case-sensitive `path.relative`. Acceptance 1 reads a plan under `Plans/` named as `plans/plan.md`. Acceptance 2 refuses a case-only match through a junction or directory link.
+`tests/scenarios/context-pack.test.ts` adds acceptance 1 and 2 under a case-sensitive `path.relative`. Acceptance 1 reads a plan under `Plans/` named as `plans/plan.md`. Two more acceptance 1 tests read an absolute reference and `plans/missing/../plan.md` (R3 decision 1). Acceptance 2 refuses a case-only match through a junction or directory link.
 Failure cases: the link case and a real path with another name (the lesson test row `docs/other.md`) have tests.
 Evidence and verification limits: the DoD ran on Windows; acceptance 1 skips on a case-sensitive filesystem. Not verified: no macOS host ran it; the macOS CI job is not required.
 
@@ -93,10 +93,10 @@ Card T0-PLAN-CASING-MACOS, issue 870.
 ## Attempt evidence
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `T0-PLAN-CASING-MACOS acceptance 1`. RED at 5e63723f: `Context plan source resolves outside its allowed location` | pass after the fix |
+| 1 | `T0-PLAN-CASING-MACOS acceptance 1`. RED at 5e63723f: `Context plan source resolves outside its allowed location`. The absolute and dot-segment tests (R3 decision 1): RED at 1fcb150a, `ENOENT` from lstat of `<root>/<root>` and `<root>/plans/missing` | pass after the fix |
 | 2 | `T0-PLAN-CASING-MACOS acceptance 2` (passes on main) | pass |
-| 3 | DoD, exit 0 in 127 s on Windows (246 + 48 + 1 tests, 0 failed, 1 skipped: POSIX acceptance 5): every other test, no line changed, including both `T0-LESSON-CASING-MACOS` tests | pass |
+| 3 | DoD, exit 0 in 50 s on Windows (246 + 50 + 1 tests, 0 failed, 1 skipped: POSIX acceptance 5): every other test, no line changed, including both `T0-LESSON-CASING-MACOS` tests | pass |
 | 4 | One closure `caseVariant` calls `sameIgnoringCase` and `linkBelow` for both checks | reviewer-verified |
 | 5 | `changelog.d/T0-PLAN-CASING-MACOS.md`; `changelog-fragments.test.ts` | pass |
 
-Guards: each loosened in turn against `tests/scenarios/context-pack.test.ts`. G1 link check dropped: plan and lesson acceptance 2 fail. G2 compare with the root, not the reference: plan and lesson acceptance 1 fail. G3 plan check without `caseVariant`: plan acceptance 1 fails. G4 `sameIgnoringCase` dropped: lesson acceptance 1 (`docs/other.md` row) fails; the plan tests do not catch it alone. G5 `&&` to `||` in the plan check: six tests fail.
+Guards: each loosened in turn against `tests/scenarios/context-pack.test.ts`. G1 link check dropped: plan and lesson acceptance 2 fail. G2 compare with the root, not the reference: plan and lesson acceptance 1 fail. G3 plan check without `caseVariant`: plan acceptance 1 fails. G4 `sameIgnoringCase` dropped: lesson acceptance 1 (`docs/other.md` row) fails; the plan tests do not catch it alone. G5 `&&` to `||` in the plan check: eight tests fail. G6 walk of the raw reference instead of the normalised path: the absolute and dot-segment tests fail.

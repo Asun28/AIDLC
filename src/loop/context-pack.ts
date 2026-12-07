@@ -133,8 +133,8 @@ export function loadContextPack(card: Card, root: string, modules: string[], pla
       return undefined;
     }
     if (!within(resolved, root)) throw new Error('Context source outside repository');
-    // A case-insensitive filesystem may return another letter case; that real path is accepted only when no component of `ref` is a link.
-    const caseVariant = () => sameIgnoringCase(resolved, target) && !linkBelow(root, ref);
+    // A case-insensitive filesystem may return another letter case; that real path is accepted only when no component of `target` below the root is a link.
+    const caseVariant = () => sameIgnoringCase(resolved, target) && !linkBelow(root, path.relative(root, target).split(path.sep).join('/'));
     if (plan ? !isPlan(resolved) && !caseVariant() : path.relative(resolved, target) !== '' && !caseVariant()) throw new Error(`Context ${plan ? 'plan' : 'lesson'} source resolves outside its allowed location`);
     return resolved;
   };
