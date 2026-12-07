@@ -479,11 +479,10 @@ export function checkoutLines(checkout: string): (file: string, from: number, to
 
 /** The file and line range a cited reason names: the `:n` or `:n-m` that ends its `FINDING_LOCATION` match. */
 export function citedSite(reason: string): { file: string; from: number; to: number } | undefined {
-  const c = findingCitation(reason);
-  if (c?.from === undefined) return undefined;
-  const a = Number(c.from);
-  const b = c.to === undefined ? a : Number(c.to);
-  return { file: c.file, from: Math.min(a, b), to: Math.max(a, b) };
+  const c = findingCitation(reason), file = c?.file;
+  if (!file || c?.from === undefined) return undefined;
+  const a = Number(c.from), b = Number(c.to ?? c.from);
+  return { file, from: Math.min(a, b), to: Math.max(a, b) };
 }
 
 /**

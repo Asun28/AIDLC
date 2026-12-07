@@ -324,8 +324,7 @@ export function findingLocation(reason: string): string | undefined {
 
 /** The location a reason cites: the file of `findingLocation` and the digit strings of the first location's `:n` or `:n-m` as written. */
 export function findingCitation(reason: string): { file: string; from: string | undefined; to: string | undefined } | undefined {
-  const file = findingLocation(reason);
-  const m = FINDING_LOCATION.exec(reason);
+  const file = findingLocation(reason), m = FINDING_LOCATION.exec(reason);
   return file && m ? { file, from: m[2], to: m[3] } : undefined;
 }
 
@@ -373,16 +372,15 @@ const IDENTITY_MAX_LINES = 40;
  * without a file, a line, readable lines or text. Recorded and counted only: `re:F<n>` stays the only link between findings.
  */
 export function findingIdentity(reason: string, readLines: (file: string, from: number, to: number) => string[] | undefined): string | undefined {
-  const c = findingCitation(reason);
-  if (c?.from === undefined) return undefined;
-  const from = Number(c.from);
-  const to = Math.min(c.to === undefined ? from : Number(c.to), from + IDENTITY_MAX_LINES - 1);
-  const lines = readLines(c.file, from, to);
+  const c = findingCitation(reason), file = c?.file;
+  if (!file || c?.from === undefined) return undefined;
+  const from = Number(c.from), to = Math.min(Number(c.to ?? c.from), from + IDENTITY_MAX_LINES - 1);
+  const lines = readLines(file, from, to);
   if (!lines) return undefined;
   const text = lines.map((l) => l.trim().replace(/\s+/g, ' ')).filter((l) => l.length > 0).join('\n');
   if (!text) return undefined;
   const category = findingClass(reason) ?? findingDimension(reason) ?? '';
-  return createHash('sha256').update(`${c.file}\n${category}\n${text}`).digest('hex').slice(0, 16);
+  return createHash('sha256').update(`${file}\n${category}\n${text}`).digest('hex').slice(0, 16);
 }
 
 /**

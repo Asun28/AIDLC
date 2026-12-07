@@ -223,14 +223,13 @@ export function changedLineRanges(diff: string, changedPaths: readonly string[])
 export function preExistingAdvisory(reason: string, changedLines?: ChangedLines): boolean {
   // An empty map (an empty or unread diff) is no map: the tag is ignored, never read as every line unchanged.
   if (!changedLines?.size || !PRE_EXISTING_TAG.test(reason)) return false;
-  const cited = findingCitation(reason);
-  if (cited?.from === undefined) return false;
-  const a = Number(cited.from);
-  const b = cited.to === undefined ? a : Number(cited.to);
+  const c = findingCitation(reason), file = c?.file;
+  if (!file || c?.from === undefined) return false;
+  const a = Number(c.from), b = Number(c.to ?? c.from);
   const lo = Math.min(a, b);
   const hi = Math.max(a, b);
   // The map keys and the cited path are compared in one normal form (findingLocation already gives it; kept explicit here).
-  const changed = changedLines.get(normPath(cited.file));
+  const changed = changedLines.get(normPath(file));
   if (changed === undefined) return true;
   if (changed === 'all') return false;
   return !changed.some(([start, end]) => start <= hi && end >= lo);
