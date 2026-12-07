@@ -1,7 +1,7 @@
 ---
 id: T0-VERDICT-BINDING-BENCH
 title: "`src/core/review-policy.ts` binds an R3 verdict to its candidate and card with `bindVerdict` and `staleBranchVerdict`, and the reviewer bench applies the rule through them"
-status: todo
+status: merged
 branch: T0-VERDICT-BINDING-BENCH
 worktree: D:\wt\AIDLC\T0-VERDICT-BINDING-BENCH
 allow_paths:
