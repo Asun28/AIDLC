@@ -94,12 +94,16 @@ describe('T0-DOD-VENV', () => {
   it('no virtualenv in either root: no env on the call and no virtualenv on the record [R3] [R4]', () => {
     const c = atBuild();
     try {
-      const rec = loopDodOf(c.succeed());
+      const run = c.succeed();
+      const rec = loopDodOf(run);
       assert.ok(rec?.ran, 'the DoD ran');
       assert.notEqual(rec.exitCode, 0, 'no PATH holds the probe');
       assert.equal('virtualenv' in rec, false);
       const options = c.nonGit()[0]?.[2];
       assert.equal(options && 'env' in options, false);
+      assert.equal(run.effort!.attempts.at(-1)!.outcome, 'fail', 'the loop DoD refutes the success');
+      assert.equal(run.effort!.attempts.at(-1)!.cause, `loop DoD exit ${rec.exitCode}, expected 0`);
+      assert.equal(run.dodReceipt, undefined, 'a refuted success stores no DoD receipt');
     } finally {
       c.fx.cleanup();
     }
