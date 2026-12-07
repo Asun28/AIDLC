@@ -1,0 +1,1 @@
+- T0-REVIEW-REASONS-CITATION: `findingCitation` of `src/core/review-policy.ts` returns the file and the line digits a review reason cites; the finding identity, the class sites, the `[pre-existing]` rule and the bench `citedSite` read line numbers only through it, with their results unchanged, and `bench/outcome/panel.ts` imports the exported `citedSite` in place of its copy.

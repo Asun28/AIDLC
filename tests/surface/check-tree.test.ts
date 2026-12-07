@@ -32,6 +32,7 @@ const FILES = [
   'tests/surface/read-error-code-once.test.ts',
   'tests/surface/readme.test.ts',
   'tests/surface/review-allowance-literals.test.ts',
+  'tests/surface/review-reasons-once.test.ts',
   'tests/surface/task-ps1-argv.test.ts',
   'tests/surface/temp-checkout-once.test.ts',
   'tests/surface/test-audit.test.ts',
