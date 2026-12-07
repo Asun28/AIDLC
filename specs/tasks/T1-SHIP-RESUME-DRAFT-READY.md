@@ -1,7 +1,7 @@
 ---
 id: T1-SHIP-RESUME-DRAFT-READY
 title: The view of the retained pull request asks for isDraft, and resumeCi marks a draft ready with the ready step of T1-SHIP-DRAFT-READY, its failure rule and its mergeBy re-check
-status: todo
+status: merged
 branch: T1-SHIP-RESUME-DRAFT-READY
 worktree: D:\wt\AIDLC\T1-SHIP-RESUME-DRAFT-READY
 plan_ref: plans/execution-gate.md#7-task-split-dependencies-and-parallel-windows
