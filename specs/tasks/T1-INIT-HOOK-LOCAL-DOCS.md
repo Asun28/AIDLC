@@ -75,3 +75,72 @@ npm run typecheck && node --test tests/surface/readme.test.ts tests/surface/init
 `` `aidlc init` writes these paths into the repository, with the default `--cards-dir`. It skips a file that exists unless `--force` is set, and it merges `.claude/settings.json`, `.gitignore` and the `CLAUDE.md` section into a file that exists. In a repository with content and no `package.json` it skips `.github/workflows/aidlc-ci.yml` and `.github/workflows/agent-evals.yml`. Without `--no-hooks` it also writes or updates `.claude/settings.local.json` in the cases that [Hooks](#hooks) gives; the list leaves that file out. ``
 
 Each text is given between double backticks with one space inside them; the document text starts at the first character after that space and ends before the last space.
+
+## PR summary
+
+### What
+Four paragraphs now say where `aidlc init` writes its hook entries on a repository with no aidlc package. They name `.claude/settings.local.json`, its `.gitignore` line, and what `aidlc doctor` prints before and after init runs on a machine.
+
+### Why / Intent
+T1-INIT-HOOK-LOCAL moved the absolute hook command to `.claude/settings.local.json`. The README and `docs/OPERATIONS.md` still said `.claude/settings.json`, and four test literals pinned the old text. This card changes the four paragraphs and the four literals together; the `--no-hooks` option text in `src/cli/main.ts` is a follow-up issue.
+
+### How / Behaviour
+The four texts come word for word from the card. Each sentence was checked against `src/scaffold/init.ts` and `src/probes/hook-wiring.ts` on main before the edit.
+Read `tests/surface/readme.test.ts` and `tests/surface/init-no-package.test.ts` first, then `docs/OPERATIONS.md` and `README.md`.
+
+### System impact
+Documentation and test literals only. No command, option, exit code, configuration key or stored record changes.
+CLI/API/state compatibility: Not applicable: no code changes.
+Performance and resource lifetime: Not applicable: no code changes.
+Concurrency and locking: Not applicable: no code changes.
+
+### Security
+The text tells each person to run `aidlc init` once per machine, because no guard runs before that. It names the `not wired` and `FAILED` doctor lines that show this state.
+Permissions and trust boundaries: Not applicable: no code changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: the text holds no secret or personal data.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Two existing tests pin the new texts: T1-INIT-SURFACE acceptance 6 and T1-INIT-HOOK-PATH acceptance 7. Each failed on the old text and passes on the new text.
+Failure cases: Each paragraph put back to its main text alone makes its test fail (revert table in Attempt evidence).
+Evidence and verification limits: The DoD result and the full `npm test` run are in Attempt evidence. The build was not run locally; CI runs it.
+
+### Risk
+Low: the change touches two documents and four test literals.
+Failure and detection: A wrong sentence misleads a reader; the two pinned tests fail when a paragraph drifts.
+Rollback and state recovery: Revert the commit. No stored state changes.
+
+### Ownership
+Card T1-INIT-HOOK-LOCAL-DOCS, goal g-20261207101507-008978, plan `plans/install-portability.md` section 7.
+
+### Docs
+`README.md` (init paragraph) and `docs/OPERATIONS.md` (Setup and Hooks). No changelog fragment: `changelog.d/T1-INIT-HOOK-LOCAL.md` records the behaviour.
+
+## Attempt evidence
+
+RED receipt: commit ee2cfea6 (test literals only), `node --test tests/surface/readme.test.ts tests/surface/init-no-package.test.ts`: tests 72, pass 66, fail 2: T1-INIT-SURFACE acceptance 6 and T1-INIT-HOOK-PATH acceptance 7, each on the new literal.
+
+Budget: 16 added plus deleted lines outside the card file (budget 40).
+
+Source check before writing (main at 8ec31a09): every sentence of details 1 to 4 holds against `src/scaffold/init.ts` (`resolveHookCommand`, `mergeSettings`, `ignore`, `NODE_WORKFLOWS`), `src/probes/hook-wiring.ts` (`hookWiringReport`) and `src/cli/main.ts` (`hookEntry` passed only when `bin/aidlc-hook.js` exists). The card sweep grep was run again on 8ec31a09: no other test pins the four old texts.
+
+| Acceptance | Proof | Result |
+|---|---|---|
+| 1 | readme.test.ts T1-INIT-SURFACE acceptance 6 | pass (DoD exit 0: typecheck arm tests 237, pass 237; test arm tests 284, pass 280, fail 0, skipped 4) |
+| 2 | init-no-package.test.ts T1-INIT-HOOK-PATH acceptance 7 | pass (DoD exit 0: typecheck arm tests 237, pass 237; test arm tests 284, pass 280, fail 0, skipped 4) |
+| 3 | the other DoD test files and tests, no line changed | pass (DoD exit 0: typecheck arm tests 237, pass 237; test arm tests 284, pass 280, fail 0, skipped 4) |
+| 4 | source check above; `git diff origin/main` changes four document lines and four test lines | reviewer-verified |
+
+Revert table (each paragraph put back to its main text alone, `node --test tests/surface/readme.test.ts tests/surface/init-no-package.test.ts`, restored):
+
+| Paragraph | Result |
+|---|---|
+| Detail 1, OPERATIONS `--no-hooks` | red: T1-INIT-SURFACE acceptance 6 |
+| Detail 2, OPERATIONS no aidlc package | red: T1-INIT-HOOK-PATH acceptance 7 |
+| Detail 3, README init | red: T1-INIT-SURFACE acceptance 6 |
+| Detail 4, OPERATIONS Setup | red: T1-INIT-SURFACE acceptance 6 |
+
+Guard sweep: equivalent: the card adds no guard; it changes text and string literals only.
+
+Full suite (`npm test` on 0c2435fd, once before review): tests 7657, pass 7610, fail 1, skipped 46. The one failure is the file `tests/surface/review-bench.test.ts` as a whole after 208 s, with every subtest listed as passed; the file reads neither changed document. Run alone on the same commit it passed: tests 38, pass 38, fail 0.
