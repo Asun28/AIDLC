@@ -1,7 +1,7 @@
 ---
 id: T0-UI-VERIFY-PILOT-FIXES
 title: "The ui-verify skill covers the five gaps of its Android pilot: host data, visibility, cleanup, capture names and capture provenance, within its 3000-byte cap"
-status: todo
+status: merged
 branch: T0-UI-VERIFY-PILOT-FIXES
 worktree: D:\wt\AIDLC\T0-UI-VERIFY-PILOT-FIXES
 allow_paths:
