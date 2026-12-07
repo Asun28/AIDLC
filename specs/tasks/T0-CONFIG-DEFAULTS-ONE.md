@@ -1,7 +1,7 @@
 ---
 id: T0-CONFIG-DEFAULTS-ONE
 title: "`src/config.ts` exports the defaults of the card directory, the hook pattern lists and the CI wait limits, and every read site uses them"
-status: todo
+status: merged
 branch: T0-CONFIG-DEFAULTS-ONE
 worktree: D:\wt\AIDLC\T0-CONFIG-DEFAULTS-ONE
 allow_paths:
