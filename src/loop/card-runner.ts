@@ -925,6 +925,16 @@ export class CardRunner {
   }
 
   /**
+   * Store WAIT and return the wait directive on `on`. The CARD_STATE of this WAIT carries the directive's reason (card
+   * T0-CARD-STATE-STORED R2): `on` is that reason and the directive's `on` (card T0-WAIT-TOKEN-ONCE).
+   */
+  private waitOn(run: CardRun, card: Card, on: string, pollSeconds: number, narration: string): { run: CardRun; directive: CardDirective } {
+    this.storedReason(on);
+    const next = this.save({ ...run, state: 'WAIT' });
+    return { run: next, directive: { kind: 'wait', cardId: card.id, on, pollSeconds, narration } };
+  }
+
+  /**
    * The CARD_STATE a write from `current` to `next` owes while a SHIP or PREPARE branch runs (`storedState`, R2): one when
    * the write changes the stored state, none otherwise. The reason is the selection's when the write stores the selected state,
    * else the one the branch set for that write (`storedReason`), else the stop's detail for a STOP.
@@ -1848,10 +1858,7 @@ export class CardRunner {
   private ship(goal: Goal, card: Card, run: CardRun, resume?: number): { run: CardRun; directive: CardDirective } {
     const now = this.clock();
     if (hasUnreconciledRerun(run.ci)) {
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason('ci-rerun');
-      const next = this.save({ ...run, state: 'WAIT' });
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: 'ci-rerun', pollSeconds: 90, narration: 'A CI rerun is persisted but not reconciled; look it up (aidlc card ci-reconcile) before shipping again.' } };
+      return this.waitOn(run, card, 'ci-rerun', 90, 'A CI rerun is persisted but not reconciled; look it up (aidlc card ci-reconcile) before shipping again.');
     }
     // R2: a fresh pre-review pass for this candidate is required before any ship is issued. The gate may have
     // written the run (a dropped abandoned round, a recorded hand-off): the ship continues from that record.
@@ -1910,10 +1917,7 @@ export class CardRunner {
       return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
     }
     if (!op) {
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason(`operation:${duplicate!.id}`);
-      const next = this.save({ ...run, state: 'WAIT' });
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: `operation:${duplicate!.id}`, pollSeconds: 60, narration: `A ship for this candidate is already ${duplicate!.status} (${duplicate!.id}); reconcile it instead of launching a second one.` } };
+      return this.waitOn(run, card, `operation:${duplicate!.id}`, 60, `A ship for this candidate is already ${duplicate!.status} (${duplicate!.id}); reconcile it instead of launching a second one.`);
     }
     const opId = op.id;
     if (recorded || !this.journal(goal.id).readAll().some((e) => e.type === 'OPERATION_INTENT' && operationIdOf(e.data) === opId)) {
@@ -1931,20 +1935,14 @@ export class CardRunner {
     this.journal(goal.id).append({ type: 'REVIEW_REQUESTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, status: enq.status } });
     if (enq.status === 'joined' && enq.request.state === 'running') {
       if (recorded) this.ops.markResult(op.id, 'cancelled', { error: 'joined running review request' }, now);
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason(`review:${key}`);
-      const next = this.save({ ...run, state: 'WAIT' });
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: `review:${key}`, pollSeconds: 60, narration: 'A matching review is already running in the shared pool; join it instead of launching another.' } };
+      return this.waitOn(run, card, `review:${key}`, 60, 'A matching review is already running in the shared pool; join it instead of launching another.');
     }
     const admit = this.admitReview(goal, card, key, now);
     // `admitReview` asks with its key, so an admission is always this request's own.
     if (admit.status !== 'admitted') {
       if (recorded) this.ops.markResult(op.id, 'cancelled', { error: `review not admitted: ${admit.status}` }, now);
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason(`review-pool:${goal.reviewPool}:${admit.status}`);
-      const next = this.save({ ...run, state: 'WAIT' });
       const until = admit.status === 'reset-pending' ? ` until ${admit.resetAt}` : admit.status === 'behind' ? ` the request of ${admit.ahead.requesters.join(', ')}` : '';
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: `review-pool:${goal.reviewPool}:${admit.status}`, pollSeconds: 120, narration: `Review pool ${goal.reviewPool} is ${admit.status}${until}; waiting holds no active slot. Continue independent work within limits.` } };
+      return this.waitOn(run, card, `review-pool:${goal.reviewPool}:${admit.status}`, 120, `Review pool ${goal.reviewPool} is ${admit.status}${until}; waiting holds no active slot. Continue independent work within limits.`);
     }
     try {
       this.journal(goal.id).append({ type: 'REVIEW_ADMITTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, seq: admit.request.seq } });
@@ -2138,10 +2136,7 @@ export class CardRunner {
       const timeoutOf = (r: PreReviewRound) => (r.timeoutMs ?? cfg.timeoutMs) + (r.fallbackTimeoutMs ?? 0);
       const expiry = (r: PreReviewRound) => (failedBeforeDispatch(r) ? Date.parse(r.requestedAt) : Date.parse(r.requestedAt) + timeoutOf(r) + RECONCILE_GRACE_MS);
       if (Date.parse(now) < expiry(pending)) {
-        // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-        this.storedReason(`pre-review:${pending.reservationId ?? pending.requestedAt}`);
-        const next = this.save({ ...run, state: 'WAIT' });
-        return { run: next, directive: { kind: 'wait', cardId: card.id, on: `pre-review:${pending.reservationId ?? pending.requestedAt}`, pollSeconds: 60, narration: `A pre-review round of this candidate is in flight (requested ${pending.requestedAt}); wait for it instead of dispatching another. A round is dropped ${Math.round((timeoutOf(pending) + RECONCILE_GRACE_MS) / 60_000)} minutes after its dispatch when nothing came back.` } };
+        return this.waitOn(run, card, `pre-review:${pending.reservationId ?? pending.requestedAt}`, 60, `A pre-review round of this candidate is in flight (requested ${pending.requestedAt}); wait for it instead of dispatching another. A round is dropped ${Math.round((timeoutOf(pending) + RECONCILE_GRACE_MS) / 60_000)} minutes after its dispatch when nothing came back.`);
       }
       // Abandonment is decided on the locked record: only a round still pending and still expired there is dropped, and
       // only that drop is journaled; a round decided meanwhile stays and drives the gate from here on.
@@ -2208,12 +2203,9 @@ export class CardRunner {
     const { cfg: reviewer, waitUntil } = this.preReviewerNow(run, digest, now);
     // A quota hold is WAIT, never a decision: park the card until the hold clears; no round is consumed.
     if (waitUntil) {
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason('pre-review-quota');
-      const next = this.save({ ...run, state: 'WAIT' });
       const pollSeconds = Math.max(60, Math.ceil((Date.parse(waitUntil) - Date.parse(now)) / 1000));
       const held = cfg.fallback ? `Pre-reviewers ${cfg.reviewer} and fallback ${cfg.fallback.reviewer} both reported a quota/rate limit` : `Pre-reviewer ${cfg.reviewer} reported a quota/rate limit`;
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: 'pre-review-quota', pollSeconds, narration: `${held}; holding until ${waitUntil} (no round consumed). Continue independent work within limits, then run \`aidlc card next ${card.id}\`.` } };
+      return this.waitOn(run, card, 'pre-review-quota', pollSeconds, `${held}; holding until ${waitUntil} (no round consumed). Continue independent work within limits, then run \`aidlc card next ${card.id}\`.`);
     }
     // One no-verdict retry per cycle (initial run plus one retry), like R3.
     const noVerdicts = rounds.filter((r) => r.outcome === 'no-verdict').length;
@@ -2297,9 +2289,6 @@ export class CardRunner {
     // The reviewer's pool can keep a later reset than its own hold (issue 54): the wait names the hold the pool keeps.
     const waitUntil = held && this.queue.heldUntil(this.formalPool(goal, cfg), held, now);
     if (waitUntil) {
-      // The CARD_STATE of this WAIT carries the directive's reason (card T0-CARD-STATE-STORED R2).
-      this.storedReason('review-quota');
-      const next = this.save({ ...run, state: 'WAIT' });
       const pollSeconds = Math.max(60, Math.ceil((Date.parse(waitUntil) - Date.parse(now)) / 1000));
       // The held reviewer is the one resolved above: a due base-sync decision waits on the base-sync reviewer alone.
       const held = cfg === primary.baseSync
@@ -2307,7 +2296,7 @@ export class CardRunner {
         : primary.fallback
           ? `Formal reviewers ${primary.reviewer} and fallback ${primary.fallback.reviewer} both reported a quota/rate limit`
           : `Formal reviewer ${cfg.reviewer} reported a quota/rate limit`;
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: 'review-quota', pollSeconds, narration: `${held}; holding until ${waitUntil} (not a decision). Then run \`aidlc card next ${card.id}\`.` } };
+      return this.waitOn(run, card, 'review-quota', pollSeconds, `${held}; holding until ${waitUntil} (not a decision). Then run \`aidlc card next ${card.id}\`.`);
     }
     // R3 policy: a further required review beyond the allowance is STOP/review, except the one base-sync decision a
     // base-sync candidate gets from `formalReview.baseSync` (T0-BASE-SYNC-REVIEW). The allowance is two decisions, or up to
