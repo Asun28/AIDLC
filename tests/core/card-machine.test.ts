@@ -149,7 +149,8 @@ describe('the PR of the CI WAIT decision (T0-SHIP-CI-WAIT-GUARDS)', () => {
 });
 
 test('T0-CARD-REASONS-ONCE acceptance 1: card-machine.ts holds each reason text once as its constant, and card-runner.ts holds none [R1] [R4]', () => {
-  const [src, runner] = ['../../src/core/card-machine.ts', '../../src/loop/card-runner.ts'].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8'));
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const [src, runner] = [read('../../src/core/card-machine.ts'), read('../../src/loop/card-runner.ts')];
   const sites = (text: string, code: string) => code.split('\n').flatMap((line, i) => (line.includes(text) ? [`:${i + 1}`] : []));
   const reasons: Array<[string, string]> = [['CLOSE_REASON', 'merge verified; complete only missing closure steps'], ['REVIEW_EXHAUSTED_REASON', 'review allowance exhausted'], ['REVIEW_FIX_REASON', 'resolve candidate defects or document dispute within remaining review allowance'], ['SHIP_REASON', 'dispatch/resume the existing ship path with preserved base and mode']];
   const found = reasons.map(([name, text]) => [name, src.split(text).length - 1, sites(text, runner), (machine as Record<string, unknown>)[name]]);
