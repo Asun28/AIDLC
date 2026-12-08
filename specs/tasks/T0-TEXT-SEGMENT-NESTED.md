@@ -95,6 +95,9 @@ Total 50: the prototype diff (13 lines of `inventory.ts`) and the draft tests (1
 | Block end `< indent` loosened to `<= indent` | acceptance 3, 4 and FRAME acceptance 4 fail |
 | Blank line skip `inner.line.trim() &&` removed | acceptance 4 (blank-line row) fails |
 | `content` set on a list item line removed; `list` not set by a marker fence | acceptance 4 fails |
+| R3 decision 1 repair (stale list container): `list` cleared by a fence below the content, removed | acceptance 4 (R3 row 1) fails |
+| R3 decision 1 repair: `list` cleared when a dedent ends an item fence, removed | acceptance 4 (R3 row 2) fails |
+| Span check after the repair | 49 and 53 |
 
 ## PR summary
 

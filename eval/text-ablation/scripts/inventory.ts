@@ -187,12 +187,13 @@ export function segment(input: string): number {
     if (fence) {
       if (marker) [content, list] = [marker.length, true]; // the fence opens a list item
       const indent = marker ? marker.length : list && /^ */.exec(line)![0].length >= content ? content : 0; // a fence in a list item ends with the item
+      if (!indent) list = false; // a fence below the content indentation ends the list
       flush();
       units += 1;
       const closing = new RegExp(`^\\s*${fence[0]}{${fence.length},}\\s*$`);
       for (i++; i < raw.length; i++) {
         const inner = quote(i, depth); // markers past the fence's own level are literal text
-        if (inner.depth < depth || (inner.line.trim() && /^ */.exec(inner.line)![0].length < indent)) { i--; break; } // the blockquote or list item that holds the fence ended
+        if (inner.depth < depth || (inner.line.trim() && /^ */.exec(inner.line)![0].length < indent)) { [i, list] = [i - 1, false]; break; } // the blockquote or list item that holds the fence ended
         if (closing.test(inner.line)) break;
       }
       continue;
