@@ -1,7 +1,7 @@
 ---
 id: T0-INTAKE-ROUTE-FACTS
 title: "`routeRequest` of `src/core/router.ts` returns the routing with the routed card reference and the several-cards fact, and `createGoal` reads both from it, not from the routing reasons"
-status: todo
+status: merged
 branch: T0-INTAKE-ROUTE-FACTS
 worktree: D:\wt\AIDLC\T0-INTAKE-ROUTE-FACTS
 allow_paths:
