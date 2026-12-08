@@ -3447,8 +3447,9 @@ export class CardRunner {
     // above is never replaced by the copy captured then.
     const history = { superseded: false, stopped: false, newer: 'none' };
     // A failed ship's result (card T0-SHIP-LOST-APPEND-FAILED): owed in `finish`'s write, marked `failed` in the ledger after it,
-    // and appended after the caller's step, a patch's owed entries after it; a history result is owed in its place (T0-SHIP-APPENDS-OWED).
+    // and appended after the caller's step, a refutation's before it, a patch's after it; a history result is owed in its place (T0-SHIP-APPENDS-OWED).
     let failed: OwedEvent | undefined;
+    let refuteOwed: OwedEvent[] = [];
     const status = result.outcome === 'merged' || result.outcome === 'merge-unconfirmed' || result.outcome === 'effect-unknown' ? 'UNKNOWN' : 'failed';
     let historyOwed: OwedEvent | undefined;
     const owedHistory = (latest: CardRun) => this.owedWith(goal.id, latest, (historyOwed = this.owe(goal, 'OPERATION_RESULT', { operationId, status, outcome: result.outcome, superseded: history.superseded, stoppedMeanwhile: history.stopped })));
@@ -3469,7 +3470,7 @@ export class CardRunner {
         // A resume result other than these three ends the CI wait (card T0-SHIP-CI-WAIT-RESULTS R1).
         const endsWait = resume !== undefined && !['ci-timeout', 'review-blocked', 'review-no-verdict'].includes(result.outcome);
         const patch = patchOf(latest);
-        if (failed) owing = [failed, ...(patch.journalOwed ?? [])];
+        if (failed) owing = [...refuteOwed, failed, ...(patch.journalOwed ?? [])];
         return { ...latest, ...patch, ...(failed ? { journalOwed: this.owedWith(goal.id, latest, ...owing) } : {}), ...(endsWait ? { ciWait: undefined } : {}), evidence };
       });
       if (!history.superseded && !history.stopped && failed) {
@@ -3576,7 +3577,10 @@ export class CardRunner {
     // record (the repair attempt, the one justified escalation, or STOP/card), the same one `card attempt` admits.
     let refutation: ShipFailureStep | undefined;
     const refutePatch = (latest: CardRun, cause: string): Partial<CardRun> => {
-      refutation = latest.effort ? afterShipFailure(latest.effort, cause, { harderProblem: true, limitsPermit: checkAdmission(latest.deadline, now).phase === 'open' }) : undefined;
+      const step = (refutation = latest.effort ? afterShipFailure(latest.effort, cause, { harderProblem: true, limitsPermit: checkAdmission(latest.deadline, now).phase === 'open' }) : undefined);
+      // The refuted success and the running repair the step promoted, at its new effort so its latest start matches the episode.
+      refuteOwed = step?.refuted ? [this.owe(goal, 'ATTEMPT_FINISHED', { n: step.refuted.n, outcome: 'fail', cause: step.refuted.cause, refutedBy: `ship ${result.outcome}` })] : [];
+      if (step?.promoted && step.action.action === 'attempt') refuteOwed.push(this.owe(goal, 'ATTEMPT_STARTED', { n: step.promoted.n, effort: step.promoted.effort, escalated: step.action.escalated, promoted: true, from: step.promoted.from, reason: 'ship-failure', startedAt: now }));
       // The CARD_STATE of a BUILD this write stores carries the failure the repair directive names (card T0-CARD-STATE-STORED R2).
       if (refutation?.action.action !== 'stop') this.storedReason(cause);
       if (refutation?.action.action !== 'stop') return { state: 'BUILD', effort: refutation?.episode ?? latest.effort, dodReceipt: undefined, blockedReceipt: undefined };
@@ -3585,9 +3589,6 @@ export class CardRunner {
     };
     const refuteDirective = (next: CardRun, narration: string): { run: CardRun; directive: CardDirective } => {
       const step = refutation;
-      if (step?.refuted) this.journal(goal.id).append({ type: 'ATTEMPT_FINISHED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { n: step.refuted.n, outcome: 'fail', cause: step.refuted.cause, refutedBy: `ship ${result.outcome}` } });
-      // The running repair the step promoted is journaled at its new effort, so its latest start matches the episode.
-      if (step?.promoted && step.action.action === 'attempt') this.journal(goal.id).append({ type: 'ATTEMPT_STARTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { n: step.promoted.n, effort: step.promoted.effort, escalated: step.action.escalated, promoted: true, from: step.promoted.from, reason: 'ship-failure' } });
       if (next.state === 'STOP' && next.stop) return { run: next, directive: { kind: 'stop', cardId: card.id, stop: next.stop, narration: next.stop.detail } };
       // The ladder's step names the attempt (the running repair's ladder number when one runs), the one build() names next
       // (T0-SHIP-NOTHING-REFUTED); only a refuted success is a counted failure.

@@ -4609,7 +4609,8 @@ test('T0-RUNNING-REPAIR-STOP acceptance 3: a running repair the ladder promotes 
     const refuted = eventsAfterShip.findIndex((e) => e.type === 'ATTEMPT_FINISHED' && e.data['n'] === 3 && e.data['refutedBy'] === 'ship dod-failed');
     const starts = eventsAfterShip.filter((e) => e.type === 'ATTEMPT_STARTED');
     assert.equal(starts.length, 1, 'one start is journaled for the promotion');
-    assert.deepEqual(starts[0]!.data, { n: 4, effort: 'high', escalated: true, promoted: true, from: 'medium', reason: 'ship-failure' });
+    const owedStart = r.run.journalOwed?.find((o) => o.type === 'ATTEMPT_STARTED' && o.data['promoted'] === true);
+    assert.deepEqual(starts[0]!.data, { n: 4, effort: 'high', escalated: true, promoted: true, from: 'medium', reason: 'ship-failure', startedAt: fx.now(), eventKey: owedStart?.key });
     assert.ok(refuted >= 0 && eventsAfterShip.indexOf(starts[0]!) > refuted, 'the promotion follows the refuted attempt');
   } finally {
     fx.cleanup();

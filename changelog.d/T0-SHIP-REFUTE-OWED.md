@@ -1,0 +1,1 @@
+- T0-SHIP-REFUTE-OWED (issue 916): a lost append of the refutation `ATTEMPT_FINISHED` or promoted `ATTEMPT_STARTED` of a failed ship leaves the event owed, and the next `card next` appends it once, marked `completed: true`; the fault-point check drives a `dod-failed` ship (stage J).

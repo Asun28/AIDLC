@@ -765,3 +765,47 @@ describe('T0-SHIP-APPENDS-OWED: a lost history result append leaves the result o
     });
   }
 });
+
+// Card T0-SHIP-REFUTE-OWED (issue 916): the promotion fixture of T0-SHIP-LOST-APPEND-FAILED acceptance 3, attempt 3 refuted, 5 promoted.
+function promoting(): Ctx & { ship: HookedShipPath } {
+  const c = shipFailing(['dod-failed', 'merged']);
+  const [T, start] = [c.fx.now(), (ep: EffortEpisode) => startAttempt(ep, 'medium', c.fx.now())];
+  const fail = (ep: EffortEpisode, cause: string) => finishAttempt(start(ep), { finishedAt: T, outcome: 'fail', cause, progress: true });
+  const ep = reopenEpisode(finishAttempt(start(fail(fail({ ...c.run().effort!, attempts: [], terminal: undefined, escalationUsed: false }, 'a'), 'b')), { finishedAt: T, outcome: 'success', progress: true }))!;
+  c.fx.store.updateCardRun(c.goalId, CARD, (r) => ({ ...r!, effort: start(finishAttempt(start(ep), { finishedAt: T, outcome: 'not-counted', notCountedReason: 'quota' })) }));
+  return c;
+}
+const refuteEvents = (c: Ctx, from: number) => events(c).slice(from).filter((e) => ['ATTEMPT_FINISHED', 'ATTEMPT_STARTED', 'OPERATION_RESULT'].includes(e.type));
+const owedKey = (c: Ctx, type: string) => owedOf(c.run()).find((o) => o.type === type && (o.data['refutedBy'] ?? o.data['promoted']) !== undefined)?.key;
+describe('T0-SHIP-REFUTE-OWED: the refutation events of a failed ship are owed in its result write', () => {
+  it('acceptance 2: a lost promoted ATTEMPT_STARTED leaves it and the result owed; the next card next appends each once, completed [R2] [R4]', async () => {
+    const c = promoting();
+    try {
+      const at = c.fx.now();
+      const { error, injected } = await faulted(c, { call: 'appendFileSync', event: 'ATTEMPT_STARTED' }, () => next(c));
+      assert.equal(error, injected);
+      assert.deepEqual(owedOf(c.run()).filter((o) => o.type === 'OPERATION_RESULT' || o.data['promoted']).map((o) => [o.type, o.data['n'] ?? o.data['status']]), [['ATTEMPT_STARTED', 5], ['OPERATION_RESULT', 'failed']]);
+      assert.deepEqual(refuteEvents(c, 0).filter((e) => e.data['refutedBy'] || e.data['promoted'] || e.type === 'OPERATION_RESULT').map((e) => [e.type, e.data['n']]), [['ATTEMPT_FINISHED', 3]], 'the refutation journaled, the start and result not');
+      const before = events(c).length;
+      c.fx.advance(1000);
+      next(c);
+      assert.deepEqual(refuteEvents(c, before).map((e) => [e.type, e.data['completed'], e.data['startedAt']]), [['ATTEMPT_STARTED', true, at], ['OPERATION_RESULT', true, undefined]]);
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+  it('acceptance 3: with no fault the journal holds the refutation, the promoted start and the result, in order, with their keys [R2] [R3] [R5]', () => {
+    const c = promoting();
+    try {
+      const [at, before] = [c.fx.now(), events(c).length];
+      next(c);
+      assert.deepEqual(refuteEvents(c, before).map((e) => e.type === 'OPERATION_RESULT' ? e.type : e.data), [
+        { n: 3, outcome: 'fail', cause: 'ship dod-failed: dry-run outcome dod-failed', refutedBy: 'ship dod-failed', eventKey: owedKey(c, 'ATTEMPT_FINISHED') },
+        { n: 5, effort: 'high', escalated: true, promoted: true, from: 'medium', reason: 'ship-failure', startedAt: at, eventKey: owedKey(c, 'ATTEMPT_STARTED') },
+        'OPERATION_RESULT',
+      ]);
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+});

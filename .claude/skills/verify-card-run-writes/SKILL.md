@@ -42,7 +42,9 @@ the `ciWait` kept) and `card next` at a CI WAIT that passes its stops
 both stages seed the `ciWait`. Stage I drives `card next` at SHIP whose ship
 ends `ci-timeout` with checks still pending on PR 42: the failed-result write
 stores the CI WAIT, and its end is CLOSE after one ship and one `resumeCi` call. Invariants I1 to I6 and the liveness comparison are in the
-test file and in docs/OPERATIONS.md, Fault-point check.
+test file and in docs/OPERATIONS.md, Fault-point check. Stage J drives
+`card next` at SHIP whose ship ends `dod-failed` once: the failed-result write
+owes the refutation `ATTEMPT_FINISHED`, and its end is CLOSE after a second success ships.
 
 Sync commit: `303430fd8e73eb38939e5fef72a61c9d2d0daeae`
 
@@ -50,7 +52,7 @@ Sync commit: `303430fd8e73eb38939e5fef72a61c9d2d0daeae`
 ```
 node --test tests/scenarios/fault-points.test.ts
 ```
-About 540 seconds on a loaded Windows machine (41 tests). CI runs it
+About 540 seconds on a loaded Windows machine (47 tests). CI runs it
 in `npm test` on each push.
 
 ## Bounds and assumptions
