@@ -120,7 +120,7 @@ describe('the CI wait checkpoint (T0-SHIP-CI-WAIT)', () => {
     ['terminal', 'STOP', { ...ready, terminal: makeStop('cancelled', 'user cancelled', 'none', { at: T0 }) }], ['stale ownership', 'STOP', { ...ready, ownershipCurrent: false }],
     ['capability blocker', 'STOP', { ...ready, capabilityBlocker: 'advisory ship' }], ['DONE', 'DONE', { ...ready, mergeVerified: true, closureComplete: true }],
     ['running operation', 'WAIT', { ...ready, runningOperation: 'review-1' }], ['CLOSE', 'CLOSE', { ...ready, mergeVerified: true }],
-    ['deadline reached', 'STOP', { ...ready, now: T_CARD_DEADLINE }], ['review exhausted', 'STOP', { ...ready, reviewExhausted: true }],
+    ['review exhausted', 'STOP', { ...ready, reviewExhausted: true }],
     ['repair exhausted', 'STOP', { ...ready, repairExhausted: 'same cause twice' }], ['PREPARE', 'PREPARE', { ...ready, prepared: false }],
     ['REVIEW_FIX', 'REVIEW_FIX', { ...ready, reviewBlockPending: true }], ['BUILD', 'BUILD', { ...ready, buildIncomplete: true }],
     ['final BUILD', 'BUILD', { candidateReady: false, buildIncomplete: false }],
@@ -132,6 +132,13 @@ describe('the CI wait checkpoint (T0-SHIP-CI-WAIT)', () => {
       assert.deepEqual(selectCardState(ev({ ...evidence, ciWait: 42 })), without);
     });
   }
+  test('acceptance 3: the deadline reached decision is the same with a CI wait except the next action (T0-SHIP-CI-WAIT-EXTEND R6)', () => {
+    const [without, withWait] = [selectCardState(ev({ ...ready, now: T_CARD_DEADLINE })), selectCardState(ev({ ...ready, now: T_CARD_DEADLINE, ciWait: 42 }))];
+    const drop = (d: typeof without) => ({ ...d, stop: { ...d.stop!, nextAction: undefined } });
+    assert.equal(without.state, 'STOP', 'the evidence selects the deadline reached outcome');
+    assert.deepEqual(drop(withWait), drop(without));
+    assert.notEqual(withWait.stop?.nextAction, without.stop?.nextAction);
+  });
 });
 
 describe('the PR of the CI WAIT decision (T0-SHIP-CI-WAIT-GUARDS)', () => {
