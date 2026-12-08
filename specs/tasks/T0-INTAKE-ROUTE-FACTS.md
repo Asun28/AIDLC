@@ -169,13 +169,16 @@ Guard sweep. Each mutant was applied alone to the named file, the named test fil
 | G3 | `router.ts`: returned `ref` is the first card id of the text | `goal-card-reason.test.ts` T0-GOAL-CARD-REASON acceptance 6 |
 | G4 | `router.ts`: `namesSeveral` true for one named card | item 1, and base router tests |
 
-<details><summary>RED TAP, items 1 and 3 at f30451e7 on base 248b316b</summary>
+The RED TAP below is the complete raw output of `node --test --test-name-pattern "T0-INTAKE-ROUTE-FACTS acceptance (1|3)" tests/core/router.test.ts tests/surface/route-reasons-once.test.ts`, run with the three `src/` files of base `248b316b` written over the candidate files and then restored with `git checkout HEAD --`. The two test files are those of RED commit `f30451e7`, unchanged since.
+
+<details><summary>RED TAP, items 1 and 3 on base 248b316b sources</summary>
 
 ```text
+TAP version 13
 # Subtest: T0-INTAKE-ROUTE-FACTS acceptance 1: routeRequest returns the routing of classifyRequest, the ref of its ref= reason and whether it names several cards [R2] [R3] [R4]
-not ok 5 - T0-INTAKE-ROUTE-FACTS acceptance 1: routeRequest returns the routing of classifyRequest, the ref of its ref= reason and whether it names several cards [R2] [R3] [R4]
+not ok 1 - T0-INTAKE-ROUTE-FACTS acceptance 1: routeRequest returns the routing of classifyRequest, the ref of its ref= reason and whether it names several cards [R2] [R3] [R4]
   ---
-  duration_ms: 0.4008
+  duration_ms: 1.5232
   type: 'test'
   location: 'D:\\wt\\AIDLC\\T0-INTAKE-ROUTE-FACTS\\tests\\core\\router.test.ts:297:1'
   failureType: 'testCodeFailure'
@@ -186,15 +189,13 @@ not ok 5 - T0-INTAKE-ROUTE-FACTS acceptance 1: routeRequest returns the routing 
     TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-ROUTE-FACTS/tests/core/router.test.ts:300:51)
     Test.runInAsyncScope (node:async_hooks:214:14)
     Test.run (node:internal/test_runner/test:1047:25)
-    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
-    Suite.postRun (node:internal/test_runner/test:1173:19)
-    Suite.run (node:internal/test_runner/test:1457:10)
-    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
   ...
 # Subtest: T0-INTAKE-ROUTE-FACTS acceptance 3: only src/core/router.ts holds ref= and named cards:, and no src file holds routing.reasons [R6] [R7]
-not ok 14 - T0-INTAKE-ROUTE-FACTS acceptance 3: only src/core/router.ts holds ref= and named cards:, and no src file holds routing.reasons [R6] [R7]
+not ok 2 - T0-INTAKE-ROUTE-FACTS acceptance 3: only src/core/router.ts holds ref= and named cards:, and no src file holds routing.reasons [R6] [R7]
   ---
-  duration_ms: 66.2049
+  duration_ms: 35.1119
   type: 'test'
   location: 'D:\\wt\\AIDLC\\T0-INTAKE-ROUTE-FACTS\\tests\\surface\\route-reasons-once.test.ts:9:1'
   failureType: 'testCodeFailure'
@@ -222,15 +223,15 @@ not ok 14 - T0-INTAKE-ROUTE-FACTS acceptance 3: only src/core/router.ts holds re
     Test.start (node:internal/test_runner/test:944:17)
     startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
   ...
-1..14
-# tests 40
-# suites 4
-# pass 38
+1..2
+# tests 2
+# suites 0
+# pass 0
 # fail 2
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 1851.2236
+# duration_ms 973.5221
 ```
 
 </details>
