@@ -1,7 +1,7 @@
 ---
 id: T0-INTAKE-BUSY-CARD-MERGED
 title: "`aidlc goal new` refuses a card whose card run in any goal records a verified merge, naming that goal and the PR"
-status: todo
+status: merged
 branch: T0-INTAKE-BUSY-CARD-MERGED
 worktree: D:\wt\AIDLC\T0-INTAKE-BUSY-CARD-MERGED
 allow_paths:
