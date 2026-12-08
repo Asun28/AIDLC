@@ -1,0 +1,1 @@
+- T0-ORCH-AGREE-DEPS-STATE (issue 946): when a member of the claimed item has `depends_on` cards, the `aidlc orch agree` prompt says, after its question, that claim admission checked dependency readiness and that readiness is not part of the question, then lists each `depends_on` card with its current card registry status.

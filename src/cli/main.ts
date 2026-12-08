@@ -1612,11 +1612,14 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const [file, session] = [m.orchLedgerFile(c.paths.root), named ? resolveSessionId(undefined, g().cwd).session : fail('claim')];
       const input = orchInput(c, m.liveClaims, m.readOrchLedger(file), 0); // read with no lock (spec R37)
       const claim = input.claims.find((x) => x.item === item && x.session === session) ?? fail('claim');
-      const files = new Map(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => [p.card.id, p.file]));
+      const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards;
+      const [files, cards] = [new Map(registry.map((p) => [p.card.id, p.file])), new Map(registry.map((p) => [p.card.id, p.card]))];
       const bound = new Set(input.claims.flatMap((x) => Object.values(x.goals)));
       const running = [...input.claims.filter((x) => x.item !== item).flatMap((x) => x.cards), ...input.goals.filter((x) => !bound.has(x.id)).flatMap((x) => x.cards)];
       const texts = (kind: string, ids: string[]) => ids.flatMap((id) => ((f) => (f === undefined ? [] : [`== ${kind} ${id} ==`, readFileSync(f, 'utf8')]))(files.get(id)));
-      const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...texts('member', claim.cards), ...texts('running', running), '{"verdict":"agree"|"disagree","reason":TEXT}'];
+      const deps = claim.cards.flatMap((id) => (cards.get(id)?.depends_on ?? []).map((dep) => `${id} depends_on ${dep}: ${cards.get(dep)?.status ?? 'not in the card registry'}`)); // readiness was checked at claim admission (readyItems)
+      const readiness = deps.length === 0 ? [] : ['Claim admission checked dependency readiness, so readiness is not part of this question; each depends_on card of a member follows with its current card registry status.', ...deps];
+      const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...readiness, ...texts('member', claim.cards), ...texts('running', running), '{"verdict":"agree"|"disagree","reason":TEXT}'];
       const r = command === undefined ? undefined : await run(command, args, { cwd: c.root, input: prompt.join('\n'), timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section (spec R29, R33)
       if (r?.timedOut) fail('agreement timed out'); // spec R34
       if (r && r.exitCode !== 0) fail(`agreement command exited ${r.exitCode}`);
