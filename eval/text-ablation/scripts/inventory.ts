@@ -63,9 +63,16 @@ function namedAt(text: string, name: string): number {
   return -1;
 }
 
+/** The frontmatter lines of `text`, between a first line `---` and the next line `---`; none without both. */
+function frontmatter(lines: readonly string[]): string[] {
+  const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+  return end > 0 ? lines.slice(1, end) : [];
+}
+
 function instructionReach(p: string, text: string): string {
   if (p === 'CLAUDE.md' || p === 'CLAUDE.local.md' || p === '.claude/CLAUDE.md') return 'start';
-  if (under(p, '.claude/rules/')) return /^---\n(?:[^\n]*\n)*?paths\s*:/.test(text) ? 'on-demand' : 'start';
+  if (base(p) === 'AGENTS.md' || base(p) === 'GEMINI.md') return 'other-tool';
+  if (under(p, '.claude/rules/')) return frontmatter(text.split('\n')).some((l) => /^paths\s*:/.test(l)) ? 'on-demand' : 'start';
   if (base(p) === 'CLAUDE.md' || base(p) === 'CLAUDE.local.md' || under(p, '.claude/')) return 'on-demand';
   return 'other-tool';
 }
@@ -125,39 +132,41 @@ export function discover(tree: readonly TreeFile[]): FileRow[] {
 /** The count of claim units of a markdown text (section Segment of the card). */
 export function segment(input: string): number {
   const lines = input.replace(/\r\n/g, '\n').split('\n');
-  let units = 0;
-  let i = 0;
-  if (lines[0] === '---') {
-    const end = lines.indexOf('---', 1);
-    if (end > 0) {
-      units += lines.slice(1, end).filter((l) => /^[^\s#-][^:]*:/.test(l)).length;
-      i = end + 1;
-    }
-  }
+  const front = frontmatter(lines);
+  let units = front.filter((l) => /^[^\s#-][^:]*:/.test(l)).length;
+  const close = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+  let i = close > 0 ? close + 1 : 0;
+  const delimiter = (l: string | undefined) => l !== undefined && l.includes('|') && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l);
   const sentences = (block: string) => (block.trim() ? block.split(/[.!?]\s+(?=[A-Z`([])/).length : 0);
   let para: string[] = [];
+  let item = false;
   const flush = () => {
     units += sentences(para.join(' '));
     para = [];
+    item = false;
   };
   for (; i < lines.length; i++) {
     const line = lines[i]!;
-    const fence = /^\s*(```|~~~)/.exec(line);
+    const fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence) {
       flush();
       units += 1;
-      while (++i < lines.length && !lines[i]!.trimStart().startsWith(fence[1]!));
+      const closing = new RegExp(`^\\s*${fence[0]}{${fence.length},}\\s*$`);
+      while (++i < lines.length && !closing.test(lines[i]!));
       continue;
     }
     if (!line.trim() || /^\s*#/.test(line)) { flush(); continue; }
-    if (/^\s*\|/.test(line)) {
+    if (para.length && !item && /^\s*(=+|-+)\s*$/.test(line)) { para = []; continue; } // the underline of a setext heading
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); continue; } // a thematic break
+    if (line.includes('|') && delimiter(lines[i + 1])) {
       flush();
-      const rule = (l: string | undefined) => l !== undefined && /^\s*\|?[\s:|-]+$/.test(l) && l.includes('-');
-      if (rule(lines[i + 1])) i++;
-      else units += 1;
+      for (i++; lines[i + 1]?.trim(); i++) units += 1;
       continue;
     }
-    if (/^\s*([-*+]|\d+[.)])\s/.test(line)) flush();
+    if (/^\s*([-*+]|\d+[.)])\s/.test(line)) {
+      flush();
+      item = true;
+    }
     para.push(line.replace(/^\s*([-*+]|\d+[.)])\s+/, ''));
   }
   flush();
@@ -190,6 +199,15 @@ export function parseCsv(text: string): string[][] {
   if (quoted) throw new Error('unclosed quote');
   if (field || record.length) records.push([...record, field]);
   return records;
+}
+
+/** The records of CSV file `name`; no record and one problem line under `rule` when it does not parse. */
+export function readCsv(name: string, rule: number, text: string): { records: string[][]; problems: string[] } {
+  try {
+    return { records: parseCsv(text), problems: [] };
+  } catch (e) {
+    return { records: [], problems: [`${name}: rule ${rule}: does not parse: ${(e as Error).message}`] };
+  }
 }
 
 export const filesCsv = (rows: readonly FileRow[]) => toCsv(FILES_HEADER, rows.map((r) => FILES_HEADER.map((k) => String(r[k]))));
@@ -350,7 +368,7 @@ export function check(root: string, dir: string): string[] {
   const filesText = read('files.csv');
   const expected = filesCsv(discover(readTree(root, state.base)));
   if (filesText !== expected) {
-    const keyed = (t: string) => new Map(t.split(/\r?\n/).filter(Boolean).map((l) => [parseCsv(l)[0]?.[0] ?? '', l]));
+    const keyed = (t: string) => new Map(t.split(/\r?\n/).filter(Boolean).map((l) => [readCsv('', 1, l).records[0]?.[0] ?? l, l]));
     const have = keyed(filesText);
     const want = keyed(expected);
     const before = out.length;
@@ -358,11 +376,13 @@ export function check(root: string, dir: string): string[] {
     for (const [k, l] of have) if (!want.has(k)) out.push(`files.csv: rule 1: ${k}: row "${l}" is not in the discovery`);
     if (out.length === before) out.push('files.csv: rule 1: rows equal the discovery but not byte for byte');
   }
-  const [, ...fileRecords] = parseCsv(filesText);
-  const files = fileRecords.map(rowOf);
-  out.push(...fileRowProblems(files, view));
-  const [header, ...records] = parseCsv(read('inventory.csv'));
-  if (header?.join(',') !== INVENTORY_HEADER.join(',')) out.push(`inventory.csv: rule 2: header is not ${INVENTORY_HEADER.join(',')}`);
+  const filesRead = readCsv('files.csv', 1, filesText);
+  const files = filesRead.records.slice(1).map(rowOf);
+  out.push(...filesRead.problems, ...fileRowProblems(files, view));
+  const inventory = readCsv('inventory.csv', 2, read('inventory.csv'));
+  const [header, ...records] = inventory.records;
+  out.push(...inventory.problems);
+  if (!inventory.problems.length && header?.join(',') !== INVENTORY_HEADER.join(',')) out.push(`inventory.csv: rule 2: header is not ${INVENTORY_HEADER.join(',')}`);
   out.push(...inventoryProblems(records, files, view));
   return out;
 }

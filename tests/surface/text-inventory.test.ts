@@ -21,6 +21,8 @@ const GROUP_TREE: Record<string, string> = {
   '.claude/rules/x.md': 'A rule.\n',
   '.claude/rules/y.md': '---\npaths: src/**\n---\nA scoped rule.\n',
   '.cursorrules': 'Cursor.\n',
+  '.claude/rules/z.md': '---\ndescription: x\n---\npaths: is body prose\n',
+  '.claude/AGENTS.md': 'Codex text under .claude.\n',
   '.claude/skills/s/SKILL.md': '---\nname: s\n---\nBody.\n',
   '.claude/skills/s/ref.md': 'Reference.\n',
   '.claude/skills/s/CLAUDE.md': 'Both rule 1 and rule 2.\n',
@@ -57,6 +59,8 @@ test('T1-TEXT-INVENTORY-FRAME acceptance 1: each path takes the first group of t
     '.claude/rules/x.md': 'instruction',
     '.claude/rules/y.md': 'instruction',
     '.cursorrules': 'instruction',
+    '.claude/rules/z.md': 'instruction',
+    '.claude/AGENTS.md': 'instruction',
     '.claude/skills/s/SKILL.md': 'skill',
     '.claude/skills/s/ref.md': 'skill',
     '.claude/skills/s/CLAUDE.md': 'instruction',
@@ -82,13 +86,15 @@ test('T1-TEXT-INVENTORY-FRAME acceptance 2: each group gives the reach and evide
   const pick = (p: string) => `${rows[p]!.reach} ${rows[p]!.evidence}`;
   const memory = 'url:https://code.claude.com/docs/en/memory.md';
   assert.deepEqual(
-    ['CLAUDE.md', 'pkg/CLAUDE.md', 'pkg/AGENTS.md', '.claude/rules/x.md', '.claude/rules/y.md', '.cursorrules', '.claude/skills/s/SKILL.md', '.claude/skills/s/ref.md', '.claude/agents/a.md', 'src/hooks/h.ts', 'docs/a.md', 'docs/b.md', 'templates/T.md', 'docs/adr/0001.md', 'plans/p.md'].map(pick),
+    ['CLAUDE.md', 'pkg/CLAUDE.md', 'pkg/AGENTS.md', '.claude/rules/x.md', '.claude/rules/y.md', '.claude/rules/z.md', '.claude/AGENTS.md', '.cursorrules', '.claude/skills/s/SKILL.md', '.claude/skills/s/ref.md', '.claude/agents/a.md', 'src/hooks/h.ts', 'docs/a.md', 'docs/b.md', 'templates/T.md', 'docs/adr/0001.md', 'plans/p.md'].map(pick),
     [
       `start ${memory}`,
       `on-demand ${memory}`,
       `other-tool ${memory}`,
       `start ${memory}`,
       `on-demand ${memory}`,
+      `start ${memory}`,
+      `other-tool ${memory}`,
       `other-tool ${memory}`,
       'listing url:https://code.claude.com/docs/en/skills.md',
       'on-demand url:https://code.claude.com/docs/en/skills.md',
@@ -159,6 +165,20 @@ test('T1-TEXT-INVENTORY-FRAME acceptance 4: segment counts one unit per frontmat
   ].join('\n');
   assert.deepEqual([inv.segment(text), inv.segment('')], [10, 0]);
   assert.equal(inv.segment('One. `Two` x. (Three) x. [Four] x? Five! Six e.g. this.'), 6);
+  const forms: [string, number][] = [
+    ['````md\n```\nInner. Text.\n```\n````\nAfter.\n', 2],
+    ['~~~\n```\nInner. Text.\n~~~\nAfter.\n', 2],
+    ['```\n```md\nInner. Text.\n```\nAfter.\n', 2],
+    ['A | B\n--- | ---\n1 | 2\n3 | 4\n', 2],
+    ['A | B\n--- | ---\n1 | 2\nRow without a pipe. Second sentence.\n\nAfter.\n', 3],
+    ['A | B\n:---\n', 1],
+    ['Plain text.\n| --- |\n', 1],
+    ['Title. Two.\n=====\n', 0],
+    ['Title\n-----\nBody one.\n', 1],
+    ['Para.\n\n---\n\n* * *\n', 1],
+    ['- item\n---\n', 1],
+  ];
+  assert.deepEqual(forms.map(([t]) => inv.segment(t)), forms.map(([, n]) => n));
 });
 
 const F = 'a\nb\nc\n';
@@ -201,6 +221,7 @@ test('T1-TEXT-INVENTORY-FRAME acceptance 5: each broken row rule gives one probl
   const bad = { ...fileRows()[0]!, group: 'other', reach: 'sometimes' } as unknown as FileRow;
   assert.deepEqual(inv.fileRowProblems([bad], view).map((l) => l.slice(0, 18)), ['docs/f.md: rule 2:', 'docs/f.md: rule 2:']);
   assert.deepEqual(inv.fileRowProblems(fileRows(), view), []);
+  assert.deepEqual(inv.readCsv('files.csv', 1, 'file\n"open'), { records: [], problems: ['files.csv: rule 1: does not parse: unclosed quote'] });
 });
 
 test('T1-TEXT-INVENTORY-FRAME acceptance 6: the committed files.csv and inventory.csv hold valid rows and the bare header [R2] [R4] [R5] [R7]', () => {

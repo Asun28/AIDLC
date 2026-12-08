@@ -4,12 +4,12 @@ file,bytes,group,reach,evidence,copy_of,units
 .claude/agents/planner.md,4653,agent,listing,url:https://code.claude.com/docs/en/sub-agents.md,,42
 .claude/agents/release-specialist.md,1658,agent,listing,url:https://code.claude.com/docs/en/sub-agents.md,,17
 .claude/agents/reviewer.md,2426,agent,listing,url:https://code.claude.com/docs/en/sub-agents.md,,27
-.claude/agents/verifier.md,1719,agent,listing,url:https://code.claude.com/docs/en/sub-agents.md,,24
-.claude/skills/aidlc-loop/SKILL.md,4496,skill,listing,url:https://code.claude.com/docs/en/skills.md,,53
+.claude/agents/verifier.md,1719,agent,listing,url:https://code.claude.com/docs/en/sub-agents.md,,22
+.claude/skills/aidlc-loop/SKILL.md,4496,skill,listing,url:https://code.claude.com/docs/en/skills.md,,54
 .claude/skills/aidlc-loop/arc.md,4438,skill,on-demand,url:https://code.claude.com/docs/en/skills.md,,41
 .claude/skills/aidlc-loop/card-loop.md,6493,skill,on-demand,url:https://code.claude.com/docs/en/skills.md,,71
 .claude/skills/aidlc-loop/migrate.md,2267,skill,on-demand,url:https://code.claude.com/docs/en/skills.md,,22
-.claude/skills/aidlc-loop/release.md,4494,skill,on-demand,url:https://code.claude.com/docs/en/skills.md,,40
+.claude/skills/aidlc-loop/release.md,4494,skill,on-demand,url:https://code.claude.com/docs/en/skills.md,,41
 .claude/skills/diagnose/SKILL.md,3321,skill,listing,url:https://code.claude.com/docs/en/skills.md,,28
 .claude/skills/grilling/SKILL.md,2055,skill,listing,url:https://code.claude.com/docs/en/skills.md,,20
 .claude/skills/merge-conflicts/SKILL.md,1386,skill,listing,url:https://code.claude.com/docs/en/skills.md,,16
@@ -272,7 +272,7 @@ specs/tasks/T0-CONTINUE-ACT-CHECKS.md,10817,record,opened,none,,55
 specs/tasks/T0-CONTINUE-AUTH-STOP.md,47315,record,opened,none,,89
 specs/tasks/T0-CONTRACT-GATE-2.md,33107,record,opened,none,,152
 specs/tasks/T0-CONTRACT-GATE.md,11245,record,opened,none,,37
-specs/tasks/T0-CONVENTION-CHECKS.md,22969,record,opened,none,,176
+specs/tasks/T0-CONVENTION-CHECKS.md,22969,record,opened,none,,175
 specs/tasks/T0-CWD-REFUSAL-TEXT.md,11601,record,opened,none,,55
 specs/tasks/T0-DEAD-BRANCHES.md,14566,record,opened,none,,66
 specs/tasks/T0-DEAD-PID-TESTS-2.md,7312,record,opened,none,,29
@@ -287,7 +287,7 @@ specs/tasks/T0-DOCTOR-BASE-SYNC-2.md,8934,record,opened,none,,23
 specs/tasks/T0-DOCTOR-BASE-SYNC.md,7700,record,opened,none,,23
 specs/tasks/T0-DOCTOR-CHILD-TIMEOUT.md,10195,record,opened,none,,30
 specs/tasks/T0-DOCTOR-HOOK-ACTIVITY.md,22228,record,opened,none,,103
-specs/tasks/T0-DOCTOR-INTERRUPTED-WRITES.md,61068,record,opened,none,,162
+specs/tasks/T0-DOCTOR-INTERRUPTED-WRITES.md,61068,record,opened,none,,161
 specs/tasks/T0-DOCTOR-PROBE-TIMEOUT.md,9667,record,opened,none,,33
 specs/tasks/T0-DOCTOR-STRAY-PROCESSES-2.md,118417,record,opened,none,,423
 specs/tasks/T0-DOCTOR-STRAY-PROCESSES.md,78940,record,opened,none,,194
@@ -318,7 +318,7 @@ specs/tasks/T0-EXEC-CMD-ARGV.md,12615,record,opened,none,,81
 specs/tasks/T0-EXEC-READY-MARGIN.md,24527,record,opened,none,,106
 specs/tasks/T0-EXEC-SYNC-TREE-KILL-2.md,25030,record,opened,none,,69
 specs/tasks/T0-EXEC-SYNC-TREE-KILL.md,25960,record,opened,none,,81
-specs/tasks/T0-EXEC-TEST-LOAD.md,62816,record,opened,none,,239
+specs/tasks/T0-EXEC-TEST-LOAD.md,62816,record,opened,none,,234
 specs/tasks/T0-EXEC-TEST-PID-REUSE.md,6934,record,opened,none,,49
 specs/tasks/T0-EXEC-TREE-KILL.md,22919,record,opened,none,,76
 specs/tasks/T0-EXIT-ZERO-NOT-MERGED-2.md,14673,record,opened,none,,25
@@ -546,7 +546,7 @@ specs/tasks/T0-REVIEW-REASONS-CITATION.md,26243,record,opened,none,,128
 specs/tasks/T0-REVIEW-REASONS-TAGS.md,15275,record,opened,none,,90
 specs/tasks/T0-REVIEW-RELEASE.md,19820,record,opened,none,,91
 specs/tasks/T0-REVIEW-REPORT-SCRIPTS.md,12734,record,opened,none,,35
-specs/tasks/T0-REVIEW-RESOLVE-LOST-2.md,79629,record,opened,none,,212
+specs/tasks/T0-REVIEW-RESOLVE-LOST-2.md,79629,record,opened,none,,210
 specs/tasks/T0-REVIEW-RESOLVE-LOST.md,65479,record,opened,none,,141
 specs/tasks/T0-REVIEW-STATS-AREAS.md,11979,record,opened,none,,80
 specs/tasks/T0-REVIEW-VERSION-TITLES.md,5562,record,opened,none,,25
@@ -891,7 +891,7 @@ specs/tasks/T1-WEB-CARD-SKILLS.md,13675,record,opened,none,,96
 specs/tasks/T1-WEB-DEVTOOLS-ALLOW-URL.md,34166,record,opened,none,,166
 specs/tasks/T1-WEB-DEVTOOLS-CHECKS.md,27933,record,opened,none,,180
 specs/tasks/T1-WEB-DEVTOOLS-CLI.md,28615,record,opened,none,,150
-specs/tasks/T1-WEB-DEVTOOLS-GUARD.md,76722,record,opened,none,,321
+specs/tasks/T1-WEB-DEVTOOLS-GUARD.md,76722,record,opened,none,,319
 specs/tasks/T1-WEB-DEVTOOLS-RUN.md,45611,record,opened,none,,275
 specs/tasks/T1-WEB-DEVTOOLS-START.md,37256,record,opened,none,,260
 specs/tasks/T1-WEB-DEVTOOLS-STOP.md,57111,record,opened,none,,347

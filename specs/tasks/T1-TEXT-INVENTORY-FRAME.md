@@ -147,7 +147,7 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 `tests/surface/text-inventory.test.ts` tests groups, reach, copies, `segment` and each validator rule on fixtures, and the committed data without git. It also checks that no instruction file names `eval/text-ablation` and that the import runs no command.
-Failure cases: each broken row rule and each invalid evidence form gives exactly one problem line in the fixture test.
+Failure cases: each broken row rule, each invalid evidence form and an unparsable CSV give exactly one problem line in the fixture test.
 Evidence and verification limits: the DoD result, the mutation tables and the guard sweep are in the card's Attempt evidence. The full suite runs in CI.
 
 ### Risk
@@ -167,18 +167,18 @@ Base `183f90d40667dae5b35f96d7533526250d279d18` (`git merge-base origin/main HEA
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `acceptance 1` in `tests/surface/text-inventory.test.ts`: a fixture tree of 31 paths, each with its expected group or no row | RED at 594b1b56 (module not found), pass on the candidate |
-| 2 | `acceptance 2`, same fixture: reach and evidence of each group; `docs/b.md` names `.claude/agents/a.md:2`, the first naming file in byte order | pass |
+| 1 | `acceptance 1` in `tests/surface/text-inventory.test.ts`: a fixture tree of 33 paths, each with its expected group or no row | RED at 594b1b56 (module not found), pass on the candidate |
+| 2 | `acceptance 2`, same fixture: reach and evidence of each group; `docs/b.md` names `.claude/agents/a.md:2`, the first naming file in byte order; `.claude/AGENTS.md` is `other-tool`; a rule with `paths:` only in its body is `start` | pass |
 | 3 | `acceptance 3`: `templates/REVIEW.md` and `templates/R.md` are copies of the non-template file; `docs/adr/2.md` is a copy of `docs/adr/1.md`; `specs/s.md` and `specs/t.md` have no `copy_of` | pass |
-| 4 | `acceptance 4`: the card's fixture text gives 10 and an empty text 0; a second text gives 6 sentences | pass |
-| 5 | `acceptance 5`: 19 broken cases each give exactly one line `docs/f.md: rule <n>: ...`; the tiling set with all six evidence types gives none | pass |
+| 4 | `acceptance 4`: the card's fixture text gives 10 and an empty text 0; a second text gives 6 sentences; 11 more forms (nested and mixed fences, a fence line with an info string, tables with and without outer pipes, a body row with no pipe, setext headings, thematic breaks) each give their count | pass |
+| 5 | `acceptance 5`: 19 broken cases each give exactly one line `docs/f.md: rule <n>: ...`; the tiling set with all six evidence types gives none; `readCsv` on an unclosed quote gives one line `files.csv: rule 1: does not parse: unclosed quote` | pass |
 | 6 | `acceptance 6`: `files.csv` parses with `parseCsv`, 956 rows, sets, unique `file`, `copy_of` targets; `inventory.csv` is the header line | pass |
 | 7 | `acceptance 7`: one `Base:` line, three `Baseline:` lines with exit codes, P1.1 to P4.4 with `[x]` on P1.1 and P1.2 | pass |
 | 8 | `acceptance 8`: `CLAUDE.md`, `.claude/**` and `templates/**` read from the working tree hold no `eval/text-ablation`; the fixture `b.md` is reported | pass |
-| 9 | Mutation table below, each change made, `check` run, output recorded, file restored | each mutation exits 1 with one line; the restored data exits 0 |
+| 9 | Mutation table below, each change made, `check` run, output recorded, file restored | each mutation exits 1 with its problem lines and no stack trace; the restored data exits 0 |
 | 10 | `check` regenerates the `generated` rows: 13 files under `src/` with `path:<file>:<line>` evidence per pattern (mutation rows "a generated row removed" and "an evidence line changed") | pass (DoD arm 3) |
 | 11 | Baseline commands run in the worktree at `183f90d4` before any file of this card existed; output tails below | `npm run check` exit 0, `npm run build` exit 0, `npm run bench -- --check` exit 0 |
-| 12 | `const unusedProbe = 1;` added in `segment`: `npm run typecheck` exit 1 with `eval/text-ablation/scripts/inventory.ts(127,9): error TS6133: 'unusedProbe' is declared but its value is never read.`; restored. `git diff origin/main...HEAD --stat` names no `tsconfig.test.json` | pass |
+| 12 | `const unusedProbe = 1;` added in `segment`: `npm run typecheck` exit 1 with `eval/text-ablation/scripts/inventory.ts(134,9): error TS6133: 'unusedProbe' is declared but its value is never read.`; restored. `git diff origin/main...HEAD --stat` names no `tsconfig.test.json` | pass |
 | 13 | `acceptance 13`: a child `node --no-warnings --input-type=module --eval "await import(<script url>)"` exits 0 with empty stdout and stderr; the DoD test run prints no line from the script | pass |
 
 Baseline output tails at `183f90d4`:
@@ -196,11 +196,20 @@ Item 9 mutation table (`node eval/text-ablation/scripts/inventory.ts check` in t
 | a units value changed (CLAUDE.md) | `node eval/text-ablation/scripts/inventory.ts check` | exit 1: files.csv: rule 1: CLAUDE.md: row is "CLAUDE.md,11657,instruction,start,url:https://code.claude.com/docs/en/memory.md,,103", the discovery gives "CLAUDE.md,11657,instruction,start,url:https://code.claude.com/docs/en/memory.md,,102" |
 | a generated row removed (src/core/router.ts) | `node eval/text-ablation/scripts/inventory.ts check` | exit 1: files.csv: rule 1: src/core/router.ts: no row, the discovery gives "src/core/router.ts,16560,generated,generated,path:src/core/router.ts:286,," |
 | an evidence line changed (src/hooks/index.ts) | `node eval/text-ablation/scripts/inventory.ts check` | exit 1: files.csv: rule 1: src/hooks/index.ts: row is "src/hooks/index.ts,51153,generated,generated,path:src/hooks/index.ts:72,,", the discovery gives "src/hooks/index.ts,51153,generated,generated,path:src/hooks/index.ts:71,," |
+| an unmatched quote (README.md) | `node eval/text-ablation/scripts/inventory.ts check` | exit 1: files.csv: rule 1: README.md: no row, the discovery gives "README.md,11702,referenced,opened,path:CLAUDE.md:181,,79" / files.csv: rule 1: "README.md,11702,referenced,opened,path:CLAUDE.md:181,,79: row ""README.md,11702,referenced,opened,path:CLAUDE.md:181,,79" is not in the discovery / files.csv: rule 1: does not parse: unclosed quote |
 | CRLF line ends | `node eval/text-ablation/scripts/inventory.ts check` | exit 1: files.csv: rule 1: rows equal the discovery but not byte for byte |
 | inventory.csv header changed | `node eval/text-ablation/scripts/inventory.ts check` | exit 1: inventory.csv: rule 2: header is not file,lines,start,end,claim,class,evidence,action |
 | base not an ancestor of HEAD | `node eval/text-ablation/scripts/inventory.ts check` | exit 1: STATE.md: rule 7: base 0000000000000000000000000000000000000000 is not an ancestor of HEAD |
 
-Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard of `eval/text-ablation/scripts/inventory.ts`, then restored; 65 of 65 caught):
+R3 decision 1 (block, 5 findings) and the repair in this candidate:
+- Nested fence counted as 3 units: a fence closes only on a line of the same character, at least the opening length, with nothing after it.
+- Table without outer pipes counted as a paragraph: a table starts at a line with a pipe followed by a delimiter row with a pipe; each next non-blank line is a body row. Setext headings and thematic breaks are now no unit.
+- `paths:` in a rule body gave `on-demand`: only frontmatter lines are read.
+- `.claude/AGENTS.md` gave `on-demand`: `AGENTS.md` and `GEMINI.md` give `other-tool` before the `.claude/` fallback.
+- An unparsable CSV threw a stack trace: `readCsv` turns the parse error into one problem line and `check` keeps the other lines.
+Each new fixture fails on the reviewed commit `3cac891e` (acceptance 2, 4 and 5 fail there) and passes on this candidate. `files.csv` was regenerated: 8 `units` values changed.
+
+Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard of `eval/text-ablation/scripts/inventory.ts`, then restored; 76 of 76 caught):
 
 | Guard loosened | Failing tests |
 |---|---|
@@ -232,10 +241,21 @@ Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard 
 | copy units empty | acceptance 3 |
 | generated units empty | acceptance 3 |
 | frontmatter key filter | acceptance 4 |
-| fence skip | acceptance 4 |
-| heading skip | acceptance 4 |
-| table header skip | acceptance 4 |
 | list item flush | acceptance 4 |
+| list item flag | acceptance 4 |
+| AGENTS/GEMINI other-tool | acceptance 2 |
+| paths only in frontmatter | acceptance 2 |
+| fence closing length | acceptance 4 |
+| fence closing char | NONE FAILED |
+| fence closing alone | acceptance 4 |
+| delimiter has a pipe | acceptance 4 |
+| header has a pipe | acceptance 4 |
+| body rows stop at blank | acceptance 4 |
+| setext underline | acceptance 4 |
+| setext not after item | acceptance 4 |
+| thematic break | acceptance 4 |
+| readCsv catch | acceptance 5 |
+| heading skip | acceptance 4 |
 | sentence backtick | acceptance 4 |
 | sentence ( | acceptance 4 |
 | sentence [ | acceptance 4 |
@@ -273,6 +293,6 @@ Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard 
 Not swept by the test file, and why:
 - equivalent: the candidate filter of `readTree` (which blobs git returns). `discover` applies `groupOf` again, so a wider filter gives the same rows.
 - The rule 1 comparison, the `inventory.csv` header test and the ancestor test of `check` run only against git; the item 9 mutation table proves each one.
-- Two guards of the first draft were removed, not kept untested: the referenced filter `rank < 5` (equivalent: `groupOf` already puts groups 1 to 5 before `referenced`) and the table rule-line test (a rule line is reached only after a header).
+- Two guards of the first draft were removed, not kept untested: the referenced filter `rank < 5` (equivalent: `groupOf` already puts groups 1 to 5 before `referenced`) and the table rule-line test of the first draft, which the delimiter-row rule replaced.
 
-Diff size without this card file: about 1,650 lines added, of which 957 are `files.csv` data, within the budget of 2000.
+Diff size without this card file: about 1,700 lines added, of which 957 are `files.csv` data, within the budget of 2000.
