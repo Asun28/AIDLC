@@ -9,7 +9,7 @@
  * first-round-miss label.
  */
 import type { CardRun, PreReviewRound, ReviewFinding, ReviewInvocation } from '../core/types.ts';
-import { REVIEW_AREAS, UNCLASSIFIED_AREA, disputeKindOf, findingArea, preReviewAttempt, preReviewEvidenceId, r3EvidenceId, r3Stem } from '../core/review-policy.ts';
+import { REVIEW_AREAS, UNCLASSIFIED_AREA, disputeKindOf, findingArea, preReviewAttempt, preReviewEvidenceId, r3EvidenceId, r3Stem, specAxisReason } from '../core/review-policy.ts';
 import { PRE_EXISTING_TAG } from './pre-review.ts';
 
 export interface R2Stats {
@@ -206,9 +206,6 @@ function countR2(rounds: readonly PreReviewRound[], into: R2Counters): R2Counter
   return into;
 }
 
-/** A reason's axis tag, read the way `enforceCitations` reads the reviewer's own text. */
-const SPEC_TAG = /^\s*\[spec\]/i;
-
 /** A decided round with the goal that ran it and the instant its decision landed (`roundEndedAt`). */
 interface DecidedRound {
   goalId: string;
@@ -281,7 +278,7 @@ function countCoverage(runs: readonly CardRun[], into: CoverageStats): CoverageS
     lastDecided.set(sha, d.round);
   }
   const incomplete = new Set([...lastDecided].filter(([, round]) => round.coverage?.unaccounted.length).map(([sha]) => sha));
-  for (const run of runs) for (const f of run.findings) if (f.stage === 'formal' && f.candidateSha && incomplete.has(f.candidateSha) && SPEC_TAG.test(f.reason)) into.r3SpecFindingsAfterIncomplete += 1;
+  for (const run of runs) for (const f of run.findings) if (f.stage === 'formal' && f.candidateSha && incomplete.has(f.candidateSha) && specAxisReason(f.reason)) into.r3SpecFindingsAfterIncomplete += 1;
   return into;
 }
 

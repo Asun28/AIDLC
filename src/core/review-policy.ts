@@ -367,7 +367,12 @@ export function findingSeverity(reason: string): FindingSeverity {
 }
 
 /** `(class: <slug>)` anywhere in a reason, the keyword in any case with at most one space after the colon; the first group decides. */
-const FINDING_CLASS_TAG = /\(class: ?([^)]*)\)/i;
+export const FINDING_CLASS_TAG = /\(class: ?([^)]*)\)/i;
+
+/** True when a reason opens with the `[spec]` axis tag, in any case and after any leading space. */
+export function specAxisReason(reason: string): boolean {
+  return /^\s*\[spec\]/i.test(reason);
+}
 
 /** The defect class a reason names (card T1-REVIEW-CLASS-SWEEP); a malformed slug names none, and a `[question]` or `[suggestion]` reason carries none. */
 export function findingClass(reason: string): string | undefined {

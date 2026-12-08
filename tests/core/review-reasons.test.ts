@@ -47,3 +47,17 @@ test('T0-REVIEW-REASONS-CITATION acceptance 4: the exported citedSite of the ben
 test('T0-REVIEW-REASONS-CITATION acceptance 8: the changelog fragment states the deliverable in one entry [R7]', () => {
   assert.ok(fragmentEntry(path.resolve(import.meta.dirname, '..', '..'), 'T0-REVIEW-REASONS-CITATION').startsWith('- T0-REVIEW-REASONS-CITATION: '));
 });
+
+// Card T0-REVIEW-REASONS-TAGS: the class-tag pattern and the spec-axis predicate are exported from the policy.
+test('T0-REVIEW-REASONS-TAGS acceptance 1: FINDING_CLASS_TAG reads the class slug and specAxisReason reads the opening spec tag [R1] [R2]', () => {
+  const tag = (reason: string) => policy.FINDING_CLASS_TAG.exec(reason)?.[1];
+  assert.equal(tag('[spec] 6 x (class: a-b) @ src/a.ts:1: y'), 'a-b');
+  assert.equal(tag('x (Class:a) y'), 'a');
+  assert.equal(policy.FINDING_CLASS_TAG.exec('x class: a y'), null);
+  assert.equal(policy.FINDING_CLASS_TAG.exec('x class: a) y'), null, 'the tag opens with a parenthesis');
+  for (const reason of ['[spec] 6 x', '  [SPEC] 6 x', '[Spec]6 x']) assert.equal(policy.specAxisReason(reason), true, reason);
+  for (const reason of ['[standards] 6 x', '[P1] [spec] 6 x', 'x [spec] 6']) assert.equal(policy.specAxisReason(reason), false, reason);
+});
+test('T0-REVIEW-REASONS-TAGS acceptance 5: the changelog fragment states the deliverable in one entry [R5]', () => {
+  assert.ok(fragmentEntry(path.resolve(import.meta.dirname, '..', '..'), 'T0-REVIEW-REASONS-TAGS').startsWith('- T0-REVIEW-REASONS-TAGS: '));
+});
