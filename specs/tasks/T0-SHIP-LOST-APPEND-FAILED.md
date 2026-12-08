@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-LOST-APPEND-FAILED
 title: "A failed ship's `OPERATION_RESULT` is owed in its result write and the ledger marks the operation `failed` after that write, so a lost append or write adds no ship dispatch"
-status: todo
+status: merged
 branch: T0-SHIP-LOST-APPEND-FAILED
 worktree: D:\wt\AIDLC\T0-SHIP-LOST-APPEND-FAILED
 allow_paths:
