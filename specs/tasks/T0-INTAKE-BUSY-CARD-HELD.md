@@ -1,7 +1,7 @@
 ---
 id: T0-INTAKE-BUSY-CARD-HELD
 title: "`aidlc goal new` refuses a card that another open goal lists, naming that goal, its state and its goal lease"
-status: todo
+status: merged
 branch: T0-INTAKE-BUSY-CARD-HELD
 worktree: D:\wt\AIDLC\T0-INTAKE-BUSY-CARD-HELD
 allow_paths:
