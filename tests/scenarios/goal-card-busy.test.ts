@@ -107,3 +107,67 @@ test('T0-INTAKE-BUSY-CARD-HELD acceptance 4: a terminal holder, another card, no
     assert.deepEqual([goal.routing.kind, goal.cards, fx.store.listGoals().map((g) => g.id).sort()], ['card-amendment', ['T0-A'], [a.id, goal.id].sort()]);
   }));
 });
+
+const merged = (card: string, goal: Goal, pr?: number) => `card ${card} has a verified merge in goal ${goal.id} (${pr ? `PR ${pr}` : 'no PR number recorded'}): put the new requirement on a successor card and pass it with --card`;
+
+/** Stores the run of `card` in `goal` in CLOSE, with `mergeVerified` as given and PR `pr` when one is given. */
+function verify(fx: Fixture, goal: Goal, pr?: number, mergeVerified = true, card = 'T0-A'): void {
+  const run = fx.controller.ensureCardRun(fx.goal(goal.id), card);
+  fx.store.saveCardRun({ ...run, state: 'CLOSE', mergeVerified, pr: pr ? { number: pr, state: 'MERGED' } : undefined });
+}
+
+const cancel = (fx: Fixture, g: Goal) => fx.controller.report({ goalId: g.id, generation: g.generation, result: 'cancel', data: { detail: 'user cancelled' } });
+
+test('T0-INTAKE-BUSY-CARD-MERGED acceptance 1: a card with a verified-merge run in a cancelled goal is refused, naming the goal and the PR [R1] [R2]', async (t) => {
+  await t.test('PR 638', () => withHolder(['T0-A'], (fx, a) => {
+    verify(fx, a, 638);
+    cancel(fx, a);
+    assertRefused(fx, actorB, merged('T0-A', a, 638));
+    fx.store.saveGoal({ ...fx.goal(a.id), cards: [] });
+    assertRefused(fx, actorB, merged('T0-A', a, 638));
+  }));
+  await t.test('no PR recorded', () => withHolder(['T0-A'], (fx, a) => {
+    verify(fx, a);
+    cancel(fx, a);
+    assertRefused(fx, actorB, merged('T0-A', a));
+  }));
+});
+
+test('T0-INTAKE-BUSY-CARD-MERGED acceptance 2: one error joins held and merged texts, cards in request order, goals newest first, held text first [R3]', () => {
+  withHolder(['T0-B'], (fx, b, until) => {
+    const a1 = goalForCards(fx, ['T0-A']);
+    fx.advance(60_000);
+    const intake = fx.controller.createGoal(NO_CARD);
+    if (!intake.routing.size.startsWith('T0')) fx.controller.report({ goalId: intake.id, generation: 0, result: 'plan-produced', data: { planRef: 'plans/hello.md' } });
+    fx.controller.report({ goalId: intake.id, generation: 0, result: 'cards-projected', data: { cards: ['T0-A'] } });
+    const a2 = fx.goal(intake.id);
+    verify(fx, a1, 638);
+    verify(fx, a2, 639);
+    const expected = [held('T0-B', b, 'RUN', until()), held('T0-A', a2, a2.state, until(a2)), merged('T0-A', a2, 639), held('T0-A', a1, 'RUN', until(a1)), merged('T0-A', a1, 638)];
+    assertRefused(fx, actorB, expected.join('; '), ['T0-B', 'T0-A']);
+  });
+});
+
+test('T0-INTAKE-BUSY-CARD-MERGED acceptance 3: a merged registry card with a verified run gives the base merged-card text [R4]', () => {
+  withHolder(['T0-A'], (fx, a) => {
+    verify(fx, a, 638);
+    writeCard(fx, { id: 'T0-A', title: 'card T0-A', status: 'merged' });
+    assertRefused(fx, actorB, 'card T0-A is already merged, so this goal would have no work: put the new requirement on a successor card and pass it with --card');
+  });
+});
+
+test('T0-INTAKE-BUSY-CARD-MERGED acceptance 4: a run with no verified merge and a card-text amendment are created as on the base [R1] [R5]', async (t) => {
+  await t.test('terminal goal, run not verified', () => withHolder(['T0-A'], (fx, a) => {
+    verify(fx, a, 638, false);
+    cancel(fx, a);
+    setActorForTests(actorB);
+    const goal = fx.controller.createGoal(FIX, { cards: ['T0-A'] });
+    assert.deepEqual([goal.cards, fx.store.listGoals().map((g) => g.id).sort()], [['T0-A'], [a.id, goal.id].sort()]);
+  }));
+  await t.test('a card-text amendment while open goal A holds a verified run', () => withHolder(['T0-A'], (fx, a) => {
+    verify(fx, a, 638);
+    setActorForTests(actorB);
+    const goal = fx.controller.createGoal({ text: 'reword the card text of T0-A', source: 'natural-language', affectedSurfaces: [] });
+    assert.deepEqual([goal.routing.kind, goal.cards, fx.store.listGoals().map((g) => g.id).sort()], ['card-amendment', ['T0-A'], [a.id, goal.id].sort()]);
+  }));
+});

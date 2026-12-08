@@ -190,9 +190,16 @@ export class GoalController {
     // A card-text amendment still runs: it changes no code.
     const mergedCards = routing.kind === 'card-amendment' ? [] : explicitCards.filter((cardId) => registry.cards.find((c) => c.card.id === cardId)?.card.status === 'merged');
     if (mergedCards.length) throw new Error(`card ${mergedCards.join(', ')} is already merged, so this goal would have no work: put the new requirement on a successor card and pass it with --card`);
-    // A card another open goal lists is continued there, not started twice (card T0-INTAKE-BUSY-CARD-HELD). A card-text amendment still runs.
-    const openGoals = routing.kind === 'card-amendment' || !explicitCards.length ? [] : this.store.listGoals().filter((g) => !g.terminal);
-    const holders = explicitCards.flatMap((cardId) => openGoals.filter((g) => g.cards.includes(cardId)).map((g) => `card ${cardId} is held by goal ${g.id} (${g.state}, ${this.goalLeasePhrase(g.id, now)}): continue it there with aidlc next --goal ${g.id}`));
+    // A card another open goal lists is continued there, not started twice (card T0-INTAKE-BUSY-CARD-HELD). A card whose run in any
+    // goal records a verified merge goes on a successor card (card T0-INTAKE-BUSY-CARD-MERGED). A card-text amendment still runs.
+    const goals = routing.kind === 'card-amendment' || !explicitCards.length ? [] : this.store.listGoals();
+    const holders = explicitCards.flatMap((cardId) => goals.flatMap((g) => {
+      const run = this.store.getCardRun(g.id, cardId);
+      return [
+        ...(!g.terminal && g.cards.includes(cardId) ? [`card ${cardId} is held by goal ${g.id} (${g.state}, ${this.goalLeasePhrase(g.id, now)}): continue it there with aidlc next --goal ${g.id}`] : []),
+        ...(run?.mergeVerified ? [`card ${cardId} has a verified merge in goal ${g.id} (${run.pr ? `PR ${run.pr.number}` : 'no PR number recorded'}): put the new requirement on a successor card and pass it with --card`] : []),
+      ];
+    }));
     if (holders.length) throw new Error(holders.join('; '));
     // An explicit T1 or T2 is an arc whatever the card list says: it never gets the one-card limit.
     const arcBySize = routing.sizeSource === 'explicit' && (routing.size === 'T1' || routing.size === 'T2');

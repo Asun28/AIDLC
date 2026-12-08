@@ -1,0 +1,1 @@
+- T0-INTAKE-BUSY-CARD-MERGED: `aidlc goal new` refuses a card whose card run in any goal records a verified merge, naming that goal and the PR.

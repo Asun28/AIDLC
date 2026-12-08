@@ -68,3 +68,150 @@ npm run typecheck && node --test tests/scenarios/goal-card-busy.test.ts tests/sc
 | `docs/OPERATIONS.md`, `docs/ARCHITECTURE.md` | 3 |
 | Changelog fragment | 1 |
 | Margin | 11 |
+
+## PR summary
+
+### What
+`aidlc goal new` refuses a card whose card run in any goal records a verified merge. The message names that goal and the PR.
+
+### Why / Intent
+Issue 663, case 2. A merged card could start a second goal before its close wrote `status: merged`.
+
+### How / Behaviour
+`createGoalInScope` reads the run of each requested card in every goal, terminal goals included. Each goal adds its held text, then its verified-merge text. All texts form one error, joined with `; `.
+
+### System impact
+Intake reads one card-run file per goal and requested card. A request with no card or a `card-amendment` request reads no run.
+
+### Security
+The guard reads `.aidlc/` only. It makes no GitHub or network call and writes nothing.
+
+### Tests and review
+`tests/scenarios/goal-card-busy.test.ts` gains four acceptance tests. A guard sweep of six mutants made a test fail for each. The full suite passed.
+
+### Risk
+Low. The registry merged-card guard runs first and keeps its text. A merge that no card run records still passes until the close.
+
+### Ownership
+Goal intake in `src/loop/controller.ts`.
+
+### Docs
+`docs/OPERATIONS.md` and `docs/ARCHITECTURE.md` state the refusal. `changelog.d/T0-INTAKE-BUSY-CARD-MERGED.md` holds the entry.
+
+## Attempt evidence
+
+Attempt 1. RED commit 4786438a adds the four tests alone on base ea95dbcc, which holds T0-INTAKE-BUSY-CARD-SETUPS and -HELD. Item 1 fails with `Missing expected exception.`: `createGoal` returns a goal. Item 2 fails because the message lacks both R2 texts. Items 3 and 4 pass on the base, as the card expects.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-INTAKE-BUSY-CARD-MERGED acceptance 1` (subtests `PR 638`, `no PR recorded`) | fail on base, pass after |
+| 2 | `T0-INTAKE-BUSY-CARD-MERGED acceptance 2` | fail on base, pass after |
+| 3 | `T0-INTAKE-BUSY-CARD-MERGED acceptance 3` | pass |
+| 4 | `T0-INTAKE-BUSY-CARD-MERGED acceptance 4` (two subtests) | pass |
+| 5 | RED TAP below, from `node --test tests/scenarios/goal-card-busy.test.ts` at 4786438a | recorded |
+| 6 | DoD files: base tests unchanged and passing; full suite on the candidate: 7875 tests, 7827 pass, 0 fail, 48 skipped | pass |
+| 7 | Guard sweep below, run in a copy of the worktree | each row fails its item |
+| 8 | Diff: no GitHub call; OPERATIONS sentence replaced; ARCHITECTURE paragraph extended; `prose.test.ts` in the typecheck | reviewer |
+| 9 | `tests/surface/changelog-fragments.test.ts` in the DoD | pass |
+
+Guard sweep (each edit alone against `goal-card-busy.test.ts`, then restored by copy):
+
+| Row | Edit | Failing tests |
+|---|---|---|
+| G1 | run read only when the goal lists the card | acceptance 1 `PR 638` (`cards` `[]`) |
+| G6 | run read only when `options.cards` is set | acceptance 1 `PR 638`, `no PR recorded` (`implement T0-A`) |
+| G2 | terminal goals skipped | acceptance 1 `PR 638`, `no PR recorded` |
+| G3 | any run counted | acceptance 4 `terminal goal, run not verified` |
+| G4 | `card-amendment` not exempted | acceptance 4 amendment subtest; HELD acceptance 4 amendment subtest |
+| G5 | R2 text before the held text | acceptance 2 |
+
+RED TAP of items 1 and 2:
+
+```text
+# Subtest: T0-INTAKE-BUSY-CARD-MERGED acceptance 1: a card with a verified-merge run in a cancelled goal is refused, naming the goal and the PR [R1] [R2]
+    # Subtest: PR 638
+    not ok 1 - PR 638
+      ---
+      duration_ms: 1467.8351
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-MERGED\\tests\\scenarios\\goal-card-busy.test.ts:122:11'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:35:41)
+        file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:125:5
+        withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:19:5)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:122:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:122:11)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+      ...
+    # Subtest: no PR recorded
+    not ok 2 - no PR recorded
+      ---
+      duration_ms: 1296.7344
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-MERGED\\tests\\scenarios\\goal-card-busy.test.ts:129:11'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:35:41)
+        file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:132:5
+        withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:19:5)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:129:40)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:129:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+      ...
+    1..2
+not ok 5 - T0-INTAKE-BUSY-CARD-MERGED acceptance 1: a card with a verified-merge run in a cancelled goal is refused, naming the goal and the PR [R1] [R2]
+  ---
+  duration_ms: 2764.9616
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-MERGED\\tests\\scenarios\\goal-card-busy.test.ts:121:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: T0-INTAKE-BUSY-CARD-MERGED acceptance 2: one error joins held and merged texts, cards in request order, goals newest first, held text first [R3]
+not ok 6 - T0-INTAKE-BUSY-CARD-MERGED acceptance 2: one error joins held and merged texts, cards in request order, goals newest first, held text first [R3]
+  ---
+  duration_ms: 2260.3383
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-MERGED\\tests\\scenarios\\goal-card-busy.test.ts:136:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'card T0-B is held by goal g-20260911000000-67b881 (RUN, lease of session win-A until 2026-09-11T00:10:00.000Z): continue it there with aidlc next --goal g-20260911000000-67b881; card T0-A is held by goal g-20260911000100-5c8177 (RUN, lease of session win-A until 2026-09-11T00:11:00.000Z): continue it there with aidlc next --goal g-20260911000100-5c8177; card T0-A is held by goal g-20260911000000-3d8bd2 (RUN, lease of session win-A until 2026-09-11T00:10:00.000Z): continue it there with aidlc next --goal g-20260911000000-3d8bd2'
+    - 'card T0-B is held by goal g-20260911000000-67b881 (RUN, lease of session win-A until 2026-09-11T00:10:00.000Z): continue it there with aidlc next --goal g-20260911000000-67b881; card T0-A is held by goal g-20260911000100-5c8177 (RUN, lease of session win-A until 2026-09-11T00:11:00.000Z): continue it there with aidlc next --goal g-20260911000100-5c8177; card T0-A has a verified merge in goal g-20260911000100-5c8177 (PR 639): put the new requirement on a successor card and pass it with --card; card T0-A is held by goal g-20260911000000-3d8bd2 (RUN, lease of session win-A until 2026-09-11T00:10:00.000Z): continue it there with aidlc next --goal g-20260911000000-3d8bd2; card T0-A has a verified merge in goal g-20260911000000-3d8bd2 (PR 638): put the new requirement on a successor card and pass it with --card'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'card T0-B is held by goal g-20260911000000-67b881 (RUN, lease of session win-A until 2026-09-11T00:10:00.000Z): continue it there with aidlc next --goal g-20260911000000-67b881; card T0-A is held by goal g-20260911000100-5c8177 (RUN, lease of session win-A until 2026-09-11T00:11:00.000Z): continue it there with aidlc next --goal g-20260911000100-5c8177; card T0-A has a verified merge in goal g-20260911000100-5c8177 (PR 639): put the new requirement on a successor card and pass it with --card; card T0-A is held by goal g-20260911000000-3d8bd2 (RUN, lease of session win-A until 2026-09-11T00:10:00.000Z): continue it there with aidlc next --goal g-20260911000000-3d8bd2; card T0-A has a verified merge in goal g-20260911000000-3d8bd2 (PR 638): put the new requirement on a successor card and pass it with --card'
+  actual: 'card T0-B is held by goal g-20260911000000-67b881 (RUN, lease of session win-A until 2026-09-11T00:10:00.000Z): continue it there with aidlc next --goal g-20260911000000-67b881; card T0-A is held by goal g-20260911000100-5c8177 (RUN, lease of session win-A until 2026-09-11T00:11:00.000Z): continue it there with aidlc next --goal g-20260911000100-5c8177; card T0-A is held by goal g-20260911000000-3d8bd2 (RUN, lease of session win-A until 2026-09-11T00:10:00.000Z): continue it there with aidlc next --goal g-20260911000000-3d8bd2'
+  operator: 'strictEqual'
+  stack: |-
+    Object.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:35:102)
+    expectedException (node:assert:576:17)
+    expectsError (node:assert:701:21)
+    Function.throws (node:assert:757:3)
+    assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:35:41)
+    file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:147:5
+    withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:19:5)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-MERGED/tests/scenarios/goal-card-busy.test.ts:137:3)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+  ...
+```
