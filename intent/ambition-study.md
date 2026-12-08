@@ -10,7 +10,7 @@ source: human
 # Intent: Assess the ambition proposal against repository evidence
 Author: asun28 (owner); drafted by the coordinator session. Status: review.
 
-The result is no card. Claude Fable 5.2 and Codex gpt-6-astra each recommended it in round 1, before either saw the other's answer.
+The planners, Claude Fable 5.2 and Codex gpt-6-astra, reject adoption of the prompt set and recommend a study of prompt optimization. Each gave both answers before it saw the other's (rounds 1 and 4). The owner reopened the question of a study on 2026-12-09, after a first result that registered no card (section Decisions). One card starts the study: T0-PROMPT-STUDY-RECORD.
 
 ## Problem
 On 2026-12-09 the owner pasted a prompt set and asked: "aidlc loop review and plan below with codex, log cards after both of you agree." Another assistant wrote the set without access to this repository. The owner named its two sources: the article "How to be more ambitious: a tutorial for humans with models" (Felix Rieseberg, 2026-10-13) and the skill `github.com/robonuggets/be-ambitious`, fetched on 2026-12-09 at commit dc116a3e (MIT).
@@ -49,11 +49,34 @@ Read on 2026-12-09 with main at 1ffba93d, by read-only scripts kept beside the b
 - 122 commits since 2026-11-01 touch agent text (`.claude/agents`, `.claude/skills`, `CLAUDE.md`, `REVIEW.md` and their template copies). `evals/agent/` holds 3 cases and 2 commits.
 - The loop skill files `SKILL.md`, `card-loop.md` and `arc.md` have 4, 7 and 62 bytes remaining under their caps (`tests/surface/templates.test.ts`).
 
+### The first formal decision by card cohort
+Read on 2026-12-08 at 20:56 UTC with main at c7b7276d, after the owner's answer: 752 run records, of which 542 runs of 541 cards have a first formal decision since 2026-11-02. The first formal decision is defined as in `docs/reliability/rule-retirement.md`, Method. Cohorts use the time a card file was added on main. The squash commits of four text changes cut them, and the periods before the first and after the last are cohorts too. A prose finding cites a `.md` file outside `specs/tasks/`. An interval of a difference is nominal: unadjusted, for runs taken as independent. The count is exploratory (section Limits of the measurements).
+
+| Card file added | Runs | Passes at the first decision | 95% interval | T0 | T1 | Runs with a prose finding |
+| --- | --- | --- | --- | --- | --- | --- |
+| before T1-CARD-WRITER-LESSONS (2026-11-23) | 247 | 130 (53%) | 46% to 59% | 91 of 145 | 39 of 102 | 19 |
+| then before T0-CARD-CAP-150 (2026-11-28) | 50 | 25 (50%) | 37% to 63% | 23 of 45 | 2 of 5 | 10 |
+| then before T0-CARD-WRITING-RULES (2026-12-01) | 88 | 54 (61%) | 51% to 71% | 49 of 72 | 5 of 16 | 1 |
+| then before T0-PROMPT-QUALITY-BAR (2026-12-06) | 62 | 44 (71%) | 59% to 81% | 38 of 48 | 6 of 14 | 0 |
+| since T0-PROMPT-QUALITY-BAR | 95 | 83 (87%) | 79% to 93% | 80 of 91 | 3 of 4 | 2 |
+
+- The pass share of the last cohort is 35 points above that of the first. Between adjacent cohorts, one step has an interval that excludes zero: 16 points at T0-PROMPT-QUALITY-BAR, interval 4 to 30. The review effort at the first decision was `medium` in all but one run.
+- The share of runs with a prose finding rose by 12 points at the first boundary (interval 3 to 26). It fell by 19 points at the second (interval 9 to 32). The rule that a documentation requirement lists its statements merged at the third boundary, after that fall.
+- The review side changed in the same weeks. The review policy hash changed on 2026-12-01 (T0-REVIEW-AREAS). First decisions passed in 67 of 115 runs under the hash before it and in 134 of 171 under the hash after it. The review prompt builder has 10 commits since 2026-11-23.
+- The card mix changed. T0 cards are 145 of 247 runs in the first cohort and 91 of 95 in the last. The median card budget is 250 lines in the first cohort and 110 in the last.
+- In the last cohort 12 first decisions are blocks, with 24 findings: dimension 14 has 9, dimension 13 has 6, dimension 9 has 4, dimension 6 has 3, and dimensions 10 and 2 have 1 each.
+- These counts describe associations. They do not show which change caused a difference, and a pass share cannot tell a better candidate from an easier pass.
+
 ## Proposed outcome
-1. No card is registered. P0, P1 and P2 are empty.
-2. The agent-text audit stays the route by which agent text is measured (`plans/agent-text-audit.md`, issues 912 to 914).
-3. The strongest candidate is not registered: an evaluation of required documentation on a historical task, with a judge that detects an omission. The sample motivates the measurement and names no prompt change that works. The audit's experiment chooses its tasks under its own rule (`plans/agent-text-audit.md`, A5 item 7), and the candidate can be raised there. This intent changes nothing in that plan.
-4. Not adopted, each with what would reopen it:
+1. No clause of the prompt set is adopted. Outcome 6 lists each part with what would reopen it.
+2. The agent-text audit compares subsets of the retained text after pruning and rewriting (`plans/agent-text-audit.md`, issues 912 to 914). It does not isolate a comparison of card wording. The first result named the audit as the only route, which was incomplete.
+3. Card T0-PROMPT-STUDY-RECORD is registered. It delivers `docs/reliability/prompt-study.md`: the pass share at the first R3 decision by card cohort around four text changes, the nominal interval of each difference, the confounders and the findings that still block. The card fixes the definitions, and its count stays exploratory. It makes no experimental model call and changes no prompt.
+4. A controlled comparison follows the record. Its preparation needs no cost decision: the protocol, the tasks and the checks. Its experimental model calls wait for the owner's cost decision. The planners agree on its form. It asks one question at a time. It pairs runs of `aidlc evals run --variant <ref> --trials 3` on about 30 historical tasks. Its checks are deterministic and are shown to reject a known omission before any run. It reports omissions, other regressions, tokens and time, and it does not use the review pass share as correctness. Thirty independent tasks require 180 worker sessions. The approximate sensitivity is 0.53 standard deviations of the task-level difference, at two-sided 5% significance and 80% power. The actual variance is unknown. Both refs, the model and its settings, the checks and a counterbalanced order are frozen before execution. Task fixtures, the checks and protection against a leaked solution do not exist yet. It builds no new harness: owner decision 2 chooses between two existing routes.
+5. Leads for that comparison. Documentation omissions remain a candidate question: required documentation on a historical task, with a check that detects an omission. The planners choose the variant after they inspect the eligible tasks. Preparation may proceed without evidence of a winning variant. Each lead below comes from the sources and is not a rule:
+   - The card states its judge and each documentation statement. The planner text already requires explicit statements (T0-CARD-WRITING-RULES) and a proof for each acceptance item. The record describes associations with these rules, not their effects.
+   - The card names the raw material: for each requirement, the inputs and states the writer found in the code.
+   - The implementer compares the changed files with each required statement before it reports. The implementer text already asks for a table of acceptance items, so the gain may be zero.
+6. Not adopted, each with what would reopen it:
    - Part 1 as a loop prompt. Directives drive the loop, and most of its clauses restate a gate or a file. Reopened by a recorded failure that shows a clause is missing.
    - L13 item 5 and C5. Mandatory prompt rewriting has no demonstrated benefit. Reopened by an evaluation that shows one. Acting on a wider scope stays with the owner.
    - C1 and C2. The section exceeds the line allowance and is always loaded. Reconsidered with attributable failures of a hand-written delegation and a measured benefit.
@@ -61,23 +84,33 @@ Read on 2026-12-09 with main at 1ffba93d, by read-only scripts kept beside the b
    - Part 3 on subagent prompts. The implementer report covers the result, the verification gaps and a better approach. The other items are additional. Reconsidered after a relevant evaluation shows a benefit.
    - L4, L5, L6, D4 and an Altitude question at intake. The inspected records do not establish that they would prevent failures. Reconsidered after a relevant evaluation shows a benefit: a variant run on an agent case that checks the behaviour, a keep rule on a named cohort recorded in `docs/reliability/rule-retirement.md`, or an experiment the owner authorizes.
    - K1. Phrase presence does not show that a prompt meets the phrases. Reopened by a structural rule with counterexamples that fail it, written as a `node:test`.
-5. One option needs no change here. The owner may use the upstream skill to rewrite a request before intake. Given a prompt to improve, the skill stops after the rewritten prompt. Given a task, it also does the work, so the request asks for the rewrite only.
+7. One option needs no change here. The owner may use the upstream skill to rewrite a request before intake. Given a prompt to improve, the skill stops after the rewritten prompt. Given a task, it also does the work, so the request asks for the rewrite only.
 
 ## Affected users and systems
-None. No file of the loop, the templates or the tests changes.
+None. No file of the loop, the templates or the tests changes. The card adds one record under `docs/reliability/`.
 
 ## Constraints
 - A claim or a figure in the sources is a lead, never evidence about this repository.
 - `CLAUDE.md`, `REVIEW.md`, the skills, the agents and the review prompts are not changed.
 - The owner's task of 2026-12-08 and the rulings D1 to D3 of 2026-12-09 stand (`plans/agent-text-audit.md`).
 - Earlier agreements of the two planners stand: no extra reviewer, no review outside the configured gates, no new blocking gate on a card run.
-- No goal is opened and no card is registered by this intent.
+- No goal is opened by this intent. One card is registered: T0-PROMPT-STUDY-RECORD.
+- This intent authorizes no experimental model call. Card runs and the configured review use models as before.
+- A pass share is never the only measure of a prompt change.
 
 ## Limits of the measurements
-Two readers classified the sample and differ on reason 11. The excerpts are capped at 520 characters, and findings can repeat a card or a defect class. A review finding is not an adjudicated defect. The dimension of a reason is read from its leading number. The reviewer counts read the `reviewer` field of each decision event. `aidlc bounds` shows recorded stops and acts, not who waited or why.
+Two readers classified the sample and differ on reason 11. The excerpts are capped at 520 characters, and findings can repeat a card or a defect class. A review finding is not an adjudicated defect. The dimension of a reason is read from its leading number. The reviewer counts read the `reviewer` field of each decision event. `aidlc bounds` shows recorded stops and acts, not who waited or why. The planners selected the cohort cuts after they inspected outcomes, so this count and the card's count stay exploratory. The addition time of a card file does not establish which prompt text its writer or its implementer received. Calendar cohorts cannot separate changes of the same period. The budget of a card is read from today's card file.
 
 ## Decisions left to the owner
-No decision is required. Optional follow-ups: a personal installation of the skill, an issue that records the not-adopted list, or an authorized experiment.
+1. The cost of the controlled comparison of outcome 4: the number of tasks, and the cap for one run and for all runs. No experimental model call starts before this decision.
+2. Whether that comparison reuses the harness of the agent-text audit (issue 914) or adapts the existing eval runner with study fixtures.
+3. Optional and unchanged: a personal installation of the skill, and an issue that records the not-adopted list.
+
+## Decisions (owner, 2026-12-09, in the session)
+- The owner read the first result and answered: "再思考下 至少prompt优化 可以研究下".
+- The coordinator's rendering, which the owner has not checked: "Think again. At least prompt optimization could be studied."
+- The coordinator's reading, which the owner has not checked: the answer reopens one part, a study of how the prompts of this loop can be optimized. It adopts no clause of the prompt set and authorizes no experimental model call.
 
 ## Open questions
-- (none)
+- Which variant the comparison of outcome 4 tests, and which historical tasks are eligible. The planners settle both in its protocol.
+- The harness route and the spending limits of that comparison. Both are decisions left to the owner.
