@@ -409,27 +409,26 @@ function gitView(root: string, sha: string): BaseView {
 const rowOf = (r: string[]): FileRow => Object.fromEntries(FILES_HEADER.map((k, i) => [k, k === 'bytes' ? Number(r[i]) : (r[i] ?? '')])) as unknown as FileRow;
 
 const HEADER_LINE = INVENTORY_HEADER.join(',');
+const isHeader = (h: readonly string[] | undefined) => h?.length === INVENTORY_HEADER.length && h.every((v, i) => v === INVENTORY_HEADER[i]);
 interface Span { start: number; end: number }
 
 /** Rule 14 for `rows`: each files.csv row with an empty `copy_of` and a group other than `record` has a row there. */
 const unrowed = (files: readonly FileRow[], rows: readonly string[][], where: string) =>
   files.filter((f) => !f.copy_of && f.group !== 'record' && !rows.some((r) => r[0] === f.file)).map((f) => `${f.file}: rule 14: no row ${where}`);
 
-/** Rules 8 and 10 to 13 for the entries of `inventory.d` of `dir`: the fragment names, their rows and the problem lines. */
-function fragments(dir: string, files: readonly FileRow[], view: BaseView): { names: string[]; rows: string[][]; problems: string[] } {
+/** Rules 8 and 10 to 13 for the entries of `inventory.d` of `dir`: the fragment names, their rows, the rows that pass rule 11 and the problem lines. */
+function fragments(dir: string, files: readonly FileRow[], view: BaseView): { names: string[]; rows: string[][]; valid: string[][]; problems: string[] } {
   const fragDir = path.join(dir, 'inventory.d');
-  const out: string[] = [];
-  const names: string[] = [];
-  const rows: string[][] = [];
+  const [out, names, rows, valid]: [string[], string[], string[][], string[][]] = [[], [], [], []];
   const spans = new Map<string, Map<string, Span[]>>();
   const entries = existsSync(fragDir) ? readdirSync(fragDir, { withFileTypes: true }).sort((a, b) => byteOrder(a.name, b.name)) : [];
   for (const e of entries) {
     const name = `inventory.d/${e.name}`;
-    if (!e.isFile() || !/^.+\.csv$/.test(e.name)) { out.push(`${name}: rule 8: is not a regular file named <name>.csv`); continue; }
+    if (!e.isFile() || e.name.length <= 4 || !e.name.endsWith('.csv')) { out.push(`${name}: rule 8: is not a regular file named <name>.csv`); continue; }
     names.push(e.name);
     const csv = readCsv(name, 8, readFileSync(path.join(fragDir, e.name), 'utf8'));
     const [header, ...records] = csv.records;
-    if (csv.problems.length || header?.join(',') !== HEADER_LINE) { out.push(...csv.problems, ...(csv.problems.length ? [] : [`${name}: rule 8: header is not ${HEADER_LINE}`])); continue; }
+    if (csv.problems.length || !isHeader(header)) { out.push(...csv.problems, ...(csv.problems.length ? [] : [`${name}: rule 8: header is not ${HEADER_LINE}`])); continue; }
     rows.push(...records);
     const own = new Map<string, Span[]>();
     for (const r of records) {
@@ -438,21 +437,20 @@ function fragments(dir: string, files: readonly FileRow[], view: BaseView): { na
       const row = files.find((f) => f.file === file);
       if (!row || row.copy_of) bad.push(`${file}: rule 5: no files.csv row with an empty copy_of`);
       const blob = view.blob(file);
-      const s = Number(start);
-      const t = Number(end);
+      const [s, t] = [Number(start), Number(end)];
       if (!blob || !/^\d+$/.test(start) || !/^\d+$/.test(end) || s >= t || t > blob.length) {
         bad.push(`${file}: rule 11: span ${start}-${end} is not two safe integers with 0 <= start < end <= ${blob ? blob.length : 'the bytes of a file at the base'}`);
       } else {
         if (lines !== spanLines(blob, s, t)) bad.push(`${file}: rule 4: lines "${lines}" do not hold span ${s}-${t}, which is lines ${spanLines(blob, s, t)}`);
         own.set(file, [...(own.get(file) ?? []), { start: s, end: t }]);
+        valid.push(r);
       }
       out.push(...bad.map((l) => `${name}: ${l}`));
     }
     for (const [file, list] of own) {
       list.sort((a, b) => a.start - b.start);
       for (let i = 1; i < list.length; i++) {
-        const { end } = list[i - 1]!;
-        const { start } = list[i]!;
+        const [{ end }, { start }] = [list[i - 1]!, list[i]!];
         if (start > end) out.push(`${name}: ${file}: rule 12: gap from ${end} to ${start}`);
         else if (start < end) out.push(`${name}: ${file}: rule 12: overlap from ${start} to ${end}`);
       }
@@ -461,14 +459,11 @@ function fragments(dir: string, files: readonly FileRow[], view: BaseView): { na
   }
   for (const [file, byFragment] of spans) {
     const list = [...byFragment];
-    for (let i = 0; i < list.length; i++) {
-      for (let j = i + 1; j < list.length; j++) {
-        const [[a, as], [b, bs]] = [list[i]!, list[j]!];
-        if (as.some((x) => bs.some((y) => x.start < y.end && y.start < x.end))) out.push(`${file}: rule 13: rows of inventory.d/${a} and inventory.d/${b} overlap`);
-      }
-    }
+    list.forEach(([a, as], i) => list.slice(i + 1).forEach(([b, bs]) => {
+      if (as.some((x) => bs.some((y) => x.start < y.end && y.start < x.end))) out.push(`${file}: rule 13: rows of inventory.d/${a} and inventory.d/${b} overlap`);
+    }));
   }
-  return { names, rows, problems: out };
+  return { names, rows, valid, problems: out };
 }
 
 /** Problem lines of rules 2 to 6 for `inventory.csv` and of rules 8 to 14 for `inventory.d` of audit directory `dir`; rule 14 only when `complete`. */
@@ -485,13 +480,13 @@ export function auditProblems(dir: string, files: readonly FileRow[], view: Base
   return out;
 }
 
-/** Writes the fragment rows of `dir` to `inventory.csv` in files.csv order and then by start, and deletes `inventory.d`; returns the problem lines instead and changes no file when any rule fails. */
-export function joinInventory(dir: string, files: readonly FileRow[], view: BaseView): string[] {
-  const { names, rows } = fragments(dir, files, view);
+/** Writes the fragment rows of `dir` to `inventory.csv` by files.csv row and start and deletes `inventory.d`; else, on a problem or one in `prior`, returns the lines and writes nothing. */
+export function joinInventory(dir: string, files: readonly FileRow[], view: BaseView, prior: readonly string[] = []): string[] {
+  const { names, rows, valid } = fragments(dir, files, view);
   if (!names.length) return ['inventory.d: holds no fragment to join'];
-  const problems = auditProblems(dir, files, view);
-  if (!problems.length) problems.push(...inventoryProblems(rows, files, view), ...unrowed(files, rows, 'in a fragment'));
-  if (problems.length) return problems;
+  const tiling = inventoryProblems(valid, files, view).filter((l) => /: rule 3: (first|gap|last) /.test(l)); // rules 11 to 13 report the other spans
+  const problems = [...auditProblems(dir, files, view), ...tiling, ...unrowed(files, rows, 'in a fragment')];
+  if (problems.length || prior.length) return problems;
   const order = (file = '') => files.findIndex((f) => f.file === file);
   rows.sort((a, b) => order(a[0]) - order(b[0]) || Number(a[2]) - Number(b[2]));
   writeFileSync(path.join(dir, 'inventory.csv'), toCsv(INVENTORY_HEADER, rows));
@@ -500,7 +495,8 @@ export function joinInventory(dir: string, files: readonly FileRow[], view: Base
 }
 
 /** Problem lines of rules 1 and 7, with the files.csv rows and the base view when STATE.md names a base that is an ancestor of HEAD. */
-function audit(root: string, dir: string): { problems: string[]; files: FileRow[]; view?: BaseView } {
+export interface Audit { problems: string[]; files: FileRow[]; view?: BaseView }
+function audit(root: string, dir: string): Audit {
   const read = (name: string) => readFileSync(path.join(dir, name), 'utf8');
   const state = stateProblems(read('STATE.md'));
   const out = [...state.problems];
@@ -524,23 +520,26 @@ function audit(root: string, dir: string): { problems: string[]; files: FileRow[
   return { problems: out, files, view };
 }
 
-/** All problem lines of section Validator for the audit directory `dir` of checkout `root`; rule 14 only when `complete`. */
-export function check(root: string, dir: string, complete = false): string[] {
-  const a = audit(root, dir);
-  return a.view ? [...a.problems, ...auditProblems(dir, a.files, a.view, complete)] : a.problems;
+/** The exit code and problem lines of `check [--complete]` or `join` on audit directory `dir`, after `base` gives the rules 1 and 7 result. */
+export function command(args: readonly string[], dir: string, base: () => Audit): { code: number; lines: string[] } {
+  const a = base();
+  const rest = !a.view ? [] : args[0] === 'join' ? joinInventory(dir, a.files, a.view, a.problems) : auditProblems(dir, a.files, a.view, args[1] === '--complete');
+  const lines = [...a.problems, ...rest];
+  return { code: lines.length ? 1 : 0, lines };
 }
+
+/** All problem lines of section Validator for the audit directory `dir` of checkout `root`; rule 14 only when `complete`. */
+export const check = (root: string, dir: string, complete = false) => command(['check', ...(complete ? ['--complete'] : [])], dir, () => audit(root, dir)).lines;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const root = path.resolve(dir, '..', '..');
-  const [command, option] = process.argv.slice(2);
-  if (command === 'check' || command === 'join') {
-    const a = audit(root, dir);
-    const rest = !a.view ? [] : command === 'join' && !a.problems.length ? joinInventory(dir, a.files, a.view) : auditProblems(dir, a.files, a.view, option === '--complete');
-    const problems = [...a.problems, ...rest];
-    if (problems.length) process.stdout.write(`${problems.join('\n')}\n`);
-    process.exitCode = problems.length ? 1 : 0;
-  } else if (command === 'write' && option) {
+  const [name, option] = process.argv.slice(2);
+  if (name === 'check' || name === 'join') {
+    const { code, lines } = command(process.argv.slice(2), dir, () => audit(root, dir));
+    if (lines.length) process.stdout.write(`${lines.join('\n')}\n`);
+    process.exitCode = code;
+  } else if (name === 'write' && option) {
     writeFileSync(path.join(dir, 'files.csv'), filesCsv(discover(readTree(root, option))));
   } else {
     process.stderr.write('usage: node eval/text-ablation/scripts/inventory.ts check [--complete] | join | write <base sha>\n');

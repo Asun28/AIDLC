@@ -100,7 +100,7 @@ About 55 classification batch cards (issue 912) would all change `inventory.csv`
 
 ### How / Behaviour
 Read `eval/text-ablation/scripts/inventory.ts`, then `tests/surface/text-inventory.test.ts`. `auditProblems` applies rules 2 to 6 to `inventory.csv` and the new rules 8 to 14 to `inventory.d/`. `joinInventory` checks every rule, rule 3 over all fragment rows and rule 14 before it writes or deletes anything.
-`check` keeps its rules 1 and 7 and now calls `auditProblems`; `check --complete` adds rule 14.
+`command` runs `check [--complete]` or `join` after rules 1 and 7 and returns the exit code and the problem lines; the CLI prints them. `join` reports every problem of the three groups at once, also after a rule 1 or 7 problem, and then writes nothing.
 
 ### System impact
 Nothing under `src/` and no agent-facing file changes. `segment` does not change.
@@ -136,27 +136,27 @@ Base `dcb588f54123ac478395cdbaa246a9bf5c183e6f`. RED: commit `d661db8c` holds th
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `T0-TEXT-INVENTORY-FRAGMENTS acceptance 1`: no `inventory.d/` and a header-only `b.csv` give none; `notes.txt`, `n.csv.txt`, `n_csv`, directory `sub.csv`, `.csv`, another header, an empty file and an unclosed quote each give one `inventory.d/<name>: rule 8:` line | RED at d661db8c, pass |
+| 1 | `T0-TEXT-INVENTORY-FRAGMENTS acceptance 1`: no `inventory.d/`, a header-only `b.csv` and a header-only `b<U+2028>.csv` give none; `notes.txt`, `n.csv.txt`, `n_csv`, directory `sub.csv`, `.csv`, an 8-field header with another last field, a 2-field prefix of the header, the header as one quoted field, an empty file and an unclosed quote each give one `inventory.d/<name>: rule 8:` line | RED at d661db8c, pass |
 | 2 | `acceptance 2`: rows in `inventory.csv` beside a valid fragment give one `inventory.csv: rule 9:` line; without the fragment none | pass |
 | 3 | `acceptance 3`: class `vague`, lines `1-2` for 0-2, a copy file and `path:docs/gone.md` each give one `inventory.d/b.csv: <file>: rule <n>:` line for rules 2, 4, 5 and 6 | pass |
 | 4 | `acceptance 4`: start `1e2`, start `1e0`, end `6e0`, a file without bytes at the base, 4-2, 2-2 and 0-7 each give one rule 11 line; 0-6 gives none | pass |
 | 5 | `acceptance 5`: a gap and an overlap each give one rule 12 line; 0-3 then 3-6, and 2-3 with 3-4 of a 6-byte file, give none | pass |
 | 6 | `acceptance 6`: four overlapping row pairs of fragments `a.csv` and `B.csv` give one line `docs/f.md: rule 13: rows of inventory.d/B.csv and inventory.d/a.csv overlap` (byte order); adjacent spans give none | pass |
 | 7 | `acceptance 7`: `--complete` names fragment `b.csv`; without a fragment, only the `doc` row without rows gives a line, not the `record` row or the copy | pass |
-| 8 | `acceptance 8`: join of two fragments over two files, `docs/f.md` split across both, a claim `a, "b"` plus a line break: rows in `files.csv` order (`docs/g.md` first) then `start`, `inventory.d/` gone, `auditProblems(..., true)` gives none | pass |
-| 9 | `acceptance 9`: unknown class, last bytes uncovered, a required file without rows and no fragment each give exactly one line and leave every file byte for byte | pass |
+| 8 | `acceptance 8`: `command(['join'], ...)` on two fragments over two files, `docs/f.md` split across both, a claim `a, "b"` plus a line break: code 0 and no line, rows in `files.csv` order (`docs/g.md` first) then `start`, `inventory.d/` gone, `auditProblems(..., true)` gives none | pass |
+| 9 | `acceptance 9`: `command(['join'], ...)` with a fixture rules 1 and 7 result gives code 1, exactly the expected lines in order, and every file byte for byte, for: unknown class; last bytes uncovered; a gap between fragments; first bytes uncovered; a required file without rows; a span past the bytes (rule 11 only); no fragment; rules 2, 3 and 14 at once (three lines); a rule 7 problem with a tiling problem (two lines); a rule 7 problem alone | pass |
 | 10 | `T1-TEXT-INVENTORY-FRAME acceptance 6`: header line, and rows only without a fragment. Mutation: `inventory.d/scratch.csv` beside a scratch row in `inventory.csv` fails it with `rowsBesideFragment: true`; both removed after. Its other assertions are unchanged | pass |
 | 11 | DoD arm 3 `node eval/text-ablation/scripts/inventory.ts check` | exit 0, no output |
 | 12 | DoD arm 1 `npm run typecheck` | exit 0 |
 
-Guard sweep (each guard loosened, test file run, restored; all 43 mutants fail a test):
+Guard sweep after the R3 decision 1 repair (each guard loosened, test file run, restored; all 45 mutants fail a test or DoD arm 3):
 
 | Guard | Loosened form | Failing test |
 |---|---|---|
 | fragment is a regular file | `!e.isFile()` dropped | acceptance 1 |
-| name `/^.+\.csv$/` | `/\.csv$/`, `/^.*\.csv$/`, `/^.+\.csv/`, `/^.+.csv$/` | acceptance 1 (each) |
+| name is more than 4 characters and ends in `.csv` | `< 4`; length test dropped; suffix test dropped | acceptance 1 (each) |
 | entries in byte order | sort dropped | acceptance 6 |
-| fragment header | header test dropped | acceptance 1 |
+| fragment header equals `INVENTORY_HEADER` | header test dropped; length test dropped; field test dropped | acceptance 1 (each) |
 | rule 5 empty `copy_of` | `row.copy_of` test dropped | acceptance 3 |
 | rule 11 file at the base | `!blob` dropped | acceptance 4 |
 | rule 11 decimal digits | start test dropped; end test dropped | acceptance 4 (each) |
@@ -167,7 +167,10 @@ Guard sweep (each guard loosened, test file run, restored; all 43 mutants fail a
 | rule 13 overlap | `<=` both sides; pair loop `j = i` | acceptances 6, 8; 2-6, 8, 9 |
 | rule 9 | fragment test dropped; row test dropped | acceptances 2, 8; 1, 3-6, 8, 9 |
 | rule 14 | `complete` always on; `copy_of`, `record`, row tests each dropped | acceptances 1-6, 8, 9; 7-9; 7-9; 8, 9 |
-| join | no-fragment return, gating, rule 3 pass, rule 14 pass, problem return, file order, start order, `rmSync` each dropped | acceptance 9 (first five), acceptance 8 (last three) |
+| join | no-fragment return; tiling filter dropped; `first`, `gap`, `last` each dropped from the filter; tiling over all rows, not the rows that pass rule 11; rule 14 pass dropped; problem gate dropped; prior gate dropped; file order; start order; `rmSync` | acceptance 9 (first nine), acceptance 8 (last three) |
+| command | exit code always 0 | acceptance 9 |
 | CLI | `--complete` always on; `join` on `check` | DoD arm 3 exits 1 (each) |
+
+R3 decision 1 (block, 4 findings) repair: the fragment header compares length and each field; the name test is a length and suffix test, so U+2028 in a name passes; `join` reports the check, rule 3 and rule 14 problems together and refuses after a rule 1 or 7 problem; acceptances 8 and 9 run `command` and assert its exit code. The repaired tests fail on 5caec14f (acceptances 1, 8, 9) and pass on the repair. The `inventory.csv` header compare of T1-TEXT-INVENTORY-FRAME is unchanged; no acceptance item of this card covers it.
 
 equivalent: a `Number.isSafeInteger` test of rule 11 was left out. A digit string with `end <= bytes` is a safe integer, and `start < end` then makes `start` safe, so no input tells the two apart.

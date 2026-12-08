@@ -349,8 +349,8 @@ const problems = (entries?: Record<string, string | null>, rows: string[][] = []
 const snapshot = (dir: string) => Object.fromEntries(readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((p) => statSync(path.join(dir, p)).isFile()).map((p) => [p, readFileSync(path.join(dir, p), 'utf8')]));
 
 test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 1: each entry of inventory.d that is not a parsable fragment with the header gives one problem line naming it [R1] [R2]', () => {
-  assert.deepEqual([problems(), problems({ 'b.csv': frag() })], [[], []]);
-  const bad: Record<string, string | null> = { 'notes.txt': frag(), 'n.csv.txt': frag(), 'n_csv': frag(), 'sub.csv': null, '.csv': frag(), 'h.csv': 'a,b\n', 'e.csv': '', 'q.csv': `${frag()}"open` };
+  assert.deepEqual([problems(), problems({ 'b.csv': frag() }), problems({ 'b .csv': frag() })], [[], [], []]);
+  const bad: Record<string, string | null> = { 'notes.txt': frag(), 'n.csv.txt': frag(), 'n_csv': frag(), 'sub.csv': null, '.csv': frag(), 'h.csv': 'file,lines,start,end,claim,class,evidence,note\n','p.csv': 'file,lines\n', 'w.csv': `"${inv.INVENTORY_HEADER.join(',')}"\n`, 'e.csv': '', 'q.csv': `${frag()}"open` };
   for (const [name, text] of Object.entries(bad)) {
     const lines = problems({ [name]: text });
     assert.equal(lines.length, 1, `${name}: ${lines.join(' / ')}`);
@@ -365,12 +365,7 @@ test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 2: inventory.csv rows beside a frag
 });
 
 test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 3: a fragment row that breaks rule 2, 4, 5 or 6 gives one line naming the fragment, the file and the rule [R4]', () => {
-  const cases: [string[], number][] = [
-    [row('docs/f.md', '1-1', 0, 2, 'vague'), 2],
-    [row('docs/f.md', '1-2', 0, 2), 4],
-    [row('docs/c.md', '1-3', 0, 6), 5],
-    [row('docs/f.md', '1-1', 0, 2, 'judgment', 'path:docs/gone.md'), 6],
-  ];
+  const cases: [string[], number][] = [[row('docs/f.md', '1-1', 0, 2, 'vague'), 2], [row('docs/f.md', '1-2', 0, 2), 4], [row('docs/c.md', '1-3', 0, 6), 5], [row('docs/f.md', '1-1', 0, 2, 'judgment', 'path:docs/gone.md'), 6]];
   for (const [r, rule] of cases) {
     const lines = problems({ 'b.csv': frag(r) });
     assert.equal(lines.length, 1, `${rule}: ${lines.join(' / ')}`);
@@ -409,11 +404,8 @@ test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 7: --complete names each fragment a
 
 test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 8: join writes the fragment rows to inventory.csv in files.csv order and then start, and deletes inventory.d [R9]', () => {
   const claim = 'a, "b"\nc';
-  const dir = auditDir({
-    'a.csv': frag(row('docs/f.md', '2-2', 2, 4), row('docs/f.md', '1-1', 0, 2, 'judgment', 'none', claim)),
-    'b.csv': frag(row('docs/g.md', '2-2', 3, 6), row('docs/f.md', '3-3', 4, 6), row('docs/g.md', '1-1', 0, 3)),
-  });
-  assert.deepEqual(inv.joinInventory(dir, FILES, VIEW), []);
+  const dir = auditDir({ 'a.csv': frag(row('docs/f.md', '2-2', 2, 4), row('docs/f.md', '1-1', 0, 2, 'judgment', 'none', claim)), 'b.csv': frag(row('docs/g.md', '2-2', 3, 6), row('docs/f.md', '3-3', 4, 6), row('docs/g.md', '1-1', 0, 3)) });
+  assert.deepEqual(inv.command(['join'], dir, () => ({ problems: [], files: FILES, view: VIEW })), { code: 0, lines: [] });
   const want = [row('docs/g.md', '1-1', 0, 3), row('docs/g.md', '2-2', 3, 6), row('docs/f.md', '1-1', 0, 2, 'judgment', 'none', claim), row('docs/f.md', '2-2', 2, 4), row('docs/f.md', '3-3', 4, 6)];
   assert.deepEqual(inv.parseCsv(readFileSync(path.join(dir, 'inventory.csv'), 'utf8')), [[...inv.INVENTORY_HEADER], ...want]);
   assert.equal(existsSync(path.join(dir, 'inventory.d')), false);
@@ -422,17 +414,23 @@ test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 8: join writes the fragment rows to
 
 test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 9: join is refused with its problem lines and exit 1, and changes no file [R10] [R11]', () => {
   const G_ROWS = [row('docs/g.md', '1-2', 0, 6)];
-  const cases: [string, Record<string, string | null> | undefined, string][] = [
-    ['unknown class', { 'a.csv': frag(row('docs/f.md', '1-3', 0, 6, 'vague'), ...G_ROWS) }, 'docs/f.md: rule 2: '],
-    ['last bytes uncovered', { 'a.csv': frag(row('docs/f.md', '1-2', 0, 4)), 'b.csv': frag(...G_ROWS) }, 'docs/f.md: rule 3: last row ends at 4'],
-    ['required file without rows', { 'a.csv': frag(...F_ROWS) }, 'docs/g.md: rule 14: '],
-    ['no fragment', undefined, 'inventory.d: '],
+  const cases: [string, Record<string, string | null> | undefined, string[], string[]?][] = [
+    ['unknown class', { 'a.csv': frag(row('docs/f.md', '1-3', 0, 6, 'vague'), ...G_ROWS) }, ['docs/f.md: rule 2: ']],
+    ['last bytes uncovered', { 'a.csv': frag(row('docs/f.md', '1-2', 0, 4)), 'b.csv': frag(...G_ROWS) }, ['docs/f.md: rule 3: last row ends at 4']],
+    ['required file without rows', { 'a.csv': frag(...F_ROWS) }, ['docs/g.md: rule 14: ']],
+    ['a gap between fragments', { 'a.csv': frag(row('docs/f.md', '1-1', 0, 2)), 'b.csv': frag(row('docs/f.md', '3-3', 4, 6), ...G_ROWS) }, ['docs/f.md: rule 3: gap from 2 to 4']],
+    ['first bytes uncovered', { 'a.csv': frag(row('docs/f.md', '2-3', 2, 6), ...G_ROWS) }, ['docs/f.md: rule 3: first row starts at 2']],
+    ['a span past the bytes', { 'a.csv': frag(row('docs/f.md', '1-3', 0, 7), ...G_ROWS) }, ['docs/f.md: rule 11: ']],
+    ['no fragment', undefined, ['inventory.d: ']],
+    ['a rule 7 problem alone', { 'a.csv': frag(...F_ROWS, ...G_ROWS) }, ['STATE.md: rule 7: '], ['STATE.md: rule 7: x']],
+    ['all three at once', { 'a.csv': frag(row('docs/f.md', '1-2', 0, 4, 'vague')) }, ['docs/f.md: rule 2: ', 'docs/f.md: rule 3: last row ends at 4', 'docs/g.md: rule 14: ']],
+    ['a rule 7 problem and a tiling problem', { 'a.csv': frag(row('docs/f.md', '1-2', 0, 4), ...G_ROWS) }, ['STATE.md: rule 7: ', 'docs/f.md: rule 3: last row ends at 4'], ['STATE.md: rule 7: x']],
   ];
-  for (const [name, entries, line] of cases) {
+  for (const [name, entries, want, prior = []] of cases) {
     const dir = auditDir(entries);
     const before = snapshot(dir);
-    const lines = inv.joinInventory(dir, FILES, VIEW);
-    assert.ok(lines.length === 1 && lines[0]!.includes(line), `${name}: ${lines.join(' / ')}`);
+    const { code, lines } = inv.command(['join'], dir, () => ({ problems: [...prior], files: FILES, view: VIEW }));
+    assert.ok(code === 1 && lines.length === want.length && want.every((w, i) => lines[i]!.includes(w)), `${name}: ${code} ${lines.join(' / ')}`);
     assert.deepEqual(snapshot(dir), before, name);
   }
 });
