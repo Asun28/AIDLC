@@ -735,3 +735,33 @@ describe('T0-SHIP-LOST-APPEND-FAILED: a lost append or write of a failed ship ad
     });
   }
 });
+
+// Card T0-SHIP-APPENDS-OWED (issue 916): the history result of a ship superseded or stopped meanwhile is owed in its history write.
+const newerCandidate = (c: Ctx) => c.fx.store.saveCardRun(CardRun.parse({ ...c.run(), candidate: { sha: 'sha-newer', dirty: false, untracked: [], digest: 'sha-newer' }, dodReceipt: 'dod:newer', updatedAt: c.fx.now() }));
+const savedStop = (c: Ctx) => c.fx.store.saveCardRun(CardRun.parse({ ...c.run(), state: 'STOP', stop: { reason: 'review', detail: 'stopped by the adjudicator', nextAction: 'human ruling', at: c.fx.now(), global: false, unresolvedOperations: [] } satisfies StopRecord, updatedAt: c.fx.now() }));
+
+describe('T0-SHIP-APPENDS-OWED: a lost history result append leaves the result owed; the next card next appends it once', () => {
+  for (const [row, outcome, during, status] of [
+    ['(a) dod-failed, a newer candidate saved during the ship', 'dod-failed', newerCandidate, 'failed'],
+    ['(b) dod-failed, a stop saved during the ship', 'dod-failed', savedStop, 'failed'],
+    ['(c) merged, a newer candidate saved during the ship', 'merged', newerCandidate, 'UNKNOWN'],
+  ] as const) {
+    it(`acceptance 1 ${row}: the command throws, the result is owed, not journaled, then appended once, completed [R1] [R4]`, async () => {
+      const c = shipFailing([outcome]);
+      try {
+        c.ship.during = () => void during(c);
+        const { error, injected } = await lostResult(c);
+        assert.equal(error, injected);
+        const op = firstOp(c);
+        assert.equal(c.fx.ops.get(op.id)?.status, status);
+        const data = { operationId: op.id, status, outcome, superseded: during === newerCandidate, stoppedMeanwhile: during === savedStop };
+        assert.deepEqual(owedOf(c.run()).filter((o) => o.type === 'OPERATION_RESULT').map((o) => o.data), [data]);
+        assert.deepEqual(ofType(c, 'OPERATION_RESULT'), [], 'not journaled');
+        next(c);
+        assert.deepEqual(resultsOf(c, op.id), [{ ...data, completed: true }]);
+      } finally {
+        c.fx.cleanup();
+      }
+    });
+  }
+});

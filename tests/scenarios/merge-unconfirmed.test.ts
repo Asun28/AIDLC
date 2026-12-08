@@ -7,6 +7,8 @@ import { CardRunner } from '../../src/loop/card-runner.ts';
 import { classifyShipOutput, type ShipPath, type ShipRequest, type ShipResult } from '../../src/delivery/ship.ts';
 import { scriptedRunner, type ExecReceipt, type SyncRunner } from '../../src/probes/exec.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 
 // Card T0-EXIT-ZERO-NOT-MERGED (issue 76 item 3): an exit-0 ship without its adapter's merge contract is merge-unconfirmed,
 // which the card machine reconciles: gh's PR view when gh answers, else the merge token.
@@ -423,4 +425,27 @@ test('T0-EXIT-ZERO-NOT-MERGED acceptance 5: docs/OPERATIONS.md, docs/ARCHITECTUR
   const changelog = read('CHANGELOG.md');
   const unreleased = changelogSince010(changelog);
   assert.ok(unreleased.split('\n').includes(CHANGELOG_ENTRY), 'CHANGELOG.md Unreleased carries the entry');
+});
+
+test('T0-SHIP-APPENDS-OWED acceptance 2: a lost OPERATION_RESULT append of a merge-unconfirmed stop leaves the result owed; the next card next appends it once [R2] [R4]', () => {
+  const fx = makeFixture();
+  const mod = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const [real, injected] = [mod['appendFileSync']!, new Error('EIO: injected appendFileSync')];
+  let fired = false;
+  mod['appendFileSync'] = (...args: unknown[]) => (!fired && String(args[1]).includes('"type":"OPERATION_RESULT"') ? ((fired = true), (() => { throw injected; })()) : real(...args));
+  syncBuiltinESMExports();
+  try {
+    try { assert.throws(() => shipped(fx, () => new ExitZero(SCAFFOLD_SUCCESS), { repository: 'o/r', exec: ghView('OPEN', HEAD) }), (err) => err === injected); } finally { mod['appendFileSync'] = real; syncBuiltinESMExports(); }
+    const [op] = fx.ops.list({ cardId: 'T1-SHIP', kind: 'merge' });
+    const run = fx.store.getCardRun(op!.goalId, 'T1-SHIP')!;
+    assert.deepEqual([run.state, run.stop?.reason, op!.status], ['STOP', 'tool', 'failed']);
+    const data = { operationId: op!.id, status: 'failed', outcome: 'merge-unconfirmed' };
+    assert.deepEqual(run.journalOwed?.filter((o) => o.type === 'OPERATION_RESULT').map((o) => o.data), [data]);
+    const results = () => fx.events(op!.goalId).filter((e) => e.type === 'OPERATION_RESULT').map((e) => e.data);
+    assert.deepEqual(results(), [], 'not journaled');
+    assert.equal(fx.runner().next(fx.goal(op!.goalId), fx.card('T1-SHIP'), run).directive.kind, 'stop');
+    assert.deepEqual(results(), [{ ...data, completed: true }]);
+  } finally {
+    fx.cleanup();
+  }
 });
