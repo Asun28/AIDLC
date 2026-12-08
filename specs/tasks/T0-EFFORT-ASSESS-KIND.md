@@ -1,7 +1,7 @@
 ---
 id: T0-EFFORT-ASSESS-KIND
 title: "T0-EFFORT-ASSESS-KIND: The baseline effort assessment reads the type of work and its size, assesses no band above high, and the run-card directive names why"
-status: todo
+status: merged
 branch: T0-EFFORT-ASSESS-KIND
 allow_paths:
   - src/core/roles.ts
