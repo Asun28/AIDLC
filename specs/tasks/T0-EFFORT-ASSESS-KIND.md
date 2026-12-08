@@ -189,3 +189,531 @@ npm run typecheck && node --test tests/core/roles.test.ts tests/core/orch-select
 ## Docs
 - `docs/OPERATIONS.md:170`, the paragraph First-attempt effort: the axes of section Rule, the bands of section Level and `context.effortBasis` (R12).
 - `docs/REQUIREMENTS-TRACEABILITY.md:44`, row MA2: the module column names `cardAssessment` (R13).
+
+## PR summary
+
+### What
+The first-attempt effort of a card now reads the type of work and its size. The assessed band is `low`, `medium` or `high`, and the `run-card` directive names the reason for each axis.
+
+### Why / Intent
+Issue 567 part 2. The base rule rated a 450-line card over three `src/` layers `medium`, and a docs-only card the same as a code card. The owner chose the narrow bands on 2026-12-08: no assessed band above `high`, so fewer cards start at `high`.
+
+### How / Behaviour
+`cardAssessment(card)` maps diagnosis, budget, `src/` layers, tier S, `src/` paths, `tdd` and a fault-points DoD to the four axes, with one reason text each. `baselineEffort` sums the axis indexes through the private `effortScore`, which `assessTaskEffort` also calls. The score gives the band, and the ladder gives its highest level at or below the band. Read `src/core/roles.ts`, then `src/loop/controller.ts`.
+
+### System impact
+Cards with a score of 4 or 5 on the Claude ladder now start at `medium`, not `high`. A score of 2 on the GPT ladder now starts at `medium`, not `low`.
+CLI/API/state compatibility: The `run-card` directive gains `context.effortBasis` and a narration suffix. A stored effort baseline keeps its level, so a run in progress is unchanged.
+Performance and resource lifetime: Not applicable: two pure functions, no file or process.
+Concurrency and locking: Not applicable: no new write.
+
+### Security
+The new reasons quote only card fields that the loop already reads.
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: the card is parsed by its zod schema as before.
+Secrets and personal data: Not applicable: no secret field is read.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`roles.test.ts` acceptance 1 checks the axes, score and level of rows A1 to A17 and the reasons of four rows. `run-card-effort.test.ts` acceptance 3 checks `effortBasis` and the narration suffix with no run and with a stored baseline.
+Failure cases: Ladders with no level at or below the band (A16, A17), a short ladder (A14, A15), and a card with no budget (A10).
+Evidence and verification limits: The DoD passed on Windows, Node 22.23. CI runs the full suite and the build.
+
+### Risk
+Low. The change moves one start level per card and keeps escalation and the attempt limits.
+Failure and detection: A wrong level shows in the `run-card` effort and its `effortBasis` reasons.
+Rollback and state recovery: Revert the commit. Stored baselines keep their levels after a revert.
+
+### Ownership
+Card T0-EFFORT-ASSESS-KIND, issue 567.
+
+### Docs
+`docs/OPERATIONS.md` states the axes, the bands and `context.effortBasis`. The MA2 row of `docs/REQUIREMENTS-TRACEABILITY.md` names `cardAssessment` and the rule. `changelog.d/T0-EFFORT-ASSESS-KIND.md` states the deliverable.
+
+## Attempt evidence
+Build attempt 1 on base `8f1e7ee9`. RED commit `016442bf`, test files only. Test runs used Node 22.23.1 on Windows.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `roles.test.ts` `T0-EFFORT-ASSESS-KIND acceptance 1`, rows A1 to A17 | pass (all 17 failed at RED: `roles.cardAssessment is not a function`) |
+| 2 | `roles.test.ts` `assessTaskEffort` tests, no line changed | pass |
+| 3 | `run-card-effort.test.ts` `T0-EFFORT-ASSESS-KIND acceptance 3`, S1 and S2 | pass (both failed at RED) |
+| 4 | section Pinned tests: roles.test.ts rows (c) to (h) and the score comment; run-card-effort.test.ts acceptance 3, `Row`, C1, C2; orch-groups.test.ts rows A1 and G | pass |
+| 5 | the other base tests of the DoD files, no line changed | pass: DoD exit 0, 309 of 309; full suite 7854 tests, 7808 pass, 0 fail, 46 skipped |
+| 6 | `src/core/roles.ts`: `effortScore` holds the score expression; `assessTaskEffort` and `baselineEffort` call it | reviewer-verified |
+| 7 | raw TAP of items 1 and 3 on the base | below |
+| 8 | `public-surface.test.ts`, `removed-surface.test.ts`, `changelog-fragments.test.ts`; docs and changelog line | pass in DoD; reviewer-verified |
+
+Guard sweep. Each mutant was applied alone, the named test file ran, and the file was restored by copy.
+
+| Row | Mutant | Tests that failed |
+|---|---|---|
+| G1 | layers counted per file | `roles.test.ts` A6 |
+| G2 | scope ignores layers | `roles.test.ts` A4, A5 |
+| G3 | risk ignores "no `src/` path" | `roles.test.ts` A1, A16 |
+| G4 | verification ignores fault-points | `roles.test.ts` A8, A9, A14, A17 |
+| G5 | the `high` band starts at score 5 | `roles.test.ts` A7, A15, rows (g) Claude and GPT |
+| G6 | `baselineEffort` returns the band without the ladder | `roles.test.ts` A14, A15, A16, A17 |
+| G7 | the directive drops the stored-baseline basis | `run-card-effort.test.ts` acceptance 3 S2 |
+
+The RED TAP below is the complete raw output of `node --test --test-name-pattern "T0-EFFORT-ASSESS-KIND acceptance" tests/core/roles.test.ts tests/scenarios/run-card-effort.test.ts`, run with `src/core/roles.ts` and `src/loop/controller.ts` of base `8f1e7ee9` written over the candidate files, then restored by copy.
+
+<details><summary>RED TAP, items 1 and 3 on base 8f1e7ee9 sources</summary>
+
+```
+TAP version 13
+# Subtest: T0-EFFORT-ASSESS-KIND acceptance 1
+    # Subtest: row A1: low/narrow/low/light, score 0, low [R1] [R2] [R3] [R4]
+    not ok 1 - row A1: low/narrow/low/light, score 0, low [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 4.5497
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:435:3)
+        node:internal/per_context/primordials:466:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: row A2: low/narrow/medium/moderate, score 2, medium [R1] [R2] [R3] [R4]
+    not ok 2 - row A2: low/narrow/medium/moderate, score 2, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.3609
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: row A3: low/moderate/medium/moderate, score 3, medium [R1] [R2] [R3] [R4]
+    not ok 3 - row A3: low/moderate/medium/moderate, score 3, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.2051
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A4: low/moderate/medium/moderate, score 3, medium [R1] [R2] [R3] [R4]
+    not ok 4 - row A4: low/moderate/medium/moderate, score 3, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.1961
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A5: low/wide/medium/moderate, score 4, medium [R1] [R2] [R3] [R4]
+    not ok 5 - row A5: low/wide/medium/moderate, score 4, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.2223
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A6: low/narrow/medium/moderate, score 2, medium [R1] [R2] [R3] [R4]
+    not ok 6 - row A6: low/narrow/medium/moderate, score 2, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.1538
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A7: medium/wide/medium/moderate, score 5, medium [R1] [R2] [R3] [R4]
+    not ok 7 - row A7: medium/wide/medium/moderate, score 5, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.6145
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A8: low/narrow/medium/heavy, score 3, medium [R1] [R2] [R3] [R4]
+    not ok 8 - row A8: low/narrow/medium/heavy, score 3, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.2716
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A9: medium/moderate/high/heavy, score 6, high [R1] [R2] [R3] [R4]
+    not ok 9 - row A9: medium/moderate/high/heavy, score 6, high [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.6126
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A10: low/moderate/medium/moderate, score 3, medium [R1] [R2] [R3] [R4]
+    not ok 10 - row A10: low/moderate/medium/moderate, score 3, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 1.9156
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A11: low/moderate/medium/moderate, score 3, medium [R1] [R2] [R3] [R4]
+    not ok 11 - row A11: low/moderate/medium/moderate, score 3, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.2134
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A12: low/narrow/high/moderate, score 3, medium [R1] [R2] [R3] [R4]
+    not ok 12 - row A12: low/narrow/high/moderate, score 3, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.1754
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A13: low/narrow/medium/light, score 1, low [R1] [R2] [R3] [R4]
+    not ok 13 - row A13: low/narrow/medium/light, score 1, low [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.1498
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A14: medium/moderate/high/heavy, score 6, medium [R1] [R2] [R3] [R4]
+    not ok 14 - row A14: medium/moderate/high/heavy, score 6, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.1736
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A15: medium/wide/medium/moderate, score 5, low [R1] [R2] [R3] [R4]
+    not ok 15 - row A15: medium/wide/medium/moderate, score 5, low [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.1327
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A16: low/narrow/low/light, score 0, medium [R1] [R2] [R3] [R4]
+    not ok 16 - row A16: low/narrow/low/light, score 0, medium [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.1341
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: row A17: medium/moderate/high/heavy, score 6, xhigh [R1] [R2] [R3] [R4]
+    not ok 17 - row A17: medium/moderate/high/heavy, score 6, xhigh [R1] [R2] [R3] [R4]
+      ---
+      duration_ms: 0.1402
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:191:5'
+      failureType: 'testCodeFailure'
+      error: 'roles.cardAssessment is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/core/roles.test.ts:193:32)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..17
+not ok 1 - T0-EFFORT-ASSESS-KIND acceptance 1
+  ---
+  duration_ms: 11.4805
+  type: 'suite'
+  location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\core\\roles.test.ts:161:1'
+  failureType: 'subtestsFailed'
+  error: '17 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: T0-EFFORT-ASSESS-KIND acceptance 3: the run-card directive carries effortBasis and ends its narration with it [R7] [R8] [R9]
+    # Subtest: S1: with no run, the setup() card gives the reasons of its four axes
+    not ok 1 - S1: with no run, the setup() card gives the reasons of its four axes
+      ---
+      duration_ms: 106.3794
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\scenarios\\run-card-effort.test.ts:156:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          {
+        +   effort: 'high',
+        +   effortBasis: undefined,
+        +   suffix: 'Run card T1-EFFORT-RUN (PREPARE) via `aidlc card next T1-EFFORT-RUN --goal g-20260911000000-8026d6`. Wave: T1-EFFORT-RUN (cap 2).'
+        -   effort: 'medium',
+        -   effortBasis: [
+        -     'uncertainty medium: diagnosis',
+        -     'scope moderate: budget 150, src layers 1',
+        -     'risk high: tier S',
+        -     'verification moderate: tdd'
+        -   ],
+        -   suffix: ' Effort medium: uncertainty medium: diagnosis; scope moderate: budget 150, src layers 1; risk high: tier S; verification moderate: tdd.'
+          }
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        effort: 'medium'
+        effortBasis:
+          0: 'uncertainty medium: diagnosis'
+          1: 'scope moderate: budget 150, src layers 1'
+          2: 'risk high: tier S'
+          3: 'verification moderate: tdd'
+        suffix: ' Effort medium: uncertainty medium: diagnosis; scope moderate: budget 150, src layers 1; risk high: tier S; verification moderate: tdd.'
+      actual:
+        effort: 'high'
+        suffix: 'Run card T1-EFFORT-RUN (PREPARE) via `aidlc card next T1-EFFORT-RUN --goal g-20260911000000-8026d6`. Wave: T1-EFFORT-RUN (cap 2).'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/scenarios/run-card-effort.test.ts:160:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/scenarios/run-card-effort.test.ts:156:11)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+      ...
+    # Subtest: S2: with a stored baseline low, the basis is the stored baseline
+    not ok 2 - S2: with a stored baseline low, the basis is the stored baseline
+      ---
+      duration_ms: 78.269
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\scenarios\\run-card-effort.test.ts:169:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          {
+            effort: 'low',
+        +   effortBasis: undefined,
+        +   suffix: 'Run card T1-EFFORT-RUN (PREPARE) via `aidlc card next T1-EFFORT-RUN --goal g-20260911000000-b4e30c`. Wave: T1-EFFORT-RUN (cap 2).'
+        -   effortBasis: [
+        -     'stored baseline'
+        -   ],
+        -   suffix: ' Effort low: stored baseline.'
+          }
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        effort: 'low'
+        effortBasis:
+          0: 'stored baseline'
+        suffix: ' Effort low: stored baseline.'
+      actual:
+        effort: 'low'
+        suffix: 'Run card T1-EFFORT-RUN (PREPARE) via `aidlc card next T1-EFFORT-RUN --goal g-20260911000000-b4e30c`. Wave: T1-EFFORT-RUN (cap 2).'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/scenarios/run-card-effort.test.ts:174:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-EFFORT-ASSESS-KIND/tests/scenarios/run-card-effort.test.ts:169:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    1..2
+not ok 2 - T0-EFFORT-ASSESS-KIND acceptance 3: the run-card directive carries effortBasis and ends its narration with it [R7] [R8] [R9]
+  ---
+  duration_ms: 185.6185
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-EFFORT-ASSESS-KIND\\tests\\scenarios\\run-card-effort.test.ts:149:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..2
+# tests 20
+# suites 1
+# pass 0
+# fail 20
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 660.2609
+```
+
+</details>
