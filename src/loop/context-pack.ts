@@ -53,10 +53,12 @@ function readOpenedSources(resolved: string[]): string[] {
       if (lines.pop() !== '' || lines.length !== resolved.length) throw new Error('one line per source');
       return lines.map((line) => Buffer.from(line, 'base64').toString('utf8'));
     } catch (error) {
-      const failure = error as { status?: number; code?: string };
+      const failure = error as { status?: number; code?: string; stderr?: unknown };
       if (failure.status === 42) throw new Error('Opened context source path changed');
       const detail = failure.code === 'ETIMEDOUT' ? 'timeout' : failure.code === 'ENOBUFS' ? 'output limit' : typeof failure.status === 'number' ? `exit ${failure.status}` : 'unavailable';
-      throw new Error(`Opened context source helper failed (${detail})`);
+      // stderr holds PowerShell's diagnostic, never source text (the script writes sources to stdout only); stdout stays out.
+      const stderr = typeof failure.stderr === 'string' ? failure.stderr.replace(/\s+/g, ' ').trim() : '';
+      throw new Error(`Opened context source helper failed (${detail})${stderr ? `: ${stderr}` : ''}`);
     }
   }
   return resolved.map(readOpenedSource);
