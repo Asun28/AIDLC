@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { CLOSE_REASON, REVIEW_EXHAUSTED_REASON, REVIEW_FIX_REASON, SHIP_REASON, selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { afterShipFailure, createEpisode, finishAttempt, ladderNumber, nextEffortAction, reopenAfterReviewBlock, repairAction, settleDisputedRepair, startAttempt, type ShipFailureStep } from '../core/effort.ts';
-import { acceptFinding, bindVerdict, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, nonAcceptanceRounds, parseVerdict, preReviewEvidenceId, preReviewReservationId, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, stoppingDecision, repeatedFindings, rerunAllowed, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, snapshotFindings, specAxisReason, staleBranchVerdict, type BlockSelector, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
+import { acceptFinding, bindVerdict, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, nonAcceptanceRounds, parseVerdict, preReviewEvidenceId, preReviewReservationId, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, stoppingDecision, repeatedFindings, rerunAllowed, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, snapshotFindings, specAxisReason, staleVerdict, type BlockSelector, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
 import { classifyCiFailure, canRerun, recordRerunIntent, reconcileRerun, hasUnreconciledRerun, type RerunDecision } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
@@ -2843,8 +2843,8 @@ export class CardRunner {
     let classified: ClassifiedVerdict;
     if (outcome === 'quota-hold') classified = { outcome: 'quota-hold', mergeBlocking: false, runStatus: 'tool_error', reasons, stale: false };
     else if (!verdict) classified = { outcome: 'no-verdict', mergeBlocking: false, runStatus, reasons: reasons.length ? reasons : ['missing or malformed verdict; never pass'], stale: false };
-    else classified = classifyVerdict(verdict, { candidateSha, tier: card.tier, gateRequired: this.config.gateRequired });
-    if (verdict) classified = staleBranchVerdict(verdict, card.id) ?? classified;
+    else classified = classifyVerdict(verdict, { tier: card.tier, gateRequired: this.config.gateRequired });
+    if (verdict) classified = staleVerdict(verdict, candidateSha, card.id) ?? classified;
     return classified;
   }
 

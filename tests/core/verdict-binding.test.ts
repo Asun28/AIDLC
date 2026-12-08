@@ -45,3 +45,20 @@ test('T0-VERDICT-BINDING-LOOP acceptance 2: only src/core/review-policy.ts write
   assert.deepStrictEqual(holders, [['src/core/review-policy.ts', 1]]);
   assert.ok(fragmentEntry(root, 'T0-VERDICT-BINDING-LOOP').startsWith('- T0-VERDICT-BINDING-LOOP: '));
 });
+
+// Card T0-VERDICT-STALE-SHA-FIRST (issue 560): one precedence for a bound verdict, the sha before the branch.
+const SHA = { outcome: 'no-verdict', mergeBlocking: false, runStatus: 'success', reasons: ['stale verdict sha'], stale: true };
+
+test('T0-VERDICT-STALE-SHA-FIRST acceptance 1: staleVerdict reads the sha first, then the branch, of a bound verdict [R1] [R2] [R3] [R4]', () => {
+  const rows: Array<[string | undefined, string | undefined, typeof S | typeof SHA | undefined]> = [
+    [undefined, undefined, undefined],
+    ['sha-1', 'T0-A', undefined],
+    ['sha-0', undefined, SHA],
+    [undefined, 'T0-B', S],
+    ['sha-0', 'T0-B', SHA],
+  ];
+  for (const [sha, branch, expected] of rows) {
+    const v: Verdict = { verdict: 'pass', reasons: [], run_status: 'malformed', ...(sha ? { sha } : {}), ...(branch ? { branch } : {}) };
+    assert.deepStrictEqual(policy.staleVerdict(policy.bindVerdict(v, 'sha-1', 'T0-A', 'success'), 'sha-1', 'T0-A'), expected, `sha ${sha ?? 'absent'}, branch ${branch ?? 'absent'}`);
+  }
+});

@@ -23,7 +23,7 @@ import { parseCardText } from '../artifacts/card.ts';
 import { lessonsPath, matchedLessons, reviewLessons, type ReviewLessons } from '../artifacts/lessons.ts';
 import { loadProjectConfig, type ProjectConfig } from '../config.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
-import { FINDING_CLASS_TAG, bindVerdict, classifyVerdict, findingCitation, findingIdentity, findingSeverity, staleBranchVerdict } from '../core/review-policy.ts';
+import { FINDING_CLASS_TAG, bindVerdict, findingCitation, findingIdentity, findingSeverity, staleVerdict } from '../core/review-policy.ts';
 import { TrialSummary, compareTrials, trialRange, type TrialVerdict } from '../core/trial-compare.ts';
 import { FindingSeverity, MAX_SUBSTANTIVE_REVIEW_DECISIONS, ReviewBenchCase, ReviewEffortPolicy, RunStatus, type CardRun, type ReviewEffortLevel, type ReviewFinding } from '../core/types.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
@@ -489,14 +489,13 @@ export function citedSite(reason: string): { file: string; from: number; to: num
 /**
  * The review result with the binding rule of the loop's R3 classification (`classifyFormal` in src/loop/card-runner.ts,
  * mirrored because the bench imports nothing from src/loop/): an absent sha or branch binds to this candidate and card,
- * `classifyVerdict` makes a verdict bound to another sha a no-verdict, and `staleBranchVerdict` one bound to another branch.
+ * and `staleVerdict` makes a verdict bound to another sha, else one bound to another branch, a no-verdict.
  * The formal stage alone applies it: the loop records an R2 round's outcome without reading its binding, and so does the bench.
  */
 function bindToCandidate(panel: PanelResult, candidate: string, cardId: string): PanelResult {
   if ((panel.outcome !== 'pass' && panel.outcome !== 'block') || !panel.verdict) return panel;
   const verdict = bindVerdict(panel.verdict, candidate, cardId, panel.runStatus);
-  const classified = classifyVerdict(verdict, { candidateSha: candidate });
-  const stale = classified.stale ? classified : staleBranchVerdict(verdict, cardId);
+  const stale = staleVerdict(verdict, candidate, cardId);
   if (stale) return { ...panel, outcome: 'no-verdict', runStatus: stale.runStatus ?? 'malformed', reasons: stale.reasons, verdict: undefined };
   return panel;
 }
