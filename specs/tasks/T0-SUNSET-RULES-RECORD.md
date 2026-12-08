@@ -59,3 +59,63 @@ npm run typecheck && node --test tests/scenarios/repair-check.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: every DoD test passes with no line changed.
+
+## PR summary
+
+### What
+A new record, `docs/reliability/rule-retirement.md`, evaluates four rules that each named a later check. One new paragraph of `docs/OPERATIONS.md` links it.
+
+### Why / Intent
+Issue 584. Each rule said to count again after 15 or 30 cards, and nobody had counted. The record counts each rule on its own cohort. It acts on no recommendation; each action is its own card.
+
+### How / Behaviour
+The counts come from the card runs and journal of the main checkout at main `8a6bd510`, read 2026-12-08T11:25:21Z. Results: keep R2 off (8 of 15 first-decision passes); remove the repair-check sentence (15 of 22, above both baselines); turn the second pass off (0 blocks in 13 second passes); the keep rule is pending on one card (12 of 29 decided).
+
+### System impact
+None. The change adds documentation only.
+CLI/API/state compatibility: Not applicable: no command, configuration or stored record changes.
+Performance and resource lifetime: Not applicable: no code changes.
+Concurrency and locking: Not applicable: no code changes.
+
+### Security
+The record names card ids, goal ids and counts only.
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: the record holds no secret or personal data.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+The DoD runs the typecheck and the tests that read `docs/OPERATIONS.md` near the new paragraph. No test reads the new record; R3 checks it against the attempt evidence.
+Failure cases: Not applicable: no code changes.
+Evidence and verification limits: The counting script ran outside the repository, read only. The attempt evidence names it and its output.
+
+### Risk
+Low. A wrong count could lead to a wrong follow-up card; each follow-up card reviews its own evidence.
+Failure and detection: A recount with the same script and records gives the same numbers.
+Rollback and state recovery: Revert the commit. No state changes.
+
+### Ownership
+Card T0-SUNSET-RULES-RECORD, issue 584.
+
+### Docs
+`docs/reliability/rule-retirement.md` is new. `docs/OPERATIONS.md` links it in section Pre-review (R2). No changelog fragment: no behaviour changes.
+
+## Attempt evidence
+Build attempt 1 on base `8a6bd510`, Windows, Node 22.23.1, TEMP and TMP in a scratch directory.
+
+Counts: `node count.mjs D:/Projects/AIDLC`, a read-only script outside the worktree (`C:\Users\Admin\AppData\Local\Temp\claude\s\700238825162\scratchpad\T0-SUNSET-RULES-RECORD\count.mjs`). Output `readAt` 2026-12-08T11:25:21.190Z, `main` 8a6bd510b5e6bbe00e14d9e1f5e53b9a72ffc648, `runs` 739. Merge times from `gh pr view 209|229|245|440 --json mergedAt`.
+
+| Rule | Output | Cohort runs (goal id) and ids |
+|---|---|---|
+| 1 | passes 8, stops 2, findings 29, secondPassBlocks 0 | passes: T0-R2-OFF (g-20261106222641-3df166), T0-OPS-INTENT-KIND (g-20261107012016-84da8b), T1-INIT-SURFACE (g-20261107011330-fc0a84), T0-PROD-GOAL-STAGES (g-20261107013208-706806), T0-MERGED-VIEW-CHECK (g-20261107014429-8ad0cf), T0-INIT-NO-HOOKS-WORDING (g-20261107020346-c6b0c3), T0-BUDGET-DOC-TRUTH (g-20261107041617-b0450b), T0-REPAIR-CHECK (g-20261107052207-a53b68); blocks: T0-CLOSE-CLEANUP (8 findings, 1 stop) and T0-CLOSE-CLEANUP-2 (5) (g-20261107011826-781c35), T0-SIDE-WRITE-FAULTS (2, g-20261107020406-150740), T0-CANDIDATE-WITHDRAW (5, g-20261107043610-54c1d9), T0-CARD-SHORT (2, g-20261107060116-b5fb7a), T0-INTAKE-TARGET (5, 1 stop, g-20261107061914-d4ca11), T0-CLOSE-EVIDENCE-CHECK (2, g-20261107061823-2586c6) |
+| 2 | denominator 22, low 15, high 15, unknown 0 | numerator: T0-PREPARE-WORKTREE F2 (g-20261110040130-9f38f7), T0-PREPARE-WORKTREE-2 F3, T1-OUTCOME-USAGE F17 F18, T1-OUTCOME-GITHUB F9 to F13, T1-OUTCOME-HISTORY F5 F7 F8 F9 (g-20261110081857-67a4dc), T0-AUDIT-FIXES F6 (g-20261111015137-446b96), T0-CLI-CWD-FILE-ARGS F7 (g-20261111062828-cb47de); denominator only: T1-OUTCOME-USAGE F15 F16, T1-OUTCOME-GITHUB-2 F3, T1-OUTCOME-HISTORY F6, T0-AUDIT-FIXES F7, T0-CLI-CWD-FILE-ARGS F8, T0-JOURNAL-APPEND-LOCK F8 (g-20261111073839-0b0f9d); no finding at decision 2 or later: T0-SCAN-SETUP-STEP (g-20261110042335-f69024), T1-OUTCOME-INGEST, T1-OUTCOME-USAGE-2, T0-SCAN-SETUP-STEP-2 (g-20261110225505-5d218d), T0-TEST-TEMP-CLEANUP (g-20261111064242-843f21), T0-STAGING-LEASE-RELEASE (g-20261111073728-3443ce) |
+| 3 | secondPasses 13, blocks 0, resolvedBlocks 0 | T0-GOAL-MERGED-CARD (g-20261107091552-e9666a), T0-NARRATION-QUOTE (g-20261107093616-f62edf), T0-WORKTREE-RECLAIM-2 (g-20261107074017-63a6a9), T1-BENCH-TRIALS (no second pass), T1-BENCH-TRIALS-2, T1-EVAL-TRANSCRIPT (no second pass), T1-EVAL-TRANSCRIPT-2, T1-FINDING-REPRO, T1-FINDING-REPRO-2, T1-EVAL-VARIANT (g-20261107095106-c08940), T0-REMOVED-CARD-RUNS (g-20261108051107-962922), T1-BOUND-STATS (g-20261109100741-7f55f2), T0-CARD-TERMINAL-GOAL, T0-CARD-TERMINAL-GOAL-2 (g-20261109102435-0217aa), T0-CARD-SIZE (g-20261109193021-164f53); `formalReview.secondPass` true at 88982ef8, f1344090, da4aab93, 32261cbd, a76e0437, 863a3934, 3e827c0c |
+| 4 | registered after PR 440: 295; cohort 30: blockText 12, pass 16, blockOther 1, pending 1; runs 29, blockText 12 | block on text: the 12 cards of the record; other block: T0-LAYER-ORDER-TEST; pending: T0-MUTANT-STATE-BENCH; pass: T0-PR-SUMMARY-ASK, T0-PR-SUMMARY-CARDS-DIR, T0-LIMIT-RESET-IANA-NAMES, T0-DOCTOR-PROBE-TIMEOUT, T0-PREFETCH-TIMEOUT, T0-CLAUDE-MD-REUSE, T0-MUTANT-EVIDENCE-STATE, T0-BENCH-INPUTS, T0-BOUNDS-OWNER-ACTS, T0-REVIEW-REPORT-SCRIPTS, T1-REVIEW-FOLLOWUP-CORE, T1-REVIEW-FOLLOWUP-ISSUE-2, T0-BENCH-FOLLOWUPS, T0-SMALL-ISSUES-410-411-465, T0-CHECK-TREE, T0-TMPDIR-CANONICAL |
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `docs/reliability/rule-retirement.md`, sections 1 to 4, each with (a) to (f), a recommendation and, for rules 1 and 3, a bound | reviewer-verified |
+| 2 | the counts table above; the record's counts equal the script output | reviewer-verified |
+| 3 | `docs/OPERATIONS.md` paragraph after the R2 restore paragraph; `repair-check.test.ts` no line changed | pass |
+| 4 | `git diff --stat origin/main`: the three allow_paths files only | reviewer-verified |
+| 5 | DoD | pass: exit 0, typecheck tree tests 265 of 265, DoD tests 80 of 80; `prose.test.ts` 21 of 21 |
