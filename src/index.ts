@@ -5,7 +5,7 @@
  * autonomy, shared-session coordination and auditable evidence.
  */
 export * from './core/types.ts';
-export * from './core/router.ts';
+export { classifyRequest, formatRouting, type RouterInput } from './core/router.ts';
 export * from './core/deadlines.ts';
 export * from './core/stop.ts';
 export * from './core/effort.ts';

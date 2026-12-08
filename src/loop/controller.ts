@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { selectArc, canOpenIntegrationRepair, prerequisitesClosedElsewhere, type CardOutcome } from '../core/arc.ts';
 import { checkAdmission, computeCardDeadline, computeGoalDeadlines, effectiveGoalDeadline, extendDeadline } from '../core/deadlines.ts';
 import { GoalTransitionError, readmittedGoal, resumedGoal, stagesForTarget, transitionGoal } from '../core/goal-machine.ts';
-import { classifyRequest, formatRouting } from '../core/router.ts';
+import { classifyRequest, formatRouting, routeRequest } from '../core/router.ts';
 import { parseIntent } from '../artifacts/intent.ts';
 import { lessonsPath, readLessons, type LessonsContext } from '../artifacts/lessons.ts';
 import { makeStop } from '../core/stop.ts';
@@ -175,7 +175,7 @@ export class GoalController {
   private createGoalInScope(request: GoalRequest, options: CreateGoalOptions): Goal {
     const now = this.clock();
     const registry = this.cardRegistry();
-    const routing = classifyRequest({
+    const { routing, ref, namesSeveral } = routeRequest({
       ...request,
       knownCardIds: registry.cards.map((c) => c.card.id),
       knownIssueNumbers: options.knownIssueNumbers,
@@ -185,7 +185,7 @@ export class GoalController {
     const target: DeliveryTarget = request.explicitTarget ?? routing.target;
     // A card id of the request text is the goal's card only when the router counts exactly one card (T0-GOAL-CARD-COUNT):
     // several named ids, or a T1 or T2 route, leave the list to the projection.
-    const explicitCards = options.cards ?? ((routing.kind === 'card-execute' || routing.kind === 'card-amendment') && routing.cardCount === 1 ? [routing.reasons.find((r) => r.startsWith('ref='))?.slice(4) ?? ''].filter(Boolean) : []);
+    const explicitCards = options.cards ?? ((routing.kind === 'card-execute' || routing.kind === 'card-amendment') && routing.cardCount === 1 && ref ? [ref] : []);
     // A merged card has nothing left to run, so its goal would close with no change made (card T0-GOAL-MERGED-CARD).
     // A card-text amendment still runs: it changes no code.
     const mergedCards = routing.kind === 'card-amendment' ? [] : explicitCards.filter((cardId) => registry.cards.find((c) => c.card.id === cardId)?.card.status === 'merged');
@@ -197,7 +197,6 @@ export class GoalController {
     // An explicit T1 or T2 is an arc whatever the card list says: it never gets the one-card limit.
     const arcBySize = routing.sizeSource === 'explicit' && (routing.size === 'T1' || routing.size === 'T2');
     // A text naming several cards is an arc too, whatever --card names: --card sets the cards, not the deadline (T0-GOAL-CARD-COUNT-3).
-    const namesSeveral = routing.reasons.some((r) => r.startsWith('named cards: '));
     const cardCount = arcBySize || namesSeveral ? 'unknown' : explicitCards.length ? explicitCards.length : routing.cardCount;
     // A standalone release keeps the one-card limit only without an explicit T1 or T2 (R3 decision 1).
     const deadlines = computeGoalDeadlines(now, { cardCount, standaloneRelease: routing.kind === 'release' && !arcBySize, userLimitMs: options.userLimitMs ?? this.config.userLimitMs });
