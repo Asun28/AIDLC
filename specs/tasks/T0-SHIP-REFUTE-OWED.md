@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-REFUTE-OWED
 title: "The refutation `ATTEMPT_FINISHED` and promoted `ATTEMPT_STARTED` of a failed ship are owed in its result write, and the fault-point check drives a `dod-failed` ship"
-status: todo
+status: merged
 branch: T0-SHIP-REFUTE-OWED
 worktree: D:\wt\AIDLC\T0-SHIP-REFUTE-OWED
 allow_paths:
