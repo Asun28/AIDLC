@@ -1,0 +1,1 @@
+- T0-CI-NODE-24: each push to main that runs the `ci` workflow runs the typecheck, the suite and the build on Node 24 in the job `check (ubuntu-latest, 24)`, which is not a required check.
