@@ -126,7 +126,7 @@ Guard sweep, each form run against the DoD files that read `card-runner.ts`:
 | Kept check | Loosened form | Failing test |
 |---|---|---|
 | check order | branch check only when `classifyVerdict` is not stale | acceptance 1, row `sha-0` and `T0-OTHER` |
-| stale-branch check | removed | acceptance 1; `review-r3-areas`-set panel test 65 |
+| stale-branch check | removed | acceptance 1; the test `review panel: perspectives run concurrently in R2 and R3 ...` |
 | fresh run status `panel.runStatus` | `'malformed'` | acceptance 1 and 63 other tests |
 | retained run status `?? 'success'` | `?? 'malformed'` | acceptance 1, row `retained pass, no binding` |
 | retained card `persisted.cardId` | `'T0-X'` | acceptance 1, row `retained pass, no binding` |
