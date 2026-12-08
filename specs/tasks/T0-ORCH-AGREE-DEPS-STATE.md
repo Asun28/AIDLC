@@ -1,7 +1,7 @@
 ---
 id: T0-ORCH-AGREE-DEPS-STATE
 title: "T0-ORCH-AGREE-DEPS-STATE: the orch agree prompt lists each depends_on card of the members with its card registry status"
-status: todo
+status: merged
 branch: T0-ORCH-AGREE-DEPS-STATE
 allow_paths:
   - src/cli/main.ts
