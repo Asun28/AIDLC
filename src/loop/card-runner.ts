@@ -3178,6 +3178,8 @@ export class CardRunner {
     const angleFallback = fallbackCfg && [diff, delta?.diff ?? ''].every((text) => Buffer.byteLength(text, 'utf8') <= fallbackCfg.maxDiffBytes) ? fallbackCfg : undefined;
     const fallbackEffort = angleFallback?.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(angleFallback.effort, diff, changedPaths) : undefined;
     const reviewDir = path.join(cwd, '.review');
+    // An argument of the round's reviewer or its fallback that holds {schema} receives the schema path, written before the reservation.
+    const schema = [cfg.command, angleFallback?.command ?? []].some((c) => c.some((a) => a.includes('{schema}'))) ? materialiseVerdictSchema(reviewDir) : undefined;
     // Reserve the round under the card-run lock before dispatch: the guards are re-checked on the locked record (a dispute
     // withdrawn or a round recorded since the first read refuses here), the owner's lease is renewed and fenced in the same
     // transaction, and the numbering, the prior findings and the snapshot the reviewer receives come from that record.
@@ -3227,7 +3229,7 @@ export class CardRunner {
       const coverage = cfg.coverage === 'shadow' && cfg.perspectives.includes(COVERAGE_ANGLE);
       // One builder for the primary and the fallback: runReviewPanel passes includeDiff from the argv of the reviewer it runs.
       const promptFor = (perspective: string | undefined, includeDiff: boolean) => buildReviewPrompt({ stage: 'pre', includeDiff, perspective, reviewPolicy, lessons, coverage, card, base: baseRef, head: candidateSha, changedPaths, diff, priorFindings, delta, round, maxRounds: Math.max(cfg.rounds, round) });
-      const vars = { cwd, base: baseRef, head: candidateSha, card: card.id };
+      const vars = { cwd, base: baseRef, head: candidateSha, card: card.id, ...(schema ? { schema } : {}) };
       const fallback = angleFallback ? { command: angleFallback.command, reviewer: angleFallback.reviewer, timeoutMs: angleFallback.timeoutMs, shell: angleFallback.shell, answerMarker: angleFallback.answerMarker, vars: { ...vars, ...(fallbackEffort ? { effort: fallbackEffort } : {}) }, promptFor } : undefined;
       try {
         result = await runReviewPanel({ runner: this.asyncRunner, command: cfg.command, perspectives: cfg.perspectives, promptFor, vars: { ...vars, ...(effort ? { effort } : {}) }, cwd, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir, fileStem, head: candidateSha, reviewer: cfg.reviewer, changedPaths, changedLines, policyHash: hash, coverage: coverage ? { expected: card.acceptance.length } : undefined, answerMarker: cfg.answerMarker, fallback });

@@ -421,7 +421,8 @@ async function reviewIn(ctx: BenchContext, cases: ReviewBenchCase[], checkout: s
       const r2 = ctx.config.preReview;
       const coverage = r2.coverage === 'shadow' && r2.perspectives.includes(COVERAGE_ANGLE);
       const promptFor = (perspective: string | undefined, includeDiff: boolean) => render({ ...common, includeDiff, stage: 'pre', perspective, coverage, order: ctx.order, maxRounds: Math.max(r2.rounds, 1) });
-      return runReviewPanel({ ...retention, perspectives: r2.perspectives, promptFor, vars, coverage: coverage ? { expected: card.acceptance.length } : undefined, answerMarker: r2.answerMarker });
+      const schema = cfg.command.some((a) => a.includes('{schema}')) ? materialiseVerdictSchema(ctx.reviewDir, ctx.order) : undefined;
+      return runReviewPanel({ ...retention, perspectives: r2.perspectives, promptFor, vars: schema ? { ...vars, schema } : vars, coverage: coverage ? { expected: card.acceptance.length } : undefined, answerMarker: r2.answerMarker });
     }
     const schema = materialiseVerdictSchema(ctx.reviewDir, ctx.order);
     const promptFor = (_perspective: string | undefined, includeDiff: boolean) => render({ ...common, includeDiff, stage: 'formal', order: ctx.order, advisoryNotes: [], maxRounds: Math.max(MAX_SUBSTANTIVE_REVIEW_DECISIONS, 1), foundInDecision: found });
