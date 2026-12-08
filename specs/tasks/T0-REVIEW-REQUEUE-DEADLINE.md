@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-REQUEUE-DEADLINE
 title: "T0-REVIEW-REQUEUE-DEADLINE: a review request requeued or joined after `aidlc goal extend` carries the caller's deadline, so admission does not cancel it under the old one"
-status: todo
+status: merged
 branch: T0-REVIEW-REQUEUE-DEADLINE
 allow_paths:
   - src/coordination/review-queue.ts
