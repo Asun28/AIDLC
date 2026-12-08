@@ -3446,36 +3446,41 @@ export class CardRunner {
     // above is never replaced by the copy captured then.
     const history = { superseded: false, stopped: false, newer: 'none' };
     // A failed ship's result (card T0-SHIP-LOST-APPEND-FAILED): owed in `finish`'s write, marked `failed` in the ledger after it,
-    // and appended after the caller's step; a history result is marked and journaled in its place.
+    // and appended after the caller's step, a patch's owed entries after it; a history result is owed in its place (T0-SHIP-APPENDS-OWED).
     let failed: OwedEvent | undefined;
+    const status = result.outcome === 'merged' || result.outcome === 'merge-unconfirmed' || result.outcome === 'effect-unknown' ? 'UNKNOWN' : 'failed';
+    let historyOwed: OwedEvent | undefined;
+    const owedHistory = (latest: CardRun) => this.owedWith(goal.id, latest, (historyOwed = this.owe(goal, 'OPERATION_RESULT', { operationId, status, outcome: result.outcome, superseded: history.superseded, stoppedMeanwhile: history.stopped })));
     const finish = (patchOf: (latest: CardRun) => Partial<CardRun>, then: (saved: CardRun) => { run: CardRun; directive: CardDirective }): { run: CardRun; directive: CardDirective } => {
+      let owing: OwedEvent[] = [];
       const saved = this.updateRun(goal.id, card.id, (current) => {
         const latest = current ?? run;
         const evidence = [...latest.evidence, evidenceEntry];
         if ((latest.candidate?.digest ?? 'unknown') !== candidateDigest) {
           history.superseded = true;
           history.newer = latest.candidate?.digest?.slice(0, 12) ?? 'none';
-          return { ...latest, evidence };
+          return { ...latest, evidence, journalOwed: owedHistory(latest) };
         }
         if (latest.stop || latest.state === 'STOP') {
           history.stopped = true;
-          return { ...latest, evidence };
+          return { ...latest, evidence, journalOwed: owedHistory(latest) };
         }
         // A resume result other than these three ends the CI wait (card T0-SHIP-CI-WAIT-RESULTS R1).
         const endsWait = resume !== undefined && !['ci-timeout', 'review-blocked', 'review-no-verdict'].includes(result.outcome);
-        return { ...latest, ...patchOf(latest), ...(failed ? { journalOwed: this.owedWith(goal.id, latest, failed) } : {}), ...(endsWait ? { ciWait: undefined } : {}), evidence };
+        const patch = patchOf(latest);
+        if (failed) owing = [failed, ...(patch.journalOwed ?? [])];
+        return { ...latest, ...patch, ...(failed ? { journalOwed: this.owedWith(goal.id, latest, ...owing) } : {}), ...(endsWait ? { ciWait: undefined } : {}), evidence };
       });
       if (!history.superseded && !history.stopped && failed) {
         this.ops.markResult(operationId, 'failed', { error: `${result.outcome}: ${result.detail}` }, now);
         const applied = then(saved);
-        this.deliverOwed(goal, card, saved, { keys: [failed.key] });
+        this.deliverOwed(goal, card, saved, { keys: owing.map((o) => o.key) });
         return applied;
       }
       if (!history.superseded && !history.stopped) return then(saved);
       const why = history.superseded ? `candidate ${candidateDigest.slice(0, 12)} was replaced by ${history.newer}` : `the card run was stopped (${saved.stop?.reason ?? 'STOP'})`;
-      const status = result.outcome === 'merged' || result.outcome === 'merge-unconfirmed' || result.outcome === 'effect-unknown' ? 'UNKNOWN' : 'failed';
       this.ops.markResult(operationId, status, { evidenceRef: `ship-${operationId}`, error: `ship ${result.outcome}: ${why} while the ship was in flight` }, now);
-      this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId, status, outcome: result.outcome, superseded: history.superseded, stoppedMeanwhile: history.stopped } });
+      this.deliverOwed(goal, card, saved, { keys: [historyOwed!.key] });
       const merged = status === 'UNKNOWN' ? ', and its merge is an unresolved operation to reconcile' : '';
       if (history.stopped) {
         const stop = saved.stop ?? makeStop('card', `stopped while the ship was in flight; the ship result (${result.outcome}) is history${merged}`, 'inspect the card run record', { at: now, global: false });
@@ -3525,9 +3530,10 @@ export class CardRunner {
       if (unconfirmed && answered && !mergeVerified && (answered.state !== 'MERGED' || !!sha)) {
         const seen = answered;
         const stop = makeStop('tool', `ship exited 0 without its merge contract and gh reads PR #${pr} as ${seen.state} at ${seen.headRefOid !== undefined ? JSON.stringify(seen.headRefOid) : 'an unreported head'}, not merged at the candidate ${sha ?? '(no candidate sha)'}`, `merge PR #${pr} by hand once its head is the candidate, or find why the ship path exited 0 without merging`, { at: now, global: false, finalFor: { goalId: goal.id, cardId: card.id } });
-        return finish(() => ({ state: 'STOP', stop }), (next) => {
+        const stopResult = this.owe(goal, 'OPERATION_RESULT', { operationId, status: 'failed', outcome: result.outcome });
+        return finish((latest) => ({ state: 'STOP', stop, journalOwed: this.owedWith(goal.id, latest, stopResult) }), (next) => {
           this.ops.markResult(operationId, 'failed', { evidenceRef: `ship-${operationId}`, error: `merge-unconfirmed: PR #${pr} ${seen.state} at ${seen.headRefOid ?? 'an unreported head'}` }, now);
-          this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId, status: 'failed', outcome: result.outcome } });
+          this.deliverOwed(goal, card, next, { keys: [stopResult.key] });
           return { run: next, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
         });
       }
@@ -3659,7 +3665,7 @@ export class CardRunner {
         const applied = finish(
           (latest) => {
             decided = rerunOn(latest.ci);
-            if (decided.allowed) return { state: 'SHIP', ci: recordRerunIntent(latest.ci, runId, 1, candidateDigest, now) };
+            if (decided.allowed) return { state: 'SHIP', ci: recordRerunIntent(latest.ci, runId, 1, candidateDigest, now), journalOwed: [this.owe(goal, 'CI_RERUN', { runId, candidateDigest, persistedBeforeRequest: true })] };
             if (cls.class === 'code-defect') return refutePatch(latest, `ship ${result.outcome}: CI code defect (${cls.evidence[0] ?? ''})`);
             if (snapshotAllowed) this.storedReason('record-changed');
             if (snapshotAllowed) return { state: 'WAIT' };
@@ -3673,7 +3679,6 @@ export class CardRunner {
             return { run: next, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
           },
         );
-        if (decided?.allowed && applied.directive.kind === 'ship') this.journal(goal.id).append({ type: 'CI_RERUN', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { runId, candidateDigest, persistedBeforeRequest: true } });
         return applied;
       }
       case 'dod-failed':

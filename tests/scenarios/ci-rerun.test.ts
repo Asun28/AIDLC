@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeFixture, writeCard, goalForCards, candidateShaFor, countedFailures, InjectedShipPath, T0 } from './_harness.ts';
 import { canRerun } from '../../src/core/ci-policy.ts';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 
 const TRANSIENT = '[CI-GATE-LOG] actions/runs/12345/job/456\nError: read ECONNRESET while fetching artifact\n[CI-GATE-RED] [{"name":"build","conclusion":"failure"}]\n[CI-GATE-STEP] {"check":"build","job":"456","step":{"number":1,"name":"Set up job","conclusion":"failure"}}';
 /** The same failure with only its log text: no structured evidence, so no rerun (T0-CI-RERUN-STRUCTURED). */
@@ -254,6 +256,45 @@ test('R7: pending check names in a wait line are no failure evidence; a red buil
     assert.equal(r.run.stop?.reason, 'ci', 'diagnose before any rerun');
     assert.equal(r.run.ci.reruns.length, 0, 'flaky-tests in the wait line is not transient evidence');
     assert.equal(fx.events(goal.id).find((e) => e.type === 'CI_CLASSIFIED')?.data['class'], 'unknown');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// Card T0-SHIP-APPENDS-OWED (issue 916): CI_RERUN is owed in the write that stores the rerun intent, after the failed result.
+const journaled = (fx: ReturnType<typeof makeFixture>, goalId: string) => fx.events(goalId).filter((e) => e.type === 'OPERATION_RESULT' || e.type === 'CI_RERUN');
+for (const lost of ['CI_RERUN', 'OPERATION_RESULT'] as const) {
+  test(`T0-SHIP-APPENDS-OWED acceptance 3: a lost ${lost} append of a granted rerun leaves it owed; the next card next waits on ci-rerun and appends it once [R3] [R4]`, () => {
+    const fx = makeFixture();
+    try {
+      const ship = new InjectedShipPath(['ci-red', 'merged'], TRANSIENT);
+      const { goal, runner, card, run1 } = start(fx, ship);
+      const mod = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
+      const [real, injected] = [mod['appendFileSync']!, new Error(`EIO: injected ${lost}`)];
+      let fired = false;
+      mod['appendFileSync'] = (...args: unknown[]) => (!fired && String(args[1]).includes(`"type":"${lost}"`) ? ((fired = true), (() => { throw injected; })()) : real(...args));
+      syncBuiltinESMExports();
+      try { assert.throws(() => runner.next(fx.goal(goal.id), card, run1), (err) => err === injected); } finally { mod['appendFileSync'] = real; syncBuiltinESMExports(); }
+      const stored = fx.store.getCardRun(goal.id, 'T1-HELLO')!;
+      assert.deepEqual([stored.state, stored.ci.reruns.map((x) => x.outcome)], ['SHIP', ['requested']]);
+      const r = runner.next(fx.goal(goal.id), card, stored);
+      assert.deepEqual([r.directive.kind, r.directive.kind === 'wait' && r.directive.on, ship.requests.length], ['wait', 'ci-rerun', 1]);
+      assert.deepEqual(journaled(fx, goal.id).map((e) => [e.type, e.data['status'] ?? null, e.data['completed'] ?? 'by the command']), [['OPERATION_RESULT', 'failed', lost === 'CI_RERUN' ? 'by the command' : true], ['CI_RERUN', null, true]]);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+test('T0-SHIP-APPENDS-OWED acceptance 4: a granted rerun journals the failed result, then CI_RERUN with the key of its owed entry [R3] [R5] [R6]', () => {
+  const fx = makeFixture();
+  try {
+    const { goal, runner, card, run1 } = start(fx, new InjectedShipPath(['ci-red', 'merged'], TRANSIENT));
+    assert.equal(runner.next(fx.goal(goal.id), card, run1).directive.kind, 'ship');
+    const events = journaled(fx, goal.id);
+    assert.deepEqual(events.map((e) => [e.type, e.data['status'] ?? null]), [['OPERATION_RESULT', 'failed'], ['CI_RERUN', null]]);
+    const owed = fx.store.getCardRun(goal.id, 'T1-HELLO')!.journalOwed?.find((o) => o.type === 'CI_RERUN');
+    assert.deepEqual(events[1]!.data, { runId: '12345', candidateDigest: run1.candidate!.digest, persistedBeforeRequest: true, eventKey: owed?.key ?? 'no owed CI_RERUN' });
   } finally {
     fx.cleanup();
   }

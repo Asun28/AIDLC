@@ -1,0 +1,1 @@
+- T0-SHIP-APPENDS-OWED (issue 916): a lost append of the history result of a ship, the merge-unconfirmed stop result or `CI_RERUN` leaves the event owed, and the next `card next` appends it once, marked `completed: true`.
