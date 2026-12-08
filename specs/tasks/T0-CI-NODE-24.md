@@ -118,3 +118,15 @@ Card T0-CI-NODE-24, issue 781.
 
 ### Docs
 `docs/OPERATIONS.md` Ship gates, the `main required checks` paragraph.
+
+## Attempt evidence
+RED on main f5d30e7c: `node --test tests/surface/ci-node24.test.ts` exit 1, acceptance 1 `not ok` (no `check-node24` job), acceptance 2 `ok`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/ci-node24.test.ts` T0-CI-NODE-24 acceptance 1 | RED on main f5d30e7c; pass on the candidate |
+| 2 | `tests/surface/ci-node24.test.ts` T0-CI-NODE-24 acceptance 2 | pass on main and on the candidate |
+| 3 | DoD arms 2 and 3: ci-facts, ci-macos, ci-shard, install-smoke, workflow-permissions, bench, changelog-fragments, review-bench acceptance 7, init-base-ci acceptance 4; diff touches only `check-node24` in `ci.yml` | DoD exit 0: typecheck tree 261/261, arm 2 34/34, arm 3 2/2 pass |
+| 4 | First push run of `check (ubuntu-latest, 24)` on main after the merge | Not verified: recorded at CLOSE |
+| 5 | `docs/OPERATIONS.md` Ship gates, end of the `main required checks` paragraph: statements (a), (b), (c) | Reviewer-verified against the diff |
+| 6 | `changelog.d/T0-CI-NODE-24.md`; `tests/surface/changelog-fragments.test.ts` | pass |
