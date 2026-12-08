@@ -1,0 +1,1 @@
+- T0-DONE-GOAL-OPEN-READERS (issue 796): `aidlc status` prints no row for a goal in state DONE whatever its `terminal` field holds, and a command run with no goal id takes the newest goal that is neither terminal nor DONE, else the newest goal.

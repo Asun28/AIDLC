@@ -93,7 +93,7 @@ function ctx(opts: { json?: boolean; cwd?: string }): Ctx {
 }
 
 type OrchModules = typeof import('../core/orch.ts') & typeof import('../state/orch-ledger.ts');
-/** A goal the orch readers count as ended: terminal, or in DONE whatever its `terminal` field holds (card T0-DONE-GOAL-TERMINAL). */
+/** A goal the orch readers, `aidlc status` and `latestActiveGoalId` count as ended: terminal, or in DONE whatever its `terminal` field holds (cards T0-DONE-GOAL-TERMINAL, T0-DONE-GOAL-OPEN-READERS). */
 const goalEnded = (goal: { terminal: boolean; state: string }): boolean => goal.terminal || goal.state === 'DONE';
 /** The input of `selectOrch` and `admitClaim` for `ledger` now: the registry, the open goals and the live claims; no read takes a lock (spec R21). */
 function orchInput(c: Ctx, liveClaims: OrchModules['liveClaims'], ledger: OrchLedger, target: number): OrchInput {
@@ -238,7 +238,7 @@ function doctorWorkingTree(c: Ctx): ReturnType<typeof workingTreeReport> {
 function latestActiveGoalId(c: Ctx, explicit?: string): string {
   if (explicit) return explicit;
   const goals = c.store.listGoals();
-  const active = goals.find((g) => !g.terminal) ?? goals[0];
+  const active = goals.find((g) => !goalEnded(g)) ?? goals[0];
   if (!active) fail('no goals; create one with `aidlc goal new "<request>"`');
   return active.id;
 }
@@ -742,7 +742,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .action(() => {
       const c = ctx(g());
       let goals: Goal[];
-      try { goals = c.store.listGoals().filter((x) => !x.terminal); } catch (err) { fail(`status: ${readErrorCode(err)}`); }
+      try { goals = c.store.listGoals().filter((x) => !goalEnded(x)); } catch (err) { fail(`status: ${readErrorCode(err)}`); }
       const at = nowIso();
       // Card T0-STATUS-CMD: the accessors of `board --watch`; statusRows reads no registry, so none is loaded.
       const rows = goals.flatMap((x) => statusRows(readWatch(x.id, { ...recordReads(c, x.id), registry: () => new Set<string>() }), at)).map((r) => ({

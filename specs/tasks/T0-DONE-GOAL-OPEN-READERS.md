@@ -59,3 +59,78 @@ npm run typecheck && node --test tests/scenarios/status.test.ts tests/surface/or
 ```
 - Expected exit code: 0
 - Assertion: the three rows of items 1 and 2 fail on main and pass after; every other DoD test passes with no line changed.
+
+## PR summary
+
+### What
+`aidlc status` no longer prints a row for a goal in state DONE whose `terminal` field is false. A command run with no goal id, such as `aidlc goal status` or `aidlc next`, now takes the newest goal that is neither terminal nor DONE. With no such goal, it takes the newest goal, as before.
+
+### Why / Intent
+Issue 796. Goal g-20261128230702-68a916 is DONE with `terminal` false after a `goal resume`. `aidlc status` still listed it, and commands with no goal id took it. Setting `terminal` on the record was not chosen: the readers are fixed, so no record write is needed.
+
+### How / Behaviour
+`aidlc status` and `latestActiveGoalId` in `src/cli/main.ts` now call `goalEnded`, the existing predicate the orch readers use. A goal counts as ended when it is terminal or in state DONE. A goal not in DONE is read by its `terminal` field, as before.
+
+### System impact
+CLI/API/state compatibility: no command, option, exit code or record changes. Only the goal that a command picks with no goal id can change.
+Performance and resource lifetime: Not applicable: the same records are read, and nothing is written.
+Concurrency and locking: Not applicable: no lock is taken or changed.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path or command.
+Untrusted input: Not applicable: the change reads only goal records that aidlc wrote.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`tests/scenarios/status.test.ts` has three new tests. Acceptance 1 checks the rows of `aidlc status` and that the state directory stays byte-equal. Acceptance 2 (a) and (b) check the goal `aidlc goal status --json` takes with no id.
+Failure cases: a DONE goal with `terminal` false, as the newest goal and as the older goal, and a state with no open goal.
+Evidence and verification limits: the DoD passed on Windows at the candidate. CI runs the full suite and the build.
+
+### Risk
+Low: two filters call an existing predicate.
+Failure and detection: a wrong pick shows in the goal id that `aidlc goal status` prints. Pass `--goal` to choose a goal.
+Rollback and state recovery: revert the commit. The change writes no state.
+
+### Ownership
+Card T0-DONE-GOAL-OPEN-READERS, goal g-20261208055952-259d65, issue 796.
+
+### Docs
+`docs/OPERATIONS.md`: Watching a goal and Sessions state the new rule. Two Sessions bullets are shortened so the section stays under its size test. `changelog.d/T0-DONE-GOAL-OPEN-READERS.md`.
+
+## Attempt evidence
+Build attempt 1 on base `248b316b`. RED commit `18db41d5`, test file only. On the base, the three new tests failed on their assertions; the TAP is in the excerpt below.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-DONE-GOAL-OPEN-READERS acceptance 1` | pass (failed at RED: extra row `['g-done-open', 'T1-OLD']`) |
+| 2 | `acceptance 2 (a)` and `acceptance 2 (b)` | pass (failed at RED: `g-done-new` and `g-done-old`) |
+| 3 | every other test of the DoD files, no line changed | pass in DoD |
+| 4 | the OPERATIONS.md text; `card-goal.test.ts` T0-CARD-GOAL-RESOLVE acceptance 4; `prose.test.ts` acceptance 8 (Sessions 13699 bytes, limit 13701) | reviewer-verified; pass |
+| 5 | `changelog-fragments.test.ts` | pass in DoD |
+
+Guard sweep. Each mutant was applied alone to `src/cli/main.ts` and the file was restored by copy.
+
+| Row | Mutant | Test that failed |
+|---|---|---|
+| G1 | `aidlc status` filter back to `!x.terminal` | acceptance 1 |
+| G2 | `latestActiveGoalId` find back to `!g.terminal` | acceptance 2 (a), acceptance 2 (b) |
+| G3 | fallback `goals[goals.length - 1]` in place of `goals[0]` | acceptance 2 (b) |
+| G4 | `goalEnded` reads `state === 'DONE'` only | orch-cli `goal statuses` and `bind refuses terminal` |
+
+<details><summary>RED TAP excerpt, status.test.ts at 18db41d5 on base 248b316b</summary>
+
+```text
+not ok 1 - T0-DONE-GOAL-OPEN-READERS acceptance 1: a goal in DONE with terminal false prints no row, and the state directory is byte-equal [R1]
+  error: Expected values to be strictly deep-equal (actual has the extra row [ 'g-done-open', 'T1-OLD' ])
+not ok 2 - T0-DONE-GOAL-OPEN-READERS acceptance 2 (a): with no goal id, an older open goal comes before a newer goal in DONE with terminal false [R2]
+  expected: 'g-open-old'
+  actual: 'g-done-new'
+not ok 3 - T0-DONE-GOAL-OPEN-READERS acceptance 2 (b): with no goal id and no open goal, the newest goal is taken [R2]
+  expected: 'g-done-new'
+  actual: 'g-done-old'
+# pass 0
+# fail 3
+```
+
+</details>
