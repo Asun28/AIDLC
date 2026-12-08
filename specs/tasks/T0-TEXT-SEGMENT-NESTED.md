@@ -97,7 +97,11 @@ Total 50: the prototype diff (13 lines of `inventory.ts`) and the draft tests (1
 | `content` set on a list item line removed; `list` not set by a marker fence | acceptance 4 fails |
 | R3 decision 1 repair (stale list container): `list` cleared by a fence below the content, removed | acceptance 4 (R3 row 1) fails |
 | R3 decision 1 repair: `list` cleared when a dedent ends an item fence, removed | acceptance 4 (R3 row 2) fails |
-| Span check after the repair | 49 and 53 |
+| R3 decision 2 repair: a heading, thematic break, table or dedented paragraph below the item content ends the list; its `startsBlock` clause removed, or `< content` mutated to `< 1` | acceptance 4 (R3 decision 2 rows) fails |
+| Decision 2 repair: `line.trim()` clause removed | acceptance 4 (two blank lines row) fails; FRAME acceptance 4 fails when the whole guard is reduced to `line.trim()` |
+| Decision 2 repair: table clause removed, or `>= content` mutated to `> content` | acceptance 4 (table rows) fails |
+| Span check after each repair | 49 and 53 |
+| Budget | 50 lines outside the card file (budget 50); three one-assert tests written on one line each |
 
 ## PR summary
 

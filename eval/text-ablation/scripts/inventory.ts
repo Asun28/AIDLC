@@ -129,10 +129,7 @@ export function discover(tree: readonly TreeFile[]): FileRow[] {
   return rows;
 }
 
-/**
- * The count of claim units of a markdown text (section Segment of the card).
- * The count of a nested construct that no test fixture names is approximate; the count sizes batches only.
- */
+/** The count of claim units of a markdown text (section Segment of the card); the count of a nested construct no test fixture names is approximate, and it sizes batches only. */
 export function segment(input: string): number {
   const raw = input.replace(/\r\n/g, '\n').split('\n');
   /** Line `k` without `max` blockquote markers at most, with the count removed; past the end, depth -1. */
@@ -172,7 +169,7 @@ export function segment(input: string): number {
       level = depth;
       list = false;
     }
-    if (!para.length && /^\S/.test(line)) list = false; // a list item sets it again below
+    if (/^ */.exec(line)![0].length < content && line.trim() && (!para.length || startsBlock(line))) list = false; // a block below the item content ends the list; a list item sets it again below
     if (!list && !para.length && indented(line)) { // an indented code block, with its blank lines
       units += 1;
       for (let k = i + 1; k < raw.length; k++) {
@@ -203,7 +200,7 @@ export function segment(input: string): number {
     if (THEMATIC.test(line)) { flush(); continue; }
     const next = quote(i + 1);
     if (line.includes('|') && next.depth === depth && delimiter(next.line) && cells(line) === cells(next.line)) {
-      flush();
+      flush(); list &&= /^ */.exec(line)![0].length >= content; // a table below the item content ends the list
       for (i++; ; i++) {
         const row = quote(i + 1);
         if (row.depth !== depth || !row.line.trim() || startsBlock(row.line)) break;
