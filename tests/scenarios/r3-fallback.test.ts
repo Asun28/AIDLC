@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { makeFixture, waitReasons, writeCard } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
@@ -10,6 +11,7 @@ import { scriptedRunner, type ExecReceipt, type SyncRunner } from '../../src/pro
 import { reviewerEnv } from '../../src/review/pre-review.ts';
 import { RECONCILE_GRACE_MS, addMs, type CardRun, type ReviewInvocation, type Verdict } from '../../src/core/types.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
+import { stableStringify } from '../../src/state/store.ts';
 
 const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n';
 const BLOCK = '{"verdict":"block","reasons":["[spec] 6 tests @ src/t0-fb.ts:1: no RED -> add a failing test"],"axes":{"spec":{"verdict":"block","reasons":["tests"]},"standards":{"verdict":"pass","reasons":[]}}}\n';
@@ -855,6 +857,54 @@ test('T0-REVIEW-INPUT-STEPS acceptance 4: an empty candidate diff is refused at 
     empty = true;
     await refused(goal.id, () => s.runner.preReview(s.fx.goal(goal.id), card, pre.run), pre.run);
     await refused(s.goalId, () => s.runner.formalReview(s.g(), s.card, s.run), s.run);
+  } finally {
+    s.fx.cleanup();
+  }
+});
+
+/** The text and the key list in order of a retained JSON file. */
+function retained(file: string): { text: string; doc: Record<string, unknown>; keys: string[] } {
+  const text = readFileSync(file, 'utf8');
+  const doc = JSON.parse(text) as Record<string, unknown>;
+  return { text, doc, keys: Object.keys(doc) };
+}
+
+test('T0-R3-FILES-NAMES acceptance 1: an R3 pass writes the reservation, the result envelope and the canonical verdict under .review/ with the stem rule, the keys and the bytes of the base [R1] [R2] [R3] [R5]', async () => {
+  const { fx, runner, g, card, run } = await atReview(false);
+  try {
+    const f = await runner.formalReview(g(), card, run);
+    const decided = f.run.review.invocations.at(-1)!;
+    assert.equal(decided.outcome, 'pass');
+    const stem = decided.invocationId.slice('r3:'.length);
+    assert.match(stem, /^T0-FB\.r3\.1\.[0-9a-f]{8}$/);
+    const dir = reviewDirOf(fx, f.run);
+    const names = readdirSync(dir);
+    assert.deepEqual([`${stem}.reservation.json`, `${stem}.result.json`, 'T0-FB.json'].filter((n) => names.includes(n)), [`${stem}.reservation.json`, `${stem}.result.json`, 'T0-FB.json']);
+    const reservation = retained(path.join(dir, `${stem}.reservation.json`));
+    assert.equal(reservation.text, JSON.stringify(reservation.doc, null, 2) + '\n');
+    assert.deepEqual(reservation.keys, ['invocationId', 'candidateSha', 'candidateDigest', 'requestedAt', 'changedPaths', 'seen', 'policyHash', 'timeoutMs']);
+    const envelope = retained(path.join(dir, `${stem}.result.json`));
+    assert.equal(envelope.text, stableStringify(envelope.doc) + '\n');
+    assert.deepEqual(envelope.keys, ['advisory', 'at', 'candidateDigest', 'candidateSha', 'changedPaths', 'durationMs', 'invocationId', 'key', 'logRef', 'outcome', 'policyHash', 'reasons', 'receiptSha256', 'runStatus', 'seen', 'seq', 'verdict', 'verdictRef']);
+    const canonical = retained(path.join(dir, 'T0-FB.json'));
+    assert.equal(canonical.text, stableStringify(canonical.doc) + '\n');
+    assert.deepEqual(canonical.keys, ['axes', 'branch', 'invocationId', 'policy_hash', 'reasons', 'reviewer', 'run_status', 'sha', 'verdict']);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-R3-FILES-NAMES acceptance 2: a dispatch whose command is empty rejects and leaves <stem>.failed.json with the keys and the bytes of the base [R2] [R3] [R5]', async () => {
+  const s = await atReview(false);
+  try {
+    const empty = s.makeRunner({ ...s.fx.config, formalReview: { ...s.fx.config.formalReview, command: [''] } } as typeof s.fx.config);
+    await assert.rejects(empty.formalReview(s.g(), s.card, s.run), /review command is empty/);
+    const markers = readdirSync(reviewDirOf(s.fx, s.run)).filter((n) => n.endsWith('.failed.json'));
+    assert.equal(markers.length, 1, markers.join(', '));
+    assert.match(markers[0]!, /^T0-FB\.r3\.1\.[0-9a-f]{8}\.failed\.json$/);
+    const marker = retained(path.join(reviewDirOf(s.fx, s.run), markers[0]!));
+    assert.equal(marker.text, JSON.stringify(marker.doc, null, 2) + '\n');
+    assert.deepEqual(marker.keys, ['invocationId', 'candidateSha', 'at', 'error', 'key', 'seq']);
   } finally {
     s.fx.cleanup();
   }

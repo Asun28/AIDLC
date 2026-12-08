@@ -88,3 +88,196 @@ npm run typecheck && node --test tests/scenarios/r3-fallback.test.ts tests/surfa
 ```
 - Expected exit code: 0
 - Assertion: item 3 fails on the base and passes after; items 1 and 2 and every base test pass on both.
+
+## PR summary
+
+### What
+`src/review/formal-artifacts.ts` holds the R3 stem rule, the four R3 file names under `.review/` and the retained-record write. The card runner writes and finds those files through it. Each file keeps its name, keys, key order and bytes.
+
+### Why / Intent
+Issue 565, card 1 of 3. The R3 file names were template texts repeated at ten sites in `card-runner.ts`. Cards T0-R3-FILES-PUBLISH and T0-R3-FILES-READ move the publish and read code next.
+
+### How / Behaviour
+The module exports `formalStem`, four path functions and `writeRetainedJson`. Each site of the card's Sites table calls the function the table names. Two doc comments no longer name `<stem>.result.json`.
+
+### System impact
+No behaviour change. The files under `.review/` keep their names and bytes.
+CLI/API/state compatibility: No command, option, exit code or schema changes.
+Performance and resource lifetime: The new `src/` file adds one file call at start, because the entry resolver stats every `src/` file. `bench/baseline.json` raises the six `startFsCalls` ceilings from 117 to 118 (issue 889).
+Concurrency and locking: Locks, writes and journal appends are unchanged.
+
+### Security
+No new input, path or output.
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+Acceptance 1 and 2 in `r3-fallback.test.ts` pin the bytes and key order of the four R3 files; they pass on main and after. Acceptance 3 in `review-ids-once.test.ts` fails on main and passes after.
+Failure cases: An empty review command leaves the failure marker with its keys and bytes.
+Evidence and verification limits: The DoD result, the guard sweep and the bench check are in Attempt evidence.
+
+### Risk
+Low. Each site keeps its object literal; only the file name expression moves.
+Failure and detection: A changed name or byte fails acceptance 1 or 2, or the envelope and marker tests of `t0-flow.test.ts`.
+Rollback and state recovery: Revert the commit. Files written before or after read the same.
+
+### Ownership
+Card T0-R3-FILES-NAMES, issue 565; the bench ceiling raise, issue 889.
+
+### Docs
+The Module map of `docs/ARCHITECTURE.md` and `changelog.d/T0-R3-FILES-NAMES.md`.
+
+## Attempt evidence
+
+RED commit 01f20005 on base f5d30e7c (test files only). A run of only the new tests (`--test-name-pattern "T0-R3-FILES-NAMES"`) on the base source: 5 tests, 2 pass (items 1, 2), 3 fail (item 3, one test per text). Complete raw TAP:
+
+```text
+TAP version 13
+# Subtest: T0-R3-FILES-NAMES acceptance 1: an R3 pass writes the reservation, the result envelope and the canonical verdict under .review/ with the stem rule, the keys and the bytes of the base [R1] [R2] [R3] [R5]
+ok 1 - T0-R3-FILES-NAMES acceptance 1: an R3 pass writes the reservation, the result envelope and the canonical verdict under .review/ with the stem rule, the keys and the bytes of the base [R1] [R2] [R3] [R5]
+  ---
+  duration_ms: 700.2235
+  type: 'test'
+  ...
+# Subtest: T0-R3-FILES-NAMES acceptance 2: a dispatch whose command is empty rejects and leaves <stem>.failed.json with the keys and the bytes of the base [R2] [R3] [R5]
+ok 2 - T0-R3-FILES-NAMES acceptance 2: a dispatch whose command is empty rejects and leaves <stem>.failed.json with the keys and the bytes of the base [R2] [R3] [R5]
+  ---
+  duration_ms: 486.2893
+  type: 'test'
+  ...
+# Subtest: T0-R3-FILES-NAMES acceptance 3: of the .ts files under src/, only src/review/formal-artifacts.ts holds .result.json [R6]
+not ok 3 - T0-R3-FILES-NAMES acceptance 3: of the .ts files under src/, only src/review/formal-artifacts.ts holds .result.json [R6]
+  ---
+  duration_ms: 27.5391
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-R3-FILES-NAMES\\tests\\surface\\review-ids-once.test.ts:21:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+    +   'src/loop/card-runner.ts'
+    -   'src/review/formal-artifacts.ts'
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'src/review/formal-artifacts.ts'
+  actual:
+    0: 'src/loop/card-runner.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-R3-FILES-NAMES/tests/surface/review-ids-once.test.ts:24:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: T0-R3-FILES-NAMES acceptance 3: of the .ts files under src/, only src/review/formal-artifacts.ts holds .reservation.json [R6]
+not ok 4 - T0-R3-FILES-NAMES acceptance 3: of the .ts files under src/, only src/review/formal-artifacts.ts holds .reservation.json [R6]
+  ---
+  duration_ms: 33.1755
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-R3-FILES-NAMES\\tests\\surface\\review-ids-once.test.ts:21:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+    +   'src/loop/card-runner.ts'
+    -   'src/review/formal-artifacts.ts'
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'src/review/formal-artifacts.ts'
+  actual:
+    0: 'src/loop/card-runner.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-R3-FILES-NAMES/tests/surface/review-ids-once.test.ts:24:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: T0-R3-FILES-NAMES acceptance 3: of the .ts files under src/, only src/review/formal-artifacts.ts holds .r3.${ [R6]
+not ok 5 - T0-R3-FILES-NAMES acceptance 3: of the .ts files under src/, only src/review/formal-artifacts.ts holds .r3.${ [R6]
+  ---
+  duration_ms: 28.5764
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-R3-FILES-NAMES\\tests\\surface\\review-ids-once.test.ts:21:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+    +   'src/loop/card-runner.ts'
+    -   'src/review/formal-artifacts.ts'
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'src/review/formal-artifacts.ts'
+  actual:
+    0: 'src/loop/card-runner.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-R3-FILES-NAMES/tests/surface/review-ids-once.test.ts:24:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 2
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3207.9518
+```
+
+Guard sweep, each row alone in a scratch copy of the candidate with its own TEMP and TMP, each named test file run alone:
+
+| Row | Mutation in `formal-artifacts.ts` | Result |
+|---|---|---|
+| G1 | `writeRetainedJson` drops the final newline | `r3-fallback.test.ts` 42 pass, 2 fail: items 1 and 2 |
+| G2 | `formalStem` writes `.r4.` | `r3-fallback.test.ts` 42 pass, 2 fail: items 1 and 2 |
+| G3 | marker path `<stem>.fail.json` | `r3-fallback.test.ts` 1 fail: item 2; `t0-flow.test.ts` 3 fail, among them T1-REVIEW-FINDINGS-4 R3 decision 2 (findings 5 and 15) |
+| G4 | result path `<stem>.results.json` | `r3-fallback.test.ts` 3 fail, item 1 among them; `t0-flow.test.ts` 4 fail, among them the T1-ENV2 envelope tests (T1-REVIEW-FINDINGS-4 R3 decision 1, R2 cycle 1 round 1) |
+| G5 | canonical path `<card>.verdict.json` | `r3-fallback.test.ts` 5 fail, item 1 among them |
+
+Bench (item 11): `npm run build && npm run bench -- --check --json` on the candidate exits 0. Every journey reports entry `dist` and `startFsCalls` 143, within the limit 143 of the raised ceiling 118 (`max(118 * 1.1, 118 + 25)`). Before the raise the same check exited 1 with 143 above 142 on all six journeys.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `r3-fallback.test.ts` T0-R3-FILES-NAMES acceptance 1 | pass on base and after |
+| 2 | `r3-fallback.test.ts` T0-R3-FILES-NAMES acceptance 2 | pass on base and after |
+| 3 | `review-ids-once.test.ts` T0-R3-FILES-NAMES acceptance 3, three texts | RED on base, pass after |
+| 4 | RED TAP above | 2 pass, 3 fail |
+| 5 | DoD; base lines of the DoD files unchanged (`git diff` adds lines only) | see DoD line |
+| 6 | Guard sweep table | each row fails its named tests |
+| 7 | `npm run typecheck` (module-map, layers, export-importers) and DoD arm 3 | pass |
+| 8 | `card-runner.ts` diff: ten sites, one import, two comments | reviewer-verified |
+| 9 | Module map sentence after the `src/review/repro.ts` sentence | reviewer-verified |
+| 10 | `changelog.d/T0-R3-FILES-NAMES.md`; `changelog-fragments.test.ts` | pass |
+| 11 | bench check above; `bench/baseline.json` diff changes the six `startFsCalls` ceilings only | exit 0 |
+
+DoD: exit 0; typecheck arm 264 tests, 264 pass; test arm 335 tests, 335 pass, 0 fail; bench arm 2 tests, 2 pass; 119 s.
+
+Diff, added plus deleted: formal-artifacts.ts 35; card-runner.ts 25; r3-fallback.test.ts 50; review-ids-once.test.ts 9; ARCHITECTURE.md 2; changelog 1; baseline.json 12; total 134 against the estimate of 96 plus 12.

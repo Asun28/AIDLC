@@ -39,6 +39,7 @@ import { DryRunShipPath, ScaffoldShipPath, thrownText, type ShipPath, type ShipR
 import { GitHubShipPath } from '../delivery/github-ship.ts';
 import { dodCall, mutantsMarkerPath, mutantsReportPath } from '../review/mutants.ts';
 import { REPRO_REQUEST } from '../review/repro.ts';
+import { canonicalPath, failedMarkerPath, formalStem, reservationPath, resultPath, writeRetainedJson } from '../review/formal-artifacts.ts';
 import { COVERAGE_ANGLE, MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
@@ -2680,7 +2681,7 @@ export class CardRunner {
           this.leases.fence(resourceKeys.card(this.repo.key, card.id), current.ownerGeneration, currentActor(), now);
         }
         const n = current.review.invocations.filter((i) => i.reviewer === cfg.reviewer).length + 1;
-        fileStem = `${card.id}.r3.${n}.${randomUUID().slice(0, 8)}`;
+        fileStem = formalStem(card.id, n);
         invocationId = r3InvocationId(fileStem);
         decisionNo = current.review.substantiveDecisions + 1;
         maxDecisionsNo = this.formalAllowance(current, card);
@@ -2690,7 +2691,7 @@ export class CardRunner {
         priorFindings = this.priorFindingsFor(current, [...held, ...previousDecisionFindings(current.findings, decisionNo)]);
         const reservation: ReviewInvocation = { invocationId, candidateDigest, candidateSha, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: cfg.reviewer, requestedAt: now, outcome: 'pending', ...(secondPass ? { secondPass: true } : {}), decision: decisionNo, held, policyHash: hash, ...(effort ? { effort } : {}), ...(baseSyncDecision ? { baseSync: true } : {}), timeoutMs: cfg.timeoutMs };
         // What the reviewer receives is retained next to its verdict, so a commit from the retained result binds the same snapshot.
-        writeFileSync(path.join(reviewDir, `${fileStem}.reservation.json`), JSON.stringify({ invocationId, candidateSha, candidateDigest, requestedAt: now, changedPaths, seen, policyHash: hash, deltaPaths: delta?.changedPaths, timeoutMs: cfg.timeoutMs }, null, 2) + '\n', 'utf8');
+        writeRetainedJson(reservationPath(reviewDir, fileStem), { invocationId, candidateSha, candidateDigest, requestedAt: now, changedPaths, seen, policyHash: hash, deltaPaths: delta?.changedPaths, timeoutMs: cfg.timeoutMs });
         return { ...current, review: { ...current.review, invocations: [...current.review.invocations, reservation] } };
       });
     } catch (err) {
@@ -2727,7 +2728,7 @@ export class CardRunner {
         // and only once the cancellation landed: a reservation whose request could not be cancelled stays, with its marker,
         // as the recoverable state `releaseFailedReservation` settles. None of it masks the dispatch error.
         try {
-          writeFileSync(path.join(reviewDir, `${fileStem}.failed.json`), JSON.stringify({ invocationId, candidateSha, at: this.clock(), error: (err as Error).message, key, seq: admittedSeq }, null, 2) + '\n', 'utf8');
+          writeRetainedJson(failedMarkerPath(reviewDir, fileStem), { invocationId, candidateSha, at: this.clock(), error: (err as Error).message, key, seq: admittedSeq });
         } catch {
           /* the release below, or the expiry of the reservation, covers a marker that could not be written */
         }
@@ -2774,14 +2775,14 @@ export class CardRunner {
     const canonical = advisoryBlock
       ? { ...verdict, verdict: 'pass' as const, reasons: [], axes: { spec: { verdict: 'pass' as const, reasons: [] }, standards: { verdict: 'pass' as const, reasons: [] } }, advisory: [...new Set([...verdict.reasons, ...(verdict.axes?.spec?.reasons ?? []), ...(verdict.axes?.standards?.reasons ?? [])])] }
       : verdict;
-    atomicWriteJson(path.join(reviewDir, `${card.id}.json`), { ...canonical, reviewer, invocationId, policy_hash: hash });
+    atomicWriteJson(canonicalPath(reviewDir, card.id), { ...canonical, reviewer, invocationId, policy_hash: hash });
   }
 
   /**
    * The canonical verdict document of a committed, publishable decision (a pass, or an advisory block published as a pass),
    * repaired when the publication at commit time did not land: the file is missing, names another sha, or still carries an
    * earlier decision on the same sha (the block a disputed re-review then passed). The document is rebuilt from the
-   * decision's committed result envelope (`<stem>.result.json`, bound to the invocation and agreeing with its outcome) with
+   * decision's committed result envelope (bound to the invocation and agreeing with its outcome) with
    * the classification the ledger recorded, never from the verdict sidecar beside the envelope; a decision committed before
    * envelopes existed falls back to a sidecar whose verdict agrees with the recorded outcome. A repair that writes is
    * journaled once; a document that already publishes this decision is left alone.
@@ -2790,7 +2791,7 @@ export class CardRunner {
     const stem = r3Stem(decided.invocationId);
     if (stem === undefined) return;
     const reviewDir = path.join(this.reviewCheckout(run), '.review');
-    const canonicalFile = path.join(reviewDir, `${card.id}.json`);
+    const canonicalFile = canonicalPath(reviewDir, card.id);
     const sha = decided.candidateSha ?? run.candidate?.sha;
     try {
       if (existsSync(canonicalFile)) {
@@ -2810,7 +2811,7 @@ export class CardRunner {
     };
     let verdict: Verdict | undefined;
     let source: 'envelope' | 'sidecar' | undefined;
-    const envelope = this.completeEnvelope(readDoc(path.join(reviewDir, `${stem}.result.json`)), decided);
+    const envelope = this.completeEnvelope(readDoc(resultPath(reviewDir, stem)), decided);
     if (envelope) {
       if (envelope.outcome === decided.outcome && envelope.verdict) {
         verdict = envelope.verdict;
@@ -2835,10 +2836,10 @@ export class CardRunner {
     this.journal(goal.id).append({ type: 'NOTE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { canonicalRepaired: decided.invocationId, file: canonicalFile, source } });
   }
 
-  /** The result envelope of a formal review, written atomically (`<stem>.result.json`), naming the pool request it was admitted under. */
+  /** The result envelope of a formal review, written atomically, naming the pool request it was admitted under. */
   private publishEnvelope(r: FormalResult, key: string, seq: number, outcome: PanelResult['outcome'], runStatus: PanelResult['runStatus'], reasons: string[], retryAfterMs: number | undefined): void {
     // The verdict the decision was classified from travels inside the envelope: a recovery classifies from it alone.
-    atomicWriteJson(path.join(r.reviewDir, `${r.fileStem}.result.json`), { invocationId: r.invocationId, candidateSha: r.candidateSha, candidateDigest: r.candidateDigest, at: r.at, key, seq, outcome, runStatus, reasons, retryAfterMs, holdUntil: r.holdUntil, advisory: r.advisory, verdict: r.verdict, verdictRef: r.verdictRef, logRef: r.logRef, durationMs: r.durationMs, receiptSha256: r.receiptSha256, changedPaths: r.changedPaths, seen: r.seen, policyHash: r.policyHash, deltaPaths: r.deltaPaths });
+    atomicWriteJson(resultPath(r.reviewDir, r.fileStem), { invocationId: r.invocationId, candidateSha: r.candidateSha, candidateDigest: r.candidateDigest, at: r.at, key, seq, outcome, runStatus, reasons, retryAfterMs, holdUntil: r.holdUntil, advisory: r.advisory, verdict: r.verdict, verdictRef: r.verdictRef, logRef: r.logRef, durationMs: r.durationMs, receiptSha256: r.receiptSha256, changedPaths: r.changedPaths, seen: r.seen, policyHash: r.policyHash, deltaPaths: r.deltaPaths });
   }
 
   /**
@@ -2899,9 +2900,9 @@ export class CardRunner {
       }
     };
     const at = this.clock();
-    const envelope = this.completeEnvelope(readDoc(path.join(reviewDir, `${fileStem}.result.json`)), pending);
+    const envelope = this.completeEnvelope(readDoc(resultPath(reviewDir, fileStem)), pending);
     if (!envelope) {
-      if (existsSync(path.join(reviewDir, `${fileStem}.failed.json`)) && !existsSync(logRef)) return undefined;
+      if (existsSync(failedMarkerPath(reviewDir, fileStem)) && !existsSync(logRef)) return undefined;
       const since = existsSync(logRef) ? statSync(logRef).mtimeMs : Date.parse(pending.requestedAt);
       const age = existsSync(logRef) ? Date.now() - since : Date.parse(at) - since;
       // The timeout the reservation recorded, whatever the configuration says now; a reservation written before the field
@@ -2983,7 +2984,7 @@ export class CardRunner {
    * cancellation that fails keeps the reservation for the next command.
    */
   private releaseFailedReservation(goal: Goal, card: Card, persisted: CardRun, reviewDir: string): CardRun {
-    const markerOf = (i: ReviewInvocation) => path.join(reviewDir, `${r3Stem(i.invocationId)}.failed.json`);
+    const markerOf = (i: ReviewInvocation) => failedMarkerPath(reviewDir, r3Stem(i.invocationId)!);
     const failed = persisted.review.invocations.filter((i) => i.outcome === 'pending' && r3Stem(i.invocationId) !== undefined && existsSync(markerOf(i)) && !existsSync(path.join(reviewDir, `${r3Stem(i.invocationId)}.log`)));
     if (!failed.length) return persisted;
     const releasable = failed.filter((i) => {
