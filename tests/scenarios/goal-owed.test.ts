@@ -370,6 +370,79 @@ test('T1-GOAL-OWED acceptance 1: a failed extension keeps the event of the card 
   }
 });
 
+test('T0-EXTEND-DURABLE-INTENT acceptance 3: an extension whose goal write fails journals no card NOTE, and the next extension journals one, from the first deadline, after its own NOTE [R3] [R6]', () => {
+  const fx = makeFixture();
+  try {
+    const { id } = waiting(fx);
+    const first = fx.store.getCardRun(id, CARD)!.deadline;
+    assert.ok(watched(fx, id, () => extend(fx, id), 'record 1').error, 'record 1');
+    assert.deepEqual(fx.events(id).filter((e) => e.data['cardDeadline']), [], 'no card NOTE before the goal write');
+    const to = '2027-01-31T00:00:00.000Z';
+    fx.controller.extendDeadline(id, 'the owner', to, 'more time again');
+    const events = fx.events(id);
+    const notes = events.filter((e) => e.data['cardDeadline']);
+    assert.deepEqual(notes.map((e) => e.data['cardDeadline']), [{ from: first, to, by: 'the owner' }]);
+    const own = events.findIndex((e) => (e.data['extension'] as { newDeadline?: string } | undefined)?.newDeadline === to);
+    assert.ok(own >= 0 && events.indexOf(notes[0]!) > own, 'after the extension NOTE');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-EXTEND-DURABLE-INTENT acceptance 4: a re-admission whose goal write fails leaves the move, and the later extensions journal one card NOTE, after the first GOAL_STATE STOP to CARDS [R2] [R4] [R6]', () => {
+  const fx = makeFixture();
+  try {
+    const g = withRun(fx);
+    fx.store.updateCardRun(g.id, CARD, (r) => ({ ...r!, state: 'BUILD' }));
+    fx.advance(4 * HOUR_MS);
+    fx.controller.next(g.id);
+    assert.deepEqual([fx.goal(g.id).stop?.reason, fx.store.getCardRun(g.id, CARD)!.state], ['time', 'BUILD'], 'the goal stops for time; the run stays in BUILD');
+    const [d1, d2, d3] = ['2027-01-10T00:00:00.000Z', '2027-01-20T00:00:00.000Z', '2027-01-31T00:00:00.000Z'];
+    assert.ok(watched(fx, g.id, () => fx.controller.extendDeadline(g.id, 'the owner', d3, 'more time'), 'record 1').error, 'record 1');
+    fx.controller.extendDeadline(g.id, 'the owner', d1, 'more time');
+    fx.controller.extendDeadline(g.id, 'the owner', d2, 'more time');
+    const events = fx.events(g.id);
+    const notes = events.filter((e) => e.data['cardDeadline'] && e.cardId === CARD);
+    assert.equal(notes.length, 1, 'one card NOTE');
+    const admitted = events.findIndex((e) => e.type === 'GOAL_STATE' && e.data['from'] === 'STOP' && e.data['to'] === 'CARDS');
+    assert.ok(admitted >= 0 && events.indexOf(notes[0]!) > admitted, 'after the first GOAL_STATE STOP to CARDS');
+    assertSound(fx, g.id, 're-admission');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-EXTEND-DURABLE-INTENT R3 decision 1 F1: an extension that fails on its own NOTE after its goal write journals its card NOTEs inside the goal lock, so a concurrent extension journals the move no second time [R2] [R6]', () => {
+  const fx = makeFixture();
+  try {
+    const { id } = waiting(fx);
+    const first = fx.store.getCardRun(id, CARD)!.deadline;
+    assert.ok(watched(fx, id, () => extend(fx, id), 'record 1').error, 'record 1 leaves a move to LATER unjournaled');
+    const [d1, d2] = ['2026-12-10T00:00:00.000Z', '2026-12-20T00:00:00.000Z'];
+    /** Extension B to D2, run once, right after extension A leaves the goal lock. */
+    let ran = false;
+    class OverlapStore extends GoalStore {
+      override updateGoal(...args: Parameters<GoalStore['updateGoal']>): Goal {
+        try {
+          return super.updateGoal(...args);
+        } finally {
+          if (!ran) {
+            ran = true;
+            fx.controller.extendDeadline(id, 'the owner', d2, 'more time');
+          }
+        }
+      }
+    }
+    const a = new GoalController({ paths: fx.paths, repo: fx.repo, config: fx.config, store: new OverlapStore(fx.paths), leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, cards: fx.registry });
+    assert.ok(watched(fx, id, () => a.extendDeadline(id, 'the owner', d1, 'more time'), 'append NOTE 1').error, 'A fails on its extension NOTE');
+    assert.ok(ran, 'B ran after A left the goal lock');
+    assert.deepEqual(fx.events(id).filter((e) => e.data['cardDeadline']).map((e) => e.data['cardDeadline']), [{ from: first, to: LATER, by: 'the owner' }], 'one NOTE for the move to LATER');
+    assertSound(fx, id, 'overlap');
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test('T1-GOAL-OWED acceptance 1: a report that is refused leaves an owed event to the command that recovers it [R3]', () => {
   const fx = makeFixture();
   try {

@@ -1,0 +1,1 @@
+- T0-EXTEND-DURABLE-INTENT (issue 880): `aidlc goal extend` stores each card-deadline move on the run as `deadlineMove` with a key and appends its `cardDeadline` NOTE only after the goal write, so an extension that fails before that write journals no card NOTE and a later extension journals each move once, from the deadline before the first move.
