@@ -1,0 +1,1 @@
+- T0-INTAKE-ROUTE-FACTS (issue 535): `createGoal` takes the routed card and the several-cards fact from the values `routeRequest` of `src/core/router.ts` returns, not from the routing reasons; every goal and reason stays as before.

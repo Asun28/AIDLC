@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyRequest, formatRouting } from '../../src/core/router.ts';
+import * as router from '../../src/core/router.ts';
 
 describe('router (Q2)', () => {
   test('Q2: bare number matching both a card stage prefix and an issue is an ambiguity, not a guess', () => {
@@ -278,4 +279,29 @@ describe('T0-GOAL-CARD-REASON: the reasons of a request that gives a card name t
     const noCardInText = classifyRequest({ text: 'Fix a typo in the README', ref: 'T3-API', knownCardIds: known });
     assert.deepEqual(noCardInText.reasons, ['ref=T3-API', 'kind=change', 'size=T0 (inferred)', DEVELOPMENT]);
   });
+});
+
+// Card T0-INTAKE-ROUTE-FACTS: routeRequest returns the routing with the routed card reference and the several-cards fact.
+const ROUND_TRIP_KNOWN = ['T3-API', 'T0-GATE', 'T0-GATE-2', 'T1-A', 'T1-B'];
+const ROUND_TRIP_ROWS: Array<{ input: router.RouterInput; ref: string | undefined; namesSeveral: boolean }> = [
+  { input: { text: 'implement T3-API', knownCardIds: ROUND_TRIP_KNOWN }, ref: 'T3-API', namesSeveral: false },
+  { input: { text: 'Build the gate, successor of T0-GATE', ref: 'T0-GATE-2', knownCardIds: ROUND_TRIP_KNOWN }, ref: 'T0-GATE-2', namesSeveral: false },
+  { input: { text: 'T1-A then T1-B', knownCardIds: ROUND_TRIP_KNOWN }, ref: 'T1-A', namesSeveral: true },
+  { input: { text: 'T1-A then T1-B' }, ref: 'T1-A', namesSeveral: true },
+  { input: { text: 'implement T9-NEW', knownCardIds: ROUND_TRIP_KNOWN }, ref: 'T9-NEW', namesSeveral: false },
+  { input: { text: 'fix issue #42', knownIssueNumbers: [42], knownCardIds: ROUND_TRIP_KNOWN }, ref: 'issue #42', namesSeveral: false },
+  { input: { text: 'say hello', ref: 'T3-API', knownCardIds: ROUND_TRIP_KNOWN }, ref: 'T3-API', namesSeveral: false },
+  { input: { text: 'say hello', knownCardIds: ROUND_TRIP_KNOWN }, ref: undefined, namesSeveral: false },
+];
+
+test('T0-INTAKE-ROUTE-FACTS acceptance 1: routeRequest returns the routing of classifyRequest, the ref of its ref= reason and whether it names several cards [R2] [R3] [R4]', () => {
+  for (const row of ROUND_TRIP_ROWS) {
+    const label = JSON.stringify(row.input);
+    const { routing, ref, namesSeveral } = router.routeRequest(row.input);
+    assert.deepEqual(routing, router.classifyRequest(row.input), `${label}: the routing of classifyRequest`);
+    assert.deepEqual([ref, namesSeveral], [row.ref, row.namesSeveral], `${label}: the row's ref and namesSeveral`);
+    const decodedRef = routing.reasons.find((r) => r.startsWith('ref='))?.slice('ref='.length);
+    const decodedSeveral = routing.reasons.some((r) => r.startsWith('named cards: '));
+    assert.deepEqual([decodedRef, decodedSeveral], [row.ref, row.namesSeveral], `${label}: the same values decoded from the reasons`);
+  }
 });

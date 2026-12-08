@@ -105,3 +105,135 @@ npm run typecheck && node --test tests/core/router.test.ts tests/scenarios/goal-
 | `docs/ARCHITECTURE.md` | 2 |
 | Changelog fragment | 1 |
 | Margin | 22 |
+
+## PR summary
+
+### What
+`createGoal` now reads the routed card and the several-cards fact as values from the router. It no longer parses the routing reason texts. Every goal, reason and deadline stays as before.
+
+### Why / Intent
+Issue 535, audit index 532. Intake decoded `ref=` and `named cards: ` from reason strings, so a change to a reason text could change a goal silently. A public `routeRequest` was not chosen, because the public surface list must not change.
+
+### How / Behaviour
+Read `src/core/router.ts`, then `src/loop/controller.ts`. `routeRequest` returns `{ routing, ref, namesSeveral }`, and `classifyRequest` returns its `routing`. One variable gives both the `ref=` reason and `ref`. One condition gives both the `named cards: ` reason and `namesSeveral`. `src/index.ts` names the three base exports in place of `export *`.
+
+### System impact
+CLI/API/state compatibility: no change. The stored routing, the reasons and the runtime export names are the same as on the base.
+Performance and resource lifetime: Not applicable: the router runs the same steps once.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, command or input.
+Untrusted input: Not applicable: the request text is parsed as before.
+Secrets and personal data: Not applicable: none handled.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`router.test.ts` acceptance 1 checks eight round-trip rows. `goal-card-count.test.ts` acceptance 2 checks four intake rows. The new `route-reasons-once.test.ts` runs in `check:tree`.
+Failure cases: the guard sweep broke each of four guards; a test failed each time.
+Evidence and verification limits: the DoD passed on Windows at the candidate. CI runs the full suite and the build.
+
+### Risk
+Low: a refactor with every base test unchanged.
+Failure and detection: a wrong `ref` or `namesSeveral` gives a goal the wrong card or deadline; the intake tests fail.
+Rollback and state recovery: revert the commit. No state changes.
+
+### Ownership
+Card T0-INTAKE-ROUTE-FACTS, issue 535.
+
+### Docs
+`docs/ARCHITECTURE.md` line 52, second sentence. `changelog.d/T0-INTAKE-ROUTE-FACTS.md`.
+
+## Attempt evidence
+Build attempt 1 on base `248b316b`. RED commit `f30451e7`, test files only. On the base, item 1 failed with `router.routeRequest is not a function`, and item 3 failed on `src/loop/controller.ts`. Item 2 passed on the base, as expected. Test runs used TEMP and TMP in the lane scratch directory.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `router.test.ts` `T0-INTAKE-ROUTE-FACTS acceptance 1` | pass (failed at RED) |
+| 2 | `goal-card-count.test.ts` `T0-INTAKE-ROUTE-FACTS acceptance 2` | pass on base and candidate |
+| 3 | `route-reasons-once.test.ts` | pass (failed at RED) |
+| 4 | `check-tree.test.ts` in the typecheck | pass: check:tree 261 of 261 |
+| 5 | the base tests of the DoD files, no line changed | pass: session DoD exit 0, 950 tests, 943 pass, 0 fail, 7 skipped, 487 s wall on a host shared with other lanes |
+| 6 | `npm run typecheck` with `public-surface.test.ts`, `export-importers.test.ts`, `layers.test.ts` | pass |
+| 7 | raw TAP of items 1 and 3 on the base | below |
+| 8 | guard sweep below | four of four caught |
+| 9 | the diff and line 52 | reviewer-verified |
+| 10 | `changelog-fragments.test.ts` | pass in DoD |
+
+Repair 1, R3 decision 1, F1 (`incomplete-red-receipt`): the RED TAP below is now the complete raw output of a run of items 1 and 3 alone. The repair changes only this card text, so it handles no new input form or failure path. The card holds no other RED excerpt.
+
+Guard sweep. Each mutant was applied alone to the named file, the named test file ran, and the file was restored by copy.
+
+| Row | Mutant | Test that failed |
+|---|---|---|
+| G1 | `controller.ts`: `createGoal` ignores `ref` | item 2; T0-GOAL-CARD-COUNT acceptance 2 (one named card) |
+| G2 | `controller.ts`: `namesSeveral` taken as false | T0-GOAL-CARD-COUNT-3 acceptance 3 |
+| G3 | `router.ts`: returned `ref` is the first card id of the text | `goal-card-reason.test.ts` T0-GOAL-CARD-REASON acceptance 6 |
+| G4 | `router.ts`: `namesSeveral` true for one named card | item 1, and base router tests |
+
+The RED TAP below is the complete raw output of `node --test --test-name-pattern "T0-INTAKE-ROUTE-FACTS acceptance (1|3)" tests/core/router.test.ts tests/surface/route-reasons-once.test.ts`, run with the three `src/` files of base `248b316b` written over the candidate files and then restored with `git checkout HEAD --`. The two test files are those of RED commit `f30451e7`, unchanged since.
+
+<details><summary>RED TAP, items 1 and 3 on base 248b316b sources</summary>
+
+```text
+TAP version 13
+# Subtest: T0-INTAKE-ROUTE-FACTS acceptance 1: routeRequest returns the routing of classifyRequest, the ref of its ref= reason and whether it names several cards [R2] [R3] [R4]
+not ok 1 - T0-INTAKE-ROUTE-FACTS acceptance 1: routeRequest returns the routing of classifyRequest, the ref of its ref= reason and whether it names several cards [R2] [R3] [R4]
+  ---
+  duration_ms: 1.5232
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-INTAKE-ROUTE-FACTS\\tests\\core\\router.test.ts:297:1'
+  failureType: 'testCodeFailure'
+  error: 'router.routeRequest is not a function'
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-ROUTE-FACTS/tests/core/router.test.ts:300:51)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: T0-INTAKE-ROUTE-FACTS acceptance 3: only src/core/router.ts holds ref= and named cards:, and no src file holds routing.reasons [R6] [R7]
+not ok 2 - T0-INTAKE-ROUTE-FACTS acceptance 3: only src/core/router.ts holds ref= and named cards:, and no src file holds routing.reasons [R6] [R7]
+  ---
+  duration_ms: 35.1119
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-INTAKE-ROUTE-FACTS\\tests\\surface\\route-reasons-once.test.ts:9:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    ref=
+    + actual - expected
+    
+      [
+        'src/core/router.ts',
+    +   'src/loop/controller.ts'
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'src/core/router.ts'
+  actual:
+    0: 'src/core/router.ts'
+    1: 'src/loop/controller.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-ROUTE-FACTS/tests/surface/route-reasons-once.test.ts:15:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 0
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 973.5221
+```
+
+</details>

@@ -84,7 +84,20 @@ function detectTarget(text: string): TargetReading {
   return NO_TARGET;
 }
 
+/** The routing of a request with the facts that intake reads from it (card T0-INTAKE-ROUTE-FACTS). */
+export interface RoutedRequest {
+  routing: RoutingResult;
+  /** The reference that the `ref=` reason names, or undefined when no reason names one. */
+  ref: string | undefined;
+  /** True when the text names several cards, so the `named cards: ` reason is present. */
+  namesSeveral: boolean;
+}
+
 export function classifyRequest(input: RouterInput): RoutingResult {
+  return routeRequest(input).routing;
+}
+
+export function routeRequest(input: RouterInput): RoutedRequest {
   const text = input.text.trim();
   const reasons: string[] = [];
   const surfaces = input.affectedSurfaces ?? [];
@@ -212,7 +225,8 @@ export function classifyRequest(input: RouterInput): RoutingResult {
   // --- modules -------------------------------------------------------------------------
   const modules: Module[] = ['router'];
   let cardCount: number | 'unknown';
-  if (namedCards.length > 1) {
+  const namesSeveral = namedCards.length > 1;
+  if (namesSeveral) {
     cardCount = 'unknown';
     modules.push('arc', 'card-loop');
     reasons.push(`named cards: ${namedCards.join(', ')} (${known ? '' : 'registry not consulted; '}count left to the projection)`);
@@ -243,7 +257,8 @@ export function classifyRequest(input: RouterInput): RoutingResult {
   if (modules.includes('card-loop')) skills.push('tdd');
   if (WEB_FORM.test(text) || WEB_FRAMEWORK.test(text)) skills.push('web-guidance', 'web-devtools');
 
-  return {
+  const routedRef = ref || undefined;
+  const routing: RoutingResult = {
     size,
     sizeSource,
     kind,
@@ -256,8 +271,9 @@ export function classifyRequest(input: RouterInput): RoutingResult {
     dataImpact,
     impactEscalation,
     ambiguity,
-    reasons: ref ? [`ref=${ref}`, ...reasons] : reasons,
+    reasons: routedRef ? [`ref=${routedRef}`, ...reasons] : reasons,
   };
+  return { routing, ref: routedRef, namesSeveral };
 }
 
 /** Concise routing line printed at intake. */
