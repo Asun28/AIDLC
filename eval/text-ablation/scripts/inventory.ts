@@ -1,4 +1,4 @@
-// Cards T1-TEXT-INVENTORY-FRAME and T0-TEXT-INVENTORY-FRAGMENTS: discovery, claim-unit count, validator and join of the agent-text audit (plans/agent-text-audit.md).
+// Card T1-TEXT-INVENTORY-FRAME: discovery, claim-unit count and validator of the agent-text audit (plans/agent-text-audit.md).
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -319,15 +319,12 @@ export function inventoryProblems(records: readonly string[][], files: readonly 
     const blob = view.blob(file);
     if (!blob) continue;
     for (const s of spans) {
-      const want = spanLines(blob, s.start, s.end);
+      const want = `${lineOf(blob, s.start)}-${lineOf(blob, s.end - 1)}`;
       if (s.lines !== want) out.push(`${file}: rule 4: lines "${s.lines}" do not hold span ${s.start}-${s.end}, which is lines ${want}`);
     }
   }
   return out;
 }
-
-/** The `lines` value of the span `start`-`end` of `blob`. */
-const spanLines = (blob: Buffer, start: number, end: number) => `${lineOf(blob, start)}-${lineOf(blob, end - 1)}`;
 
 /** The 1-based line of byte `offset` of `blob`. */
 function lineOf(blob: Buffer, offset: number): number {
@@ -413,8 +410,7 @@ const isHeader = (h: readonly string[] | undefined) => h?.length === INVENTORY_H
 interface Span { start: number; end: number }
 
 /** Rule 14 for `rows`: each files.csv row with an empty `copy_of` and a group other than `record` has a row there. */
-const unrowed = (files: readonly FileRow[], rows: readonly string[][], where: string) =>
-  files.filter((f) => !f.copy_of && f.group !== 'record' && !rows.some((r) => r[0] === f.file)).map((f) => `${f.file}: rule 14: no row ${where}`);
+const unrowed = (files: readonly FileRow[], rows: readonly string[][], where: string) => files.filter((f) => !f.copy_of && f.group !== 'record' && !rows.some((r) => r[0] === f.file)).map((f) => `${f.file}: rule 14: no row ${where}`);
 
 /** Rules 8 and 10 to 13 for the entries of `inventory.d` of `dir`: the fragment names, their rows, the rows that pass rule 11 and the problem lines. */
 function fragments(dir: string, files: readonly FileRow[], view: BaseView): { names: string[]; rows: string[][]; valid: string[][]; problems: string[] } {
@@ -441,7 +437,8 @@ function fragments(dir: string, files: readonly FileRow[], view: BaseView): { na
       if (!blob || !/^\d+$/.test(start) || !/^\d+$/.test(end) || s >= t || t > blob.length) {
         bad.push(`${file}: rule 11: span ${start}-${end} is not two safe integers with 0 <= start < end <= ${blob ? blob.length : 'the bytes of a file at the base'}`);
       } else {
-        if (lines !== spanLines(blob, s, t)) bad.push(`${file}: rule 4: lines "${lines}" do not hold span ${s}-${t}, which is lines ${spanLines(blob, s, t)}`);
+        const want = `${lineOf(blob, s)}-${lineOf(blob, t - 1)}`;
+        if (lines !== want) bad.push(`${file}: rule 4: lines "${lines}" do not hold span ${s}-${t}, which is lines ${want}`);
         own.set(file, [...(own.get(file) ?? []), { start: s, end: t }]);
         valid.push(r);
       }
@@ -471,7 +468,7 @@ export function auditProblems(dir: string, files: readonly FileRow[], view: Base
   const inventory = readCsv('inventory.csv', 2, readFileSync(path.join(dir, 'inventory.csv'), 'utf8'));
   const [header, ...records] = inventory.records;
   const out = [...inventory.problems];
-  if (!inventory.problems.length && header?.join(',') !== HEADER_LINE) out.push(`inventory.csv: rule 2: header is not ${HEADER_LINE}`);
+  if (!inventory.problems.length && !isHeader(header)) out.push(`inventory.csv: rule 2: header is not ${HEADER_LINE}`);
   out.push(...inventoryProblems(records, files, view));
   const frag = fragments(dir, files, view);
   out.push(...frag.problems);
@@ -483,7 +480,7 @@ export function auditProblems(dir: string, files: readonly FileRow[], view: Base
 /** Writes the fragment rows of `dir` to `inventory.csv` by files.csv row and start and deletes `inventory.d`; else, on a problem or one in `prior`, returns the lines and writes nothing. */
 export function joinInventory(dir: string, files: readonly FileRow[], view: BaseView, prior: readonly string[] = []): string[] {
   const { names, rows, valid } = fragments(dir, files, view);
-  if (!names.length) return ['inventory.d: holds no fragment to join'];
+  if (!names.length) return [...auditProblems(dir, files, view), 'inventory.d: holds no fragment to join'];
   const tiling = inventoryProblems(valid, files, view).filter((l) => /: rule 3: (first|gap|last) /.test(l)); // rules 11 to 13 report the other spans
   const problems = [...auditProblems(dir, files, view), ...tiling, ...unrowed(files, rows, 'in a fragment')];
   if (problems.length || prior.length) return problems;
@@ -494,14 +491,13 @@ export function joinInventory(dir: string, files: readonly FileRow[], view: Base
   return [];
 }
 
-/** Problem lines of rules 1 and 7, with the files.csv rows and the base view when STATE.md names a base that is an ancestor of HEAD. */
-export interface Audit { problems: string[]; files: FileRow[]; view?: BaseView }
-function audit(root: string, dir: string): Audit {
+/** All problem lines of section Validator for the audit directory `dir` of checkout `root`; rule 14 only when `complete`; with `join`, those of `joinInventory`. */
+export function check(root: string, dir: string, complete = false, join = false): string[] {
   const read = (name: string) => readFileSync(path.join(dir, name), 'utf8');
   const state = stateProblems(read('STATE.md'));
   const out = [...state.problems];
-  if (!state.base) return { problems: out, files: [] };
-  if (git(root, ['merge-base', '--is-ancestor', state.base, 'HEAD']).status !== 0) return { problems: [...out, `STATE.md: rule 7: base ${state.base} is not an ancestor of HEAD`], files: [] };
+  if (!state.base) return out;
+  if (git(root, ['merge-base', '--is-ancestor', state.base, 'HEAD']).status !== 0) return [...out, `STATE.md: rule 7: base ${state.base} is not an ancestor of HEAD`];
   const view = gitView(root, state.base);
   const filesText = read('files.csv');
   const expected = filesCsv(discover(readTree(root, state.base)));
@@ -517,30 +513,19 @@ function audit(root: string, dir: string): Audit {
   const filesRead = readCsv('files.csv', 1, filesText);
   const files = filesRead.records.slice(1).map(rowOf);
   out.push(...filesRead.problems, ...fileRowProblems(files, view));
-  return { problems: out, files, view };
+  return [...out, ...(join ? joinInventory(dir, files, view, out) : auditProblems(dir, files, view, complete))];
 }
-
-/** The exit code and problem lines of `check [--complete]` or `join` on audit directory `dir`, after `base` gives the rules 1 and 7 result. */
-export function command(args: readonly string[], dir: string, base: () => Audit): { code: number; lines: string[] } {
-  const a = base();
-  const rest = !a.view ? [] : args[0] === 'join' ? joinInventory(dir, a.files, a.view, a.problems) : auditProblems(dir, a.files, a.view, args[1] === '--complete');
-  const lines = [...a.problems, ...rest];
-  return { code: lines.length ? 1 : 0, lines };
-}
-
-/** All problem lines of section Validator for the audit directory `dir` of checkout `root`; rule 14 only when `complete`. */
-export const check = (root: string, dir: string, complete = false) => command(['check', ...(complete ? ['--complete'] : [])], dir, () => audit(root, dir)).lines;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const root = path.resolve(dir, '..', '..');
-  const [name, option] = process.argv.slice(2);
-  if (name === 'check' || name === 'join') {
-    const { code, lines } = command(process.argv.slice(2), dir, () => audit(root, dir));
-    if (lines.length) process.stdout.write(`${lines.join('\n')}\n`);
-    process.exitCode = code;
-  } else if (name === 'write' && option) {
-    writeFileSync(path.join(dir, 'files.csv'), filesCsv(discover(readTree(root, option))));
+  const command = process.argv[2];
+  if (command === 'check' || command === 'join') {
+    const problems = check(root, dir, process.argv[3] === '--complete', command === 'join');
+    if (problems.length) process.stdout.write(`${problems.join('\n')}\n`);
+    process.exitCode = problems.length ? 1 : 0;
+  } else if (command === 'write' && process.argv[3]) {
+    writeFileSync(path.join(dir, 'files.csv'), filesCsv(discover(readTree(root, process.argv[3]))));
   } else {
     process.stderr.write('usage: node eval/text-ablation/scripts/inventory.ts check [--complete] | join | write <base sha>\n');
     process.exitCode = 2;
