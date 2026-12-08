@@ -183,12 +183,12 @@ export class ReviewQueue {
     const existing = this.get(key);
     if (existing && existing.state !== 'cancelled') {
       if (existing.state === 'completed') return { status: 'completed', request: existing };
-      if (!existing.requesters.includes(input.requester)) {
-        const joined = { ...existing, requesters: [...existing.requesters, input.requester] };
-        atomicWriteJson(this.requestFile(key), joined);
-        return { status: 'joined', request: joined };
-      }
-      return { status: 'joined', request: existing };
+      // A waiting request takes a later caller deadline (`goal extend`); running and lost ones keep theirs.
+      const extend = (existing.state === 'queued' || existing.state === 'retry-after') && Date.parse(existing.deadline) < Date.parse(input.deadline);
+      if (!extend && existing.requesters.includes(input.requester)) return { status: 'joined', request: existing };
+      const joined = { ...existing, ...(extend ? { deadline: input.deadline } : {}), requesters: [...new Set([...existing.requesters, input.requester])] };
+      atomicWriteJson(this.requestFile(key), joined);
+      return { status: 'joined', request: joined };
     }
     const p = this.pool(input.pool, now);
     const request: ReviewRequest = {
@@ -211,12 +211,12 @@ export class ReviewQueue {
     return { status: 'enqueued', request };
   }
 
-  /** Requeue a completed request for the same candidate (retry/rerun); it takes a new seq and waits its turn. */
-  requeue(key: string, now: string = nowIso()): ReviewRequest {
+  /** Requeue a completed request for the same candidate (retry/rerun); it takes a new seq and waits its turn, under `deadline` when given. */
+  requeue(key: string, now: string = nowIso(), deadline?: string): ReviewRequest {
     return this.requestSection(key, (r) => {
       if (r.state !== 'completed' && r.state !== 'cancelled') return r;
       const p = this.pool(r.pool, now);
-      const requeued: ReviewRequest = { ...r, state: 'queued', seq: p.nextSeq, enqueuedAt: now, startedAt: undefined, finishedAt: undefined, slotOwner: undefined, retryAfter: undefined, verdictRef: undefined, lastError: `requeued after ${r.state} (${r.verdictRef ?? 'no verdict'})` };
+      const requeued: ReviewRequest = { ...r, deadline: deadline ?? r.deadline, state: 'queued', seq: p.nextSeq, enqueuedAt: now, startedAt: undefined, finishedAt: undefined, slotOwner: undefined, retryAfter: undefined, verdictRef: undefined, lastError: `requeued after ${r.state} (${r.verdictRef ?? 'no verdict'})` };
       this.writePool({ ...p, nextSeq: p.nextSeq + 1, updatedAt: now });
       atomicWriteJson(this.requestFile(key), requeued);
       return requeued;

@@ -1,0 +1,1 @@
+- T0-REVIEW-REQUEUE-DEADLINE (issue 931): a review request requeued or joined after `aidlc goal extend` carries the run's new deadline, so admission no longer cancels it as `deadline passed before admission` under the first deadline.

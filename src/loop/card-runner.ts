@@ -1957,7 +1957,7 @@ export class CardRunner {
     if (enq.status === 'completed') {
       // Same candidate shipped again (no-verdict retry or CI rerun): the request is requeued in order; the
       // ledger's allowances (one no-verdict retry, one rerun) decide whether it may run at all.
-      enq = { status: 'enqueued', request: this.queue.requeue(key, now) };
+      enq = { status: 'enqueued', request: this.queue.requeue(key, now, run.deadline) };
     }
     this.journal(goal.id).append({ type: 'REVIEW_REQUESTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, status: enq.status } });
     if (enq.status === 'joined' && enq.request.state === 'running') {
@@ -2645,7 +2645,7 @@ export class CardRunner {
     // A request already stored under this key keeps its pool: enqueue and requeue never move it, so admission reads that pool.
     const pool = this.queue.get(key)?.pool ?? this.formalPool(goal, cfg);
     let enq = this.queue.enqueue({ pool, repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: cfg.reviewer, requester: `${goal.id}:${card.id}`, deadline: run.deadline, now });
-    if (enq.status === 'completed') enq = { status: 'enqueued', request: this.queue.requeue(key, now) };
+    if (enq.status === 'completed') enq = { status: 'enqueued', request: this.queue.requeue(key, now, run.deadline) };
     if (enq.status === 'joined' && enq.request.state === 'running') throw new ReviewPoolWaitError(`a matching formal review is already running in pool ${JSON.stringify(pool)}; join it, do not dispatch another`, { cardId: card.id, pool, status: 'running', key });
     const admit = this.admitReview(goal, card, key, now, pool);
     if (admit.status !== 'admitted') {
