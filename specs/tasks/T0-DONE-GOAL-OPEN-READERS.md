@@ -1,7 +1,7 @@
 ---
 id: T0-DONE-GOAL-OPEN-READERS
 title: "`aidlc status` and the newest-goal default of commands without a goal id read a goal in state DONE as ended, whatever its `terminal` field holds"
-status: todo
+status: merged
 branch: T0-DONE-GOAL-OPEN-READERS
 worktree: D:\wt\AIDLC\T0-DONE-GOAL-OPEN-READERS
 allow_paths:
