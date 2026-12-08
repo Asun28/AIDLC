@@ -341,4 +341,4 @@ Not swept by the test file, and why:
 - The rule 1 comparison, the `inventory.csv` header test and the ancestor test of `check` run only against git; the item 9 mutation table proves each one.
 - Three guards were removed, not kept untested: the referenced filter `rank < 5` (equivalent: `groupOf` already puts groups 1 to 5 before `referenced`), the table rule-line test of the first draft, which the delimiter-row rule replaced, and the list-item test of the list reset (equivalent: a list item sets the list state again in the same pass).
 
-Diff size without this card file: about 1,700 lines added, of which 957 are `files.csv` data, within the budget of 2000.
+Diff size without this card file: 1,767 lines added, of which 957 are `files.csv` data, within the budget of 2000.
