@@ -3,10 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import * as store from '../../src/state/store.ts';
-import { statePathsFromRoot } from '../../src/state/paths.ts';
+import { shortKey, statePathsFromRoot } from '../../src/state/paths.ts';
 import { GoalStore } from '../../src/state/goal-store.ts';
 import { LeaseStore } from '../../src/coordination/lease.ts';
-import { Journal } from '../../src/state/journal.ts';
+import { Journal, setActorForTests } from '../../src/state/journal.ts';
+import { existsSync, mkdirSync } from 'node:fs';
+import { ProjectConfig } from '../../src/config.ts';
+import { loadCardRegistry } from '../../src/artifacts/card.ts';
+import { GoalController } from '../../src/loop/controller.ts';
 import { actor, cleanup, ensureStatePaths, tmpDir } from './helpers.ts';
 
 /** A lock as the base name of its file and its rank, `-` for none. */
@@ -32,8 +36,8 @@ test('the observer sees each lock before its first create, with the files and ra
   assert.deepEqual(seen.map(([lock, held]) => [label(lock), held]), [['a goal lease', []], ['b card run', ['a goal lease']], ['c journal', ['a goal lease', 'b card run']], ['b -', []], ['a -', []]]);
 });
 
-test('LOCK_ORDER holds the five ranks; the goal, card-run, lease and journal sections take theirs, and a lease of another kind none [R1] [R5] [R6] [R7] [R8]', () => {
-  assert.deepEqual(store.LOCK_ORDER, ['goal lease', 'goal record', 'card run', 'card lease', 'journal']);
+test('LOCK_ORDER holds the six ranks; the goal, card-run, lease and journal sections take theirs, and a lease of another kind none [R1] [R5] [R6] [R7] [R8]', () => {
+  assert.deepEqual(store.LOCK_ORDER, ['intake', 'goal lease', 'goal record', 'card run', 'card lease', 'journal']);
   const seen = observed((dir) => {
     const paths = ensureStatePaths(statePathsFromRoot(dir));
     new GoalStore(paths).updateGoal('g', (g) => g!);
@@ -42,4 +46,21 @@ test('LOCK_ORDER holds the five ranks; the goal, card-run, lease and journal sec
     Journal.forGoal(paths.journal, 'g').append({ type: 'NOTE', actor: actor('lock-order') });
   });
   assert.deepEqual(seen.map(([lock]) => lock.rank), ['goal record', 'card run', 'goal lease', 'card lease', undefined, 'journal']);
+});
+
+test('T0-INTAKE-LOCK acceptance 3: createGoal loads the registry, then takes the intake lock outermost around its goal lease, goal record and journal locks [R2] [R3] [R4]', () => {
+  const loads: boolean[] = [];
+  const seen = observed((dir) => {
+    const paths = ensureStatePaths(statePathsFromRoot(path.join(dir, '.aidlc')));
+    const cardsDir = path.join(dir, 'specs', 'tasks');
+    mkdirSync(cardsDir, { recursive: true });
+    const config = ProjectConfig.parse({ cardsDir: 'specs/tasks', shipPath: 'dry-run', worktreeRoot: path.join(dir, 'wt'), base: 'main', mode: 'remote' });
+    const cards = () => (loads.push(existsSync(path.join(paths.goals, 'intake.lock'))), loadCardRegistry(cardsDir));
+    const repo = { mainRoot: dir, worktreeRoot: dir, isGit: false, key: shortKey(dir) };
+    setActorForTests(actor('lock-order'));
+    new GoalController({ paths, repo, config, now: () => '2026-09-11T00:00:00.000Z', cards }).createGoal({ text: 'build the hello feature', source: 'natural-language', affectedSurfaces: [] });
+  });
+  assert.deepEqual(seen.map(([lock]) => lock.rank), ['intake', 'goal lease', 'goal record', 'journal', 'journal']);
+  assert.deepEqual(seen.map(([, held], i) => (i === 0 ? held : held[0])), [[], 'intake intake', 'intake intake', 'intake intake', 'intake intake']);
+  assert.deepEqual(loads, [false], 'one registry load, before the intake lock');
 });
