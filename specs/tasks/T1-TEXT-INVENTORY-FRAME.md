@@ -170,7 +170,7 @@ Base `183f90d40667dae5b35f96d7533526250d279d18` (`git merge-base origin/main HEA
 | 1 | `acceptance 1` in `tests/surface/text-inventory.test.ts`: a fixture tree of 33 paths, each with its expected group or no row | RED at 594b1b56 (module not found), pass on the candidate |
 | 2 | `acceptance 2`, same fixture: reach and evidence of each group; `docs/b.md` names `.claude/agents/a.md:2`, the first naming file in byte order; `.claude/AGENTS.md` is `other-tool`; a rule with `paths:` only in its body is `start` | pass |
 | 3 | `acceptance 3`: `templates/REVIEW.md` and `templates/R.md` are copies of the non-template file; `docs/adr/2.md` is a copy of `docs/adr/1.md`; `specs/s.md` and `specs/t.md` have no `copy_of` | pass |
-| 4 | `acceptance 4`: the card's fixture text gives 10 and an empty text 0; a second text gives 6 sentences; 11 more forms (nested and mixed fences, a fence line with an info string, tables with and without outer pipes, a body row with no pipe, setext headings, thematic breaks) each give their count | pass |
+| 4 | `acceptance 4`: the card's fixture text gives 10 and an empty text 0; a second text gives 6 sentences; 24 more forms (fences, tables with and without outer pipes and ended by a following block, setext and ATX headings, hash-led paragraphs, thematic breaks, blockquotes) each give their count | pass |
 | 5 | `acceptance 5`: 19 broken cases each give exactly one line `docs/f.md: rule <n>: ...`; the tiling set with all six evidence types gives none; `readCsv` on an unclosed quote gives one line `files.csv: rule 1: does not parse: unclosed quote` | pass |
 | 6 | `acceptance 6`: `files.csv` parses with `parseCsv`, 956 rows, sets, unique `file`, `copy_of` targets; `inventory.csv` is the header line | pass |
 | 7 | `acceptance 7`: one `Base:` line, three `Baseline:` lines with exit codes, P1.1 to P4.4 with `[x]` on P1.1 and P1.2 | pass |
@@ -209,7 +209,13 @@ R3 decision 1 (block, 5 findings) and the repair in this candidate:
 - An unparsable CSV threw a stack trace: `readCsv` turns the parse error into one problem line and `check` keeps the other lines.
 Each new fixture fails on the reviewed commit `3cac891e` (acceptance 2, 4 and 5 fail there) and passes on this candidate. `files.csv` was regenerated: 8 `units` values changed.
 
-Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard of `eval/text-ablation/scripts/inventory.ts`, then restored; 76 of 76 caught):
+R3 decision 2 (block, 3 findings) and the repair in this candidate:
+- A table consumed following headings and fences: body rows stop at a blank line, a heading, a fence, a list item or a change of blockquote level.
+- Every `#` line was a heading: an ATX heading is 1 to 6 `#` followed by white space or the line end.
+- Blockquote markers hid sentence ends: `segment` removes the markers of each line before it reads the blocks.
+Each new fixture fails on the reviewed commit `5238e9bc` (acceptance 4 fails there) and passes on this candidate. `files.csv` was regenerated: 1 `units` value changed.
+
+Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard of `eval/text-ablation/scripts/inventory.ts`, then restored; 87 of 87 caught):
 
 | Guard loosened | Failing tests |
 |---|---|
@@ -251,6 +257,17 @@ Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard 
 | delimiter has a pipe | acceptance 4 |
 | header has a pipe | acceptance 4 |
 | body rows stop at blank | acceptance 4 |
+| body rows stop at a block | acceptance 4 |
+| block: quote change | acceptance 4 |
+| block: heading | acceptance 4 |
+| block: backtick fence | acceptance 4 |
+| block: tilde fence | acceptance 4 |
+| block: bullet item | acceptance 4 |
+| block: ordered item | acceptance 4 |
+| blockquote markers removed | acceptance 4 |
+| heading 1 to 6 hashes | acceptance 4 |
+| heading space after hashes | acceptance 4 |
+| heading bare hashes | acceptance 4 |
 | setext underline | acceptance 4 |
 | setext not after item | acceptance 4 |
 | thematic break | acceptance 4 |

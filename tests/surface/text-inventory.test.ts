@@ -177,6 +177,19 @@ test('T1-TEXT-INVENTORY-FRAME acceptance 4: segment counts one unit per frontmat
     ['Title\n-----\nBody one.\n', 1],
     ['Para.\n\n---\n\n* * *\n', 1],
     ['- item\n---\n', 1],
+    ['A | B\n--- | ---\n1 | 2\n# Heading\n', 1],
+    ['A | B\n--- | ---\n1 | 2\n```\nCode. More.\n```\n', 2],
+    ['A | B\n--- | ---\n1 | 2\n> Quote. Two.\n', 3],
+    ['A | B\n--- | ---\n1 | 2\n- One. Two.\n', 3],
+    ['A | B\n--- | ---\n1 | 2\n1. One. Two.\n', 3],
+    ['A | B\n--- | ---\n1 | 2\n~~~\nCode. More.\n~~~\n', 2],
+    ['Para.\n#\nText.\n', 2],
+    ['> | A | B |\n> | --- | --- |\n> | 1 | 2 |\n> | 3 | 4 |\n', 2],
+    ['#hashtag. Second sentence.\n', 2],
+    ['####### Plain text.\n', 1],
+    ['   ### Indented heading\n#\nText.\n', 1],
+    ['> First.\n> Second.\n', 2],
+    ['> # Quoted heading\n> > Text. More.\n', 2],
   ];
   assert.deepEqual(forms.map(([t]) => inv.segment(t)), forms.map(([, n]) => n));
 });

@@ -5,7 +5,7 @@ file,bytes,group,reach,evidence,copy_of,units
 .claude/agents/release-specialist.md,1658,agent,listing,url:https://code.claude.com/docs/en/sub-agents.md,,17
 .claude/agents/reviewer.md,2426,agent,listing,url:https://code.claude.com/docs/en/sub-agents.md,,27
 .claude/agents/verifier.md,1719,agent,listing,url:https://code.claude.com/docs/en/sub-agents.md,,22
-.claude/skills/aidlc-loop/SKILL.md,4496,skill,listing,url:https://code.claude.com/docs/en/skills.md,,54
+.claude/skills/aidlc-loop/SKILL.md,4496,skill,listing,url:https://code.claude.com/docs/en/skills.md,,53
 .claude/skills/aidlc-loop/arc.md,4438,skill,on-demand,url:https://code.claude.com/docs/en/skills.md,,41
 .claude/skills/aidlc-loop/card-loop.md,6493,skill,on-demand,url:https://code.claude.com/docs/en/skills.md,,71
 .claude/skills/aidlc-loop/migrate.md,2267,skill,on-demand,url:https://code.claude.com/docs/en/skills.md,,22

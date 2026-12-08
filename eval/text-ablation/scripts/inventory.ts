@@ -131,7 +131,10 @@ export function discover(tree: readonly TreeFile[]): FileRow[] {
 
 /** The count of claim units of a markdown text (section Segment of the card). */
 export function segment(input: string): number {
-  const lines = input.replace(/\r\n/g, '\n').split('\n');
+  const raw = input.replace(/\r\n/g, '\n').split('\n');
+  const lines = raw.map((l) => l.replace(/^(\s*>\s?)+/, '')); // blockquote markers removed
+  const quoted = (k: number) => /^\s*>/.test(raw[k]!);
+  const startsBlock = (k: number) => quoted(k) !== quoted(k - 1) || /^\s*(#{1,6}(\s|$)|`{3}|~{3}|([-*+]|\d+[.)])\s)/.test(lines[k]!);
   const front = frontmatter(lines);
   let units = front.filter((l) => /^[^\s#-][^:]*:/.test(l)).length;
   const close = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
@@ -155,12 +158,12 @@ export function segment(input: string): number {
       while (++i < lines.length && !closing.test(lines[i]!));
       continue;
     }
-    if (!line.trim() || /^\s*#/.test(line)) { flush(); continue; }
+    if (!line.trim() || /^\s*#{1,6}(\s|$)/.test(line)) { flush(); continue; }
     if (para.length && !item && /^\s*(=+|-+)\s*$/.test(line)) { para = []; continue; } // the underline of a setext heading
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); continue; } // a thematic break
     if (line.includes('|') && delimiter(lines[i + 1])) {
       flush();
-      for (i++; lines[i + 1]?.trim(); i++) units += 1;
+      for (i++; lines[i + 1]?.trim() && !startsBlock(i + 1); i++) units += 1;
       continue;
     }
     if (/^\s*([-*+]|\d+[.)])\s/.test(line)) {
