@@ -1,7 +1,7 @@
 ---
 id: T0-VERDICT-STALE-SHA-FIRST
 title: "T0-VERDICT-STALE-SHA-FIRST: The loop and the bench report an R3 verdict stale on sha and branch as stale on its sha"
-status: todo
+status: merged
 branch: T0-VERDICT-STALE-SHA-FIRST
 allow_paths:
   - src/core/review-policy.ts
