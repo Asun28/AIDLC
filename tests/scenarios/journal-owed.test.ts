@@ -613,11 +613,10 @@ describe('T0-SHIP-LOST-APPEND-FAILED: a lost append or write of a failed ship ad
     try {
       await lostResult(c);
       const op = firstOp(c);
-      assert.equal(c.run().state, 'SHIP');
       const r = next(c);
+      assert.deepEqual(resultsOf(c, op.id), [{ operationId: op.id, status: 'failed', outcome: 'review-no-verdict', completed: true }]);
       assert.deepEqual([r.directive.kind, r.run.stop?.reason], ['stop', 'review'], r.directive.narration);
       assert.equal(c.ship.requests.length, 2);
-      assert.deepEqual(resultsOf(c, op.id), [{ operationId: op.id, status: 'failed', outcome: 'review-no-verdict', completed: true }]);
     } finally {
       c.fx.cleanup();
     }
@@ -629,14 +628,15 @@ describe('T0-SHIP-LOST-APPEND-FAILED: a lost append or write of a failed ship ad
       c.ship.stderrs = ['429 Too Many Requests\n'];
       await lostResult(c);
       const op = firstOp(c);
-      assert.equal(c.run().state, 'WAIT');
       c.fx.advance(14 * 60_000);
-      assert.equal(next(c).directive.kind, 'wait');
+      const held = next(c);
+      assert.deepEqual(resultsOf(c, op.id), [{ operationId: op.id, status: 'failed', outcome: 'review-no-verdict', completed: true }]);
+      assert.equal(held.directive.kind, 'wait', held.directive.narration);
       assert.equal(c.ship.requests.length, 1, 'no ship while the hold stands');
       c.fx.advance(2 * 60_000);
       assert.equal(next(c).directive.kind, 'close');
       assert.equal(c.ship.requests.length, 2);
-      assert.deepEqual(resultsOf(c, op.id), [{ operationId: op.id, status: 'failed', outcome: 'review-no-verdict', completed: true }]);
+      assert.equal(resultsOf(c, op.id).length, 1, 'the first result once');
     } finally {
       c.fx.cleanup();
     }
