@@ -1,7 +1,7 @@
 ---
 id: T0-CONTEXT-HELPER-STDERR
 title: "When the Windows context-source helper fails, the error keeps the helper's stderr on one line (issue 875)"
-status: todo
+status: merged
 branch: T0-CONTEXT-HELPER-STDERR
 worktree: D:\wt\AIDLC\T0-CONTEXT-HELPER-STDERR
 allow_paths:
