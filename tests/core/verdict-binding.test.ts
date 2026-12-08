@@ -75,6 +75,7 @@ test('T0-BIND-VERDICT-SHA-OPTIONAL acceptance 1: with no candidate sha, a verdic
   assert.deepStrictEqual(policy.bindVerdict(v, undefined, 'T0-A', 'success'), BOUND);
   assert.deepStrictEqual(policy.bindVerdict({ ...v, sha: undefined }, undefined, 'T0-A', 'success'), BOUND);
   assert.deepStrictEqual(policy.bindVerdict({ ...v, sha: 'sha-0' }, undefined, 'T0-A', 'success'), { ...BOUND, sha: 'sha-0' });
+  assert.deepStrictEqual(policy.bindVerdict({ ...v, sha: '' }, undefined, 'T0-A', 'success'), { ...BOUND, sha: '' }, 'an empty sha is a sha, as on main');
 });
 
 test('T0-BIND-VERDICT-SHA-OPTIONAL acceptance 2: publishCanonical of a verdict bound with no sha writes a document with no sha key [R5]', () => {
