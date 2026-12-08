@@ -97,3 +97,60 @@ npm run typecheck && node --test tests/scenarios/run-card-effort.test.ts tests/s
 ## Docs
 - `docs/OPERATIONS.md`: one paragraph, First-attempt effort, before the paragraph that starts "A success attempt on a `tdd: true` card" (`:170`). It states the rule of section Rule.
 - `docs/REQUIREMENTS-TRACEABILITY.md:44`, row MA2: the module column adds `baselineEffort` to `src/core/roles.ts`, and the test column adds `tests/scenarios/run-card-effort.test.ts`.
+
+## PR summary
+
+### What
+A card with no stored effort episode now starts its first attempt at its assessed baseline effort. Before, the build path recorded `medium` while the goal directive and the orch item announced `low` or `high`.
+
+### Why / Intent
+Issue 567 part 1. The owner chose the assessed effort everywhere over medium first, on 2026-12-08. Card T0-EFFORT-ASSESS-KIND widens the assessment later.
+
+### How / Behaviour
+`CardRunner.build` opens a new episode at the `card next --effort` level, else at `baselineEffort(card, ladder)`. `CardRunner.recordAttempt` opens a new episode at `baselineEffort(card, ladder)`. A stored episode keeps its baseline.
+
+### System impact
+The first attempt of a card can now run at `low` or `high` where it ran at `medium`. Escalation, attempt limits and gates are unchanged.
+CLI/API/state compatibility: No command, option or record shape changes. A stored episode keeps its baseline, so a run in progress keeps its level.
+Performance and resource lifetime: Not applicable: one pure function call replaces an inline expression.
+Concurrency and locking: Not applicable: the writes and their order are unchanged.
+
+### Security
+No new input, permission or path. The level comes from the card fields that the goal directive already reads.
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+Acceptance 1 checks five levels for rows C1, C2 and C3. Acceptance 2 checks `recordAttempt`, the `--effort` override and a stored episode. Acceptance 4 finds no `includes('medium')` in `src/loop/`.
+Failure cases: Each row of acceptance 1, acceptance 2 (a) and acceptance 4 fail on the base.
+Evidence and verification limits: The DoD passed with 225 tests and 0 failures on Windows. CI runs the full suite and the build.
+
+### Risk
+Low. Two level arguments change, and the base suite pins no old build level.
+Failure and detection: A wrong level shows in the `build` directive effort and in the stored episode.
+Rollback and state recovery: Revert the commit. A stored episode keeps its level after a revert.
+
+### Ownership
+Card T0-EFFORT-BASELINE, issue 567.
+
+### Docs
+`docs/OPERATIONS.md` has a First-attempt effort paragraph. The MA2 row of `docs/REQUIREMENTS-TRACEABILITY.md` states the rule and names `baselineEffort` and the scenario test. `changelog.d/T0-EFFORT-BASELINE.md` states the rule.
+
+## Attempt evidence
+
+RED commit 8d1ed6188ff679ce5cb5ec13d648498e6c3fd6b3 on base 192e31f4: acceptance 1 rows C1, C2 and C3, acceptance 2 (a) and acceptance 4 fail; acceptance 2 (b) and (c) pass on the base.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `run-card-effort.test.ts` T0-EFFORT-BASELINE acceptance 1, subtests C1, C2, C3 | RED on base (build, attempt 1 and baseline at medium, medium, low), pass after |
+| 2 | `run-card-effort.test.ts` T0-EFFORT-BASELINE acceptance 2, subtests (a), (b), (c) | (a) RED on base (medium), all pass after |
+| 3 | `run-card-effort.test.ts` T1-ORCH-EFFORT-RULE acceptance 3 and 4, T0-EFFORT-LADDER-ONE acceptance 4, unchanged | pass |
+| 4 | `effort-ladder-once.test.ts` T0-EFFORT-BASELINE acceptance 4 | RED on base (two matches in card-runner.ts), pass after |
+| 5 | DoD files, base tests unchanged, `fault-points.test.ts` and `t0-flow.test.ts` among them | pass, 225 of 225 |
+| 6 | RED TAP of items 1, 2 and 4 on the base, recorded at the RED commit | captured |
+| 7 | `git diff origin/main -- src/loop/card-runner.ts`: import and the two `createEpisode` level arguments | 3 lines changed |
+| 8 | `docs/OPERATIONS.md`, MA2 row, `changelog.d/T0-EFFORT-BASELINE.md`; `changelog-fragments.test.ts` | pass |
+
+Repair of R3 decision 1, F1 (missing-effort-rule-doc): the MA2 row now states the four sites of section Rule and the stored-episode precedence, as `docs/OPERATIONS.md` does; the changelog line states the same rule. Every site of the class inside allow_paths: `docs/OPERATIONS.md` (First-attempt effort paragraph), `docs/REQUIREMENTS-TRACEABILITY.md` MA2 row, `changelog.d/T0-EFFORT-BASELINE.md`. The repair hunks are prose only; `doc-claims.test.ts`, `removed-surface.test.ts` and `changelog-fragments.test.ts` read these files and pass.

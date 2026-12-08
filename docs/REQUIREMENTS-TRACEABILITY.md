@@ -41,7 +41,7 @@ Test files are under `tests/core`, `tests/infra` and `tests/surface`; the suite 
 | Requirement | Module(s) | Test(s) | Status |
 |---|---|---|---|
 | MA1 assign by role and supported capability; role profiles | `src/core/roles.ts` (`resolveRoleProfile`, `DEFAULT_MODELS`), `src/core/types.ts` (`RoleProfile`) | `tests/core/roles.test.ts` | implemented (role check result is recorded but no live check runs) |
-| MA2 start at task effort; four attempts max; one escalation; same cause twice stops | `src/core/effort.ts`, `src/core/roles.ts` (`assessTaskEffort`), `src/loop/card-runner.ts` (`build`, `recordAttempt`) | `tests/core/effort.test.ts` (Q25) | implemented |
+| MA2 start at task effort; four attempts max; one escalation; same cause twice stops. First match wins: the `run-card` directive takes the stored `run.effort.baseline`, then `baselineEffort`; an orch item takes the highest `baselineEffort` of its cards; a new episode in `build` opens at `card next --effort`, then `baselineEffort`; a new episode in `recordAttempt` opens at `baselineEffort`; a stored episode keeps its baseline | `src/core/effort.ts`, `src/core/roles.ts` (`assessTaskEffort`, `baselineEffort`), `src/loop/card-runner.ts` (`build`, `recordAttempt`) | `tests/core/effort.test.ts` (Q25), `tests/scenarios/run-card-effort.test.ts` | implemented |
 | MA3 reviewer independence and resource bounds | `src/core/roles.ts` (`resolveRoleProfile`), `src/coordination/review-queue.ts` | `tests/core/roles.test.ts` | partial: no code compares the reviewer's profile with the author's (card T0-SWEEP3-PURE-CHECKS removed `reviewerIndependent`, which the loop never called) |
 
 ## LC1-LC12 lifecycle modules

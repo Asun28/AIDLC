@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { goalForCards, makeFixture, writeCard } from './_harness.ts';
 import type { Directive } from '../../src/loop/directive.ts';
+import type { CardDirective } from '../../src/loop/card-runner.ts';
+import { orchItem } from '../../src/core/orch.ts';
+import { implementerLadder } from '../../src/core/roles.ts';
+import type { EffortLevel } from '../../src/core/types.ts';
 
 const ID = 'T1-EFFORT-RUN';
 
@@ -57,4 +61,86 @@ test('T0-EFFORT-LADDER-ONE acceptance 4: with no implementer profile, the run-ca
   } finally {
     fx.cleanup();
   }
+});
+
+// Card T0-EFFORT-BASELINE (issue 567 part 1): a new episode opens at the assessed baseline, so the run-card directive, the
+// orch item, the build directive and the stored episode give one level.
+type Row = { name: string; card: { allowPaths: string[]; tier?: 'S'; tdd: boolean; diagnosis?: { root_cause: string } }; ladder?: EffortLevel[]; expected: EffortLevel };
+const C1: Row = { name: 'C1', card: { allowPaths: ['src/a.ts'], tdd: false }, expected: 'low' };
+const C2: Row = { name: 'C2', card: { allowPaths: ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts'], tier: 'S', tdd: true, diagnosis: { root_cause: 'a known cause' } }, expected: 'high' };
+const C3: Row = { ...C2, name: 'C3', ladder: ['low', 'high', 'xhigh'] };
+
+/** A goal of family claude whose one card is the row's card, with the row's implementer ladder when it names one. */
+function setupRow(row: Row) {
+  const fx = makeFixture({ config: { family: 'claude' } });
+  writeCard(fx, { id: ID, title: 'effort run', ...row.card });
+  const made = goalForCards(fx, [ID]);
+  if (row.ladder) fx.store.saveGoal({ ...made, roleProfiles: made.roleProfiles.map((p) => (p.role === 'implementer' ? { ...p, supportedEfforts: row.ladder! } : p)) });
+  const g = () => fx.goal(made.id);
+  return { fx, goal: made, g, card: fx.card(ID), runner: fx.runner() };
+}
+
+function buildEffort(d: CardDirective): string {
+  return d.kind === 'build' ? d.effort : `${d.kind}: ${d.narration}`;
+}
+
+test('T0-EFFORT-BASELINE acceptance 1: with no stored run, the run-card, orch item, build, attempt 1 and episode baseline levels are the assessed baseline [R1] [R3] [R4]', async (t) => {
+  for (const row of [C1, C2, C3]) {
+    await t.test(row.name, () => {
+      const { fx, goal, g, card, runner } = setupRow(row);
+      try {
+        assert.equal(fx.store.getCardRun(goal.id, ID), undefined, 'no card run yet');
+        const runCard = runCardEffort(fx.controller.next(goal.id));
+        const item = orchItem(ID, [card], { model: 'claude-opus-5-5', ladder: implementerLadder(g().roleProfiles) }).effort;
+        const prepared = runner.next(g(), card, fx.controller.ensureCardRun(g(), ID));
+        assert.equal(prepared.directive.kind, 'prepare', prepared.directive.narration);
+        const build = buildEffort(runner.next(g(), card, prepared.run).directive);
+        const episode = fx.store.getCardRun(goal.id, ID)!.effort!;
+        assert.deepEqual({ runCard, item, build, attempt1: episode.attempts[0]?.effort, baseline: episode.baseline }, { runCard: row.expected, item: row.expected, build: row.expected, attempt1: row.expected, baseline: row.expected });
+      } finally {
+        fx.cleanup();
+      }
+    });
+  }
+});
+
+test('T0-EFFORT-BASELINE acceptance 2: recordAttempt opens at the baseline, card next --effort wins in build, a stored episode wins over both [R1] [R2] [R3] [R4]', async (t) => {
+  await t.test('(a) C2 with no episode: recordAttempt fail stores baseline and attempt 1 at high', () => {
+    const { fx, goal, g, card, runner } = setupRow(C2);
+    try {
+      const prepared = runner.next(g(), card, fx.controller.ensureCardRun(g(), ID));
+      assert.equal(prepared.directive.kind, 'prepare', prepared.directive.narration);
+      assert.equal(fx.store.getCardRun(goal.id, ID)!.effort, undefined, 'no episode before the attempt');
+      runner.recordAttempt(g(), card, fx.store.getCardRun(goal.id, ID)!, { outcome: 'fail', cause: 'dod red' });
+      const episode = fx.store.getCardRun(goal.id, ID)!.effort!;
+      assert.deepEqual({ baseline: episode.baseline, attempt1: episode.attempts[0]?.effort, outcome: episode.attempts[0]?.outcome }, { baseline: 'high', attempt1: 'high', outcome: 'fail' });
+    } finally {
+      fx.cleanup();
+    }
+  });
+  await t.test('(b) C1 with card next --effort high: the build directive and the stored baseline are high', () => {
+    const { fx, goal, g, card, runner } = setupRow(C1);
+    try {
+      const prepared = runner.next(g(), card, fx.controller.ensureCardRun(g(), ID));
+      assert.equal(prepared.directive.kind, 'prepare', prepared.directive.narration);
+      const build = buildEffort(runner.next(g(), card, prepared.run, { effort: 'high' }).directive);
+      assert.deepEqual({ build, baseline: fx.store.getCardRun(goal.id, ID)!.effort!.baseline }, { build: 'high', baseline: 'high' });
+    } finally {
+      fx.cleanup();
+    }
+  });
+  await t.test('(c) C2 with a stored episode at baseline low: the run-card and build directives are low', () => {
+    const { fx, goal, g, card, runner } = setupRow(C2);
+    try {
+      fx.controller.ensureCardRun(g(), ID);
+      fx.store.updateCardRun(goal.id, ID, (current) => ({ ...current!, effort: { taskId: ID, role: 'implementer', baseline: 'low', ladder: implementerLadder(g().roleProfiles), attempts: [], escalationUsed: false } }));
+      const runCard = runCardEffort(fx.controller.next(goal.id));
+      const prepared = runner.next(g(), card, fx.store.getCardRun(goal.id, ID)!);
+      assert.equal(prepared.directive.kind, 'prepare', prepared.directive.narration);
+      const build = buildEffort(runner.next(g(), card, prepared.run).directive);
+      assert.deepEqual({ runCard, build }, { runCard: 'low', build: 'low' });
+    } finally {
+      fx.cleanup();
+    }
+  });
 });
