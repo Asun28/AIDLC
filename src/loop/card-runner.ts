@@ -3637,6 +3637,16 @@ export class CardRunner {
           const finding = cls.evidence.find((e) => e.startsWith('security: '))?.slice('security: '.length) ?? cls.failedJobs.join(',');
           return stopWith(makeStop('risk', `security gate red: ${JSON.stringify(finding)}`, 'remove the finding from the change or the history, then ship a new candidate; the gate is never rerun or bypassed', { at: now, global: false }), { dodReceipt: undefined, blockedReceipt: undefined });
         }
+        // Checks still pending when the gate ends keep the PR as a CI WAIT (card T0-SHIP-CI-WAIT-ON): the one failed-result write
+        // stores it, and the next `card next` resumes the PR; no rerun is recorded.
+        const pr = result.prNumber;
+        const candidate = run.candidate;
+        const ownerGeneration = run.ownerGeneration;
+        if (result.outcome === 'ci-timeout' && cls.class === 'unknown' && this.shipPath.resumeCi && pr !== undefined && candidate && ownerGeneration !== undefined) {
+          const on = `CI wait on PR ${pr}: the checks of the current candidate are pending`;
+          const ciWait = { pr, candidateSha: candidate.sha, candidateDigest: candidate.digest, base: this.config.base, ownerGeneration };
+          return finish(() => (this.storedReason(on), { state: 'WAIT', ciWait }), (next) => ({ run: next, directive: { kind: 'wait', cardId: card.id, on, pollSeconds: 60, narration: `The CI gate ended with the checks of PR ${pr} still pending; the PR is kept as a CI wait. Run \`aidlc card next ${card.id}\` to resume its checks.` } }));
+        }
         // The rerun allowance, granted or denied, and the directive that follows are decided on the CI ledger locked at
         // completion, never on the snapshot the ship was issued from: a rerun another window persisted meanwhile is kept and
         // counted (that window's rerun is reconciled first), and one it cancelled meanwhile no longer consumes the allowance.

@@ -174,3 +174,98 @@ test('acceptance 3: pr-failed (the retained PR refused): STOP, the operation fai
   const { directive } = cardNext(rig, 'pr-failed');
   assert.deepEqual([directive?.kind, stored(rig).state, fresh(rig).map((o) => o.status), stored(rig).ciWait], ['stop', 'STOP', ['failed'], undefined], directive?.narration);
 }));
+
+// Card T0-SHIP-CI-WAIT-ON: a ship or resume that ends `ci-timeout` of class unknown, on a ship path with resumeCi, a PR, a candidate
+// and an owner generation, stores a CI WAIT on its PR in the failed-result write.
+const PENDING_LINE = '[CI-GATE-TIMEOUT] 1 pending checks: [{"name":"build","conclusion":null,"status":"in_progress"}]\n[SAGA-FAIL]';
+const UNREADABLE_LINE = '[CI-GATE-TIMEOUT] check runs unreadable: HTTP 502\n[SAGA-FAIL]';
+const TRANSIENT_TIMEOUT = '[CI-GATE-TIMEOUT] [{"name":"build","conclusion":"startup_failure"},{"name":"pending","conclusion":null}]\n[SAGA-FAIL]';
+const RED_LINE = '[CI-GATE-RED] [{"name":"build","conclusion":"failure"}]\n[SAGA-FAIL]';
+const timedOut = (stdout: string, pr: number | null = 42): ShipResult => shipped('ci-timeout', pr === null ? {} : { prNumber: pr }, stdout);
+const resultsOf = (rig: Rig, operationId: string | undefined) => rig.fx.events(rig.goalId).filter((e) => e.type === 'OPERATION_RESULT' && e.data['operationId'] === operationId).map((e) => e.data);
+const classesOf = (rig: Rig, start: number) => rig.fx.events(rig.goalId).slice(start).filter((e) => e.type === 'CI_CLASSIFIED').map((e) => e.data['class']);
+
+for (const [row, stdout, generation] of [
+  ['the CI gate\'s pending timeout line', PENDING_LINE, undefined],
+  ['the CI gate\'s unreadable timeout line', UNREADABLE_LINE, undefined],
+  ['ownerGeneration 0', PENDING_LINE, 0],
+] as const) {
+  test(`T0-SHIP-CI-WAIT-ON acceptance 1: ${row}: WAIT with ciWait on PR 42, the operation failed, run.ci unchanged, one failed OPERATION_RESULT, a wait directive [R1] [R2] [R4]`, () => withResume(false, (rig) => {
+    if (generation !== undefined) rig.fx.store.saveCardRun({ ...stored(rig), ownerGeneration: generation });
+    const before = stored(rig);
+    const start = rig.fx.events(rig.goalId).length;
+    rig.ship.ship = (req) => (rig.calls.push(['ship', req]), timedOut(stdout));
+    const directive = rig.fx.runner(rig.ship).next(rig.fx.goal(rig.goalId), rig.fx.card(CARD), before).directive;
+    const [op] = fresh(rig);
+    const after = stored(rig);
+    assert.deepEqual(classesOf(rig, start), ['unknown'], 'the result is classified unknown');
+    assert.deepEqual([rig.calls.map((c) => c[0]), after.state, after.stop], [['ship'], 'WAIT', undefined]);
+    assert.deepEqual(after.ciWait, { pr: 42, candidateSha: before.candidate!.sha, candidateDigest: before.candidate!.digest, base: 'main', ownerGeneration: generation ?? before.ownerGeneration });
+    assert.deepEqual([op?.status, after.ci], ['failed', before.ci]);
+    assert.deepEqual(resultsOf(rig, op?.id), [{ operationId: op?.id, status: 'failed', outcome: 'ci-timeout' }]);
+    assert.equal(directive.kind, 'wait', directive.narration);
+    assert.ok(directive.narration.includes('PR 42') && directive.narration.includes(`aidlc card next ${CARD}`), directive.narration);
+  }));
+}
+
+type Row = { row: string; result: ShipResult; resumeCi?: false; ownerless?: true; direct?: true; ciClass: string; expected: [string, string | undefined, string] };
+for (const { row, result, resumeCi, ownerless, direct, ciClass, expected } of [
+  { row: 'no ownerGeneration', result: timedOut(PENDING_LINE), ownerless: true, ciClass: 'unknown', expected: ['STOP', 'ci', 'failed'] },
+  { row: 'no resumeCi', result: timedOut(PENDING_LINE), resumeCi: false, ciClass: 'unknown', expected: ['STOP', 'ci', 'failed'] },
+  { row: 'no PR number', result: timedOut(PENDING_LINE, null), ciClass: 'unknown', expected: ['STOP', 'ci', 'failed'] },
+  { row: 'no candidate', result: timedOut(PENDING_LINE), direct: true, ciClass: 'unknown', expected: ['STOP', 'ci', 'failed'] },
+  { row: 'a ci-timeout of class transient', result: timedOut(TRANSIENT_TIMEOUT), ciClass: 'transient', expected: ['SHIP', undefined, 'failed'] },
+  { row: 'a ci-red', result: shipped('ci-red', { prNumber: 42 }, RED_LINE), ciClass: 'unknown', expected: ['STOP', 'ci', 'failed'] },
+] satisfies Row[]) {
+  test(`T0-SHIP-CI-WAIT-ON acceptance 2: ${row}: the state, stop reason and operation status of main, no ciWait [R5]`, () => withResume(false, (rig) => {
+    const start = rig.fx.events(rig.goalId).length;
+    rig.ship.ship = (req) => (rig.calls.push(['ship', req]), result);
+    if (resumeCi === false) delete rig.ship.resumeCi;
+    const runner = rig.fx.runner(rig.ship);
+    let op: OperationRecord | undefined;
+    if (ownerless) rig.fx.store.saveCardRun({ ...stored(rig), ownerGeneration: undefined });
+    if (direct) {
+      // No run without a candidate reaches the ship gate, so the result is applied directly to a stored run without one, as the
+      // result of a resume on PR 42 (a resume settles no review request), under an issued operation of its own.
+      const run = rig.fx.store.saveCardRun({ ...stored(rig), state: 'SHIP', candidate: undefined });
+      const issued = rig.fx.ops.recordIntent({ kind: 'merge', goalId: rig.goalId, cardId: CARD, target: 'main', candidateDigest: 'unknown', ownerGeneration: run.ownerGeneration!, timeoutMs: 60_000, effects: ['ci', 'merge'] }, T0);
+      rig.fx.ops.markIssued(issued.id, undefined, T0);
+      runner.applyShipResult(rig.fx.goal(rig.goalId), rig.fx.card(CARD), run, result, issued.id, '', 'unknown', {}, 42);
+      op = rig.fx.ops.get(issued.id);
+    } else {
+      runner.next(rig.fx.goal(rig.goalId), rig.fx.card(CARD), stored(rig));
+      assert.deepEqual(rig.calls.map((c) => c[0]), ['ship']);
+      [op] = fresh(rig);
+    }
+    assert.deepEqual(classesOf(rig, start), [ciClass]);
+    assert.deepEqual([stored(rig).state, stored(rig).stop?.reason, op?.status, stored(rig).ciWait], [...expected, undefined]);
+  }));
+}
+
+test('T0-SHIP-CI-WAIT-ON acceptance 3: ship ci-timeout, resume ci-timeout, resume merged: one ship, two resumeCi calls on PR 42, ciWait kept until CLOSE, review ledger and run.ci unchanged [R1] [R4]', () => withResume(false, (rig) => {
+  const results: ShipResult[] = [timedOut(PENDING_LINE), timedOut(PENDING_LINE), shipped('merged', { prNumber: 42 })];
+  const answer = () => results.shift()!;
+  rig.ship.ship = (req) => (rig.calls.push(['ship', req]), answer());
+  rig.ship.resumeCi = (req, pr) => (rig.calls.push(['resumeCi', req, pr]), answer());
+  const before = stored(rig);
+  const ciWait = { pr: 42, candidateSha: before.candidate!.sha, candidateDigest: before.candidate!.digest, base: 'main', ownerGeneration: before.ownerGeneration! };
+  const step = () => rig.fx.runner(rig.ship).next(rig.fx.goal(rig.goalId), rig.fx.card(CARD), stored(rig)).directive;
+  const seen = new Set<string>([rig.earlier.id]);
+  const newOp = () => {
+    const ops = rig.fx.ops.list({ cardId: CARD }).filter((o) => !seen.has(o.id));
+    assert.equal(ops.length, 1, 'one new operation');
+    seen.add(ops[0]!.id);
+    return ops[0]!.status;
+  };
+  const unchanged = () => assert.deepEqual([stored(rig).review, stored(rig).ci], [before.review, before.ci], 'the review ledger and run.ci are unchanged');
+  const first = step();
+  assert.deepEqual([first.kind, stored(rig).state, stored(rig).ciWait, newOp()], ['wait', 'WAIT', ciWait, 'failed'], first.narration);
+  unchanged();
+  const second = step();
+  assert.deepEqual([second.kind, stored(rig).state, stored(rig).ciWait, newOp()], ['wait', 'WAIT', ciWait, 'failed'], second.narration);
+  unchanged();
+  const third = step();
+  assert.deepEqual([third.kind, stored(rig).state, stored(rig).ciWait, newOp()], ['close', 'CLOSE', undefined, 'succeeded'], third.narration);
+  unchanged();
+  assert.deepEqual(rig.calls.map((c) => [c[0], c[2]]), [['ship', undefined], ['resumeCi', 42], ['resumeCi', 42]]);
+}));

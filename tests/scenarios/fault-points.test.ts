@@ -43,7 +43,7 @@ interface Ctx {
   issues: { filed: Array<{ number: number; body: string }>; listed: boolean };
 }
 
-type Stage = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H';
+type Stage = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I';
 
 function open(): Ctx {
   const fx = makeFixture({
@@ -102,6 +102,9 @@ const closeFollowups = (c: Ctx, skipFollowups?: string): CardRun => {
 /** The CI wait G and H seed, as no src code creates one yet: PR 42 bound to the candidate (on the dry-run path its digest is its sha), G's one owner generation above the run's. */
 const ciWaitAt = (stage: Stage, generation: number): NonNullable<CardRun['ciWait']> => ({ pr: 42, candidateSha: 'sha-fp', candidateDigest: 'sha-fp', base: 'main', ownerGeneration: generation + (stage === 'G' ? 1 : 0) });
 
+/** The CI gate's timeout line for checks still pending, which classifies as unknown. */
+const GATE_PENDING = '[CI-GATE-TIMEOUT] 1 pending checks: [{"name":"build","conclusion":null,"status":"in_progress"}]\n[SAGA-FAIL]';
+
 /** A fresh fixture driven without faults to the start of `stage`. */
 async function startAt(stage: Stage): Promise<Ctx> {
   const c = open();
@@ -114,6 +117,15 @@ async function startAt(stage: Stage): Promise<Ctx> {
   if (stage === 'C') return c;
   assert.equal((await formalReview(c)).classified.outcome, 'pass');
   if (stage === 'D') return c;
+  if (stage === 'I') {
+    // I: the ship ends as the CI gate does with checks still pending on PR 42 (card T0-SHIP-CI-WAIT-ON R6).
+    const dry = c.ship.ship.bind(c.ship);
+    c.ship.ship = (req) => {
+      const shipped = dry(req);
+      return { ...shipped, outcome: 'ci-timeout', prNumber: 42, receipt: { ...shipped.receipt, exitCode: 1, stdout: GATE_PENDING } };
+    };
+    return c;
+  }
   if (stage === 'G' || stage === 'H') return (c.fx.store.updateCardRun(c.goalId, CARD, (run) => ({ ...run!, ciWait: ciWaitAt(stage, run!.ownerGeneration!) })), c);
   if (stage === 'F') {
     assert.equal(next(c).directive.kind, 'close');
@@ -153,6 +165,7 @@ const pollOf = (value: unknown): { pollSeconds?: number } => {
 // commitFormalResult -> commitReviewed, deliverOwed; D next -> deliverOwed, ship -> save, applyShipResult -> deliverOwed, close
 // -> save; E next -> deliverOwed, save; F markClosure -> recordFollowups -> writeFollowups -> writeClosure (reservation, record);
 // G next -> deliverOwed, save (the ci stop); H next -> deliverOwed, ship (resumeCi) -> save, applyShipResult -> deliverOwed, close -> save.
+// I next -> deliverOwed, ship -> save, applyShipResult -> deliverOwed (the CI WAIT stored in the failed-result write).
 const COVERED: Covered[] = [
   {
     stage: 'A', name: 'A recordAttempt success (card attempt)', run: attempt,
@@ -186,6 +199,11 @@ const COVERED: Covered[] = [
   {
     stage: 'H', name: 'H next at a CI WAIT that passes its stops (card next, resumeCi to CLOSE)', run: next,
     ends: (v, run, shipped) => differ(['directive', directiveOf(v), 'close'], ['state', run?.state, 'CLOSE'], ['mergeVerified', run?.mergeVerified, true], ['ciWait', run?.ciWait, undefined], ['ship requests', shipped, 0]),
+  },
+  {
+    stage: 'I', name: 'I next at SHIP whose ship ends ci-timeout with checks pending (card next, CI WAIT, then resumeCi to CLOSE)', run: next,
+    writes: ['appendFileSync OPERATION_INTENT', 'appendFileSync REVIEW_REQUESTED', 'appendFileSync REVIEW_ADMITTED', 'appendFileSync OPERATION_ISSUED', 'appendFileSync CI_CLASSIFIED', 'renameSync', 'appendFileSync CARD_STATE', 'appendFileSync OPERATION_RESULT'],
+    ends: (v, run, shipped) => differ(['directive', directiveOf(v), 'wait'], ['state', run?.state, 'WAIT'], ['ciWait.pr', run?.ciWait?.pr, 42], ['ship requests', shipped, 1]),
   },
 ];
 
@@ -267,6 +285,10 @@ const FAULT_FREE_CI_STOP: EndState = { ...FAULT_FREE_TIME, stop: 'ci', ciWait: c
 
 // H: the end of D through resumeCi, which takes no review-pool request, with the CI wait cleared.
 const FAULT_FREE_RESUME: EndState = { ...FAULT_FREE_CLOSE, requests: [['primary', 'completed']] };
+
+// I: the end of D after one ship that failed ci-timeout and one resumeCi that merged: two merge operations, one failed and one
+// succeeded, the CI wait cleared.
+const FAULT_FREE_CI_WAIT: EndState = { ...FAULT_FREE_CLOSE, operations: [['merge', 'failed', true], ['merge', 'succeeded', true]], journal: { ...FAULT_FREE_CLOSE.journal, 'OPERATION_RESULT failed': 1 } };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Fault points: the k-th renameSync onto a card-run record or appendFileSync onto a goal journal throws EIO.
@@ -680,6 +702,27 @@ const KNOWN_VIOLATIONS: Pin[] = [
       : 'After shipPath.resumeCi merges, CardRunner.applyShipResult writes CLOSE, mergeVerified and the removal of ciWait in `finish`; the lost write leaves the operation `issued` (ops.markResult runs only after the write) and ciWait stored, and every card next selects WAIT "attached to running operation <id>" (selectCardState, runningOperation) until a person reconciles the operation.',
     docRecovery: 'aidlc ops reconcile',
   })),
+  // I: the ship issues its operation as D's does (H9), and a lost CI_CLASSIFIED append or WAIT write comes before ops.markResult
+  // (H10, card T0-SHIP-CI-WAIT-ON R3); each leaves the operation `issued` and no CI WAIT stored.
+  ...(['I/append OPERATION_ISSUED', 'I/append CI_CLASSIFIED', 'I/record 1'] as const).map((faultPoint, n): Pin => ({
+    faultPoint,
+    difference: {
+      directive: ['close', 'wait'],
+      state: ['CLOSE', 'WAIT'],
+      mergeVerified: [true, false],
+      ...(n === 0 ? { requests: [[['codex-review', 'completed'], ['primary', 'completed']], [['codex-review', 'running'], ['primary', 'completed']]], activeSlots: [[['default', 0]], [['default', 1]]] } : {}),
+      operations: [[['merge', 'failed', true], SHIPPED], [['merge', 'issued', true]]],
+      'journal.OPERATION_RESULT failed': [1, 0],
+      'journal.OPERATION_RESULT succeeded': [1, 0],
+    },
+    hypothesis: n === 0 ? 'H9' : 'H10',
+    counterexample: [
+      'CardRunner.ship calls ops.markIssued and then appends OPERATION_ISSUED; the lost append ends the ship before shipPath.ship runs, the operation stays `issued` and the ship\'s pool request `running`, no CI WAIT is stored, and every card next selects WAIT "attached to running operation <id>" (selectCardState, runningOperation) until a person reconciles the operation.',
+      'After shipPath.ship ends ci-timeout with checks pending on PR 42, CardRunner.applyShipResult completes the pool request and appends CI_CLASSIFIED before the WAIT write in `finish`; the lost append ends the command before that write and ops.markResult, the operation stays `issued` with no CI WAIT stored, and every card next selects WAIT "attached to running operation <id>" until a person reconciles the operation.',
+      'After shipPath.ship ends ci-timeout with checks pending on PR 42, CardRunner.applyShipResult writes WAIT, the ciWait and the owed OPERATION_RESULT in `finish`; the lost write leaves the operation `issued` (ops.markResult runs only after the write) with no CI WAIT stored, and every card next selects WAIT "attached to running operation <id>" until a person reconciles the operation.',
+    ][n]!,
+    docRecovery: 'aidlc ops reconcile',
+  })),
 ];
 
 /**
@@ -770,9 +813,9 @@ const decideInOrder: Covered = { stage: 'A', name: 'decideInOrder', run: (c) => 
 // ---------------------------------------------------------------------------------------------------------------------
 
 const DOC_SENTENCES = [
-  '`tests/scenarios/fault-points.test.ts` (card T1-VERIFY-FAULT-POINTS) fails each card-run record write and each goal journal append of eight card-run commands, one write per run, then takes the card\'s next step and checks the persisted card run and the goal journal.',
-  'The covered commands are `card attempt` (a success at BUILD), `review pre` (an R2 pass), `review r3` (an R3 pass), `card next` at SHIP after the R3 pass (the dry-run ship merges and the card reaches CLOSE), `card next` at SHIP once the card deadline has passed (STOP/time), `card close --followups` at CLOSE (one issue submitted to a scripted gh and recorded, card T1-REVIEW-FOLLOWUP-ISSUE-2), `card next` at a CI WAIT whose `ciWait` names an owner generation one above the run\'s (STOP/ci, the `ciWait` kept) and `card next` at a CI WAIT that passes its stops (`resumeCi` merges, and the card reaches CLOSE with no `ciWait` and no review-pool request).',
-  'The two CI WAIT stages seed the `ciWait` in the store, as no command creates one yet (card T0-SHIP-CI-WAIT-FAULTS).',
+  '`tests/scenarios/fault-points.test.ts` (card T1-VERIFY-FAULT-POINTS) fails each card-run record write and each goal journal append of nine card-run commands, one write per run, then takes the card\'s next step and checks the persisted card run and the goal journal.',
+  'The covered commands are `card attempt` (a success at BUILD), `review pre` (an R2 pass), `review r3` (an R3 pass), `card next` at SHIP after the R3 pass (the dry-run ship merges and the card reaches CLOSE), `card next` at SHIP once the card deadline has passed (STOP/time), `card close --followups` at CLOSE (one issue submitted to a scripted gh and recorded, card T1-REVIEW-FOLLOWUP-ISSUE-2), `card next` at a CI WAIT whose `ciWait` names an owner generation one above the run\'s (STOP/ci, the `ciWait` kept), `card next` at a CI WAIT that passes its stops (`resumeCi` merges, and the card reaches CLOSE with no `ciWait` and no review-pool request) and `card next` at SHIP whose ship ends `ci-timeout` with checks still pending on PR 42 (a CI WAIT, then CLOSE after one ship and one `resumeCi` call).',
+  'Only stages G and H seed the `ciWait` in the store (card T0-SHIP-CI-WAIT-FAULTS); stage I stores it through the failed ship result (card T0-SHIP-CI-WAIT-ON).',
   'A write fails by a throw from `fs.renameSync` onto the card-run record or from `fs.appendFileSync` onto the goal journal; the next step is `card next`, the `review pre` or `review r3` it directs, or the same `card close --followups` again after a fault in it, and `card next` again, and a refusal of that review or close command is printed, not failed.',
   'After the faulted command and after the next step the test checks six invariants: the records and the journal chain are intact (I1), every `card next` returns a directive (I2), every `REVIEW_DECIDED` and `PRE_REVIEW_DECIDED` event names a decision the card run holds (I3), no decision is recorded twice (I4), no reviewer, ship or issue submission runs twice (I5), and a deadline stop is kept (I6).',
   'I5 counts the `resumeCi` calls of the ship path on their own, apart from its `ship` requests.',
@@ -797,7 +840,7 @@ const lf = (file: string): string => readFileSync(path.join(root, file), 'utf8')
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** The end each stage's fault-free run rests at, with its name. */
-const endOf = (cmd: Covered): [string, EndState] => cmd.stage === 'G' ? ['stop with FAULT_FREE_CI_STOP', FAULT_FREE_CI_STOP] : cmd.stage === 'H' ? ['close with FAULT_FREE_RESUME', FAULT_FREE_RESUME] : cmd.deadline ? ['stop with FAULT_FREE_TIME', FAULT_FREE_TIME] : cmd.again ? ['close with FAULT_FREE_FOLLOWUPS', FAULT_FREE_FOLLOWUPS] : ['close with FAULT_FREE_CLOSE', FAULT_FREE_CLOSE];
+const endOf = (cmd: Covered): [string, EndState] => cmd.stage === 'I' ? ['close with FAULT_FREE_CI_WAIT', FAULT_FREE_CI_WAIT] : cmd.stage === 'G' ? ['stop with FAULT_FREE_CI_STOP', FAULT_FREE_CI_STOP] : cmd.stage === 'H' ? ['close with FAULT_FREE_RESUME', FAULT_FREE_RESUME] : cmd.deadline ? ['stop with FAULT_FREE_TIME', FAULT_FREE_TIME] : cmd.again ? ['close with FAULT_FREE_FOLLOWUPS', FAULT_FREE_FOLLOWUPS] : ['close with FAULT_FREE_CLOSE', FAULT_FREE_CLOSE];
 
 describe('fault-point check: each card-run write and journal append of eight commands fails in turn (T1-VERIFY-FAULT-POINTS)', { timeout: 30_000 }, () => {
   const rested = new Map<Stage, Rest>();
@@ -832,7 +875,7 @@ describe('fault-point check: each card-run write and journal append of eight com
   it('every pin names a fault point, a difference, its hypothesis and a counterexample, and a documented recovery where it names one [R5]', () => {
     const ops = lf('docs/OPERATIONS.md');
     for (const pin of KNOWN_VIOLATIONS) {
-      assert.match(pin.faultPoint, /^[A-H]\/(record \d+|append [A-Z_]+( \d+)?)$/, pin.faultPoint);
+      assert.match(pin.faultPoint, /^[A-I]\/(record \d+|append [A-Z_]+( \d+)?)$/, pin.faultPoint);
       assert.ok(Object.keys(pin.difference).length > 0, `${pin.faultPoint}: a difference`);
       assert.match(pin.hypothesis, /^(H([1-9]|10)|new)$/, `${pin.faultPoint}: ${pin.hypothesis}`);
       assert.ok(pin.counterexample.length > 80, `${pin.faultPoint}: a counterexample`);
@@ -953,6 +996,57 @@ describe('fault-point check: each card-run write and journal append of eight com
       assert.deepEqual([twice.spawned.resumeCi, twice.spawned.ship, v.length, v[0]?.slice(0, 3)], [2, 0, 1, 'I5:'], v.join('; '));
     } finally {
       c.fx.cleanup();
+    }
+  });
+
+  it('stage I stores the CI WAIT on PR 42 and reaches CLOSE after one ship request and one resumeCi call (T0-SHIP-CI-WAIT-ON R6)', async () => {
+    const c = await startAt('I');
+    try {
+      assert.deepEqual([next(c).directive.kind, c.run().state, c.run().ciWait?.pr], ['wait', 'WAIT', 42]);
+      assert.deepEqual([next(c).directive.kind, c.run().state, c.run().ciWait, c.ship.requests.length, c.spawned.resumeCi], ['close', 'CLOSE', undefined, 1, 1]);
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+
+  it('stage I: a lost CARD_STATE or OPERATION_RESULT append is delivered by the next card next, once, with the fault-free data, before the resume (T0-SHIP-CI-WAIT-ON R3)', async () => {
+    const owedOf = (c: Ctx, from: number) => {
+      const events = Journal.forGoal(c.fx.paths.journal, c.goalId).readAll().slice(from);
+      const intents = events.flatMap((e, n) => (e.type === 'OPERATION_INTENT' ? [n] : []));
+      const waits = events.flatMap((e, n) => (e.type === 'CARD_STATE' && e.data['to'] === 'WAIT' ? [n] : []));
+      const failed = events.flatMap((e, n) => (e.type === 'OPERATION_RESULT' && e.data['status'] === 'failed' ? [n] : []));
+      return { events, intents, waits, failed };
+    };
+    const clean = await startAt('I');
+    let expected: { state: unknown; result: unknown };
+    try {
+      const from = Journal.forGoal(clean.fx.paths.journal, clean.goalId).readAll().length;
+      next(clean);
+      const seen = owedOf(clean, from);
+      assert.deepEqual([seen.waits.length, seen.failed.length], [1, 1], 'the fault-free run journals one CARD_STATE to WAIT and one failed OPERATION_RESULT');
+      expected = { state: seen.events[seen.waits[0]!]!.data, result: seen.events[seen.failed[0]!]!.data };
+    } finally {
+      clean.fx.cleanup();
+    }
+    for (const [k, lost] of [[7, 'CARD_STATE'], [8, 'OPERATION_RESULT']] as const) {
+      const c = await startAt('I');
+      try {
+        const from = Journal.forGoal(c.fx.paths.journal, c.goalId).readAll().length;
+        const res = await underFaults(c.fx.paths, k, () => next(c));
+        assert.equal(res.points[k - 1]?.event, lost, `k=${k} fails the ${lost} append`);
+        assert.equal(owedOf(c, from)[lost === 'CARD_STATE' ? 'waits' : 'failed'].length, 0, `k=${k}: the ${lost} append is lost`);
+        assert.equal(next(c).directive.kind, 'close', `k=${k}: the recovery resumes PR 42 to CLOSE`);
+        const after = owedOf(c, from);
+        assert.deepEqual([after.waits.length, after.failed.length, after.intents.length], [1, 1, 2], `k=${k}: one CARD_STATE to WAIT, one failed OPERATION_RESULT, two operations`);
+        // The event key and the operation id are random per fixture; the event delivered for the earlier command adds `completed`.
+        const shipOp = after.events[after.intents[0]!]!.data['operationId'];
+        const plain = (data: Record<string, unknown>) => ({ ...data, eventKey: '<key>', ...('operationId' in data ? { operationId: data['operationId'] === shipOp ? '<ship op>' : data['operationId'] } : {}) });
+        const late = (data: unknown, isLost: boolean) => ({ ...plain(data as Record<string, unknown>), ...(isLost ? { completed: true } : {}) });
+        assert.deepEqual([plain(after.events[after.waits[0]!]!.data), plain(after.events[after.failed[0]!]!.data)], [late(expected.state, lost === 'CARD_STATE'), late({ ...(expected.result as Record<string, unknown>), operationId: shipOp }, lost === 'OPERATION_RESULT')], `k=${k}: the delivered events carry the fault-free data, the lost one marked completed`);
+        assert.ok(Math.max(after.waits[0]!, after.failed[0]!) < after.intents[1]!, `k=${k}: the owed events are delivered before the resume's operation`);
+      } finally {
+        c.fx.cleanup();
+      }
     }
   });
 
