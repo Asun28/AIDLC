@@ -568,7 +568,12 @@ function shipFailing(outcomes: ShipOutcomeClass[], tierS = false): Ctx & { ship:
   runner.recordAttempt(g(), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: candidateShaFor(CARD) });
   return { fx, runner, goalId, card, g, run: () => fx.store.getCardRun(goalId, CARD)!, cardFile: path.resolve(fx.paths.cards, goalId, `${CARD}.json`), spawned: { r2: 0, r3: 0 }, ship };
 }
-const firstOp = (c: Ctx) => c.fx.ops.list({ cardId: CARD })[0]!;
+/** The one operation of the card; call it before a second ship, since the ledger lists operations in no fixed order. */
+const firstOp = (c: Ctx) => {
+  const ops = c.fx.ops.list({ cardId: CARD });
+  assert.equal(ops.length, 1, 'one operation');
+  return ops[0]!;
+};
 const resultsOf = (c: Ctx, operationId: string) => ofType(c, 'OPERATION_RESULT').filter((e) => e.data['operationId'] === operationId).map((e) => e.data);
 const lostResult = (c: Ctx) => faulted(c, { call: 'appendFileSync', event: 'OPERATION_RESULT' }, () => next(c));
 
@@ -594,9 +599,10 @@ describe('T0-SHIP-LOST-APPEND-FAILED: a lost append or write of a failed ship ad
     const c = shipFailing(['dod-failed', 'merged']);
     try {
       await lostResult(c);
+      const op = firstOp(c);
       assert.equal(next(c).directive.kind, 'build');
       assert.equal(c.ship.requests.length, 1);
-      assert.deepEqual(resultsOf(c, firstOp(c).id), [{ operationId: firstOp(c).id, status: 'failed', outcome: 'dod-failed', completed: true }]);
+      assert.deepEqual(resultsOf(c, op.id), [{ operationId: op.id, status: 'failed', outcome: 'dod-failed', completed: true }]);
     } finally {
       c.fx.cleanup();
     }
@@ -606,11 +612,12 @@ describe('T0-SHIP-LOST-APPEND-FAILED: a lost append or write of a failed ship ad
     const c = shipFailing(['review-no-verdict', 'review-no-verdict'], true);
     try {
       await lostResult(c);
+      const op = firstOp(c);
       assert.equal(c.run().state, 'SHIP');
       const r = next(c);
       assert.deepEqual([r.directive.kind, r.run.stop?.reason], ['stop', 'review'], r.directive.narration);
       assert.equal(c.ship.requests.length, 2);
-      assert.deepEqual(resultsOf(c, firstOp(c).id), [{ operationId: firstOp(c).id, status: 'failed', outcome: 'review-no-verdict', completed: true }]);
+      assert.deepEqual(resultsOf(c, op.id), [{ operationId: op.id, status: 'failed', outcome: 'review-no-verdict', completed: true }]);
     } finally {
       c.fx.cleanup();
     }
@@ -621,6 +628,7 @@ describe('T0-SHIP-LOST-APPEND-FAILED: a lost append or write of a failed ship ad
     try {
       c.ship.stderrs = ['429 Too Many Requests\n'];
       await lostResult(c);
+      const op = firstOp(c);
       assert.equal(c.run().state, 'WAIT');
       c.fx.advance(14 * 60_000);
       assert.equal(next(c).directive.kind, 'wait');
@@ -628,7 +636,7 @@ describe('T0-SHIP-LOST-APPEND-FAILED: a lost append or write of a failed ship ad
       c.fx.advance(2 * 60_000);
       assert.equal(next(c).directive.kind, 'close');
       assert.equal(c.ship.requests.length, 2);
-      assert.deepEqual(resultsOf(c, firstOp(c).id), [{ operationId: firstOp(c).id, status: 'failed', outcome: 'review-no-verdict', completed: true }]);
+      assert.deepEqual(resultsOf(c, op.id), [{ operationId: op.id, status: 'failed', outcome: 'review-no-verdict', completed: true }]);
     } finally {
       c.fx.cleanup();
     }
