@@ -1,0 +1,1 @@
+- T0-SHIP-LOST-APPEND-FAILED (issue 821): a failed ship's `OPERATION_RESULT` is owed in its result write and the operation is marked `failed` after that write, so a lost result append or result write no longer makes the next `card next` ship the candidate again.

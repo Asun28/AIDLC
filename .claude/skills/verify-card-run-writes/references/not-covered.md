@@ -14,7 +14,8 @@
   `src/review/repro.ts`, T1-FINDING-REPRO-2: one `GoalStore.updateCardRun`
   write of the finding's `repro` after both runs, no journal append: a
   failed write exits 1, changes neither), failed and not-counted attempts,
-  R2/R3 blocks, no-verdict results, the other flags of `card close`
+  R2/R3 blocks, no-verdict results, the failed ship results of `card next`
+  (fault rows: `tests/scenarios/journal-owed.test.ts`), the other flags of `card close`
   (fault rows: `tests/scenarios/card-close-cleanup.test.ts`), `card next`
   PREPARE, BUILD and CLOSE steps (T0-PREPARE-WORKTREE: PREPARE start writes PREPARE, no worktree
   path).
