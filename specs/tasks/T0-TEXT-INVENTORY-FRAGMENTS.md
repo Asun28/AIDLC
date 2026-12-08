@@ -1,7 +1,7 @@
 ---
 id: T0-TEXT-INVENTORY-FRAGMENTS
 title: "`inventory.ts check` reads one inventory file per batch card under eval/text-ablation/inventory.d, and `inventory.ts join` writes them to inventory.csv"
-status: todo
+status: merged
 branch: T0-TEXT-INVENTORY-FRAGMENTS
 worktree: D:\wt\AIDLC\T0-TEXT-INVENTORY-FRAGMENTS
 plan_ref: plans/agent-text-audit.md#order-of-work
