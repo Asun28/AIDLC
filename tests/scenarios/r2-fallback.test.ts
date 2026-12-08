@@ -632,7 +632,7 @@ test('T0-PRE-REVIEW-SCHEMA-ARG acceptance 4: a schema write that throws rejects 
   mkdirSync(schema, { recursive: true });
   const d = preReviewDirective(s, s.run);
   const before = s.fx.store.getCardRun(s.goalId, s.card.id)!.preReview.rounds;
-  await assert.rejects(review(s, d.run), (err: NodeJS.ErrnoException) => err.path === schema);
+  await assert.rejects(review(s, d.run), (err: NodeJS.ErrnoException & { dest?: string }) => err.dest === schema);
   assert.deepEqual(s.fx.store.getCardRun(s.goalId, s.card.id)!.preReview.rounds, before);
   assert.deepEqual(s.calls, []);
 }, { primaryArgs: ['--output-schema', '{schema}'] }));

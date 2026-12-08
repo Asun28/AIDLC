@@ -1,0 +1,1 @@
+- T0-VERDICT-SCHEMA-ATOMIC: the verdict schema file is left alone when it already holds the schema and is otherwise replaced through a temporary file renamed onto it, so an overlapping review never reads a partial schema.
