@@ -43,7 +43,7 @@ interface Ctx {
   issues: { filed: Array<{ number: number; body: string }>; listed: boolean };
 }
 
-type Stage = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I';
+type Stage = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J';
 
 function open(): Ctx {
   const fx = makeFixture({
@@ -126,6 +126,15 @@ async function startAt(stage: Stage): Promise<Ctx> {
     };
     return c;
   }
+  if (stage === 'J') {
+    // J: the ship ends dod-failed, exit 1, on its first call and merges after (card T0-SHIP-REFUTE-OWED R6).
+    const dry = c.ship.ship.bind(c.ship);
+    c.ship.ship = (req) => {
+      const shipped = dry(req);
+      return c.ship.requests.length > 1 ? shipped : { ...shipped, outcome: 'dod-failed', detail: 'dry-run outcome dod-failed', receipt: { ...shipped.receipt, exitCode: 1, stdout: 'dod-failed' } };
+    };
+    return c;
+  }
   if (stage === 'G' || stage === 'H') return (c.fx.store.updateCardRun(c.goalId, CARD, (run) => ({ ...run!, ciWait: ciWaitAt(stage, run!.ownerGeneration!) })), c);
   if (stage === 'F') {
     assert.equal(next(c).directive.kind, 'close');
@@ -166,6 +175,7 @@ const pollOf = (value: unknown): { pollSeconds?: number } => {
 // -> save; E next -> deliverOwed, save; F markClosure -> recordFollowups -> writeFollowups -> writeClosure (reservation, record);
 // G next -> deliverOwed, save (the ci stop); H next -> deliverOwed, ship (resumeCi) -> save, applyShipResult -> deliverOwed, close -> save.
 // I next -> deliverOwed, ship -> save, applyShipResult -> deliverOwed (the CI WAIT stored in the failed-result write).
+// J next -> deliverOwed, ship -> save, applyShipResult -> deliverOwed (the refutation owed in the failed-result write).
 const COVERED: Covered[] = [
   {
     stage: 'A', name: 'A recordAttempt success (card attempt)', run: attempt,
@@ -204,6 +214,11 @@ const COVERED: Covered[] = [
     stage: 'I', name: 'I next at SHIP whose ship ends ci-timeout with checks pending (card next, CI WAIT, then resumeCi to CLOSE)', run: next,
     writes: ['appendFileSync OPERATION_INTENT', 'appendFileSync REVIEW_REQUESTED', 'appendFileSync REVIEW_ADMITTED', 'appendFileSync OPERATION_ISSUED', 'appendFileSync CI_CLASSIFIED', 'renameSync', 'appendFileSync CARD_STATE', 'appendFileSync OPERATION_RESULT'],
     ends: (v, run, shipped) => differ(['directive', directiveOf(v), 'wait'], ['state', run?.state, 'WAIT'], ['ciWait.pr', run?.ciWait?.pr, 42], ['ship requests', shipped, 1]),
+  },
+  {
+    stage: 'J', name: 'J next at SHIP whose ship ends dod-failed (card next, BUILD, then a new success ships to CLOSE)', run: next,
+    writes: ['appendFileSync OPERATION_INTENT', 'appendFileSync REVIEW_REQUESTED', 'appendFileSync REVIEW_ADMITTED', 'appendFileSync OPERATION_ISSUED', 'renameSync', 'appendFileSync CARD_STATE', 'appendFileSync ATTEMPT_FINISHED', 'appendFileSync OPERATION_RESULT'],
+    ends: (v, run, shipped) => differ(['directive', directiveOf(v), 'build'], ['state', run?.state, 'BUILD'], ['ship requests', shipped, 1]),
   },
 ];
 
@@ -289,6 +304,9 @@ const FAULT_FREE_RESUME: EndState = { ...FAULT_FREE_CLOSE, requests: [['primary'
 // I: the end of D after one ship that failed ci-timeout and one resumeCi that merged: two merge operations, one failed and one
 // succeeded, the CI wait cleared.
 const FAULT_FREE_CI_WAIT: EndState = { ...FAULT_FREE_CLOSE, operations: [['merge', 'failed', true], ['merge', 'succeeded', true]], journal: { ...FAULT_FREE_CLOSE.journal, 'OPERATION_RESULT failed': 1 } };
+
+// J: the end of D after one ship that failed dod-failed, refuting attempt 1, and a second success that shipped and merged.
+const FAULT_FREE_REFUTED: EndState = { ...FAULT_FREE_CI_WAIT, attempts: [[1, 'fail'], [2, 'success']], journal: { ...FAULT_FREE_CI_WAIT.journal, ATTEMPT_STARTED: 2, 'ATTEMPT_FINISHED success': 2, 'ATTEMPT_FINISHED fail': 1 } };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Fault points: the k-th renameSync onto a card-run record or appendFileSync onto a goal journal throws EIO.
@@ -724,6 +742,15 @@ const KNOWN_VIOLATIONS: Pin[] = [
     docRecovery: 'aidlc ops reconcile',
   })),
 ];
+// J: H9 and H10 as in D, with the result write before ops.markResult; each leaves the operation `issued` and attempt 1 a success.
+KNOWN_VIOLATIONS.push(...(['J/append OPERATION_ISSUED', 'J/record 1'] as const).map((faultPoint, n): Pin => ({
+  faultPoint, hypothesis: n === 0 ? 'H9' : 'H10', docRecovery: 'aidlc ops reconcile',
+  difference: {
+    ...KNOWN_VIOLATIONS[n]!.difference, attempts: [[[1, 'fail'], [2, 'success']], [[1, 'success']]], operations: [[['merge', 'failed', true], SHIPPED], [['merge', 'issued', true]]],
+    'journal.ATTEMPT_FINISHED fail': [1, 0], 'journal.ATTEMPT_FINISHED success': [2, 1], 'journal.ATTEMPT_STARTED': [2, 1], 'journal.OPERATION_RESULT failed': [1, 0],
+  },
+  counterexample: n === 0 ? KNOWN_VIOLATIONS[0]!.counterexample : 'After shipPath.ship ends dod-failed, CardRunner.applyShipResult writes BUILD, the refuted attempt and the owed refutation and result in `finish`; the lost write leaves the operation `issued` (ops.markResult runs only after the write), and every card next selects WAIT "attached to running operation <id>" until a person reconciles the operation.',
+})));
 
 /**
  * Count the fault points of `cmd` on a fault-free run, then fail each one on a fresh fixture, recover (unless `recovery`
@@ -813,8 +840,8 @@ const decideInOrder: Covered = { stage: 'A', name: 'decideInOrder', run: (c) => 
 // ---------------------------------------------------------------------------------------------------------------------
 
 const DOC_SENTENCES = [
-  '`tests/scenarios/fault-points.test.ts` (card T1-VERIFY-FAULT-POINTS) fails each card-run record write and each goal journal append of nine card-run commands, one write per run, then takes the card\'s next step and checks the persisted card run and the goal journal.',
-  'The covered commands are `card attempt` (a success at BUILD), `review pre` (an R2 pass), `review r3` (an R3 pass), `card next` at SHIP after the R3 pass (the dry-run ship merges and the card reaches CLOSE), `card next` at SHIP once the card deadline has passed (STOP/time), `card close --followups` at CLOSE (one issue submitted to a scripted gh and recorded, card T1-REVIEW-FOLLOWUP-ISSUE-2), `card next` at a CI WAIT whose `ciWait` names an owner generation one above the run\'s (STOP/ci, the `ciWait` kept), `card next` at a CI WAIT that passes its stops (`resumeCi` merges, and the card reaches CLOSE with no `ciWait` and no review-pool request) and `card next` at SHIP whose ship ends `ci-timeout` with checks still pending on PR 42 (a CI WAIT, then CLOSE after one ship and one `resumeCi` call).',
+  '`tests/scenarios/fault-points.test.ts` (card T1-VERIFY-FAULT-POINTS) fails each card-run record write and each goal journal append of ten card-run commands, one write per run, then takes the card\'s next step and checks the persisted card run and the goal journal.',
+  'The covered commands are `card attempt` (a success at BUILD), `review pre` (an R2 pass), `review r3` (an R3 pass), `card next` at SHIP after the R3 pass (the dry-run ship merges and the card reaches CLOSE), `card next` at SHIP once the card deadline has passed (STOP/time), `card close --followups` at CLOSE (one issue submitted to a scripted gh and recorded, card T1-REVIEW-FOLLOWUP-ISSUE-2), `card next` at a CI WAIT whose `ciWait` names an owner generation one above the run\'s (STOP/ci, the `ciWait` kept), `card next` at a CI WAIT that passes its stops (`resumeCi` merges, and the card reaches CLOSE with no `ciWait` and no review-pool request), `card next` at SHIP whose ship ends `ci-timeout` with checks still pending on PR 42 (a CI WAIT, then CLOSE after one ship and one `resumeCi` call) and `card next` at SHIP whose ship ends `dod-failed` once (stage J: BUILD, then a second success ships, and the card reaches CLOSE with FAULT_FREE_REFUTED).',
   'Only stages G and H seed the `ciWait` in the store (card T0-SHIP-CI-WAIT-FAULTS); stage I stores it through the failed ship result (card T0-SHIP-CI-WAIT-ON).',
   'A write fails by a throw from `fs.renameSync` onto the card-run record or from `fs.appendFileSync` onto the goal journal; the next step is `card next`, the `review pre` or `review r3` it directs, or the same `card close --followups` again after a fault in it, and `card next` again, and a refusal of that review or close command is printed, not failed.',
   'After the faulted command and after the next step the test checks six invariants: the records and the journal chain are intact (I1), every `card next` returns a directive (I2), every `REVIEW_DECIDED` and `PRE_REVIEW_DECIDED` event names a decision the card run holds (I3), no decision is recorded twice (I4), no reviewer, ship or issue submission runs twice (I5), and a deadline stop is kept (I6).',
@@ -840,7 +867,7 @@ const lf = (file: string): string => readFileSync(path.join(root, file), 'utf8')
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** The end each stage's fault-free run rests at, with its name. */
-const endOf = (cmd: Covered): [string, EndState] => cmd.stage === 'I' ? ['close with FAULT_FREE_CI_WAIT', FAULT_FREE_CI_WAIT] : cmd.stage === 'G' ? ['stop with FAULT_FREE_CI_STOP', FAULT_FREE_CI_STOP] : cmd.stage === 'H' ? ['close with FAULT_FREE_RESUME', FAULT_FREE_RESUME] : cmd.deadline ? ['stop with FAULT_FREE_TIME', FAULT_FREE_TIME] : cmd.again ? ['close with FAULT_FREE_FOLLOWUPS', FAULT_FREE_FOLLOWUPS] : ['close with FAULT_FREE_CLOSE', FAULT_FREE_CLOSE];
+const endOf = (cmd: Covered): [string, EndState] => cmd.stage === 'J' ? ['close with FAULT_FREE_REFUTED', FAULT_FREE_REFUTED] : cmd.stage === 'I' ? ['close with FAULT_FREE_CI_WAIT', FAULT_FREE_CI_WAIT] : cmd.stage === 'G' ? ['stop with FAULT_FREE_CI_STOP', FAULT_FREE_CI_STOP] : cmd.stage === 'H' ? ['close with FAULT_FREE_RESUME', FAULT_FREE_RESUME] : cmd.deadline ? ['stop with FAULT_FREE_TIME', FAULT_FREE_TIME] : cmd.again ? ['close with FAULT_FREE_FOLLOWUPS', FAULT_FREE_FOLLOWUPS] : ['close with FAULT_FREE_CLOSE', FAULT_FREE_CLOSE];
 
 describe('fault-point check: each card-run write and journal append of eight commands fails in turn (T1-VERIFY-FAULT-POINTS)', { timeout: 30_000 }, () => {
   const rested = new Map<Stage, Rest>();
@@ -875,7 +902,7 @@ describe('fault-point check: each card-run write and journal append of eight com
   it('every pin names a fault point, a difference, its hypothesis and a counterexample, and a documented recovery where it names one [R5]', () => {
     const ops = lf('docs/OPERATIONS.md');
     for (const pin of KNOWN_VIOLATIONS) {
-      assert.match(pin.faultPoint, /^[A-I]\/(record \d+|append [A-Z_]+( \d+)?)$/, pin.faultPoint);
+      assert.match(pin.faultPoint, /^[A-J]\/(record \d+|append [A-Z_]+( \d+)?)$/, pin.faultPoint);
       assert.ok(Object.keys(pin.difference).length > 0, `${pin.faultPoint}: a difference`);
       assert.match(pin.hypothesis, /^(H([1-9]|10)|new)$/, `${pin.faultPoint}: ${pin.hypothesis}`);
       assert.ok(pin.counterexample.length > 80, `${pin.faultPoint}: a counterexample`);
