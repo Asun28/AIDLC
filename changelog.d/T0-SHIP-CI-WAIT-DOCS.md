@@ -1,0 +1,1 @@
+- T0-SHIP-CI-WAIT-DOCS: the operating guide, the architecture and CLAUDE.md describe the CI WAIT: when a ship or resume stores it, how `card next` resumes it, and what stops it.
