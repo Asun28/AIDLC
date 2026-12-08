@@ -190,6 +190,10 @@ export class GoalController {
     // A card-text amendment still runs: it changes no code.
     const mergedCards = routing.kind === 'card-amendment' ? [] : explicitCards.filter((cardId) => registry.cards.find((c) => c.card.id === cardId)?.card.status === 'merged');
     if (mergedCards.length) throw new Error(`card ${mergedCards.join(', ')} is already merged, so this goal would have no work: put the new requirement on a successor card and pass it with --card`);
+    // A card another open goal lists is continued there, not started twice (card T0-INTAKE-BUSY-CARD-HELD). A card-text amendment still runs.
+    const openGoals = routing.kind === 'card-amendment' || !explicitCards.length ? [] : this.store.listGoals().filter((g) => !g.terminal);
+    const holders = explicitCards.flatMap((cardId) => openGoals.filter((g) => g.cards.includes(cardId)).map((g) => `card ${cardId} is held by goal ${g.id} (${g.state}, ${this.goalLeasePhrase(g.id, now)}): continue it there with aidlc next --goal ${g.id}`));
+    if (holders.length) throw new Error(holders.join('; '));
     // An explicit T1 or T2 is an arc whatever the card list says: it never gets the one-card limit.
     const arcBySize = routing.sizeSource === 'explicit' && (routing.size === 'T1' || routing.size === 'T2');
     // A text naming several cards is an arc too, whatever --card names: --card sets the cards, not the deadline (T0-GOAL-CARD-COUNT-3).
@@ -252,6 +256,13 @@ export class GoalController {
     });
     this.writeBoard(created);
     return created;
+  }
+
+  /** The goal lease of `goalId` at `now`, as the busy-card refusal of intake names it. */
+  private goalLeasePhrase(goalId: string, now: string): string {
+    const lease = this.leases.read(resourceKeys.goal(this.repo.key, goalId));
+    if (!lease) return 'no lease';
+    return `lease of session ${lease.owner.session} ${lease.released ? 'released' : leaseLive(lease, now) ? `until ${lease.expiresAt}` : `expired at ${lease.expiresAt}`}`;
   }
 
   // ---------------------------------------------------------------------------------------

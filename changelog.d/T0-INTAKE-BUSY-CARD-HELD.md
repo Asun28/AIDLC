@@ -1,0 +1,1 @@
+- T0-INTAKE-BUSY-CARD-HELD: `aidlc goal new` refuses a card that another open goal lists, before any write, and names that goal, its state and its goal lease.

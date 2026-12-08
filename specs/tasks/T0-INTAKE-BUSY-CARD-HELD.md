@@ -69,3 +69,308 @@ npm run typecheck && node --test tests/scenarios/goal-card-busy.test.ts tests/sc
 | `docs/OPERATIONS.md`, `docs/ARCHITECTURE.md` | 4 |
 | Changelog fragment | 1 |
 | Margin | 9 |
+
+## PR summary
+
+### What
+`aidlc goal new` now refuses a card that another open goal lists. The error names each holding goal, its state and its goal lease. Before, intake opened a second goal on the same card.
+
+### Why / Intent
+Issue 663, case 1. Card 2 of 3, after T0-INTAKE-BUSY-CARD-SETUPS. Two goals on one card run two card runs against one branch. Taking over or cancelling the holder is out of scope: the message points to `aidlc next --goal <id>`.
+
+### How / Behaviour
+`createGoalInScope` reads `listGoals` once and keeps the goals with `terminal` false. Each card of the request that such a goal lists gives one text: `card <C> is held by goal <G> (<state>, <lease>): continue it there with aidlc next --goal <G>`. The texts join with `; ` into one error. The check runs after the merged-card refusal and before the goal lease claim. A `card-amendment` request skips it.
+
+### System impact
+CLI/API/state compatibility: `aidlc goal new` fails where it opened a duplicate goal before. No option, key or record changes.
+Performance and resource lifetime: one `listGoals` read per intake with a card, and one lease read per holding goal. No write.
+Concurrency and locking: Not applicable: the check takes no lock. Two intakes at the same moment can still both pass it.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path or command.
+Untrusted input: Not applicable: the check reads only goal and lease records that aidlc wrote.
+Secrets and personal data: the error names a session id, which `aidlc goal status` already shows.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`tests/scenarios/goal-card-busy.test.ts` is new. Acceptance 1 to 3 check the whole error text and that no goal, journal or lease file changes. Acceptance 4 checks the four cases that still open a goal.
+Failure cases: each lease phrase, a non-terminal STOP holder, a merged card, and several holders. The guard sweep loosened each of six guards; a test failed each time.
+Evidence and verification limits: the DoD passed on Windows at the candidate. CI runs the full suite and the build.
+
+### Risk
+Low: the check adds one refusal before any write.
+Failure and detection: a wrong refusal fails `aidlc goal new` with the text above; the user continues the named goal or cancels it.
+Rollback and state recovery: revert the commit. The check writes no state.
+
+### Ownership
+Card T0-INTAKE-BUSY-CARD-HELD, issue 663.
+
+### Docs
+`docs/OPERATIONS.md` and `docs/ARCHITECTURE.md` each have one new paragraph. `changelog.d/T0-INTAKE-BUSY-CARD-HELD.md`.
+
+## Attempt evidence
+Build attempt 1 on base `77fa97fc`. RED commit `434bf340`, test file only. On the base, items 1 to 3 failed with `Missing expected exception`: `createGoal` returned a goal. The merged row of item 2 and all of item 4 passed on the base, as expected. The RED commit typed two request consts `as const`, which the typecheck refused; the GREEN commit types them `GoalRequest` and changes no assertion. Node strips types, so the TAP is that of the same assertions. The complete raw TAP is below and is retained as goal evidence `T0-INTAKE-BUSY-CARD-HELD-red-tap`. Test runs used TEMP and TMP in `D:\tmp\T0-INTAKE-BUSY-CARD-HELD`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-INTAKE-BUSY-CARD-HELD acceptance 1` | pass (failed at RED) |
+| 2 | `acceptance 2`, seven subtests | pass (six failed at RED; the merged row passed) |
+| 3 | `acceptance 3` | pass (failed at RED) |
+| 4 | `acceptance 4`, four subtests | pass on base and candidate |
+| 5 | raw TAP of items 1 to 3 on the base | below |
+| 6 | the base tests of the DoD files, no line changed | pass: session DoD exit 0, 738 tests, 734 pass, 0 fail, 4 skipped, 917 s wall on a host shared with other lanes |
+| 7 | guard sweep below | six of six caught |
+| 8 | the two doc paragraphs; `prose.test.ts` in the typecheck; `goal-card-count.test.ts` acceptance 3 | reviewer-verified; pass in DoD |
+| 9 | `changelog-fragments.test.ts` | pass in DoD |
+
+Guard sweep. Each mutant was applied alone to `src/loop/controller.ts`, `goal-card-busy.test.ts` ran, and the file was restored by copy.
+
+| Row | Mutant | Test that failed |
+|---|---|---|
+| G1 | `!['DONE', 'STOP'].includes(g.state)` in place of `!g.terminal` | acceptance 2 `state STOP with terminal false` |
+| G2 | `.filter(() => true)`: terminal goals not skipped | acceptance 4 `holder cancelled` |
+| G3 | a holder counts only when its lease phrase has ` until ` | acceptance 2 `expired at`, `released`, `no lease` |
+| G4 | the check moved after the goal lease claim | acceptance 1, acceptance 2 rows 1 to 6, acceptance 3 |
+| G5 | the check moved before the merged-card refusal | acceptance 2 `card also merged` |
+| G6 | `card-amendment` not exempted | acceptance 4 `a card-text amendment` |
+
+equivalent: the `!explicitCards.length` skip of `listGoals`. With no card, `flatMap` over an empty list gives no text, so no input tells the two apart.
+
+<details><summary>RED TAP, goal-card-busy.test.ts at 434bf340 on base 77fa97fc</summary>
+
+```text
+TAP version 13
+# Subtest: T0-INTAKE-BUSY-CARD-HELD acceptance 1: a card an open goal lists is refused, naming the goal, its state and its live lease [R1] [R3] [R4]
+not ok 1 - T0-INTAKE-BUSY-CARD-HELD acceptance 1: a card an open goal lists is refused, naming the goal, its state and its live lease [R1] [R3] [R4]
+  ---
+  duration_ms: 988.9008
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-HELD\\tests\\scenarios\\goal-card-busy.test.ts:42:1'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  stack: |-
+    assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:35:41)
+    file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:44:5
+    withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:19:5)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:43:3)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: T0-INTAKE-BUSY-CARD-HELD acceptance 2: each lease phrase, a non-terminal STOP and a merged card [R1] [R2] [R4]
+    # Subtest: clock at expiresAt: until
+    not ok 1 - clock at expiresAt: until
+      ---
+      duration_ms: 888.7166
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-HELD\\tests\\scenarios\\goal-card-busy.test.ts:50:11'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:35:41)
+        file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:52:5
+        withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:19:5)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:50:51)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:50:11)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+      ...
+    # Subtest: request as the lease owner: until
+    not ok 2 - request as the lease owner: until
+      ---
+      duration_ms: 989.1638
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-HELD\\tests\\scenarios\\goal-card-busy.test.ts:54:11'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:35:41)
+        file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:54:98
+        withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:19:5)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:54:59)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:54:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+      ...
+    # Subtest: clock 1 ms past expiresAt: expired at
+    not ok 3 - clock 1 ms past expiresAt: expired at
+      ---
+      duration_ms: 1312.7642
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-HELD\\tests\\scenarios\\goal-card-busy.test.ts:55:11'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:35:41)
+        file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:58:5
+        withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:19:5)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:55:63)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:55:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+      ...
+    # Subtest: lease released: released
+    not ok 4 - lease released: released
+      ---
+      duration_ms: 987.8867
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-HELD\\tests\\scenarios\\goal-card-busy.test.ts:60:11'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:35:41)
+        file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:62:5
+        withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:19:5)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:60:50)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:60:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+      ...
+    # Subtest: lease file removed: no lease
+    not ok 5 - lease file removed: no lease
+      ---
+      duration_ms: 896.6894
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-HELD\\tests\\scenarios\\goal-card-busy.test.ts:64:11'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:35:41)
+        file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:66:5
+        withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:19:5)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:64:54)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:64:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+      ...
+    # Subtest: state STOP with terminal false
+    not ok 6 - state STOP with terminal false
+      ---
+      duration_ms: 966.7382
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-HELD\\tests\\scenarios\\goal-card-busy.test.ts:68:11'
+      failureType: 'testCodeFailure'
+      error: 'Missing expected exception.'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      stack: |-
+        assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:35:41)
+        file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:70:5
+        withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:19:5)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:68:56)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:68:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+      ...
+    # Subtest: card also merged: the base merged-card text
+    ok 7 - card also merged: the base merged-card text
+      ---
+      duration_ms: 600.0072
+      type: 'test'
+      ...
+    1..7
+not ok 2 - T0-INTAKE-BUSY-CARD-HELD acceptance 2: each lease phrase, a non-terminal STOP and a merged card [R1] [R2] [R4]
+  ---
+  duration_ms: 6643.783
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-HELD\\tests\\scenarios\\goal-card-busy.test.ts:49:1'
+  failureType: 'subtestsFailed'
+  error: '6 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: T0-INTAKE-BUSY-CARD-HELD acceptance 3: one error joins every holder, cards in request order, then goals newest first [R5]
+not ok 3 - T0-INTAKE-BUSY-CARD-HELD acceptance 3: one error joins every holder, cards in request order, then goals newest first [R5]
+  ---
+  duration_ms: 2394.986
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T0-INTAKE-BUSY-CARD-HELD\\tests\\scenarios\\goal-card-busy.test.ts:78:1'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  stack: |-
+    assertRefused (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:35:41)
+    file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:86:5
+    withHolder (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:19:5)
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-INTAKE-BUSY-CARD-HELD/tests/scenarios/goal-card-busy.test.ts:79:3)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: T0-INTAKE-BUSY-CARD-HELD acceptance 4: a terminal holder, another card, no card and a card-text amendment are created as on the base [R1] [R6]
+    # Subtest: holder cancelled
+    ok 1 - holder cancelled
+      ---
+      duration_ms: 1000.9852
+      type: 'test'
+      ...
+    # Subtest: holder open on another card
+    ok 2 - holder open on another card
+      ---
+      duration_ms: 855.6489
+      type: 'test'
+      ...
+    # Subtest: a request with no card
+    ok 3 - a request with no card
+      ---
+      duration_ms: 932.7621
+      type: 'test'
+      ...
+    # Subtest: a card-text amendment
+    ok 4 - a card-text amendment
+      ---
+      duration_ms: 855.6099
+      type: 'test'
+      ...
+    1..4
+ok 4 - T0-INTAKE-BUSY-CARD-HELD acceptance 4: a terminal holder, another card, no card and a card-text amendment are created as on the base [R1] [R6]
+  ---
+  duration_ms: 3645.7952
+  type: 'test'
+  ...
+1..4
+# tests 15
+# suites 0
+# pass 6
+# fail 9
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 14030.5327
+```
+
+</details>
