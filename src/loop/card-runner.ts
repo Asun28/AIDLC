@@ -39,11 +39,11 @@ import { DryRunShipPath, ScaffoldShipPath, thrownText, type ShipPath, type ShipR
 import { GitHubShipPath } from '../delivery/github-ship.ts';
 import { dodCall, mutantsMarkerPath, mutantsReportPath } from '../review/mutants.ts';
 import { REPRO_REQUEST } from '../review/repro.ts';
-import { canonicalPath, failedMarkerPath, formalStem, reservationPath, resultPath, writeRetainedJson } from '../review/formal-artifacts.ts';
+import { canonicalPath, failedMarkerPath, formalStem, publishCanonical, publishEnvelope, readJsonDoc, reservationPath, resultPath, writeRetainedJson } from '../review/formal-artifacts.ts';
 import { COVERAGE_ANGLE, MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
-import { StoreError, atomicWriteJson, atomicWriteText } from '../state/store.ts';
+import { StoreError, atomicWriteText } from '../state/store.ts';
 import { withCardStatus } from '../artifacts/card.ts';
 import { requireAuthority } from '../core/authorization.ts';
 import type { StatePaths, RepoIdentity } from '../state/paths.ts';
@@ -2434,7 +2434,7 @@ export class CardRunner {
   private publishRuled(card: Card, run: CardRun, pass: ReviewInvocation): void {
     const sha = pass.candidateSha ?? run.candidate?.sha;
     const entries = (sha ? findingsOfCandidate(run.findings, 'formal', sha) : []).flatMap((f) => (f.ruling ? [`${f.id} ruled ${f.ruling.decision}${f.ruling.issue ? ` (issue ${f.ruling.issue})` : ''} by ${f.ruling.by}: ${f.ruling.reason}; the finding: ${f.reason}`] : []));
-    this.publishCanonical(card, path.join(this.reviewCheckout(run), '.review'), { verdict: 'block', reasons: entries, sha, branch: card.id, run_status: 'success' }, true, pass.invocationId, undefined, pass.reviewer);
+    publishCanonical(card, path.join(this.reviewCheckout(run), '.review'), { verdict: 'block', reasons: entries, sha, branch: card.id, run_status: 'success' }, true, pass.invocationId, undefined, pass.reviewer);
   }
 
   /** The latest invocation on a candidate by either configured formal reviewer, whatever its outcome (pending included). */
@@ -2762,20 +2762,9 @@ export class CardRunner {
     const result: FormalResult = { invocationId, fileStem, reviewDir, candidateSha, candidateDigest, changedPaths, seen, decision: decisionNo, secondPass, held, policyHash: hash, deltaPaths: delta?.changedPaths, requestedAt: now, at: after, verdict, classified, advisory: panel?.advisory ?? [], verdictRef: panel?.verdictRef, logRef: panel?.logRef, durationMs: panel?.durationMs ?? 0, receiptSha256: panel?.receiptSha256 ?? '', holdUntil, reviewer: cfg.reviewer, effort, ...(baseSyncDecision ? { baseSync: true } : {}), timeoutMs: cfg.timeoutMs };
     // The complete result is published next to its verdict, atomically, before the pool request is settled and the decision
     // committed: a later step that does not land is redone from the envelope (`retainedFormalResult`), never from the log.
-    this.publishEnvelope(result, key, admittedSeq, outcome, runStatus, reasons, panel?.retryAfterMs);
+    publishEnvelope(result, key, admittedSeq, outcome, runStatus, reasons, panel?.retryAfterMs);
     this.settlePoolRequest(key, admittedSeq, holdUntil, panel?.verdictRef, after);
     return this.commitFormalResult(goal, card, persisted, result);
-  }
-
-  /**
-   * The canonical verdict document the ship paths read (`.review/<card>.json`), written atomically and naming the decision
-   * it publishes; an advisory block is published as a consistent pass with every finding under `advisory`.
-   */
-  private publishCanonical(card: Card, reviewDir: string, verdict: Verdict, advisoryBlock: boolean, invocationId: string, hash: string | undefined, reviewer: string): void {
-    const canonical = advisoryBlock
-      ? { ...verdict, verdict: 'pass' as const, reasons: [], axes: { spec: { verdict: 'pass' as const, reasons: [] }, standards: { verdict: 'pass' as const, reasons: [] } }, advisory: [...new Set([...verdict.reasons, ...(verdict.axes?.spec?.reasons ?? []), ...(verdict.axes?.standards?.reasons ?? [])])] }
-      : verdict;
-    atomicWriteJson(canonicalPath(reviewDir, card.id), { ...canonical, reviewer, invocationId, policy_hash: hash });
   }
 
   /**
@@ -2802,23 +2791,16 @@ export class CardRunner {
     } catch {
       /* unreadable: repaired below */
     }
-    const readDoc = (file: string): Record<string, unknown> | undefined => {
-      try {
-        return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : undefined;
-      } catch {
-        return undefined;
-      }
-    };
     let verdict: Verdict | undefined;
     let source: 'envelope' | 'sidecar' | undefined;
-    const envelope = this.completeEnvelope(readDoc(resultPath(reviewDir, stem)), decided);
+    const envelope = this.completeEnvelope(readJsonDoc(resultPath(reviewDir, stem)), decided);
     if (envelope) {
       if (envelope.outcome === decided.outcome && envelope.verdict) {
         verdict = envelope.verdict;
         source = 'envelope';
       }
     } else {
-      const raw = readDoc(path.join(reviewDir, `${stem}.json`));
+      const raw = readJsonDoc(path.join(reviewDir, `${stem}.json`));
       const parsed = raw ? parseVerdict(raw) : undefined;
       if (parsed && parsed.verdict === decided.outcome) {
         verdict = parsed;
@@ -2829,17 +2811,11 @@ export class CardRunner {
     if (!verdict || !source) return;
     try {
       // A decision with no recorded candidate has no sha: the cast leaves the document's sha absent, as before the binding rule.
-      this.publishCanonical(card, reviewDir, bindVerdict(verdict, sha as string, card.id, verdict.run_status ?? 'success'), decided.outcome === 'block', decided.invocationId, decided.policyHash ?? envelope?.policyHash, decided.reviewer);
+      publishCanonical(card, reviewDir, bindVerdict(verdict, sha as string, card.id, verdict.run_status ?? 'success'), decided.outcome === 'block', decided.invocationId, decided.policyHash ?? envelope?.policyHash, decided.reviewer);
     } catch {
       return;
     }
     this.journal(goal.id).append({ type: 'NOTE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { canonicalRepaired: decided.invocationId, file: canonicalFile, source } });
-  }
-
-  /** The result envelope of a formal review, written atomically, naming the pool request it was admitted under. */
-  private publishEnvelope(r: FormalResult, key: string, seq: number, outcome: PanelResult['outcome'], runStatus: PanelResult['runStatus'], reasons: string[], retryAfterMs: number | undefined): void {
-    // The verdict the decision was classified from travels inside the envelope: a recovery classifies from it alone.
-    atomicWriteJson(resultPath(r.reviewDir, r.fileStem), { invocationId: r.invocationId, candidateSha: r.candidateSha, candidateDigest: r.candidateDigest, at: r.at, key, seq, outcome, runStatus, reasons, retryAfterMs, holdUntil: r.holdUntil, advisory: r.advisory, verdict: r.verdict, verdictRef: r.verdictRef, logRef: r.logRef, durationMs: r.durationMs, receiptSha256: r.receiptSha256, changedPaths: r.changedPaths, seen: r.seen, policyHash: r.policyHash, deltaPaths: r.deltaPaths });
   }
 
   /**
@@ -2892,15 +2868,8 @@ export class CardRunner {
     const logRef = path.join(reviewDir, `${fileStem}.log`);
     const candidateSha = pending.candidateSha ?? pending.candidateDigest;
     const candidateDigest = pending.candidateDigest;
-    const readDoc = (file: string): Record<string, unknown> | undefined => {
-      try {
-        return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : undefined;
-      } catch {
-        return undefined;
-      }
-    };
     const at = this.clock();
-    const envelope = this.completeEnvelope(readDoc(resultPath(reviewDir, fileStem)), pending);
+    const envelope = this.completeEnvelope(readJsonDoc(resultPath(reviewDir, fileStem)), pending);
     if (!envelope) {
       if (existsSync(failedMarkerPath(reviewDir, fileStem)) && !existsSync(logRef)) return undefined;
       const since = existsSync(logRef) ? statSync(logRef).mtimeMs : Date.parse(pending.requestedAt);
@@ -3098,7 +3067,7 @@ export class CardRunner {
     let publication: { published: boolean; error?: string } | undefined;
     if (publishable && verdict) {
       try {
-        this.publishCanonical(card, reviewDir, verdict, classified.outcome === 'block-advisory', invocationId, r.policyHash, reviewer);
+        publishCanonical(card, reviewDir, verdict, classified.outcome === 'block-advisory', invocationId, r.policyHash, reviewer);
         publication = { published: true };
       } catch (err) {
         // The decision is committed either way: the event below records that the document did not land, and the gate

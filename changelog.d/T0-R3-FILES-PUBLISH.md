@@ -1,0 +1,1 @@
+- T0-R3-FILES-PUBLISH (issue 565): the R3 canonical verdict and result envelope writes and the R3 JSON file reader move unchanged from the card runner to `src/review/formal-artifacts.ts`; the files written and the journal events are the same.
