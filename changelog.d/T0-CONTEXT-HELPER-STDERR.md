@@ -1,0 +1,1 @@
+- T0-CONTEXT-HELPER-STDERR (issue 875): when the Windows context-source helper fails other than with exit 42, the error appends the helper's stderr on one line, each whitespace run made one space, so a PowerShell failure keeps its diagnostic; the error still holds no stdout and no source content.

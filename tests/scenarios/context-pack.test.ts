@@ -173,7 +173,7 @@ test('an existing source refuses loading when Linux descriptor-path verification
   } finally { fx.cleanup(); }
 });
 
-test('Windows helper failures retain safe diagnostics without subprocess output', () => {
+test('T0-CONTEXT-HELPER-STDERR acceptance 1', async (t) => {
   const fx = makeFixture();
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   try {
@@ -181,13 +181,24 @@ test('Windows helper failures retain safe diagnostics without subprocess output'
     writeFileSync(path.join(fx.tmp, 'plans/plan.md'), 'existing plan');
     writeCard(fx, { id: 'T1-PACK', title: 'helper failure', planRef: 'plans/plan.md' });
     const card = fx.card('T1-PACK');
-    for (const [failure, diagnostic] of [[{ status: 43 }, 'exit 43'], [{ code: 'ETIMEDOUT' }, 'timeout'], [{ code: 'ENOBUFS' }, 'output limit']] as const) {
-      const spy = mock.method(childProcess, 'execFileSync', () => { throw Object.assign(new Error('private subprocess output'), failure, { stdout: 'private source', stderr: 'private diagnostic' }); });
-      Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
-      syncBuiltinESMExports();
-      try {
-        assert.throws(() => loadContextPack(card, fx.tmp, []), (error) => error instanceof Error && error.message === `Opened context source helper failed (${diagnostic})` && error.cause === undefined);
-      } finally { spy.mock.restore(); Object.defineProperty(process, 'platform', platform); syncBuiltinESMExports(); }
+    const rows: Array<[string, Record<string, unknown>, string]> = [
+      ['exit 1 with a multi-line stderr', { status: 1, stderr: 'Add-Type : Cannot add type.\r\n    + CategoryInfo : InvalidData\r\n' }, 'Opened context source helper failed (exit 1): Add-Type : Cannot add type. + CategoryInfo : InvalidData'],
+      ['exit 43 with stderr', { status: 43, stderr: 'private diagnostic' }, 'Opened context source helper failed (exit 43): private diagnostic'],
+      ['timeout with stderr', { code: 'ETIMEDOUT', stderr: 'private diagnostic' }, 'Opened context source helper failed (timeout): private diagnostic'],
+      ['output limit with stderr', { code: 'ENOBUFS', stderr: 'private diagnostic' }, 'Opened context source helper failed (output limit): private diagnostic'],
+      ['exit 1 with whitespace-only stderr', { status: 1, stderr: ' \r\n' }, 'Opened context source helper failed (exit 1)'],
+      ['exit 1 with no stderr', { status: 1 }, 'Opened context source helper failed (exit 1)'],
+      ['exit 42 with stderr', { status: 42, stderr: 'private diagnostic' }, 'Opened context source path changed'],
+    ];
+    for (const [name, failure, message] of rows) {
+      await t.test(name, () => {
+        const spy = mock.method(childProcess, 'execFileSync', () => { throw Object.assign(new Error('private subprocess output'), { stdout: 'private source' }, failure); });
+        Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+        syncBuiltinESMExports();
+        try {
+          assert.throws(() => loadContextPack(card, fx.tmp, []), (error) => error instanceof Error && error.message === message && error.cause === undefined);
+        } finally { spy.mock.restore(); Object.defineProperty(process, 'platform', platform); syncBuiltinESMExports(); }
+      });
     }
   } finally { fx.cleanup(); }
 });

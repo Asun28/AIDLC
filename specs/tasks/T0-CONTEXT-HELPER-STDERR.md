@@ -54,3 +54,56 @@ npm run typecheck && node --test tests/scenarios/context-pack.test.ts tests/scen
 ```
 - Expected exit code: 0
 - Assertion: the stderr rows of item 1 fail on main and pass after; every other DoD test passes.
+
+## PR summary
+
+### What
+When the Windows context-source helper fails, the error now ends with the helper's stderr on one line. Example: before, `Opened context source helper failed (exit 1)`; after, `Opened context source helper failed (exit 1): Add-Type : Cannot add type. + CategoryInfo : InvalidData`.
+
+### Why / Intent
+Issue 875. A helper exit 1 gave no cause, so the PowerShell error was lost. The owner reversed the PR 146 rule that kept stderr out of the error on 2026-12-08. Stdout stays out, because it holds source text.
+
+### How / Behaviour
+The catch of `readOpenedSources` in `src/loop/context-pack.ts` reads `stderr` from the `execFileSync` error. It makes each whitespace run one space and trims the ends. A non-empty result follows the reason after `: `; an empty or absent stderr gives the old message. Exit 42 keeps its own message.
+
+### System impact
+Only the text of one error changes.
+CLI/API/state compatibility: No command, option, exit code or stored record changes. A caller that matched the whole old message sees a longer message when stderr is present.
+Performance and resource lifetime: No new process or file. The 16 MiB `maxBuffer` already bounds stderr.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+
+### Security
+The error can now hold PowerShell diagnostics.
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: The helper's stderr is copied as text into the error message. It is not parsed or run.
+Secrets and personal data: The script writes source text only to stdout, so stderr holds no source content. Stdout and `cause` stay out of the error.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`T0-CONTEXT-HELPER-STDERR acceptance 1` in `tests/scenarios/context-pack.test.ts` replaces the old safe-diagnostics test, one subtest per row.
+Failure cases: multi-line stderr, stderr on exit 43, timeout and output limit, whitespace-only stderr, no stderr, and exit 42 with stderr.
+Evidence and verification limits: DoD exit 0 on Windows, Node 22.23.1. The fresh-goal reproduction of issue 875 was not run: it needs this change on main and a loaded host.
+
+### Risk
+Low. Only the message text of a failure path changes.
+Failure and detection: A wrong format shows in the error text of `aidlc next` or `card next` on a Windows host.
+Rollback and state recovery: Revert the commit. No state is written.
+
+### Ownership
+Card T0-CONTEXT-HELPER-STDERR, issue 875.
+
+### Docs
+`docs/OPERATIONS.md`, Running a goal: the last sentence of the context-source paragraph. Changelog fragment `changelog.d/T0-CONTEXT-HELPER-STDERR.md`.
+
+## Attempt evidence
+Build attempt 1 on base `e78b278b`, Windows, Node 22.23.1, TEMP and TMP in a lane scratch directory.
+
+RED on the base source with the new test (`node --test --test-name-pattern "T0-CONTEXT-HELPER-STDERR acceptance 1" tests/scenarios/context-pack.test.ts`): rows 1 to 4 (multi-line stderr, exit 43, timeout, output limit) `not ok`; rows 5 to 7 (whitespace-only, no stderr, exit 42) `ok`; pass 3, fail 5.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-CONTEXT-HELPER-STDERR acceptance 1`, subtests 1 to 4 | RED on base, pass after |
+| 2 | `T0-CONTEXT-HELPER-STDERR acceptance 1`, subtests 5 to 7 | pass on base and after |
+| 3 | DoD; `context-pack-one-process.test.ts` no line changed | pass |
+| 4 | `docs/OPERATIONS.md` paragraph `Before reading, the opened file`, last sentence | reviewer-verified |
+| 5 | `changelog.d/T0-CONTEXT-HELPER-STDERR.md`; `changelog-fragments.test.ts` | pass |
