@@ -1488,3 +1488,52 @@ export const DEFAULT_QUOTA_HOLD_MS = 15 * MINUTE_MS;
 export const MAX_CI_TRANSIENT_RERUNS = 1;
 export const MAX_INTEGRATION_REPAIR_CYCLES = 1;
 export const MAX_PLANNING_INVOCATIONS = 2;
+
+// The credential patterns of secrets-guard: the guard and the follow-up issue body read them (card T0-FOLLOWUP-SECRET-CHECK).
+/** An entry: the pattern of its token forms and its name in the reason. */
+const SECRET_PATTERNS: Array<[RegExp, string]> = [
+  [/(?:sk|rk)-ant-[A-Za-z0-9_-]{20,}/, 'Anthropic API key'],
+  [/sk-[A-Za-z0-9]{32,}/, 'OpenAI-style secret key'],
+  // The newer token forms, and the ghp_ and github_pat_ forms, are entries of their own, so a placeholder match of one
+  // form cannot take in a token of another form.
+  [/sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{32,}/, 'OpenAI-style secret key'],
+  [/AKIA[0-9A-Z]{16}/, 'AWS access key id'],
+  [/ghp_[A-Za-z0-9]{36}/, 'GitHub token'],
+  [/github_pat_[A-Za-z0-9_]{22,}/, 'GitHub token'],
+  [/gh[ousr]_[A-Za-z0-9]{36}/, 'GitHub token'],
+  [/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, 'private key'],
+  [/xox[baprs]-[A-Za-z0-9-]{10,}/, 'Slack token'],
+  [/(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*['"][^'"\s]{12,}['"]/i, 'inline credential assignment'],
+];
+
+/** A placeholder word, in any case. */
+const PLACEHOLDER = /example|placeholder|xxxx|<your|\$\{/i;
+const PLACEHOLDER_AT = new RegExp(PLACEHOLDER.source, 'iy');
+
+/**
+ * Where the last placeholder word of a match starts, as an index into the match itself: the match is not case-mapped,
+ * since U+0130 has a lower case of two UTF-16 units and would move the index (R3 decision 1, finding F1).
+ */
+function lastPlaceholderStart(match: string): number {
+  for (let i = match.length - 1; i >= 0; i--) {
+    PLACEHOLDER_AT.lastIndex = i;
+    if (PLACEHOLDER_AT.test(match)) return i;
+  }
+  return -1;
+}
+
+/** The name of the first credential pattern with a match in `text` that is no placeholder, else undefined. */
+export function credentialKind(text: string): string | undefined {
+  for (const [re, name] of SECRET_PATTERNS) {
+    const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+    for (let m = g.exec(text); m; m = g.exec(text)) {
+      if (PLACEHOLDER.test(m[0])) {
+        // Every entry reads on from just after the last placeholder word, so a token that starts inside the match is read too.
+        g.lastIndex = m.index + lastPlaceholderStart(m[0]) + 1;
+        continue;
+      }
+      return name;
+    }
+  }
+  return undefined;
+}

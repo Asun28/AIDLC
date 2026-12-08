@@ -689,3 +689,29 @@ test('T1-REVIEW-FOLLOWUP-ISSUE-2 acceptance 10, CLI: the flags, the refusals bef
     });
   }
 });
+
+// Card T0-FOLLOWUP-SECRET-CHECK (issue 629). Each token is built from pieces, so this file holds no literal token.
+const TOKENS = { github: 'ghp' + '_' + 'A1b2C3d4E5'.repeat(4).slice(0, 36), aws: 'AK' + 'IA' + 'QWERTYUIOPASDFGH', slack: 'xo' + 'xb-' + '1234567890-abcdef' };
+const PLACEHOLDER_KEY = 'sk-' + 'ant-' + 'x'.repeat(24) + 'example';
+const withheld = (name: string, id?: string): string => `- ${id === undefined ? '' : `${id}: `}text withheld (credential pattern: ${name}); the card run record holds it.`;
+
+test('T0-FOLLOWUP-SECRET-CHECK acceptance 1 and 2: a finding that matches a credential pattern is withheld from every gh call, and the stored run keeps its text [R1] [R4] [R5] [R6]', () => {
+  withClose((fx, goalId) => {
+    const deferred = { ruling: { at: T0, by: 'owner', decision: 'deferred' as const, reason: 'later' } };
+    patch(fx, goalId, {
+      review: { ...stored(fx, goalId).review, invocations: [invocation('r3:1', 'pass', [`Rotate ${TOKENS.github} now.`, 'Name the unit.'])] },
+      findings: [finding('F1', `The log holds ${TOKENS.aws}.`, { advisory: true }), finding('F4', `Write ${PLACEHOLDER_KEY} in the docs.`, { advisory: true }), finding('F2', `Revoke ${TOKENS.slack}.`, deferred)],
+    });
+    const gh = ghOf();
+    close(fx, goalId, gh.runner);
+    const items = [withheld('GitHub token'), '- Name the unit.', withheld('AWS access key id', 'F1'), `- F4: Write ${PLACEHOLDER_KEY} in the docs.`, withheld('Slack token', 'F2')];
+    assert.deepEqual(gh.kinds(), ['list', 'label', 'submit']);
+    assert.equal(gh.calls.at(-1)!.input, `Review follow-ups of card ${CARD}, PR #42, candidate ${SHA}.\n\n${items.join('\n')}\n\n${MARKER}\n`, 'acceptance 1: the submitted body');
+    const record = readFileSync(fx.store.cardFile(goalId, CARD), 'utf8');
+    for (const [kind, token] of Object.entries(TOKENS)) {
+      for (const call of gh.calls) assert.ok(![...call.args, call.input ?? ''].some((a) => a.includes(token)), `acceptance 2: a ${call.kind} call holds the ${kind} token`);
+      assert.ok(record.includes(token), `acceptance 2: the stored card run holds the ${kind} token`);
+    }
+    recorded(fx, goalId, 101);
+  });
+});

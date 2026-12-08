@@ -97,3 +97,58 @@ npm run typecheck && node --test tests/scenarios/followup-issue.test.ts tests/co
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 fail on main and pass after; every other DoD test passes with no line changed; the bench check passes.
+
+## PR summary
+
+### What
+`card close --followups` no longer publishes a follow-up finding whose text matches a credential pattern of `secrets-guard`. The issue shows one line with the finding id, the pattern name and `text withheld`.
+
+### Why / Intent
+Issue 629: a reviewer can quote a token in a finding, and the follow-up issue made it public. Refusing the submission and dropping all reviewer prose were not taken, because both lose the other findings.
+
+### How / Behaviour
+Read `src/core/types.ts`, then `src/hooks/index.ts`, then `src/core/review-policy.ts`. The pattern block moved from the hook into `types.ts` byte for byte. `credentialKind` returns the first pattern name with a match that is no placeholder. `secretsGuard` and `followupIssueBody` call it.
+CLI/API/state compatibility: the public surface gains `credentialKind`. No command, option, exit code, configuration key or stored record changes.
+
+### System impact
+The issue body changes only for a finding that matches a pattern. The guard decides every event as before.
+Performance and resource lifetime: no new file under `src/`; the bench counts of the hook journeys are the same as on main.
+Concurrency and locking: Not applicable: the change adds no lock, write or process.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, permission or command.
+Untrusted input: reviewer finding text is matched against the existing patterns before publication.
+Secrets and personal data: a matched credential no longer reaches the public issue. A credential in a form no pattern matches is still published. The local card run record keeps the text.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+A new test in `tests/scenarios/followup-issue.test.ts` checks the whole submitted body and that no gh call holds a token. It is RED on main.
+Failure cases: three token forms and one placeholder that stays published are in the fixture.
+Evidence and verification limits: the DoD runs the guard tests unchanged, the build and the bench check; results are in Attempt evidence.
+
+### Risk
+Low: the patterns and the guard logic moved without change, and existing guard tests pass with no line changed.
+Failure and detection: a wrong move fails the guard tests or the body tests in CI.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T0-FOLLOWUP-SECRET-CHECK, issue 629.
+
+### Docs
+`docs/OPERATIONS.md` (Follow-up issue paragraph), `docs/ARCHITECTURE.md` (Module map) and `changelog.d/T0-FOLLOWUP-SECRET-CHECK.md`.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-FOLLOWUP-SECRET-CHECK acceptance 1 and 2` in `tests/scenarios/followup-issue.test.ts` (assertion `acceptance 1: the submitted body`) | RED on base 756e277e (base src over the candidate), pass on the candidate |
+| 2 | Same test, assertions `acceptance 2: ...` (no gh argument or input holds a token; the stored run holds each token) | pass on the candidate; on base the test stops at item 1 |
+| 3 | All other tests of `followup-issue.test.ts` and `tests/core/followup-findings.test.ts`, no line changed | pass (DoD) |
+| 4 | `hooks`, `secret-token-patterns`, `notebook-edit-guards`, `ps-guard-wire`, `stdin-script`, `hook-load-fail-closed` tests, no line changed | pass (DoD) |
+| 5 | `src/hooks/index.ts` holds no `SECRET_PATTERNS`, `PLACEHOLDER` or `lastPlaceholderStart`; both readers import `credentialKind` from `src/core/types.ts`; `hook-lazy.test.ts`, `layers.test.ts` (typecheck) | pass (DoD) |
+| 6 | `npm run bench -- --json`: `modules` 114, 114, 115, 118 and `startFsCalls` 143 for `hook.pre-bash`, `hook.pre-edit`, `hook.prompt`, `hook.stop`, on main and on the candidate; `npm run bench -- --check` with `bench/baseline.json` unchanged | pass |
+| 7 | `public-surface.test.ts` (typecheck); `public-surface.txt` gains `credentialKind` | pass (DoD) |
+| 8 | OPERATIONS.md Follow-up issue paragraph states (a) to (c); ARCHITECTURE.md new paragraph after `src/core/env-name.ts` states (d) to (f); `module-map`, `bench` acceptance 6, `card-close-cleanup` doc tests | pass (DoD) |
+| 9 | `changelog.d/T0-FOLLOWUP-SECRET-CHECK.md`; `changelog-fragments.test.ts` | pass (DoD) |
+
+Diff size without this card file: 141 lines added plus deleted, under the 150-line split rule.
