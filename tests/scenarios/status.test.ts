@@ -203,3 +203,36 @@ test('T0-STATUS-CMD 4: a goal record that is not JSON exits 1 with the store err
     assert.deepEqual([r.status, r.stdout, r.stderr], [1, '', 'aidlc: status: MALFORMED_JSON\n']);
   });
 });
+
+test('T0-DONE-GOAL-OPEN-READERS acceptance 1: a goal in DONE with terminal false prints no row, and the state directory is byte-equal [R1]', async () => {
+  await withFx(async (fx) => {
+    putGoal(fx, makeGoal('g-done-open', { cards: ['T1-OLD'], terminal: false, state: 'DONE', createdAt: '2026-09-11T09:00:00.000Z' }));
+    putGoal(fx, makeGoal('g-open', { cards: ['T1-NEW'], createdAt: '2026-09-11T11:00:00.000Z' }));
+    putRun(fx, makeCardRun('g-done-open', 'T1-OLD', { state: 'CLOSE' }));
+    // `json` asserts exit 0 and the byte-equal state directory.
+    assert.deepEqual((await json(fx)).rows.map((r) => [r['goal'], r['card']]), [['g-open', 'T1-NEW']]);
+  });
+});
+
+/** The id `aidlc goal status --json` prints with no goal id. */
+async function goalStatusId(fx: Fx): Promise<string> {
+  const r = await runCliInProcess(['goal', 'status', '--json'], { cwd: fx.repo, env: { ...process.env, AIDLC_STATE_DIR: fx.state } });
+  assert.equal(r.status, 0, `goal status: ${r.stderr}\n${r.stdout}`);
+  return (JSON.parse(r.stdout) as { id: string }).id;
+}
+
+test('T0-DONE-GOAL-OPEN-READERS acceptance 2 (a): with no goal id, an older open goal comes before a newer goal in DONE with terminal false [R2]', async () => {
+  await withFx(async (fx) => {
+    putGoal(fx, makeGoal('g-open-old', { createdAt: '2026-09-11T09:00:00.000Z' }));
+    putGoal(fx, makeGoal('g-done-new', { terminal: false, state: 'DONE', createdAt: '2026-09-11T11:00:00.000Z' }));
+    assert.equal(await goalStatusId(fx), 'g-open-old');
+  });
+});
+
+test('T0-DONE-GOAL-OPEN-READERS acceptance 2 (b): with no goal id and no open goal, the newest goal is taken [R2]', async () => {
+  await withFx(async (fx) => {
+    putGoal(fx, makeGoal('g-done-old', { terminal: false, state: 'DONE', createdAt: '2026-09-11T09:00:00.000Z' }));
+    putGoal(fx, makeGoal('g-done-new', { terminal: true, state: 'DONE', createdAt: '2026-09-11T11:00:00.000Z' }));
+    assert.equal(await goalStatusId(fx), 'g-done-new');
+  });
+});
