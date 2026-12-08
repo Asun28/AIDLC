@@ -1,7 +1,7 @@
 ---
 id: T0-PROMPT-STUDY-RECORD
 title: "docs/reliability/prompt-study.md records the first R3 decision of card runs by card cohort around four text changes, with intervals, confounders and what still blocks"
-status: todo
+status: merged
 branch: T0-PROMPT-STUDY-RECORD
 worktree: D:\wt\AIDLC\T0-PROMPT-STUDY-RECORD
 allow_paths:
