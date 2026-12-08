@@ -1,13 +1,13 @@
-// Card T1-TEXT-INVENTORY-FRAME: the frame of the agent-text audit under eval/text-ablation (plans/agent-text-audit.md).
-import { after, test } from 'node:test';
+// Cards T1-TEXT-INVENTORY-FRAME and T0-TEXT-INVENTORY-FRAGMENTS: the frame, fragment rules and join of the agent-text audit under eval/text-ablation (plans/agent-text-audit.md).
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as inv from '../../eval/text-ablation/scripts/inventory.ts';
 import type { BaseView, FileRow, TreeFile } from '../../eval/text-ablation/scripts/inventory.ts';
+import { tmpDir } from '../infra/helpers.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const audit = path.join(root, 'eval', 'text-ablation');
@@ -333,11 +333,9 @@ const FILES = [fileRow('docs/g.md', 'doc'), fileRow('docs/f.md', 'doc'), fileRow
 const row = (file: string, lines: string, start: number | string, end: number | string, cls = 'judgment', evidence = 'none', claim = 'claim') => [file, lines, String(start), String(end), claim, cls, evidence, 'keep'];
 const frag = (...rows: string[][]) => inv.toCsv(inv.INVENTORY_HEADER, rows);
 const F_ROWS = [row('docs/f.md', '1-1', 0, 2), row('docs/f.md', '2-2', 2, 4), row('docs/f.md', '3-3', 4, 6)];
-const scratch = mkdtempSync(path.join(tmpdir(), 'text-inventory-'));
-after(() => rmSync(scratch, { recursive: true, force: true }));
 /** A temporary audit directory: `inventory.csv` with `rows`, and `inventory.d` with `entries` (null: a directory) unless undefined. */
 function auditDir(entries?: Record<string, string | null>, rows: string[][] = []): string {
-  const dir = mkdtempSync(path.join(scratch, 'a-'));
+  const dir = tmpDir('text-inventory-');
   writeFileSync(path.join(dir, 'inventory.csv'), frag(...rows));
   if (entries) mkdirSync(path.join(dir, 'inventory.d'));
   for (const [name, text] of Object.entries(entries ?? {})) {
@@ -352,7 +350,7 @@ const snapshot = (dir: string) => Object.fromEntries(readdirSync(dir, { recursiv
 
 test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 1: each entry of inventory.d that is not a parsable fragment with the header gives one problem line naming it [R1] [R2]', () => {
   assert.deepEqual([problems(), problems({ 'b.csv': frag() })], [[], []]);
-  const bad: Record<string, string | null> = { 'notes.txt': frag(), 'sub.csv': null, '.csv': frag(), 'h.csv': 'a,b\n', 'e.csv': '', 'q.csv': `${frag()}"open` };
+  const bad: Record<string, string | null> = { 'notes.txt': frag(), 'n.csv.txt': frag(), 'n_csv': frag(), 'sub.csv': null, '.csv': frag(), 'h.csv': 'a,b\n', 'e.csv': '', 'q.csv': `${frag()}"open` };
   for (const [name, text] of Object.entries(bad)) {
     const lines = problems({ [name]: text });
     assert.equal(lines.length, 1, `${name}: ${lines.join(' / ')}`);
@@ -381,9 +379,9 @@ test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 3: a fragment row that breaks rule 
 });
 
 test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 4: a fragment row whose span is not two safe integers with 0 <= start < end <= bytes gives one line [R5]', () => {
-  for (const r of [row('docs/f.md', '1-3', '1e2', 6), row('docs/f.md', '2-1', 4, 2), row('docs/f.md', '2-2', 2, 2), row('docs/f.md', '1-3', 0, 7)]) {
+  for (const r of [row('docs/f.md', '1-3', '1e2', 6), row('docs/f.md', '2-3', '1e0', 6), row('docs/f.md', '1-3', 0, '6e0'), row('docs/r.md', '1-1', 0, 1), row('docs/f.md', '2-1', 4, 2), row('docs/f.md', '2-2', 2, 2), row('docs/f.md', '1-3', 0, 7)]) {
     const lines = problems({ 'b.csv': frag(r) });
-    assert.deepEqual(lines.map((l) => l.slice(0, 37)), ['inventory.d/b.csv: docs/f.md: rule 11'], `${r[2]}-${r[3]}: ${lines.join(' / ')}`);
+    assert.deepEqual(lines.map((l) => l.slice(0, 37)), [`inventory.d/b.csv: ${r[0]}: rule 11`], `${r[2]}-${r[3]}: ${lines.join(' / ')}`);
   }
   assert.deepEqual(problems({ 'b.csv': frag(row('docs/f.md', '1-3', 0, 6)) }), []);
 });
@@ -391,15 +389,15 @@ test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 4: a fragment row whose span is not
 test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 5: neighbouring rows of one file in one fragment with a gap or an overlap give one line; a contiguous inner span gives none [R6]', () => {
   const gap = problems({ 'b.csv': frag(row('docs/f.md', '1-1', 0, 2), row('docs/f.md', '2-3', 3, 6)) });
   const overlap = problems({ 'b.csv': frag(row('docs/f.md', '2-3', 2, 6), row('docs/f.md', '1-2', 0, 3)) });
-  assert.deepEqual([...gap, ...overlap].map((l) => l.slice(0, 41)), ['inventory.d/b.csv: docs/f.md: rule 12: gap', 'inventory.d/b.csv: docs/f.md: rule 12: ove']);
+  assert.deepEqual([...gap, ...overlap].map((l) => l.slice(0, 42)), ['inventory.d/b.csv: docs/f.md: rule 12: gap', 'inventory.d/b.csv: docs/f.md: rule 12: ove']);
   assert.deepEqual(problems({ 'b.csv': frag(row('docs/f.md', '1-2', 0, 3), row('docs/f.md', '2-3', 3, 6)) }), []);
   assert.deepEqual(problems({ 'b.csv': frag(row('docs/f.md', '2-2', 3, 4), row('docs/f.md', '2-2', 2, 3)) }), []);
 });
 
 test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 6: rows of one file in two fragments that overlap give one line naming the file and both fragments [R7]', () => {
-  const lines = problems({ 'a.csv': frag(row('docs/f.md', '1-1', 0, 2), row('docs/f.md', '2-2', 2, 4)), 'b.csv': frag(row('docs/f.md', '1-2', 1, 3), row('docs/f.md', '2-3', 3, 6)) });
+  const lines = problems({ 'a.csv': frag(row('docs/f.md', '1-1', 0, 2), row('docs/f.md', '2-2', 2, 4)), 'B.csv': frag(row('docs/f.md', '1-2', 1, 3), row('docs/f.md', '2-3', 3, 6)) });
   assert.equal(lines.length, 1, lines.join(' / '));
-  assert.ok(lines[0]!.startsWith('docs/f.md: rule 13: ') && lines[0]!.includes('inventory.d/a.csv') && lines[0]!.includes('inventory.d/b.csv'), lines[0]);
+  assert.ok(lines[0]!.startsWith('docs/f.md: rule 13: ') && lines[0]!.includes('inventory.d/B.csv and inventory.d/a.csv'), lines[0]);
   assert.deepEqual(problems({ 'a.csv': frag(row('docs/f.md', '1-2', 0, 3)), 'b.csv': frag(row('docs/f.md', '2-3', 3, 6)) }), []);
 });
 
@@ -434,8 +432,7 @@ test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 9: join is refused with its problem
     const dir = auditDir(entries);
     const before = snapshot(dir);
     const lines = inv.joinInventory(dir, FILES, VIEW);
-    assert.ok(lines.length > 0 && lines.some((l) => l.includes(line)), `${name}: ${lines.join(' / ')}`);
+    assert.ok(lines.length === 1 && lines[0]!.includes(line), `${name}: ${lines.join(' / ')}`);
     assert.deepEqual(snapshot(dir), before, name);
   }
-  assert.deepEqual(inv.joinInventory(auditDir(), FILES, VIEW).length, 1);
 });
