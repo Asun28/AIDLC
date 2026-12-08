@@ -341,7 +341,7 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
       const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, gateRequired: true, shipPath: 'github', repository: 'o/r', github, ...(ci ? { ci: { ...fx.config.ci, ...ci } } : {}) }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, runner: script });
       const shipped = runner.next(fx.goal(goal.id), card, built);
       const skills: string[] = shipped.directive.kind === 'build' ? (shipped.directive.skills ?? []) : [];
-      return { kind: shipped.directive.kind, state: shipped.run.state, stopReason: shipped.run.stop?.reason, narration: shipped.directive.narration, merges, pushes, reruns: shipped.run.ci.reruns.length, skills, pendingRepair: shipped.run.pendingRepair, dodReceipt: shipped.run.dodReceipt, rerunIds: shipped.run.ci.reruns.map((x) => x.runId), counted: shipped.run.effort?.attempts.filter((a) => a.outcome === 'fail').length ?? 0 };
+      return { kind: shipped.directive.kind, state: shipped.run.state, stopReason: shipped.run.stop?.reason, narration: shipped.directive.narration, merges, pushes, reruns: shipped.run.ci.reruns.length, skills, pendingRepair: shipped.run.pendingRepair, dodReceipt: shipped.run.dodReceipt, rerunIds: shipped.run.ci.reruns.map((x) => x.runId), counted: shipped.run.effort?.attempts.filter((a) => a.outcome === 'fail').length ?? 0, ciWait: shipped.run.ciWait, candidateSha: shipped.run.candidate?.sha, candidateDigest: shipped.run.candidate?.digest, base: fx.config.base, ownerGeneration: shipped.run.ownerGeneration };
     } finally {
       fx.cleanup();
     }
@@ -367,8 +367,10 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
     const green = [{ name: 'ci', status: 'completed', conclusion: 'success' }, { name: 'Gitleaks (committed history)', status: 'completed', conclusion: 'success' }];
     const absent = shipThroughConfig([{ name: 'ci', status: 'completed', conclusion: 'success' }], github);
     assert.equal(absent.merges, 0, 'nothing merges while a required check is absent from the head');
-    assert.equal(absent.kind, 'stop', absent.narration);
-    assert.equal(absent.stopReason, 'ci', 'the gate timed out on the absent check; the timeout is an unclassified CI failure');
+    assert.equal(absent.kind, 'wait', absent.narration);
+    assert.equal(absent.state, 'WAIT', 'the gate timed out on the absent check; R1 of T0-SHIP-CI-WAIT-ON keeps the PR as a CI wait');
+    assert.equal(absent.stopReason, undefined);
+    assert.deepEqual(absent.ciWait, { pr: 42, candidateSha: absent.candidateSha, candidateDigest: absent.candidateDigest, base: absent.base, ownerGeneration: absent.ownerGeneration });
     const present = shipThroughConfig(green, github);
     assert.equal(present.merges, 1, 'every required check present and green merges; no verdict file exists, so the merge proves requireVerdict false reached the path');
     assert.equal(present.kind, 'close', present.narration);

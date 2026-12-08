@@ -100,6 +100,7 @@ Dependency changes: Not applicable: none.
 ### Tests and review
 `tests/scenarios/ci-wait-resume.test.ts` adds T0-SHIP-CI-WAIT-ON acceptance 1 to 3. `tests/scenarios/fault-points.test.ts` adds stage I with its eight writes in order, three pins, one count test and one recovery test. The recovery test fails the `CARD_STATE` and `OPERATION_RESULT` appends and checks that the next `card next` delivers each once, with the fault-free data, before the resume.
 Failure cases: Each failed condition of R1 (no owner generation, no `resumeCi`, no PR, no candidate, class transient, `ci-red`) keeps the result of main.
+In `tests/infra/github-ship.test.ts`, test R8 now expects R1's WAIT for the absent required check, with `ciWait` for PR 42 (amendment of 2026-12-09).
 Evidence and verification limits: DoD exit 0 on Windows, Node 22.23.1. A scratch break that dropped the `ciWait` from the write failed stage I with `I next at SHIP whose ship ends ci-timeout with checks pending (card next, CI WAIT, then resumeCi to CLOSE) k=0 of 8, no fault; end state: ciWait.pr undefined, expected 42`. The break was reverted before the commit.
 
 ### Risk
@@ -114,6 +115,8 @@ Card T0-SHIP-CI-WAIT-ON, issue 614. Issue 916 keeps the other failed ship result
 `docs/OPERATIONS.md`, Fault-point check: nine commands, stage I and its end, and the seeding sentence. The coverage record of `.claude/skills/verify-card-run-writes/SKILL.md` and `references/not-covered.md` name stage I. Changelog fragment `changelog.d/T0-SHIP-CI-WAIT-ON.md`.
 
 ## Attempt evidence
+Build attempt 3 (amendment of 2026-12-09) on base `ea95dbcc`: test R8 of `tests/infra/github-ship.test.ts` expects R1's WAIT and R2's `ciWait` for PR 42; `absent.merges` 0, `present` and `strict` unchanged.
+
 Build attempt 2 (repair of R3 decision 1: stage I write order and the owed `CARD_STATE` delivery asserted) on base `756e277e`; attempt 1 on the same base, Windows, Node 22.23.1, TEMP and TMP in a lane scratch directory.
 
 RED: the base `src/loop/card-runner.ts` written over the candidate file, then restored. `node --test --test-name-pattern "T0-SHIP-CI-WAIT-ON" tests/scenarios/ci-wait-resume.test.ts`: acceptance 1 rows (pending line, unreadable line, ownerGeneration 0) and acceptance 3 `not ok` (STOP/ci in place of WAIT); the six acceptance 2 rows `ok`; pass 6, fail 4. `node --test --test-name-pattern "^I next at SHIP|stage I stores" tests/scenarios/fault-points.test.ts`: pass 0, fail 3.
@@ -128,6 +131,6 @@ Stage I fault points (8): OPERATION_INTENT, REVIEW_REQUESTED, REVIEW_ADMITTED, O
 | 4 | fault-points stage I tests (its `writes` list included), the stage I recovery test of the `CARD_STATE` and `OPERATION_RESULT` appends, judge test with the three I pins | RED on base, pass after |
 | 5 | scratch break line quoted in Tests and review | fail under the break, reverted |
 | 6 | SKILL.md Coverage, OPERATIONS.md Fault-point check, `DOC_SENTENCES` | reviewer-verified; DOC_SENTENCES tests pass |
-| 7 | DoD; in old lines only `Stage`, the pin pattern, `DOC_SENTENCES` and the `endOf` selection (stage I end) changed | pass |
+| 7 | DoD; in old lines only `Stage`, the pin pattern, `DOC_SENTENCES` and the `endOf` selection (stage I end) changed; in `github-ship.test.ts` only the `shipThroughConfig` return fields and the `absent` assertions of R8 | pass |
 | 8 | `changelog.d/T0-SHIP-CI-WAIT-ON.md`; `changelog-fragments.test.ts` | pass |
 | 9 | `references/not-covered.md`; `templates.test.ts` | pass |
