@@ -827,6 +827,9 @@ export class GoalController {
         const attempt = this.store.getRelease(input.attemptId);
         if (!attempt) throw new Error(`unknown release attempt ${input.attemptId}`);
         const patch = d['attempt'] && typeof d['attempt'] === 'object' ? (d['attempt'] as Record<string, unknown>) : d;
+        for (const owned of ['state', 'disposition', 'steps', 'operations']) {
+          if (Object.prototype.hasOwnProperty.call(patch, owned)) throw new Error(`${owned} is release-runner evidence (aidlc release next and aidlc release report change it), never set by a raw release-result patch`);
+        }
         const next = ReleaseAttempt.parse({ ...attempt, ...patch, id: attempt.id, goalId: goal.id, updatedAt: now });
         steps.push(() => void this.store.saveRelease(next));
         owe('RELEASE_STATE', { attemptId: next.id, state: next.state, disposition: next.disposition, health: next.healthResult });

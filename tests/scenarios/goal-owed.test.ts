@@ -214,7 +214,12 @@ test('T1-GOAL-OWED acceptance 1 and 2: an owner act survives a failure of its ev
 });
 
 test('T1-GOAL-OWED acceptance 1 and 2: each result of aidlc report survives the same failures [R1] [R3] [R4] [R5]', () => {
-  const release = (patch: Record<string, unknown>): Act => (fx, id) => report(fx, id, 'release-result', patch, { attemptId: `rel-${id}-1` });
+  const release: Act = (fx, id) => report(fx, id, 'release-result', {}, { attemptId: `rel-${id}-1` });
+  const deliveringAt = (fields: Partial<ReleaseAttempt>) => (fx: Fixture): Goal => {
+    const g = delivering(fx);
+    fx.store.saveRelease(ReleaseAttempt.parse({ ...fx.store.getRelease(`rel-${g.id}-1`)!, ...fields }));
+    return g;
+  };
   const arcFailed: Act = (fx, id) => report(fx, id, 'arc-failed', { repairCards: [CARD], detail: 'the flow fails' });
   checkRows([
     ['intent-accepted', planning, (fx, id) => report(fx, id, 'intent-accepted', { by: 'the owner' }), { 'record 1': 'again', 'append PLAN_ACCEPTED 1': 'next' }],
@@ -225,9 +230,9 @@ test('T1-GOAL-OWED acceptance 1 and 2: each result of aidlc report survives the 
     ['arc-verified', closed('VERIFY_ARC'), (fx, id) => report(fx, id, 'arc-verified', { evidence: 'the flow runs' }), { 'record 1': 'again', 'append GOAL_STATE 1': 'next', 'record 2': 'next', 'append GOAL_DONE 1': 'next' }],
     ['arc-failed, a repair left', at('VERIFY_ARC'), arcFailed, { 'record 1': 'again', 'append GOAL_STATE 1': 'next', 'record 2': 'next', 'append GOAL_STATE 2': 'next' }],
     ['arc-failed, no repair left', (fx) => fx.store.saveGoal({ ...running(fx), state: 'VERIFY_ARC', counters: { planningInvocations: 0, integrationRepairCycles: MAX_INTEGRATION_REPAIR_CYCLES } }), arcFailed, STOPPED],
-    ['release-result, the goal goes on', delivering, release({ state: 'STAGE' }), { 'record 1': 'again', 'append RELEASE_STATE 1': 'next' }],
-    ['release-result, the release stopped', delivering, release({ state: 'STOP' }), { ...STOPPED, 'append RELEASE_STATE 1': 'next' }],
-    ['release-result, the release recovered', delivering, release({ state: 'DONE', disposition: 'recovered' }), { ...STOPPED, 'append RELEASE_STATE 1': 'next' }],
+    ['release-result, the goal goes on', deliveringAt({ state: 'STAGE' }), release, { 'record 1': 'again', 'append RELEASE_STATE 1': 'next' }],
+    ['release-result, the release stopped', deliveringAt({ state: 'STOP' }), release, { ...STOPPED, 'append RELEASE_STATE 1': 'next' }],
+    ['release-result, the release recovered', deliveringAt({ state: 'DONE', disposition: 'recovered' }), release, { ...STOPPED, 'append RELEASE_STATE 1': 'next' }],
   ]);
 });
 

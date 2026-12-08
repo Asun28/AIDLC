@@ -1,0 +1,1 @@
+- T0-RELEASE-RESULT-RAW-REFUSE: `aidlc report --result release-result` refuses a patch that holds `state`, `disposition`, `steps` or `operations`, and `aidlc release next` reports with no patch.

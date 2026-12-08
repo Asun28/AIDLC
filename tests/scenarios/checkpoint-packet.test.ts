@@ -199,7 +199,8 @@ test('an attempt at CHECKPOINT that is not a production step gets an empty packe
   const fx = makeFixture();
   try {
     const { goalId, attemptId } = toDeliver(fx, 'staging');
-    const rep = fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data: { attempt: { state: 'CHECKPOINT', candidateDigest: 'c1', sourceSha: 'sha1', environment: 'staging' } } });
+    fx.store.saveRelease(ReleaseAttempt.parse({ ...fx.store.getRelease(attemptId)!, state: 'CHECKPOINT', candidateDigest: 'c1', sourceSha: 'sha1', environment: 'staging' }));
+    const rep = fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data: {} });
     assert.equal(rep.directive.kind, 'release');
     assert.deepEqual(rep.directive.kind === 'release' ? rep.directive.packet : null, {});
     assert.deepEqual(releasePacket(fx.controller, goalId), {});
