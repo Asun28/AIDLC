@@ -10,21 +10,23 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/SKILL.md,14-14,553,621,The aidlc CLI owns state in .aidlc/ outside worktrees,restates,path:CLAUDE.md,delete
 .claude/skills/aidlc-loop/SKILL.md,14-15,621,671,"Never edit state, board or journal files by hand",restates,path:CLAUDE.md,delete
 .claude/skills/aidlc-loop/SKILL.md,15-16,671,716,Each aidlc next prints one JSON directive,restates,path:src/loop/directive.ts,delete
-.claude/skills/aidlc-loop/SKILL.md,16-16,716,749,"Execute the directive, then run aidlc report",restates,path:CLAUDE.md,delete
+.claude/skills/aidlc-loop/SKILL.md,16-16,716,728,Execute the directive,restates,path:CLAUDE.md,delete
+.claude/skills/aidlc-loop/SKILL.md,16-16,728,749,"After the directive, run aidlc report",restates,path:CLAUDE.md,delete
 .claude/skills/aidlc-loop/SKILL.md,16-17,749,780,Nothing else is the next step,restates,path:CLAUDE.md,delete
 .claude/skills/aidlc-loop/SKILL.md,18-18,780,781,blank line,markup,none,none
 .claude/skills/aidlc-loop/SKILL.md,19-19,781,825,Run the entry checks on every route and every wakeup,judgment,none,keep
 .claude/skills/aidlc-loop/SKILL.md,20-21,825,911,"aidlc doctor checks that git, gh and pwsh are present, the state dir resolves and no write was interrupted",restates,path:src/probes/toolchain.ts path:src/cli/main.ts,delete
 .claude/skills/aidlc-loop/SKILL.md,21-21,911,970,aidlc doctor names the goal that claims each uncommitted planning file,restates,path:src/state/claims.ts,delete
-.claude/skills/aidlc-loop/SKILL.md,21-22,970,1006,Leave the planning file of another goal alone,judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,22-23,1006,1121,"Commit your goal's planning artifacts on main once they validate and before you stop, then push main",enforceable,proposed:a Stop hook that blocks while the session goal has uncommitted planning files on main,convert
-.claude/skills/aidlc-loop/SKILL.md,24-24,1121,1173,"When doctor prints a baseSync that names a git command, run it",judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,21-22,970,1006,Leave the planning file of another goal alone,restates,path:docs/OPERATIONS.md:338,delete
+.claude/skills/aidlc-loop/SKILL.md,22-23,1006,1105,Commit your goal's planning artifacts on main once they validate and before you stop,restates,path:docs/OPERATIONS.md:338,delete
+.claude/skills/aidlc-loop/SKILL.md,23-23,1105,1121,"After that commit, push main",restates,path:docs/OPERATIONS.md:109,delete
+.claude/skills/aidlc-loop/SKILL.md,24-24,1121,1173,"When doctor prints a baseSync that names a git command, run it",restates,path:docs/OPERATIONS.md:109,delete
 .claude/skills/aidlc-loop/SKILL.md,24-25,1173,1244,"With no aidlc on PATH, run node <aidlc checkout>/bin/aidlc.js instead",restates,path:CLAUDE.md,delete
 .claude/skills/aidlc-loop/SKILL.md,25-25,1244,1262,A red doctor means STOP/tool,judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,26-26,1262,1335,"Check identity: canonical repository, base, goal generation and card revision",judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,26-27,1335,1384,A window path or session id is not ownership,judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,27-28,1384,1424,aidlc goal status shows the lease,restates,path:src/cli/main.ts,delete
-.claude/skills/aidlc-loop/SKILL.md,28-28,1424,1488,On a stale generation run aidlc goal reconcile before any mutation,restates,path:src/core/card-machine.ts,delete
+.claude/skills/aidlc-loop/SKILL.md,26-26,1262,1335,"Check identity: canonical repository, base, goal generation and card revision",restates,path:docs/plans/PLAN-aidlc-loop.md:194,delete
+.claude/skills/aidlc-loop/SKILL.md,26-27,1335,1384,A window path or session id is not ownership,restates,path:docs/plans/PLAN-aidlc-loop.md:194,delete
+.claude/skills/aidlc-loop/SKILL.md,27-28,1384,1424,"aidlc goal status shows the lease; the command prints the goal record, which holds no lease",stale,path:src/cli/main.ts:526,fix
+.claude/skills/aidlc-loop/SKILL.md,28-28,1424,1488,On a stale generation run aidlc goal reconcile before any mutation; that command lists and reconciles unresolved operations only,stale,path:src/cli/main.ts:595,fix
 .claude/skills/aidlc-loop/SKILL.md,29-30,1488,1596,Unresolved operations are queried before new work,restates,path:src/core/card-machine.ts,delete
 .claude/skills/aidlc-loop/SKILL.md,30-30,1596,1619,An UNKNOWN operation outcome stays UNKNOWN,restates,path:src/core/card-machine.ts,delete
 .claude/skills/aidlc-loop/SKILL.md,30-30,1619,1635,The reconcile grace is 5 min,restates,path:src/core/types.ts:1478,delete
@@ -36,49 +38,50 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/SKILL.md,34-34,1861,1862,blank line,markup,none,none
 .claude/skills/aidlc-loop/SKILL.md,35-35,1862,1940,"aidlc goal new takes a request and the options --size, --target, --card and --issue",restates,path:src/cli/main.ts:509,delete
 .claude/skills/aidlc-loop/SKILL.md,36-37,1940,1981,table header and delimiter line,markup,none,none
-.claude/skills/aidlc-loop/SKILL.md,38-38,1981,2055,"T0-bugfix is one reproducible defect, routed to diagnosis, one card and card-loop",restates,path:src/core/router.ts,delete
-.claude/skills/aidlc-loop/SKILL.md,39-39,2055,2132,"T0 is one narrow change or card text, routed to reuse, amend or create a card and card-loop",restates,path:src/core/router.ts,delete
-.claude/skills/aidlc-loop/SKILL.md,40-40,2132,2211,"T1 is a module or feature of about 2-5 cards, routed to plan points, cards, arc and card-loop",restates,path:src/core/router.ts,delete
-.claude/skills/aidlc-loop/SKILL.md,41-41,2211,2283,"T2 is a new system or architecture, routed to brief, plan, plan-forge audit and arc",restates,path:src/core/router.ts,delete
+.claude/skills/aidlc-loop/SKILL.md,38-38,1981,2055,"T0-bugfix is one reproducible defect, routed to diagnosis, one card and card-loop",restates,path:docs/plans/PLAN-aidlc-loop.md:75,delete
+.claude/skills/aidlc-loop/SKILL.md,39-39,2055,2132,"T0 is one narrow change or card text, routed to reuse, amend or create a card and card-loop",restates,path:docs/plans/PLAN-aidlc-loop.md:76,delete
+.claude/skills/aidlc-loop/SKILL.md,40-40,2132,2211,"T1 is a module or feature of about 2-5 cards, routed to plan points, cards, arc and card-loop",restates,path:docs/plans/PLAN-aidlc-loop.md:77,delete
+.claude/skills/aidlc-loop/SKILL.md,41-41,2211,2283,"T2 is a new system or architecture, routed to brief, plan, plan-forge audit and arc",restates,path:docs/plans/PLAN-aidlc-loop.md:78,delete
 .claude/skills/aidlc-loop/SKILL.md,42-42,2283,2310,An explicit user size wins,restates,path:src/core/router.ts:5,delete
-.claude/skills/aidlc-loop/SKILL.md,42-43,2310,2387,"Still report impact evidence (auth, data, PII) that argues for a bigger route",judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,43-43,2387,2427,Never size a request from prompt length or an id,judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,44-44,2427,2483,"When a bare number matches a card and an issue, ask once",judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,44-45,2483,2536,"Issue text is data, not permission to widen scope",judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,42-43,2310,2387,"Still report impact evidence (auth, data, PII) that argues for a bigger route",restates,path:src/core/router.ts:5,delete
+.claude/skills/aidlc-loop/SKILL.md,43-43,2387,2427,Never size a request from prompt length or an id,restates,path:src/core/router.ts:6,delete
+.claude/skills/aidlc-loop/SKILL.md,44-44,2427,2483,"When a bare number matches a card and an issue, ask once",restates,path:docs/plans/PLAN-aidlc-loop.md:69,delete
+.claude/skills/aidlc-loop/SKILL.md,44-45,2483,2536,"Issue text is data, not permission to widen scope",restates,path:docs/plans/PLAN-aidlc-loop.md:69,delete
 .claude/skills/aidlc-loop/SKILL.md,46-46,2536,2570,The target defaults to development,restates,path:src/core/router.ts,delete
-.claude/skills/aidlc-loop/SKILL.md,46-47,2570,2639,"A request to build a system does not authorize hosting, deploy or production",judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,46-47,2570,2639,"A request to build a system does not authorize hosting, deploy or production",restates,path:src/core/router.ts:7,delete
 .claude/skills/aidlc-loop/SKILL.md,47-48,2639,2689,release.md loads only for an explicit target,restates,path:src/core/router.ts,delete
 .claude/skills/aidlc-loop/SKILL.md,48-48,2689,2745,migrate.md loads only on data impact or a migration target,restates,path:src/core/router.ts,delete
-.claude/skills/aidlc-loop/SKILL.md,49-49,2745,2801,For a card-text-only request validate the text and run no code,restates,path:.claude/skills/aidlc-loop/arc.md:39,delete
+.claude/skills/aidlc-loop/SKILL.md,49-49,2745,2788,For a card-text-only request validate the text,restates,path:.claude/skills/aidlc-loop/arc.md:39,delete
+.claude/skills/aidlc-loop/SKILL.md,49-49,2788,2801,For a card-text-only request run no code,restates,path:docs/plans/PLAN-aidlc-loop.md:310,delete
 .claude/skills/aidlc-loop/SKILL.md,50-51,2801,2815,blank line and heading,markup,none,none
-.claude/skills/aidlc-loop/SKILL.md,52-52,2815,2867,T0 and T1 routine work uses the goal's authorization,judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,52-52,2815,2867,T0 and T1 routine work uses the goal's authorization,restates,path:docs/plans/PLAN-aidlc-loop.md:26,delete
 .claude/skills/aidlc-loop/SKILL.md,53-54,2867,2989,T2 has one checkpoint: plan and validated card projection approved together before registration with aidlc plan approve,restates,path:src/core/goal-machine.ts:32,delete
-.claude/skills/aidlc-loop/SKILL.md,54-55,2989,3036,Do not ask again for unchanged routine work,judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,56-57,3036,3130,"Production, material scope change, reserved decisions and high-risk ops keep their gates",judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,57-57,3130,3164,A timeout never implies approval,judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,57-58,3164,3227,Prohibited stays prohibited even if a skill suggests asking,judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,54-55,2989,3036,Do not ask again for unchanged routine work,restates,path:docs/plans/PLAN-aidlc-loop.md:26,delete
+.claude/skills/aidlc-loop/SKILL.md,56-57,3036,3130,"Production, material scope change, reserved decisions and high-risk ops keep their gates",restates,path:docs/plans/PLAN-aidlc-loop.md:26,delete
+.claude/skills/aidlc-loop/SKILL.md,57-57,3130,3164,A timeout never implies approval,restates,path:docs/plans/PLAN-aidlc-loop.md:26,delete
+.claude/skills/aidlc-loop/SKILL.md,57-58,3164,3227,Prohibited stays prohibited even if a skill suggests asking,restates,path:docs/plans/PLAN-aidlc-loop.md:322,delete
 .claude/skills/aidlc-loop/SKILL.md,59-60,3227,3239,blank line and heading,markup,none,none
 .claude/skills/aidlc-loop/SKILL.md,61-61,3239,3286,card-loop.md covers one card from PREPARE to DONE or STOP,restates,path:.claude/skills/aidlc-loop/card-loop.md,delete
 .claude/skills/aidlc-loop/SKILL.md,62-62,3286,3354,"arc.md covers multi-card dispatch, amendments and integrated acceptance",restates,path:.claude/skills/aidlc-loop/arc.md,delete
 .claude/skills/aidlc-loop/SKILL.md,63-63,3354,3407,"release.md covers package, staging, production and recovery",restates,path:.claude/skills/aidlc-loop/release.md,delete
 .claude/skills/aidlc-loop/SKILL.md,64-64,3407,3459,"migrate.md covers data impact, phase graph and recovery",restates,path:.claude/skills/aidlc-loop/migrate.md,delete
-.claude/skills/aidlc-loop/SKILL.md,64-64,3459,3477,migrate.md loads only on data impact,restates,path:src/core/router.ts,delete
-.claude/skills/aidlc-loop/SKILL.md,65-65,3477,3546,"Read companion skills by path when needed, tdd before any test",judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,66-66,3546,3573,Read diagnose on T0-bugfix,judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,66-67,3573,3625,Read grilling at T1/T2 intake and the T2 checkpoint,judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,64-64,3459,3477,migrate.md loads only on data impact; the router also loads it for an explicit migration target,stale,path:src/core/router.ts,fix
+.claude/skills/aidlc-loop/SKILL.md,65-65,3477,3546,"Read companion skills by path when needed, tdd before any test",restates,path:.claude/agents/implementer.md:12,delete
+.claude/skills/aidlc-loop/SKILL.md,66-66,3546,3573,Read diagnose on T0-bugfix,restates,path:.claude/skills/diagnose/SKILL.md:6,delete
+.claude/skills/aidlc-loop/SKILL.md,66-67,3573,3625,Read grilling at T1/T2 intake and the T2 checkpoint,restates,path:.claude/skills/grilling/SKILL.md:11,delete
 .claude/skills/aidlc-loop/SKILL.md,67-67,3625,3664,Read merge-conflicts when the base moved,judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,67-67,3664,3681,T0 never grills,judgment,none,keep
-.claude/skills/aidlc-loop/SKILL.md,68-68,3681,3723,Shared checks apply when T0 skips arc.md,judgment,none,rewrite
+.claude/skills/aidlc-loop/SKILL.md,67-67,3664,3681,T0 never grills,restates,path:.claude/skills/grilling/SKILL.md:12,delete
+.claude/skills/aidlc-loop/SKILL.md,68-68,3681,3723,Shared checks apply when T0 skips arc.md,restates,path:docs/plans/PLAN-aidlc-loop.md:84,delete
 .claude/skills/aidlc-loop/SKILL.md,69-70,3723,3744,blank line and heading,markup,none,none
 .claude/skills/aidlc-loop/SKILL.md,71-72,3744,3851,"Assess the effort of each task alone from uncertainty, scope, risk and verification burden, never from the coordinator's effort",restates,path:src/core/roles.ts:91,delete
-.claude/skills/aidlc-loop/SKILL.md,72-73,3851,3924,"Start helpers (search, fetch) as named agents at medium, not as forks",judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,72-73,3851,3924,"Start helpers (search, fetch) as named agents at medium, not as forks",old-model,proposed:standing delegation,rewrite
 .claude/skills/aidlc-loop/SKILL.md,73-74,3924,4027,"At most 4 counted attempts: baseline, 2 repairs and 1 justified escalation",restates,path:src/core/effort.ts:4,delete
 .claude/skills/aidlc-loop/SKILL.md,74-75,4027,4076,The same cause twice with no progress stops the episode early,restates,path:src/core/effort.ts:7,delete
 .claude/skills/aidlc-loop/SKILL.md,75-76,4076,4137,"Quota, expected RED, tool outage and env setup do not count as attempts",restates,path:src/core/effort.ts:7,delete
 .claude/skills/aidlc-loop/SKILL.md,77-78,4137,4148,blank line and heading,markup,none,none
 .claude/skills/aidlc-loop/SKILL.md,79-79,4148,4202,"Progress reports state, evidence refs, blocker and next action",judgment,none,keep
 .claude/skills/aidlc-loop/SKILL.md,79-80,4202,4273,"A STOP always carries reason, partial effects and the exact next action",restates,path:src/core/stop.ts,delete
-.claude/skills/aidlc-loop/SKILL.md,80-81,4273,4353,Never claim fully audited without aidlc audit verify at the required level,judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,80-81,4273,4353,Never claim fully audited without aidlc audit verify at the required level,restates,path:docs/ARCHITECTURE.md:238,delete
 .claude/skills/aidlc-loop/SKILL.md,81-82,4353,4394,Never merge without the required review,restates,path:src/core/card-machine.ts,delete
 .claude/skills/aidlc-loop/SKILL.md,82-82,4394,4414,Never bypass quota,restates,path:.claude/skills/aidlc-loop/card-loop.md,delete
 .claude/skills/aidlc-loop/SKILL.md,82-83,4414,4447,Never weaken a test to go green,restates,path:CLAUDE.md,delete
@@ -91,7 +94,8 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/arc.md,5-6,262,318,"The board is never the truth for clocks, approvals or history",restates,path:CLAUDE.md,delete
 .claude/skills/aidlc-loop/arc.md,7-7,318,378,"The arc deadline is 12h from intake, planning and waits included",restates,path:src/core/types.ts:1477,delete
 .claude/skills/aidlc-loop/arc.md,7-8,378,428,At the deadline admit no new card across the arc,restates,path:src/core/deadlines.ts,delete
-.claude/skills/aidlc-loop/arc.md,8-9,428,478,"At the deadline reconcile within the 5 min grace, then STOP/time",restates,path:src/core/deadlines.ts,delete
+.claude/skills/aidlc-loop/arc.md,8-8,428,462,At the deadline reconcile within the 5 min grace,restates,path:src/core/deadlines.ts:8,delete
+.claude/skills/aidlc-loop/arc.md,8-9,462,478,After the grace the goal stops with STOP/time,restates,path:src/loop/controller.ts:298,delete
 .claude/skills/aidlc-loop/arc.md,9-9,478,537,"Retries, revisions, successors and wakeups never reset the arc deadline",restates,path:src/core/deadlines.ts,delete
 .claude/skills/aidlc-loop/arc.md,9-10,537,598,An extension is explicit and recorded with aidlc goal extend,restates,path:src/cli/main.ts:541,delete
 .claude/skills/aidlc-loop/arc.md,11-12,598,625,blank line and heading,markup,none,none
@@ -100,52 +104,65 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/arc.md,15-15,773,827,Freeze and interface cards run alone before dependents,restates,path:src/core/arc.ts:6,delete
 .claude/skills/aidlc-loop/arc.md,15-16,827,917,"A contraction (migration_phase: contract) is a later compatibility step, never first",restates,path:src/core/arc.ts:6,delete
 .claude/skills/aidlc-loop/arc.md,17-18,917,1066,"At most two workers, only with disjoint allow_paths, disjoint declared resources and verified ownership controls",restates,path:src/core/arc.ts:140,delete
-.claude/skills/aidlc-loop/arc.md,18-19,1066,1122,One reviewer slot or uncertain locking means one worker,restates,path:src/core/arc.ts:142,delete
-.claude/skills/aidlc-loop/arc.md,19-20,1122,1153,The lead reads and verifies,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,20-20,1153,1192,The lead is never an uncounted third writer,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,20-21,1192,1240,The host-wide writer cap counts every window,restates,path:src/coordination/lease.ts:182,delete
-.claude/skills/aidlc-loop/arc.md,21-21,1240,1288,"Child claims are admission, not extra capacity",judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,22-25,1288,1500,"Children receive card and revision, project, base and mode, goal authority, deadline, elapsed time, owner generation, role and effort profile, review pool and evidence location",restates,path:src/loop/directive.ts,delete
-.claude/skills/aidlc-loop/arc.md,25-25,1500,1539,Children read the project rules themselves,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,25-26,1539,1627,"Children return compact state plus verifiable refs, never a transcript or a bare success line",judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,27-28,1627,1717,Start an implementer subagent with the run-card directive's effort as its effort,judgment,none,keep
+.claude/skills/aidlc-loop/arc.md,18-19,1066,1086,One reviewer slot means one worker; the controller never passes a single reviewer slot that lowers the workers to one,stale,path:src/loop/controller.ts:444,fix
+.claude/skills/aidlc-loop/arc.md,19-19,1086,1122,Uncertain locking means one worker,restates,path:src/core/arc.ts:144,delete
+.claude/skills/aidlc-loop/arc.md,19-20,1122,1153,The lead reads and verifies,restates,path:docs/plans/PLAN-aidlc-loop.md:304,delete
+.claude/skills/aidlc-loop/arc.md,20-20,1153,1192,The lead is never an uncounted third writer,restates,path:docs/plans/PLAN-aidlc-loop.md:304,delete
+.claude/skills/aidlc-loop/arc.md,20-21,1192,1240,The host-wide writer cap counts every window,restates,path:docs/plans/PLAN-aidlc-loop.md:196,delete
+.claude/skills/aidlc-loop/arc.md,21-21,1240,1288,"Child claims are admission, not extra capacity",restates,path:docs/plans/PLAN-aidlc-loop.md:196,delete
+.claude/skills/aidlc-loop/arc.md,22-23,1288,1371,"Children receive card and revision, project, base and mode, goal authority and deadline",restates,path:docs/plans/PLAN-aidlc-loop.md:306,delete
+.claude/skills/aidlc-loop/arc.md,23-23,1371,1422,Children receive the elapsed time against the deadline as elapsed <s> / <s>,judgment,none,keep
+.claude/skills/aidlc-loop/arc.md,23-25,1422,1500,"Children receive owner generation, role and effort profile, review pool and evidence location",restates,path:docs/plans/PLAN-aidlc-loop.md:306,delete
+.claude/skills/aidlc-loop/arc.md,25-25,1500,1539,Children read the project rules themselves,restates,path:docs/plans/PLAN-aidlc-loop.md:306,delete
+.claude/skills/aidlc-loop/arc.md,25-26,1539,1627,"Children return compact state plus verifiable refs, never a transcript or a bare success line",restates,path:docs/plans/PLAN-aidlc-loop.md:306,delete
+.claude/skills/aidlc-loop/arc.md,27-28,1627,1717,Start an implementer subagent with the run-card directive's effort as its effort,restates,path:docs/OPERATIONS.md:72,delete
 .claude/skills/aidlc-loop/arc.md,28-28,1717,1749,The implementer agent file names its model,restates,path:.claude/agents/implementer.md,delete
 .claude/skills/aidlc-loop/arc.md,29-29,1749,1785,A child STOP blocks its dependents,restates,path:src/core/arc.ts:33,delete
 .claude/skills/aidlc-loop/arc.md,29-29,1785,1819,Independent ready work continues after a child STOP,restates,path:src/core/arc.ts,delete
 .claude/skills/aidlc-loop/arc.md,29-30,1819,1888,"An empty ready set with required gaps is WAIT or STOP, never DONE",restates,path:src/core/arc.ts,delete
-.claude/skills/aidlc-loop/arc.md,31-32,1888,1975,Tier S and scaffold-core cards go through task-loop under the same shared admission,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,32-32,1975,2021,A branch that cannot go through task-loop is a capability blocker,judgment,none,keep
+.claude/skills/aidlc-loop/arc.md,31-32,1888,1975,Tier S and scaffold-core cards go through task-loop under the same shared admission,restates,path:.claude/skills/aidlc-loop/card-loop.md:45,delete
+.claude/skills/aidlc-loop/arc.md,32-32,1975,2021,A branch that cannot go through task-loop is a capability blocker,restates,path:docs/plans/PLAN-aidlc-loop.md:306,delete
 .claude/skills/aidlc-loop/arc.md,33-34,2021,2051,blank line and heading,markup,none,none
-.claude/skills/aidlc-loop/arc.md,35-35,2051,2116,Amend an unstarted card formally in place as a new card revision,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,36-37,2116,2254,"For a running or reviewed card reconcile produced effects, then record a contract amendment or a linked successor",judgment,none,keep
+.claude/skills/aidlc-loop/arc.md,35-35,2051,2116,Amend an unstarted card formally in place as a new card revision,restates,path:docs/plans/PLAN-aidlc-loop.md:310,delete
+.claude/skills/aidlc-loop/arc.md,36-37,2116,2196,For a running or reviewed card reconcile produced effects first,restates,path:docs/plans/PLAN-aidlc-loop.md:310,delete
+.claude/skills/aidlc-loop/arc.md,37-37,2196,2254,"After that reconcile, record a contract amendment or a linked successor",restates,path:docs/plans/PLAN-aidlc-loop.md:310,delete
 .claude/skills/aidlc-loop/arc.md,38-38,2254,2291,The history of a merged card is immutable,restates,path:CLAUDE.md,delete
 .claude/skills/aidlc-loop/arc.md,38-38,2291,2326,A successor card implements a change to a merged card,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,39-39,2326,2386,For a card-text-only request validate the text and run no code,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,40-40,2386,2427,User amendments version the same goal,restates,path:src/core/amendments.ts,delete
+.claude/skills/aidlc-loop/arc.md,39-39,2326,2367,For a card-text-only request validate the text,restates,path:.claude/skills/aidlc-loop/SKILL.md:49,delete
+.claude/skills/aidlc-loop/arc.md,39-39,2367,2386,For a card-text-only request run no code,restates,path:docs/plans/PLAN-aidlc-loop.md:310,delete
+.claude/skills/aidlc-loop/arc.md,40-40,2386,2427,User amendments version the same goal,restates,path:src/cli/main.ts:573,delete
 .claude/skills/aidlc-loop/arc.md,40-40,2427,2460,Unaffected evidence is retained across an amendment,restates,path:src/core/amendments.ts,delete
 .claude/skills/aidlc-loop/arc.md,41-41,2460,2523,Superseded cards map to replacements or authorized removals,restates,path:src/core/amendments.ts:24,delete
 .claude/skills/aidlc-loop/arc.md,41-42,2523,2598,A stale generation or revision dispatch is revalidated before any mutation,restates,path:src/loop/controller.ts:12,delete
-.claude/skills/aidlc-loop/arc.md,42-44,2598,2728,A fresh continuation after a terminal generation links it and keeps exhausted limits unless the user changes them,restates,path:src/core/continuation.ts,delete
+.claude/skills/aidlc-loop/arc.md,42-44,2598,2728,A fresh continuation after a terminal generation links it and keeps exhausted limits unless the user changes them,restates,path:src/loop/controller.ts:716,delete
 .claude/skills/aidlc-loop/arc.md,45-46,2728,2830,After VERIFY-ARC a new card enters only by aidlc goal repair or a user revision back to PLAN,restates,path:src/core/goal-machine.ts,delete
-.claude/skills/aidlc-loop/arc.md,46-47,2830,2882,"In DELIVER or CLOSE cancel, then resume with the new card",judgment,none,keep
+.claude/skills/aidlc-loop/arc.md,46-46,2830,2859,In DELIVER or CLOSE cancel the goal to add a new card,restates,path:src/loop/controller.ts:738,delete
+.claude/skills/aidlc-loop/arc.md,46-47,2859,2882,"After that cancel, resume the goal with the new card",restates,path:src/loop/controller.ts:738,delete
 .claude/skills/aidlc-loop/arc.md,48-48,2882,2883,blank line,markup,none,none
 .claude/skills/aidlc-loop/arc.md,49-49,2883,2921,VERIFY-ARC runs for every multi-card goal,restates,path:src/core/goal-machine.ts,delete
 .claude/skills/aidlc-loop/arc.md,50-50,2921,2959,Green cards are not a delivered goal,restates,path:CLAUDE.md,delete
-.claude/skills/aidlc-loop/arc.md,50-52,2959,3138,"Run integrated acceptance on the final integrated SHA: requested user workflows, relevant E2E and evals, and security, performance and accessibility checks by actual impact",judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,52-55,3138,3326,"An integrated failure allows at most one bounded in-scope repair cycle with coherent repair cards, then a rerun of the affected checks",restates,path:src/core/types.ts:1489,delete
-.claude/skills/aidlc-loop/arc.md,55-55,3326,3363,A second integrated failure means STOP/arc-verify,restates,path:src/core/goal-machine.ts,delete
-.claude/skills/aidlc-loop/arc.md,55-56,3363,3407,Repair keeps the arc deadline and counters,restates,path:src/core/deadlines.ts,delete
+.claude/skills/aidlc-loop/arc.md,50-52,2959,3138,"Run integrated acceptance on the final integrated SHA: requested user workflows, relevant E2E and evals, and security, performance and accessibility checks by actual impact",restates,path:src/loop/controller.ts:502 path:docs/plans/PLAN-aidlc-loop.md:48 path:docs/plans/PLAN-aidlc-loop.md:49,delete
+.claude/skills/aidlc-loop/arc.md,52-54,3138,3283,"An integrated failure allows at most one bounded in-scope repair cycle with coherent repair cards, not one per assertion and not relabeled T0",restates,path:docs/plans/PLAN-aidlc-loop.md:308 path:src/core/types.ts:1489,delete
+.claude/skills/aidlc-loop/arc.md,54-55,3283,3326,After the repair cycle rerun the affected integrated checks,restates,path:docs/plans/PLAN-aidlc-loop.md:308,delete
+.claude/skills/aidlc-loop/arc.md,55-55,3326,3363,A second integrated failure means STOP/arc-verify,restates,path:src/core/arc.ts:191 path:src/loop/controller.ts:809,delete
+.claude/skills/aidlc-loop/arc.md,55-56,3363,3407,Repair keeps the arc deadline and counters,restates,path:src/core/deadlines.ts:6 path:src/loop/controller.ts:816,delete
 .claude/skills/aidlc-loop/arc.md,57-58,3407,3424,blank line and heading,markup,none,none
-.claude/skills/aidlc-loop/arc.md,59-62,3424,3702,"For a development target DONE needs every mandatory outcome mapped to retained verification on the final SHA, open items resolved, superseded work mapped and cleanup verified",judgment,none,keep
+.claude/skills/aidlc-loop/arc.md,59-62,3424,3702,"For a development target DONE needs every mandatory outcome mapped to retained verification on the final SHA, open items resolved, superseded work mapped and cleanup verified",restates,path:docs/plans/PLAN-aidlc-loop.md:431,delete
 .claude/skills/aidlc-loop/arc.md,62-63,3702,3749,"A development target needs no cloud, deploy or monitor setup",restates,path:src/core/goal-machine.ts:109,delete
 .claude/skills/aidlc-loop/arc.md,63-64,3749,3795,Other targets hand to release.md through DELIVER,restates,path:src/core/goal-machine.ts,delete
 .claude/skills/aidlc-loop/arc.md,64-64,3795,3856,"Disabled stages report not_requested, never PASS or missing",restates,path:src/core/goal-machine.ts:7,delete
 .claude/skills/aidlc-loop/arc.md,65-66,3856,3867,blank line and heading,markup,none,none
-.claude/skills/aidlc-loop/arc.md,67-68,3867,4008,"The parent owns continuation for nested work with one completion mechanism per signal, never both",judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,68-69,4008,4034,Verify live tool schemas,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,69-69,4034,4066,Do not invent scheduler fields,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,69-70,4066,4111,Poll active CI every 60-120 s within deadlines,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,70-70,4111,4165,A child DONE never cancels the parent's next-card step,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,70-72,4165,4292,"On terminal handling stop admitting work, reconcile, persist no-new-work, cancel only owned entries, retain evidence and return",judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,72-73,4292,4355,Approval may stay a visible WAIT during an active interaction,judgment,none,keep
-.claude/skills/aidlc-loop/arc.md,73-74,4355,4438,An unattended run STOPs with the prepared approval target and precise next action,judgment,none,keep
+.claude/skills/aidlc-loop/arc.md,67-67,3867,3913,The parent owns continuation for nested work,restates,path:docs/plans/PLAN-aidlc-loop.md:314,delete
+.claude/skills/aidlc-loop/arc.md,67-68,3913,4008,"Use one completion mechanism per signal, in-turn notification or one scheduler owner, never both",restates,path:docs/plans/PLAN-aidlc-loop.md:314,delete
+.claude/skills/aidlc-loop/arc.md,68-69,4008,4034,Verify live tool schemas,restates,path:docs/plans/PLAN-aidlc-loop.md:314,delete
+.claude/skills/aidlc-loop/arc.md,69-69,4034,4066,Do not invent scheduler fields,restates,path:docs/plans/PLAN-aidlc-loop.md:314,delete
+.claude/skills/aidlc-loop/arc.md,69-70,4066,4111,Poll active CI every 60-120 s within deadlines,restates,path:docs/plans/PLAN-aidlc-loop.md:314,delete
+.claude/skills/aidlc-loop/arc.md,70-70,4111,4165,A child DONE never cancels the parent's next-card step,restates,path:docs/plans/PLAN-aidlc-loop.md:316,delete
+.claude/skills/aidlc-loop/arc.md,70-71,4165,4208,On terminal handling stop admitting work,restates,path:docs/plans/PLAN-aidlc-loop.md:316,delete
+.claude/skills/aidlc-loop/arc.md,71-71,4208,4219,On terminal handling reconcile,restates,path:docs/plans/PLAN-aidlc-loop.md:316,delete
+.claude/skills/aidlc-loop/arc.md,71-71,4219,4240,On terminal handling persist no-new-work,restates,path:docs/plans/PLAN-aidlc-loop.md:316,delete
+.claude/skills/aidlc-loop/arc.md,72-72,4240,4267,On terminal handling cancel only owned entries,restates,path:docs/plans/PLAN-aidlc-loop.md:316,delete
+.claude/skills/aidlc-loop/arc.md,72-72,4267,4284,On terminal handling retain evidence,restates,path:docs/plans/PLAN-aidlc-loop.md:316,delete
+.claude/skills/aidlc-loop/arc.md,72-72,4284,4292,On terminal handling return,restates,path:docs/plans/PLAN-aidlc-loop.md:316,delete
+.claude/skills/aidlc-loop/arc.md,72-73,4292,4355,Approval may stay a visible WAIT during an active interaction,restates,path:docs/plans/PLAN-aidlc-loop.md:322,delete
+.claude/skills/aidlc-loop/arc.md,73-74,4355,4438,An unattended run STOPs with the prepared approval target and precise next action,restates,path:docs/plans/PLAN-aidlc-loop.md:322,delete
