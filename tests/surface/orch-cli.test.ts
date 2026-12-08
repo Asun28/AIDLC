@@ -284,6 +284,21 @@ test('disagree', async () => {
   const holds = ['T1-A', 'T1-D'].map((card) => ({ card, item, reason: 'same design', by: 'S1', at }));
   assert.deepEqual([r.status, r.stderr, JSON.parse(r.stdout || '{}'), l.verdicts, l.holds, l.claims.at(-1)!.ended], [2, '', verdict, [verdict], [HELD, ...holds], { at, by: 'S1', cause: 'disagree', reason: 'same design' }]);
 });
+// T0-ORCH-AGREE-DEPS-STATE acceptance 1: after the question, the prompt says readiness is not asked and lists each depends_on card with its registry status.
+test('agree lists the depends_on cards of the members with their registry status', async () => {
+  const item = 'group:T1-A+T1-G';
+  const root = agreeRoot('agree', { claims: [mine({ item, cards: ['T1-A', 'T1-G'] })] });
+  for (const [dir, id, deps] of [['tasks', 'T1-G', ['T1-M', 'T1-E', 'T9-NONE']], ['archive/tasks', 'T1-M', undefined]] as const) {
+    mkdirSync(path.join(root, 'specs', dir), { recursive: true });
+    const text = renderCard({ id, title: id, allowPaths: [`src/${id.toLowerCase()}.ts`], dodCommand: 'npm test', acceptance: ['1. holds. [dod arm 1]'], dependsOn: deps && [...deps], deliverable: id });
+    writeFileSync(path.join(root, 'specs', dir, `${id}.md`), deps ? text : text.replace('status: todo', 'status: merged'));
+  }
+  const r = await lane(root, 'S1', 'agree', item);
+  assert.equal(r.status, 0, r.stderr);
+  const lines = [QUESTION, 'Claim admission checked dependency readiness, so readiness is not part of this question; each depends_on card of a member follows with its current card registry status.',
+    'T1-G depends_on T1-M: merged', 'T1-G depends_on T1-E: todo', 'T1-G depends_on T9-NONE: not in the card registry'];
+  assert.deepEqual(readFileSync(path.join(root, 'prompt.txt'), 'utf8').split('\n').slice(0, 5), lines);
+});
 /** Refusal rows on the live claims of T1-B by S2 and T1-A by S1; the state directory stays as it was, and only rows as S1 with a command write prompt.txt. */
 const agreeRows: [mode: string, session: string, name: string, command?: string[], defaultSession?: string][] = [['exit3', 'S1', 'agreement command exited 3'], ['none', 'S1', 'no verdict line'], ['malformed', 'S1', 'malformed verdict'],
   ['blank', 'S1', 'malformed verdict'], ['linger', 'S1', 'agreement timed out'], ['agree', 'S2', 'claim'], ['agree', '', 'claim'], ['agree', '', 'claim', undefined, ' \n'], ['agree', 'S1', 'orch.agree.command is empty and --verdict is missing', []]];
