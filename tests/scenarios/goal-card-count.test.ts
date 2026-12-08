@@ -132,3 +132,23 @@ test('T0-GOAL-CARD-COUNT acceptance 3: docs/OPERATIONS.md, docs/ARCHITECTURE.md 
   const entry = '- Goal card count, card T0-GOAL-CARD-COUNT: a goal request that names several known card ids, or carries an explicit T1 or T2 size, now gets the 12 h arc deadline and leaves its card list to the projection; it used to take the first card id of the text as its only card and get the 3 h one-card limit (issue #73).';
   assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
 });
+
+test('T0-INTAKE-ROUTE-FACTS acceptance 2: createGoal gives each Intake row its base cards and goal deadline [R5]', () => {
+  const { fx, create } = withCards();
+  try {
+    const rows: Array<{ request: Partial<GoalRequest> & { text: string }; cards: string[]; hours: number }> = [
+      { request: { text: 'implement T1-STORE-CAS', source: 'card', ref: 'T1-PARSE-GUARD' }, cards: ['T1-PARSE-GUARD'], hours: 3 },
+      { request: { text: ISSUE_73 }, cards: [], hours: 12 },
+      { request: { text: 'implement T9-UNKNOWN' }, cards: ['T9-UNKNOWN'], hours: 3 },
+      { request: { text: 'implement T1-STORE-CAS', explicitSize: 'T1' }, cards: [], hours: 12 },
+    ];
+    for (const row of rows) {
+      const goal = create(row.request);
+      const label = JSON.stringify(row.request);
+      assert.deepEqual(goal.cards, row.cards, `${label}: cards`);
+      assert.equal(goal.deadlines.goalDeadline, addMs(T0, row.hours * HOUR_MS), `${label}: goal deadline`);
+    }
+  } finally {
+    fx.cleanup();
+  }
+});
