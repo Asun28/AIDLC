@@ -21,7 +21,7 @@ import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
 import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
-import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, RunStatus, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, PreReviewOutcome, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
+import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
 import { baselineEffort, implementerLadder } from '../core/roles.ts';
 import { pathAllowed } from '../core/path-match.ts';
@@ -39,7 +39,7 @@ import { DryRunShipPath, ScaffoldShipPath, thrownText, type ShipPath, type ShipR
 import { GitHubShipPath } from '../delivery/github-ship.ts';
 import { dodCall, mutantsMarkerPath, mutantsReportPath } from '../review/mutants.ts';
 import { REPRO_REQUEST } from '../review/repro.ts';
-import { canonicalPath, failedMarkerPath, formalStem, publishCanonical, publishEnvelope, readJsonDoc, reservationPath, resultPath, writeRetainedJson } from '../review/formal-artifacts.ts';
+import { canonicalPath, failedMarkerPath, formalStem, publishCanonical, publishEnvelope, readCompleteEnvelope, readJsonDoc, reservationPath, writeRetainedJson } from '../review/formal-artifacts.ts';
 import { COVERAGE_ANGLE, MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
@@ -2793,7 +2793,7 @@ export class CardRunner {
     }
     let verdict: Verdict | undefined;
     let source: 'envelope' | 'sidecar' | undefined;
-    const envelope = this.completeEnvelope(readJsonDoc(resultPath(reviewDir, stem)), decided);
+    const envelope = readCompleteEnvelope(reviewDir, stem, decided);
     if (envelope) {
       if (envelope.outcome === decided.outcome && envelope.verdict) {
         verdict = envelope.verdict;
@@ -2869,7 +2869,7 @@ export class CardRunner {
     const candidateSha = pending.candidateSha ?? pending.candidateDigest;
     const candidateDigest = pending.candidateDigest;
     const at = this.clock();
-    const envelope = this.completeEnvelope(readJsonDoc(resultPath(reviewDir, fileStem)), pending);
+    const envelope = readCompleteEnvelope(reviewDir, fileStem, pending);
     if (!envelope) {
       if (existsSync(failedMarkerPath(reviewDir, fileStem)) && !existsSync(logRef)) return undefined;
       const since = existsSync(logRef) ? statSync(logRef).mtimeMs : Date.parse(pending.requestedAt);
@@ -2889,59 +2889,6 @@ export class CardRunner {
     // A recovered hold keeps the deadline the envelope recorded (from its completion, never from the recovery).
     const holdUntil = classified.outcome === 'quota-hold' ? (envelope.holdUntil ?? addMs(envelope.at, envelope.retryAfterMs ?? DEFAULT_QUOTA_HOLD_MS)) : undefined;
     return { invocationId: pending.invocationId, fileStem, reviewDir, candidateSha, candidateDigest, changedPaths: envelope.changedPaths, seen: envelope.seen, decision: pending.decision, secondPass: pending.secondPass, held: pending.held, policyHash: pending.policyHash ?? envelope.policyHash, deltaPaths: envelope.deltaPaths, requestedAt: pending.requestedAt, at, verdict: classified.outcome === 'quota-hold' ? undefined : verdict, classified, advisory: envelope.advisory, verdictRef: existsSync(verdictFile) ? verdictFile : undefined, logRef: existsSync(logRef) ? logRef : undefined, durationMs: envelope.durationMs, receiptSha256: envelope.receiptSha256, holdUntil, reviewer: pending.reviewer, effort: pending.effort, baseSync: pending.baseSync, timeoutMs: pending.timeoutMs, retained: true, key: envelope.key, seq: envelope.seq };
-  }
-
-  /**
-   * The result envelope as published, when it is complete, bound to this reservation and consistent with itself; undefined
-   * otherwise. Bound: the invocation, the candidate digest and the candidate sha the reservation pinned. Complete: the pool
-   * request key the review was admitted under and the snapshot the reviewer received. Consistent: an outcome and a run
-   * status of their enums that agree (a decision ran to success, a no-verdict or a hold did not), and a decided outcome
-   * carrying the verdict it was classified from, that verdict agreeing with it, a non-decided one carrying none.
-   */
-  private completeEnvelope(doc: Record<string, unknown> | undefined, pending: ReviewInvocation): { outcome: PanelResult['outcome']; runStatus: PanelResult['runStatus']; reasons: string[]; at: string; retryAfterMs?: number; holdUntil?: string; advisory: string[]; durationMs: number; receiptSha256: string; changedPaths?: string[]; seen: Record<string, FindingSnapshot>; key: string; seq?: number; verdict?: Verdict; policyHash?: string; deltaPaths?: string[] } | undefined {
-    if (!doc) return undefined;
-    const outcome = doc['outcome'];
-    const runStatus = doc['runStatus'];
-    const at = doc['at'];
-    const key = doc['key'];
-    const seen = doc['seen'];
-    if (doc['invocationId'] !== pending.invocationId) return undefined;
-    if (doc['candidateDigest'] !== pending.candidateDigest) return undefined;
-    if (doc['candidateSha'] !== (pending.candidateSha ?? pending.candidateDigest)) return undefined;
-    if (typeof key !== 'string' || !key) return undefined;
-    if (typeof seen !== 'object' || seen === null || Array.isArray(seen)) return undefined;
-    // The hash the envelope names must be the reservation's: a recovered result never claims another applied policy; an
-    // envelope from before the field names none and recovers under the reserved hash.
-    const policyHash = typeof doc['policyHash'] === 'string' ? doc['policyHash'] : undefined;
-    if (policyHash !== undefined && pending.policyHash !== undefined && policyHash !== pending.policyHash) return undefined;
-    if (typeof outcome !== 'string' || !PreReviewOutcome.options.includes(outcome as PreReviewOutcome)) return undefined;
-    if (typeof runStatus !== 'string' || !RunStatus.options.includes(runStatus as RunStatus) || typeof at !== 'string' || !Array.isArray(doc['reasons'])) return undefined;
-    const decided = outcome === 'pass' || outcome === 'block';
-    if (decided ? runStatus !== 'success' : runStatus === 'success') return undefined;
-    // A decided outcome carries the verdict it was classified from, and that verdict agrees with it; a non-decided outcome
-    // carries none. Anything else is an inconsistent artifact, never a decision.
-    const verdict = doc['verdict'] !== undefined ? parseVerdict(doc['verdict']) : undefined;
-    if (decided) {
-      if (!verdict || verdict.verdict !== outcome) return undefined;
-    } else if (doc['verdict'] !== undefined) return undefined;
-    return {
-      verdict,
-      outcome: outcome as PanelResult['outcome'],
-      runStatus: runStatus as PanelResult['runStatus'],
-      reasons: (doc['reasons'] as unknown[]).filter((r): r is string => typeof r === 'string'),
-      at,
-      retryAfterMs: typeof doc['retryAfterMs'] === 'number' ? doc['retryAfterMs'] : undefined,
-      holdUntil: typeof doc['holdUntil'] === 'string' ? doc['holdUntil'] : undefined,
-      advisory: Array.isArray(doc['advisory']) ? (doc['advisory'] as unknown[]).filter((r): r is string => typeof r === 'string') : [],
-      durationMs: typeof doc['durationMs'] === 'number' ? doc['durationMs'] : 0,
-      receiptSha256: typeof doc['receiptSha256'] === 'string' ? doc['receiptSha256'] : '',
-      changedPaths: Array.isArray(doc['changedPaths']) ? (doc['changedPaths'] as unknown[]).filter((r): r is string => typeof r === 'string') : undefined,
-      seen: seen as Record<string, FindingSnapshot>,
-      key,
-      seq: typeof doc['seq'] === 'number' ? doc['seq'] : undefined,
-      policyHash,
-      deltaPaths: Array.isArray(doc['deltaPaths']) ? (doc['deltaPaths'] as unknown[]).filter((r): r is string => typeof r === 'string') : undefined,
-    };
   }
 
   /**

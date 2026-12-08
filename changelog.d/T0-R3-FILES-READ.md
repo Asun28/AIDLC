@@ -1,0 +1,1 @@
+- T0-R3-FILES-READ (issue 565): the check of an R3 result envelope against its review invocation (`completeEnvelope`) moves unchanged from the card runner to `src/review/formal-artifacts.ts`, and the card runner reads each envelope through one reader of that module; the recovered results, the repaired canonical verdicts and the journal events are the same.
