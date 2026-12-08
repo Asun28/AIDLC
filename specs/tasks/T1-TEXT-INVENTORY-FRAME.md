@@ -1,7 +1,7 @@
 ---
 id: T1-TEXT-INVENTORY-FRAME
 title: "eval/text-ablation holds the audit base and baseline, the list of every agent-facing file with bytes, group, reach and claim-unit count, the empty inventory, and the validator that checks them"
-status: todo
+status: merged
 branch: T1-TEXT-INVENTORY-FRAME
 worktree: D:\wt\AIDLC\T1-TEXT-INVENTORY-FRAME
 plan_ref: plans/agent-text-audit.md#order-of-work
