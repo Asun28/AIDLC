@@ -259,6 +259,7 @@ createEpisode
 createExclusive
 createRun
 createRunSync
+credentialKind
 currentActor
 deadlockedFindings
 decideStanding

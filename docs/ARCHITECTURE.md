@@ -37,6 +37,8 @@ The release runner matches a release step's ledger records by goal and the exact
 
 `src/core/env-name.ts` reads one variable by name from an environment object passed in, in any letter case on win32, the exact spelling first, with an empty value counted as missing; `killProcessTree`, `listProcesses` and `resolveWorktreeRoot` read `SystemRoot`, `windir` and `SystemDrive` through it.
 
+`src/core/types.ts` holds the credential patterns of `secrets-guard`, their names and the placeholder rule. `credentialKind` returns the name of the first pattern with a match that is no placeholder. `secretsGuard` and `followupIssueBody` read it.
+
 `bench/` (outside `src/` and never shipped) holds the loop benchmark: `npm run bench` counts the modules, fs calls, child processes and output of each hook event and the CLI start, and compares them with the ceilings in `bench/baseline.json` (docs/OPERATIONS.md, Loop benchmark).
 
 `src/audit/` provides the evidence manifest with sealing (`manifest.ts`) and the independent verifier (`verifier.ts`).
