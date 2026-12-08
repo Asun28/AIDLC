@@ -37,12 +37,15 @@ none this version. Node built-ins, `node:test` and zod, which the repository alr
 - `eval/text-ablation/` (new): `STATE.md`, `files.csv`, `inventory.csv`, `scripts/`, and later
   `prereg.md`, the score table and `REPORT.md`. The owner named this path. No instruction file
   names it.
+- `eval/text-ablation/inventory.d/`: one inventory file per classification batch card, until the
+  join writes them to `inventory.csv` and deletes the directory.
 - Snapshots, transcripts and scratch files of the experiment stay outside the repository.
 
 ## 4.5 Module design
 - `eval/text-ablation/scripts/inventory.ts`: `discover` lists the in-scope files at a base SHA,
-  `segment` counts the claim units of a text, `check` validates `files.csv`, `inventory.csv`
-  and `STATE.md`.
+  `segment` counts the claim units of a text, `check` validates `files.csv`, `inventory.csv`,
+  the files of `inventory.d/` and `STATE.md`. `join` writes the files of `inventory.d/` to
+  `inventory.csv`. `check --complete` also reports each file that needs rows and has none.
 - `tests/surface/text-inventory.test.ts`: the pure functions on fixtures, the committed data,
   and the rule that no instruction file names `eval/text-ablation`. It imports the script, and
   that import brings the script into `npm run typecheck`. The typecheck configuration does not
@@ -53,6 +56,12 @@ none this version. Node built-ins, `node:test` and zod, which the repository alr
 - `inventory.csv`: `file`, `lines`, `start`, `end`, `claim`, `class`, `evidence`, `action`.
   `start` and `end` are byte offsets at the base SHA. The rows of one file tile it: no gap, no
   overlap.
+- `inventory.d/<card id>.csv`: the rows of one batch card under the header of `inventory.csv`.
+  A row covers the bytes from `start` up to and not including `end`. The rows of one file in
+  one such file are contiguous, and they need not reach the start or the end of the file. No
+  two such files overlap on a file. While one exists, `inventory.csv` holds no row.
+- `join` changes nothing unless `check` is clean, the rows together tile each file they name,
+  and each file with an empty `copy_of` and a group other than `record` has rows.
 - `class`: `restates`, `stale`, `enforceable`, `old-model`, `judgment`, and `markup` for a span
   that holds no claim.
 - `action`: `delete`, `fix`, `convert`, `rewrite`, `keep`, `none`.
@@ -182,15 +191,20 @@ A5. Design constraints of the experiment, for the pre-registration.
 The list above is the first card's. The files of the later packages follow from the inventory
 and are named in their cards.
 
-1. T1-TEXT-INVENTORY-FRAME, after the owner confirms D0.
-2. Classification batches (issue 912): one card per batch of at most about 150 rows, cut from
+1. T1-TEXT-INVENTORY-FRAME, after the owner confirms D0. Merged as PR 937.
+2. T0-TEXT-INVENTORY-FRAGMENTS: `check` reads one inventory file per batch card, and `join`
+   writes those files to `inventory.csv`. Every batch card waits for it.
+3. Classification batches (issue 912): one card per batch of at most about 150 rows, cut from
    the measured counts, in the order always-loaded, on-demand, generated, referenced documents,
    architecture documents, specs, then `docs/LESSONS.md` and the template documents that the
-   ruling D2 adds. The other record files get no batch.
-3. Phase 2 (issue 913): checks with mutation proof, deletions, old-model rewrites, the root-file
+   ruling D2 adds. The other record files get no batch. Each batch card adds exactly one file,
+   `eval/text-ablation/inventory.d/<its card id>.csv`, and covers whole files or one contiguous
+   span of a file. Batch cards change different files, so they run in parallel lanes. The last
+   card of the phase runs `join`, and its DoD runs `check --complete`.
+4. Phase 2 (issue 913): checks with mutation proof, deletions, old-model rewrites, the root-file
    cut and the two text guards. Each card revalidates its rows against main. Retirements wait
    for approved rows, which the owner approves by table (ruling D3).
-4. Phases 3 and 4 (issue 914): the pre-registration, the harness, the judge's design review,
+5. Phases 3 and 4 (issue 914): the pre-registration, the harness, the judge's design review,
    the dry runs, the run batches, the grading, the decision and the report. The
    pre-registration states the ruling D1: an experiment result deletes no product text.
 
@@ -199,6 +213,7 @@ and are named in their cards.
 | Card | Priority | Output | depends_on | Parallel window | Freeze point |
 |---|---|---|---|---|---|
 | T1-TEXT-INVENTORY-FRAME | MUST | `eval/text-ablation/` holds the audit base and baseline, the list of every in-scope file with bytes, group, reach and claim-unit count, the empty inventory with its header, and the validator with its test | - | - | - |
+| T0-TEXT-INVENTORY-FRAGMENTS | MUST | `inventory.ts check` reads one inventory file per batch card under `inventory.d/`, and `inventory.ts join` writes those files to `inventory.csv` | T1-TEXT-INVENTORY-FRAME | - | - |
 
 ## Decisions for the owner
 - D0, before any lane starts: does the instruction that `aidlc orch` can start on the new cards
@@ -235,6 +250,11 @@ and are named in their cards.
   needs a new approval. Rows with no replacement test and rows that change product behaviour
   are presented apart, each for its own decision. This stays inside the owner's decision of
   2026-11-19 (`docs/reliability/test-audit.md`).
+- One inventory file per batch card. Decided by the owner on 2026-12-09 in the session, in the
+  owner's word "split". The one file `inventory.csv` made every batch card share a path, so
+  `aidlc orch` ran them one after another. A committed test also held that file to its bare
+  header. Each batch card now writes its own file under `inventory.d/`. Both planners agreed
+  the design in Codex rounds 6 and 7.
 - The caps of A5.9 are proposals the owner can change before the freeze. Not decided: on
   2026-12-09 the owner asked whether the decision is needed now, and it is not. Both planners
   recommend the proposed caps and 2 tasks. Codex adds: report each cap hit, and raise no cap
