@@ -1,0 +1,1 @@
+- T0-PRE-REVIEW-SCHEMA-ARG: an argument of `preReview.command` or `preReview.fallback.command`, and of the bench R2 argv, that holds `{schema}` now receives the path of the verdict schema written for the round, where it was left as the literal text `{schema}`.

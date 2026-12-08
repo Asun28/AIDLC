@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { makeFixture, waitReasons, writeCard, type Fixture } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import type { CardRun, PreReviewRound } from '../../src/core/types.ts';
-import { reviewerEnv } from '../../src/review/pre-review.ts';
+import { reviewerEnv, VERDICT_SCHEMA } from '../../src/review/pre-review.ts';
 import { summarizeReviews } from '../../src/review/stats.ts';
 
 /** The stderr the DeepSeek CLI printed on each round-3 angle of issue #92: a billing hold since T0-R2-BILLING-HOLD. */
@@ -599,3 +600,39 @@ for (const row of [{ options: { primaryArgs: ['{instructions}'] }, inArgv: 'prim
     }
   }, row.options));
 }
+
+/** The review directory of this fixture's rounds: `.review` under the main checkout, as the card has no worktree. */
+const reviewDirOf = (s: Setup) => path.join(s.fx.repo.mainRoot, '.review');
+const argAfter = (call: string[], flag: string) => call[call.indexOf(flag) + 1];
+
+test('T0-PRE-REVIEW-SCHEMA-ARG acceptance 1: a primary argument that holds {schema} receives the path of the verdict schema written for the round [R1] [R2]', withCard(async (s) => {
+  assert.equal((await review(s, preReviewDirective(s, s.run).run)).result.outcome, 'pass');
+  const schema = path.join(reviewDirOf(s), 'verdict.schema.json');
+  assert.deepEqual(s.calls, [['primary-reviewer', '--output-schema', schema]]);
+  assert.deepEqual(JSON.parse(readFileSync(schema, 'utf8')), VERDICT_SCHEMA);
+}, { primaryArgs: ['--output-schema', '{schema}'] }));
+
+test('T0-PRE-REVIEW-SCHEMA-ARG acceptance 2: an in-round fallback argument that holds {schema} receives the same path after an empty primary answer [R1] [R2]', withCard(async (s) => {
+  s.primary.push({ stdout: '' });
+  assert.equal((await review(s, preReviewDirective(s, s.run).run)).result.outcome, 'pass');
+  assert.deepEqual(s.calls.map((c) => c[0]), ['primary-reviewer', 'fallback-reviewer']);
+  assert.equal(argAfter(s.calls[1]!, '--schema'), path.join(reviewDirOf(s), 'verdict.schema.json'));
+  assert.equal(argAfter(s.calls[1]!, '--effort'), 'high');
+}, { fallbackArgs: ['--schema', '{schema}', '--effort', '{effort}'] }));
+
+test('T0-PRE-REVIEW-SCHEMA-ARG acceptance 3: with no {schema} in either argv a round writes no schema file [R3]', withCard(async (s) => {
+  const passed = await review(s, preReviewDirective(s, s.run).run);
+  assert.equal(passed.result.outcome, 'pass');
+  assert.equal(path.dirname(passed.round.verdictRef!), reviewDirOf(s), 'the round wrote to the review directory');
+  assert.equal(existsSync(path.join(reviewDirOf(s), 'verdict.schema.json')), false);
+}));
+
+test('T0-PRE-REVIEW-SCHEMA-ARG acceptance 4: a schema write that throws rejects preReview with no round reserved and no reviewer run [R4]', withCard(async (s) => {
+  const schema = path.join(reviewDirOf(s), 'verdict.schema.json');
+  mkdirSync(schema, { recursive: true });
+  const d = preReviewDirective(s, s.run);
+  const before = s.fx.store.getCardRun(s.goalId, s.card.id)!.preReview.rounds;
+  await assert.rejects(review(s, d.run), (err: NodeJS.ErrnoException) => err.path === schema);
+  assert.deepEqual(s.fx.store.getCardRun(s.goalId, s.card.id)!.preReview.rounds, before);
+  assert.deepEqual(s.calls, []);
+}, { primaryArgs: ['--output-schema', '{schema}'] }));

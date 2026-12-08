@@ -39,7 +39,7 @@ export const PreReviewFallback = z.object({
 
 /** Pre-review (R2): a second-model review before the ship. An empty command disables the stage. */
 export const PreReviewConfig = z.object({
-  /** argv of the reviewer; the prompt arrives on stdin and the verdict JSON must be the last stdout line. */
+  /** argv of the reviewer; the prompt arrives on stdin and the verdict JSON must be the last stdout line. {schema} receives the path of the verdict schema. */
   command: z.array(nonBlank).default([]),
   reviewer: nonBlank.default('deepseek-v4-pro'),
   /** Concurrent angles per round (bugs, security, compliance); empty = one full pass. */
