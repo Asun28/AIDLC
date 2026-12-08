@@ -1,0 +1,1 @@
+- T0-HOOK-CWD-NODE24-WORDING (issue 919): the four hook tests started in a removed directory compare the whole stderr with the uv_cwd message the running Node gives, so they pass on Node 22 and Node 24.

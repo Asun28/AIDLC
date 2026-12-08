@@ -3,7 +3,7 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { benchEnv } from '../../bench/journeys.ts';
@@ -84,14 +84,36 @@ function inRemovedDirectory(args: string[], input: string) {
 }
 const posix = { skip: process.platform === 'win32' ? 'Windows does not remove the directory of a running process' : false };
 
+/** The message `process.cwd()` throws in a directory this process entered and removed; no other read between the change and it [R1] [R2]. */
+function removedDirectoryMessage(): string {
+  const start = process.cwd();
+  const dir = tmpDir('aidlc-hook-cwd-read-');
+  let message = '';
+  try {
+    process.chdir(dir);
+    rmdirSync(dir);
+    try {
+      process.cwd();
+    } catch (error) {
+      message = (error as Error).message;
+    }
+  } finally {
+    process.chdir(start);
+  }
+  assert.ok(message.startsWith('ENOENT: ') && message.endsWith(', uv_cwd'), `the uv_cwd message: ${JSON.stringify(message)}`);
+  return message;
+}
+/** The message of the running Node on POSIX, read once [R1] [R4]. */
+const NODE_GONE = process.platform === 'win32' ? GONE : removedDirectoryMessage();
+
 test('acceptance 3: node bin/aidlc.js hook auto started in a removed directory blocks a PreToolUse event [R1]', posix, () => {
   const r = inRemovedDirectory(['aidlc.js', 'hook', 'auto'], PRE);
-  assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr }, { status: 2, stdout: '', stderr: blockLine(GONE) + '\n' });
+  assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr }, { status: 2, stdout: '', stderr: blockLine(NODE_GONE) + '\n' });
 });
 
 test('acceptance 3: node bin/aidlc.js hook production-gate started in a removed directory blocks a PreToolUse event [R1]', posix, () => {
   const r = inRemovedDirectory(['aidlc.js', 'hook', 'production-gate'], PRE);
-  assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr }, { status: 2, stdout: '', stderr: blockLine(GONE) + '\n' });
+  assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr }, { status: 2, stdout: '', stderr: blockLine(NODE_GONE) + '\n' });
 });
 
 test('acceptance 4: aidlc hook verify-before-done still exits 1 on a Stop event [R2]', async () => {
@@ -122,12 +144,12 @@ test('acceptance 4: an event whose cwd names a directory is decided without the 
 
 test('acceptance 5: node bin/aidlc-hook.js started in a removed directory blocks a PreToolUse event, as on main [R3]', posix, () => {
   const r = inRemovedDirectory(['aidlc-hook.js'], PRE);
-  assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr }, { status: 2, stdout: '', stderr: blockLine(GONE) + '\n' });
+  assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr }, { status: 2, stdout: '', stderr: blockLine(NODE_GONE) + '\n' });
 });
 
 test('acceptance 5: node bin/aidlc.js hook verify-before-done started in a removed directory still exits 1 on a Stop event [R2]', posix, () => {
   const r = inRemovedDirectory(['aidlc.js', 'hook', 'verify-before-done'], STOP);
-  assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr }, { status: 1, stdout: '', stderr: `aidlc: ${GONE}\n` });
+  assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr }, { status: 1, stdout: '', stderr: `aidlc: ${NODE_GONE}\n` });
 });
 
 test('acceptance 5: node bin/aidlc.js -C <dir> hook production-gate started in a removed directory exits 2 with the --cwd refusal [R3]', posix, () => {
