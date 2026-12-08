@@ -170,7 +170,7 @@ Base `183f90d40667dae5b35f96d7533526250d279d18` (`git merge-base origin/main HEA
 | 1 | `acceptance 1` in `tests/surface/text-inventory.test.ts`: a fixture tree of 33 paths, each with its expected group or no row | RED at 594b1b56 (module not found), pass on the candidate |
 | 2 | `acceptance 2`, same fixture: reach and evidence of each group; `docs/b.md` names `.claude/agents/a.md:2`, the first naming file in byte order; `.claude/AGENTS.md` is `other-tool`; a rule with `paths:` only in its body is `start` | pass |
 | 3 | `acceptance 3`: `templates/REVIEW.md` and `templates/R.md` are copies of the non-template file; `docs/adr/2.md` is a copy of `docs/adr/1.md`; `specs/s.md` and `specs/t.md` have no `copy_of` | pass |
-| 4 | `acceptance 4`: the card's fixture text gives 10 and an empty text 0; a second text gives 6 sentences; 24 more forms (fences, tables with and without outer pipes and ended by a following block, setext and ATX headings, hash-led paragraphs, thematic breaks, blockquotes) each give their count | pass |
+| 4 | `acceptance 4`: the card's fixture text gives 10 and an empty text 0; a second text gives 6 sentences; 45 more forms (fenced and indented code, code in and around blockquotes, tables with and without outer pipes, unequal cell counts, escaped pipes, tables ended by a following block or quote level, setext and ATX headings, hash-led paragraphs, thematic breaks, ordered and bullet lists, blockquotes and lazy continuation) each give their count | pass |
 | 5 | `acceptance 5`: 19 broken cases each give exactly one line `docs/f.md: rule <n>: ...`; the tiling set with all six evidence types gives none; `readCsv` on an unclosed quote gives one line `files.csv: rule 1: does not parse: unclosed quote` | pass |
 | 6 | `acceptance 6`: `files.csv` parses with `parseCsv`, 956 rows, sets, unique `file`, `copy_of` targets; `inventory.csv` is the header line | pass |
 | 7 | `acceptance 7`: one `Base:` line, three `Baseline:` lines with exit codes, P1.1 to P4.4 with `[x]` on P1.1 and P1.2 | pass |
@@ -215,7 +215,13 @@ R3 decision 2 (block, 3 findings) and the repair in this candidate:
 - Blockquote markers hid sentence ends: `segment` removes the markers of each line before it reads the blocks.
 Each new fixture fails on the reviewed commit `5238e9bc` (acceptance 4 fails there) and passes on this candidate. `files.csv` was regenerated: 1 `units` value changed.
 
-Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard of `eval/text-ablation/scripts/inventory.ts`, then restored; 87 of 87 caught):
+R3 decision 3 (block, 2 findings) and the repair in this candidate:
+- A table did not end at a thematic break or at a deeper quote level: body rows also stop at a thematic break and at any change of quote depth.
+- Removing every quote marker first lost block ends and changed fenced text: `segment` now reads the quote depth of each line. A change of depth ends a paragraph, except a lazy continuation line. A fence ends when its quote ends, and markers deeper than the fence's own level stay literal text.
+Two related forms that the review did not name are also counted now: an indented code block outside a list is one unit, and a table needs equal cell counts in its header and delimiter rows.
+Each new fixture fails on the reviewed commit `94f70a8d` (acceptance 4 fails there) and passes on this candidate. `files.csv` was regenerated: 4 `units` values changed.
+
+Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard of `eval/text-ablation/scripts/inventory.ts`, then restored; 110 of 110 caught):
 
 | Guard loosened | Failing tests |
 |---|---|
@@ -249,22 +255,31 @@ Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard 
 | frontmatter key filter | acceptance 4 |
 | list item flush | acceptance 4 |
 | list item flag | acceptance 4 |
+| list item marker | acceptance 4 |
 | AGENTS/GEMINI other-tool | acceptance 2 |
 | paths only in frontmatter | acceptance 2 |
 | fence closing length | acceptance 4 |
-| fence closing char | NONE FAILED |
+| fence closing char | acceptance 4 |
 | fence closing alone | acceptance 4 |
 | delimiter has a pipe | acceptance 4 |
 | header has a pipe | acceptance 4 |
+| delimiter at the same depth | acceptance 4 |
+| body rows stop at a depth change | acceptance 4 |
 | body rows stop at blank | acceptance 4 |
 | body rows stop at a block | acceptance 4 |
-| block: quote change | acceptance 4 |
+| block: thematic break | acceptance 4 |
 | block: heading | acceptance 4 |
 | block: backtick fence | acceptance 4 |
 | block: tilde fence | acceptance 4 |
 | block: bullet item | acceptance 4 |
 | block: ordered item | acceptance 4 |
-| blockquote markers removed | acceptance 4 |
+| quote markers removed | acceptance 4 |
+| quote marker limit in fences | acceptance 4 |
+| paragraph flush at a depth change | acceptance 4 |
+| lazy continuation | acceptance 4 |
+| lazy only into a lower depth | acceptance 4 |
+| lazy not before a block | acceptance 4 |
+| fence ends with its quote | acceptance 4 |
 | heading 1 to 6 hashes | acceptance 4 |
 | heading space after hashes | acceptance 4 |
 | heading bare hashes | acceptance 4 |
@@ -272,6 +287,20 @@ Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard 
 | setext not after item | acceptance 4 |
 | thematic break | acceptance 4 |
 | readCsv catch | acceptance 5 |
+| table cell counts equal | acceptance 4 |
+| escaped pipe not a cell border | acceptance 4 |
+| indented code: not in a list | acceptance 4 |
+| indented code: not inside a paragraph | acceptance 4 |
+| indented code: four spaces | acceptance 4 |
+| indented code: a blank line opens none | acceptance 4 |
+| indented code ends at a depth change | acceptance 4 |
+| indented code ends at text | acceptance 4 |
+| indented code: lines kept | acceptance 4 |
+| list ends at a depth change | acceptance 4 |
+| list ends at unindented text | acceptance 4 |
+| list end needs no paragraph | acceptance 4 |
+| list end needs no indent | acceptance 4 |
+| list starts at an item | acceptance 4 |
 | heading skip | acceptance 4 |
 | sentence backtick | acceptance 4 |
 | sentence ( | acceptance 4 |
@@ -310,6 +339,6 @@ Guard sweep (`tests/surface/text-inventory.test.ts` run once per loosened guard 
 Not swept by the test file, and why:
 - equivalent: the candidate filter of `readTree` (which blobs git returns). `discover` applies `groupOf` again, so a wider filter gives the same rows.
 - The rule 1 comparison, the `inventory.csv` header test and the ancestor test of `check` run only against git; the item 9 mutation table proves each one.
-- Two guards of the first draft were removed, not kept untested: the referenced filter `rank < 5` (equivalent: `groupOf` already puts groups 1 to 5 before `referenced`) and the table rule-line test of the first draft, which the delimiter-row rule replaced.
+- Three guards were removed, not kept untested: the referenced filter `rank < 5` (equivalent: `groupOf` already puts groups 1 to 5 before `referenced`), the table rule-line test of the first draft, which the delimiter-row rule replaced, and the list-item test of the list reset (equivalent: a list item sets the list state again in the same pass).
 
 Diff size without this card file: about 1,700 lines added, of which 957 are `files.csv` data, within the budget of 2000.

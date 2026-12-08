@@ -149,7 +149,7 @@ specs/pstack-study.md,4889,doc,opened,none,,58
 specs/reliability-baseline-2.md,4341,doc,opened,none,,47
 specs/reliability-baseline.md,5516,doc,opened,none,,75
 specs/review-convergence.md,3180,doc,opened,none,,35
-specs/review-coverage.md,9475,doc,opened,none,,90
+specs/review-coverage.md,9475,doc,opened,none,,91
 specs/review-findings.md,8292,doc,opened,none,,94
 specs/review-followups.md,2399,doc,opened,none,,41
 specs/review-panel.md,3011,doc,opened,none,,44
@@ -460,7 +460,7 @@ specs/tasks/T0-PR-SUMMARY-ASK.md,13191,record,opened,none,,84
 specs/tasks/T0-PR-SUMMARY-CARDS-DIR.md,8822,record,opened,none,,53
 specs/tasks/T0-PR-SUMMARY-REUSED.md,11842,record,opened,none,,57
 specs/tasks/T0-PR-SUMMARY.md,22625,record,opened,none,,130
-specs/tasks/T0-PR-TEMPLATE.md,23148,record,opened,none,,160
+specs/tasks/T0-PR-TEMPLATE.md,23148,record,opened,none,,114
 specs/tasks/T0-PRE-REVIEW-SCHEMA-ARG.md,7782,record,opened,none,,34
 specs/tasks/T0-PRE-REVIEW.md,3764,record,opened,none,,19
 specs/tasks/T0-PREFETCH-TIMEOUT.md,10786,record,opened,none,,53
@@ -524,7 +524,7 @@ specs/tasks/T0-REVIEW-ADMIT-FOREIGN.md,39719,record,opened,none,,185
 specs/tasks/T0-REVIEW-ADMIT-STRAND.md,23962,record,opened,none,,94
 specs/tasks/T0-REVIEW-ALLOWANCE-CONST.md,14153,record,opened,none,,110
 specs/tasks/T0-REVIEW-AREA-TABLE.md,12064,record,opened,none,,68
-specs/tasks/T0-REVIEW-AREAS.md,19193,record,opened,none,,116
+specs/tasks/T0-REVIEW-AREAS.md,19193,record,opened,none,,103
 specs/tasks/T0-REVIEW-CANDIDATE-PINS.md,12864,record,opened,none,,60
 specs/tasks/T0-REVIEW-DIFF-DELETE.md,9427,record,opened,none,,47
 specs/tasks/T0-REVIEW-DIFF-DELETED.md,9024,record,opened,none,,28
@@ -541,7 +541,7 @@ specs/tasks/T0-REVIEW-NO-RUN.md,7365,record,opened,none,,24
 specs/tasks/T0-REVIEW-POOL-LIMIT.md,11958,record,opened,none,,78
 specs/tasks/T0-REVIEW-QUEUE-KEY-2.md,9763,record,opened,none,,36
 specs/tasks/T0-REVIEW-QUEUE-KEY.md,7282,record,opened,none,,24
-specs/tasks/T0-REVIEW-R3-AREAS.md,19514,record,opened,none,,99
+specs/tasks/T0-REVIEW-R3-AREAS.md,19514,record,opened,none,,95
 specs/tasks/T0-REVIEW-REASONS-CITATION.md,26243,record,opened,none,,128
 specs/tasks/T0-REVIEW-REASONS-TAGS.md,15275,record,opened,none,,90
 specs/tasks/T0-REVIEW-RELEASE.md,19820,record,opened,none,,91

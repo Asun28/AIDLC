@@ -132,43 +132,81 @@ export function discover(tree: readonly TreeFile[]): FileRow[] {
 /** The count of claim units of a markdown text (section Segment of the card). */
 export function segment(input: string): number {
   const raw = input.replace(/\r\n/g, '\n').split('\n');
-  const lines = raw.map((l) => l.replace(/^(\s*>\s?)+/, '')); // blockquote markers removed
-  const quoted = (k: number) => /^\s*>/.test(raw[k]!);
-  const startsBlock = (k: number) => quoted(k) !== quoted(k - 1) || /^\s*(#{1,6}(\s|$)|`{3}|~{3}|([-*+]|\d+[.)])\s)/.test(lines[k]!);
-  const front = frontmatter(lines);
+  /** Line `k` without `max` blockquote markers at most, with the count removed; past the end, depth -1. */
+  const quote = (k: number, max = Infinity) => {
+    let rest = raw[k];
+    if (rest === undefined) return { depth: -1, line: '' };
+    let depth = 0;
+    for (let m; depth < max && (m = /^\s*>\s?/.exec(rest)); depth++) rest = rest.slice(m[0].length);
+    return { depth, line: rest };
+  };
+  const THEMATIC = /^\s*([-*_])(\s*\1){2,}\s*$/;
+  const startsBlock = (l: string) => THEMATIC.test(l) || /^\s*(#{1,6}(\s|$)|`{3}|~{3}|([-*+]|\d+[.)])\s)/.test(l);
+  const front = frontmatter(raw);
   let units = front.filter((l) => /^[^\s#-][^:]*:/.test(l)).length;
-  const close = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+  const close = raw[0] === '---' ? raw.indexOf('---', 1) : -1;
   let i = close > 0 ? close + 1 : 0;
-  const delimiter = (l: string | undefined) => l !== undefined && l.includes('|') && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l);
+  const delimiter = (l: string) => l.includes('|') && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l);
+  const cells = (l: string) => l.replace(/\\\|/g, '').trim().replace(/^\|/, '').replace(/\|$/, '').split('|').length;
+  const indented = (l: string) => /^( {4}|\t)/.test(l) && l.trim() !== '';
+  const LIST = /^\s*([-*+]|\d+[.)])\s/;
   const sentences = (block: string) => (block.trim() ? block.split(/[.!?]\s+(?=[A-Z`([])/).length : 0);
   let para: string[] = [];
   let item = false;
+  let list = false; // inside a list, where an indented line continues an item and opens no code block
+  let level = 0;
   const flush = () => {
     units += sentences(para.join(' '));
     para = [];
     item = false;
   };
-  for (; i < lines.length; i++) {
-    const line = lines[i]!;
+  for (; i < raw.length; i++) {
+    const { depth, line } = quote(i);
+    const lazy = depth < level && para.length > 0 && line.trim() !== '' && !startsBlock(line); // a paragraph continues past the end of its quote
+    if (depth !== level && !lazy) {
+      flush();
+      level = depth;
+      list = false;
+    }
+    if (!para.length && /^\S/.test(line)) list = false; // a list item sets it again below
+    if (!list && !para.length && indented(line)) { // an indented code block, with its blank lines
+      units += 1;
+      for (let k = i + 1; k < raw.length; k++) {
+        const nx = quote(k);
+        if (nx.depth !== depth || (nx.line.trim() && !indented(nx.line))) break;
+        if (indented(nx.line)) i = k;
+      }
+      continue;
+    }
     const fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence) {
       flush();
       units += 1;
       const closing = new RegExp(`^\\s*${fence[0]}{${fence.length},}\\s*$`);
-      while (++i < lines.length && !closing.test(lines[i]!));
+      for (i++; i < raw.length; i++) {
+        const inner = quote(i, depth); // markers past the fence's own level are literal text
+        if (inner.depth < depth) { i--; break; } // the blockquote that holds the fence ended
+        if (closing.test(inner.line)) break;
+      }
       continue;
     }
     if (!line.trim() || /^\s*#{1,6}(\s|$)/.test(line)) { flush(); continue; }
     if (para.length && !item && /^\s*(=+|-+)\s*$/.test(line)) { para = []; continue; } // the underline of a setext heading
-    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); continue; } // a thematic break
-    if (line.includes('|') && delimiter(lines[i + 1])) {
+    if (THEMATIC.test(line)) { flush(); continue; }
+    const next = quote(i + 1);
+    if (line.includes('|') && next.depth === depth && delimiter(next.line) && cells(line) === cells(next.line)) {
       flush();
-      for (i++; lines[i + 1]?.trim() && !startsBlock(i + 1); i++) units += 1;
+      for (i++; ; i++) {
+        const row = quote(i + 1);
+        if (row.depth !== depth || !row.line.trim() || startsBlock(row.line)) break;
+        units += 1;
+      }
       continue;
     }
-    if (/^\s*([-*+]|\d+[.)])\s/.test(line)) {
+    if (LIST.test(line)) {
       flush();
       item = true;
+      list = true;
     }
     para.push(line.replace(/^\s*([-*+]|\d+[.)])\s+/, ''));
   }
