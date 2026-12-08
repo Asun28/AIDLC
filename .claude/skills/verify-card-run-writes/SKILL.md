@@ -39,7 +39,9 @@ never reached GitHub ends without an issue, by
 WAIT whose `ciWait` names an owner generation one above the run's (STOP/ci,
 the `ciWait` kept) and `card next` at a CI WAIT that passes its stops
 (`resumeCi` merges; CLOSE with no `ciWait` and no review-pool request);
-both stages seed the `ciWait`. Invariants I1 to I6 and the liveness comparison are in the
+both stages seed the `ciWait`. Stage I drives `card next` at SHIP whose ship
+ends `ci-timeout` with checks still pending on PR 42: the failed-result write
+stores the CI WAIT, and its end is CLOSE after one ship and one `resumeCi` call. Invariants I1 to I6 and the liveness comparison are in the
 test file and in docs/OPERATIONS.md, Fault-point check.
 
 Sync commit: `313a32620d7add74b18e341840c14f1a9404fb49`

@@ -68,3 +68,62 @@ npm run typecheck && node --test tests/scenarios/ci-wait-resume.test.ts tests/sc
 ```
 - Expected exit code: 0
 - Assertion: the new store, trace and stage I tests pass; the allowed changed rows pass; every other DoD test passes unchanged.
+
+## PR summary
+
+### What
+A ship or resume that ends `ci-timeout` of CI class `unknown` now stores a CI WAIT on its PR, not STOP/ci. Before: `card next` returned `stop` (`unclassified failure: diagnose before any rerun`). After: it returns `wait` on `CI wait on PR 42`, and the next `card next` resumes PR 42.
+
+### Why / Intent
+Issue 614. Checks still pending when the CI gate ends lost the PR, and a person had to move the card. This card makes the CI WAIT of the earlier cards reachable. It adds no write and no owed event type.
+
+### How / Behaviour
+In the `ci-red`/`ci-timeout` case of `CardRunner.applyShipResult`, after `CI_CLASSIFIED`, a new branch applies when the result is `ci-timeout` of class `unknown`. The ship path must have `resumeCi`, the result a PR number, and the run a candidate and an `ownerGeneration`. The branch calls `finish` with WAIT and `ciWait`, so the one write also owes the failed `OPERATION_RESULT`. Then the operation is marked failed and the result is delivered, as PR 915 does. Every other result takes the path of main.
+
+### System impact
+The stored state of one failed ship result changes from STOP to WAIT with `ciWait`.
+CLI/API/state compatibility: No command, option or schema changes. `ciWait` already exists in the card-run schema; an older version reads it the same way.
+Performance and resource lifetime: No new process or file. The resume polls the PR only when `card next` runs.
+Concurrency and locking: The WAIT is written in the existing `finish` write under the card-run lock. No new lock.
+
+### Security
+No new trust boundary.
+Permissions and trust boundaries: Not applicable: the resume uses the existing `resumeCi` of the GitHub ship path.
+Untrusted input: The PR number comes from the ship adapter result, not from CI output text.
+Secrets and personal data: Not applicable: the record holds a PR number, a sha, a digest, a base and a generation.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`tests/scenarios/ci-wait-resume.test.ts` adds T0-SHIP-CI-WAIT-ON acceptance 1 to 3. `tests/scenarios/fault-points.test.ts` adds stage I, three pins and one count test.
+Failure cases: Each failed condition of R1 (no owner generation, no `resumeCi`, no PR, no candidate, class transient, `ci-red`) keeps the result of main.
+Evidence and verification limits: DoD exit 0 on Windows, Node 22.23.1. A scratch break that dropped the `ciWait` from the write failed stage I with `I next at SHIP whose ship ends ci-timeout with checks pending (card next, CI WAIT, then resumeCi to CLOSE) k=0 of 8, no fault; end state: ciWait.pr undefined, expected 42`. The break was reverted before the commit.
+
+### Risk
+Medium. The change moves a CI failure from a stop to a wait.
+Failure and detection: A wrong wait shows as `card next` returning `wait` on `CI wait on PR <n>`; the resume then applies the next CI result.
+Rollback and state recovery: Revert the commit. A stored `ciWait` stays and `card next` resumes it, as before this card.
+
+### Ownership
+Card T0-SHIP-CI-WAIT-ON, issue 614. Issue 916 keeps the other failed ship results.
+
+### Docs
+`docs/OPERATIONS.md`, Fault-point check: nine commands, stage I and its end, and the seeding sentence. The coverage record of `.claude/skills/verify-card-run-writes/SKILL.md` and `references/not-covered.md` name stage I. Changelog fragment `changelog.d/T0-SHIP-CI-WAIT-ON.md`.
+
+## Attempt evidence
+Build attempt 1 on base `756e277e`, Windows, Node 22.23.1, TEMP and TMP in a lane scratch directory.
+
+RED: the base `src/loop/card-runner.ts` written over the candidate file, then restored. `node --test --test-name-pattern "T0-SHIP-CI-WAIT-ON" tests/scenarios/ci-wait-resume.test.ts`: acceptance 1 rows (pending line, unreadable line, ownerGeneration 0) and acceptance 3 `not ok` (STOP/ci in place of WAIT); the six acceptance 2 rows `ok`; pass 6, fail 4. `node --test --test-name-pattern "^I next at SHIP|stage I stores" tests/scenarios/fault-points.test.ts`: pass 0, fail 3.
+
+Stage I fault points (8): OPERATION_INTENT, REVIEW_REQUESTED, REVIEW_ADMITTED, OPERATION_ISSUED, CI_CLASSIFIED, record 1 (the WAIT write), CARD_STATE, OPERATION_RESULT. The last two reach CLOSE through the owed delivery. OPERATION_ISSUED, CI_CLASSIFIED and record 1 leave the operation `issued` and match the three new pins (H9, H10, H10; recovery `aidlc ops reconcile`).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-SHIP-CI-WAIT-ON acceptance 1`, three rows | RED on base, pass after |
+| 2 | `T0-SHIP-CI-WAIT-ON acceptance 2`, six rows | pass on base and after |
+| 3 | `T0-SHIP-CI-WAIT-ON acceptance 3` | RED on base, pass after |
+| 4 | fault-points stage I tests, judge test with the three I pins | RED on base, pass after |
+| 5 | scratch break line quoted in Tests and review | fail under the break, reverted |
+| 6 | SKILL.md Coverage, OPERATIONS.md Fault-point check, `DOC_SENTENCES` | reviewer-verified; DOC_SENTENCES tests pass |
+| 7 | DoD; in old lines only `Stage`, the pin pattern, `DOC_SENTENCES` and the `endOf` selection (stage I end) changed | pass |
+| 8 | `changelog.d/T0-SHIP-CI-WAIT-ON.md`; `changelog-fragments.test.ts` | pass |
+| 9 | `references/not-covered.md`; `templates.test.ts` | pass |

@@ -1,0 +1,1 @@
+- T0-SHIP-CI-WAIT-ON (issue 614): a ship or resume that ends `ci-timeout` of CI class unknown, on a ship path with `resumeCi`, with a PR number, a candidate and an owner generation, now stores a CI WAIT on its PR (`ciWait`) in the failed-result write instead of STOP/ci, and the next `aidlc card next` resumes the PR; the fault-point check gains stage I for it.
