@@ -79,7 +79,7 @@ The card runner now binds each R3 verdict with `bindVerdict` and rejects another
 Issue 560 asks for one written R3 binding rule for the loop and the review bench. Card T0-VERDICT-BINDING-BENCH moved the rule into `review-policy.ts`, and this card makes the loop use it. The owner still has to decide one precedence for a verdict that is stale on both sha and branch, so the loop keeps its branch-first order.
 
 ### How / Behaviour
-The fresh result binds with the panel run status. The canonical repair and the retained envelope bind with the verdict's `run_status`, else `success`. `classifyFormal` applies `staleBranchVerdict` after `classifyVerdict`, so a stale branch replaces a stale sha.
+The fresh result binds with the panel run status. The canonical repair and the retained envelope bind with the verdict's `run_status`, else `success`. `classifyFormal` applies `staleBranchVerdict` after `classifyVerdict`, so a stale branch replaces a stale sha. A canonical repair of a decision with no recorded candidate passes its absent sha through a type cast, so the document still has no sha.
 
 ### System impact
 Callers, operators and stored state see the same results as before.
