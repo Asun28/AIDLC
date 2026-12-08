@@ -44,6 +44,7 @@ const GROUP_TREE: Record<string, string> = {
   'README.md': 'Root readme.\n',
   'evals/README.md': 'Evals readme.\n',
   'notes.txt': 'No rule.\n',
+  '.github/notes.md': 'A dotted directory no rule names.\n',
 };
 
 test('T1-TEXT-INVENTORY-FRAME acceptance 1: each path takes the first group of the scope table whose rule it meets, and a path no rule meets has no row [R2] [R4]', () => {
@@ -157,7 +158,7 @@ test('T1-TEXT-INVENTORY-FRAME acceptance 4: segment counts one unit per frontmat
     '',
   ].join('\n');
   assert.deepEqual([inv.segment(text), inv.segment('')], [10, 0]);
-  assert.equal(inv.segment('One. `Two` x. (Three) x. [Four] x? Five! six e.g. this.'), 5);
+  assert.equal(inv.segment('One. `Two` x. (Three) x. [Four] x? Five! Six e.g. this.'), 6);
 });
 
 const F = 'a\nb\nc\n';
