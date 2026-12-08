@@ -1,7 +1,7 @@
 ---
 id: T0-PRE-REVIEW-SCHEMA-ARG
 title: "T0-PRE-REVIEW-SCHEMA-ARG: An R2 reviewer argument that holds {schema} receives the path of the verdict schema written for the round"
-status: todo
+status: merged
 branch: T0-PRE-REVIEW-SCHEMA-ARG
 allow_paths:
   - src/loop/card-runner.ts
