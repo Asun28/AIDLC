@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { makeFixture, waitReasons, writeCard } from './_harness.ts';
@@ -532,6 +532,31 @@ test('a reservation with no envelope past the timeout and the grace is charged a
     fx.cleanup();
   }
 });
+
+/** The three unusable envelopes of T0-R3-FILES-PUBLISH acceptance 2, each written over the retained `<stem>.result.json`. */
+const UNUSABLE_ENVELOPES: { name: string; spoil: (file: string) => void }[] = [
+  { name: 'holds not json (the parse throws)', spoil: (file) => writeFileSync(file, 'not json', 'utf8') },
+  { name: 'is a directory (the read throws)', spoil: (file) => { rmSync(file, { force: true }); mkdirSync(file); } },
+  { name: 'names another invocation', spoil: (file) => writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>), invocationId: 'r3:someone-else' }), 'utf8') },
+];
+
+for (const c of UNUSABLE_ENVELOPES) {
+  test(`T0-R3-FILES-PUBLISH acceptance 2: a retained envelope that ${c.name}, no log, past the timeout and the grace, is charged as a no-verdict with effort high and no reviewer run [R3] [R5]`, async () => {
+    const { fx, runner, card, g, calls, persisted, stem } = await retainedHigh();
+    try {
+      const dir = reviewDirOf(fx, persisted);
+      c.spoil(path.join(dir, `${stem}.result.json`));
+      rmSync(path.join(dir, `${stem}.log`), { force: true });
+      fx.advance(1000 + RECONCILE_GRACE_MS + 1);
+      const f = await runner.formalReview(g(), card, persisted);
+      assert.deepEqual(calls, ['primary'], 'charged, not run again');
+      assert.equal(f.run.review.invocations.at(-1)?.outcome, 'no-verdict');
+      assert.equal(f.run.review.invocations.at(-1)?.effort, 'high');
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
 
 /** Three changed lines of a file git treats as binary (NUL bytes), shown as text: at the threshold. */
 const NUL_THRESHOLD_DIFF = 'diff --git a/src/t0-fb.ts b/src/t0-fb.ts\n--- a/src/t0-fb.ts\n+++ b/src/t0-fb.ts\n@@ -1 +1,2 @@\n-a\u0000b\n+a\u0000c\n+d\n';

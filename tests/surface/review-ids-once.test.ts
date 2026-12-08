@@ -24,3 +24,10 @@ for (const text of ['.result.json', '.reservation.json', '.r3.${']) {
     assert.deepEqual(holders, ['src/review/formal-artifacts.ts']);
   });
 }
+
+// Card T0-R3-FILES-PUBLISH: the canonical and envelope writers and the R3 JSON reader live in src/review/formal-artifacts.ts.
+test('T0-R3-FILES-PUBLISH acceptance 1: src/loop/card-runner.ts holds no publishCanonical or publishEnvelope method and no readDoc closure [R6]', () => {
+  const text = readFileSync(path.join(root, 'src', 'loop', 'card-runner.ts'), 'utf8');
+  assert.deepEqual([...text.matchAll(/private (?:publishCanonical|publishEnvelope)\(/g)].map((m) => m[0]), []);
+  assert.deepEqual([...text.matchAll(/const readDoc = /g)].map((m) => m[0]), []);
+});
