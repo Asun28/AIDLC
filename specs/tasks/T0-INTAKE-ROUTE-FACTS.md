@@ -160,6 +160,8 @@ Build attempt 1 on base `248b316b`. RED commit `f30451e7`, test files only. On t
 | 9 | the diff and line 52 | reviewer-verified |
 | 10 | `changelog-fragments.test.ts` | pass in DoD |
 
+Repair 1, R3 decision 1, F1 (`incomplete-red-receipt`): the RED TAP below is now the complete raw output of a run of items 1 and 3 alone. The repair changes only this card text, so it handles no new input form or failure path. The card holds no other RED excerpt.
+
 Guard sweep. Each mutant was applied alone to the named file, the named test file ran, and the file was restored by copy.
 
 | Row | Mutant | Test that failed |
