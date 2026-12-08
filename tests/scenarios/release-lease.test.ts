@@ -434,6 +434,18 @@ test('aidlc release next run twice on a stopped attempt exits 0 both times', (t)
   });
 });
 
+test('T0-RELEASE-RESULT-RAW-REFUSE acceptance 5', (t) => {
+  inFixture(t, (fx) => {
+    const { goalId, attemptId } = delivering(fx, 'staging', releaseRunner(fx));
+    fx.store.saveRelease(ReleaseAttempt.parse({ ...fx.store.getRelease(attemptId)!, environment: 'staging', state: 'DONE', disposition: 'delivered' }));
+    const done = () => fx.events(goalId).filter((e) => e.type === 'RELEASE_STATE' && e.data['state'] === 'DONE').length;
+    const before = done();
+    const run = spawnSync(process.execPath, [path.resolve('src/cli/main.ts'), 'release', 'next', attemptId], { cwd: fx.tmp, env: childEnv(fx, { AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: 'release-lease-cli' }), encoding: 'utf8', timeout: 60_000 });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(done(), before + 1, 'one new RELEASE_STATE event with state DONE');
+  });
+});
+
 /** Whenever an operation of the attempt is unresolved, the attempt's lease on `key` is held (the forbid of the card). */
 function assertNoUnresolvedWithoutLease(fx: Fx, attempt: ReleaseAttempt, key: string): void {
   const open = fx.ops.list({ goalId: attempt.goalId }).filter((o) => releaseOperationOf(o, attempt) && UNRESOLVED.includes(o.status));

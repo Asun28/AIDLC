@@ -290,7 +290,7 @@ test('T1-GOAL-UPDATE acceptance 4: a writer that does not get the goal lock is r
   };
   const released = (fx: Fixture) => {
     const g = running(fx);
-    fx.store.saveRelease(ReleaseAttempt.parse({ id: 'rel-1', goalId: g.id, generation: 0, target: 'staging', state: 'PREPARE', startedAt: fx.now(), deadline: LATER, updatedAt: fx.now() }));
+    fx.store.saveRelease(ReleaseAttempt.parse({ id: 'rel-1', goalId: g.id, generation: 0, target: 'staging', state: 'STAGE', startedAt: fx.now(), deadline: LATER, updatedAt: fx.now() }));
     return g;
   };
   const rows: Row[] = [
@@ -303,7 +303,7 @@ test('T1-GOAL-UPDATE acceptance 4: a writer that does not get the goal lock is r
     reported('card-result', { state: 'BUILD' }, withRun, { cardId: CARD }),
     reported('arc-verified', {}, verified),
     reported('arc-failed', { repairCards: [CARD] }, at('VERIFY_ARC')),
-    reported('release-result', { state: 'STAGE' }, released, { attemptId: 'rel-1' }),
+    reported('release-result', {}, released, { attemptId: 'rel-1' }),
     reported('revision', { text: 'print hello twice' }),
     reported('cancel', {}),
     reported('resume', { reason: 'again' }, stoppedForReview),

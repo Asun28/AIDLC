@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { makeFixture, writeCard, goalForCards, driveCardToDone, opsConfigured, opsNotConfigured, opsRunner, candidateShaFor, T0 } from './_harness.ts';
 import { ReleaseRunner } from '../../src/loop/release-runner.ts';
 import { ReleaseAttempt, HOUR_MS, MINUTE_MS, addMs, type HealthSignal, type ReleaseState } from '../../src/core/types.ts';
@@ -54,7 +55,7 @@ test('Q16: a staging goal reaches DELIVER and stops with release-config when no 
     assert.equal(r.attempt.disposition, 'failed');
     assert.ok(/NOT CONFIGURED/.test(r.attempt.stop?.detail ?? ''));
     // Reporting the stopped attempt stops the goal with the same reason and never marks staging as passed.
-    const rep = fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data: { attempt: r.attempt } });
+    const rep = fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data: {} });
     assert.equal(rep.directive.kind, 'stop');
     assert.equal(fx.goal(goalId).stages.staging, 'fail');
     assert.equal(fx.goal(goalId).stop?.reason, 'release-config');
@@ -91,7 +92,7 @@ test('Q16: a staging goal with a synchronous bound deploy finishes after staging
     assert.equal(r.attempt.disposition, 'delivered');
     assert.ok(!seen.includes('CHECKPOINT') && !seen.includes('APPLY'), 'staging never promotes');
 
-    const rep = fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data: { attempt: r.attempt } });
+    const rep = fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data: {} });
     const d = fx.controller.next(goalId);
     assert.ok(['close', 'done'].includes(d.kind), `goal continues to closure: ${d.kind}`);
     assert.equal(fx.goal(goalId).stages.staging, 'pass');
@@ -534,6 +535,49 @@ test('release next at CHECKPOINT without the authority returns the packet with t
     assert.equal(checks().length, 2);
     assert.deepEqual(runner.checkpointPacket(fx.goal(goalId), again.attempt), r.directive);
     assert.equal(checks().length, 2);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-RELEASE-RESULT-RAW-REFUSE acceptance 1', () => {
+  const values: Record<string, unknown> = { state: 'DONE', disposition: 'delivered', steps: [{ name: 'stage-verify', status: 'succeeded' }], operations: ['op-1'] };
+  const wrong: string[] = [];
+  // The refusal is by key presence: a key with the value undefined is refused too.
+  for (const [key, value] of Object.entries(values).flatMap(([k, v]) => [[k, v], [k, undefined]] as const)) {
+    for (const [shape, data] of [['data.attempt', { attempt: { [key]: value } }], ['data', { [key]: value }]] as const) {
+      const row = `${shape}.${key}${value === undefined ? ' = undefined' : ''}`;
+      const fx = makeFixture();
+      try {
+        const { goalId, attemptId } = toDeliver(fx, 'staging');
+        const attempt = fx.store.getRelease(attemptId);
+        const goal = fx.goal(goalId);
+        const events = fx.events(goalId);
+        let message = 'accepted';
+        try {
+          fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data });
+        } catch (e) {
+          message = (e as Error).message;
+        }
+        if (!message.includes(key)) wrong.push(`${row}: ${message}`);
+        // Acceptance 2: a refused report writes nothing.
+        else if (!isDeepStrictEqual(fx.store.getRelease(attemptId), attempt)) wrong.push(`${row}: attempt written`);
+        else if (!isDeepStrictEqual(fx.goal(goalId), goal)) wrong.push(`${row}: goal written`);
+        else if (!isDeepStrictEqual(fx.events(goalId), events)) wrong.push(`${row}: journal written`);
+      } finally {
+        fx.cleanup();
+      }
+    }
+  }
+  assert.deepEqual(wrong, [], 'every raw patch of a loop-owned key is refused and writes nothing');
+});
+
+test('T0-RELEASE-RESULT-RAW-REFUSE acceptance 3', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, attemptId } = toDeliver(fx, 'staging');
+    fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data: { attempt: { environment: 'staging' } } });
+    assert.equal(fx.store.getRelease(attemptId)!.environment, 'staging');
   } finally {
     fx.cleanup();
   }
