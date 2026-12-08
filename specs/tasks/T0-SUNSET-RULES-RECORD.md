@@ -1,7 +1,7 @@
 ---
 id: T0-SUNSET-RULES-RECORD
 title: "docs/reliability/rule-retirement.md records the evaluation of the four due keep, remove or restore rules from the stored card runs and journals, and docs/OPERATIONS.md links it"
-status: todo
+status: merged
 branch: T0-SUNSET-RULES-RECORD
 worktree: D:\wt\AIDLC\T0-SUNSET-RULES-RECORD
 allow_paths:
