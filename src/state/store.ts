@@ -68,7 +68,7 @@ export function setLockClockForTests(now: (() => number) | undefined): void {
 }
 
 /** The lock order, outermost first: a section takes no lock whose rank stands before the rank of a section it runs in. */
-export const LOCK_ORDER = ['goal lease', 'goal record', 'card run', 'card lease', 'journal'] as const;
+export const LOCK_ORDER = ['intake', 'goal lease', 'goal record', 'card run', 'card lease', 'journal'] as const;
 export interface HeldLock { file: string; rank?: (typeof LOCK_ORDER)[number] }
 let lockObserver: ((lock: HeldLock, held: readonly HeldLock[]) => void) | undefined;
 const heldLocks: HeldLock[] = [];
@@ -225,7 +225,7 @@ export function createExclusive(file: string, text: string): boolean {
  * most twice; the third such refusal, or one after whose wait the deadline has passed, is thrown as that EPERM, and any
  * other error of the create is thrown at once. No lock is ever removed but by the writer that created it: a lock whose owner process
  * is gone is refused like any other, naming the file and the process id for the operator. The release removes only this
- * section's lock, and neither it nor an unreadable lock replaces the result or error of `body`. The lock is not reentrant: nested sections take the goal lease lock first, then
+ * section's lock, and neither it nor an unreadable lock replaces the result or error of `body`. The lock is not reentrant: nested sections take the intake lock first (card T0-INTAKE-LOCK), then the goal lease lock, then
  * the goal record lock (card T1-GOAL-UPDATE), then the card-run lock, then the card lease lock (card T0-TAKEOVER-DONE-RACE:
  * `card takeover` runs inside a goal lease section), and the journal lock last.
  */

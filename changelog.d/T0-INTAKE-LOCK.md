@@ -1,0 +1,1 @@
+- T0-INTAKE-LOCK (issue 904): `aidlc goal new` runs its busy-card scan and its goal, lease and journal writes in one section of the intake lock `goals/intake.lock`, ranked first in `LOCK_ORDER`, so two intakes of one card at the same moment create at most one goal; a second intake waits up to 2 s, then scans or fails with `LOCKED` and writes nothing.
