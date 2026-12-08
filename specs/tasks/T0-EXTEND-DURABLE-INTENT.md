@@ -75,3 +75,60 @@ npm run typecheck && node --test tests/scenarios/extend-running-card.test.ts tes
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 fail on main and pass after; item 5 changes three lines; every other DoD test passes with no line changed.
+
+## PR summary
+
+### What
+An extension now stores each card-deadline move on the card run as `deadlineMove`, with a key. It appends the `cardDeadline` NOTEs only after its goal write. A later extension journals each stored move that the journal lacks, once.
+
+### Why / Intent
+Issue 880, item 2. A card-run write or a goal write that failed let the `finally` journal card NOTEs before the extension NOTE, and a rerun journaled none. A new module `src/loop/deadline-extension.ts` was not taken: the bench `startFsCalls` is at its limit (issue 889).
+
+### How / Behaviour
+`extendDeadline` in `src/loop/controller.ts` reads the goal journal once under the goal lock. Under each card-run lock it finds an unjournaled move with `journalHoldsOwed`. A move writes `deadlineMove` `{ key, from, to, by }` in the same write, `from` taken from the unjournaled move when there is one. A run not moved again with an unjournaled move, in any state, gets its NOTE. The NOTEs wait in their own list until the goal write lands.
+
+### System impact
+The card-run record gains one optional field. The `cardDeadline` NOTE gains `eventKey`; its `cardDeadline` object is unchanged.
+CLI/API/state compatibility: No command, option or exit code changes. A run stored without `deadlineMove` parses and is handled as before.
+Performance and resource lifetime: One more read of the goal journal per extension, under the goal lock. No new file or process.
+Concurrency and locking: The locks and their order are unchanged. The move and its record are one atomic card-run write.
+
+### Security
+No new input or path. The key is built from the goal id, card id and the validated extension timestamp.
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+Acceptance 1 to 3 fail on the base and pass after. Acceptance 4 covers a re-admission. Three expected records in `extend-running-card.test.ts` gain `deadlineMove`.
+Failure cases: An `EIO` in a card-run write of the second card, and a failed goal record write, before and during a re-admission.
+Evidence and verification limits: The DoD passed on Windows, 261, 209 and 1 tests with 0 failures. CI runs the full suite and the build.
+
+### Risk
+Low. The change is inside one controller method and one optional schema field.
+Failure and detection: A lost or doubled move shows as a missing or second `cardDeadline` NOTE in `aidlc audit verify` and the journal.
+Rollback and state recovery: Revert the commit. A stored `deadlineMove` is then an unknown key that zod strips on the next read.
+
+### Ownership
+Card T0-EXTEND-DURABLE-INTENT, issue 880, card 1 of 2.
+
+### Docs
+`docs/OPERATIONS.md` Goal writes and Deadline extensions, the CardRun row of `docs/ARCHITECTURE.md`, and `changelog.d/T0-EXTEND-DURABLE-INTENT.md`.
+
+## Attempt evidence
+
+RED commit 44f64db6 on base 6fb68a6a. A run of only acceptance 1 to 3, with the base `src/loop/controller.ts` and `src/core/types.ts` in a scratch copy: 3 tests, 0 pass, 3 fail. Acceptance 4 passes on the base, as the card states.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `extend-running-card.test.ts` T0-EXTEND-DURABLE-INTENT acceptance 1 | RED on base (a card NOTE before the goal write), pass after |
+| 2 | `extend-running-card.test.ts` T0-EXTEND-DURABLE-INTENT acceptance 2 | RED on base (no `deadlineMove`), pass after |
+| 3 | `goal-owed.test.ts` T0-EXTEND-DURABLE-INTENT acceptance 3 | RED on base (a card NOTE before the goal write), pass after |
+| 4 | `goal-owed.test.ts` T0-EXTEND-DURABLE-INTENT acceptance 4 | pass |
+| 5 | `git diff` of the existing tests: lines :46, :105 and :144 only; other DoD tests unchanged | pass, DoD 261, 209 and 1 of each |
+| 6 | Guard sweep, scratch copy, each row alone | G1: items 1, 2 and 3 fail; G2: items 1 and 2 fail; G3: item 3 fails; G4: item 2 fails |
+| 7 | `docs/OPERATIONS.md` Goal writes sentence and Deadline extensions bullet; `docs/ARCHITECTURE.md` CardRun row | written |
+| 8 | `changelog.d/T0-EXTEND-DURABLE-INTENT.md`; `changelog-fragments.test.ts` | pass |
+
+Diff, added plus deleted: types.ts 2, controller.ts 28, extend-running-card.test.ts 82, goal-owed.test.ts 42, docs 6, changelog 1; total 161 against the estimate of 127, of which tests 124.

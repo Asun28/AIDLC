@@ -1125,15 +1125,21 @@ export class GoalController {
     // only a timestamp that round-trips is recorded.
     const deadlineMs = Date.parse(newDeadline);
     if (Number.isNaN(deadlineMs) || new Date(deadlineMs).toISOString().slice(0, 19) !== newDeadline.slice(0, 19)) throw new Error(`extension deadline ${newDeadline} is not a calendar date and time`);
-    // The events of the card runs that were written: a re-admission journals each at once; another extension journals them after
-    // its NOTE, and also when a later step of it fails, since a rerun finds those runs moved and journals none.
+    // The CARD_STATE of each re-admitted run: a re-admission journals each at once; another extension journals them after its
+    // NOTE, and also when a later step of it fails. The `cardDeadline` NOTEs (card T0-EXTEND-DURABLE-INTENT) follow the goal write
+    // only: each move is stored on its run as `deadlineMove`, so an extension that fails before that write leaves it unjournaled,
+    // and the next extension journals it.
     const ofRuns: Array<Parameters<Journal['append']>[0]> = [];
     const journalRuns = (): void => ofRuns.splice(0).forEach((event) => this.journal(goalId).append(event));
+    const moves: Array<Parameters<Journal['append']>[0]> = [];
+    let landed = false;
+    const journalMoves = (): void => void (landed && moves.splice(0).forEach((event) => this.journal(goalId).append(event)));
     const thenRuns = <T>(act: () => T): T => {
       try {
         return act();
       } finally {
         journalRuns();
+        journalMoves();
       }
     };
     // One section of the goal lock, decided on the goal read inside it (card T1-GOAL-UPDATE).
@@ -1154,6 +1160,8 @@ export class GoalController {
         readmitted = readmittedGoal(extended);
         this.appendReadmission(goal.id, [note, { type: 'GOAL_STATE', generation: goal.generation, data: { from: 'STOP', to: 'CARDS', reason: `deadline extension to ${newDeadline} by ${by}` } }]);
       }
+      // A move is unjournaled while its run holds it and the goal journal holds no NOTE keyed by it.
+      const events = this.journal(goal.id).readAll();
       for (const run of this.store.listCardRuns(goal.id)) {
         // Only the current projection is re-admitted: a run of a card superseded or removed by a revision keeps its stop.
         if (!readmitted.cards.includes(run.cardId)) continue;
@@ -1162,30 +1170,34 @@ export class GoalController {
         // of re-stopping the goal, and the runner re-derives BUILD, SHIP or CLOSE from the evidence of the run on its next call.
         // A run in progress keeps the deadline fixed at its start unless it moves here, and the next call would stop it for
         // time right after the extension (issue 105). A DONE run and a stop for any other reason stay; no deadline moves earlier.
-        let change: 'readmitted' | 'moved' | undefined;
-        let from = run.deadline;
+        // A move stores `deadlineMove` in the same write, from the run's unjournaled move when it holds one; a run not moved again
+        // that holds an unjournaled move, in any state, has that move journaled.
+        let change: 'readmitted' | undefined;
+        let move: CardRun['deadlineMove'];
         this.store.updateCardRun(goal.id, run.cardId, (current) => {
           if (!current) return current!;
-          from = current.deadline;
+          move = current.deadlineMove && !journalHoldsOwed({ ...current.deadlineMove, type: 'NOTE', data: {} }, events) ? current.deadlineMove : undefined;
           const deadline = Date.parse(newDeadline) > Date.parse(current.deadline) ? newDeadline : current.deadline;
           if (current.stop?.reason === 'time') {
             change = 'readmitted';
             return { ...current, state: 'BUILD', stop: undefined, deadline };
           }
           if (current.state === 'DONE' || current.state === 'STOP' || deadline === current.deadline) return current;
-          change = 'moved';
-          return { ...current, deadline };
+          move = { key: `${goal.id}:${run.cardId}:deadline:${newDeadline}`, from: move?.from ?? current.deadline, to: newDeadline, by };
+          return { ...current, deadline, deadlineMove: move };
         });
         if (change === 'readmitted') ofRuns.push({ type: 'CARD_STATE', goalId: goal.id, cardId: run.cardId, generation: goal.generation, data: { from: 'STOP', to: 'readmitted', reason: `deadline extension to ${newDeadline} by ${by}` } });
-        if (change === 'moved') ofRuns.push({ type: 'NOTE', goalId: goal.id, cardId: run.cardId, generation: goal.generation, data: { cardDeadline: { from, to: newDeadline, by } } });
+        if (move) moves.push({ type: 'NOTE', goalId: goal.id, cardId: run.cardId, generation: goal.generation, data: { cardDeadline: { from: move.from, to: move.to, by }, eventKey: move.key } });
         if (readmitted !== extended) journalRuns();
       }
       written = this.owing(readmitted, readmitted === extended ? [note] : []);
       return written;
     }, (write) => {
       write();
+      landed = true;
       this.appendOwed(written!);
       journalRuns();
+      journalMoves();
     }));
     this.writeBoard(saved);
     return saved;

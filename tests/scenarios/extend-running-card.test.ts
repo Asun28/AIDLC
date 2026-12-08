@@ -249,11 +249,9 @@ function failingOnce(fx: Fixture, failing: string): GoalController {
   let failed = false;
   class FailingStore extends GoalStore {
     override updateCardRun(...args: Parameters<GoalStore['updateCardRun']>): CardRun {
-      if (!failed && args[1] === failing) {
-        failed = true;
-        throw Object.assign(new Error('EIO: injected'), { code: 'EIO' });
-      }
-      return super.updateCardRun(...args);
+      if (failed || args[1] !== failing) return super.updateCardRun(...args);
+      failed = true;
+      throw Object.assign(new Error('EIO: injected'), { code: 'EIO' });
     }
   }
   return new GoalController({ paths: fx.paths, repo: fx.repo, config: fx.config, store: new FailingStore(fx.paths), leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, cards: fx.registry });
@@ -270,21 +268,15 @@ test('T0-EXTEND-DURABLE-INTENT acceptance 1: an extension that fails before its 
     assert.deepEqual(deadlineNotes(failed), [], 'no card NOTE before the goal write');
     assert.equal(extensionAt(failed, until), -1, 'no extension NOTE');
     const a = fx.store.getCardRun(goalId, 'T1-A')!;
-    assert.equal(a.deadline, until, 'T1-A was moved before the failure');
-    assert.deepEqual(a.deadlineMove, moveOf(goalId, 'T1-A', first.get('T1-A')!, until, 'lead'), 'the move is stored with the old deadline as from');
+    assert.deepEqual([a.deadline, a.deadlineMove], [until, moveOf(goalId, 'T1-A', first.get('T1-A')!, until, 'lead')], 'T1-A was moved and stores its move, from its old deadline');
     assert.equal(fx.store.getCardRun(goalId, 'T1-B')!.deadline, first.get('T1-B'), 'T1-B was not moved');
-
     fx.controller.extendDeadline(goalId, 'lead', until, 'more time');
     const events = fx.events(goalId);
     const notes = deadlineNotes(events);
-    assert.deepEqual(
-      notes.map((e) => [e.cardId, e.data['cardDeadline'], e.data['eventKey']]).sort(),
-      ['T1-A', 'T1-B'].map((id) => [id, { from: first.get(id), to: until, by: 'lead' }, `${goalId}:${id}:deadline:${until}`]),
-      'one NOTE each, from its first deadline, keyed by the move',
-    );
+    const expected = ['T1-A', 'T1-B'].map((id) => [id, { from: first.get(id), to: until, by: 'lead' }, `${goalId}:${id}:deadline:${until}`]);
+    assert.deepEqual(notes.map((e) => [e.cardId, e.data['cardDeadline'], e.data['eventKey']]).sort(), expected, 'one NOTE each, from its first deadline, keyed by the move');
     const at = extensionAt(events, until);
     assert.ok(at >= 0 && notes.every((e) => events.indexOf(e) > at), 'the extension NOTE first, then the card NOTEs');
-
     const later = addMs(T0, 30 * HOUR_MS);
     fx.controller.extendDeadline(goalId, 'lead', later, 'still more time');
     const ofA = deadlineNotes(fx.events(goalId)).filter((e) => e.cardId === 'T1-A');

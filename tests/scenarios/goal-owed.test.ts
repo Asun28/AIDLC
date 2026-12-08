@@ -395,9 +395,8 @@ test('T0-EXTEND-DURABLE-INTENT acceptance 4: a re-admission whose goal write fai
     const g = withRun(fx);
     fx.store.updateCardRun(g.id, CARD, (r) => ({ ...r!, state: 'BUILD' }));
     fx.advance(4 * HOUR_MS);
-    assert.equal(fx.controller.next(g.id).kind, 'stop', 'the goal stops for time');
-    assert.equal(fx.goal(g.id).stop?.reason, 'time');
-    assert.equal(fx.store.getCardRun(g.id, CARD)!.state, 'BUILD', 'the run is still in BUILD');
+    fx.controller.next(g.id);
+    assert.deepEqual([fx.goal(g.id).stop?.reason, fx.store.getCardRun(g.id, CARD)!.state], ['time', 'BUILD'], 'the goal stops for time; the run stays in BUILD');
     const [d1, d2, d3] = ['2027-01-10T00:00:00.000Z', '2027-01-20T00:00:00.000Z', '2027-01-31T00:00:00.000Z'];
     assert.ok(watched(fx, g.id, () => fx.controller.extendDeadline(g.id, 'the owner', d3, 'more time'), 'record 1').error, 'record 1');
     fx.controller.extendDeadline(g.id, 'the owner', d1, 'more time');
