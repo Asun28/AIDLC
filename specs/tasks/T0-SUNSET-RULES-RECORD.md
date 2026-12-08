@@ -103,7 +103,7 @@ Card T0-SUNSET-RULES-RECORD, issue 584.
 ## Attempt evidence
 Build attempt 1 on base `8a6bd510`, Windows, Node 22.23.1, TEMP and TMP in a scratch directory.
 
-Counts: `node count.mjs D:/Projects/AIDLC`, a read-only script outside the worktree (`C:\Users\Admin\AppData\Local\Temp\claude\s\700238825162\scratchpad\T0-SUNSET-RULES-RECORD\count.mjs`). Output `readAt` 2026-12-08T11:25:21.190Z, `main` 8a6bd510b5e6bbe00e14d9e1f5e53b9a72ffc648, `runs` 739. Merge times from `gh pr view 209|229|245|440 --json mergedAt`.
+Counts: `node count.mjs D:/Projects/AIDLC`, a read-only script outside the worktree (`C:\Users\Admin\AppData\Local\Temp\claude\s\700238825162\scratchpad\T0-SUNSET-RULES-RECORD\count.mjs`). Output `readAt` 2026-12-08T11:25:21.190Z, `main` 8a6bd510b5e6bbe00e14d9e1f5e53b9a72ffc648, `runs` 739. Merge times from local git: `git log origin/main --format="%h %cI %s" --grep "feat: \[<card>\]"` for the four trigger cards (94610c79, 88982ef8, b2416348, 98001cab); no network read. The script holds these times; for T1-R3-SECOND-PASS it holds 09:17:22Z, one second after the commit, and no R3 decision falls between the two.
 
 | Rule | Output | Cohort runs (goal id) and ids |
 |---|---|---|

@@ -7,7 +7,7 @@ This record evaluates four rules that each name a later check: the R2 restore ru
 - Main commit: `8a6bd510b5e6bbe00e14d9e1f5e53b9a72ffc648`.
 - Read time: 2026-12-08T11:25:21Z.
 - Records: the 739 card runs under `.aidlc/cards/` and the `REVIEW_DECIDED` events under `.aidlc/journal/` of the main checkout, read only.
-- Merge times, from `gh pr view <n> --json mergedAt`: T0-R3-STOP-DISPUTED (PR 209) 2026-11-06T22:23:35Z; T1-R3-SECOND-PASS (PR 229) 2026-11-07T09:17:22Z; T0-REPAIR-FORMS (PR 245) 2026-11-09T22:13:15Z; T1-CARD-WRITER-LESSONS (PR 440) 2026-11-23T06:40:32Z.
+- Merge times, the committer date of each squash commit on main (`git log --format=%cI --grep "feat: \[<card>\]"`): T0-R3-STOP-DISPUTED (PR 209, 94610c79) 2026-11-06T22:23:35Z; T1-R3-SECOND-PASS (PR 229, 88982ef8) 2026-11-07T09:17:21Z; T0-REPAIR-FORMS (PR 245, b2416348) 2026-11-09T22:13:15Z; T1-CARD-WRITER-LESSONS (PR 440, 98001cab) 2026-11-23T06:40:32Z.
 - First R3 decision of a run: its invocation with `decision` 1 and outcome `pass` or `block` that is not `secondPass`, `ruled` or `baseSync`. Runs are ordered by its `requestedAt`.
 - A run is named by its card id. The attempt evidence of the card lists the goal id of each run and the finding ids of each count.
 
@@ -25,7 +25,7 @@ Recommendation: keep R2 off. Do not restore it.
 
 ## 2. Repair check
 
-- (a) Rule: "After 15 repaired cards, count again and remove that sentence if the share did not fall" (`docs/OPERATIONS.md`, the paragraph that starts "Repair check (card T0-REPAIR-CHECK").
+- (a) Rule: "After 15 repaired cards, count again and remove that sentence if the share did not fall", where "that sentence" is the last sentence of the directive text, from card T0-REPAIR-FORMS (`docs/OPERATIONS.md`, the paragraph that starts "Repair check (card T0-REPAIR-CHECK").
 - (b) Cohort: the first 15 card runs with an R3 block followed by a later R3 decision, whose first such block follows the merge of T0-REPAIR-FORMS. They are T0-PREPARE-WORKTREE, T0-SCAN-SETUP-STEP, T0-PREPARE-WORKTREE-2, T1-OUTCOME-INGEST, T1-OUTCOME-USAGE, T1-OUTCOME-GITHUB, T1-OUTCOME-USAGE-2, T1-OUTCOME-GITHUB-2, T1-OUTCOME-HISTORY, T0-SCAN-SETUP-STEP-2, T0-AUDIT-FIXES, T0-TEST-TEMP-CLEANUP, T0-CLI-CWD-FILE-ARGS, T0-JOURNAL-APPEND-LOCK and T0-STAGING-LEASE-RELEASE.
 - (c) Exclusions: ruled passes are not decisions. Pre-review findings are not counted. A finding is out of the numerator when it is `outsideDelta`, has no `file`, cites a file no earlier decision of the run flagged, or has a class an earlier decision raised in that file.
 - (d) Counts: of the 22 formal findings raised at decision 2 or later, 15 are a new class in a file an earlier decision flagged (68.2%). No finding of the cohort lacks a `class`, so the range is 15 to 15 of 22. Baselines: 40 of 61 (65.6%) and 11 of 20 (55.0%).
@@ -33,7 +33,7 @@ Recommendation: keep R2 off. Do not restore it.
 - (f) Result: 68.2% is at or above both baselines. The share did not fall.
 - Note: 4 of the 15 numerator findings come from second-pass blocks (T1-OUTCOME-USAGE F17 and F18, T1-OUTCOME-GITHUB F12 and F13). The rule counts every decision 2 or later, so they stay in.
 
-Recommendation: remove the last sentence of the repair-check paragraph.
+Recommendation: remove the last sentence of the repair-check directive text, the one card T0-REPAIR-FORMS added: "List in the attempt evidence each input form and failure path the repair hunks handle (...), each with the test that covers it." The paragraph sentences that give its count and the recount rule go with it.
 
 ## 3. Second pass
 
