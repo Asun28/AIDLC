@@ -50,7 +50,7 @@ Card state is selected, not stored. `selectCardState`
 (`src/core/card-machine.ts`) re-derives the state from evidence on every
 call in a fixed precedence: unknown operations, terminal or stale
 ownership, DONE, WAIT, CLOSE, deadline, exhausted allowances, PREPARE,
-REVIEW_FIX, BUILD, SHIP. To change what the loop does next, change the
+REVIEW_FIX, BUILD, CI WAIT, SHIP. To change what the loop does next, change the
 evidence or the precedence, not a transition table.
 
 Review before ship. SHIP requires an R3 formal review pass on the current
