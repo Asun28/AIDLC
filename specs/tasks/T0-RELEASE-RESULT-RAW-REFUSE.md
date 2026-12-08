@@ -1,7 +1,7 @@
 ---
 id: T0-RELEASE-RESULT-RAW-REFUSE
 title: "T0-RELEASE-RESULT-RAW-REFUSE: A release-result report refuses a patch that sets state, disposition, steps or operations, and aidlc release next reports with no patch"
-status: todo
+status: merged
 branch: T0-RELEASE-RESULT-RAW-REFUSE
 allow_paths:
   - src/loop/controller.ts
