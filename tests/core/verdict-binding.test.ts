@@ -62,3 +62,29 @@ test('T0-VERDICT-STALE-SHA-FIRST acceptance 1: staleVerdict reads the sha first,
     assert.deepStrictEqual(policy.staleVerdict(policy.bindVerdict(v, 'sha-1', 'T0-A', 'success'), 'sha-1', 'T0-A'), expected, `sha ${sha ?? 'absent'}, branch ${branch ?? 'absent'}`);
   }
 });
+
+// Card T0-BIND-VERDICT-SHA-OPTIONAL (issue 903): bindVerdict takes an optional candidate sha.
+import { cleanup, tmpDir } from '../infra/helpers.ts';
+import { publishCanonical } from '../../src/review/formal-artifacts.ts';
+import { card } from './_fixtures.ts';
+
+const BOUND = { verdict: 'pass', reasons: [], run_status: 'success', branch: 'T0-A' };
+
+test('T0-BIND-VERDICT-SHA-OPTIONAL acceptance 1: with no candidate sha, a verdict with no sha binds to a verdict with no sha key [R1] [R2] [R3]', () => {
+  const v: Verdict = { verdict: 'pass', reasons: [], run_status: 'malformed' };
+  assert.deepStrictEqual(policy.bindVerdict(v, undefined, 'T0-A', 'success'), BOUND);
+  assert.deepStrictEqual(policy.bindVerdict({ ...v, sha: undefined }, undefined, 'T0-A', 'success'), BOUND);
+  assert.deepStrictEqual(policy.bindVerdict({ ...v, sha: 'sha-0' }, undefined, 'T0-A', 'success'), { ...BOUND, sha: 'sha-0' });
+  assert.deepStrictEqual(policy.bindVerdict({ ...v, sha: '' }, undefined, 'T0-A', 'success'), { ...BOUND, sha: '' }, 'an empty sha is a sha, as on main');
+});
+
+test('T0-BIND-VERDICT-SHA-OPTIONAL acceptance 2: publishCanonical of a verdict bound with no sha writes a document with no sha key [R5]', () => {
+  const dir = tmpDir('bind-sha-');
+  try {
+    publishCanonical(card('T0-A'), dir, policy.bindVerdict({ verdict: 'pass', reasons: [] }, undefined, 'T0-A', 'success'), false, 'inv-1', undefined, 'codex');
+    const doc = JSON.parse(readFileSync(path.join(dir, 'T0-A.json'), 'utf8')) as Record<string, unknown>;
+    assert.deepStrictEqual([Object.hasOwn(doc, 'sha'), doc.branch, doc.invocationId], [false, 'T0-A', 'inv-1']);
+  } finally {
+    cleanup(dir);
+  }
+});

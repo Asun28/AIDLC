@@ -112,9 +112,11 @@ export function classifyVerdict(verdict: Verdict | undefined, options: ClassifyO
   };
 }
 
-/** A copy of an R3 verdict bound to the candidate and card: an absent sha or branch takes theirs, and the run status is the reviewer run's. */
-export function bindVerdict(verdict: Verdict, candidateSha: string, cardId: string, runStatus: RunStatus): Verdict {
-  return { ...verdict, sha: verdict.sha ?? candidateSha, branch: verdict.branch ?? cardId, run_status: runStatus };
+/** A copy of an R3 verdict bound to the candidate and card: an absent sha or branch takes theirs, and the run status is the reviewer run's. With no sha in either, the copy has no sha key. */
+export function bindVerdict(verdict: Verdict, candidateSha: string | undefined, cardId: string, runStatus: RunStatus): Verdict {
+  const bound: Verdict = { ...verdict, sha: verdict.sha ?? candidateSha, branch: verdict.branch ?? cardId, run_status: runStatus };
+  if (bound.sha === undefined) delete bound.sha;
+  return bound;
 }
 
 /** The no-verdict of an R3 verdict bound to another branch than the card's; `undefined` when the branch is the card's. */

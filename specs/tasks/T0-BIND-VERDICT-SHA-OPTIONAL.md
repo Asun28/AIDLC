@@ -65,3 +65,54 @@ npm run typecheck && node --test tests/core/verdict-binding.test.ts tests/surfac
 | `tests/core/verdict-binding.test.ts` | 19 |
 | Changelog fragment | 1 |
 | Margin | 13 |
+
+## PR summary
+
+### What
+`bindVerdict` in `src/core/review-policy.ts` takes `candidateSha: string | undefined`. `repairCanonical` passes its sha without the `as string` cast.
+
+### Why / Intent
+Issue 903. The cast hid from the type checker that the decision and the run candidate can both lack a sha. Card T0-VERDICT-BINDING-LOOP left the cast.
+
+### How / Behaviour
+`bindVerdict` builds the bound copy as before. When the copy has no sha, it deletes the `sha` key. The comment above the call in `repairCanonical` states when the document has no sha.
+
+### System impact
+No runtime change in the loop. The runner reaches `repairCanonical` only with a run candidate. The JSON writer already dropped an undefined sha, so the canonical document is the same.
+
+### Security
+No change to credentials, network or trust boundaries. A verdict with no sha still never matches a candidate sha.
+
+### Tests and review
+`tests/core/verdict-binding.test.ts` adds two tests: the binding with no candidate sha, and the canonical document with no sha. R3 reviews the candidate.
+
+### Risk
+Low. Every caller that passes a defined sha gets the result of main. The fault-point scenarios pass unchanged.
+
+### Ownership
+The aidlc loop maintainers own `src/core/review-policy.ts` and `src/loop/card-runner.ts`.
+
+### Docs
+No doc names the parameter type. `changelog.d/T0-BIND-VERDICT-SHA-OPTIONAL.md` holds the changelog line.
+
+## Attempt evidence
+
+RED: commit 67324b70, raw TAP `C:\Users\Admin\AppData\Local\Temp\claude\s\788118187628\scratchpad\T0-BIND-VERDICT-SHA-OPTIONAL\red.tap`, `review-policy.ts` of main written over the candidate, then restored from HEAD with `git show`. Item 1 fails at its first assertion: the actual verdict has the own key `sha: undefined`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `verdict-binding.test.ts` `T0-BIND-VERDICT-SHA-OPTIONAL acceptance 1` | RED on base, pass on candidate |
+| 2 | `verdict-binding.test.ts` `T0-BIND-VERDICT-SHA-OPTIONAL acceptance 2` | pass on base and candidate |
+| 3 | DoD: `T0-VERDICT-BINDING-BENCH acceptance 1`, `T0-VERDICT-BINDING-LOOP acceptance 2` and the `canonical` tests of `t0-flow.test.ts` and `r3-fallback.test.ts`, no line changed | pass |
+| 4 | RED TAP above | done |
+| 5 | Diff: no `sha as string` in `card-runner.ts`; the comment states R6; `npm run typecheck` | pass, reviewer-verified |
+| 6 | DoD: `tests/scenarios/fault-points.test.ts`, no line changed | pass |
+| 7 | DoD: `changelog-fragments.test.ts`; the changelog line | pass, reviewer-verified |
+
+Guard sweep (worktree, line `if (bound.sha === undefined) delete bound.sha;` replaced, `verdict-binding.test.ts` run, the line restored from HEAD):
+
+| Loosened form | Failing tests |
+|---|---|
+| always delete: `if (true)` | `T0-VERDICT-BINDING-BENCH acceptance 1`, `T0-VERDICT-STALE-SHA-FIRST acceptance 1`, item 1 |
+| never delete: `if (false)` | item 1 |
+| falsy test: `if (!bound.sha)` | item 1, at the empty-sha assertion added for this sweep |
