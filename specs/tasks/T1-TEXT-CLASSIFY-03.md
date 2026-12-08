@@ -105,3 +105,4 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 | 2 | repair | exit 0 | 167 rows after the splits R3 asked for. The fragment is 168 lines, 8 over `budget: 160`. R2 requires each split, so the row count follows the text. |
 
 Guard sweep: none. The card adds data rows only, and `tdd: false`.
+| 3 | repair | exit 0 | 171 rows after R3 decision 2: 5 stale rows from arc.ts and controller.ts behaviour, 2 enforceable rows, splits for atomic claims. The fragment is 172 lines, 12 over `budget: 160`. |
