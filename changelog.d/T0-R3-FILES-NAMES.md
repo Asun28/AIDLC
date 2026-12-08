@@ -1,0 +1,1 @@
+- T0-R3-FILES-NAMES: `src/review/formal-artifacts.ts` holds the R3 stem rule, the names of the four R3 files under `.review/` and the retained-record write, and the card runner writes and finds those files through it with the same bytes; `bench/baseline.json` raises each `startFsCalls` ceiling by the one start-time stat the new file adds (issue 889).
