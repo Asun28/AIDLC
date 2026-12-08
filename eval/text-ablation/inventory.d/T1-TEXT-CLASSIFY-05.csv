@@ -1,0 +1,143 @@
+file,lines,start,end,claim,class,evidence,action
+.claude/skills/aidlc-loop/release.md,1-2,0,51,title heading and blank line,markup,none,none
+.claude/skills/aidlc-loop/release.md,3-4,51,130,release work runs only for an explicit target set with aidlc goal new --target,restates,path:.claude/skills/aidlc-loop/SKILL.md:47,delete
+.claude/skills/aidlc-loop/release.md,4-5,130,217,"start with aidlc release start, then use aidlc release next and aidlc release report",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,5-6,217,275,deploy commands or infra files never activate deployment,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,7-10,275,349,"blank line, section heading, table header and delimiter",markup,none,none
+.claude/skills/aidlc-loop/release.md,11-11,349,422,target development has no finish state and needs working requested behaviour on integrated source,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,12-12,422,496,"target package finishes at PREPARE with package identity, config notes and install or run proof",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,13-13,496,572,target staging finishes at STAGE with the candidate deployed and agreed checks and health PASS,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,14-14,572,653,"target production finishes at OBSERVE then CLOSE with matching artifact, config, data state and health",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,15-15,653,727,no automatic promotion: staging success never enters CHECKPOINT or APPLY,restates,path:src/core/release-machine.ts:5,delete
+.claude/skills/aidlc-loop/release.md,16-16,727,799,a later request attaches a new delivery goal to the verified candidate,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,17-17,799,841,a later request never reopens or extends the old goal,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,18-18,841,842,blank line,markup,none,none
+.claude/skills/aidlc-loop/release.md,19-19,842,882,bind providers before running a release,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,20-22,882,1030,"operation roles of aidlc.ops.json are build/package, deploy, status, environment identity, health, recover, migration status/apply and backup verify",restates,path:src/delivery/ops.ts:19,delete
+.claude/skills/aidlc-loop/release.md,22-24,1030,1197,"each binding records argv, target selection, credential scope, effects, timeout, status lookup, result reading, recovery route and evidence location",restates,path:src/delivery/ops.ts:50,delete
+.claude/skills/aidlc-loop/release.md,24-25,1197,1286,a required role that is NOT CONFIGURED leads to STOP/release-config with the exact setup need,restates,path:src/core/release-machine.ts:78,delete
+.claude/skills/aidlc-loop/release.md,25-26,1286,1341,"an unreadable config is a failure, never off",restates,path:src/delivery/ops.ts:128,delete
+.claude/skills/aidlc-loop/release.md,26-27,1341,1403,exit zero is not completion for an async deploy or migration,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,27-27,1403,1454,"invent no flags, aliases or pre-approved keys",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,27-28,1454,1506,an unreconcilable destructive operation is a prerequisite,judgment,none,rewrite
+.claude/skills/aidlc-loop/release.md,29-30,1506,1523,blank line and section heading,markup,none,none
+.claude/skills/aidlc-loop/release.md,31-32,1523,1655,"PREPARE holds owner, providers, immutable candidate, source or package evidence and release checklist",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,32-33,1655,1702,a package target finishes at PREPARE with run proof,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,34-35,1702,1844,"STAGE runs the agreed non-production deployment and data sequence with smoke, health and recovery readiness",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,36-37,1844,1973,"CHECKPOINT is production only and presents the packet of candidate, environment, changes, evidence, data steps and recovery plan",restates,path:src/core/release-machine.ts:91,delete
+.claude/skills/aidlc-loop/release.md,37-38,1973,2036,reuse matching explicit authority or WAIT/STOP release-auth,restates,path:src/core/authorization.ts:4,delete
+.claude/skills/aidlc-loop/release.md,38-38,2036,2059,never manufacture authority,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,39-39,2059,2131,APPLY runs only the approved sequence via reconciled provider operations,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,40-40,2131,2199,record intent with aidlc op intent before every external mutation,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,40-41,2199,2277,"require an idempotency key or status lookup, else stop the unattended path",restates,path:src/coordination/reconcile.ts:7,delete
+.claude/skills/aidlc-loop/release.md,42-43,2277,2372,"OBSERVE evaluates the declared signals over the window as PASS, BREACH or INSUFFICIENT_DATA",restates,path:src/core/types.ts:1321,delete
+.claude/skills/aidlc-loop/release.md,43-44,2372,2450,"missing telemetry, stale data, no traffic or a missing probe is never PASS",restates,path:src/core/health.ts:5,delete
+.claude/skills/aidlc-loop/release.md,44-44,2450,2484,a ten-minute wait proves nothing,restates,path:src/core/health.ts:6,delete
+.claude/skills/aidlc-loop/release.md,44-45,2484,2534,synthetic traffic only when agreed and labelled,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,46-46,2534,2582,RECOVER establishes deployed and data state first,restates,path:src/core/release-machine.ts:104,delete
+.claude/skills/aidlc-loop/release.md,46-47,2582,2633,run only an applicable pre-authorized recovery procedure,restates,path:src/core/release-machine.ts:106,delete
+.claude/skills/aidlc-loop/release.md,47-47,2633,2657,verify health and data after recovery,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,47-48,2657,2702,"the disposition is recovered, never delivered",restates,path:src/core/release-machine.ts:6,delete
+.claude/skills/aidlc-loop/release.md,48-48,2702,2748,an old binary onto a contracted schema is refused,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,49-50,2748,2836,"CLOSE, DONE, WAIT and STOP preserve candidate, operation, health and authority evidence",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,50-50,2836,2861,release owned resources,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,50-50,2861,2884,no implicit promotion,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,51-52,2884,2904,blank line and section heading,markup,none,none
+.claude/skills/aidlc-loop/release.md,53-54,2904,3014,"production approval names candidate digest, environment, operations, migrations, evidence and recovery target",restates,path:src/core/authorization.ts:4,delete
+.claude/skills/aidlc-loop/release.md,54-55,3014,3079,production approval carries through retries and recovery of that same operation,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,55-56,3079,3140,"a changed candidate, config or effect needs fresh authority",restates,path:src/core/authorization.ts:6,delete
+.claude/skills/aidlc-loop/release.md,56-57,3140,3215,"approval for development, the board or a failed candidate is insufficient",restates,path:src/core/authorization.ts:7,delete
+.claude/skills/aidlc-loop/release.md,57-59,3215,3366,"recovery pre-authorization is a record naming environment, baseline, trigger, procedure, compatibility, window and owner",restates,path:src/core/authorization.ts:8,delete
+.claude/skills/aidlc-loop/release.md,59-59,3366,3402,prose naming rollback is not a recovery pre-authorization,restates,path:src/core/authorization.ts:10,delete
+.claude/skills/aidlc-loop/release.md,59-61,3402,3496,a generic deadline or STOP grants no emergency time; only a recorded recovery allowance does,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,62-63,3496,3521,blank line and section heading,markup,none,none
+.claude/skills/aidlc-loop/release.md,64-64,3521,3568,inspect tag- and release-triggered workflows first,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,64-65,3568,3635,"local tag, pushed tag and published release are different effects",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,65-66,3635,3710,any external publication or CD trigger sits behind the matching authority,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,66-67,3710,3776,never publish an unvalidated candidate to obtain a version label,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,67-67,3776,3806,release notes state the real outcome,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,68-69,3806,3826,blank line and section heading,markup,none,none
+.claude/skills/aidlc-loop/release.md,70-70,3826,3881,one owner per environment or database via aidlc leases,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,70-71,3881,3930,conflicting workers and other controllers block,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,71-72,3930,3988,deploys and migrations serialize by their real resources,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,72-73,3988,4095,"after interruption or a lost response, query the recorded operation and the actual target before deciding",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,73-73,4095,4119,UNKNOWN stays explicit,restates,path:.claude/skills/aidlc-loop/SKILL.md:30,delete
+.claude/skills/aidlc-loop/release.md,74-75,4119,4148,blank line and section heading,markup,none,none
+.claude/skills/aidlc-loop/release.md,76-76,4148,4220,"on breach, state first, then applicable recovery or STOP/rollback-auth",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,76-78,4220,4347,"at most one lifecycle repair cycle per goal, deduplicated by incident or release identity and within time and review limits",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,78-79,4347,4411,"a new candidate re-enters staging, health and its own approval",judgment,none,keep
+.claude/skills/aidlc-loop/release.md,79-79,4411,4441,no hidden monitor after DONE,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,79-80,4441,4494,ongoing operations are a separately authorized goal,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,1-3,0,35,"frontmatter delimiter, name and description key",markup,none,none
+.claude/skills/diagnose/SKILL.md,4-5,35,148,"the skill is a diagnosis loop for a failure with no known cause: a red-capable feedback loop first, then ranked hypotheses",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,5-8,148,369,"use it when asked why a test fails or is flaky or where an error comes from, and on a routed T0-bugfix card, a diagnosis field or a DoD or CI failure after routing",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,8-8,369,399,intake stays with aidlc-loop,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,9-11,399,449,"frontmatter delimiter, title heading and blank line",markup,none,none
+.claude/skills/diagnose/SKILL.md,12-13,449,530,"routing, attempt counting and the card fields stay in aidlc-loop",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,13-14,530,611,this file owns the method between failure reported and diagnosis.root_cause,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,14-15,611,702,"redact first: every secret in a shown command, output or artifact becomes <REDACTED>",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,15-16,702,739,credentials stay in the environment,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,17-18,739,771,blank line and section heading,markup,none,none
+.claude/skills/diagnose/SKILL.md,19-19,771,810,the feedback loop is one command that goes red on this bug,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,19-20,810,853,build the loop before reading code for a theory,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,20-20,853,913,a theory without a loop is the failure this skill prevents,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,21-25,913,1243,"loop options in order: failing test at the seam, CLI or HTTP call diffed against known-good output, replayed input, throwaway harness, looped trigger for a flake, git bisect run, old versus new output",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,26-29,1243,1451,"tighten the loop: faster, sharper on the exact symptom, deterministic",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,30-31,1451,1571,"the loop is done when it has run once, its output is shown, and it is red-capable, deterministic, fast and agent-runnable",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,31-32,1571,1662,the loop is the card RED recorded with aidlc card attempt --red-receipt,restates,path:.claude/skills/aidlc-loop/card-loop.md:49,delete
+.claude/skills/diagnose/SKILL.md,33-33,1662,1698,the investigator names the command,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,33-33,1698,1723,the implementer runs the command,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,34-35,1723,1866,"with no loop, stop, list what was tried and ask for an environment, a redacted artifact or permission for temporary instrumentation",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,36-37,1866,1896,blank line and section heading,markup,none,none
+.claude/skills/diagnose/SKILL.md,38-38,1896,1965,"the loop must show the reported symptom, not a neighbouring failure",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,39-40,1965,2088,"cut inputs, config and steps one at a time, re-running after each cut, until every remaining element is load-bearing",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,41-42,2088,2106,blank line and section heading,markup,none,none
+.claude/skills/diagnose/SKILL.md,43-44,2106,2231,"write 3-5 ranked, falsifiable hypotheses with a prediction before probing",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,44-45,2231,2261,"no prediction, no hypothesis",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,45-45,2261,2291,show the hypothesis list before probing,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,45-46,2291,2336,proceed with your ranking if nobody answers,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,47-48,2336,2349,blank line and section heading,markup,none,none
+.claude/skills/diagnose/SKILL.md,49-49,2349,2399,"one probe per prediction, one variable at a time",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,49-50,2399,2486,"use a debugger or REPL first, then targeted logs at the boundaries that separate hypotheses",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,51-51,2486,2508,never log everything,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,51-52,2508,2571,tag every debug line [DEBUG-<4 hex>] so cleanup is one grep,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,52-52,2571,2617,"for performance, measure a baseline, then bisect",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,53-54,2617,2651,blank line and section heading,markup,none,none
+.claude/skills/diagnose/SKILL.md,55-56,2651,2770,"the regression test comes before the fix, at a seam that exercises the real bug pattern at its call site",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,56-57,2770,2832,no correct seam is itself the finding: record it on the card,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,57-58,2832,2903,"fail, fix, pass, then rerun the phase 1 loop on the original scenario",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,58-59,2903,2973,check sibling call sites for the same class (diagnosis.same_class),judgment,none,keep
+.claude/skills/diagnose/SKILL.md,60-61,2973,2986,blank line and section heading,markup,none,none
+.claude/skills/diagnose/SKILL.md,62-62,2986,3008,at close the original repro is green,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,62-63,3008,3062,at close the regression test is in the diff or the seam gap is recorded,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,63-63,3062,3083,at close grep DEBUG- is empty,enforceable,proposed:a check that the candidate diff adds no line matching DEBUG-[0-9a-f]{4},convert
+.claude/skills/diagnose/SKILL.md,63-63,3083,3102,at close the harnesses are deleted,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,63-64,3102,3192,"diagnosis.root_cause states the confirmed hypothesis, why it broke, not how it showed",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,64-65,3192,3221,the commit message names the root cause,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,66-66,3221,3222,blank line,markup,none,none
+.claude/skills/diagnose/SKILL.md,67-68,3222,3321,the skill is adapted from mattpocock/skills under MIT with the notice in docs/THIRD-PARTY-NOTICES.md,restates,path:docs/THIRD-PARTY-NOTICES.md,delete
+.claude/skills/merge-conflicts/SKILL.md,1-3,0,42,"frontmatter delimiter, name and description key",markup,none,none
+.claude/skills/merge-conflicts/SKILL.md,4-5,42,151,the skill resolves conflict markers of a merge-based base sync in a card worktree by the intent of each side,judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,5-6,151,190,use it only when git reports conflicts,judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,6-6,190,216,never use it to choose a rebase,restates,path:.claude/skills/aidlc-loop/card-loop.md:78,delete
+.claude/skills/merge-conflicts/SKILL.md,7-7,216,220,frontmatter delimiter,markup,none,none
+.claude/skills/merge-conflicts/SKILL.md,8-8,220,257,resolve conflicts by intent,judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,9-9,257,258,blank line,markup,none,none
+.claude/skills/merge-conflicts/SKILL.md,10-12,258,419,"see the state: git status, the unmerged file names, both histories and each conflicting file in full",judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,13-14,419,548,"find the primary sources of each side: commit messages, the PR, the card and its plan section",judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,14-15,548,605,know why each change was made before touching a hunk,judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,16-16,605,637,resolve each hunk by intent,judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,16-16,637,674,keep both sides where they are compatible,judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,17-18,674,780,"where they are not, keep the side the card goal needs and note the trade-off in the merge commit",judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,18-18,780,804,never invent behaviour,judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,18-19,804,840,never take a whole side blindly,judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,20-20,840,855,merge only,restates,path:.claude/skills/aidlc-loop/card-loop.md:78,delete
+.claude/skills/merge-conflicts/SKILL.md,20-20,855,914,"no rebase, no amend of receipt-bound or published history",restates,path:CLAUDE.md:156,delete
+.claude/skills/merge-conflicts/SKILL.md,21-22,914,993,"run the checks: typecheck, the card dod_command and the affected tests",judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,22-22,993,1041,"fix what the merge broke, inside allow_paths",judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,23-23,1041,1072,stage and commit the merge,judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,23-24,1072,1134,the merge is a new candidate: DoD and the R2/R3 review run again,restates,path:.claude/skills/aidlc-loop/card-loop.md:79,delete
+.claude/skills/merge-conflicts/SKILL.md,24-24,1134,1166,no stale approval carries over,restates,path:.claude/skills/aidlc-loop/card-loop.md:80,delete
+.claude/skills/merge-conflicts/SKILL.md,25-26,1166,1286,"when no resolution by intent is possible, run git merge --abort, then STOP/card with the conflicting paths and both intents",judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,27-27,1286,1287,blank line,markup,none,none
+.claude/skills/merge-conflicts/SKILL.md,28-29,1287,1386,the skill is adapted from mattpocock/skills under MIT with the notice in docs/THIRD-PARTY-NOTICES.md,restates,path:docs/THIRD-PARTY-NOTICES.md,delete

@@ -98,3 +98,43 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 ## Budget
 - Row size: issue 912 cuts a batch at about 150 inventory rows (What to card). The high estimate of this batch is 133 rows (section Batch).
 - Diff budget: 160 lines of the fragment, the header line and up to about 150 rows with a margin. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of `dod_command` | exit 0, no problem line; grep exit 0 |
+| 2 | Each row span printed from the base blob and read: one claim per row, markup rows hold no claim, no two markup rows touch | 142 rows: 69 release.md, 48 diagnose, 25 merge-conflicts |
+| 3 | Each `path:` cites a base line that states the claim; the one `enforceable` row has `proposed:` evidence | 91 judgment, 29 restates, 1 enforceable, 21 markup |
+| 4 | Restated claims checked for `stale` first; none contradicts the base | no stale row |
+| 5 | Offsets computed by a script outside the worktree from `git cat-file blob 183f90d4:<path>` | rows in Batch order and `start` order |
+| 6 | `git diff origin/main...HEAD --stat`; `npm run typecheck`; `node --test tests/surface/text-inventory.test.ts` | two files; typecheck clean; 18 pass, 0 fail |
+
+Guard sweep: not applicable; the card adds data only and no guard.
+
+## PR summary
+### What
+This change adds one inventory fragment. It classifies every claim of three skill files at the audit base.
+
+### Why / Intent
+Issue 912 phase 1 needs claim rows for each agent-facing file. This is batch 5 of window 1.
+
+### How / Behaviour
+Each row gives a byte span, a claim, a class, evidence and an action. Markup rows cover the spans with no claim.
+
+### System impact
+No code or agent-facing text changes. Only `eval/text-ablation/inventory.d/` gets a new file.
+
+### Security
+The change adds no secret, endpoint or permission.
+
+### Tests and review
+The DoD runs the typecheck, the inventory test and `inventory.ts check`. R3 checks the classes against the base.
+
+### Risk
+Low. A wrong class affects only the phase 2 plan, and phase 2 revalidates each row.
+
+### Ownership
+The agent-text audit owns the fragment.
+
+### Docs
+No doc changes. The plan asks for no changelog fragment.
