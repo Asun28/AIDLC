@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-LOOP-CI-WAIT
 title: "T0-CARD-LOOP-CI-WAIT: both card-loop.md copies name the ship CI WAIT in the selection precedence, within the 6500-byte cap"
-status: todo
+status: merged
 branch: T0-CARD-LOOP-CI-WAIT
 allow_paths:
   - .claude/skills/aidlc-loop/card-loop.md
