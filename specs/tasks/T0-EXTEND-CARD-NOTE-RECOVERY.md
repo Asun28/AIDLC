@@ -1,7 +1,7 @@
 ---
 id: T0-EXTEND-CARD-NOTE-RECOVERY
 title: "The goal write of an extension owes each card-deadline NOTE, so `aidlc next` or the next goal command appends one that a failure or an ended process after that write left out"
-status: todo
+status: merged
 branch: T0-EXTEND-CARD-NOTE-RECOVERY
 worktree: D:\wt\AIDLC\T0-EXTEND-CARD-NOTE-RECOVERY
 allow_paths:
