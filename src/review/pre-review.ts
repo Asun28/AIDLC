@@ -19,7 +19,7 @@
  * carry the `+fallback` stem (card T1-EFF-R2-ANGLE-FALLBACK).
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { detectQuotaHold, nulList, quotaOutput } from '../core/parse-guard.ts';
 import { limitResetMs } from '../core/limit-reset.ts';
@@ -28,6 +28,7 @@ import { CoverageEntry } from '../core/types.ts';
 import type { ReviewLessons } from '../artifacts/lessons.ts';
 import type { Card, CoverageEntry as CoverageEntryType, MutantResult, FindingDisposition, FindingRepro, PreReviewOutcome, RoundCoverage, RunStatus, Verdict } from '../core/types.ts';
 import type { ExecReceipt, Runner, SyncRunner } from '../probes/exec.ts';
+import { atomicWriteText } from '../state/store.ts';
 
 /** The bytes the survivor lines of the formal prompt fill at most (card T1-VERIFY-MUTANTS-PROMPT). */
 export const SURVIVING_MUTANTS_MAX_BYTES = 2000;
@@ -360,7 +361,15 @@ export function materialiseVerdictSchema(reviewDir: string, order: VerdictOrder 
   const { verdict, reasons, axes } = VERDICT_SCHEMA.properties;
   const schema = first ? { ...VERDICT_SCHEMA, properties: { reasons, axes, verdict }, required: ['reasons', 'axes', 'verdict'] } : VERDICT_SCHEMA;
   const file = path.join(reviewDir, first ? 'verdict.schema.analysis-first.json' : 'verdict.schema.json');
-  writeFileSync(file, JSON.stringify(schema, null, 2) + '\n', 'utf8');
+  const text = JSON.stringify(schema, null, 2) + '\n';
+  // A file that holds the schema is left alone; any other is replaced by a rename, so a reader never sees a partial file.
+  let current: string | undefined;
+  try {
+    current = readFileSync(file, 'utf8');
+  } catch {
+    /* absent or unreadable: written below */
+  }
+  if (current !== text) atomicWriteText(file, text);
   return file;
 }
 
