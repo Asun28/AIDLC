@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-APPENDS-OWED
 title: "The card runner owes the history and merge-unconfirmed ship results and `CI_RERUN` in their writes; `card next` makes a lost append once"
-status: todo
+status: merged
 branch: T0-SHIP-APPENDS-OWED
 worktree: D:\wt\AIDLC\T0-SHIP-APPENDS-OWED
 allow_paths:
