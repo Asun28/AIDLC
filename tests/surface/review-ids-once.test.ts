@@ -31,3 +31,9 @@ test('T0-R3-FILES-PUBLISH acceptance 1: src/loop/card-runner.ts holds no publish
   assert.deepEqual([...text.matchAll(/private (?:publishCanonical|publishEnvelope)\(/g)].map((m) => m[0]), []);
   assert.deepEqual([...text.matchAll(/const readDoc = /g)].map((m) => m[0]), []);
 });
+
+// Card T0-R3-FILES-READ: the check of a result envelope against its review invocation lives in src/review/formal-artifacts.ts.
+test('T0-R3-FILES-READ acceptance 1: src/loop/card-runner.ts holds no completeEnvelope [R5]', () => {
+  const text = readFileSync(path.join(root, 'src', 'loop', 'card-runner.ts'), 'utf8');
+  assert.deepEqual([...text.matchAll(/completeEnvelope/g)].map((m) => m[0]), []);
+});
