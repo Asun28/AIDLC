@@ -97,3 +97,13 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 ## Budget
 - Row size: issue 912 cuts a batch at about 150 inventory rows (What to card). The high estimate of this batch is 140 rows (section Batch).
 - Diff budget: 160 lines of the fragment, the header line and up to about 150 rows with a margin. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
+
+## Attempt evidence
+| Attempt | Candidate | DoD | Note |
+|---|---|---|---|
+| 1 | 06668a3e | exit 0 | 150 rows; R3 decision 1 blocked with 33 findings (atomic splits, restates evidence, 3 stale rows, 1 old-model row) |
+| 2 | repair | exit 0 | 167 rows after the splits R3 asked for. The fragment is 168 lines, 8 over `budget: 160`. R2 requires each split, so the row count follows the text. |
+
+Guard sweep: none. The card adds data rows only, and `tdd: false`.
+| 3 | repair | exit 0 | 171 rows after R3 decision 2: 5 stale rows from arc.ts and controller.ts behaviour, 2 enforceable rows, splits for atomic claims. The fragment is 172 lines, 12 over `budget: 160`. |
+| 4 | repair | exit 0 | R3 decision 3: 3 judgment rows to enforceable, 2 citations completed. 171 rows, fragment 172 lines. |
