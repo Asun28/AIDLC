@@ -1,7 +1,7 @@
 ---
 id: T0-R3-FILES-NAMES
 title: "`src/review/formal-artifacts.ts` holds the R3 stem rule, the four R3 file names under `.review/` and the retained-record write, and the card runner uses them"
-status: todo
+status: merged
 branch: T0-R3-FILES-NAMES
 worktree: D:\wt\AIDLC\T0-R3-FILES-NAMES
 allow_paths:
