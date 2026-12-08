@@ -44,7 +44,7 @@ ends `ci-timeout` with checks still pending on PR 42: the failed-result write
 stores the CI WAIT, and its end is CLOSE after one ship and one `resumeCi` call. Invariants I1 to I6 and the liveness comparison are in the
 test file and in docs/OPERATIONS.md, Fault-point check.
 
-Sync commit: `313a32620d7add74b18e341840c14f1a9404fb49`
+Sync commit: `f81804be0491de995ad97c22ca7e74772de92db0`
 
 ## Run
 ```

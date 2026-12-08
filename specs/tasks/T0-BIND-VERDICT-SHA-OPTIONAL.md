@@ -1,7 +1,7 @@
 ---
 id: T0-BIND-VERDICT-SHA-OPTIONAL
 title: "T0-BIND-VERDICT-SHA-OPTIONAL: bindVerdict takes an optional candidate sha and leaves the sha out when neither the verdict nor the candidate has one"
-status: todo
+status: merged
 branch: T0-BIND-VERDICT-SHA-OPTIONAL
 allow_paths:
   - src/core/review-policy.ts
