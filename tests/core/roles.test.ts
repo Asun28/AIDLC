@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_MODELS, assessTaskEffort, baselineEffort, resolveRoleProfile } from '../../src/core/roles.ts';
+import * as roles from '../../src/core/roles.ts';
 import { EFFORT_LADDERS } from '../../src/core/effort.ts';
 import type { EffortLevel } from '../../src/core/types.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
@@ -114,24 +115,24 @@ describe('Claude defaults documentation (T1-OPUS55-MODELS acceptance 5)', () => 
 describe('baselineEffort: the controller baseline rule (T1-ORCH-EFFORT-RULE acceptance 1 and 2)', () => {
   const CLAUDE: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
   const GPT: EffortLevel[] = ['low', 'medium', 'high', 'xhigh'];
-  // Each literal is worked out by hand from the score of assessTaskEffort (index sum over 8, times the usable rungs).
+  // Each literal is worked out by hand from the score (index sum, 0 to 8): band low for 0 or 1, medium for 2 to 5, high for 6 to 8.
   const rows: Array<[string, { diag: boolean; paths: number; tier?: 'S' | '1' | '0'; tdd: boolean }, EffortLevel[], EffortLevel]> = [
     ['(a) no diag, 1 path, no tier, no tdd, Claude', { diag: false, paths: 1, tdd: false }, CLAUDE, 'low'],
     ['(b) as (a) with tdd', { diag: false, paths: 1, tdd: true }, CLAUDE, 'medium'],
     ['(c) no diag, 3 paths, tier S, tdd, Claude', { diag: false, paths: 3, tier: 'S', tdd: true }, CLAUDE, 'medium'],
-    ['(c) diag, 3 paths, tier S, tdd, Claude', { diag: true, paths: 3, tier: 'S', tdd: true }, CLAUDE, 'high'],
+    ['(c) diag, 3 paths, tier S, tdd, Claude', { diag: true, paths: 3, tier: 'S', tdd: true }, CLAUDE, 'medium'],
     ['(d) diag, 3 paths, tier S, no tdd, Claude', { diag: true, paths: 3, tier: 'S', tdd: false }, CLAUDE, 'medium'],
-    ['(d) diag, 4 paths, tier S, no tdd, Claude', { diag: true, paths: 4, tier: 'S', tdd: false }, CLAUDE, 'high'],
+    ['(d) diag, 4 paths, tier S, no tdd, Claude', { diag: true, paths: 4, tier: 'S', tdd: false }, CLAUDE, 'medium'],
     ['(e) diag, 4 paths, tier 1, no tdd, Claude', { diag: true, paths: 4, tier: '1', tdd: false }, CLAUDE, 'medium'],
-    ['(e) diag, 4 paths, tier S, no tdd, Claude', { diag: true, paths: 4, tier: 'S', tdd: false }, CLAUDE, 'high'],
+    ['(e) diag, 4 paths, tier S, no tdd, Claude', { diag: true, paths: 4, tier: 'S', tdd: false }, CLAUDE, 'medium'],
     ['(e) diag, 4 paths, tier 0, no tdd, Claude', { diag: true, paths: 4, tier: '0', tdd: false }, CLAUDE, 'medium'],
     ['(e) diag, 4 paths, no tier, no tdd, Claude', { diag: true, paths: 4, tdd: false }, CLAUDE, 'medium'],
     ['(f) diag, 3 paths, tier S, no tdd, Claude', { diag: true, paths: 3, tier: 'S', tdd: false }, CLAUDE, 'medium'],
-    ['(f) diag, 3 paths, tier S, tdd, Claude', { diag: true, paths: 3, tier: 'S', tdd: true }, CLAUDE, 'high'],
-    ['(g) diag, 4 paths, tier S, tdd, Claude', { diag: true, paths: 4, tier: 'S', tdd: true }, CLAUDE, 'high'],
+    ['(f) diag, 3 paths, tier S, tdd, Claude', { diag: true, paths: 3, tier: 'S', tdd: true }, CLAUDE, 'medium'],
+    ['(g) diag, 4 paths, tier S, tdd, Claude', { diag: true, paths: 4, tier: 'S', tdd: true }, CLAUDE, 'medium'],
     ['(g) diag, 4 paths, tier S, tdd, GPT', { diag: true, paths: 4, tier: 'S', tdd: true }, GPT, 'medium'],
     ['(g) diag, 4 paths, tier S, tdd, the ladder medium alone', { diag: true, paths: 4, tier: 'S', tdd: true }, ['medium'], 'medium'],
-    ['(h) as (b), GPT', { diag: false, paths: 1, tdd: true }, GPT, 'low'],
+    ['(h) as (b), GPT', { diag: false, paths: 1, tdd: true }, GPT, 'medium'],
     ['(i) diag, 3 paths, tier S, tdd, the ladder low, medium, high', { diag: true, paths: 3, tier: 'S', tdd: true }, ['low', 'medium', 'high'], 'medium'],
   ];
   for (const [name, c, ladder, expected] of rows) {
@@ -153,4 +154,47 @@ describe('GPT defaults on gpt-6.2-sol (T0-ROLES-GPT-62-SOL acceptance 1 and 2)',
     assert.deepEqual(models, ['gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol']);
     assert.equal(resolveRoleProfile({ role: 'reviewer', family: 'gpt', configured: { reviewer: { provider: 'openai', model: 'gpt-6-astra' } } }).model, 'gpt-6-astra');
   });
+});
+
+// Card T0-EFFORT-ASSESS-KIND (issue 567 part 2): the axes read the type of work and its size; the score picks the band
+// low (0 or 1), medium (2 to 5) or high (6 to 8), and the ladder gives its highest level at or below the band.
+describe('T0-EFFORT-ASSESS-KIND acceptance 1', () => {
+  const CLAUDE: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const FAULT_DOD = 'npm run typecheck && node --test tests/scenarios/fault-points.test.ts';
+  const A1 = { allow_paths: ['docs/a.md'], tdd: false, budget: 20 };
+  const A2 = { allow_paths: ['src/core/a.ts'], budget: 100 };
+  const A7 = { ...A2, budget: 201, diagnosis: { root_cause: 'a known cause' } };
+  const A8 = { ...A2, dod_command: FAULT_DOD };
+  const A9 = { ...A8, diagnosis: { root_cause: 'a known cause' }, budget: 150, tier: 'S' };
+  type Row = [string, Record<string, unknown>, EffortLevel[], string, number, EffortLevel, string[]?];
+  const rows: Row[] = [
+    ['A1', A1, CLAUDE, 'low/narrow/low/light', 0, 'low', ['uncertainty low: no diagnosis', 'scope narrow: budget 20, src layers 0', 'risk low: no src path', 'verification light: tdd false']],
+    ['A2', A2, CLAUDE, 'low/narrow/medium/moderate', 2, 'medium'],
+    ['A3', { ...A2, budget: 101 }, CLAUDE, 'low/moderate/medium/moderate', 3, 'medium'],
+    ['A4', { allow_paths: ['src/core/a.ts', 'src/loop/b.ts'], budget: 60 }, CLAUDE, 'low/moderate/medium/moderate', 3, 'medium'],
+    ['A5', { allow_paths: ['src/core/a.ts', 'src/loop/b.ts', 'src/cli/c.ts'], budget: 60 }, CLAUDE, 'low/wide/medium/moderate', 4, 'medium', ['uncertainty low: no diagnosis', 'scope wide: budget 60, src layers 3', 'risk medium: src path', 'verification moderate: tdd']],
+    ['A6', { allow_paths: ['src/a.ts', 'src/b.ts', 'src/c.ts'], budget: 60 }, CLAUDE, 'low/narrow/medium/moderate', 2, 'medium'],
+    ['A7', A7, CLAUDE, 'medium/wide/medium/moderate', 5, 'medium'],
+    ['A8', A8, CLAUDE, 'low/narrow/medium/heavy', 3, 'medium'],
+    ['A9', A9, CLAUDE, 'medium/moderate/high/heavy', 6, 'high', ['uncertainty medium: diagnosis', 'scope moderate: budget 150, src layers 1', 'risk high: tier S', 'verification heavy: fault-points in dod_command']],
+    ['A10', { allow_paths: ['src/core/a.ts', 'src/core/b.ts', 'src/core/c.ts', 'src/core/d.ts'] }, CLAUDE, 'low/moderate/medium/moderate', 3, 'medium', ['uncertainty low: no diagnosis', 'scope moderate: no budget, allow_paths 4', 'risk medium: src path', 'verification moderate: tdd']],
+    ['A11', { allow_paths: ['src/core/a.ts', 'src/core/b.ts'], budget: 200 }, CLAUDE, 'low/moderate/medium/moderate', 3, 'medium'],
+    ['A12', { allow_paths: ['docs/a.md'], budget: 20, tier: 'S' }, CLAUDE, 'low/narrow/high/moderate', 3, 'medium'],
+    ['A13', { ...A8, tdd: false }, CLAUDE, 'low/narrow/medium/light', 1, 'low'],
+    ['A14', A9, ['low', 'medium'], 'medium/moderate/high/heavy', 6, 'medium'],
+    ['A15', A7, ['low', 'high', 'xhigh'], 'medium/wide/medium/moderate', 5, 'low'],
+    ['A16', A1, ['medium', 'high'], 'low/narrow/low/light', 0, 'medium'],
+    ['A17', A9, ['xhigh', 'max'], 'medium/moderate/high/heavy', 6, 'xhigh'],
+  ];
+  const axes = [['low', 'medium', 'high'], ['narrow', 'moderate', 'wide'], ['low', 'medium', 'high'], ['light', 'moderate', 'heavy']];
+  for (const [name, fields, ladder, expectedAxes, expectedScore, expected, expectedReasons] of rows) {
+    test(`row ${name}: ${expectedAxes}, score ${expectedScore}, ${expected} [R1] [R2] [R3] [R4]`, () => {
+      const subject = card('T0-ASSESS-ROW', fields);
+      const assessment = roles.cardAssessment(subject);
+      const values = [assessment.task.uncertainty, assessment.task.scope, assessment.task.risk, assessment.task.verificationBurden];
+      const score = values.reduce((sum, v, i) => sum + axes[i]!.indexOf(v), 0);
+      assert.deepEqual({ axes: values.join('/'), score, effort: baselineEffort(subject, ladder) }, { axes: expectedAxes, score: expectedScore, effort: expected });
+      if (expectedReasons) assert.deepEqual(assessment.reasons, expectedReasons);
+    });
+  }
 });
