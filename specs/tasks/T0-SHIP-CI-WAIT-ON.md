@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-WAIT-ON
 title: "A ship or resume that ends `ci-timeout` of class unknown stores a CI WAIT on its PR in the failed-result write"
-status: todo
+status: merged
 branch: T0-SHIP-CI-WAIT-ON
 worktree: D:\wt\AIDLC\T0-SHIP-CI-WAIT-ON
 allow_paths:
