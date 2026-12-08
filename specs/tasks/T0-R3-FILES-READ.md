@@ -1,7 +1,7 @@
 ---
 id: T0-R3-FILES-READ
 title: "`completeEnvelope` moves from the card runner to `src/review/formal-artifacts.ts`, behind one reader of a reservation's result envelope"
-status: todo
+status: merged
 branch: T0-R3-FILES-READ
 worktree: D:\wt\AIDLC\T0-R3-FILES-READ
 allow_paths:
