@@ -1,7 +1,7 @@
 ---
 id: T0-VERDICT-SCHEMA-ATOMIC
 title: "T0-VERDICT-SCHEMA-ATOMIC: the verdict schema file is replaced through a temporary file renamed onto it, and left alone when it already holds the schema"
-status: todo
+status: merged
 branch: T0-VERDICT-SCHEMA-ATOMIC
 allow_paths:
   - src/review/pre-review.ts
