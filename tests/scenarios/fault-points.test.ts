@@ -202,6 +202,7 @@ const COVERED: Covered[] = [
   },
   {
     stage: 'I', name: 'I next at SHIP whose ship ends ci-timeout with checks pending (card next, CI WAIT, then resumeCi to CLOSE)', run: next,
+    writes: ['appendFileSync OPERATION_INTENT', 'appendFileSync REVIEW_REQUESTED', 'appendFileSync REVIEW_ADMITTED', 'appendFileSync OPERATION_ISSUED', 'appendFileSync CI_CLASSIFIED', 'renameSync', 'appendFileSync CARD_STATE', 'appendFileSync OPERATION_RESULT'],
     ends: (v, run, shipped) => differ(['directive', directiveOf(v), 'wait'], ['state', run?.state, 'WAIT'], ['ciWait.pr', run?.ciWait?.pr, 42], ['ship requests', shipped, 1]),
   },
 ];
@@ -1005,6 +1006,47 @@ describe('fault-point check: each card-run write and journal append of eight com
       assert.deepEqual([next(c).directive.kind, c.run().state, c.run().ciWait, c.ship.requests.length, c.spawned.resumeCi], ['close', 'CLOSE', undefined, 1, 1]);
     } finally {
       c.fx.cleanup();
+    }
+  });
+
+  it('stage I: a lost CARD_STATE or OPERATION_RESULT append is delivered by the next card next, once, with the fault-free data, before the resume (T0-SHIP-CI-WAIT-ON R3)', async () => {
+    const owedOf = (c: Ctx, from: number) => {
+      const events = Journal.forGoal(c.fx.paths.journal, c.goalId).readAll().slice(from);
+      const intents = events.flatMap((e, n) => (e.type === 'OPERATION_INTENT' ? [n] : []));
+      const waits = events.flatMap((e, n) => (e.type === 'CARD_STATE' && e.data['to'] === 'WAIT' ? [n] : []));
+      const failed = events.flatMap((e, n) => (e.type === 'OPERATION_RESULT' && e.data['status'] === 'failed' ? [n] : []));
+      return { events, intents, waits, failed };
+    };
+    const clean = await startAt('I');
+    let expected: { state: unknown; result: unknown };
+    try {
+      const from = Journal.forGoal(clean.fx.paths.journal, clean.goalId).readAll().length;
+      next(clean);
+      const seen = owedOf(clean, from);
+      assert.deepEqual([seen.waits.length, seen.failed.length], [1, 1], 'the fault-free run journals one CARD_STATE to WAIT and one failed OPERATION_RESULT');
+      expected = { state: seen.events[seen.waits[0]!]!.data, result: seen.events[seen.failed[0]!]!.data };
+    } finally {
+      clean.fx.cleanup();
+    }
+    for (const [k, lost] of [[7, 'CARD_STATE'], [8, 'OPERATION_RESULT']] as const) {
+      const c = await startAt('I');
+      try {
+        const from = Journal.forGoal(c.fx.paths.journal, c.goalId).readAll().length;
+        const res = await underFaults(c.fx.paths, k, () => next(c));
+        assert.equal(res.points[k - 1]?.event, lost, `k=${k} fails the ${lost} append`);
+        assert.equal(owedOf(c, from)[lost === 'CARD_STATE' ? 'waits' : 'failed'].length, 0, `k=${k}: the ${lost} append is lost`);
+        assert.equal(next(c).directive.kind, 'close', `k=${k}: the recovery resumes PR 42 to CLOSE`);
+        const after = owedOf(c, from);
+        assert.deepEqual([after.waits.length, after.failed.length, after.intents.length], [1, 1, 2], `k=${k}: one CARD_STATE to WAIT, one failed OPERATION_RESULT, two operations`);
+        // The event key and the operation id are random per fixture; the event delivered for the earlier command adds `completed`.
+        const shipOp = after.events[after.intents[0]!]!.data['operationId'];
+        const plain = (data: Record<string, unknown>) => ({ ...data, eventKey: '<key>', ...('operationId' in data ? { operationId: data['operationId'] === shipOp ? '<ship op>' : data['operationId'] } : {}) });
+        const late = (data: unknown, isLost: boolean) => ({ ...plain(data as Record<string, unknown>), ...(isLost ? { completed: true } : {}) });
+        assert.deepEqual([plain(after.events[after.waits[0]!]!.data), plain(after.events[after.failed[0]!]!.data)], [late(expected.state, lost === 'CARD_STATE'), late({ ...(expected.result as Record<string, unknown>), operationId: shipOp }, lost === 'OPERATION_RESULT')], `k=${k}: the delivered events carry the fault-free data, the lost one marked completed`);
+        assert.ok(Math.max(after.waits[0]!, after.failed[0]!) < after.intents[1]!, `k=${k}: the owed events are delivered before the resume's operation`);
+      } finally {
+        c.fx.cleanup();
+      }
     }
   });
 
