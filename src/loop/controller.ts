@@ -68,7 +68,7 @@ import { ReleaseRunner } from './release-runner.ts';
 import { ReviewQueue } from '../coordination/review-queue.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
-import { StoreError } from '../state/store.ts';
+import { StoreError, withLock } from '../state/store.ts';
 import { renderBoard, outcomeOf } from '../state/board.ts';
 import type { StatePaths, RepoIdentity } from '../state/paths.ts';
 import { loadCardRegistry, validateRegistry, type CardRegistry } from '../artifacts/card.ts';
@@ -169,7 +169,11 @@ export class GoalController {
   // ---------------------------------------------------------------------------------------
 
   createGoal(request: GoalRequest, options: CreateGoalOptions = {}): Goal {
-    return this.inRegistryScope(() => this.createGoalInScope(request, options));
+    return this.inRegistryScope(() => {
+      this.cardRegistry();
+      // The busy-card scan and the goal, lease and journal writes share one intake section: two intakes of a card make one goal (T0-INTAKE-LOCK).
+      return withLock(path.join(this.paths.goals, 'intake'), () => this.createGoalInScope(request, options), { rank: 'intake' });
+    });
   }
 
   private createGoalInScope(request: GoalRequest, options: CreateGoalOptions): Goal {
