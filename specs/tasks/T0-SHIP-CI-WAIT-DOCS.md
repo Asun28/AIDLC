@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-WAIT-DOCS
 title: "The operating guide, the architecture and CLAUDE.md describe the CI WAIT: when it is stored, how `card next` resumes it, and what stops it"
-status: todo
+status: merged
 branch: T0-SHIP-CI-WAIT-DOCS
 worktree: D:\wt\AIDLC\T0-SHIP-CI-WAIT-DOCS
 allow_paths:
