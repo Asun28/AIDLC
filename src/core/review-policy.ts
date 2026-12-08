@@ -16,7 +16,7 @@
  */
 import { createHash } from 'node:crypto';
 import { detectQuotaHold, quotaOutput } from './parse-guard.ts';
-import { DisputeKind, FINDING_CLASS_MAX, FINDING_CLASS_PATTERN, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, RunStatus, type CardRun, type PreReviewOutcome, type ProjectTier, type FindingDisposition, type FindingRuling, type FindingSeverity, type FindingStage, type ReviewFinding, type ReviewInvocation, type ReviewLedger, type Verdict } from './types.ts';
+import { credentialKind, DisputeKind, FINDING_CLASS_MAX, FINDING_CLASS_PATTERN, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, RunStatus, type CardRun, type PreReviewOutcome, type ProjectTier, type FindingDisposition, type FindingRuling, type FindingSeverity, type FindingStage, type ReviewFinding, type ReviewInvocation, type ReviewLedger, type Verdict } from './types.ts';
 
 export type ReviewOutcomeClass = 'pass' | 'block-defect' | 'block-advisory' | 'no-verdict' | 'quota-hold' | 'routed-skip';
 
@@ -308,11 +308,17 @@ export function followupFindings(run: Pick<CardRun, 'review' | 'findings'>): Fol
 
 /**
  * The body of the follow-up issue of a card (card T1-REVIEW-FOLLOWUP-CORE). A reviewer wrote the texts, so each is kept to one
- * list item on one line, with a zero-width space after an `@` that would mention a name; the marker is the last line.
+ * list item on one line, with a zero-width space after an `@` that would mention a name; the marker is the last line. A text
+ * with a match under `credentialKind` is withheld: its line names the pattern, and the card run record keeps the text
+ * (card T0-FOLLOWUP-SECRET-CHECK).
  */
 export function followupIssueBody(cardId: string, prNumber: number | undefined, sha: string, findings: readonly FollowupFinding[], marker: string): string {
   const oneLine = (text: string): string => text.replace(/\s+/g, ' ').replace(/@(?=[A-Za-z0-9])/g, '@\u200B');
-  const items = findings.map((f) => `- ${f.id === undefined ? '' : `${f.id}: `}${oneLine(f.text)}`);
+  const items = findings.map((f) => {
+    const kind = credentialKind(f.text);
+    const text = kind === undefined ? oneLine(f.text) : `text withheld (credential pattern: ${kind}); the card run record holds it.`;
+    return `- ${f.id === undefined ? '' : `${f.id}: `}${text}`;
+  });
   return [`Review follow-ups of card ${cardId}, PR ${prNumber === undefined ? 'none' : `#${prNumber}`}, candidate ${sha}.`, '', ...items, '', marker, ''].join('\n');
 }
 

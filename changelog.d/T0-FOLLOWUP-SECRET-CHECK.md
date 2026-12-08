@@ -1,0 +1,1 @@
+- T0-FOLLOWUP-SECRET-CHECK (issue 629): `card close --followups` publishes a follow-up finding whose text matches a credential pattern of `secrets-guard` as one line without that text, and the guard and the issue body read one definition of the patterns (`credentialKind`).

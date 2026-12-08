@@ -8,12 +8,13 @@ allow_paths:
   - src/loop/card-runner.ts
   - tests/scenarios/ci-wait-resume.test.ts
   - tests/scenarios/fault-points.test.ts
+  - tests/infra/github-ship.test.ts
   - .claude/skills/verify-card-run-writes/SKILL.md
   - .claude/skills/verify-card-run-writes/references/not-covered.md
   - docs/OPERATIONS.md
   - changelog.d/T0-SHIP-CI-WAIT-ON.md
   - specs/tasks/T0-SHIP-CI-WAIT-ON.md
-dod_command: npm run typecheck && node --test tests/scenarios/ci-wait-resume.test.ts tests/scenarios/ci-wait-guards.test.ts tests/scenarios/ci-wait-select.test.ts tests/scenarios/card-state-stored.test.ts tests/scenarios/card-state-owed.test.ts tests/scenarios/card-continue-ci.test.ts tests/scenarios/journal-owed.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/fault-points.test.ts tests/surface/agent-text-audit.test.ts tests/surface/templates.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && node --test tests/scenarios/ci-wait-resume.test.ts tests/scenarios/ci-wait-guards.test.ts tests/scenarios/ci-wait-select.test.ts tests/scenarios/card-state-stored.test.ts tests/scenarios/card-state-owed.test.ts tests/scenarios/card-continue-ci.test.ts tests/scenarios/journal-owed.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/fault-points.test.ts tests/infra/github-ship.test.ts tests/surface/agent-text-audit.test.ts tests/surface/templates.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
@@ -34,7 +35,7 @@ acceptance:
   - 4. Stage I passes. Its fault-free run rests at its end. A lost `OPERATION_RESULT` or `CARD_STATE` append reaches that end through the owed delivery. A lost `OPERATION_ISSUED` append, a lost `CI_CLASSIFIED` append or a lost WAIT write leaves the operation `issued`; each matches a pin whose recovery is `aidlc ops reconcile`. No other pin is added. RED before this card. [R3] [R6] [dod arm 2]
   - 5. The PR summary quotes the failing line of the check under a scratch break that drops the `ciWait` write, reverted before the commit. [R3] [R6]
   - 6. Coverage record and doc text (reviewer-verified against the diff): R7's statement in SKILL.md, (a) to (c) of R8, and `DOC_SENTENCES` with the changed sentences. [R7] [R8] [dod arm 2]
-  - 7. Every other test of the DoD files that exists before this card passes with no line changed, except: the `Stage` type and the pin pattern of `fault-points.test.ts` widened to A to I; and the `ci-timeout` row of T0-SHIP-CI-WAIT-RESUME acceptance 4, whose expected state and `ciWait` may change to those of R1 and R2. The `ci-timeout` row of `card-state-stored.test.ts` (no `resumeCi`) and every row of `journal-owed.test.ts` stay. [R5] [dod arm 2]
+  - 7. Every other test of the DoD files that exists before this card passes with no line changed, except: the `Stage` type and the pin pattern of `fault-points.test.ts` widened to A to I; and the `ci-timeout` row of T0-SHIP-CI-WAIT-RESUME acceptance 4, whose expected state and `ciWait` may change to those of R1 and R2. In `tests/infra/github-ship.test.ts` only: the `shipThroughConfig` helper may also return the stored run's `ciWait` and the values R2 binds (candidate sha and digest, configured base, `ownerGeneration`), adding no other field and changing no returned field; in test R8 the `absent` result's `kind` and `stopReason` assertions change to R1's WAIT, and `absent.ciWait` deep-equals R2's object for PR 42; `absent.merges` 0, the `present` and `strict` parts of R8 and every other test in that file stay. The `ci-timeout` row of `card-state-stored.test.ts` (no `resumeCi`) and every row of `journal-owed.test.ts` stay. [R1] [R2] [R5] [dod arm 2]
   - 8. The fragment of R9 states the deliverable (reviewer-verified against the diff), and `tests/surface/changelog-fragments.test.ts` passes with it. [R9] [dod arm 2]
   - 9. not-covered.md makes R10's statement and keeps the fault rows of the other failed ship results in `tests/scenarios/journal-owed.test.ts` (reviewer-verified against the diff); `tests/surface/templates.test.ts` passes. [R10] [dod arm 2]
 depends_on: [T0-SHIP-CI-WAIT-FAULTS, T0-SHIP-LOST-APPEND-FAILED]
@@ -68,6 +69,9 @@ npm run typecheck && node --test tests/scenarios/ci-wait-resume.test.ts tests/sc
 ```
 - Expected exit code: 0
 - Assertion: the new store, trace and stage I tests pass; the allowed changed rows pass; every other DoD test passes unchanged.
+
+## Amendments
+- 2026-12-09, source CI of PR 926 (STOP/ci), author the orch session lead under the owner's delegation of 2026-11-24, with a fresh Codex agree. `tests/infra/github-ship.test.ts` joined allow_paths and the DoD, and acceptance 7 gained its exception for test R8. Why: R8's absent required check ends `ci-timeout` of class `unknown` on PR 42 with `resumeCi`, a candidate and an `ownerGeneration`, so R1 makes it a CI WAIT; the old STOP/ci expectation is the behaviour this card replaces, and the card's sweep missed the row. The WAIT is bounded: resume passes `mergeBy: armed.deadline` (card-runner.ts:2046), the gate stops polling at that bound (github-ship.ts:636), and the next assessment selects STOP/time (card-machine.ts:108).
 
 ## PR summary
 
