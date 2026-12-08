@@ -38,7 +38,8 @@ test('T0-VERDICT-BINDING-LOOP acceptance 1: formalReview classifies each binding
     ['passes, no binding', {}, false, { outcome: 'pass', mergeBlocking: false, runStatus: 'success', reasons: [], stale: false }],
     ['passes, sha-0', { sha: 'sha-0' }, false, { outcome: 'no-verdict', mergeBlocking: false, runStatus: 'success', reasons: ['stale verdict sha'], stale: true }],
     ['passes, T0-OTHER', { branch: 'T0-OTHER' }, false, S],
-    ['passes, sha-0 and T0-OTHER', { sha: 'sha-0', branch: 'T0-OTHER' }, false, S],
+    ['passes, sha-0 and T0-OTHER', { sha: 'sha-0', branch: 'T0-OTHER' }, false, { outcome: 'no-verdict', mergeBlocking: false, runStatus: 'success', reasons: ['stale verdict sha'], stale: true }],
+    ['retained pass, sha-0 and T0-OTHER', { sha: 'sha-0', branch: 'T0-OTHER' }, true, { outcome: 'no-verdict', mergeBlocking: false, runStatus: 'success', reasons: ['stale verdict sha'], stale: true }],
     ['retained pass, sha-1 and T0-OTHER', { sha: 'sha-1', branch: 'T0-OTHER' }, true, S],
     // Guard sweep: an unbound retained verdict takes the reservation's card and the run status success.
     ['retained pass, no binding', {}, true, { outcome: 'pass', mergeBlocking: false, runStatus: 'success', reasons: [], stale: false }],
