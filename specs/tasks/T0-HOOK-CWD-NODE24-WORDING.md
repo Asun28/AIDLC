@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-CWD-NODE24-WORDING
 title: "T0-HOOK-CWD-NODE24-WORDING: the removed-directory hook tests compare stderr with the running Node's uv_cwd message"
-status: todo
+status: merged
 branch: T0-HOOK-CWD-NODE24-WORDING
 allow_paths:
   - tests/surface/hook-cwd-fail-closed.test.ts
