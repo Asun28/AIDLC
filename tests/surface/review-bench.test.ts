@@ -1290,3 +1290,19 @@ test('T0-VERDICT-BINDING-BENCH acceptance 3: the bench holds no copy of the bran
   assert.deepEqual([...read('src/review/bench.ts').matchAll(/stale verdict branch/g)].map((m) => m[0]), []);
   assert.ok(fragmentEntry(repoRoot, 'T0-VERDICT-BINDING-BENCH').startsWith('- T0-VERDICT-BINDING-BENCH: '));
 });
+
+test('T0-PRE-REVIEW-SCHEMA-ARG acceptance 5: with --stage pre an R2 argument that holds {schema} receives the path of the schema of the run order [R5]', async () => {
+  const fx = fixture();
+  try {
+    writeConfig(fx, { preReview: { command: ['reviewer', '--schema', '{schema}'], reviewer: 'bench-r2', rounds: 1, shell: false } });
+    writeCase(fx, 'evals/review', cleanCase(fx, 'c-pass', fx.heads.c2));
+    const benchDir = path.join(fx.root, '.review', 'bench');
+    for (const [order, file] of [[undefined, 'verdict.schema.json'], ['analysis-first', 'verdict.schema.analysis-first.json']] as const) {
+      const calls: Call[] = [];
+      await bench(fx, reviewer(fx, calls), { stage: 'pre', ...(order ? { order } : {}) });
+      assert.deepEqual(calls.map((c) => c.args[c.args.indexOf('--schema') + 1]), [path.join(benchDir, file)], `order ${order ?? 'default'}`);
+    }
+  } finally {
+    fx.cleanup();
+  }
+});
