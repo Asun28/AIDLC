@@ -11,6 +11,7 @@ const scripts = () => (JSON.parse(read('package.json')) as { scripts: Record<str
 const FILES = [
   'tests/core/goal-finished.test.ts',
   'tests/core/parse-guard.test.ts',
+  'tests/core/verdict-binding.test.ts',
   'tests/infra/goal-update.test.ts',
   'tests/infra/update-json.test.ts',
   'tests/surface/check-tree.test.ts',

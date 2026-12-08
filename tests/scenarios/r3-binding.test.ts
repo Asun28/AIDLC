@@ -40,6 +40,8 @@ test('T0-VERDICT-BINDING-LOOP acceptance 1: formalReview classifies each binding
     ['passes, T0-OTHER', { branch: 'T0-OTHER' }, false, S],
     ['passes, sha-0 and T0-OTHER', { sha: 'sha-0', branch: 'T0-OTHER' }, false, S],
     ['retained pass, sha-1 and T0-OTHER', { sha: 'sha-1', branch: 'T0-OTHER' }, true, S],
+    // Guard sweep: an unbound retained verdict takes the reservation's card and the run status success.
+    ['retained pass, no binding', {}, true, { outcome: 'pass', mergeBlocking: false, runStatus: 'success', reasons: [], stale: false }],
   ];
   for (const [row, binding, retained, expected] of rows) assert.deepStrictEqual(await classified(binding, retained), expected, row);
 });
