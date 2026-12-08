@@ -1,0 +1,1 @@
+- T0-VERDICT-STALE-SHA-FIRST (issue 560): the loop and the reviewer bench report an R3 verdict stale on both its sha and its branch as `stale verdict sha`, from one function, `staleVerdict` in `src/core/review-policy.ts`.

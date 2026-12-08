@@ -87,3 +87,54 @@ npm run typecheck && node --test tests/core/verdict-binding.test.ts tests/core/r
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 fail on the base and pass after; every other base test passes on both.
+
+## PR summary
+
+### What
+`src/core/review-policy.ts` exports `staleVerdict(verdict, candidateSha, cardId)`. The loop and the reviewer bench take their stale R3 no-verdict from it.
+
+### Why / Intent
+Issue 560. The loop read the branch last, so a verdict stale on sha and branch got the branch reason. The bench gave the sha reason. The owner chose one order, sha first.
+
+### How / Behaviour
+`staleVerdict` returns the stale-sha result of `classifyVerdict` when the sha differs. Else it returns `staleBranchVerdict`. `classifyFormal` and `bindToCandidate` call it and no other binding check.
+
+### System impact
+An R3 verdict stale on both sha and branch now records `stale verdict sha` with run status `success`, not the branch reason with `malformed`. Each other binding keeps its result.
+
+### Security
+No change to credentials, network or trust boundaries. A stale verdict is still never a pass.
+
+### Tests and review
+`tests/core/verdict-binding.test.ts` adds the five rows of `staleVerdict`. `tests/scenarios/r3-binding.test.ts` changes the sha-and-branch row and adds a retained row. R3 reviews the candidate.
+
+### Risk
+Low. The change is a precedence between two existing results. The bench rows `review-bench.test.ts:1276-1278` pass unchanged.
+
+### Ownership
+The aidlc loop maintainers own `src/core/review-policy.ts`, `src/loop/card-runner.ts` and `src/review/bench.ts`.
+
+### Docs
+`docs/OPERATIONS.md`, section `Formal review (R3) as a command`, states the order. `changelog.d/T0-VERDICT-STALE-SHA-FIRST.md` holds the changelog line.
+
+## Attempt evidence
+
+RED: commit 5ff9e483, raw TAP `C:\Users\Admin\AppData\Local\Temp\claude\s\788118187628\scratchpad\T0-VERDICT-STALE-SHA-FIRST\red.tap`. Item 1 fails with `policy.staleVerdict is not a function`. Item 2 fails at row `passes, sha-0 and T0-OTHER`: actual `stale verdict branch T0-OTHER` with `malformed`, expected `stale verdict sha` with `success`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `verdict-binding.test.ts` `T0-VERDICT-STALE-SHA-FIRST acceptance 1` | RED on base, pass on candidate |
+| 2 | `r3-binding.test.ts` `T0-VERDICT-BINDING-LOOP acceptance 1`, rows `passes, sha-0 and T0-OTHER` and `retained pass, sha-0 and T0-OTHER` | RED on base, pass on candidate |
+| 3 | DoD: the other tests of the DoD files, `review-bench.test.ts:1276-1278` among them, no line changed | pass |
+| 4 | Diff: `classifyFormal` and `bindToCandidate` call `staleVerdict`; neither calls `staleBranchVerdict`; `classifyFormal` no longer passes `candidateSha` to `classifyVerdict` | reviewer-verified |
+| 5 | RED TAP above: both tests fail | done |
+| 6 | Guard sweep below | items 1 and 2 fail |
+| 7 | DoD: `public-surface.test.ts`, `removed-surface.test.ts`, `changelog-fragments.test.ts`; doc paragraph after `Placeholders in argv:`; changelog line | pass |
+
+Guard sweep (scratch copy of the worktree, `review-policy.ts` line `return sha.stale ? sha : staleBranchVerdict(verdict, cardId);` replaced, the two test files run):
+
+| Loosened form | Failing tests (first row) |
+|---|---|
+| branch before sha: `return staleBranchVerdict(verdict, cardId) ?? (sha.stale ? sha : undefined);` | item 1 (`sha sha-0, branch T0-B`), item 2 (`passes, sha-0 and T0-OTHER`) |
+| no stale filter: `return sha;` | item 1 (`sha absent, branch absent`), item 2 (`passes, T0-OTHER`) |
+| no branch check: `return sha.stale ? sha : undefined;` | item 1 (`sha absent, branch T0-B`), item 2 (`passes, T0-OTHER`) |

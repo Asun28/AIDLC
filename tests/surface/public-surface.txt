@@ -479,6 +479,7 @@ stagesForTarget
 staleBranchVerdict
 staleCandidateRefusal
 staleLedger
+staleVerdict
 startAttempt
 statePathsFromRoot
 stopContext

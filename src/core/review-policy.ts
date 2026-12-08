@@ -123,6 +123,12 @@ export function staleBranchVerdict(verdict: Verdict, cardId: string): Classified
   return { outcome: 'no-verdict', mergeBlocking: false, runStatus: 'malformed', reasons: [`stale verdict branch ${verdict.branch}`], stale: true };
 }
 
+/** The stale no-verdict of a bound R3 verdict: another sha is stale on its sha and its branch is not read; else another branch is stale on its branch. */
+export function staleVerdict(verdict: Verdict, candidateSha: string, cardId: string): ClassifiedVerdict | undefined {
+  const sha = classifyVerdict(verdict, { candidateSha });
+  return sha.stale ? sha : staleBranchVerdict(verdict, cardId);
+}
+
 export type LedgerDecision =
   | { action: 'proceed-merge' }
   | { action: 'review-fix'; remainingDecisions: number }
