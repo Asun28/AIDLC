@@ -428,3 +428,64 @@ describe('coordination/review-queue (Q24 shared provider admission)', () => {
     assert.deepEqual(q.pool('codex:acct').active, [y.key]);
   });
 });
+
+describe('T0-REVIEW-REQUEUE-DEADLINE (issue 931)', () => {
+  const root = tmpDir();
+  const W = actor('window-w');
+  after(() => cleanup(root));
+  const D1 = iso(100);
+  const D2 = iso(10_000);
+
+  it('acceptance 1: a request requeued past D1 with D2 is admitted under D2; with no deadline it keeps D1 [R1]', () => {
+    const q = new ReviewQueue(path.join(root, 'requeue'));
+    const { request } = q.enqueue(input({ deadline: D1, now: iso(0) }));
+    q.admit('codex:acct', W, iso(1));
+    q.complete(request.key, 'no-verdict', iso(2));
+    const kept = q.requeue(request.key, iso(3));
+    assert.equal(kept.deadline, D1);
+    q.admit('codex:acct', W, iso(4));
+    q.complete(request.key, 'no-verdict', iso(5));
+    const requeued = q.requeue(request.key, iso(200), D2);
+    assert.equal(requeued.deadline, D2);
+    const admit = q.admit('codex:acct', W, iso(201));
+    assert.equal(admit.status, 'admitted', JSON.stringify(q.get(request.key)));
+  });
+
+  it('acceptance 2: a held request joined past D1 with D2 is admitted under D2 [R2]', () => {
+    const q = new ReviewQueue(path.join(root, 'join'));
+    const { request } = q.enqueue(input({ deadline: D1, now: iso(0) }));
+    q.admit('codex:acct', W, iso(1));
+    q.hold(request.key, iso(150), 'quota', iso(2));
+    const joined = q.enqueue(input({ deadline: D2, now: iso(200) }));
+    assert.equal(joined.status, 'joined');
+    assert.deepEqual(joined.request.requesters, ['goal-1/T1-A'], 'its own requester is not added twice');
+    assert.equal(q.get(request.key)?.deadline, D2);
+    const admit = q.admit('codex:acct', W, iso(201));
+    assert.equal(admit.status, 'admitted', JSON.stringify(q.get(request.key)));
+  });
+
+  it('acceptance 2: a new requester with a later deadline extends it; an earlier deadline and a running request leave it [R2] [R3]', () => {
+    const q = new ReviewQueue(path.join(root, 'join-rows'));
+    const { request } = q.enqueue(input({ deadline: D1, now: iso(0) }));
+    q.enqueue(input({ requester: 'goal-2/T1-B', deadline: D2, now: iso(1) }));
+    assert.equal(q.get(request.key)?.deadline, D2, 'a new requester with a later deadline');
+    q.enqueue(input({ requester: 'goal-3/T1-C', deadline: iso(50), now: iso(2) }));
+    assert.equal(q.get(request.key)?.deadline, D2, 'an earlier deadline leaves it');
+    q.admit('codex:acct', W, iso(3));
+    q.enqueue(input({ requester: 'goal-4/T1-D', deadline: iso(20_000), now: iso(4) }));
+    assert.equal(q.get(request.key)?.deadline, D2, 'a running request keeps it');
+  });
+  it('acceptance 2: a lost request joined with D2 keeps D1; after resolveLost with no result, its requester joining past D1 with D2 stores D2 and is admitted [R2] [R3]', () => {
+    const q = new ReviewQueue(path.join(root, 'lost'));
+    const { request } = q.enqueue(input({ deadline: D1, now: iso(0) }));
+    q.admit('codex:acct', W, iso(1));
+    q.markLost(request.key, 'lost');
+    q.enqueue(input({ deadline: D2, now: iso(2) }));
+    assert.equal(q.get(request.key)?.deadline, D1, 'a lost request keeps it');
+    q.resolveLost(request.key, { found: false }, iso(3));
+    q.enqueue(input({ deadline: D2, now: iso(200) }));
+    assert.equal(q.get(request.key)?.deadline, D2);
+    const admit = q.admit('codex:acct', W, iso(201));
+    assert.equal(admit.status, 'admitted', JSON.stringify(q.get(request.key)));
+  });
+});
