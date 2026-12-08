@@ -106,3 +106,4 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 
 Guard sweep: none. The card adds data rows only, and `tdd: false`.
 | 3 | repair | exit 0 | 171 rows after R3 decision 2: 5 stale rows from arc.ts and controller.ts behaviour, 2 enforceable rows, splits for atomic claims. The fragment is 172 lines, 12 over `budget: 160`. |
+| 4 | repair | exit 0 | R3 decision 3: 3 judgment rows to enforceable, 2 citations completed. 171 rows, fragment 172 lines. |

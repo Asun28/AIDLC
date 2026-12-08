@@ -14,7 +14,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/SKILL.md,16-16,728,749,"After the directive, run aidlc report",restates,path:CLAUDE.md,delete
 .claude/skills/aidlc-loop/SKILL.md,16-17,749,780,Nothing else is the next step,restates,path:CLAUDE.md,delete
 .claude/skills/aidlc-loop/SKILL.md,18-18,780,781,blank line,markup,none,none
-.claude/skills/aidlc-loop/SKILL.md,19-19,781,825,Run the entry checks on every route and every wakeup,judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,19-19,781,825,Run the entry checks on every route and every wakeup,enforceable,proposed:an entry guard that requires fresh entry-check results before dispatch,convert
 .claude/skills/aidlc-loop/SKILL.md,20-21,825,911,"aidlc doctor checks that git, gh and pwsh are present, the state dir resolves and no write was interrupted",restates,path:src/probes/toolchain.ts path:src/cli/main.ts,delete
 .claude/skills/aidlc-loop/SKILL.md,21-21,911,970,aidlc doctor names the goal that claims each uncommitted planning file,restates,path:src/state/claims.ts,delete
 .claude/skills/aidlc-loop/SKILL.md,21-22,970,1006,Leave the planning file of another goal alone,restates,path:docs/OPERATIONS.md:338,delete
@@ -22,7 +22,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/SKILL.md,23-23,1105,1121,"After that commit, push main",restates,path:docs/OPERATIONS.md:109,delete
 .claude/skills/aidlc-loop/SKILL.md,24-24,1121,1173,"When doctor prints a baseSync that names a git command, run it",restates,path:docs/OPERATIONS.md:109,delete
 .claude/skills/aidlc-loop/SKILL.md,24-25,1173,1244,"With no aidlc on PATH, run node <aidlc checkout>/bin/aidlc.js instead",restates,path:CLAUDE.md,delete
-.claude/skills/aidlc-loop/SKILL.md,25-25,1244,1262,A red doctor means STOP/tool,judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,25-25,1244,1262,A red doctor means STOP/tool,enforceable,proposed:a guard that records STOP/tool and refuses further dispatch after a failed preflight,convert
 .claude/skills/aidlc-loop/SKILL.md,26-26,1262,1335,"Check identity: canonical repository, base, goal generation and card revision",restates,path:docs/plans/PLAN-aidlc-loop.md:194,delete
 .claude/skills/aidlc-loop/SKILL.md,26-27,1335,1384,A window path or session id is not ownership,restates,path:docs/plans/PLAN-aidlc-loop.md:194,delete
 .claude/skills/aidlc-loop/SKILL.md,27-28,1384,1424,"aidlc goal status shows the lease; the command prints the goal record, which holds no lease",stale,path:src/cli/main.ts:526,fix
@@ -69,7 +69,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/SKILL.md,65-65,3477,3546,"Read companion skills by path when needed, tdd before any test",restates,path:.claude/agents/implementer.md:12,delete
 .claude/skills/aidlc-loop/SKILL.md,66-66,3546,3573,Read diagnose on T0-bugfix,restates,path:.claude/skills/diagnose/SKILL.md:6,delete
 .claude/skills/aidlc-loop/SKILL.md,66-67,3573,3625,Read grilling at T1/T2 intake and the T2 checkpoint,restates,path:.claude/skills/grilling/SKILL.md:11,delete
-.claude/skills/aidlc-loop/SKILL.md,67-67,3625,3664,Read merge-conflicts when the base moved,judgment,none,keep
+.claude/skills/aidlc-loop/SKILL.md,67-67,3625,3664,Read merge-conflicts when the base moved,enforceable,proposed:a base-change hook that requires reading merge-conflicts before the run continues,convert
 .claude/skills/aidlc-loop/SKILL.md,67-67,3664,3681,T0 never grills,restates,path:.claude/skills/grilling/SKILL.md:12,delete
 .claude/skills/aidlc-loop/SKILL.md,68-68,3681,3723,Shared checks apply when T0 skips arc.md,restates,path:docs/plans/PLAN-aidlc-loop.md:84,delete
 .claude/skills/aidlc-loop/SKILL.md,69-70,3723,3744,blank line and heading,markup,none,none
@@ -82,7 +82,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/SKILL.md,79-79,4148,4202,"Progress reports state, evidence refs, blocker and next action",enforceable,"proposed:a report schema check that requires state, evidence refs, blocker and next action",convert
 .claude/skills/aidlc-loop/SKILL.md,79-80,4202,4273,"A STOP always carries reason, partial effects and the exact next action",restates,path:src/core/stop.ts,delete
 .claude/skills/aidlc-loop/SKILL.md,80-81,4273,4353,Never claim fully audited without aidlc audit verify at the required level,restates,path:docs/ARCHITECTURE.md:238,delete
-.claude/skills/aidlc-loop/SKILL.md,81-82,4353,4394,Never merge without the required review,restates,path:src/core/card-machine.ts,delete
+.claude/skills/aidlc-loop/SKILL.md,81-82,4353,4394,Never merge without the required review,restates,path:CLAUDE.md:56,delete
 .claude/skills/aidlc-loop/SKILL.md,82-82,4394,4414,Never bypass quota,restates,path:.claude/skills/aidlc-loop/card-loop.md,delete
 .claude/skills/aidlc-loop/SKILL.md,82-83,4414,4447,Never weaken a test to go green,restates,path:CLAUDE.md,delete
 .claude/skills/aidlc-loop/SKILL.md,83-83,4447,4496,Never rebase receipt-bound or published history,restates,path:CLAUDE.md,delete
@@ -136,7 +136,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/arc.md,40-40,2386,2427,User amendments version the same goal,restates,path:src/cli/main.ts:573,delete
 .claude/skills/aidlc-loop/arc.md,40-40,2427,2460,Unaffected evidence is retained across an amendment,restates,path:src/core/amendments.ts,delete
 .claude/skills/aidlc-loop/arc.md,41-41,2460,2523,Superseded cards map to replacements or authorized removals,restates,path:src/core/amendments.ts:24,delete
-.claude/skills/aidlc-loop/arc.md,41-42,2523,2598,A stale generation or revision dispatch is revalidated before any mutation,restates,path:src/loop/controller.ts:12,delete
+.claude/skills/aidlc-loop/arc.md,41-42,2523,2598,A stale generation or revision dispatch is revalidated before any mutation,restates,path:src/loop/controller.ts:12 path:docs/plans/PLAN-aidlc-loop.md:310,delete
 .claude/skills/aidlc-loop/arc.md,42-43,2598,2662,A fresh continuation after a terminal generation links it,restates,path:src/loop/controller.ts:716 path:src/core/goal-machine.ts:95,delete
 .claude/skills/aidlc-loop/arc.md,43-44,2662,2728,A fresh continuation keeps exhausted limits unless the user changes them,restates,path:src/core/goal-machine.ts:100 path:docs/plans/PLAN-aidlc-loop.md:113,delete
 .claude/skills/aidlc-loop/arc.md,45-46,2728,2830,After VERIFY-ARC a new card enters only by aidlc goal repair or a user revision back to PLAN,restates,path:src/core/goal-machine.ts,delete
