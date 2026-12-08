@@ -1,6 +1,6 @@
 // Card T1-TEXT-INVENTORY-FRAME: discovery, claim-unit count and validator of the agent-text audit (plans/agent-text-audit.md).
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -280,16 +280,23 @@ export function evidenceProblems(file: string, evidence: string, view: BaseView)
   return out;
 }
 
+/** Rules 2 and 6 for one inventory row. */
+function fieldProblems(r: readonly string[], view: BaseView): string[] {
+  const [file = '', , , , , cls = '', evidence = '', action = ''] = r;
+  const out: string[] = [];
+  if (r.length !== INVENTORY_HEADER.length) out.push(`${file}: rule 2: row has ${r.length} fields, not ${INVENTORY_HEADER.length}`);
+  if (!(CLASSES as readonly string[]).includes(cls)) out.push(`${file}: rule 2: class "${cls}" is not of its set`);
+  if (!(ACTIONS as readonly string[]).includes(action)) out.push(`${file}: rule 2: action "${action}" is not of its set`);
+  return [...out, ...evidenceProblems(file, evidence, view)];
+}
+
 /** Problem lines of section Validator rules 2 to 6 for `inventory.csv` records against `files.csv` rows. */
 export function inventoryProblems(records: readonly string[][], files: readonly FileRow[], view: BaseView): string[] {
   const out: string[] = [];
   const byFile = new Map<string, { start: number; end: number; lines: string }[]>();
   for (const r of records) {
-    const [file = '', lines = '', start = '', end = '', , cls = '', evidence = '', action = ''] = r;
-    if (r.length !== INVENTORY_HEADER.length) out.push(`${file}: rule 2: row has ${r.length} fields, not ${INVENTORY_HEADER.length}`);
-    if (!(CLASSES as readonly string[]).includes(cls)) out.push(`${file}: rule 2: class "${cls}" is not of its set`);
-    if (!(ACTIONS as readonly string[]).includes(action)) out.push(`${file}: rule 2: action "${action}" is not of its set`);
-    out.push(...evidenceProblems(file, evidence, view));
+    const [file = '', lines = '', start = '', end = ''] = r;
+    out.push(...fieldProblems(r, view));
     if (!/^\d+$/.test(start) || !/^\d+$/.test(end) || Number(start) >= Number(end)) {
       out.push(`${file}: rule 3: span ${start}-${end} is not two offsets with start before end`);
       continue;
@@ -398,8 +405,94 @@ function gitView(root: string, sha: string): BaseView {
 
 const rowOf = (r: string[]): FileRow => Object.fromEntries(FILES_HEADER.map((k, i) => [k, k === 'bytes' ? Number(r[i]) : (r[i] ?? '')])) as unknown as FileRow;
 
-/** All problem lines of section Validator for the audit directory `dir` of checkout `root`. */
-export function check(root: string, dir: string): string[] {
+const HEADER_LINE = INVENTORY_HEADER.join(',');
+const isHeader = (h: readonly string[] | undefined) => h?.length === INVENTORY_HEADER.length && h.every((v, i) => v === INVENTORY_HEADER[i]);
+interface Span { start: number; end: number }
+
+/** Rule 14 for `rows`: each files.csv row with an empty `copy_of` and a group other than `record` has a row there. */
+const unrowed = (files: readonly FileRow[], rows: readonly string[][], where: string) => files.filter((f) => !f.copy_of && f.group !== 'record' && !rows.some((r) => r[0] === f.file)).map((f) => `${f.file}: rule 14: no row ${where}`);
+
+/** Rules 8 and 10 to 13 for the entries of `inventory.d` of `dir`: the fragment names, their rows, the rows that pass rule 11 and the problem lines. */
+function fragments(dir: string, files: readonly FileRow[], view: BaseView): { names: string[]; rows: string[][]; valid: string[][]; problems: string[] } {
+  const fragDir = path.join(dir, 'inventory.d');
+  const [out, names, rows, valid]: [string[], string[], string[][], string[][]] = [[], [], [], []];
+  const spans = new Map<string, Map<string, Span[]>>();
+  const entries = existsSync(fragDir) ? readdirSync(fragDir, { withFileTypes: true }).sort((a, b) => byteOrder(a.name, b.name)) : [];
+  for (const e of entries) {
+    const name = `inventory.d/${e.name}`;
+    if (!e.isFile() || e.name.length <= 4 || !e.name.endsWith('.csv')) { out.push(`${name}: rule 8: is not a regular file named <name>.csv`); continue; }
+    names.push(e.name);
+    const csv = readCsv(name, 8, readFileSync(path.join(fragDir, e.name), 'utf8'));
+    const [header, ...records] = csv.records;
+    if (csv.problems.length || !isHeader(header)) { out.push(...csv.problems, ...(csv.problems.length ? [] : [`${name}: rule 8: header is not ${HEADER_LINE}`])); continue; }
+    rows.push(...records);
+    const own = new Map<string, Span[]>();
+    for (const r of records) {
+      const [file = '', lines = '', start = '', end = ''] = r;
+      const bad = fieldProblems(r, view);
+      const row = files.find((f) => f.file === file);
+      if (!row || row.copy_of) bad.push(`${file}: rule 5: no files.csv row with an empty copy_of`);
+      const blob = view.blob(file);
+      const [s, t] = [Number(start), Number(end)];
+      if (!blob || !/^\d+$/.test(start) || !/^\d+$/.test(end) || s >= t || t > blob.length) {
+        bad.push(`${file}: rule 11: span ${start}-${end} is not two safe integers with 0 <= start < end <= ${blob ? blob.length : 'the bytes of a file at the base'}`);
+      } else {
+        const want = `${lineOf(blob, s)}-${lineOf(blob, t - 1)}`;
+        if (lines !== want) bad.push(`${file}: rule 4: lines "${lines}" do not hold span ${s}-${t}, which is lines ${want}`);
+        own.set(file, [...(own.get(file) ?? []), { start: s, end: t }]);
+        valid.push(r);
+      }
+      out.push(...bad.map((l) => `${name}: ${l}`));
+    }
+    for (const [file, list] of own) {
+      list.sort((a, b) => a.start - b.start);
+      for (let i = 1; i < list.length; i++) {
+        const [{ end }, { start }] = [list[i - 1]!, list[i]!];
+        if (start > end) out.push(`${name}: ${file}: rule 12: gap from ${end} to ${start}`);
+        else if (start < end) out.push(`${name}: ${file}: rule 12: overlap from ${start} to ${end}`);
+      }
+      spans.set(file, (spans.get(file) ?? new Map<string, Span[]>()).set(e.name, list));
+    }
+  }
+  for (const [file, byFragment] of spans) {
+    const list = [...byFragment];
+    list.forEach(([a, as], i) => list.slice(i + 1).forEach(([b, bs]) => {
+      if (as.some((x) => bs.some((y) => x.start < y.end && y.start < x.end))) out.push(`${file}: rule 13: rows of inventory.d/${a} and inventory.d/${b} overlap`);
+    }));
+  }
+  return { names, rows, valid, problems: out };
+}
+
+/** Problem lines of rules 2 to 6 for `inventory.csv` and of rules 8 to 14 for `inventory.d` of audit directory `dir`; rule 14 only when `complete`. */
+export function auditProblems(dir: string, files: readonly FileRow[], view: BaseView, complete = false): string[] {
+  const inventory = readCsv('inventory.csv', 2, readFileSync(path.join(dir, 'inventory.csv'), 'utf8'));
+  const [header, ...records] = inventory.records;
+  const out = [...inventory.problems];
+  if (!inventory.problems.length && !isHeader(header)) out.push(`inventory.csv: rule 2: header is not ${HEADER_LINE}`);
+  out.push(...inventoryProblems(records, files, view));
+  const frag = fragments(dir, files, view);
+  out.push(...frag.problems);
+  if (frag.names.length && records.length) out.push(`inventory.csv: rule 9: holds ${records.length} rows while inventory.d holds a fragment`);
+  if (complete) out.push(...frag.names.map((n) => `inventory.d/${n}: rule 14: a fragment exists`), ...unrowed(files, records, 'in inventory.csv'));
+  return out;
+}
+
+/** Writes the fragment rows of `dir` to `inventory.csv` by files.csv row and start and deletes `inventory.d`; else, on a problem or one in `prior`, returns the lines and writes nothing. */
+export function joinInventory(dir: string, files: readonly FileRow[], view: BaseView, prior: readonly string[] = []): string[] {
+  const { names, rows, valid } = fragments(dir, files, view);
+  if (!names.length) return [...auditProblems(dir, files, view), 'inventory.d: holds no fragment to join'];
+  const tiling = inventoryProblems(valid, files, view).filter((l) => /: rule 3: (first|gap|last) /.test(l)); // rules 11 to 13 report the other spans
+  const problems = [...auditProblems(dir, files, view), ...tiling, ...unrowed(files, rows, 'in a fragment')];
+  if (problems.length || prior.length) return problems;
+  const order = (file = '') => files.findIndex((f) => f.file === file);
+  rows.sort((a, b) => order(a[0]) - order(b[0]) || Number(a[2]) - Number(b[2]));
+  writeFileSync(path.join(dir, 'inventory.csv'), toCsv(INVENTORY_HEADER, rows));
+  rmSync(path.join(dir, 'inventory.d'), { recursive: true });
+  return [];
+}
+
+/** All problem lines of section Validator for the audit directory `dir` of checkout `root`; rule 14 only when `complete`; with `join`, those of `joinInventory`. */
+export function check(root: string, dir: string, complete = false, join = false): string[] {
   const read = (name: string) => readFileSync(path.join(dir, name), 'utf8');
   const state = stateProblems(read('STATE.md'));
   const out = [...state.problems];
@@ -420,26 +513,21 @@ export function check(root: string, dir: string): string[] {
   const filesRead = readCsv('files.csv', 1, filesText);
   const files = filesRead.records.slice(1).map(rowOf);
   out.push(...filesRead.problems, ...fileRowProblems(files, view));
-  const inventory = readCsv('inventory.csv', 2, read('inventory.csv'));
-  const [header, ...records] = inventory.records;
-  out.push(...inventory.problems);
-  if (!inventory.problems.length && header?.join(',') !== INVENTORY_HEADER.join(',')) out.push(`inventory.csv: rule 2: header is not ${INVENTORY_HEADER.join(',')}`);
-  out.push(...inventoryProblems(records, files, view));
-  return out;
+  return [...out, ...(join ? joinInventory(dir, files, view, out) : auditProblems(dir, files, view, complete))];
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const root = path.resolve(dir, '..', '..');
   const command = process.argv[2];
-  if (command === 'check') {
-    const problems = check(root, dir);
+  if (command === 'check' || command === 'join') {
+    const problems = check(root, dir, process.argv[3] === '--complete', command === 'join');
     if (problems.length) process.stdout.write(`${problems.join('\n')}\n`);
     process.exitCode = problems.length ? 1 : 0;
   } else if (command === 'write' && process.argv[3]) {
     writeFileSync(path.join(dir, 'files.csv'), filesCsv(discover(readTree(root, process.argv[3]))));
   } else {
-    process.stderr.write('usage: node eval/text-ablation/scripts/inventory.ts check | write <base sha>\n');
+    process.stderr.write('usage: node eval/text-ablation/scripts/inventory.ts check [--complete] | join | write <base sha>\n');
     process.exitCode = 2;
   }
 }

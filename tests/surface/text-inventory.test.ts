@@ -2,11 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as inv from '../../eval/text-ablation/scripts/inventory.ts';
 import type { BaseView, FileRow, TreeFile } from '../../eval/text-ablation/scripts/inventory.ts';
+import { git, tmpDir } from '../infra/helpers.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const audit = path.join(root, 'eval', 'text-ablation');
@@ -258,7 +259,7 @@ test('T1-TEXT-INVENTORY-FRAME acceptance 5: each broken row rule gives one probl
   assert.deepEqual(inv.readCsv('files.csv', 1, 'file\n"open'), { records: [], problems: ['files.csv: rule 1: does not parse: unclosed quote'] });
 });
 
-test('T1-TEXT-INVENTORY-FRAME acceptance 6: the committed files.csv and inventory.csv hold valid rows and the bare header [R2] [R4] [R5] [R7]', () => {
+test('T1-TEXT-INVENTORY-FRAME acceptance 6: the committed files.csv holds valid rows, and inventory.csv its header and rows only without a fragment [R2] [R4] [R5] [R7] [T0-TEXT-INVENTORY-FRAGMENTS R12]', () => {
   const [header, ...rows] = inv.parseCsv(readFileSync(path.join(audit, 'files.csv'), 'utf8'));
   assert.deepEqual(header, ['file', 'bytes', 'group', 'reach', 'evidence', 'copy_of', 'units']);
   const groups = ['instruction', 'skill', 'agent', 'generated', 'template', 'referenced', 'doc', 'record'];
@@ -266,7 +267,11 @@ test('T1-TEXT-INVENTORY-FRAME acceptance 6: the committed files.csv and inventor
   const files = rows.map((row) => row[0]);
   const wrong = rows.filter((row) => row.length !== 7 || !groups.includes(row[2]!) || !reaches.includes(row[3]!) || !/^\d+$/.test(row[1]!) || (row[5] !== '' && !files.includes(row[5])));
   assert.deepEqual({ wrong, duplicates: files.length - new Set(files).size, some: rows.length > 0 }, { wrong: [], duplicates: 0, some: true });
-  assert.equal(readFileSync(path.join(audit, 'inventory.csv'), 'utf8'), 'file,lines,start,end,claim,class,evidence,action\n');
+  const inventory = readFileSync(path.join(audit, 'inventory.csv'), 'utf8');
+  const fragmentDir = path.join(audit, 'inventory.d');
+  const fragments = existsSync(fragmentDir) ? readdirSync(fragmentDir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.length > 4 && e.name.endsWith('.csv')) : [];
+  const rowsBesideFragment = fragments.length > 0 && inv.parseCsv(inventory).length > 1;
+  assert.deepEqual({ header: inventory.startsWith('file,lines,start,end,claim,class,evidence,action\n'), rowsBesideFragment }, { header: true, rowsBesideFragment: false });
   const quoted = [['a,b', 'say "x"', 'line\nbreak']];
   assert.deepEqual(inv.parseCsv(inv.toCsv(['h1', 'h2', 'h3'], quoted)), [['h1', 'h2', 'h3'], ...quoted]);
 });
@@ -319,4 +324,134 @@ test('T1-TEXT-INVENTORY-FRAME acceptance 13: importing the script runs no comman
   const url = pathToFileURL(path.join(audit, 'scripts', 'inventory.ts')).href;
   const run = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '--eval', `await import(${JSON.stringify(url)});`], { encoding: 'utf8' });
   assert.deepEqual({ status: run.status, stdout: run.stdout, stderr: run.stderr }, { status: 0, stdout: '', stderr: '' });
+});
+
+const G = 'ab\ncd\n';
+const VIEW: BaseView = { blob: (p) => ({ 'docs/f.md': Buffer.from(F), 'docs/c.md': Buffer.from(F), 'docs/g.md': Buffer.from(G) })[p], isPath: (p) => p.startsWith('docs') };
+const fileRow = (file: string, group: FileRow['group'], copyOf = ''): FileRow => ({ file, bytes: 6, group, reach: 'opened', evidence: 'none', copy_of: copyOf, units: '1' });
+const FILES = [fileRow('docs/g.md', 'doc'), fileRow('docs/f.md', 'doc'), fileRow('docs/r.md', 'record'), fileRow('docs/c.md', 'doc', 'docs/f.md')];
+const row = (file: string, lines: string, start: number | string, end: number | string, cls = 'judgment', evidence = 'none', claim = 'claim') => [file, lines, String(start), String(end), claim, cls, evidence, 'keep'];
+const frag = (...rows: string[][]) => inv.toCsv(inv.INVENTORY_HEADER, rows);
+const F_ROWS = [row('docs/f.md', '1-1', 0, 2), row('docs/f.md', '2-2', 2, 4), row('docs/f.md', '3-3', 4, 6)];
+/** A temporary audit directory: `inventory.csv` with `rows`, and `inventory.d` with `entries` (null: a directory) unless undefined. */
+function auditDir(entries?: Record<string, string | null>, rows: string[][] = []): string {
+  const dir = tmpDir('text-inventory-');
+  writeFileSync(path.join(dir, 'inventory.csv'), frag(...rows));
+  if (entries) mkdirSync(path.join(dir, 'inventory.d'));
+  for (const [name, text] of Object.entries(entries ?? {})) {
+    if (text === null) mkdirSync(path.join(dir, 'inventory.d', name));
+    else writeFileSync(path.join(dir, 'inventory.d', name), text);
+  }
+  return dir;
+}
+const problems = (entries?: Record<string, string | null>, rows: string[][] = [], complete = false, files = FILES) => inv.auditProblems(auditDir(entries, rows), files, VIEW, complete);
+/** Each file under `dir` with its bytes. */
+const snapshot = (dir: string) => Object.fromEntries(readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((p) => statSync(path.join(dir, p)).isFile()).map((p) => [p, readFileSync(path.join(dir, p), 'utf8')]));
+
+test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 1: each entry of inventory.d that is not a parsable fragment with the header gives one problem line naming it [R1] [R2]', () => {
+  assert.deepEqual([problems(), problems({ 'b.csv': frag() }), problems({ 'b .csv': frag() })], [[], [], []]);
+  const bad: Record<string, string | null> = { 'notes.txt': frag(), 'n.csv.txt': frag(), 'n_csv': frag(), 'sub.csv': null, '.csv': frag(), 'h.csv': 'file,lines,start,end,claim,class,evidence,note\n','p.csv': 'file,lines\n', 'w.csv': `"${inv.INVENTORY_HEADER.join(',')}"\n`, 'e.csv': '', 'q.csv': `${frag()}"open` };
+  for (const [name, text] of Object.entries(bad)) {
+    const lines = problems({ [name]: text });
+    assert.equal(lines.length, 1, `${name}: ${lines.join(' / ')}`);
+    assert.ok(lines[0]!.startsWith(`inventory.d/${name}: rule 8: `), `${name}: ${lines[0]}`);
+  }
+});
+
+test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 2: inventory.csv rows beside a fragment give one problem line [R3]', () => {
+  const lines = problems({ 'b.csv': frag(...F_ROWS) }, F_ROWS);
+  assert.deepEqual(lines.map((l) => l.slice(0, 22)), ['inventory.csv: rule 9:']);
+  assert.deepEqual(problems(undefined, F_ROWS), []);
+  const quoted = auditDir();
+  writeFileSync(path.join(quoted, 'inventory.csv'), `"${inv.INVENTORY_HEADER.join(',')}"\n`);
+  assert.deepEqual(inv.auditProblems(quoted, FILES, VIEW).map((l) => l.slice(0, 22)), ['inventory.csv: rule 2:']);
+});
+
+test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 3: a fragment row that breaks rule 2, 4, 5 or 6 gives one line naming the fragment, the file and the rule [R4]', () => {
+  const cases: [string[], number][] = [[row('docs/f.md', '1-1', 0, 2, 'vague'), 2], [row('docs/f.md', '1-2', 0, 2), 4], [row('docs/c.md', '1-3', 0, 6), 5], [row('docs/f.md', '1-1', 0, 2, 'judgment', 'path:docs/gone.md'), 6]];
+  for (const [r, rule] of cases) {
+    const lines = problems({ 'b.csv': frag(r) });
+    assert.equal(lines.length, 1, `${rule}: ${lines.join(' / ')}`);
+    assert.ok(lines[0]!.startsWith(`inventory.d/b.csv: ${r[0]}: rule ${rule}: `), `${rule}: ${lines[0]}`);
+  }
+});
+
+test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 4: a fragment row whose span is not two safe integers with 0 <= start < end <= bytes gives one line [R5]', () => {
+  for (const r of [row('docs/f.md', '1-3', '1e2', 6), row('docs/f.md', '2-3', '1e0', 6), row('docs/f.md', '1-3', 0, '6e0'), row('docs/r.md', '1-1', 0, 1), row('docs/f.md', '2-1', 4, 2), row('docs/f.md', '2-2', 2, 2), row('docs/f.md', '1-3', 0, 7)]) {
+    const lines = problems({ 'b.csv': frag(r) });
+    assert.deepEqual(lines.map((l) => l.slice(0, 37)), [`inventory.d/b.csv: ${r[0]}: rule 11`], `${r[2]}-${r[3]}: ${lines.join(' / ')}`);
+  }
+  assert.deepEqual(problems({ 'b.csv': frag(row('docs/f.md', '1-3', 0, 6)) }), []);
+});
+
+test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 5: neighbouring rows of one file in one fragment with a gap or an overlap give one line; a contiguous inner span gives none [R6]', () => {
+  const gap = problems({ 'b.csv': frag(row('docs/f.md', '1-1', 0, 2), row('docs/f.md', '2-3', 3, 6)) });
+  const overlap = problems({ 'b.csv': frag(row('docs/f.md', '2-3', 2, 6), row('docs/f.md', '1-2', 0, 3)) });
+  assert.deepEqual([...gap, ...overlap].map((l) => l.slice(0, 42)), ['inventory.d/b.csv: docs/f.md: rule 12: gap', 'inventory.d/b.csv: docs/f.md: rule 12: ove']);
+  assert.deepEqual(problems({ 'b.csv': frag(row('docs/f.md', '1-2', 0, 3), row('docs/f.md', '2-3', 3, 6)) }), []);
+  assert.deepEqual(problems({ 'b.csv': frag(row('docs/f.md', '2-2', 3, 4), row('docs/f.md', '2-2', 2, 3)) }), []);
+});
+
+test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 6: rows of one file in two fragments that overlap give one line naming the file and both fragments [R7]', () => {
+  const lines = problems({ 'a.csv': frag(row('docs/f.md', '1-1', 0, 2), row('docs/f.md', '2-2', 2, 4)), 'B.csv': frag(row('docs/f.md', '1-2', 1, 3), row('docs/f.md', '2-3', 3, 6)) });
+  assert.equal(lines.length, 1, lines.join(' / '));
+  assert.ok(lines[0]!.startsWith('docs/f.md: rule 13: ') && lines[0]!.includes('inventory.d/B.csv and inventory.d/a.csv'), lines[0]);
+  assert.deepEqual(problems({ 'a.csv': frag(row('docs/f.md', '1-2', 0, 3)), 'b.csv': frag(row('docs/f.md', '2-3', 3, 6)) }), []);
+});
+
+test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 7: --complete names each fragment and each required files.csv row without rows [R8]', () => {
+  assert.ok(problems({ 'b.csv': frag(...F_ROWS) }, [], true).some((l) => l.startsWith('inventory.d/b.csv: rule 14: ')));
+  const lines = problems(undefined, [], true, [fileRow('docs/g.md', 'doc'), fileRow('docs/r.md', 'record'), fileRow('docs/c.md', 'doc', 'docs/f.md')]);
+  assert.deepEqual(lines.map((l) => l.slice(0, 20)), ['docs/g.md: rule 14: ']);
+});
+
+test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 8: join writes the fragment rows to inventory.csv in files.csv order and then start, and deletes inventory.d [R9]', () => {
+  const claim = 'a, "b"\nc';
+  const dir = auditDir({ 'a.csv': frag(row('docs/f.md', '2-2', 2, 4), row('docs/f.md', '1-1', 0, 2, 'judgment', 'none', claim)), 'b.csv': frag(row('docs/g.md', '2-2', 3, 6), row('docs/f.md', '3-3', 4, 6), row('docs/g.md', '1-1', 0, 3)) });
+  assert.deepEqual(inv.joinInventory(dir, FILES, VIEW), []);
+  const want = [row('docs/g.md', '1-1', 0, 3), row('docs/g.md', '2-2', 3, 6), row('docs/f.md', '1-1', 0, 2, 'judgment', 'none', claim), row('docs/f.md', '2-2', 2, 4), row('docs/f.md', '3-3', 4, 6)];
+  assert.deepEqual(inv.parseCsv(readFileSync(path.join(dir, 'inventory.csv'), 'utf8')), [[...inv.INVENTORY_HEADER], ...want]);
+  assert.equal(existsSync(path.join(dir, 'inventory.d')), false);
+  assert.deepEqual(inv.auditProblems(dir, FILES, VIEW, true), []);
+});
+
+test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 9: join is refused with its problem lines and exit 1, and changes no file [R10] [R11]', () => {
+  const repo = tmpDir('text-inventory-cli-');
+  const [A, D] = ['docs/ARCHITECTURE.md', 'docs/adr/0001.md'];
+  mkdirSync(path.join(repo, 'docs', 'adr'), { recursive: true });
+  for (const [p, t] of [[A, F], [D, G]] as const) writeFileSync(path.join(repo, p), t);
+  for (const args of [['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'base']]) git(repo, args);
+  const sha = git(repo, ['rev-parse', 'HEAD']);
+  const dir = path.join(repo, 'eval', 'text-ablation');
+  mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+  copyFileSync(path.join(audit, 'scripts', 'inventory.ts'), path.join(dir, 'scripts', 'inventory.ts'));
+  writeFileSync(path.join(dir, 'files.csv'), inv.filesCsv(inv.discover(inv.readTree(repo, sha))));
+  writeFileSync(path.join(dir, 'inventory.csv'), frag());
+  const state = readFileSync(path.join(audit, 'STATE.md'), 'utf8').replace(/^Base: .*$/m, `Base: ${sha}`);
+  const broken = state.replace(/^- \[ \] P4\.4 .*$/m, '');
+  const [D_ROWS, last] = [[row(D, '1-2', 0, 6)], `${A}: rule 3: last row ends at 4`];
+  const cases: [string, Record<string, string> | undefined, string[], string?][] = [
+    ['unknown class', { 'a.csv': frag(row(A, '1-3', 0, 6, 'vague'), ...D_ROWS) }, [`${A}: rule 2: `]],
+    ['last bytes uncovered', { 'a.csv': frag(row(A, '1-2', 0, 4)), 'b.csv': frag(...D_ROWS) }, [last]],
+    ['a gap between fragments', { 'a.csv': frag(row(A, '1-1', 0, 2)), 'b.csv': frag(row(A, '3-3', 4, 6), ...D_ROWS) }, [`${A}: rule 3: gap from 2 to 4`]],
+    ['first bytes uncovered', { 'a.csv': frag(row(A, '2-3', 2, 6), ...D_ROWS) }, [`${A}: rule 3: first row starts at 2`]],
+    ['required file without rows', { 'a.csv': frag(row(A, '1-3', 0, 6)) }, [`${D}: rule 14: `]],
+    ['a span past the bytes', { 'a.csv': frag(row(A, '1-3', 0, 7), ...D_ROWS) }, [`${A}: rule 11: `]],
+    ['no fragment', undefined, ['inventory.d: ']],
+    ['an invalid entry and no fragment', { 'notes.txt': '' }, ['inventory.d/notes.txt: rule 8: ', 'inventory.d: ']],
+    ['rules 2, 3 and 14 at once', { 'a.csv': frag(row(A, '1-2', 0, 4, 'vague')) }, [`${A}: rule 2: `, last, `${D}: rule 14: `]],
+    ['a rule 7 problem and a tiling problem', { 'a.csv': frag(row(A, '1-2', 0, 4), ...D_ROWS) }, ['STATE.md: rule 7: ', last], broken],
+    ['a rule 7 problem alone', { 'a.csv': frag(row(A, '1-3', 0, 6), ...D_ROWS) }, ['STATE.md: rule 7: '], broken],
+  ];
+  for (const [name, entries, want, stateText = state] of cases) {
+    rmSync(path.join(dir, 'inventory.d'), { recursive: true, force: true });
+    if (entries) mkdirSync(path.join(dir, 'inventory.d'));
+    for (const [n, t] of Object.entries(entries ?? {})) writeFileSync(path.join(dir, 'inventory.d', n), t);
+    writeFileSync(path.join(dir, 'STATE.md'), stateText);
+    const before = snapshot(dir);
+    const run = spawnSync(process.execPath, [path.join(dir, 'scripts', 'inventory.ts'), 'join'], { encoding: 'utf8' });
+    const lines = run.stdout.split('\n').filter(Boolean);
+    assert.ok(run.status === 1 && lines.length === want.length && want.every((w, i) => lines[i]!.includes(w)), `${name}: ${run.status} ${run.stdout}${run.stderr}`);
+    assert.deepEqual(snapshot(dir), before, name);
+  }
 });
