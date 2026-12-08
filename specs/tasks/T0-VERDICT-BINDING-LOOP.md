@@ -1,7 +1,7 @@
 ---
 id: T0-VERDICT-BINDING-LOOP
 title: "The card runner binds its R3 verdicts through `bindVerdict` and rejects another branch through `staleBranchVerdict`, so only `src/core/review-policy.ts` writes the stale-branch reason"
-status: todo
+status: merged
 branch: T0-VERDICT-BINDING-LOOP
 worktree: D:\wt\AIDLC\T0-VERDICT-BINDING-LOOP
 allow_paths:
