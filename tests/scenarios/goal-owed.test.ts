@@ -567,3 +567,134 @@ test('T1-GOAL-OWED acceptance 3: a record stored with no journalOwed, as main wr
     fx.cleanup();
   }
 });
+
+// Card T0-EXTEND-CARD-NOTE-RECOVERY (issue 880, card 2): the goal write of an extension owes each `cardDeadline` NOTE.
+const CARD_B = 'T1-B';
+/** In WAIT, with two cards in BUILD whose deadlines an extension moves. */
+function waitingTwo(fx: Fixture): Goal {
+  writeCard(fx, { id: CARD, title: 'a', allowPaths: ['src/a.ts'] });
+  writeCard(fx, { id: CARD_B, title: 'b', allowPaths: ['src/b.ts'] });
+  const g = goalForCards(fx, [CARD, CARD_B]);
+  for (const card of [CARD, CARD_B]) {
+    fx.controller.ensureCardRun(fx.goal(g.id), card);
+    fx.store.updateCardRun(g.id, card, (r) => ({ ...r!, state: 'BUILD' }));
+  }
+  return fx.store.saveGoal({ ...fx.goal(g.id), state: 'WAIT' });
+}
+/** A one-card goal stopped for time whose run is saved in BUILD. */
+function stoppedWithRun(fx: Fixture): Goal {
+  const g = withRun(fx);
+  fx.store.updateCardRun(g.id, CARD, (r) => ({ ...r!, state: 'BUILD' }));
+  fx.advance(4 * HOUR_MS);
+  assert.equal(fx.controller.next(g.id).kind, 'stop');
+  assert.deepEqual([fx.goal(g.id).stop?.reason, fx.store.getCardRun(g.id, CARD)!.state], ['time', 'BUILD']);
+  return fx.goal(g.id);
+}
+/** The extension and card-deadline NOTEs of the goal journal, in order. */
+const extensionNotes = (fx: Fixture, id: string) => fx.events(id).filter((e) => e.type === 'NOTE' && (e.data['extension'] || e.data['cardDeadline']));
+/** A process that ends at the call `fail`: from that call on every append to the goal journal fails, so no `finally` append lands. */
+function ended(fx: Fixture, id: string, act: () => void, fail: string): { calls: string[]; error?: Error } {
+  const watcher = fs.appendFileSync;
+  const journal = journalFile(fx, id);
+  let dead = false;
+  (fs as unknown as Record<string, unknown>)['appendFileSync'] = (...args: Parameters<typeof fs.appendFileSync>) => {
+    if (dead && path.resolve(String(args[0])) === journal) throw Object.assign(new Error('EIO: process ended'), { code: 'EIO' });
+    try {
+      return watcher(...args);
+    } catch (err) {
+      dead = true;
+      throw err;
+    }
+  };
+  syncBuiltinESMExports();
+  try {
+    return watched(fx, id, act, fail);
+  } finally {
+    (fs as unknown as Record<string, unknown>)['appendFileSync'] = watcher;
+    syncBuiltinESMExports();
+  }
+}
+/** The journal after the recovery: the extension NOTE, then one `cardDeadline` NOTE per run in `journalOwed` order, each from its first deadline. */
+function assertRecovered(fx: Fixture, id: string, first: Map<string, string>, where: string): void {
+  const notes = extensionNotes(fx, id);
+  const owed = fx.goal(id).journalOwed ?? [];
+  assert.deepEqual(notes.map((e) => e.data['eventKey']), owed.map((o) => o.key), `${where}: the NOTEs in journalOwed order`);
+  assert.deepEqual(notes.map((e) => [e.cardId ?? null, e.data['extension'] ? 'extension' : e.data['cardDeadline']]), [
+    [null, 'extension'],
+    ...owed.slice(1).map((o) => [o.cardId, { from: first.get(o.cardId!), to: LATER, by: 'the owner' }]),
+  ], `${where}: the extension NOTE, then one card NOTE per run from its first deadline`);
+  assert.deepEqual(owed.slice(1).map((o) => o.cardId).sort(), [CARD, CARD_B], `${where}: one card NOTE per run`);
+  assertSound(fx, id, where);
+}
+
+test('T0-EXTEND-CARD-NOTE-RECOVERY acceptance 1: an extension whose goal write owes its card NOTEs, recovered after each failure [R1] [R2] [R3]', async (t) => {
+  const twin = makeFixture();
+  try {
+    const { id } = waitingTwo(twin);
+    assert.deepEqual(watched(twin, id, () => extend(twin, id)), { calls: ['record 1', 'append NOTE 1', 'append NOTE 2', 'append NOTE 3'] }, 'fault-free calls');
+  } finally {
+    twin.cleanup();
+  }
+  for (const [fail, recover] of [['record 1', extend], ['append NOTE 1', next], ['append NOTE 2', next], ['append NOTE 3', next]] as const) {
+    await t.test(`${fail} fails, then ${recover === extend ? 'extend' : 'next'}`, () => {
+      const fx = makeFixture();
+      try {
+        const { id } = waitingTwo(fx);
+        const first = new Map([CARD, CARD_B].map((c) => [c, fx.store.getCardRun(id, c)!.deadline]));
+        assert.match(watched(fx, id, () => extend(fx, id), fail).error?.message ?? 'no error', /EIO: injected/, fail);
+        recover(fx, id);
+        assertRecovered(fx, id, first, fail);
+        const events = fx.events(id).length;
+        next(fx, id);
+        assert.equal(fx.events(id).length, events, `${fail}: one more next appends nothing`);
+      } finally {
+        fx.cleanup();
+      }
+    });
+  }
+});
+
+test('T0-EXTEND-CARD-NOTE-RECOVERY acceptance 2: an extension whose process ends after its goal write, recovered by aidlc next in a new controller [R1] [R3]', async (t) => {
+  for (const fail of ['append NOTE 1', 'append NOTE 2', 'append NOTE 3']) {
+    await t.test(`the process ends at ${fail}`, () => {
+      const fx = makeFixture();
+      try {
+        const { id } = waitingTwo(fx);
+        const first = new Map([CARD, CARD_B].map((c) => [c, fx.store.getCardRun(id, c)!.deadline]));
+        assert.match(ended(fx, id, () => extend(fx, id), fail).error?.message ?? 'no error', /EIO: (injected|process ended)/, fail);
+        const fresh = new GoalController({ paths: fx.paths, repo: fx.repo, config: fx.config, store: new GoalStore(fx.paths), leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, cards: fx.registry });
+        fresh.next(id);
+        assertRecovered(fx, id, first, fail);
+        const events = fx.events(id).length;
+        fresh.next(id);
+        assert.equal(fx.events(id).length, events, `${fail}: the second next appends nothing`);
+      } finally {
+        fx.cleanup();
+      }
+    });
+  }
+});
+
+test('T0-EXTEND-CARD-NOTE-RECOVERY acceptance 3: a re-admission whose card NOTE append fails, recovered by aidlc next after the GOAL_STATE [R1] [R3]', () => {
+  const twin = makeFixture();
+  try {
+    const { id } = stoppedWithRun(twin);
+    assert.deepEqual(watched(twin, id, () => extend(twin, id)), { calls: ['append NOTE 1', 'append GOAL_STATE 1', 'record 1', 'append NOTE 2'] }, 'fault-free calls');
+  } finally {
+    twin.cleanup();
+  }
+  const fx = makeFixture();
+  try {
+    const { id } = stoppedWithRun(fx);
+    assert.match(watched(fx, id, () => extend(fx, id), 'append NOTE 2').error?.message ?? 'no error', /EIO: injected/);
+    next(fx, id);
+    const events = fx.events(id);
+    const notes = events.filter((e) => e.data['cardDeadline']);
+    assert.deepEqual(notes.map((e) => [e.cardId, e.data['completed']]), [[CARD, true]], 'one card NOTE, completed');
+    const admitted = events.findIndex((e) => e.type === 'GOAL_STATE' && e.data['from'] === 'STOP' && e.data['to'] === 'CARDS');
+    assert.ok(admitted >= 0 && events.indexOf(notes[0]!) > admitted, 'after the GOAL_STATE');
+    assertSound(fx, id, 're-admission');
+  } finally {
+    fx.cleanup();
+  }
+});
