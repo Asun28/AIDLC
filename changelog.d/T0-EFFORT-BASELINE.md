@@ -1,0 +1,1 @@
+- T0-EFFORT-BASELINE (issue 567): a new effort episode opens at `card next --effort` in `build`, else at `baselineEffort(card, ladder)` in `build` and `recordAttempt`, so the `run-card` directive, the orch item, the `build` directive and the recorded episode give one level; a stored episode keeps precedence.
