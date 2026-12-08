@@ -129,7 +129,10 @@ export function discover(tree: readonly TreeFile[]): FileRow[] {
   return rows;
 }
 
-/** The count of claim units of a markdown text (section Segment of the card). */
+/**
+ * The count of claim units of a markdown text (section Segment of the card).
+ * The count of a nested construct that no test fixture names is approximate; the count sizes batches only.
+ */
 export function segment(input: string): number {
   const raw = input.replace(/\r\n/g, '\n').split('\n');
   /** Line `k` without `max` blockquote markers at most, with the count removed; past the end, depth -1. */
@@ -137,7 +140,7 @@ export function segment(input: string): number {
     let rest = raw[k];
     if (rest === undefined) return { depth: -1, line: '' };
     let depth = 0;
-    for (let m; depth < max && (m = /^\s*>\s?/.exec(rest)); depth++) rest = rest.slice(m[0].length);
+    for (let m; depth < max && (m = /^ {0,3}>\s?/.exec(rest)); depth++) rest = rest.slice(m[0].length);
     return { depth, line: rest };
   };
   const THEMATIC = /^\s*([-*_])(\s*\1){2,}\s*$/;
@@ -153,6 +156,7 @@ export function segment(input: string): number {
   const sentences = (block: string) => (block.trim() ? block.split(/[.!?]\s+(?=[A-Z`([])/).length : 0);
   let para: string[] = [];
   let item = false;
+  let content = 0; // the content indentation of the last list item
   let list = false; // inside a list, where an indented line continues an item and opens no code block
   let level = 0;
   const flush = () => {
@@ -178,20 +182,23 @@ export function segment(input: string): number {
       }
       continue;
     }
-    const fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    const marker = /^\s*([-*+]|\d+[.)])\s+/.exec(line)?.[0];
+    const fence = /^\s*(`{3,}|~{3,})/.exec(marker ? line.slice(marker.length) : line)?.[1];
     if (fence) {
+      if (marker) [content, list] = [marker.length, true]; // the fence opens a list item
+      const indent = marker ? marker.length : list && /^ */.exec(line)![0].length >= content ? content : 0; // a fence in a list item ends with the item
       flush();
       units += 1;
       const closing = new RegExp(`^\\s*${fence[0]}{${fence.length},}\\s*$`);
       for (i++; i < raw.length; i++) {
         const inner = quote(i, depth); // markers past the fence's own level are literal text
-        if (inner.depth < depth) { i--; break; } // the blockquote that holds the fence ended
+        if (inner.depth < depth || (inner.line.trim() && /^ */.exec(inner.line)![0].length < indent)) { i--; break; } // the blockquote or list item that holds the fence ended
         if (closing.test(inner.line)) break;
       }
       continue;
     }
     if (!line.trim() || /^\s*#{1,6}(\s|$)/.test(line)) { flush(); continue; }
-    if (para.length && !item && /^\s*(=+|-+)\s*$/.test(line)) { para = []; continue; } // the underline of a setext heading
+    if (para.length && !item && !lazy && /^\s*(=+|-+)\s*$/.test(line)) { para = []; continue; } // the underline of a setext heading
     if (THEMATIC.test(line)) { flush(); continue; }
     const next = quote(i + 1);
     if (line.includes('|') && next.depth === depth && delimiter(next.line) && cells(line) === cells(next.line)) {
@@ -204,6 +211,7 @@ export function segment(input: string): number {
       continue;
     }
     if (LIST.test(line)) {
+      content = /^\s*([-*+]|\d+[.)])\s+/.exec(line)![0].length;
       flush();
       item = true;
       list = true;

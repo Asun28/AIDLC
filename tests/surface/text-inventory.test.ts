@@ -236,6 +236,7 @@ test('T0-TEXT-SEGMENT-NESTED acceptance 4: a fence in a list item ends with the 
     ['- Item.\n   ~~~\n  code. More.\n  ~~~\nAfter.\n', 3],
     ['- Item.\n ~~~\ncode. More.\n~~~\nAfter.\n', 3],
     ['- ~~~\n  code\n  ~~~\n  ~~~\n  code\nOutside. More.\n', 4],
+    ['- ~~~\n  code\n\n  more. Two.\n  ~~~\nAfter.\n', 2],
   ];
   assert.deepEqual(forms.map(([t]) => inv.segment(t)), forms.map(([, n]) => n));
 });
