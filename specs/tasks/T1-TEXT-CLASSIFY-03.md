@@ -1,7 +1,7 @@
 ---
 id: T1-TEXT-CLASSIFY-03
 title: "eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-03.csv classifies the claims of the aidlc-loop skill router and arc.md at the audit base (issue 912, window 1, batch 3 of 10)"
-status: todo
+status: merged
 branch: T1-TEXT-CLASSIFY-03
 worktree: D:\wt\AIDLC\T1-TEXT-CLASSIFY-03
 plan_ref: plans/agent-text-audit.md#order-of-work
