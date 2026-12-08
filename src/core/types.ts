@@ -1011,7 +1011,7 @@ export const CardRun = z.object({
   /** A pending CI wait on PR `pr` for one candidate (card T0-SHIP-CI-WAIT): while `candidateSha` and `candidateDigest` are the run's candidate, `card next` selects WAIT in place of SHIP. Loop-owned: no raw patch sets it, and no code creates it yet. */
   ciWait: z.object({ pr: z.number().int().positive(), candidateSha: z.string().min(1), candidateDigest: z.string().min(1), base: z.string().min(1), ownerGeneration: z.number().int().nonnegative() }).optional(),
   /** The last deadline move of an extension, written with the move (card T0-EXTEND-DURABLE-INTENT): `key` is `<goal>:<card>:deadline:<to>`, unjournaled while the goal journal holds no `NOTE` with it as `eventKey`; a run written before the field has none. */
-  deadlineMove: z.object({ key: z.string().min(1), from: IsoTimestamp, to: IsoTimestamp, by: z.string().min(1) }).optional(),
+  deadlineMove: z.object({ key: z.string().min(1), from: IsoTimestamp, to: IsoTimestamp, by: z.string() }).optional(),
   updatedAt: IsoTimestamp,
 });
 export type CardRun = z.infer<typeof CardRun>;

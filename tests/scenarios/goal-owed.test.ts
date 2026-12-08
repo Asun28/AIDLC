@@ -412,6 +412,37 @@ test('T0-EXTEND-DURABLE-INTENT acceptance 4: a re-admission whose goal write fai
   }
 });
 
+test('T0-EXTEND-DURABLE-INTENT R3 decision 1 F1: an extension that fails on its own NOTE after its goal write journals its card NOTEs inside the goal lock, so a concurrent extension journals the move no second time [R2] [R6]', () => {
+  const fx = makeFixture();
+  try {
+    const { id } = waiting(fx);
+    const first = fx.store.getCardRun(id, CARD)!.deadline;
+    assert.ok(watched(fx, id, () => extend(fx, id), 'record 1').error, 'record 1 leaves a move to LATER unjournaled');
+    const [d1, d2] = ['2026-12-10T00:00:00.000Z', '2026-12-20T00:00:00.000Z'];
+    /** Extension B to D2, run once, right after extension A leaves the goal lock. */
+    let ran = false;
+    class OverlapStore extends GoalStore {
+      override updateGoal(...args: Parameters<GoalStore['updateGoal']>): Goal {
+        try {
+          return super.updateGoal(...args);
+        } finally {
+          if (!ran) {
+            ran = true;
+            fx.controller.extendDeadline(id, 'the owner', d2, 'more time');
+          }
+        }
+      }
+    }
+    const a = new GoalController({ paths: fx.paths, repo: fx.repo, config: fx.config, store: new OverlapStore(fx.paths), leases: fx.leases, queue: fx.queue, ops: fx.ops, now: fx.now, cards: fx.registry });
+    assert.ok(watched(fx, id, () => a.extendDeadline(id, 'the owner', d1, 'more time'), 'append NOTE 1').error, 'A fails on its extension NOTE');
+    assert.ok(ran, 'B ran after A left the goal lock');
+    assert.deepEqual(fx.events(id).filter((e) => e.data['cardDeadline']).map((e) => e.data['cardDeadline']), [{ from: first, to: LATER, by: 'the owner' }], 'one NOTE for the move to LATER');
+    assertSound(fx, id, 'overlap');
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test('T1-GOAL-OWED acceptance 1: a report that is refused leaves an owed event to the command that recovers it [R3]', () => {
   const fx = makeFixture();
   try {

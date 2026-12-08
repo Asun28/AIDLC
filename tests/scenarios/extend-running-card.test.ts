@@ -307,6 +307,19 @@ test('T0-EXTEND-DURABLE-INTENT acceptance 2: a run saved DONE with an unjournale
   }
 });
 
+test('T0-EXTEND-DURABLE-INTENT R3 decision 1 F2: an extension with an empty by, which the extension accepts, moves a running card and stores the move with that by [R1] [R7]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, first } = twoBuilding(fx);
+    const until = addMs(T0, 20 * HOUR_MS);
+    fx.controller.extendDeadline(goalId, '', until, 'more time');
+    assert.deepEqual(fx.store.getCardRun(goalId, 'T1-A')!.deadlineMove, moveOf(goalId, 'T1-A', first.get('T1-A')!, until, ''));
+    assert.deepEqual(deadlineNotes(fx.events(goalId)).map((e) => e.data['cardDeadline']), ['T1-A', 'T1-B'].map((id) => ({ from: first.get(id), to: until, by: '' })));
+  } finally {
+    fx.cleanup();
+  }
+});
+
 const root = path.resolve(import.meta.dirname, '..', '..');
 const read = (...parts: string[]) => readFileSync(path.join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
 

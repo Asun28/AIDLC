@@ -1126,20 +1126,17 @@ export class GoalController {
     const deadlineMs = Date.parse(newDeadline);
     if (Number.isNaN(deadlineMs) || new Date(deadlineMs).toISOString().slice(0, 19) !== newDeadline.slice(0, 19)) throw new Error(`extension deadline ${newDeadline} is not a calendar date and time`);
     // The CARD_STATE of each re-admitted run: a re-admission journals each at once; another extension journals them after its
-    // NOTE, and also when a later step of it fails. The `cardDeadline` NOTEs (card T0-EXTEND-DURABLE-INTENT) follow the goal write
-    // only: each move is stored on its run as `deadlineMove`, so an extension that fails before that write leaves it unjournaled,
-    // and the next extension journals it.
+    // NOTE, and also when a later step of it fails. The `cardDeadline` NOTEs (card T0-EXTEND-DURABLE-INTENT) follow the goal write,
+    // inside the goal lock, so a concurrent extension reads them before it decides: each move is stored on its run as
+    // `deadlineMove`, so an extension that fails before that write leaves it unjournaled, and the next extension journals it.
     const ofRuns: Array<Parameters<Journal['append']>[0]> = [];
     const journalRuns = (): void => ofRuns.splice(0).forEach((event) => this.journal(goalId).append(event));
     const moves: Array<Parameters<Journal['append']>[0]> = [];
-    let landed = false;
-    const journalMoves = (): void => void (landed && moves.splice(0).forEach((event) => this.journal(goalId).append(event)));
     const thenRuns = <T>(act: () => T): T => {
       try {
         return act();
       } finally {
         journalRuns();
-        journalMoves();
       }
     };
     // One section of the goal lock, decided on the goal read inside it (card T1-GOAL-UPDATE).
@@ -1194,10 +1191,12 @@ export class GoalController {
       return written;
     }, (write) => {
       write();
-      landed = true;
-      this.appendOwed(written!);
-      journalRuns();
-      journalMoves();
+      try {
+        this.appendOwed(written!);
+        journalRuns();
+      } finally {
+        moves.splice(0).forEach((event) => this.journal(goalId).append(event));
+      }
     }));
     this.writeBoard(saved);
     return saved;
