@@ -1,7 +1,7 @@
 ---
 id: T0-EFFORT-BASELINE
 title: "T0-EFFORT-BASELINE: Use the assessed card baseline when starting an effort episode"
-status: todo
+status: merged
 branch: T0-EFFORT-BASELINE
 allow_paths:
   - src/loop/card-runner.ts
