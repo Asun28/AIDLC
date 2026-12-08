@@ -136,3 +136,21 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  # The suite on Node 24. It runs on pushes only and is not a required check, as check-macos: it continues on error, and
+  # each failure becomes a follow-up issue.
+  check-node24:
+    name: check (ubuntu-latest, 24)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
