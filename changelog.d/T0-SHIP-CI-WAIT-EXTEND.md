@@ -1,0 +1,1 @@
+- T0-SHIP-CI-WAIT-EXTEND (issue 934): the card deadline stop of a ship CI WAIT names its PR, `aidlc goal extend` and `aidlc card next`, which then resumes the checks of that PR with no new push; a scenario test pins that recovery to CLOSE.
