@@ -3526,6 +3526,9 @@ export class CardRunner {
     // moment, a decision or a failed check recorded meanwhile included); the ledger written in the decision transaction
     // above is never replaced by the copy captured then.
     const history = { superseded: false, stopped: false, newer: 'none' };
+    // A failed ship's result (card T0-SHIP-LOST-APPEND-FAILED): owed in `finish`'s write, marked `failed` in the ledger after it,
+    // and appended after the caller's step; a history result is marked and journaled in its place.
+    let failed: OwedEvent | undefined;
     const finish = (patchOf: (latest: CardRun) => Partial<CardRun>, then: (saved: CardRun) => { run: CardRun; directive: CardDirective }): { run: CardRun; directive: CardDirective } => {
       const saved = this.updateRun(goal.id, card.id, (current) => {
         const latest = current ?? run;
@@ -3541,8 +3544,14 @@ export class CardRunner {
         }
         // A resume result other than these three ends the CI wait (card T0-SHIP-CI-WAIT-RESULTS R1).
         const endsWait = resume !== undefined && !['ci-timeout', 'review-blocked', 'review-no-verdict'].includes(result.outcome);
-        return { ...latest, ...patchOf(latest), ...(endsWait ? { ciWait: undefined } : {}), evidence };
+        return { ...latest, ...patchOf(latest), ...(failed ? { journalOwed: this.owedWith(goal.id, latest, failed) } : {}), ...(endsWait ? { ciWait: undefined } : {}), evidence };
       });
+      if (!history.superseded && !history.stopped && failed) {
+        this.ops.markResult(operationId, 'failed', { error: `${result.outcome}: ${result.detail}` }, now);
+        const applied = then(saved);
+        this.deliverOwed(goal, card, saved, { keys: [failed.key] });
+        return applied;
+      }
       if (!history.superseded && !history.stopped) return then(saved);
       const why = history.superseded ? `candidate ${candidateDigest.slice(0, 12)} was replaced by ${history.newer}` : `the card run was stopped (${saved.stop?.reason ?? 'STOP'})`;
       const status = result.outcome === 'merged' || result.outcome === 'merge-unconfirmed' || result.outcome === 'effect-unknown' ? 'UNKNOWN' : 'failed';
@@ -3627,8 +3636,7 @@ export class CardRunner {
       });
     }
 
-    this.ops.markResult(operationId, 'failed', { error: `${result.outcome}: ${result.detail}` }, now);
-    this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId, status: 'failed', outcome: result.outcome } });
+    failed = this.owe(goal, 'OPERATION_RESULT', { operationId, status: 'failed', outcome: result.outcome });
     const stopWith = (stop: StopRecord, extra: Partial<CardRun> = {}) => finish(() => ({ ...extra, state: 'STOP', stop }), (next) => ({ run: next, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } }));
     // A verdict that changed under the standing pass of a resume stops the card for a person (card T0-SHIP-CI-WAIT-RESUME R5).
     if (resume !== undefined && (result.outcome === 'review-blocked' || result.outcome === 'review-no-verdict')) return stopWith(makeStop('review', `resumeCi on PR ${resume} returned ${result.outcome} under the standing review pass of candidate ${candidateDigest.slice(0, 12)}`, `read the verdict of the candidate and decide the review; the CI wait on PR ${resume} is kept`, { at: now, global: false }));

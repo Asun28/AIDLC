@@ -531,3 +531,207 @@ describe('T0-JOURNAL-FAULT-EVENTS doc text [acceptance 8]', () => {
     });
   }
 });
+
+// Card T0-SHIP-LOST-APPEND-FAILED (issue 821): a failed ship's OPERATION_RESULT is owed in its result write, and the ledger
+// marks the operation `failed` after that write.
+import { candidateShaFor } from './_harness.ts';
+import { type ShipOutcomeClass, type ShipRequest, type ShipResult } from '../../src/delivery/ship.ts';
+import { finishAttempt, startAttempt } from '../../src/core/effort.ts';
+import { reopenEpisode } from '../../src/loop/card-runner.ts';
+import type { EffortEpisode, StopRecord } from '../../src/core/types.ts';
+
+/** A dry-run ship path that runs `during` at dispatch and `after` once the ship returns, with the stderr of each call. */
+class HookedShipPath extends DryRunShipPath {
+  during?: (req: ShipRequest) => void;
+  after?: () => void;
+  stderrs: string[] = [];
+  override ship(req: ShipRequest): ShipResult {
+    this.during?.(req);
+    const r = super.ship(req);
+    this.after?.();
+    const stderr = this.stderrs[this.requests.length - 1];
+    return stderr === undefined ? r : { ...r, receipt: { ...r.receipt, exitCode: 0, stderr } };
+  }
+}
+
+/** The fixture of the card: PREPARE, BUILD, a success with DoD and RED receipts; the next `card next` ships. No reviewer. */
+function shipFailing(outcomes: ShipOutcomeClass[], tierS = false): Ctx & { ship: HookedShipPath } {
+  const fx = makeFixture();
+  writeCard(fx, { id: CARD, title: 'journal owed failed ship', ...(tierS ? { tier: 'S' as const, reviewGate: 'codex {verdict:pass}' } : {}) });
+  const goalId = goalForCards(fx, [CARD]).id;
+  const card = fx.card(CARD);
+  const g = () => fx.goal(goalId);
+  const ship = new HookedShipPath(outcomes);
+  const runner = fx.runner(ship);
+  let r = runner.next(g(), card, fx.controller.ensureCardRun(g(), CARD));
+  r = runner.next(g(), card, r.run);
+  runner.recordAttempt(g(), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: candidateShaFor(CARD) });
+  return { fx, runner, goalId, card, g, run: () => fx.store.getCardRun(goalId, CARD)!, cardFile: path.resolve(fx.paths.cards, goalId, `${CARD}.json`), spawned: { r2: 0, r3: 0 }, ship };
+}
+/** The one operation of the card; call it before a second ship, since the ledger lists operations in no fixed order. */
+const firstOp = (c: Ctx) => {
+  const ops = c.fx.ops.list({ cardId: CARD });
+  assert.equal(ops.length, 1, 'one operation');
+  return ops[0]!;
+};
+const resultsOf = (c: Ctx, operationId: string) => ofType(c, 'OPERATION_RESULT').filter((e) => e.data['operationId'] === operationId).map((e) => e.data);
+const lostResult = (c: Ctx) => faulted(c, { call: 'appendFileSync', event: 'OPERATION_RESULT' }, () => next(c));
+
+describe('T0-SHIP-LOST-APPEND-FAILED: a lost append or write of a failed ship adds no ship dispatch', () => {
+  it('acceptance 1: a lost OPERATION_RESULT append of a dod-failed ship leaves BUILD, the operation failed, the result owed and the refutation journaled [R1] [R3]', async () => {
+    const c = shipFailing(['dod-failed']);
+    try {
+      const { error, injected } = await lostResult(c);
+      assert.equal(error, injected);
+      const run = c.run();
+      assert.deepEqual([run.state, run.dodReceipt], ['BUILD', undefined]);
+      const op = firstOp(c);
+      assert.equal(c.fx.ops.get(op.id)?.status, 'failed');
+      assert.deepEqual(owedOf(run).filter((o) => o.type === 'OPERATION_RESULT').map((o) => o.data), [{ operationId: op.id, status: 'failed', outcome: 'dod-failed' }]);
+      assert.deepEqual(ofType(c, 'OPERATION_RESULT'), [], 'not journaled');
+      assert.deepEqual(ofType(c, 'ATTEMPT_FINISHED').filter((e) => e.data['refutedBy']).map((e) => e.data['refutedBy']), ['ship dod-failed']);
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+
+  it('acceptance 2 (a): dod-failed with its result append lost, then card next builds, appends the result once, completed, and ships nothing [R2]', async () => {
+    const c = shipFailing(['dod-failed', 'merged']);
+    try {
+      await lostResult(c);
+      const op = firstOp(c);
+      assert.equal(next(c).directive.kind, 'build');
+      assert.equal(c.ship.requests.length, 1);
+      assert.deepEqual(resultsOf(c, op.id), [{ operationId: op.id, status: 'failed', outcome: 'dod-failed', completed: true }]);
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+
+  it('acceptance 2 (b): a tier-S review-no-verdict with its result append lost, then card next ships the retry and stops on review [R2]', async () => {
+    const c = shipFailing(['review-no-verdict', 'review-no-verdict'], true);
+    try {
+      await lostResult(c);
+      const op = firstOp(c);
+      const r = next(c);
+      assert.deepEqual(resultsOf(c, op.id), [{ operationId: op.id, status: 'failed', outcome: 'review-no-verdict', completed: true }]);
+      assert.deepEqual([r.directive.kind, r.run.stop?.reason], ['stop', 'review'], r.directive.narration);
+      assert.equal(c.ship.requests.length, 2);
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+
+  it('acceptance 2 (c): a quota hold with its result append lost waits until the hold passes, then ships once more [R2]', async () => {
+    const c = shipFailing(['review-no-verdict', 'merged']);
+    try {
+      c.ship.stderrs = ['429 Too Many Requests\n'];
+      await lostResult(c);
+      const op = firstOp(c);
+      c.fx.advance(14 * 60_000);
+      const held = next(c);
+      assert.deepEqual(resultsOf(c, op.id), [{ operationId: op.id, status: 'failed', outcome: 'review-no-verdict', completed: true }]);
+      assert.equal(held.directive.kind, 'wait', held.directive.narration);
+      assert.equal(c.ship.requests.length, 1, 'no ship while the hold stands');
+      c.fx.advance(2 * 60_000);
+      assert.equal(next(c).directive.kind, 'close');
+      assert.equal(c.ship.requests.length, 2);
+      assert.equal(resultsOf(c, op.id).length, 1, 'the first result once');
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+
+  it('acceptance 3: a running repair eligible for promotion journals ATTEMPT_FINISHED 3 and ATTEMPT_STARTED 5 when the result append is lost [R3]', async () => {
+    const c = shipFailing(['dod-failed']);
+    try {
+      const T = c.fx.now();
+      const fail = (ep: EffortEpisode, cause: string) => finishAttempt(startAttempt(ep, 'medium', T), { finishedAt: T, outcome: 'fail', cause, progress: true });
+      let ep: EffortEpisode = fail(fail({ ...c.run().effort!, attempts: [], terminal: undefined, escalationUsed: false }, 'a'), 'b');
+      ep = reopenEpisode(finishAttempt(startAttempt(ep, 'medium', T), { finishedAt: T, outcome: 'success', progress: true }))!;
+      ep = startAttempt(finishAttempt(startAttempt(ep, 'medium', T), { finishedAt: T, outcome: 'not-counted', notCountedReason: 'quota' }), 'medium', T);
+      c.fx.store.updateCardRun(c.goalId, CARD, (r) => ({ ...r!, effort: ep }));
+      const before = events(c).length;
+      const { error, injected } = await lostResult(c);
+      assert.equal(error, injected);
+      const appended = events(c).slice(before).filter((e) => e.type === 'ATTEMPT_FINISHED' || e.type === 'ATTEMPT_STARTED');
+      assert.deepEqual(appended.map((e) => [e.type, e.data['n']]), [['ATTEMPT_FINISHED', 3], ['ATTEMPT_STARTED', 5]]);
+      assert.equal(appended[1]!.data['promoted'], true);
+      assert.deepEqual(owedOf(c.run()).filter((o) => o.type === 'OPERATION_RESULT').map((o) => o.data['status']), ['failed']);
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+
+  for (const [row, outcome, lose] of [
+    ['(a) ci-red with the CI_CLASSIFIED append lost', 'ci-red', 'CI_CLASSIFIED'],
+    ['(b) dod-failed with the first card-run rename after the ship path returns lost', 'dod-failed', 'rename'],
+  ] as const) {
+    it(`acceptance 4 ${row}: the operation stays issued and the next card next waits on it [R4]`, async () => {
+      const c = shipFailing([outcome, 'merged']);
+      try {
+        const stored = readFileSync(c.cardFile, 'utf8');
+        let armed = false;
+        c.ship.after = () => (armed = true);
+        const target = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
+        const real = { rename: target['renameSync']!, append: target['appendFileSync']! };
+        const injected = Object.assign(new Error('EIO: injected'), { code: 'EIO' });
+        let fired = false;
+        if (lose === 'rename') target['renameSync'] = (...args: unknown[]) => (armed && !fired && path.resolve(String(args[1])) === c.cardFile ? ((fired = true), (() => { throw injected; })()) : real.rename(...args));
+        else target['appendFileSync'] = (...args: unknown[]) => (!fired && String(args[1]).includes(`"type":"${lose}"`) ? ((fired = true), (() => { throw injected; })()) : real.append(...args));
+        syncBuiltinESMExports();
+        try {
+          assert.throws(() => next(c), (err) => err === injected);
+        } finally {
+          Object.assign(target, { renameSync: real.rename, appendFileSync: real.append });
+          syncBuiltinESMExports();
+        }
+        const op = firstOp(c);
+        assert.equal(c.fx.ops.get(op.id)?.status, 'issued');
+        assert.deepEqual(ofType(c, 'OPERATION_RESULT'), []);
+        assert.equal(readFileSync(c.cardFile, 'utf8'), stored, 'the stored run is unchanged by the command');
+        const r = next(c);
+        assert.equal(r.directive.kind, 'wait');
+        assert.ok(JSON.stringify(r.directive).includes(`attached to running operation ${op.id}`), r.directive.narration);
+        assert.equal(c.ship.requests.length, 1);
+      } finally {
+        c.fx.cleanup();
+      }
+    });
+  }
+
+  it('acceptance 5: a failed ship with no fault journals one OPERATION_RESULT with the exact data, owed in journalOwed [R5]', () => {
+    const c = shipFailing(['dod-failed']);
+    try {
+      next(c);
+      const op = firstOp(c);
+      assert.deepEqual(ofType(c, 'OPERATION_RESULT').map((e) => e.data), [{ operationId: op.id, status: 'failed', outcome: 'dod-failed' }]);
+      assert.deepEqual(owedOf(c.run()).filter((o) => o.type === 'OPERATION_RESULT').map((o) => o.data), [{ operationId: op.id, status: 'failed', outcome: 'dod-failed' }]);
+    } finally {
+      c.fx.cleanup();
+    }
+  });
+
+  for (const [row, during, superseded] of [
+    ['(a) a newer candidate recorded during the ship', (c: Ctx) => c.fx.store.saveCardRun(CardRun.parse({ ...c.run(), candidate: { sha: 'sha-newer', dirty: false, untracked: [], digest: 'sha-newer' }, dodReceipt: 'dod:newer', updatedAt: c.fx.now() })), true],
+    ['(b) a stop saved during the ship', (c: Ctx) => c.fx.store.saveCardRun(CardRun.parse({ ...c.run(), state: 'STOP', stop: { reason: 'review', detail: 'stopped by the adjudicator', nextAction: 'human ruling', at: c.fx.now(), global: false, unresolvedOperations: [] } satisfies StopRecord, updatedAt: c.fx.now() })), false],
+  ] as const) {
+    it(`acceptance 6 ${row}: one OPERATION_RESULT, the history result [R6]`, () => {
+      const c = shipFailing(['dod-failed']);
+      try {
+        c.ship.during = () => void during(c);
+        const r = next(c);
+        const op = firstOp(c);
+        assert.deepEqual(ofType(c, 'OPERATION_RESULT').map((e) => e.data), [{ operationId: op.id, status: 'failed', outcome: 'dod-failed', superseded, stoppedMeanwhile: !superseded }]);
+        assert.match(c.fx.ops.get(op.id)?.error ?? '', /while the ship was in flight$/);
+        if (superseded) assert.deepEqual([r.directive.kind, r.directive.kind === 'wait' && r.directive.on], ['wait', 'candidate-changed']);
+        else {
+          assert.equal(r.directive.kind, 'stop');
+          assert.equal(c.run().stop?.detail, 'stopped by the adjudicator', 'the saved stop is kept');
+        }
+      } finally {
+        c.fx.cleanup();
+      }
+    });
+  }
+});

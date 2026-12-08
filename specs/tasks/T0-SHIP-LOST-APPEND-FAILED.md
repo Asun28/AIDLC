@@ -76,3 +76,63 @@ npm run typecheck && node --test tests/scenarios/journal-owed.test.ts tests/core
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 6 fail on main and pass after; every other DoD test passes with no line changed.
+
+## PR summary
+
+### What
+A failed ship's `OPERATION_RESULT` is now owed in the card-run write that stores its result. The ledger marks the operation `failed` only after that write. A lost result append or result write no longer makes the next `card next` ship the candidate again.
+
+### Why / Intent
+Issue 821. `applyShipResult` marked a failed ship `failed` and appended its result before `finish` wrote the run. A lost append or write left the run as stored before the ship, with no open operation, so the next `card next` shipped again. The other `same_class` appends stay as on main; they are a follow-up issue.
+
+### How / Behaviour
+`applyShipResult` in `src/loop/card-runner.ts` owes the failed result (`owe`) in a variable that `finish` reads. Outside history, `finish` adds it to the write's `journalOwed`, marks the operation `failed` after the write, runs the caller's step, then calls `deliverOwed` for that key. A superseded or stopped run keeps one result, the history result.
+
+### System impact
+The result of a failed ship moves after the caller's events in the journal, for example after a refuting `ATTEMPT_FINISHED`. Merged, merge-unconfirmed and effect-unknown results are unchanged.
+CLI/API/state compatibility: No command, option, exit code or schema changes. A run stored by main reads as before.
+Performance and resource lifetime: No new file, read or process. The run holds one more owed entry after a failed ship.
+Concurrency and locking: Locks and their order are unchanged. A lost write or a lost `CI_CLASSIFIED` now leaves the operation `issued`, so the next `card next` waits on it.
+
+### Security
+No new input, path or output.
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+Ten new tests in the `T0-SHIP-LOST-APPEND-FAILED` block of `journal-owed.test.ts` fail on main and pass after. They cover a lost result append, the recovery of three directives, a promoted repair, a lost `CI_CLASSIFIED` and a lost result write, the fault-free data, and the two history cases.
+Failure cases: A lost `OPERATION_RESULT` append, a lost `CI_CLASSIFIED` append, and a lost card-run rename after the ship returns.
+Evidence and verification limits: The DoD result is in Attempt evidence. The fault-point check does not drive failed ship results; `references/not-covered.md` names the gap.
+
+### Risk
+Low. The change is inside `applyShipResult` and reuses the owed-event path of the merged result.
+Failure and detection: A lost or doubled result shows as a missing or second `OPERATION_RESULT` in the journal and in `aidlc audit verify`.
+Rollback and state recovery: Revert the commit. An owed failed result in a stored run is still appended once by the next `card next`.
+
+### Ownership
+Card T0-SHIP-LOST-APPEND-FAILED, issue 821.
+
+### Docs
+`docs/OPERATIONS.md` Audit, the card-runner outcome bullet of `docs/ARCHITECTURE.md`, `references/not-covered.md` of `verify-card-run-writes`, and `changelog.d/T0-SHIP-LOST-APPEND-FAILED.md`.
+
+## Attempt evidence
+
+RED commit 01863b23 on base d8b68057 (test commits 60cb46c8, 78269d54 and 01863b23; the second looks up the first operation before a second ship, since the ledger lists operations in no fixed order; the third checks the first result before the directive in rows 2 (b) and (c)). A run of only the new block (`--test-name-pattern "T0-SHIP-LOST-APPEND-FAILED"`) with the base `src/loop/card-runner.ts`: 10 tests, 0 pass, 10 fail.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `journal-owed.test.ts` acceptance 1 | RED on main (DoD receipt kept, no owed entry), pass after |
+| 2 | acceptance 2 (a), (b), (c), one test per row | RED on main ((a) `close`; (b) and (c) first result never journaled), pass after |
+| 3 | acceptance 3 | RED on main (neither event), pass after |
+| 4 | acceptance 4 (a), (b), one test per row | RED on main (operation `failed`), pass after |
+| 5 | acceptance 5 | RED on main (no owed entry), pass after |
+| 6 | acceptance 6 (a), (b), one test per row | RED on main (two results), pass after |
+| 7 | DoD; existing lines of `journal-owed.test.ts` unchanged (`git diff` adds lines only); `fault-points.test.ts` with `KNOWN_VIOLATIONS` unchanged | see DoD line below |
+| 8 | `docs/OPERATIONS.md` sentence after `A merge result is appended only while`; `OPERATIONS_SENTENCES` pins | written, pins pass |
+| 9 | `docs/ARCHITECTURE.md` end of the outcome bullet; `ARCHITECTURE_SENTENCE` pin | written, pin passes |
+| 10 | `references/not-covered.md`, commands the check does not drive; `templates.test.ts` | written, pass |
+| 11 | `changelog.d/T0-SHIP-LOST-APPEND-FAILED.md`; `changelog-fragments.test.ts` | pass |
+
+Diff, added plus deleted: card-runner.ts 14, journal-owed.test.ts 204, docs 4, not-covered.md 3, changelog 1; total 226 against the estimate of 146, of which tests 204 for ten tests and their fixture.
