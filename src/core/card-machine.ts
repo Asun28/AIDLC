@@ -109,7 +109,9 @@ export function selectCardState(ev: CardEvidence): CardDecision {
     return {
       state: 'STOP',
       reason: 'card admission deadline reached',
-      stop: makeStop('time', `admission deadline ${ev.deadline} reached`, 'hand off with the existing branch/PR and evidence; an extension must be explicit and recorded', { at: ev.now, global: false }),
+      stop: makeStop('time', `admission deadline ${ev.deadline} reached`, ev.ciWait !== undefined
+        ? `hand off with PR ${ev.ciWait} and its CI wait; an extension must be explicit and recorded (aidlc goal extend), then \`aidlc card next\` resumes the checks of PR ${ev.ciWait} with no new push`
+        : 'hand off with the existing branch/PR and evidence; an extension must be explicit and recorded', { at: ev.now, global: false }),
       admitMutations: false,
     };
   }
