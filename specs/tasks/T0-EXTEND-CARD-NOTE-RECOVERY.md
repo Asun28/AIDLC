@@ -62,3 +62,59 @@ npm run typecheck && node --test tests/scenarios/goal-owed.test.ts tests/scenari
 ```
 - Expected exit code: 0
 - Assertion: the RED rows of items 1 to 3 fail on the base and pass after; every other DoD test passes with no line changed.
+
+## PR summary
+
+### What
+The goal write of `aidlc goal extend` now owes the `cardDeadline` NOTE of each card run it moves. A NOTE that a failed append or an ended process left out is appended once by `aidlc next` or the next goal command.
+
+### Why / Intent
+Issue 880, item 1. The card NOTEs were appended from an in-memory list after the goal write, so a failure there lost them, and a rerun was refused because the deadline was recorded. A new module was not taken: the bench `startFsCalls` is at its limit (issue 889).
+
+### How / Behaviour
+`extendDeadline` in `src/loop/controller.ts` passes the card NOTEs to `owing` after the extension NOTE, or alone on a re-admission. `owing` keeps the move key of a card NOTE as its key. `appendOwed` takes the list this write owes, so a move key without the write prefix is appended too. `appendMissing` recovers a missing one with `completed` true.
+
+### System impact
+`Goal.journalOwed` now also holds the card NOTEs of an extension. The journal order on success is unchanged: extension NOTE, re-admitted `CARD_STATE` entries, card NOTEs.
+CLI/API/state compatibility: No command, option, exit code or schema changes. A record written by the base reads and recovers as before.
+Performance and resource lifetime: No new file, read or process. The goal record holds one more owed entry per moved run.
+Concurrency and locking: Locks and their order are unchanged. The card NOTEs are appended in the goal-lock section of the write, and the `finally` append after a failure is removed.
+
+### Security
+No new input or path. The key is the move key built from the goal id, card id and validated timestamp.
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+Acceptance 1 to 3 in `goal-owed.test.ts` fail on the base and pass after. They fail each call of a two-card extension, end the process at each NOTE append, and fail the card NOTE of a re-admission.
+Failure cases: A failed goal write, a failed extension NOTE, a failed card NOTE, and an ended process at each NOTE.
+Evidence and verification limits: The DoD passed on Windows, 261, 181 and 1 tests with 0 failures. CI runs the full suite and the build.
+
+### Risk
+Low. The change is inside one controller method and two private helpers.
+Failure and detection: A lost or doubled NOTE shows as a missing or second `cardDeadline` NOTE in the journal and in `aidlc audit verify`.
+Rollback and state recovery: Revert the commit. An owed card NOTE in a stored record is then recovered by key as any owed event.
+
+### Ownership
+Card T0-EXTEND-CARD-NOTE-RECOVERY, issue 880, card 2 of 2.
+
+### Docs
+`docs/OPERATIONS.md` Goal writes, the `src/state/` paragraph of `docs/ARCHITECTURE.md`, and `changelog.d/T0-EXTEND-CARD-NOTE-RECOVERY.md`.
+
+## Attempt evidence
+
+RED commit ccfcb64f on base 8613d202. A run of only the new tests (`--test-name-pattern "T0-EXTEND-CARD-NOTE-RECOVERY"`) with the base `src/loop/controller.ts`: 10 tests, 0 pass, 10 fail. Acceptance 1 row `record 1` fails on the base too: its card NOTEs are not in `journalOwed`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `goal-owed.test.ts` T0-EXTEND-CARD-NOTE-RECOVERY acceptance 1, one subtest per row; fault-free calls asserted | RED on base (NOTE order, or card NOTEs lost), pass after |
+| 2 | `goal-owed.test.ts` T0-EXTEND-CARD-NOTE-RECOVERY acceptance 2, helper `ended`, one subtest per NOTE | RED on base (card NOTEs lost or out of order), pass after |
+| 3 | `goal-owed.test.ts` T0-EXTEND-CARD-NOTE-RECOVERY acceptance 3; fault-free calls asserted | RED on base (no card NOTE), pass after |
+| 4 | DoD, no existing test line changed (`git diff` of `goal-owed.test.ts` adds lines only) | pass, 261, 181 and 1 tests, 0 fail |
+| 5 | Guard sweep, scratch copies, `goal-owed.test.ts` alone: G1 base `controller.ts`; G2 card NOTEs owed before the extension NOTE | G1: items 1, 2 and 3 fail (16 pass, 10 fail); G2: item 1 fails, and item 2 (17 pass, 9 fail) |
+| 6 | `docs/OPERATIONS.md` Goal writes paragraph of T1-GOAL-OWED; `docs/ARCHITECTURE.md` `src/state/` paragraph | written |
+| 7 | `changelog.d/T0-EXTEND-CARD-NOTE-RECOVERY.md`; `changelog-fragments.test.ts` | pass |
+
+Diff, added plus deleted: controller.ts 42, goal-owed.test.ts 131, docs 4, changelog 1; total 178 against the estimate of 103, of which tests 131 for the three acceptance tests and their helpers.

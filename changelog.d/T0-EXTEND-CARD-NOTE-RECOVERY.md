@@ -1,0 +1,1 @@
+- T0-EXTEND-CARD-NOTE-RECOVERY (issue 880): the goal write of `aidlc goal extend` owes the `cardDeadline` NOTE of each card run it moves, so `aidlc next` or the next goal command appends a NOTE that a failed append or an ended process left out, once and after the extension's own entries.

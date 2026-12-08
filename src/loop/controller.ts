@@ -978,21 +978,21 @@ export class GoalController {
   /**
    * The record `goal` as a write that owes `events` stores it: they replace what the record before owed, which the command
    * appended before it writes; a write that owes none leaves them, and the journal holds them. A key names the write and the
-   * place of the event in it, so no two events of a goal share one.
+   * place of the event in it, so no two events of a goal share one; an event that carries its own key, the move key of a
+   * `cardDeadline` NOTE, keeps it.
    */
-  private owing(goal: Goal, events: GoalEvent[]): Goal {
+  private owing(goal: Goal, events: Array<GoalEvent & { key?: string }>): Goal {
     if (!events.length) return { ...goal };
-    const journalOwed = events.map((event, i): GoalOwedEvent => {
-      const key = `${goal.id}:${goal.writes + 1}:${i}`;
+    const journalOwed = events.map(({ key: own, ...event }, i): GoalOwedEvent => {
+      const key = own ?? `${goal.id}:${goal.writes + 1}:${i}`;
       return { ...event, key, data: { ...event.data, eventKey: key } };
     });
     return { ...goal, journalOwed };
   }
 
-  /** The appends of the events the write of `goal` owes, right after it and in the same section of the goal lock. */
-  private appendOwed(goal: Goal): void {
-    const write = `${goal.id}:${goal.writes + 1}:`;
-    for (const { key, type, cardId, generation, data } of goal.journalOwed ?? []) if (key.startsWith(write)) this.journal(goal.id).append({ type, goalId: goal.id, cardId, generation, data });
+  /** The appends of `owed`, by default the events keyed by the write of `goal`, right after it and in the same section of the goal lock. */
+  private appendOwed(goal: Goal, owed = (goal.journalOwed ?? []).filter((o) => o.key.startsWith(`${goal.id}:${goal.writes + 1}:`))): void {
+    for (const { type, cardId, generation, data } of owed) this.journal(goal.id).append({ type, goalId: goal.id, cardId, generation, data });
   }
 
   /** The events `goal` owes that its journal does not hold. */
@@ -1126,12 +1126,13 @@ export class GoalController {
     const deadlineMs = Date.parse(newDeadline);
     if (Number.isNaN(deadlineMs) || new Date(deadlineMs).toISOString().slice(0, 19) !== newDeadline.slice(0, 19)) throw new Error(`extension deadline ${newDeadline} is not a calendar date and time`);
     // The CARD_STATE of each re-admitted run: a re-admission journals each at once; another extension journals them after its
-    // NOTE, and also when a later step of it fails. The `cardDeadline` NOTEs (card T0-EXTEND-DURABLE-INTENT) follow the goal write,
-    // inside the goal lock, so a concurrent extension reads them before it decides: each move is stored on its run as
-    // `deadlineMove`, so an extension that fails before that write leaves it unjournaled, and the next extension journals it.
+    // NOTE, and also when a later step of it fails. Each move is stored on its run as `deadlineMove`, so an extension that fails
+    // before its goal write leaves it unjournaled, and the next extension journals it (card T0-EXTEND-DURABLE-INTENT). The goal
+    // write owes the `cardDeadline` NOTEs, keyed by their moves, after the extension NOTE (card T0-EXTEND-CARD-NOTE-RECOVERY): a
+    // NOTE that a failure or an ended process after that write left out is appended by the next goal command or `aidlc next`.
     const ofRuns: Array<Parameters<Journal['append']>[0]> = [];
     const journalRuns = (): void => ofRuns.splice(0).forEach((event) => this.journal(goalId).append(event));
-    const moves: Array<Parameters<Journal['append']>[0]> = [];
+    const moves: Array<GoalEvent & { key: string }> = [];
     const thenRuns = <T>(act: () => T): T => {
       try {
         return act();
@@ -1141,6 +1142,7 @@ export class GoalController {
     };
     // One section of the goal lock, decided on the goal read inside it (card T1-GOAL-UPDATE).
     let written: Goal | undefined;
+    let owed: GoalOwedEvent[] = [];
     const saved = thenRuns(() => this.store.updateGoal(goalId, (current) => {
       if (!current) throw new Error(`unknown goal ${goalId}`);
       const goal = current;
@@ -1184,19 +1186,19 @@ export class GoalController {
           return { ...current, deadline, deadlineMove: move };
         });
         if (change === 'readmitted') ofRuns.push({ type: 'CARD_STATE', goalId: goal.id, cardId: run.cardId, generation: goal.generation, data: { from: 'STOP', to: 'readmitted', reason: `deadline extension to ${newDeadline} by ${by}` } });
-        if (move) moves.push({ type: 'NOTE', goalId: goal.id, cardId: run.cardId, generation: goal.generation, data: { cardDeadline: { from: move.from, to: move.to, by }, eventKey: move.key } });
+        if (move) moves.push({ type: 'NOTE', key: move.key, cardId: run.cardId, generation: goal.generation, data: { cardDeadline: { from: move.from, to: move.to, by } } });
         if (readmitted !== extended) journalRuns();
       }
-      written = this.owing(readmitted, readmitted === extended ? [note] : []);
+      const owes = [...(readmitted === extended ? [note] : []), ...moves];
+      written = this.owing(readmitted, owes);
+      owed = owes.length ? written.journalOwed! : [];
       return written;
     }, (write) => {
       write();
-      try {
-        this.appendOwed(written!);
-        journalRuns();
-      } finally {
-        moves.splice(0).forEach((event) => this.journal(goalId).append(event));
-      }
+      const notes = owed.filter((o) => o.data['cardDeadline']);
+      this.appendOwed(written!, owed.filter((o) => !notes.includes(o)));
+      journalRuns();
+      this.appendOwed(written!, notes);
     }));
     this.writeBoard(saved);
     return saved;
