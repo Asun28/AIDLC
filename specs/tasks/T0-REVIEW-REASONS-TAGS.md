@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-REASONS-TAGS
 title: "`src/core/review-policy.ts` exports the class-tag pattern and the spec-axis predicate, and the bench, the citation rule, the stats and the R3 repeat filter read them"
-status: todo
+status: merged
 branch: T0-REVIEW-REASONS-TAGS
 worktree: D:\wt\AIDLC\T0-REVIEW-REASONS-TAGS
 allow_paths:
