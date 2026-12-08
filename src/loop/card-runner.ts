@@ -1067,8 +1067,9 @@ export class CardRunner {
     return [...pending.filter((o) => !journalHoldsOwed(o, events)), ...fresh];
   }
 
-  /** An owed event still to append: the journal does not hold it, and a merge result's operation shows its status (R5). */
-  private owedDue(owed: OwedEvent, events: JournalEvent[]): boolean {
+  /** An owed event still to append: the journal does not hold it, a merge result's operation shows its status (R5), and a `CI_RERUN` waits for each result `list` owes (T0-SHIP-APPENDS-OWED). */
+  private owedDue(owed: OwedEvent, events: JournalEvent[], list: OwedEvent[] = []): boolean {
+    if (owed.type === 'CI_RERUN' && list.some((o) => o.type === 'OPERATION_RESULT' && !journalHoldsOwed(o, events))) return false;
     return !journalHoldsOwed(owed, events) && (owed.type !== 'OPERATION_RESULT' || this.ops.get(String(operationIdOf(owed.data)))?.status === owed.data['status']);
   }
 
@@ -1086,11 +1087,11 @@ export class CardRunner {
     // A CARD_STATE whose append failed in this SHIP or PREPARE branch waits for the next command (card T0-CARD-STATE-STORED R4).
     const deferred = this.storedState?.deferred ?? [];
     const held = (o: OwedEvent) => deferred.includes(o.key) || (own.hold === 'others' ? !own.keys.includes(o.key) : (own.hold?.includes(o.key) ?? false));
-    if (!(read.journalOwed ?? []).some((o) => !held(o) && this.owedDue(o, seen))) return;
+    if (!(read.journalOwed ?? []).some((o) => !held(o) && this.owedDue(o, seen, read.journalOwed))) return;
     this.updateRun(goal.id, card.id, (current) => {
       const events = journal.readAll();
       for (const owed of current?.journalOwed ?? []) {
-        if (held(owed) || !this.owedDue(owed, events)) continue;
+        if (held(owed) || !this.owedDue(owed, events, current?.journalOwed)) continue;
         const data = own.keys.includes(owed.key) ? { ...owed.data, ...own.extra } : { ...owed.data, completed: true };
         events.push(append({ type: owed.type, goalId: goal.id, cardId: card.id, generation: owed.generation, data }));
       }

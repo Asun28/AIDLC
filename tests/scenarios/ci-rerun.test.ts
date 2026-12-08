@@ -299,3 +299,16 @@ test('T0-SHIP-APPENDS-OWED acceptance 4: a granted rerun journals the failed res
     fx.cleanup();
   }
 });
+
+test('T0-SHIP-APPENDS-OWED R3 decision 1: a card next of another runner between the rerun write and the ledger mark appends no CI_RERUN before the failed result [R3] [R5]', () => {
+  const fx = makeFixture();
+  try {
+    const { goal, runner, card, run1 } = start(fx, new InjectedShipPath(['ci-red', 'merged'], TRANSIENT));
+    const real = fx.ops.markResult.bind(fx.ops);
+    fx.ops.markResult = (...args: Parameters<typeof real>) => ((fx.ops.markResult = real), fx.runner().next(fx.goal(goal.id), card, fx.store.getCardRun(goal.id, 'T1-HELLO')!), real(...args));
+    runner.next(fx.goal(goal.id), card, run1);
+    assert.deepEqual(journaled(fx, goal.id).map((e) => e.type), ['OPERATION_RESULT', 'CI_RERUN']);
+  } finally {
+    fx.cleanup();
+  }
+});
