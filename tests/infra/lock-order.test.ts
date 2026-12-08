@@ -51,14 +51,11 @@ test('LOCK_ORDER holds the six ranks; the goal, card-run, lease and journal sect
 test('T0-INTAKE-LOCK acceptance 3: createGoal loads the registry, then takes the intake lock outermost around its goal lease, goal record and journal locks [R2] [R3] [R4]', () => {
   const loads: boolean[] = [];
   const seen = observed((dir) => {
-    const paths = ensureStatePaths(statePathsFromRoot(path.join(dir, '.aidlc')));
-    const cardsDir = path.join(dir, 'specs', 'tasks');
-    mkdirSync(cardsDir, { recursive: true });
-    const config = ProjectConfig.parse({ cardsDir: 'specs/tasks', shipPath: 'dry-run', worktreeRoot: path.join(dir, 'wt'), base: 'main', mode: 'remote' });
+    const [paths, cardsDir] = [ensureStatePaths(statePathsFromRoot(path.join(dir, '.aidlc'))), path.join(dir, 'cards')];
+    mkdirSync(cardsDir);
     const cards = () => (loads.push(existsSync(path.join(paths.goals, 'intake.lock'))), loadCardRegistry(cardsDir));
-    const repo = { mainRoot: dir, worktreeRoot: dir, isGit: false, key: shortKey(dir) };
     setActorForTests(actor('lock-order'));
-    new GoalController({ paths, repo, config, now: () => '2026-09-11T00:00:00.000Z', cards }).createGoal({ text: 'build the hello feature', source: 'natural-language', affectedSurfaces: [] });
+    new GoalController({ paths, repo: { mainRoot: dir, worktreeRoot: dir, isGit: false, key: shortKey(dir) }, config: ProjectConfig.parse({ cardsDir: 'cards' }), now: () => '2026-09-11T00:00:00.000Z', cards }).createGoal({ text: 'build the hello feature', source: 'natural-language', affectedSurfaces: [] });
   });
   assert.deepEqual(seen.map(([lock]) => lock.rank), ['intake', 'goal lease', 'goal record', 'journal', 'journal']);
   assert.deepEqual(seen.map(([, held], i) => (i === 0 ? held : held[0])), [[], 'intake intake', 'intake intake', 'intake intake', 'intake intake']);

@@ -176,46 +176,36 @@ test('T0-INTAKE-BUSY-CARD-MERGED acceptance 4: a run with no verified merge and 
 });
 
 const intakeLocked = (fx: Fixture) => (e: unknown) => e instanceof StoreError && e.code === 'LOCKED' && e.file === path.join(fx.paths.goals, 'intake');
-
-test('T0-INTAKE-LOCK acceptance 1: a second intake of the card during the first one waits, fails with LOCKED and writes nothing [R1] [R5] [R6]', () => {
+/** Runs `body` on a fixture whose registry holds T0-A, with no goal. */
+function withCard(body: (fx: Fixture) => void): void {
   const fx = makeFixture({ actor: actorA });
-  try {
-    writeCard(fx, { id: 'T0-A', title: 'card T0-A' });
-    let inner: { goal?: Goal; error?: unknown } | undefined;
-    class RacingStore extends GoalStore {
-      override listGoals(): Goal[] {
-        const own = super.listGoals();
-        if (inner) return own;
-        inner = {};
-        setActorForTests(actorB);
-        try { inner.goal = asAnotherProcess(() => fx.controller.createGoal(FIX, { cards: ['T0-A'] })); } catch (e) { inner.error = e; } finally { setActorForTests(actorA); }
-        return own;
-      }
+  try { writeCard(fx, { id: 'T0-A', title: 'card T0-A' }); body(fx); } finally { fx.cleanup(); }
+}
+
+test('T0-INTAKE-LOCK acceptance 1: a second intake of the card during the first one waits, fails with LOCKED and writes nothing [R1] [R5] [R6]', () => withCard((fx) => {
+  let inner: { goal?: Goal; error?: unknown } | undefined;
+  class RacingStore extends GoalStore {
+    override listGoals(): Goal[] {
+      const own = super.listGoals();
+      if (inner) return own;
+      try { setActorForTests(actorB); inner = { goal: asAnotherProcess(() => fx.controller.createGoal(FIX, { cards: ['T0-A'] })) }; } catch (e) { inner = { error: e }; } finally { setActorForTests(actorA); }
+      return own;
     }
-    const g = new GoalController({ ...fx.deps, store: new RacingStore(fx.paths), cards: fx.registry }).createGoal(FIX, { cards: ['T0-A'] });
-    assert.equal(inner?.goal, undefined, 'the inner intake created no goal');
-    assert.ok(intakeLocked(fx)(inner?.error), String(inner?.error));
-    assert.deepEqual(fx.store.listGoals().map((x) => x.id), [g.id]);
-    assert.deepEqual([Object.keys(snapshot(fx.paths.journal)), Object.keys(snapshot(fx.paths.leases))], [[`${g.id}.jsonl`], [path.relative(fx.paths.leases, fx.leases.file(key(fx, g)))]]);
-    setActorForTests(actorB);
-    assert.throws(() => fx.controller.createGoal(FIX, { cards: ['T0-A'] }), (e: unknown) => e instanceof Error && (assert.equal(e.message, held('T0-A', g, g.state, `lease of session win-A until ${fx.leases.read(key(fx, g))!.expiresAt}`)), true));
-  } finally {
-    fx.cleanup();
   }
-});
+  const g = new GoalController({ ...fx.deps, store: new RacingStore(fx.paths), cards: fx.registry }).createGoal(FIX, { cards: ['T0-A'] });
+  assert.equal(inner?.goal, undefined, 'the inner intake created no goal');
+  assert.ok(intakeLocked(fx)(inner?.error), String(inner?.error));
+  assert.deepEqual([fx.store.listGoals().map((x) => x.id), Object.keys(snapshot(fx.paths.journal)), Object.keys(snapshot(fx.paths.leases))], [[g.id], [`${g.id}.jsonl`], [path.relative(fx.paths.leases, fx.leases.file(key(fx, g)))]]);
+  setActorForTests(actorB);
+  assert.throws(() => fx.controller.createGoal(FIX, { cards: ['T0-A'] }), (e: unknown) => e instanceof Error && (assert.equal(e.message, held('T0-A', g, g.state, `lease of session win-A until ${fx.leases.read(key(fx, g))!.expiresAt}`)), true));
+}));
 
-test('T0-INTAKE-LOCK acceptance 2: a held intake lock refuses a request with no card, with a card and a card-text amendment, with LOCKED and no write [R4] [R6]', () => {
-  const fx = makeFixture({ actor: actorA });
-  try {
-    writeCard(fx, { id: 'T0-A', title: 'card T0-A' });
-    createExclusive(path.join(fx.paths.goals, 'intake.lock'), 'pid=1 at=2020-01-01T00:00:00.000Z nonce=held');
-    const before = [fx.store.listGoals(), snapshot(fx.paths.journal), snapshot(fx.paths.leases)];
-    const amend: GoalRequest = { text: 'reword the card text of T0-A', source: 'natural-language', affectedSurfaces: [] };
-    for (const create of [() => fx.controller.createGoal(NO_CARD), () => fx.controller.createGoal(FIX, { cards: ['T0-A'] }), () => fx.controller.createGoal(amend)]) assert.throws(create, intakeLocked(fx));
-    assert.deepEqual([fx.store.listGoals(), snapshot(fx.paths.journal), snapshot(fx.paths.leases)], before, 'no goal, journal or lease write');
-    const report = interruptedWritesReport(fx.paths);
-    assert.ok(Array.isArray(report) && report.length === 1 && report[0]!.startsWith('"goals/intake.lock": lock,'), JSON.stringify(report));
-  } finally {
-    fx.cleanup();
-  }
-});
+test('T0-INTAKE-LOCK acceptance 2: a held intake lock refuses a request with no card, with a card and a card-text amendment, with LOCKED and no write [R4] [R6]', () => withCard((fx) => {
+  createExclusive(path.join(fx.paths.goals, 'intake.lock'), 'pid=1 at=2020-01-01T00:00:00.000Z nonce=held');
+  const state = () => [fx.store.listGoals(), snapshot(fx.paths.journal), snapshot(fx.paths.leases)], before = state();
+  const amend = () => fx.controller.createGoal({ text: 'reword the card text of T0-A', source: 'natural-language', affectedSurfaces: [] });
+  for (const create of [() => fx.controller.createGoal(NO_CARD), () => fx.controller.createGoal(FIX, { cards: ['T0-A'] }), amend]) assert.throws(create, intakeLocked(fx));
+  assert.deepEqual(state(), before, 'no goal, journal or lease write');
+  const report = interruptedWritesReport(fx.paths);
+  assert.ok(Array.isArray(report) && report.length === 1 && report[0]!.startsWith('"goals/intake.lock": lock,'), JSON.stringify(report));
+}));
