@@ -44,7 +44,9 @@ none this version. Node built-ins, `node:test` and zod, which the repository alr
   `segment` counts the claim units of a text, `check` validates `files.csv`, `inventory.csv`
   and `STATE.md`.
 - `tests/surface/text-inventory.test.ts`: the pure functions on fixtures, the committed data,
-  and the rule that no instruction file names `eval/text-ablation`.
+  and the rule that no instruction file names `eval/text-ablation`. It imports the script, and
+  that import brings the script into `npm run typecheck`. The typecheck configuration does not
+  include `eval/`, so the test of each later script under `eval/` imports that script.
 
 ## 5. Data model and state machine
 - `files.csv`: `file`, `bytes`, `group`, `reach`, `evidence`, `copy_of`, `units`.
@@ -175,7 +177,6 @@ A5. Design constraints of the experiment, for the pre-registration.
 - eval/text-ablation/inventory.csv (new)
 - eval/text-ablation/scripts/inventory.ts (new)
 - tests/surface/text-inventory.test.ts (new)
-- tsconfig.test.json
 
 ## Order of work
 The list above is the first card's. The files of the later packages follow from the inventory
