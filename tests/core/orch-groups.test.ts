@@ -35,7 +35,7 @@ test('row G: up to 3 small bugs of one src/ directory form one item at the place
     bug('T0-LOOP', ['src/loop/a.ts']),
   ];
   const items = orch.readyItems(input(cards));
-  // T0-S2: uncertainty medium 1 + scope moderate 1 + risk high 2 + burden moderate 1 = 5 -> floor(5/8 * 2) = 1 -> medium.
+  // T0-S2: uncertainty medium 1 + scope narrow 0 (budget 40, 1 src layer) + risk high 2 + burden moderate 1 = 4 -> band medium (2 to 5).
   assert.deepEqual(
     [items.map((i) => `${i.id} ${i.kind}`), items[0]?.effort],
     [['group:T0-S1+T0-S2+T0-S3 group', 'T0-PLAIN card', 'T0-S4 card', 'T0-BIG card', 'T0-DOCS card', 'T0-LOOP card'], 'medium'],
@@ -59,8 +59,8 @@ test('rows C1 to C6: liveClaims keeps unended claims with an unbound or non-term
 test('rows A1 to A4: admitClaim returns the ready item, or fails ready or disjoint [R8] [R9]', () => {
   const cards = [bug('T0-A', ['src/state/a.ts']), bug('T0-B', ['src/state/b.ts']), card('T0-G', { allow_paths: ['src/loop/'] }), card('T0-C', { allow_paths: ['src/loop/c.ts'] })];
   const a1 = input(cards.slice(0, 2));
-  // card() gives tdd true: uncertainty medium 1 + narrow 0 + risk medium 1 + moderate 1 = 3 -> floor(3/8 * 2) = 0 -> low.
-  const item = { id: 'group:T0-A+T0-B', kind: 'group', cards: ['T0-A', 'T0-B'], model: 'claude-opus-5-5', effort: 'low' };
+  // card() gives tdd true: uncertainty medium 1 + narrow 0 + risk medium 1 + moderate 1 = 3 -> band medium (2 to 5).
+  const item = { id: 'group:T0-A+T0-B', kind: 'group', cards: ['T0-A', 'T0-B'], model: 'claude-opus-5-5', effort: 'medium' };
   assert.deepEqual([orch.admitClaim('group:T0-A+T0-B', a1), orch.selectOrch(a1).items[0]], [{ ok: true, item }, item], 'A1');
   assert.deepEqual(orch.admitClaim('group:T0-A+T0-B', input(cards.slice(0, 2), { claims: [claim(['T0-B'])] })), { ok: false, failed: 'ready' }, 'A2');
   assert.deepEqual(orch.admitClaim('T0-A', input(cards.slice(0, 2), { claims: [claim(['T0-A'])] })), { ok: false, failed: 'ready' }, 'A3');

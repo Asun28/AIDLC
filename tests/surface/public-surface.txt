@@ -235,6 +235,7 @@ canRerun
 candidatePinRef
 canonical
 canonicalJson
+cardAssessment
 cardOwedEvent
 cardWorktreePath
 checkAdmission

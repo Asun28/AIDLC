@@ -7,7 +7,7 @@
  * fallback that changes independence or evidence validity needs a new policy decision.
  */
 import { EFFORT_LADDERS } from './effort.ts';
-import type { Card, EffortLevel, Role, RoleProfile } from './types.ts';
+import { EffortLevel, type Card, type Role, type RoleProfile } from './types.ts';
 
 export interface ProfileRequest {
   role: Role;
@@ -81,16 +81,43 @@ function defaultTools(role: Role): string[] {
   }
 }
 
+type EffortTask = { uncertainty: 'low' | 'medium' | 'high'; scope: 'narrow' | 'moderate' | 'wide'; risk: 'low' | 'medium' | 'high'; verificationBurden: 'light' | 'moderate' | 'heavy' };
+
+/** The sum of the axis indexes, 0 to 8: the one score expression (card T0-EFFORT-ASSESS-KIND R5). */
+function effortScore(task: EffortTask): number {
+  return ['low', 'medium', 'high'].indexOf(task.uncertainty) + ['narrow', 'moderate', 'wide'].indexOf(task.scope) + ['low', 'medium', 'high'].indexOf(task.risk) + ['light', 'moderate', 'heavy'].indexOf(task.verificationBurden);
+}
+
 /** Assess a task's baseline effort from its own uncertainty/scope/risk, never from the coordinator's. */
-export function assessTaskEffort(task: { uncertainty: 'low' | 'medium' | 'high'; scope: 'narrow' | 'moderate' | 'wide'; risk: 'low' | 'medium' | 'high'; verificationBurden: 'light' | 'moderate' | 'heavy' }, ladder: EffortLevel[]): EffortLevel {
-  const score = ['low', 'medium', 'high'].indexOf(task.uncertainty) + ['narrow', 'moderate', 'wide'].indexOf(task.scope) + ['low', 'medium', 'high'].indexOf(task.risk) + ['light', 'moderate', 'heavy'].indexOf(task.verificationBurden);
+export function assessTaskEffort(task: EffortTask, ladder: EffortLevel[]): EffortLevel {
+  const score = effortScore(task);
   // score 0..8 -> pick from ladder excluding the top (escalation headroom) when possible
   const usable = ladder.length > 1 ? ladder.slice(0, ladder.length - 1) : ladder;
   const idx = Math.min(usable.length - 1, Math.floor((score / 8) * usable.length));
   return usable[Math.max(0, idx)] ?? ladder[0]!;
 }
 
-/** The baseline effort `GoalController` gives a card with no stored baseline (spec R15). */
+/** The four axes of a card and one reason text for each, in axis order (card T0-EFFORT-ASSESS-KIND R1, R2, R4). */
+export function cardAssessment(card: Card): { task: EffortTask; reasons: string[] } {
+  const src = card.allow_paths.filter((p) => p.startsWith('src/'));
+  // The layer of a src/ entry is its text after src/ up to the next '/', else empty; a glob is not expanded.
+  const layers = new Set(src.map((p) => (p.indexOf('/', 4) < 0 ? '' : p.slice(4, p.indexOf('/', 4))))).size;
+  const b = card.budget;
+  const scope = b === undefined ? (card.allow_paths.length > 3 ? 'moderate' : 'narrow') : b > 200 || layers >= 3 ? 'wide' : b > 100 || layers === 2 ? 'moderate' : 'narrow';
+  const task: EffortTask = { uncertainty: card.diagnosis ? 'medium' : 'low', scope, risk: card.tier === 'S' ? 'high' : src.length ? 'medium' : 'low', verificationBurden: !card.tdd ? 'light' : card.dod_command.includes('fault-points.test.ts') ? 'heavy' : 'moderate' };
+  const risk = { high: 'tier S', medium: 'src path', low: 'no src path' }[task.risk];
+  const verification = { light: 'tdd false', heavy: 'fault-points in dod_command', moderate: 'tdd' }[task.verificationBurden];
+  return { task, reasons: [`uncertainty ${task.uncertainty}: ${card.diagnosis ? '' : 'no '}diagnosis`, `scope ${scope}: ${b === undefined ? `no budget, allow_paths ${card.allow_paths.length}` : `budget ${b}, src layers ${layers}`}`, `risk ${task.risk}: ${risk}`, `verification ${task.verificationBurden}: ${verification}`] };
+}
+
+/**
+ * The baseline effort `GoalController` gives a card with no stored baseline (spec R15). The score of `cardAssessment`
+ * picks the band low (0 or 1), medium (2 to 5) or high (6 to 8); the result is the highest ladder level at or below
+ * the band, else the lowest ladder level (card T0-EFFORT-ASSESS-KIND R3).
+ */
 export function baselineEffort(card: Card, ladder: EffortLevel[]): EffortLevel {
-  return assessTaskEffort({ uncertainty: card.diagnosis ? 'medium' : 'low', scope: card.allow_paths.length > 3 ? 'moderate' : 'narrow', risk: card.tier === 'S' ? 'high' : 'medium', verificationBurden: card.tdd ? 'moderate' : 'light' }, ladder);
+  const score = effortScore(cardAssessment(card).task);
+  const rank = (level: EffortLevel) => EffortLevel.options.indexOf(level);
+  const ranked = [...ladder].sort((x, y) => rank(x) - rank(y));
+  return ranked.filter((level) => rank(level) <= (score <= 1 ? 0 : score <= 5 ? 1 : 2)).at(-1) ?? ranked[0]!;
 }

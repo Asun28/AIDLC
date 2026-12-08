@@ -30,7 +30,7 @@ import { doneGoalTakeover, terminalGoalRefusal } from '../core/card-goal.ts';
 import { refuseAuthDecisions, refuseCiDecisions, requireActText, requireDecisionRange, type ContinuationAct } from '../core/continuation.ts';
 import { findingsOfCandidate } from '../core/review-policy.ts';
 import { approvalPacket, requireAuthority } from '../core/authorization.ts';
-import { resolveRoleProfile, baselineEffort, implementerLadder } from '../core/roles.ts';
+import { resolveRoleProfile, baselineEffort, cardAssessment, implementerLadder } from '../core/roles.ts';
 import { mapRevision } from '../core/amendments.ts';
 import { contractDigests } from '../core/contract.ts';
 import {
@@ -471,6 +471,8 @@ export class GoalController {
     const cardDeadline = run?.deadline ?? computeCardDeadline(cardStart, goal.deadlines, this.config.userLimitMs);
     const ladder = implementerLadder(goal.roleProfiles);
     const effort = run?.effort?.baseline ?? baselineEffort(card, ladder);
+    // The reason for the effort: a stored baseline, else the four axis reasons (card T0-EFFORT-ASSESS-KIND R7, R8).
+    const effortBasis = run?.effort?.baseline ? ['stored baseline'] : cardAssessment(card).reasons;
     return Directive.parse({
       kind: 'run-card',
       ...this.baseOf(goal),
@@ -482,8 +484,8 @@ export class GoalController {
       effort,
       role: 'implementer',
       cardDeadline,
-      context: { revision: goal.cardRevisions[cardId] ?? 0, generation: goal.generation, reviewPool: goal.reviewPool, modules: goal.routing.modules, dataImpact: goal.routing.dataImpact, wave: arc.wave, workers: arc.workers, arcReasons: arc.reasons, pack: loadContextPack(card, this.repo.mainRoot, goal.routing.modules, this.config.plansDir) },
-      narration: `Run card ${cardId} (${run?.state ?? 'PREPARE'}) via \`aidlc card next ${cardId} --goal ${goal.id}\`. Wave: ${arc.wave.join(',')} (cap ${arc.workers}).`,
+      context: { revision: goal.cardRevisions[cardId] ?? 0, generation: goal.generation, reviewPool: goal.reviewPool, modules: goal.routing.modules, dataImpact: goal.routing.dataImpact, wave: arc.wave, workers: arc.workers, arcReasons: arc.reasons, effortBasis, pack: loadContextPack(card, this.repo.mainRoot, goal.routing.modules, this.config.plansDir) },
+      narration: `Run card ${cardId} (${run?.state ?? 'PREPARE'}) via \`aidlc card next ${cardId} --goal ${goal.id}\`. Wave: ${arc.wave.join(',')} (cap ${arc.workers}). Effort ${effort}: ${effortBasis.join('; ')}.`,
     });
   }
 
