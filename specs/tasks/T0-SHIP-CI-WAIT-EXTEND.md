@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-WAIT-EXTEND
 title: "T0-SHIP-CI-WAIT-EXTEND: the deadline stop of a ship CI WAIT names `aidlc goal extend` and the PR it resumes, and a test pins that recovery"
-status: todo
+status: merged
 branch: T0-SHIP-CI-WAIT-EXTEND
 allow_paths:
   - src/core/card-machine.ts
