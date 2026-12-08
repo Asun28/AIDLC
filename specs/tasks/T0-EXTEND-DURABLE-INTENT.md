@@ -1,7 +1,7 @@
 ---
 id: T0-EXTEND-DURABLE-INTENT
 title: "An extension stores each card-deadline move on the run with a key and journals its NOTE only after the goal write, so a rerun after a failure before that write journals each move once"
-status: todo
+status: merged
 branch: T0-EXTEND-DURABLE-INTENT
 worktree: D:\wt\AIDLC\T0-EXTEND-DURABLE-INTENT
 allow_paths:
