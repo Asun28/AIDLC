@@ -136,7 +136,7 @@ Rollback and state recovery: Revert the commit. A stored episode keeps its level
 Card T0-EFFORT-BASELINE, issue 567.
 
 ### Docs
-`docs/OPERATIONS.md` has a First-attempt effort paragraph. The MA2 row of `docs/REQUIREMENTS-TRACEABILITY.md` names `baselineEffort` and the scenario test. `changelog.d/T0-EFFORT-BASELINE.md` states the rule.
+`docs/OPERATIONS.md` has a First-attempt effort paragraph. The MA2 row of `docs/REQUIREMENTS-TRACEABILITY.md` states the rule and names `baselineEffort` and the scenario test. `changelog.d/T0-EFFORT-BASELINE.md` states the rule.
 
 ## Attempt evidence
 
@@ -152,3 +152,5 @@ RED commit 8d1ed6188ff679ce5cb5ec13d648498e6c3fd6b3 on base 192e31f4: acceptance
 | 6 | RED TAP of items 1, 2 and 4 on the base, recorded at the RED commit | captured |
 | 7 | `git diff origin/main -- src/loop/card-runner.ts`: import and the two `createEpisode` level arguments | 3 lines changed |
 | 8 | `docs/OPERATIONS.md`, MA2 row, `changelog.d/T0-EFFORT-BASELINE.md`; `changelog-fragments.test.ts` | pass |
+
+Repair of R3 decision 1, F1 (missing-effort-rule-doc): the MA2 row now states the four sites of section Rule and the stored-episode precedence, as `docs/OPERATIONS.md` does; the changelog line states the same rule. Every site of the class inside allow_paths: `docs/OPERATIONS.md` (First-attempt effort paragraph), `docs/REQUIREMENTS-TRACEABILITY.md` MA2 row, `changelog.d/T0-EFFORT-BASELINE.md`. The repair hunks are prose only; `doc-claims.test.ts`, `removed-surface.test.ts` and `changelog-fragments.test.ts` read these files and pass.
