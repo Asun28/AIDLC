@@ -103,8 +103,8 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of `dod_command` | exit 0, no problem line; grep exit 0 |
-| 2 | Each row span printed from the base blob and read: one claim per row, markup rows hold no claim, no two markup rows touch | 142 rows: 69 release.md, 48 diagnose, 25 merge-conflicts |
-| 3 | Each `path:` cites a base line that states the claim; the one `enforceable` row has `proposed:` evidence | 91 judgment, 29 restates, 1 enforceable, 21 markup |
+| 2 | Each row span printed from the base blob and read: one claim per row, markup rows hold no claim, no two markup rows touch | 159 rows: 74 release.md, 56 diagnose, 29 merge-conflicts; R3 decision 1 splits applied |
+| 3 | Each `path:` cites a base line that states the claim; the two `enforceable` rows have `proposed:` evidence | 46 judgment, 90 restates, 2 enforceable, 21 markup; R3 decision 1 evidence verified at the base |
 | 4 | Restated claims checked for `stale` first; none contradicts the base | no stale row |
 | 5 | Offsets computed by a script outside the worktree from `git cat-file blob 183f90d4:<path>` | rows in Batch order and `start` order |
 | 6 | `git diff origin/main...HEAD --stat`; `npm run typecheck`; `node --test tests/surface/text-inventory.test.ts` | two files; typecheck clean; 18 pass, 0 fail |
