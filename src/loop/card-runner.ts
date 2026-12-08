@@ -2810,8 +2810,8 @@ export class CardRunner {
     // No agreeing document: the ship path reads the missing or stale file and refuses; the decision stays committed.
     if (!verdict || !source) return;
     try {
-      // A decision with no recorded candidate has no sha: the cast leaves the document's sha absent, as before the binding rule.
-      publishCanonical(card, reviewDir, bindVerdict(verdict, sha as string, card.id, verdict.run_status ?? 'success'), decided.outcome === 'block', decided.invocationId, decided.policyHash ?? envelope?.policyHash, decided.reviewer);
+      // The document has no sha when the verdict, the decision and the run's candidate give none.
+      publishCanonical(card, reviewDir, bindVerdict(verdict, sha, card.id, verdict.run_status ?? 'success'), decided.outcome === 'block', decided.invocationId, decided.policyHash ?? envelope?.policyHash, decided.reviewer);
     } catch {
       return;
     }

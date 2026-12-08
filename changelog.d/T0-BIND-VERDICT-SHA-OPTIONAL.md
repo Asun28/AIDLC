@@ -1,0 +1,1 @@
+- T0-BIND-VERDICT-SHA-OPTIONAL (issue 903): `bindVerdict` takes an optional candidate sha and returns a verdict with no `sha` key when neither the verdict nor the candidate has one, so `repairCanonical` passes its sha without the `as string` cast.
