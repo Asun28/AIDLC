@@ -1,7 +1,7 @@
 ---
 id: T0-INTAKE-LOCK
 title: "`aidlc goal new` runs its busy-card scan and its goal, lease and journal writes in one section of a repository intake lock, ranked first in `LOCK_ORDER`"
-status: todo
+status: merged
 branch: T0-INTAKE-LOCK
 worktree: D:\wt\AIDLC\T0-INTAKE-LOCK
 allow_paths:
