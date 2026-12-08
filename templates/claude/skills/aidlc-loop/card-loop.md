@@ -17,7 +17,9 @@ after the 5 min grace => STOP/time listing unresolved ids.
 8. No validated context => PREPARE.
 9. Fresh substantive block with allowance left => REVIEW-FIX.
 10. Acceptance work incomplete => BUILD.
-11. Candidate ready, no active operation, merge incomplete => SHIP.
+11. CI wait on the candidate's PR => WAIT: repeat `card next` until CI
+settles; item 6 ends it.
+12. Candidate ready, no active operation, merge incomplete => SHIP.
 
 ## Probes (check exits before parsing; an error is not an empty result)
 - Card: `aidlc cards validate --card <id>`. Registry is authority; board is
@@ -26,7 +28,7 @@ a view.
 path + common dir + lease. A directory name or start exception is not
 ownership; a mismatch => STOP/ownership.
 - Candidate: HEAD + `git status --porcelain=v1 --untracked-files=all`.
-Dirty/untracked inputs need more than a SHA; the digest binds them.
+Dirty/untracked inputs need the digest, not only a SHA.
 - Base: explicit refresh, `git rev-list --left-right --count <base>...HEAD`.
 - PR: `gh pr list --state all --head --base` then `gh pr view` with head/
 base/merge fields; keep the retained number. Retargeted, closed-unmerged
@@ -72,12 +74,11 @@ repair, rounds cap per R3 cycle, an R3 block restarts the cycle. Panel:
 get ids (F<n>); `aidlc review dispute <id> F<n> --note` answers one; an
 unchanged candidate re-reviews only with every finding of its block
 disputed. Ship command: `aidlc card ship <id>` (scaffold: task.ps1 -Phase
-ship from the MAIN checkout, never in the worktree). Preserve explicit base
+ship from the MAIN checkout). Preserve explicit base
 and mode across retries; an auth failure never becomes local mode. Do not
 change ReviewGate defaults. Persist merge intent before issuing.
-Base moved => reconcile active ship, merge-based sync only; never rebase or
-amend receipt-bound or published history; recheck tests and review; no
-stale approval.
+Base moved => reconcile active ship, merge-based sync only; recheck tests
+and review; no stale approval.
 
 ## Review (R3)
 When `formalReview.command` is set: `aidlc review r3 <id>`.

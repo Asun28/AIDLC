@@ -1,0 +1,1 @@
+- T0-CARD-LOOP-CI-WAIT: both `card-loop.md` copies list the CI WAIT on the candidate's PR as precedence item 11, between BUILD and SHIP, and tell the agent to repeat `card next` until CI settles; the deadline item ends the wait.
