@@ -1,7 +1,7 @@
 ---
 id: T0-FOLLOWUP-SECRET-CHECK
 title: "T0-FOLLOWUP-SECRET-CHECK: A follow-up item that matches a credential pattern is withheld from the public issue"
-status: todo
+status: merged
 branch: T0-FOLLOWUP-SECRET-CHECK
 worktree: D:\wt\AIDLC\T0-FOLLOWUP-SECRET-CHECK
 allow_paths:
