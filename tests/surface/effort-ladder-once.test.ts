@@ -72,3 +72,12 @@ test('acceptance 3: the reader finds the literal through each wrapper and quote 
   ];
   for (const [name, text] of notFound) assert.deepEqual(ladderLiterals('x.ts', text), [], name);
 });
+
+// Card T0-EFFORT-BASELINE (issue 567 part 1): a new episode opens at the assessed baseline, not at a medium fallback.
+test('T0-EFFORT-BASELINE acceptance 4: no .ts file directly in src/loop/ holds the text includes(\'medium\') [R6]', () => {
+  const dir = path.join(root, 'src', 'loop');
+  const files = readdirSync(dir).filter((f) => f.endsWith('.ts')).sort();
+  assert.ok(files.includes('card-runner.ts'), files.join(','));
+  const matched = files.flatMap((f) => [...readFileSync(path.join(dir, f), 'utf8').matchAll(/includes\('medium'\)/g)].map((m) => `src/loop/${f}: ${m[0]}`));
+  assert.deepEqual(matched, []);
+});
