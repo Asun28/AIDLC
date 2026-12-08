@@ -15,3 +15,12 @@ for (const text of ID_TEXTS) {
     assert.deepEqual(counts, [['src/core/review-policy.ts', 1]]);
   });
 }
+
+// Card T0-R3-FILES-NAMES: the R3 stem rule and file names are held by src/review/formal-artifacts.ts alone.
+for (const text of ['.result.json', '.reservation.json', '.r3.${']) {
+  test(`T0-R3-FILES-NAMES acceptance 3: of the .ts files under src/, only src/review/formal-artifacts.ts holds ${text} [R6]`, () => {
+    const files = readdirSync(path.join(root, 'src'), { recursive: true, encoding: 'utf8' }).map((f) => `src/${f.split(path.sep).join('/')}`);
+    const holders = files.filter((f) => f.endsWith('.ts')).sort().filter((f) => readFileSync(path.join(root, f), 'utf8').includes(text));
+    assert.deepEqual(holders, ['src/review/formal-artifacts.ts']);
+  });
+}
