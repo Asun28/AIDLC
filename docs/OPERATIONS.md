@@ -495,6 +495,8 @@ This repository leaves `preReview.command` empty (card T0-R2-OFF), so a candidat
 
 Review after 15 cards: run `aidlc review stats` and compare with the baseline, once T0-REVIEW-IMPACT-BAR and T0-R3-STOP-DISPUTED have landed: R3 decision 1 pass rate (23 of 52), stops per card (14 of 52) and R3 findings per card (138 of 52). Restore R2 if the decision 1 pass rate drops by more than 10 points. The baseline holds no second pass (card T1-R3-SECOND-PASS), so count its blocks and their findings apart before comparing stops and findings per card; the decision 1 pass rate does not change.
 
+Rule retirement record (card T0-SUNSET-RULES-RECORD, issue 584): `docs/reliability/rule-retirement.md` records the evaluation of four rules that each name a later check: the R2 restore rule above, the repair-check sentence, the second pass and the lesson-delivery keep rule. Each section gives the cohort, the counts, the threshold and one recommendation; acting on one is its own card.
+
 A bounded second-model review in front of the ship, so the formal PR review (R3, two substantive decisions, up to four for repairs) sees candidates that already passed a cheaper review. Configure it in `aidlc.config.json`:
 
 ```json
