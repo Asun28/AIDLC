@@ -1,0 +1,1 @@
+- T0-VERDICT-BINDING-LOOP: the card runner binds its R3 verdicts with `bindVerdict` and rejects another branch with `staleBranchVerdict` of `src/core/review-policy.ts`, so the loop and the review bench apply one binding rule; every classification stays the same.

@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { CLOSE_REASON, REVIEW_EXHAUSTED_REASON, REVIEW_FIX_REASON, SHIP_REASON, selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { afterShipFailure, createEpisode, finishAttempt, ladderNumber, nextEffortAction, reopenAfterReviewBlock, repairAction, settleDisputedRepair, startAttempt, type ShipFailureStep } from '../core/effort.ts';
-import { acceptFinding, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, nonAcceptanceRounds, parseVerdict, preReviewEvidenceId, preReviewReservationId, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, stoppingDecision, repeatedFindings, rerunAllowed, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, snapshotFindings, specAxisReason, type BlockSelector, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
+import { acceptFinding, bindVerdict, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, nonAcceptanceRounds, parseVerdict, preReviewEvidenceId, preReviewReservationId, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, stoppingDecision, repeatedFindings, rerunAllowed, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, snapshotFindings, specAxisReason, staleBranchVerdict, type BlockSelector, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
 import { classifyCiFailure, canRerun, recordRerunIntent, reconcileRerun, hasUnreconciledRerun, type RerunDecision } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
@@ -2754,7 +2754,7 @@ export class CardRunner {
     const reasons = panel?.reasons ?? [`the reviewer ran but its result was lost: ${lost?.message ?? 'retention failed'}`];
     const decided = outcome === 'pass' || outcome === 'block';
     // Keep the reviewer's own binding: an explicit sha or branch that is not this candidate is a stale verdict, never a pass.
-    const verdict: Verdict | undefined = decided && panel?.verdict ? { ...panel.verdict, sha: panel.verdict.sha ?? candidateSha, branch: panel.verdict.branch ?? card.id, run_status: panel.runStatus } : undefined;
+    const verdict: Verdict | undefined = decided && panel?.verdict ? bindVerdict(panel.verdict, candidateSha, card.id, panel.runStatus) : undefined;
     const classified = this.classifyFormal(card, candidateSha, verdict, outcome, runStatus, reasons);
     // Timed from the clock after the run: a review can outlast the hold it reports.
     const holdUntil = classified.outcome === 'quota-hold' ? addMs(after, panel?.retryAfterMs ?? DEFAULT_QUOTA_HOLD_MS) : undefined;
@@ -2827,7 +2827,8 @@ export class CardRunner {
     // No agreeing document: the ship path reads the missing or stale file and refuses; the decision stays committed.
     if (!verdict || !source) return;
     try {
-      this.publishCanonical(card, reviewDir, { ...verdict, sha: verdict.sha ?? sha, branch: verdict.branch ?? card.id, run_status: verdict.run_status ?? 'success' }, decided.outcome === 'block', decided.invocationId, decided.policyHash ?? envelope?.policyHash, decided.reviewer);
+      // A decision with no recorded candidate has no sha: the cast leaves the document's sha absent, as before the binding rule.
+      this.publishCanonical(card, reviewDir, bindVerdict(verdict, sha as string, card.id, verdict.run_status ?? 'success'), decided.outcome === 'block', decided.invocationId, decided.policyHash ?? envelope?.policyHash, decided.reviewer);
     } catch {
       return;
     }
@@ -2866,7 +2867,7 @@ export class CardRunner {
     if (outcome === 'quota-hold') classified = { outcome: 'quota-hold', mergeBlocking: false, runStatus: 'tool_error', reasons, stale: false };
     else if (!verdict) classified = { outcome: 'no-verdict', mergeBlocking: false, runStatus, reasons: reasons.length ? reasons : ['missing or malformed verdict; never pass'], stale: false };
     else classified = classifyVerdict(verdict, { candidateSha, tier: card.tier, gateRequired: this.config.gateRequired });
-    if (verdict && verdict.branch !== card.id) classified = { outcome: 'no-verdict', mergeBlocking: false, runStatus: 'malformed', reasons: [`stale verdict branch ${verdict.branch}`], stale: true };
+    if (verdict) classified = staleBranchVerdict(verdict, card.id) ?? classified;
     return classified;
   }
 
@@ -2913,7 +2914,7 @@ export class CardRunner {
     // The envelope is the whole result: its outcome, status and, for a decided outcome, the verdict it was classified from.
     // The sidecar beside it is retained evidence, never read back for a decision.
     const verdictFile = path.join(reviewDir, `${fileStem}.json`);
-    const verdict: Verdict | undefined = envelope.verdict ? { ...envelope.verdict, sha: envelope.verdict.sha ?? candidateSha, branch: envelope.verdict.branch ?? persisted.cardId, run_status: envelope.verdict.run_status ?? 'success' } : undefined;
+    const verdict: Verdict | undefined = envelope.verdict ? bindVerdict(envelope.verdict, candidateSha, persisted.cardId, envelope.verdict.run_status ?? 'success') : undefined;
     const classified = this.classifyFormal(card, candidateSha, verdict, envelope.outcome, envelope.runStatus, envelope.reasons);
     // A recovered hold keeps the deadline the envelope recorded (from its completion, never from the recovery).
     const holdUntil = classified.outcome === 'quota-hold' ? (envelope.holdUntil ?? addMs(envelope.at, envelope.retryAfterMs ?? DEFAULT_QUOTA_HOLD_MS)) : undefined;

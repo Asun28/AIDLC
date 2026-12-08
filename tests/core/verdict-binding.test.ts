@@ -26,3 +26,22 @@ test('T0-VERDICT-BINDING-BENCH acceptance 1: bindVerdict defaults the sha and br
     assert.deepStrictEqual(policy.staleBranchVerdict(b, 'T0-A'), branchVerdict, row);
   }
 });
+
+// Card T0-VERDICT-BINDING-LOOP: the card runner takes the stale-branch no-verdict from review-policy.ts.
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fragmentEntry } from '../infra/changelog.ts';
+
+const root = path.resolve(import.meta.dirname, '..', '..');
+
+test('T0-VERDICT-BINDING-LOOP acceptance 2: only src/core/review-policy.ts writes the stale-branch reason, once, and the fragment states the deliverable [R3] [R4]', () => {
+  const holders: Array<[string, number]> = [];
+  for (const entry of readdirSync(path.join(root, 'src'), { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
+    const file = path.relative(root, path.join(entry.parentPath, entry.name)).replace(/\\/g, '/');
+    const count = readFileSync(path.join(root, file), 'utf8').split('stale verdict branch').length - 1;
+    if (count > 0) holders.push([file, count]);
+  }
+  assert.deepStrictEqual(holders, [['src/core/review-policy.ts', 1]]);
+  assert.ok(fragmentEntry(root, 'T0-VERDICT-BINDING-LOOP').startsWith('- T0-VERDICT-BINDING-LOOP: '));
+});
