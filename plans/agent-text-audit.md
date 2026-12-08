@@ -185,13 +185,14 @@ and are named in their cards.
 1. T1-TEXT-INVENTORY-FRAME, after the owner confirms D0.
 2. Classification batches (issue 912): one card per batch of at most about 150 rows, cut from
    the measured counts, in the order always-loaded, on-demand, generated, referenced documents,
-   architecture documents, specs. The record batches wait for D2.
+   architecture documents, specs, then `docs/LESSONS.md` and the template documents that the
+   ruling D2 adds. The other record files get no batch.
 3. Phase 2 (issue 913): checks with mutation proof, deletions, old-model rewrites, the root-file
    cut and the two text guards. Each card revalidates its rows against main. Retirements wait
-   for approved rows (D3).
+   for approved rows, which the owner approves by table (ruling D3).
 4. Phases 3 and 4 (issue 914): the pre-registration, the harness, the judge's design review,
-   the dry runs, the run batches, the grading, the decision and the report. The freeze waits
-   for D1.
+   the dry runs, the run batches, the grading, the decision and the report. The
+   pre-registration states the ruling D1: an experiment result deletes no product text.
 
 ## 7. Task split (dependencies and parallel windows)
 
@@ -204,20 +205,46 @@ and are named in their cards.
   cover push, PR and merge for the audit's cards through the card loop. Confirmed by the owner on
   2026-12-09 in the session: yes, the normal card loop, for the cards of this audit. Deleting
   text or tests still waits for D1 to D3.
-- D1, before the pre-registration freeze, no default: product text and the prune rule. (a) The
-  rule as written, with the deletions carded together with their retirement rows and the router
-  change. (b) Product text measured and reported, deleted only by a ruling per file. (c) Product
-  text tested in a later experiment whose tasks and rubric exercise the loop.
-- D2, before the record batches, no default: are the 740 cards, the plans, the intents, the plan
-  archive, the reliability reports and `docs/LESSONS.md` in scope for claim-level rows.
+- D1, before the pre-registration freeze: product text and the prune rule. (a) The rule as
+  written, with the deletions carded together with their retirement rows and the router change.
+  (b) Product text measured and reported, deleted only by a ruling per file. (c) Product text
+  tested in a later experiment whose tasks and rubric exercise the loop.
+  Ruled by the owner on 2026-12-09 in the session: (b). The question put to the owner was "May
+  the experiment delete product text by itself?" and the answer was "no". The experiment
+  measures and reports the product text of A3. A file of it changes on an experiment result
+  only by the owner's ruling on that file. A live file and its template copy stay identical, so
+  one ruling covers both. Option (c) applies only where the owner asks for it later. Both
+  planners recommended (b).
+- D2, before the record batches: are the cards, the plans, the intents, the plan archive, the
+  reliability reports and `docs/LESSONS.md` in scope for claim-level rows.
+  Ruled by the owner on 2026-12-09 in the session, in the owner's words "just 11 cards not 607":
+  the option both planners recommended. The cards, plans, intents, plan archive, reliability
+  reports and the other files of group `record` stay at file level in `files.csv` and get no
+  claim rows. `docs/LESSONS.md` and the template documents under `templates/` that are not byte
+  copies of a live file get claim rows, because agents receive them: `readLessons` puts lessons
+  into directives, and a session fills in the templates. A record file that an instruction,
+  skill or agent file names by path is of group `referenced` and gets claim rows by the scope
+  table. A file listed at file level is kept and untested, and the prune rule does not delete
+  it. Size of the addition by the rough count: 758 units, 6 batch cards, and up to about 11
+  where a lesson row holds several claims.
 - D3, per batch in phase 2: approval of the concrete test-retirement rows.
-- The caps of A5.9 are proposals the owner can change before the freeze.
+  Ruled by the owner on 2026-12-09 in the session: yes to approval by table. A phase 2 card
+  presents one table for each coherent prose change. A row names the test, the proposed action,
+  the reason, the test that still covers the behaviour, and the result of the violation test.
+  The owner approves the named table in one answer and lists the exceptions. A changed proposal
+  needs a new approval. Rows with no replacement test and rows that change product behaviour
+  are presented apart, each for its own decision. This stays inside the owner's decision of
+  2026-11-19 (`docs/reliability/test-audit.md`).
+- The caps of A5.9 are proposals the owner can change before the freeze. Not decided: on
+  2026-12-09 the owner asked whether the decision is needed now, and it is not. Both planners
+  recommend the proposed caps and 2 tasks. Codex adds: report each cap hit, and raise no cap
+  after scores are seen.
 
 ## Risks
 - Main moves several times a day. A row cites lines at the base SHA, so each phase 2 card
   revalidates its rows against main before it changes text.
 - Exhaustive classification of the text in scope as written is about 6,000 rows, about 40 batch
-  cards. The records of D2 would add about 91,000 rows.
+  cards. The ruling D2 keeps about 91,000 record rows out and adds 6 to 11 batch cards.
 - Deleting pinned prose needs approved retirement rows, so phase 2 moves at the pace of the
   owner's approvals.
 - The experiment scores 1 or 2 tasks with 3 replicates. It is a screening test. Text that no
