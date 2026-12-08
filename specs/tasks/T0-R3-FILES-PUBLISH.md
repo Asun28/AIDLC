@@ -1,7 +1,7 @@
 ---
 id: T0-R3-FILES-PUBLISH
 title: "`publishCanonical`, `publishEnvelope` and the `readDoc` reader move from the card runner to `src/review/formal-artifacts.ts` unchanged"
-status: todo
+status: merged
 branch: T0-R3-FILES-PUBLISH
 worktree: D:\wt\AIDLC\T0-R3-FILES-PUBLISH
 allow_paths:

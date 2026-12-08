@@ -42,7 +42,7 @@ the `ciWait` kept) and `card next` at a CI WAIT that passes its stops
 both stages seed the `ciWait`. Invariants I1 to I6 and the liveness comparison are in the
 test file and in docs/OPERATIONS.md, Fault-point check.
 
-Sync commit: `c609e94b5e985a33fc354da0fb2113c0bc37722b`
+Sync commit: `a5656fa5a787ab1a5e187f0cc001126e149547f5`
 
 ## Run
 ```
