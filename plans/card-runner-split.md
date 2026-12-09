@@ -3,13 +3,13 @@ slug: card-runner-split
 title: Split src/loop/card-runner.ts into nine files of at most 2000 lines by ten token-exact move cards, after four preparation cards that make each move checkable
 spec: specs/card-runner-split.md
 size: T1
-status: draft
+status: approved
 created: 2026-12-09T11:30:00Z
 ---
 
 # Plan: split src/loop/card-runner.ts (from intent/card-runner-split.md)
 
-Agreed by Claude Fable 5.2 and Codex gpt-6-astra on 2026-12-10, in consensus round 4. The status stays `draft` until the owner approves the budgets of the ten move cards (decision D1 of the intent) and the bench ceiling of card T1-RUNNER-SPLIT-BENCH.
+Agreed by Claude Fable 5.2 and Codex gpt-6-astra on 2026-12-10, in consensus round 4. The owner approved the budgets of the ten move cards (decision D1 of the intent) and the bench ceiling of card T1-RUNNER-SPLIT-BENCH in the session of 2026-12-10. The registration commit of step 6 set the status to `approved`.
 
 ## 1. Goal and boundaries
 - `src/loop/card-runner.ts` falls from 4258 lines to about 1477. Its code moves to eight new files. No file directly under `src/loop/` stays above 2000 lines.

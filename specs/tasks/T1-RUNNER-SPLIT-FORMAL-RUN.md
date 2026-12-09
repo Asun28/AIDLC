@@ -39,6 +39,7 @@ acceptance:
   - 8. `npm run build && npm run bench -- --check` exits 0, and the pull request states the counts of R10. [R10] [dod arm 4]
 depends_on: [T1-RUNNER-SPLIT-FORMAL-GATE]
 budget: 1250
+size_exception: "approved by the owner (asun28) in the session of 2026-12-10: the reply 'approve' to the planning session's report, which asked for the budgets of the ten move cards of plans/card-runner-split.md, section 7 (decision D1 of intent/card-runner-split.md). A moved line counts twice: the card deletes it from src/loop/card-runner.ts and adds it to another file. The planner's trial of this move added 595 and deleted 555 lines under src/. The budget 1250 is that count plus 5 percent, plus 40 lines for the test lists, the docs and the changelog fragment, rounded up to 10. A split of this card would put a public method and its private helpers in two cards, with a half-moved group on main between them."
 tdd: true
 sweep: "Main c05c15a9, `src/loop/card-runner.ts` (4258 lines). The 9 methods of section Manifest hold 460 lines. Methods of the class on this card's candidate that call a moved one: none. `git grep -n -E \"CardRunner\\.(advisoryNotesFor|cancelOtherReviewerRequest|settlePoolRequest|classifyFormal|retainedFormalResult|releaseFailedReservation|releaseReservation|commitFormalResult)\" -- docs .claude templates README.md CLAUDE.md REVIEW.md` gives no line. `aidlc cards impact T1-RUNNER-SPLIT-FORMAL-RUN` is rerun before dispatch."
 forbid: [network, credentials]

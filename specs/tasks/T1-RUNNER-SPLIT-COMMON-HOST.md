@@ -40,6 +40,7 @@ acceptance:
   - 8. `npm run build && npm run bench -- --check` exits 0, and the pull request states the counts of R11. [R11] [dod arm 4]
 depends_on: [T1-RUNNER-SPLIT-COMMON-PURE, T1-RUNNER-SPLIT-CHECK-HOST]
 budget: 680
+size_exception: "approved by the owner (asun28) in the session of 2026-12-10: the reply 'approve' to the planning session's report, which asked for the budgets of the ten move cards of plans/card-runner-split.md, section 7 (decision D1 of intent/card-runner-split.md). A moved line counts twice: the card deletes it from src/loop/card-runner.ts and adds it to another file. The planner's trial of this move added 330 and deleted 275 lines under src/. The budget 680 is that count plus 5 percent, plus 40 lines for the test lists, the docs and the changelog fragment, rounded up to 10."
 tdd: true
 sweep: "Main c05c15a9, `src/loop/card-runner.ts` (4258 lines). The 12 methods of section Manifest hold 177 lines. Methods of the class on this card's candidate that call a moved one: applyShipResult, commitFormalResult, formalReview, movedHead, preReview, preReviewGate, publishRuled, recordAttempt, repairCanonical, ship, shipBindings, shipChangedLines. Doc lines that name the moved code: section Docs. `aidlc cards impact T1-RUNNER-SPLIT-COMMON-HOST` is rerun before dispatch."
 forbid: [network, credentials]
