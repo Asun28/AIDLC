@@ -153,6 +153,8 @@ export function segment(input: string): number {
   const sentences = (block: string) => (block.trim() ? block.split(/[.!?]\s+(?=[A-Z`([])/).length : 0);
   let para: string[] = [];
   let item = false;
+  const col = (s: string) => [...s].reduce((c, ch) => (ch === '\t' ? c + 4 - (c % 4) : c + 1), 0); // the column after `s`; a tab goes to the next multiple of 4
+  const ind = (l: string) => col(/^\s*/.exec(l)![0]);
   let content = 0; // the content indentation of the last list item
   let list = false; // inside a list, where an indented line continues an item and opens no code block
   let level = 0;
@@ -169,7 +171,7 @@ export function segment(input: string): number {
       level = depth;
       list = false;
     }
-    if (/^ */.exec(line)![0].length < content && line.trim() && (!para.length || startsBlock(line))) list = false; // a block below the item content ends the list; a list item sets it again below
+    if (ind(line) < content && line.trim() && (!para.length || startsBlock(line))) list = false; // a block below the item content ends the list; a list item sets it again below
     if (!list && !para.length && indented(line)) { // an indented code block, with its blank lines
       units += 1;
       for (let k = i + 1; k < raw.length; k++) {
@@ -182,15 +184,15 @@ export function segment(input: string): number {
     const marker = /^\s*([-*+]|\d+[.)])\s+/.exec(line)?.[0];
     const fence = /^\s*(`{3,}|~{3,})/.exec(marker ? line.slice(marker.length) : line)?.[1];
     if (fence) {
-      if (marker) [content, list] = [marker.length, true]; // the fence opens a list item
-      const indent = marker ? marker.length : list && /^ */.exec(line)![0].length >= content ? content : 0; // a fence in a list item ends with the item
+      if (marker) [content, list] = [col(marker), true]; // the fence opens a list item
+      const indent = marker ? content : list && ind(line) >= content ? content : 0; // a fence in a list item ends with the item
       if (!indent) list = false; // a fence below the content indentation ends the list
       flush();
       units += 1;
       const closing = new RegExp(`^\\s*${fence[0]}{${fence.length},}\\s*$`);
       for (i++; i < raw.length; i++) {
         const inner = quote(i, depth); // markers past the fence's own level are literal text
-        if (inner.depth < depth || (inner.line.trim() && /^ */.exec(inner.line)![0].length < indent)) { [i, list] = [i - 1, false]; break; } // the blockquote or list item that holds the fence ended
+        if (inner.depth < depth || (inner.line.trim() && ind(inner.line) < indent)) { [i, list] = [i - 1, false]; break; } // the blockquote or list item that holds the fence ended
         if (closing.test(inner.line)) break;
       }
       continue;
@@ -200,16 +202,16 @@ export function segment(input: string): number {
     if (THEMATIC.test(line)) { flush(); continue; }
     const next = quote(i + 1);
     if (line.includes('|') && next.depth === depth && delimiter(next.line) && cells(line) === cells(next.line)) {
-      flush(); list &&= /^ */.exec(line)![0].length >= content; // a table below the item content ends the list
+      flush(); list &&= ind(line) >= content; // a table below the item content ends the list
       for (i++; ; i++) {
         const row = quote(i + 1);
         if (row.depth !== depth || !row.line.trim() || startsBlock(row.line)) break;
-        units += 1;
+        units += 1; list &&= ind(row.line) >= content; // a row below the item content ends the list
       }
       continue;
     }
     if (LIST.test(line)) {
-      content = /^\s*([-*+]|\d+[.)])\s+/.exec(line)![0].length;
+      content = col(/^\s*([-*+]|\d+[.)])\s+/.exec(line)![0]);
       flush();
       item = true;
       list = true;

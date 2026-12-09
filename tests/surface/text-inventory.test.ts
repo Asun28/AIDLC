@@ -239,11 +239,16 @@ test('T0-TEXT-SEGMENT-NESTED acceptance 4: a fence in a list item ends with the 
     ['- Item.\nA | B\n--- | ---\n1 | 2\n\n  ~~~\nOutside. More.\n', 3],
     ['- Item.\n  A | B\n  --- | ---\n  1 | 2\n\n      code. More.\n', 4],
     ['- item\n\n\n    Continued. Second.\n', 3],
+    ['- Item.\n  A | B\n  --- | ---\n1 | 2\n\n  ~~~\nOutside. More.\n', 3],
+    ['- ~~~\n\tcode. More.\n\t~~~\nAfter.\n', 2],
+    ['- Item.\n\t~~~\n\tcode\nOutside. More.\n', 4],
+    ['-\t~~~\n    code. Two.\n   More.\n', 2],
+    ['-\tItem.\n    ~~~\n    code. Two.\n   More.\n', 3],
   ];
   assert.deepEqual(forms.map(([t]) => inv.segment(t)), forms.map(([, n]) => n));
 });
 
-const F ='a\nb\nc\n';
+const F = 'a\nb\nc\n';
 const view: BaseView = {
   blob: (p) => (p === 'docs/f.md' ? Buffer.from(F) : undefined),
   isPath: (p) => p === 'docs/f.md' || p === 'docs',

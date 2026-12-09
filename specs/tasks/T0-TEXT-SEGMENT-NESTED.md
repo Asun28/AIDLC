@@ -32,7 +32,7 @@ acceptance:
   - 8. `tests/surface/changelog-fragments.test.ts` passes, and the line states the deliverable (reviewer-verified). [R7] [dod arm 2]
   - 9. The typecheck is clean. [R1] [dod arm 1]
 depends_on: []
-budget: 50
+budget: 65
 tdd: true
 sweep: "Main d9aa0ae6. Findings F8 (`blockquote-markup-miscount`, two forms) and F9 (`list-container-fence-loss`, two forms) of T1-TEXT-INVENTORY-FRAME R3 decision 4 (candidate dfcbaf7c), deferred to issue 936 by the owner on 2026-12-09. Their fixtures, as R3 gave them, are acceptance items 1, 3 and 4. R3's form `'> First.\\n===\\nAfter.\\n'` gives 1 under section Segment, not 2: CommonMark reads `===` and `After.` as lazy continuation, and `. ===` ends no sentence. Item 2 uses a form whose count R2 changes. A prototype of R1 to R4 (13 added and deleted lines of inventory.ts, `_local/T0-TEXT-SEGMENT-NESTED-consensus/proto-3.diff`) passes every fixture of items 1 to 5. Its `discover` at base 183f90d4 equals the committed `files.csv` byte for byte: 0 rows changed. It gives 49 and 53 for the two `CLAUDE.md` spans. A scan of the 914 counted files at the base found no list-marker fence, no `>` after four spaces and no `=` or `-` underline after a quote line."
 forbid: [network, a change to an agent-facing file, a change under src/, a change to eval/text-ablation/files.csv]
@@ -101,7 +101,13 @@ Total 50: the prototype diff (13 lines of `inventory.ts`) and the draft tests (1
 | Decision 2 repair: `line.trim()` clause removed | acceptance 4 (two blank lines row) fails; FRAME acceptance 4 fails when the whole guard is reduced to `line.trim()` |
 | Decision 2 repair: table clause removed, or `>= content` mutated to `> content` | acceptance 4 (table rows) fails |
 | Span check after each repair | 49 and 53 |
-| Budget | 50 lines outside the card file (budget 50); three one-assert tests written on one line each |
+| RED for R3 decision 3 (F1, F3) at ea1b5296 | acceptance 4 with the three R3 rows added, `inventory.ts` unchanged | fails: 5, 3, 2 against 3, 2, 4 |
+| Decision 3 repair, input forms: a table body row below the item content (F1); a tab before item content or a fence (F3); a tab after a list marker, on a fence line and on an item line | acceptance 4 rows 16 to 20 | pass |
+| Decision 3 repair: row guard `list &&= ind(row.line) >= content` removed, or `>=` mutated to `>` | acceptance 4 fails |
+| Decision 3 repair: `col` tab width mutated to 1 column, or to a fixed +4 | acceptance 4 fails |
+| Decision 3 repair: `ind` mutated to count spaces only | acceptance 4 fails |
+| Decision 3 repair: marker width `col(marker)` mutated to `marker.length`, on a fence line and on an item line | acceptance 4 fails |
+| Budget | 57 lines outside the card file (budget 65, amended 2026-12-09); three one-assert tests written on one line each |
 
 ## PR summary
 
@@ -112,7 +118,7 @@ Total 50: the prototype diff (13 lines of `inventory.ts`) and the draft tests (1
 R3 of T1-TEXT-INVENTORY-FRAME found these miscounts (issue 936). A CommonMark parser was the option not taken: it adds a dependency for a count that only sizes batches.
 
 ### How / Behaviour
-A `>` after four or more spaces is text. An underline after a quoted lazy line is no setext underline. A fence after a list marker opens an item, and a fence in an item ends at the first non-blank line indented less than the item content.
+A `>` after four or more spaces is text. An underline after a quoted lazy line is no setext underline. A fence after a list marker opens an item, and a fence in an item ends at the first non-blank line indented less than the item content. Indentation is measured in columns, and a tab moves to the next multiple of 4.
 
 ### System impact
 The batch cards T1-TEXT-CLASSIFY keep their `units`, because `inventory.ts check` still passes with `files.csv` unchanged.
