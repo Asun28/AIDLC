@@ -15,7 +15,7 @@ const nonBlank = z.string().regex(/\S/, 'must not be blank');
 export const DEFAULT_CARDS_DIR = 'specs/tasks';
 /** The hook lists when the configuration names none (`DEFAULT_HOOK_CONFIG`); `templates/aidlc.config.json` lists the same. */
 export const DEFAULT_TEST_PATH_PATTERNS: readonly string[] = ['(^|/)tests?/', '\\.test\\.[cm]?[jt]sx?$', '\\.spec\\.[cm]?[jt]sx?$', '_test\\.(py|go|kt)$', '(^|/)src/test/'];
-export const DEFAULT_PRODUCTION_PATTERNS: readonly string[] = ['\\b(deploy|release|rollout|promote|apply)\\b[^\\n]*\\b(prod|production|live)\\b', '\\b(prod|production)\\b[^\\n]*\\b(deploy|release|rollout|promote|apply)\\b'];
+export const DEFAULT_PRODUCTION_PATTERNS: readonly string[] = ['\\b(deploy|release|rollout|promote|apply)\\b[^\\n]*(?<!(?<![\\w-])T\\d+-(?:[A-Z0-9]+-)*)\\b(prod|production|live)\\b', '(?<!(?<![\\w-])T\\d+-(?:[A-Z0-9]+-)*)\\b(prod|production)\\b[^\\n]*\\b(deploy|release|rollout|promote|apply)\\b'];
 /** The CI wait of the GitHub ship when `github.ciTimeoutMs` or `github.ciPollMs` is unset: 30 minutes, polled every 20 seconds. */
 export const DEFAULT_CI_TIMEOUT_MS = 1_800_000;
 export const DEFAULT_CI_POLL_MS = 20_000;

@@ -1,0 +1,1 @@
+- T0-PROD-GATE-CARD-ID: the default production patterns skip a `prod`, `production` or `live` word that is part of a card id, so `aidlc orch release T1-AMBITION-LIVE-MEASURES` passes the production gate.
