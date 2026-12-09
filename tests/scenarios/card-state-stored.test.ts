@@ -8,6 +8,7 @@ import { makeFixture, writeCard, goalForCards, candidateShaFor, actorA, actorB, 
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { DEFAULT_LEASE_TTL_MS } from '../../src/coordination/lease.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
+import { cardFamily } from '../infra/card-family.ts';
 import { setActorForTests } from '../../src/state/journal.ts';
 import { MINUTE_MS, type JournalEvent } from '../../src/core/types.ts';
 
@@ -363,7 +364,10 @@ test('T0-CARD-STATE-STORED R3 decision 2: a merged ship whose closure is already
   }
 });
 test('T0-WAIT-TOKEN-ONCE acceptance 1: the card runner stores a direct WAIT through one save of WAIT, and names the CARD_STATE rule of that WAIT at most once [R1] [R2] [R5]', () => {
-  const source = fs.readFileSync(new URL('../../src/loop/card-runner.ts', import.meta.url), 'utf8');
-  assert.deepEqual(source.match(/this\.save\(\{ \.\.\.run, state: 'WAIT' \}\)/g), ["this.save({ ...run, state: 'WAIT' })"], 'one save of WAIT');
+  // Every file of the card runner (src/loop/card-*.ts); a function moved out of the class saves through `deps`.
+  const root = path.resolve(import.meta.dirname, '..', '..');
+  const source = cardFamily(root).map((file) => fs.readFileSync(path.join(root, file), 'utf8')).join('\n');
+  const saves = (source.match(/\b(?:this|deps)\.save\(\{ \.\.\.run, state: 'WAIT' \}\)/g) ?? []).map((m) => m.replace(/^deps\./, 'this.'));
+  assert.deepEqual(saves, ["this.save({ ...run, state: 'WAIT' })"], 'one save of WAIT, as this.save( or deps.save(');
   assert.ok((source.match(/The CARD_STATE of this WAIT carries/g) ?? []).length <= 1, 'the CARD_STATE rule of a WAIT is named at most once');
 });

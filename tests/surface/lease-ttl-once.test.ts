@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { DEFAULT_LEASE_TTL_MS as coreTtl } from '../../src/core/types.ts';
 import { DEFAULT_LEASE_TTL_MS as leaseTtl } from '../../src/coordination/lease.ts';
 import { DEFAULT_LEASE_TTL_MS as libTtl } from '../../src/index.ts';
+import { cardFamily } from '../infra/card-family.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 
@@ -59,5 +60,6 @@ test('T0-LEASE-RULES-LOOP acceptance 1: owner session comparisons only at the fi
     if (n > 0) counts[file] = n;
   }
   assert.deepEqual(counts, { 'src/core/types.ts': 1, 'src/delivery/worktree.ts': 1, 'src/loop/card-runner.ts': 2, 'src/loop/controller.ts': 1 });
-  assert.deepEqual([...readFileSync(path.join(root, 'src/loop/card-runner.ts'), 'utf8').matchAll(foreignLive)].map((m) => m[0]), []);
+  // No foreignLive in any file of the card runner (src/loop/card-*.ts).
+  assert.deepEqual(cardFamily(root).flatMap((file) => [...readFileSync(path.join(root, file), 'utf8').matchAll(foreignLive)].map((m) => `${file}:${m[0]}`)), []);
 });

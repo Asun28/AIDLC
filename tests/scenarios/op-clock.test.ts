@@ -190,8 +190,10 @@ describe('T0-OP-TIMESTAMP-NOW-2 acceptance 1: every changed ledger write records
 
 const LOOP = path.join(import.meta.dirname, '..', '..', 'src', 'loop');
 const LEDGER_WRITES = new Set(['recordIntent', 'markIssued', 'markRunning', 'markResult', 'reconcile']);
+/** The clock of the card runner: its own, or through `deps` in a function moved out of the class (card T1-RUNNER-SPLIT-PINS). */
+const CLOCKS = new Set(['this.clock', 'deps.clock']);
 
-/** Every call of a ledger write on an expression ending in `ops` in src/loop/*.ts, as `file:line`, and whether it names its time. */
+/** Every call of a ledger write on an expression ending in `ops` in src/loop/*.ts, as `file:line`, and whether it names its time as `now`, `this.clock()` or `deps.clock()`. */
 function ledgerWrites(): Array<{ at: string; timed: boolean }> {
   const found: Array<{ at: string; timed: boolean }> = [];
   for (const file of readdirSync(LOOP).filter((f) => f.endsWith('.ts'))) {
@@ -201,7 +203,7 @@ function ledgerWrites(): Array<{ at: string; timed: boolean }> {
         const on = node.expression.expression;
         if ((ts.isIdentifier(on) && on.text === 'ops') || (ts.isPropertyAccessExpression(on) && on.name.text === 'ops')) {
           const last = node.arguments[node.arguments.length - 1];
-          const timed = !!last && ((ts.isIdentifier(last) && last.text === 'now') || (ts.isCallExpression(last) && last.arguments.length === 0 && last.expression.getText(sf) === 'this.clock'));
+          const timed = !!last && ((ts.isIdentifier(last) && last.text === 'now') || (ts.isCallExpression(last) && last.arguments.length === 0 && CLOCKS.has(last.expression.getText(sf))));
           found.push({ at: `${file}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}`, timed });
         }
       }

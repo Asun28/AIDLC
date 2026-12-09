@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { EvalCase } from '../../src/evals/runner.ts';
 import { DeliveryOpsConfig } from '../../src/delivery/ops.ts';
 import { ProjectConfig } from '../../src/config.ts';
@@ -10,6 +11,7 @@ import { parseBandsYaml } from '../../src/maintain/bands.ts';
 import { parseCardText } from '../../src/artifacts/card.ts';
 import { parseIntent } from '../../src/artifacts/intent.ts';
 import { templatesDir } from '../../src/scaffold/init.ts';
+import { cardFamily } from '../infra/card-family.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -426,6 +428,16 @@ describe('T1-VERIFY-SKILL: the verify-card-run-writes skill, the card-loop rule 
       const [file, ...names] = spansOf(l);
       return { file: file!, names };
     });
+  /** The methods each top-level class of `file` declares, by class name, and the names of the top-level functions of `file`. */
+  const declarations = (file: string): { methods: Map<string, string[]>; functions: string[] } => {
+    const sf = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+    const name = (n: ts.PropertyName | ts.Identifier | undefined): string => (n && ts.isIdentifier(n) ? n.text : '');
+    const methods = new Map<string, string[]>();
+    for (const s of sf.statements) if (ts.isClassDeclaration(s)) methods.set(name(s.name), s.members.filter(ts.isMethodDeclaration).map((m) => name(m.name)));
+    return { methods, functions: sf.statements.filter(ts.isFunctionDeclaration).map((s) => name(s.name)) };
+  };
+  /** The quoted pathspec of the sync command that watches every file of the card runner. */
+  const FAMILY_PATHSPEC = "'src/loop/card-*.ts'";
 
   test('acceptance 1: the skill exists, is ASCII and at most 8000 bytes, its front matter names it and says what it covers and when to use it, and it carries no placeholder [R1]', () => {
     const file = path.join(root, SKILL);
@@ -473,26 +485,35 @@ describe('T1-VERIFY-SKILL: the verify-card-run-writes skill, the card-loop rule 
     const lines = coverage(body);
     assert.ok(lines.length >= 4, 'one coverage line per file');
     const check = read(CHECK);
+    const family = cardFamily(root);
     const methods: string[] = [];
+    const functions: string[] = [];
     for (const { file, names } of lines) {
       assert.ok(isPath(file) && existsSync(path.join(root, file)), `${file} is a repository path`);
       assert.ok(names.length > 0, `${file} lists what it covers`);
       const source = read(file);
+      // A class method, or a top-level function of a file of the card runner (card T1-RUNNER-SPLIT-PINS, R3 and R4).
+      const declared = names.some((n) => n.includes('.')) || family.includes(file) ? declarations(file) : undefined;
       for (const name of names) {
         const [owner, fn] = name.includes('.') ? name.split('.') : [undefined, name];
         assert.match(fn!, /^\w+$/, `${file}: ${name} is a function or Class.method`);
         assert.match(source, new RegExp(`\\b${fn}\\(`), `${file} has no ${fn}(`);
         if (owner) assert.match(source, new RegExp(`\\bclass ${owner}\\b`), `${file} has no class ${owner}`);
+        if (owner) assert.ok(declared!.methods.get(owner)?.includes(fn!), `class ${owner} of ${file} declares no method ${fn}`);
+        else if (family.includes(file)) {
+          assert.ok(declared!.functions.includes(fn!), `${fn} is not a top-level function of ${file}`);
+          functions.push(fn!);
+        }
         if (owner === 'CardRunner') methods.push(fn!);
       }
     }
     assert.ok(methods.length > 0, 'the record names the CardRunner commands');
-    for (const m of new Set([...methods, ...spansOf(body).filter((s) => s.startsWith('CardRunner.')).map((s) => s.slice('CardRunner.'.length))])) {
-      assert.match(check, new RegExp(`\\b${m}\\b`), `CardRunner.${m} does not occur in ${CHECK}`);
+    for (const m of new Set([...methods, ...functions, ...spansOf(body).filter((s) => s.startsWith('CardRunner.')).map((s) => s.slice('CardRunner.'.length))])) {
+      assert.match(check, new RegExp(`\\b${m}\\b`), `${m} does not occur in ${CHECK}`);
     }
   });
 
-  test('T0-VERIFY-SYNC-CMD: Keeping in sync names the commit of the Sync commit: line, carries no sha of its own and diffs exactly the coverage record files', () => {
+  test('T0-VERIFY-SYNC-CMD: Keeping in sync names the commit of the Sync commit: line, carries no sha of its own and diffs exactly the coverage record files, the files of the card runner as one pathspec', () => {
     const text = read(SKILL);
     const sync = section(text, 'Keeping in sync');
     assert.doesNotMatch(sync, /[0-9a-f]{7,}/i, 'Keeping in sync holds no commit sha; the Sync commit: line is the only one');
@@ -503,7 +524,14 @@ describe('T1-VERIFY-SKILL: the verify-card-run-writes skill, the card-loop rule 
     const after = sync.slice(sync.indexOf(`\`${commands[0]!}\``) + commands[0]!.length + 2).replace(/\s+/g, ' ');
     assert.ok(after.startsWith(` (${revision} is the sha on the \`Sync commit:\` line;`), `the text after the command defines ${revision} as the sha on the \`Sync commit:\` line: ${after.slice(0, 80)}`);
     const files = list.trim().split(/\s+/);
-    assert.deepEqual(files, coverage(section(text, 'Coverage')).map((l) => l.file), 'the command diffs the coverage record files, in order');
+    // Card T1-RUNNER-SPLIT-PINS: the quoted pathspec stands once for the files of the card runner, at the place of the first.
+    assert.equal(files.filter((f) => f === FAMILY_PATHSPEC).length, 1, `the command names ${FAMILY_PATHSPEC} once: ${list}`);
+    const recorded = coverage(section(text, 'Coverage')).map((l) => l.file);
+    const family = cardFamily(root);
+    const glob = new RegExp(`^${FAMILY_PATHSPEC.slice(1, -1).replace(/[.]/g, '\\.').replace('*', '[^/]*')}$`);
+    for (const file of recorded.filter((f) => family.includes(f))) assert.match(file, glob, `${FAMILY_PATHSPEC} covers ${file}`);
+    assert.deepEqual(files, [...new Set(recorded.map((f) => (family.includes(f) ? FAMILY_PATHSPEC : f)))], 'the command diffs the coverage record files, in order, the files of the card runner as the pathspec');
+    assert.match(after, /pathspec covers every file of the card runner, whether the record names it or not/, 'the text after the command says what the pathspec covers');
   });
 
   /** The sections of SKILL.md whose text is in a reference file beside it (card T0-VERIFY-SKILL-REFS): the heading and the file, relative to the skill directory. */
