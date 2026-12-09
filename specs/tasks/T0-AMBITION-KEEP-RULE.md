@@ -1,7 +1,7 @@
 ---
 id: T0-AMBITION-KEEP-RULE
 title: "docs/reliability/rule-retirement.md records the keep rule of the ambition assessment as section 5, before the experiment window opens"
-status: todo
+status: merged
 branch: T0-AMBITION-KEEP-RULE
 worktree: D:\wt\AIDLC\T0-AMBITION-KEEP-RULE
 plan_ref: plans/ambition-step.md#keep-rule
