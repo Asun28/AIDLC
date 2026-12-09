@@ -216,6 +216,7 @@ addMs
 addTemporaryCheckout
 afterShipFailure
 aidlcOnPath
+ambitionEnrolled
 approvalPacket
 areaReport
 assertGoalTransition

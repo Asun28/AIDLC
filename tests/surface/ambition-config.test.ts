@@ -14,6 +14,10 @@ describe('ambitionExperiment window (T0-AMBITION-EXPERIMENT-CONFIG)', () => {
     assert.deepEqual(ProjectConfig.parse({ ambitionExperiment: WINDOW }).ambitionExperiment, WINDOW);
   });
 
+  test('ProjectConfig accepts a from that is earlier in time and later in text order than until [R2]', () => {
+    assert.equal(ProjectConfig.safeParse({ ambitionExperiment: { from: '2026-12-10T00:00:00Z', until: '2026-12-10T00:00:00.001Z' } }).success, true);
+  });
+
   const refused: Array<[string, unknown]> = [
     ['from equal to until', { from: WINDOW.from, until: WINDOW.from }],
     ['from one millisecond after until', { from: '2027-01-24T00:00:00.001Z', until: WINDOW.until }],
@@ -48,6 +52,11 @@ describe('ambitionExperiment window (T0-AMBITION-EXPERIMENT-CONFIG)', () => {
       assert.equal(config.ambitionEnrolled(off, createdAt), false);
     });
   }
+
+  test('ambitionEnrolled compares times, not text: a createdAt equal in time to from but earlier in text order is enrolled [R3]', () => {
+    const window = ProjectConfig.parse({ ambitionExperiment: { from: '2026-12-10T00:00:00.5Z', until: '2026-12-10T00:00:01Z' } });
+    assert.equal(config.ambitionEnrolled(window, '2026-12-10T00:00:00.500Z'), true);
+  });
 
   test('no default, no key in the template, and the checkout config parses [R1] [R4] [R5]', () => {
     assert.equal(Object.hasOwn(ProjectConfig.parse({}), 'ambitionExperiment'), false);

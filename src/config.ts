@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { ReviewEffortPolicy, ShipMode } from './core/types.ts';
+import { IsoTimestamp, ReviewEffortPolicy, ShipMode } from './core/types.ts';
 import { DEFAULT_SCAN_SETUP_STEPS, DEFAULT_TRANSIENT_STEPS } from './core/ci-policy.ts';
 import { envValue } from './core/env-name.ts';
 
@@ -179,6 +179,11 @@ export const ProjectConfig = z.object({
       if (orch.minLanes > orch.maxLanes) ctx.addIssue({ code: 'custom', path: ['minLanes'], message: 'orch.minLanes must not be above orch.maxLanes' });
     })
     .prefault({}),
+  /** The window of the ambition experiment (plans/ambition-step.md, section 6): a goal created at or after `from` and before `until` is enrolled; absent = none. */
+  ambitionExperiment: z
+    .object({ from: IsoTimestamp, until: IsoTimestamp })
+    .refine((w) => Date.parse(w.from) < Date.parse(w.until), 'ambitionExperiment.from must be earlier than ambitionExperiment.until')
+    .optional(),
 })
   .superRefine((config, ctx) => {
     // A required review cannot be waived at the ship: the two settings would let a blocked candidate merge.
@@ -207,6 +212,13 @@ export const ProjectConfig = z.object({
     }
   });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
+
+/** Whether a goal created at `createdAt` is in the ambition experiment: `from <= createdAt < until`, compared as times; false without the key. */
+export function ambitionEnrolled(config: ProjectConfig, createdAt: string): boolean {
+  const window = config.ambitionExperiment;
+  const at = Date.parse(createdAt);
+  return window !== undefined && Date.parse(window.from) <= at && at < Date.parse(window.until);
+}
 
 export const CONFIG_FILE = 'aidlc.config.json';
 

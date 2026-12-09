@@ -1,0 +1,1 @@
+- T0-AMBITION-EXPERIMENT-CONFIG: `aidlc.config.json` accepts an optional `ambitionExperiment` window (`from`, `until`), and `ambitionEnrolled(config, createdAt)` says whether a goal created at that time is in it.
