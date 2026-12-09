@@ -134,3 +134,9 @@ Guard sweep (each mutant run against `ambition-assessment.test.ts`, restored fro
 | rule id `/^V\d+$/` | always V1 / unanchored | the V3 rows / a key named `V9` |
 | unknown key in path | object path only | the 8 unknown-key rows |
 | root path `value` | empty | the 4 root rows |
+
+R3 decision 1 repair, input forms of the two duplicate checks (`unique` with `when`):
+- `types` or `targets` not an array: the check does not run; `targets as an object` gives V1 only.
+- An array whose items all parse: `types ['depth', 'depth']`, `two targets with one id`.
+- An array with an item that fails: `types ['depth', 'depth', 'speed']` gives V4 types[1] and V4 types[2]; one id with a numeric aim gives V7 and V3.
+- A target that is not an object, or has no string id: two null targets give V1 for each and no V7.
