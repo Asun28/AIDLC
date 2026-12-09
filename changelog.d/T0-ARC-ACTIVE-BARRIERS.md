@@ -1,0 +1,1 @@
+- T0-ARC-ACTIVE-BARRIERS: `selectArc` dispatches no card while a freeze card runs or waits, and holds a contraction card while a card of another phase runs or waits.

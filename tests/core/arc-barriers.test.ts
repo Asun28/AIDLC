@@ -10,6 +10,8 @@ test('acceptance 1: nothing is dispatched while a freeze card runs or waits', ()
     assert.equal(s.verdict, 'wait', active);
     assert.ok(s.reasons.some((r) => r.includes('freeze card T1-IFACE') && r.includes('T1-B') && r.includes('T1-C')), s.reasons.join(' | '));
   }
+  const alone = selectArc({ cards: [card('T1-IFACE', { freeze: true }), card('T1-B', { depends_on: ['T1-IFACE'] })], outcomes: { 'T1-IFACE': 'running' }, maxWorkers: 2 });
+  assert.deepEqual(alone.reasons.filter((r) => r.includes('freeze card')), [], 'no ready card is held back, so no freeze reason');
   const closed = selectArc({ cards: [card('T1-IFACE', { freeze: true }), card('T1-B'), card('T1-C')], outcomes: { 'T1-IFACE': 'closed' }, maxWorkers: 2 });
   assert.deepEqual(closed.wave, ['T1-B', 'T1-C']);
 });
