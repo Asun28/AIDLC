@@ -70,7 +70,7 @@ New export `validateAmbitionAssessment(value)` in `src/artifacts/ambition.ts`. I
 Plan `plans/ambition-step.md`, section 6, asks for a code check with counterexamples in place of a prose rule. This card builds the shape rules V1, V3, V4, V7 and V8. Card T1-AMBITION-ASSESSMENT-RULES adds the relation rules.
 
 ### How / Behaviour
-A strict zod schema holds the contract. Each check carries its rule id as its message; any other zod issue is V1. An unknown key gives one problem with the key in its path. Duplicate `types` values and duplicate target ids are V4 and V7.
+A strict zod schema holds the contract. Each check carries its rule id as its message; any other zod issue is V1. An unknown key gives one problem with the key in its path. Duplicate `types` values and duplicate target ids are V4 and V7. These two checks run on any array, so another breach in the same items does not hide them (R3 decision 1).
 An acceptance entry must have the form `<card id>#<item number>`, else V1.
 
 ### System impact
@@ -87,7 +87,7 @@ Secrets and personal data: Not applicable: problems hold rule ids and field path
 Dependency changes: Not applicable: `zod` is already a dependency.
 
 ### Tests and review
-`tests/surface/ambition-assessment.test.ts` declares one test per row: 4 valid values and 44 refused values.
+`tests/surface/ambition-assessment.test.ts` declares one test per row: 4 valid values, 46 refused values, and one test that two null targets give no V7.
 Failure cases: each counterexample of acceptance items 2 to 4, plus rows from the guard sweep (acceptance entry form, strict access and preserved objects, a key named `V9`).
 Evidence and verification limits: the DoD passed in the card worktree on Windows; CI runs the full suite and the build.
 
@@ -108,7 +108,7 @@ Card T1-AMBITION-ASSESSMENT, plan `plans/ambition-step.md`, intent `intent/ambit
 | 1 | `tests/surface/ambition-assessment.test.ts`, valid rows (a), (b), (c), plus one row with the other judge kinds, `altitude` and `owner-decision` | pass; fail at 1ec88fb2 on the base (module not found) |
 | 2 | same file, the 12 V1 rows of the card, plus `binding.revision` 1.5, four acceptance-form rows, three strict-object rows and a key named `V9` | pass |
 | 3 | same file, 12 blank rows, `noneReason` blank, `outcome` absent | pass |
-| 4 | same file, 3 V4 rows, 4 V7 rows, 2 V8 rows | pass |
+| 4 | same file, 3 V4 rows, 4 V7 rows, 2 V8 rows; R3 decision 1 added `types ['depth', 'depth', 'speed']`, one id with a numeric aim, and two null targets | pass; the two added rows fail at b6fb85c1 |
 | 5 | `public-surface.txt` lists `validateAmbitionAssessment`; `npm run typecheck` (tsc, then `check:tree` with public-surface, export-importers, module-map) | pass |
 | 6 | reviewer: the module imports `zod` only and has no file, clock, environment or state call | for R3 |
 
@@ -123,7 +123,9 @@ Guard sweep (each mutant run against `ambition-assessment.test.ts`, restored fro
 | binding count `.int()` | removed | `binding.revision 1.5` |
 | `types` unique | removed | `types ['depth', 'depth']` |
 | target id unique | removed | `two targets with one id` |
-| unique `seen.has` | `false` | both duplicate rows |
+| unique runs on any array (`when`) | removed / always true | `types ['depth', 'depth', 'speed']`, one id with a numeric aim / `targets as an object` |
+| unique counts string values only | check removed | two null targets give no V7 |
+| unique reads `?.[key]` | `[key]` | two null targets (throws) |
 | acceptance `^` | removed | text before the card id |
 | acceptance `$` | removed | text after the item number |
 | acceptance `[1-9]` | `\d` | item number 0 |

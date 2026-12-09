@@ -17,11 +17,8 @@ const valid: Array<[string, () => Obj]> = [
   ['(c) a within-scope rung 1 and a deferred rung 2 without access', twoRungs],
   ['altitude, measurement, external-check and owner-decision', () => ({ ...base(), types: ['altitude', 'range'], targets: [t1('altitude', 'measurement'), t2('external-check', 'owner-decision')] })],
 ];
-for (const [name, make] of valid) {
-  test(`acceptance 1: ${name} returns ok with the parsed assessment [R1]`, () => {
-    assert.deepEqual(validateAmbitionAssessment(make()), { ok: true, assessment: make() });
-  });
-}
+for (const [name, make] of valid)
+  test(`acceptance 1: ${name} returns ok with the parsed assessment [R1]`, () => assert.deepEqual(validateAmbitionAssessment(make()), { ok: true, assessment: make() }));
 
 /** [row name, a change of a fresh value, the expected problem]; a function that returns a value replaces the whole value. */
 type Row = [string, (v: Obj) => unknown, string];
@@ -53,8 +50,10 @@ const rows: Row[] = [
   ['outcome absent', (v) => { delete v.outcome; }, 'V3 outcome'],
   ["types ['speed']", (v) => { v.types = ['speed']; }, 'V4 types[0]'],
   ["types ['depth', 'depth']", (v) => { v.types = ['depth', 'depth']; }, 'V4 types[1]'],
+  ["types ['depth', 'depth', 'speed']", (v) => { v.types = ['depth', 'depth', 'speed']; }, 'V4 types[1]'],
   ['a target type speed', (v) => { v.targets[0].type = 'speed'; }, 'V4 targets[0].type'],
   ['two targets with one id', (v) => { v.targets[1].id = 't1'; }, 'V7 targets[1].id'],
+  ['two targets with one id and a numeric aim', (v) => { v.targets[1].id = 't1'; v.targets[1].aim = 5; }, 'V7 targets[1].id'],
   ['rung 0', (v) => { v.targets[0].rung = 0; }, 'V7 targets[0].rung'],
   ['rung 1.5', (v) => { v.targets[0].rung = 1.5; }, 'V7 targets[0].rung'],
   ["rung '1'", (v) => { v.targets[0].rung = '1'; }, 'V7 targets[0].rung'],
@@ -67,8 +66,11 @@ const set = (v: Obj, field: string, value: unknown, keys = field.split(/[.[\]]+/
 
 for (const [name, change, problem] of rows) {
   test(`acceptance 2-4: ${name} is refused with the problem ${problem} [R2]`, () => {
-    const v = twoRungs(), changed = change(v);
-    const result = validateAmbitionAssessment(changed === undefined && change.length === 1 ? v : changed);
+    const v = twoRungs(), changed = change(v), result = validateAmbitionAssessment(changed === undefined && change.length === 1 ? v : changed);
     assert.ok(!result.ok && result.problems.includes(problem), `${problem} not in ${JSON.stringify(result)}`);
   });
 }
+
+test('acceptance 4: two null targets give V1 and no V7, as they share no id [R6]', () => {
+  assert.deepEqual(validateAmbitionAssessment({ ...twoRungs(), targets: [null, null] }), { ok: false, problems: ['V1 targets[0]', 'V1 targets[1]'] });
+});

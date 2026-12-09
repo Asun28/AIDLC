@@ -18,22 +18,23 @@ const target = z.strictObject({
   acceptance: z.array(z.string().regex(/^T\d+-[A-Z0-9]+(-[A-Z0-9]+)*#[1-9]\d*$/)),
 });
 
-/** Reports each item whose value, or whose `key`, an earlier item holds. Zod runs it only when every item parsed. */
+/** Reports each item whose string value, or string `key`, an earlier item holds; it runs on any array, also one whose items failed. */
 const unique = (rule: string, key?: string) => (list: readonly unknown[], ctx: z.RefinementCtx) => {
   const seen = new Set<unknown>();
   list.forEach((item, i) => {
-    const value = key === undefined ? item : (item as Record<string, unknown>)[key];
-    if (seen.has(value)) ctx.addIssue({ code: 'custom', message: rule, path: key === undefined ? [i] : [i, key] });
+    const value = key === undefined ? item : (item as Record<string, unknown> | null)?.[key];
+    if (typeof value === 'string' && seen.has(value)) ctx.addIssue({ code: 'custom', message: rule, path: key === undefined ? [i] : [i, key] });
     seen.add(value);
   });
 };
+const anyArray = { when: (payload: z.core.ParsePayload) => Array.isArray(payload.value) };
 
 const AmbitionAssessment = z.strictObject({
   binding: z.strictObject({ goalId: z.string(), generation: count, revision: count, requestHash: z.string() }),
   outcome: text,
-  types: z.array(z.enum(TYPES, { error: 'V4' })).superRefine(unique('V4')),
+  types: z.array(z.enum(TYPES, { error: 'V4' })).superRefine(unique('V4'), anyArray),
   noneReason: text.optional(),
-  targets: z.array(target).superRefine(unique('V7', 'id')),
+  targets: z.array(target).superRefine(unique('V7', 'id'), anyArray),
   preserved: z.array(z.strictObject({ requirement: text, kept: text })),
 });
 export type AmbitionAssessment = z.infer<typeof AmbitionAssessment>;
