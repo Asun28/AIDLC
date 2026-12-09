@@ -1,7 +1,7 @@
 ---
 id: T1-TEXT-CLASSIFY-04
 title: "eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-04.csv classifies the claims of card-loop.md and migrate.md of the aidlc-loop skill at the audit base (issue 912, window 1, batch 4 of 10)"
-status: todo
+status: merged
 branch: T1-TEXT-CLASSIFY-04
 worktree: D:\wt\AIDLC\T1-TEXT-CLASSIFY-04
 plan_ref: plans/agent-text-audit.md#order-of-work
