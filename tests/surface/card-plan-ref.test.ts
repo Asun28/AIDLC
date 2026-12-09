@@ -35,6 +35,8 @@ test('acceptance 1: a plan_ref outside the plan sources blocks an active card wi
   for (const ref of ['specs/design.md', 'docs/TASK-BOARD.md#anchor', 'docs/adr/1.md', 'plans/notes.txt', 'plans-old/x.md', '../outside.md', 'docs/plans/../x.md']) {
     assert.deepEqual(planRefFindings(ref), [{ sentinel: '[CARD-PLAN-REF]', severity: 'block', message: message(ref) }], ref);
   }
+  // A quoted value keeps its quotes in the card readers (non_goals), so validate reports the quoted value.
+  assert.deepEqual(planRefFindings(undefined, { extra: 'plan_ref: "plans/a.md"\n' }), [{ sentinel: '[CARD-PLAN-REF]', severity: 'block', message: message('"plans/a.md"') }], 'quoted');
   assert.deepEqual(planRefFindings('specs/design.md', { extra: 'status: in-progress\n' }).map((f) => f.severity), ['block'], 'in-progress');
   assert.deepEqual(planRefFindings('../shared/a.md', { plansDir: '../shared' }).map((f) => f.severity), ['block'], 'plansDir outside the root');
   // Guard sweep rows: the parent of plansDir, and a plansDir on another drive (a relative path on POSIX), are outside it.

@@ -129,3 +129,6 @@ Guard sweep (each mutant run against `card-plan-ref.test.ts` and `context-pack.t
 | `cards validate` passes root and `plansDir` | no argument / default `plans` | acceptance 3 |
 | controller passes root and `plansDir` | no argument | acceptance 4; context-pack item 5 row |
 | doctor passes root and `plansDir` | not tested | reviewer-verified (item 7) |
+| quoted value reported as read (R3 decision 2, F1) | strip the quotes before the check | acceptance 1 (`plan_ref: "plans/a.md"` blocks with the quoted value in the message) |
+
+R3 decision 2 repair (F1, class untested-quoted-plan-ref): the repair adds one test row and no code. Input forms of `plan_ref` now covered: absent, empty file part (`#section`), plain path, path with anchor, quoted value.
