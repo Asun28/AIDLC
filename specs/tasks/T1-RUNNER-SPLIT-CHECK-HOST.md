@@ -135,9 +135,9 @@ Card T1-RUNNER-SPLIT-CHECK-HOST, goal g-20261209172807-cf77a5, orchestrator item
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/infra/move-check.test.ts` test `CHECK-HOST acceptance 1: a public method moves with its delegate`; rest parameters and overloads; a new function that `new` names is no move; the command prints `delegates: Sample.run` and exits 2 on five malformed `--call-alias` values | pass |
-| 2 | same file, test `CHECK-HOST acceptance 2: each delegate failure`: D1 to D7, other modifiers, an overloaded caller, and eleven other uses of `run` in a unit that `changed` lets differ | pass |
+| 2 | same file, test `CHECK-HOST acceptance 2: each delegate failure`: D1 to D7, other modifiers, an overloaded caller, fifteen other uses of `run` in a unit that `changed` lets differ, three through a renamed export or an `export *` barrel, two type queries that are no use, a default rewritten as a moved call, and changed overload signatures | pass |
 | 3 | same file, test `CHECK-HOST acceptance 3: member calls and call aliases` | pass |
-| 4 | same file, test `CHECK-HOST acceptance 4: the constructor`: K1 to K6, four statements that are not the host assignment, a call and an entry rewritten as a moved call, and a base host assignment before the last statement | pass |
+| 4 | same file, test `CHECK-HOST acceptance 4: the constructor`: K1 to K6, four statements that are not the host assignment, a call and an entry rewritten as a moved call, a base host assignment before the last statement, and the same cases on an overloaded constructor | pass |
 | 5 | RED: the candidate test file with `scripts/move-check.ts` of origin/main a67b0cd6, `node --test --test-reporter=tap tests/infra/move-check.test.ts`: 8 tests, 4 pass (the CHECK tests), 4 fail (the CHECK-HOST tests, `ERR_ASSERTION`). First RED commit 327fcb74 | fail as required |
 | 6 | `git diff origin/main -- tests/infra/move-check.test.ts`: 0 lines deleted; the four CHECK tests pass | pass |
 | 7 | `docs/OPERATIONS.md`, paragraph Move check: (a) delegate rule, (b) constructor rule, (c) `--call-alias` in the command line and its meaning | reviewer |
@@ -149,6 +149,12 @@ Input forms the repair handles, each with its test:
 - Uses of a function with a delegate (acceptance 2): its name in parentheses, an optional call, a value in an array, a namespace member by `.`, `?.`, `['run']`, `?.['run']` or a computed key, a namespace passed whole, `import('./sample-b.ts')` and `require('./sample-b.ts')`. Not a use: a namespace of a module outside the family, another member of a family namespace in each of the four member forms, bare `require` and `import.meta`.
 - Constructor (acceptance 4): a changed statement, a statement or entry rewritten as a moved call, a base host assignment that is not the last statement (equal sides pass, a dropped one fails), a leading comment, parameters.
 - Move detection (acceptance 1): a new function that `new` names beside the unchanged member of its name.
+
+R3 decision 2 (candidate 5dfb7fad) blocked on four findings, each repaired with a test that fails with the script of 5dfb7fad:
+- Constructor overloads keep the rule (acceptance 4): the implementation's statements and entries, and every signature.
+- Uses resolve through exports (acceptance 2): a namespace member through a renamed export, and `import()` or `require()` through an `export *` barrel. A loaded module whose member does not resolve, such as `.then`, uses every family function.
+- Type queries (acceptance 2): `typeof run` and `typeof NS.run` are no use; `typeof` of a call, an optional call or an element access is a use; an import type `import('./sample-b.ts').SampleDeps` uses only that type.
+- Delegate signature (acceptance 2): modifiers, parameters and return type compare before the canonical form, overload signatures included.
 
 Guard sweep: each mutant applied alone to `scripts/move-check.ts`, the test file run alone, the script restored from a copy outside the worktree.
 
@@ -171,6 +177,10 @@ Guard sweep: each mutant applied alone to `scripts/move-check.ts`, the test file
 | uses: family names; `import(...)`; `require(...)`; a family file only; a namespace passed whole uses all | each off | CHECK-HOST 2 each |
 | uses: namespace member by `?.`; by `?.[`; quoted key only | each off | CHECK-HOST 2 each |
 | uses: a string after `import` or `require` | any token | CHECK-HOST 2 |
+| uses: a member resolved through exports; a loaded member after the call; an unresolved namespace member uses nothing; otherwise every family function; an import type qualifier read resolved | each off | CHECK-HOST 2 each |
+| type query: of a name; of a namespace; comments skipped; member chain; not a call, an optional call or an element | each off | CHECK-HOST 2 each |
+| delegate signature before the canonical form; overload signatures and modifiers merged | canonical form; each not merged | CHECK-HOST 2 each |
+| constructor overloads merged; their signatures kept; a constructor without body read | each off | CHECK-HOST 4 each |
 | the delegate may use its function | no exclusion | CHECK-HOST 1 to 4 |
 | a kept delegate is matched; listed only without a failure | not matched; listed always; listed for any move | CHECK-HOST 1; 2; 1 |
 | constructor doc; modifiers and parameters | each off | CHECK-HOST 4 each |

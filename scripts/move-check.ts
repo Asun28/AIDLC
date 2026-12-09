@@ -61,7 +61,11 @@ interface Unit {
   params: string[];
   ret: string[];
   body: string[];
-  /** The body tokens before the canonical form, the parameter names, and the family names the unit uses. */
+  /**
+   * Before the canonical form: the modifiers, parameters and return type, and the body tokens; then the parameter names
+   * and the family names the unit uses.
+   */
+  sig: { modifiers: string[]; params: string[]; ret: string[] };
   raw: string[];
   args: string[];
   refs: Set<string>;
@@ -311,18 +315,29 @@ function parseSide(files: Files, options: MoveOptions): Side {
     return out;
   };
   /**
-   * The family names the tokens use: a family declaration, and a member of a namespace import of a family file. A
-   * namespace used otherwise, or a family file that `import(...)` or `require(...)` loads, uses each declaration of it.
+   * The family names the tokens use, but in a type query: a family declaration, and the declaration that a member of a
+   * namespace import, `import(...)` or `require(...)` of a family file resolves to. Such a namespace used whole, or such
+   * a loaded module used other than by a member that resolves, uses every family function.
    */
   const refsOf = (toks: string[], file: string): Set<string> => new Set(toks.flatMap((t, i) => {
-    if (t.startsWith('fam:')) return [t.slice(4)];
+    /** True for `typeof <name>` or `typeof <name>.<member>` that no call or element access follows. */
+    const query = (): boolean => {
+      let p = i - 1, j = i + 1;
+      while (p >= 0 && /^\/[/*]/.test(toks[p]!)) p -= 1;
+      while (toks[j] === '.') j += 2;
+      return toks[p] === 'typeof' && !['(', '?.', '['].includes(toks[j] ?? '');
+    };
+    if (t.startsWith('fam:')) return query() ? [] : [t.slice(4)];
     const ns = /^import:(.+)#\*$/.exec(t)?.[1];
+    if (ns !== undefined && query()) return [];
     const loaded = (t === 'import' || t === 'require') && /^['"`]/.test(toks[i + 2] ?? '') ? resolveModule(file, toks[i + 2]!.slice(1, -1)) : undefined;
     const mod = ns ?? loaded;
     if (mod === undefined || !(mod in files)) return [];
-    const after = toks.slice(i + 1, i + 5).join(' ');
-    const member = /^\??\. ([A-Za-z_$][\w$]*)/.exec(after)?.[1] ?? /^(?:\?\. )?\[ (['"`])([^'"`]*)\1 \]/.exec(after)?.[2];
-    return member !== undefined ? [member] : [...side.declared.get(mod)!.keys()];
+    const after = toks.slice(ns === undefined ? i + 4 : i + 1, i + 8).join(' ');
+    // The qualifier of an import type reads as a free name, so it may arrive resolved as `fam:<name>`.
+    const member = /^\??\. (?:fam:)?([A-Za-z_$][\w$]*)/.exec(after)?.[1] ?? /^(?:\?\. )?\[ (['"`])([^'"`]*)\1 \]/.exec(after)?.[2];
+    const target = member === undefined ? '' : side.follow(mod, member, false).target;
+    return target.startsWith('fam:') ? [target.slice(4)] : ns !== undefined && member !== undefined ? [] : [...topFns];
   }));
   const doc = (node: ts.Node, sf: ts.SourceFile): string => (ts.getLeadingCommentRanges(sf.text, node.getFullStart()) ?? []).map((r) => trimLines(sf.text.slice(r.pos, r.end))).join('\n');
   /** Adds a unit; the overload signatures of a callable of one file and its implementation form one unit. */
@@ -332,9 +347,13 @@ function parseSide(files: Files, options: MoveOptions): Side {
       had.modifiers.push('|', ...u.modifiers);
       had.params.push('|', u.doc, ...u.params, '|', ...u.ret);
       had.body.push(...u.body);
+      had.sig.modifiers.push('|', ...u.sig.modifiers);
+      had.sig.params.push('|', u.doc, ...u.sig.params, '|', ...u.sig.ret);
       had.raw.push(...u.raw);
       had.args = u.args;
       for (const r of u.refs) had.refs.add(r);
+      // A constructor keeps the statements of its implementation and the signatures of every declaration.
+      if (had.ctor && u.ctor) had.ctor = { ...u.ctor, pre: [...had.ctor.pre, '|', u.doc, ...u.ctor.pre] };
       return;
     }
     if (had) side.twice.push(`${key}: declared twice, in ${had.file} and ${u.file}`);
@@ -358,19 +377,20 @@ function parseSide(files: Files, options: MoveOptions): Side {
       const part = (nodes: ts.Node[]): string[] => canon(raw(nodes), hasDeps);
       const list = kids[open + 1]!.getChildren(sf).filter((_, i) => !(hasDeps && i < 2));
       let ctor: Unit['ctor'];
-      if (ts.isConstructorDeclaration(n) && n.body && options.host !== undefined) {
+      if (ts.isConstructorDeclaration(n) && options.host !== undefined) {
         const literal = (st: ts.Statement | undefined): ts.ObjectLiteralExpression | undefined => {
           const e = st && ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken ? st.expression : undefined;
           return e && ts.isPropertyAccessExpression(e.left) && e.left.expression.kind === ts.SyntaxKind.ThisKeyword && e.left.name.text === options.host && ts.isObjectLiteralExpression(e.right) ? e.right : undefined;
         };
-        const sts = n.body.statements, braces = n.body.getChildren(sf);
+        const sts = n.body?.statements ?? [], braces = n.body?.getChildren(sf) ?? [];
         ctor = {
-          pre: raw(kids.filter((k) => k !== n.body)), statements: sts.map((st) => raw([st])), braces: raw([braces[0]!, braces[2]!]), hosts: sts.flatMap((st, i) => (literal(st) ? [i] : [])),
+          pre: raw(kids.filter((k) => k !== n.body)), statements: sts.map((st) => raw([st])), braces: raw(braces.filter((k) => k.kind !== ts.SyntaxKind.SyntaxList)), hosts: sts.flatMap((st, i) => (literal(st) ? [i] : [])),
           entries: literal(sts[sts.length - 1])?.properties.map((p): [string, string[]] => [ts.isSpreadAssignment(p) ? p.getText(sf) : p.name.getText(sf), raw([p])]),
         };
       }
       return {
         name, file, member, callable: true, hasDeps, doc: doc(n, sf), refs: refsOf(raw([n]), file), ctor,
+        sig: { modifiers: words(kids.slice(0, open), n, from, n.name), params: raw([kids[open]!, ...list, kids[close]!]), ret: raw(kids.slice(close + 1).filter((k) => k !== n.body)) },
         raw: raw(n.body ? [n.body] : []),
         args: n.parameters.map((p) => (p.dotDotDotToken ? '...' : '') + p.name.getText(sf)),
         modifiers: canon(words(kids.slice(0, open), n, from, n.name), hasDeps),
@@ -379,7 +399,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
         body: part(n.body ? [n.body] : []),
       };
     };
-    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf))): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false), raw: [], args: [], refs: refsOf(toks, file) });
+    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf))): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false), sig: { modifiers: [], params: [], ret: [] }, raw: [], args: [], refs: refsOf(toks, file) });
     sf.statements.forEach((st, index) => {
       if (ts.isImportDeclaration(st) || ts.isImportEqualsDeclaration(st) || ts.isExportDeclaration(st)) return;
       const C = options.className;
@@ -485,11 +505,12 @@ export function checkMove(base: Files, head: Files, options: MoveOptions): MoveR
     if (bu.modifiers.includes('private')) return kept ? ['a private method that moves keeps no member of its name'] : [];
     if (options.host === undefined) return kept ? ['a delegate needs options.host'] : [];
     if (!kept) return ['a public method that moves keeps a delegate in the class, and the head has none'];
-    const out: string[] = [], mods = bu.modifiers.filter((m) => m !== 'async');
-    if (kept.modifiers.includes('async')) out.push('the delegate is async');
-    else if (!same(mods, kept.modifiers)) out.push(`the delegate's modifiers differ: base without async ${JSON.stringify(mods.join(' '))}, head ${JSON.stringify(kept.modifiers.join(' '))}`);
-    if (!same(bu.params, kept.params)) out.push(`the delegate's parameters differ at ${firstDiff(bu.params, kept.params)}`);
-    if (!same(bu.ret, kept.ret)) out.push(`the delegate's return type differs at ${firstDiff(bu.ret, kept.ret)}`);
+    // The signature compares before the canonical form, as the delegate keeps the base text.
+    const [b, k] = [bu.sig, kept.sig], out: string[] = [], mods = b.modifiers.filter((m) => m !== 'async');
+    if (k.modifiers.includes('async')) out.push('the delegate is async');
+    else if (!same(mods, k.modifiers)) out.push(`the delegate's modifiers differ: base without async ${JSON.stringify(mods.join(' '))}, head ${JSON.stringify(k.modifiers.join(' '))}`);
+    if (!same(b.params, k.params)) out.push(`the delegate's parameters differ at ${firstDiff(b.params, k.params)}`);
+    if (!same(b.ret, k.ret)) out.push(`the delegate's return type differs at ${firstDiff(b.ret, k.ret)}`);
     if (!same(kept.raw, delegateBody(name, kept.args))) out.push(`the delegate is not the one statement \`return ${name}(${[`this.${options.host}`, ...kept.args].join(', ')});\``);
     return out;
   };
