@@ -25,21 +25,35 @@ const Invariant = z.strictObject({ id: text, statement: text, reliesOn: z.array(
 const Index = z.strictObject({ classes: z.array(z.strictObject({ id: ClassId, name: text })), bugs: z.array(Bug), invariants: z.array(Invariant) });
 type Index = z.infer<typeof Index>;
 
+const RUNNERS = ['it', 'test', 'describe'];
 /**
  * The names of the `it`, `test` and `describe` calls of a source, read from its syntax tree: text in a comment or a string is
- * no call. A template with substitutions is named by its text between the backticks, as written.
+ * no call. The type checker resolves each callee: it counts only when its binding is an import of node:test (the default
+ * import is `test`), so a local function or a shadowing binding of that name is no test. A template with substitutions is
+ * named by its text between the backticks, as written.
  */
 function testNames(source: string): Set<string> {
+  const file = ts.createSourceFile('t.ts', source, ts.ScriptTarget.Latest, true);
+  const host = ts.createCompilerHost({});
+  host.getSourceFile = (name) => (name === 't.ts' ? file : undefined);
+  const checker = ts.createProgram(['t.ts'], { noLib: true, noResolve: true, types: [] }, host).getTypeChecker();
+  const isRunner = (callee: ts.Identifier): boolean => {
+    const decl = checker.getSymbolAtLocation(callee)?.declarations?.[0];
+    const clause = decl && ts.isImportSpecifier(decl) ? decl.parent.parent : decl && ts.isImportClause(decl) ? decl : undefined;
+    const imported = decl && ts.isImportSpecifier(decl) ? (decl.propertyName ?? decl.name).text : 'test';
+    const from = clause?.parent.moduleSpecifier;
+    return from !== undefined && RUNNERS.includes(imported) && ts.isStringLiteral(from) && from.text === 'node:test';
+  };
   const names = new Set<string>();
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && ['it', 'test', 'describe'].includes(node.expression.text)) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && isRunner(node.expression)) {
       const first = node.arguments[0];
       if (first && (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first))) names.add(first.text);
       else if (first && ts.isTemplateExpression(first)) names.add(first.getText().slice(1, -1));
     }
     ts.forEachChild(node, visit);
   };
-  visit(ts.createSourceFile('t.ts', source, ts.ScriptTarget.Latest, true));
+  visit(file);
   return names;
 }
 
@@ -85,12 +99,16 @@ function problems(raw: unknown, eligible: Set<string>, read: (file: string) => s
   return out;
 }
 
-/** The eligible cards of R7 that have no row, in registry order. */
-const gaps = (index: Index, eligible: Set<string>): string[] => [...eligible].filter((id) => !index.bugs.some((b) => b.card === id));
+/** The R7 diagnostic: the eligible cards that have no row, in registry order. */
+const gapNote = (index: Index, eligible: Set<string>): string => {
+  const missing = [...eligible].filter((id) => !index.bugs.some((b) => b.card === id));
+  return `merged cards with diagnosis: and no row: ${missing.length ? missing.join(' ') : 'none'}`;
+};
 
-/** R1: the merged cards with `diagnosis:` and the merged named cards of the registry. */
-const eligibleCards = (): Set<string> => new Set(loadCardRegistry(path.join(root, 'specs', 'tasks')).cards
-  .map((p) => p.card).filter((c) => c.status === 'merged' && (c.diagnosis !== undefined || NAMED.includes(c.id))).map((c) => c.id));
+/** R1: the merged cards with `diagnosis:` and the merged named cards. */
+const eligibleOf = (cards: Array<{ id: string; status: string; diagnosis?: unknown }>): Set<string> =>
+  new Set(cards.filter((c) => c.status === 'merged' && (c.diagnosis !== undefined || NAMED.includes(c.id))).map((c) => c.id));
+const eligibleCards = (): Set<string> => eligibleOf(loadCardRegistry(path.join(root, 'specs', 'tasks')).cards.map((p) => p.card));
 const rawIndex = (): unknown => JSON.parse(readFileSync(path.join(root, 'docs/reliability/bug-properties.json'), 'utf8'));
 const copy = <T>(v: T): T => structuredClone(v);
 
@@ -105,17 +123,21 @@ test('T1-BUG-PROPERTY-INDEX acceptance 1: the index parses, and each row names a
 
 test('T1-BUG-PROPERTY-INDEX acceptance 2: each of the twelve faults is refused and names its row [R6]', () => {
   const eligible = new Set(['T0-A', 'T0-B']);
-  const SRC = ["test('it holds', () => {});", "// test('in a comment', () => {});", "const s = \"test('in a string', () => {})\";", "submit('not a call');"].join('\n');
-  const read = (file: string) => (file === 'tests/a.test.ts' ? SRC : undefined);
+  const SRC = ["import { test, it as check, after as it } from 'node:test';", "import { describe } from './fake.ts';", "test('it holds', () => {});", "check('aliased', () => {});",
+    "// test('in a comment', () => {});", "const s = \"test('in a string', () => {})\";", "submit('not a call');", "describe('another module');", "it('a hook');"].join('\n');
+  const LOCAL = "import test from 'node:test';\ntest('by default');\nfunction describe(n: string) { return n; }\ndescribe('a local function');\nfunction f(test: (n: string) => void) { test('shadowed'); }";
+  const SOURCES: Record<string, string> = { 'tests/a.test.ts': SRC, 'tests/s.test.ts': LOCAL };
+  const read = (file: string) => SOURCES[file];
   const ok = {
     classes: CLASS_IDS.map((id) => ({ id, name: `class ${id}` })),
     bugs: [
       { card: 'T0-A', causes: [{ class: 'C01', coverage: 'example', file: 'tests/a.test.ts', test: 'it holds' }] },
-      { card: 'T0-B', causes: [{ class: 'C06', coverage: 'property', file: 'tests/a.test.ts', test: 'it holds', input: 'x' }, { class: 'N2', coverage: 'none', reason: 'r' }] },
+      { card: 'T0-B', causes: [{ class: 'C06', coverage: 'property', file: 'tests/a.test.ts', test: 'aliased', input: 'x' }, { class: 'N2', coverage: 'none', reason: 'r' }] },
     ],
     invariants: [] as unknown[],
   };
   assert.deepEqual(problems(ok, eligible, read), []);
+  assert.deepEqual([...testNames(LOCAL)], ['by default'], 'the default import is test; a local function and a shadowing parameter are not');
   const faults: Array<[string, string, (v: typeof ok) => void]> = [
     ['duplicate card', 'T0-A', (v) => { v.bugs.push(copy(v.bugs[0]!)); }],
     ['unknown card', 'T0-C', (v) => { v.bugs[0]!.card = 'T0-C'; }],
@@ -142,6 +164,10 @@ test('T1-BUG-PROPERTY-INDEX acceptance 2: each of the twelve faults is refused a
   // Guards beside the twelve: another call, an empty value, a row or top-level key, a row with no card, the class list.
   const extra: Array<[string, (v: typeof ok) => void, RegExp]> = [
     ['a call of another name', (w) => { w.bugs[0]!.causes[0]!.test = 'not a call'; }, /^T0-A: /],
+    ['a runner name imported from another module', (w) => { w.bugs[0]!.causes[0]!.test = 'another module'; }, /^T0-A: /],
+    ['a node:test import that is no runner, under a runner name', (w) => { w.bugs[0]!.causes[0]!.test = 'a hook'; }, /^T0-A: /],
+    ['a local function of a runner name', (w) => { Object.assign(w.bugs[0]!.causes[0]!, { file: 'tests/s.test.ts', test: 'a local function' }); }, /^T0-A: /],
+    ['a binding that shadows the import', (w) => { Object.assign(w.bugs[0]!.causes[0]!, { file: 'tests/s.test.ts', test: 'shadowed' }); }, /^T0-A: /],
     ['an empty reason', (w) => { (w.bugs[1]!.causes[1] as { reason: string }).reason = ''; }, /^T0-B: /],
     ['a row key', (w) => { Object.assign(w.bugs[0]!, { note: 'x' }); }, /^T0-A: /],
     ['a top-level key', (w) => { Object.assign(w, { note: 'x' }); }, /^: Unrecognized key/],
@@ -158,11 +184,13 @@ test('T1-BUG-PROPERTY-INDEX acceptance 2: each of the twelve faults is refused a
 
 test('T1-BUG-PROPERTY-INDEX acceptance 3: an eligible card with no row passes and the diagnostic names it [R7]', (t) => {
   const index = Index.parse(rawIndex());
-  const eligible = new Set([...eligibleCards(), 'T0-NEW-BUG']);
+  // The registry here is the indexed cards and one more, so a card merged on main without a row changes nothing below.
+  const eligible = new Set([...index.bugs.map((b) => b.card), 'T0-NEW-BUG']);
   assert.deepEqual(problems(index, eligible, repoRead), []);
-  assert.deepEqual(gaps(index, eligible), ['T0-NEW-BUG']);
-  const missing = gaps(index, eligibleCards());
-  t.diagnostic(`merged cards with diagnosis: and no row: ${missing.length ? missing.join(' ') : 'none'}`);
+  assert.equal(gapNote(index, eligible), 'merged cards with diagnosis: and no row: T0-NEW-BUG');
+  const listed = [{ id: 'T0-X', status: 'merged', diagnosis: {} }, { id: 'T0-Y', status: 'todo', diagnosis: {} }, { id: 'T0-Z', status: 'merged' }, { id: NAMED[0]!, status: 'merged' }];
+  assert.deepEqual([...eligibleOf(listed)], ['T0-X', NAMED[0]], 'R1: merged, and with diagnosis: or one of the named cards');
+  t.diagnostic(gapNote(index, eligibleCards()));
 });
 
 test('T1-BUG-PROPERTY-INDEX acceptance 6: the invariants list is empty, and a row lacking any of its six fields is refused [R5]', () => {

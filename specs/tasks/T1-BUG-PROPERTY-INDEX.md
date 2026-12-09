@@ -121,12 +121,13 @@ npm run typecheck && node --test tests/surface/bug-properties.test.ts
 | DoD | `npm run typecheck && node --test tests/surface/bug-properties.test.ts`: exit 0; check:tree 269 pass, 0 fail; card test 4 pass, 0 fail |
 | Eligible set at the base | 223 merged cards with `diagnosis:` plus the 4 named cards, all merged: 227 ids |
 | Indexed set | 227 rows; eligible minus indexed: []; indexed minus eligible: [] (`loadCardRegistry` over specs/tasks against the file) |
-| Causes | 277 causes; 32 rows have two or more (T0-AUDIT-FIXES has 14, one for each of its R1 to R14) |
-| Coverage | property 2, example 267, none 8 |
-| By class (property/example/none) | C01 0/8/0; C02 0/11/0; C03 0/14/0; C04 0/12/0; C05 0/12/0; C06 0/17/0; C07 0/7/0; C08 1/11/0; C09 1/15/0; C10 0/11/0; C11 0/8/0; C12 0/7/0; C13 0/25/0; C14 0/19/0; C15 0/7/0; C16 0/18/0; C17 0/17/0; C18 0/11/0; N1 0/12/7; N2 0/25/1 |
+| Causes | 289 causes; 38 rows have two or more (T0-AUDIT-FIXES has 14, one for each of its R1 to R14) |
+| Coverage | property 2, example 278, none 9 |
+| By class (property/example/none) | C01 0/8/0; C02 0/11/0; C03 0/15/0; C04 0/12/0; C05 0/12/0; C06 0/17/0; C07 0/15/0; C08 1/11/0; C09 1/16/0; C10 0/12/0; C11 0/8/0; C12 0/7/0; C13 0/25/0; C14 0/19/0; C15 0/7/0; C16 0/19/0; C17 0/17/0; C18 0/11/0; N1 0/12/7; N2 0/24/2 |
 | Row check against the sources | Each `root_cause` was read and classed; the seed was corrected on 5 cards (T0-GOAL-CARD-COUNT C08 to C06+C13, T0-GOAL-CARD-REASON C08 to C13, T0-REPRO-SAME-SHA C17 to C16, T0-REVIEW-VERSION-TITLES N2 to N1, T0-SHIP-CI-WAIT-FAULTS C03 to N1) and split into causes where the text states several. Each cited test was taken from the tests that name the card or that its merge commit added, and read by name against the cause; T0-AUDIT-FIXES causes follow its acceptance items 1 to 14. Acceptance 1 checks that each file exists and holds the named call. The file cites no issue, PR or commit. |
 | Property rows | T0-EXIT-ZERO-NOT-MERGED-3: `tests/infra/ship.test.ts` enumerates every one-, two- and three-line combination of the sentinel parts plus the empty receipt (over 200) against main's frozen map. T0-HOOK-CONFIG-CLOSED-3: `tests/surface/hooks.test.ts` acceptance 2 enumerates 12 config texts by 17 calls by 2 environments against main's decision. Every other cited test checks pinned inputs and is `example`. |
-| Test names | A call of `it`, `test` or `describe`; a template with substitutions is named by its source text between the backticks (T0-EVALS-EXIT, T0-HOOK-EXIT-AFTER-LOOKUP, T0-REVIEW-NO-RUN-2, T0-STORE-RENAME-RETRY). |
+| Test names | A call whose callee the TypeScript checker resolves to the `it`, `test` or `describe` import of node:test (the default import is `test`); a local function or a shadowing binding of that name is no test; a template with substitutions is named by its source text between the backticks (T0-EVALS-EXIT, T0-HOOK-EXIT-AFTER-LOOKUP, T0-REVIEW-NO-RUN-2, T0-STORE-RENAME-RETRY). |
+| R3 decision 1 (block, 12 findings) | F1: the checker resolves each callee, with fixtures for another module, a non-runner import under a runner name, a local function and a shadowing parameter. F2: acceptance 3 uses a registry of the indexed cards plus one, asserts its diagnostic and prints the real gaps without asserting none; R1 is checked on a synthetic card list. F3, F5, F6, F8 to F11: the causes each `root_cause` states are separate rows (T0-AUDIT-BINDING 2, T0-HOOK-CLASSIFIER-3 3, T0-INCIDENT-INTENT-LEDGER 4, T0-OPS-CWD 2, T0-PROTECT-GIT-SPELLINGS 5, T0-SECRET-PLACEHOLDER-READ 2, T0-SECRET-TOKEN-PATTERNS 2). F4: the reserved-field comments of T0-AUDIT-DOC-TRUTH are `none` (reviewer-verified there; the round-trip test passes without them). F7: the lock-order row cites the parent test. F12: the row cites the acceptance 1 rows that assert `resume.ciWait` is undefined; four pinned results, so `example` |
 | RED | 3b6eb5e6 (the test alone): acceptance 1, 3 and 6 fail with ENOENT on docs/reliability/bug-properties.json; acceptance 2 passes, since its fixture is in memory |
 
 ### Guard sweep
@@ -141,10 +142,14 @@ Each guard of the test was loosened in a copy of the file and the copy was run (
 | G7 class enum | `z.string()` | acceptance 2 |
 | G8 the twenty classes in order | check removed | acceptance 2 |
 | G9 duplicate card, G10 card not eligible | check removed | acceptance 2 each |
-| G11 eligible needs `status: merged` | removed | acceptance 3 |
+| G11 eligible needs `status: merged` | removed | acceptance 3 (synthetic card list) |
 | G12 eligible needs `diagnosis:` or a named card | `true` | acceptance 3 |
-| G13 the four named cards | removed | acceptance 1, 3, 6 |
-| G14 only `it`, `test`, `describe` calls | any call | acceptance 2 |
+| G13 the four named cards | removed | acceptance 1, 3, 6 (3 on the synthetic list) |
+| G14 the imported name is a runner | any node:test import | acceptance 2 |
+| G29 the import is from node:test | any module | acceptance 2 |
+| G31 the imported name, not the local alias | the local name | acceptance 2 |
+| G28 the binding is an import | `equivalent:` only an import clause has a module specifier; without the check `ts.isStringLiteral` reads the kind of undefined and throws, so no input passes |
+| G30 the module specifier is a string literal | `equivalent:` the grammar allows only a string literal there; the check narrows the type |
 | G15 `describe`, G16 template names | dropped | acceptance 1, 3, 6 each |
 | G17 a backslash in a path | allowed | acceptance 1 |
 | G18 an absolute path | `equivalent:` removed from the test; every absolute path fails the `tests/` prefix check first |
@@ -162,7 +167,7 @@ Each guard of the test was loosened in a copy of the file and the copy was run (
 The owner's target is a property test for each fixed bug. No list of fixed bugs existed. This index is the input of the later cards that write property tests.
 
 ### How / Behaviour
-Each row names a merged card with `diagnosis:`, or one of four named cards. Each cause has one of twenty classes and a coverage: `property`, `example` or `none`. A covered cause names a test file and an `it`, `test` or `describe` call in it. The test reads the file through a strict schema and the call names through the syntax tree. A merged bugfix card with no row passes and is printed as a diagnostic.
+Each row names a merged card with `diagnosis:`, or one of four named cards. Each cause has one of twenty classes and a coverage: `property`, `example` or `none`. A covered cause names a test file and an `it`, `test` or `describe` call in it. The test reads the file through a strict schema. The TypeScript checker resolves each call: only the node:test import of that name counts. A merged bugfix card with no row passes and is printed as a diagnostic.
 
 ### System impact
 No source file changes. One data file and one surface test are added; the DoD and CI run the test.
@@ -171,7 +176,7 @@ No source file changes. One data file and one surface test are added; the DoD an
 None: the test reads repository files only.
 
 ### Tests and review
-Acceptance 1 checks the committed file. Acceptance 2 applies twelve faults and six guard faults in memory. Acceptance 3 checks the gap diagnostic. Acceptance 6 checks the empty invariants list and its schema.
+Acceptance 1 checks the committed file. Acceptance 2 applies twelve faults and ten guard faults in memory. Acceptance 3 checks the gap diagnostic on a registry of the indexed cards plus one, and the R1 rule on a synthetic card list. Acceptance 6 checks the empty invariants list and its schema.
 
 ### Risk
 Low. A later rename of a cited test fails acceptance 1 and names the row.
