@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-RENDER-SCOPE
 title: "`renderCard` writes each list item as the card reader reads it, and refuses an item the reader would return changed"
-status: todo
+status: merged
 branch: T0-CARD-RENDER-SCOPE
 worktree: D:\wt\AIDLC\T0-CARD-RENDER-SCOPE
 allow_paths:
