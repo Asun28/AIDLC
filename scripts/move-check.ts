@@ -310,12 +310,19 @@ function parseSide(files: Files, options: MoveOptions): Side {
     }
     return out;
   };
-  /** The family names the tokens use: a family declaration, or a member of a namespace import of a family file. */
-  const refsOf = (toks: string[]): Set<string> => new Set(toks.flatMap((t, i) => {
+  /**
+   * The family names the tokens use: a family declaration, and a member of a namespace import of a family file. A
+   * namespace used otherwise, or a family file that `import(...)` or `require(...)` loads, uses each declaration of it.
+   */
+  const refsOf = (toks: string[], file: string): Set<string> => new Set(toks.flatMap((t, i) => {
     if (t.startsWith('fam:')) return [t.slice(4)];
-    const ns = /^import:(.+)#\*$/.exec(t), next = toks[i + 2] ?? '';
-    if (!ns || !(ns[1]! in files)) return [];
-    return toks[i + 1] === '.' ? [next] : toks[i + 1] === '[' && /^['"`]/.test(next) ? [next.slice(1, -1)] : [];
+    const ns = /^import:(.+)#\*$/.exec(t)?.[1];
+    const loaded = (t === 'import' || t === 'require') && /^['"`]/.test(toks[i + 2] ?? '') ? resolveModule(file, toks[i + 2]!.slice(1, -1)) : undefined;
+    const mod = ns ?? loaded;
+    if (mod === undefined || !(mod in files)) return [];
+    const after = toks.slice(i + 1, i + 5).join(' ');
+    const member = /^\??\. ([A-Za-z_$][\w$]*)/.exec(after)?.[1] ?? /^(?:\?\. )?\[ (['"`])([^'"`]*)\1 \]/.exec(after)?.[2];
+    return member !== undefined ? [member] : [...side.declared.get(mod)!.keys()];
   }));
   const doc = (node: ts.Node, sf: ts.SourceFile): string => (ts.getLeadingCommentRanges(sf.text, node.getFullStart()) ?? []).map((r) => trimLines(sf.text.slice(r.pos, r.end))).join('\n');
   /** Adds a unit; the overload signatures of a callable of one file and its implementation form one unit. */
@@ -363,7 +370,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
         };
       }
       return {
-        name, file, member, callable: true, hasDeps, doc: doc(n, sf), refs: refsOf(raw([n])), ctor,
+        name, file, member, callable: true, hasDeps, doc: doc(n, sf), refs: refsOf(raw([n]), file), ctor,
         raw: raw(n.body ? [n.body] : []),
         args: n.parameters.map((p) => (p.dotDotDotToken ? '...' : '') + p.name.getText(sf)),
         modifiers: canon(words(kids.slice(0, open), n, from, n.name), hasDeps),
@@ -372,7 +379,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
         body: part(n.body ? [n.body] : []),
       };
     };
-    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf))): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false), raw: [], args: [], refs: refsOf(toks) });
+    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf))): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false), raw: [], args: [], refs: refsOf(toks, file) });
     sf.statements.forEach((st, index) => {
       if (ts.isImportDeclaration(st) || ts.isImportEqualsDeclaration(st) || ts.isExportDeclaration(st)) return;
       const C = options.className;

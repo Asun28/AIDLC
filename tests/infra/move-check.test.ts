@@ -469,12 +469,20 @@ test('CHECK-HOST acceptance 2: each delegate failure', async () => {
   failsOn(await check(OVERLOADED(caller('this.m(a)')), OVERLOADED(caller('m(this.host, a)')), HOST), 'Sample.n:', 'm');
   // Any other use of the function, in a unit that options.changed lets differ: in parentheses, an optional call, a value, a namespace import.
   const ns = swap(CALLER, A, 'import { run,', "import * as NS from './sample-b.ts';\nimport { run,");
-  for (const use of ['(run)(this.host, a)', 'run?.(this.host, a)', '[run][0]!(this.host, a)', 'NS.run(this.host, a)', "NS['run'](this.host, a)"]) {
+  const uses = ['(run)(this.host, a)', 'run?.(this.host, a)', '[run][0]!(this.host, a)', 'NS.run(this.host, a)', "NS['run'](this.host, a)", 'NS?.run(this.host, a)', "NS?.['run'](this.host, a)", 'NS[nn](this.host, a)',
+    '((m) => m.run(this.host, a))(NS)', "import('./sample-b.ts').then((m) => m.run(this.host, a))", "require('./sample-b.ts').run(this.host, a)"];
+  for (const use of uses) {
     failsOn(await check(CALLER, swap(ns, A, 'return this.run(a);', `return ${use};`), { ...HOST, changed: ['Sample.again'] }), 'Sample.again:', 'uses run');
   }
   // A namespace import of a module outside the family names none of its functions.
   const ext = swap(swap(CALLER, A, 'import { run,', "import * as EXT from './ext.ts';\nimport { run,"), A, 'return this.run(a);', 'return EXT.run(a);');
   passes(await check(ext, ext, HOST));
+  // `require` and `import` that load no module use nothing.
+  const bare = { 'src/a.ts': 'export const r = [import.meta, require];\n\nexport class Sample {}\n' };
+  passes(await check(bare, bare, HOST));
+  // Another member of a family namespace uses that member only.
+  const other = swap(ns, A, 'return this.run(a);', "return NS.other ?? NS?.other ?? NS['other'] ?? NS?.['other'] ?? this.run(a);");
+  passes(await check(other, other, HOST));
 });
 
 test('CHECK-HOST acceptance 3: member calls and call aliases', async () => {

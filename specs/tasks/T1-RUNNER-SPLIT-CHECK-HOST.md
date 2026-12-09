@@ -135,7 +135,7 @@ Card T1-RUNNER-SPLIT-CHECK-HOST, goal g-20261209172807-cf77a5, orchestrator item
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/infra/move-check.test.ts` test `CHECK-HOST acceptance 1: a public method moves with its delegate`; rest parameters and overloads; a new function that `new` names is no move; the command prints `delegates: Sample.run` and exits 2 on five malformed `--call-alias` values | pass |
-| 2 | same file, test `CHECK-HOST acceptance 2: each delegate failure`: D1 to D7, other modifiers, an overloaded caller, and five other uses of `run` (parentheses, optional call, value, namespace member and element) | pass |
+| 2 | same file, test `CHECK-HOST acceptance 2: each delegate failure`: D1 to D7, other modifiers, an overloaded caller, and eleven other uses of `run` in a unit that `changed` lets differ | pass |
 | 3 | same file, test `CHECK-HOST acceptance 3: member calls and call aliases` | pass |
 | 4 | same file, test `CHECK-HOST acceptance 4: the constructor`: K1 to K6, four statements that are not the host assignment, a call and an entry rewritten as a moved call, and a base host assignment before the last statement | pass |
 | 5 | RED: the candidate test file with `scripts/move-check.ts` of origin/main a67b0cd6, `node --test --test-reporter=tap tests/infra/move-check.test.ts`: 8 tests, 4 pass (the CHECK tests), 4 fail (the CHECK-HOST tests, `ERR_ASSERTION`). First RED commit 327fcb74 | fail as required |
@@ -144,6 +144,11 @@ Card T1-RUNNER-SPLIT-CHECK-HOST, goal g-20261209172807-cf77a5, orchestrator item
 | 8 | `changelog.d/T1-RUNNER-SPLIT-CHECK-HOST.md`, one line | reviewer |
 
 R3 decision 1 (candidate b2e01249) blocked on five findings. Each has a test that fails with the script of b2e01249: constructor statements and host entries now compare before the canonical form; only a last statement is the host assignment; any use of a function with a delegate fails outside the delegate; a function that `new` names is no move.
+
+Input forms the repair handles, each with its test:
+- Uses of a function with a delegate (acceptance 2): its name in parentheses, an optional call, a value in an array, a namespace member by `.`, `?.`, `['run']`, `?.['run']` or a computed key, a namespace passed whole, `import('./sample-b.ts')` and `require('./sample-b.ts')`. Not a use: a namespace of a module outside the family, another member of a family namespace in each of the four member forms, bare `require` and `import.meta`.
+- Constructor (acceptance 4): a changed statement, a statement or entry rewritten as a moved call, a base host assignment that is not the last statement (equal sides pass, a dropped one fails), a leading comment, parameters.
+- Move detection (acceptance 1): a new function that `new` names beside the unchanged member of its name.
 
 Guard sweep: each mutant applied alone to `scripts/move-check.ts`, the test file run alone, the script restored from a copy outside the worktree.
 
@@ -163,7 +168,9 @@ Guard sweep: each mutant applied alone to `scripts/move-check.ts`, the test file
 | delegate modifiers, parameters, return type, body | each check off | CHECK-HOST 2 each |
 | rest parameter spread | name taken whole | CHECK-HOST 1 |
 | overloads: implementation names, body, uses | first signature's names; body not merged; uses not merged | CHECK-HOST 1, 2; 1, 2; 2 |
-| uses: family names; namespace member; namespace element; family namespace only | each off; any namespace | CHECK-HOST 2 each |
+| uses: family names; `import(...)`; `require(...)`; a family file only; a namespace passed whole uses all | each off | CHECK-HOST 2 each |
+| uses: namespace member by `?.`; by `?.[`; quoted key only | each off | CHECK-HOST 2 each |
+| uses: a string after `import` or `require` | any token | CHECK-HOST 2 |
 | the delegate may use its function | no exclusion | CHECK-HOST 1 to 4 |
 | a kept delegate is matched; listed only without a failure | not matched; listed always; listed for any move | CHECK-HOST 1; 2; 1 |
 | constructor doc; modifiers and parameters | each off | CHECK-HOST 4 each |
