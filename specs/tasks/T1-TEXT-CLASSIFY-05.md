@@ -98,3 +98,43 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 ## Budget
 - Row size: issue 912 cuts a batch at about 150 inventory rows (What to card). The high estimate of this batch is 133 rows (section Batch).
 - Diff budget: 160 lines of the fragment, the header line and up to about 150 rows with a margin. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of `dod_command` | exit 0, no problem line; grep exit 0 |
+| 2 | Each row span printed from the base blob and read: one claim per row, markup rows hold no claim, no two markup rows touch | 181 rows: 77 release.md, 73 diagnose, 31 merge-conflicts; R3 decisions 1 to 3 splits applied (seam row, notice rows, check row, routing row) (multi-claim rows, procedural headings Probe and Close split from blank lines) |
+| 3 | Each `path:` cites a base line that states the claim; the six `enforceable` rows have `proposed:` evidence | 49 judgment, 105 restates, 6 enforceable, 21 markup; R3 decision 3 evidence (PLAN-aidlc-loop.md:382, aidlc-loop SKILL.md:35, card-loop.md:52 and :56, THIRD-PARTY-NOTICES.md:3 and :5) read at the base; unsupported orderings (rows on loop before code, hypotheses before probing) are judgment; R3 decision 2 restates evidence (CLAUDE.md:131, docs/OPERATIONS.md:234, docs/DELIVERY-OPS.md:3, card-loop.md:50, tdd/SKILL.md:27 and :64) read at the base; the DEBUG tag regex, both hex cases, matches no base line |
+| 4 | Restated claims checked for `stale` first; none contradicts the base | no stale row |
+| 5 | Offsets computed by a script outside the worktree from `git cat-file blob 183f90d4:<path>` | rows in Batch order and `start` order |
+| 6 | `git diff origin/main...HEAD --stat`; `npm run typecheck`; `node --test tests/surface/text-inventory.test.ts` | two files; fragment 182 lines, budget 200; typecheck clean; tests pass (see DoD receipt) |
+
+Guard sweep: not applicable; the card adds data only and no guard.
+
+## PR summary
+### What
+This change adds one inventory fragment. It classifies every claim of three skill files at the audit base.
+
+### Why / Intent
+Issue 912 phase 1 needs claim rows for each agent-facing file. This is batch 5 of window 1.
+
+### How / Behaviour
+Each row gives a byte span, a claim, a class, evidence and an action. Markup rows cover the spans with no claim.
+
+### System impact
+No code or agent-facing text changes. Only `eval/text-ablation/inventory.d/` gets a new file.
+
+### Security
+The change adds no secret, endpoint or permission.
+
+### Tests and review
+The DoD runs the typecheck, the inventory test and `inventory.ts check`. R3 checks the classes against the base.
+
+### Risk
+Low. A wrong class affects only the phase 2 plan, and phase 2 revalidates each row.
+
+### Ownership
+The agent-text audit owns the fragment.
+
+### Docs
+No doc changes. The plan asks for no changelog fragment.
