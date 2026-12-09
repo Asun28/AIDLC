@@ -1,0 +1,54 @@
+/** The ambition assessment of plans/ambition-step.md, section 6: its shape rules V1, V3, V4, V7 and V8.
+ * Pure: reads no file, clock, environment or state. A problem is `<rule> <path>`, such as `V3 targets[0].aim`. */
+import { z } from 'zod';
+
+const TYPES = ['altitude', 'depth', 'range'] as const;
+/** A text field of the contract: a string with a non-blank character (V3). */
+const text = z.string({ error: 'V3' }).regex(/\S/, { error: 'V3' });
+const count = z.number().int().min(0);
+
+const target = z.strictObject({
+  id: text,
+  type: z.enum(TYPES, { error: 'V4' }),
+  rung: z.number({ error: 'V7' }).int({ error: 'V7' }).min(1, { error: 'V7' }),
+  aim: text, gap: text, rawInput: text, method: text,
+  judge: z.strictObject({ kind: z.enum(['test', 'measurement', 'external-check', 'owner-check'], { error: 'V8' }), inputs: text, procedure: text, pass: text }),
+  access: z.discriminatedUnion('available', [z.strictObject({ available: z.literal(true) }), z.strictObject({ available: z.literal(false), missing: text, fallback: z.string().optional() })]),
+  disposition: z.enum(['within-scope', 'deferred', 'owner-decision']),
+  acceptance: z.array(z.string().regex(/^T\d+-[A-Z0-9]+(-[A-Z0-9]+)*#[1-9]\d*$/)),
+});
+
+/** Reports each item whose value, or whose `key`, an earlier item holds. Zod runs it only when every item parsed. */
+const unique = (rule: string, key?: string) => (list: readonly unknown[], ctx: z.RefinementCtx) => {
+  const seen = new Set<unknown>();
+  list.forEach((item, i) => {
+    const value = key === undefined ? item : (item as Record<string, unknown>)[key];
+    if (seen.has(value)) ctx.addIssue({ code: 'custom', message: rule, path: key === undefined ? [i] : [i, key] });
+    seen.add(value);
+  });
+};
+
+const AmbitionAssessment = z.strictObject({
+  binding: z.strictObject({ goalId: z.string(), generation: count, revision: count, requestHash: z.string() }),
+  outcome: text,
+  types: z.array(z.enum(TYPES, { error: 'V4' })).superRefine(unique('V4')),
+  noneReason: text.optional(),
+  targets: z.array(target).superRefine(unique('V7', 'id')),
+  preserved: z.array(z.strictObject({ requirement: text, kept: text })),
+});
+export type AmbitionAssessment = z.infer<typeof AmbitionAssessment>;
+
+/** `a.b[0].c` from a zod path; the whole value is `value`. */
+const pathText = (path: readonly PropertyKey[]): string =>
+  path.reduce<string>((s, k) => (typeof k === 'number' ? `${s}[${k}]` : s ? `${s}.${String(k)}` : String(k)), '') || 'value';
+
+/** Validates the shape rules; each problem names its rule (V1 when no other rule of this module names the breach) and its path. */
+export function validateAmbitionAssessment(value: unknown): { ok: true; assessment: AmbitionAssessment } | { ok: false; problems: string[] } {
+  const parsed = AmbitionAssessment.safeParse(value);
+  if (parsed.success) return { ok: true, assessment: parsed.data };
+  return { ok: false, problems: parsed.error.issues.flatMap((issue) => {
+    const rule = /^V\d+$/.test(issue.message) ? issue.message : 'V1';
+    const keys = issue.code === 'unrecognized_keys' ? issue.keys.map((k) => [...issue.path, k]) : [issue.path];
+    return keys.map((p) => `${rule} ${pathText(p)}`);
+  }) };
+}

@@ -61,30 +61,74 @@ npm run typecheck && node --test tests/surface/ambition-assessment.test.ts
 - Expected exit code: 0
 - Assertion: every row of items 1 to 4 passes.
 
+
 ## PR summary
 ### What
-A pure validator for the shape of an ambition assessment.
+New export `validateAmbitionAssessment(value)` in `src/artifacts/ambition.ts`. It accepts a well-formed ambition assessment and returns problems such as `V3 targets[0].aim` otherwise.
 
 ### Why / Intent
-The experiment needs a code check with counterexamples, in place of a prose rule.
+Plan `plans/ambition-step.md`, section 6, asks for a code check with counterexamples in place of a prose rule. This card builds the shape rules V1, V3, V4, V7 and V8. Card T1-AMBITION-ASSESSMENT-RULES adds the relation rules.
 
 ### How / Behaviour
-A strict schema. Each problem carries its rule id and field path. Nothing calls the function yet.
+A strict zod schema holds the contract. Each check carries its rule id as its message; any other zod issue is V1. An unknown key gives one problem with the key in its path. Duplicate `types` values and duplicate target ids are V4 and V7.
+An acceptance entry must have the form `<card id>#<item number>`, else V1.
 
 ### System impact
-None until the report cards land.
+Nothing calls the function yet.
+CLI/API/state compatibility: one new library export; no command, exit code, configuration key or stored record changes.
+Performance and resource lifetime: Not applicable: one schema parse in memory, no process or file.
+Concurrency and locking: Not applicable: a pure function.
 
 ### Security
 An unknown key is refused, so an assessment cannot carry a budget or permission field.
+Permissions and trust boundaries: Not applicable: no caller, no new path.
+Untrusted input: the value is any JSON; the schema checks every part and refuses unknown keys.
+Secrets and personal data: Not applicable: problems hold rule ids and field paths only.
+Dependency changes: Not applicable: `zod` is already a dependency.
 
 ### Tests and review
-`tests/surface/ambition-assessment.test.ts`, one test per row.
+`tests/surface/ambition-assessment.test.ts` declares one test per row: 4 valid values and 44 refused values.
+Failure cases: each counterexample of acceptance items 2 to 4, plus rows from the guard sweep (acceptance entry form, strict access and preserved objects, a key named `V9`).
+Evidence and verification limits: the DoD passed in the card worktree on Windows; CI runs the full suite and the build.
 
 ### Risk
 Low. No caller.
+Failure and detection: a wrong rule id or path shows in the problems that the later report commands print.
+Rollback and state recovery: revert the commit; no state is written.
 
 ### Ownership
-Artifacts layer.
+Card T1-AMBITION-ASSESSMENT, plan `plans/ambition-step.md`, intent `intent/ambition-study.md`.
 
 ### Docs
-`docs/ARCHITECTURE.md`, module map. The report cards document the form.
+`docs/ARCHITECTURE.md`: the `src/artifacts/` paragraph of the module map names `ambition.ts`.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/ambition-assessment.test.ts`, valid rows (a), (b), (c), plus one row with the other judge kinds, `altitude` and `owner-decision` | pass; fail at 1ec88fb2 on the base (module not found) |
+| 2 | same file, the 12 V1 rows of the card, plus `binding.revision` 1.5, four acceptance-form rows, three strict-object rows and a key named `V9` | pass |
+| 3 | same file, 12 blank rows, `noneReason` blank, `outcome` absent | pass |
+| 4 | same file, 3 V4 rows, 4 V7 rows, 2 V8 rows | pass |
+| 5 | `public-surface.txt` lists `validateAmbitionAssessment`; `npm run typecheck` (tsc, then `check:tree` with public-surface, export-importers, module-map) | pass |
+| 6 | reviewer: the module imports `zod` only and has no file, clock, environment or state call | for R3 |
+
+Guard sweep (each mutant run against `ambition-assessment.test.ts`, restored from a copy outside the worktree):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| text `/\S/` | `/./` | the 13 blank rows |
+| rung `.int()` | removed | `rung 1.5` |
+| rung `.min(1)` | `.min(0)` | `rung 0` |
+| binding count `.min(0)` | removed | `binding.generation -1` |
+| binding count `.int()` | removed | `binding.revision 1.5` |
+| `types` unique | removed | `types ['depth', 'depth']` |
+| target id unique | removed | `two targets with one id` |
+| unique `seen.has` | `false` | both duplicate rows |
+| acceptance `^` | removed | text before the card id |
+| acceptance `$` | removed | text after the item number |
+| acceptance `[1-9]` | `\d` | item number 0 |
+| acceptance `#<n>` | optional | without an item number |
+| strict root, binding, target, judge, both access forms, preserved | `z.object` | the unknown-key row of each object |
+| rule id `/^V\d+$/` | always V1 / unanchored | the V3 rows / a key named `V9` |
+| unknown key in path | object path only | the 8 unknown-key rows |
+| root path `value` | empty | the 4 root rows |

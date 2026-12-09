@@ -4,32 +4,24 @@ import assert from 'node:assert/strict';
 import { validateAmbitionAssessment } from '../../src/artifacts/ambition.ts';
 
 type Obj = Record<string, any>;
-const binding = { goalId: 'g-20261209000000-abcdef', generation: 0, revision: 0, requestHash: 'a'.repeat(64) };
-const preserved = [{ requirement: 'keep the budget', kept: 'card budget field' }];
-const judge = { kind: 'test', inputs: 'fixture', procedure: 'node --test', pass: 'exit 0' };
-const target = (id: string, type: string, rung: number, more: Obj): Obj =>
-  ({ id, type, rung, aim: 'aim', gap: 'gap', rawInput: 'raw', method: 'method', judge: { ...judge }, ...more });
-const none = (): Obj => ({ binding: { ...binding }, outcome: 'outcome', types: [], noneReason: 'no cited gap', targets: [], preserved: structuredClone(preserved) });
-const oneDepth = (): Obj => ({ ...none(), noneReason: undefined, types: ['depth'], targets: [target('t1', 'depth', 1, { access: { available: true }, disposition: 'within-scope', acceptance: ['T1-X#1'] })] });
-const twoRungs = (): Obj => {
-  const v = oneDepth();
-  delete v.noneReason;
-  v.types = ['depth', 'range'];
-  v.targets.push(target('t2', 'range', 2, { access: { available: false, missing: 'prod data', fallback: 't1' }, disposition: 'deferred', acceptance: [] }));
-  return v;
-};
+const base = (): Obj => ({ binding: { goalId: 'g-20261209000000-abcdef', generation: 0, revision: 0, requestHash: 'a'.repeat(64) }, outcome: 'outcome', types: [], targets: [], preserved: [{ requirement: 'keep the budget', kept: 'card budget field' }] });
+const target = (id: string, type: string, rung: number, kind: string, more: Obj): Obj =>
+  ({ id, type, rung, aim: 'aim', gap: 'gap', rawInput: 'raw', method: 'method', judge: { kind, inputs: 'fixture', procedure: 'node --test', pass: 'exit 0' }, ...more });
+const t1 = (type = 'depth', kind = 'test'): Obj => target('t1', type, 1, kind, { access: { available: true }, disposition: 'within-scope', acceptance: ['T1-X#1'] });
+const t2 = (kind = 'owner-check', disposition = 'deferred'): Obj => target('t2', 'range', 2, kind, { access: { available: false, missing: 'prod data', fallback: 't1' }, disposition, acceptance: [] });
+const twoRungs = (): Obj => ({ ...base(), types: ['depth', 'range'], targets: [t1(), t2()] });
 
-for (const [name, make] of [['(a) no type, a noneReason, no target', none], ['(c) a within-scope rung 1 and a deferred rung 2 without access', twoRungs]] as const) {
+const valid: Array<[string, () => Obj]> = [
+  ['(a) no type, a noneReason, no target', () => ({ ...base(), noneReason: 'no cited gap' })],
+  ['(b) one depth target, within-scope, access available', () => ({ ...base(), types: ['depth'], targets: [t1()] })],
+  ['(c) a within-scope rung 1 and a deferred rung 2 without access', twoRungs],
+  ['altitude, measurement, external-check and owner-decision', () => ({ ...base(), types: ['altitude', 'range'], targets: [t1('altitude', 'measurement'), t2('external-check', 'owner-decision')] })],
+];
+for (const [name, make] of valid) {
   test(`acceptance 1: ${name} returns ok with the parsed assessment [R1]`, () => {
-    const value = make();
-    assert.deepEqual(validateAmbitionAssessment(value), { ok: true, assessment: structuredClone(value) });
+    assert.deepEqual(validateAmbitionAssessment(make()), { ok: true, assessment: make() });
   });
 }
-test('acceptance 1: (b) one depth target, within-scope, access available returns ok with the parsed assessment [R1]', () => {
-  const value = oneDepth();
-  delete value.noneReason;
-  assert.deepEqual(validateAmbitionAssessment(value), { ok: true, assessment: structuredClone(value) });
-});
 
 /** [row name, a change of a fresh value, the expected problem]; a function that returns a value replaces the whole value. */
 type Row = [string, (v: Obj) => unknown, string];
@@ -49,9 +41,15 @@ const rows: Row[] = [
   ['binding.revision 1.5', (v) => { v.binding.revision = 1.5; }, 'V1 binding.revision'],
   ['an acceptance entry without an item number', (v) => { v.targets[0].acceptance = ['T1-X']; }, 'V1 targets[0].acceptance[0]'],
   ['an acceptance entry with item number 0', (v) => { v.targets[0].acceptance = ['T1-X#0']; }, 'V1 targets[0].acceptance[0]'],
+  ['an acceptance entry with text after the item number', (v) => { v.targets[0].acceptance = ['T1-X#1 ']; }, 'V1 targets[0].acceptance[0]'],
+  ['an acceptance entry with text before the card id', (v) => { v.targets[0].acceptance = ['see T1-X#1']; }, 'V1 targets[0].acceptance[0]'],
+  ['an available access key missing', (v) => { v.targets[0].access.missing = 'x'; }, 'V1 targets[0].access.missing'],
+  ['a preserved key note', (v) => { v.preserved[0].note = 'x'; }, 'V1 preserved[0].note'],
+  ['an unavailable access key reason', (v) => { v.targets[1].access.reason = 'x'; }, 'V1 targets[1].access.reason'],
+  ['a top-level key named V9', (v) => { v.V9 = 'x'; }, 'V1 V9'],
   ...(['outcome', 'targets[0].id', 'targets[0].aim', 'targets[0].gap', 'targets[0].rawInput', 'targets[0].method', 'targets[0].judge.inputs', 'targets[0].judge.procedure', 'targets[0].judge.pass', 'targets[1].access.missing', 'preserved[0].requirement', 'preserved[0].kept']
     .map((field): Row => [`${field} blank`, (v) => { set(v, field, ' '); }, `V3 ${field}`])),
-  ['noneReason blank', () => ({ ...none(), noneReason: ' ' }), 'V3 noneReason'],
+  ['noneReason blank', () => ({ ...base(), noneReason: ' ' }), 'V3 noneReason'],
   ['outcome absent', (v) => { delete v.outcome; }, 'V3 outcome'],
   ["types ['speed']", (v) => { v.types = ['speed']; }, 'V4 types[0]'],
   ["types ['depth', 'depth']", (v) => { v.types = ['depth', 'depth']; }, 'V4 types[1]'],
@@ -65,18 +63,12 @@ const rows: Row[] = [
 ];
 
 /** Sets the field at a path such as `targets[0].judge.pass`. */
-function set(v: Obj, field: string, value: unknown): void {
-  const keys = field.replace(/\[(\d+)\]/g, '.$1').split('.');
-  const last = keys.pop()!;
-  keys.reduce((o, k) => o[k], v)[last] = value;
-}
+const set = (v: Obj, field: string, value: unknown, keys = field.split(/[.[\]]+/)): void => { keys.slice(0, -1).reduce((o, k) => o[k], v)[keys.at(-1)!] = value; };
 
 for (const [name, change, problem] of rows) {
   test(`acceptance 2-4: ${name} is refused with the problem ${problem} [R2]`, () => {
-    const v = twoRungs();
-    const changed = change(v);
+    const v = twoRungs(), changed = change(v);
     const result = validateAmbitionAssessment(changed === undefined && change.length === 1 ? v : changed);
-    assert.equal(result.ok, false);
     assert.ok(!result.ok && result.problems.includes(problem), `${problem} not in ${JSON.stringify(result)}`);
   });
 }
