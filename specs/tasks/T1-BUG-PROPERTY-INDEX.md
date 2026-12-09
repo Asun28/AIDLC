@@ -1,7 +1,7 @@
 ---
 id: T1-BUG-PROPERTY-INDEX
 title: "An index lists every fixed bug with its cause class and the test that covers it today: a property, a pinned example, or none"
-status: todo
+status: merged
 branch: T1-BUG-PROPERTY-INDEX
 worktree: D:\wt\AIDLC\T1-BUG-PROPERTY-INDEX
 allow_paths:
