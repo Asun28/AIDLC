@@ -97,3 +97,45 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 ## Budget
 - Row size: issue 912 cuts a batch at about 150 inventory rows (What to card). The high estimate of this batch is 139 rows (section Batch).
 - Diff budget: 160 lines of the fragment, the header line and up to about 150 rows with a margin. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
+
+## Attempt evidence
+Attempt 3 repairs the 19 findings of R3 decision 2 and sweeps every row for the same defect classes.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of the DoD | exit 0 |
+| 2 | Reviewer check. Rows that held two or three claims are split at the start of each later claim: lines 9, 13, 31, 51, 74, 78, 86, 98, 99, 106, 113 and 114 of card-loop.md. | sweep: no row holds a second instruction or fact |
+| 3 | Reviewer check. Evidence now names the line that states the whole claim: card-machine.ts:74, PLAN-aidlc-loop.md:180, :183, :296 and :417, ship.ts:370. | `check` rule 6 resolves each `path:` at the base |
+| 4 | Reviewer check. Former judgment rows that a source restates are `restates`: directive.ts:3, run-driver.ts:82, OPERATIONS.md:927. The 150-line rule restates implementer.md:21. The PREPARE record row is `enforceable`. | no `judgment` row is left |
+| 5 | Reviewer check. Each split row keeps `start` order, and `check` rules 4, 11 and 12 pass. | exit 0 |
+| 6 | `git diff origin/main...HEAD --stat` names the fragment and this card only. The typecheck and `tests/surface/text-inventory.test.ts` pass. | 182 lines of the 200 budget |
+
+Input forms the repair handles: a split marker that is absent from its row stops the offset script before it writes, and a split cut always lies inside the row it splits. Guard sweep: the card adds no code guard (`tdd: false`).
+
+## PR summary
+### What
+The fragment classifies each claim of card-loop.md and migrate.md at the audit base. It holds 181 rows.
+
+### Why / Intent
+Issue 912 phase 1 needs one classified row for each claim. Phase 2 cards then act on the rows.
+
+### How / Behaviour
+Each row holds one claim, with its byte span, class, evidence and action. Spans tile each file.
+
+### System impact
+The card adds one data file. No code, test or agent-facing text changes.
+
+### Security
+Not applicable: the change holds only classification data and no secret.
+
+### Tests and review
+The DoD runs the typecheck, the inventory test and `inventory.ts check`. R3 reviews each row.
+
+### Risk
+Low. A wrong class misdirects one phase 2 card, and that card revalidates its rows.
+
+### Ownership
+The agent-text audit of issue 912 owns the fragment.
+
+### Docs
+Not applicable: the plan asks for no doc or changelog change.
