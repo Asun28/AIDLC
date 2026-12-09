@@ -71,3 +71,70 @@ npm run typecheck && node --test tests/surface/path-literal-tokens.test.ts tests
 | The change alone on the tree at 8f66b534 (no other prototype) | its test passes 3 of 3; `path-match-core.test.ts` and `review-effort.test.ts` pass |
 | Full suite with all seven prototype changes together | 8,130 tests: 8,084 pass, 0 fail, 46 skipped (`_local/four-goals-consensus/suite-all.txt`) |
 | Codex agreement | round 2 AGREE on the item; round 3 AMEND, every amendment applied; round 4 CONFIRMED (`_local/four-goals-consensus/codex-round4.md`) |
+
+## Attempt evidence
+Base fed7c0a5 (main after T0-ARC-SCOPE-OVERLAP), Node 22.23.1, Windows 11.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `acceptance 1` of `tests/surface/path-literal-tokens.test.ts` | RED at 693150ed (test only): `anythingX` allowed by `<<ANY>>?`. GREEN: ok |
+| 2 | `acceptance 2` of the same file: counts 1,543 entries, 781 paths, 1,205,083 pairs asserted | ok on the base and on the candidate |
+| 3 | `acceptance 3` of the same file: counts 732 entries, 259 paths, 189,588 pairs asserted | RED at 693150ed: path `""` allowed by `<<ANY>>*`. GREEN: ok |
+| 4 | `path-match-core.test.ts`, `review-effort.test.ts` in the DoD; `git diff fed7c0a5 -- tests/surface/path-match-core.test.ts tests/core/review-effort.test.ts` is empty | pass, no line changed |
+| 5 | `changelog.d/T0-PATH-LITERAL-TOKENS.md`, one line; `changelog-fragments.test.ts` in the DoD | pass |
+| 6 | `npm run typecheck` (tsc, then `npm run check:tree`) | exit 0; check:tree 459 pass, 0 fail |
+
+DoD: `npm run typecheck && node --test tests/surface/path-literal-tokens.test.ts tests/surface/path-match-core.test.ts tests/core/review-effort.test.ts tests/surface/changelog-fragments.test.ts`, exit 0; check:tree 459 pass, 0 fail; card tests 37 pass, 0 fail.
+
+The other test files that name `path-match.ts` (`cards impact`: `arc-scope-overlap`, `card-render-lists`, `pre-review`, `web-card-skills`) with `path-literal-tokens`, `path-match-core` and `review-effort`: 159 pass, 0 fail.
+
+Guard sweep (each loosened form applied alone; `tests/surface/path-literal-tokens.test.ts` run; source restored):
+| Guard | Loosened form | Result |
+|---|---|---|
+| split at `**/` before `**` | split at `**` first | acceptance 2 and 3 fail |
+| `*` in a segment as `[^/]*` | `.*` (crosses a slash) | acceptance 2 and 3 fail |
+| `?` in a segment as `[^/]` | `.` | acceptance 2 and 3 fail |
+| join at `**` with `.*` | `[^/]*` | acceptance 2 and 3 fail |
+| join at `**/` with `(?:.*/)?` | `.*` | acceptance 2 and 3 fail |
+| join at `**/` with `(?:.*/)?` | `(?:.*/)`, a directory required | acceptance 2 and 3 fail |
+| join at `**/` with `(?:.*/)?` | `(?:[^/]*/)?`, one directory at most | acceptance 2 and 3 fail |
+| no placeholder text | the placeholder replacement of main | acceptance 1 and 3 fail |
+
+## PR summary
+
+### What
+An `allow_paths` entry that holds the text `<<ANY>>` or `<<DIRS>>` matches that text literally. Before, `pathAllowed('anythingX', ['<<ANY>>?'])` was true; now it is false.
+
+### Why / Intent
+`pathAllowed` compiled a glob by writing `**/` and `**` as placeholder texts, then replacing those texts. An entry that already held such a text was read as a wildcard. No card holds such an entry today; the gate decides scope without a model, so the case is closed.
+
+### How / Behaviour
+`pathAllowed` splits the escaped entry at `**/`, then each part at `**`. Each piece reads `*` as `[^/]*` and `?` as `[^/]`. The pieces join with `.*` for `**` and `(?:.*/)?` for `**/`, so no text of the entry stands for a token.
+
+### System impact
+Every entry without the two texts matches as before. The scope gate and the effort path rule share the function.
+CLI/API/state compatibility: Not applicable: no command, option, exit code, configuration key or stored record changes.
+Performance and resource lifetime: Not applicable: string splits in place of replacements; no process, file or handle.
+Concurrency and locking: Not applicable: a pure function, no lock.
+
+### Security
+Permissions and trust boundaries: the scope gate now refuses paths that such an entry does not name.
+Untrusted input: card `allow_paths` entries and changed paths, as before.
+Secrets and personal data: Not applicable: nothing new is logged or stored.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/path-literal-tokens.test.ts` checks eight rows and compares `pathAllowed` with a reference matcher without a regular expression on 1,394,671 pairs.
+Failure cases: each placeholder text with `?` and `*`, `**`, `**/`, and paths with `<`.
+Evidence and verification limits: the DoD passed on Windows 11 with Node 22.23.1. CI runs the full suite and the build.
+
+### Risk
+Low: entries without the texts keep their results, shown by the reference comparison.
+Failure and detection: a wrong split widens or narrows a scope; the comparison tests fail.
+Rollback and state recovery: revert the commit; no state is written.
+
+### Ownership
+Card T0-PATH-LITERAL-TOKENS, goal g-20261209233419-ca8855.
+
+### Docs
+Not applicable: the documented glob reading does not change; `changelog.d/T0-PATH-LITERAL-TOKENS.md` records the change.
