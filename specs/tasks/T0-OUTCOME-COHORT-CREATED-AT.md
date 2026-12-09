@@ -66,3 +66,62 @@ npm run typecheck && node --test tests/surface/outcome-cohort.test.ts tests/surf
 | Prototype, `2026-02-30`, `24:00:00`, `2026-02-32`, `2026-06-01` | exit 0 `2026-03-02T00:00:00.000Z`; exit 0 `2027-01-01T00:00:00.000Z`; exit 1 as given; exit 0 as given |
 | Prototype test with the base `run.ts` | not ok (new test); with the fix pass 17 of 17 (DuckDB 1.5.6) |
 | Codex agreement | round 1 OBJECT, behaviour and RED accepted; two changes (name `aidlc goal new` as the producer; R3 as listed statements, two more non_goals), both accepted; round 2 AGREE |
+
+## PR summary
+### What
+`node bench/outcome/run.ts --cohort all=<from>..<until>` now reads a goal file whose `createdAt` is `2026-02-30T00:00:00Z`. Before, the run exited 1 with a DuckDB conversion error. Now `goals.jsonl` holds `2026-03-02T00:00:00.000Z` and the cohort view counts the goal.
+
+### Why / Intent
+Issue 963, R3 finding F2 of T1-AMBITION-LIVE-MEASURES, deferred by the owner. The cohort bounds got this rewrite already, but the goal rows did not. Skipping such a goal was not taken, because it changes a loud failure into a wrong count.
+
+### How / Behaviour
+`run.ts` moves the `instant` function to module level and gives it a guard. A time that `Date` cannot read is kept as given. The goal rows now pass `createdAt` through `instant`, as the bounds do.
+
+### System impact
+Dev-only measurement script. No loop code, hook or state write changes.
+CLI/API/state compatibility: no option, exit code or record changes. A `createdAt` on its own day is written as before.
+Performance and resource lifetime: Not applicable: one date parse for each goal row, and no new process or file.
+Concurrency and locking: Not applicable: the script takes no lock, as before.
+
+### Security
+Permissions and trust boundaries: Not applicable: the script reads and writes the same paths as before.
+Untrusted input: `createdAt` from a goal file. `Goal` validates it as before, and `Date` reads it.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+One new test in `tests/surface/outcome-cohort.test.ts` runs `run.ts` with three goal times that `Date` reads on another day. Each gives exit 0, the instant in `goals.jsonl` and one goal in the view.
+Failure cases: `2026-02-32T00:00:00Z` gives exit 1, is written as given, and stderr names it.
+Evidence and verification limits: the DoD exits 0 on Windows with DuckDB 1.5.6, 21 of 21 tests pass, none skipped. CI runs the full suite.
+
+### Risk
+Low: one dev-only script, three changed lines.
+Failure and detection: a time `Date` cannot read still fails the cohort view with exit 1 and a DuckDB message that names the value.
+Rollback and state recovery: revert the commit. The script writes only under `--out`.
+
+### Ownership
+Card T0-OUTCOME-COHORT-CREATED-AT, goal g-20261209121216-495a14, issue 963.
+
+### Docs
+`bench/outcome/README.md`, the `--cohort` bullet, and `changelog.d/T0-OUTCOME-COHORT-CREATED-AT.md`.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `outcome-cohort.test.ts` "T0-OUTCOME-COHORT-CREATED-AT acceptance 1": `2026-02-30T00:00:00Z`, `2026-12-31T24:00:00Z` and `2026-06-01T24:00:00Z` give exit 0, the instant in `goals.jsonl`, and `goals` 1. RED at 7fa1cccf: exit 1, `Conversion Error: timestamp field value out of range: "2026-02-30T00:00:00Z"` | pass |
+| 2 | Same test: `2026-02-32T00:00:00Z` gives exit 1, written as given, named on stderr | pass |
+| 3 | Tests 1 to 16 of the file pass; only the `runOutcome` signature and goal line change; acceptance 6 of T1-AMBITION-LIVE-MEASURES unchanged | pass |
+| 4 | DoD TAP: `outcome-cohort.test.ts` and `changelog-fragments.test.ts` 21 tests, 21 pass, 0 skipped; `ok 21` is the new test | pass |
+| 5 | README `--cohort` bullet states (a) and (b); fragment is one line; `changelog-fragments.test.ts` passes | for R3 |
+| 6 | `npm run typecheck` exit 0 (check:tree 269 of 269) | pass |
+
+DoD: `npm run typecheck && node --test tests/surface/outcome-cohort.test.ts tests/surface/changelog-fragments.test.ts`, exit 0.
+
+Guard sweep (each guard loosened, `outcome-cohort.test.ts` run, guard restored from a copy outside the worktree):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| `instant` on `createdAt` | dropped | T0-OUTCOME-COHORT-CREATED-AT acceptance 1 |
+| `Number.isNaN(Date.parse(t))` | dropped | T0-OUTCOME-COHORT-CREATED-AT acceptance 1 (the `2026-02-32` goal is skipped) |
+| day comparison | always the instant | T1-AMBITION-LIVE-MEASURES acceptance 6 |
+| day comparison `slice(0, 10)` | `slice(0, 7)`, month only | T0-OUTCOME-COHORT-CREATED-AT acceptance 1, after the row `2026-06-01T24:00:00Z` was added; it passed before |
