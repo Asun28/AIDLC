@@ -107,3 +107,82 @@ docs/ARCHITECTURE.md, the card-run row (:191): "worktree, candidate, PR, review 
 changelog.d/T1-SHIP-PUBLISH-WIRE.md (new), this one line and one line feed:
 
 "- T1-SHIP-PUBLISH-WIRE: `aidlc review r3` runs the `github` ship path's publish step (card T1-SHIP-PUBLISH) once per candidate before it requests the review, so with a configured secret scan that passed (card T1-SHIP-SCAN) the candidate's branch is pushed and its draft pull request is open while R3 reviews, and CI no longer starts only after the pass. It runs after the refusals of a dirty or withdrawn candidate, a moved checkout and a change outside `allow_paths`, in remote mode only, and never for a worker of `aidlc run`. The card run stores the result as `publish`, with the scan receipt of a clean scan; a publish that is refused, fails or throws is stored with its text and changes nothing else, and the ship then pushes and opens the pull request after the pass as before. Without a `github.secretScan` command the publish step refuses at once, so this repository keeps its push after the R3 pass. The merge still needs the R3 pass for the head: `ship` reads the verdict first and marks the draft ready only after the CI gate (card T1-SHIP-DRAFT-READY). No base sync precedes the publish push, unlike the ship's push: a candidate that conflicts with the base gets no pull-request workflow until the ship's base sync."
+
+## PR summary
+
+### What
+`aidlc review r3` now calls the ship path's `publish` step once for each candidate, before it asks the review pool. On the `github` path with a clean secret scan, the draft pull request is open and CI runs while R3 reviews. The card run stores the result as `publish`.
+
+### Why / Intent
+Owner decisions of 2026-11-16 and 2026-11-17 (`intent/execution-gate.md`, spec `specs/execution-gate.md` R7 and R8): open the draft at the R3 request, and only after a clean local scan. CI took 14 to 22 minutes after each review pass. A call from `card next` or from the ship was not taken: the card forbids both.
+
+### How / Behaviour
+Read `src/loop/card-runner.ts`, `formalReview`, first. The call stands after the scope gate and before the pool request, so every refusal comes first. It runs only when the path has `publish`, `allowShip` is true, the run mode is `remote` and the stored `publish.head` is not this candidate. The record rides on the reservation write; a refused, failed or thrown publish is stored as `error` and the review goes on as before. Then read `src/core/types.ts` (`CardRun.publish`) and the test.
+
+### System impact
+On `scaffold` and `dry-run` paths nothing changes. This repository sets no `github.secretScan`, so each publish refuses at once and the push stays after the R3 pass.
+CLI/API/state compatibility: no command or option changes. `CardRun` gains the optional `publish`; a run without it parses as before, and an older version drops the key.
+Performance and resource lifetime: a configured scan runs inside `review r3` before the pool request, bounded by `github.secretScan.timeoutMs` (default 120 s). The runner starts no process itself.
+Concurrency and locking: no new write or lock; the record is part of the existing reservation write. A pool wait stores nothing, so the next call publishes again, scans again and reuses the open pull request.
+
+### Security
+Permissions and trust boundaries: the push happens before the R3 verdict, only after a clean scan of the exact candidate inside `publish`. Workers of `aidlc run` (`AIDLC_RUN_NO_SHIP=1`) never publish.
+Untrusted input: the stored `error` is the text `publish` returns or throws; nothing reads it for a decision.
+Secrets and personal data: the record holds a time, two shas, a pull request number or a failure text.
+Dependency changes: Not applicable: no package change.
+
+### Tests and review
+`tests/scenarios/ship-publish-wire.test.ts` drives `formalReview` with a dry-run path that adds `publish`. It proves the call order, the stored forms, the refusals before the call, the four skip conditions, one call per candidate, the pool wait and the schema.
+Failure cases: a refusal, a failed push, a result with no number, a failed result that names a pull request, a thrown Error and a thrown string.
+Evidence and verification limits: see the Attempt evidence section. No test runs the real `GitHubShipPath.publish` from `review r3`; its own tests cover it.
+
+### Risk
+Medium: a remote effect now comes before the R3 verdict, gated by a clean scan.
+Failure and detection: a failed publish shows in `publish.error` of the card run; the ship then pushes after the pass as before.
+Rollback and state recovery: revert the commit. A stored `publish` is dropped on the next write of the reverted code. A pushed draft stays open until the ship or a person closes it.
+
+### Ownership
+Card T1-SHIP-PUBLISH-WIRE, plan `plans/execution-gate.md` section 7.
+
+### Docs
+`docs/OPERATIONS.md` (Ship gates), `docs/ARCHITECTURE.md` (the card-run row) and `changelog.d/T1-SHIP-PUBLISH-WIRE.md`.
+
+## Attempt evidence
+
+Attempt 1, 2026-12-09 UTC, Windows 11, Node 22.23.1, base origin/main 32a16a7d. Effort: medium.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `ship-publish-wire.test.ts` acceptance 1. RED on the base: `publish` never called (`[]` against one request) | pass |
+| 2 | Same file, acceptance 2: the four rows of the card plus two guard-sweep rows (a failed result with `prNumber` 7, a thrown string). RED on the base: no `publish` stored | pass |
+| 3 | Same file, acceptance 3: out of scope, dirty candidate, withdrawn candidate; passes on the base as the card states, fails when the call is moved above the scope gate (G11) | pass |
+| 4 | Same file, acceptance 4: (a) to (c) pass on the base; (d) fails on the base with no stored `publish` | pass |
+| 5 | Same file, acceptance 5. RED on the base: `publish was called once`, 0 !== 1 | pass |
+| 6 | Same file, acceptance 6. RED on the base: the `publish` key is stripped | pass |
+| 7 | The nine named files pass with no line changed (DoD below) | pass |
+| 8 | `review-rule-ship`, `journal-owed`, `ship-effect-unknown`, `github-ship` pass with no line changed (DoD below) | pass |
+| 9 | Texts of Acceptance detail 3 in `docs/OPERATIONS.md`, `docs/ARCHITECTURE.md`, `changelog.d/T1-SHIP-PUBLISH-WIRE.md`; `changelog-fragments.test.ts` passes | reviewer |
+
+RED: commit 6c844915, `node --test tests/scenarios/ship-publish-wire.test.ts` on the base src: tests 6, pass 1 (acceptance 3), fail 5.
+
+DoD: `npm run typecheck && node --test <16 files>`: exit 0, typecheck clean, tests 634, pass 632, skipped 2, fail 0. Full suite `npm test` once on c15e46c1: exit 0, tests 7952, pass 7906, skipped 46, fail 0.
+
+Budget (added plus deleted outside the card file, against 32a16a7d): 189 of 196.
+
+Guard sweep (each mutant run against `ship-publish-wire.test.ts`, restored from a copy outside the worktree):
+- G1 `this.shipPath.publish &&` dropped: acceptance 4 fails.
+- G2 `this.allowShip` dropped: acceptance 4 fails.
+- G3 `mode === 'remote'` dropped: acceptance 4 fails.
+- G4 stored-head check dropped: acceptance 4 fails.
+- G5 `result.ok` dropped from the `prNumber` rule: acceptance 2 fails.
+- G6 `result.prNumber` presence dropped: acceptance 2 fails.
+- G7 `scan` dropped: acceptance 1, 2, 4, 5 fail.
+- G8 a throw of `publish` not caught: acceptance 2 fails.
+- G9 `instanceof Error` check dropped: acceptance 2 fails.
+- G10 `publish` written on every reservation: acceptance 4 fails.
+- G11 call moved above the scope gate: acceptance 3 fails.
+- G12 record written by a write of its own before the pool request: acceptance 5 fails.
+- G13 call moved after the reviewer dispatch: acceptance 1, 2, 4, 5 fail.
+- Schema: `prNumber` nonnegative, `head` optional, `scan.base` optional: acceptance 6 fails for each.
+
+Write protocol (verify-card-run-writes): `review r3` gains, loses and reorders no write; the record rides on the reservation write. `fault-points.test.ts` passes in the DoD: in sync.
