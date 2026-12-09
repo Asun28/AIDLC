@@ -1,7 +1,7 @@
 ---
 id: T0-ARC-SCOPE-OVERLAP
 title: "`resourcesDisjoint` reads an `allow_paths` entry as the scope gate reads it, so two cards that allow one path are never disjoint"
-status: todo
+status: merged
 branch: T0-ARC-SCOPE-OVERLAP
 worktree: D:\wt\AIDLC\T0-ARC-SCOPE-OVERLAP
 allow_paths:
