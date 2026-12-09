@@ -103,11 +103,11 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of `dod_command` | exit 0, no problem line; grep exit 0 |
-| 2 | Each row span printed from the base blob and read: one claim per row, markup rows hold no claim, no two markup rows touch | 159 rows: 74 release.md, 56 diagnose, 29 merge-conflicts; R3 decision 1 splits applied |
-| 3 | Each `path:` cites a base line that states the claim; the two `enforceable` rows have `proposed:` evidence | 46 judgment, 90 restates, 2 enforceable, 21 markup; R3 decision 1 evidence verified at the base |
+| 2 | Each row span printed from the base blob and read: one claim per row, markup rows hold no claim, no two markup rows touch | 176 rows: 77 release.md, 70 diagnose, 29 merge-conflicts; R3 decisions 1 and 2 splits applied (multi-claim rows, procedural headings Probe and Close split from blank lines) |
+| 3 | Each `path:` cites a base line that states the claim; the five `enforceable` rows have `proposed:` evidence | 49 judgment, 101 restates, 5 enforceable, 21 markup; R3 decision 2 restates evidence (CLAUDE.md:131, docs/OPERATIONS.md:234, docs/DELIVERY-OPS.md:3, card-loop.md:50, tdd/SKILL.md:27 and :64) read at the base; the DEBUG tag regex matches no base line |
 | 4 | Restated claims checked for `stale` first; none contradicts the base | no stale row |
 | 5 | Offsets computed by a script outside the worktree from `git cat-file blob 183f90d4:<path>` | rows in Batch order and `start` order |
-| 6 | `git diff origin/main...HEAD --stat`; `npm run typecheck`; `node --test tests/surface/text-inventory.test.ts` | two files; typecheck clean; 18 pass, 0 fail |
+| 6 | `git diff origin/main...HEAD --stat`; `npm run typecheck`; `node --test tests/surface/text-inventory.test.ts` | two files; fragment 177 lines, budget 200; typecheck clean; tests pass (see DoD receipt) |
 
 Guard sweep: not applicable; the card adds data only and no guard.
 

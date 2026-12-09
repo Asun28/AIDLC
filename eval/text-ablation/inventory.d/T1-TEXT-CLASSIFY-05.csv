@@ -1,11 +1,11 @@
 file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/release.md,1-2,0,51,title heading and blank line,markup,none,none
 .claude/skills/aidlc-loop/release.md,3-4,51,130,release work runs only for an explicit target set with aidlc goal new --target,restates,path:.claude/skills/aidlc-loop/SKILL.md:47,delete
-.claude/skills/aidlc-loop/release.md,4-4,130,165,start a release with aidlc release start --goal <id>,judgment,none,keep
-.claude/skills/aidlc-loop/release.md,4-5,165,217,then drive it with aidlc release next and aidlc release report,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,4-4,130,165,start a release with aidlc release start --goal <id>,restates,path:CLAUDE.md:131,delete
+.claude/skills/aidlc-loop/release.md,4-5,165,217,then drive it with aidlc release next and aidlc release report,restates,path:docs/OPERATIONS.md:234,delete
 .claude/skills/aidlc-loop/release.md,5-6,217,275,deploy commands or infra files never activate deployment,restates,path:docs/plans/PLAN-aidlc-loop.md:350,delete
 .claude/skills/aidlc-loop/release.md,7-10,275,349,"blank line, section heading, table header and delimiter",markup,none,none
-.claude/skills/aidlc-loop/release.md,11-11,349,372,target development has no release finish state,judgment,none,keep
+.claude/skills/aidlc-loop/release.md,11-11,349,372,target development has no release finish state,restates,path:docs/DELIVERY-OPS.md:3,delete
 .claude/skills/aidlc-loop/release.md,11-11,372,422,development is done with working requested behaviour on integrated source,restates,path:docs/plans/PLAN-aidlc-loop.md:343,delete
 .claude/skills/aidlc-loop/release.md,12-12,422,444,target package finishes at PREPARE,restates,path:src/core/release-machine.ts:58,delete
 .claude/skills/aidlc-loop/release.md,12-12,444,496,"package is done with package identity, config notes and install or run proof",restates,path:docs/plans/PLAN-aidlc-loop.md:344,delete
@@ -28,8 +28,10 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/release.md,29-30,1506,1523,blank line and section heading,markup,none,none
 .claude/skills/aidlc-loop/release.md,31-32,1523,1655,"PREPARE holds owner, providers, immutable candidate, source or package evidence and release checklist",restates,path:docs/plans/PLAN-aidlc-loop.md:380,delete
 .claude/skills/aidlc-loop/release.md,32-33,1655,1702,a package target finishes at PREPARE with run proof,restates,path:docs/plans/PLAN-aidlc-loop.md:344,delete
-.claude/skills/aidlc-loop/release.md,34-35,1702,1844,"STAGE runs the agreed non-production deployment and data sequence with smoke, health and recovery readiness",restates,path:docs/plans/PLAN-aidlc-loop.md:381,delete
-.claude/skills/aidlc-loop/release.md,36-37,1844,1973,"CHECKPOINT is production only and presents the packet of candidate, environment, changes, evidence, data steps and recovery plan",restates,path:src/core/release-machine.ts:91,delete
+.claude/skills/aidlc-loop/release.md,34-35,1702,1809,STAGE runs the agreed non-production deployment and data sequence in project order,restates,path:docs/plans/PLAN-aidlc-loop.md:381,delete
+.claude/skills/aidlc-loop/release.md,35-35,1809,1844,"STAGE verifies smoke, health and recovery readiness",restates,path:docs/plans/PLAN-aidlc-loop.md:381,delete
+.claude/skills/aidlc-loop/release.md,36-36,1844,1876,CHECKPOINT is production only,restates,path:src/core/release-machine.ts:91,delete
+.claude/skills/aidlc-loop/release.md,36-37,1876,1973,"CHECKPOINT presents the packet of candidate, environment, changes, evidence, data steps and recovery plan",restates,path:src/core/release-machine.ts:91,delete
 .claude/skills/aidlc-loop/release.md,37-38,1973,2036,reuse matching explicit authority or WAIT/STOP release-auth,restates,path:src/core/authorization.ts:4,delete
 .claude/skills/aidlc-loop/release.md,38-38,2036,2059,never manufacture authority,judgment,none,keep
 .claude/skills/aidlc-loop/release.md,39-39,2059,2131,APPLY runs only the approved sequence via reconciled provider operations,restates,path:docs/plans/PLAN-aidlc-loop.md:383,delete
@@ -68,14 +70,17 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/release.md,72-73,3988,4095,"after interruption or a lost response, query the recorded operation and the actual target before deciding",restates,path:docs/plans/PLAN-aidlc-loop.md:370,delete
 .claude/skills/aidlc-loop/release.md,73-73,4095,4119,UNKNOWN stays explicit,restates,path:.claude/skills/aidlc-loop/SKILL.md:30,delete
 .claude/skills/aidlc-loop/release.md,74-75,4119,4148,blank line and section heading,markup,none,none
-.claude/skills/aidlc-loop/release.md,76-76,4148,4220,"on breach, state first, then applicable recovery or STOP/rollback-auth",restates,path:docs/plans/PLAN-aidlc-loop.md:421,delete
+.claude/skills/aidlc-loop/release.md,76-76,4148,4172,"on breach, establish state first",restates,path:docs/plans/PLAN-aidlc-loop.md:421,delete
+.claude/skills/aidlc-loop/release.md,76-76,4172,4220,then take applicable recovery or STOP/rollback-auth,restates,path:docs/plans/PLAN-aidlc-loop.md:421,delete
 .claude/skills/aidlc-loop/release.md,76-78,4220,4347,"at most one lifecycle repair cycle per goal, deduplicated by incident or release identity and within time and review limits",restates,path:docs/plans/PLAN-aidlc-loop.md:423,delete
 .claude/skills/aidlc-loop/release.md,78-79,4347,4411,"a new candidate re-enters staging, health and its own approval",restates,path:docs/plans/PLAN-aidlc-loop.md:425,delete
 .claude/skills/aidlc-loop/release.md,79-79,4411,4441,no hidden monitor after DONE,restates,path:docs/plans/PLAN-aidlc-loop.md:427,delete
 .claude/skills/aidlc-loop/release.md,79-80,4441,4494,ongoing operations are a separately authorized goal,restates,path:docs/plans/PLAN-aidlc-loop.md:427,delete
 .claude/skills/diagnose/SKILL.md,1-3,0,35,"frontmatter delimiter, name and description key",markup,none,none
 .claude/skills/diagnose/SKILL.md,4-5,35,148,"the skill is a diagnosis loop for a failure with no known cause: a red-capable feedback loop first, then ranked hypotheses",restates,path:docs/OPERATIONS.md:921,delete
-.claude/skills/diagnose/SKILL.md,5-8,148,369,"use it when asked why a test fails or is flaky or where an error comes from, and on a routed T0-bugfix card, a diagnosis field or a DoD or CI failure after routing",restates,path:docs/OPERATIONS.md:921,delete
+.claude/skills/diagnose/SKILL.md,5-6,148,225,use it when asked why a test fails or is flaky or where an error comes from,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,6-7,225,306,"use it on a routed T0-bugfix card, a card diagnosis field or a DoD or CI failure",restates,path:docs/OPERATIONS.md:921,delete
+.claude/skills/diagnose/SKILL.md,7-8,306,369,use it only after aidlc goal new or aidlc ci classify has routed the failure,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,8-8,369,399,intake stays with aidlc-loop,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,9-11,399,449,"frontmatter delimiter, title heading and blank line",markup,none,none
 .claude/skills/diagnose/SKILL.md,12-13,449,530,"routing, attempt counting and the card fields stay in aidlc-loop",judgment,none,keep
@@ -87,7 +92,12 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/diagnose/SKILL.md,19-20,810,853,build the loop before reading code for a theory,restates,path:.claude/agents/investigator.md:23,delete
 .claude/skills/diagnose/SKILL.md,20-20,853,913,a theory without a loop is the failure this skill prevents,restates,path:.claude/agents/investigator.md:23,delete
 .claude/skills/diagnose/SKILL.md,21-25,913,1243,"loop options in order: failing test at the seam, CLI or HTTP call diffed against known-good output, replayed input, throwaway harness, looped trigger for a flake, git bisect run, old versus new output",judgment,none,keep
-.claude/skills/diagnose/SKILL.md,26-29,1243,1451,"tighten the loop: faster, sharper on the exact symptom, deterministic",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,26-26,1243,1286,make the loop faster by skipping unrelated setup,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,26-27,1286,1345,make the loop assert the exact reported symptom,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,27-27,1345,1370,make the loop deterministic by pinning time,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,27-28,1370,1387,seed randomness in the loop,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,28-28,1387,1411,isolate the filesystem in the loop,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,28-29,1411,1451,"for a flake, reach a high reproduction rate",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,30-31,1451,1571,"the loop is done when it has run once, its output is shown, and it is red-capable, deterministic, fast and agent-runnable",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,31-32,1571,1662,the loop is the card RED recorded with aidlc card attempt --red-receipt,restates,path:.claude/skills/aidlc-loop/card-loop.md:49,delete
 .claude/skills/diagnose/SKILL.md,33-33,1662,1698,the investigator names the command,restates,path:.claude/agents/investigator.md:22,delete
@@ -96,35 +106,42 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/diagnose/SKILL.md,34-34,1738,1759,list what was tried,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,34-35,1759,1866,"ask for an environment, a redacted artifact or permission for temporary instrumentation",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,36-36,1866,1867,blank line,markup,none,none
-.claude/skills/diagnose/SKILL.md,37-37,1867,1896,reproduce and minimise,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,37-37,1867,1882,reproduce the failure (section heading),judgment,none,keep
+.claude/skills/diagnose/SKILL.md,37-37,1882,1896,minimise the reproduction (section heading),judgment,none,keep
 .claude/skills/diagnose/SKILL.md,38-38,1896,1965,"the loop must show the reported symptom, not a neighbouring failure",judgment,none,keep
-.claude/skills/diagnose/SKILL.md,39-40,1965,2088,"cut inputs, config and steps one at a time, re-running after each cut, until every remaining element is load-bearing",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,39-39,1965,2014,"cut inputs, config and steps one at a time",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,39-40,2014,2088,re-run the loop after each cut until every remaining element is load-bearing,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,41-42,2088,2106,blank line and section heading,markup,none,none
 .claude/skills/diagnose/SKILL.md,43-44,2106,2231,"write 3-5 ranked, falsifiable hypotheses with a prediction before probing",restates,path:.claude/agents/investigator.md:23,delete
 .claude/skills/diagnose/SKILL.md,44-45,2231,2261,"no prediction, no hypothesis",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,45-45,2261,2291,show the hypothesis list before probing,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,45-46,2291,2336,proceed with your ranking if nobody answers,judgment,none,keep
-.claude/skills/diagnose/SKILL.md,47-48,2336,2349,blank line and section heading,markup,none,none
+.claude/skills/diagnose/SKILL.md,47-47,2336,2337,blank line,markup,none,none
+.claude/skills/diagnose/SKILL.md,48-48,2337,2349,probe the hypotheses (section heading),judgment,none,keep
 .claude/skills/diagnose/SKILL.md,49-49,2349,2375,one probe per prediction,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,49-49,2375,2399,one variable at a time,restates,path:docs/OPERATIONS.md:921,delete
-.claude/skills/diagnose/SKILL.md,49-50,2399,2486,"use a debugger or REPL first, then targeted logs at the boundaries that separate hypotheses",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,49-50,2399,2423,use a debugger or REPL first,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,50-50,2423,2486,then add targeted logs at the boundaries that separate hypotheses,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,51-51,2486,2508,never log everything,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,51-52,2508,2571,tag every debug line [DEBUG-<4 hex>] so cleanup is one grep,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,52-52,2571,2604,"for performance, measure a baseline",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,52-52,2604,2617,then bisect,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,53-53,2617,2618,blank line,markup,none,none
-.claude/skills/diagnose/SKILL.md,54-54,2618,2651,fix with a regression test,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,54-54,2618,2651,fix with a regression test,restates,path:.claude/skills/aidlc-loop/card-loop.md:50,delete
 .claude/skills/diagnose/SKILL.md,55-55,2651,2693,the regression test comes before the fix,restates,path:docs/OPERATIONS.md:921,delete
 .claude/skills/diagnose/SKILL.md,55-56,2693,2770,the regression test sits at a seam that exercises the real bug pattern at its call site,judgment,none,keep
-.claude/skills/diagnose/SKILL.md,56-57,2770,2832,no correct seam is itself the finding: record it on the card,judgment,none,keep
-.claude/skills/diagnose/SKILL.md,57-57,2832,2849,"fail, fix, pass",restates,path:.claude/skills/tdd/SKILL.md:61,delete
-.claude/skills/diagnose/SKILL.md,57-58,2849,2903,then rerun the phase 1 loop on the original scenario,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,56-57,2770,2832,no correct seam is itself the finding: record it on the card,restates,path:.claude/skills/tdd/SKILL.md:27,delete
+.claude/skills/diagnose/SKILL.md,57-57,2832,2838,run the regression test and see it fail,restates,path:.claude/skills/tdd/SKILL.md:61,delete
+.claude/skills/diagnose/SKILL.md,57-57,2838,2843,fix the code,restates,path:.claude/skills/tdd/SKILL.md:64,delete
+.claude/skills/diagnose/SKILL.md,57-57,2843,2849,run the regression test and see it pass,restates,path:.claude/skills/tdd/SKILL.md:64,delete
+.claude/skills/diagnose/SKILL.md,57-58,2849,2903,then rerun the phase 1 loop on the original scenario,enforceable,proposed:a gate that reruns the recorded reproduction command after the fix and requires exit 0,convert
 .claude/skills/diagnose/SKILL.md,58-59,2903,2973,check sibling call sites for the same class (diagnosis.same_class),restates,path:.claude/agents/investigator.md:20,delete
-.claude/skills/diagnose/SKILL.md,60-61,2973,2986,blank line and section heading,markup,none,none
+.claude/skills/diagnose/SKILL.md,60-60,2973,2974,blank line,markup,none,none
+.claude/skills/diagnose/SKILL.md,61-61,2974,2986,close the diagnosis (section heading),judgment,none,keep
 .claude/skills/diagnose/SKILL.md,62-62,2986,3008,at close the original repro is green,enforceable,proposed:a close gate that reruns the recorded reproduction command and requires exit 0,convert
-.claude/skills/diagnose/SKILL.md,62-63,3008,3062,at close the regression test is in the diff or the seam gap is recorded,judgment,none,keep
-.claude/skills/diagnose/SKILL.md,63-63,3062,3083,at close grep DEBUG- is empty,enforceable,proposed:a close gate that fails when git grep finds the literal DEBUG- marker anywhere in the worktree,convert
-.claude/skills/diagnose/SKILL.md,63-63,3083,3102,at close the harnesses are deleted,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,62-63,3008,3062,at close the regression test is in the diff or the seam gap is recorded,enforceable,proposed:a close gate that requires the recorded regression test path in the candidate diff or a seam-gap record on the card,convert
+.claude/skills/diagnose/SKILL.md,63-63,3062,3083,at close grep DEBUG- is empty,enforceable,proposed:a close gate that fails when git grep finds a debug tag matching \[DEBUG-[0-9a-f]{4}\] in the worktree (instructional examples do not match),convert
+.claude/skills/diagnose/SKILL.md,63-63,3083,3102,at close the harnesses are deleted,enforceable,proposed:a close gate that requires every temporary harness path recorded on the card to be absent from the worktree,convert
 .claude/skills/diagnose/SKILL.md,63-64,3102,3192,"diagnosis.root_cause states the confirmed hypothesis, why it broke, not how it showed",restates,path:REVIEW.md:40,delete
 .claude/skills/diagnose/SKILL.md,64-65,3192,3221,the commit message names the root cause,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,66-66,3221,3222,blank line,markup,none,none
@@ -149,7 +166,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/merge-conflicts/SKILL.md,20-20,855,866,no rebase,restates,path:CLAUDE.md:156,delete
 .claude/skills/merge-conflicts/SKILL.md,20-20,866,914,no amend of receipt-bound or published history,restates,path:CLAUDE.md:156,delete
 .claude/skills/merge-conflicts/SKILL.md,21-22,914,993,"run the checks: typecheck, the card dod_command and the affected tests",restates,path:CLAUDE.md:143,delete
-.claude/skills/merge-conflicts/SKILL.md,22-22,993,1041,"fix what the merge broke, inside allow_paths",judgment,none,keep
+.claude/skills/merge-conflicts/SKILL.md,22-22,993,1041,"fix what the merge broke, inside allow_paths",restates,path:.claude/skills/tdd/SKILL.md:64,delete
 .claude/skills/merge-conflicts/SKILL.md,23-23,1041,1054,stage the merge,judgment,none,keep
 .claude/skills/merge-conflicts/SKILL.md,23-23,1054,1072,commit the merge,judgment,none,keep
 .claude/skills/merge-conflicts/SKILL.md,23-24,1072,1134,the merge is a new candidate: DoD and the R2/R3 review run again,restates,path:.claude/skills/aidlc-loop/card-loop.md:79,delete
