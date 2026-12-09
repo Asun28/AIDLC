@@ -85,6 +85,9 @@ test('T1-SHIP-PUBLISH-WIRE acceptance 2 - a publish that is refused, fails or th
     [() => ({ ok: false, detail: 'git push exit 1', scan: { base: BASE, head: SHA } }), { error: 'git push exit 1', scan: { base: BASE, head: SHA } }],
     [() => ({ ok: true, detail: 'no number' }), { error: 'no number' }],
     [() => { throw new Error('boom'); }, { error: 'boom' }],
+    // Guard sweep rows: a failed result that names a pull request, and a thrown value that is not an Error.
+    [() => ({ ok: false, prNumber: 7, detail: 'gh pr ready exit 1' }), { error: 'gh pr ready exit 1' }],
+    [() => { throw 'bare text'; }, { error: 'bare text' }],
   ];
   for (const [answer, want] of rows) {
     const s = atReview(t, { answer });

@@ -961,6 +961,8 @@ export const CardRun = z.object({
   mode: ShipMode.default('remote'),
   candidate: CandidateInfo.optional(),
   pr: PrInfo.optional(),
+  /** The last publish step of `aidlc review r3` (card T1-SHIP-PUBLISH-WIRE): the pull request number, or the failure text, and the receipt of a clean scan. Nothing reads it. */
+  publish: z.object({ at: IsoTimestamp, head: z.string(), prNumber: z.number().int().positive().optional(), error: z.string().optional(), scan: z.object({ base: z.string().min(1), head: z.string().min(1) }).optional() }).optional(),
   review: ReviewLedger.prefault({}),
   preReview: PreReviewLedger.prefault({}),
   /** Every cited block reason of this run, with its disposition and re-raise history. */
