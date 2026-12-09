@@ -1,0 +1,1 @@
+- T0-TEXT-TABLE-DELIM-INDENT (issue 961): `segment` of the text audit ends a list at a table delimiter row indented less than the item content, as it does at a header or body row.

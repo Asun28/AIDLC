@@ -3,8 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { cardFamily } from '../infra/card-family.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
+/** The text of every file of the card runner (src/loop/card-*.ts). */
+const cardRunner = (): string => cardFamily(root).map((file) => readFileSync(path.join(root, file), 'utf8')).join('\n');
 /** The id texts of the card's section Id texts. */
 const ID_TEXTS = ['`pre-review-${', '.pre.${', '`r3-${', "'r3:'"];
 
@@ -27,13 +30,13 @@ for (const text of ['.result.json', '.reservation.json', '.r3.${']) {
 
 // Card T0-R3-FILES-PUBLISH: the canonical and envelope writers and the R3 JSON reader live in src/review/formal-artifacts.ts.
 test('T0-R3-FILES-PUBLISH acceptance 1: src/loop/card-runner.ts holds no publishCanonical or publishEnvelope method and no readDoc closure [R6]', () => {
-  const text = readFileSync(path.join(root, 'src', 'loop', 'card-runner.ts'), 'utf8');
-  assert.deepEqual([...text.matchAll(/private (?:publishCanonical|publishEnvelope)\(/g)].map((m) => m[0]), []);
+  const text = cardRunner();
+  assert.deepEqual([...text.matchAll(/(?:private|function) (?:publishCanonical|publishEnvelope)\(/g)].map((m) => m[0]), []);
   assert.deepEqual([...text.matchAll(/const readDoc = /g)].map((m) => m[0]), []);
 });
 
 // Card T0-R3-FILES-READ: the check of a result envelope against its review invocation lives in src/review/formal-artifacts.ts.
 test('T0-R3-FILES-READ acceptance 1: src/loop/card-runner.ts holds no completeEnvelope [R5]', () => {
-  const text = readFileSync(path.join(root, 'src', 'loop', 'card-runner.ts'), 'utf8');
+  const text = cardRunner();
   assert.deepEqual([...text.matchAll(/completeEnvelope/g)].map((m) => m[0]), []);
 });

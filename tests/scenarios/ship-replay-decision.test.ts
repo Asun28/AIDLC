@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { makeFixture, writeCard, goalForCards, candidateShaFor } from './_harness.ts';
 import { DryRunShipPath, type ShipOutcomeClass } from '../../src/delivery/ship.ts';
 import type { Verdict } from '../../src/core/types.ts';
+import { cardFamily } from '../infra/card-family.ts';
 
 // Card T0-SHIP-REPLAY-DECISION (issue 581): a replayed ship result decides a standing block with the core review rule. The
 // replay calls applyShipResult directly, as T1-REVIEW-FINDINGS-4 acceptance 16 does: through next() a second blocking decision
@@ -98,6 +100,7 @@ test('T0-SHIP-REPLAY-DECISION 3: a replayed standing pass still returns the clos
 });
 
 test('T0-SHIP-REPLAY-DECISION 4: the card runner builds no review decision by hand', () => {
-  const source = readFileSync(new URL('../../src/loop/card-runner.ts', import.meta.url), 'utf8');
-  assert.equal(source.includes('as LedgerDecision'), false, 'src/loop/card-runner.ts holds `as LedgerDecision`');
+  // Every file of the card runner (src/loop/card-*.ts).
+  const root = path.resolve(import.meta.dirname, '..', '..');
+  assert.deepEqual(cardFamily(root).filter((file) => readFileSync(path.join(root, file), 'utf8').includes('as LedgerDecision')), [], 'files of the card runner that hold `as LedgerDecision`');
 });

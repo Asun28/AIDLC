@@ -1,7 +1,7 @@
 ---
 id: T1-AMBITION-COMPARE-PROTOCOL
 title: "eval/ambition-comparison/PROTOCOL.md states the protocol of the controlled comparison of planning with and without the ambition assessment, before any task or run exists"
-status: todo
+status: merged
 branch: T1-AMBITION-COMPARE-PROTOCOL
 worktree: D:\wt\AIDLC\T1-AMBITION-COMPARE-PROTOCOL
 plan_ref: plans/ambition-step.md#controlled-comparison-outcome-4-of-the-intent

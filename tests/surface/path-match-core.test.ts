@@ -6,6 +6,7 @@ import path from 'node:path';
 import { selectReviewEffort, selectReviewEffortFromDiff } from '../../src/core/review-effort.ts';
 import * as review from '../../src/review/pre-review.ts';
 import type { ReviewEffortPolicy } from '../../src/core/types.ts';
+import { cardFamily } from '../infra/card-family.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8');
@@ -40,9 +41,10 @@ test('the matcher is defined only in src/core/path-match.ts and exported by neit
 });
 
 test('the production calls pass no matcher and the core test imports no review module [R3]', () => {
-  for (const [file, calls] of [['src/loop/card-runner.ts', 3], ['src/review/bench.ts', 1]] as const) {
-    const args = [...read(file).matchAll(/selectReviewEffortFromDiff\(([^()]*)\)/g)].map((m) => m[1]!.split(',').length);
-    assert.deepEqual(args, Array(calls).fill(3), file);
+  // The card runner is every src/loop/card-*.ts file: its three calls are counted over all of them.
+  for (const [files, calls] of [[cardFamily(root), 3], [['src/review/bench.ts'], 1]] as const) {
+    const args = files.flatMap((file) => [...read(file).matchAll(/selectReviewEffortFromDiff\(([^()]*)\)/g)].map((m) => m[1]!.split(',').length));
+    assert.deepEqual(args, Array(calls).fill(3), files.join(', '));
   }
   assert.ok(!read('tests/core/review-effort.test.ts').includes('src/review/'));
 });

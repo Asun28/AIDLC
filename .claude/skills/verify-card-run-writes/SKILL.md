@@ -111,8 +111,10 @@ A new command is added to `COVERED` with its stage and named end.
 
 ## Keeping in sync
 Tell whether a change touches covered code:
-`git diff --name-only SYNC -- tests/scenarios/fault-points.test.ts src/loop/card-runner.ts src/state/goal-store.ts src/state/store.ts src/state/journal.ts`
-(SYNC is the sha on the `Sync commit:` line; the files are the record's).
+`git diff --name-only SYNC -- tests/scenarios/fault-points.test.ts 'src/loop/card-*.ts' src/state/goal-store.ts src/state/store.ts src/state/journal.ts`
+(SYNC is the sha on the `Sync commit:` line; the files are the record's,
+and the quoted pathspec covers every file of the card runner, whether the
+record names it or not).
 Then exactly one outcome:
 - **in sync**: covered files unchanged, or changed without a change to a
   write or its order, and the check passes; the sync commit may move.

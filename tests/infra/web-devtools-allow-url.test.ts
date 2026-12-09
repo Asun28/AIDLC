@@ -550,10 +550,23 @@ for (const pattern of ['http://LOCALHOST/', 'http://127.0.0.001/', 'http://0x7f0
   });
 }
 
-for (const host of ['a.0.0.1', '0x7g.0.0.1', 'xn--zz']) {
+// Issue 920: the URL parser of Node 22 refuses the host xn--zz and that of Node 24 accepts it, so its row follows the running parser.
+const xnParses = URL.canParse('http://xn--zz/');
+const xnMeasured = ({ 22: false, 24: true } as Record<string, boolean>)[process.versions.node.split('.')[0]!];
+test('T0-ALLOW-URL-NODE24 acceptance 1: the URL parser refuses xn--zz on Node 22 and accepts it on Node 24', () => assert.equal(xnParses, xnMeasured ?? xnParses));
+for (const host of ['a.0.0.1', '0x7g.0.0.1']) {
   test(`F1: a pattern whose host ${host} the closed form accepts and the URL parser refuses is refused before any call or record [R34]`, async () => {
     const f = fixture({ status: [RUNNING] });
     const r = await failure(startSession(f.deps, { ...f.options, allowedUrlPatterns: [`http://${host}/`] }));
     assert.deepEqual([r.cls, f.calls, existsSync(f.file)], ['refused', [], false]);
   });
 }
+test('T0-ALLOW-URL-NODE24 acceptance 2: http://xn--zz/ is refused before any call or record where the URL parser refuses its host, else probed and recorded [R34]', async () => {
+  if (xnParses) {
+    const r = await probedWith(['http://xn--zz/']);
+    return assert.deepEqual([r.probes, r.recorded], [[probeArgv(r.f, PROBE_2), probeArgv(r.f, ALLOWED)], [LOCALHOST, LOOPBACK, 'http://xn--zz/']]);
+  }
+  const f = fixture({ status: [RUNNING] });
+  const r = await failure(startSession(f.deps, { ...f.options, allowedUrlPatterns: ['http://xn--zz/'] }));
+  assert.deepEqual([r.cls, f.calls, existsSync(f.file)], ['refused', [], false]);
+});

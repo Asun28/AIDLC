@@ -33,7 +33,7 @@ acceptance:
   - 5. `tests/surface/public-surface.txt` lists `validateAmbitionAssessment` and each other runtime export of the module; `npm run typecheck` passes, which runs `public-surface.test.ts`, `export-importers.test.ts` and `module-map.test.ts`. [R9] [dod arm 1]
   - 6. Reviewer-verified against the diff. The module imports `zod` only and holds no call that reads a file, a clock, the environment or state. [R8]
 depends_on: []
-budget: 135
+budget: 150
 tdd: true
 sweep: "Main c48dc4d7. No file under src or tests holds `ambition` (`git grep -il ambition -- src tests` is empty). Three tree checks of `npm run check:tree` read a new source file. `tests/surface/export-importers.test.ts` wants an importer in src or a re-export from `src/index.ts` for each exported value, and no importer exists before T1-AMBITION-PLAN-REPORT, so `src/index.ts` re-exports the module as it does the other artifact modules (`:40` to `:44`). `tests/surface/public-surface.test.ts` then wants each runtime export in `tests/surface/public-surface.txt`. `tests/surface/module-map.test.ts` wants the file named in the module map of `docs/ARCHITECTURE.md` (`:26`, the `src/artifacts/` paragraph). `tests/surface/layers.test.ts` leaves `artifacts` unranked. Other open cards on these files (`aidlc cards impact`, 2026-12-09): T0-AMBITION-EXPERIMENT-CONFIG also adds a line to `tests/surface/public-surface.txt`, and both additions must survive the base sync; T1-AMBITION-PLAN-REPORT changes `docs/ARCHITECTURE.md` after this card; T0-RELEASE-DEADLINE-EXTEND and T1-R3-PANEL change `docs/ARCHITECTURE.md` and are not ordered with this card."
 forbid: [network, credentials]

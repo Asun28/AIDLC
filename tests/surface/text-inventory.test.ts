@@ -216,6 +216,38 @@ test('T1-TEXT-INVENTORY-FRAME acceptance 4: segment counts one unit per frontmat
   assert.deepEqual(forms.map(([t]) => inv.segment(t)), forms.map(([, n]) => n));
 });
 
+test('T0-TEXT-SEGMENT-NESTED acceptance 1: a `>` after four spaces, at the root or after quote markers, is text [R1]', () => assert.deepEqual(['    > First.\n    > Second.\n', '>     > First.\n>     > Second.\n'].map(inv.segment), [1, 1]));
+
+test('T0-TEXT-SEGMENT-NESTED acceptance 2: an underline after a quoted paragraph is no setext underline of it [R2]', () => assert.deepEqual(['> First. Second.\n===\n', '> First. Second.\n---\n', 'Title\n===\nBody.\n'].map(inv.segment), [2, 2, 1]));
+
+test('T0-TEXT-SEGMENT-NESTED acceptance 3: a fence on a list marker line is one unit through its closing fence [R3]', () => assert.deepEqual(['- ~~~\n  code. More.\n  ~~~\nAfter.\n', '1. ```\n   code. More.\n   ```\nAfter.\n'].map(inv.segment), [2, 2]));
+
+test('T0-TEXT-SEGMENT-NESTED acceptance 4: a fence in a list item ends with the item content [R3] [R4]', () => {
+  const forms: [string, number][] = [
+    ['- Item.\n  ~~~\n  code\nOutside. More.\n', 4],
+    ['- ~~~\n  code\nOutside. More.\n', 3],
+    ['- Item.\n```\ncode\n```\nAfter.\n', 3],
+    ['- Item.\n   ~~~\n  code. More.\n  ~~~\nAfter.\n', 3],
+    ['- Item.\n ~~~\ncode. More.\n~~~\nAfter.\n', 3],
+    ['- ~~~\n  code\n  ~~~\n  ~~~\n  code\nOutside. More.\n', 4],
+    ['- ~~~\n  code\n\n  more. Two.\n  ~~~\nAfter.\n', 2],
+    ['- Item.\n ~~~\ncode\n~~~\n  ~~~\nOutside. More.\n', 3],
+    ['- ~~~\n code\n\n  ~~~\nOutside. More.\n', 3],
+    ['- Item.\n# Heading\n  ~~~\nOutside. More.\n', 2],
+    ['- Item.\n---\n  ~~~\nOutside. More.\n', 2],
+    ['- Item.\n\n Outside.\n\n  ~~~\nOutside. More.\n', 3],
+    ['- Item.\nA | B\n--- | ---\n1 | 2\n\n  ~~~\nOutside. More.\n', 3],
+    ['- Item.\n  A | B\n  --- | ---\n  1 | 2\n\n      code. More.\n', 4],
+    ['- item\n\n\n    Continued. Second.\n', 3],
+    ['- Item.\n  A | B\n  --- | ---\n1 | 2\n\n  ~~~\nOutside. More.\n', 3],
+    ['- ~~~\n\tcode. More.\n\t~~~\nAfter.\n', 2],
+    ['- Item.\n\t~~~\n\tcode\nOutside. More.\n', 4],
+    ['-\t~~~\n    code. Two.\n   More.\n', 2],
+    ['-\tItem.\n    ~~~\n    code. Two.\n   More.\n', 3],
+  ];
+  assert.deepEqual(forms.map(([t]) => inv.segment(t)), forms.map(([, n]) => n));
+});
+
 const F = 'a\nb\nc\n';
 const view: BaseView = {
   blob: (p) => (p === 'docs/f.md' ? Buffer.from(F) : undefined),
@@ -455,3 +487,5 @@ test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 9: join is refused with its problem
     assert.deepEqual(snapshot(dir), before, name);
   }
 });
+
+test('T0-TEXT-TABLE-DELIM-INDENT acceptance 1: a delimiter row below the item content ends the list, as a header or body row does [R1]', () => assert.deepEqual(['- Item.\n  A | B\n--- | ---\n  1 | 2\n\n  ~~~\nOutside. More.\n', '- Item.\n  A | B\n  --- | ---\n  1 | 2\n\n  ~~~\nOutside. More.\n'].map(inv.segment), [3, 5]));
