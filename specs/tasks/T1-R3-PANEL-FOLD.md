@@ -9,6 +9,8 @@ allow_paths:
   - src/core/review-policy.ts
   - src/core/types.ts
   - src/loop/card-runner.ts
+  - src/loop/card-review-common.ts
+  - src/loop/card-formal-review.ts
   - tests/core/panel-fold.test.ts
   - tests/scenarios/r3-panel.test.ts
   - docs/OPERATIONS.md
@@ -31,7 +33,7 @@ depends_on: [T1-R3-PANEL]
 budget: 160
 size_exception: "approved by Claude and Codex on accepting R5 of T0-CARD-SIZE-150; preserves this pre-existing budget during the limit change"
 tdd: true
-sweep: "Main at ff925160. review-policy.ts: findingLocation :249, findingClass :281, findingIdentity :299 (hashes the cited lines, so one defect at two lines gets two identities: Fable 5.2, panel of 2026-11-19). ReviewFinding src/core/types.ts:510-560."
+sweep: "Main at ff925160. review-policy.ts: findingLocation :249, findingClass :281, findingIdentity :299 (hashes the cited lines, so one defect at two lines gets two identities: Fable 5.2, panel of 2026-11-19). ReviewFinding src/core/types.ts:510-560. Card runner split (plans/card-runner-split.md, 2026-12-09): the method names stay. The findings recording of the card runner moves to src/loop/card-review-common.ts (commitReviewed, card T1-RUNNER-SPLIT-COMMON-HOST) and src/loop/card-formal-review.ts (commitFormalResult, card T1-RUNNER-SPLIT-FORMAL-RUN). Until a split card merges, its methods are in src/loop/card-runner.ts. Read the lines again at PREPARE."
 forbid:
   - weakening, skipping or deleting a test to go green, or changing a line of an existing test other than a record shape this card's requirements add to
   - dropping a reason: every cited reason is in exactly one finding or one re-raise

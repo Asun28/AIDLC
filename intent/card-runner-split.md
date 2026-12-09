@@ -2,13 +2,13 @@
 slug: card-runner-split
 title: src/loop/card-runner.ts is split along its method groups, so an agent reads each part in one read
 author: asun28 (owner)
-status: draft
+status: accepted
 created: 2026-12-05T00:00:00Z
 source: human
 ---
 
 # Intent: src/loop/card-runner.ts is split along its method groups, so an agent reads each part in one read
-Author: asun28 (owner). Status: draft.
+Author: asun28 (owner). Status: accepted.
 
 ## Problem
 `src/loop/card-runner.ts` is 4281 lines on main cc056b17. The class `CardRunner` covers
@@ -82,6 +82,37 @@ Codex recommended each; the owner agreed to all four.
 - D4. The 8 todo cards: re-pointed after T1-ORCH lands, not merged first. Before each move,
   the cards it affects get their `allow_paths`, method references and tests updated. Moves run
   one at a time; a running card that conflicts finishes first.
+
+## Update (2026-12-09)
+The owner asked on 2026-12-09 for the plan of this split, made with Codex, and for the cards to go
+to another session once both planners agree. The status `accepted` records that request.
+
+Facts from main c05c15a9:
+
+- `src/loop/card-runner.ts` is 4258 lines and 348110 bytes. The class `CardRunner` covers lines
+  298 to 4197 and holds 124 methods, 19 public and 105 private.
+- The 14 T1-ORCH cards are merged, so the first constraint is met.
+- Of the 8 todo cards, 5 are merged. T1-R3-PANEL, T1-R3-PANEL-FOLD and T1-REVIEW-POLICY-PIN are
+  todo and held; the planning commit of this split re-points them (D4).
+- 13 tests in 11 files read the source text of the file, not 2; one of them reads every file of `src/loop/`. `specs/card-runner-split.md` and card
+  T1-RUNNER-SPLIT-PINS list them.
+
+The spec is `specs/card-runner-split.md` and the plan is `plans/card-runner-split.md`. Claude
+Fable 5.2 and Codex gpt-6-astra agreed both on 2026-12-10.
+
+How the plan reads the decisions:
+
+- D1. The four preparation cards change no file under `src/` and need no size exception. The ten
+  move cards are staged under `specs/tasks/_staged/` with their budgets. A session registers each
+  one only after the owner approves its budget, and records that approval in its `size_exception`.
+- D2. The deps object is one host object that the class builds in its constructor. Each new file
+  takes the members it reads, as a `Pick` of the host type.
+- D3. Pre-review calls 27 review helpers that other groups share. They move in the first two
+  cards, to `src/loop/card-review-common.ts`. The pre-review selection and then its gate and run
+  path follow as cards three and four.
+- Outcome 1 is tested as a limit of 2000 lines for every `.ts` file directly under `src/loop/`.
+  The class remainder is about 1470 lines and about 115000 bytes. A second stage that splits it is
+  the owner's decision after this one.
 
 ## Open questions
 none
