@@ -16,7 +16,8 @@ const message = (ref: string, plansDir = 'plans') => `plan_ref ${ref} is not Mar
 
 function cardText(planRef?: string, extra = ''): string {
   const text = renderCard({ id: ID, title: 'plan ref', allowPaths: ['src/x.ts'], dodCommand: 'node --test tests/x.test.ts', acceptance: ['1. x holds. [dod arm 1]'], deliverable: 'x', ...(planRef === undefined ? {} : { planRef }) });
-  return text.replace('dod_exit: 0\n', `dod_exit: 0\n${extra}`);
+  // A status line replaces the rendered `status: todo`; any other line goes after dod_exit.
+  return extra.startsWith('status:') ? text.replace(/^status: .*\n/m, extra) : text.replace('dod_exit: 0\n', `dod_exit: 0\n${extra}`);
 }
 
 /** The [CARD-PLAN-REF] findings of the card in a temporary registry; `archived` puts it in the archive directory. */
@@ -36,6 +37,9 @@ test('acceptance 1: a plan_ref outside the plan sources blocks an active card wi
   }
   assert.deepEqual(planRefFindings('specs/design.md', { extra: 'status: in-progress\n' }).map((f) => f.severity), ['block'], 'in-progress');
   assert.deepEqual(planRefFindings('../shared/a.md', { plansDir: '../shared' }).map((f) => f.severity), ['block'], 'plansDir outside the root');
+  // Guard sweep rows: the parent of plansDir, and a plansDir on another drive (a relative path on POSIX), are outside it.
+  assert.deepEqual(planRefFindings('x.md', { plansDir: 'x.md/plans' }).map((f) => f.severity), ['block'], 'the parent of plansDir');
+  assert.deepEqual(planRefFindings('x.md', { plansDir: 'Q:/plans' }).map((f) => f.severity), ['block'], 'plansDir on another drive');
   assert.deepEqual(planRefFindings('specs/design.md', { plansDir: 'design' }).map((f) => f.message), [message('specs/design.md', 'design')]);
 });
 

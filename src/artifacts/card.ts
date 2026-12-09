@@ -275,8 +275,21 @@ export function findRegistryCard(dir: string, archiveDir: string | undefined, id
 /** The first `(replaces <id>` of a card title; the id is the longest text there that matches CARD_ID_REGEX (card T0-REPLACES-LINK). */
 const REPLACES_IN_TITLE = new RegExp(`\\(replaces (${CARD_ID_REGEX.source.replace(/^\^|\$$/g, '')})`);
 
-/** Cross-card checks: dangling references, duplicate ids, replacement links, parallel overlap. */
-export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: string[]; tier0?: string[]; frozen?: string[] } = {}): Map<string, CardFinding[]> {
+/**
+ * Whether `file` (absolute, or relative to `root`) is a plan source the context pack reads: a `.md` file in any letter
+ * case inside `root` and inside `plansDir` or `docs/plans` there (card T0-PLAN-REF-VALIDATE). The check is lexical.
+ */
+export function isPlanSource(file: string, root: string, plansDir: string): boolean {
+  const target = path.resolve(root, file);
+  const within = (dir: string) => { const rel = path.relative(path.resolve(root, dir), target); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
+  return path.extname(target).toLowerCase() === '.md' && within('.') && [plansDir, 'docs/plans'].some((dir) => within(dir));
+}
+
+/**
+ * Cross-card checks: dangling references, duplicate ids, replacement links, parallel overlap; with `planSources`, a
+ * `plan_ref` the context pack refuses (card T0-PLAN-REF-VALIDATE).
+ */
+export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: string[]; tier0?: string[]; frozen?: string[] } = {}, planSources?: { root: string; plansDir: string }): Map<string, CardFinding[]> {
   const out = new Map<string, CardFinding[]>();
   const ids = new Set(registry.cards.map((c) => c.card.id));
   for (const parsed of registry.cards) {
@@ -299,6 +312,12 @@ export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: st
       const computed = computeTier(parsed.card.allow_paths, tierPaths);
       if (parsed.card.tier && rank(parsed.card.tier) < rank(computed)) findings.push({ sentinel: '[CARD-TIER-LOWER]', severity: 'block', message: `declared tier ${parsed.card.tier} is below computed ${computed}` });
       findings.push({ sentinel: '[CARD-TIER]', severity: 'warn', message: `id=${parsed.card.id} tier=${parsed.card.tier ?? computed} reason=${parsed.card.tier ? 'declared' : 'computed from allow_paths'}` });
+      // The goal stops in project-cards with this finding, not at its first run-card; only the part before the first `#` names the file.
+      const planFile = parsed.card.plan_ref?.split('#')[0];
+      if (planSources && planFile && !isPlanSource(planFile, planSources.root, planSources.plansDir)) {
+        const active = parsed.card.status !== 'merged' && !parsed.card.superseded_by;
+        findings.push({ sentinel: '[CARD-PLAN-REF]', severity: active ? 'block' : 'warn', message: `plan_ref ${parsed.card.plan_ref} is not Markdown under plansDir (${planSources.plansDir}) or docs/plans, so the context pack refuses it; move the plan there or point plan_ref to a plan file there` });
+      }
       for (const other of registry.cards) {
         if (other === parsed) continue;
         if (parsed.card.parallelizable_with.includes(other.card.id)) {
