@@ -1,11 +1,13 @@
 import { describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import * as machine from '../../src/core/card-machine.ts';
 import { selectCardState, type CardEvidence } from '../../src/core/card-machine.ts';
 import { makeStop } from '../../src/core/stop.ts';
 import { RECONCILE_GRACE_MS, addMs } from '../../src/core/types.ts';
 import { T0, T_CARD_DEADLINE } from './_fixtures.ts';
+import { cardFamily } from '../infra/card-family.ts';
 
 function ev(overrides: Partial<CardEvidence> = {}): CardEvidence {
   return {
@@ -157,9 +159,11 @@ describe('the PR of the CI WAIT decision (T0-SHIP-CI-WAIT-GUARDS)', () => {
 
 test('T0-CARD-REASONS-ONCE acceptance 1: card-machine.ts holds each reason text once as its constant, and card-runner.ts holds none [R1] [R4]', () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
-  const [src, runner] = [read('../../src/core/card-machine.ts'), read('../../src/loop/card-runner.ts')];
-  const sites = (text: string, code: string) => code.split('\n').flatMap((line, i) => (line.includes(text) ? [`:${i + 1}`] : []));
+  const src = read('../../src/core/card-machine.ts');
+  // Every file of the card runner (src/loop/card-*.ts); a site names its file and line.
+  const runner = cardFamily(path.resolve(import.meta.dirname, '..', '..')).map((file) => [file, read(`../../${file}`)] as const);
+  const sites = (text: string) => runner.flatMap(([file, code]) => code.split('\n').flatMap((line, i) => (line.includes(text) ? [`${file}:${i + 1}`] : [])));
   const reasons: Array<[string, string]> = [['CLOSE_REASON', 'merge verified; complete only missing closure steps'], ['REVIEW_EXHAUSTED_REASON', 'review allowance exhausted'], ['REVIEW_FIX_REASON', 'resolve candidate defects or document dispute within remaining review allowance'], ['SHIP_REASON', 'dispatch/resume the existing ship path with preserved base and mode']];
-  const found = reasons.map(([name, text]) => [name, src.split(text).length - 1, sites(text, runner), (machine as Record<string, unknown>)[name]]);
+  const found = reasons.map(([name, text]) => [name, src.split(text).length - 1, sites(text), (machine as Record<string, unknown>)[name]]);
   assert.deepEqual(found, reasons.map(([name, text]) => [name, 1, [], text]));
 });

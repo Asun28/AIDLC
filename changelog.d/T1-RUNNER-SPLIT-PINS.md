@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-PINS: each test that reads the source text of `src/loop/card-runner.ts` reads every `src/loop/card-*.ts` file (`cardFamily` of `tests/infra/card-family.ts`), and the sync command of the verify-card-run-writes skill watches the quoted pathspec `'src/loop/card-*.ts'`.

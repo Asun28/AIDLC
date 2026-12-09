@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { cardFamily } from '../infra/card-family.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const COUNTERS = new Set(['substantiveDecisions', 'substantiveBlocks', 'noVerdictRetriesUsed']);
@@ -54,7 +55,10 @@ test('acceptance 2: no .ts file under src/ outside src/core/ sets a number liter
 test('T0-REVIEW-INPUT-STEPS acceptance 1: no src/ file holds the quota-hold literal; card-runner.ts reads the constant and keeps one copy of each review input step [R1] [R2] [R3] [R5] [R6] [R7]', async () => {
   const held = readdirSync(path.join(root, 'src'), { recursive: true }).map((e) => `src/${String(e).replace(/\\/g, '/')}`).filter((rel) => rel.endsWith('.ts') && readFileSync(path.join(root, rel), 'utf8').includes('15 * 60 * 1000'));
   assert.deepEqual(held, []);
-  const counts = [/\bDEFAULT_QUOTA_HOLD_MS\b/g, /no review may run: \$\{/g, /no committed candidate diff against/g, /collectCandidateDiff\(/g, /this\.refuseDirtyCandidate\(/g].map((re) => readFileSync(path.join(root, 'src/loop/card-runner.ts'), 'utf8').match(re)?.length ?? 0);
-  assert.deepEqual(counts, [5, 1, 1, 3, 2]);
+  // Counted over every file of the card runner (src/loop/card-*.ts), import declarations left out: each file that reads the
+  // constant imports it. A call of refuseDirtyCandidate counts with or without `this.`; its declaration does not.
+  const code = cardFamily(root).map((file) => readFileSync(path.join(root, file), 'utf8').replace(/^import\b[^;]*;/gm, '')).join('\n');
+  const counts = [/\bDEFAULT_QUOTA_HOLD_MS\b/g, /no review may run: \$\{/g, /no committed candidate diff against/g, /collectCandidateDiff\(/g, /(?<!(?:private|function) )\brefuseDirtyCandidate\(/g].map((re) => code.match(re)?.length ?? 0);
+  assert.deepEqual(counts, [4, 1, 1, 3, 2]);
   assert.equal(((await import('../../src/core/types.ts')) as Record<string, unknown>)['DEFAULT_QUOTA_HOLD_MS'], 900000);
 });

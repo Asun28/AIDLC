@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { changelogSince010 } from '../infra/changelog.ts';
+import { cardFamily } from '../infra/card-family.ts';
 
 // Card T0-BASE-SYNC-JSDOC: the comments of the three symbols T0-BASE-SYNC-REVIEW extended describe the base-sync reviewer.
 const root = path.resolve(import.meta.dirname, '..', '..');
@@ -24,20 +25,29 @@ function jsdocAbove(source: string, at: number, what: string): string {
 }
 
 describe('T0-BASE-SYNC-JSDOC', () => {
-  const runner = read('src', 'loop', 'card-runner.ts');
+  /**
+   * The text of the file of the card runner (src/loop/card-*.ts) that declares `name`, and the offset of that one declaration:
+   * a private method of the class, or a top-level function, exported or not.
+   */
+  const declaration = (name: string): [string, number] => {
+    const at = new RegExp(`^(?:  private |(?:export )?function )${name}\\(`, 'gm');
+    const found = cardFamily(root).map((file) => read(file)).flatMap((text) => [...text.matchAll(at)].map((m) => [text, m.index] as [string, number]));
+    assert.equal(found.length, 1, `one declaration of ${name} in the card runner`);
+    return found[0]!;
+  };
   const types = read('src', 'core', 'types.ts');
 
   it('formalPool names the base-sync reviewer\'s own pool and the primary and fallback layout (acceptance 1) [R1]', () => {
     // The whole comment, so removing or changing any of its sentences fails (R3 decision 1).
     assert.equal(
-      jsdocAbove(runner, runner.indexOf('  private formalPool('), 'formalPool'),
+      jsdocAbove(...declaration('formalPool'), 'formalPool'),
       "The review pool a formal reviewer queues in. The base-sync reviewer always queues in its own pool, `<pool>/<reviewer>`, since its quota is its own. The primary and the fallback queue in the goal's pool, or with a fallback configured in one pool each (`<pool>/<reviewer>`), since a quota hold resets the whole pool it lands in and the two reviewers hold separate quotas. The ship's own admission stays in the goal's pool either way.",
     );
   });
 
   it('formalReviewerFor names the lookup by the recorded name, base-sync reviewer first (acceptance 1) [R2]', () => {
     assert.equal(
-      jsdocAbove(runner, runner.indexOf('  private formalReviewerFor('), 'formalReviewerFor'),
+      jsdocAbove(...declaration('formalReviewerFor'), 'formalReviewerFor'),
       'The settings of the formal reviewer an invocation names, looked up by the name it records: the base-sync reviewer under its own name, else the configured fallback under its own name, else the primary.',
     );
   });

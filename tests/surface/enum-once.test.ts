@@ -9,6 +9,7 @@ import { EvalCase } from '../../src/evals/runner.ts';
 import { Directive } from '../../src/loop/directive.ts';
 import { runGoal, type RunDriverDeps } from '../../src/loop/run-driver.ts';
 import { makeFixture } from '../scenarios/_harness.ts';
+import { cardFamily } from '../infra/card-family.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
@@ -75,7 +76,8 @@ import { scriptedRunner } from '../../src/probes/exec.ts';
 import { writeCard } from '../scenarios/_harness.ts';
 
 test('T0-TYPES-ENUM-ONCE-2: the CLI, the card runner and the GitHub ship path list none of these enumerations, and an R3 envelope is recovered only for a PreReviewOutcome', async () => {
-  for (const file of ['src/cli/main.ts', 'src/loop/card-runner.ts', 'src/delivery/github-ship.ts']) {
+  // Every file of the card runner (src/loop/card-*.ts) in place of card-runner.ts alone.
+  for (const file of ['src/cli/main.ts', ...cardFamily(root), 'src/delivery/github-ship.ts']) {
     for (const [members] of SCAN) assert.equal(read(file).match(listOf(members))?.length ?? 0, 0, `${file}: ${members.join(', ')}`);
   }
   const fx = makeFixture({ config: { gateRequired: true, formalReview: { command: ['fake-r3'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
