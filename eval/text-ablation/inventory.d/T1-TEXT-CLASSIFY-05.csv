@@ -31,7 +31,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/release.md,34-35,1702,1809,STAGE runs the agreed non-production deployment and data sequence in project order,restates,path:docs/plans/PLAN-aidlc-loop.md:381,delete
 .claude/skills/aidlc-loop/release.md,35-35,1809,1844,"STAGE verifies smoke, health and recovery readiness",restates,path:docs/plans/PLAN-aidlc-loop.md:381,delete
 .claude/skills/aidlc-loop/release.md,36-36,1844,1876,CHECKPOINT is production only,restates,path:src/core/release-machine.ts:91,delete
-.claude/skills/aidlc-loop/release.md,36-37,1876,1973,"CHECKPOINT presents the packet of candidate, environment, changes, evidence, data steps and recovery plan",restates,path:src/core/release-machine.ts:91,delete
+.claude/skills/aidlc-loop/release.md,36-37,1876,1973,"CHECKPOINT presents the packet of candidate, environment, changes, evidence, data steps and recovery plan",restates,path:docs/plans/PLAN-aidlc-loop.md:382,delete
 .claude/skills/aidlc-loop/release.md,37-38,1973,2036,reuse matching explicit authority or WAIT/STOP release-auth,restates,path:src/core/authorization.ts:4,delete
 .claude/skills/aidlc-loop/release.md,38-38,2036,2059,never manufacture authority,judgment,none,keep
 .claude/skills/aidlc-loop/release.md,39-39,2059,2131,APPLY runs only the approved sequence via reconciled provider operations,restates,path:docs/plans/PLAN-aidlc-loop.md:383,delete
@@ -81,15 +81,16 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/diagnose/SKILL.md,5-6,148,225,use it when asked why a test fails or is flaky or where an error comes from,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,6-7,225,306,"use it on a routed T0-bugfix card, a card diagnosis field or a DoD or CI failure",restates,path:docs/OPERATIONS.md:921,delete
 .claude/skills/diagnose/SKILL.md,7-8,306,369,use it only after aidlc goal new or aidlc ci classify has routed the failure,judgment,none,keep
-.claude/skills/diagnose/SKILL.md,8-8,369,399,intake stays with aidlc-loop,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,8-8,369,399,intake stays with aidlc-loop,restates,path:.claude/skills/aidlc-loop/SKILL.md:35,delete
 .claude/skills/diagnose/SKILL.md,9-11,399,449,"frontmatter delimiter, title heading and blank line",markup,none,none
-.claude/skills/diagnose/SKILL.md,12-13,449,530,"routing, attempt counting and the card fields stay in aidlc-loop",judgment,none,keep
+.claude/skills/diagnose/SKILL.md,12-12,449,481,routing stays in aidlc-loop,restates,path:.claude/skills/aidlc-loop/SKILL.md:35,delete
+.claude/skills/diagnose/SKILL.md,12-13,481,530,attempt counting and the card fields stay in aidlc-loop,restates,path:.claude/skills/aidlc-loop/card-loop.md:56,delete
 .claude/skills/diagnose/SKILL.md,13-14,530,611,this file owns the method between failure reported and diagnosis.root_cause,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,14-15,611,702,"redact first: every secret in a shown command, output or artifact becomes <REDACTED>",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,15-16,702,739,credentials stay in the environment,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,17-18,739,771,blank line and section heading,markup,none,none
 .claude/skills/diagnose/SKILL.md,19-19,771,810,the feedback loop is one command that goes red on this bug,restates,path:.claude/agents/investigator.md:22,delete
-.claude/skills/diagnose/SKILL.md,19-20,810,853,build the loop before reading code for a theory,restates,path:.claude/agents/investigator.md:23,delete
+.claude/skills/diagnose/SKILL.md,19-20,810,853,build the loop before reading code for a theory,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,20-20,853,913,a theory without a loop is the failure this skill prevents,restates,path:.claude/agents/investigator.md:23,delete
 .claude/skills/diagnose/SKILL.md,21-25,913,1243,"loop options in order: failing test at the seam, CLI or HTTP call diffed against known-good output, replayed input, throwaway harness, looped trigger for a flake, git bisect run, old versus new output",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,26-26,1243,1286,make the loop faster by skipping unrelated setup,judgment,none,keep
@@ -106,13 +107,13 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/diagnose/SKILL.md,34-34,1738,1759,list what was tried,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,34-35,1759,1866,"ask for an environment, a redacted artifact or permission for temporary instrumentation",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,36-36,1866,1867,blank line,markup,none,none
-.claude/skills/diagnose/SKILL.md,37-37,1867,1882,reproduce the failure (section heading),judgment,none,keep
-.claude/skills/diagnose/SKILL.md,37-37,1882,1896,minimise the reproduction (section heading),judgment,none,keep
+.claude/skills/diagnose/SKILL.md,37-37,1867,1883,reproduce the failure (section heading),judgment,none,keep
+.claude/skills/diagnose/SKILL.md,37-37,1883,1896,minimise the reproduction (section heading),judgment,none,keep
 .claude/skills/diagnose/SKILL.md,38-38,1896,1965,"the loop must show the reported symptom, not a neighbouring failure",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,39-39,1965,2014,"cut inputs, config and steps one at a time",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,39-40,2014,2088,re-run the loop after each cut until every remaining element is load-bearing,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,41-42,2088,2106,blank line and section heading,markup,none,none
-.claude/skills/diagnose/SKILL.md,43-44,2106,2231,"write 3-5 ranked, falsifiable hypotheses with a prediction before probing",restates,path:.claude/agents/investigator.md:23,delete
+.claude/skills/diagnose/SKILL.md,43-44,2106,2231,"write 3-5 ranked, falsifiable hypotheses with a prediction before probing",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,44-45,2231,2261,"no prediction, no hypothesis",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,45-45,2261,2291,show the hypothesis list before probing,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,45-46,2291,2336,proceed with your ranking if nobody answers,judgment,none,keep
@@ -123,14 +124,15 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/diagnose/SKILL.md,49-50,2399,2423,use a debugger or REPL first,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,50-50,2423,2486,then add targeted logs at the boundaries that separate hypotheses,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,51-51,2486,2508,never log everything,judgment,none,keep
-.claude/skills/diagnose/SKILL.md,51-52,2508,2571,tag every debug line [DEBUG-<4 hex>] so cleanup is one grep,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,51-52,2508,2571,tag every debug line [DEBUG-<4 hex>] so cleanup is one grep,enforceable,proposed:a close gate that requires every debug statement recorded on the card to carry a tag matching \[DEBUG-[0-9a-fA-F]{4}\],convert
 .claude/skills/diagnose/SKILL.md,52-52,2571,2604,"for performance, measure a baseline",judgment,none,keep
 .claude/skills/diagnose/SKILL.md,52-52,2604,2617,then bisect,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,53-53,2617,2618,blank line,markup,none,none
 .claude/skills/diagnose/SKILL.md,54-54,2618,2651,fix with a regression test,restates,path:.claude/skills/aidlc-loop/card-loop.md:50,delete
 .claude/skills/diagnose/SKILL.md,55-55,2651,2693,the regression test comes before the fix,restates,path:docs/OPERATIONS.md:921,delete
 .claude/skills/diagnose/SKILL.md,55-56,2693,2770,the regression test sits at a seam that exercises the real bug pattern at its call site,judgment,none,keep
-.claude/skills/diagnose/SKILL.md,56-57,2770,2832,no correct seam is itself the finding: record it on the card,restates,path:.claude/skills/tdd/SKILL.md:27,delete
+.claude/skills/diagnose/SKILL.md,56-57,2770,2809,no correct seam is itself the finding,restates,path:.claude/skills/tdd/SKILL.md:27,delete
+.claude/skills/diagnose/SKILL.md,57-57,2809,2832,record the missing seam on the card,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,57-57,2832,2838,run the regression test and see it fail,restates,path:.claude/skills/tdd/SKILL.md:61,delete
 .claude/skills/diagnose/SKILL.md,57-57,2838,2843,fix the code,restates,path:.claude/skills/tdd/SKILL.md:64,delete
 .claude/skills/diagnose/SKILL.md,57-57,2843,2849,run the regression test and see it pass,restates,path:.claude/skills/tdd/SKILL.md:64,delete
@@ -140,12 +142,13 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/diagnose/SKILL.md,61-61,2974,2986,close the diagnosis (section heading),judgment,none,keep
 .claude/skills/diagnose/SKILL.md,62-62,2986,3008,at close the original repro is green,enforceable,proposed:a close gate that reruns the recorded reproduction command and requires exit 0,convert
 .claude/skills/diagnose/SKILL.md,62-63,3008,3062,at close the regression test is in the diff or the seam gap is recorded,enforceable,proposed:a close gate that requires the recorded regression test path in the candidate diff or a seam-gap record on the card,convert
-.claude/skills/diagnose/SKILL.md,63-63,3062,3083,at close grep DEBUG- is empty,enforceable,proposed:a close gate that fails when git grep finds a debug tag matching \[DEBUG-[0-9a-f]{4}\] in the worktree (instructional examples do not match),convert
+.claude/skills/diagnose/SKILL.md,63-63,3062,3083,at close grep DEBUG- is empty,enforceable,proposed:a close gate that fails when git grep finds a debug tag matching \[DEBUG-[0-9a-fA-F]{4}\] in the worktree (instructional examples do not match),convert
 .claude/skills/diagnose/SKILL.md,63-63,3083,3102,at close the harnesses are deleted,enforceable,proposed:a close gate that requires every temporary harness path recorded on the card to be absent from the worktree,convert
 .claude/skills/diagnose/SKILL.md,63-64,3102,3192,"diagnosis.root_cause states the confirmed hypothesis, why it broke, not how it showed",restates,path:REVIEW.md:40,delete
 .claude/skills/diagnose/SKILL.md,64-65,3192,3221,the commit message names the root cause,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,66-66,3221,3222,blank line,markup,none,none
-.claude/skills/diagnose/SKILL.md,67-68,3222,3321,the skill is adapted from mattpocock/skills under MIT with the notice in docs/THIRD-PARTY-NOTICES.md,restates,path:docs/THIRD-PARTY-NOTICES.md,delete
+.claude/skills/diagnose/SKILL.md,67-67,3222,3282,the skill is adapted from mattpocock/skills under MIT,restates,path:docs/THIRD-PARTY-NOTICES.md:5,delete
+.claude/skills/diagnose/SKILL.md,67-68,3282,3321,the notice is in docs/THIRD-PARTY-NOTICES.md,restates,path:docs/THIRD-PARTY-NOTICES.md:3,delete
 .claude/skills/merge-conflicts/SKILL.md,1-3,0,42,"frontmatter delimiter, name and description key",markup,none,none
 .claude/skills/merge-conflicts/SKILL.md,4-5,42,151,the skill resolves conflict markers of a merge-based base sync in a card worktree by the intent of each side,restates,path:docs/OPERATIONS.md:923,delete
 .claude/skills/merge-conflicts/SKILL.md,5-6,151,190,use it only when git reports conflicts,restates,path:docs/OPERATIONS.md:923,delete
@@ -165,7 +168,8 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/merge-conflicts/SKILL.md,20-20,840,855,merge only,restates,path:.claude/skills/aidlc-loop/card-loop.md:78,delete
 .claude/skills/merge-conflicts/SKILL.md,20-20,855,866,no rebase,restates,path:CLAUDE.md:156,delete
 .claude/skills/merge-conflicts/SKILL.md,20-20,866,914,no amend of receipt-bound or published history,restates,path:CLAUDE.md:156,delete
-.claude/skills/merge-conflicts/SKILL.md,21-22,914,993,"run the checks: typecheck, the card dod_command and the affected tests",restates,path:CLAUDE.md:143,delete
+.claude/skills/merge-conflicts/SKILL.md,21-21,914,970,"run the checks: typecheck and the card dod_command",restates,path:CLAUDE.md:143,delete
+.claude/skills/merge-conflicts/SKILL.md,21-22,970,993,run the affected tests,restates,path:.claude/skills/aidlc-loop/card-loop.md:52,delete
 .claude/skills/merge-conflicts/SKILL.md,22-22,993,1041,"fix what the merge broke, inside allow_paths",restates,path:.claude/skills/tdd/SKILL.md:64,delete
 .claude/skills/merge-conflicts/SKILL.md,23-23,1041,1054,stage the merge,judgment,none,keep
 .claude/skills/merge-conflicts/SKILL.md,23-23,1054,1072,commit the merge,judgment,none,keep
@@ -174,4 +178,5 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/merge-conflicts/SKILL.md,25-25,1166,1216,"when no resolution by intent is possible, run git merge --abort",judgment,none,keep
 .claude/skills/merge-conflicts/SKILL.md,25-26,1216,1286,then STOP/card with the conflicting paths and both intents,judgment,none,keep
 .claude/skills/merge-conflicts/SKILL.md,27-27,1286,1287,blank line,markup,none,none
-.claude/skills/merge-conflicts/SKILL.md,28-29,1287,1386,the skill is adapted from mattpocock/skills under MIT with the notice in docs/THIRD-PARTY-NOTICES.md,restates,path:docs/THIRD-PARTY-NOTICES.md,delete
+.claude/skills/merge-conflicts/SKILL.md,28-28,1287,1347,the skill is adapted from mattpocock/skills under MIT,restates,path:docs/THIRD-PARTY-NOTICES.md:5,delete
+.claude/skills/merge-conflicts/SKILL.md,28-29,1347,1386,the notice is in docs/THIRD-PARTY-NOTICES.md,restates,path:docs/THIRD-PARTY-NOTICES.md:3,delete
