@@ -55,7 +55,7 @@ Six changed values give 12 counted lines (added plus deleted); budget 20.
 The card file does not count (docs/OPERATIONS.md, Budget count).
 
 ## Attempt evidence
-Base 0f33f237. `npm run build` then `npm run bench -- --json` on the base gives these `startFsCalls` counts.
+Base 1023adc5 (re-measured 2026-12-10 after merging main; first measured on 0f33f237). `npm run build` then `npm run bench -- --json` on the base gives these `startFsCalls` counts.
 
 | journey | base count | old ceiling | new ceiling |
 |---|---|---|---|
