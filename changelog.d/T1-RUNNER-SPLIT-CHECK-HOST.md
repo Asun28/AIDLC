@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-CHECK-HOST: `scripts/move-check.ts` accepts a moved public method only with its one-statement delegate, a constructor change only as the host assignment, and a forwarding callback through `--call-alias`.

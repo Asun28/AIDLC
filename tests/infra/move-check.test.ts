@@ -398,11 +398,22 @@ const MOVED: Files = {
 };
 const MOVED_OPTIONS = { ...SAMPLE, host: 'host', move: { run: B }, new: ['Sample.host', 'SampleDeps'] };
 const HOST = { ...SAMPLE, host: 'host' };
+const OVERLOADS = '  m(a: string): string;\n  m(a: number): number;\n  m(x: unknown): unknown {\n';
+/** An overloaded public method `m` moved to src/b.ts with its delegate, and the class members `extra`. */
+const OVERLOADED = (extra: string): Files => ({
+  ...one("import { m } from './b.ts';\n", `${OVERLOADS}    return m(this.host, x);\n  }\n${extra}`),
+  'src/b.ts': 'export function m(deps: object, a: string): string;\nexport function m(deps: object, a: number): number;\nexport function m(deps: object, x: unknown): unknown {\n  return x;\n}\n',
+});
 
 test('CHECK-HOST acceptance 1: a public method moves with its delegate', async () => {
   const moved = passes(await check(PUBLIC, MOVED, MOVED_OPTIONS));
   assert.deepEqual([moved.moved, moved.delegates, moved.new], [['Sample.run'], ['Sample.run'], ['Sample.host', 'SampleDeps']]);
   passes(await check(MOVED, MOVED, HOST));
+  assert.deepEqual(passes(await check(BASE, BOTH, BOTH_OPTIONS)).delegates, []);
+  // A rest parameter passes on spread; an overloaded method keeps its overloads and passes the names of its implementation.
+  const rest = { ...one("import { go } from './b.ts';\n", '  go(...xs: number[]): number {\n    return go(this.host, ...xs);\n  }\n'), 'src/b.ts': 'export function go(deps: object, ...xs: number[]): number {\n  return xs.length;\n}\n' };
+  assert.deepEqual(passes(await check(one('', '  go(...xs: number[]): number {\n    return xs.length;\n  }\n'), rest, { ...HOST, move: { go: 'src/b.ts' } })).delegates, ['Sample.go']);
+  passes(await check(one('', `${OVERLOADS}    return x;\n  }\n`), OVERLOADED(''), { ...HOST, move: { m: 'src/b.ts' } }));
 
   // The command takes --call-alias and prints each delegate it accepted.
   const repo = path.join(tmpDir('move-check-host-'), 'repo');
@@ -417,9 +428,11 @@ test('CHECK-HOST acceptance 1: a public method moves with its delegate', async (
   const ok = run('callRate=rate,callRunner=runner');
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.match(ok.stdout, /^delegates: Sample\.run$/m);
-  const bad = run('callRate');
-  assert.equal(bad.status, 2, bad.stdout + bad.stderr);
-  assert.match(bad.stderr, /--call-alias/);
+  for (const value of ['callRate', ',', 'a=b=c', '=b', 'a=']) {
+    const bad = run(value);
+    assert.equal(bad.status, 2, bad.stdout + bad.stderr);
+    assert.match(bad.stderr, /--call-alias/);
+  }
 });
 
 /** MOVED with a private method `again` that calls `this.run(a)`. */
@@ -431,8 +444,11 @@ const AGAIN_OPTIONS = { ...HOST, move: { again: B } };
 test('CHECK-HOST acceptance 2: each delegate failure', async () => {
   // D1: the delegate is async.
   failsOn(await check(PUBLIC, swap(MOVED, A, '  run(a: number', '  async run(a: number'), MOVED_OPTIONS), 'Sample.run', 'async');
+  failsOn(await check(PUBLIC, swap(MOVED, A, '  run(a: number', '  protected run(a: number'), MOVED_OPTIONS), 'Sample.run', 'modifiers');
   // D2: the delegate passes its parameters in another order.
-  failsOn(await check(PUBLIC, swap(MOVED, A, 'run(this.host, a, b)', 'run(this.host, b, a)'), MOVED_OPTIONS), 'Sample.run', 'return run(this.host, a, b);');
+  const d2 = await check(PUBLIC, swap(MOVED, A, 'run(this.host, a, b)', 'run(this.host, b, a)'), MOVED_OPTIONS);
+  failsOn(d2, 'Sample.run', 'return run(this.host, a, b);');
+  assert.deepEqual(d2.delegates, []);
   // D3: the delegate holds a second statement.
   failsOn(await check(PUBLIC, swap(MOVED, A, '    return run(this.host', '    void a;\n    return run(this.host'), MOVED_OPTIONS), 'Sample.run', 'return run(this.host, a, b);');
   // D4: the delegate has another return type, or leaves out a parameter default.
@@ -447,6 +463,8 @@ test('CHECK-HOST acceptance 2: each delegate failure', async () => {
   failsOn(await check(CALLER, callerMoved('run(deps, a)'), AGAIN_OPTIONS), 'again:', 'run');
   const aliased = swap(swap(CALLER, A, 'import { run,', 'import { run, run as runOf,'), A, 'return this.run(a);', 'return runOf(this.host, a);');
   failsOn(await check(CALLER, aliased, HOST), 'Sample.again:', 'run');
+  const caller = (call: string): string => `  private n(a: string): unknown;\n  private n(a: unknown): unknown {\n    return ${call};\n  }\n`;
+  failsOn(await check(OVERLOADED(caller('this.m(a)')), OVERLOADED(caller('m(this.host, a)')), HOST), 'Sample.n:', 'm');
 });
 
 test('CHECK-HOST acceptance 3: member calls and call aliases', async () => {
@@ -466,20 +484,28 @@ test('CHECK-HOST acceptance 4: the constructor', async () => {
   const ctor = (to: string): Files => swap(MOVED, A, HOSTED, to);
   const host = '    this.host = { rate: this.rate, total: (items: number[]) => this.total(items) };\n';
   // K1: a base statement changed.
-  failsOn(await check(PUBLIC, ctor(HOSTED.replace('= rate;', '= rate * 1;')), MOVED_OPTIONS), 'Sample.constructor');
+  failsOn(await check(PUBLIC, ctor(HOSTED.replace('= rate;', '= rate * 1;')), MOVED_OPTIONS), 'Sample.constructor', 'statement 1');
+  failsOn(await check(PUBLIC, swap(MOVED, A, 'constructor(rate: number)', 'constructor(rate: number, extra = 0)'), MOVED_OPTIONS), 'Sample.constructor', 'parameters');
+  failsOn(await check(PUBLIC, ctor(`${HOSTED}    // end\n`), MOVED_OPTIONS), 'Sample.constructor', 'braces');
   // K2: the host assignment is not the last statement.
   failsOn(await check(PUBLIC, ctor(`${host}    this.rate = rate;\n`), MOVED_OPTIONS), 'Sample.constructor', 'last');
   // K3: a second new statement.
   failsOn(await check(PUBLIC, ctor(`    this.rate = rate;\n    void rate;\n${host}`), MOVED_OPTIONS), 'Sample.constructor', 'statement');
+  failsOn(await check(PUBLIC, ctor(`${HOSTED}${host}`), MOVED_OPTIONS), 'Sample.constructor', '2 times');
+  // A statement that is not the host assignment: another operator, object, field or value.
+  for (const st of ['this.host ??= {}', 'that.host = {}', 'this.other = {}', 'this.host = Object.assign({})']) {
+    failsOn(await check(PUBLIC, ctor(`    this.rate = rate;\n    ${st};\n`), MOVED_OPTIONS), 'Sample.constructor', 'statement');
+  }
   // K4: against a base with a host, an entry removed, changed or moved before another base entry.
   failsOn(await check(MOVED, ctor(HOSTED.replace('rate: this.rate, ', '')), HOST), 'Sample.constructor', 'rate');
+  failsOn(await check(ctor('    this.rate = rate;\n    this.host = {};\n'), ctor('    this.rate = rate;\n'), HOST), 'Sample.constructor', 'gone');
   failsOn(await check(MOVED, ctor(HOSTED.replace('this.total(items) }', 'this.total([...items]) }')), HOST), 'Sample.constructor', 'total');
-  failsOn(await check(MOVED, ctor(HOSTED.replace('rate: this.rate, total: (items: number[]) => this.total(items)', 'total: (items: number[]) => this.total(items), rate: this.rate')), HOST), 'Sample.constructor', 'rate');
+  failsOn(await check(MOVED, ctor(HOSTED.replace('rate: this.rate, total: (items: number[]) => this.total(items)', 'total: (items: number[]) => this.total(items), rate: this.rate')), HOST), 'Sample.constructor', 'total', 'order');
   // K5: entries added, one of them before the first base entry.
   passes(await check(MOVED, ctor(HOSTED.replace('{ rate', '{ label: (n: number) => this.label(n), rate').replace('(items) }', '(items), limit: LIMIT }')), HOST));
   // K6: no host given and a constructor difference.
-  failsOn(await check(BASE, swap(BASE, A, '    this.rate = rate;\n', '    this.rate = rate;\n    this.host = {};\n'), SAMPLE), 'Sample.constructor');
+  failsOn(await check(BASE, swap(BASE, A, '    this.rate = rate;\n', '    this.rate = rate;\n    this.host = {};\n'), SAMPLE), 'Sample.constructor', 'body');
   const noHost = await check(PUBLIC, MOVED, { ...SAMPLE, move: { run: B }, new: ['Sample.host', 'SampleDeps'] });
-  failsOn(noHost, 'Sample.constructor');
+  failsOn(noHost, 'Sample.constructor', 'body');
   failsOn(noHost, 'Sample.run', 'host');
 });

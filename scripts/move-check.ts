@@ -3,6 +3,7 @@
 //
 // Usage: node scripts/move-check.ts --base-ref <ref> --prefix <path prefix> --class <name> [--host <field>]
 //          [--move <file>:<member>,<member>]... [--move-top <file>:<name>,<name>]... [--new <name>,<name>] [--changed <name>,<name>]
+//          [--call-alias <key>=<member>,<key>=<member>]
 // The base is the merge base of HEAD and <ref>; the head is the working tree. The family is each `.ts` file whose path,
 // relative to the repository root, starts with the prefix. Exit 0: no failure; 1: a failure; 2: a usage or git error.
 //
@@ -10,7 +11,9 @@
 // declaration. Each unit is read in a canonical form: a comment is one token with each line trimmed; a free identifier
 // reads as `import:<module>#<export>` or `fam:<name>`; `deps.<x>` reads as `this.<x>` in a function whose first
 // parameter is `deps`; a call of a family function, with `deps` or `this.<host>` as first argument or neither, reads as
-// `this.<f>(`; the first parameter `deps` and the modifier `export` are left out.
+// `this.<f>(`; the first parameter `deps` and the modifier `export` are left out; a call `deps.<key>(` of a call alias reads as
+// `this.<member>(`. Card T1-RUNNER-SPLIT-CHECK-HOST: a moved member that is not `private` keeps a delegate in the class,
+// and with a host the constructor may only append the host assignment.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -33,12 +36,16 @@ export interface MoveOptions {
   new?: readonly string[];
   /** The units that may differ from their base unit. */
   changed?: readonly string[];
+  /** Each key `k` whose call `deps.<k>(` reads as `this.<member>(`: a forwarding callback of the host. */
+  callAlias?: Readonly<Record<string, string>>;
 }
 
 export interface MoveResult {
   moved: string[];
   changed: string[];
   new: string[];
+  /** The class members accepted as the delegate of a moved method. */
+  delegates: string[];
   failures: string[];
 }
 
@@ -54,6 +61,12 @@ interface Unit {
   params: string[];
   ret: string[];
   body: string[];
+  /** The body tokens before the canonical form, the parameter names, and the family functions the unit calls. */
+  raw: string[];
+  args: string[];
+  calls: Set<string>;
+  /** With a host, the constructor statements: `hosts` indexes those that assign an object literal to the host. */
+  ctor?: { statements: string[][]; braces: string[]; hosts: number[]; entries?: Array<[string, string[]]> };
 }
 
 interface Target {
@@ -265,11 +278,15 @@ function parseSide(files: Files, options: MoveOptions): Side {
     return out;
   };
   /** The canonical form: `deps.` as `this.`, and each call of a family function as `this.<f>(` without `deps` or the host. */
-  const canon = (toks: string[], hasDeps: boolean): string[] => {
+  const canon = (toks: string[], hasDeps: boolean, calls?: Set<string>): string[] => {
     const out: string[] = [];
     for (let i = 0; i < toks.length; i += 1) {
       const t = toks[i]!, prev = out[out.length - 1];
-      if (hasDeps && t === 'deps' && toks[i + 1] === '.' && prev !== '.') { out.push('this'); continue; }
+      if (hasDeps && t === 'deps' && toks[i + 1] === '.' && prev !== '.') {
+        const alias = options.callAlias ?? {}, key = toks[i + 2]!;
+        if (Object.hasOwn(alias, key) && toks[i + 3] === '(') { out.push('this', '.', alias[key]!); i += 2; } else out.push('this');
+        continue;
+      }
       const fn = t.startsWith('fam:') ? t.slice(4) : undefined;
       // Comments and type arguments of the call stay: `f /* c */ <T>(` reads as `this.f /* c */ <T>(`.
       const note = (s: string | undefined): boolean => !!s && (s.startsWith('//') || s.startsWith('/*'));
@@ -279,6 +296,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
       while (note(toks[open])) open += 1;
       if (fn !== undefined && topFns.has(fn) && toks[open] === '(' && prev !== '.') {
         out.push('this', '.', fn, ...toks.slice(i + 1, open), '(');
+        calls?.add(fn);
         i = open;
         const skip = hasDeps && toks[i + 1] === 'deps' ? 1
           : options.host !== undefined && toks[i + 1] === 'this' && toks[i + 2] === '.' && toks[i + 3] === options.host ? 3 : 0;
@@ -298,6 +316,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
       had.modifiers.push('|', ...u.modifiers);
       had.params.push('|', u.doc, ...u.params, '|', ...u.ret);
       had.body.push(...u.body);
+      had.raw.push(...u.raw);
+      had.args = u.args;
+      for (const c of u.calls) had.calls.add(c);
       return;
     }
     if (had) side.twice.push(`${key}: declared twice, in ${had.file} and ${u.file}`);
@@ -317,17 +338,35 @@ function parseSide(files: Files, options: MoveOptions): Side {
       const kids = n.getChildren(sf);
       const open = kids.findIndex((k) => k.kind === ts.SyntaxKind.OpenParenToken);
       const close = kids.findIndex((k) => k.kind === ts.SyntaxKind.CloseParenToken);
-      const part = (nodes: ts.Node[]): string[] => canon(nodes.flatMap((k) => tokens(k, sf, file, n, from)), hasDeps);
+      const calls = new Set<string>();
+      const part = (nodes: ts.Node[]): string[] => canon(nodes.flatMap((k) => tokens(k, sf, file, n, from)), hasDeps, calls);
       const list = kids[open + 1]!.getChildren(sf).filter((_, i) => !(hasDeps && i < 2));
+      let ctor: Unit['ctor'];
+      if (ts.isConstructorDeclaration(n) && n.body && options.host !== undefined) {
+        const literal = (st: ts.Statement | undefined): ts.ObjectLiteralExpression | undefined => {
+          const e = st && ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken ? st.expression : undefined;
+          return e && ts.isPropertyAccessExpression(e.left) && e.left.expression.kind === ts.SyntaxKind.ThisKeyword && e.left.name.text === options.host && ts.isObjectLiteralExpression(e.right) ? e.right : undefined;
+        };
+        const sts = n.body.statements, braces = n.body.getChildren(sf);
+        ctor = {
+          statements: sts.map((st) => part([st])), braces: part([braces[0]!, braces[2]!]), hosts: sts.flatMap((st, i) => (literal(st) ? [i] : [])),
+          entries: literal(sts[sts.length - 1])?.properties.map((p): [string, string[]] => [ts.isSpreadAssignment(p) ? p.getText(sf) : p.name.getText(sf), part([p])]),
+        };
+      }
       return {
-        name, file, member, callable: true, hasDeps, doc: doc(n, sf),
-        modifiers: canon(words(kids.slice(0, open), n, from, n.name), hasDeps),
+        name, file, member, callable: true, hasDeps, doc: doc(n, sf), calls, ctor,
+        raw: n.body ? tokens(n.body, sf, file, n, from) : [],
+        args: n.parameters.map((p) => (p.dotDotDotToken ? '...' : '') + p.name.getText(sf)),
+        modifiers: canon(words(kids.slice(0, open), n, from, n.name), hasDeps, calls),
         params: part([kids[open]!, ...list, kids[close]!]),
         ret: part(kids.slice(close + 1).filter((k) => k !== n.body)),
         body: part(n.body ? [n.body] : []),
       };
     };
-    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf))): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false) });
+    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf))): Unit => {
+      const calls = new Set<string>();
+      return { name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false, calls), raw: [], args: [], calls };
+    };
     sf.statements.forEach((st, index) => {
       if (ts.isImportDeclaration(st) || ts.isImportEqualsDeclaration(st) || ts.isExportDeclaration(st)) return;
       const C = options.className;
@@ -392,28 +431,70 @@ function differences(b: Unit, h: Unit): string[] {
   return out;
 }
 
+/** The constructor rule with a host: the base statements unchanged and in order, then at most the host assignment, which keeps each base entry in order. */
+function constructorRule(b: NonNullable<Unit['ctor']>, h: NonNullable<Unit['ctor']>): string[] {
+  const out: string[] = [];
+  if (h.hosts.length > 1) out.push(`the host is assigned ${h.hosts.length} times`);
+  else if (h.hosts.length === 1 && h.hosts[0] !== h.statements.length - 1) out.push('the host assignment is not the last statement');
+  const [bs, hs] = [b, h].map((c) => c.statements.filter((_, i) => !c.hosts.includes(i))) as [string[][], string[][]];
+  const at = bs.findIndex((st, i) => !same(st, hs[i] ?? []));
+  if (at >= 0) out.push(`base statement ${at + 1} differs at ${firstDiff(bs[at]!, hs[at] ?? [])}`);
+  else if (hs.length > bs.length) out.push(`${hs.length - bs.length} statement(s) follow the base statements beside the host assignment`);
+  if (!same(b.braces, h.braces)) out.push(`the braces differ at ${firstDiff(b.braces, h.braces)}`);
+  if (b.entries && !h.entries) out.push('the host assignment is gone');
+  let next = 0;
+  for (const [key, toks] of b.entries ?? []) {
+    const i = (h.entries ?? []).findIndex(([k], j) => j >= next && k === key);
+    if (i < 0) out.push(`the host entry ${key} is missing or out of the base order`);
+    else if (!same(toks, h.entries![i]![1])) out.push(`the host entry ${key} differs at ${firstDiff(toks, h.entries![i]![1])}`);
+    if (i >= 0) next = i + 1;
+  }
+  return out;
+}
+
 /** Compares the units of a file family at the base and the head; see the head comment of this file. */
 export function checkMove(base: Files, head: Files, options: MoveOptions): MoveResult {
   const b = parseSide(base, options), h = parseSide(head, options);
   const C = options.className;
   const failures = [...b.twice.map((t) => `${t} at the base`), ...h.twice.map((t) => `${t} at the head`)];
   const changed: string[] = [], movedMembers = new Map<string, string>(), movedTop = new Map<string, string>(), matched = new Set<string>();
-  const wantChanged = new Set(options.changed ?? []), wantNew = new Set(options.new ?? []);
+  const wantChanged = new Set(options.changed ?? []), wantNew = new Set(options.new ?? []), delegates: string[] = [];
+  /** The body of the delegate of `name`: the one statement `return <name>(this.<host>, <parameter names>);`. */
+  const delegateBody = (name: string, args: string[]): string[] => ['{', 'return', `fam:${name}`, '(', 'this', '.', options.host ?? '', ...args.flatMap((a) => [',', ...(a.startsWith('...') ? ['...', a.slice(3)] : [a])]), ')', ';', '}'];
+  /** What a moved member leaves in the class: nothing when it is private on the base, else its delegate. */
+  const left = (bu: Unit, kept: Unit | undefined, name: string): string[] => {
+    if (bu.modifiers.includes('private')) return kept ? ['a private method that moves keeps no member of its name'] : [];
+    if (options.host === undefined) return kept ? ['a delegate needs options.host'] : [];
+    if (!kept) return ['a public method that moves keeps a delegate in the class, and the head has none'];
+    const out: string[] = [], mods = bu.modifiers.filter((m) => m !== 'async');
+    if (kept.modifiers.includes('async')) out.push('the delegate is async');
+    else if (!same(mods, kept.modifiers)) out.push(`the delegate's modifiers differ: base without async ${JSON.stringify(mods.join(' '))}, head ${JSON.stringify(kept.modifiers.join(' '))}`);
+    if (!same(bu.params, kept.params)) out.push(`the delegate's parameters differ at ${firstDiff(bu.params, kept.params)}`);
+    if (!same(bu.ret, kept.ret)) out.push(`the delegate's return type differs at ${firstDiff(bu.ret, kept.ret)}`);
+    if (!same(kept.raw, delegateBody(name, kept.args))) out.push(`the delegate is not the one statement \`return ${name}(${[`this.${options.host}`, ...kept.args].join(', ')});\``);
+    return out;
+  };
   for (const [key, bu] of b.units) {
-    let hu = h.units.get(key);
     const asFunction = bu.member && bu.callable && key !== `${C}.constructor` ? key.slice(C.length + 1) : undefined;
-    if (!hu && asFunction !== undefined && !b.units.has(asFunction) && h.units.get(asFunction)?.callable && !h.units.get(asFunction)!.member) {
-      hu = h.units.get(asFunction)!;
-      movedMembers.set(asFunction, hu.file);
-      matched.add(asFunction);
-    } else if (hu) {
-      matched.add(key);
-      if (hu.file !== bu.file) movedTop.set(key, hu.file);
-    } else {
+    const fn = asFunction !== undefined && !b.units.has(asFunction) && h.units.get(asFunction)?.callable && !h.units.get(asFunction)!.member ? h.units.get(asFunction) : undefined;
+    const hu = fn ?? h.units.get(key);
+    if (!hu) {
       failures.push(`${key} (${bu.file}): missing at the head`);
       continue;
     }
-    const diffs = differences(bu, hu);
+    if (fn) {
+      movedMembers.set(asFunction!, fn.file);
+      matched.add(asFunction!);
+      const kept = h.units.get(key);
+      if (kept) matched.add(key);
+      const problems = left(bu, kept, asFunction!);
+      if (problems.length) failures.push(`${key}: ${problems.join('; ')}`);
+      else if (kept) delegates.push(key);
+    } else {
+      matched.add(key);
+      if (hu.file !== bu.file) movedTop.set(key, hu.file);
+    }
+    const diffs = bu.ctor && hu.ctor ? [...differences({ ...bu, body: [] }, { ...hu, body: [] }), ...constructorRule(bu.ctor, hu.ctor)] : differences(bu, hu);
     if (!diffs.length) continue;
     changed.push(key);
     if (!wantChanged.has(key)) failures.push(`${key}: ${diffs.join('; ')}`);
@@ -431,6 +512,10 @@ export function checkMove(base: Files, head: Files, options: MoveOptions): MoveR
     failures.push(`${n}: options.new names it, but ${b.units.has(n) ? 'the base has it' : 'the head does not add it'}`);
   }
   for (const n of wantChanged) if (!changed.includes(n)) failures.push(`${n}: options.changed names it, but it did not change`);
+  // A function that has a delegate is called directly only by its delegate, so a subclass override still applies.
+  // `calls` holds only family function names; without a host, no body equals a delegate body, whose host token is empty.
+  const hasDelegate = (f: string): boolean => same(h.units.get(`${C}.${f}`)?.raw ?? [], delegateBody(f, h.units.get(`${C}.${f}`)?.args ?? []));
+  for (const [key, u] of h.units) for (const f of u.calls) if (key !== `${C}.${f}` && hasDelegate(f)) failures.push(`${key}: calls ${f} directly, which has the delegate ${C}.${f}; call it as a member`);
 
   // The exports of each file present on both sides, each `export *` of a family file expanded to its names.
   const names = (side: Side, file: string, seen = new Set<string>()): Map<string, Exported> => {
@@ -467,7 +552,7 @@ export function checkMove(base: Files, head: Files, options: MoveOptions): MoveR
     }
   }
   const moved = [...[...movedMembers.keys()].map((n) => `${C}.${n}`), ...movedTop.keys()].sort();
-  return { moved, changed: changed.sort(), new: added.map((a) => a.name).sort(), failures };
+  return { moved, changed: changed.sort(), new: added.map((a) => a.name).sort(), delegates: delegates.sort(), failures };
 }
 
 class UsageError extends Error {}
@@ -481,23 +566,27 @@ interface Cli {
 /** The options of the command; throws UsageError on an unknown option, a missing value or a malformed list. */
 function parseCli(argv: readonly string[]): Cli {
   const single = new Map<string, string>();
-  const move: Record<string, string> = Object.create(null), moveTop: Record<string, string> = Object.create(null), added: string[] = [], changed: string[] = [];
+  const move: Record<string, string> = Object.create(null), moveTop: Record<string, string> = Object.create(null), callAlias: Record<string, string> = Object.create(null), added: string[] = [], changed: string[] = [];
   const list = (v: string): string[] => v.split(',').map((s) => s.trim()).filter(Boolean);
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i]!, value = argv[i + 1];
-    if (!['--base-ref', '--prefix', '--class', '--host', '--move', '--move-top', '--new', '--changed'].includes(flag)) throw new UsageError(`unknown option ${flag}`);
+    if (!['--base-ref', '--prefix', '--class', '--host', '--move', '--move-top', '--new', '--changed', '--call-alias'].includes(flag)) throw new UsageError(`unknown option ${flag}`);
     if (value === undefined || value === '' || value.startsWith('--')) throw new UsageError(`${flag} needs a value`);
     if (flag === '--move' || flag === '--move-top') {
       const at = value.indexOf(':');
       if (at <= 0 || !list(value.slice(at + 1)).length) throw new UsageError(`${flag} takes <file>:<name>,<name>, not ${value}`);
       for (const n of list(value.slice(at + 1))) (flag === '--move' ? move : moveTop)[n] = value.slice(0, at);
+    } else if (flag === '--call-alias') {
+      const pairs = list(value);
+      if (!pairs.length || pairs.some((p) => !/^[^=]+=[^=]+$/.test(p))) throw new UsageError(`--call-alias takes <key>=<member>,<key>=<member>, not ${value}`);
+      for (const p of pairs) callAlias[p.split('=')[0]!] = p.split('=')[1]!;
     } else if (flag === '--new') added.push(...list(value));
     else if (flag === '--changed') changed.push(...list(value));
     else single.set(flag, value);
   }
   for (const flag of ['--base-ref', '--prefix', '--class']) if (!single.has(flag)) throw new UsageError(`${flag} is required`);
   const host = single.get('--host');
-  return { baseRef: single.get('--base-ref')!, prefix: single.get('--prefix')!, options: { className: single.get('--class')!, ...(host === undefined ? {} : { host }), move, moveTop, new: added, changed } };
+  return { baseRef: single.get('--base-ref')!, prefix: single.get('--prefix')!, options: { className: single.get('--class')!, ...(host === undefined ? {} : { host }), move, moveTop, new: added, changed, callAlias } };
 }
 
 class GitError extends Error {}
@@ -530,6 +619,7 @@ export function main(argv: readonly string[], cwd = process.cwd()): number {
     console.log(`moved: ${line(r.moved)}`);
     console.log(`changed: ${line(r.changed)}`);
     console.log(`new: ${line(r.new)}`);
+    console.log(`delegates: ${line(r.delegates)}`);
     for (const f of r.failures) console.log(`FAIL ${f}`);
     console.log(r.failures.length ? `move check failed: ${r.failures.length} failure(s)` : 'move check passed');
     return r.failures.length ? 1 : 0;
