@@ -1,7 +1,7 @@
 ---
 id: T1-AMBITION-ASSESSMENT-RULES
 title: "validateAmbitionAssessment takes the goal context and refuses each breach of the relation rules V2, V5, V6, V9, V10 and V11"
-status: todo
+status: merged
 branch: T1-AMBITION-ASSESSMENT-RULES
 worktree: D:\wt\AIDLC\T1-AMBITION-ASSESSMENT-RULES
 plan_ref: plans/ambition-step.md#6-contracts-and-core-interfaces
