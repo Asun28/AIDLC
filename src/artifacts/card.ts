@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { Card, CARD_ID_REGEX, ProjectTier } from '../core/types.ts';
-import { blockList, flowItems, hasKey, referenceCuts, renderFrontMatter, scalar, scalarRange, splitFrontMatter, stripComment } from './frontmatter.ts';
+import { blockList, flowItems, hasKey, referenceCuts, scalar, scalarRange, splitFrontMatter, stripComment } from './frontmatter.ts';
 
 export interface CardFinding {
   sentinel: string;
@@ -416,5 +416,12 @@ export function renderCard(input: NewCardInput): string {
   if (input.migrationPhase) data['migration_phase'] = input.migrationPhase;
   if (input.resources?.length) data['resources'] = input.resources;
   const body = `\n# ${input.id}\n\n## Deliverable\n${input.deliverable}\n\n## Acceptance (DoD = command + exit code + assertion; paired with the closed \`acceptance:\` list)\n\`\`\`powershell\n${input.dodCommand}\n\`\`\`\n- Expected exit code: 0\n- Assertion: ${input.dodAssert ?? 'the command exits 0 and its assertions hold'}\n`;
-  return renderFrontMatter(data, body);
+  // A nonempty list is written one item to a line, as `blockList` reads it; every other value as YAML writes it.
+  const isList = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0;
+  const text = Object.entries(data).map(([key, value]) => (isList(value) ? `${key}:\n${value.map((item) => `  - ${item}\n`).join('')}` : YAML.stringify({ [key]: value }, { lineWidth: 0 }))).join('').trimEnd();
+  // An item the reader would return changed (a line break, a comment, an outer space) is refused, never written.
+  for (const [key, value] of Object.entries(data)) {
+    if (isList(value) && JSON.stringify(blockList(text, key)) !== JSON.stringify(value)) throw new Error(`renderCard: an item of ${key} cannot be written to a card unchanged`);
+  }
+  return `---\n${text}\n---\n${body}`;
 }

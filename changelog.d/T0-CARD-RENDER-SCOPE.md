@@ -1,0 +1,1 @@
+- T0-CARD-RENDER-SCOPE: `renderCard` writes each list item as the card reader reads it back, and throws for an item the reader would return changed.
