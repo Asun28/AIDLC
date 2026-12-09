@@ -25,7 +25,7 @@ test('acceptance 2: an item a card line cannot hold unchanged is refused by name
   for (const [field, key] of LISTS) {
     for (const item of ['a\nb', 'a\rb', 'see #12 there', ' a', 'a ']) {
       // The refused item follows a plain one, so the whole list is compared, not only its first item.
-      assert.throws(() => renderCard({ ...base, [field]: field === 'dependsOn' ? ['T1-B', item] : ['a', item] }), new RegExp(`^renderCard: an item of ${key} cannot be written`), `${field} ${JSON.stringify(item)}`);
+      assert.throws(() => renderCard({ ...base, [field]: field === 'dependsOn' ? ['T1-B', item] : ['a', item] }), new RegExp(`^Error: renderCard: an item of ${key} cannot be written`), `${field} ${JSON.stringify(item)}`);
     }
   }
 });
