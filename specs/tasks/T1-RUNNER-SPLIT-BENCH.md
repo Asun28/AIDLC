@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-BENCH
 title: "bench/baseline.json sets the cli.start modules ceiling to the count on main, so the seven modules that the card runner split adds pass the bench job"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-BENCH
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-BENCH
 plan_ref: plans/card-runner-split.md#order-of-work
