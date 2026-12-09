@@ -68,3 +68,31 @@ Base 0f33f237. `npm run build` then `npm run bench -- --json` on the base gives 
 
 Guard sweep: none; the card adds no guard (`tdd: false`, data change only).
 DoD `npm run build && npm run bench -- --check`: exit 0, "bench: every count within its ceiling (6 journeys)".
+
+## PR summary
+### What
+This change sets the `startFsCalls` ceiling of each of the 6 journeys in `bench/baseline.json` from 118 to 143. No other key changes.
+
+### Why / Intent
+`bin/resolve-entry.js` checks every file under `src/` before it loads `dist/`. Each new file under `src/` adds file system calls at start. Main sits at the limit: count 143, ceiling 118 plus allowance 25. A card that adds a file under `src/` fails the bench job. The lasting fix stays open in issue 889. The owner chose this option on 2026-12-09.
+
+### How / Behaviour
+Each ceiling equals the count that `npm run bench -- --json` reports on the base after `npm run build`. `--ratchet` never raises a ceiling, so the values are set by hand.
+
+### System impact
+Bench gate only. No runtime code changes.
+
+### Security
+None.
+
+### Tests and review
+`npm run build && npm run bench -- --check` exits 0. Attempt evidence in the card lists each count.
+
+### Risk
+Low. The allowance of 25 now applies above 143.
+
+### Ownership
+aidlc loop maintainers.
+
+### Docs
+None. `docs/OPERATIONS.md`, Loop benchmark, already says that a higher ceiling is set by hand with a reason in the PR body.
