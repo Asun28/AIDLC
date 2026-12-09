@@ -383,3 +383,194 @@ test('acceptance 4: the command', () => {
   assert.equal(badRef.status, 2, badRef.stdout + badRef.stderr);
   assert.match(badRef.stderr, /git merge-base/);
 });
+
+// Card T1-RUNNER-SPLIT-CHECK-HOST: a public method moves with its delegate, the constructor gains the host assignment,
+// and a call alias reads a forwarding callback as the member it names.
+/** The fixture with `run(a, b = 2)` in place of `run()`. */
+const PUBLIC = swap(BASE, A, 'async run(): Promise<string> {\n    const items = [1, 2, LIMIT];', 'async run(a: number, b = 2): Promise<string> {\n    const items = [a, b, LIMIT];');
+const HOSTED = '    this.rate = rate;\n    this.host = { rate: this.rate, total: (items: number[]) => this.total(items) };\n';
+const DELEGATE = '  run(a: number, b = 2): Promise<string> {\n    return run(this.host, a, b);\n  }\n';
+/** `run` moves to sample-b; the class keeps its delegate and assigns the host in the constructor. */
+const MOVED: Files = {
+  [A]: `import { run, type SampleDeps } from './sample-b.ts';\nexport { format } from './sample-c.ts';\n\n${CLASS_HEAD}  private readonly host: SampleDeps;\n${CTOR.replace('    this.rate = rate;\n', HOSTED)}${TOTAL}${LABEL}\n${DELEGATE}}\n`,
+  [B]: "import { LIMIT } from './sample-a.ts';\n\nexport interface SampleDeps {\n  rate: number;\n  total(items: number[]): string;\n}\n\nexport async function run(deps: SampleDeps, a: number, b = 2): Promise<string> {\n  const items = [a, b, LIMIT];\n  return deps.total(items);\n}\n",
+  [C]: SAMPLE_C,
+};
+const MOVED_OPTIONS = { ...SAMPLE, host: 'host', move: { run: B }, new: ['Sample.host', 'SampleDeps'] };
+const HOST = { ...SAMPLE, host: 'host' };
+const OVERLOADS = '  m(a: string): string;\n  m(a: number): number;\n  m(x: unknown): unknown {\n';
+/** An overloaded public method `m` moved to src/b.ts with its delegate, and the class members `extra`. */
+const OVERLOADED = (extra: string): Files => ({
+  ...one("import { m } from './b.ts';\n", `${OVERLOADS}    return m(this.host, x);\n  }\n${extra}`),
+  'src/b.ts': 'export function m(deps: object, a: string): string;\nexport function m(deps: object, a: number): number;\nexport function m(deps: object, x: unknown): unknown {\n  return x;\n}\n',
+});
+
+test('CHECK-HOST acceptance 1: a public method moves with its delegate', async () => {
+  const moved = passes(await check(PUBLIC, MOVED, MOVED_OPTIONS));
+  assert.deepEqual([moved.moved, moved.delegates, moved.new], [['Sample.run'], ['Sample.run'], ['Sample.host', 'SampleDeps']]);
+  passes(await check(MOVED, MOVED, HOST));
+  assert.deepEqual(passes(await check(BASE, BOTH, BOTH_OPTIONS)).delegates, []);
+  // A new function that options.new names is no move of the class member of its name.
+  passes(await check(PUBLIC, { ...PUBLIC, [C]: `${SAMPLE_C}\nexport function run(): number {\n  return 1;\n}\n` }, { ...HOST, new: ['run'] }));
+  // A rest parameter passes on spread; an overloaded method keeps its overloads and passes the names of its implementation.
+  const rest = { ...one("import { go } from './b.ts';\n", '  go(...xs: number[]): number {\n    return go(this.host, ...xs);\n  }\n'), 'src/b.ts': 'export function go(deps: object, ...xs: number[]): number {\n  return xs.length;\n}\n' };
+  assert.deepEqual(passes(await check(one('', '  go(...xs: number[]): number {\n    return xs.length;\n  }\n'), rest, { ...HOST, move: { go: 'src/b.ts' } })).delegates, ['Sample.go']);
+  passes(await check(one('', `${OVERLOADS}    return x;\n  }\n`), OVERLOADED(''), { ...HOST, move: { m: 'src/b.ts' } }));
+
+  // The command takes --call-alias and prints each delegate it accepted.
+  const repo = path.join(tmpDir('move-check-host-'), 'repo');
+  mkdirSync(path.join(repo, 'src'), { recursive: true });
+  const write = (files: Files): void => { for (const [f, text] of Object.entries(files)) writeFileSync(path.join(repo, f), text); };
+  git(repo, ['init', '-q']);
+  write(PUBLIC);
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-q', '-m', 'base']);
+  write(MOVED);
+  const run = (...alias: string[]) => spawnSync(process.execPath, [SCRIPT, '--base-ref', 'HEAD', '--prefix', 'src/sample-', '--class', 'Sample', '--host', 'host', '--move', `${B}:run`, '--new', 'Sample.host,SampleDeps', '--call-alias', ...alias], { cwd: repo, encoding: 'utf8', windowsHide: true });
+  const ok = run('callRate=rate,callRunner=runner');
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /^delegates: Sample\.run$/m);
+  for (const value of ['callRate', ',', 'a=b=c', '=b', 'a=']) {
+    const bad = run(value);
+    assert.equal(bad.status, 2, bad.stdout + bad.stderr);
+    assert.match(bad.stderr, /--call-alias/);
+  }
+});
+
+/** MOVED with a private method `again` that calls `this.run(a)`. */
+const CALLER = swap(MOVED, A, `\n${DELEGATE}`, `\n  private again(a: number): Promise<string> {\n    return this.run(a);\n  }\n\n${DELEGATE}`);
+/** CALLER with `again` moved to sample-b, where it returns `call`. */
+const callerMoved = (call: string): Files => ({ ...swap(CALLER, A, '\n  private again(a: number): Promise<string> {\n    return this.run(a);\n  }\n', ''), [B]: `${MOVED[B]}\nexport function again(deps: SampleDeps, a: number): Promise<string> {\n  return ${call};\n}\n` });
+const AGAIN_OPTIONS = { ...HOST, move: { again: B } };
+
+test('CHECK-HOST acceptance 2: each delegate failure', async () => {
+  // D1: the delegate is async.
+  failsOn(await check(PUBLIC, swap(MOVED, A, '  run(a: number', '  async run(a: number'), MOVED_OPTIONS), 'Sample.run', 'async');
+  failsOn(await check(PUBLIC, swap(MOVED, A, '  run(a: number', '  protected run(a: number'), MOVED_OPTIONS), 'Sample.run', 'modifiers');
+  // D2: the delegate passes its parameters in another order.
+  const d2 = await check(PUBLIC, swap(MOVED, A, 'run(this.host, a, b)', 'run(this.host, b, a)'), MOVED_OPTIONS);
+  failsOn(d2, 'Sample.run', 'return run(this.host, a, b);');
+  assert.deepEqual(d2.delegates, []);
+  // D3: the delegate holds a second statement.
+  failsOn(await check(PUBLIC, swap(MOVED, A, '    return run(this.host', '    void a;\n    return run(this.host'), MOVED_OPTIONS), 'Sample.run', 'return run(this.host, a, b);');
+  // D4: the delegate has another return type, or leaves out a parameter default.
+  failsOn(await check(PUBLIC, swap(MOVED, A, 'b = 2): Promise<string> {\n    return run', 'b = 2): Promise<unknown> {\n    return run'), MOVED_OPTIONS), 'Sample.run', 'return type');
+  failsOn(await check(PUBLIC, swap(MOVED, A, '  run(a: number, b = 2)', '  run(a: number, b: number)'), MOVED_OPTIONS), 'Sample.run', 'parameters');
+  // The signature compares before the canonical form: a default `sum([a])` may not become `sum(this.host, [a])`.
+  const sumBase = swap(PUBLIC, A, 'async run(a: number, b = 2)', 'async run(a: number, b = sum([a]))');
+  const sumHead = (call: string): Files => swap(swap(swap(MOVED, A, '  run(a: number, b = 2)', `  run(a: number, b = ${call})`), B, 'a: number, b = 2)', 'a: number, b = sum([a]))'), B, 'import { LIMIT }', 'import { LIMIT, sum }');
+  passes(await check(sumBase, sumHead('sum([a])'), MOVED_OPTIONS));
+  failsOn(await check(sumBase, sumHead('sum(this.host, [a])'), MOVED_OPTIONS), 'Sample.run', 'parameters');
+  // D5: the public method is gone from the class.
+  failsOn(await check(PUBLIC, swap(MOVED, A, `\n${DELEGATE}`, ''), MOVED_OPTIONS), 'Sample.run', 'delegate');
+  // D6: a moved private method keeps a member of its name beside its function.
+  failsOn(await check(BASE, swap(BOTH, A, CTOR, `${CTOR}${TOTAL}`), BOTH_OPTIONS), 'Sample.total', 'private');
+  // D7: a moved function calls `run(deps, a)`, or a class member calls `runOf(this.host, a)`, where the base called `this.run(a)`.
+  passes(await check(CALLER, callerMoved('deps.run(a)'), AGAIN_OPTIONS));
+  failsOn(await check(CALLER, callerMoved('run(deps, a)'), AGAIN_OPTIONS), 'again:', 'run');
+  const aliased = swap(swap(CALLER, A, 'import { run,', 'import { run, run as runOf,'), A, 'return this.run(a);', 'return runOf(this.host, a);');
+  failsOn(await check(CALLER, aliased, HOST), 'Sample.again:', 'run');
+  const caller = (call: string): string => `  private n(a: string): unknown;\n  private n(a: unknown): unknown {\n    return ${call};\n  }\n`;
+  failsOn(await check(OVERLOADED(caller('this.m(a)')), OVERLOADED(caller('m(this.host, a)')), HOST), 'Sample.n:', 'm');
+  // Any other use of the function, in a unit that options.changed lets differ: in parentheses, an optional call, a value, a namespace import.
+  const ns = swap(CALLER, A, 'import { run,', "import * as NS from './sample-b.ts';\nimport NSR = require('./sample-b.ts');\nimport { run,");
+  const uses = ['(run)(this.host, a)', 'run?.(this.host, a)', '[run][0]!(this.host, a)', 'NS.run(this.host, a)', "NS['run'](this.host, a)", 'NS?.run(this.host, a)', "NS?.['run'](this.host, a)", 'NS[nn](this.host, a)',
+    '((m) => m.run(this.host, a))(NS)', 'typeof run(this.host, a)', 'typeof run?.(this.host, a)', 'typeof NS.run(this.host, a)', "typeof NS['run'](this.host, a)", "import('./sample-b.ts').then((m) => m.run(this.host, a))", "require('./sample-b.ts').run(this.host, a)",
+    'typeof run /* note */ (this.host, a)', 'typeof run!(this.host, a)', "import(/* note */ './sample-b.ts').then((m) => m.run(this.host, a))",
+    "require(/* note */ './sample-b.ts').run(this.host, a)", "require(('./sample-b.ts')).run(this.host, a)", 'import(nn).then((m) => m.run(this.host, a))', 'NSR.run(this.host, a)'];
+  for (const use of uses) {
+    failsOn(await check(CALLER, swap(ns, A, 'return this.run(a);', `return ${use};`), { ...HOST, changed: ['Sample.again'] }), 'Sample.again:', 'uses run');
+  }
+  // A namespace import or a `require` of a module outside the family names none of its functions.
+  const ext = swap(swap(CALLER, A, 'import { run,', "import * as EXT from './ext.ts';\nimport { run,"), A, 'return this.run(a);', "return EXT.run(a) ?? require('node:path').run(a);");
+  passes(await check(ext, ext, HOST));
+  // `require` and `import` that load no module use nothing.
+  const bare = { 'src/a.ts': 'export const r = [import.meta, require];\n\nexport class Sample {}\n' };
+  passes(await check(bare, bare, HOST));
+  // Another member of a family namespace uses that member only.
+  const other = swap(ns, A, 'return this.run(a);', "return NS.other ?? NS?.other ?? NS['other'] ?? NS?.['other'] ?? (NS)!.other ?? this.run(a);");
+  passes(await check(other, other, HOST));
+  // A namespace member or a loaded module resolves through renamed exports and an `export *` barrel.
+  const barrel = (files: Files): Files => ({ ...files, [B]: `${files[B]}export { run as other };\n`, 'src/sample-d.ts': "export * from './sample-b.ts';\nexport * from './sample-e.ts';\n",
+    'src/sample-e.ts': "export * from './sample-d.ts';\nexport * from 'node:path';\n", 'src/sample-f.ts': "export * as inner from './sample-b.ts';\n" });
+  for (const use of ['NS.other(this.host, a)', "import('./sample-d.ts').then((m) => m.run(this.host, a))", "require('./sample-d.ts').run(this.host, a)", "require('./sample-f.ts').inner.run(this.host, a)", "import('./sample-e.ts').then((m) => m.run(this.host, a))", "import('./sample-f.ts').then((m) => m.inner.run(this.host, a))"]) {
+    failsOn(await check(barrel(CALLER), barrel(swap(ns, A, 'return this.run(a);', `return ${use};`)), { ...HOST, changed: ['Sample.again'] }), 'Sample.again:', 'uses run');
+  }
+  passes(await check(barrel(CALLER), barrel(swap(ns, A, 'return this.run(a);', "return (require('./sample-f.ts').inner.SampleDeps, this.run(a));")), { ...HOST, changed: ['Sample.again'] }));
+  // A type position uses nothing at run time.
+  const queries = "typeof /* the function */ run | typeof NS.run | typeof run['length'] | typeof NS['run'] | typeof import('./sample-b.ts') | typeof import('./sample-b.ts').run";
+  passes(await check(ns, { ...ns, [A]: `${ns[A]}\ntype RunType = ${queries};\n` }, { ...HOST, new: ['RunType'] }));
+  passes(await check(CALLER, { ...CALLER, [A]: `${CALLER[A]}\ntype DepsType = import('./sample-b.ts').SampleDeps;\n` }, { ...HOST, new: ['DepsType'] }));
+  // A module whose exports do not reach `run`, a member that resolves elsewhere, and a local `require` use no `run`.
+  const probe = (body: string, sig = ''): Files => ({ ...CALLER, [A]: `${CALLER[A]}\nasync function probe(${sig}): Promise<unknown> {\n  ${body}\n}\n` });
+  passes(await check(CALLER, probe("return [await import('./sample-c.ts'), import('./sample-c.ts'), require(('./sample-c.ts')), (await import('./sample-b.ts')).SampleDeps, (await (import('./sample-b.ts'))).SampleDeps];"), { ...HOST, new: ['probe'] }));
+  passes(await check(CALLER, probe('return run;', 'run: number'), { ...HOST, new: ['probe'] }));
+  passes(await check(CALLER, probe("return require('./sample-b.ts');", 'require: (s: string) => number'), { ...HOST, new: ['probe'] }));
+  // A delegate keeps every overload signature.
+  for (const [from, to, part] of [['  m(a: number): number;', '  m(a: number): string;', 'parameters'], ['  m(a: number): number;', '  protected m(a: number): number;', 'modifiers']]) {
+    failsOn(await check(one('', `${OVERLOADS}    return x;\n  }\n`), swap(OVERLOADED(''), 'src/a.ts', from!, to!), { ...HOST, move: { m: 'src/b.ts' } }), 'Sample.m', part!);
+  }
+});
+
+test('CHECK-HOST acceptance 3: member calls and call aliases', async () => {
+  // `deps.run(a)` in a moved function equals the base `this.run(a)`.
+  passes(await check(CALLER, callerMoved('deps.run(a)'), AGAIN_OPTIONS));
+  const base = (body: string): Files => one('', `  rate = (x: number): number => x;\n\n  private go(x: number): number {\n    ${body}\n  }\n`);
+  const head = (body: string): Files => ({ ...one('', '  rate = (x: number): number => x;\n'), 'src/b.ts': `export function go(deps: { callRate: (x: number) => number }, x: number): number {\n  ${body}\n}\n` });
+  const alias = { ...SAMPLE, move: { go: 'src/b.ts' }, callAlias: { callRate: 'rate' } };
+  passes(await check(base('return this.rate(x);'), head('return deps.callRate(x);'), alias));
+  for (const call of ['rate /* note */ (x)', 'rate<number>(x)', 'rate?.(x)', 'rate?./* note */(x)']) {
+    passes(await check(base(`return this.${call};`), head(`return deps.${call.replace('rate', 'callRate')};`), alias));
+  }
+  failsOn(await check(base('return this.rate?.x;'), head('return deps.callRate?.x;'), alias), 'Sample.go', 'callRate');
+  // Only the call reads as the member; a key the alias map inherits is no alias.
+  failsOn(await check(base('const f = this.rate;\n    return f(x);'), head('const f = deps.callRate;\n  return f(x);'), alias), 'Sample.go', 'callRate');
+  failsOn(await check(base('return this.rate(x);'), head('return deps.callRate(x);'), { ...SAMPLE, move: { go: 'src/b.ts' } }), 'Sample.go', 'callRate');
+  passes(await check(base('return this.toString().length;'), head('return deps.toString().length;'), alias));
+});
+
+test('CHECK-HOST acceptance 4: the constructor', async () => {
+  const ctor = (to: string): Files => swap(MOVED, A, HOSTED, to);
+  const host = '    this.host = { rate: this.rate, total: (items: number[]) => this.total(items) };\n';
+  // K1: a base statement changed.
+  failsOn(await check(PUBLIC, ctor(HOSTED.replace('= rate;', '= rate * 1;')), MOVED_OPTIONS), 'Sample.constructor', 'statement 1');
+  failsOn(await check(PUBLIC, swap(MOVED, A, 'constructor(rate: number)', 'constructor(rate: number, extra = 0)'), MOVED_OPTIONS), 'Sample.constructor', 'parameters');
+  failsOn(await check(PUBLIC, ctor(`${HOSTED}    // end\n`), MOVED_OPTIONS), 'Sample.constructor', 'braces');
+  failsOn(await check(PUBLIC, swap(MOVED, A, '  constructor(rate', '  /** New. */\n  constructor(rate'), MOVED_OPTIONS), 'Sample.constructor', 'leading comment');
+  // Statements and entries compare before the canonical form: a call `this.init()` stays, though `init` moved.
+  const initBase = one('', '  constructor() {\n    this.init();\n    this.host = { a: () => this.init() };\n  }\n\n  private init(): void {}\n');
+  const initHead = (st: string, entry: string): Files => ({ ...one("import { init } from './b.ts';\n", `  constructor() {\n    ${st};\n    this.host = { a: () => ${entry} };\n  }\n`), 'src/b.ts': 'export function init(deps: object): void {}\n' });
+  failsOn(await check(initBase, initHead('init(this.host)', 'this.init()'), { ...HOST, move: { init: 'src/b.ts' } }), 'Sample.constructor', 'statement 1');
+  failsOn(await check(initBase, initHead('this.init()', 'init(this.host)'), { ...HOST, move: { init: 'src/b.ts' } }), 'Sample.constructor', 'host entry a');
+  // A base host assignment that is not the last statement is a base statement.
+  const early = one('', '  constructor() {\n    this.host = { a: 1 };\n    this.x = 2;\n  }\n');
+  passes(await check(early, early, HOST));
+  failsOn(await check(early, one('', '  constructor() {\n    this.x = 2;\n  }\n'), HOST), 'Sample.constructor', 'statement 1');
+  // An overloaded constructor keeps the rule and compares each signature.
+  const overloaded = (files: Files, sig = 'a: number'): Files => swap(files, 'src/a.ts', '  constructor() {', `  constructor(${sig});\n  constructor(a?: number) {`);
+  passes(await check(overloaded(initBase), overloaded(initBase), HOST));
+  failsOn(await check(overloaded(initBase), overloaded(initHead('init(this.host)', 'this.init()')), { ...HOST, move: { init: 'src/b.ts' } }), 'Sample.constructor', 'statement 1');
+  failsOn(await check(overloaded(initBase), overloaded(initHead('this.init()', 'init(this.host)')), { ...HOST, move: { init: 'src/b.ts' } }), 'Sample.constructor', 'host entry a');
+  failsOn(await check(overloaded(initBase), overloaded(initBase, 'a: string'), HOST), 'Sample.constructor', 'parameters');
+  // K2: the host assignment is not the last statement.
+  failsOn(await check(PUBLIC, ctor(`${host}    this.rate = rate;\n`), MOVED_OPTIONS), 'Sample.constructor', 'last');
+  // K3: a second new statement.
+  failsOn(await check(PUBLIC, ctor(`    this.rate = rate;\n    void rate;\n${host}`), MOVED_OPTIONS), 'Sample.constructor', 'statement');
+  failsOn(await check(PUBLIC, ctor(`${HOSTED}${host}`), MOVED_OPTIONS), 'Sample.constructor', '2 times');
+  // A statement that is not the host assignment: another operator, object, field or value.
+  for (const st of ['this.host ??= {}', 'that.host = {}', 'this.other = {}', 'this.host = Object.assign({})']) {
+    failsOn(await check(PUBLIC, ctor(`    this.rate = rate;\n    ${st};\n`), MOVED_OPTIONS), 'Sample.constructor', 'statement');
+  }
+  // K4: against a base with a host, an entry removed, changed or moved before another base entry.
+  failsOn(await check(MOVED, ctor(HOSTED.replace('rate: this.rate, ', '')), HOST), 'Sample.constructor', 'rate');
+  failsOn(await check(ctor('    this.rate = rate;\n    this.host = {};\n'), ctor('    this.rate = rate;\n'), HOST), 'Sample.constructor', 'gone');
+  failsOn(await check(MOVED, ctor(HOSTED.replace('this.total(items) }', 'this.total([...items]) }')), HOST), 'Sample.constructor', 'total');
+  failsOn(await check(MOVED, ctor(HOSTED.replace('rate: this.rate, total: (items: number[]) => this.total(items)', 'total: (items: number[]) => this.total(items), rate: this.rate')), HOST), 'Sample.constructor', 'total', 'order');
+  // K5: entries added, one of them before the first base entry.
+  passes(await check(MOVED, ctor(HOSTED.replace('{ rate', '{ label: (n: number) => this.label(n), rate').replace('(items) }', '(items), limit: LIMIT }')), HOST));
+  // K6: no host given and a constructor difference.
+  failsOn(await check(BASE, swap(BASE, A, '    this.rate = rate;\n', '    this.rate = rate;\n    this.host = {};\n'), SAMPLE), 'Sample.constructor', 'body');
+  const noHost = await check(PUBLIC, MOVED, { ...SAMPLE, move: { run: B }, new: ['Sample.host', 'SampleDeps'] });
+  failsOn(noHost, 'Sample.constructor', 'body');
+  failsOn(noHost, 'Sample.run', 'host');
+});

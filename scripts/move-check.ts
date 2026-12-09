@@ -3,6 +3,7 @@
 //
 // Usage: node scripts/move-check.ts --base-ref <ref> --prefix <path prefix> --class <name> [--host <field>]
 //          [--move <file>:<member>,<member>]... [--move-top <file>:<name>,<name>]... [--new <name>,<name>] [--changed <name>,<name>]
+//          [--call-alias <key>=<member>,<key>=<member>]
 // The base is the merge base of HEAD and <ref>; the head is the working tree. The family is each `.ts` file whose path,
 // relative to the repository root, starts with the prefix. Exit 0: no failure; 1: a failure; 2: a usage or git error.
 //
@@ -10,7 +11,9 @@
 // declaration. Each unit is read in a canonical form: a comment is one token with each line trimmed; a free identifier
 // reads as `import:<module>#<export>` or `fam:<name>`; `deps.<x>` reads as `this.<x>` in a function whose first
 // parameter is `deps`; a call of a family function, with `deps` or `this.<host>` as first argument or neither, reads as
-// `this.<f>(`; the first parameter `deps` and the modifier `export` are left out.
+// `this.<f>(`; the first parameter `deps` and the modifier `export` are left out; a call `deps.<key>(` of a call alias reads as
+// `this.<member>(`. Card T1-RUNNER-SPLIT-CHECK-HOST: a moved member that is not `private` keeps a delegate in the class,
+// and with a host the constructor may only append the host assignment.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -33,12 +36,16 @@ export interface MoveOptions {
   new?: readonly string[];
   /** The units that may differ from their base unit. */
   changed?: readonly string[];
+  /** Each key `k` whose call `deps.<k>(` reads as `this.<member>(`: a forwarding callback of the host. */
+  callAlias?: Readonly<Record<string, string>>;
 }
 
 export interface MoveResult {
   moved: string[];
   changed: string[];
   new: string[];
+  /** The class members accepted as the delegate of a moved method. */
+  delegates: string[];
   failures: string[];
 }
 
@@ -54,6 +61,19 @@ interface Unit {
   params: string[];
   ret: string[];
   body: string[];
+  /**
+   * Before the canonical form: the modifiers, parameters and return type, and the body tokens; then the parameter names
+   * and the family names the unit uses.
+   */
+  sig: { modifiers: string[]; params: string[]; ret: string[] };
+  raw: string[];
+  args: string[];
+  refs: Set<string>;
+  /**
+   * With a host, the constructor before the canonical form: its tokens but the body, its statements, its braces, the
+   * statements that assign an object literal to the host, and the entries of that literal when it is the last statement.
+   */
+  ctor?: { pre: string[]; statements: string[][]; braces: string[]; hosts: number[]; entries?: Array<[string, string[]]> };
 }
 
 interface Target {
@@ -267,16 +287,26 @@ function parseSide(files: Files, options: MoveOptions): Side {
   /** The canonical form: `deps.` as `this.`, and each call of a family function as `this.<f>(` without `deps` or the host. */
   const canon = (toks: string[], hasDeps: boolean): string[] => {
     const out: string[] = [];
-    for (let i = 0; i < toks.length; i += 1) {
-      const t = toks[i]!, prev = out[out.length - 1];
-      if (hasDeps && t === 'deps' && toks[i + 1] === '.' && prev !== '.') { out.push('this'); continue; }
-      const fn = t.startsWith('fam:') ? t.slice(4) : undefined;
-      // Comments and type arguments of the call stay: `f /* c */ <T>(` reads as `this.f /* c */ <T>(`.
-      const note = (s: string | undefined): boolean => !!s && (s.startsWith('//') || s.startsWith('/*'));
-      let open = i + 1;
+    // The index past the comments and type arguments after token `at`: `f /* c */ <T>(` reads as `this.f /* c */ <T>(`.
+    const note = (s: string | undefined): boolean => !!s && (s.startsWith('//') || s.startsWith('/*'));
+    const opens = (at: number): number => {
+      let open = at + 1;
       while (note(toks[open])) open += 1;
       for (let depth = 0; toks[open] === '<' || (depth > 0 && open < toks.length); open += 1) depth += toks[open] === '<' ? 1 : toks[open] === '>' ? -1 : 0;
       while (note(toks[open])) open += 1;
+      return open;
+    };
+    for (let i = 0; i < toks.length; i += 1) {
+      const t = toks[i]!, prev = out[out.length - 1];
+      if (hasDeps && t === 'deps' && toks[i + 1] === '.' && prev !== '.') {
+        const alias = options.callAlias ?? {}, key = toks[i + 2]!;
+        // A call, an optional call included, past comments and type arguments.
+        const o = opens(i + 2), call = toks[o] === '(' || (toks[o] === '?.' && toks[opens(o)] === '(');
+        if (Object.hasOwn(alias, key) && call) { out.push('this', '.', alias[key]!); i += 2; } else out.push('this');
+        continue;
+      }
+      const fn = t.startsWith('fam:') ? t.slice(4) : undefined;
+      const open = opens(i);
       if (fn !== undefined && topFns.has(fn) && toks[open] === '(' && prev !== '.') {
         out.push('this', '.', fn, ...toks.slice(i + 1, open), '(');
         i = open;
@@ -290,6 +320,61 @@ function parseSide(files: Files, options: MoveOptions): Side {
     }
     return out;
   };
+  /** The module a resolved name stands for as a whole: a namespace import, or `import X = require()`. */
+  const moduleOf = (target: string): string | undefined => /^(?:import|unresolved):(.+)#(?:\*|export=)$/.exec(target)?.[1];
+  /** The family declarations a family module exports, through re-exports, `export *` and namespace re-exports. */
+  const reach = (mod: string, seen = new Set<string>()): string[] => {
+    if (seen.has(mod) || !(mod in files)) return [];
+    seen.add(mod);
+    return [...side.exports.get(mod)!].flatMap(([name, e]) => {
+      if (e.kind === 'star') return reach(e.module, seen);
+      const t = side.follow(mod, name, false).target, inner = moduleOf(t);
+      return t.startsWith('fam:') ? [t.slice(4)] : inner === undefined ? [] : reach(inner, seen);
+    });
+  };
+  /**
+   * The family names the nodes use at run time, read from the syntax tree: a free name that resolves to a family
+   * declaration, and the declaration a member chain of a family module resolves to. A module used whole, a module that
+   * `import()` loads without `await`, or a member that is not a constant name, uses each declaration the module
+   * exports; a loader with a computed module uses every family function. Type positions use nothing. A module outside
+   * the family resolves to no family declaration, so it uses nothing.
+   */
+  const usesOf = (nodes: readonly ts.Node[], root: ts.Node, file: string): Set<string> => {
+    const out = new Set<string>();
+    const chain = (start: ts.Node, first: string): string[] => {
+      let n = start, mod = first;
+      for (;;) {
+        let p = n.parent;
+        while (ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAwaitExpression(p)) [n, p] = [p, p.parent];
+        const key = ts.isPropertyAccessExpression(p) ? p.name.text : ts.isElementAccessExpression(p) && ts.isStringLiteralLike(p.argumentExpression) ? p.argumentExpression.text : undefined;
+        if (key === undefined) return reach(mod);
+        const t = side.follow(mod, key, false).target, inner = moduleOf(t);
+        if (inner === undefined) return t.startsWith('fam:') ? [t.slice(4)] : [];
+        [n, mod] = [p, inner];
+      }
+    };
+    const visit = (n: ts.Node): void => {
+      if (ts.isTypeNode(n)) return;
+      if (ts.isIdentifier(n) && isReference(n) && !boundInside(n, root)) {
+        const t = resolve(file, n.text), mod = moduleOf(t);
+        if (t.startsWith('fam:')) out.add(t.slice(4));
+        else if (mod !== undefined) for (const u of chain(n, mod)) out.add(u);
+      }
+      const loader = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require' && !boundInside(n.expression, root)));
+      if (loader) {
+        let arg: ts.Expression | undefined = n.arguments[0];
+        while (arg && ts.isParenthesizedExpression(arg)) arg = arg.expression;
+        const mod = arg && ts.isStringLiteralLike(arg) ? resolveModule(file, arg.text) : undefined;
+        let up = n.parent;
+        while (ts.isParenthesizedExpression(up)) up = up.parent;
+        const used = mod === undefined ? [...topFns] : n.expression.kind === ts.SyntaxKind.ImportKeyword && !ts.isAwaitExpression(up) ? reach(mod) : chain(n, mod);
+        for (const u of used) out.add(u);
+      }
+      ts.forEachChild(n, visit);
+    };
+    nodes.forEach(visit);
+    return out;
+  };
   const doc = (node: ts.Node, sf: ts.SourceFile): string => (ts.getLeadingCommentRanges(sf.text, node.getFullStart()) ?? []).map((r) => trimLines(sf.text.slice(r.pos, r.end))).join('\n');
   /** Adds a unit; the overload signatures of a callable of one file and its implementation form one unit. */
   const put = (key: string, u: Unit): void => {
@@ -298,6 +383,13 @@ function parseSide(files: Files, options: MoveOptions): Side {
       had.modifiers.push('|', ...u.modifiers);
       had.params.push('|', u.doc, ...u.params, '|', ...u.ret);
       had.body.push(...u.body);
+      had.sig.modifiers.push('|', ...u.sig.modifiers);
+      had.sig.params.push('|', u.doc, ...u.sig.params, '|', ...u.sig.ret);
+      had.raw.push(...u.raw);
+      had.args = u.args;
+      for (const r of u.refs) had.refs.add(r);
+      // A constructor keeps the statements of its implementation and the signatures of every declaration.
+      if (had.ctor && u.ctor) had.ctor = { ...u.ctor, pre: [...had.ctor.pre, '|', u.doc, ...u.ctor.pre] };
       return;
     }
     if (had) side.twice.push(`${key}: declared twice, in ${had.file} and ${u.file}`);
@@ -317,17 +409,33 @@ function parseSide(files: Files, options: MoveOptions): Side {
       const kids = n.getChildren(sf);
       const open = kids.findIndex((k) => k.kind === ts.SyntaxKind.OpenParenToken);
       const close = kids.findIndex((k) => k.kind === ts.SyntaxKind.CloseParenToken);
-      const part = (nodes: ts.Node[]): string[] => canon(nodes.flatMap((k) => tokens(k, sf, file, n, from)), hasDeps);
+      const raw = (nodes: ts.Node[]): string[] => nodes.flatMap((k) => tokens(k, sf, file, n, from));
+      const part = (nodes: ts.Node[]): string[] => canon(raw(nodes), hasDeps);
       const list = kids[open + 1]!.getChildren(sf).filter((_, i) => !(hasDeps && i < 2));
+      let ctor: Unit['ctor'];
+      if (ts.isConstructorDeclaration(n) && options.host !== undefined) {
+        const literal = (st: ts.Statement | undefined): ts.ObjectLiteralExpression | undefined => {
+          const e = st && ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken ? st.expression : undefined;
+          return e && ts.isPropertyAccessExpression(e.left) && e.left.expression.kind === ts.SyntaxKind.ThisKeyword && e.left.name.text === options.host && ts.isObjectLiteralExpression(e.right) ? e.right : undefined;
+        };
+        const sts = n.body?.statements ?? [], braces = n.body?.getChildren(sf) ?? [];
+        ctor = {
+          pre: raw(kids.filter((k) => k !== n.body)), statements: sts.map((st) => raw([st])), braces: raw(braces.filter((k) => k.kind !== ts.SyntaxKind.SyntaxList)), hosts: sts.flatMap((st, i) => (literal(st) ? [i] : [])),
+          entries: literal(sts[sts.length - 1])?.properties.map((p): [string, string[]] => [ts.isSpreadAssignment(p) ? p.getText(sf) : p.name.getText(sf), raw([p])]),
+        };
+      }
       return {
-        name, file, member, callable: true, hasDeps, doc: doc(n, sf),
+        name, file, member, callable: true, hasDeps, doc: doc(n, sf), refs: usesOf([n], n, file), ctor,
+        sig: { modifiers: words(kids.slice(0, open), n, from, n.name), params: raw([kids[open]!, ...list, kids[close]!]), ret: raw(kids.slice(close + 1).filter((k) => k !== n.body)) },
+        raw: raw(n.body ? [n.body] : []),
+        args: n.parameters.map((p) => (p.dotDotDotToken ? '...' : '') + p.name.getText(sf)),
         modifiers: canon(words(kids.slice(0, open), n, from, n.name), hasDeps),
         params: part([kids[open]!, ...list, kids[close]!]),
         ret: part(kids.slice(close + 1).filter((k) => k !== n.body)),
         body: part(n.body ? [n.body] : []),
       };
     };
-    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf))): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false) });
+    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf)), scope: readonly ts.Node[] = [n]): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false), sig: { modifiers: [], params: [], ret: [] }, raw: [], args: [], refs: usesOf(scope, n, file) });
     sf.statements.forEach((st, index) => {
       if (ts.isImportDeclaration(st) || ts.isImportEqualsDeclaration(st) || ts.isExportDeclaration(st)) return;
       const C = options.className;
@@ -335,7 +443,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
         const from = st.getStart(sf);
         const kids = st.getChildren(sf);
         const header = words(kids.slice(0, kids.findIndex((k) => k.kind === ts.SyntaxKind.OpenBraceToken) + 1), st, from, st.name);
-        put(C, plain(st, C, false, header));
+        put(C, plain(st, C, false, header, [...(st.modifiers ?? []), ...(st.typeParameters ?? []), ...(st.heritageClauses ?? [])]));
         for (const m of st.members) {
           const own = m.name ? (ts.isStringLiteral(m.name) || ts.isNumericLiteral(m.name) ? m.name.text : m.name.getText(sf)) : '';
           if (ts.isMethodDeclaration(m)) put(`${C}.${own}`, callable(m, `${C}.${own}`, true));
@@ -392,28 +500,77 @@ function differences(b: Unit, h: Unit): string[] {
   return out;
 }
 
+/**
+ * The constructor rule with a host, on tokens before the canonical form: the base statements unchanged and in order, then
+ * at most the host assignment, which keeps each base entry in order. Only a last statement is read as the host assignment.
+ */
+function constructorRule(bu: Unit, hu: Unit): string[] {
+  const b = bu.ctor!, h = hu.ctor!, out: string[] = [];
+  if (bu.doc !== hu.doc) out.push(`the leading comment differs: base ${JSON.stringify(bu.doc)}, head ${JSON.stringify(hu.doc)}`);
+  if (!same(b.pre, h.pre)) out.push(`the modifiers or parameters differ at ${firstDiff(b.pre, h.pre)}`);
+  const early = (c: typeof b): number => c.hosts.filter((i) => i !== c.statements.length - 1).length;
+  if (h.hosts.length > Math.max(1, b.hosts.length)) out.push(`the host is assigned ${h.hosts.length} times`);
+  else if (early(h) > early(b)) out.push('the host assignment is not the last statement');
+  const [bs, hs] = [b, h].map((c) => (c.entries ? c.statements.slice(0, -1) : c.statements)) as [string[][], string[][]];
+  const at = bs.findIndex((st, i) => !same(st, hs[i] ?? []));
+  if (at >= 0) out.push(`base statement ${at + 1} differs at ${firstDiff(bs[at]!, hs[at] ?? [])}`);
+  else if (hs.length > bs.length) out.push(`${hs.length - bs.length} statement(s) follow the base statements beside the host assignment`);
+  if (!same(b.braces, h.braces)) out.push(`the braces differ at ${firstDiff(b.braces, h.braces)}`);
+  if (b.entries && !h.entries) out.push('the host assignment is gone');
+  let next = 0;
+  for (const [key, toks] of b.entries ?? []) {
+    const i = (h.entries ?? []).findIndex(([k], j) => j >= next && k === key);
+    if (i < 0) out.push(`the host entry ${key} is missing or out of the base order`);
+    else if (!same(toks, h.entries![i]![1])) out.push(`the host entry ${key} differs at ${firstDiff(toks, h.entries![i]![1])}`);
+    if (i >= 0) next = i + 1;
+  }
+  return out;
+}
+
 /** Compares the units of a file family at the base and the head; see the head comment of this file. */
 export function checkMove(base: Files, head: Files, options: MoveOptions): MoveResult {
   const b = parseSide(base, options), h = parseSide(head, options);
   const C = options.className;
   const failures = [...b.twice.map((t) => `${t} at the base`), ...h.twice.map((t) => `${t} at the head`)];
   const changed: string[] = [], movedMembers = new Map<string, string>(), movedTop = new Map<string, string>(), matched = new Set<string>();
-  const wantChanged = new Set(options.changed ?? []), wantNew = new Set(options.new ?? []);
+  const wantChanged = new Set(options.changed ?? []), wantNew = new Set(options.new ?? []), delegates: string[] = [];
+  /** The body of the delegate of `name`: the one statement `return <name>(this.<host>, <parameter names>);`. */
+  const delegateBody = (name: string, args: string[]): string[] => ['{', 'return', `fam:${name}`, '(', 'this', '.', options.host ?? '', ...args.flatMap((a) => [',', ...(a.startsWith('...') ? ['...', a.slice(3)] : [a])]), ')', ';', '}'];
+  /** What a moved member leaves in the class: nothing when it is private on the base, else its delegate. */
+  const left = (bu: Unit, kept: Unit | undefined, name: string): string[] => {
+    if (bu.modifiers.includes('private')) return kept ? ['a private method that moves keeps no member of its name'] : [];
+    if (options.host === undefined) return kept ? ['a delegate needs options.host'] : [];
+    if (!kept) return ['a public method that moves keeps a delegate in the class, and the head has none'];
+    // The signature compares before the canonical form, as the delegate keeps the base text.
+    const [b, k] = [bu.sig, kept.sig], out: string[] = [], mods = b.modifiers.filter((m) => m !== 'async');
+    if (k.modifiers.includes('async')) out.push('the delegate is async');
+    else if (!same(mods, k.modifiers)) out.push(`the delegate's modifiers differ: base without async ${JSON.stringify(mods.join(' '))}, head ${JSON.stringify(k.modifiers.join(' '))}`);
+    if (!same(b.params, k.params)) out.push(`the delegate's parameters differ at ${firstDiff(b.params, k.params)}`);
+    if (!same(b.ret, k.ret)) out.push(`the delegate's return type differs at ${firstDiff(b.ret, k.ret)}`);
+    if (!same(kept.raw, delegateBody(name, kept.args))) out.push(`the delegate is not the one statement \`return ${name}(${[`this.${options.host}`, ...kept.args].join(', ')});\``);
+    return out;
+  };
   for (const [key, bu] of b.units) {
-    let hu = h.units.get(key);
     const asFunction = bu.member && bu.callable && key !== `${C}.constructor` ? key.slice(C.length + 1) : undefined;
-    if (!hu && asFunction !== undefined && !b.units.has(asFunction) && h.units.get(asFunction)?.callable && !h.units.get(asFunction)!.member) {
-      hu = h.units.get(asFunction)!;
-      movedMembers.set(asFunction, hu.file);
-      matched.add(asFunction);
-    } else if (hu) {
-      matched.add(key);
-      if (hu.file !== bu.file) movedTop.set(key, hu.file);
-    } else {
+    const fn = asFunction !== undefined && !wantNew.has(asFunction) && !b.units.has(asFunction) && h.units.get(asFunction)?.callable && !h.units.get(asFunction)!.member ? h.units.get(asFunction) : undefined;
+    const hu = fn ?? h.units.get(key);
+    if (!hu) {
       failures.push(`${key} (${bu.file}): missing at the head`);
       continue;
     }
-    const diffs = differences(bu, hu);
+    if (fn) {
+      movedMembers.set(asFunction!, fn.file);
+      matched.add(asFunction!);
+      const kept = h.units.get(key);
+      if (kept) matched.add(key);
+      const problems = left(bu, kept, asFunction!);
+      if (problems.length) failures.push(`${key}: ${problems.join('; ')}`);
+      else if (kept) delegates.push(key);
+    } else {
+      matched.add(key);
+      if (hu.file !== bu.file) movedTop.set(key, hu.file);
+    }
+    const diffs = bu.ctor && hu.ctor ? constructorRule(bu, hu) : differences(bu, hu);
     if (!diffs.length) continue;
     changed.push(key);
     if (!wantChanged.has(key)) failures.push(`${key}: ${diffs.join('; ')}`);
@@ -431,6 +588,10 @@ export function checkMove(base: Files, head: Files, options: MoveOptions): MoveR
     failures.push(`${n}: options.new names it, but ${b.units.has(n) ? 'the base has it' : 'the head does not add it'}`);
   }
   for (const n of wantChanged) if (!changed.includes(n)) failures.push(`${n}: options.changed names it, but it did not change`);
+  // A function that has a delegate is used directly only by its delegate, so a subclass override still applies. Without
+  // a host, no body equals a delegate body, whose host token is empty.
+  const hasDelegate = (f: string): boolean => same(h.units.get(`${C}.${f}`)?.raw ?? [], delegateBody(f, h.units.get(`${C}.${f}`)?.args ?? []));
+  for (const [key, u] of h.units) for (const f of u.refs) if (key !== `${C}.${f}` && hasDelegate(f)) failures.push(`${key}: uses ${f} directly, which has the delegate ${C}.${f}; call it as a member`);
 
   // The exports of each file present on both sides, each `export *` of a family file expanded to its names.
   const names = (side: Side, file: string, seen = new Set<string>()): Map<string, Exported> => {
@@ -467,7 +628,7 @@ export function checkMove(base: Files, head: Files, options: MoveOptions): MoveR
     }
   }
   const moved = [...[...movedMembers.keys()].map((n) => `${C}.${n}`), ...movedTop.keys()].sort();
-  return { moved, changed: changed.sort(), new: added.map((a) => a.name).sort(), failures };
+  return { moved, changed: changed.sort(), new: added.map((a) => a.name).sort(), delegates: delegates.sort(), failures };
 }
 
 class UsageError extends Error {}
@@ -481,23 +642,27 @@ interface Cli {
 /** The options of the command; throws UsageError on an unknown option, a missing value or a malformed list. */
 function parseCli(argv: readonly string[]): Cli {
   const single = new Map<string, string>();
-  const move: Record<string, string> = Object.create(null), moveTop: Record<string, string> = Object.create(null), added: string[] = [], changed: string[] = [];
+  const move: Record<string, string> = Object.create(null), moveTop: Record<string, string> = Object.create(null), callAlias: Record<string, string> = Object.create(null), added: string[] = [], changed: string[] = [];
   const list = (v: string): string[] => v.split(',').map((s) => s.trim()).filter(Boolean);
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i]!, value = argv[i + 1];
-    if (!['--base-ref', '--prefix', '--class', '--host', '--move', '--move-top', '--new', '--changed'].includes(flag)) throw new UsageError(`unknown option ${flag}`);
+    if (!['--base-ref', '--prefix', '--class', '--host', '--move', '--move-top', '--new', '--changed', '--call-alias'].includes(flag)) throw new UsageError(`unknown option ${flag}`);
     if (value === undefined || value === '' || value.startsWith('--')) throw new UsageError(`${flag} needs a value`);
     if (flag === '--move' || flag === '--move-top') {
       const at = value.indexOf(':');
       if (at <= 0 || !list(value.slice(at + 1)).length) throw new UsageError(`${flag} takes <file>:<name>,<name>, not ${value}`);
       for (const n of list(value.slice(at + 1))) (flag === '--move' ? move : moveTop)[n] = value.slice(0, at);
+    } else if (flag === '--call-alias') {
+      const pairs = list(value);
+      if (!pairs.length || pairs.some((p) => !/^[^=]+=[^=]+$/.test(p))) throw new UsageError(`--call-alias takes <key>=<member>,<key>=<member>, not ${value}`);
+      for (const p of pairs) callAlias[p.split('=')[0]!] = p.split('=')[1]!;
     } else if (flag === '--new') added.push(...list(value));
     else if (flag === '--changed') changed.push(...list(value));
     else single.set(flag, value);
   }
   for (const flag of ['--base-ref', '--prefix', '--class']) if (!single.has(flag)) throw new UsageError(`${flag} is required`);
   const host = single.get('--host');
-  return { baseRef: single.get('--base-ref')!, prefix: single.get('--prefix')!, options: { className: single.get('--class')!, ...(host === undefined ? {} : { host }), move, moveTop, new: added, changed } };
+  return { baseRef: single.get('--base-ref')!, prefix: single.get('--prefix')!, options: { className: single.get('--class')!, ...(host === undefined ? {} : { host }), move, moveTop, new: added, changed, callAlias } };
 }
 
 class GitError extends Error {}
@@ -530,6 +695,7 @@ export function main(argv: readonly string[], cwd = process.cwd()): number {
     console.log(`moved: ${line(r.moved)}`);
     console.log(`changed: ${line(r.changed)}`);
     console.log(`new: ${line(r.new)}`);
+    console.log(`delegates: ${line(r.delegates)}`);
     for (const f of r.failures) console.log(`FAIL ${f}`);
     console.log(r.failures.length ? `move check failed: ${r.failures.length} failure(s)` : 'move check passed');
     return r.failures.length ? 1 : 0;
