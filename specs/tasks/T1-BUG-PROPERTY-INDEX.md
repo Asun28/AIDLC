@@ -113,3 +113,70 @@ npm run typecheck && node --test tests/surface/bug-properties.test.ts
 | Prototype | none: the card adds a data file and its test |
 | Found by | Codex round 1 (ledger) and Claude round 1 (classes); combined in round 2 |
 | Codex agreement | round 2 AGREE on the item; round 3 AMEND, every amendment applied; round 4 CONFIRMED (`_local/four-goals-consensus/codex-round4.md`) |
+
+## Attempt evidence
+| Check | Result |
+|---|---|
+| Base | origin/main a9de99a5; the branch is 0 behind, 2 ahead at the candidate |
+| Eligible set at the base | 223 merged cards with `diagnosis:` plus the 4 named cards, all merged: 227 ids |
+| Indexed set | 227 rows; eligible minus indexed: []; indexed minus eligible: [] (`loadCardRegistry` over specs/tasks against the file) |
+| Causes | 277 causes; 32 rows have two or more (T0-AUDIT-FIXES has 14, one for each of its R1 to R14) |
+| Coverage | property 2, example 267, none 8 |
+| By class (property/example/none) | C01 0/8/0; C02 0/11/0; C03 0/14/0; C04 0/12/0; C05 0/12/0; C06 0/17/0; C07 0/7/0; C08 1/11/0; C09 1/15/0; C10 0/11/0; C11 0/8/0; C12 0/7/0; C13 0/25/0; C14 0/19/0; C15 0/7/0; C16 0/18/0; C17 0/17/0; C18 0/11/0; N1 0/12/7; N2 0/25/1 |
+| Row check against the sources | Each `root_cause` was read and classed; the seed was corrected on 5 cards (T0-GOAL-CARD-COUNT C08 to C06+C13, T0-GOAL-CARD-REASON C08 to C13, T0-REPRO-SAME-SHA C17 to C16, T0-REVIEW-VERSION-TITLES N2 to N1, T0-SHIP-CI-WAIT-FAULTS C03 to N1) and split into causes where the text states several. Each cited test was taken from the tests that name the card or that its merge commit added, and read by name against the cause; T0-AUDIT-FIXES causes follow its acceptance items 1 to 14. Acceptance 1 checks that each file exists and holds the named call. The file cites no issue, PR or commit. |
+| Property rows | T0-EXIT-ZERO-NOT-MERGED-3: `tests/infra/ship.test.ts` enumerates every one-, two- and three-line combination of the sentinel parts plus the empty receipt (over 200) against main's frozen map. T0-HOOK-CONFIG-CLOSED-3: `tests/surface/hooks.test.ts` acceptance 2 enumerates 12 config texts by 17 calls by 2 environments against main's decision. Every other cited test checks pinned inputs and is `example`. |
+| Test names | A call of `it`, `test` or `describe`; a template with substitutions is named by its source text between the backticks (T0-EVALS-EXIT, T0-HOOK-EXIT-AFTER-LOOKUP, T0-REVIEW-NO-RUN-2, T0-STORE-RENAME-RETRY). |
+| RED | 3b6eb5e6 (the test alone): acceptance 1, 3 and 6 fail with ENOENT on docs/reliability/bug-properties.json; acceptance 2 passes, since its fixture is in memory |
+
+### Guard sweep
+Each guard of the test was loosened in a copy of the file and the copy was run (tests that failed in brackets).
+
+| Guard | Loosened form | Failing |
+|---|---|---|
+| G1 a value is not empty | `z.string()` | acceptance 2 |
+| G2 a cause list is not empty | no `.min(1)` | acceptance 2 |
+| G3, G4, G5 strict row, top level, `none` cause | `z.object` | acceptance 2 each |
+| G6 `reliesOn` is not empty | no `.min(1)` | acceptance 6 |
+| G7 class enum | `z.string()` | acceptance 2 |
+| G8 the twenty classes in order | check removed | acceptance 2 |
+| G9 duplicate card, G10 card not eligible | check removed | acceptance 2 each |
+| G11 eligible needs `status: merged` | removed | acceptance 3 |
+| G12 eligible needs `diagnosis:` or a named card | `true` | acceptance 3 |
+| G13 the four named cards | removed | acceptance 1, 3, 6 |
+| G14 only `it`, `test`, `describe` calls | any call | acceptance 2 |
+| G15 `describe`, G16 template names | dropped | acceptance 1, 3, 6 each |
+| G17 a backslash in a path | allowed | acceptance 1 |
+| G18 an absolute path | `equivalent:` removed from the test; every absolute path fails the `tests/` prefix check first |
+| G19 normalised, G20 under `tests/`, G21 `.ts` | removed | acceptance 1 each |
+| G22 a `none` cause names no test | lookup kept | acceptance 1, 2, 3, 6 |
+| G23 row named by its card, G24 row prefix only under `bugs` | loosened | acceptance 2 each |
+| G25 invariant test file, G26 test file, G27 test name | check removed | acceptance 6; 2; 2 |
+
+## PR summary
+
+### What
+`docs/reliability/bug-properties.json` lists the 227 bugs this repository fixed, with the class of each cause and the test that covers it today. `tests/surface/bug-properties.test.ts` checks the file.
+
+### Why / Intent
+The owner's target is a property test for each fixed bug. No list of fixed bugs existed. This index is the input of the later cards that write property tests.
+
+### How / Behaviour
+Each row names a merged card with `diagnosis:`, or one of four named cards. Each cause has one of twenty classes and a coverage: `property`, `example` or `none`. A covered cause names a test file and an `it`, `test` or `describe` call in it. The test reads the file through a strict schema and the call names through the syntax tree. A merged bugfix card with no row passes and is printed as a diagnostic.
+
+### System impact
+No source file changes. One data file and one surface test are added; the DoD and CI run the test.
+
+### Security
+None: the test reads repository files only.
+
+### Tests and review
+Acceptance 1 checks the committed file. Acceptance 2 applies twelve faults and six guard faults in memory. Acceptance 3 checks the gap diagnostic. Acceptance 6 checks the empty invariants list and its schema.
+
+### Risk
+Low. A later rename of a cited test fails acceptance 1 and names the row.
+
+### Ownership
+Card T1-BUG-PROPERTY-INDEX.
+
+### Docs
+None (`doc_sync: none`).

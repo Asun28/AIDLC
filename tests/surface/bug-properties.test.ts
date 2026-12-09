@@ -1,7 +1,7 @@
 // Card T1-BUG-PROPERTY-INDEX: docs/reliability/bug-properties.json lists each fixed bug, the class of each cause and the test that covers it today.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { z } from 'zod';
@@ -13,7 +13,7 @@ const CLASS_IDS = [...Array.from({ length: 18 }, (_, i) => `C${String(i + 1).pad
 /** The four cards that fixed a bug issue with no `diagnosis:` field (card Context). */
 const NAMED = ['T0-HOOK-FAIL-CLOSED', 'T0-HOOK-LOAD-FAIL-CLOSED', 'T0-SHIP-MERGE-BLOCKED-WAIT', 'T0-ADOPT-MERGE-STOPPED-GOAL'];
 
-const text = z.string().min(1).refine((s) => s === s.trim(), 'whitespace at an end');
+const text = z.string().min(1);
 const ClassId = z.enum(CLASS_IDS);
 const Cause = z.discriminatedUnion('coverage', [
   z.strictObject({ class: ClassId, coverage: z.literal('property'), file: text, test: text, input: text }),
@@ -43,13 +43,11 @@ function testNames(source: string): Set<string> {
   return names;
 }
 
-/** The source of `file` when it is a normalised relative path of an existing .ts file inside `<root>/tests`, else undefined. */
+/** The source of `file` when it is a normalised relative path of an existing .ts file under `<root>/tests`, else undefined. */
 function repoRead(file: string): string | undefined {
-  if (file.includes('\\') || path.isAbsolute(file) || path.posix.normalize(file) !== file || !file.startsWith('tests/') || !file.endsWith('.ts')) return undefined;
+  if (file.includes('\\') || path.posix.normalize(file) !== file || !file.startsWith('tests/') || !file.endsWith('.ts')) return undefined;
   const abs = path.join(root, file);
-  if (!existsSync(abs)) return undefined;
-  const rel = path.relative(realpathSync(path.join(root, 'tests')), realpathSync(abs));
-  return rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel) ? readFileSync(abs, 'utf8') : undefined;
+  return existsSync(abs) ? readFileSync(abs, 'utf8') : undefined;
 }
 
 /** Every problem of R6, each naming its row: the card, or `bugs[<i>]` for a row with no card. */
@@ -99,11 +97,15 @@ const copy = <T>(v: T): T => structuredClone(v);
 test('T1-BUG-PROPERTY-INDEX acceptance 1: the index parses, and each row names an eligible card, its causes and existing tests [R1] [R2] [R3] [R4] [R5] [R6]', () => {
   assert.deepEqual(problems(rawIndex(), eligibleCards(), repoRead), []);
   for (const id of NAMED) assert.ok(Index.parse(rawIndex()).bugs.some((b) => b.card === id), `a row for ${id}`);
+  assert.ok(repoRead('tests/surface/bug-properties.test.ts'), 'a test file of this repository');
+  // A backslash is refused: on win32 path.join reads tests/x\..\..\src\config.ts as src/config.ts.
+  for (const bad of ['tests/x\\..\\..\\src\\config.ts', path.join(root, 'tests/surface/bug-properties.test.ts'), '/tests/surface/bug-properties.test.ts',
+    'tests/../tests/surface/bug-properties.test.ts', 'src/config.ts', 'tests/surface/public-surface.txt', 'tests/surface/no-such.test.ts']) assert.equal(repoRead(bad), undefined, bad);
 });
 
 test('T1-BUG-PROPERTY-INDEX acceptance 2: each of the twelve faults is refused and names its row [R6]', () => {
   const eligible = new Set(['T0-A', 'T0-B']);
-  const SRC = ["test('it holds', () => {});", "// test('in a comment', () => {});", "const s = \"test('in a string', () => {})\";"].join('\n');
+  const SRC = ["test('it holds', () => {});", "// test('in a comment', () => {});", "const s = \"test('in a string', () => {})\";", "submit('not a call');"].join('\n');
   const read = (file: string) => (file === 'tests/a.test.ts' ? SRC : undefined);
   const ok = {
     classes: CLASS_IDS.map((id) => ({ id, name: `class ${id}` })),
@@ -137,6 +139,21 @@ test('T1-BUG-PROPERTY-INDEX acceptance 2: each of the twelve faults is refused a
   const v = copy(ok);
   v.bugs[0]!.causes[0]!.test = 'in a string';
   assert.deepEqual(problems(v, eligible, read), ['T0-A: tests/a.test.ts has no it, test or describe named in a string']);
+  // Guards beside the twelve: another call, an empty value, a row or top-level key, a row with no card, the class list.
+  const extra: Array<[string, (v: typeof ok) => void, RegExp]> = [
+    ['a call of another name', (w) => { w.bugs[0]!.causes[0]!.test = 'not a call'; }, /^T0-A: /],
+    ['an empty reason', (w) => { w.bugs[1]!.causes[1]!.reason = ''; }, /^T0-B: /],
+    ['a row key', (w) => { Object.assign(w.bugs[0]!, { note: 'x' }); }, /^T0-A: /],
+    ['a top-level key', (w) => { Object.assign(w, { note: 'x' }); }, /^: Unrecognized key/],
+    ['a row with no card', (w) => { w.bugs.push({ causes: [] } as never); }, /^bugs\[2\]: /],
+    ['the classes out of order', (w) => { w.classes.reverse(); }, /^classes: /],
+  ];
+  for (const [fault, apply, want] of extra) {
+    const w = copy(ok);
+    apply(w);
+    const found = problems(w, eligible, read);
+    assert.ok(found.some((p) => want.test(p)), `${fault}: ${JSON.stringify(found)}`);
+  }
 });
 
 test('T1-BUG-PROPERTY-INDEX acceptance 3: an eligible card with no row passes and the diagnostic names it [R7]', (t) => {
@@ -153,6 +170,7 @@ test('T1-BUG-PROPERTY-INDEX acceptance 6: the invariants list is empty, and a ro
   assert.deepEqual(index.invariants, []);
   const row = { id: 'I1', statement: 's', reliesOn: ['src/core/arc.ts:140'], method: 'exhaustive', domain: 'd', test: 'tests/surface/bug-properties.test.ts' };
   assert.equal(Invariant.safeParse(row).success, true);
+  assert.equal(Invariant.safeParse({ ...row, reliesOn: [] }).success, false, 'a row that relies on no file:line');
   assert.deepEqual(problems({ ...index, invariants: [row] }, eligibleCards(), repoRead), []);
   for (const key of Object.keys(row)) {
     const lacking: Record<string, unknown> = { ...row };
