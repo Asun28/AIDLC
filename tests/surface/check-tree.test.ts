@@ -14,6 +14,7 @@ const FILES = [
   'tests/core/verdict-binding.test.ts',
   'tests/infra/goal-update.test.ts',
   'tests/infra/update-json.test.ts',
+  'tests/surface/card-runner-family.test.ts',
   'tests/surface/check-tree.test.ts',
   'tests/surface/claude-md-dupes.test.ts',
   'tests/surface/claude-md-size.test.ts',
