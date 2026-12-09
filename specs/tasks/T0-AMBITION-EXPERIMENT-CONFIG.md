@@ -1,7 +1,7 @@
 ---
 id: T0-AMBITION-EXPERIMENT-CONFIG
 title: "aidlc.config.json accepts an optional ambitionExperiment window, and ambitionEnrolled says whether a goal was created inside it"
-status: todo
+status: merged
 branch: T0-AMBITION-EXPERIMENT-CONFIG
 worktree: D:\wt\AIDLC\T0-AMBITION-EXPERIMENT-CONFIG
 plan_ref: plans/ambition-step.md#6-contracts-and-core-interfaces
