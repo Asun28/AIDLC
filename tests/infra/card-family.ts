@@ -1,7 +1,9 @@
 // Card T1-RUNNER-SPLIT-PINS: the card runner may be split over several src/loop/card-*.ts files. A test that reads the
 // source text of the card runner reads every one of them, so its assertion follows code that moves between them.
+// Card T1-RUNNER-SPLIT-FAMILY: familyProblems checks the rules A1 to A8 of the family on the source text of src/loop/.
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 
 /** The repository paths (`src/loop/<name>`) of the files directly under `<root>/src/loop/` named `card-*.ts`, sorted; a directory is left out. */
 export function cardFamily(root: string): string[] {
@@ -9,4 +11,331 @@ export function cardFamily(root: string): string[] {
     .filter((entry) => entry.isFile() && entry.name.startsWith('card-') && entry.name.endsWith('.ts'))
     .map((entry) => `src/loop/${entry.name}`)
     .sort();
+}
+
+/** The expected lists of the family test (card T1-RUNNER-SPLIT-FAMILY, section Lists). Paths are repository paths. */
+export interface FamilyLists {
+  family: readonly string[];
+  exports: readonly string[];
+  /** File to the names that file holds as top-level functions, moved out of the class. */
+  moved: Readonly<Record<string, readonly string[]>>;
+  delegates: readonly string[];
+  byReference: readonly string[];
+  /** Host key to the class member its arrow calls, where the two differ. */
+  callAlias: Readonly<Record<string, string>>;
+  forbidden: readonly string[];
+  overLimit: readonly string[];
+}
+
+const RUNNER = 'src/loop/card-runner.ts';
+const HOST = 'src/loop/card-host.ts';
+const LIMIT = 2000;
+const familyFile = (file: string) => /^src\/loop\/card-[^/]*\.ts$/.test(file);
+const loopFile = (file: string) => /^src\/loop\/[^/]*\.ts$/.test(file);
+
+/** Line feeds, plus one when a file that is not empty does not end in a line feed. */
+export function lineCount(text: string): number {
+  return text.split('\n').length - 1 + (text.length > 0 && !text.endsWith('\n') ? 1 : 0);
+}
+
+function walk(node: ts.Node, visit: (n: ts.Node) => void): void {
+  visit(node);
+  ts.forEachChild(node, (child) => walk(child, visit));
+}
+
+const modifiers = (node: ts.Node): ts.SyntaxKind[] => (ts.canHaveModifiers(node) ? (ts.getModifiers(node) ?? []).map((m) => m.kind) : []);
+const isThis = (node: ts.Node) => node.kind === ts.SyntaxKind.ThisKeyword;
+const thisMember = (node: ts.Node): string | undefined => (ts.isPropertyAccessExpression(node) && isThis(node.expression) ? node.name.text : undefined);
+const nameOf = (node: { name?: ts.Node }): string | undefined => (node.name && (ts.isIdentifier(node.name) || ts.isPrivateIdentifier(node.name) || ts.isStringLiteral(node.name)) ? node.name.text : undefined);
+
+/** The names a module exports: declarations, `export { }` lists and re-exports, type exports included; `export *` gives `*`. */
+function exportedNames(sf: ts.SourceFile): string[] {
+  const names: string[] = [];
+  for (const stmt of sf.statements) {
+    if (ts.isExportDeclaration(stmt)) {
+      if (!stmt.exportClause) names.push('*');
+      else if (ts.isNamedExports(stmt.exportClause)) names.push(...stmt.exportClause.elements.map((e) => e.name.text));
+      else names.push(stmt.exportClause.name.text);
+    } else if (ts.isExportAssignment(stmt)) names.push('default');
+    else if (modifiers(stmt).includes(ts.SyntaxKind.ExportKeyword)) {
+      if (modifiers(stmt).includes(ts.SyntaxKind.DefaultKeyword)) names.push('default');
+      else if (ts.isVariableStatement(stmt)) names.push(...stmt.declarationList.declarations.flatMap((d) => (ts.isIdentifier(d.name) ? [d.name.text] : [])));
+      else {
+        const name = nameOf(stmt as { name?: ts.Node });
+        if (name) names.push(name);
+      }
+    }
+  }
+  return names;
+}
+
+interface ImportEdge {
+  target: string;
+  value: boolean;
+  typeOnly: boolean;
+  /** Local name to the name the target exports. */
+  bindings: Map<string, string>;
+}
+
+/** The imports and re-exports of a module with a relative specifier, resolved to repository paths. */
+function importsOf(file: string, sf: ts.SourceFile): ImportEdge[] {
+  const edges: ImportEdge[] = [];
+  for (const stmt of sf.statements) {
+    if (!(ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) || !stmt.moduleSpecifier || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    const spec = stmt.moduleSpecifier.text;
+    if (!spec.startsWith('.')) continue;
+    const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
+    const bindings = new Map<string, string>();
+    if (ts.isImportDeclaration(stmt)) {
+      const clause = stmt.importClause;
+      const named = clause?.namedBindings && ts.isNamedImports(clause.namedBindings) ? clause.namedBindings.elements : [];
+      for (const e of named) if (!e.isTypeOnly) bindings.set(e.name.text, (e.propertyName ?? e.name).text);
+      const value = !clause || (!clause.isTypeOnly && (Boolean(clause.name) || (clause.namedBindings !== undefined && ts.isNamespaceImport(clause.namedBindings)) || named.some((e) => !e.isTypeOnly)));
+      edges.push({ target, value, typeOnly: clause?.isTypeOnly ?? false, bindings: clause?.isTypeOnly ? new Map() : bindings });
+    } else {
+      const named = stmt.exportClause && ts.isNamedExports(stmt.exportClause) ? stmt.exportClause.elements : undefined;
+      edges.push({ target, value: !stmt.isTypeOnly && (!named || named.some((e) => !e.isTypeOnly)), typeOnly: stmt.isTypeOnly, bindings });
+    }
+  }
+  return edges;
+}
+
+const topFunctions = (sf: ts.SourceFile): Map<string, ts.FunctionDeclaration> => {
+  const map = new Map<string, ts.FunctionDeclaration>();
+  for (const stmt of sf.statements) if (ts.isFunctionDeclaration(stmt) && stmt.name && stmt.body) map.set(stmt.name.text, stmt);
+  return map;
+};
+
+/** The members read as `deps.<k>` under `node`. */
+function depsReads(node: ts.Node): Set<string> {
+  const reads = new Set<string>();
+  walk(node, (n) => {
+    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'deps') reads.add(n.name.text);
+  });
+  return reads;
+}
+
+const takesDeps = (fn: ts.FunctionDeclaration) => {
+  const first = fn.parameters[0];
+  return first !== undefined && ts.isIdentifier(first.name) && first.name.text === 'deps';
+};
+
+/** Whether `init` is an arrow `(p...) => this.<m>(p...)` that passes its own parameters in order. */
+function forwardsTo(init: ts.Expression): string | undefined {
+  if (!ts.isArrowFunction(init) || !ts.isCallExpression(init.body)) return undefined;
+  const member = thisMember(init.body.expression);
+  const params = init.parameters;
+  const args = init.body.arguments;
+  if (member === undefined || params.length !== args.length) return undefined;
+  const passed = params.every((p, i) => {
+    const arg = args[i]!;
+    if (!ts.isIdentifier(p.name) || p.initializer) return false;
+    const inner = p.dotDotDotToken ? (ts.isSpreadElement(arg) ? arg.expression : undefined) : arg;
+    return inner !== undefined && ts.isIdentifier(inner) && inner.text === p.name.text;
+  });
+  return passed ? member : undefined;
+}
+
+/** One problem text for each broken rule A1 to A8 of card T1-RUNNER-SPLIT-FAMILY, for the files of `files` (repository path to source text). */
+export function familyProblems(files: ReadonlyMap<string, string>, expected: FamilyLists): string[] {
+  const problems: string[] = [];
+  const parsed = new Map<string, ts.SourceFile>();
+  const sourceOf = (file: string): ts.SourceFile | undefined => {
+    const text = files.get(file);
+    if (text === undefined) return undefined;
+    if (!parsed.has(file)) parsed.set(file, ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS));
+    return parsed.get(file);
+  };
+  const family = [...files.keys()].filter(familyFile).sort();
+
+  // A1: the family is the list.
+  for (const file of family) if (!expected.family.includes(file)) problems.push(`A1 ${file}: a family file that FAMILY does not name`);
+  for (const file of expected.family) if (!files.has(file)) problems.push(`A1 ${file}: named by FAMILY, but no such file`);
+
+  const runner = sourceOf(RUNNER);
+  const cls = runner?.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === 'CardRunner');
+
+  // A2: the exports of card-runner.ts are the list.
+  if (runner) {
+    const names = exportedNames(runner);
+    for (const name of names) if (!expected.exports.includes(name)) problems.push(`A2 ${RUNNER}: exports ${name}, which EXPORTS does not name`);
+    for (const name of expected.exports) if (!names.includes(name)) problems.push(`A2 ${RUNNER}: does not export ${name}`);
+  }
+
+  // A3: each moved name is a top-level function of its file, and no member of the class but a delegate.
+  const members = new Set((cls?.members ?? []).map((m) => (ts.isConstructorDeclaration(m) ? 'constructor' : nameOf(m))).filter((n): n is string => n !== undefined));
+  for (const [file, names] of Object.entries(expected.moved)) {
+    const sf = sourceOf(file);
+    const fns = sf ? topFunctions(sf) : new Map<string, ts.FunctionDeclaration>();
+    for (const name of names) {
+      if (!fns.has(name)) problems.push(`A3 ${file}: ${name} is not a top-level function of the file`);
+      if (members.has(name) && !expected.delegates.includes(name)) problems.push(`A3 ${RUNNER}: the class still declares ${name}, which DELEGATES does not name`);
+    }
+  }
+
+  // A4: the host field, its one assignment and its entries; the forbidden keys of CardHost.
+  if (cls) {
+    const field = cls.members.find((m): m is ts.PropertyDeclaration => ts.isPropertyDeclaration(m) && nameOf(m) === 'host');
+    const assignments: ts.BinaryExpression[] = [];
+    walk(cls, (n) => {
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && thisMember(n.left) === 'host') assignments.push(n);
+    });
+    if (!files.has(HOST)) {
+      if (field) problems.push(`A4 ${RUNNER}: the class declares a field host while ${HOST} is absent`);
+      if (assignments.length > 0) problems.push(`A4 ${RUNNER}: the class assigns this.host while ${HOST} is absent`);
+    } else {
+      const mods = field ? modifiers(field) : [];
+      if (!field || !mods.includes(ts.SyntaxKind.PrivateKeyword) || !mods.includes(ts.SyntaxKind.ReadonlyKeyword) || field.type?.getText(runner) !== 'CardHost') problems.push(`A4 ${RUNNER}: host is not declared private readonly host: CardHost`);
+      const ctor = cls.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && m.body !== undefined);
+      const last = ctor?.body?.statements.at(-1);
+      if (assignments.length === 0) problems.push(`A4 ${RUNNER}: the constructor assigns no host`);
+      if (assignments.length > 1) problems.push(`A4 ${RUNNER}: host is assigned ${assignments.length} times`);
+      if (assignments.length === 1 && !(last && ts.isExpressionStatement(last) && last.expression === assignments[0])) problems.push(`A4 ${RUNNER}: the host assignment is not the last statement of the constructor`);
+      for (const assignment of assignments) {
+        const entries = ts.isObjectLiteralExpression(assignment.right) ? assignment.right.properties : undefined;
+        if (!entries) problems.push(`A4 ${RUNNER}: host is not assigned an object literal`);
+        for (const entry of entries ?? []) {
+          const key = nameOf(entry) ?? entry.getText(runner);
+          const init = ts.isPropertyAssignment(entry) ? entry.initializer : undefined;
+          const byReference = init !== undefined && thisMember(init) === key && expected.byReference.includes(key);
+          const forwarded = init !== undefined ? forwardsTo(init) : undefined;
+          if (!byReference && !(forwarded !== undefined && (forwarded === key || expected.callAlias[key] === forwarded))) problems.push(`A4 ${RUNNER}: host entry ${key} is neither ${key}: this.${key} for a key of BY_REFERENCE nor an arrow that passes its parameters to this.${expected.callAlias[key] ?? key}`);
+        }
+      }
+    }
+  }
+  const host = sourceOf(HOST);
+  if (host) {
+    for (const stmt of host.statements) {
+      if ((ts.isInterfaceDeclaration(stmt) || ts.isTypeAliasDeclaration(stmt)) && stmt.name.text === 'CardHost') {
+        const typeMembers = ts.isInterfaceDeclaration(stmt) ? stmt.members : ts.isTypeLiteralNode(stmt.type) ? stmt.type.members : ts.factory.createNodeArray<ts.TypeElement>();
+        for (const m of typeMembers) {
+          const name = nameOf(m);
+          if (name !== undefined && expected.forbidden.includes(name)) problems.push(`A4 ${HOST}: CardHost declares ${name}, which FORBIDDEN names`);
+        }
+      }
+      // A5: the host file holds only types.
+      const typeOnly = (ts.isImportDeclaration(stmt) && stmt.importClause?.isTypeOnly === true) || ts.isInterfaceDeclaration(stmt) || ts.isTypeAliasDeclaration(stmt);
+      if (!typeOnly) problems.push(`A5 ${HOST}: holds a statement that is not an import type, an interface or a type alias: ${stmt.getText(host).split('\n')[0]}`);
+    }
+  }
+
+  const imports = new Map<string, ImportEdge[]>();
+  for (const file of files.keys()) imports.set(file, importsOf(file, sourceOf(file)!));
+  // A5: every import of the host file is an import type statement.
+  for (const [file, edges] of imports) for (const edge of edges) if (edge.target === HOST && !edge.typeOnly) problems.push(`A5 ${file}: imports ${HOST} without import type`);
+
+  // A6: the Deps types and the deps parameters.
+  const fnsOf = new Map(family.map((file) => [file, topFunctions(sourceOf(file)!)] as const));
+  /** The family function a call in `file` names, as `file#name`. */
+  const callee = (file: string, call: ts.CallExpression): { file: string; name: string } | undefined => {
+    if (!ts.isIdentifier(call.expression)) return undefined;
+    const local = call.expression.text;
+    if (fnsOf.get(file)?.has(local)) return { file, name: local };
+    for (const edge of imports.get(file) ?? []) {
+      const imported = edge.bindings.get(local);
+      if (imported !== undefined && fnsOf.get(edge.target)?.has(imported)) return { file: edge.target, name: imported };
+    }
+    return undefined;
+  };
+  const needs = new Map<string, boolean>();
+  for (const [file, fns] of fnsOf) for (const [name, fn] of fns) needs.set(`${file}#${name}`, depsReads(fn).size > 0);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const [file, fns] of fnsOf) {
+      for (const [name, fn] of fns) {
+        if (needs.get(`${file}#${name}`)) continue;
+        let reaches = false;
+        walk(fn, (n) => {
+          const target = ts.isCallExpression(n) ? callee(file, n) : undefined;
+          if (target && needs.get(`${target.file}#${target.name}`)) reaches = true;
+        });
+        if (!reaches) continue;
+        needs.set(`${file}#${name}`, true);
+        changed = true;
+      }
+    }
+  }
+  for (const [file, names] of Object.entries(expected.moved)) {
+    for (const name of names) {
+      const fn = fnsOf.get(file)?.get(name);
+      if (!fn) continue;
+      const need = needs.get(`${file}#${name}`) ?? false;
+      if (takesDeps(fn) && !need) problems.push(`A6 ${file}: ${name} takes deps and reaches no read of deps.<k>`);
+      if (!takesDeps(fn) && need) problems.push(`A6 ${file}: ${name} takes no deps and reads deps.<k> or calls a family function that does`);
+    }
+  }
+  for (const file of family) {
+    const sf = sourceOf(file)!;
+    const reads = depsReads(sf);
+    // The Deps types of the functions of other family files that this file calls with deps.
+    const called = new Map<string, string>();
+    walk(sf, (n) => {
+      if (!ts.isCallExpression(n)) return;
+      const target = callee(file, n);
+      const first = n.arguments[0];
+      if (!target || target.file === file || !first || !ts.isIdentifier(first) || first.text !== 'deps') return;
+      const param = fnsOf.get(target.file)?.get(target.name)?.parameters[0]?.type;
+      if (param && ts.isTypeReferenceNode(param) && ts.isIdentifier(param.typeName)) called.set(param.typeName.text, target.name);
+    });
+    for (const stmt of sf.statements) {
+      if (!ts.isTypeAliasDeclaration(stmt) || !stmt.name.text.endsWith('Deps')) continue;
+      const type = stmt.name.text;
+      const parts = ts.isIntersectionTypeNode(stmt.type) ? [...stmt.type.types] : [stmt.type];
+      const isPick = (p: ts.TypeNode): p is ts.TypeReferenceNode => ts.isTypeReferenceNode(p) && p.typeName.getText(sf) === 'Pick' && p.typeArguments?.[0]?.getText(sf) === 'CardHost';
+      const picks = parts.filter(isPick);
+      const keyNode = picks[0]?.typeArguments?.[1];
+      const keyParts = keyNode === undefined ? [] : ts.isUnionTypeNode(keyNode) ? [...keyNode.types] : [keyNode];
+      const keys = keyParts.flatMap((k) => (ts.isLiteralTypeNode(k) && ts.isStringLiteral(k.literal) ? [k.literal.text] : []));
+      if (picks.length !== 1 || keys.length !== keyParts.length) {
+        problems.push(`A6 ${file}: ${type} is not Pick<CardHost, K>, alone or intersected with other Deps types`);
+        continue;
+      }
+      for (const key of keys) if (!reads.has(key)) problems.push(`A6 ${file}: ${type} picks ${key}, which the file never reads as deps.${key}`);
+      for (const key of reads) if (!keys.includes(key)) problems.push(`A6 ${file}: the file reads deps.${key}, which ${type} does not pick`);
+      const seen = new Set<string>();
+      for (const part of parts) {
+        if (isPick(part)) continue;
+        const name = part.getText(sf);
+        if (seen.has(name)) problems.push(`A6 ${file}: ${type} intersects ${name} twice`);
+        else if (!called.has(name)) problems.push(`A6 ${file}: ${type} intersects ${name}, the Deps type of no function the file calls with deps`);
+        seen.add(name);
+      }
+      for (const [name, fn] of called) if (!seen.has(name)) problems.push(`A6 ${file}: ${type} lacks the intersection with ${name}, the Deps type of ${fn} that the file calls with deps`);
+    }
+  }
+
+  // A7: no value import of card-runner.ts but its own, and no cycle of value imports in the family.
+  const graph = new Map(family.map((file) => [file, [...new Set((imports.get(file) ?? []).filter((e) => e.value && familyFile(e.target) && files.has(e.target)).map((e) => e.target))]] as const));
+  for (const [file, targets] of graph) if (file !== RUNNER && targets.includes(RUNNER)) problems.push(`A7 ${file}: imports a value from ${RUNNER}`);
+  const reach = (from: string, to: string): boolean => {
+    const seen = new Set<string>();
+    const stack = [...(graph.get(from) ?? [])];
+    while (stack.length > 0) {
+      const at = stack.pop()!;
+      if (at === to) return true;
+      if (seen.has(at)) continue;
+      seen.add(at);
+      stack.push(...(graph.get(at) ?? []));
+    }
+    return false;
+  };
+  const cycles = new Set<string>();
+  for (const file of family) {
+    if (!reach(file, file)) continue;
+    const members = family.filter((other) => reach(file, other) && reach(other, file));
+    cycles.add(members.join(', '));
+  }
+  for (const cycle of cycles) problems.push(`A7 ${cycle}: the value imports of these files form a cycle`);
+
+  // A8: the line limit of the files directly under src/loop/.
+  for (const file of [...files.keys()].filter(loopFile).sort()) {
+    const lines = lineCount(files.get(file)!);
+    if (lines > LIMIT && !expected.overLimit.includes(file)) problems.push(`A8 ${file}: ${lines} lines, above ${LIMIT}, and OVER_LIMIT does not name it`);
+  }
+  for (const file of expected.overLimit) {
+    const lines = lineCount(files.get(file) ?? '');
+    if (lines <= LIMIT) problems.push(`A8 ${file}: named by OVER_LIMIT, but ${lines} lines, not above ${LIMIT}`);
+  }
+  return problems;
 }

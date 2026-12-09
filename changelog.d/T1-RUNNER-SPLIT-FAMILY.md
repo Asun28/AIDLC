@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-FAMILY: `tests/surface/card-runner-family.test.ts` checks the card runner files, their imports, the host object and the 2000-line limit in `check:tree`, and `tests/scenarios/card-runner-host.test.ts` records how the runner calls its injected functions and its own public methods.
