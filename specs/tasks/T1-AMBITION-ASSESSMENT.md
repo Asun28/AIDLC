@@ -87,8 +87,8 @@ Secrets and personal data: Not applicable: problems hold rule ids and field path
 Dependency changes: Not applicable: `zod` is already a dependency.
 
 ### Tests and review
-`tests/surface/ambition-assessment.test.ts` declares one test per row: 4 valid values, 46 refused values, and one test that two null targets give no V7.
-Failure cases: each counterexample of acceptance items 2 to 4, plus rows from the guard sweep (acceptance entry form, strict access and preserved objects, a key named `V9`).
+`tests/surface/ambition-assessment.test.ts` declares one test per row: 4 valid values, 53 refused values, and one test that two null targets give no V7.
+Failure cases: each counterexample of acceptance items 2 to 4, plus rows from the guard sweep (acceptance entry form, strict access and preserved objects, a key named `V9`, access field combinations).
 Evidence and verification limits: the DoD passed in the card worktree on Windows; CI runs the full suite and the build.
 
 ### Risk
@@ -106,8 +106,8 @@ Card T1-AMBITION-ASSESSMENT, plan `plans/ambition-step.md`, intent `intent/ambit
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/surface/ambition-assessment.test.ts`, valid rows (a), (b), (c), plus one row with the other judge kinds, `altitude` and `owner-decision` | pass; fail at 1ec88fb2 on the base (module not found) |
-| 2 | same file, the 12 V1 rows of the card, plus `binding.revision` 1.5, four acceptance-form rows, three strict-object rows and a key named `V9` | pass |
-| 3 | same file, 12 blank rows, `noneReason` blank, `outcome` absent | pass |
+| 2 | same file, the 12 V1 rows of the card, plus `binding.revision` 1.5, four acceptance-form rows, three strict-object rows, a key named `V9`, and R3 decision 2 rows: `{ available: 'no', permissions }`, available access with `fallback`, with a blank `missing`, with a numeric `missing`, `access` null | pass; the `permissions` row fails at 45888c1c (only `available` reported), the numeric `missing` row fails before the `when` guard |
+| 3 | same file, 12 blank rows, `noneReason` blank, `outcome` absent; R3 decision 2: unavailable access without `missing`, and with a key `reason` and without `missing` | pass |
 | 4 | same file, 3 V4 rows, 4 V7 rows, 2 V8 rows; R3 decision 1 added `types ['depth', 'depth', 'speed']`, one id with a numeric aim, and two null targets | pass; the two added rows fail at b6fb85c1 |
 | 5 | `public-surface.txt` lists `validateAmbitionAssessment`; `npm run typecheck` (tsc, then `check:tree` with public-surface, export-importers, module-map) | pass |
 | 6 | reviewer: the module imports `zod` only and has no file, clock, environment or state call | for R3 |
@@ -130,7 +130,11 @@ Guard sweep (each mutant run against `ambition-assessment.test.ts`, restored fro
 | acceptance `$` | removed | text after the item number |
 | acceptance `[1-9]` | `\d` | item number 0 |
 | acceptance `#<n>` | optional | without an item number |
-| strict root, binding, target, judge, both access forms, preserved | `z.object` | the unknown-key row of each object |
+| strict root, binding, target, judge, access, preserved | `z.object` | the unknown-key row of each object |
+| access V1 for `missing`, `fallback` when available | removed | the 4 available-access key rows |
+| access V3 when unavailable without `missing` | removed | both rows without `missing` |
+| access check runs when `available` is a boolean (`when`) | removed / always true | numeric `missing` / `access null` (throws) |
+| access `key in a` | `a[key] !== undefined` | equivalent: a JSON value has no key whose value is `undefined` |
 | rule id `/^V\d+$/` | always V1 / unanchored | the V3 rows / a key named `V9` |
 | unknown key in path | object path only | the 8 unknown-key rows |
 | root path `value` | empty | the 4 root rows |
@@ -140,3 +144,10 @@ R3 decision 1 repair, input forms of the two duplicate checks (`unique` with `wh
 - An array whose items all parse: `types ['depth', 'depth']`, `two targets with one id`.
 - An array with an item that fails: `types ['depth', 'depth', 'speed']` gives V4 types[1] and V4 types[2]; one id with a numeric aim gives V7 and V3.
 - A target that is not an object, or has no string id: two null targets give V1 for each and no V7.
+
+R3 decision 2 repair, input forms of `access`:
+- Not an object (`null`): V1 access; the refinement does not run (`access null`).
+- `available` not a boolean, with an unknown key: V1 available and V1 for the key (`{ available: 'no', permissions }`).
+- Available, with `missing` or `fallback` of any value: V1 for that key; a blank or numeric `missing` also gives V3 (4 rows).
+- Unavailable, without `missing`: V3 missing, also with an unknown key (2 rows).
+- Unavailable, `missing` blank: V3 (blank row); unknown key: V1 (`reason` row).

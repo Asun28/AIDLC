@@ -6,6 +6,8 @@ const TYPES = ['altitude', 'depth', 'range'] as const;
 /** A text field of the contract: a string with a non-blank character (V3). */
 const text = z.string({ error: 'V3' }).regex(/\S/, { error: 'V3' });
 const count = z.number().int().min(0);
+/** Runs the access checks whenever `available` is a boolean, also when another access field failed. */
+const knownAvailable = { when: (payload: z.core.ParsePayload) => typeof (payload.value as { available?: unknown } | null)?.available === 'boolean' };
 
 const target = z.strictObject({
   id: text,
@@ -13,7 +15,10 @@ const target = z.strictObject({
   rung: z.number({ error: 'V7' }).int({ error: 'V7' }).min(1, { error: 'V7' }),
   aim: text, gap: text, rawInput: text, method: text,
   judge: z.strictObject({ kind: z.enum(['test', 'measurement', 'external-check', 'owner-check'], { error: 'V8' }), inputs: text, procedure: text, pass: text }),
-  access: z.discriminatedUnion('available', [z.strictObject({ available: z.literal(true) }), z.strictObject({ available: z.literal(false), missing: text, fallback: z.string().optional() })]),
+  access: z.strictObject({ available: z.boolean(), missing: text.optional(), fallback: z.string().optional() }).superRefine((a, ctx) => {
+    for (const key of a.available ? (['missing', 'fallback'] as const) : []) if (key in a) ctx.addIssue({ code: 'custom', message: 'V1', path: [key] });
+    if (!a.available && a.missing === undefined) ctx.addIssue({ code: 'custom', message: 'V3', path: ['missing'] });
+  }, knownAvailable),
   disposition: z.enum(['within-scope', 'deferred', 'owner-decision']),
   acceptance: z.array(z.string().regex(/^T\d+-[A-Z0-9]+(-[A-Z0-9]+)*#[1-9]\d*$/)),
 });
