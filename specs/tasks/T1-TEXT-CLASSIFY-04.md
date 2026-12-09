@@ -99,18 +99,24 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 - Diff budget: 200 lines of the fragment, as the owner amended it on 2026-12-09 (`aidlc card amend`, main commit 4fcf63cd); it was 160. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
 
 ## Attempt evidence
-Attempt 3 repairs the 19 findings of R3 decision 2 and sweeps every row for the same defect classes. Attempt 4 repairs the 7 findings of R3 decision 3: six evidence citations, and the budget line now shows the recorded amendment to 200.
+Attempt 3 repairs the 19 findings of R3 decision 2 and sweeps every row for the same defect classes. Attempt 4 repairs the 7 findings of R3 decision 3: six evidence citations, and the budget line now shows the recorded amendment to 200. Attempt 6 repairs the finding of R3 decision 5: row 77 cites `docs/plans/PLAN-aidlc-loop.md:224`, which states both the fifth-attempt limit and the reset through another session or card.
+
+Citation sweep of attempt 6 (owner instruction of 2026-12-09). A script outside the worktree printed each `path:` and `absent:` token of the fragment with the cited line of the blob at base 183f90d4. Each claim was then compared with those lines.
+- Rows checked: 166, every row with `path:` or `absent:` evidence. The other rows are `markup` with evidence `none`.
+- Rows fixed: 48. A cited line held only part of the claim, or no line was named. The new evidence names each line that holds a part of the claim. The tokens are space-separated, because rule 6 takes one line for each token.
+- Fixed CSV lines: 4, 6, 14, 15, 16, 18, 19, 20, 22, 23, 30, 31, 38, 44, 45, 46, 53, 54, 57, 58, 62, 63, 72, 75, 76, 77, 81, 89, 103, 104, 105, 110, 111, 116, 117, 119, 120, 121, 122, 124, 126, 127, 132, 134, 144, 151, 154, 159.
+- Result: every cited path exists at the base, every cited line exists, and the cited lines together hold the claim. The one `absent:` path (task-loop) is absent at the base.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of the DoD | exit 0 |
 | 2 | Reviewer check. Rows that held two or three claims are split at the start of each later claim: lines 9, 13, 31, 51, 74, 78, 86, 98, 99, 106, 113 and 114 of card-loop.md. | sweep: no row holds a second instruction or fact |
-| 3 | Reviewer check. Evidence now names the line that states the whole claim: card-machine.ts:74, PLAN-aidlc-loop.md:180, :183, :296 and :417, ship.ts:370. | `check` rule 6 resolves each `path:` at the base |
+| 3 | Reviewer check. Evidence names each line that states a part of the claim; the attempt 6 citation sweep above checked all 166 cited rows against the base. | `check` rule 6 resolves each `path:` at the base; sweep: 48 rows fixed, none left |
 | 4 | Reviewer check. Former judgment rows that a source restates are `restates`: directive.ts:3, run-driver.ts:82, OPERATIONS.md:927. The 150-line rule restates implementer.md:21. The PREPARE record row restates PLAN-aidlc-loop.md. | no `judgment` row is left |
 | 5 | Reviewer check. Each split row keeps `start` order, and `check` rules 4, 11 and 12 pass. | exit 0 |
 | 6 | `git diff origin/main...HEAD --stat` names the fragment and this card only. The typecheck and `tests/surface/text-inventory.test.ts` pass. | 182 lines of the 200 budget |
 
-Input forms the repair handles: a split marker that is absent from its row stops the offset script before it writes, and a split cut always lies inside the row it splits. Guard sweep: the card adds no code guard (`tdd: false`).
+Input forms the repair handles: a split marker that is absent from its row stops the offset script before it writes, and a split cut always lies inside the row it splits. The attempt 6 edit script changes only the evidence field, and it stops when a target row has no `path:` or `absent:` evidence, so spans and claims stay unchanged. Guard sweep: the card adds no code guard (`tdd: false`).
 
 ## PR summary
 ### What
@@ -129,7 +135,7 @@ The card adds one data file. No code, test or agent-facing text changes.
 Not applicable: the change holds only classification data and no secret.
 
 ### Tests and review
-The DoD runs the typecheck, the inventory test and `inventory.ts check`. R3 reviews each row.
+The DoD runs the typecheck, the inventory test and `inventory.ts check`. R3 reviews each row. A sweep checked each cited line against the base.
 
 ### Risk
 Low. A wrong class misdirects one phase 2 card, and that card revalidates its rows.
