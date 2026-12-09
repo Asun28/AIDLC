@@ -63,4 +63,7 @@ test('acceptance 4: a card with plain values in every field renders the front ma
   // Empty lists and scalars YAML quotes are written as main writes them.
   const empty = frontMatter({ ...base, title: 'a: card #1', dodCommand: 'x: y', allowPaths: [], acceptance: [], requirements: [], dependsOn: [], nonGoals: [], resources: [] });
   assert.deepEqual(empty, ['---', 'id: T1-A', 'title: "a: card #1"', 'status: todo', 'branch: T1-A', 'worktree: C:\\wt\\T1-A', 'allow_paths: []', 'dod_command: "x: y"', 'dod_exit: 0', 'acceptance: []', 'budget: 150']);
+  // A scalar that ends in line feeds keeps its whole YAML block, blank lines included (R3 decision 1).
+  const kept = frontMatter({ ...base, title: 'a\n\n', dodCommand: 'x\n', acceptance: ['1. It holds.'], dodAssert: 'it holds\n\n\n', resources: ['port:8080'] });
+  assert.deepEqual(kept, ['---', 'id: T1-A', 'title: |+', '  a', '', 'status: todo', 'branch: T1-A', 'worktree: C:\\wt\\T1-A', 'allow_paths:', '  - src/a.ts', 'dod_command: |', '  x', 'dod_exit: 0', 'acceptance:', '  - 1. It holds.', 'budget: 150', 'dod_assert: |+', '  it holds', '', '', 'resources:', '  - port:8080']);
 });
