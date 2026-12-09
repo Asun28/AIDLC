@@ -1,7 +1,7 @@
 ---
 id: T1-AMBITION-ASSESSMENT
 title: "src/artifacts/ambition.ts parses an ambition assessment and refuses each breach of the shape rules V1, V3, V4, V7 and V8"
-status: todo
+status: merged
 branch: T1-AMBITION-ASSESSMENT
 worktree: D:\wt\AIDLC\T1-AMBITION-ASSESSMENT
 plan_ref: plans/ambition-step.md#6-contracts-and-core-interfaces
