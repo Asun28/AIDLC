@@ -82,7 +82,7 @@ The four preparation cards and the first four move cards are the smallest useful
 2. T1-RUNNER-SPLIT-CHECK: `scripts/move-check.ts`, checks C1 to C4, C8 and C9 of the spec.
 3. T1-RUNNER-SPLIT-PINS: the 13 tests that read the runner's source follow the code to every `src/loop/card-*.ts`; the verify skill's sync command watches that pathspec. It can run beside step 2.
 4. T1-RUNNER-SPLIT-CHECK-HOST: checks C5 to C7, for delegates, the constructor and the forwarding callbacks.
-5. T1-RUNNER-SPLIT-FAMILY: the family test in `check:tree`, and the scenario test of injected calls and public overrides. It can run beside step 4.
+5. T1-RUNNER-SPLIT-FAMILY: the family test in `check:tree`, which refuses each construct outside its stated supported syntax, and the scenario test of injected calls and public overrides. It can run beside step 4.
 6. The owner approves the budgets of section 7 and the ceiling raise of step 7. A session then registers the ceiling card and each move card: it moves the file from `specs/tasks/_staged/` to `specs/tasks/`, adds to a move card the `size_exception` that records the approval, and runs `aidlc cards validate`. The same commit sets the status of this plan to `approved`.
 7. T1-RUNNER-SPLIT-BENCH: `bench/baseline.json` sets the `modules` ceiling of journey `cli.start` to the count on main. It runs after T0-BENCH-START-CEILING, which changes the same file.
 8. M1, T1-RUNNER-SPLIT-COMMON-PURE, to `src/loop/card-review-common.ts` (new): `refuseStopped`, `priorFindingsFor`, `findingsSnapshot`, `lastReviewedSha`, `keepReceipt`, `blockAnswered`, `sameCandidateRefusal`, `reviewNextAction`, `contractChanged`, `refuseAmendedContract`, `contractGate`, `ruledPass`, `refuseReplacedCandidate`, `inFlight`, `ofCurrentCandidate`; and `quotedList`.
@@ -128,7 +128,7 @@ Budgets count added plus deleted lines outside the card file. The four preparati
 | T1-RUNNER-SPLIT-CHECK | none | with T1-RUNNER-SPLIT-PINS | 1150 | not trialled | 4258 |
 | T1-RUNNER-SPLIT-PINS | none | with T1-RUNNER-SPLIT-CHECK | 340 | not trialled | 4258 |
 | T1-RUNNER-SPLIT-CHECK-HOST | T1-RUNNER-SPLIT-CHECK | with T1-RUNNER-SPLIT-FAMILY | 420 | not trialled | 4258 |
-| T1-RUNNER-SPLIT-FAMILY | T1-RUNNER-SPLIT-PINS | with T1-RUNNER-SPLIT-CHECK-HOST | 1000 | not trialled | 4258 |
+| T1-RUNNER-SPLIT-FAMILY | T1-RUNNER-SPLIT-PINS | with T1-RUNNER-SPLIT-CHECK-HOST | 1200 | not trialled | 4258 |
 | T1-RUNNER-SPLIT-BENCH | T0-BENCH-START-CEILING | none | 10 | one value | 4258 |
 | T1-RUNNER-SPLIT-COMMON-PURE | T1-RUNNER-SPLIT-CHECK, T1-RUNNER-SPLIT-PINS, T1-RUNNER-SPLIT-FAMILY, T1-RUNNER-SPLIT-BENCH, T0-BENCH-START-CEILING | none: one move at a time | 500 | 224 added, 213 deleted | 4110 |
 | T1-RUNNER-SPLIT-COMMON-HOST | T1-RUNNER-SPLIT-COMMON-PURE, T1-RUNNER-SPLIT-CHECK-HOST | none: one move at a time | 680 | 330 added, 275 deleted | 3892 |

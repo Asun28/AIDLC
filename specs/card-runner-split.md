@@ -89,13 +89,14 @@ The plan lists each method by name. M1 plus M2 is exactly what `preReviewerNow`,
 
 ### The family test
 `tests/surface/card-runner-family.test.ts` runs in `check:tree`, so the typecheck of every card runs it. Its rules:
+- A0. Each family file holds only the supported syntax that card T1-RUNNER-SPLIT-FAMILY states. The test refuses each other construct with a problem that names the file, the line and the construct. Rules A2 to A7 are defined on that syntax. A family function is a top-level function declaration with a body in a family file. A `Deps` type is a type named `<Name>Deps` other than `CardRunnerDeps`.
 - A1. The files `src/loop/card-*.ts` equal its list.
 - A2. `src/loop/card-runner.ts` exports exactly the eleven names of R3.
 - A3. Each moved name is a top-level function of its file, and the class declares no member of that name but a listed delegate.
-- A4. While `card-host.ts` is absent, the class declares no host field and assigns none. When it exists, the class declares `private readonly host: CardHost` and the constructor assigns it exactly once, as its last statement. Each entry has a form of F6; `CardHost` declares none of `stateOwed`, `storedState` and `dodTimeoutMs`.
-- A5. `card-host.ts` holds only types, and every import of it is an `import type` statement.
-- A6. Each `Deps` type has exactly the `Pick` keys and the intersections of F8. A moved function takes `deps` exactly when it reads a member as `deps.<k>`, or reaches through calls of moved functions one that does. A call of a function of the same file adds no intersection.
-- A7. The imports hold R13.
+- A4. While `card-host.ts` is absent, the class declares no host field and assigns none. When it exists, the class declares `private readonly host: CardHost` once, with no initializer, and the constructor assigns it exactly once, as its last statement. `card-host.ts` declares `CardHost` once, as an interface with no heritage clause and no type parameter. Each entry has a form of F6; `CardHost` declares none of `stateOwed`, `storedState` and `dodTimeoutMs`.
+- A5. `card-host.ts` holds only types, and every import or re-export of it is an `import type` or `export type` statement.
+- A6. Each file declares at most one `Deps` type, with no type parameter, and each function that takes `deps` types it with that type. Each `Deps` type has exactly the `Pick` keys and the intersections of F8. A moved function takes `deps` exactly when it reads a member as `deps.<k>`, or reaches through calls of family functions one that does. A call of a function of the same file adds no intersection.
+- A7. The imports hold R13. A value import is each import or re-export that is not an `import type` or `export type` statement, because `verbatimModuleSyntax` keeps `import { type X }` at run time.
 - A8. Each `.ts` file directly under `src/loop/` has at most 2000 lines, but a file its exception list names, which has more.
 
 The exception list of A8 holds `src/loop/card-runner.ts` from the first day. The move card that brings the file to 2000 lines or fewer removes it: the test fails until it does. Each move card adds its file and its names to the lists of A1 and A3, which is the test that fails on its base.
@@ -122,6 +123,8 @@ none. No persisted record, schema, journal event or configuration key changes.
 - A change to `REVIEW.md`, to the review code or to the card size rule.
 - A move of the run store, of owed-event delivery or of the per-dispatch state.
 - A byte limit in a test. Bytes are reported in the plan.
+- A judgement by the family test of a construct outside its supported syntax. The test refuses it; a later card that needs it widens the syntax.
+- A member added to `CardRunner` at run time, through its prototype or a property definition. The family test reads the class declaration.
 
 ## Acceptance
 - 1. `tests/surface/card-runner-family.test.ts` passes on main after the last card, with nine family files and an empty exception list for the 2000-line limit. [R1] [R2]
