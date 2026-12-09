@@ -61,3 +61,20 @@ npm run typecheck && node --test tests/surface/text-inventory.test.ts tests/surf
 | Prototype test and file with the fix | pass 23, fail 0 |
 | `check(root, dir)` with the base and with the fixed `segment` | 0 problems each |
 | Codex agreement | round 1 AGREE (it also ran the `>` mutant: `[3, 3]`) |
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `text-inventory.test.ts` "T0-TEXT-TABLE-DELIM-INDENT acceptance 1": issue input gives 3, control with the delimiter row at two spaces gives 5. RED at 33dc0b3d: actual `[5, 5]`, expected `[3, 5]` | pass |
+| 2 | The 22 earlier tests of `text-inventory.test.ts` pass; no earlier line changed (`git diff --numstat`: 2 added, 0 deleted) | pass |
+| 3 | `node eval/text-ablation/scripts/inventory.ts check` exit 0, no problem line; `files.csv` unchanged | pass |
+| 4 | Fragment is one line; `changelog-fragments.test.ts` passes | for R3 |
+| 5 | `npm run typecheck` exit 0 (check:tree 269 of 269) | pass |
+
+Guard sweep (each mutant restored from a copy outside the worktree):
+| Guard | Loosened form | Result |
+|---|---|---|
+| `ind(next.line) >= content` | dropped | acceptance 1 fails: actual `[5, 5]` |
+| `ind(next.line) >= content` | `>` for `>=` | acceptance 1 fails: actual `[3, 3]` |
+
+DoD: `npm run typecheck && node --test tests/surface/text-inventory.test.ts tests/surface/changelog-fragments.test.ts && node eval/text-ablation/scripts/inventory.ts check`, exit 0; TAP 27 tests, 27 pass, 0 fail.

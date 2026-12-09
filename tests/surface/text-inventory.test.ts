@@ -487,3 +487,5 @@ test('T0-TEXT-INVENTORY-FRAGMENTS acceptance 9: join is refused with its problem
     assert.deepEqual(snapshot(dir), before, name);
   }
 });
+
+test('T0-TEXT-TABLE-DELIM-INDENT acceptance 1: a delimiter row below the item content ends the list, as a header or body row does [R1]', () => assert.deepEqual(['- Item.\n  A | B\n--- | ---\n  1 | 2\n\n  ~~~\nOutside. More.\n', '- Item.\n  A | B\n  --- | ---\n  1 | 2\n\n  ~~~\nOutside. More.\n'].map(inv.segment), [3, 5]));
