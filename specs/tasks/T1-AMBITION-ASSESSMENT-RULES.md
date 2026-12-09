@@ -1,7 +1,7 @@
 ---
 id: T1-AMBITION-ASSESSMENT-RULES
 title: "validateAmbitionAssessment takes the goal context and refuses each breach of the relation rules V2, V5, V6, V9, V10 and V11"
-status: todo
+status: merged
 branch: T1-AMBITION-ASSESSMENT-RULES
 worktree: D:\wt\AIDLC\T1-AMBITION-ASSESSMENT-RULES
 plan_ref: plans/ambition-step.md#6-contracts-and-core-interfaces
@@ -93,3 +93,45 @@ Artifacts layer.
 
 ### Docs
 None. The report cards document the form.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/ambition-assessment.test.ts`, the four valid rows of T1-AMBITION-ASSESSMENT with `ctx()`, and `(b) with context.cards that hold its entry` | pass; on the base `npm run typecheck` fails with TS2554 (one argument expected) |
+| 2 | same file, 5 V2 rows | pass; each fails at efca9e64 (`ok` true) |
+| 3 | same file, 4 V5 rows, 4 V6 rows, the valid row with three targets and one `deferred` | pass; the V5 and V6 rows fail at efca9e64 |
+| 4 | same file, 5 V9 rows, the valid `deferred` row without `fallback` | pass; the V9 rows fail at efca9e64 |
+| 5 | same file, 2 V10 rows without cards, 7 V10 rows with `context.cards`, the valid row without cards | pass; the V10 rows fail at efca9e64, the 4 entry-form rows with `V1` |
+| 6 | same file, 3 V11 rows, the valid white-space row | pass; the V11 rows fail at efca9e64 |
+| 7 | same file, `a blank outcome and a wrong goalId give a V3 problem` | pass |
+
+A relation row passes only when every problem starts with its rule. The existing shape rows keep their `V1` problem for an entry of a wrong form without `context.cards`. With `context.cards`, the module reports that entry as `V10` (R7).
+
+Guard sweep: 31 loosened forms of `src/artifacts/ambition.ts`, each run against `ambition-assessment.test.ts`, then restored. No form survived.
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| V2 `goalId`, `generation`, `revision` compare | each key removed | `another goalId`, `generation plus 1`, `revision plus 1` |
+| V2 hash compare | case-insensitive / removed | `the right hash in upper case` / `the hash of another text` |
+| V5 empty `types` without `noneReason` | removed / `noneReason` ignored | `empty types without noneReason` / valid (a) |
+| V5 a value of `types` without a target | removed | `types ['depth', 'range'] with depth targets only` |
+| V5 a target type outside `types` | removed | `empty types with one target`, `range with types ['depth']` |
+| V6 `> 3` targets | `> 4` | `four within-scope targets` |
+| V6 `> 1` proposal | `> 2` / `owner-decision` only | `two deferred targets` |
+| V9 no `fallback` needs `within-scope` | removed | `a deferred target with unavailable access and no fallback` is valid |
+| V9 no `fallback` needs unavailable access | removed | valid (b) |
+| V9 `o.rung < t.rung` | `<=` / removed | `fallback its own id`, `same rung` / `higher rung` |
+| V9 `o.id === fallback` | removed | `fallback its own id`, `an unknown id` |
+| V9 another target | not coded | equivalent: the target itself has the same rung, so `<` already excludes it |
+| V10 entries of a proposal | allowed | `a deferred target with one entry`, `an owner-decision target with one entry` |
+| V10 empty `within-scope` needs cards | always / never | `without context.cards ... is valid` / `with context.cards, a within-scope target with no entry` |
+| V10 entry lookup | removed / card only | `a card outside it` / `item 9 of a card with items 1 and 2` |
+| V10 entry form relabel on cards | always V10 / always V1 | the 4 V1 entry-form shape rows / `the entry T0-A` and the 3 others |
+| V10 `Number(n)` | `parseInt` | equivalent: the shape regex admits only `[1-9]\d*` |
+| V11 empty `preserved` | removed | `empty preserved` |
+| V11 fold `\s+` | ` +` | valid (a): the request holds a tab |
+| V11 fold of the request / of the requirement | removed | valid (a) / the white-space row |
+| V11 case-sensitive | lower-cased | `a requirement that differs in letter case` |
+| relation problems returned | ignored | all V2 to V11 rows |
+
+R9: on a shape failure the module returns the shape problems only; the relation rules need a parsed value.
