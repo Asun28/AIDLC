@@ -32,7 +32,7 @@ acceptance:
   - 8. `tests/surface/changelog-fragments.test.ts` passes, and the line states the deliverable (reviewer-verified). [R7] [dod arm 2]
   - 9. The typecheck is clean. [R1] [dod arm 1]
 depends_on: []
-budget: 50
+budget: 65
 tdd: true
 sweep: "Main d9aa0ae6. Findings F8 (`blockquote-markup-miscount`, two forms) and F9 (`list-container-fence-loss`, two forms) of T1-TEXT-INVENTORY-FRAME R3 decision 4 (candidate dfcbaf7c), deferred to issue 936 by the owner on 2026-12-09. Their fixtures, as R3 gave them, are acceptance items 1, 3 and 4. R3's form `'> First.\\n===\\nAfter.\\n'` gives 1 under section Segment, not 2: CommonMark reads `===` and `After.` as lazy continuation, and `. ===` ends no sentence. Item 2 uses a form whose count R2 changes. A prototype of R1 to R4 (13 added and deleted lines of inventory.ts, `_local/T0-TEXT-SEGMENT-NESTED-consensus/proto-3.diff`) passes every fixture of items 1 to 5. Its `discover` at base 183f90d4 equals the committed `files.csv` byte for byte: 0 rows changed. It gives 49 and 53 for the two `CLAUDE.md` spans. A scan of the 914 counted files at the base found no list-marker fence, no `>` after four spaces and no `=` or `-` underline after a quote line."
 forbid: [network, a change to an agent-facing file, a change under src/, a change to eval/text-ablation/files.csv]

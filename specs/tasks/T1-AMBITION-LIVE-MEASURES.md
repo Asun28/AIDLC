@@ -34,7 +34,7 @@ acceptance:
   - 6. Same file. A run with `--cohort` writes `cohorts.jsonl` and `goals.jsonl`, skips a goal file that is not JSON, and prints `summary_cohort_guards`. A run without it writes neither file and prints no such view; `tests/surface/outcome-summary.test.ts` passes unchanged. [R3] [R4] [dod arm 2]
   - 7. Reviewer-verified against the diff. `bench/outcome/README.md` states R10 (a) to (e). [R10]
 depends_on: []
-budget: 150
+budget: 205
 tdd: true
 sweep: "Main c48dc4d7. `bench/outcome/run.ts` leaves out one view file per absent table set (`GITHUB_VIEWS`, `USAGE_VIEWS`, `HISTORY_VIEWS`, lines 19 to 26); the cohort view follows that pattern, so a run without `--cohort` keeps its tables, its `--summary` document and `bench/outcome/summary.json`. `bench/outcome/ingest.ts` and its `COLUMNS` do not change. `views/10-cards.sql:65` defines a decision; `views/20-cost.sql:28` and `:41` define superseded spend and the family cost. `.aidlc/goals/` holds one `<goal id>.json` per goal (592 on 2026-12-09). CI installs DuckDB for the outcome view tests (`tests/surface/ci-shard.test.ts:24`)."
 forbid: [network, credentials]
