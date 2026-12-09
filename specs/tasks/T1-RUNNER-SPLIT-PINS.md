@@ -116,7 +116,7 @@ Each test that read the source text of `src/loop/card-runner.ts` now reads every
 Plan `plans/card-runner-split.md` moves methods of the card runner into new `src/loop/card-*.ts` files. Without this card, a test that says "the card runner holds no copy of X" keeps passing while the copy sits in a new file. The option not taken: one listing per test, as the planner's trial did; one reader, `cardFamily`, keeps the rule in one place.
 
 ### How / Behaviour
-`cardFamily(root)` in `tests/infra/card-family.ts` lists the `card-*.ts` files directly under `src/loop/`, sorted by code unit. The ten rows of the card's section Tests call it where they read `card-runner.ts`, and accept the moved forms `deps.save(`, `deps.clock()` and a top-level function. The coverage-record test requires each `CardRunner.<m>` to be a method the class declares, and each plain name on a family line to be a top-level function that the fault-point check names. Reading order: `tests/infra/card-family.ts`, `tests/surface/templates.test.ts`, the skill file, then the ten tests.
+`cardFamily(root)` in `tests/infra/card-family.ts` lists the `card-*.ts` files directly under `src/loop/`, sorted by code unit; a directory with such a name is left out. The ten rows of the card's section Tests call it where they read `card-runner.ts`, and accept the moved forms `deps.save(`, `deps.clock()` and a top-level function. The coverage-record test requires each `CardRunner.<m>` to be a method the class declares, and each plain name on a family line to be a top-level function that the fault-point check names. Reading order: `tests/infra/card-family.ts`, `tests/surface/templates.test.ts`, the skill file, then the ten tests.
 CLI/API/state compatibility: Not applicable: no command, option, configuration key or stored record changes; no file under `src/` changes.
 
 ### System impact
@@ -131,8 +131,8 @@ Secrets and personal data: Not applicable: none is read or written.
 Dependency changes: Not applicable: `typescript` was already a dev dependency; `tests/surface/templates.test.ts` now imports it too.
 
 ### Tests and review
-New: `tests/infra/card-family.test.ts` acceptance 1. Changed: the eleven tests of section Tests, the coverage-record test and `T0-VERIFY-SYNC-CMD`. Expected values are unchanged except the first count of `review-allowance-literals`, 5 to 4, because import declarations are not counted.
-Failure cases: guard sweep in a scratch worktree, one row at a time. G1 T0-CARD-REASONS-ONCE acceptance 1; G2 T0-WAIT-TOKEN-ONCE acceptance 1; G3 T0-SHIP-REPLAY-DECISION 4; G4 the formalPool test of T0-BASE-SYNC-JSDOC (passes with the JSDoc); G5 T0-TYPES-ENUM-ONCE-2; G6 T0-LEASE-RULES-LOOP acceptance 1; G7 "the production calls pass no matcher"; G8 T0-REVIEW-INPUT-STEPS acceptance 1 (passes with the import alone); G9 T0-R3-FILES-PUBLISH acceptance 1; G10 the coverage-record test (acceptance 3) with the old record and with an unnamed function, passes with the name on a `card-zz.ts` line; G11 T0-VERIFY-SYNC-CMD; G12 T0-OP-TIMESTAMP-NOW-2 acceptance 2 (passes with `deps.clock()`).
+New: `tests/infra/card-family.test.ts` acceptance 1. Changed: the eleven tests of section Tests, the coverage-record test and `T0-VERIFY-SYNC-CMD`. Expected values are unchanged except the first count of `review-allowance-literals`, 5 to 4, because import declarations are not counted. In the sync command only the files of the card runner collapse into the pathspec; every other record entry stays, a repeated one included (R3 decision 1).
+Failure cases: a directory named `card-dir.ts` in the fixture, and a repeated record entry in the sweep. Guard sweep in a scratch worktree, one row at a time: G1 T0-CARD-REASONS-ONCE acceptance 1; G2 T0-WAIT-TOKEN-ONCE acceptance 1; G3 T0-SHIP-REPLAY-DECISION 4; G4 the formalPool test of T0-BASE-SYNC-JSDOC (passes with the JSDoc); G5 T0-TYPES-ENUM-ONCE-2; G6 T0-LEASE-RULES-LOOP acceptance 1; G7 "the production calls pass no matcher"; G8 T0-REVIEW-INPUT-STEPS acceptance 1 (passes with the import alone); G9 T0-R3-FILES-PUBLISH acceptance 1; G10 the coverage-record test (acceptance 3) with the old record and with an unnamed function, passes with the name on a `card-zz.ts` line; G11 T0-VERIFY-SYNC-CMD; G12 T0-OP-TIMESTAMP-NOW-2 acceptance 2 (passes with `deps.clock()`).
 Evidence and verification limits: the DoD exited 0 on Windows, Node 22.23.1; the RED receipt and the sweep are in the card's Attempt evidence. The full suite and Linux run in CI only.
 
 ### Risk
@@ -150,17 +150,24 @@ Card T1-RUNNER-SPLIT-PINS, preparation card 3 of 4 of plan `plans/card-runner-sp
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `tests/infra/card-family.test.ts` acceptance 1 | RED: ERR_MODULE_NOT_FOUND without `tests/infra/card-family.ts` (run A below); GREEN: passes in the DoD |
+| 1 | `tests/infra/card-family.test.ts` acceptance 1 | RED: assertion failure with a loadable stub `cardFamily` that returns `[]` (run A below, the final test file); RED for F3: the directory `card-dir.ts` listed before the `isFile` filter (run F3 below); GREEN: passes in the DoD |
 | 2 | the eleven tests of section Tests: run on base 9f300a19 before the edit, and in the DoD and the four other files after | base: pass 191, fail 0 over the eleven files; candidate: pass in the DoD; lease-ttl-once, path-match-core, review-allowance-literals, review-ids-once with changelog-fragments: pass 25, fail 0 |
 | 3 | `tests/surface/templates.test.ts` acceptance 3 on the base record; G10 rows | passes on the record; G10 fails with `CardRunner.writeClosure` left in the record and with `zzHelper` on the `card-zz.ts` line; passes with `writeClosure` on that line |
 | 4 | `T0-VERIFY-SYNC-CMD` | RED: fails on the base skill file (run B below: "the command names 'src/loop/card-*.ts' once", 0 !== 1); GREEN: passes |
 | 5 | the skill states R6; acceptance 1 of T1-VERIFY-SKILL (size) | 7202 bytes of 8000; `T0-VERIFY-SYNC-CMD` also asserts the R6 sentence |
-| 6 | runs A and B below, raw TAP | A: item 1 fails; B: item 4 fails, 170 other tests pass |
-| 7 | guard sweep table below | each G row fails its named test; each control passes |
+| 6 | runs A and B below, raw TAP | A: item 1 fails at its first assertion (`[]` against the two files); B: item 4 fails, 170 other tests pass |
+| 7 | guard sweep table below, rerun on repair commit 4d8269a6 | each G row fails its named test; each control passes |
 | 8 | `changelog.d/T1-RUNNER-SPLIT-PINS.md` | one line; reviewer check |
 | DoD | the dod_command at the candidate | exit 0; typecheck and check:tree pass 269, fail 0; the eight files pass 171, fail 0 |
 
-RED receipt: two runs on Windows, Node 22.23.1, at commit 9b086896 (the candidate's test files, the base skill file, no `src/` change). Run A is `tests/infra/card-family.test.ts` with `tests/infra/card-family.ts` removed in a scratch worktree: `cardFamily` does not exist on the base. Run B is the DoD test files with `cardFamily` present: only item 4 fails. One run cannot show both: with `cardFamily` absent, every test file that imports it fails to load.
+RED receipt: runs on Windows, Node 22.23.1, with no `src/` change. Run A is `tests/infra/card-family.test.ts` of repair commit 4d8269a6 in a scratch worktree, with `tests/infra/card-family.ts` replaced by a stub that exports `cardFamily` and returns `[]`: the test loads and fails at its assertion. Run B is the DoD test files of commit 9b086896 with the base skill file: only item 4 fails. Run F3 is the test with the directory fixture against the `cardFamily` of 81ededf3, before the `isFile` filter. The tests are unchanged between these runs and GREEN except the two rows R3 decision 1 asked for: the directory fixture and the sort row added at 9cf4f60e.
+
+Repair of R3 decision 1, the input forms the repair hunks handle and the test of each:
+- an entry of `src/loop/` that is a directory named `card-*.ts`: left out (`isFile`); card-family.test.ts acceptance 1, fixture `card-dir.ts`.
+- a file entry named `card-*.ts`: listed; the same test, `card-a.ts` and `card-b.ts`.
+- a record whose card-runner files are not adjacent or are several: they collapse into one pathspec at the first; T0-VERIFY-SYNC-CMD, sweep row G10 control (`card-zz.ts` line after `card-runner.ts`).
+- a repeated non-family record entry: kept in the expected list; sweep rows "store.ts repeated" (fails with the command unchanged, passes with the command repeating it).
+- a record with no card-runner file: the expected list has no pathspec, and the pathspec-once assertion fails; sweep row G11 shows the command without the pathspec failing.
 
 ### Guard sweep
 Each row alone in scratch worktree `D:\wt\AIDLC\pins-scratch` at the candidate test commit, reset after each row. `card-zz.ts` is `src/loop/card-zz.ts`.
@@ -179,48 +186,52 @@ Each row alone in scratch worktree `D:\wt\AIDLC\pins-scratch` at the candidate t
 | G10 | `writeClosure` cut into `card-zz.ts` as a function, calls rewritten | templates.test.ts | acceptance 3 fails with the record unchanged; passes with `- \`src/loop/card-zz.ts\`: \`writeClosure\``; fails with `zzHelper` added to that line |
 | G11 | the sync command names `src/loop/card-runner.ts` in place of the pathspec | templates.test.ts | T0-VERIFY-SYNC-CMD fails |
 | G12 | `card-zz.ts` holds `deps.ops.markRunning(id, other())` | op-clock.test.ts | T0-OP-TIMESTAMP-NOW-2 acceptance 2 fails; with `deps.clock()` it passes |
-| cardFamily | drop `startsWith('card-')`; drop `endsWith('.ts')`; drop the sort | card-family.test.ts | acceptance 1 fails in each |
-| cardFamily | read `src/loop` recursively | card-family.test.ts | equivalent: a recursive entry carries its directory (`sub\card-c.ts`), so `startsWith('card-')` refuses it |
+| cardFamily | drop `startsWith('card-')`; drop `endsWith('.ts')`; drop the sort; drop `isFile()`; read `src/loop` recursively | card-family.test.ts | acceptance 1 fails in each |
 | allowance | keep import declarations; count the `private refuseDirtyCandidate(` declaration | review-allowance-literals.test.ts | T0-REVIEW-INPUT-STEPS acceptance 1 fails in each |
 | wait-token | drop the `deps` arm, the WAIT save moved to `card-zz.ts` as `deps.save(` | card-state-stored.test.ts | T0-WAIT-TOKEN-ONCE acceptance 1 fails; with the arm it passes |
 | base-sync | drop the `function` arm, G4 with the JSDoc; or a second declaration of `formalPool` | base-sync-jsdoc.test.ts | the formalPool test fails in each |
 | review-ids | drop the `function` arm | review-ids-once.test.ts | with the G9 file the test passes, where the kept arm fails: G9 tells the two apart |
 | op-clock | drop `deps.clock` from `CLOCKS`, the G12 control file | op-clock.test.ts | T0-OP-TIMESTAMP-NOW-2 acceptance 2 fails |
 | sync-cmd | pathspec moved to the end; the R6 sentence removed | templates.test.ts | T0-VERIFY-SYNC-CMD fails in each |
+| sync-cmd | the `src/state/store.ts` record line repeated, command unchanged (F2) | templates.test.ts | T0-VERIFY-SYNC-CMD fails; with the command repeating it too, it passes |
 
-### Raw run A: item 1 on the base, without cardFamily
+### Raw run A: item 1 with a stub cardFamily that returns []
 
 ```
-revision: 9b086896 with tests/infra/card-family.ts removed (scratch worktree D:\wt\AIDLC\pins-scratch)
+revision: 4d8269a6 with tests/infra/card-family.ts replaced by the stub (scratch worktree D:\wt\AIDLC\pins-scratch)
 command: node --test --test-reporter=tap tests/infra/card-family.test.ts
 node: v22.23.1, Windows 11
 TAP version 13
-# node:internal/modules/esm/resolve:275
-#     throw new ERR_MODULE_NOT_FOUND(
-#           ^
-# Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\\wt\\AIDLC\\pins-scratch\\tests\\infra\\card-family.ts' imported from D:\\wt\\AIDLC\\pins-scratch\\tests\\infra\\card-family.test.ts
-#     at finalizeResolution (node:internal/modules/esm/resolve:275:11)
-#     at moduleResolve (node:internal/modules/esm/resolve:861:10)
-#     at defaultResolve (node:internal/modules/esm/resolve:985:11)
-#     at \#cachedDefaultResolve (node:internal/modules/esm/loader:747:20)
-#     at ModuleLoader.resolve (node:internal/modules/esm/loader:724:38)
-#     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:320:38)
-#     at ModuleJob._link (node:internal/modules/esm/module_job:182:49) {
-#   code: 'ERR_MODULE_NOT_FOUND',
-#   url: 'file:///D:/wt/AIDLC/pins-scratch/tests/infra/card-family.ts'
-# }
-# Node.js v22.23.1
-# Subtest: tests\\infra\\card-family.test.ts
-not ok 1 - tests\\infra\\card-family.test.ts
+# Subtest: acceptance 1: cardFamily lists the card-*.ts files of src/loop, sorted [R1]
+not ok 1 - acceptance 1: cardFamily lists the card-*.ts files of src/loop, sorted [R1]
   ---
-  duration_ms: 130.4894
+  duration_ms: 18.0733
   type: 'test'
-  location: 'D:\\wt\\AIDLC\\pins-scratch\\tests\\infra\\card-family.test.ts:1:1'
+  location: 'D:\\wt\\AIDLC\\pins-scratch\\tests\\infra\\card-family.test.ts:9:1'
   failureType: 'testCodeFailure'
-  exitCode: 1
-  signal: ~
-  error: 'test failed'
-  code: 'ERR_TEST_FAILURE'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + []
+    - [
+    -   'src/loop/card-a.ts',
+    -   'src/loop/card-b.ts'
+    - ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'src/loop/card-a.ts'
+    1: 'src/loop/card-b.ts'
+  actual:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/pins-scratch/tests/infra/card-family.test.ts:16:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
   ...
 1..1
 # tests 1
@@ -230,7 +241,60 @@ not ok 1 - tests\\infra\\card-family.test.ts
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 137.6131
+# duration_ms 216.3592
+exit code: 1
+```
+
+### Raw run F3: the directory fixture against the cardFamily of 81ededf3
+
+```
+revision: 81ededf3 with the directory fixture of 4d8269a6 in tests/infra/card-family.test.ts
+command: node --test --test-reporter=tap tests/infra/card-family.test.ts
+node: v22.23.1, Windows 11
+TAP version 13
+# Subtest: acceptance 1: cardFamily lists the card-*.ts files of src/loop, sorted [R1]
+not ok 1 - acceptance 1: cardFamily lists the card-*.ts files of src/loop, sorted [R1]
+  ---
+  duration_ms: 17.9637
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-PINS\\tests\\infra\\card-family.test.ts:9:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+        'src/loop/card-a.ts',
+        'src/loop/card-b.ts',
+    +   'src/loop/card-dir.ts'
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'src/loop/card-a.ts'
+    1: 'src/loop/card-b.ts'
+  actual:
+    0: 'src/loop/card-a.ts'
+    1: 'src/loop/card-b.ts'
+    2: 'src/loop/card-dir.ts'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-PINS/tests/infra/card-family.test.ts:16:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 211.6907
 exit code: 1
 ```
 
