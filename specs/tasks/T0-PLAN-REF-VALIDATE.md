@@ -1,7 +1,7 @@
 ---
 id: T0-PLAN-REF-VALIDATE
 title: "T0-PLAN-REF-VALIDATE: aidlc cards validate blocks an active card whose plan_ref the context pack refuses"
-status: todo
+status: merged
 branch: T0-PLAN-REF-VALIDATE
 worktree: D:\wt\AIDLC\T0-PLAN-REF-VALIDATE
 allow_paths:
