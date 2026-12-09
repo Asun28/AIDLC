@@ -252,6 +252,15 @@ test('acceptance 2: each rule of the canonical form', async () => {
   const generic = one('', '  private f<T>(x: T): T {\n    return x;\n  }\n\n  go(): number {\n    return this.f<number>(1);\n  }\n');
   const genericHead = { ...one("import { f } from './b.ts';\n\n", '  go(): number {\n    return f<number>(1);\n  }\n'), 'src/b.ts': 'export function f<T>(x: T): T {\n  return x;\n}\n' };
   passes(await check(generic, genericHead, { ...SAMPLE, move: { f: 'src/b.ts' } }));
+  for (const spelling of ['f /* keep */ <number>(1)', 'f<number> /* keep */ (1)']) {
+    const noted = (text: Files): Files => Object.fromEntries(Object.entries(text).map(([k, v]) => [k, v.replace('f<number>(1)', spelling)]));
+    passes(await check(noted(generic), noted(genericHead), { ...SAMPLE, move: { f: 'src/b.ts' } }));
+  }
+  // A comment after `export` is kept; `import X = A.B` resolves through `A`; a string member name is its text.
+  await differs('f', 'export /* one */ function f(): number {\n  return 1;\n}\n', '/* one */', '/* two */');
+  await differs('x', 'export /* one */ const x = 1;\n', '/* one */', '/* two */');
+  await differs('f', "import * as A from './m.ts';\nimport X = A.B;\n\nexport function f(): number {\n  return X.value;\n}\n", './m.ts', './n.ts', 'import:src/n.ts#*.B');
+  passes(await check(one('', '  "f"(): number {\n    return 1;\n  }\n'), { ...one('', ''), 'src/b.ts': 'export function f(): number {\n  return 1;\n}\n' }, { ...SAMPLE, move: { f: 'src/b.ts' } }));
 });
 
 test('acceptance 3: each failure', async () => {
@@ -327,6 +336,11 @@ test('acceptance 3: each failure', async () => {
   failsOn(await check(stars('b'), stars('c'), SAMPLE), 'src/a.ts', 'x', 'import:src/ext.ts#z');
   const cycle = (to: string): Files => ({ 'src/a.ts': `export * from './${to}.ts';\n`, 'src/b.ts': "export * from './a.ts';\nexport * from './c.ts';\n", 'src/c.ts': 'export const x = 1;\n' });
   passes(await check(cycle('b'), cycle('c'), SAMPLE));
+  // F12 (d): `export default (g)` resolves to g; an exported `import X = require()` is compared; a value path through any `export *` wins.
+  failsOn(await check(files(named, ''), files(named.replace('export default f;', 'export default (g);'), ''), { ...SAMPLE, changed: ['default'] }), 'src/a.ts', 'default', 'fam:g');
+  failsOn(await check(files("export import X = require('./m.cjs');\n", ''), files("export import X = require('./n.cjs');\n", ''), SAMPLE), 'src/a.ts', 'X', 'import:src/n.cjs');
+  const order = (a: string): Files => ({ 'src/a.ts': a, 'src/b.ts': "export { x } from './c.ts';\n", 'src/c.ts': 'export const x = 1;\n' });
+  passes(await check(order("export type * from './b.ts';\nexport * from './c.ts';\n"), order("export * from './c.ts';\nexport type * from './b.ts';\n"), SAMPLE));
 });
 
 test('acceptance 4: the command', () => {
@@ -351,6 +365,10 @@ test('acceptance 4: the command', () => {
   const undeclared = run(...common, '--move', `${B}:total`);
   assert.equal(undeclared.status, 1, undeclared.stdout + undeclared.stderr);
   assert.match(undeclared.stdout, /^FAIL Sample\.label \(src\/sample-b\.ts\)/m);
+
+  const proto = run(...common, '--move', `${B}:total,label,__proto__`);
+  assert.equal(proto.status, 1, proto.stdout + proto.stderr);
+  assert.match(proto.stdout, /^FAIL Sample\.__proto__: options\.move names it with src\/sample-b\.ts/m);
 
   const unknown = run(...common, '--move', `${B}:total,label`, '--bogus', 'x');
   assert.equal(unknown.status, 2, unknown.stdout + unknown.stderr);

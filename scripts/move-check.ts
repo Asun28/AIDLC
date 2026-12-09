@@ -177,8 +177,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
       } else if (ts.isImportEqualsDeclaration(st)) {
         // `import X = require('<module>')` binds the module; `import X = A.B` binds the entity it names.
         const ref = st.moduleReference;
-        const target = ts.isExternalModuleReference(ref) && ts.isStringLiteral(ref.expression) ? { module: resolveModule(file, ref.expression.text), name: 'export=' } : { module: `entity:${ref.getText(sf)}`, name: '=' };
+        const target = ts.isExternalModuleReference(ref) && ts.isStringLiteral(ref.expression) ? { module: resolveModule(file, ref.expression.text), name: 'export=' } : { module: '', name: ref.getText(sf) };
         imports.set(st.name.text, { ...target, typeOnly: st.isTypeOnly });
+        if (hasModifier(st, ts.SyntaxKind.ExportKeyword)) exported.set(st.name.text, { kind: 'local', local: st.name.text, module: '', typeOnly: st.isTypeOnly });
       } else if (ts.isExportDeclaration(st)) {
         const mod = st.moduleSpecifier ? resolveModule(file, (st.moduleSpecifier as ts.StringLiteral).text) : '';
         if (st.exportClause && ts.isNamedExports(st.exportClause)) {
@@ -193,7 +194,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
           topFile.set(n, file);
           declared.set(n, st);
           // `export default <name>` and `export = <name>` export what the name resolves to; another expression is its own declaration.
-          if (ts.isExportAssignment(st)) exported.set(n, ts.isIdentifier(st.expression) ? { kind: 'local', local: st.expression.text, module: '', typeOnly: false } : { kind: 'decl', local: n, module: '', typeOnly: false });
+          let value = ts.isExportAssignment(st) ? st.expression : undefined;
+          while (value && ts.isParenthesizedExpression(value)) value = value.expression;
+          if (ts.isExportAssignment(st)) exported.set(n, value && ts.isIdentifier(value) ? { kind: 'local', local: value.text, module: '', typeOnly: false } : { kind: 'decl', local: n, module: '', typeOnly: false });
           else if (hasModifier(st, ts.SyntaxKind.ExportKeyword) && hasModifier(st, ts.SyntaxKind.DefaultKeyword)) exported.set('default', { kind: 'local', local: n, module: '', typeOnly: false });
           else if (hasModifier(st, ts.SyntaxKind.ExportKeyword)) exported.set(n, { kind: 'decl', local: n, module: '', typeOnly: ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) });
         }
@@ -220,20 +223,23 @@ function parseSide(files: Files, options: MoveOptions): Side {
       const decl = side.declared.get(mod)!.get(e.local);
       if (decl) return { target: `fam:${e.local}`, typeOnly: only || ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl) };
       const imp = side.imports.get(mod)!.get(e.local);
-      if (imp) return side.follow(imp.module, imp.name, only || imp.typeOnly, seen);
+      if (imp) return imp.module === '' ? { target: resolve(mod, e.local), typeOnly: only || imp.typeOnly } : side.follow(imp.module, imp.name, only || imp.typeOnly, seen);
     }
     // `export *` never carries `default`; a family file is searched before a module outside the family.
     const stars = e || name === 'default' ? [] : [...side.exports.get(mod)!.values()].filter((s) => s.kind === 'star');
-    for (const star of stars.filter((s) => s.module in files)) {
-      const t = side.follow(star.module, name, only || star.typeOnly, seen);
-      if (!t.target.startsWith('unresolved:')) return t;
-    }
+    const found = stars.filter((s) => s.module in files).map((s) => side.follow(s.module, name, only || s.typeOnly, seen)).filter((r) => !r.target.startsWith('unresolved:'));
+    if (found.length) return found.find((r) => !r.typeOnly) ?? found[0]!;
     const outside = stars.find((s) => !(s.module in files));
     return outside ? { target: `import:${outside.module}#${name}`, typeOnly: only || outside.typeOnly } : { target: `unresolved:${key}`, typeOnly: only };
   };
   const resolve = (file: string, name: string): string => {
     if (side.declared.get(file)!.has(name)) return `fam:${name}`;
     const imp = side.imports.get(file)!.get(name);
+    if (imp?.module === '') {
+      // `import X = A.B` reads as what `A` resolves to, then `.B`.
+      const [head, ...rest] = imp.name.split('.');
+      return [resolve(file, head!), ...rest].join('.');
+    }
     return imp ? side.follow(imp.module, imp.name, imp.typeOnly).target : name;
   };
 
@@ -245,13 +251,14 @@ function parseSide(files: Files, options: MoveOptions): Side {
     const out: string[] = [];
     const comment = (pos: number, end: number): void => { if (pos >= from) out.push(trimLines(sf.text.slice(pos, end))); };
     const visit = (n: ts.Node): void => {
-      if (n.kind === ts.SyntaxKind.JSDoc || (n.kind === ts.SyntaxKind.ExportKeyword && n.parent === root)) return;
+      if (n.kind === ts.SyntaxKind.JSDoc) return;
       const kids = n.getChildren(sf);
       if (kids.length) { kids.forEach(visit); return; }
       if (n.kind === ts.SyntaxKind.EndOfFileToken || n.getWidth(sf) === 0) return;
       ts.forEachLeadingCommentRange(sf.text, n.getFullStart(), comment);
       if (ts.isIdentifier(n) && ts.isShorthandPropertyAssignment(n.parent) && n.parent.name === n) out.push(n.text, ':');
-      out.push(ts.isIdentifier(n) && isReference(n) && !boundInside(n, root) ? resolve(file, n.text) : n.getText(sf));
+      // The keyword `export` of the unit is left out; its comments stay.
+      if (n.kind !== ts.SyntaxKind.ExportKeyword || n.parent !== root) out.push(ts.isIdentifier(n) && isReference(n) && !boundInside(n, root) ? resolve(file, n.text) : n.getText(sf));
       ts.forEachTrailingCommentRange(sf.text, n.getEnd(), comment);
     };
     if (node) visit(node);
@@ -264,9 +271,12 @@ function parseSide(files: Files, options: MoveOptions): Side {
       const t = toks[i]!, prev = out[out.length - 1];
       if (hasDeps && t === 'deps' && toks[i + 1] === '.' && prev !== '.') { out.push('this'); continue; }
       const fn = t.startsWith('fam:') ? t.slice(4) : undefined;
-      // Type arguments of the call stay: `f<T>(` reads as `this.f<T>(`.
+      // Comments and type arguments of the call stay: `f /* c */ <T>(` reads as `this.f /* c */ <T>(`.
+      const note = (s: string | undefined): boolean => !!s && (s.startsWith('//') || s.startsWith('/*'));
       let open = i + 1;
-      for (let depth = 0; open < toks.length && (toks[open] === '<' || depth > 0); open += 1) depth += toks[open] === '<' ? 1 : toks[open] === '>' ? -1 : 0;
+      while (note(toks[open])) open += 1;
+      for (let depth = 0; toks[open] === '<' || (depth > 0 && open < toks.length); open += 1) depth += toks[open] === '<' ? 1 : toks[open] === '>' ? -1 : 0;
+      while (note(toks[open])) open += 1;
       if (fn !== undefined && topFns.has(fn) && toks[open] === '(' && prev !== '.') {
         out.push('this', '.', fn, ...toks.slice(i + 1, open), '(');
         i = open;
@@ -327,7 +337,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
         const header = words(kids.slice(0, kids.findIndex((k) => k.kind === ts.SyntaxKind.OpenBraceToken) + 1), st, from, st.name);
         put(C, plain(st, C, false, header));
         for (const m of st.members) {
-          const own = m.name ? m.name.getText(sf) : '';
+          const own = m.name ? (ts.isStringLiteral(m.name) || ts.isNumericLiteral(m.name) ? m.name.text : m.name.getText(sf)) : '';
           if (ts.isMethodDeclaration(m)) put(`${C}.${own}`, callable(m, `${C}.${own}`, true));
           else if (ts.isConstructorDeclaration(m)) put(`${C}.constructor`, callable(m, `${C}.constructor`, true));
           else {
@@ -471,7 +481,7 @@ interface Cli {
 /** The options of the command; throws UsageError on an unknown option, a missing value or a malformed list. */
 function parseCli(argv: readonly string[]): Cli {
   const single = new Map<string, string>();
-  const move: Record<string, string> = {}, moveTop: Record<string, string> = {}, added: string[] = [], changed: string[] = [];
+  const move: Record<string, string> = Object.create(null), moveTop: Record<string, string> = Object.create(null), added: string[] = [], changed: string[] = [];
   const list = (v: string): string[] => v.split(',').map((s) => s.trim()).filter(Boolean);
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i]!, value = argv[i + 1];
