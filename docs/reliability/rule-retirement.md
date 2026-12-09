@@ -1,6 +1,6 @@
 # Rule retirement record
 
-This record evaluates four rules that each name a later check: the R2 restore rule, the repair-check sentence, the second pass and the lesson-delivery keep rule (card T0-SUNSET-RULES-RECORD, issue 584). Each section gives the rule, its cohort, its exclusions, its counts, its threshold, its result and one recommendation. The record changes no rule. Each removal, restore or switch is its own card.
+This record evaluates four rules that each name a later check: the R2 restore rule, the repair-check sentence, the second pass and the lesson-delivery keep rule (card T0-SUNSET-RULES-RECORD, issue 584). Each section gives the rule, its cohort, its exclusions, its counts, its threshold, its result and one recommendation. Section 5 records the ambition assessment keep rule before its cohort exists (card T0-AMBITION-KEEP-RULE); it evaluates nothing yet. The record changes no rule. Each removal, restore or switch is its own card.
 
 ## Method
 
@@ -57,3 +57,22 @@ Recommendation: turn the second pass off.
 - (f) Result: 12 of 29 decided cards. The pending card gives 12 or 13 of 30, so the threshold holds or fails by that one card.
 
 Recommendation: `pending`. The missing observation is the first substantive formal decision of T0-MUTANT-STATE-BENCH. A pass or another block keeps the rule at 12 of 30; a block on the card's text makes 13 of 30.
+
+## 5. Ambition assessment keep rule
+
+- (a) Rule: during the window, a new goal gives the ambition assessment at plan acceptance. The assessment is kept only if the owner's measure meets its threshold and every guard is no worse (`plans/ambition-step.md`, section Keep rule). A filled assessment is no evidence of benefit.
+- (b) Cohort: the first 30 outcome families enrolled after activation, across every routed size. Revisions, successor goals, replacement cards and follow-up issues join the family of their outcome and are not further observations. Each outcome is observed for 30 days from intake. Window: 45 days from activation. Activation is the configured `from`, after the activation card has merged. Enrollment is by the creation time of the goal, and no goal created before activation is enrolled.
+- (c) Exclusions: status questions, approvals, execution-only instructions and asks on a different outcome. No goal is excluded for failing, for supersession, for cost or for a missing record. A missing record is reported as unknown.
+- (d) Counts: none yet; the window is not open.
+  - Owner's measure: the number of cohort families with one or more later owner asks on the same outcome whose origin is `stated` or `knowable`. Builders list the later asks by the method of the pilot. Codex audits the labels and audits every list for omissions. An unresolved link or origin that could enter the count counts against the target and is reported as a bound.
+  - Diagnostics: every later ask by origin, discarded requirements of the request, unauthorized expansion, the cost of the assessment.
+  - Guards: the first R3 decision pass share, superseded spend, cost per card family at p50 and p90, and the median card budget from the card files at the respective measurement reads. Each is computed by `summary_cohort_guards` (card T1-AMBITION-LIVE-MEASURES) for two cohorts of goals by creation time. The current cohort runs from 2026-12-06T04:23:55Z, the merge of T0-PROMPT-QUALITY-BAR, to the read time of the baseline run that the activation card records. The experiment guard cohort includes every goal created from activation through the creation time of the first goal that introduces the thirtieth eligible outcome family. Record that goal id and creation time; pass an exclusive `until` one millisecond after that time to `summary_cohort_guards`. Include all goals tied at that timestamp. This temporal guard cohort is distinct from the 30-family cohort used for the owner's measure; later-created successor goals are outside its membership. Unknown usage is not zero cost.
+- (e) Threshold: keep when the owner's measure is zero among 30 fully observed outcomes and every guard satisfies its margin against the frozen baseline. A missing guard value, or missing-data bounds that could reverse a guard comparison, leaves the result `pending`; unknown usage is not zero cost. Insufficient observation is `pending` too. Any other complete result is not kept unchanged, and the owner decides to revise or retire. A pass share alone decides nothing.
+  - Margins: a guard is worse when the pass share is more than 10 points lower, when superseded spend as a share of the cohort's attributed cost is more than 25% higher, when the cost per card family is more than 25% higher at p50 or at p90, or when the median card budget is more than 10% higher. These margins are decision tolerances fixed before the cohort read, not estimates of sampling error or guarantees against a false retirement. Without a margin, sampling variation can make an unchanged guard appear worse. The probability depends on the distributions, ties and dependence between guards; it has not been measured here. The alternative is to compare every guard without a margin.
+- (f) Result: `pending`.
+  - Point of the read: after the thirtieth enrolled outcome completes its 30 days. No later goal replaces a failed or unfinished one. If the window ends first, the result is `pending` and the window is not extended without a recorded decision.
+  - Cost of the read: about 7 builder sessions and 15 Codex audit sessions, plus reconciliation. The dollar cost is not measured.
+  - Sensitivity: 30 outcomes can show a large change. They cannot separate a moderate one: a fall from 34.6% to 17.3% needs about 100 outcomes per group. In the pilot, 19 of the 26 requests have a scored later ask of origin `stated` or `knowable`, so zero of 30 is a strict target.
+  - Alternative readings for the owner, changeable before activation: count any later ask on the same outcome; compare each guard without a margin.
+
+Recommendation: `pending`. The missing observation is the 30 days of observation of each of the first 30 outcome families enrolled after activation; the window is not open.
