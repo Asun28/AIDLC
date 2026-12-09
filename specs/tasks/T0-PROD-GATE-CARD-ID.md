@@ -1,7 +1,7 @@
 ---
 id: T0-PROD-GATE-CARD-ID
 title: "The default production patterns do not read a prod, production or live word inside a card id as a production target, so `orch release T1-AMBITION-LIVE-MEASURES` passes the production gate"
-status: todo
+status: merged
 branch: T0-PROD-GATE-CARD-ID
 worktree: D:\wt\AIDLC\T0-PROD-GATE-CARD-ID
 allow_paths:
