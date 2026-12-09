@@ -62,12 +62,14 @@ Each family gives one task: its first typed request.
 - Each set holds decoy items from unrelated families.
 - Decoy threshold: zero. One decoy marked covered, among the decoys of a scorer's set, sends that set to a fresh scorer. The report gives both scorings.
 - Every item, 100% of items, is scored twice by independent scorer sessions. The report gives Cohen's kappa over all items.
+- Reconciliation: an item counts as covered only when both scorings mark it covered with an adequate outside check. A fresh scorer's set replaces the rejected set in the endpoint. Kappa uses the original independent scorings.
 
 ## 8. Checks proved before any run
 - Each deterministic check rejects a fixture with a known omission. A check that accepts its fixture blocks every run.
 - Each run is audited for writes, for reads of paths outside its snapshot and for network use.
 - A run with any of these is invalid.
 - An invalid run is replaced at most once. The report gives both runs.
+- When the replacement is also invalid, that trial scores 0 coverage for its arm. The task stays in the analysis, and the report names it.
 
 ## 9. Analysis
 - Test: a paired t-test on the task-level paired difference of the primary endpoint, two-sided, at the 5% level.
