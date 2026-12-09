@@ -105,3 +105,66 @@ npm run typecheck && node --test tests/infra/stray-processes.test.ts
 | GREEN: prototype (9f300a19 plus the prototype diff), test file df5b0d6e...00e3, same harness, hold 90 s | test exit 0, `receipt: exit 0, timedOut false, 90661 ms, 103759 output bytes`; harness exit 0, "resumed listing" |
 | Bound: prototype, same harness, hold 270 s | test exit 1, `receipt: exit 1, timedOut true, 240210 ms, 0 output bytes`; harness exit 0, "listing ended while suspended" |
 | Prototype, DoD command | exit 0; tsc clean; tests 22, pass 21, fail 0, skipped 1 (the POSIX-only row) |
+
+## PR summary
+
+### What
+The real-listing test of `tests/infra/stray-processes.test.ts` gives the real process listing 240 s instead of 60 s. It still asserts the 10 s production budget and the listing's rows.
+
+### Why / Intent
+On Windows CI shard 3 of PR 972 the listing timed out at 60 s with 0 output bytes (issue 973). Other rows of that run also ran up to 130 times slower than in shard 2. The cause of the delay is not established, and it does not reproduce locally. A retry was the option not taken: no evidence shows a hang that a fresh attempt clears.
+
+### How / Behaviour
+The test's runner passes `timeoutMs` 240 000 to the real `run`. It keeps the assertion that `listProcesses` passed `PROCESS_LIST_TIMEOUT_MS`. A comment at the test states the CI delay and what the test asserts.
+
+### System impact
+Only one test file changes. No file under `src/` changes.
+CLI/API/state compatibility: Not applicable: no interface change.
+Performance and resource lifetime: a listing that hangs now holds the test file for up to 240 s instead of 60 s.
+Concurrency and locking: Not applicable: no lock.
+
+### Security
+Permissions and trust boundaries: Not applicable: test code only.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none handled.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+A stall harness suspends the real PowerShell listing for a set time. With a 90 s hold the base fails at 60 s and the candidate passes. With a 270 s hold the candidate fails at 240 s.
+Failure cases: a listing that does not end within 240 s still fails the test.
+Evidence and verification limits: the DoD and the harness ran on Windows 11 with Node 22.23.1. The full suite, Linux and the CI shards run in CI only.
+
+### Risk
+Low: the change is one bound in one test.
+Failure and detection: a listing slower than 240 s fails the test with its `receipt:` diagnostic.
+Rollback and state recovery: revert the commit; no state is left.
+
+### Ownership
+Card T0-STRAY-LISTING-STALL, goal g-20261209145417-aeb536, issue 973.
+
+### Docs
+Not applicable: no behaviour of the tool changes.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD arm 2, `node --test tests/infra/stray-processes.test.ts`; the diff changes `timeoutMs: 60_000` to `240_000` and keeps the `PROCESS_LIST_TIMEOUT_MS` assertion | tests 22, pass 21, fail 0, skipped 1 (POSIX-only row) |
+| 2 | Stall harness runs below, harness SHA-256 953360a730672ec1b0d3c1919edf6c03119bde53bea9ceb6f93c7e8d0cecc3fc, Node 22.23.1 | RED, GREEN and Bound as the item states |
+| 3 | `git diff dadd093e -- src` is empty; comment lines at the test | reviewer check |
+| 4 | DoD arm 1, `npm run typecheck` | exit 0 |
+
+Harness command, each run: `pwsh -NoProfile -File stall.ps1 -HoldSeconds <h>`, then after 3 s `node --test --test-reporter=spec --test-name-pattern "the real listing shows" tests/infra/stray-processes.test.ts`.
+
+| Run | Revision, test file SHA-256 | Test | Harness |
+|---|---|---|---|
+| RED, hold 90 s | dadd093e (base), 20e6b4d0099180695d5b7bce4d8982fd63f929c074d8d0ac8be9f7e78a65f06b | exit 1, `receipt: exit 1, timedOut true, 60225 ms, 0 output bytes` | exit 0, "listing 32500 ended while suspended" |
+| GREEN, hold 90 s | 9be2cd83, df5b0d6ec2df9d078a3a59c12f4338fd7707e1a2c446392c6d9992e82a1800e3 | exit 0, `receipt: exit 0, timedOut false, 90693 ms, 101938 output bytes` | exit 0, "resumed listing 29100" |
+| Bound, hold 270 s | 9be2cd83, df5b0d6ec2df9d078a3a59c12f4338fd7707e1a2c446392c6d9992e82a1800e3 | exit 1, `receipt: exit 1, timedOut true, 240214 ms, 0 output bytes` | exit 0, "listing 25428 ended while suspended" |
+
+Revision 9be2cd83 holds the test change. The later card-only commit leaves the test file unchanged.
+
+Guard sweep:
+| Guard | Loosened form | Result |
+|---|---|---|
+| listing bound `timeoutMs: 240_000` | a larger bound or none | the Bound run fails at 240 s; a looser bound would pass it at a 270 s hold |
+| listing bound `timeoutMs: 240_000` | the old 60 000 | the RED run fails at 60 s under a 90 s hold |
