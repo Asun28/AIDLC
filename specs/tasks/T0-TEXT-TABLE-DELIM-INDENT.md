@@ -1,7 +1,7 @@
 ---
 id: T0-TEXT-TABLE-DELIM-INDENT
 title: "`segment` of the text audit ends a list at a table delimiter row indented less than the item content, as it does at a header or body row"
-status: todo
+status: merged
 branch: T0-TEXT-TABLE-DELIM-INDENT
 worktree: D:\wt\AIDLC\T0-TEXT-TABLE-DELIM-INDENT
 plan_ref: plans/agent-text-audit.md#order-of-work
