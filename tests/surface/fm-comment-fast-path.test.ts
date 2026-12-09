@@ -35,6 +35,7 @@ test('acceptance 1: a value and a front matter with no hash are read with no lex
     assert.equal(stripComment(` ${value} `), value.trim(), value);
   }
   assert.deepEqual(referenceCuts('id: T1-A\ntitle: a # an annotation\nallow_paths:\n  - src/a.ts # note\nnote: |\n  text\n'), []);
+  assert.deepEqual(referenceCuts('title: a #\tan annotation\nnote: b #\n'), []); // a hash before a tab or a line end starts no cut
   assert.equal(runs(), 0);
 });
 
@@ -71,4 +72,5 @@ test('acceptance 4: a hash directly followed by text is still cut and listed, al
   assert.equal(commentStart('#12'), -1);
   assert.deepEqual(referenceCuts('depends_on:\n  - T1-B #12\ntitle: a\t#34 b\n').map((c) => [c.key, c.kept, c.comment]), [['depends_on item 1', 'T1-B', '#12'], ['title', 'a', '#34 b']]);
   assert.deepEqual(referenceCuts('title: a # an annotation\n'), []);
+  assert.deepEqual(['title: a\t#34 b\n', 'see: a #-12\n'].map((fm) => referenceCuts(fm).map((c) => [c.key, c.kept, c.comment])), [[['title', 'a', '#34 b']], [['see', 'a', '#-12']]]);
 });

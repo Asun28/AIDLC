@@ -79,6 +79,7 @@ function lexValue(value: string): Token[] {
 
 /** Where the yaml lexer starts a comment in a one-line value, or -1; a comment at the very start of the value is text, as before. */
 export function commentStart(value: string): number {
+  if (!value.includes('#')) return -1; // no hash, no comment: the lexer is not run
   const comment = lexValue(value).find((t) => t.type === 'comment');
   return comment && comment.at > 0 ? comment.at : -1;
 }
@@ -129,6 +130,7 @@ export interface ReferenceCut {
  * listed.
  */
 export function referenceCuts(frontMatter: string): ReferenceCut[] {
+  if (!/#\S/.test(frontMatter)) return []; // a cut starts with a hash and a non-blank character
   const tokens = lex(frontMatter);
   const bodies: Token[] = [];
   let header = false;
