@@ -205,6 +205,34 @@ test('acceptance 2: each rule of the canonical form', async () => {
   failsOn(await check(mods, modsHead(''), { ...SAMPLE, move: { total: 'src/b.ts' } }), 'Sample.total', 'async');
   // A method that stays a method keeps its modifiers in the comparison.
   failsOn(await check(mods, one('', '  public async total(): Promise<number> {\n    return 1;\n  }\n'), SAMPLE), 'Sample.total', 'modifiers', 'private', 'public');
+
+  // Every part of a callable is kept: each overload, the generator star and a decorator.
+  const file = (text: string): Files => ({ 'src/a.ts': `${text}\nexport class Sample {}\n` });
+  const differs = async (unit: string, base: string, from: string, to: string, extra = ''): Promise<void> => {
+    assert.ok(base.includes(from), `${unit}: ${from}`);
+    failsOn(await check(file(base), file(base.replace(from, to)), SAMPLE), `${unit}:`, extra);
+  };
+  const overloads = 'export function f(a: string): number;\nexport function f(a: number): string;\nexport function f(a: unknown): unknown {\n  return 1;\n}\n';
+  await differs('f', overloads, 'return 1', 'return 2', 'body');
+  await differs('f', overloads, '(a: number): string', '(a: number): number');
+  await differs('g', 'export function* g(): Generator<number> {\n  yield 1;\n}\n', 'function*', 'function');
+  failsOn(await check(one('', '  @dec\n  m(): void {}\n'), one('', '  @other\n  m(): void {}\n'), SAMPLE), 'Sample.m:', 'other');
+  // Every comment of a unit is kept: one at the end of a line, one in the parameters, one before the body.
+  await differs('f', 'export function f(): number {\n  return 1; // one\n}\n', '// one', '// two');
+  await differs('f', 'export function f(/* a */ x: number): number {\n  return x;\n}\n', '/* a */', '/* b */');
+  await differs('f', 'export function f(): number /* a */ {\n  return 1;\n}\n', '/* a */', '/* b */');
+  // A shorthand property keeps its key; a `var` of a block binds in its function; `infer` binds in the true branch only.
+  const shorthand = "import { v } from './m.ts';\n\nexport function f(): object {\n  return { v };\n}\n";
+  failsOn(await check(file(shorthand), file(shorthand.replace('{ v } from', '{ v as w } from').replace('{ v };', '{ w };')), SAMPLE), 'f:', 'w');
+  const hoisted = "import { x } from './m.ts';\n\nexport function f(): number {\n  if (x) {\n    var x = 1;\n  }\n  return x;\n}\n\nexport function g(): number {\n  return x;\n}\n";
+  const redirected = await check(file(hoisted), file(hoisted.replace('./m.ts', './n.ts')), { ...SAMPLE, changed: ['g'] });
+  assert.deepEqual([redirected.failures, redirected.changed], [[], ['g']]);
+  await differs('f', hoisted.replace('var x', 'let x'), './m.ts', './n.ts', 'import:src/n.ts#x');
+  // A name a destructuring declaration binds resolves to it.
+  const destructured = { 'src/a.ts': 'const { k } = { k: 1 };\n\nexport function f(): number {\n  return k;\n}\n\nexport class Sample {}\n', 'src/b.ts': 'export const z = 0;\n' };
+  const destructuredHead = { 'src/a.ts': "import { k } from './b.ts';\n\nexport function f(): number {\n  return k;\n}\n\nexport class Sample {}\n", 'src/b.ts': 'export const z = 0;\n\nexport const { k } = { k: 1 };\n' };
+  passes(await check(destructured, destructuredHead, { ...SAMPLE, moveTop: { k: 'src/b.ts' } }));
+  await differs('T', "import type { X } from './m.ts';\n\nexport type T<S> = S extends { p: infer X } ? X : X;\n", './m.ts', './n.ts', 'import:src/n.ts#X');
 });
 
 test('acceptance 3: each failure', async () => {
@@ -251,6 +279,23 @@ test('acceptance 3: each failure', async () => {
   // F14: the class gains a heritage clause, or its leading comment changes.
   failsOn(await check(BASE, swap(BASE, A, 'export class Sample {', 'export class Sample extends Object {'), SAMPLE), 'Sample:', 'Object');
   failsOn(await check(BASE, swap(BASE, A, 'export class Sample {', '/** A sample. */\nexport class Sample {'), SAMPLE), 'Sample:', 'leading comment');
+
+  // F6 counts each name a variable binds, and a bodyless function too; each declaration of a statement is its own unit.
+  const files = (a: string, b: string): Files => ({ 'src/a.ts': `${a}export class Sample {}\n`, 'src/b.ts': b });
+  failsOn(await check(BASE, { ...BASE, [B]: 'const { LIMIT } = { LIMIT: 1 };\n' }, { ...SAMPLE, new: ['LIMIT'] }), 'LIMIT', A, B, 'twice');
+  const declared = files('export declare function f(): number;\n', 'export declare function f(): number;\n');
+  failsOn(await check(declared, declared, SAMPLE), 'f', 'src/a.ts', 'src/b.ts', 'twice');
+  passes(await check(files('const a = 1, b = 2;\n', 'export const k = 1;\n'), files('const a = 1;\n', 'export const k = 1;\nexport const b = 2;\n'), { ...SAMPLE, moveTop: { b: 'src/b.ts' } }));
+  // F12: a default export, an `export *`, a namespace import and the declaration behind a new export are compared.
+  const defaults = 'export default function f(): number {\n  return 1;\n}\n\nexport function g(): number {\n  return 2;\n}\n';
+  const swapped = defaults.replace('export default function f', 'export function f').replace('export function g', 'export default function g');
+  failsOn(await check(files(defaults, ''), files(swapped, ''), { ...SAMPLE, changed: ['f', 'g'] }), 'src/a.ts', 'default', 'fam:g');
+  failsOn(await check(files("export * from './b.ts';\n", 'export const x = 1;\n'), files("export type * from './b.ts';\n", 'export const x = 1;\n'), SAMPLE), 'src/a.ts', 'x', 'type only');
+  failsOn(await check(files("export * from './b.ts';\n", 'export const x = 1;\n'), files("export * from './b.ts';\n", 'const x = 1;\n'), SAMPLE), 'src/a.ts', 'x');
+  failsOn(await check(files('export const x = 1;\n', "import * as A from './a.ts';\n\nexport const y = A;\n"), files('const x = 1;\n', "import * as A from './a.ts';\n\nexport const y = A;\n"), SAMPLE), 'src/a.ts', 'x', 'src/b.ts');
+  const target = files('function f(): number {\n  return 1;\n}\n\nexport function g(): number {\n  return 2;\n}\n', 'export const k = 1;\n');
+  const wrong = files('export function g(): number {\n  return 2;\n}\n', "import { g } from './a.ts';\n\nexport const k = 1;\n\nfunction f(): number {\n  return 1;\n}\n\nexport { g as f };\n");
+  failsOn(await check(target, wrong, { ...SAMPLE, moveTop: { f: 'src/b.ts' } }), 'src/b.ts', 'f');
 });
 
 test('acceptance 4: the command', () => {

@@ -150,7 +150,7 @@ Secrets and personal data: Output holds unit names, file paths and source tokens
 Dependency changes: Not applicable: it imports Node built-ins and the existing devDependency `typescript`.
 
 ### Tests and review
-Four tests: equal sides and declared moves pass, each canonical-form rule with its counterexample, each failure row F1 to F14, and the command in a temporary git repository.
+Four tests: equal sides and declared moves pass, each canonical-form rule with its counterexample, each failure row F1 to F14, and the command in a temporary git repository. The R3 decision 1 cases add overloads, comments, scopes, default and star exports.
 Failure cases: Each failure row, the five export differences of F12, an unknown option, missing values and a ref that does not resolve.
 Evidence and verification limits: DoD `npm run typecheck && node --test tests/infra/move-check.test.ts` exits 0 on Windows, Node 22. CI runs the full suite.
 
@@ -173,7 +173,7 @@ Card T1-RUNNER-SPLIT-CHECK, orchestrator item T1-RUNNER-SPLIT-CHECK.
 | 2 | same file, test `acceptance 2: each rule of the canonical form` | pass |
 | 3 | same file, test `acceptance 3: each failure` | pass |
 | 4 | same file, test `acceptance 4: the command` | pass |
-| 5 | RED: `node --test --test-reporter=tap tests/infra/move-check.test.ts` on commit 419ae258 (test file only): 4 tests, 4 fail (three `ERR_MODULE_NOT_FOUND`, the command test `ERR_ASSERTION` on exit 1) | fail as required |
+| 5 | RED: `node --test --test-reporter=tap tests/infra/move-check.test.ts` on commit 419ae258 (test file only): 4 tests, 4 fail (three `ERR_MODULE_NOT_FOUND`, the command test `ERR_ASSERTION` on exit 1). R3 decision 1 cases: acceptance 2 and 3 fail on the reviewed candidate 4a3c706d | fail as required |
 | 6 | `npm run typecheck`: tsc clean, `check:tree` 269 pass, 0 fail (layers and export-importers among them) | pass |
 | 7 | `docs/OPERATIONS.md`, paragraph Move check: (a) what it compares and accepts, (b) command, options, exit codes, (c) DoD of a move card | reviewer |
 | 8 | `changelog.d/T1-RUNNER-SPLIT-CHECK.md`, one line | reviewer |
@@ -195,5 +195,17 @@ Guard sweep: each mutant applied alone to `scripts/move-check.ts`, the test file
 | `deps` parameter of a function only | also of a method | acceptance 2 |
 | first `deps` parameter left out | kept | acceptance 1, 2, 4 |
 | option value may not start with `--` | accepted | acceptance 4 |
+| R3 decision 1: each overload kept | implementation body dropped | acceptance 2 |
+| R3 decision 1: generator star and decorators kept | words before `(` read from modifiers only | acceptance 2 |
+| R3 decision 1: every comment kept once | trailing comments dropped; comments before a parameter cut | acceptance 2; acceptance 2 |
+| R3 decision 1: `export default` is the name `default` | recorded under the declaration name | acceptance 3 |
+| R3 decision 1: `export *` of a family file expanded | kept as one entry | acceptance 3 |
+| R3 decision 1: a namespace import uses every name | only a named import counts | acceptance 3 |
+| R3 decision 1: a new export is the manifest's declaration | spelling only | acceptance 3 |
+| R3 decision 1: bound names of a variable; one unit for each declaration | names as text; one unit for each statement | acceptance 2; acceptance 3 |
+| R3 decision 1: a duplicate name across files is no overload | any bodyless function counts as an overload | equivalent: two such declarations share a unit key, so `put` reports them; a destructured name is no function, so the overload exception never applies |
+| R3 decision 1: shorthand property keeps its key | key dropped | acceptance 2 |
+| R3 decision 1: `var` binds in its function, `let` in its block | `var` not hoisted; `let` hoisted too | acceptance 2; acceptance 2 |
+| R3 decision 1: `infer` binds in the true branch only | binds in both branches | acceptance 2 |
 
-Real-code check: on a scratch clone of 72ffe41c with the planner's trial patches S0 and S1, the M1 command found every moved method equal and failed only on `classRepairNote` and `withContest`, which that older trial step moved and the current M1 manifest does not name.
+Real-code check: on a scratch clone of 72ffe41c with the planner's trial patches S0 and S1, the M1 command found every moved method equal and failed only on `classRepairNote` and `withContest`, which that older trial step moved and the current M1 manifest does not name. After the R3 decision 1 repair, the same step with those two names added to `--move` passes.
