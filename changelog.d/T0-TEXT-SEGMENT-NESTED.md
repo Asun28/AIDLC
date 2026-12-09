@@ -1,0 +1,1 @@
+- T0-TEXT-SEGMENT-NESTED (issue 936): `segment` of the text audit counts an indented `>`, an underline after a quote and a fence in a list item by their container, and states that other nested forms are approximate.
