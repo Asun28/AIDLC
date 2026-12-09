@@ -1,7 +1,7 @@
 ---
 id: T0-PATH-LITERAL-TOKENS
 title: "`pathAllowed` reads the texts `<<ANY>>` and `<<DIRS>>` in an `allow_paths` entry as literal text, not as wildcards"
-status: todo
+status: merged
 branch: T0-PATH-LITERAL-TOKENS
 worktree: D:\wt\AIDLC\T0-PATH-LITERAL-TOKENS
 allow_paths:
