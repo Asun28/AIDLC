@@ -1,7 +1,7 @@
 ---
 id: T1-SHIP-PUBLISH-WIRE
 title: aidlc review r3 runs the ship path's publish step once per candidate after its clean-candidate, pinned-head and scope checks and before the pool request, and stores the result, with the scan receipt of a publish that scanned clean, on the card run with the reservation write; a refused or failed publish changes nothing else
-status: todo
+status: merged
 branch: T1-SHIP-PUBLISH-WIRE
 worktree: D:\wt\AIDLC\T1-SHIP-PUBLISH-WIRE
 plan_ref: plans/execution-gate.md#7-task-split-dependencies-and-parallel-windows
