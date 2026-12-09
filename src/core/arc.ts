@@ -148,10 +148,14 @@ export function selectArc(input: ArcInput): ArcSelection {
   }
   const freeSlots = Math.max(0, workers - running.length);
 
-  // Freeze cards run alone, first.
+  // Freeze cards run alone, first: a running or waiting one holds every ready card back.
+  const runningCards = running.map((id) => byId.get(id)!).filter(Boolean);
+  const frozen = runningCards.find((c) => c.freeze);
   const freeze = ready.filter((id) => byId.get(id)?.freeze);
   const wave: CardId[] = [];
-  if (freeze.length) {
+  if (frozen) {
+    if (ready.length) reasons.push(`freeze card ${frozen.id} runs or waits: ${ready.join(',')} wait until it closes`);
+  } else if (freeze.length) {
     if (running.length === 0) {
       wave.push(freeze[0]!);
       reasons.push(`freeze card ${freeze[0]} runs alone before dependents`);
@@ -161,11 +165,11 @@ export function selectArc(input: ArcInput): ArcSelection {
   } else {
     // Contraction steps go last among ready cards.
     const ordered = [...ready].sort((a, b) => Number(byId.get(a)?.migration_phase === 'contract') - Number(byId.get(b)?.migration_phase === 'contract'));
-    const runningCards = running.map((id) => byId.get(id)!).filter(Boolean);
+    const earlierPhase = runningCards.some((c) => c.migration_phase !== 'contract');
     for (const id of ordered) {
       if (wave.length >= freeSlots) break;
       const card = byId.get(id)!;
-      if (card.migration_phase === 'contract' && ordered.some((o) => o !== id && byId.get(o)?.migration_phase !== 'contract')) {
+      if (card.migration_phase === 'contract' && (earlierPhase || ordered.some((o) => o !== id && byId.get(o)?.migration_phase !== 'contract'))) {
         reasons.push(`contraction card ${id} deferred until compatibility steps close`);
         continue;
       }
