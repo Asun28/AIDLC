@@ -123,7 +123,7 @@ npm run typecheck && node --test tests/scenarios/card-runner-host.test.ts
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/surface/card-runner-family.test.ts` acceptance 1 | RED: the file does not load on the base, `familyProblems` is not exported (run below); GREEN: passes in the DoD, no problem on the 7 files of `src/loop/` |
-| 2 | same file, acceptance 2: 59 rows | RED with item 1; GREEN: each X1 to X8 row of section Counterexamples returns exactly its one problem; the inline family returns none |
+| 2 | same file, acceptance 2: 58 rows | RED with item 1; GREEN: each X1 to X8 row of section Counterexamples returns exactly its one problem; the inline family returns none |
 | 3 | `tests/surface/check-tree.test.ts` | passes in the DoD with `tests/surface/card-runner-family.test.ts` in `FILES` and in `check:tree` |
 | 4 | `tests/scenarios/card-runner-host.test.ts` acceptance 4 | passes on the base (run below) and in the DoD, no `src/` line changed |
 | 5 | same file, acceptance 5 | passes on the base (run below) and in the DoD, no `src/` line changed |
