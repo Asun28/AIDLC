@@ -1,0 +1,1 @@
+- T0-ARC-SCOPE-OVERLAP: `resourcesDisjoint` reads an `allow_paths` entry as the scope gate reads it, so two cards that allow one path are never disjoint.

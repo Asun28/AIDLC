@@ -79,3 +79,75 @@ npm run typecheck && node --test tests/core/arc-scope-overlap.test.ts tests/core
 | The change alone on the tree at 8f66b534 (no other prototype) | its test passes; the four existing DoD test files pass |
 | Full suite with all seven prototype changes together | 8,130 tests: 8,084 pass, 0 fail, 46 skipped (`_local/four-goals-consensus/suite-all.txt`) |
 | Codex agreement | round 2 AGREE on the item; round 3 AMEND, every amendment applied; round 4 CONFIRMED (`_local/four-goals-consensus/codex-round4.md`) |
+
+## Attempt evidence
+Base b5bc5260 (main after T0-ARC-ACTIVE-BARRIERS), Node 22.23.1, Windows 11.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `acceptance 1` of `tests/core/arc-scope-overlap.test.ts` | RED at e8b14cbf (test only): `resourcesDisjoint` true for `src/?.ts`. GREEN: ok |
+| 2 | `acceptance 2` of the same file | ok on the base and on the candidate |
+| 3 | `acceptance 3` of the same file: counts 793, 154, 468, 45,139 asserted | RED at e8b14cbf: `a` and `?` both allow `a` and are disjoint. GREEN: ok |
+| 4 | `acceptance 4` of the same file | ok on the base and on the candidate |
+| 5 | `arc.test.ts`, `orch-select.test.ts`, `orch-groups.test.ts`, `path-match-core.test.ts` in the DoD; `git diff b5bc5260 -- tests/core/arc.test.ts tests/core/orch-select.test.ts tests/core/orch-groups.test.ts tests/surface/path-match-core.test.ts` is empty | pass, no line changed |
+| 6 | `pathsOverlap` calls `scopeEntry` and keeps only the trailing-slash trim and letter case; `docs/ARCHITECTURE.md` `src/core/` paragraph, sentence after the barrier sentences; `changelog.d/T0-ARC-SCOPE-OVERLAP.md`, one line; `changelog-fragments.test.ts` in the DoD | pass |
+| 7 | `npm run typecheck` (tsc, then `npm run check:tree`) | exit 0; check:tree 459 pass, 0 fail |
+
+DoD: `npm run typecheck && node --test tests/core/arc-scope-overlap.test.ts tests/core/arc.test.ts tests/core/orch-select.test.ts tests/core/orch-groups.test.ts tests/surface/path-match-core.test.ts tests/surface/changelog-fragments.test.ts`, exit 0; check:tree 459 pass, 0 fail; card tests 38 pass, 0 fail.
+
+Every test file that reads `docs/ARCHITECTURE.md` or names `arc.ts` or `path-match.ts` (`cards impact`): 1,383 tests, 1,374 pass, 0 fail, 9 skipped.
+
+Guard sweep (each loosened form applied alone; `tests/core/arc-scope-overlap.test.ts` run; source restored):
+| Guard | Loosened form | Result |
+|---|---|---|
+| `pathsOverlap` reads an entry through `scopeEntry` | the local normaliser of main | acceptance 1 and 3 fail |
+| glob test `/[*?]/` on both entries | `*` only, as on main | acceptance 1 and 3 fail |
+| glob test `/[*?]/` on both entries | the first entry only | acceptance 1 and 3 fail |
+| glob test `/[*?]/` on both entries | `*` only on the first entry | acceptance 1 and 3 fail |
+| glob test `/[*?]/` on both entries | always overlap | acceptance 2 fails |
+| `scopeEntry`: `\` as `/` | removed | acceptance 1, 3 and 4 fail |
+| `scopeEntry`: drop a leading `./` | removed | acceptance 1, 3 and 4 fail |
+| `scopeEntry`: drop a leading `./` | every `./`, not only the first | acceptance 3 and 4 fail |
+| `scopeEntry`: `/...` as `/` | removed | acceptance 1, 3 and 4 fail |
+| `scopeEntry`: trim outer spaces | removed | acceptance 1, 3 and 4 fail |
+| `scopeEntry`: keeps `//` | collapses `//` | acceptance 3 and 4 fail |
+| `scopeEntry`: keeps letter case | lower case | acceptance 3 and 4 fail |
+
+## PR summary
+
+### What
+`resourcesDisjoint` no longer calls two cards disjoint when one path is allowed by both. The arc reads each `allow_paths` entry through `scopeEntry`, the function the scope gate uses.
+
+### Why / Intent
+Two rules read one entry. `pathAllowed` drops `./`, reads `/...` as `/`, trims spaces and reads `?` as a glob; `pathsOverlap` did none of these. So `selectArc` and `aidlc orch` could run two cards that can change one file. No registered card has such an entry today.
+
+### How / Behaviour
+`scopeEntry` in `src/core/path-match.ts` holds the entry reading of `pathAllowed`, unchanged. `pathsOverlap` in `src/core/arc.ts` calls it, then drops a trailing slash and letter case as before. An entry with `*` or `?` overlaps every entry.
+
+### System impact
+Pairs with these spellings now run one after the other. `pathAllowed` gives the same results as before.
+CLI/API/state compatibility: Not applicable: no command, option, exit code, configuration key or stored record changes; `scopeEntry` is not exported from `src/index.ts`.
+Performance and resource lifetime: Not applicable: the same string work per entry; no process, file or handle.
+Concurrency and locking: Not applicable: pure functions, no lock.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, read, write or process.
+Untrusted input: card `allow_paths` entries, read as before by the scope gate.
+Secrets and personal data: Not applicable: nothing new is logged or stored.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/core/arc-scope-overlap.test.ts` checks the seven spellings, disjoint pairs, 45,139 entry pairs that share a path, and that `pathAllowed` keeps its main results.
+Failure cases: `?`, `./`, `/...`, outer spaces, `\`, letter case, `//`, `..` and an empty entry.
+Evidence and verification limits: the DoD passed on Windows 11 with Node 22.23.1. CI runs the full suite and the build.
+
+### Risk
+Low: the change only makes more pairs overlap.
+Failure and detection: a wrong reading serialises or parallelises a pair; the enumeration test fails.
+Rollback and state recovery: revert the commit; no state is written.
+
+### Ownership
+Card T0-ARC-SCOPE-OVERLAP, goal g-20261209231043-3c28eb.
+
+### Docs
+`docs/ARCHITECTURE.md`, `src/core/` paragraph: one sentence. `changelog.d/T0-ARC-SCOPE-OVERLAP.md` records the change.

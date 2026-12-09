@@ -7,6 +7,7 @@
  * disjointness alone does not isolate shared ports, databases or builds. A child STOP blocks
  * its dependents; an empty ready set with required gaps is WAIT or STOP, never DONE.
  */
+import { scopeEntry } from './path-match.ts';
 import { MAX_INTEGRATION_REPAIR_CYCLES, MAX_WORKERS_DEFAULT, type Card, type CardId } from './types.ts';
 
 export type CardOutcome = 'closed' | 'running' | 'stopped' | 'waiting' | 'todo';
@@ -82,11 +83,12 @@ export function topologicalOrder(cards: Card[]): { order: CardId[]; cycle?: Card
 }
 
 function pathsOverlap(a: string[], b: string[]): boolean {
-  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  // Each entry is read as the scope gate reads it, then without letter case or a trailing slash.
+  const norm = (p: string) => scopeEntry(p).replace(/\/+$/, '').toLowerCase();
   for (const x of a.map(norm)) {
     for (const y of b.map(norm)) {
       if (x === y || x.startsWith(y + '/') || y.startsWith(x + '/')) return true;
-      if (x.includes('*') || y.includes('*')) return true; // wildcard: treat as overlap (conservative)
+      if (/[*?]/.test(x) || /[*?]/.test(y)) return true; // glob: treat as overlap (conservative)
     }
   }
   return false;
