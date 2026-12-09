@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-CHECK-HOST
 title: "The move check accepts a moved public method only with its one-statement delegate, a constructor change only as the host assignment, and a forwarding callback only as the member it names"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-CHECK-HOST
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-CHECK-HOST
 plan_ref: plans/card-runner-split.md#order-of-work
