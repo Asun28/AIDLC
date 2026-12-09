@@ -113,7 +113,7 @@ Card T1-AMBITION-LIVE-MEASURES, goal g-20261209053524-6fba08, plan `plans/ambiti
 | 3 | "acceptance 3": superseded spend, unpriced rows, `same_as_codex`, a zero-cost cohort and a cohort without usage | pass |
 | 4 | "acceptance 4": families, priced families, p50 and p90, and the median of three budgets | pass |
 | 5 | "acceptance 5", 11 tests: each refused `--cohort` form exits 1 before a table is written | pass |
-| 6 | "acceptance 6": tables and view with `--cohort`, an empty state, and neither table without it; `outcome-summary.test.ts` unchanged | pass |
+| 6 | "acceptance 6": tables and view with `--cohort`, an empty state, and neither table without it; `outcome-summary.test.ts` unchanged. Repair 1: the runs get `--duckdb` with the detected binary; 16 of 16 pass with only `DUCKDB_BIN` set and no `duckdb` on PATH (15 of 16 before) | pass |
 | 7 | `bench/outcome/README.md`, section Cohort view and the `--cohort` bullet; reviewer checks R10 (a) to (e) | for R3 |
 
 DoD: `npm run typecheck && node --test` of the three files, exit 0 (receipt in the attempt record).

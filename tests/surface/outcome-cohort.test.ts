@@ -73,7 +73,7 @@ function runOutcome(args: string[]): { status: number | null; stdout: string; st
   put(path.join(dir, 'tasks', 'T1-A.md'), '---\nid: T1-A\ntitle: T1-A\nstatus: todo\nallow_paths:\n  - src/x.ts\ndod_command: npm test\n---\n\n# T1-A\n');
   for (const sub of ['claude', 'codex']) mkdirSync(path.join(dir, sub));
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AIDLC_|GIT_)/i.test(k) && k.toUpperCase() !== 'NODE_OPTIONS'));
-  const fixed = ['--state', path.join(dir, 'state'), '--cards', path.join(dir, 'tasks'), '--out', out, '--claude-dir', path.join(dir, 'claude'), '--codex-dir', path.join(dir, 'codex'), '--no-github', '--no-history'];
+  const fixed = ['--state', path.join(dir, 'state'), '--cards', path.join(dir, 'tasks'), '--out', out, '--claude-dir', path.join(dir, 'claude'), '--codex-dir', path.join(dir, 'codex'), '--duckdb', duckdb ?? 'duckdb', '--no-github', '--no-history'];
   const r = spawnSync(process.execPath, [path.join(root, 'bench', 'outcome', 'run.ts'), ...fixed, ...args], { cwd: root, env, encoding: 'utf8', windowsHide: true });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, out };
 }
