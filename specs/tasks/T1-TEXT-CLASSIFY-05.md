@@ -1,7 +1,7 @@
 ---
 id: T1-TEXT-CLASSIFY-05
 title: "eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-05.csv classifies the claims of release.md of the aidlc-loop skill and the diagnose and merge-conflicts skills at the audit base (issue 912, window 1, batch 5 of 10)"
-status: todo
+status: merged
 branch: T1-TEXT-CLASSIFY-05
 worktree: D:\wt\AIDLC\T1-TEXT-CLASSIFY-05
 plan_ref: plans/agent-text-audit.md#order-of-work
