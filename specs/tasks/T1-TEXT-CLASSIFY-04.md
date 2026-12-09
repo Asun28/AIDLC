@@ -25,7 +25,7 @@ acceptance:
   - 5. Form (reviewer-verified against the diff). Every row lies in a span of section Batch, takes one line, and stands in the order of R5. [R5]
   - 6. Scope. `git diff origin/main...HEAD --stat` names only `eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-04.csv` and the card file, so `inventory.csv`, the agent-facing files and `src/` do not change. The typecheck is clean, and the test file passes with no line changed. [dod arm 1] [dod arm 2]
 depends_on: [T0-TEXT-INVENTORY-FRAGMENTS]
-budget: 160
+budget: 200
 tdd: false
 sweep: "Main dcb588f5. files.csv rows of the batch, group skill: `.claude/skills/aidlc-loop/card-loop.md` 6493 bytes, units 71; `.claude/skills/aidlc-loop/migrate.md` 2267 bytes, units 22. Base 183f90d4 (eval/text-ablation/STATE.md); its blobs of these files are ASCII with LF line ends. No file of the batch changed on main after the base. T0-TEXT-INVENTORY-FRAGMENTS (todo, depends_on) makes `inventory.ts check` read `inventory.d/`: rule 8 header, rule 9 no row in inventory.csv while a fragment exists, rule 10 rules 2, 4, 5 and 6, rule 11 offsets, rule 12 contiguous rows that need not reach the start or end of a file, rule 13 no overlap between fragments. Because of rule 12, DoD arm 4 proves that each span of section Batch has a row that starts at its first byte and one that ends at its end. On 2026-12-09 `git grep -q -E --untracked --all-match` with those anchors exited 0 on a scratch fragment, tracked and untracked, and 1 when one anchor was wrong, in pwsh, cmd and Git Bash; the loop runs the DoD in pwsh (src/loop/card-runner.ts:350). The test of T0-TEXT-INVENTORY-FRAGMENTS R12 keeps `inventory.csv` at its bare header while a fragment exists, so this card changes no test. The plan asks for no changelog fragment."
 forbid: [network, a change to an agent-facing file, a change under src/, a change to eval/text-ablation/inventory.csv, a row outside the spans of section Batch]
@@ -96,17 +96,17 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 
 ## Budget
 - Row size: issue 912 cuts a batch at about 150 inventory rows (What to card). The high estimate of this batch is 139 rows (section Batch).
-- Diff budget: 160 lines of the fragment, the header line and up to about 150 rows with a margin. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
+- Diff budget: 200 lines of the fragment, as the owner amended it on 2026-12-09 (`aidlc card amend`, main commit 4fcf63cd); it was 160. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
 
 ## Attempt evidence
-Attempt 3 repairs the 19 findings of R3 decision 2 and sweeps every row for the same defect classes.
+Attempt 3 repairs the 19 findings of R3 decision 2 and sweeps every row for the same defect classes. Attempt 4 repairs the 7 findings of R3 decision 3: six evidence citations, and the budget line now shows the recorded amendment to 200.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of the DoD | exit 0 |
 | 2 | Reviewer check. Rows that held two or three claims are split at the start of each later claim: lines 9, 13, 31, 51, 74, 78, 86, 98, 99, 106, 113 and 114 of card-loop.md. | sweep: no row holds a second instruction or fact |
 | 3 | Reviewer check. Evidence now names the line that states the whole claim: card-machine.ts:74, PLAN-aidlc-loop.md:180, :183, :296 and :417, ship.ts:370. | `check` rule 6 resolves each `path:` at the base |
-| 4 | Reviewer check. Former judgment rows that a source restates are `restates`: directive.ts:3, run-driver.ts:82, OPERATIONS.md:927. The 150-line rule restates implementer.md:21. The PREPARE record row is `enforceable`. | no `judgment` row is left |
+| 4 | Reviewer check. Former judgment rows that a source restates are `restates`: directive.ts:3, run-driver.ts:82, OPERATIONS.md:927. The 150-line rule restates implementer.md:21. The PREPARE record row restates PLAN-aidlc-loop.md. | no `judgment` row is left |
 | 5 | Reviewer check. Each split row keeps `start` order, and `check` rules 4, 11 and 12 pass. | exit 0 |
 | 6 | `git diff origin/main...HEAD --stat` names the fragment and this card only. The typecheck and `tests/surface/text-inventory.test.ts` pass. | 182 lines of the 200 budget |
 

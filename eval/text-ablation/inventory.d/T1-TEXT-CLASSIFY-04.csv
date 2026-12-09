@@ -3,7 +3,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/card-loop.md,2-2,42,43,blank line,markup,none,none
 .claude/skills/aidlc-loop/card-loop.md,3-3,43,115,aidlc card next returns one directive from the precedence below,restates,path:src/cli/main.ts:817,delete
 .claude/skills/aidlc-loop/card-loop.md,3-4,115,129,do the move the directive names,restates,path:src/loop/directive.ts:3,delete
-.claude/skills/aidlc-loop/card-loop.md,4-4,129,164,then run aidlc card next again,restates,path:src/loop/directive.ts:3,delete
+.claude/skills/aidlc-loop/card-loop.md,4-4,129,164,then run aidlc card next again,restates,path:docs/OPERATIONS.md:166,delete
 .claude/skills/aidlc-loop/card-loop.md,4-5,164,228,"read the card, its plan section and the code once per revision",restates,path:docs/plans/PLAN-aidlc-loop.md:281,delete
 .claude/skills/aidlc-loop/card-loop.md,5-6,228,264,reload them only when authority changes,restates,path:docs/plans/PLAN-aidlc-loop.md:281,delete
 .claude/skills/aidlc-loop/card-loop.md,6-6,264,318,PREPARE never reruns the planning funnel or a survey,restates,path:docs/plans/PLAN-aidlc-loop.md:281,delete
@@ -54,7 +54,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/card-loop.md,41-41,2098,2126,attach to a worktree only on an exact match,restates,path:docs/OPERATIONS.md:166,delete
 .claude/skills/aidlc-loop/card-loop.md,41-41,2126,2164,the card start is fixed at the first PREPARE,restates,path:docs/plans/PLAN-aidlc-loop.md:30,delete
 .claude/skills/aidlc-loop/card-loop.md,41-42,2164,2207,"the card deadline is min(start + 3h, goal deadline)",restates,path:src/core/deadlines.ts:48,delete
-.claude/skills/aidlc-loop/card-loop.md,42-43,2207,2284,"record role profile, effort baseline, mode and explicit base",enforceable,"proposed:a PREPARE check that refuses BUILD while the card run lacks a role profile, effort baseline, mode or explicit base",convert
+.claude/skills/aidlc-loop/card-loop.md,42-43,2207,2284,"record role profile, effort baseline, mode and explicit base",restates,path:docs/plans/PLAN-aidlc-loop.md,delete
 .claude/skills/aidlc-loop/card-loop.md,43-45,2284,2415,"an advisory ship that could merge a known defect before the verdict is read, or a required gate with no reviewer, gives STOP/capability",restates,path:src/loop/card-runner.ts:1198,delete
 .claude/skills/aidlc-loop/card-loop.md,45-45,2415,2468,Tier S or scaffold-core cards use task-loop with the same admission,stale,absent:.claude/skills/task-loop/SKILL.md,delete
 .claude/skills/aidlc-loop/card-loop.md,46-47,2468,2478,heading BUILD and blank line,markup,none,none
@@ -96,7 +96,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/card-loop.md,77-77,4376,4413,persist the merge intent before issuing it,restates,path:src/loop/card-runner.ts:1934,delete
 .claude/skills/aidlc-loop/card-loop.md,78-78,4413,4450,when the base moved reconcile the active ship,restates,path:docs/plans/PLAN-aidlc-loop.md:318,delete
 .claude/skills/aidlc-loop/card-loop.md,78-78,4450,4473,sync with the base by merge only,restates,path:docs/plans/PLAN-aidlc-loop.md:318,delete
-.claude/skills/aidlc-loop/card-loop.md,78-79,4473,4531,never rebase or amend receipt-bound or published history,restates,path:.claude/skills/aidlc-loop/SKILL.md:83,delete
+.claude/skills/aidlc-loop/card-loop.md,78-79,4473,4531,never rebase or amend receipt-bound or published history,restates,path:CLAUDE.md:156,delete
 .claude/skills/aidlc-loop/card-loop.md,79-79,4531,4557,recheck tests and review after a base sync,restates,path:docs/plans/PLAN-aidlc-loop.md:318,delete
 .claude/skills/aidlc-loop/card-loop.md,79-80,4557,4576,a stale approval does not count,restates,path:docs/plans/PLAN-aidlc-loop.md:318,delete
 .claude/skills/aidlc-loop/card-loop.md,81-82,4576,4592,heading Review (R3) and blank line,markup,none,none
@@ -107,13 +107,13 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/card-loop.md,86-86,4840,4892,dispatch plus one retry in total across script and driver,restates,path:src/core/review-policy.ts:10,delete
 .claude/skills/aidlc-loop/card-loop.md,86-87,4892,4917,a script retry counts toward that total,restates,path:src/core/review-policy.ts:11,delete
 .claude/skills/aidlc-loop/card-loop.md,87-87,4917,4934,one retry owner,restates,path:docs/plans/PLAN-aidlc-loop.md:293,delete
-.claude/skills/aidlc-loop/card-loop.md,87-89,4934,5045,a verified quota or admission hold is WAIT within the deadline through the shared queue (aidlc review status),restates,path:src/core/review-policy.ts:12,delete
+.claude/skills/aidlc-loop/card-loop.md,87-89,4934,5045,a verified quota or admission hold is WAIT within the deadline through the shared queue (aidlc review status),restates,path:docs/OPERATIONS.md,delete
 .claude/skills/aidlc-loop/card-loop.md,89-89,5045,5080,unknown output alone is not quota,restates,path:src/core/parse-guard.ts:3,delete
 .claude/skills/aidlc-loop/card-loop.md,89-90,5080,5121,"dedupe review invocations by invocation id, not file count",restates,path:src/core/review-policy.ts:13,delete
 .claude/skills/aidlc-loop/card-loop.md,90-90,5121,5152,script counters stay separate,restates,path:src/core/review-policy.ts:14,delete
 .claude/skills/aidlc-loop/card-loop.md,90-91,5152,5217,"fix an introduced defect in scope or revert it, never defer it as a nit",restates,path:src/core/review-policy.ts:15,delete
 .claude/skills/aidlc-loop/card-loop.md,91-92,5217,5284,"an unrelated finding becomes a deduplicated issue keyed by a card, PR and SHA marker",restates,path:docs/plans/PLAN-aidlc-loop.md:292,delete
-.claude/skills/aidlc-loop/card-loop.md,92-93,5284,5353,"no self-approval, fan-out, account or effort or family switch on quota",restates,path:CLAUDE.md:160,delete
+.claude/skills/aidlc-loop/card-loop.md,92-93,5284,5353,"no self-approval, fan-out, account or effort or family switch on quota",restates,path:docs/plans/PLAN-aidlc-loop.md,delete
 .claude/skills/aidlc-loop/card-loop.md,93-93,5353,5385,only formalReview.fallback may switch the reviewer,restates,path:src/config.ts:109,delete
 .claude/skills/aidlc-loop/card-loop.md,94-95,5385,5392,heading CI and blank line,markup,none,none
 .claude/skills/aidlc-loop/card-loop.md,96-96,5392,5430,classify a CI failure first with aidlc ci classify,restates,path:src/cli/main.ts:1550,delete
@@ -172,7 +172,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/migrate.md,29-29,1471,1541,"scratch apply or down success is migration evidence, not behavioural RED",restates,path:docs/plans/PLAN-aidlc-loop.md:411,delete
 .claude/skills/aidlc-loop/migrate.md,30-31,1541,1560,heading Recovery (LC9) and blank line,markup,none,none
 .claude/skills/aidlc-loop/migrate.md,32-33,1560,1655,for a reversible step exercise apply and reverse plus invariants on representative scratch or staging data,restates,path:src/core/migrate.ts:128,delete
-.claude/skills/aidlc-loop/migrate.md,33-34,1655,1764,for an irreversible step name the impact and a forward repair or backup-restore strategy with its authority,restates,path:src/core/migrate.ts:7,delete
+.claude/skills/aidlc-loop/migrate.md,33-34,1655,1764,for an irreversible step name the impact and a forward repair or backup-restore strategy with its authority,restates,path:docs/plans/PLAN-aidlc-loop.md:415,delete
 .claude/skills/aidlc-loop/migrate.md,34-35,1764,1808,do not demand a nonexistent down migration,restates,path:src/core/migrate.ts:8,delete
 .claude/skills/aidlc-loop/migrate.md,35-35,1808,1842,the irreversible label waives no verification,restates,path:docs/plans/PLAN-aidlc-loop.md:415,delete
 .claude/skills/aidlc-loop/migrate.md,35-37,1842,1981,"before a production mutation that depends on recoverable data verify the actual recovery point: identifier, freshness, access, retention",restates,path:docs/plans/PLAN-aidlc-loop.md:417,delete
