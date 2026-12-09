@@ -1,7 +1,7 @@
 ---
 id: T0-STRAY-LISTING-STALL
 title: "The real-listing test of stray-processes.test.ts gives the real process listing 240 s instead of 60 s, so it passes in a Windows CI shard where the listing completes within 240 s (issue 973)"
-status: todo
+status: merged
 branch: T0-STRAY-LISTING-STALL
 worktree: D:\wt\AIDLC\T0-STRAY-LISTING-STALL
 allow_paths:
