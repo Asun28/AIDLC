@@ -73,11 +73,14 @@ The card file does not count (docs/OPERATIONS.md, Budget count).
 - The PR body carries the reason of R3.
 
 ## Attempt evidence
-| Item | Evidence |
-|---|---|
-| Base count | Base 7379ff2c, after `npm run build`: `npm run bench -- --json` reports journey `cli.start` `modules` count 264, ceiling 254. |
-| Change | `bench/baseline.json` `cli.start` `modules` 254 -> 264; no other key or value changes. |
-| Guard sweep | `equivalent:` the card adds no guard; it changes one data value. |
+| Item | Proof | Result |
+|---|---|---|
+| Base count | Base 7379ff2c, and again after merging 63746a4b: `npm run build`, then `npm run bench -- --json`. | Journey `cli.start` `modules` count 264, ceiling 254. |
+| 1 | `npm run build && npm run bench -- --check` on the candidate. | Exit 0; 6 journeys within their ceilings; `cli.start` modules 264/264. |
+| 2 | `git diff origin/main -- bench/baseline.json`. | One line changes: `cli.start` `modules` 254 -> 264, equal to the base count. |
+| 3 | `## PR summary` of this card, which the GitHub ship path makes the PR body. | States base count 264, limit 266 before the card, the eight new files that add seven modules, the owner's approval and `plans/card-runner-split.md`. |
+| Guard sweep | `equivalent:` the card adds no guard; it changes one data value. | Not applicable. |
+| Repair of R3 block F1 | Added `## PR summary`; the only input form is the card file text, read by `prBody`. | Section present, nine headings in order, no at sign. |
 
 ## PR summary
 
