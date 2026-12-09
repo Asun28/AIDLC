@@ -133,7 +133,7 @@ Dependency changes: Not applicable: no package change.
 
 ### Tests and review
 `tests/scenarios/ship-publish-wire.test.ts` drives `formalReview` with a dry-run path that adds `publish`. It proves the call order, the stored forms, the refusals before the call, the four skip conditions, one call per candidate, the pool wait and the schema.
-Failure cases: a refusal, a failed push, a result with no number, a failed result that names a pull request, a thrown Error and a thrown string.
+Failure cases: a refusal, a failed push, a result with no number, a failed result that names a pull request, a thrown Error, a thrown string and a thrown object with no text.
 Evidence and verification limits: see the Attempt evidence section. No test runs the real `GitHubShipPath.publish` from `review r3`; its own tests cover it.
 
 ### Risk
@@ -154,7 +154,7 @@ Attempt 1, 2026-12-09 UTC, Windows 11, Node 22.23.1, base origin/main 32a16a7d. 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `ship-publish-wire.test.ts` acceptance 1. RED on the base: `publish` never called (`[]` against one request) | pass |
-| 2 | Same file, acceptance 2: the four rows of the card plus two guard-sweep rows (a failed result with `prNumber` 7, a thrown string). RED on the base: no `publish` stored | pass |
+| 2 | Same file, acceptance 2: the four rows of the card plus three rows: a failed result with `prNumber` 7, a thrown string, and a thrown null-prototype object (R3 decision 1 F1). RED on the base: no `publish` stored | pass |
 | 3 | Same file, acceptance 3: out of scope, dirty candidate, withdrawn candidate; passes on the base as the card states, fails when the call is moved above the scope gate (G11) | pass |
 | 4 | Same file, acceptance 4: (a) to (c) pass on the base; (d) fails on the base with no stored `publish` | pass |
 | 5 | Same file, acceptance 5. RED on the base: `publish was called once`, 0 !== 1 | pass |
@@ -165,9 +165,9 @@ Attempt 1, 2026-12-09 UTC, Windows 11, Node 22.23.1, base origin/main 32a16a7d. 
 
 RED: commit 6c844915, `node --test tests/scenarios/ship-publish-wire.test.ts` on the base src: tests 6, pass 1 (acceptance 3), fail 5.
 
-DoD: `npm run typecheck && node --test <16 files>`: exit 0, typecheck clean, tests 634, pass 632, skipped 2, fail 0. Full suite `npm test` once on c15e46c1: exit 0, tests 7952, pass 7906, skipped 46, fail 0.
+DoD: `npm run typecheck && node --test <16 files>`: exit 0, typecheck clean, tests 634, pass 632, skipped 2, fail 0 (decision-1 candidate and repair 1 alike). Full suite `npm test` once on c15e46c1: exit 0, tests 7952, pass 7906, skipped 46, fail 0.
 
-Budget (added plus deleted outside the card file, against 32a16a7d): 189 of 196.
+Budget (added plus deleted outside the card file, against 32a16a7d): 190 of 196 after repair 1 (189 at decision 1).
 
 Guard sweep (each mutant run against `ship-publish-wire.test.ts`, restored from a copy outside the worktree):
 - G1 `this.shipPath.publish &&` dropped: acceptance 4 fails.
@@ -178,7 +178,7 @@ Guard sweep (each mutant run against `ship-publish-wire.test.ts`, restored from 
 - G6 `result.prNumber` presence dropped: acceptance 2 fails.
 - G7 `scan` dropped: acceptance 1, 2, 4, 5 fail.
 - G8 a throw of `publish` not caught: acceptance 2 fails.
-- G9 `instanceof Error` check dropped: acceptance 2 fails.
+- G9 `thrownText(err)` replaced by `String(err)` or by `(err as Error).message`: acceptance 2 fails for each (the null-prototype row, the string row).
 - G10 `publish` written on every reservation: acceptance 4 fails.
 - G11 call moved above the scope gate: acceptance 3 fails.
 - G12 record written by a write of its own before the pool request: acceptance 5 fails.
@@ -186,3 +186,5 @@ Guard sweep (each mutant run against `ship-publish-wire.test.ts`, restored from 
 - Schema: `prNumber` nonnegative, `head` optional, `scan.base` optional: acceptance 6 fails for each.
 
 Write protocol (verify-card-run-writes): `review r3` gains, loses and reorders no write; the record rides on the reservation write. `fault-points.test.ts` passes in the DoD: in sync.
+
+Repair 1 (R3 decision 1, F1): a thrown value `String` cannot convert aborted `formalReview`. The catch now stores `thrownText(err)` from src/delivery/ship.ts. RED on the decision-1 candidate: acceptance 2 fails with `TypeError: Cannot convert object to primitive value`.

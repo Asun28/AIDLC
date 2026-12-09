@@ -2649,7 +2649,7 @@ export class CardRunner {
         const result = this.shipPath.publish({ cardId: card.id, base: this.config.base, mode: 'remote', candidateSha });
         published = { at: now, head: candidateSha, ...(result.ok && result.prNumber ? { prNumber: result.prNumber } : { error: result.detail }), ...(result.scan ? { scan: result.scan } : {}) };
       } catch (err) {
-        published = { at: now, head: candidateSha, error: err instanceof Error ? err.message : String(err) };
+        published = { at: now, head: candidateSha, error: thrownText(err) };
       }
     }
     // Shared review admission (MS3): the command reviewer takes a pool slot like any other formal reviewer.

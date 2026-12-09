@@ -88,6 +88,7 @@ test('T1-SHIP-PUBLISH-WIRE acceptance 2 - a publish that is refused, fails or th
     // Guard sweep rows: a failed result that names a pull request, and a thrown value that is not an Error.
     [() => ({ ok: false, prNumber: 7, detail: 'gh pr ready exit 1' }), { error: 'gh pr ready exit 1' }],
     [() => { throw 'bare text'; }, { error: 'bare text' }],
+    [() => { throw Object.create(null); }, { error: 'a value with no text' }],
   ];
   for (const [answer, want] of rows) {
     const s = atReview(t, { answer });
