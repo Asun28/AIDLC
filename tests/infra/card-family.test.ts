@@ -11,6 +11,8 @@ test('acceptance 1: cardFamily lists the card-*.ts files of src/loop, sorted [R1
   try {
     mkdirSync(path.join(dir, 'src', 'loop', 'sub'), { recursive: true });
     for (const rel of ['src/loop/card-b.ts', 'src/loop/card-a.ts', 'src/loop/controller.ts', 'src/loop/card-x.md', 'src/loop/sub/card-c.ts']) writeFileSync(path.join(dir, rel), '', 'utf8');
+    // A directory whose name matches is not a source file (R3 decision 1, F3).
+    mkdirSync(path.join(dir, 'src', 'loop', 'card-dir.ts'));
     assert.deepEqual(cardFamily(dir), ['src/loop/card-a.ts', 'src/loop/card-b.ts']);
     // Sorted by code unit, not in the order of the directory listing: NTFS lists card-Z.ts last, the sort puts it first.
     writeFileSync(path.join(dir, 'src/loop/card-Z.ts'), '', 'utf8');

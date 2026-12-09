@@ -530,7 +530,10 @@ describe('T1-VERIFY-SKILL: the verify-card-run-writes skill, the card-loop rule 
     const family = cardFamily(root);
     const glob = new RegExp(`^${FAMILY_PATHSPEC.slice(1, -1).replace(/[.]/g, '\\.').replace('*', '[^/]*')}$`);
     for (const file of recorded.filter((f) => family.includes(f))) assert.match(file, glob, `${FAMILY_PATHSPEC} covers ${file}`);
-    assert.deepEqual(files, [...new Set(recorded.map((f) => (family.includes(f) ? FAMILY_PATHSPEC : f)))], 'the command diffs the coverage record files, in order, the files of the card runner as the pathspec');
+    // Only the files of the card runner collapse into the pathspec, at the first of them; every other entry stays, repeats included.
+    const first = recorded.findIndex((f) => family.includes(f));
+    const expected = recorded.flatMap((f, i) => (!family.includes(f) ? [f] : i === first ? [FAMILY_PATHSPEC] : []));
+    assert.deepEqual(files, expected, 'the command diffs the coverage record files, in order, the files of the card runner as the pathspec');
     assert.match(after, /pathspec covers every file of the card runner, whether the record names it or not/, 'the text after the command says what the pathspec covers');
   });
 

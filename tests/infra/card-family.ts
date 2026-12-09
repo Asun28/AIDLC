@@ -3,10 +3,10 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 
-/** The repository paths (`src/loop/<name>`) of the files directly under `<root>/src/loop/` named `card-*.ts`, sorted. */
+/** The repository paths (`src/loop/<name>`) of the files directly under `<root>/src/loop/` named `card-*.ts`, sorted; a directory is left out. */
 export function cardFamily(root: string): string[] {
-  return readdirSync(path.join(root, 'src', 'loop'))
-    .filter((name) => name.startsWith('card-') && name.endsWith('.ts'))
-    .map((name) => `src/loop/${name}`)
+  return readdirSync(path.join(root, 'src', 'loop'), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.startsWith('card-') && entry.name.endsWith('.ts'))
+    .map((entry) => `src/loop/${entry.name}`)
     .sort();
 }
