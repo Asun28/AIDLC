@@ -71,3 +71,10 @@ The card file does not count (docs/OPERATIONS.md, Budget count).
 - `npm run build && npm run bench -- --check` exits 0 on the candidate.
 - The diff changes the one value of R1 and nothing else in `bench/baseline.json`.
 - The PR body carries the reason of R3.
+
+## Attempt evidence
+| Item | Evidence |
+|---|---|
+| Base count | Base 7379ff2c, after `npm run build`: `npm run bench -- --json` reports journey `cli.start` `modules` count 264, ceiling 254. |
+| Change | `bench/baseline.json` `cli.start` `modules` 254 -> 264; no other key or value changes. |
+| Guard sweep | `equivalent:` the card adds no guard; it changes one data value. |
