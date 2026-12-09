@@ -29,6 +29,8 @@ const COHORT_VIEWS = '50-cohort.sql';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const viewsDir = path.join(here, 'views');
+/** A time on a day its month does not have (2026-02-30) or at 24:00, as the instant Date gives, which DuckDB reads; a time Date cannot read is kept. */
+const instant = (t: string): string => (Number.isNaN(Date.parse(t)) || new Date(t).toISOString().slice(0, 10) === t.slice(0, 10) ? t : new Date(t).toISOString());
 
 function main(): number {
   const ranAt = new Date().toISOString();
@@ -44,8 +46,6 @@ function main(): number {
     if (!valid) throw new Error(`--cohort ${value}: expected <name>=<from>..<until>, a name matching ^[a-z][a-z0-9-]*$ and two ISO-8601 UTC timestamps with <from> earlier than <until>`);
     if (cohorts.some((c) => c['name'] === name)) throw new Error(`--cohort ${value}: the name ${name} is given twice`);
     if (!usage) throw new Error(`--cohort ${value}: not with --no-usage, since the cohort view reads the usage tables`);
-    // A time on a day its month does not have (2026-02-30) or at 24:00 is written as the instant Date gives, which DuckDB reads.
-    const instant = (t: string): string => (new Date(t).toISOString().slice(0, 10) === t.slice(0, 10) ? t : new Date(t).toISOString());
     cohorts.push({ name, from: instant(from!), until: instant(until!) });
   }
   const mainRoot = (): string => resolveRepoIdentity().mainRoot;
@@ -73,7 +73,7 @@ function main(): number {
   const goals = (cohorts.length === 0 || !existsSync(goalsDir) ? [] : readdirSync(goalsDir)).flatMap((name): Row[] => {
     try {
       const goal = Goal.safeParse(JSON.parse(readFileSync(path.join(goalsDir, name), 'utf8')));
-      return goal.success ? [{ goalId: goal.data.id, createdAt: goal.data.createdAt, size: goal.data.routing.size }] : [];
+      return goal.success ? [{ goalId: goal.data.id, createdAt: instant(goal.data.createdAt), size: goal.data.routing.size }] : [];
     } catch {
       return [];
     }

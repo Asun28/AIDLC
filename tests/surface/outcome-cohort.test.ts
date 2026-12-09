@@ -111,7 +111,7 @@ test('T0-OUTCOME-COHORT-CREATED-AT acceptance 1: a goal createdAt that Date read
   const all = ['--cohort', `all=${F}..2028-01-01T00:00:00Z`];
   const written = (r: { out: string }): unknown => JSON.parse(readFileSync(path.join(r.out, 'goals.jsonl'), 'utf8'))['createdAt'];
   const view = (r: { stdout: string }): unknown => r.stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { view: string; rows: Row[] }).find((v) => v.view === 'summary_cohort_guards')?.rows[0]?.['goals'];
-  for (const [given, instant] of [['2026-02-30T00:00:00Z', '2026-03-02T00:00:00.000Z'], ['2026-12-31T24:00:00Z', '2027-01-01T00:00:00.000Z']]) {
+  for (const [given, instant] of [['2026-02-30T00:00:00Z', '2026-03-02T00:00:00.000Z'], ['2026-12-31T24:00:00Z', '2027-01-01T00:00:00.000Z'], ['2026-06-01T24:00:00Z', '2026-06-02T00:00:00.000Z']]) {
     const r = runOutcome(all, given);
     assert.deepEqual([r.status, written(r), view(r)], [0, instant, 1], r.stderr);
   }
