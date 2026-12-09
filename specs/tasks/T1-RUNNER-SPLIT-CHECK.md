@@ -125,3 +125,111 @@ npm run typecheck && node --test tests/infra/move-check.test.ts
 ```
 - Expected exit code: 0
 - Assertion: every test of `tests/infra/move-check.test.ts` fails on the base and passes after.
+
+## PR summary
+
+### What
+New script `scripts/move-check.ts` tells a pure move of code from any other change. It compares the units of a file family at the merge base with the working tree. It fails on any unit that differs, is missing, is new or moved without a declaration.
+
+### Why / Intent
+Plan `plans/card-runner-split.md` moves 79 methods out of `src/loop/card-runner.ts` in ten cards. A reviewer cannot compare that many lines by eye, and `tsc` does not see a changed literal. Each move card runs this check in its DoD.
+
+### How / Behaviour
+`checkMove(base, head, options)` parses each file alone with the TypeScript parser and reads each unit as a canonical token list. Free names resolve to an import or a family declaration; `deps.<x>` and family calls read as `this.` forms. It then compares each unit, the manifest and the export sets. Read `scripts/move-check.ts`, then `tests/infra/move-check.test.ts`.
+
+### System impact
+The change adds one script and a docs paragraph; no file under `src/` changes.
+CLI/API/state compatibility: New command only; exit 0 passes, 1 fails, 2 is a usage or git error. No stored state.
+Performance and resource lifetime: It starts `git` once for each base file, reads the working tree once, and holds the sources in memory.
+Concurrency and locking: Not applicable: the script takes no lock and writes nothing.
+
+### Security
+Permissions and trust boundaries: It runs locally with the rights of the caller and only reads files and git objects.
+Untrusted input: Options are parsed strictly; git runs as an argv array with no shell.
+Secrets and personal data: Output holds unit names, file paths and source tokens only.
+Dependency changes: Not applicable: it imports Node built-ins and the existing devDependency `typescript`.
+
+### Tests and review
+Four tests: equal sides and declared moves pass, each canonical-form rule with its counterexample, each failure row F1 to F14, and the command in a temporary git repository. The R3 decision 1 to 3 cases add overloads, comments, scopes, generic calls, import-equals, default and star exports.
+Failure cases: Each failure row, the five export differences of F12, an unknown option, missing values and a ref that does not resolve.
+Evidence and verification limits: DoD `npm run typecheck && node --test tests/infra/move-check.test.ts` exits 0 on Windows, Node 22. CI runs the full suite.
+
+### Risk
+Low: a new script that no current command runs.
+Failure and detection: A defect that accepts a changed line shows only in review; the guard sweep tested each rule against a loosened form.
+Rollback and state recovery: Revert the commit; the script leaves no state.
+
+### Ownership
+Card T1-RUNNER-SPLIT-CHECK, orchestrator item T1-RUNNER-SPLIT-CHECK.
+
+### Docs
+`docs/OPERATIONS.md` gains the paragraph Move check after Budget count; `changelog.d/T1-RUNNER-SPLIT-CHECK.md` is new.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/infra/move-check.test.ts` test `acceptance 1: equal sides and a declared move pass` | pass |
+| 2 | same file, test `acceptance 2: each rule of the canonical form` | pass |
+| 3 | same file, test `acceptance 3: each failure` | pass |
+| 4 | same file, test `acceptance 4: the command` | pass |
+| 5 | RED: `node --test --test-reporter=tap tests/infra/move-check.test.ts` on commit 419ae258 (test file only): 4 tests, 4 fail (three `ERR_MODULE_NOT_FOUND`, the command test `ERR_ASSERTION` on exit 1). R3 decision 1 to 3 cases: each loosened form of the guard sweep below fails the test named there | fail as required |
+| 6 | `npm run typecheck`: tsc clean, `check:tree` 269 pass, 0 fail (layers and export-importers among them) | pass |
+| 7 | `docs/OPERATIONS.md`, paragraph Move check: (a) what it compares and accepts, (b) command, options, exit codes, (c) DoD of a move card | reviewer |
+| 8 | `changelog.d/T1-RUNNER-SPLIT-CHECK.md`, one line | reviewer |
+
+Guard sweep: each mutant applied alone to `scripts/move-check.ts`, the test file run alone, restored from a copy outside the worktree.
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| G1 comment lines trimmed | `trimLines` returns the text | acceptance 1, 4 |
+| G2 import resolved | an import reads as its local name | acceptance 1, 2, 4 |
+| G3 local bindings looked up | `boundInside` never finds a binding | acceptance 2 |
+| G4 manifest compared | moved units not checked against the manifest; manifest entries not checked | acceptance 3, 4; acceptance 3 |
+| G5 export sets compared | new names not checked; dropped names not checked; a dropped export always fails; a new unit's export always fails | acceptance 3; 3; 1; 1 |
+| G6 kept export resolved | kept exports compared by name only | acceptance 3 |
+| G7 class header a unit | no header unit | acceptance 3 |
+| access modifiers dropped on level change only | always dropped; never dropped | acceptance 2; acceptance 1, 2, 4 |
+| `deps.` rule | off; also after a `.` | acceptance 1, 2, 4; acceptance 2 |
+| first-argument skip | off; skip without a following `,` or `)` | acceptance 1, 2, 4; acceptance 2 |
+| `deps` parameter of a function only | also of a method | acceptance 2 |
+| first `deps` parameter left out | kept | acceptance 1, 2, 4 |
+| option value may not start with `--` | accepted | acceptance 4 |
+| R3 decision 1: each overload kept | implementation body dropped | acceptance 2 |
+| R3 decision 1: generator star and decorators kept | words before `(` read from modifiers only | acceptance 2 |
+| R3 decision 1: every comment kept once | trailing comments dropped; comments before a parameter cut | acceptance 2; acceptance 2 |
+| R3 decision 1: `export default` is the name `default` | recorded under the declaration name | acceptance 3 |
+| R3 decision 1: `export *` of a family file expanded | kept as one entry | acceptance 3 |
+| R3 decision 1: a namespace import uses every name | only a named import counts | acceptance 3 |
+| R3 decision 1: a new export is the manifest's declaration | spelling only | acceptance 3 |
+| R3 decision 1: bound names of a variable; one unit for each declaration | names as text; one unit for each statement | acceptance 2; acceptance 3 |
+| R3 decision 1: a duplicate name across files is no overload | any bodyless function counts as an overload | equivalent: two such declarations share a unit key, so `put` reports them; a destructured name is no function, so the overload exception never applies |
+| R3 decision 1: shorthand property keeps its key | key dropped | acceptance 2 |
+| R3 decision 1: `var` binds in its function, `let` in its block | `var` not hoisted; `let` hoisted too | acceptance 2; acceptance 2 |
+| R3 decision 1: `infer` binds in the true branch only | binds in both branches | acceptance 2 |
+| R3 decision 2: comments beside a function keyword or name kept | name and keyword nodes dropped with their comments | acceptance 2 |
+| R3 decision 2: comments of a variable keyword and statement end kept | keyword as text only; end comments dropped | acceptance 2; acceptance 2 |
+| R3 decision 2: comments of the class keyword and name kept | those nodes dropped | acceptance 2 |
+| R3 decision 2: a computed member name kept and resolved | the whole name text dropped | equivalent: no token of a computed name equals its whole text, which starts with `[`, so the condition was removed |
+| R3 decision 2: `export default <name>` resolves to the name; `export =` apart | its own declaration | acceptance 3 |
+| R3 decision 2: each destructured name a unit | one unit `x,y` | acceptance 3 |
+| R3 decision 2: overload access modifiers normalised | kept in the parameters | acceptance 3 |
+| R3 decision 2: body `var` not in scope of parameter defaults | in scope | acceptance 2 |
+| R3 decision 2: nested `infer` stays in its conditional type | visible in the outer one | acceptance 2 |
+| R3 decision 2: mapped binding not in its constraint | in scope | acceptance 2 |
+| R3 decision 2: enum members bind in the enum | not bound | acceptance 2 |
+| R3 decision 2: a name without an export entry comes from `export *` | private declaration found | acceptance 3 |
+| R3 decision 2: a cycle is a dead branch | cycle returned as a target | acceptance 3 |
+| R3 decision 2: a visited set for each branch | one set for all branches | acceptance 3 |
+| R3 decision 2: `f<T>(` reads as `this.f<T>(` | type arguments not skipped | acceptance 2 |
+| R3 decision 2: `import X = require()` resolves and is no unit | not resolved | acceptance 2 |
+| R3 decision 3: comments after `export` kept | the keyword dropped with its comments | acceptance 2 |
+| R3 decision 3: `export default (g)` resolves to g | parentheses not unwrapped | acceptance 3 |
+| R3 decision 3: `import X = A.B` resolves through `A` | alias kept as text | acceptance 2 |
+| R3 decision 3: an exported `import X = require()` is an export | not recorded | acceptance 3 |
+| R3 decision 3: comments around type arguments do not end the call | before `<`; before `(`; type arguments not skipped | acceptance 2; acceptance 2; acceptance 2 |
+| R3 decision 3: a value path through any `export *` wins | first path wins | acceptance 3 |
+| R3 decision 3: a string member name is its text | text with quotes | acceptance 2 |
+| R3 decision 3: manifests have no prototype | plain object | acceptance 4 |
+
+Real-code check: on a scratch clone of 72ffe41c with the planner's trial patches S0 and S1, the M1 command found every moved method equal and failed only on `classRepairNote` and `withContest`, which that older trial step moved and the current M1 manifest does not name. After the R3 decision 1 to 3 repairs, the same step with those two names added to `--move` passes.
