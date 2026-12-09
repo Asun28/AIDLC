@@ -1,7 +1,7 @@
 ---
 id: T0-FM-COMMENT-FAST-PATH
 title: "`commentStart` and `referenceCuts` return without a run of the yaml lexer when the text holds no hash that can start a comment"
-status: todo
+status: merged
 branch: T0-FM-COMMENT-FAST-PATH
 worktree: D:\wt\AIDLC\T0-FM-COMMENT-FAST-PATH
 allow_paths:
