@@ -1,7 +1,7 @@
 ---
 id: T0-BENCH-START-CEILING
 title: "bench/baseline.json sets each journey's startFsCalls ceiling to the count on main, so a card that adds a file under src/ passes the bench job"
-status: todo
+status: merged
 allow_paths:
   - bench/baseline.json
   - specs/tasks/T0-BENCH-START-CEILING.md
