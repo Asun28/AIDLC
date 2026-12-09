@@ -501,6 +501,7 @@ transitionRelease
 treeHelperPath
 unionUnreleasedInsertions
 updateJson
+validateAmbitionAssessment
 validateRegistry
 verifyAudit
 verifyBeforeDone
