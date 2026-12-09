@@ -1,0 +1,108 @@
+// Card T1-AMBITION-LIVE-MEASURES: run.ts --cohort <name>=<from>..<until> writes cohorts.jsonl and goals.jsonl, and
+// summary_cohort_guards gives the four guard measures for each cohort of goals by creation time.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { writeTables, type Row } from '../../bench/outcome/ingest.ts';
+import { cleanup, makeGoal, tmpDir } from '../infra/helpers.ts';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const temps: string[] = [];
+after(() => temps.forEach((dir) => cleanup(dir)));
+const duckdb = process.env['DUCKDB_BIN'] ?? (spawnSync('duckdb', ['--version'], { windowsHide: true }).status === 0 ? 'duckdb' : undefined);
+const skip = duckdb === undefined ? 'no duckdb binary' : false;
+const temp = (): string => (temps.push(tmpDir('aidlc-cohort-')), temps.at(-1)!);
+const put = (file: string, text: string): void => (mkdirSync(path.dirname(file), { recursive: true }), writeFileSync(file, text));
+const jsonl = (rows: object[]): string => rows.map((row) => `${JSON.stringify(row)}\n`).join('');
+
+// B is the time where `before` meets `during`; g-b is created 1 ms earlier, and its text sorts after B.
+const B = '2026-01-10T00:00:00.001Z';
+const cohorts = [{ name: 'during', from: B, until: '2026-02-01T00:00:00Z' }, { name: 'empty', from: '2025-01-01T00:00:00Z', until: '2025-02-01T00:00:00Z' }, { name: 'before', from: '2026-01-01T00:00:00Z', until: B }];
+const goals = [{ goalId: 'g-b', createdAt: '2026-01-10T00:00:00Z', size: 'T0' }, { goalId: 'g-d', createdAt: B, size: 'T1' }];
+const runs = [...['T1-FIRST', 'T1-LATER', 'T1-SP', 'T1-NONE', 'T1-SPLIT', 'T1-SPONLY', 'T1-BSONLY'].map((cardId) => ({ goalId: 'g-b', cardId })), ...['T1-SPLIT', 'T1-OLD', 'T1-NEW', 'T1-B2', 'T1-UNP'].map((cardId) => ({ goalId: 'g-d', cardId }))];
+const rd = (cardId: string, goalId: string, outcome: string, day: number, rest: Row = {}): Row => ({ goalId, cardId, stage: 'formal', outcome, requestedAt: `2026-03-0${day}T00:00:00Z`, ...rest });
+const reviews = [rd('T1-FIRST', 'g-b', 'pass', 1), rd('T1-FIRST', 'g-b', 'block', 1, { requestedAt: '2026-03-01T00:00:00.001Z' }), rd('T1-LATER', 'g-b', 'block', 1, { decision: 1 }), rd('T1-LATER', 'g-b', 'pass', 1), rd('T1-LATER', 'g-b', 'pass', 2), rd('T1-SP', 'g-b', 'block', 1, { secondPass: true }), rd('T1-SP', 'g-b', 'pass', 2), rd('T1-NONE', 'g-b', 'no-verdict', 1), rd('T1-NONE', 'g-b', 'pass', 1, { stage: 'pre' }),
+  rd('T1-SPLIT', 'g-b', 'block', 1), rd('T1-SPLIT', 'g-d', 'pass', 2), rd('T1-SPONLY', 'g-b', 'pass', 1, { secondPass: true }), rd('T1-BSONLY', 'g-b', 'pass', 1, { baseSync: true })];
+const cards = [{ id: 'T1-FIRST', budget: 999 }, { id: 'T1-OLD', superseded_by: 'T1-NEW', budget: 100 }, { id: 'T1-NEW', budget: 150 }, { id: 'T1-B2', budget: 120 }, { id: 'T1-UNP' }];
+const use = (cardId: string, costUsd: number | null, rest: Row = {}): Row => ({ source: 'claude', cardId, costUsd, ...rest });
+const usage = [use('T1-OLD', 2), use('T1-NEW', 4), use('T1-NEW', null), use('T1-NEW', 1, { source: 'codex', inputTokens: 10, outputTokens: 5 }), use('T1-NEW', null, { source: 'review-log', totalTokens: 15 }), use('T1-B2', 3), use('T1-UNP', null), use('T1-OUT', 50), use('T1-FIRST', 0)];
+
+/** summary_cohort_guards over the fixture, the columns `names` of each row in row order. */
+function guards(names: string[]): Row[] {
+  const out = temp();
+  writeTables({ cards, card_runs: runs, review_decisions: reviews, findings: [], state_spans: [], attempts: [], ingest_errors: [], usage, usage_errors: [] }, out);
+  put(path.join(out, 'goals.jsonl'), jsonl(goals));
+  put(path.join(out, 'cohorts.jsonl'), jsonl(cohorts));
+  const sql = ['10-cards.sql', '20-cost.sql', '50-cohort.sql'].map((name) => readFileSync(path.join(root, 'bench', 'outcome', 'views', name), 'utf8')).join('\n');
+  const r = spawnSync(duckdb!, ['-json', '-bail'], { cwd: out, input: `${sql}\nSELECT * FROM summary_cohort_guards;\n`, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  return (JSON.parse(r.stdout) as Row[]).map((row) => Object.fromEntries(names.map((name) => [name, row[name]])));
+}
+const rows = (names: string[], ...values: unknown[][]): Row[] => values.map((v) => Object.fromEntries(names.map((name, i) => [name, v[i]])));
+
+test('T1-AMBITION-LIVE-MEASURES acceptance 1: a goal at the meeting time is in `during` only, one 1 ms earlier in `before` only, rows in name order [R5]', { skip }, () => {
+  const names = ['cohort', 'from', 'until', 'goals', 'cards'];
+  assert.deepEqual(guards(names), rows(names, ['before', '2026-01-01T00:00:00Z', B, 1, 7], ['during', B, '2026-02-01T00:00:00Z', 1, 5], ['empty', '2025-01-01T00:00:00Z', '2025-02-01T00:00:00Z', 0, 0]));
+});
+
+test('T1-AMBITION-LIVE-MEASURES acceptance 2: decided_cards and first_decision_pass_share from the review entries of each cohort\'s goals [R6]', { skip }, () => {
+  const names = ['decided_cards', 'first_decision_pass_share'];
+  assert.deepEqual(guards(names), rows(names, [6, 2 / 6], [1, 1], [0, null]));
+});
+
+test('T1-AMBITION-LIVE-MEASURES acceptance 3: cost_usd, superseded spend and unpriced requests over the usage rows of each cohort\'s cards [R7]', { skip }, () => {
+  const names = ['cost_usd', 'superseded_cost_usd', 'superseded_share', 'unpriced_requests'];
+  assert.deepEqual(guards(names), rows(names, [0, 0, null, 0], [10, 2, 0.2, 2], [null, null, null, 0]));
+});
+
+test('T1-AMBITION-LIVE-MEASURES acceptance 4: card families with their p50 and p90 cost, and the median budget, per cohort [R8] [R9]', { skip }, () => {
+  const names = ['families', 'priced_families', 'family_p50_usd', 'family_p90_usd', 'budget_cards', 'median_budget'];
+  assert.deepEqual(guards(names), rows(names, [1, 1, 0, 0, 1, 999], [3, 2, 5, 6.6, 3, 120], [0, 0, null, null, 0, null]));
+});
+
+/** A state directory with one goal, a file under goals that is not JSON and one card run, and a registry with that card. */
+function runOutcome(args: string[]): { status: number | null; stdout: string; stderr: string; out: string } {
+  const dir = temp();
+  const out = path.join(dir, 'out');
+  put(path.join(dir, 'state', 'goals', 'g-a.json'), JSON.stringify(makeGoal('g-a', { createdAt: '2026-06-01T00:00:00Z' })));
+  put(path.join(dir, 'state', 'goals', 'bad.json'), 'not json');
+  put(path.join(dir, 'state', 'cards', 'g-a', 'T1-A.json'), JSON.stringify({ goalId: 'g-a', cardId: 'T1-A', cardRevision: 0, goalGeneration: 0, state: 'BUILD', startedAt: '2026-06-01T00:00:00Z', deadline: '2026-07-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z' }));
+  put(path.join(dir, 'tasks', 'T1-A.md'), '---\nid: T1-A\ntitle: T1-A\nstatus: todo\nallow_paths:\n  - src/x.ts\ndod_command: npm test\n---\n\n# T1-A\n');
+  for (const sub of ['claude', 'codex']) mkdirSync(path.join(dir, sub));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AIDLC_|GIT_)/i.test(k) && k.toUpperCase() !== 'NODE_OPTIONS'));
+  const fixed = ['--state', path.join(dir, 'state'), '--cards', path.join(dir, 'tasks'), '--out', out, '--claude-dir', path.join(dir, 'claude'), '--codex-dir', path.join(dir, 'codex'), '--no-github', '--no-history'];
+  const r = spawnSync(process.execPath, [path.join(root, 'bench', 'outcome', 'run.ts'), ...fixed, ...args], { cwd: root, env, encoding: 'utf8', windowsHide: true });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, out };
+}
+
+const F = '2026-01-01T00:00:00Z';
+const U = '2026-02-01T00:00:00Z';
+const refused: Record<string, [string[], string]> = {
+  'no range': [['--cohort', 'a'], 'a'], 'no until': [['--cohort', `a=${F}`], `a=${F}`], 'upper-case name': [['--cohort', `A=${F}..${U}`], `A=${F}..${U}`],
+  'equal from and until': [['--cohort', `a=${F}..${F}`], `a=${F}..${F}`], 'from without a time': [['--cohort', `a=2026-01-01..${U}`], `a=2026-01-01..${U}`],
+  'from 1 ms after until, text order the other way': [['--cohort', 'a=2026-01-01T00:00:00.001Z..2026-01-01T00:00:00Z'], 'a=2026-01-01T00:00:00.001Z..2026-01-01T00:00:00Z'],
+  'capital before the name': [['--cohort', `Xa=${F}..${U}`], `Xa=${F}..${U}`], 'until without a time': [['--cohort', `a=${F}..2026-02-01`], `a=${F}..2026-02-01`], 'line feed after until': [['--cohort', `a=${F}..${U}\nx`], `a=${F}..${U}\nx`],
+  'one name twice': [['--cohort', `a=${F}..${U}`, '--cohort', `a=${U}..2026-03-01T00:00:00Z`], `a=${U}..2026-03-01T00:00:00Z`], 'with --no-usage': [['--cohort', `a=${F}..${U}`, '--no-usage'], `a=${F}..${U}`],
+};
+for (const [name, [args, value]] of Object.entries(refused)) {
+  test(`T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, ${name}: exit 1 before a table is written, naming the value [R1] [R2]`, () => {
+    const r = runOutcome(args);
+    assert.deepEqual([r.status, existsSync(r.out), r.stderr.includes(`--cohort ${value}`)], [1, false, true], r.stderr);
+  });
+}
+
+test('T1-AMBITION-LIVE-MEASURES acceptance 6: a run with --cohort writes both tables and prints the view; a run without writes neither [R3] [R4]', { skip }, () => {
+  const withCohort = runOutcome(['--cohort', `all=${F}..2027-01-01T00:00:00Z`]);
+  assert.equal(withCohort.status, 0, withCohort.stderr);
+  assert.deepEqual(readFileSync(path.join(withCohort.out, 'cohorts.jsonl'), 'utf8'), jsonl([{ name: 'all', from: F, until: '2027-01-01T00:00:00Z' }]));
+  assert.deepEqual(readFileSync(path.join(withCohort.out, 'goals.jsonl'), 'utf8'), jsonl([{ goalId: 'g-a', createdAt: '2026-06-01T00:00:00Z', size: 'T1' }]));
+  const view = withCohort.stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { view: string; rows: Row[] }).find((v) => v.view === 'summary_cohort_guards');
+  assert.deepEqual([view?.rows.length, view?.rows[0]?.['goals'], view?.rows[0]?.['cards']], [1, 1, 1]);
+  const bare = runOutcome(['--cohort', `all=${F}..${U}`, '--state', temp()]); // an empty state directory: goals.jsonl is written empty (a view of 10-cards.sql may then fail)
+  assert.deepEqual([bare.stderr.includes(', goals 0;'), readFileSync(path.join(bare.out, 'goals.jsonl'), 'utf8')], [true, ''], bare.stderr);
+  const without = runOutcome([]);
+  assert.deepEqual([without.status, existsSync(path.join(without.out, 'cohorts.jsonl')), existsSync(path.join(without.out, 'goals.jsonl')), without.stdout.includes('summary_cohort_guards')], [0, false, false, false], without.stderr);
+});
