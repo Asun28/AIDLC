@@ -202,7 +202,7 @@ export function segment(input: string): number {
     if (THEMATIC.test(line)) { flush(); continue; }
     const next = quote(i + 1);
     if (line.includes('|') && next.depth === depth && delimiter(next.line) && cells(line) === cells(next.line)) {
-      flush(); list &&= ind(line) >= content; // a table below the item content ends the list
+      flush(); list &&= ind(line) >= content && ind(next.line) >= content; // a table below the item content ends the list
       for (i++; ; i++) {
         const row = quote(i + 1);
         if (row.depth !== depth || !row.line.trim() || startsBlock(row.line)) break;
