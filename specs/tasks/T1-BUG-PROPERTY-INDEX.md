@@ -117,7 +117,7 @@ npm run typecheck && node --test tests/surface/bug-properties.test.ts
 ## Attempt evidence
 | Check | Result |
 |---|---|
-| Base | origin/main a9de99a5; the branch is 0 commits behind it at the candidate |
+| Base | origin/main b079576d, merged into the branch before R3 (issue 979); first built on a9de99a5. The merge added no card with `status: merged`, so the sets below hold at both |
 | DoD | `npm run typecheck && node --test tests/surface/bug-properties.test.ts`: exit 0; check:tree 269 pass, 0 fail; card test 4 pass, 0 fail |
 | Eligible set at the base | 223 merged cards with `diagnosis:` plus the 4 named cards, all merged: 227 ids |
 | Indexed set | 227 rows; eligible minus indexed: []; indexed minus eligible: [] (`loadCardRegistry` over specs/tasks against the file) |
