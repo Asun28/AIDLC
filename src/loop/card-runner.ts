@@ -2641,6 +2641,17 @@ export class CardRunner {
     // Deterministic scope gate (dimension 1): no model call, no decision consumed.
     const outOfScope = changedPaths.filter((p) => !pathAllowed(p, card.allow_paths));
     if (outOfScope.length) throw new Error(`out of scope: ${outOfScope.join(', ')} outside allow_paths; revert the change or amend the card before the formal review (no decision consumed)`);
+    // Card T1-SHIP-PUBLISH-WIRE: the ship path publishes the candidate once, after every refusal above and before the pool
+    // request. The record rides on the reservation write; whatever the result, the review goes on as without it.
+    let published: CardRun['publish'];
+    if (this.shipPath.publish && this.allowShip && persisted.mode === 'remote' && persisted.publish?.head !== candidateSha) {
+      try {
+        const result = this.shipPath.publish({ cardId: card.id, base: this.config.base, mode: 'remote', candidateSha });
+        published = { at: now, head: candidateSha, ...(result.ok && result.prNumber ? { prNumber: result.prNumber } : { error: result.detail }), ...(result.scan ? { scan: result.scan } : {}) };
+      } catch (err) {
+        published = { at: now, head: candidateSha, error: thrownText(err) };
+      }
+    }
     // Shared review admission (MS3): the command reviewer takes a pool slot like any other formal reviewer.
     const key = reviewRequestKey({ repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: cfg.reviewer });
     // A request already stored under this key keeps its pool: enqueue and requeue never move it, so admission reads that pool.
@@ -2693,7 +2704,7 @@ export class CardRunner {
         const reservation: ReviewInvocation = { invocationId, candidateDigest, candidateSha, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: cfg.reviewer, requestedAt: now, outcome: 'pending', ...(secondPass ? { secondPass: true } : {}), decision: decisionNo, held, policyHash: hash, ...(effort ? { effort } : {}), ...(baseSyncDecision ? { baseSync: true } : {}), timeoutMs: cfg.timeoutMs };
         // What the reviewer receives is retained next to its verdict, so a commit from the retained result binds the same snapshot.
         writeRetainedJson(reservationPath(reviewDir, fileStem), { invocationId, candidateSha, candidateDigest, requestedAt: now, changedPaths, seen, policyHash: hash, deltaPaths: delta?.changedPaths, timeoutMs: cfg.timeoutMs });
-        return { ...current, review: { ...current.review, invocations: [...current.review.invocations, reservation] } };
+        return { ...current, ...(published ? { publish: published } : {}), review: { ...current.review, invocations: [...current.review.invocations, reservation] } };
       });
     } catch (err) {
       try {
