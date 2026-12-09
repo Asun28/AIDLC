@@ -1,0 +1,278 @@
+// Card T1-RUNNER-SPLIT-CHECK: scripts/move-check.ts compares the class members and top-level declarations of a file
+// family at two commits and fails on any change that is not a declared move.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { git, tmpDir } from './helpers.ts';
+
+type Files = Record<string, string>;
+type MoveCheck = typeof import('../../scripts/move-check.ts');
+type Options = Parameters<MoveCheck['checkMove']>[2];
+type Result = ReturnType<MoveCheck['checkMove']>;
+
+const SCRIPT = path.resolve(import.meta.dirname, '..', '..', 'scripts', 'move-check.ts');
+/** The script is loaded in each test, so each test fails on its own while the script does not exist. */
+const check = async (base: Files, head: Files, options: Options): Promise<Result> => {
+  const mod = (await import(pathToFileURL(SCRIPT).href)) as MoveCheck;
+  return mod.checkMove(base, head, options);
+};
+
+/** Asserts no failure, and returns the result. */
+const passes = (r: Result): Result => {
+  assert.deepEqual(r.failures, []);
+  return r;
+};
+/** Asserts a failure that starts with `prefix` and holds each of `parts`; the message lists every failure. */
+const failsOn = (r: Result, prefix: string, ...parts: string[]): void => {
+  const hits = r.failures.filter((f) => f.startsWith(prefix) && parts.every((p) => f.includes(p)));
+  assert.notDeepEqual(hits, [], `no failure starts with ${JSON.stringify(prefix)} and holds ${JSON.stringify(parts)}: ${JSON.stringify(r.failures)}`);
+};
+
+const A = 'src/sample-a.ts';
+const B = 'src/sample-b.ts';
+const C = 'src/sample-c.ts';
+const SAMPLE = { className: 'Sample' };
+
+const CLASS_HEAD = `export function sum(xs: number[]): number {
+  return xs.reduce((a, b) => a + b, 0);
+}
+
+export const LIMIT = 10;
+
+export class Sample {
+  rate = 2;
+`;
+const CTOR = `
+  constructor(rate: number) {
+    this.rate = rate;
+  }
+`;
+const TOTAL = `
+  /**
+   * The total of the items.
+   * Reads the rate.
+   */
+  private total(items: number[]): string {
+    // multiply first
+    const n = sum(items) * this.rate;
+    return this.label(n);
+  }
+`;
+const LABEL = `
+  private label(n: number, unit = 'pt'): string {
+    return \`\${n} \${unit}\` + ' total';
+  }
+`;
+const RUN = `
+  async run(): Promise<string> {
+    const items = [1, 2, LIMIT];
+    return this.total(items);
+  }
+}
+`;
+const SAMPLE_C = `export function format(n: number): string {
+  return String(n);
+}
+
+export function formatAll(n: number): string {
+  return String(n) + '!';
+}
+`;
+/** The fixture of section Fixture. */
+const BASE: Files = {
+  [A]: `export { format } from './sample-c.ts';\n\n${CLASS_HEAD}${CTOR}${TOTAL}${LABEL}${RUN}`,
+  [C]: SAMPLE_C,
+};
+const LABEL_FN = (exported: boolean): string => `
+${exported ? 'export ' : ''}function label(n: number, unit = 'pt'): string {
+  return \`\${n} \${unit}\` + ' total';
+}
+`;
+/** Step 1: `label` alone moves to sample-b, exported, since `Sample.total` calls it. */
+const STEP1: Files = {
+  [A]: `import { label } from './sample-b.ts';\nexport { format } from './sample-c.ts';\n\n${CLASS_HEAD}${CTOR}${TOTAL.replace('this.label(n)', 'label(n)')}${RUN}`,
+  [B]: LABEL_FN(true),
+  [C]: SAMPLE_C,
+};
+/** `total` and `label` in sample-b; `Sample.run` calls `total` through the host field. */
+const BOTH: Files = {
+  [A]: `import { total, type SampleDeps } from './sample-b.ts';\nexport { format } from './sample-c.ts';\n\n${CLASS_HEAD}  private readonly host: SampleDeps = this;
+${CTOR}${RUN.replace('this.total(items)', 'total(this.host, items)')}`,
+  [B]: `import { sum } from './sample-a.ts';
+
+export interface SampleDeps {
+  rate: number;
+}
+
+/**
+ * The total of the items.
+ * Reads the rate.
+ */
+export function total(deps: SampleDeps, items: number[]): string {
+  // multiply first
+  const n = sum(items) * deps.rate;
+  return label(n);
+}
+${LABEL_FN(false)}`,
+  [C]: SAMPLE_C,
+};
+const BOTH_OPTIONS = { ...SAMPLE, host: 'host', move: { total: B, label: B }, new: ['Sample.host', 'SampleDeps'] };
+const swap = (files: Files, file: string, from: string, to: string): Files => {
+  assert.ok(files[file]?.includes(from), `${file} holds ${from}`);
+  return { ...files, [file]: files[file]!.replace(from, to) };
+};
+
+test('acceptance 1: equal sides and a declared move pass', async () => {
+  const equal = passes(await check(BASE, BASE, SAMPLE));
+  assert.deepEqual([equal.moved, equal.changed, equal.new], [[], [], []]);
+
+  const both = passes(await check(BASE, BOTH, BOTH_OPTIONS));
+  assert.deepEqual([...both.moved].sort(), ['Sample.label', 'Sample.total']);
+  assert.deepEqual([...both.new].sort(), ['Sample.host', 'SampleDeps']);
+
+  const step1 = passes(await check(BASE, STEP1, { ...SAMPLE, move: { label: B } }));
+  assert.deepEqual(step1.moved, ['Sample.label']);
+  const step2 = passes(await check(STEP1, BOTH, { ...SAMPLE, host: 'host', move: { total: B }, new: ['Sample.host', 'SampleDeps'] }));
+  assert.deepEqual(step2.moved, ['Sample.total']);
+});
+
+/** A family of one class `Sample` in src/a.ts, with the given leading lines and members. */
+const one = (lines: string, members: string, extra: Files = {}): Files => ({ 'src/a.ts': `${lines}export class Sample {\n${members}}\n`, ...extra });
+
+test('acceptance 2: each rule of the canonical form', async () => {
+  // An import reads as import:<module>#<export>, a relative module resolved against the file.
+  const imports = one("import { helper } from './util.ts';\n", '  private read(p: string): string {\n    return helper(p);\n  }\n');
+  const movedTo = (spec: string): Files => ({ ...one('', ''), 'src/sub/b.ts': `import { helper } from '${spec}';\n\nexport function read(p: string): string {\n  return helper(p);\n}\n` });
+  passes(await check(imports, movedTo('../util.ts'), { ...SAMPLE, move: { read: 'src/sub/b.ts' } }));
+  failsOn(await check(imports, movedTo('../other.ts'), { ...SAMPLE, move: { read: 'src/sub/b.ts' } }), 'Sample.read', 'import:src/util.ts#helper', 'import:src/other.ts#helper');
+
+  // A family declaration reads as fam:<name>, through an import alias.
+  const fam = one('function one(): number {\n  return 1;\n}\n\nfunction two(): number {\n  return 2;\n}\n\n', '  go(): number {\n    return one();\n  }\n');
+  const famHead = (imp: string, call: string): Files => ({
+    'src/a.ts': `import { ${imp} } from './b.ts';\n\nexport class Sample {\n  go(): number {\n    return ${call}();\n  }\n}\n`,
+    'src/b.ts': 'export function one(): number {\n  return 1;\n}\n\nexport function two(): number {\n  return 2;\n}\n',
+  });
+  const famOptions = { ...SAMPLE, moveTop: { one: 'src/b.ts', two: 'src/b.ts' } };
+  passes(await check(fam, famHead('one as first', 'first'), famOptions));
+  failsOn(await check(fam, famHead('two as one', 'one'), famOptions), 'Sample.go', 'two');
+
+  // A name bound inside the unit is itself: a parameter `label` stays itself, and a local `total` is not the family function.
+  const LABEL_DECL = 'function label(): string {\n  return "";\n}\n\n';
+  const shadow = one(LABEL_DECL, '  private go(label: string): string {\n    return label;\n  }\n');
+  const shadowHead = one(LABEL_DECL, '', { 'src/b.ts': 'export function go(label: string): string {\n  return label;\n}\n' });
+  passes(await check(shadow, shadowHead, { ...SAMPLE, move: { go: 'src/b.ts' } }));
+  const local = one('', '  private total(): number {\n    return 1;\n  }\n\n  private go(): number {\n    const total = this.total();\n    return total;\n  }\n');
+  const localHead = one('', '', { 'src/b.ts': 'function total(): number {\n  return 1;\n}\n\nfunction go(): number {\n  const total = total();\n  return total;\n}\n' });
+  failsOn(await check(local, localHead, { ...SAMPLE, move: { total: 'src/b.ts', go: 'src/b.ts' } }), 'Sample.go', 'this . total');
+
+  // `deps.<x>` reads as `this.<x>` in a function whose first parameter is `deps`.
+  const rate = one('', '  rate = 2;\n\n  private total(): number {\n    return this.rate;\n  }\n');
+  const rateHead = (read: string): Files => ({ ...one('', '  rate = 2;\n'), 'src/b.ts': `export function total(deps: { rate: number; other: number }): number {\n  return deps.${read};\n}\n` });
+  passes(await check(rate, rateHead('rate'), { ...SAMPLE, move: { total: 'src/b.ts' } }));
+  failsOn(await check(rate, rateHead('other'), { ...SAMPLE, move: { total: 'src/b.ts' } }), 'Sample.total', 'rate', 'other');
+
+  // A call of a family function, with `deps` or `this.<host>` as its first argument or neither, reads as `this.f(`.
+  const calls = one('', '  private add(x: number, y: number): number {\n    return x + y;\n  }\n\n  private go(): number {\n    return this.add(1, 2);\n  }\n');
+  const addFn = 'export function add(x: number, y: number): number {\n  return x + y;\n}\n';
+  const callOptions = { ...SAMPLE, move: { add: 'src/b.ts' } };
+  passes(await check(calls, { ...one("import { add } from './b.ts';\n", '  private go(): number {\n    return add(1, 2);\n  }\n'), 'src/b.ts': addFn }, callOptions));
+  passes(await check(calls, { ...one("import { add } from './b.ts';\n", '  private readonly host = this;\n\n  private go(): number {\n    return add(this.host, 1, 2);\n  }\n'), 'src/b.ts': addFn }, { ...callOptions, host: 'host', new: ['Sample.host'] }));
+  const goFn = (args: string): Files => ({ ...one('', ''), 'src/b.ts': `${addFn}\nexport function go(deps: object): number {\n  return add(${args});\n}\n` });
+  passes(await check(calls, goFn('deps, 1, 2'), { ...SAMPLE, move: { add: 'src/b.ts', go: 'src/b.ts' } }));
+  failsOn(await check(calls, goFn('deps, 2, 1'), { ...SAMPLE, move: { add: 'src/b.ts', go: 'src/b.ts' } }), 'Sample.go', '2', '1');
+
+  // The first parameter `deps` of a function is left out of the parameter list.
+  const params = one('', '  private total(items: number[]): number {\n    return items.length;\n  }\n');
+  const paramsHead = (list: string): Files => ({ ...one('', ''), 'src/b.ts': `export function total(${list}): number {\n  return items.length;\n}\n` });
+  passes(await check(params, paramsHead('deps: object, items: number[]'), { ...SAMPLE, move: { total: 'src/b.ts' } }));
+  failsOn(await check(params, paramsHead('deps: object, extra: number, items: number[]'), { ...SAMPLE, move: { total: 'src/b.ts' } }), 'Sample.total', 'parameters');
+
+  // `export`, and `private` of a method that became a function, are left out; `async` is kept.
+  const mods = one('', '  private async total(): Promise<number> {\n    return 1;\n  }\n');
+  const modsHead = (word: string): Files => ({ ...one('', ''), 'src/b.ts': `export ${word}function total(): Promise<number> {\n  return 1;\n}\n` });
+  passes(await check(mods, modsHead('async '), { ...SAMPLE, move: { total: 'src/b.ts' } }));
+  failsOn(await check(mods, modsHead(''), { ...SAMPLE, move: { total: 'src/b.ts' } }), 'Sample.total', 'async');
+});
+
+test('acceptance 3: each failure', async () => {
+  // F1: a string literal changed in a moved body.
+  failsOn(await check(BASE, swap(BOTH, B, "' total'", "' sum'"), BOTH_OPTIONS), 'Sample.label', "' total'", "' sum'");
+  // F2: a comment line changed in a unit that did not move.
+  failsOn(await check(BASE, swap(BASE, A, '// multiply first', '// multiply last'), SAMPLE), 'Sample.total', 'multiply first', 'multiply last');
+  // F3: a parameter default changed.
+  failsOn(await check(BASE, swap(BASE, A, "unit = 'pt'", "unit = 'px'"), SAMPLE), 'Sample.label', 'parameters', "'pt'", "'px'");
+  // F4: a return type changed.
+  const f4 = swap(BASE, A, 'Promise<string>', 'Promise<unknown>');
+  failsOn(await check(BASE, f4, SAMPLE), 'Sample.run', 'return type', 'string', 'unknown');
+  // F5: a unit of the base is missing.
+  failsOn(await check(BASE, swap(BASE, C, SAMPLE_C.slice(SAMPLE_C.indexOf('\nexport function formatAll')), '\n'), SAMPLE), 'formatAll', C, 'missing');
+  // F6: a top-level name declared in two family files.
+  failsOn(await check(BASE, { ...BASE, [B]: 'export const LIMIT = 11;\n' }, { ...SAMPLE, new: ['LIMIT'] }), 'LIMIT', A, B, 'twice');
+  // F7: a move that the manifest does not name.
+  failsOn(await check(BASE, BOTH, { ...BOTH_OPTIONS, move: { total: B } }), 'Sample.label', B, 'not in options.move');
+  const moveTop = { ...BASE, [C]: SAMPLE_C.slice(0, SAMPLE_C.indexOf('\nexport function formatAll')),'src/sample-d.ts': SAMPLE_C.slice(SAMPLE_C.indexOf('export function formatAll')) };
+  failsOn(await check(BASE, moveTop, SAMPLE), 'formatAll', 'src/sample-d.ts', 'not in options.moveTop');
+  // F8: the manifest names a unit that did not move, or another file.
+  failsOn(await check(BASE, BOTH, { ...BOTH_OPTIONS, move: { total: B, label: B, run: B } }), 'Sample.run', 'options.move');
+  failsOn(await check(BASE, BOTH, { ...BOTH_OPTIONS, move: { total: B, label: 'src/sample-x.ts' } }), 'Sample.label', 'src/sample-x.ts');
+  failsOn(await check(BASE, BASE, { ...SAMPLE, moveTop: { sum: B } }), 'sum', 'options.moveTop');
+  // F9: a new unit that options.new does not name.
+  failsOn(await check(BASE, BOTH, { ...BOTH_OPTIONS, new: ['Sample.host'] }), 'SampleDeps', B, 'not in options.new');
+  // F10: options.new names a unit the base has.
+  failsOn(await check(BASE, BASE, { ...SAMPLE, new: ['sum'] }), 'sum', 'options.new', 'base');
+  // F11: options.changed names a unit that is equal.
+  failsOn(await check(BASE, BASE, { ...SAMPLE, changed: ['Sample.run'] }), 'Sample.run', 'options.changed');
+  // F12 (a): a new exported name that the manifest neither moves into the file nor names as new.
+  failsOn(await check(BASE, swap(BASE, A, 'export const LIMIT = 10;', 'export const LIMIT = 10;\nexport { LIMIT as MAX };'), SAMPLE), A, 'MAX');
+  // F12 (b): a name the file still declares and another family file imports is no longer exported.
+  failsOn(await check(STEP1, swap(STEP1, B, 'export function label', 'function label'), SAMPLE), B, 'label', A);
+  // F12 (c): a name the file no longer declares is no longer exported: a dropped re-export.
+  failsOn(await check(BASE, swap(BASE, A, "export { format } from './sample-c.ts';\n", ''), SAMPLE), A, 'format');
+  // F12 (d): a kept name resolves to another declaration.
+  failsOn(await check(BASE, swap(BASE, A, 'export { format }', 'export { formatAll as format }'), SAMPLE), A, 'format', 'fam:formatAll');
+  // F12 (e): a kept name of a value becomes a type only.
+  failsOn(await check(BASE, swap(BASE, A, 'export { format }', 'export type { format }'), SAMPLE), A, 'format', 'type only');
+  // F13: a changed unit that options.changed names is no failure; the name is in the changed list.
+  const f13 = passes(await check(BASE, f4, { ...SAMPLE, changed: ['Sample.run'] }));
+  assert.deepEqual(f13.changed, ['Sample.run']);
+  // F14: the class gains a heritage clause, or its leading comment changes.
+  failsOn(await check(BASE, swap(BASE, A, 'export class Sample {', 'export class Sample extends Object {'), SAMPLE), 'Sample:', 'Object');
+  failsOn(await check(BASE, swap(BASE, A, 'export class Sample {', '/** A sample. */\nexport class Sample {'), SAMPLE), 'Sample:', 'leading comment');
+});
+
+test('acceptance 4: the command', () => {
+  const dir = tmpDir('move-check-');
+  const repo = path.join(dir, 'repo');
+  const temp = path.join(dir, 'temp');
+  mkdirSync(path.join(repo, 'src'), { recursive: true });
+  mkdirSync(temp);
+  const write = (files: Files): void => { for (const [f, text] of Object.entries(files)) writeFileSync(path.join(repo, f), text); };
+  git(repo, ['init', '-q']);
+  write(BASE);
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-q', '-m', 'base']);
+  write(BOTH);
+  const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repo, encoding: 'utf8', windowsHide: true, env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp } });
+  const common = ['--base-ref', 'HEAD', '--prefix', 'src/sample-', '--class', 'Sample', '--host', 'host', '--new', 'Sample.host,SampleDeps'];
+
+  const ok = run(...common, '--move', `${B}:total,label`);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /^moved: Sample\.label, Sample\.total$/m);
+
+  const undeclared = run(...common, '--move', `${B}:total`);
+  assert.equal(undeclared.status, 1, undeclared.stdout + undeclared.stderr);
+  assert.match(undeclared.stdout, /^FAIL Sample\.label \(src\/sample-b\.ts\)/m);
+
+  const unknown = run(...common, '--move', `${B}:total,label`, '--bogus', 'x');
+  assert.equal(unknown.status, 2, unknown.stdout + unknown.stderr);
+  assert.match(unknown.stderr, /--bogus/);
+  const noValue = run(...common, '--move');
+  assert.equal(noValue.status, 2, noValue.stdout + noValue.stderr);
+  assert.match(noValue.stderr, /--move/);
+  const badRef = run('--base-ref', 'no-such-ref', ...common.slice(2), '--move', `${B}:total,label`);
+  assert.equal(badRef.status, 2, badRef.stdout + badRef.stderr);
+  assert.match(badRef.stderr, /git merge-base/);
+});
