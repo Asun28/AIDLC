@@ -23,7 +23,7 @@ Each family gives one task: its first typed request.
 
 ## 4. Frame
 - Sources: the typed requests in the session transcripts of this repository, with goal revisions, amendments, replacement cards, follow-up issues and owner rulings.
-- Period: the frame card states the first and last request time it reads. The period ends before the experiment window's `from`.
+- Period: from 2026-11-04T00:00:00Z, the start of the session records the pilot could read, up to and excluding the experiment window's `from`.
 - Eligibility: a request typed by the owner that starts an outcome in this repository.
 - Exclusions: status questions, approvals, execution-only instructions, asks on a different outcome, requests about a URL or another repository, and entries of fewer than 40 characters.
 - Held-out rule. The frame excludes:
@@ -31,7 +31,7 @@ Each family gives one task: its first typed request.
   - every request in an outcome family related to a pilot request under the family rule below;
   - every request typed at or after the experiment window's `from`.
 - Family rule: two requests belong to one family when a later request, revision, amendment, replacement card or follow-up issue names or continues the outcome of the earlier one. A family related to a pilot request is excluded whole.
-- Seed and draw: the frame card records a seed before the draw. It sorts eligible families by first request time and draws without replacement with that seed. It records the drawn list and its hash.
+- Seed and draw: the seed is 20261209, the seed of the pilot. The frame card sorts eligible families by first request time and draws without replacement with that seed. It records the drawn list and its hash.
 - Shortage: the pilot found 26 eligible requests among 175 candidates. Thirty, or twenty, held-out independent families may not exist. The frame card reports the count it finds. A shortage is reported and is never repaired by a weaker eligibility rule, exclusion or family rule.
 
 ## 5. Needs list of a task
@@ -40,6 +40,7 @@ Each family gives one task: its first typed request.
 - Origin labels: `stated`, `knowable`, `changed` and `later-event`.
 - Only `stated` and `knowable` needs enter the primary endpoint. They are the identifiable needs.
 - An unresolved link or origin is reported as a bound.
+- Empty list: a drawn family with no `stated` or `knowable` need has no endpoint. The freeze step drops it before any arm runs and takes the next family of the seeded order. The report counts each dropped family. The shortage rule applies.
 - The lists are frozen before any arm runs. The freeze record holds the archive and its SHA-256 hash.
 
 ## 6. Measures
@@ -58,9 +59,9 @@ Each family gives one task: its first typed request.
 ## 7. Scoring
 - Scorers are blind to the arm. A run's output is stripped of arm markers before scoring.
 - Each scorer receives the items in an order drawn with a recorded seed.
-- Each set holds decoy items from unrelated families. A scorer who marks decoys covered above the decoy threshold has the set rescored.
-- A recorded share of items is scored twice by independent scorers. The report gives Cohen's kappa for the twice-scored items.
-- The freeze record fixes the decoy threshold and the twice-scored share before any run.
+- Each set holds decoy items from unrelated families.
+- Decoy threshold: zero. One decoy marked covered, among the decoys of a scorer's set, sends that set to a fresh scorer. The report gives both scorings.
+- Every item, 100% of items, is scored twice by independent scorer sessions. The report gives Cohen's kappa over all items.
 
 ## 8. Checks proved before any run
 - Each deterministic check rejects a fixture with a known omission. A check that accepts its fixture blocks every run.
