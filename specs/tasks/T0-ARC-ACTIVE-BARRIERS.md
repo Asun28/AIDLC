@@ -1,7 +1,7 @@
 ---
 id: T0-ARC-ACTIVE-BARRIERS
 title: "`selectArc` dispatches nothing while a freeze card runs, and holds a contraction card while a card of another phase runs"
-status: todo
+status: merged
 branch: T0-ARC-ACTIVE-BARRIERS
 worktree: D:\wt\AIDLC\T0-ARC-ACTIVE-BARRIERS
 allow_paths:
