@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-CHECK
 title: "`scripts/move-check.ts` compares the class members and top-level declarations of a file family at two commits and fails on any change that is not a declared move"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-CHECK
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-CHECK
 plan_ref: plans/card-runner-split.md#order-of-work
