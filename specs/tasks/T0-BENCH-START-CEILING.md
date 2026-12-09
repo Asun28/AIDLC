@@ -53,3 +53,18 @@ The recommended lasting fix of issue 889 (the realpath cut) is a separate decisi
 ## Size estimate
 Six changed values give 12 counted lines (added plus deleted); budget 20.
 The card file does not count (docs/OPERATIONS.md, Budget count).
+
+## Attempt evidence
+Base 0f33f237. `npm run build` then `npm run bench -- --json` on the base gives these `startFsCalls` counts.
+
+| journey | base count | old ceiling | new ceiling |
+|---|---|---|---|
+| hook.pre-bash | 143 | 118 | 143 |
+| hook.pre-edit | 143 | 118 | 143 |
+| hook.prompt | 143 | 118 | 143 |
+| hook.stop | 143 | 118 | 143 |
+| hook.stop.200-goals | 143 | 118 | 143 |
+| cli.start | 143 | 118 | 143 |
+
+Guard sweep: none; the card adds no guard (`tdd: false`, data change only).
+DoD `npm run build && npm run bench -- --check`: exit 0, "bench: every count within its ceiling (6 journeys)".
