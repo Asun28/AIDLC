@@ -117,17 +117,17 @@ npm run typecheck && node --test tests/surface/bug-properties.test.ts
 ## Attempt evidence
 | Check | Result |
 |---|---|
-| Base | origin/main b079576d, merged into the branch before R3 (issue 979); first built on a9de99a5. The merge added no card with `status: merged`, so the sets below hold at both |
+| Base | origin/main 576ffe1d, merged into the branch before R3 decision 2 (issue 979); first built on a9de99a5. Its closure commit set T0-CARD-RENDER-SCOPE (with `diagnosis:`) to merged, so that card has a row |
 | DoD | `npm run typecheck && node --test tests/surface/bug-properties.test.ts`: exit 0; check:tree 269 pass, 0 fail; card test 4 pass, 0 fail |
-| Eligible set at the base | 223 merged cards with `diagnosis:` plus the 4 named cards, all merged: 227 ids |
-| Indexed set | 227 rows; eligible minus indexed: []; indexed minus eligible: [] (`loadCardRegistry` over specs/tasks against the file) |
-| Causes | 289 causes; 38 rows have two or more (T0-AUDIT-FIXES has 14, one for each of its R1 to R14) |
-| Coverage | property 2, example 278, none 9 |
-| By class (property/example/none) | C01 0/8/0; C02 0/11/0; C03 0/15/0; C04 0/12/0; C05 0/12/0; C06 0/17/0; C07 0/15/0; C08 1/11/0; C09 1/16/0; C10 0/12/0; C11 0/8/0; C12 0/7/0; C13 0/25/0; C14 0/19/0; C15 0/7/0; C16 0/19/0; C17 0/17/0; C18 0/11/0; N1 0/12/7; N2 0/24/2 |
+| Eligible set at the base | 224 merged cards with `diagnosis:` plus the 4 named cards, all merged: 228 ids |
+| Indexed set | 228 rows; eligible minus indexed: []; indexed minus eligible: [] (`loadCardRegistry` over specs/tasks against the file) |
+| Causes | 290 causes; 38 rows have two or more (T0-AUDIT-FIXES has 14, one for each of its R1 to R14) |
+| Coverage | property 3, example 278, none 9 |
+| By class (property/example/none) | C01 0/8/0; C02 0/11/0; C03 0/15/0; C04 0/12/0; C05 0/12/0; C06 1/17/0; C07 0/15/0; C08 1/11/0; C09 1/16/0; C10 0/12/0; C11 0/8/0; C12 0/7/0; C13 0/25/0; C14 0/19/0; C15 0/7/0; C16 0/19/0; C17 0/17/0; C18 0/11/0; N1 0/12/7; N2 0/24/2 |
 | Row check against the sources | Each `root_cause` was read and classed; the seed was corrected on 5 cards (T0-GOAL-CARD-COUNT C08 to C06+C13, T0-GOAL-CARD-REASON C08 to C13, T0-REPRO-SAME-SHA C17 to C16, T0-REVIEW-VERSION-TITLES N2 to N1, T0-SHIP-CI-WAIT-FAULTS C03 to N1) and split into causes where the text states several. Each cited test was taken from the tests that name the card or that its merge commit added, and read by name against the cause; T0-AUDIT-FIXES causes follow its acceptance items 1 to 14. Acceptance 1 checks that each file exists and holds the named call. The file cites no issue, PR or commit. |
-| Property rows | T0-EXIT-ZERO-NOT-MERGED-3: `tests/infra/ship.test.ts` enumerates every one-, two- and three-line combination of the sentinel parts plus the empty receipt (over 200) against main's frozen map. T0-HOOK-CONFIG-CLOSED-3: `tests/surface/hooks.test.ts` acceptance 2 enumerates 12 config texts by 17 calls by 2 environments against main's decision. Every other cited test checks pinned inputs and is `example`. |
+| Property rows | T0-CARD-RENDER-SCOPE: `tests/surface/card-render-lists.test.ts` acceptance 3 generates 6000 seeded lists over 28 characters in every list field; each is refused or reads back equal. T0-EXIT-ZERO-NOT-MERGED-3: `tests/infra/ship.test.ts` enumerates every one-, two- and three-line combination of the sentinel parts plus the empty receipt (over 200) against main's frozen map. T0-HOOK-CONFIG-CLOSED-3: `tests/surface/hooks.test.ts` acceptance 2 enumerates 12 config texts by 17 calls by 2 environments against main's decision. Every other cited test checks pinned inputs and is `example`. |
 | Test names | A call whose callee the TypeScript checker resolves to the `it`, `test` or `describe` import of node:test (the default import is `test`); a local function or a shadowing binding of that name is no test; a template with substitutions is named by its source text between the backticks (T0-EVALS-EXIT, T0-HOOK-EXIT-AFTER-LOOKUP, T0-REVIEW-NO-RUN-2, T0-STORE-RENAME-RETRY). |
-| R3 decision 1 (block, 12 findings) | F1: the checker resolves each callee, with fixtures for another module, a non-runner import under a runner name, a local function and a shadowing parameter. F2: acceptance 3 uses a registry of the indexed cards plus one, asserts its diagnostic and prints the real gaps without asserting none; R1 is checked on a synthetic card list. F3, F5, F6, F8 to F11: the causes each `root_cause` states are separate rows (T0-AUDIT-BINDING 2, T0-HOOK-CLASSIFIER-3 3, T0-INCIDENT-INTENT-LEDGER 4, T0-OPS-CWD 2, T0-PROTECT-GIT-SPELLINGS 5, T0-SECRET-PLACEHOLDER-READ 2, T0-SECRET-TOKEN-PATTERNS 2). F4: the reserved-field comments of T0-AUDIT-DOC-TRUTH are `none` (reviewer-verified there; the round-trip test passes without them). F7: the lock-order row cites the parent test. F12: the row cites the acceptance 1 rows that assert `resume.ciWait` is undefined; four pinned results, so `example` |
+| R3 decision 1 (block, 12 findings, on 187d3995) | F1: the checker resolves each callee, with fixtures for another module, a non-runner import under a runner name, a local function and a shadowing parameter. F2: acceptance 3 uses a registry of the indexed cards plus one, asserts its diagnostic and prints the real gaps without asserting none; R1 is checked on a synthetic card list. F3, F5, F6, F8 to F11: the causes each `root_cause` states are separate rows (T0-AUDIT-BINDING 2, T0-HOOK-CLASSIFIER-3 3, T0-INCIDENT-INTENT-LEDGER 4, T0-OPS-CWD 2, T0-PROTECT-GIT-SPELLINGS 5, T0-SECRET-PLACEHOLDER-READ 2, T0-SECRET-TOKEN-PATTERNS 2). F4: the reserved-field comments of T0-AUDIT-DOC-TRUTH are `none` (reviewer-verified there; the round-trip test passes without them). F7: the lock-order row cites the parent test. F12: the row cites the acceptance 1 rows that assert `resume.ciWait` is undefined; four pinned results, so `example` |
 | RED | 3b6eb5e6 (the test alone): acceptance 1, 3 and 6 fail with ENOENT on docs/reliability/bug-properties.json; acceptance 2 passes, since its fixture is in memory |
 
 ### Guard sweep
@@ -161,7 +161,7 @@ Each guard of the test was loosened in a copy of the file and the copy was run (
 ## PR summary
 
 ### What
-`docs/reliability/bug-properties.json` lists the 227 bugs this repository fixed, with the class of each cause and the test that covers it today. `tests/surface/bug-properties.test.ts` checks the file.
+`docs/reliability/bug-properties.json` lists the 228 bugs this repository fixed, with the class of each cause and the test that covers it today. `tests/surface/bug-properties.test.ts` checks the file.
 
 ### Why / Intent
 The owner's target is a property test for each fixed bug. No list of fixed bugs existed. This index is the input of the later cards that write property tests.
