@@ -75,11 +75,14 @@ function hostFixture<R extends CardRunner>(config: Record<string, unknown>, repl
   return { fx, cr: runner0, card, g, c1, calls, at, attempt, built };
 }
 
-/** The receivers of the calls of `flow` whose command line starts with `prefix` and holds each of `parts`: `[true]` for the runner alone. */
-function receivers(calls: Call[], flow: string, prefix: string, ...parts: string[]): boolean[] {
-  const hit = calls.filter((c) => c.flow === flow && c.line.startsWith(prefix) && parts.every((p) => c.line.includes(p)));
-  assert.ok(hit.length > 0, `${flow}: no call ${prefix} ${parts.join(' ')} in ${JSON.stringify(calls.filter((c) => c.flow === flow).map((c) => c.line))}`);
-  return [...new Set(hit.map((c) => c.self))].sort();
+/**
+ * Each call of `flow`, in order, as `<receiver> <command line>`: `runner` when `this` was the card runner, else `other`.
+ * Each value of `names` in a line is replaced by its key, and any other 40-digit sha by `<sha>`.
+ */
+function recorded(calls: Call[], flow: string, names: Record<string, string>): string[] {
+  return calls
+    .filter((c) => c.flow === flow)
+    .map((c) => `${c.self ? 'runner' : 'other'} ${Object.entries(names).reduce((line, [name, value]) => line.replaceAll(value, name), c.line).replace(/\b[0-9a-f]{40}\b/g, '<sha>')}`);
 }
 
 test('acceptance 4: the receiver of each injected call [R5]', async () => {
@@ -102,16 +105,21 @@ test('acceptance 4: the receiver of each injected call [R5]', async () => {
     h.at.flow = 'ship';
     const shipped = h.cr.next(h.g(), h.card, second.run);
     assert.notEqual(shipped.directive.kind, 'review', shipped.directive.narration);
+    const names = { '<c1>': h.c1, '<c2>': c2, '<tmp>': h.fx.tmp };
+    // The status and HEAD reads, the hook probe and the candidate pin run through GitProbe, so their receiver is the probe.
+    const status = ['other git status --porcelain=v1 --untracked-files=all', 'other git rev-parse --verify HEAD'];
+    const diff = (range: string) => [`other git diff --name-only -z ${range} --no-renames`, `other git diff --text ${range} --no-color --no-ext-diff --no-textconv --irreversible-delete`];
+    const pin = (sha: string) => ['other git config --null --name-only --get-regexp ^hook\\..*\\.event$', `other git -c core.hooksPath=/dev/null update-ref --no-deref refs/aidlc/candidates/${sha} ${sha}`];
     assert.deepEqual(
+      { r3Block: recorded(h.calls, 'r3-block', names), r3Delta: recorded(h.calls, 'r3-delta', names), ship: recorded(h.calls, 'ship', names) },
       {
-        catFile: receivers(h.calls, 'r3-block', 'git --no-lazy-fetch cat-file blob', `${h.c1}:src/a.ts`),
-        reviewer: receivers(h.calls, 'r3-block', 'fake-r3'),
-        mergeProbe: receivers(h.calls, 'r3-delta', 'git rev-list --min-parents=2 --count', `${h.c1}..${c2}`),
-        candidateDiff: receivers(h.calls, 'r3-delta', 'git diff', `main...${c2}`),
-        deltaDiff: receivers(h.calls, 'r3-delta', 'git diff', `${h.c1}...${c2}`),
-        shipDiff: receivers(h.calls, 'ship', 'git diff', `...${c2}`),
+        // candidateDiff (:554) passes the runner on; the reviewer (:2726) and the identity read of findingIdentities (:401) call it.
+        r3Block: [...status, ...diff('main...<c1>'), ...status, 'runner fake-r3', ...pin('<c1>'), 'runner git --no-lazy-fetch cat-file blob <c1>:src/a.ts'],
+        // collectDelta probes (:609) with the runner as receiver and passes it on to the delta read (:614).
+        r3Delta: [...status, ...diff('main...<c2>'), 'runner git rev-list --min-parents=2 --count <c1>..<c2>', ...diff('<c1>...<c2>'), ...status, 'runner fake-r3', ...pin('<c2>')],
+        // shipChangedLines (:3341) passes the runner on.
+        ship: [...diff('main...<c2>'), ...pin('<c2>')],
       },
-      { catFile: [true], reviewer: [true], mergeProbe: [true], candidateDiff: [false], deltaDiff: [false], shipDiff: [false] },
     );
   } finally {
     h.fx.cleanup();
@@ -124,7 +132,10 @@ test('acceptance 4: the receiver of each injected call [R5]', async () => {
     assert.equal(r.directive.kind, 'pre-review', r.directive.narration);
     const round = await pre.cr.preReview(pre.g(), pre.card, r.run);
     assert.equal(round.result.outcome, 'pass');
-    assert.deepEqual(receivers(pre.calls, 'r2', 'fake-r2'), [false]);
+    // runReviewPanel (:3247) calls the asyncRunner it was passed, so its receiver is the panel's options, not the runner.
+    const status = ['other git status --porcelain=v1 --untracked-files=all', 'other git rev-parse --verify HEAD'];
+    const diff = ['other git diff --name-only -z main...<c1> --no-renames', 'other git diff --text main...<c1> --no-color --no-ext-diff --no-textconv --irreversible-delete'];
+    assert.deepEqual(recorded(pre.calls, 'r2', { '<c1>': pre.c1, '<tmp>': pre.fx.tmp }), [...status, ...diff, ...status, 'other fake-r2']);
   } finally {
     pre.fx.cleanup();
   }
