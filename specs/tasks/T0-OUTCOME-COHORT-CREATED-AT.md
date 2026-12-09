@@ -1,7 +1,7 @@
 ---
 id: T0-OUTCOME-COHORT-CREATED-AT
 title: "`bench/outcome/run.ts --cohort` writes a goal createdAt that Date reads on another day as that instant, as it writes a cohort bound, so the cohort view reads it"
-status: todo
+status: merged
 branch: T0-OUTCOME-COHORT-CREATED-AT
 worktree: D:\wt\AIDLC\T0-OUTCOME-COHORT-CREATED-AT
 plan_ref: plans/ambition-step.md
