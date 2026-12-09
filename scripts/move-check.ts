@@ -114,18 +114,26 @@ function varBinds(body: ts.Node | undefined, name: string): boolean {
 /** True when the scope node declares `name` for its child `from`: parameters, type parameters, a `var`, a catch variable, an `infer` type of the true branch, or a declaration of its block. */
 function declares(scope: ts.Node, name: string, from: ts.Node): boolean {
   const typeParams = (n: { typeParameters?: ts.NodeArray<ts.TypeParameterDeclaration> }): boolean => (n.typeParameters ?? []).some((t) => t.name.text === name);
-  if (ts.isFunctionLike(scope)) return scope.parameters.some((p) => binds(p.name, name)) || typeParams(scope) || (ts.isFunctionExpression(scope) && scope.name?.text === name) || varBinds((scope as { body?: ts.Node }).body, name);
+  if (ts.isFunctionLike(scope)) {
+    const body = (scope as { body?: ts.Node }).body;
+    return scope.parameters.some((p) => binds(p.name, name)) || typeParams(scope) || (ts.isFunctionExpression(scope) && scope.name?.text === name) || (from === body && varBinds(body, name));
+  }
+  if (ts.isEnumDeclaration(scope)) return scope.members.some((m) => (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)) && m.name.text === name);
   const inStatements = (sts: readonly ts.Statement[]): boolean => sts.some((st) => (ts.isVariableStatement(st) && st.declarationList.declarations.some((d) => binds(d.name, name)))
     || ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isEnumDeclaration(st)) && st.name?.text === name));
   if (ts.isBlock(scope) || ts.isModuleBlock(scope)) return inStatements(scope.statements);
   if (ts.isCaseBlock(scope)) return scope.clauses.some((c) => inStatements(c.statements));
   if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) return !!scope.initializer && ts.isVariableDeclarationList(scope.initializer) && scope.initializer.declarations.some((d) => binds(d.name, name));
   if (ts.isCatchClause(scope)) return binds(scope.variableDeclaration?.name, name);
-  if (ts.isMappedTypeNode(scope)) return scope.typeParameter.name.text === name;
+  if (ts.isMappedTypeNode(scope)) return from !== scope.typeParameter && scope.typeParameter.name.text === name;
   if (ts.isConditionalTypeNode(scope)) {
     if (from !== scope.trueType) return false;
     let found = false;
-    const visit = (n: ts.Node): void => { if (ts.isInferTypeNode(n) && n.typeParameter.name.text === name) found = true; ts.forEachChild(n, visit); };
+    // An `infer` inside a nested conditional type binds in that type only.
+    const visit = (n: ts.Node): void => {
+      if (ts.isInferTypeNode(n) && n.typeParameter.name.text === name) found = true;
+      if (!ts.isConditionalTypeNode(n)) ts.forEachChild(n, visit);
+    };
     visit(scope.extendsType);
     return found;
   }
@@ -145,7 +153,7 @@ function boundInside(id: ts.Identifier, root: ts.Node): boolean {
 /** The names a top-level statement declares; an anonymous default export declares `default`. */
 function namesOf(st: ts.Statement): string[] {
   if (ts.isVariableStatement(st)) return st.declarationList.declarations.flatMap((d) => boundNames(d.name));
-  if (ts.isExportAssignment(st)) return ['default'];
+  if (ts.isExportAssignment(st)) return [st.isExportEquals ? 'export=' : 'default'];
   const name = (st as { name?: ts.Node }).name;
   if (name && (ts.isIdentifier(name) || ts.isStringLiteral(name))) return [name.text];
   return hasModifier(st, ts.SyntaxKind.DefaultKeyword) ? ['default'] : [];
@@ -166,6 +174,11 @@ function parseSide(files: Files, options: MoveOptions): Side {
         if (c?.name) imports.set(c.name.text, { module: mod, name: 'default', typeOnly: c.isTypeOnly });
         if (c?.namedBindings && ts.isNamespaceImport(c.namedBindings)) imports.set(c.namedBindings.name.text, { module: mod, name: '*', typeOnly: c.isTypeOnly });
         if (c?.namedBindings && ts.isNamedImports(c.namedBindings)) for (const e of c.namedBindings.elements) imports.set(e.name.text, { module: mod, name: (e.propertyName ?? e.name).text, typeOnly: c.isTypeOnly || e.isTypeOnly });
+      } else if (ts.isImportEqualsDeclaration(st)) {
+        // `import X = require('<module>')` binds the module; `import X = A.B` binds the entity it names.
+        const ref = st.moduleReference;
+        const target = ts.isExternalModuleReference(ref) && ts.isStringLiteral(ref.expression) ? { module: resolveModule(file, ref.expression.text), name: 'export=' } : { module: `entity:${ref.getText(sf)}`, name: '=' };
+        imports.set(st.name.text, { ...target, typeOnly: st.isTypeOnly });
       } else if (ts.isExportDeclaration(st)) {
         const mod = st.moduleSpecifier ? resolveModule(file, (st.moduleSpecifier as ts.StringLiteral).text) : '';
         if (st.exportClause && ts.isNamedExports(st.exportClause)) {
@@ -179,7 +192,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
           if (first !== undefined && !overload) side.twice.push(`${n}: declared twice, in ${first} and ${file}`);
           topFile.set(n, file);
           declared.set(n, st);
-          if (ts.isExportAssignment(st) || (hasModifier(st, ts.SyntaxKind.ExportKeyword) && hasModifier(st, ts.SyntaxKind.DefaultKeyword))) exported.set('default', { kind: 'local', local: n, module: '', typeOnly: false });
+          // `export default <name>` and `export = <name>` export what the name resolves to; another expression is its own declaration.
+          if (ts.isExportAssignment(st)) exported.set(n, ts.isIdentifier(st.expression) ? { kind: 'local', local: st.expression.text, module: '', typeOnly: false } : { kind: 'decl', local: n, module: '', typeOnly: false });
+          else if (hasModifier(st, ts.SyntaxKind.ExportKeyword) && hasModifier(st, ts.SyntaxKind.DefaultKeyword)) exported.set('default', { kind: 'local', local: n, module: '', typeOnly: false });
           else if (hasModifier(st, ts.SyntaxKind.ExportKeyword)) exported.set(n, { kind: 'decl', local: n, module: '', typeOnly: ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) });
         }
         if (ts.isFunctionDeclaration(st) && st.name) topFns.add(st.name.text);
@@ -194,18 +209,21 @@ function parseSide(files: Files, options: MoveOptions): Side {
   side.follow = (mod, name, typeOnly, seen = new Set()) => {
     if (!(mod in files) || name === '*') return { target: `import:${mod}#${name}`, typeOnly };
     const key = `${mod}#${name}`;
-    if (seen.has(key)) return { target: `cycle:${key}`, typeOnly };
-    seen.add(key);
+    // A cycle is a dead branch of this path; each branch keeps its own path.
+    if (seen.has(key)) return { target: `unresolved:${key}`, typeOnly };
+    seen = new Set(seen).add(key);
     const e = side.exports.get(mod)!.get(name);
     if (e?.kind === 're') return side.follow(e.module, e.local, typeOnly || e.typeOnly, seen);
-    const local = e?.kind === 'local' ? e.local : name;
     const only = typeOnly || (e?.typeOnly ?? false);
-    const decl = side.declared.get(mod)!.get(local);
-    if (decl) return { target: `fam:${local}`, typeOnly: only || ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl) };
-    const imp = side.imports.get(mod)!.get(local);
-    if (imp) return side.follow(imp.module, imp.name, only || imp.typeOnly, seen);
+    // A declaration or import of the file counts only through an export entry; else the name comes from an `export *`.
+    if (e) {
+      const decl = side.declared.get(mod)!.get(e.local);
+      if (decl) return { target: `fam:${e.local}`, typeOnly: only || ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl) };
+      const imp = side.imports.get(mod)!.get(e.local);
+      if (imp) return side.follow(imp.module, imp.name, only || imp.typeOnly, seen);
+    }
     // `export *` never carries `default`; a family file is searched before a module outside the family.
-    const stars = name === 'default' ? [] : [...side.exports.get(mod)!.values()].filter((s) => s.kind === 'star');
+    const stars = e || name === 'default' ? [] : [...side.exports.get(mod)!.values()].filter((s) => s.kind === 'star');
     for (const star of stars.filter((s) => s.module in files)) {
       const t = side.follow(star.module, name, only || star.typeOnly, seen);
       if (!t.target.startsWith('unresolved:')) return t;
@@ -246,9 +264,12 @@ function parseSide(files: Files, options: MoveOptions): Side {
       const t = toks[i]!, prev = out[out.length - 1];
       if (hasDeps && t === 'deps' && toks[i + 1] === '.' && prev !== '.') { out.push('this'); continue; }
       const fn = t.startsWith('fam:') ? t.slice(4) : undefined;
-      if (fn !== undefined && topFns.has(fn) && toks[i + 1] === '(' && prev !== '.') {
-        out.push('this', '.', fn, '(');
-        i += 1;
+      // Type arguments of the call stay: `f<T>(` reads as `this.f<T>(`.
+      let open = i + 1;
+      for (let depth = 0; open < toks.length && (toks[open] === '<' || depth > 0); open += 1) depth += toks[open] === '<' ? 1 : toks[open] === '>' ? -1 : 0;
+      if (fn !== undefined && topFns.has(fn) && toks[open] === '(' && prev !== '.') {
+        out.push('this', '.', fn, ...toks.slice(i + 1, open), '(');
+        i = open;
         const skip = hasDeps && toks[i + 1] === 'deps' ? 1
           : options.host !== undefined && toks[i + 1] === 'this' && toks[i + 2] === '.' && toks[i + 3] === options.host ? 3 : 0;
         const after = toks[i + 1 + skip];
@@ -264,7 +285,8 @@ function parseSide(files: Files, options: MoveOptions): Side {
   const put = (key: string, u: Unit): void => {
     const had = side.units.get(key);
     if (had && had.callable && u.callable && had.file === u.file) {
-      had.params.push('|', u.doc, ...u.modifiers, '|', ...u.params, '|', ...u.ret);
+      had.modifiers.push('|', ...u.modifiers);
+      had.params.push('|', u.doc, ...u.params, '|', ...u.ret);
       had.body.push(...u.body);
       return;
     }
@@ -273,6 +295,11 @@ function parseSide(files: Files, options: MoveOptions): Side {
   };
 
   for (const [file, sf] of sources) {
+    /** The tokens of nodes, with the `function` keyword and the name `named` left out but their comments kept; a computed name stays, as no token of it is its whole text. */
+    const words = (nodes: ts.Node[], root: ts.Node, from: number, named?: ts.Node): string[] => nodes.flatMap((k) => {
+      const drop = k === named ? k.getText(sf) : k.kind === ts.SyntaxKind.FunctionKeyword ? 'function' : undefined;
+      return tokens(k, sf, file, root, from).filter((t) => t !== drop);
+    });
     /** A function, method or constructor in four parts: its words before `(` but the name, the parameter list, the return type and the body. */
     const callable = (n: ts.FunctionDeclaration | ts.MethodDeclaration | ts.ConstructorDeclaration, name: string, member: boolean): Unit => {
       const hasDeps = !member && n.parameters[0]?.name.getText(sf) === 'deps';
@@ -284,7 +311,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
       const list = kids[open + 1]!.getChildren(sf).filter((_, i) => !(hasDeps && i < 2));
       return {
         name, file, member, callable: true, hasDeps, doc: doc(n, sf),
-        modifiers: part(kids.slice(0, open).filter((k) => k !== n.name && k.kind !== ts.SyntaxKind.FunctionKeyword)),
+        modifiers: canon(words(kids.slice(0, open), n, from, n.name), hasDeps),
         params: part([kids[open]!, ...list, kids[close]!]),
         ret: part(kids.slice(close + 1).filter((k) => k !== n.body)),
         body: part(n.body ? [n.body] : []),
@@ -292,12 +319,12 @@ function parseSide(files: Files, options: MoveOptions): Side {
     };
     const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf))): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false) });
     sf.statements.forEach((st, index) => {
-      if (ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) return;
+      if (ts.isImportDeclaration(st) || ts.isImportEqualsDeclaration(st) || ts.isExportDeclaration(st)) return;
       const C = options.className;
       if (ts.isClassDeclaration(st) && st.name?.text === C) {
         const from = st.getStart(sf);
-        const header = [...(ts.getModifiers(st) ?? []).flatMap((m) => tokens(m, sf, file, st, from)), ...(ts.getDecorators(st) ?? []).flatMap((d) => tokens(d, sf, file, st, from)),
-          ...(st.typeParameters ?? []).flatMap((p) => tokens(p, sf, file, st, from)), ...(st.heritageClauses ?? []).flatMap((h) => tokens(h, sf, file, st, from))];
+        const kids = st.getChildren(sf);
+        const header = words(kids.slice(0, kids.findIndex((k) => k.kind === ts.SyntaxKind.OpenBraceToken) + 1), st, from, st.name);
         put(C, plain(st, C, false, header));
         for (const m of st.members) {
           const own = m.name ? m.name.getText(sf) : '';
@@ -310,13 +337,18 @@ function parseSide(files: Files, options: MoveOptions): Side {
         }
       } else if (ts.isFunctionDeclaration(st) && st.name) put(st.name.text, callable(st, st.name.text, false));
       else if (ts.isVariableStatement(st)) {
-        // Each declaration of the statement is a unit, with the statement's leading comment, modifiers and keyword.
+        // Each name a declaration binds is a unit: the statement's modifiers and keyword, the declaration, and the comments of
+        // its comma and, for the last declaration, of the end of the statement.
         const from = st.getStart(sf);
-        const words = [...(ts.getModifiers(st) ?? []).flatMap((m) => tokens(m, sf, file, st, from)), st.declarationList.getFirstToken(sf)!.getText(sf)];
-        for (const d of st.declarationList.declarations) {
-          const name = boundNames(d.name).join(',');
-          put(name, plain(st, name, false, [...words, ...tokens(d, sf, file, d, from)]));
-        }
+        const kids = st.getChildren(sf), at = kids.indexOf(st.declarationList), list = st.declarationList.getChildren(sf);
+        const lead = [...kids.slice(0, at), list[0]!].flatMap((k) => tokens(k, sf, file, st, from));
+        const items = list[1]!.getChildren(sf);
+        items.forEach((d, j) => {
+          if (!ts.isVariableDeclaration(d)) return;
+          const ends = [items[j + 1], ...(j + 1 >= items.length - 1 ? kids.slice(at + 1) : [])].flatMap((k) => tokens(k, sf, file, st, from)).filter((s) => s !== ',' && s !== ';');
+          const own = [...tokens(d, sf, file, d, from), ...ends];
+          for (const name of boundNames(d.name)) put(name, plain(st, name, false, [...lead, ...own]));
+        });
       } else {
         const name = namesOf(st).join(',') || `statement ${index + 1} of ${file}`;
         put(name, plain(st, name, false));

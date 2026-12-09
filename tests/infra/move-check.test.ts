@@ -233,6 +233,25 @@ test('acceptance 2: each rule of the canonical form', async () => {
   const destructuredHead = { 'src/a.ts': "import { k } from './b.ts';\n\nexport function f(): number {\n  return k;\n}\n\nexport class Sample {}\n", 'src/b.ts': 'export const z = 0;\n\nexport const { k } = { k: 1 };\n' };
   passes(await check(destructured, destructuredHead, { ...SAMPLE, moveTop: { k: 'src/b.ts' } }));
   await differs('T', "import type { X } from './m.ts';\n\nexport type T<S> = S extends { p: infer X } ? X : X;\n", './m.ts', './n.ts', 'import:src/n.ts#X');
+  await differs('T', "import type { X } from './m.ts';\n\nexport type T<S> = S extends (S extends infer X ? X : never) ? X : never;\n", './m.ts', './n.ts', 'import:src/n.ts#X');
+  await differs('T', "import type { X } from './m.ts';\n\nexport type T = { [X in keyof X]: X };\n", './m.ts', './n.ts', 'import:src/n.ts#X');
+  await differs('f', "import { X } from './m.ts';\n\nexport function f(a = X): number {\n  var X = 1;\n  return a + X;\n}\n", './m.ts', './n.ts', 'import:src/n.ts#X');
+  const enums = "import { A } from './m.ts';\n\nexport enum E { A = 1, B = A }\n\nexport function g(): number {\n  return A;\n}\n";
+  assert.deepEqual((await check(file(enums), file(enums.replace('./m.ts', './n.ts')), { ...SAMPLE, changed: ['g'] })).failures, []);
+  // An `import X = require()` binding resolves to its module and is no unit.
+  await differs('f', "import X = require('./m.cjs');\n\nexport function f(): number {\n  return X.value;\n}\n", './m.cjs', './n.cjs', 'import:src/n.cjs#export=');
+  // A comment beside the name or the keyword of a function, a variable or the class is kept; a computed member name is resolved.
+  await differs('f', 'export function /* a */ f(): number {\n  return 1;\n}\n', '/* a */', '/* b */');
+  await differs('f', 'export function f /* a */ (): number {\n  return 1;\n}\n', '/* a */', '/* b */');
+  await differs('x', 'export const /* a */ x = 1;\n', '/* a */', '/* b */');
+  await differs('x', 'export const x = 1; // a\n', '// a', '// b');
+  failsOn(await check({ 'src/a.ts': 'export class /* one */ Sample {}\n' }, { 'src/a.ts': 'export class /* two */ Sample {}\n' }, SAMPLE), 'Sample:', 'two');
+  const computed = "import { key } from './m.ts';\n\nexport class Sample {\n  [key](): number {\n    return 1;\n  }\n}\n";
+  failsOn(await check({ 'src/a.ts': computed }, { 'src/a.ts': computed.replace('./m.ts', './n.ts') }, SAMPLE), 'Sample.[key]:', 'import:src/n.ts#key');
+  // A call with type arguments reads as `this.f<T>(`.
+  const generic = one('', '  private f<T>(x: T): T {\n    return x;\n  }\n\n  go(): number {\n    return this.f<number>(1);\n  }\n');
+  const genericHead = { ...one("import { f } from './b.ts';\n\n", '  go(): number {\n    return f<number>(1);\n  }\n'), 'src/b.ts': 'export function f<T>(x: T): T {\n  return x;\n}\n' };
+  passes(await check(generic, genericHead, { ...SAMPLE, move: { f: 'src/b.ts' } }));
 });
 
 test('acceptance 3: each failure', async () => {
@@ -296,6 +315,18 @@ test('acceptance 3: each failure', async () => {
   const target = files('function f(): number {\n  return 1;\n}\n\nexport function g(): number {\n  return 2;\n}\n', 'export const k = 1;\n');
   const wrong = files('export function g(): number {\n  return 2;\n}\n', "import { g } from './a.ts';\n\nexport const k = 1;\n\nfunction f(): number {\n  return 1;\n}\n\nexport { g as f };\n");
   failsOn(await check(target, wrong, { ...SAMPLE, moveTop: { f: 'src/b.ts' } }), 'src/b.ts', 'f');
+  // Each name of a destructuring declaration is a unit; an overloaded private method moves as overloaded functions.
+  passes(await check(BASE, { ...BASE, [B]: 'export const { x, y } = { x: 1, y: 2 };\n' }, { ...SAMPLE, new: ['x', 'y'] }));
+  const overloaded = one('', '  private m(a: string): string;\n  private m(a: number): number;\n  private m(a: unknown): unknown {\n    return a;\n  }\n');
+  const overloadedHead = { ...one('', ''), 'src/b.ts': 'export function m(a: string): string;\nexport function m(a: number): number;\nexport function m(a: unknown): unknown {\n  return a;\n}\n' };
+  passes(await check(overloaded, overloadedHead, { ...SAMPLE, move: { m: 'src/b.ts' } }));
+  // F12 (d): `export default <name>` resolves to the name; a private declaration does not hide an `export *`; a cycle of `export *` is searched past.
+  const named = 'export function f(): number {\n  return 1;\n}\n\nexport function g(): number {\n  return 2;\n}\n\nexport default f;\n';
+  failsOn(await check(files(named, ''), files(named.replace('export default f;', 'export default g;'), ''), { ...SAMPLE, changed: ['default'] }), 'src/a.ts', 'default', 'fam:g');
+  const stars = (to: string): Files => ({ 'src/a.ts': `const x = 1;\nexport * from './${to}.ts';\n`, 'src/b.ts': "export { y as x } from './ext.ts';\n", 'src/c.ts': "export { z as x } from './ext.ts';\n" });
+  failsOn(await check(stars('b'), stars('c'), SAMPLE), 'src/a.ts', 'x', 'import:src/ext.ts#z');
+  const cycle = (to: string): Files => ({ 'src/a.ts': `export * from './${to}.ts';\n`, 'src/b.ts': "export * from './a.ts';\nexport * from './c.ts';\n", 'src/c.ts': 'export const x = 1;\n' });
+  passes(await check(cycle('b'), cycle('c'), SAMPLE));
 });
 
 test('acceptance 4: the command', () => {
