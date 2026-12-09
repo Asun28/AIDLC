@@ -122,18 +122,18 @@ npm run typecheck && node --test tests/scenarios/card-runner-host.test.ts
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `tests/surface/card-runner-family.test.ts` acceptance 1 | RED at an assertion with stub B below (a `familyProblems` that reports one problem); on the base the file does not load (run C); GREEN: passes in the DoD, no problem on the 7 files of `src/loop/` |
-| 2 | same file, acceptance 2: 80 rows, one subtest each | RED at an assertion with stub A below (a `familyProblems` that reports nothing): 66 rows fail, the 14 rows that expect no problem pass; GREEN: each row returns exactly its problems |
+| 1 | `tests/surface/card-runner-family.test.ts` acceptance 1 | RED at an assertion in run B below (complete raw TAP), with a stub `familyProblems` that reports one problem; on the base the file does not load (run C); GREEN: passes in the DoD, no problem on the 7 files of `src/loop/` |
+| 2 | same file, acceptance 2: 106 rows, one subtest each | RED at an assertion in run B (all 106 rows fail) and in run A, with a stub that reports nothing (83 rows fail, the 23 rows that expect no problem pass); GREEN: each row returns exactly its problems |
 | 3 | `tests/surface/check-tree.test.ts` | passes in the DoD with `tests/surface/card-runner-family.test.ts` in `FILES` and in `check:tree` |
 | 4 | `tests/scenarios/card-runner-host.test.ts` acceptance 4 | asserts the command and the receiver of every call of the injected functions in each flow, in order; passes on the base (run C) and in the DoD, no `src/` line changed |
 | 5 | same file, acceptance 5 | passes on the base (run C) and in the DoD, no `src/` line changed |
-| 6 | runs A, B and C below | C: items 4 and 5 pass, the family test file does not load; A and B: items 1 and 2 fail at their assertions |
+| 6 | run B below, complete raw TAP; runs A and C | B: items 1 and 2 fail at their assertions, items 4 and 5 pass; A: item 2 fails at its assertions; C (the base file): items 4 and 5 pass, the family test file does not load |
 | 7 | guard sweep G1 to G5 below | each row fails its named test |
 | 8 | `docs/ARCHITECTURE.md`, Module map, the `src/loop/run-driver.ts` paragraph | states R7 (a), (b) and (c); reviewer check |
 | 9 | `changelog.d/T1-RUNNER-SPLIT-FAMILY.md` | one line; reviewer check |
-| DoD | the dod_command at the candidate | exit 0; typecheck and check:tree pass 351, fail 0; the host test passes 2, fail 0 |
+| DoD | the dod_command at the candidate | exit 0; typecheck and check:tree pass 377, fail 0; the host test passes 2, fail 0 |
 
-Size: 809 lines outside the card file, of the budget of 1000 (the merge of main brings 2 more lines that are not this card's).
+Size: 996 lines outside the card file, of the budget of 1000. The merges of main bring lines that are not this card's and are not counted.
 
 Acceptance 5 notes: `worktreePath` runs at SHIP only when the stored run has no worktree path. A ship path whose `ship` clears that path in the store, as another writer would, makes the build directive of the failed ship (`dod-failed`) ask `worktreePath`.
 
@@ -152,130 +152,3580 @@ Each finding and the rows that hold it; each row fails on the first candidate's 
 - Deps interfaces: rows "X6 a Deps interface" and "X6 an interface CardRunnerDeps outside card-runner.ts"; `CardRunnerDeps` of `card-runner.ts` is the one exemption.
 - `Pick<CardHost, never>`: row "X6 a file that reads no member picks never".
 
+### Repair of R3 decision 2
+Each finding and the rows that hold it; each row fails on the `familyProblems` of a5701401:
+- RED evidence: run B below holds the complete raw TAP with items 1 and 2 failing at assertions and items 4 and 5 passing.
+- computed names: a key of a top-level `const` reads as its text ("X3 a MOVED name the class declares under a constant key"); a key of no known text is refused ("X3 a class member whose computed name has no known text", "X3 a class member under a let key has no known text", "X4 a CardHost member whose computed name has no known text").
+- host assignments: `this['host']` and every assignment operator count ("X4 an assignment of this['host'] before the host assignment", "X4 an assignment this.host ??= before the host assignment"); an assignment to a key of no known text is refused ("X4 an assignment of a member of this whose key has no known text").
+- a type `import('./card-host.ts')`: row "X5 a type import() of the host file".
+- `import {} from` and `export {} from` are value imports: rows "X7 an import {} that closes a cycle" and "X7 an export {} from that closes a cycle".
+- local scopes: rows for a loop variable, a catch variable, a function expression name and a case clause declaration.
+- `ns['f']` calls: row "X6 a call ns['f'] of a deps reader from a function without deps".
+- default imports: row "X6 a default import of a deps reader".
+- re-exports of functions and types: rows "X6 a function and a Deps type imported through re-exports", "X6 a call through export * and a namespace from a function without deps", "X6 a function exported under another name by an export list", "X6 a name of a module that exports * from itself".
+- a declared Pick: row "X6 a Pick the file declares".
+- other uses of deps, which no rule can name, are refused: rows "X6 a destructuring of deps", "X6 a key of deps with no known text"; `deps['k']` reads as `deps.k` ("X6 a read deps['clock'] counts as a read").
+
 ### RED runs
-Windows, Node 22.23.1, test files of commit a5701401, no `src/` change against base 659be3d1, `node --test --test-reporter=tap`.
-- Run A: `tests/infra/card-family.ts` replaced by the base file plus a stub `familyProblems` that returns `[]`. Exit 1; pass 15, fail 67 (acceptance 2 and its 66 failing rows); acceptance 1 passes, since the repository breaks no rule. TAP sha256 59ba4527f533bf34780d283ce5106c8d25d6c10b07cbefd0a50ddc7705747f7c. Failing rows:
-
-```
-not ok 2 - X1 a family file FAMILY does not name
-not ok 3 - X1 a FAMILY name with no file
-not ok 4 - X2 one more export
-not ok 5 - X2 one more type export
-not ok 6 - X2 one more re-export
-not ok 7 - X2 one fewer export
-not ok 8 - X3 a MOVED name the class still declares
-not ok 9 - X3 a MOVED name with no function
-not ok 10 - X4 an entry save: this.save
-not ok 11 - X4 an entry that calls another member
-not ok 12 - X4 an entry that reorders its parameters
-not ok 13 - X4 an alias entry that does not spread its rest parameter
-not ok 15 - X4 two host assignments
-not ok 16 - X4 a statement after the assignment
-not ok 17 - X4 storedState in CardHost
-not ok 18 - X4 a host file and a constructor that assigns no host
-not ok 19 - X4 a field host without private readonly
-not ok 20 - X4 a field host of another type
-not ok 21 - X4 no host file and a field host
-not ok 22 - X4 no host file and an assignment of this.host
-not ok 23 - X5 a host file with a const
-not ok 24 - X5 an import { type CardHost }
-not ok 25 - X6 a Pick key the file never reads
-not ok 26 - X6 a member the file reads that the Pick lacks
-not ok 27 - X6 a missing intersection
-not ok 28 - X6 an intersection with CardHost itself
-not ok 29 - X6 an intersection with a type that is not a Deps type of the family
-not ok 30 - X6 an intersection with a Deps type the file does not call
-not ok 31 - X6 an intersection of a type with itself
-not ok 32 - X6 a Deps type that is not a Pick of CardHost
-not ok 33 - X6 a MOVED function that takes deps and reaches no read
-not ok 34 - X6 a function without deps that calls a function taking deps
-not ok 35 - X7 a value import of card-runner.ts
-not ok 36 - X7 two family files that import a value from each other
-not ok 37 - X8 a file of 2001 lines
-not ok 38 - X8 a file of 2001 lines with no final line feed
-not ok 39 - X8 a file of 2000 lines that OVER_LIMIT names
-not ok 40 - X8 a file of 2000 lines with no final line feed that OVER_LIMIT names
-not ok 44 - X8 an empty file that OVER_LIMIT names
-not ok 45 - X4 an entry that forwards to another member
-not ok 46 - X4 a host that is no object literal
-not ok 47 - X2 an export *
-not ok 48 - X2 an export default
-not ok 49 - X4 a BY_REFERENCE entry that reads another member
-not ok 50 - X4 an entry that passes an extra argument
-not ok 51 - X4 an entry with a parameter default
-not ok 52 - X4 a field host without readonly
-not ok 54 - X5 a host file with a value import
-not ok 55 - X6 a Pick key that is not a string literal
-not ok 58 - X7 a namespace import that closes a cycle
-not ok 59 - X2 destructured exports
-not ok 60 - X3 a MOVED name the class declares under a computed name
-not ok 61 - X4 storedState in CardHost under a computed name
-not ok 62 - X4 a field host with an initializer
-not ok 63 - X4 a CardHost composed of two types
-not ok 64 - X4 a CardHost that extends another interface
-not ok 65 - X5 an import() of the host file
-not ok 66 - X6 a function without deps that calls a deps reader through a namespace
-not ok 71 - X6 an intersection with a Deps type of a file outside the family
-not ok 72 - X6 an intersection with a Deps name its file does not declare
-not ok 73 - X6 a deps parameter of type CardHost
-not ok 74 - X6 an intersection with a family type whose name does not end in Deps
-not ok 75 - X6 an interface CardRunnerDeps outside card-runner.ts
-not ok 77 - X6 a deps parameter of a type that is not a Deps type
-not ok 78 - X6 a Deps interface
-not ok 80 - X7 a re-export that closes a cycle
-```
-
-- Run B: the same with a stub that returns `['familyProblems is not implemented']`. Exit 1; pass 0, fail 82: acceptance 1 fails at its assertion, and all 80 rows of acceptance 2 fail. TAP sha256 8307ef943ac329d604b81044246b7ae60ad844b15fe773ddb1692fd482a59bf5.
-- Run C, the complete raw TAP: the base `tests/infra/card-family.ts` with the DoD test files. Items 4 and 5 pass; the family test file fails to load, `familyProblems` is not exported.
+Windows, Node 22.23.1, test files of commit f1670f16, no `src/` change against base 659be3d1, `node --test --test-reporter=tap tests/surface/card-runner-family.test.ts tests/scenarios/card-runner-host.test.ts`.
+- Run A: `tests/infra/card-family.ts` replaced by the base file plus a stub `familyProblems` that returns `[]`. Exit 1; pass 26, fail 84: acceptance 2 and 83 of its rows fail; acceptance 1, the 23 rows that expect no problem and items 4 and 5 pass. TAP sha256 e6ef4173154a7ab509d4a24403e053225afd66d8d0594cfb2ee4262c964b117f.
+- Run C: the base `tests/infra/card-family.ts`. Exit 1; items 4 and 5 pass; the family test file does not load, since `familyProblems` is not exported.
+- Run B, complete raw TAP below: the base file plus a stub that returns `['familyProblems is not implemented']`. Exit 1; pass 2, fail 108: acceptance 1 and all 106 rows of acceptance 2 fail at their assertions; items 4 and 5 pass.
 
 ```
 TAP version 13
 # Subtest: acceptance 4: the receiver of each injected call [R5]
 ok 1 - acceptance 4: the receiver of each injected call [R5]
   ---
-  duration_ms: 6459.9243
+  duration_ms: 5524.7264
   type: 'test'
   ...
 # Subtest: acceptance 5: a subclass override of a public method runs [R6]
 ok 2 - acceptance 5: a subclass override of a public method runs [R6]
   ---
-  duration_ms: 1677.9203
+  duration_ms: 1747.7896
   type: 'test'
   ...
-# file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:8
-# import { familyProblems,                  } from '../infra/card-family.ts';
-#          ^^^^^^^^^^^^^^
-# SyntaxError: The requested module '../infra/card-family.ts' does not provide an export named 'familyProblems'
-#     at ModuleJob._instantiate (node:internal/modules/esm/module_job:226:21)
-#     at async ModuleJob.run (node:internal/modules/esm/module_job:335:5)
-#     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
-#     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
-# Node.js v22.23.1
-# Subtest: tests\\surface\\card-runner-family.test.ts
-not ok 2 - tests\\surface\\card-runner-family.test.ts
+# Subtest: acceptance 1: the card runner family holds its rules [R1] [R2]
+not ok 3 - acceptance 1: the card runner family holds its rules [R1] [R2]
   ---
-  duration_ms: 115.6071
+  duration_ms: 6.7862
   type: 'test'
-  location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:1:1'
+  location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:21:1'
   failureType: 'testCodeFailure'
-  exitCode: 1
-  signal: ~
-  error: 'test failed'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + [
+    +   'familyProblems is not implemented'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'familyProblems is not implemented'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:28:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: acceptance 2: each rule names its counterexample [R1] [R3]
+    # Subtest: the inline family
+    not ok 1 - the inline family
+      ---
+      duration_ms: 0.4794
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+      ...
+    # Subtest: X1 a family file FAMILY does not name
+    not ok 2 - X1 a family file FAMILY does not name
+      ---
+      duration_ms: 0.3301
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A1 src/loop/card-extra.ts: a family file that FAMILY does not name'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A1 src/loop/card-extra.ts: a family file that FAMILY does not name'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X1 a FAMILY name with no file
+    not ok 3 - X1 a FAMILY name with no file
+      ---
+      duration_ms: 0.2006
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A1 src/loop/card-gone.ts: named by FAMILY, but no such file'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A1 src/loop/card-gone.ts: named by FAMILY, but no such file'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X2 one more export
+    not ok 4 - X2 one more export
+      ---
+      duration_ms: 0.4449
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A2 src/loop/card-runner.ts: exports EXTRA, which EXPORTS does not name'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A2 src/loop/card-runner.ts: exports EXTRA, which EXPORTS does not name'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X2 one more type export
+    not ok 5 - X2 one more type export
+      ---
+      duration_ms: 0.2489
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A2 src/loop/card-runner.ts: exports Extra, which EXPORTS does not name'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A2 src/loop/card-runner.ts: exports Extra, which EXPORTS does not name'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X2 one more re-export
+    not ok 6 - X2 one more re-export
+      ---
+      duration_ms: 0.2032
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A2 src/loop/card-runner.ts: exports label, which EXPORTS does not name'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A2 src/loop/card-runner.ts: exports label, which EXPORTS does not name'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X2 one fewer export
+    not ok 7 - X2 one fewer export
+      ---
+      duration_ms: 0.2522
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A2 src/loop/card-runner.ts: does not export quotedList'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A2 src/loop/card-runner.ts: does not export quotedList'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X3 a MOVED name the class still declares
+    not ok 8 - X3 a MOVED name the class still declares
+      ---
+      duration_ms: 0.5011
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A3 src/loop/card-runner.ts: the class still declares label, which DELEGATES does not name'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A3 src/loop/card-runner.ts: the class still declares label, which DELEGATES does not name'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X3 a MOVED name with no function
+    not ok 9 - X3 a MOVED name with no function
+      ---
+      duration_ms: 0.3882
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A3 src/loop/card-common.ts: gone is not a top-level function of the file'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A3 src/loop/card-common.ts: gone is not a top-level function of the file'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an entry save: this.save
+    not ok 10 - X4 an entry save: this.save
+      ---
+      duration_ms: 0.3775
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an entry that calls another member
+    not ok 11 - X4 an entry that calls another member
+      ---
+      duration_ms: 0.2013
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an entry that reorders its parameters
+    not ok 12 - X4 an entry that reorders its parameters
+      ---
+      duration_ms: 0.1687
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an alias entry that does not spread its rest parameter
+    not ok 13 - X4 an alias entry that does not spread its rest parameter
+      ---
+      duration_ms: 0.1065
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host entry callRunner is neither callRunner: this.callRunner for a key of BY_REFERENCE nor an arrow that passes its parameters to this.runner'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host entry callRunner is neither callRunner: this.callRunner for a key of BY_REFERENCE nor an arrow that passes its parameters to this.runner'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an alias entry that calls the key
+    not ok 14 - X4 an alias entry that calls the key
+      ---
+      duration_ms: 0.1101
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 two host assignments
+    not ok 15 - X4 two host assignments
+      ---
+      duration_ms: 0.0963
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host is assigned 2 times'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host is assigned 2 times'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a statement after the assignment
+    not ok 16 - X4 a statement after the assignment
+      ---
+      duration_ms: 0.1293
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: the host assignment is not the last statement of the constructor'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: the host assignment is not the last statement of the constructor'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 storedState in CardHost
+    not ok 17 - X4 storedState in CardHost
+      ---
+      duration_ms: 0.154
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-host.ts: CardHost declares storedState, which FORBIDDEN names'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-host.ts: CardHost declares storedState, which FORBIDDEN names'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a host file and a constructor that assigns no host
+    not ok 18 - X4 a host file and a constructor that assigns no host
+      ---
+      duration_ms: 0.1881
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: the constructor assigns no host'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: the constructor assigns no host'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a field host without private readonly
+    not ok 19 - X4 a field host without private readonly
+      ---
+      duration_ms: 0.1036
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host is not declared private readonly host: CardHost'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host is not declared private readonly host: CardHost'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a field host of another type
+    not ok 20 - X4 a field host of another type
+      ---
+      duration_ms: 0.0959
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host is not declared private readonly host: CardHost'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host is not declared private readonly host: CardHost'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 no host file and a field host
+    not ok 21 - X4 no host file and a field host
+      ---
+      duration_ms: 0.1136
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: the class declares a field host while src/loop/card-host.ts is absent'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: the class declares a field host while src/loop/card-host.ts is absent'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 no host file and an assignment of this.host
+    not ok 22 - X4 no host file and an assignment of this.host
+      ---
+      duration_ms: 0.0885
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: the class assigns this.host while src/loop/card-host.ts is absent'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: the class assigns this.host while src/loop/card-host.ts is absent'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X5 a host file with a const
+    not ok 23 - X5 a host file with a const
+      ---
+      duration_ms: 0.0949
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A5 src/loop/card-host.ts: holds a statement that is not an import type, an interface or a type alias: export const host = 1;'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A5 src/loop/card-host.ts: holds a statement that is not an import type, an interface or a type alias: export const host = 1;'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X5 an import { type CardHost }
+    not ok 24 - X5 an import { type CardHost }
+      ---
+      duration_ms: 0.0936
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A5 src/loop/card-ship.ts: imports src/loop/card-host.ts without import type'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A5 src/loop/card-ship.ts: imports src/loop/card-host.ts without import type'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a Pick key the file never reads
+    not ok 25 - X6 a Pick key the file never reads
+      ---
+      duration_ms: 0.0849
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-common.ts: CommonDeps picks clock, which the file never reads as deps.clock'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-common.ts: CommonDeps picks clock, which the file never reads as deps.clock'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a member the file reads that the Pick lacks
+    not ok 26 - X6 a member the file reads that the Pick lacks
+      ---
+      duration_ms: 0.0991
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-common.ts: the file reads deps.clock, which CommonDeps does not pick'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-common.ts: the file reads deps.clock, which CommonDeps does not pick'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a missing intersection
+    not ok 27 - X6 a missing intersection
+      ---
+      duration_ms: 0.0916
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: ShipDeps lacks the intersection with CommonDeps, the Deps type of record that the file calls with deps'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: ShipDeps lacks the intersection with CommonDeps, the Deps type of record that the file calls with deps'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 an intersection with CardHost itself
+    not ok 28 - X6 an intersection with CardHost itself
+      ---
+      duration_ms: 0.0857
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: ShipDeps intersects CardHost, which is not a Deps type of the family'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: ShipDeps intersects CardHost, which is not a Deps type of the family'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 an intersection with a type that is not a Deps type of the family
+    not ok 29 - X6 an intersection with a type that is not a Deps type of the family
+      ---
+      duration_ms: 0.0862
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: ShipDeps intersects ReviewDeps, which is not a Deps type of the family'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: ShipDeps intersects ReviewDeps, which is not a Deps type of the family'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 an intersection with a Deps type the file does not call
+    not ok 30 - X6 an intersection with a Deps type the file does not call
+      ---
+      duration_ms: 0.0818
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-common.ts: CommonDeps intersects ShipDeps, the Deps type of no function the file calls with deps'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-common.ts: CommonDeps intersects ShipDeps, the Deps type of no function the file calls with deps'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 an intersection of a type with itself
+    not ok 31 - X6 an intersection of a type with itself
+      ---
+      duration_ms: 0.0796
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: ShipDeps intersects CommonDeps twice'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: ShipDeps intersects CommonDeps twice'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a Deps type that is not a Pick of CardHost
+    not ok 32 - X6 a Deps type that is not a Pick of CardHost
+      ---
+      duration_ms: 0.0827
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: ShipDeps is not Pick<CardHost, K>, alone or intersected with other Deps types'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: ShipDeps is not Pick<CardHost, K>, alone or intersected with other Deps types'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a MOVED function that takes deps and reaches no read
+    not ok 33 - X6 a MOVED function that takes deps and reaches no read
+      ---
+      duration_ms: 0.0808
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-common.ts: label takes deps and reaches no read of deps.<k>'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-common.ts: label takes deps and reaches no read of deps.<k>'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a function without deps that calls a function taking deps
+    not ok 34 - X6 a function without deps that calls a function taking deps
+      ---
+      duration_ms: 0.136
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: forward takes no deps and reads deps.<k> or calls a family function that does'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: forward takes no deps and reads deps.<k> or calls a family function that does'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X7 a value import of card-runner.ts
+    not ok 35 - X7 a value import of card-runner.ts
+      ---
+      duration_ms: 0.0934
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A7 src/loop/card-common.ts: imports a value from src/loop/card-runner.ts'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A7 src/loop/card-common.ts: imports a value from src/loop/card-runner.ts'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X7 two family files that import a value from each other
+    not ok 36 - X7 two family files that import a value from each other
+      ---
+      duration_ms: 0.084
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A7 src/loop/card-common.ts, src/loop/card-ship.ts: the value imports of these files form a cycle'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A7 src/loop/card-common.ts, src/loop/card-ship.ts: the value imports of these files form a cycle'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X8 a file of 2001 lines
+    not ok 37 - X8 a file of 2001 lines
+      ---
+      duration_ms: 0.0816
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A8 src/loop/big.ts: 2001 lines, above 2000, and OVER_LIMIT does not name it'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A8 src/loop/big.ts: 2001 lines, above 2000, and OVER_LIMIT does not name it'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X8 a file of 2001 lines with no final line feed
+    not ok 38 - X8 a file of 2001 lines with no final line feed
+      ---
+      duration_ms: 0.0803
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A8 src/loop/big.ts: 2001 lines, above 2000, and OVER_LIMIT does not name it'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A8 src/loop/big.ts: 2001 lines, above 2000, and OVER_LIMIT does not name it'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X8 a file of 2000 lines that OVER_LIMIT names
+    not ok 39 - X8 a file of 2000 lines that OVER_LIMIT names
+      ---
+      duration_ms: 0.0856
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A8 src/loop/big.ts: named by OVER_LIMIT, but 2000 lines, not above 2000'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A8 src/loop/big.ts: named by OVER_LIMIT, but 2000 lines, not above 2000'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X8 a file of 2000 lines with no final line feed that OVER_LIMIT names
+    not ok 40 - X8 a file of 2000 lines with no final line feed that OVER_LIMIT names
+      ---
+      duration_ms: 0.08
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A8 src/loop/big.ts: named by OVER_LIMIT, but 2000 lines, not above 2000'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A8 src/loop/big.ts: named by OVER_LIMIT, but 2000 lines, not above 2000'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X8 a file of 2000 lines
+    not ok 41 - X8 a file of 2000 lines
+      ---
+      duration_ms: 0.0858
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X8 a file of 2001 lines that OVER_LIMIT names
+    not ok 42 - X8 a file of 2001 lines that OVER_LIMIT names
+      ---
+      duration_ms: 0.0834
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: a file in a subdirectory and a .tsx file are neither family files nor checked for lines
+    not ok 43 - a file in a subdirectory and a .tsx file are neither family files nor checked for lines
+      ---
+      duration_ms: 0.1623
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X8 an empty file that OVER_LIMIT names
+    not ok 44 - X8 an empty file that OVER_LIMIT names
+      ---
+      duration_ms: 0.1005
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A8 src/loop/big.ts: named by OVER_LIMIT, but 0 lines, not above 2000'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A8 src/loop/big.ts: named by OVER_LIMIT, but 0 lines, not above 2000'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an entry that forwards to another member
+    not ok 45 - X4 an entry that forwards to another member
+      ---
+      duration_ms: 0.0872
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a host that is no object literal
+    not ok 46 - X4 a host that is no object literal
+      ---
+      duration_ms: 0.0808
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host is not assigned an object literal'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host is not assigned an object literal'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X2 an export *
+    not ok 47 - X2 an export *
+      ---
+      duration_ms: 0.0808
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A2 src/loop/card-runner.ts: exports *, which EXPORTS does not name'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A2 src/loop/card-runner.ts: exports *, which EXPORTS does not name'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X2 an export default
+    not ok 48 - X2 an export default
+      ---
+      duration_ms: 0.0784
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A2 src/loop/card-runner.ts: exports default, which EXPORTS does not name'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A2 src/loop/card-runner.ts: exports default, which EXPORTS does not name'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a BY_REFERENCE entry that reads another member
+    not ok 49 - X4 a BY_REFERENCE entry that reads another member
+      ---
+      duration_ms: 0.0898
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host entry store is neither store: this.store for a key of BY_REFERENCE nor an arrow that passes its parameters to this.store'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host entry store is neither store: this.store for a key of BY_REFERENCE nor an arrow that passes its parameters to this.store'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an entry that passes an extra argument
+    not ok 50 - X4 an entry that passes an extra argument
+      ---
+      duration_ms: 0.0934
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an entry with a parameter default
+    not ok 51 - X4 an entry with a parameter default
+      ---
+      duration_ms: 0.0847
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host entry save is neither save: this.save for a key of BY_REFERENCE nor an arrow that passes its parameters to this.save'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a field host without readonly
+    not ok 52 - X4 a field host without readonly
+      ---
+      duration_ms: 0.09
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host is not declared private readonly host: CardHost'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host is not declared private readonly host: CardHost'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 another type of the host file with a FORBIDDEN name
+    not ok 53 - X4 another type of the host file with a FORBIDDEN name
+      ---
+      duration_ms: 0.0975
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X5 a host file with a value import
+    not ok 54 - X5 a host file with a value import
+      ---
+      duration_ms: 0.1361
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   "A5 src/loop/card-host.ts: holds a statement that is not an import type, an interface or a type alias: import { now } from '../core/clock.ts';"
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: "A5 src/loop/card-host.ts: holds a statement that is not an import type, an interface or a type alias: import { now } from '../core/clock.ts';"
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a Pick key that is not a string literal
+    not ok 55 - X6 a Pick key that is not a string literal
+      ---
+      duration_ms: 0.1114
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-common.ts: CommonDeps is not Pick<CardHost, K>, alone or intersected with other Deps types'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-common.ts: CommonDeps is not Pick<CardHost, K>, alone or intersected with other Deps types'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a call that does not pass deps adds no intersection
+    not ok 56 - X6 a call that does not pass deps adds no intersection
+      ---
+      duration_ms: 0.0975
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X7 an import of type elements is no value import
+    not ok 57 - X7 an import of type elements is no value import
+      ---
+      duration_ms: 0.0875
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X7 a namespace import that closes a cycle
+    not ok 58 - X7 a namespace import that closes a cycle
+      ---
+      duration_ms: 0.0843
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A7 src/loop/card-common.ts, src/loop/card-ship.ts: the value imports of these files form a cycle'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A7 src/loop/card-common.ts, src/loop/card-ship.ts: the value imports of these files form a cycle'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X2 destructured exports
+    not ok 59 - X2 destructured exports
+      ---
+      duration_ms: 0.0929
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A2 src/loop/card-runner.ts: exports extra, which EXPORTS does not name',
+        -   'A2 src/loop/card-runner.ts: exports first, which EXPORTS does not name'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A2 src/loop/card-runner.ts: exports extra, which EXPORTS does not name'
+        1: 'A2 src/loop/card-runner.ts: exports first, which EXPORTS does not name'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X3 a MOVED name the class declares under a computed name
+    not ok 60 - X3 a MOVED name the class declares under a computed name
+      ---
+      duration_ms: 0.0922
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A3 src/loop/card-runner.ts: the class still declares label, which DELEGATES does not name'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A3 src/loop/card-runner.ts: the class still declares label, which DELEGATES does not name'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 storedState in CardHost under a computed name
+    not ok 61 - X4 storedState in CardHost under a computed name
+      ---
+      duration_ms: 0.091
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-host.ts: CardHost declares storedState, which FORBIDDEN names'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-host.ts: CardHost declares storedState, which FORBIDDEN names'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a field host with an initializer
+    not ok 62 - X4 a field host with an initializer
+      ---
+      duration_ms: 0.1043
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: the field host has an initializer'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: the field host has an initializer'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a CardHost composed of two types
+    not ok 63 - X4 a CardHost composed of two types
+      ---
+      duration_ms: 0.1288
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-host.ts: CardHost is not an interface without heritage clauses or a type literal, so its keys cannot be checked'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-host.ts: CardHost is not an interface without heritage clauses or a type literal, so its keys cannot be checked'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a CardHost that extends another interface
+    not ok 64 - X4 a CardHost that extends another interface
+      ---
+      duration_ms: 0.1282
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-host.ts: CardHost is not an interface without heritage clauses or a type literal, so its keys cannot be checked'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-host.ts: CardHost is not an interface without heritage clauses or a type literal, so its keys cannot be checked'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X5 an import() of the host file
+    not ok 65 - X5 an import() of the host file
+      ---
+      duration_ms: 0.0874
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A5 src/loop/card-ship.ts: imports src/loop/card-host.ts without import type'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A5 src/loop/card-ship.ts: imports src/loop/card-host.ts without import type'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a function without deps that calls a deps reader through a namespace
+    not ok 66 - X6 a function without deps that calls a deps reader through a namespace
+      ---
+      duration_ms: 0.0861
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: forward takes no deps and reads deps.<k> or calls a family function that does'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: forward takes no deps and reads deps.<k> or calls a family function that does'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a local function that hides a family function
+    not ok 67 - X6 a local function that hides a family function
+      ---
+      duration_ms: 0.0824
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a parameter that hides a family function
+    not ok 68 - X6 a parameter that hides a family function
+      ---
+      duration_ms: 0.0973
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a nested function that hides a family function
+    not ok 69 - X6 a nested function that hides a family function
+      ---
+      duration_ms: 0.0858
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a parameter that hides a namespace import
+    not ok 70 - X6 a parameter that hides a namespace import
+      ---
+      duration_ms: 0.0899
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 an intersection with a Deps type of a file outside the family
+    not ok 71 - X6 an intersection with a Deps type of a file outside the family
+      ---
+      duration_ms: 0.1356
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: ShipDeps intersects ControllerDeps, which is not a Deps type of the family'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: ShipDeps intersects ControllerDeps, which is not a Deps type of the family'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 an intersection with a Deps name its file does not declare
+    not ok 72 - X6 an intersection with a Deps name its file does not declare
+      ---
+      duration_ms: 0.0963
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: ShipDeps intersects GhostDeps, which is not a Deps type of the family'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: ShipDeps intersects GhostDeps, which is not a Deps type of the family'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a deps parameter of type CardHost
+    not ok 73 - X6 a deps parameter of type CardHost
+      ---
+      duration_ms: 0.0871
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-common.ts: record takes deps of type CardHost, which is not a Deps type of the family',
+        -   'A6 src/loop/card-ship.ts: ShipDeps intersects CommonDeps, the Deps type of no function the file calls with deps'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-common.ts: record takes deps of type CardHost, which is not a Deps type of the family'
+        1: 'A6 src/loop/card-ship.ts: ShipDeps intersects CommonDeps, the Deps type of no function the file calls with deps'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 an intersection with a family type whose name does not end in Deps
+    not ok 74 - X6 an intersection with a family type whose name does not end in Deps
+      ---
+      duration_ms: 0.0828
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: ShipDeps intersects Unused, which is not a Deps type of the family'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: ShipDeps intersects Unused, which is not a Deps type of the family'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 an interface CardRunnerDeps outside card-runner.ts
+    not ok 75 - X6 an interface CardRunnerDeps outside card-runner.ts
+      ---
+      duration_ms: 0.0804
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-common.ts: CardRunnerDeps is an interface, not Pick<CardHost, K>'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-common.ts: CardRunnerDeps is an interface, not Pick<CardHost, K>'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a Deps type imported under another name
+    not ok 76 - X6 a Deps type imported under another name
+      ---
+      duration_ms: 0.0793
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a deps parameter of a type that is not a Deps type
+    not ok 77 - X6 a deps parameter of a type that is not a Deps type
+      ---
+      duration_ms: 0.084
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-common.ts: record takes deps of type Other, which is not a Deps type of the family',
+        -   'A6 src/loop/card-ship.ts: ShipDeps intersects Other, which is not a Deps type of the family'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-common.ts: record takes deps of type Other, which is not a Deps type of the family'
+        1: 'A6 src/loop/card-ship.ts: ShipDeps intersects Other, which is not a Deps type of the family'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a Deps interface
+    not ok 78 - X6 a Deps interface
+      ---
+      duration_ms: 0.0802
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-common.ts: ExtraDeps is an interface, not Pick<CardHost, K>'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-common.ts: ExtraDeps is an interface, not Pick<CardHost, K>'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a file that reads no member picks never
+    not ok 79 - X6 a file that reads no member picks never
+      ---
+      duration_ms: 0.0808
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X3 a MOVED name the class declares under a constant key
+    not ok 80 - X3 a MOVED name the class declares under a constant key
+      ---
+      duration_ms: 0.0814
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A3 src/loop/card-runner.ts: the class still declares label, which DELEGATES does not name'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A3 src/loop/card-runner.ts: the class still declares label, which DELEGATES does not name'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X3 a class member whose computed name has no known text
+    not ok 81 - X3 a class member whose computed name has no known text
+      ---
+      duration_ms: 0.0824
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A3 src/loop/card-runner.ts: the class declares a member whose computed name has no known text: [keyOf()]'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A3 src/loop/card-runner.ts: the class declares a member whose computed name has no known text: [keyOf()]'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 a CardHost member whose computed name has no known text
+    not ok 82 - X4 a CardHost member whose computed name has no known text
+      ---
+      duration_ms: 0.0807
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-host.ts: CardHost declares a member whose computed name has no known text: [KEY]'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-host.ts: CardHost declares a member whose computed name has no known text: [KEY]'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an assignment of this['host'] before the host assignment
+    not ok 83 - X4 an assignment of this['host'] before the host assignment
+      ---
+      duration_ms: 0.0874
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host is assigned 2 times'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host is assigned 2 times'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an assignment this.host ??= before the host assignment
+    not ok 84 - X4 an assignment this.host ??= before the host assignment
+      ---
+      duration_ms: 0.0834
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: host is assigned 2 times'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: host is assigned 2 times'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X4 an assignment of a member of this whose key has no known text
+    not ok 85 - X4 an assignment of a member of this whose key has no known text
+      ---
+      duration_ms: 0.0907
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A4 src/loop/card-runner.ts: the class assigns a member of this whose key has no known text: this[keyOf()]'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A4 src/loop/card-runner.ts: the class assigns a member of this whose key has no known text: this[keyOf()]'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X5 a type import() of the host file
+    not ok 86 - X5 a type import() of the host file
+      ---
+      duration_ms: 0.0926
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A5 src/loop/card-ship.ts: imports src/loop/card-host.ts without import type',
+        -   'A6 src/loop/card-ship.ts: ShipDeps is not Pick<CardHost, K>, alone or intersected with other Deps types'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A5 src/loop/card-ship.ts: imports src/loop/card-host.ts without import type'
+        1: 'A6 src/loop/card-ship.ts: ShipDeps is not Pick<CardHost, K>, alone or intersected with other Deps types'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a Pick the file declares
+    not ok 87 - X6 a Pick the file declares
+      ---
+      duration_ms: 0.0897
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: ShipDeps is not Pick<CardHost, K>, alone or intersected with other Deps types'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: ShipDeps is not Pick<CardHost, K>, alone or intersected with other Deps types'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a destructuring of deps
+    not ok 88 - X6 a destructuring of deps
+      ---
+      duration_ms: 0.1678
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: deps is used other than as deps.<k> or as a call argument: { store } = deps'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: deps is used other than as deps.<k> or as a call argument: { store } = deps'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a key of deps with no known text
+    not ok 89 - X6 a key of deps with no known text
+      ---
+      duration_ms: 0.1428
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: deps is used other than as deps.<k> or as a call argument: deps[keyOf()]'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: deps is used other than as deps.<k> or as a call argument: deps[keyOf()]'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a read deps['clock'] counts as a read
+    not ok 90 - X6 a read deps['clock'] counts as a read
+      ---
+      duration_ms: 0.1211
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a call ns['f'] of a deps reader from a function without deps
+    not ok 91 - X6 a call ns['f'] of a deps reader from a function without deps
+      ---
+      duration_ms: 0.1234
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: forward takes no deps and reads deps.<k> or calls a family function that does'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: forward takes no deps and reads deps.<k> or calls a family function that does'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a default import of a deps reader
+    not ok 92 - X6 a default import of a deps reader
+      ---
+      duration_ms: 0.1188
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a function and a Deps type imported through re-exports
+    not ok 93 - X6 a function and a Deps type imported through re-exports
+      ---
+      duration_ms: 0.1275
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a call through export * and a namespace from a function without deps
+    not ok 94 - X6 a call through export * and a namespace from a function without deps
+      ---
+      duration_ms: 0.1407
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-ship.ts: forward takes no deps and reads deps.<k> or calls a family function that does'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-ship.ts: forward takes no deps and reads deps.<k> or calls a family function that does'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a loop variable that hides a family function
+    not ok 95 - X6 a loop variable that hides a family function
+      ---
+      duration_ms: 0.1299
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a catch variable that hides a family function
+    not ok 96 - X6 a catch variable that hides a family function
+      ---
+      duration_ms: 0.1126
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a function expression name that hides a family function
+    not ok 97 - X6 a function expression name that hides a family function
+      ---
+      duration_ms: 0.0983
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a case clause declaration that hides a family function
+    not ok 98 - X6 a case clause declaration that hides a family function
+      ---
+      duration_ms: 0.0935
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X3 a class member under a let key has no known text
+    not ok 99 - X3 a class member under a let key has no known text
+      ---
+      duration_ms: 0.1083
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A3 src/loop/card-runner.ts: the class declares a member whose computed name has no known text: [key]'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A3 src/loop/card-runner.ts: the class declares a member whose computed name has no known text: [key]'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 an intersection with a Deps interface
+    not ok 100 - X6 an intersection with a Deps interface
+      ---
+      duration_ms: 0.0896
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A6 src/loop/card-common.ts: ExtraDeps is an interface, not Pick<CardHost, K>',
+        -   'A6 src/loop/card-ship.ts: ShipDeps intersects ExtraDeps, which is not a Deps type of the family'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A6 src/loop/card-common.ts: ExtraDeps is an interface, not Pick<CardHost, K>'
+        1: 'A6 src/loop/card-ship.ts: ShipDeps intersects ExtraDeps, which is not a Deps type of the family'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a function exported under another name by an export list
+    not ok 101 - X6 a function exported under another name by an export list
+      ---
+      duration_ms: 0.0899
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a name of a module that exports * from itself
+    not ok 102 - X6 a name of a module that exports * from itself
+      ---
+      duration_ms: 0.092
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A7 src/loop/card-relay.ts: the value imports of these files form a cycle'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A7 src/loop/card-relay.ts: the value imports of these files form a cycle'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X6 a key named deps is not the parameter
+    not ok 103 - X6 a key named deps is not the parameter
+      ---
+      duration_ms: 0.0897
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'familyProblems is not implemented'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X7 an export {} from that closes a cycle
+    not ok 104 - X7 an export {} from that closes a cycle
+      ---
+      duration_ms: 0.0886
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A7 src/loop/card-common.ts, src/loop/card-ship.ts: the value imports of these files form a cycle'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A7 src/loop/card-common.ts, src/loop/card-ship.ts: the value imports of these files form a cycle'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X7 an import {} that closes a cycle
+    not ok 105 - X7 an import {} that closes a cycle
+      ---
+      duration_ms: 0.0996
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A7 src/loop/card-common.ts, src/loop/card-ship.ts: the value imports of these files form a cycle'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A7 src/loop/card-common.ts, src/loop/card-ship.ts: the value imports of these files form a cycle'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: X7 a re-export that closes a cycle
+    not ok 106 - X7 a re-export that closes a cycle
+      ---
+      duration_ms: 0.0928
+      type: 'test'
+      location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:238:63'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          [
+        +   'familyProblems is not implemented'
+        -   'A7 src/loop/card-common.ts, src/loop/card-ship.ts: the value imports of these files form a cycle'
+          ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A7 src/loop/card-common.ts, src/loop/card-ship.ts: the value imports of these files form a cycle'
+      actual:
+        0: 'familyProblems is not implemented'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:87)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:238:63)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..106
+not ok 4 - acceptance 2: each rule names its counterexample [R1] [R3]
+  ---
+  duration_ms: 20.7447
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:237:1'
+  failureType: 'subtestsFailed'
+  error: '106 subtests failed'
   code: 'ERR_TEST_FAILURE'
   ...
-1..3
-# tests 3
+1..4
+# tests 110
 # suites 0
 # pass 2
-# fail 1
+# fail 108
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 8614.665
+# duration_ms 7811.1722
 ```
 
 ### Guard sweep G1 to G5
-Each row alone in `src/loop/card-runner.ts` of the worktree at a5701401, restored after each row (`git status` clean under `src/` after the sweep).
+Each row alone in `src/loop/card-runner.ts` of the worktree at a5701401 (the host test is unchanged since), restored after each row (`git status` clean under `src/` after the sweep).
 
 | Row | Change in `src/loop/card-runner.ts` | Result |
 |---|---|---|
@@ -286,7 +3736,7 @@ Each row alone in `src/loop/card-runner.ts` of the worktree at a5701401, restore
 | G5 | `ship` calls `CardRunner.prototype.applyShipResult.call(this, ...)` | acceptance 5 fails: `applyShipResult` missing from the overrides that ran |
 
 ### Guard sweep of familyProblems
-Each row loosens one guard of `tests/infra/card-family.ts` at a5701401 alone, runs `tests/surface/card-runner-family.test.ts`, then restores the file. All 86 rows fail a test; none survives.
+Each row loosens one guard of `tests/infra/card-family.ts` at f1670f16 alone, runs `tests/surface/card-runner-family.test.ts`, then restores the file. All 114 rows fail a test; none survives.
 
 | Row | Loosened guard | Failed test | First failing row |
 |---|---|---|---|
@@ -334,7 +3784,6 @@ Each row loosens one guard of `tests/infra/card-family.ts` at a5701401 alone, ru
 | A6d | calls of the same file add an intersection | acceptance 2 | the inline family |
 | A6e | calls without deps add an intersection | acceptance 2 | X6 a call that does not pass deps adds no intersection |
 | A6f | any type alias is a Deps type | acceptance 1, acceptance 2 | the inline family |
-| A6g | Pick of any type | acceptance 2 | X6 a Deps type that is not a Pick of CardHost |
 | A6h | Pick keys of any form | acceptance 2 | X6 a Pick key that is not a string literal |
 | A6i | unread Pick key allowed | acceptance 2 | X6 a Pick key the file never reads |
 | A6j | unpicked read allowed | acceptance 2 | X6 a member the file reads that the Pick lacks |
@@ -342,31 +3791,27 @@ Each row loosens one guard of `tests/infra/card-family.ts` at a5701401 alone, ru
 | A6l | extra intersection allowed | acceptance 2 | X6 an intersection with a Deps type the file does not call |
 | A6m | missing intersection allowed | acceptance 2 | X6 a missing intersection |
 | A7a | type imports are value edges | acceptance 2 | the inline family |
-| A7b | namespace import is no value | acceptance 2 | X7 a namespace import that closes a cycle |
 | A7c | type elements are values | acceptance 2 | X7 an import of type elements is no value import |
-| A7d | re-exports are no edge | acceptance 2 | X7 a re-export that closes a cycle |
+| A7d | re-exports are no edge | acceptance 2 | X6 a name of a module that exports * from itself |
 | A7e | no runner-import check | acceptance 2 | X7 a value import of card-runner.ts |
 | A7f | no cycle check | acceptance 2 | X7 two family files that import a value from each other |
 | A8a | limit inclusive | acceptance 2 | X8 a file of 2000 lines |
 | A8b | named limit exclusive | acceptance 2 | X8 a file of 2000 lines that OVER_LIMIT names |
 | A4s | host of any form | acceptance 2 | X4 a host that is no object literal |
-| N1 | computed names ignored | acceptance 2 | X3 a MOVED name the class declares under a computed name |
 | N2 | binding patterns ignored | acceptance 2 | X2 destructured exports |
 | N3 | field initializer allowed | acceptance 2 | X4 a field host with an initializer |
 | N4 | CardHost of any form | acceptance 2 | X4 a CardHost composed of two types |
 | N5 | heritage allowed | acceptance 2 | X4 a CardHost that extends another interface |
 | N6 | composed type allowed | acceptance 2 | X4 a CardHost composed of two types |
 | N7 | import() ignored | acceptance 2 | X5 an import() of the host file |
-| N8 | namespace calls ignored | acceptance 2 | X6 a function without deps that calls a deps reader through a namespace |
 | N9 | namespace shadow ignored | acceptance 2 | X6 a parameter that hides a namespace import |
 | N10 | identifier shadow ignored | acceptance 2 | X6 a local function that hides a family function |
 | N11 | parameter shadow ignored | acceptance 2 | X6 a parameter that hides a family function |
 | N12 | block variable shadow ignored | acceptance 2 | X6 a local function that hides a family function |
-| N13 | nested function shadow ignored | acceptance 2 | X6 a nested function that hides a family function |
-| N14 | imported type names unresolved | acceptance 2 | the inline family |
+| N13 | nested function shadow ignored | acceptance 2 | the inline family |
 | N15 | Deps type of any file | acceptance 2 | X6 an intersection with a Deps type of a file outside the family |
 | N16 | Deps type of any name | acceptance 2 | X6 an intersection with a family type whose name does not end in Deps |
-| N17 | Deps type not declared | acceptance 2 | X6 an intersection with a Deps name its file does not declare |
+| N17 | Deps type not declared | acceptance 2 | X6 an intersection with a Deps interface |
 | N18 | deps of any type | acceptance 2 | X6 a deps parameter of type CardHost |
 | N19 | called with any parameter type | acceptance 2 | X6 a deps parameter of type CardHost |
 | N20 | intersection of any type | acceptance 2 | X6 an intersection with CardHost itself |
@@ -375,4 +3820,37 @@ Each row loosens one guard of `tests/infra/card-family.ts` at a5701401 alone, ru
 | N23 | any interface is a Deps interface | acceptance 1, acceptance 2 | the inline family |
 | N24 | never is a key | acceptance 2 | X6 a file that reads no member picks never |
 | N25 | intersections compare by spelling | acceptance 2 | the inline family |
+| A6g | Pick of any type | acceptance 2 | X6 a Deps type that is not a Pick of CardHost |
+| N1 | computed names ignored | acceptance 2 | X3 a MOVED name the class declares under a computed name |
+| N8 | namespace calls ignored | acceptance 2 | X6 a function without deps that calls a deps reader through a namespace |
+| N14 | imported names unresolved | acceptance 2 | the inline family |
+| D1 | const keys unread | acceptance 2 | X3 a MOVED name the class declares under a constant key |
+| D2 | as const not unwrapped | acceptance 2 | X3 a MOVED name the class declares under a constant key |
+| D3 | let keys read | acceptance 2 | X3 a class member under a let key has no known text |
+| D4 | this[key] not a member | acceptance 2 | X4 an assignment of this['host'] before the host assignment |
+| D5 | unread class names allowed | acceptance 2 | X3 a class member whose computed name has no known text |
+| D6 | unread CardHost names allowed | acceptance 2 | X4 a CardHost member whose computed name has no known text |
+| D7 | only = counts | acceptance 2 | X4 an assignment this.host ??= before the host assignment |
+| D8 | unknown this keys allowed | acceptance 2 | X4 an assignment of a member of this whose key has no known text |
+| D9 | type import() ignored | acceptance 2 | X5 a type import() of the host file |
+| D10 | import {} is no value | acceptance 2 | X7 a namespace import that closes a cycle |
+| D11 | export {} from is no value | acceptance 2 | X7 an export {} from that closes a cycle |
+| D12 | default import unbound | acceptance 2 | X6 a default import of a deps reader |
+| D13 | default export unresolved | acceptance 2 | X6 a default import of a deps reader |
+| D14 | export list unresolved | acceptance 2 | X6 a function exported under another name by an export list |
+| D15 | named re-export unresolved | acceptance 2 | X6 a function and a Deps type imported through re-exports |
+| D16 | export * unresolved | acceptance 2 | X6 a call through export * and a namespace from a function without deps |
+| D17 | no cycle guard in re-exports | acceptance 2 | X6 a name of a module that exports * from itself |
+| D18 | a declared Pick accepted | acceptance 2 | X6 a Pick the file declares |
+| D19 | CardHost by spelling | acceptance 2 | X5 a type import() of the host file |
+| D20 | other deps uses allowed | acceptance 2 | X6 a destructuring of deps |
+| D21 | unknown deps keys allowed | acceptance 2 | X6 a key of deps with no known text |
+| D22 | deps as an argument refused | acceptance 2 | the inline family |
+| D23 | a key named deps is a use | acceptance 2 | X6 a key named deps is not the parameter |
+| D24 | deps[key] not a read | acceptance 2 | X6 a read deps['clock'] counts as a read |
+| D25 | function expression names do not hide | acceptance 2 | X6 a function expression name that hides a family function |
+| D26 | case clauses do not hide | acceptance 2 | X6 a case clause declaration that hides a family function |
+| D27 | loop variables do not hide | acceptance 2 | X6 a loop variable that hides a family function |
+| D28 | catch variables do not hide | acceptance 2 | X6 a catch variable that hides a family function |
+| D29 | namespace member by element key ignored | acceptance 2 | X6 a call ns['f'] of a deps reader from a function without deps |
 | A8c | no unnamed check | acceptance 2 | X8 a file of 2001 lines |
