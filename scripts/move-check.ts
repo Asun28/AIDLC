@@ -287,20 +287,26 @@ function parseSide(files: Files, options: MoveOptions): Side {
   /** The canonical form: `deps.` as `this.`, and each call of a family function as `this.<f>(` without `deps` or the host. */
   const canon = (toks: string[], hasDeps: boolean): string[] => {
     const out: string[] = [];
+    // The index past the comments and type arguments after token `at`: `f /* c */ <T>(` reads as `this.f /* c */ <T>(`.
+    const note = (s: string | undefined): boolean => !!s && (s.startsWith('//') || s.startsWith('/*'));
+    const opens = (at: number): number => {
+      let open = at + 1;
+      while (note(toks[open])) open += 1;
+      for (let depth = 0; toks[open] === '<' || (depth > 0 && open < toks.length); open += 1) depth += toks[open] === '<' ? 1 : toks[open] === '>' ? -1 : 0;
+      while (note(toks[open])) open += 1;
+      return open;
+    };
     for (let i = 0; i < toks.length; i += 1) {
       const t = toks[i]!, prev = out[out.length - 1];
       if (hasDeps && t === 'deps' && toks[i + 1] === '.' && prev !== '.') {
         const alias = options.callAlias ?? {}, key = toks[i + 2]!;
-        if (Object.hasOwn(alias, key) && toks[i + 3] === '(') { out.push('this', '.', alias[key]!); i += 2; } else out.push('this');
+        // A call, an optional call included, past comments and type arguments.
+        const o = opens(i + 2), call = toks[o] === '(' || (toks[o] === '?.' && toks[opens(o)] === '(');
+        if (Object.hasOwn(alias, key) && call) { out.push('this', '.', alias[key]!); i += 2; } else out.push('this');
         continue;
       }
       const fn = t.startsWith('fam:') ? t.slice(4) : undefined;
-      // Comments and type arguments of the call stay: `f /* c */ <T>(` reads as `this.f /* c */ <T>(`.
-      const note = (s: string | undefined): boolean => !!s && (s.startsWith('//') || s.startsWith('/*'));
-      let open = i + 1;
-      while (note(toks[open])) open += 1;
-      for (let depth = 0; toks[open] === '<' || (depth > 0 && open < toks.length); open += 1) depth += toks[open] === '<' ? 1 : toks[open] === '>' ? -1 : 0;
-      while (note(toks[open])) open += 1;
+      const open = opens(i);
       if (fn !== undefined && topFns.has(fn) && toks[open] === '(' && prev !== '.') {
         out.push('this', '.', fn, ...toks.slice(i + 1, open), '(');
         i = open;
@@ -314,31 +320,61 @@ function parseSide(files: Files, options: MoveOptions): Side {
     }
     return out;
   };
+  /** The module a resolved name stands for as a whole: a namespace import, or `import X = require()`. */
+  const moduleOf = (target: string): string | undefined => /^(?:import|unresolved):(.+)#(?:\*|export=)$/.exec(target)?.[1];
+  /** The family declarations a family module exports, through re-exports, `export *` and namespace re-exports. */
+  const reach = (mod: string, seen = new Set<string>()): string[] => {
+    if (seen.has(mod) || !(mod in files)) return [];
+    seen.add(mod);
+    return [...side.exports.get(mod)!].flatMap(([name, e]) => {
+      if (e.kind === 'star') return reach(e.module, seen);
+      const t = side.follow(mod, name, false).target, inner = moduleOf(t);
+      return t.startsWith('fam:') ? [t.slice(4)] : inner === undefined ? [] : reach(inner, seen);
+    });
+  };
   /**
-   * The family names the tokens use, but in a type query: a family declaration, and the declaration that a member of a
-   * namespace import, `import(...)` or `require(...)` of a family file resolves to. Such a namespace used whole, or such
-   * a loaded module used other than by a member that resolves, uses every family function.
+   * The family names the nodes use at run time, read from the syntax tree: a free name that resolves to a family
+   * declaration, and the declaration a member chain of a family module resolves to. A module used whole, a module that
+   * `import()` loads without `await`, or a member that is not a constant name, uses each declaration the module
+   * exports; a loader with a computed module uses every family function. Type positions use nothing. A module outside
+   * the family resolves to no family declaration, so it uses nothing.
    */
-  const refsOf = (toks: string[], file: string): Set<string> => new Set(toks.flatMap((t, i) => {
-    /** True for `typeof <name>` or `typeof <name>.<member>` that no call or element access follows. */
-    const query = (): boolean => {
-      let p = i - 1, j = i + 1;
-      while (p >= 0 && /^\/[/*]/.test(toks[p]!)) p -= 1;
-      while (toks[j] === '.') j += 2;
-      return toks[p] === 'typeof' && !['(', '?.', '['].includes(toks[j] ?? '');
+  const usesOf = (nodes: readonly ts.Node[], root: ts.Node, file: string): Set<string> => {
+    const out = new Set<string>();
+    const chain = (start: ts.Node, first: string): string[] => {
+      let n = start, mod = first;
+      for (;;) {
+        let p = n.parent;
+        while (ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAwaitExpression(p)) [n, p] = [p, p.parent];
+        const key = ts.isPropertyAccessExpression(p) ? p.name.text : ts.isElementAccessExpression(p) && ts.isStringLiteralLike(p.argumentExpression) ? p.argumentExpression.text : undefined;
+        if (key === undefined) return reach(mod);
+        const t = side.follow(mod, key, false).target, inner = moduleOf(t);
+        if (inner === undefined) return t.startsWith('fam:') ? [t.slice(4)] : [];
+        [n, mod] = [p, inner];
+      }
     };
-    if (t.startsWith('fam:')) return query() ? [] : [t.slice(4)];
-    const ns = /^import:(.+)#\*$/.exec(t)?.[1];
-    if (ns !== undefined && query()) return [];
-    const loaded = (t === 'import' || t === 'require') && /^['"`]/.test(toks[i + 2] ?? '') ? resolveModule(file, toks[i + 2]!.slice(1, -1)) : undefined;
-    const mod = ns ?? loaded;
-    if (mod === undefined || !(mod in files)) return [];
-    const after = toks.slice(ns === undefined ? i + 4 : i + 1, i + 8).join(' ');
-    // The qualifier of an import type reads as a free name, so it may arrive resolved as `fam:<name>`.
-    const member = /^\??\. (?:fam:)?([A-Za-z_$][\w$]*)/.exec(after)?.[1] ?? /^(?:\?\. )?\[ (['"`])([^'"`]*)\1 \]/.exec(after)?.[2];
-    const target = member === undefined ? '' : side.follow(mod, member, false).target;
-    return target.startsWith('fam:') ? [target.slice(4)] : ns !== undefined && member !== undefined ? [] : [...topFns];
-  }));
+    const visit = (n: ts.Node): void => {
+      if (ts.isTypeNode(n)) return;
+      if (ts.isIdentifier(n) && isReference(n) && !boundInside(n, root)) {
+        const t = resolve(file, n.text), mod = moduleOf(t);
+        if (t.startsWith('fam:')) out.add(t.slice(4));
+        else if (mod !== undefined) for (const u of chain(n, mod)) out.add(u);
+      }
+      const loader = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require' && !boundInside(n.expression, root)));
+      if (loader) {
+        let arg: ts.Expression | undefined = n.arguments[0];
+        while (arg && ts.isParenthesizedExpression(arg)) arg = arg.expression;
+        const mod = arg && ts.isStringLiteralLike(arg) ? resolveModule(file, arg.text) : undefined;
+        let up = n.parent;
+        while (ts.isParenthesizedExpression(up)) up = up.parent;
+        const used = mod === undefined ? [...topFns] : n.expression.kind === ts.SyntaxKind.ImportKeyword && !ts.isAwaitExpression(up) ? reach(mod) : chain(n, mod);
+        for (const u of used) out.add(u);
+      }
+      ts.forEachChild(n, visit);
+    };
+    nodes.forEach(visit);
+    return out;
+  };
   const doc = (node: ts.Node, sf: ts.SourceFile): string => (ts.getLeadingCommentRanges(sf.text, node.getFullStart()) ?? []).map((r) => trimLines(sf.text.slice(r.pos, r.end))).join('\n');
   /** Adds a unit; the overload signatures of a callable of one file and its implementation form one unit. */
   const put = (key: string, u: Unit): void => {
@@ -389,7 +425,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
         };
       }
       return {
-        name, file, member, callable: true, hasDeps, doc: doc(n, sf), refs: refsOf(raw([n]), file), ctor,
+        name, file, member, callable: true, hasDeps, doc: doc(n, sf), refs: usesOf([n], n, file), ctor,
         sig: { modifiers: words(kids.slice(0, open), n, from, n.name), params: raw([kids[open]!, ...list, kids[close]!]), ret: raw(kids.slice(close + 1).filter((k) => k !== n.body)) },
         raw: raw(n.body ? [n.body] : []),
         args: n.parameters.map((p) => (p.dotDotDotToken ? '...' : '') + p.name.getText(sf)),
@@ -399,7 +435,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
         body: part(n.body ? [n.body] : []),
       };
     };
-    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf))): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false), sig: { modifiers: [], params: [], ret: [] }, raw: [], args: [], refs: refsOf(toks, file) });
+    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf)), scope: readonly ts.Node[] = [n]): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false), sig: { modifiers: [], params: [], ret: [] }, raw: [], args: [], refs: usesOf(scope, n, file) });
     sf.statements.forEach((st, index) => {
       if (ts.isImportDeclaration(st) || ts.isImportEqualsDeclaration(st) || ts.isExportDeclaration(st)) return;
       const C = options.className;
@@ -407,7 +443,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
         const from = st.getStart(sf);
         const kids = st.getChildren(sf);
         const header = words(kids.slice(0, kids.findIndex((k) => k.kind === ts.SyntaxKind.OpenBraceToken) + 1), st, from, st.name);
-        put(C, plain(st, C, false, header));
+        put(C, plain(st, C, false, header, [...(st.modifiers ?? []), ...(st.typeParameters ?? []), ...(st.heritageClauses ?? [])]));
         for (const m of st.members) {
           const own = m.name ? (ts.isStringLiteral(m.name) || ts.isNumericLiteral(m.name) ? m.name.text : m.name.getText(sf)) : '';
           if (ts.isMethodDeclaration(m)) put(`${C}.${own}`, callable(m, `${C}.${own}`, true));

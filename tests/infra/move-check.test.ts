@@ -473,9 +473,11 @@ test('CHECK-HOST acceptance 2: each delegate failure', async () => {
   const caller = (call: string): string => `  private n(a: string): unknown;\n  private n(a: unknown): unknown {\n    return ${call};\n  }\n`;
   failsOn(await check(OVERLOADED(caller('this.m(a)')), OVERLOADED(caller('m(this.host, a)')), HOST), 'Sample.n:', 'm');
   // Any other use of the function, in a unit that options.changed lets differ: in parentheses, an optional call, a value, a namespace import.
-  const ns = swap(CALLER, A, 'import { run,', "import * as NS from './sample-b.ts';\nimport { run,");
+  const ns = swap(CALLER, A, 'import { run,', "import * as NS from './sample-b.ts';\nimport NSR = require('./sample-b.ts');\nimport { run,");
   const uses = ['(run)(this.host, a)', 'run?.(this.host, a)', '[run][0]!(this.host, a)', 'NS.run(this.host, a)', "NS['run'](this.host, a)", 'NS?.run(this.host, a)', "NS?.['run'](this.host, a)", 'NS[nn](this.host, a)',
-    '((m) => m.run(this.host, a))(NS)', 'typeof run(this.host, a)', 'typeof run?.(this.host, a)', 'typeof NS.run(this.host, a)', "typeof NS['run'](this.host, a)", "import('./sample-b.ts').then((m) => m.run(this.host, a))", "require('./sample-b.ts').run(this.host, a)"];
+    '((m) => m.run(this.host, a))(NS)', 'typeof run(this.host, a)', 'typeof run?.(this.host, a)', 'typeof NS.run(this.host, a)', "typeof NS['run'](this.host, a)", "import('./sample-b.ts').then((m) => m.run(this.host, a))", "require('./sample-b.ts').run(this.host, a)",
+    'typeof run /* note */ (this.host, a)', 'typeof run!(this.host, a)', "import(/* note */ './sample-b.ts').then((m) => m.run(this.host, a))",
+    "require(/* note */ './sample-b.ts').run(this.host, a)", "require(('./sample-b.ts')).run(this.host, a)", 'import(nn).then((m) => m.run(this.host, a))', 'NSR.run(this.host, a)'];
   for (const use of uses) {
     failsOn(await check(CALLER, swap(ns, A, 'return this.run(a);', `return ${use};`), { ...HOST, changed: ['Sample.again'] }), 'Sample.again:', 'uses run');
   }
@@ -486,16 +488,24 @@ test('CHECK-HOST acceptance 2: each delegate failure', async () => {
   const bare = { 'src/a.ts': 'export const r = [import.meta, require];\n\nexport class Sample {}\n' };
   passes(await check(bare, bare, HOST));
   // Another member of a family namespace uses that member only.
-  const other = swap(ns, A, 'return this.run(a);', "return NS.other ?? NS?.other ?? NS['other'] ?? NS?.['other'] ?? this.run(a);");
+  const other = swap(ns, A, 'return this.run(a);', "return NS.other ?? NS?.other ?? NS['other'] ?? NS?.['other'] ?? (NS)!.other ?? this.run(a);");
   passes(await check(other, other, HOST));
   // A namespace member or a loaded module resolves through renamed exports and an `export *` barrel.
-  const barrel = (files: Files): Files => ({ ...files, [B]: `${files[B]}export { run as other };\n`, 'src/sample-d.ts': "export * from './sample-b.ts';\n" });
-  for (const use of ['NS.other(this.host, a)', "import('./sample-d.ts').then((m) => m.run(this.host, a))", "require('./sample-d.ts').run(this.host, a)"]) {
+  const barrel = (files: Files): Files => ({ ...files, [B]: `${files[B]}export { run as other };\n`, 'src/sample-d.ts': "export * from './sample-b.ts';\nexport * from './sample-e.ts';\n",
+    'src/sample-e.ts': "export * from './sample-d.ts';\nexport * from 'node:path';\n", 'src/sample-f.ts': "export * as inner from './sample-b.ts';\n" });
+  for (const use of ['NS.other(this.host, a)', "import('./sample-d.ts').then((m) => m.run(this.host, a))", "require('./sample-d.ts').run(this.host, a)", "require('./sample-f.ts').inner.run(this.host, a)", "import('./sample-e.ts').then((m) => m.run(this.host, a))", "import('./sample-f.ts').then((m) => m.inner.run(this.host, a))"]) {
     failsOn(await check(barrel(CALLER), barrel(swap(ns, A, 'return this.run(a);', `return ${use};`)), { ...HOST, changed: ['Sample.again'] }), 'Sample.again:', 'uses run');
   }
-  // A type query uses nothing at run time.
-  passes(await check(ns, { ...ns, [A]: `${ns[A]}\ntype RunType = typeof /* the function */ run | typeof NS.run;\n` }, { ...HOST, new: ['RunType'] }));
+  passes(await check(barrel(CALLER), barrel(swap(ns, A, 'return this.run(a);', "return (require('./sample-f.ts').inner.SampleDeps, this.run(a));")), { ...HOST, changed: ['Sample.again'] }));
+  // A type position uses nothing at run time.
+  const queries = "typeof /* the function */ run | typeof NS.run | typeof run['length'] | typeof NS['run'] | typeof import('./sample-b.ts') | typeof import('./sample-b.ts').run";
+  passes(await check(ns, { ...ns, [A]: `${ns[A]}\ntype RunType = ${queries};\n` }, { ...HOST, new: ['RunType'] }));
   passes(await check(CALLER, { ...CALLER, [A]: `${CALLER[A]}\ntype DepsType = import('./sample-b.ts').SampleDeps;\n` }, { ...HOST, new: ['DepsType'] }));
+  // A module whose exports do not reach `run`, a member that resolves elsewhere, and a local `require` use no `run`.
+  const probe = (body: string, sig = ''): Files => ({ ...CALLER, [A]: `${CALLER[A]}\nasync function probe(${sig}): Promise<unknown> {\n  ${body}\n}\n` });
+  passes(await check(CALLER, probe("return [await import('./sample-c.ts'), import('./sample-c.ts'), require(('./sample-c.ts')), (await import('./sample-b.ts')).SampleDeps, (await (import('./sample-b.ts'))).SampleDeps];"), { ...HOST, new: ['probe'] }));
+  passes(await check(CALLER, probe('return run;', 'run: number'), { ...HOST, new: ['probe'] }));
+  passes(await check(CALLER, probe("return require('./sample-b.ts');", 'require: (s: string) => number'), { ...HOST, new: ['probe'] }));
   // A delegate keeps every overload signature.
   for (const [from, to, part] of [['  m(a: number): number;', '  m(a: number): string;', 'parameters'], ['  m(a: number): number;', '  protected m(a: number): number;', 'modifiers']]) {
     failsOn(await check(one('', `${OVERLOADS}    return x;\n  }\n`), swap(OVERLOADED(''), 'src/a.ts', from!, to!), { ...HOST, move: { m: 'src/b.ts' } }), 'Sample.m', part!);
@@ -509,6 +519,10 @@ test('CHECK-HOST acceptance 3: member calls and call aliases', async () => {
   const head = (body: string): Files => ({ ...one('', '  rate = (x: number): number => x;\n'), 'src/b.ts': `export function go(deps: { callRate: (x: number) => number }, x: number): number {\n  ${body}\n}\n` });
   const alias = { ...SAMPLE, move: { go: 'src/b.ts' }, callAlias: { callRate: 'rate' } };
   passes(await check(base('return this.rate(x);'), head('return deps.callRate(x);'), alias));
+  for (const call of ['rate /* note */ (x)', 'rate<number>(x)', 'rate?.(x)', 'rate?./* note */(x)']) {
+    passes(await check(base(`return this.${call};`), head(`return deps.${call.replace('rate', 'callRate')};`), alias));
+  }
+  failsOn(await check(base('return this.rate?.x;'), head('return deps.callRate?.x;'), alias), 'Sample.go', 'callRate');
   // Only the call reads as the member; a key the alias map inherits is no alias.
   failsOn(await check(base('const f = this.rate;\n    return f(x);'), head('const f = deps.callRate;\n  return f(x);'), alias), 'Sample.go', 'callRate');
   failsOn(await check(base('return this.rate(x);'), head('return deps.callRate(x);'), { ...SAMPLE, move: { go: 'src/b.ts' } }), 'Sample.go', 'callRate');

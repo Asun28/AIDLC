@@ -150,6 +150,12 @@ Input forms the repair handles, each with its test:
 - Constructor (acceptance 4): a changed statement, a statement or entry rewritten as a moved call, a base host assignment that is not the last statement (equal sides pass, a dropped one fails), a leading comment, parameters.
 - Move detection (acceptance 1): a new function that `new` names beside the unchanged member of its name.
 
+R3 decision 3 (candidate f67e2c1d) blocked on eight findings. The repair reads uses from the syntax tree, not from tokens, and each finding has a test that fails with the script of f67e2c1d:
+- Calls through comments, `!`, parenthesized or commented module strings, and `export * as` namespaces count as uses (acceptance 2).
+- Type positions use nothing: `typeof run['length']`, `typeof NS['run']`, `typeof import(...)` and `typeof import(...).run` (acceptance 2).
+- A loaded module uses only what its exports reach, and a local `require` parameter loads nothing (acceptance 2).
+- A call alias with a comment before `(`, type arguments or `?.(` reads as the member call (acceptance 3).
+
 R3 decision 2 (candidate 5dfb7fad) blocked on four findings, each repaired with a test that fails with the script of 5dfb7fad:
 - Constructor overloads keep the rule (acceptance 4): the implementation's statements and entries, and every signature.
 - Uses resolve through exports (acceptance 2): a namespace member through a renamed export, and `import()` or `require()` through an `export *` barrel. A loaded module whose member does not resolve, such as `.then`, uses every family function.
@@ -181,6 +187,11 @@ Guard sweep: each mutant applied alone to `scripts/move-check.ts`, the test file
 | type query: of a name; of a namespace; comments skipped; member chain; not a call, an optional call or an element | each off | CHECK-HOST 2 each |
 | delegate signature before the canonical form; overload signatures and modifiers merged | canonical form; each not merged | CHECK-HOST 2 each |
 | constructor overloads merged; their signatures kept; a constructor without body read | each off | CHECK-HOST 4 each |
+| uses from the syntax tree (decision 3): type positions skipped; free names only; a member chain past parentheses, `!` and `await`; a string element key; a module used whole reaches its exports; a member resolving to a family declaration; a member resolving elsewhere uses nothing; nested namespace chains; `import X = require()` | each off | CHECK-HOST 2 each |
+| module exports (decision 3): `export *`; a namespace re-export; the cycle guard | each off | CHECK-HOST 2 each |
+| loaders (decision 3): `import()`; `require`; a local `require` is no loader; a parenthesized module string; a computed module uses every family function; an `import()` without `await` reaches its exports; with `await` it follows the member chain; parentheses before `await` | each off | CHECK-HOST 2 each |
+| header unit reads only its modifiers, type parameters and heritage | the whole class | CHECK-HOST 1 to 4 |
+| call alias (decision 3): the call past comments and type arguments; an optional call; `?.` without a call is no call | each off | CHECK-HOST 3 each |
 | the delegate may use its function | no exclusion | CHECK-HOST 1 to 4 |
 | a kept delegate is matched; listed only without a failure | not matched; listed always; listed for any move | CHECK-HOST 1; 2; 1 |
 | constructor doc; modifiers and parameters | each off | CHECK-HOST 4 each |
