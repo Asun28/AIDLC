@@ -1,0 +1,1 @@
+- T0-PATH-LITERAL-TOKENS: `pathAllowed` reads the texts `<<ANY>>` and `<<DIRS>>` in an `allow_paths` entry as literal text, not as wildcards.

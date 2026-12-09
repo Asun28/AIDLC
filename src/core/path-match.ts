@@ -14,13 +14,12 @@ export function pathAllowed(changedPath: string, allowPaths: string[]): boolean 
     if (e.endsWith('/')) return norm.startsWith(e);
     if (/[*?]/.test(e)) {
       const escaped = e.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      // The entry is split at its own `**/` and `**`, so no text of an entry stands for a glob token.
+      const segment = (s: string) => s.replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]');
       const source = escaped
-        .replace(/\*\*\//g, '<<DIRS>>') // any directories, possibly none
-        .replace(/\*\*/g, '<<ANY>>') // terminal **: anything, slashes included
-        .replace(/\*/g, '[^/]*')
-        .replace(/\?/g, '[^/]')
-        .replace(/<<DIRS>>/g, '(?:.*/)?')
-        .replace(/<<ANY>>/g, '.*');
+        .split('**/') // any directories, possibly none
+        .map((part) => part.split('**').map(segment).join('.*')) // terminal **: anything, slashes included
+        .join('(?:.*/)?');
       return new RegExp('^' + source + '$').test(norm);
     }
     return false;
