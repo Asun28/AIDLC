@@ -142,7 +142,7 @@ test('T1-BUG-PROPERTY-INDEX acceptance 2: each of the twelve faults is refused a
   // Guards beside the twelve: another call, an empty value, a row or top-level key, a row with no card, the class list.
   const extra: Array<[string, (v: typeof ok) => void, RegExp]> = [
     ['a call of another name', (w) => { w.bugs[0]!.causes[0]!.test = 'not a call'; }, /^T0-A: /],
-    ['an empty reason', (w) => { w.bugs[1]!.causes[1]!.reason = ''; }, /^T0-B: /],
+    ['an empty reason', (w) => { (w.bugs[1]!.causes[1] as { reason: string }).reason = ''; }, /^T0-B: /],
     ['a row key', (w) => { Object.assign(w.bugs[0]!, { note: 'x' }); }, /^T0-A: /],
     ['a top-level key', (w) => { Object.assign(w, { note: 'x' }); }, /^: Unrecognized key/],
     ['a row with no card', (w) => { w.bugs.push({ causes: [] } as never); }, /^bugs\[2\]: /],
