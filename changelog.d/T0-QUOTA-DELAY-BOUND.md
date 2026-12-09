@@ -1,0 +1,1 @@
+- T0-QUOTA-DELAY-BOUND: a retry delay read from process text is taken only from 0 to 86,400,000 ms (one day); a longer delay is left out and the quota hold stays.
