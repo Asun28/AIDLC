@@ -1,0 +1,441 @@
+// Card T1-RUNNER-SPLIT-CHECK: the move check. It compares the class members and top-level declarations of a file family
+// at two commits and fails on any change that is not a declared move.
+//
+// Usage: node scripts/move-check.ts --base-ref <ref> --prefix <path prefix> --class <name> [--host <field>]
+//          [--move <file>:<member>,<member>]... [--move-top <file>:<name>,<name>]... [--new <name>,<name>] [--changed <name>,<name>]
+// The base is the merge base of HEAD and <ref>; the head is the working tree. The family is each `.ts` file whose path,
+// relative to the repository root, starts with the prefix. Exit 0: no failure; 1: a failure; 2: a usage or git error.
+//
+// A unit is a member of the class, the class header, or another top-level declaration but an import or an export
+// declaration. Each unit is read in a canonical form: a comment is one token with each line trimmed; a free identifier
+// reads as `import:<module>#<export>` or `fam:<name>`; `deps.<x>` reads as `this.<x>` in a function whose first
+// parameter is `deps`; a call of a family function, with `deps` or `this.<host>` as first argument or neither, reads as
+// `this.<f>(`; the first parameter `deps` and the modifier `export` are left out.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+/** A map from file path, relative to the repository root with `/` separators, to source text. */
+export type Files = Readonly<Record<string, string>>;
+
+export interface MoveOptions {
+  /** The class whose members and header are units. */
+  className: string;
+  /** The field `f(this.<host>, a)` passes; such a call reads as `this.f(a)`. */
+  host?: string;
+  /** Each class member that becomes a top-level function, and the head file that holds it. */
+  move?: Readonly<Record<string, string>>;
+  /** Each top-level declaration that moves to another file, and the head file that holds it. */
+  moveTop?: Readonly<Record<string, string>>;
+  /** The units the head adds: `<Class>.<member>` or `<name>`. */
+  new?: readonly string[];
+  /** The units that may differ from their base unit. */
+  changed?: readonly string[];
+}
+
+export interface MoveResult {
+  moved: string[];
+  changed: string[];
+  new: string[];
+  failures: string[];
+}
+
+interface Unit {
+  name: string;
+  file: string;
+  /** A member of the class; else a top-level unit. */
+  member: boolean;
+  callable: boolean;
+  hasDeps: boolean;
+  doc: string;
+  modifiers: string[];
+  params: string[];
+  ret: string[];
+  body: string[];
+}
+
+interface Target {
+  target: string;
+  typeOnly: boolean;
+}
+
+type Imported = { module: string; name: string; typeOnly: boolean };
+type Exported = { kind: 'decl' | 'local' | 're' | 'star'; local: string; module: string; typeOnly: boolean };
+
+interface Side {
+  units: Map<string, Unit>;
+  twice: string[];
+  declared: Map<string, Map<string, ts.Statement>>;
+  imports: Map<string, Map<string, Imported>>;
+  exports: Map<string, Map<string, Exported>>;
+  follow(module: string, name: string, typeOnly: boolean, seen?: Set<string>): Target;
+}
+
+const trimLines = (s: string): string => s.split('\n').map((l) => l.trim()).join('\n');
+const resolveModule = (file: string, spec: string): string => (spec.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)) : spec);
+const hasModifier = (n: ts.Node, kind: ts.SyntaxKind): boolean => ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((m) => m.kind === kind);
+const ACCESS = new Set(['private', 'public', 'protected']);
+
+/** True when the identifier is read as a name in scope: not a property name, a member name or a declaration name. */
+function isReference(n: ts.Identifier): boolean {
+  const p = n.parent;
+  if (ts.isPropertyAccessExpression(p)) return p.name !== n;
+  if (ts.isQualifiedName(p)) return p.right !== n;
+  if (ts.isBindingElement(p)) return p.initializer === n;
+  if (ts.isShorthandPropertyAssignment(p)) return true;
+  if ((ts.isLabeledStatement(p) || ts.isBreakOrContinueStatement(p)) && p.label === n) return false;
+  if (ts.isMetaProperty(p)) return false;
+  if (ts.isTypePredicateNode(p) && p.parameterName === n) return true;
+  return !('name' in p && p.name === n);
+}
+
+/** True when a binding name binds `name`. */
+function binds(nm: ts.BindingName | undefined, name: string): boolean {
+  if (!nm) return false;
+  if (ts.isIdentifier(nm)) return nm.text === name;
+  return nm.elements.some((e) => !ts.isOmittedExpression(e) && binds(e.name, name));
+}
+
+/** True when the scope node declares `name`: parameters, type parameters, a catch variable, or a declaration of its block. */
+function declares(scope: ts.Node, name: string): boolean {
+  const typeParams = (n: { typeParameters?: ts.NodeArray<ts.TypeParameterDeclaration> }): boolean => (n.typeParameters ?? []).some((t) => t.name.text === name);
+  if (ts.isFunctionLike(scope)) return scope.parameters.some((p) => binds(p.name, name)) || typeParams(scope) || (ts.isFunctionExpression(scope) && scope.name?.text === name);
+  const inStatements = (sts: readonly ts.Statement[]): boolean => sts.some((st) => (ts.isVariableStatement(st) && st.declarationList.declarations.some((d) => binds(d.name, name)))
+    || ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isEnumDeclaration(st)) && st.name?.text === name));
+  if (ts.isBlock(scope) || ts.isModuleBlock(scope)) return inStatements(scope.statements);
+  if (ts.isCaseBlock(scope)) return scope.clauses.some((c) => inStatements(c.statements));
+  if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) return !!scope.initializer && ts.isVariableDeclarationList(scope.initializer) && scope.initializer.declarations.some((d) => binds(d.name, name));
+  if (ts.isCatchClause(scope)) return binds(scope.variableDeclaration?.name, name);
+  if (ts.isMappedTypeNode(scope)) return scope.typeParameter.name.text === name;
+  if (ts.isConditionalTypeNode(scope)) {
+    let found = false;
+    const visit = (n: ts.Node): void => { if (ts.isInferTypeNode(n) && n.typeParameter.name.text === name) found = true; ts.forEachChild(n, visit); };
+    visit(scope.extendsType);
+    return found;
+  }
+  if (ts.isClassLike(scope) || ts.isInterfaceDeclaration(scope) || ts.isTypeAliasDeclaration(scope)) return typeParams(scope) || (ts.isClassExpression(scope) && scope.name?.text === name);
+  return false;
+}
+
+/** True when a scope between the identifier and the unit's root, the root included, binds it. */
+function boundInside(id: ts.Identifier, root: ts.Node): boolean {
+  for (let n: ts.Node | undefined = id.parent; n; n = n.parent) {
+    if (declares(n, id.text)) return true;
+    if (n === root) return false;
+  }
+  return false;
+}
+
+/** The names a top-level statement declares. */
+function namesOf(st: ts.Statement, sf: ts.SourceFile): string[] {
+  if (ts.isVariableStatement(st)) return st.declarationList.declarations.map((d) => d.name.getText(sf));
+  if (ts.isExportAssignment(st)) return ['default'];
+  const name = (st as { name?: ts.Node }).name;
+  return name && (ts.isIdentifier(name) || ts.isStringLiteral(name)) ? [name.text] : [];
+}
+
+function parseSide(files: Files, options: MoveOptions): Side {
+  const side: Side = { units: new Map(), twice: [], declared: new Map(), imports: new Map(), exports: new Map(), follow: () => ({ target: '', typeOnly: false }) };
+  const sources = new Map<string, ts.SourceFile>();
+  const topFile = new Map<string, string>();
+  const topFns = new Set<string>();
+  for (const [file, text] of Object.entries(files)) {
+    const sf = ts.createSourceFile(file, text.replace(/\r\n/g, '\n'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    sources.set(file, sf);
+    const imports = new Map<string, Imported>(), exported = new Map<string, Exported>(), declared = new Map<string, ts.Statement>();
+    for (const st of sf.statements) {
+      if (ts.isImportDeclaration(st)) {
+        const mod = resolveModule(file, (st.moduleSpecifier as ts.StringLiteral).text), c = st.importClause;
+        if (c?.name) imports.set(c.name.text, { module: mod, name: 'default', typeOnly: c.isTypeOnly });
+        if (c?.namedBindings && ts.isNamespaceImport(c.namedBindings)) imports.set(c.namedBindings.name.text, { module: mod, name: '*', typeOnly: c.isTypeOnly });
+        if (c?.namedBindings && ts.isNamedImports(c.namedBindings)) for (const e of c.namedBindings.elements) imports.set(e.name.text, { module: mod, name: (e.propertyName ?? e.name).text, typeOnly: c.isTypeOnly || e.isTypeOnly });
+      } else if (ts.isExportDeclaration(st)) {
+        const mod = st.moduleSpecifier ? resolveModule(file, (st.moduleSpecifier as ts.StringLiteral).text) : '';
+        if (st.exportClause && ts.isNamedExports(st.exportClause)) {
+          for (const e of st.exportClause.elements) exported.set(e.name.text, { kind: mod ? 're' : 'local', local: (e.propertyName ?? e.name).text, module: mod, typeOnly: st.isTypeOnly || e.isTypeOnly });
+        } else exported.set(st.exportClause ? `* as ${st.exportClause.name.text} from ${mod}` : `* from ${mod}`, { kind: 'star', local: '', module: mod, typeOnly: st.isTypeOnly });
+      } else {
+        const overload = (ts.isFunctionDeclaration(st) && !st.body) || (ts.isModuleDeclaration(st));
+        for (const n of namesOf(st, sf)) {
+          const first = topFile.get(n);
+          if (first !== undefined && !overload && !(first === file && declared.get(n) && ts.isFunctionDeclaration(declared.get(n)!) && !(declared.get(n) as ts.FunctionDeclaration).body)) side.twice.push(`${n}: declared twice, in ${first} and ${file}`);
+          topFile.set(n, file);
+          declared.set(n, st);
+          if (hasModifier(st, ts.SyntaxKind.ExportKeyword) || ts.isExportAssignment(st)) exported.set(n, { kind: 'decl', local: n, module: '', typeOnly: ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) });
+        }
+        if (ts.isFunctionDeclaration(st) && st.name) topFns.add(st.name.text);
+      }
+    }
+    side.imports.set(file, imports);
+    side.exports.set(file, exported);
+    side.declared.set(file, declared);
+  }
+
+  /** The declaration an imported or exported name resolves to: a family declaration, or a module and an export name. */
+  side.follow = (mod, name, typeOnly, seen = new Set()) => {
+    if (!(mod in files)) return { target: `import:${mod}#${name}`, typeOnly };
+    const key = `${mod}#${name}`;
+    if (seen.has(key)) return { target: `cycle:${key}`, typeOnly };
+    seen.add(key);
+    const e = side.exports.get(mod)!.get(name);
+    if (e?.kind === 're') return side.follow(e.module, e.local, typeOnly || e.typeOnly, seen);
+    const local = e?.kind === 'local' ? e.local : name;
+    const only = typeOnly || (e?.typeOnly ?? false);
+    const decl = side.declared.get(mod)!.get(local);
+    if (decl) return { target: `fam:${local}`, typeOnly: only || ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl) };
+    const imp = side.imports.get(mod)!.get(local);
+    if (imp) return side.follow(imp.module, imp.name, only || imp.typeOnly, seen);
+    for (const star of side.exports.get(mod)!.values()) {
+      if (star.kind !== 'star') continue;
+      const t = side.follow(star.module, name, only || star.typeOnly, seen);
+      if (!t.target.startsWith('unresolved:')) return t;
+    }
+    return { target: `unresolved:${key}`, typeOnly: only };
+  };
+  const resolve = (file: string, name: string): string => {
+    if (side.declared.get(file)!.has(name)) return `fam:${name}`;
+    const imp = side.imports.get(file)!.get(name);
+    return imp ? side.follow(imp.module, imp.name, imp.typeOnly).target : name;
+  };
+
+  /** The leaf tokens of a node in order, each comment one token, each free name resolved; comments before `from` are left out. */
+  const tokens = (node: ts.Node | undefined, sf: ts.SourceFile, file: string, root: ts.Node, from = node?.getStart(sf) ?? 0): string[] => {
+    const out: string[] = [];
+    const visit = (n: ts.Node): void => {
+      if (n.kind === ts.SyntaxKind.JSDoc || (n.kind === ts.SyntaxKind.ExportKeyword && n.parent === root)) return;
+      const kids = n.getChildren(sf);
+      if (kids.length) { kids.forEach(visit); return; }
+      if (n.kind === ts.SyntaxKind.EndOfFileToken || n.getWidth(sf) === 0) return;
+      ts.forEachLeadingCommentRange(sf.text, n.getFullStart(), (pos, end) => { if (pos >= from) out.push(trimLines(sf.text.slice(pos, end))); });
+      out.push(ts.isIdentifier(n) && isReference(n) && !boundInside(n, root) ? resolve(file, n.text) : n.getText(sf));
+    };
+    if (node) visit(node);
+    return out;
+  };
+  /** The canonical form: `deps.` as `this.`, and each call of a family function as `this.<f>(` without `deps` or the host. */
+  const canon = (toks: string[], hasDeps: boolean): string[] => {
+    const out: string[] = [];
+    for (let i = 0; i < toks.length; i += 1) {
+      const t = toks[i]!, prev = out[out.length - 1];
+      if (hasDeps && t === 'deps' && toks[i + 1] === '.' && prev !== '.') { out.push('this'); continue; }
+      const fn = t.startsWith('fam:') ? t.slice(4) : undefined;
+      if (fn !== undefined && topFns.has(fn) && toks[i + 1] === '(' && prev !== '.') {
+        out.push('this', '.', fn, '(');
+        i += 1;
+        const skip = hasDeps && toks[i + 1] === 'deps' ? 1
+          : options.host !== undefined && toks[i + 1] === 'this' && toks[i + 2] === '.' && toks[i + 3] === options.host ? 3 : 0;
+        const after = toks[i + 1 + skip];
+        if (skip && (after === ',' || after === ')')) i += skip + (after === ',' ? 1 : 0);
+        continue;
+      }
+      out.push(t);
+    }
+    return out;
+  };
+  const doc = (node: ts.Node, sf: ts.SourceFile): string => (ts.getLeadingCommentRanges(sf.text, node.getFullStart()) ?? []).map((r) => trimLines(sf.text.slice(r.pos, r.end))).join('\n');
+  const put = (key: string, u: Unit): void => {
+    const had = side.units.get(key);
+    if (had && had.callable && u.callable) { had.params.push('|', ...u.params); return; }
+    if (had) side.twice.push(`${key}: declared twice, in ${had.file} and ${u.file}`);
+    else side.units.set(key, u);
+  };
+
+  for (const [file, sf] of sources) {
+    const callable = (n: ts.FunctionDeclaration | ts.MethodDeclaration | ts.ConstructorDeclaration, name: string, member: boolean): Unit => {
+      const hasDeps = !member && n.parameters[0]?.name.getText(sf) === 'deps';
+      const params = (hasDeps ? n.parameters.slice(1) : n.parameters).flatMap((p, i) => [...(i ? [','] : []), ...canon(tokens(p, sf, file, n), hasDeps)]);
+      const typeParams = (n.typeParameters ?? []).flatMap((p) => tokens(p, sf, file, n));
+      return {
+        name, file, member, callable: true, hasDeps, doc: doc(n, sf),
+        modifiers: (ts.getModifiers(n) ?? []).map((m) => m.getText(sf)).filter((m) => m !== 'export'),
+        params: [...(typeParams.length ? ['<', ...typeParams, '>'] : []), ...params], ret: canon(tokens(n.type, sf, file, n), hasDeps), body: canon(tokens(n.body, sf, file, n), hasDeps),
+      };
+    };
+    const plain = (n: ts.Node, name: string, member: boolean): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(tokens(n, sf, file, n), false) });
+    sf.statements.forEach((st, index) => {
+      if (ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) return;
+      const C = options.className;
+      if (ts.isClassDeclaration(st) && st.name?.text === C) {
+        const header = [...(ts.getModifiers(st) ?? []).map((m) => m.getText(sf)).filter((m) => m !== 'export'), ...(st.typeParameters ?? []).flatMap((p) => tokens(p, sf, file, st)), ...(st.heritageClauses ?? []).flatMap((h) => tokens(h, sf, file, st))];
+        put(C, { ...plain(st, C, false), body: header });
+        for (const m of st.members) {
+          const own = m.name ? m.name.getText(sf) : '';
+          if (ts.isMethodDeclaration(m)) put(`${C}.${own}`, callable(m, `${C}.${own}`, true));
+          else if (ts.isConstructorDeclaration(m)) put(`${C}.constructor`, callable(m, `${C}.constructor`, true));
+          else {
+            const name = ts.isGetAccessor(m) ? `get ${own}` : ts.isSetAccessor(m) ? `set ${own}` : own || `[${m.getText(sf).split('\n')[0]}]`;
+            put(`${C}.${name}`, plain(m, `${C}.${name}`, true));
+          }
+        }
+      } else if (ts.isFunctionDeclaration(st) && st.name) put(st.name.text, callable(st, st.name.text, false));
+      else {
+        const name = namesOf(st, sf).join(',') || `statement ${index + 1} of ${file}`;
+        put(name, plain(st, name, false));
+      }
+    });
+  }
+  return side;
+}
+
+const same = (x: readonly string[], y: readonly string[]): boolean => x.length === y.length && x.every((t, i) => t === y[i]);
+/** The first differing tokens of both sides, with five tokens of context. */
+function firstDiff(x: readonly string[], y: readonly string[]): string {
+  let at = 0;
+  while (at < x.length && at < y.length && x[at] === y[at]) at += 1;
+  const show = (s: readonly string[]): string => JSON.stringify(s.slice(Math.max(0, at - 5), at + 6).join(' '));
+  return `token ${at}: base ${show(x)}, head ${show(y)}`;
+}
+
+/** The parts in which a head unit differs from its base unit. A unit that changed level drops access modifiers. */
+function differences(b: Unit, h: Unit): string[] {
+  const out: string[] = [];
+  if (b.doc !== h.doc) out.push(`the leading comment differs: base ${JSON.stringify(b.doc)}, head ${JSON.stringify(h.doc)}`);
+  const levelChanged = b.member !== h.member;
+  const mods = (u: Unit): string[] => u.modifiers.filter((m) => !(levelChanged && ACCESS.has(m)));
+  if (b.modifiers.includes('async') !== h.modifiers.includes('async')) out.push(`async differs: base ${b.modifiers.includes('async')}, head ${h.modifiers.includes('async')}`);
+  else if (!same(mods(b), mods(h))) out.push(`the modifiers differ: base ${JSON.stringify(mods(b).join(' '))}, head ${JSON.stringify(mods(h).join(' '))}`);
+  if (b.callable !== h.callable || (!levelChanged && b.hasDeps !== h.hasDeps)) out.push('the kind of declaration differs');
+  if (!same(b.params, h.params)) out.push(`the parameters differ at ${firstDiff(b.params, h.params)}`);
+  if (!same(b.ret, h.ret)) out.push(`the return type differs at ${firstDiff(b.ret, h.ret)}`);
+  if (!same(b.body, h.body)) out.push(`the body differs at ${firstDiff(b.body, h.body)}`);
+  return out;
+}
+
+/** Compares the units of a file family at the base and the head; see the head comment of this file. */
+export function checkMove(base: Files, head: Files, options: MoveOptions): MoveResult {
+  const b = parseSide(base, options), h = parseSide(head, options);
+  const C = options.className;
+  const failures = [...b.twice.map((t) => `${t} at the base`), ...h.twice.map((t) => `${t} at the head`)];
+  const changed: string[] = [], movedMembers = new Map<string, string>(), movedTop = new Map<string, string>(), matched = new Set<string>();
+  const wantChanged = new Set(options.changed ?? []), wantNew = new Set(options.new ?? []);
+  for (const [key, bu] of b.units) {
+    let hu = h.units.get(key);
+    const asFunction = bu.member && bu.callable && key !== `${C}.constructor` ? key.slice(C.length + 1) : undefined;
+    if (!hu && asFunction !== undefined && !b.units.has(asFunction) && h.units.get(asFunction)?.callable && !h.units.get(asFunction)!.member) {
+      hu = h.units.get(asFunction)!;
+      movedMembers.set(asFunction, hu.file);
+      matched.add(asFunction);
+    } else if (hu) {
+      matched.add(key);
+      if (hu.file !== bu.file) movedTop.set(key, hu.file);
+    } else {
+      failures.push(`${key} (${bu.file}): missing at the head`);
+      continue;
+    }
+    const diffs = differences(bu, hu);
+    if (!diffs.length) continue;
+    changed.push(key);
+    if (!wantChanged.has(key)) failures.push(`${key}: ${diffs.join('; ')}`);
+  }
+  const added = [...h.units].filter(([key]) => !matched.has(key)).map(([key, u]) => ({ name: key, file: u.file }));
+
+  // The manifest: the moves, the new units and the changed units.
+  for (const [flag, got, want, unit] of [['move', movedMembers, options.move ?? {}, (n: string) => `${C}.${n}`], ['moveTop', movedTop, options.moveTop ?? {}, (n: string) => n]] as const) {
+    for (const [n, f] of got) if (want[n] !== f) failures.push(`${unit(n)} (${f}): moved and not in options.${flag}${want[n] ? `, which names ${want[n]}` : ''}`);
+    for (const [n, f] of Object.entries(want)) if (got.get(n) !== f) failures.push(`${unit(n)}: options.${flag} names it with ${f}, but it ${got.has(n) ? `moved to ${got.get(n)}` : 'did not move there'}`);
+  }
+  for (const a of added) if (!wantNew.has(a.name)) failures.push(`${a.name} (${a.file}): new at the head and not in options.new`);
+  for (const n of wantNew) {
+    if (added.some((a) => a.name === n)) continue;
+    failures.push(`${n}: options.new names it, but ${b.units.has(n) ? 'the base has it' : 'the head does not add it'}`);
+  }
+  for (const n of wantChanged) if (!changed.includes(n)) failures.push(`${n}: options.changed names it, but it did not change`);
+
+  // The exports of each file present on both sides.
+  const manifestInto = (file: string, n: string): boolean => options.move?.[n] === file || options.moveTop?.[n] === file || wantNew.has(n);
+  for (const [file, bx] of b.exports) {
+    const hx = h.exports.get(file);
+    if (!hx) continue;
+    for (const n of hx.keys()) if (!bx.has(n) && !manifestInto(file, n)) failures.push(`${file}: exports ${n}, a new name that the manifest neither moves into the file nor names as new`);
+    for (const [n, be] of bx) {
+      if (!hx.has(n)) {
+        const users = [...h.imports].filter(([f, m]) => f !== file && [...m.values()].some((x) => x.module === file && x.name === n)).map(([f]) => f)
+          .concat([...h.exports].filter(([f, m]) => f !== file && [...m.values()].some((x) => x.kind === 're' && x.module === file && x.local === n)).map(([f]) => f));
+        if (!h.declared.get(file)!.has(n)) failures.push(`${file}: no longer exports ${n}, which it no longer declares`);
+        else if (users.length) failures.push(`${file}: no longer exports ${n}, which ${[...new Set(users)].join(', ')} imports`);
+        continue;
+      }
+      if (be.kind === 'star') continue;
+      const bt = b.follow(file, n, false), ht = h.follow(file, n, false);
+      const word = (t: Target): string => (t.typeOnly ? 'a type only' : 'a value');
+      if (bt.target !== ht.target) failures.push(`${file}: exports ${n}, which resolved to ${bt.target} at the base and resolves to ${ht.target} at the head`);
+      else if (bt.typeOnly !== ht.typeOnly) failures.push(`${file}: exports ${n} as ${word(ht)} at the head and as ${word(bt)} at the base`);
+    }
+  }
+  const moved = [...[...movedMembers.keys()].map((n) => `${C}.${n}`), ...movedTop.keys()].sort();
+  return { moved, changed: changed.sort(), new: added.map((a) => a.name).sort(), failures };
+}
+
+class UsageError extends Error {}
+
+interface Cli {
+  baseRef: string;
+  prefix: string;
+  options: MoveOptions;
+}
+
+/** The options of the command; throws UsageError on an unknown option, a missing value or a malformed list. */
+function parseCli(argv: readonly string[]): Cli {
+  const single = new Map<string, string>();
+  const move: Record<string, string> = {}, moveTop: Record<string, string> = {}, added: string[] = [], changed: string[] = [];
+  const list = (v: string): string[] => v.split(',').map((s) => s.trim()).filter(Boolean);
+  for (let i = 0; i < argv.length; i += 2) {
+    const flag = argv[i]!, value = argv[i + 1];
+    if (!['--base-ref', '--prefix', '--class', '--host', '--move', '--move-top', '--new', '--changed'].includes(flag)) throw new UsageError(`unknown option ${flag}`);
+    if (value === undefined || value === '' || value.startsWith('--')) throw new UsageError(`${flag} needs a value`);
+    if (flag === '--move' || flag === '--move-top') {
+      const at = value.indexOf(':');
+      if (at <= 0 || !list(value.slice(at + 1)).length) throw new UsageError(`${flag} takes <file>:<name>,<name>, not ${value}`);
+      for (const n of list(value.slice(at + 1))) (flag === '--move' ? move : moveTop)[n] = value.slice(0, at);
+    } else if (flag === '--new') added.push(...list(value));
+    else if (flag === '--changed') changed.push(...list(value));
+    else single.set(flag, value);
+  }
+  for (const flag of ['--base-ref', '--prefix', '--class']) if (!single.has(flag)) throw new UsageError(`${flag} is required`);
+  const host = single.get('--host');
+  return { baseRef: single.get('--base-ref')!, prefix: single.get('--prefix')!, options: { className: single.get('--class')!, ...(host === undefined ? {} : { host }), move, moveTop, new: added, changed } };
+}
+
+class GitError extends Error {}
+
+function git(cwd: string, args: string[]): string {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0) throw new GitError(`git ${args.join(' ')} failed (exit ${r.status ?? 'none'}): ${(r.stderr ?? String(r.error ?? '')).trim()}`);
+  return r.stdout;
+}
+
+/** Runs the command; returns its exit code. */
+export function main(argv: readonly string[], cwd = process.cwd()): number {
+  try {
+    const cli = parseCli(argv);
+    const root = git(cwd, ['rev-parse', '--show-toplevel']).trim();
+    const base = git(root, ['merge-base', 'HEAD', cli.baseRef]).trim();
+    const inFamily = (f: string): boolean => f.startsWith(cli.prefix) && f.endsWith('.ts');
+    const dir = path.posix.dirname(`${cli.prefix}x`);
+    const baseFiles: Record<string, string> = {}, headFiles: Record<string, string> = {};
+    for (const f of git(root, ['ls-tree', '-r', '-z', '--name-only', base, '--', dir]).split('\0').filter(inFamily)) baseFiles[f] = git(root, ['show', `${base}:${f}`]);
+    if (existsSync(path.join(root, dir))) {
+      for (const rel of readdirSync(path.join(root, dir), { recursive: true, encoding: 'utf8' })) {
+        const f = path.posix.join(dir, rel.split(path.sep).join('/'));
+        if (inFamily(f)) headFiles[f] = readFileSync(path.join(root, f), 'utf8');
+      }
+    }
+    const r = checkMove(baseFiles, headFiles, cli.options);
+    const line = (xs: string[]): string => xs.join(', ') || '-';
+    console.log(`base ${base}: ${Object.keys(baseFiles).length} file(s); head: working tree, ${Object.keys(headFiles).length} file(s)`);
+    console.log(`moved: ${line(r.moved)}`);
+    console.log(`changed: ${line(r.changed)}`);
+    console.log(`new: ${line(r.new)}`);
+    for (const f of r.failures) console.log(`FAIL ${f}`);
+    console.log(r.failures.length ? `move check failed: ${r.failures.length} failure(s)` : 'move check passed');
+    return r.failures.length ? 1 : 0;
+  } catch (err) {
+    if (!(err instanceof UsageError) && !(err instanceof GitError)) throw err;
+    console.error(`move-check: ${err.message}`);
+    return 2;
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));

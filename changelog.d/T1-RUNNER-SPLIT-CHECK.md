@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-CHECK: `scripts/move-check.ts` compares the class members and top-level declarations of a file family at two commits and fails on any change that is not a declared move.

@@ -125,3 +125,75 @@ npm run typecheck && node --test tests/infra/move-check.test.ts
 ```
 - Expected exit code: 0
 - Assertion: every test of `tests/infra/move-check.test.ts` fails on the base and passes after.
+
+## PR summary
+
+### What
+New script `scripts/move-check.ts` tells a pure move of code from any other change. It compares the units of a file family at the merge base with the working tree. It fails on any unit that differs, is missing, is new or moved without a declaration.
+
+### Why / Intent
+Plan `plans/card-runner-split.md` moves 79 methods out of `src/loop/card-runner.ts` in ten cards. A reviewer cannot compare that many lines by eye, and `tsc` does not see a changed literal. Each move card runs this check in its DoD.
+
+### How / Behaviour
+`checkMove(base, head, options)` parses each file alone with the TypeScript parser and reads each unit as a canonical token list. Free names resolve to an import or a family declaration; `deps.<x>` and family calls read as `this.` forms. It then compares each unit, the manifest and the export sets. Read `scripts/move-check.ts`, then `tests/infra/move-check.test.ts`.
+
+### System impact
+The change adds one script and a docs paragraph; no file under `src/` changes.
+CLI/API/state compatibility: New command only; exit 0 passes, 1 fails, 2 is a usage or git error. No stored state.
+Performance and resource lifetime: It starts `git` once for each base file, reads the working tree once, and holds the sources in memory.
+Concurrency and locking: Not applicable: the script takes no lock and writes nothing.
+
+### Security
+Permissions and trust boundaries: It runs locally with the rights of the caller and only reads files and git objects.
+Untrusted input: Options are parsed strictly; git runs as an argv array with no shell.
+Secrets and personal data: Output holds unit names, file paths and source tokens only.
+Dependency changes: Not applicable: it imports Node built-ins and the existing devDependency `typescript`.
+
+### Tests and review
+Four tests: equal sides and declared moves pass, each canonical-form rule with its counterexample, each failure row F1 to F14, and the command in a temporary git repository.
+Failure cases: Each failure row, the five export differences of F12, an unknown option, missing values and a ref that does not resolve.
+Evidence and verification limits: DoD `npm run typecheck && node --test tests/infra/move-check.test.ts` exits 0 on Windows, Node 22. CI runs the full suite.
+
+### Risk
+Low: a new script that no current command runs.
+Failure and detection: A defect that accepts a changed line shows only in review; the guard sweep tested each rule against a loosened form.
+Rollback and state recovery: Revert the commit; the script leaves no state.
+
+### Ownership
+Card T1-RUNNER-SPLIT-CHECK, orchestrator item T1-RUNNER-SPLIT-CHECK.
+
+### Docs
+`docs/OPERATIONS.md` gains the paragraph Move check after Budget count; `changelog.d/T1-RUNNER-SPLIT-CHECK.md` is new.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/infra/move-check.test.ts` test `acceptance 1: equal sides and a declared move pass` | pass |
+| 2 | same file, test `acceptance 2: each rule of the canonical form` | pass |
+| 3 | same file, test `acceptance 3: each failure` | pass |
+| 4 | same file, test `acceptance 4: the command` | pass |
+| 5 | RED: `node --test --test-reporter=tap tests/infra/move-check.test.ts` on commit 419ae258 (test file only): 4 tests, 4 fail (three `ERR_MODULE_NOT_FOUND`, the command test `ERR_ASSERTION` on exit 1) | fail as required |
+| 6 | `npm run typecheck`: tsc clean, `check:tree` 269 pass, 0 fail (layers and export-importers among them) | pass |
+| 7 | `docs/OPERATIONS.md`, paragraph Move check: (a) what it compares and accepts, (b) command, options, exit codes, (c) DoD of a move card | reviewer |
+| 8 | `changelog.d/T1-RUNNER-SPLIT-CHECK.md`, one line | reviewer |
+
+Guard sweep: each mutant applied alone to `scripts/move-check.ts`, the test file run alone, restored from a copy outside the worktree.
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| G1 comment lines trimmed | `trimLines` returns the text | acceptance 1, 4 |
+| G2 import resolved | an import reads as its local name | acceptance 1, 2, 4 |
+| G3 local bindings looked up | `boundInside` never finds a binding | acceptance 2 |
+| G4 manifest compared | moved units not checked against the manifest; manifest entries not checked | acceptance 3, 4; acceptance 3 |
+| G5 export sets compared | new names not checked; dropped names not checked; a dropped export always fails; a new unit's export always fails | acceptance 3; 3; 1; 1 |
+| G6 kept export resolved | kept exports compared by name only | acceptance 3 |
+| G7 class header a unit | no header unit | acceptance 3 |
+| access modifiers dropped on level change only | always dropped; never dropped | acceptance 2; acceptance 1, 2, 4 |
+| `deps.` rule | off; also after a `.` | acceptance 1, 2, 4; acceptance 2 |
+| first-argument skip | off; skip without a following `,` or `)` | acceptance 1, 2, 4; acceptance 2 |
+| `deps` parameter of a function only | also of a method | acceptance 2 |
+| first `deps` parameter left out | kept | acceptance 1, 2, 4 |
+| option value may not start with `--` | accepted | acceptance 4 |
+
+Real-code check: on a scratch clone of 72ffe41c with the planner's trial patches S0 and S1, the M1 command found every moved method equal and failed only on `classRepairNote` and `withContest`, which that older trial step moved and the current M1 manifest does not name.

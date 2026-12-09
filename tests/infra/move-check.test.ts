@@ -169,8 +169,9 @@ test('acceptance 2: each rule of the canonical form', async () => {
   failsOn(await check(local, localHead, { ...SAMPLE, move: { total: 'src/b.ts', go: 'src/b.ts' } }), 'Sample.go', 'this . total');
 
   // `deps.<x>` reads as `this.<x>` in a function whose first parameter is `deps`.
-  const rate = one('', '  rate = 2;\n\n  private total(): number {\n    return this.rate;\n  }\n');
-  const rateHead = (read: string): Files => ({ ...one('', '  rate = 2;\n'), 'src/b.ts': `export function total(deps: { rate: number; other: number }): number {\n  return deps.${read};\n}\n` });
+  // A property named deps is not the parameter.
+  const rate = one('', '  rate = 2;\n  opts = { deps: { n: 1 } };\n\n  private total(): number {\n    return this.rate + this.opts.deps.n;\n  }\n');
+  const rateHead = (read: string): Files => ({ ...one('', '  rate = 2;\n  opts = { deps: { n: 1 } };\n'), 'src/b.ts': `export function total(deps: { rate: number; other: number; opts: { deps: { n: number } } }): number {\n  return deps.${read} + deps.opts.deps.n;\n}\n` });
   passes(await check(rate, rateHead('rate'), { ...SAMPLE, move: { total: 'src/b.ts' } }));
   failsOn(await check(rate, rateHead('other'), { ...SAMPLE, move: { total: 'src/b.ts' } }), 'Sample.total', 'rate', 'other');
 
@@ -182,6 +183,10 @@ test('acceptance 2: each rule of the canonical form', async () => {
   passes(await check(calls, { ...one("import { add } from './b.ts';\n", '  private readonly host = this;\n\n  private go(): number {\n    return add(this.host, 1, 2);\n  }\n'), 'src/b.ts': addFn }, { ...callOptions, host: 'host', new: ['Sample.host'] }));
   const goFn = (args: string): Files => ({ ...one('', ''), 'src/b.ts': `${addFn}\nexport function go(deps: object): number {\n  return add(${args});\n}\n` });
   passes(await check(calls, goFn('deps, 1, 2'), { ...SAMPLE, move: { add: 'src/b.ts', go: 'src/b.ts' } }));
+  // A first argument that reads a member of deps is kept.
+  const member = one('', '  n = 1;\n\n  private add(x: number, y: number): number {\n    return x + y;\n  }\n\n  private go(): number {\n    return this.add(this.n, 2);\n  }\n');
+  const memberHead = { ...one('', '  n = 1;\n'), 'src/b.ts': `${addFn}\nexport function go(deps: { n: number }): number {\n  return add(deps.n, 2);\n}\n` };
+  passes(await check(member, memberHead, { ...SAMPLE, move: { add: 'src/b.ts', go: 'src/b.ts' } }));
   failsOn(await check(calls, goFn('deps, 2, 1'), { ...SAMPLE, move: { add: 'src/b.ts', go: 'src/b.ts' } }), 'Sample.go', '2', '1');
 
   // The first parameter `deps` of a function is left out of the parameter list.
@@ -189,12 +194,17 @@ test('acceptance 2: each rule of the canonical form', async () => {
   const paramsHead = (list: string): Files => ({ ...one('', ''), 'src/b.ts': `export function total(${list}): number {\n  return items.length;\n}\n` });
   passes(await check(params, paramsHead('deps: object, items: number[]'), { ...SAMPLE, move: { total: 'src/b.ts' } }));
   failsOn(await check(params, paramsHead('deps: object, extra: number, items: number[]'), { ...SAMPLE, move: { total: 'src/b.ts' } }), 'Sample.total', 'parameters');
+  // A method keeps a first parameter named deps, and reads deps.<x> as written.
+  const method = (sig: string, read: string): Files => one('', `  rate = 1;\n\n  go(${sig}): number {\n    return ${read};\n  }\n`);
+  failsOn(await check(method('deps: { rate: number }', 'deps.rate'), method('', 'this.rate'), SAMPLE), 'Sample.go', 'parameters');
 
   // `export`, and `private` of a method that became a function, are left out; `async` is kept.
   const mods = one('', '  private async total(): Promise<number> {\n    return 1;\n  }\n');
   const modsHead = (word: string): Files => ({ ...one('', ''), 'src/b.ts': `export ${word}function total(): Promise<number> {\n  return 1;\n}\n` });
   passes(await check(mods, modsHead('async '), { ...SAMPLE, move: { total: 'src/b.ts' } }));
   failsOn(await check(mods, modsHead(''), { ...SAMPLE, move: { total: 'src/b.ts' } }), 'Sample.total', 'async');
+  // A method that stays a method keeps its modifiers in the comparison.
+  failsOn(await check(mods, one('', '  public async total(): Promise<number> {\n    return 1;\n  }\n'), SAMPLE), 'Sample.total', 'modifiers', 'private', 'public');
 });
 
 test('acceptance 3: each failure', async () => {
@@ -272,6 +282,9 @@ test('acceptance 4: the command', () => {
   const noValue = run(...common, '--move');
   assert.equal(noValue.status, 2, noValue.stdout + noValue.stderr);
   assert.match(noValue.stderr, /--move/);
+  const optionAsValue = run(...common, '--move', `${B}:total,label`, '--changed', '--host');
+  assert.equal(optionAsValue.status, 2, optionAsValue.stdout + optionAsValue.stderr);
+  assert.match(optionAsValue.stderr, /--changed/);
   const badRef = run('--base-ref', 'no-such-ref', ...common.slice(2), '--move', `${B}:total,label`);
   assert.equal(badRef.status, 2, badRef.stdout + badRef.stderr);
   assert.match(badRef.stderr, /git merge-base/);
