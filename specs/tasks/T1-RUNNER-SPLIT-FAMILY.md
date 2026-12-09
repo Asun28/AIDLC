@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-FAMILY
 title: "A family test pins the files of the card runner, their imports, the host object and the 2000-line limit, and two scenario tests record how the runner calls its injected functions and its own public methods"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-FAMILY
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-FAMILY
 plan_ref: plans/card-runner-split.md#order-of-work
