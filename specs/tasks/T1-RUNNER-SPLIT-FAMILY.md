@@ -141,6 +141,45 @@ npm run typecheck && node --test tests/scenarios/card-runner-host.test.ts
 - Expected exit code: 0
 - Assertion: items 1 and 2 fail on the base and pass after; items 4 and 5 pass on both. `npm run typecheck` runs the family test and `check-tree.test.ts` through `check:tree`.
 
+## PR summary
+
+### What
+A new family test pins the files of the card runner and their rules in `check:tree`. A new scenario test records how the runner calls its injected functions and its public methods.
+
+### Why / Intent
+Plan `plans/card-runner-split.md` splits `src/loop/card-runner.ts` over several `card-*.ts` files. Each move card needs a test that fails when a move breaks the host object, the `Deps` types or the imports. A checker that resolves every TypeScript form was the option not taken: three reviews found new forms each time. The amended card states a supported syntax, and the checker refuses every other construct.
+
+### How / Behaviour
+Read `tests/infra/card-family.ts`, then `tests/surface/card-runner-family.test.ts`, then `tests/scenarios/card-runner-host.test.ts`. `familyProblems` parses each file with the `typescript` package and returns one text for each broken rule. Rule A0 refuses each construct outside S1 to S8 and names the file, the line and the construct.
+
+### System impact
+Only tests, docs and the `check:tree` list change; no file under `src/` changes.
+CLI/API/state compatibility: Not applicable: no command, option, configuration key or stored record changes.
+Performance and resource lifetime: The family test reads the files of `src/loop/` once and parses them in memory; it starts no process.
+Concurrency and locking: Not applicable: the tests take no lock; the scenario test uses its own temporary state directory.
+
+### Security
+Permissions and trust boundaries: Unchanged: the tests read repository files with the rights of the caller.
+Untrusted input: The checker reads only source text of the repository and inline test sources.
+Secrets and personal data: Problem texts hold file paths, line numbers and source fragments only.
+Dependency changes: Not applicable: the `typescript` package is already a dependency.
+
+### Tests and review
+Acceptance 1 asserts no problem on `src/loop/`. Acceptance 2 holds 188 inline rows, one for each counterexample form. Acceptances 4 and 5 pass on the base with no `src/` change.
+Failure cases: Each row of section Counterexamples, X0 to X8, and 180 loosened guards of the guard sweep; none survives.
+Evidence and verification limits: DoD `npm run typecheck && node --test tests/scenarios/card-runner-host.test.ts` exits 0 on Windows, Node 22.23.1. CI runs the full suite and the build.
+
+### Risk
+Low: the change adds tests and changes no product code.
+Failure and detection: A false refusal fails `check:tree` with an `A0` line that names the file, the line and the construct. A later card widens the syntax with its own rows.
+Rollback and state recovery: Revert the commit; the tests leave no state.
+
+### Ownership
+Card T1-RUNNER-SPLIT-FAMILY, goal g-20261209182800-a3dec6, orchestrator item T1-RUNNER-SPLIT-FAMILY. Issue: Not applicable: the card has no issue.
+
+### Docs
+`docs/ARCHITECTURE.md`, the `src/loop/run-driver.ts` paragraph, states the family, its test, rule A0 and the 2000-line limit. `changelog.d/T1-RUNNER-SPLIT-FAMILY.md` is new.
+
 ## Attempt evidence
 
 | Item | Proof | Result |
