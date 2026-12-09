@@ -44,7 +44,9 @@ function main(): number {
     if (!valid) throw new Error(`--cohort ${value}: expected <name>=<from>..<until>, a name matching ^[a-z][a-z0-9-]*$ and two ISO-8601 UTC timestamps with <from> earlier than <until>`);
     if (cohorts.some((c) => c['name'] === name)) throw new Error(`--cohort ${value}: the name ${name} is given twice`);
     if (!usage) throw new Error(`--cohort ${value}: not with --no-usage, since the cohort view reads the usage tables`);
-    cohorts.push({ name, from, until });
+    // A time on a day its month does not have (2026-02-30) or at 24:00 is written as the instant Date gives, which DuckDB reads.
+    const instant = (t: string): string => (new Date(t).toISOString().slice(0, 10) === t.slice(0, 10) ? t : new Date(t).toISOString());
+    cohorts.push({ name, from: instant(from!), until: instant(until!) });
   }
   const mainRoot = (): string => resolveRepoIdentity().mainRoot;
   const stateDir = path.resolve(values.state ?? resolveStatePaths().root);

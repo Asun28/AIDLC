@@ -95,12 +95,12 @@ for (const [name, [args, value]] of Object.entries(refused)) {
 }
 
 test('T1-AMBITION-LIVE-MEASURES acceptance 6: a run with --cohort writes both tables and prints the view; a run without writes neither [R3] [R4]', { skip }, () => {
-  const withCohort = runOutcome(['--cohort', `all=${F}..2027-01-01T00:00:00Z`]);
+  const withCohort = runOutcome(['--cohort', `all=${F}..2027-01-01T00:00:00Z`, '--cohort', 'feb=2026-02-30T00:00:00Z..2026-12-31T24:00:00Z']);
   assert.equal(withCohort.status, 0, withCohort.stderr);
-  assert.deepEqual(readFileSync(path.join(withCohort.out, 'cohorts.jsonl'), 'utf8'), jsonl([{ name: 'all', from: F, until: '2027-01-01T00:00:00Z' }]));
+  assert.deepEqual(readFileSync(path.join(withCohort.out, 'cohorts.jsonl'), 'utf8'), jsonl([{ name: 'all', from: F, until: '2027-01-01T00:00:00Z' }, { name: 'feb', from: '2026-03-02T00:00:00.000Z', until: '2027-01-01T00:00:00.000Z' }]));
   assert.deepEqual(readFileSync(path.join(withCohort.out, 'goals.jsonl'), 'utf8'), jsonl([{ goalId: 'g-a', createdAt: '2026-06-01T00:00:00Z', size: 'T1' }]));
   const view = withCohort.stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { view: string; rows: Row[] }).find((v) => v.view === 'summary_cohort_guards');
-  assert.deepEqual([view?.rows.length, view?.rows[0]?.['goals'], view?.rows[0]?.['cards']], [1, 1, 1]);
+  assert.deepEqual(view?.rows.map((row) => [row['cohort'], row['goals'], row['cards']]), [['all', 1, 1], ['feb', 1, 1]]);
   const bare = runOutcome(['--cohort', `all=${F}..${U}`, '--state', temp()]); // an empty state directory: goals.jsonl is written empty (a view of 10-cards.sql may then fail)
   assert.deepEqual([bare.stderr.includes(', goals 0;'), readFileSync(path.join(bare.out, 'goals.jsonl'), 'utf8')], [true, ''], bare.stderr);
   const without = runOutcome([]);
