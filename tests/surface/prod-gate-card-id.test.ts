@@ -23,6 +23,12 @@ test('T0-PROD-GATE-CARD-ID acceptance 2: a production word outside a card id is 
   assert.deepEqual(refused.map(gate), refused.map(() => 2));
 });
 
+test('T0-PROD-GATE-CARD-ID R2: the card-id prefix is T, digits, a hyphen and any number of hyphen-ended letter or digit groups [R2]', () => {
+  const rows = ['aidlc orch release T12-A-B-LIVE', 'deploy x1-live', 'deploy T1-A_B-live', 'deploy T1--live', 'aidlc orch claim T12-A-B-PROD-DEPLOY'];
+  const before = ['myapp-t1-prod deploy', 'x1-prod deploy', 'T1-A_B-prod deploy', 'T1--prod deploy'];
+  assert.deepEqual([...rows, ...before].map(gate), [0, 2, 2, 2, 0, 2, 2, 2, 2]);
+});
+
 test('T0-PROD-GATE-CARD-ID acceptance 3: this repository and the installed template set the default patterns [R4]', () => {
   const read = (file: string): unknown => (JSON.parse(readFileSync(path.join(root, file), 'utf8')) as { hooks: Record<string, unknown> }).hooks['productionPatterns'];
   assert.deepEqual([read('aidlc.config.json'), read('templates/aidlc.config.json')], [DEFAULT_PRODUCTION_PATTERNS, DEFAULT_PRODUCTION_PATTERNS]);

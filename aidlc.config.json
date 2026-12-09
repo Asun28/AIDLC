@@ -40,8 +40,8 @@
       "(^|/)src/test/"
     ],
     "productionPatterns": [
-      "\\b(deploy|release|rollout|promote|apply)\\b[^\\n]*\\b(prod|production|live)\\b",
-      "\\b(prod|production)\\b[^\\n]*\\b(deploy|release|rollout|promote|apply)\\b"
+      "\\b(deploy|release|rollout|promote|apply)\\b[^\\n]*(?<!(?<![\\w-])T\\d+-(?:[A-Z0-9]+-)*)\\b(prod|production|live)\\b",
+      "(?<!(?<![\\w-])T\\d+-(?:[A-Z0-9]+-)*)\\b(prod|production)\\b[^\\n]*\\b(deploy|release|rollout|promote|apply)\\b"
     ]
   },
   "tierPaths": {
