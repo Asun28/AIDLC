@@ -117,7 +117,8 @@ npm run typecheck && node --test tests/surface/bug-properties.test.ts
 ## Attempt evidence
 | Check | Result |
 |---|---|
-| Base | origin/main a9de99a5; the branch is 0 behind, 2 ahead at the candidate |
+| Base | origin/main a9de99a5; the branch is 0 behind and 3 commits ahead at the candidate |
+| DoD | `npm run typecheck && node --test tests/surface/bug-properties.test.ts`: exit 0; check:tree 269 pass, 0 fail; card test 4 pass, 0 fail |
 | Eligible set at the base | 223 merged cards with `diagnosis:` plus the 4 named cards, all merged: 227 ids |
 | Indexed set | 227 rows; eligible minus indexed: []; indexed minus eligible: [] (`loadCardRegistry` over specs/tasks against the file) |
 | Causes | 277 causes; 32 rows have two or more (T0-AUDIT-FIXES has 14, one for each of its R1 to R14) |
