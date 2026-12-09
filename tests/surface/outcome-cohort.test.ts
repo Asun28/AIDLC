@@ -64,10 +64,10 @@ test('T1-AMBITION-LIVE-MEASURES acceptance 4: card families with their p50 and p
 });
 
 /** A state directory with one goal, a file under goals that is not JSON and one card run, and a registry with that card. */
-function runOutcome(args: string[]): { status: number | null; stdout: string; stderr: string; out: string } {
+function runOutcome(args: string[], createdAt = '2026-06-01T00:00:00Z'): { status: number | null; stdout: string; stderr: string; out: string } {
   const dir = temp();
   const out = path.join(dir, 'out');
-  put(path.join(dir, 'state', 'goals', 'g-a.json'), JSON.stringify(makeGoal('g-a', { createdAt: '2026-06-01T00:00:00Z' })));
+  put(path.join(dir, 'state', 'goals', 'g-a.json'), JSON.stringify(makeGoal('g-a', { createdAt })));
   put(path.join(dir, 'state', 'goals', 'bad.json'), 'not json');
   put(path.join(dir, 'state', 'cards', 'g-a', 'T1-A.json'), JSON.stringify({ goalId: 'g-a', cardId: 'T1-A', cardRevision: 0, goalGeneration: 0, state: 'BUILD', startedAt: '2026-06-01T00:00:00Z', deadline: '2026-07-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z' }));
   put(path.join(dir, 'tasks', 'T1-A.md'), '---\nid: T1-A\ntitle: T1-A\nstatus: todo\nallow_paths:\n  - src/x.ts\ndod_command: npm test\n---\n\n# T1-A\n');
@@ -105,4 +105,16 @@ test('T1-AMBITION-LIVE-MEASURES acceptance 6: a run with --cohort writes both ta
   assert.deepEqual([bare.stderr.includes(', goals 0;'), readFileSync(path.join(bare.out, 'goals.jsonl'), 'utf8')], [true, ''], bare.stderr);
   const without = runOutcome([]);
   assert.deepEqual([without.status, existsSync(path.join(without.out, 'cohorts.jsonl')), existsSync(path.join(without.out, 'goals.jsonl')), without.stdout.includes('summary_cohort_guards')], [0, false, false, false], without.stderr);
+});
+
+test('T0-OUTCOME-COHORT-CREATED-AT acceptance 1: a goal createdAt that Date reads on another day is written as that instant and counted; one Date cannot read is written as given [R1] [R2]', { skip }, () => {
+  const all = ['--cohort', `all=${F}..2028-01-01T00:00:00Z`];
+  const written = (r: { out: string }): unknown => JSON.parse(readFileSync(path.join(r.out, 'goals.jsonl'), 'utf8'))['createdAt'];
+  const view = (r: { stdout: string }): unknown => r.stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { view: string; rows: Row[] }).find((v) => v.view === 'summary_cohort_guards')?.rows[0]?.['goals'];
+  for (const [given, instant] of [['2026-02-30T00:00:00Z', '2026-03-02T00:00:00.000Z'], ['2026-12-31T24:00:00Z', '2027-01-01T00:00:00.000Z']]) {
+    const r = runOutcome(all, given);
+    assert.deepEqual([r.status, written(r), view(r)], [0, instant, 1], r.stderr);
+  }
+  const unread = runOutcome(all, '2026-02-32T00:00:00Z');
+  assert.deepEqual([unread.status, written(unread), unread.stderr.includes('2026-02-32T00:00:00Z')], [1, '2026-02-32T00:00:00Z', true], unread.stderr);
 });
