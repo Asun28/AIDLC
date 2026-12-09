@@ -1,7 +1,7 @@
 ---
 id: T0-TEXT-SEGMENT-NESTED
 title: "`segment` of the text audit counts indented quote markers, setext underlines after a quote and fences in list items by their container"
-status: todo
+status: merged
 branch: T0-TEXT-SEGMENT-NESTED
 worktree: D:\wt\AIDLC\T0-TEXT-SEGMENT-NESTED
 plan_ref: plans/agent-text-audit.md#order-of-work
