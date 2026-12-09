@@ -127,7 +127,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/card-loop.md,99-100,5663,5726,the same normalized cause twice without progress stops the branch,restates,path:src/core/effort.ts:7,delete
 .claude/skills/aidlc-loop/card-loop.md,101-102,5726,5736,heading CLOSE and blank line,markup,none,none
 .claude/skills/aidlc-loop/card-loop.md,103-103,5736,5775,verify the merge on the intended base,restates,path:docs/plans/PLAN-aidlc-loop.md:320,delete
-.claude/skills/aidlc-loop/card-loop.md,103-106,5775,5954,"do only the missing closure steps: doc_sync, finding dispositions, evidence retain and base contents",restates,path:src/cli/main.ts:925,delete
+.claude/skills/aidlc-loop/card-loop.md,103-106,5775,5954,"do only the missing closure steps: doc_sync, finding dispositions, evidence retain and base contents",restates,path:docs/plans/PLAN-aidlc-loop.md:243 path:docs/plans/PLAN-aidlc-loop.md:300,delete
 .claude/skills/aidlc-loop/card-loop.md,106-106,5954,5979,card close --all runs last at CLOSE,restates,path:docs/OPERATIONS.md:927,delete
 .claude/skills/aidlc-loop/card-loop.md,106-106,5979,5993,card close --all writes the card status,restates,path:src/cli/main.ts:918,delete
 .claude/skills/aidlc-loop/card-loop.md,106-106,5993,6011,the session commits the card status on main,restates,path:docs/OPERATIONS.md:927,delete
