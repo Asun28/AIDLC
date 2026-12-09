@@ -151,3 +151,5 @@ R3 decision 2 repair, input forms of `access`:
 - Available, with `missing` or `fallback` of any value: V1 for that key; a blank or numeric `missing` also gives V3 (4 rows).
 - Unavailable, without `missing`: V3 missing, also with an unknown key (2 rows).
 - Unavailable, `missing` blank: V3 (blank row); unknown key: V1 (`reason` row).
+
+CI repair after PR 960's bench failure (issue 889): main merged at e595ddb9 (T0-BENCH-START-CEILING, ceiling 143). `npm run build && npm run bench -- --check` exits 0: startFsCalls 144 against ceiling 143 in each of the 6 journeys, within the slack limit of 168. DoD: exit 0, 58 tests, 58 pass.
