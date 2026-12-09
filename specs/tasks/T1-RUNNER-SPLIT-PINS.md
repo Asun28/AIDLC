@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-PINS
 title: "The tests that read the source text of `src/loop/card-runner.ts` read every `src/loop/card-*.ts` file, and the verify skill's sync command watches them all"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-PINS
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-PINS
 plan_ref: plans/card-runner-split.md#order-of-work
