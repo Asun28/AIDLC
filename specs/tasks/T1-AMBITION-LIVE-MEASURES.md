@@ -1,7 +1,7 @@
 ---
 id: T1-AMBITION-LIVE-MEASURES
 title: "node bench/outcome/run.ts --cohort gives summary_cohort_guards, the four guard measures for each named cohort of goals by creation time"
-status: todo
+status: merged
 branch: T1-AMBITION-LIVE-MEASURES
 worktree: D:\wt\AIDLC\T1-AMBITION-LIVE-MEASURES
 plan_ref: plans/ambition-step.md#keep-rule
