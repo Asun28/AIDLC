@@ -559,11 +559,13 @@ describe('strayProcesses (card T0-DOCTOR-STRAY-PROCESSES-2)', () => {
     });
   });
 
+  // In a Windows CI shard this listing ran past 60 s while other rows ran up to 130 times slower than in another shard
+  // (issue 973), so it gets 240 s. The test asserts the production budget and the rows, not the listing's time.
   test('the real listing shows this process and leaves it out of the report [R1] [R2] [R3] [R4] [R7]', async (t) => {
     let receipt: ExecReceipt | undefined;
     const runner: Runner = async (command, args, options) => {
       assert.equal(options?.timeoutMs, PROCESS_LIST_TIMEOUT_MS);
-      receipt = await run(command, args, { ...options, timeoutMs: 60_000 });
+      receipt = await run(command, args, { ...options, timeoutMs: 240_000 });
       return receipt;
     };
     const rows = await listProcesses(runner, process.platform, process.env, Date.parse(NOW));

@@ -1,0 +1,1 @@
+- T0-OUTCOME-COHORT-CREATED-AT (issue 963): `bench/outcome/run.ts --cohort` writes a goal `createdAt` that JavaScript `Date` reads on another day, such as `2026-02-30T00:00:00Z`, to `goals.jsonl` as that instant, as it writes a cohort bound, so `views/50-cohort.sql` reads it; a `createdAt` that `Date` cannot read is written as given.

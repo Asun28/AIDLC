@@ -143,7 +143,7 @@ Records the pilot could not read:
 | Review prompts | No gain shown | No measure of the pilot concerns the reviewer. `REVIEW.md` and the review prompt builder do not change |
 
 12. The keep rule is recorded as section 5 of `docs/reliability/rule-retirement.md` before the window opens (card T0-AMBITION-KEEP-RULE; text in `plans/ambition-step.md`, Keep rule). The cohort is the first 30 outcome families enrolled after activation, each observed for 30 days. The owner's measure counts the families with a later ask on the same outcome whose origin is `stated` or `knowable`. The step is kept when that count is zero and every guard satisfies its margin; a missing guard value leaves the result `pending`. In the pilot, 19 of the 26 requests have such a later ask, so zero of 30 is a strict target. The guards are the first R3 decision pass share, superseded spend, the cost per card family and the median card budget. Each guard has a margin stated before any read: 10 points for the pass share, 25% for the two cost guards and 10% for the budget.
-13. Outcome 4 stays. Card T1-AMBITION-COMPARE-PROTOCOL writes its protocol. The frame, the tasks, the checks and the binding are named in the plan and are registered later. The two planners recommend different harness routes and sizes (`plans/ambition-step.md`, Controlled comparison).
+13. Outcome 4 stays. Card T1-AMBITION-COMPARE-PROTOCOL writes its protocol. The frame, the tasks, the checks and the binding are named in the plan and are registered later. The two planners recommended different harness routes and sizes (`plans/ambition-step.md`, Controlled comparison). The owner chose Codex's design on 2026-12-09.
 
 ## Affected users and systems
 - The owner and every session that plans a goal: inside the window, the two planning reports need an assessment file.
@@ -167,12 +167,13 @@ Records the pilot could not read:
 Two readers classified the sample and differ on reason 11. The excerpts are capped at 520 characters, and findings can repeat a card or a defect class. A review finding is not an adjudicated defect. The dimension of a reason is read from its leading number. The reviewer counts read the `reviewer` field of each decision event. `aidlc bounds` shows recorded stops and acts, not who waited or why. The planners selected the cohort cuts after they inspected outcomes, so this count and the card's count stay exploratory. The addition time of a card file does not establish which prompt text its writer or its implementer received. Calendar cohorts cannot separate changes of the same period. The budget of a card is read from today's card file.
 
 ## Decisions left to the owner
-1. The cost of the controlled comparison of outcome 4: the number of tasks, and the cap for one run and for all runs. No experimental model call starts before this decision.
-2. Whether the comparison reuses the agent-text audit harness of issue 914 once available, or promotes and adapts the pilot runner from `_local`. The plan states each planner's recommended size, harness route and cost estimate; neither route is chosen.
+1. The caps of the controlled comparison of outcome 4, for one run and for all runs. The owner chose the design on 2026-12-09 (Decisions below). The proposed caps are US$2 a run and US$375 in all. No experimental model call starts before the owner confirms them.
+2. Decided on 2026-12-09 (Decisions below): the comparison reuses the agent-text audit harness of issue 914 once it exists.
 3. Optional and unchanged: a personal installation of the skill, and an issue that records the not-adopted list.
 4. Two readings in the keep rule, each changeable before the window opens. For "I do not ask twice for the same outcome", the planners count later asks of origin `stated` or `knowable`; the alternative counts any later ask on the same outcome. For "no worse", the planners compare each guard with a margin. These margins are decision tolerances fixed before the cohort read, not estimates of sampling error or guarantees against a false retirement. Without a margin, sampling variation can make an unchanged guard appear worse. The probability depends on the distributions, ties and dependence between guards; it has not been measured here. The alternative is to compare every guard without a margin.
 5. Optional: a fresh baseline of 30 past outcome families for the owner's measure. It needs about 7 builder sessions and 15 Codex audit sessions, which the authority for the pilot does not cover.
 6. Optional: a template for hand-written briefs, as a follow-up issue to rank. No registered card depends on it.
+7. The route when the frame is short of 30 families. The plan lists four routes, and both planners recommend running the chosen design on the families that exist. A smaller sample is a revised design that the owner accepts before the first experimental call.
 
 ## Decisions (owner, 2026-12-09, in the session)
 - The owner read the first result and answered: "再思考下 至少prompt优化 可以研究下".
@@ -183,11 +184,12 @@ Two readers classified the sample and differ on reason 11. The excerpts are capp
 - At 00:26 UTC the owner gave the reason in two entries: "原因 LLMs don‘t know the own capility" and "上限 I mean". The coordinator's rendering, which the owner has not checked: "The reason: LLMs do not know the upper limit of their own capability."
 - At 00:58 UTC the owner sent the message of the appendix. It is the governing decision. It asks for a measurement before any design, so it replaces "No test" where the two differ. It keeps the comparison of outcome 4 as planned.
 - With that message the owner wrote: "lots of great feedbacks, some good results from raising promps i.e." A pasted list followed: "prompts should feel a little delusional", with four examples such as "make this 100x faster". The planners treat the list as a lead. The owner's message says: "A claim in a source is a lead, not evidence about this repository."
+- At 09:30 UTC the owner answered the coordinator's question "Reply `A`, `B` or `wait` for the comparison design." with: "A". The question gave A as: "Codex: 30 families, 2 arms, 3 trials on the issue 914 harness. It needs 183 sessions, costs about US$113 to US$179, and detects 0.53 SD." The question did not show the proposed caps of US$2 a run and US$375 in all. The coordinator's reading, which the owner has not checked: the answer fixes the design, the target size and the harness route. The caps still wait for the owner. A sample smaller than 30 is a revised design that the owner accepts before any experimental call.
 - The coordinator's reading of the authority, which the owner has not checked: the pilot, the planning artifacts, the card registration and the normal card loop for these cards need no further approval. An experimental model call for the comparison does. So does a change to `REVIEW.md`, the review prompt builder, a byte cap, a line cap or a Hard limit.
 
 ## Open questions
-- Which historical outcome families are eligible for the comparison of outcome 4. The pilot found 26 eligible requests among 175 candidates. The frame card reports whether 20 or 30 held-out families exist.
-- The harness route and the spending limits of that comparison. Both are decisions left to the owner.
+- How many held-out outcome families exist for the comparison of outcome 4. The pilot sampled every request of its period that was eligible under its rules. The planners' working estimate is 10 to 15 held-out requests at `from`, against the 30 of the chosen design (`plans/ambition-step.md`, Controlled comparison). The frame card reports the count after `from`.
+- The caps of that comparison. They wait for the owner's confirmation. The design and the harness route are decided.
 - Whether the keep rule counts every later ask on the same outcome. The owner may choose before the window opens.
 
 ## Appendix: the owner's message of 2026-12-09

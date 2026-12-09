@@ -8,6 +8,11 @@ plan_ref: plans/review-panel.md#order-of-work
 allow_paths:
   - src/probes/git.ts
   - src/loop/card-runner.ts
+  - src/loop/card-review-common.ts
+  - src/loop/card-pre-review.ts
+  - src/loop/card-formal-review.ts
+  - src/loop/card-ship.ts
+  - src/loop/card-ship-result.ts
   - tests/scenarios/review-policy-pin.test.ts
   - tests/infra/git.test.ts
   - docs/OPERATIONS.md
@@ -17,7 +22,7 @@ dod_command: npm run typecheck && node --test tests/scenarios/review-policy-pin.
 dod_exit: 0
 requirements:
   - R1. `GitProbe.fileAt(cwd, oid, path)` (new, src/probes/git.ts) shall return the bytes of `<oid>:<path>` as UTF-8 text through `git cat-file blob`, or undefined when the commit holds no such file; a git failure other than a missing path throws `GitProbeError`.
-  - R2. The card runner's review policy (src/loop/card-runner.ts:424-430) shall be the REVIEW.md of the run's base commit (`run.base.oid`) read with R1; a run with no recorded base reads the configured `base` ref's commit. When that commit holds no REVIEW.md the built-in policy text of main applies. The main checkout's working-tree REVIEW.md is not read on these paths.
+  - R2. The card runner's review policy (`reviewPolicy`) shall be the REVIEW.md of the run's base commit (`run.base.oid`) read with R1; a run with no recorded base reads the configured `base` ref's commit. When that commit holds no REVIEW.md the built-in policy text of main applies. The main checkout's working-tree REVIEW.md is not read on these paths.
   - R3. The policy hash recorded on each decision (`policyHash`, :1527, :2031, :2670) shall be the hash of the text R2 read, so an uncommitted edit to REVIEW.md in the main checkout changes neither the prompt nor the hash.
   - R4. docs/OPERATIONS.md (Formal review (R3) as a command) shall state R2 and R3 and that a REVIEW.md change applies to a card run only after it is on the base the run started from; changelog.d/T1-REVIEW-POLICY-PIN.md records the change.
 acceptance:
@@ -30,7 +35,7 @@ depends_on: [T1-BENCH-FORMAL-COMMAND]
 parallelizable_with: [T1-BENCH-CLEAN-40-2]
 budget: 120
 tdd: true
-sweep: "Main at ff925160. reviewPolicy src/loop/card-runner.ts:424-430 (reads <mainRoot>/REVIEW.md), callers :1527, :2031, :2670; run.base?.oid used at :2838. GitProbe src/probes/git.ts:47-264 (objectType :155 and treeOf :160 show the cat-file pattern). The candidate worktree's REVIEW.md was never read; this card closes the main-checkout working-tree gap (Codex gpt-6-astra, panel of 2026-11-19; Anthropic Code Review reads REVIEW.md from the base branch only)."
+sweep: "Main at ff925160. reviewPolicy src/loop/card-runner.ts:424-430 (reads <mainRoot>/REVIEW.md), callers :1527, :2031, :2670; run.base?.oid used at :2838. GitProbe src/probes/git.ts:47-264 (objectType :155 and treeOf :160 show the cat-file pattern). The candidate worktree's REVIEW.md was never read; this card closes the main-checkout working-tree gap (Codex gpt-6-astra, panel of 2026-11-19; Anthropic Code Review reads REVIEW.md from the base branch only). Card runner split (plans/card-runner-split.md, 2026-12-09): the method names stay. reviewPolicy moves to src/loop/card-review-common.ts with card T1-RUNNER-SPLIT-COMMON-HOST. Its callers preReview, formalReview and shipBindings move to src/loop/card-pre-review.ts (T1-RUNNER-SPLIT-PRE-RUN), src/loop/card-formal-review.ts (T1-RUNNER-SPLIT-FORMAL-RUN) and src/loop/card-ship.ts (T1-RUNNER-SPLIT-SHIP). shipChangedLines, which reads run.base?.oid, moves to src/loop/card-ship-result.ts (T1-RUNNER-SPLIT-SHIP-RESULT). Until a split card merges, its methods are in src/loop/card-runner.ts. Read the lines again at PREPARE."
 forbid:
   - weakening, skipping or deleting a test to go green, or changing a line of an existing test
 non_goals: [the reviewer bench, which keeps reading the checkout it runs in so a card worktree can score its own policy; docs/LESSONS.md selection; CLAUDE.md or AGENTS.md handling]

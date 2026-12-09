@@ -8,7 +8,7 @@ created: 2026-12-09T04:10:00Z
 
 # Plan: An ambition assessment at plan acceptance, run as a live experiment under a recorded keep rule (from intent/ambition-study.md, the owner's brief of 2026-12-09)
 
-Agreed by the two planners, Claude Fable 5.2 and Codex gpt-6-astra, on 2026-12-09 in rounds 7 to 13 (`_local/ambition-consensus/`, not tracked).
+Agreed by the two planners, Claude Fable 5.2 and Codex gpt-6-astra, on 2026-12-09 in rounds 7 to 14 (`_local/ambition-consensus/`, not tracked).
 The owner's brief is the appendix of `intent/ambition-study.md`. The pilot that this plan rests on is
 that intent's section "The pilot of 2026-12-09".
 
@@ -121,8 +121,15 @@ Card T0-AMBITION-KEEP-RULE records this as section 5 of `docs/reliability/rule-r
 - Design, unchanged: held-out outcome families, two arms, the same planner settings. Control is the current planning process. Treatment is the assessment with its check. The primary endpoint is coverage of frozen needs that were identifiable at intake, with an adequate outside check. Lost requirements, unsupported additions, invalid proof, card count, budgets, tokens and time are separate guards.
 - Codex's smallest design: 30 families, 2 arms, 3 trials, 183 sessions with setup. Sensitivity about 0.53 standard deviations of the task-level paired difference. Calls about US$113 at the measured mean of US$0.62 a rewrite run, US$179 at the measured maximum of US$0.98. Proposed caps: US$2 a run, US$375 in all. Scoring labour 15 to 30 hours. Harness: the agent-text audit harness of issue 914, once it exists.
 - The coordinator's smallest design: 20 families, 2 arms, 1 trial, 40 sessions and about 8 scoring sessions. Sensitivity about 0.66 standard deviations. Planning calls about US$25 at the same mean and US$39 at the maximum. The Codex scoring sessions are not priced. Harness: the pilot's runner, promoted from `_local`.
-- The pilot found 26 eligible requests among 175 candidates. The frame card reports whether 30, or 20, held-out independent families exist. A shortage is reported and is not repaired by weaker exclusions.
-- No card of this plan makes an experimental model call. Those calls wait for the owner's decision on the harness route and the spending limits.
+- The pilot found 26 eligible requests among 175 candidates. The frame card reports whether 30 held-out independent families exist. A shortage is reported and is not repaired by weaker exclusions.
+- Expected shortage, found on 2026-12-09 after the owner's decision. The pilot judged all 175 candidates of its period and sampled every request that was eligible under its rules. That period therefore gives the frame almost nothing. One request excluded only by the pilot's session restriction, and six excluded for input outside the snapshot, need adjudication under the protocol. After the pilot's cutoff, 35 candidates were typed in three days, about 5 of them eligible at the pilot's share. The working estimate is 10 to 15 held-out requests at a `from` of 2026-12-12 to 2026-12-14, before family consolidation, pilot-related exclusions and endpoint eligibility. It is an extrapolation, not a verified count.
+- The frame card reports three counts apart: eligible requests, independent held-out families and, after the needs-list freeze, families with an endpoint.
+- A smaller sample is a revised design. Before the first experimental call the owner accepts the real count, the recomputed sensitivity, the priced scope with scoring, setup and replacements, and the caps. Sensitivity at 15, 12 and 10 families is about 0.78, 0.89 and 1.00 standard deviations. A result that is not significant on a small sample is no claim of no benefit.
+- Routes on a shortage, for the owner. Both planners recommend the first. (a) Run the chosen design on the families that exist. (b) Postpone activation before `from` is committed, so that untreated requests accumulate under the same rules; it delays the live experiment and guarantees no count. (c) Draw a later frame from requests typed after `until`, by a protocol amendment. (d) Randomize enrollment by outcome family inside the live experiment; it tests the owner's measure and not outcome 4, and it needs a redesign of the keep rule, the cohort and the guards before activation. Reuse of pilot requests stays excluded.
+- Reuse of the harness of issue 914 is conditional: the harness must show the protocol's isolation, paired planning arms, validation, scoring and spending controls. Issue 914 waits for phase 2 of the agent-text audit (issue 913). If its delivery takes too long, the planners put a costed adaptation of the pilot runner to the owner. No route changes without the owner.
+- Section 11 of the protocol still says that neither route is chosen. A later card records the owner's decision there as an owner decision. It changes no method of the protocol.
+- Owner's decision of 2026-12-09: Codex's design, with 30 families, 2 arms, 3 trials and the harness of issue 914. The owner saw the estimate of about US$113 to US$179. The owner did not see the proposed caps, so they wait for the owner's confirmation.
+- No card of this plan makes an experimental model call. Those calls wait for the frame, the tasks, the checks, the binding, the harness of issue 914 and the owner's confirmation of the caps.
 
 ## Files that change
 - src/artifacts/ambition.ts (new)
@@ -153,7 +160,7 @@ Card T0-AMBITION-KEEP-RULE records this as section 5 of `docs/reliability/rule-r
 4. Add the generated instruction (T0-AMBITION-PLANNING-TEXT).
 5. Open the window (T0-AMBITION-EXPERIMENT-ENABLE) after steps 1 to 4, with the frozen guard values of the current cohort. The card merges before its `from`; a candidate whose `from` has arrived is revised to a later window.
 6. Write the comparison protocol (T1-AMBITION-COMPARE-PROTOCOL). It depends on no other card.
-7. Register the comparison frame after the protocol merges, and the tasks, checks and binding after the frame reports its count and the owner chooses the harness.
+7. Register the comparison frame after the protocol and the activation card have merged and `from` has passed: the frame period ends at `from`. Register the tasks after the frame reports its counts, the checks after the tasks and the binding after the checks. Preparation that draws or freezes nothing may start earlier.
 
 ## 7. Task split (dependencies and parallel windows)
 
@@ -169,7 +176,7 @@ Card T0-AMBITION-KEEP-RULE records this as section 5 of `docs/reliability/rule-r
 | T1-AMBITION-LIVE-MEASURES | MUST | `summary_cohort_guards` for named cohorts of goals by creation time | - | W1 | - |
 | T0-AMBITION-EXPERIMENT-ENABLE | MUST | The window in `aidlc.config.json`, activation recorded with the frozen guard values | T0-AMBITION-KEEP-RULE, T0-AMBITION-PLANNING-TEXT, T1-AMBITION-LIVE-MEASURES | - | - |
 | T1-AMBITION-COMPARE-PROTOCOL | SHOULD | `eval/ambition-comparison/PROTOCOL.md` | - | W1 | - |
-| T1-AMBITION-COMPARE-FRAME | SHOULD | Seeded held-out frame with its eligible count. Registered after the protocol merges | T1-AMBITION-COMPARE-PROTOCOL | - | - |
+| T1-AMBITION-COMPARE-FRAME | SHOULD | Seeded held-out frame for the protocol period ending exclusively at the configured `from`; report eligible requests, independent held-out families and any shortage, with the drawn list and hash. Register after both dependencies merge and `from` has passed. | T1-AMBITION-COMPARE-PROTOCOL, T0-AMBITION-EXPERIMENT-ENABLE | - | - |
 | T1-AMBITION-COMPARE-TASKS-01 | COULD | Up to ten task packets. Registered after the frame | T1-AMBITION-COMPARE-FRAME | - | - |
 | T1-AMBITION-COMPARE-TASKS-02 | COULD | Up to ten task packets. Registered after the frame | T1-AMBITION-COMPARE-FRAME | - | - |
 | T1-AMBITION-COMPARE-TASKS-03 | COULD | Up to ten task packets. Registered after the frame | T1-AMBITION-COMPARE-FRAME | - | - |
@@ -179,10 +186,11 @@ Card T0-AMBITION-KEEP-RULE records this as section 5 of `docs/reliability/rule-r
 Ten cards are registered with this plan: the first ten rows. The other six rows are registered later, as their rows say. The validator is two cards because one card would exceed the budget of 150 lines: about 90 lines of module and 160 lines of tests.
 
 ## Decisions for the owner
-1. The harness route and the spending limits of the controlled comparison. No experimental model call starts before this decision.
+1. The caps of the controlled comparison: US$2 a run and US$375 in all are proposed. The owner chose the design and the harness route on 2026-12-09. No experimental model call starts before the owner confirms the caps.
 2. The reading of "I do not ask twice for the same outcome". The keep rule counts later asks of origin `stated` or `knowable`. The alternative counts any later ask.
 3. Optional: a fresh baseline of 30 past outcome families for the owner's measure. It is a model read of about the pilot's size and lies outside the authority of step 1.
 4. Optional: a brief template for hand-written briefs, as a follow-up issue to rank. No registered card depends on it.
+5. The route when the frame is short of 30 families (section Controlled comparison). Both planners recommend running the chosen design on the families that exist.
 
 ## Risks
 - The step may add cost with no fewer repeat asks. The guards and the zero threshold retire it in that case.

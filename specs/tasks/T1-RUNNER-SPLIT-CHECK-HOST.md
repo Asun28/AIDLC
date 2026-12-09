@@ -1,0 +1,92 @@
+---
+id: T1-RUNNER-SPLIT-CHECK-HOST
+title: "The move check accepts a moved public method only with its one-statement delegate, a constructor change only as the host assignment, and a forwarding callback only as the member it names"
+status: todo
+branch: T1-RUNNER-SPLIT-CHECK-HOST
+worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-CHECK-HOST
+plan_ref: plans/card-runner-split.md#order-of-work
+allow_paths:
+  - scripts/move-check.ts
+  - tests/infra/move-check.test.ts
+  - docs/OPERATIONS.md
+  - changelog.d/T1-RUNNER-SPLIT-CHECK-HOST.md
+  - specs/tasks/T1-RUNNER-SPLIT-CHECK-HOST.md
+dod_command: npm run typecheck && node --test tests/infra/move-check.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. WHEN a moved member is not `private` on the base, `checkMove` shall require a head member of its name with the base modifiers but `async`, the base parameters and return type, and the one statement `return <name>(this.<host>, <parameter names>);`.
+  - R2. IF a function that has such a delegate is called under its own name or an alias anywhere but in its delegate, THEN `checkMove` shall return a failure that names the calling unit.
+  - R3. The canonical form shall read a member call `deps.<m>(args)` as `this.<m>(args)`, so a call of a public method from a moved function compares equal to the base call.
+  - R4. WHERE `options.callAlias` maps `<key>` to `<member>`, the canonical form shall read the call `deps.<key>(` as `this.<member>(`, and no other use of `deps.<key>`.
+  - R5. `checkMove` shall compare the constructor by this rule and not by the canonical form: the base statements are unchanged and in order, followed by at most one statement, which assigns an object literal to `this.<host>`.
+  - R6. IF the base constructor assigns `this.<host>`, THEN `checkMove` shall require each base entry of the literal unchanged and in the base order, with a new entry accepted at any place.
+  - R7. IF `options.host` is not given, THEN `checkMove` shall treat a call with first argument `this.<field>` as a changed call and a constructor difference as a changed unit.
+  - R8. The command shall take `--call-alias <key>=<member>,<key>=<member>` and print each delegate it accepted.
+  - R9. `docs/OPERATIONS.md`, Move check, shall state (a) the delegate rule, (b) the constructor rule and (c) the option `--call-alias`.
+  - R10. `changelog.d/T1-RUNNER-SPLIT-CHECK-HOST.md` shall state the deliverable of this card in one line.
+acceptance:
+  - 1. `tests/infra/move-check.test.ts`, new test `CHECK-HOST acceptance 1: a public method moves with its delegate`. On the fixture of card T1-RUNNER-SPLIT-CHECK, the head that moves the public async method `run` and keeps `run(a, b) { return run(this.host, a, b); }` returns no failure and lists `run` as a delegate. With that head as the base and an equal head, the function returns no failure: a later move starts from a class that holds delegates. RED on the base. [R1] [R8] [dod arm 2]
+  - 2. Same file, new test `CHECK-HOST acceptance 2: each delegate failure`, one case for each row D1 to D7 of section Failures. [R1] [R2] [dod arm 2]
+  - 3. Same file, new test `CHECK-HOST acceptance 3: member calls and call aliases`. `deps.run(a)` in a moved function equals the base `this.run(a)`. With `callAlias` `{ callRate: 'rate' }`, `deps.callRate(x)` equals the base `this.rate(x)`; `deps.callRate` passed as a value, and `deps.callRate(x)` with no alias given, each return a failure. [R3] [R4] [dod arm 2]
+  - 4. Same file, new test `CHECK-HOST acceptance 4: the constructor`, one case for each row K1 to K6 of section Failures. [R5] [R6] [R7] [dod arm 2]
+  - 5. RED receipt: the complete raw TAP on the base with the candidate's test file. The four new tests fail; the tests of card T1-RUNNER-SPLIT-CHECK pass. [R1]
+  - 6. The tests of card T1-RUNNER-SPLIT-CHECK pass with no line of them changed. [R7] [dod arm 2]
+  - 7. The `docs/OPERATIONS.md` text states R9 (a), (b) and (c) (reviewer-verified against the diff). [R9]
+  - 8. The changelog fragment states R10 (reviewer-verified against the diff). [R10]
+depends_on: [T1-RUNNER-SPLIT-CHECK]
+budget: 420
+tdd: true
+sweep: "Main c05c15a9, `src/loop/card-runner.ts`. The class has 19 public methods; the plan moves 7 of them (`preReview`, `formalReview`, `ciReconcile`, `adoptMerge`, `markClosure`, `applyShipResult`, `shipBindings`). `ship` calls `this.shipBindings(` and `this.applyShipResult(`: the only calls of a moved public method from moved code. `this.runner(` is called at `:401` and `:609`, `this.asyncRunner(` at `:2726`, in methods that move. The constructor is `:315-331`."
+forbid: [network, credentials]
+non_goals:
+  - "a check of the form of a host entry: `tests/surface/card-runner-family.test.ts` (card T1-RUNNER-SPLIT-FAMILY) holds it"
+  - "a check that a delegate's function reads the same members as the base method: the canonical form of the function compares them"
+  - "more than one class or more than one host field in a run"
+hygiene: "Lessons checked 2026-12-09: a test for each refusal names its counterexample (T0-R3-FILES-READ). Keep the fixtures inline. The planner's untracked prototype holds these rules as C4, C6 and C7: `<main checkout>/_local/card-runner-split-consensus/tools/move-check-v4.mjs`. It is not the contract. Estimate (added plus deleted): the script 130, counted on that prototype; the test file 220, for 19 cases; docs and changelog 6; total 356."
+doc_sync: "docs/OPERATIONS.md (the paragraph Move check)"
+---
+
+# T1-RUNNER-SPLIT-CHECK-HOST
+
+Plan `plans/card-runner-split.md`, preparation card 2 of 4. Spec `specs/card-runner-split.md`, section The move check, checks C5 to C7, and rules F3, F6 and F7.
+
+## Deliverable
+The move check accepts the three shapes a move out of a class needs beyond a plain move: a delegate for a public method, the host assignment in the constructor, and a forwarding callback for a function field.
+
+Why each shape exists:
+- A public method stays on the class, so its callers and a subclass that overrides it see no change. The delegate is not `async`: it returns the function's promise, so a call takes no extra promise turn.
+- Moved code calls a public method as `deps.<m>(...)`, which the host forwards to `this.<m>(...)`. A direct call of the function would skip a subclass override.
+- `this.runner(args)` calls the injected function with the runner as receiver. The host entry `callRunner: (...args) => this.runner(...args)` keeps that receiver. The value `this.runner`, passed on to another function, stays the same function through `runner: this.runner`.
+
+## Failures
+| Row | Head differs from an accepted move by | Failure names |
+|---|---|---|
+| D1 | the delegate is `async` | the member |
+| D2 | the delegate passes its parameters in another order | the member |
+| D3 | the delegate holds a second statement | the member |
+| D4 | the delegate has another return type, or leaves out a parameter default | the member |
+| D5 | the delegate is missing: the public method is gone from the class | the member |
+| D6 | a moved private method keeps a member of its name beside its function | the member |
+| D7 | a moved function calls `run(deps, a)` where the base called `this.run(a)` and `run` has a delegate | the calling unit |
+| K1 | a base constructor statement changed | `constructor` |
+| K2 | the host assignment is not the last statement | `constructor` |
+| K3 | a second new statement | `constructor` |
+| K4 | against a base with a host, an entry removed or changed | `constructor` and the entry key |
+| K5 | against a base with a host, entries added, one of them before the first base entry | no failure |
+| K6 | no `--host` given and a constructor difference | `constructor` |
+
+## Guard sweep
+- G1. The delegate check accepts an `async` delegate: row D1 fails.
+- G2. The direct-call check is off: row D7 fails.
+- G3. A call alias also matches a value use: the second case of acceptance 3 fails.
+- G4. The constructor rule accepts any appended statement: row K3 fails.
+- G5. Base host entries are not compared: row K4 fails.
+- G6. A base delegate is read as a member that moves again: the second case of acceptance 1 fails. The planner's prototype had this defect in its version 2.
+
+## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
+```powershell
+npm run typecheck && node --test tests/infra/move-check.test.ts
+```
+- Expected exit code: 0
+- Assertion: the four new tests fail on the base and pass after; the tests of card T1-RUNNER-SPLIT-CHECK pass on both.
