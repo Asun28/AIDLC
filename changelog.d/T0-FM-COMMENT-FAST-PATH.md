@@ -1,0 +1,1 @@
+- T0-FM-COMMENT-FAST-PATH: `commentStart` returns -1 without a run of the yaml lexer for a value with no `#`, and `referenceCuts` returns an empty list without one for a front matter with no `#` directly followed by a non-blank character; every result is as before, and one load of the card registry of this repository takes about half the time.

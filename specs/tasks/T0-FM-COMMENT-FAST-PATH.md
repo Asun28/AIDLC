@@ -66,3 +66,81 @@ npm run typecheck && node --test tests/surface/fm-comment-fast-path.test.ts test
 | Found by | Codex round 1 (profile of `aidlc next`); Claude measured the guards without the cursor |
 | Full suite with all seven prototype changes together | 8,130 tests: 8,084 pass, 0 fail, 46 skipped (`_local/four-goals-consensus/suite-all.txt`) |
 | Codex agreement | round 2 AGREE on the item; round 3 AMEND, every amendment applied; round 4 CONFIRMED (`_local/four-goals-consensus/codex-round4.md`) |
+
+## Attempt evidence
+Base a9de99a5, Node 22.23.1, Windows 11.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `acceptance 1` of `tests/surface/fm-comment-fast-path.test.ts` | RED at ea9ce7b4 (test only): 18 lexer calls, expected 0. GREEN: ok, 0 calls |
+| 2 | `acceptance 2` of the same file | RED at ea9ce7b4: 25 lexer calls, expected 0. GREEN: ok |
+| 3 | `acceptance 3` of the same file: 111,110 values against the lexer reading of main | ok on the base and on the candidate |
+| 4 | `acceptance 4` of the same file | ok on the base and on the candidate |
+| 5 | `frontmatter.test.ts`, `frontmatter-lazy.test.ts`, `card.test.ts` in the DoD; `git diff a9de99a5 -- tests/surface/frontmatter.test.ts tests/surface/frontmatter-lazy.test.ts tests/surface/card.test.ts` is empty | pass, no line changed |
+| 6 | five paired runs, alternating, over the 809 files of `specs/tasks` (script `fmtime.mjs` of the consensus evidence, run with the source tree of main and of the candidate) | see the timing table |
+| 7 | `changelog.d/T0-FM-COMMENT-FAST-PATH.md`, one line; `changelog-fragments.test.ts` in the DoD | pass |
+| 8 | `npm run typecheck` (tsc, then `npm run check:tree`) | exit 0; check:tree 269 pass, 0 fail |
+
+DoD: `npm run typecheck && node --test tests/surface/fm-comment-fast-path.test.ts tests/surface/frontmatter.test.ts tests/surface/frontmatter-lazy.test.ts tests/surface/card.test.ts tests/surface/changelog-fragments.test.ts`, exit 0; check:tree 269 pass, 0 fail; card tests 189: 187 pass, 0 fail, 2 skipped.
+
+Timing, medians of five paired runs (main a9de99a5 against the candidate, 809 cards):
+| Measure | Main | Candidate | Ratio |
+|---|---|---|---|
+| `parseCardText` over every file of `specs/tasks` | 2,158 ms | 763 ms | 2.83x |
+| one `loadCardRegistry` | 1,811 ms | 626 ms | 2.89x |
+
+The registry of main and of the candidate is equal as JSON (`JSON.stringify` of both loads). No test asserts a time.
+
+Guard sweep (each loosened form applied alone; `tests/surface/fm-comment-fast-path.test.ts` run; source restored):
+| Guard | Loosened form | Result |
+|---|---|---|
+| `commentStart`: no `#` returns -1 | guard removed | acceptance 1 and 2 fail (lexer runs) |
+| `commentStart`: no `#` returns -1 | asks for `' #'` | acceptance 3 and 4 fail (tab rows) |
+| `commentStart`: no `#` returns -1 | asks for a space or tab before `#` | acceptance 3 fails |
+| `referenceCuts`: no `#\S` returns [] | guard removed | acceptance 1 and 2 fail |
+| `referenceCuts`: no `#\S` returns [] | any `#` | acceptance 1 fails (annotation-only front matter) |
+| `referenceCuts`: no `#\S` returns [] | `#[^ ]` | acceptance 1 fails (row with a hash before a tab and before a line end, added by this sweep) |
+| `referenceCuts`: no `#\S` returns [] | ` #\S` (space before) | acceptance 4 fails (tab-only row, added by this sweep) |
+| `referenceCuts`: no `#\S` returns [] | `#\w` | acceptance 4 fails (`#-12` row, added by this sweep) |
+| `referenceCuts`: no `#\S` returns [] | `#S` (letter S) | acceptance 4 fails |
+
+The sweep first found that ` #\S`, `#\w` and `#[^ ]` passed the prototype test. Two assertions close them: one in acceptance 1 and one in acceptance 4.
+
+## PR summary
+
+### What
+`commentStart` returns -1 without a yaml lexer run when a value holds no `#`. `referenceCuts` returns an empty list without one when no `#` is followed by a non-blank character. Every result stays the same.
+
+### Why / Intent
+The card registry reader lexed every front-matter value and every front matter to find comments. Most card text holds no hash, so that work found nothing. A token cursor or a cache was not taken: two guards remove most of the cost.
+
+### How / Behaviour
+A yaml comment starts with `#`, so a value with no `#` has no comment. A reference cut starts with `#` and a non-blank character, and `referenceCuts` already requires `/^#\S/` for each cut. Each guard returns before the lexer runs.
+
+### System impact
+Callers get the same results. One `loadCardRegistry` of 809 cards falls from 1,811 ms to 626 ms (median of five).
+CLI/API/state compatibility: Not applicable: no command, option, exit code, configuration key or stored record changes.
+Performance and resource lifetime: fewer lexer runs; no process, file or handle is added.
+Concurrency and locking: Not applicable: pure functions, no lock.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, read, write or process.
+Untrusted input: card text, as before; the guards only read it.
+Secrets and personal data: Not applicable: nothing new is logged or stored.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/fm-comment-fast-path.test.ts` counts yaml lexer runs and compares `commentStart` with the lexer reading of main over 111,110 values.
+Failure cases: tab before the hash, hash with no blank before it, hash first, annotation comments, a hash before a tab or a line end.
+Evidence and verification limits: the DoD passed on Windows 11 with Node 22.23.1. CI runs the full suite and the build.
+
+### Risk
+Low: two early returns, each a necessary condition of a non-empty result.
+Failure and detection: a wrong guard drops a comment or a cut; the exhaustive comparison test fails.
+Rollback and state recovery: revert the commit; no state is written.
+
+### Ownership
+Card T0-FM-COMMENT-FAST-PATH, goal g-20261209203244-ee1740.
+
+### Docs
+Not applicable: no command or documented behaviour changes; `changelog.d/T0-FM-COMMENT-FAST-PATH.md` records it.
