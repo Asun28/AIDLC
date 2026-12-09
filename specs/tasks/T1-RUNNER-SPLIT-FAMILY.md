@@ -122,39 +122,127 @@ npm run typecheck && node --test tests/scenarios/card-runner-host.test.ts
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `tests/surface/card-runner-family.test.ts` acceptance 1 | RED: the file does not load on the base, `familyProblems` is not exported (run below); GREEN: passes in the DoD, no problem on the 7 files of `src/loop/` |
-| 2 | same file, acceptance 2: 58 rows | RED with item 1; GREEN: each X1 to X8 row of section Counterexamples returns exactly its one problem; the inline family returns none |
+| 1 | `tests/surface/card-runner-family.test.ts` acceptance 1 | RED at an assertion with stub B below (a `familyProblems` that reports one problem); on the base the file does not load (run C); GREEN: passes in the DoD, no problem on the 7 files of `src/loop/` |
+| 2 | same file, acceptance 2: 80 rows, one subtest each | RED at an assertion with stub A below (a `familyProblems` that reports nothing): 66 rows fail, the 14 rows that expect no problem pass; GREEN: each row returns exactly its problems |
 | 3 | `tests/surface/check-tree.test.ts` | passes in the DoD with `tests/surface/card-runner-family.test.ts` in `FILES` and in `check:tree` |
-| 4 | `tests/scenarios/card-runner-host.test.ts` acceptance 4 | passes on the base (run below) and in the DoD, no `src/` line changed |
-| 5 | same file, acceptance 5 | passes on the base (run below) and in the DoD, no `src/` line changed |
-| 6 | RED run below, raw TAP | items 4 and 5 pass; the family test file fails to load, so items 1 and 2 do not pass |
+| 4 | `tests/scenarios/card-runner-host.test.ts` acceptance 4 | asserts the command and the receiver of every call of the injected functions in each flow, in order; passes on the base (run C) and in the DoD, no `src/` line changed |
+| 5 | same file, acceptance 5 | passes on the base (run C) and in the DoD, no `src/` line changed |
+| 6 | runs A, B and C below | C: items 4 and 5 pass, the family test file does not load; A and B: items 1 and 2 fail at their assertions |
 | 7 | guard sweep G1 to G5 below | each row fails its named test |
 | 8 | `docs/ARCHITECTURE.md`, Module map, the `src/loop/run-driver.ts` paragraph | states R7 (a), (b) and (c); reviewer check |
 | 9 | `changelog.d/T1-RUNNER-SPLIT-FAMILY.md` | one line; reviewer check |
-| DoD | the dod_command at the candidate | exit 0; typecheck and check:tree pass 271, fail 0; the host test passes 2, fail 0 |
+| DoD | the dod_command at the candidate | exit 0; typecheck and check:tree pass 351, fail 0; the host test passes 2, fail 0 |
 
-Size: 334 lines in existing files plus 367 in new files, 701 of the budget of 1000.
+Size: 809 lines outside the card file, of the budget of 1000 (the merge of main brings 2 more lines that are not this card's).
 
 Acceptance 5 notes: `worktreePath` runs at SHIP only when the stored run has no worktree path. A ship path whose `ship` clears that path in the store, as another writer would, makes the build directive of the failed ship (`dod-failed`) ask `worktreePath`.
 
-### RED receipt
-Commit fc2dafc6 holds the test files. The run uses a scratch checkout of base 659be3d1 with the three test files of fc2dafc6 copied in, Windows, Node 22.23.1, `node --test --test-reporter=tap tests/surface/card-runner-family.test.ts tests/scenarios/card-runner-host.test.ts`, exit 1. The scratch checkout path is replaced by `<scratch base checkout>`.
+### Repair of R3 decision 1
+Each finding and the rows that hold it; each row fails on the first candidate's `familyProblems` (65b5d358):
+- RED evidence: runs A and B below, at assertions.
+- every injected call: acceptance 4 lists each call of each flow with its receiver, both R3 reviewer calls and the candidate diff reads included.
+- destructured exports: row "X2 destructured exports".
+- computed member names: rows "X3 a MOVED name the class declares under a computed name" and "X4 storedState in CardHost under a computed name".
+- a host field initializer: row "X4 a field host with an initializer".
+- a composed CardHost: rows "X4 a CardHost composed of two types" and "X4 a CardHost that extends another interface"; such a type is refused, since its keys cannot be read.
+- `import()` of the host file: row "X5 an import() of the host file".
+- namespace calls and shadowing: rows "X6 a function without deps that calls a deps reader through a namespace", "X6 a local function that hides a family function", "X6 a parameter that hides a family function", "X6 a nested function that hides a family function", "X6 a parameter that hides a namespace import".
+- type identity: row "X6 a Deps type imported under another name".
+- a parameter or intersection that is not a Deps type: rows "X6 a deps parameter of a type that is not a Deps type", "X6 a deps parameter of type CardHost", "X6 an intersection with CardHost itself", "X6 an intersection with a type that is not a Deps type of the family", "X6 an intersection with a Deps type of a file outside the family", "X6 an intersection with a Deps name its file does not declare", "X6 an intersection with a family type whose name does not end in Deps".
+- Deps interfaces: rows "X6 a Deps interface" and "X6 an interface CardRunnerDeps outside card-runner.ts"; `CardRunnerDeps` of `card-runner.ts` is the one exemption.
+- `Pick<CardHost, never>`: row "X6 a file that reads no member picks never".
+
+### RED runs
+Windows, Node 22.23.1, test files of commit a5701401, no `src/` change against base 659be3d1, `node --test --test-reporter=tap`.
+- Run A: `tests/infra/card-family.ts` replaced by the base file plus a stub `familyProblems` that returns `[]`. Exit 1; pass 15, fail 67 (acceptance 2 and its 66 failing rows); acceptance 1 passes, since the repository breaks no rule. TAP sha256 59ba4527f533bf34780d283ce5106c8d25d6c10b07cbefd0a50ddc7705747f7c. Failing rows:
+
+```
+not ok 2 - X1 a family file FAMILY does not name
+not ok 3 - X1 a FAMILY name with no file
+not ok 4 - X2 one more export
+not ok 5 - X2 one more type export
+not ok 6 - X2 one more re-export
+not ok 7 - X2 one fewer export
+not ok 8 - X3 a MOVED name the class still declares
+not ok 9 - X3 a MOVED name with no function
+not ok 10 - X4 an entry save: this.save
+not ok 11 - X4 an entry that calls another member
+not ok 12 - X4 an entry that reorders its parameters
+not ok 13 - X4 an alias entry that does not spread its rest parameter
+not ok 15 - X4 two host assignments
+not ok 16 - X4 a statement after the assignment
+not ok 17 - X4 storedState in CardHost
+not ok 18 - X4 a host file and a constructor that assigns no host
+not ok 19 - X4 a field host without private readonly
+not ok 20 - X4 a field host of another type
+not ok 21 - X4 no host file and a field host
+not ok 22 - X4 no host file and an assignment of this.host
+not ok 23 - X5 a host file with a const
+not ok 24 - X5 an import { type CardHost }
+not ok 25 - X6 a Pick key the file never reads
+not ok 26 - X6 a member the file reads that the Pick lacks
+not ok 27 - X6 a missing intersection
+not ok 28 - X6 an intersection with CardHost itself
+not ok 29 - X6 an intersection with a type that is not a Deps type of the family
+not ok 30 - X6 an intersection with a Deps type the file does not call
+not ok 31 - X6 an intersection of a type with itself
+not ok 32 - X6 a Deps type that is not a Pick of CardHost
+not ok 33 - X6 a MOVED function that takes deps and reaches no read
+not ok 34 - X6 a function without deps that calls a function taking deps
+not ok 35 - X7 a value import of card-runner.ts
+not ok 36 - X7 two family files that import a value from each other
+not ok 37 - X8 a file of 2001 lines
+not ok 38 - X8 a file of 2001 lines with no final line feed
+not ok 39 - X8 a file of 2000 lines that OVER_LIMIT names
+not ok 40 - X8 a file of 2000 lines with no final line feed that OVER_LIMIT names
+not ok 44 - X8 an empty file that OVER_LIMIT names
+not ok 45 - X4 an entry that forwards to another member
+not ok 46 - X4 a host that is no object literal
+not ok 47 - X2 an export *
+not ok 48 - X2 an export default
+not ok 49 - X4 a BY_REFERENCE entry that reads another member
+not ok 50 - X4 an entry that passes an extra argument
+not ok 51 - X4 an entry with a parameter default
+not ok 52 - X4 a field host without readonly
+not ok 54 - X5 a host file with a value import
+not ok 55 - X6 a Pick key that is not a string literal
+not ok 58 - X7 a namespace import that closes a cycle
+not ok 59 - X2 destructured exports
+not ok 60 - X3 a MOVED name the class declares under a computed name
+not ok 61 - X4 storedState in CardHost under a computed name
+not ok 62 - X4 a field host with an initializer
+not ok 63 - X4 a CardHost composed of two types
+not ok 64 - X4 a CardHost that extends another interface
+not ok 65 - X5 an import() of the host file
+not ok 66 - X6 a function without deps that calls a deps reader through a namespace
+not ok 71 - X6 an intersection with a Deps type of a file outside the family
+not ok 72 - X6 an intersection with a Deps name its file does not declare
+not ok 73 - X6 a deps parameter of type CardHost
+not ok 74 - X6 an intersection with a family type whose name does not end in Deps
+not ok 75 - X6 an interface CardRunnerDeps outside card-runner.ts
+not ok 77 - X6 a deps parameter of a type that is not a Deps type
+not ok 78 - X6 a Deps interface
+not ok 80 - X7 a re-export that closes a cycle
+```
+
+- Run B: the same with a stub that returns `['familyProblems is not implemented']`. Exit 1; pass 0, fail 82: acceptance 1 fails at its assertion, and all 80 rows of acceptance 2 fail. TAP sha256 8307ef943ac329d604b81044246b7ae60ad844b15fe773ddb1692fd482a59bf5.
+- Run C, the complete raw TAP: the base `tests/infra/card-family.ts` with the DoD test files. Items 4 and 5 pass; the family test file fails to load, `familyProblems` is not exported.
 
 ```
 TAP version 13
 # Subtest: acceptance 4: the receiver of each injected call [R5]
 ok 1 - acceptance 4: the receiver of each injected call [R5]
   ---
-  duration_ms: 6298.9588
+  duration_ms: 6459.9243
   type: 'test'
   ...
 # Subtest: acceptance 5: a subclass override of a public method runs [R6]
 ok 2 - acceptance 5: a subclass override of a public method runs [R6]
   ---
-  duration_ms: 1907.7027
+  duration_ms: 1677.9203
   type: 'test'
   ...
-# file:///<scratch base checkout>/tests/surface/card-runner-family.test.ts:8
+# file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-FAMILY/tests/surface/card-runner-family.test.ts:8
 # import { familyProblems,                  } from '../infra/card-family.ts';
 #          ^^^^^^^^^^^^^^
 # SyntaxError: The requested module '../infra/card-family.ts' does not provide an export named 'familyProblems'
@@ -166,9 +254,9 @@ ok 2 - acceptance 5: a subclass override of a public method runs [R6]
 # Subtest: tests\\surface\\card-runner-family.test.ts
 not ok 2 - tests\\surface\\card-runner-family.test.ts
   ---
-  duration_ms: 127.1306
+  duration_ms: 115.6071
   type: 'test'
-  location: '<scratch base checkout>\\tests\\surface\\card-runner-family.test.ts:1:1'
+  location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-FAMILY\\tests\\surface\\card-runner-family.test.ts:1:1'
   failureType: 'testCodeFailure'
   exitCode: 1
   signal: ~
@@ -183,22 +271,22 @@ not ok 2 - tests\\surface\\card-runner-family.test.ts
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 8799.6775
+# duration_ms 8614.665
 ```
 
 ### Guard sweep G1 to G5
-Each row alone in the same scratch checkout of base 659be3d1, with the test file of fc2dafc6, restored after each row.
+Each row alone in `src/loop/card-runner.ts` of the worktree at a5701401, restored after each row (`git status` clean under `src/` after the sweep).
 
 | Row | Change in `src/loop/card-runner.ts` | Result |
 |---|---|---|
-| G1 | `:609` `const r = this.runner; const probe = r(...)` | acceptance 4 fails: `mergeProbe` receiver `[false]`, expected `[true]` |
-| G2 | `:2726` `const r = this.asyncRunner; const receipt = await r(...)` | acceptance 4 fails: `reviewer` receiver `[false]`, expected `[true]` |
-| G3 | `:554` passes `(...a) => this.runner(...a)` | acceptance 4 fails: `candidateDiff` receiver `[true]`, expected `[false]` |
+| G1 | `:609` `const r = this.runner; const probe = r(...)` | acceptance 4 fails: `other git rev-list --min-parents=2 --count <c1>..<c2>`, expected `runner ...` |
+| G2 | `:2726` `const r = this.asyncRunner; const receipt = await r(...)` | acceptance 4 fails: `other fake-r3` in both R3 flows, expected `runner fake-r3` |
+| G3 | `:554` passes `(...a) => this.runner(...a)` | acceptance 4 fails: `runner git diff ... main...<c1>`, expected `other ...` |
 | G4 | `ship` calls `CardRunner.prototype.shipBindings.call(this, run)` | acceptance 5 fails: `shipBindings` missing from the overrides that ran |
 | G5 | `ship` calls `CardRunner.prototype.applyShipResult.call(this, ...)` | acceptance 5 fails: `applyShipResult` missing from the overrides that ran |
 
 ### Guard sweep of familyProblems
-Each row loosens one guard of `tests/infra/card-family.ts` alone, runs `tests/surface/card-runner-family.test.ts`, then restores the file. All 61 rows fail a test; none survives.
+Each row loosens one guard of `tests/infra/card-family.ts` at a5701401 alone, runs `tests/surface/card-runner-family.test.ts`, then restores the file. All 86 rows fail a test; none survives.
 
 | Row | Loosened guard | Failed test | First failing row |
 |---|---|---|---|
@@ -245,13 +333,13 @@ Each row loosens one guard of `tests/infra/card-family.ts` alone, runs `tests/su
 | A6c | needs deps without it allowed | acceptance 2 | X6 a function without deps that calls a function taking deps |
 | A6d | calls of the same file add an intersection | acceptance 2 | the inline family |
 | A6e | calls without deps add an intersection | acceptance 2 | X6 a call that does not pass deps adds no intersection |
-| A6f | any type alias is a Deps type | acceptance 1, acceptance 2 | the repository files and the inline family |
+| A6f | any type alias is a Deps type | acceptance 1, acceptance 2 | the inline family |
 | A6g | Pick of any type | acceptance 2 | X6 a Deps type that is not a Pick of CardHost |
 | A6h | Pick keys of any form | acceptance 2 | X6 a Pick key that is not a string literal |
 | A6i | unread Pick key allowed | acceptance 2 | X6 a Pick key the file never reads |
 | A6j | unpicked read allowed | acceptance 2 | X6 a member the file reads that the Pick lacks |
 | A6k | duplicate intersection allowed | acceptance 2 | X6 an intersection of a type with itself |
-| A6l | extra intersection allowed | acceptance 2 | X6 an intersection with CardHost itself |
+| A6l | extra intersection allowed | acceptance 2 | X6 an intersection with a Deps type the file does not call |
 | A6m | missing intersection allowed | acceptance 2 | X6 a missing intersection |
 | A7a | type imports are value edges | acceptance 2 | the inline family |
 | A7b | namespace import is no value | acceptance 2 | X7 a namespace import that closes a cycle |
@@ -262,4 +350,29 @@ Each row loosens one guard of `tests/infra/card-family.ts` alone, runs `tests/su
 | A8a | limit inclusive | acceptance 2 | X8 a file of 2000 lines |
 | A8b | named limit exclusive | acceptance 2 | X8 a file of 2000 lines that OVER_LIMIT names |
 | A4s | host of any form | acceptance 2 | X4 a host that is no object literal |
+| N1 | computed names ignored | acceptance 2 | X3 a MOVED name the class declares under a computed name |
+| N2 | binding patterns ignored | acceptance 2 | X2 destructured exports |
+| N3 | field initializer allowed | acceptance 2 | X4 a field host with an initializer |
+| N4 | CardHost of any form | acceptance 2 | X4 a CardHost composed of two types |
+| N5 | heritage allowed | acceptance 2 | X4 a CardHost that extends another interface |
+| N6 | composed type allowed | acceptance 2 | X4 a CardHost composed of two types |
+| N7 | import() ignored | acceptance 2 | X5 an import() of the host file |
+| N8 | namespace calls ignored | acceptance 2 | X6 a function without deps that calls a deps reader through a namespace |
+| N9 | namespace shadow ignored | acceptance 2 | X6 a parameter that hides a namespace import |
+| N10 | identifier shadow ignored | acceptance 2 | X6 a local function that hides a family function |
+| N11 | parameter shadow ignored | acceptance 2 | X6 a parameter that hides a family function |
+| N12 | block variable shadow ignored | acceptance 2 | X6 a local function that hides a family function |
+| N13 | nested function shadow ignored | acceptance 2 | X6 a nested function that hides a family function |
+| N14 | imported type names unresolved | acceptance 2 | the inline family |
+| N15 | Deps type of any file | acceptance 2 | X6 an intersection with a Deps type of a file outside the family |
+| N16 | Deps type of any name | acceptance 2 | X6 an intersection with a family type whose name does not end in Deps |
+| N17 | Deps type not declared | acceptance 2 | X6 an intersection with a Deps name its file does not declare |
+| N18 | deps of any type | acceptance 2 | X6 a deps parameter of type CardHost |
+| N19 | called with any parameter type | acceptance 2 | X6 a deps parameter of type CardHost |
+| N20 | intersection of any type | acceptance 2 | X6 an intersection with CardHost itself |
+| N21 | Deps interfaces allowed | acceptance 2 | X6 an interface CardRunnerDeps outside card-runner.ts |
+| N22 | CardRunnerDeps exempt in any file | acceptance 2 | X6 an interface CardRunnerDeps outside card-runner.ts |
+| N23 | any interface is a Deps interface | acceptance 1, acceptance 2 | the inline family |
+| N24 | never is a key | acceptance 2 | X6 a file that reads no member picks never |
+| N25 | intersections compare by spelling | acceptance 2 | the inline family |
 | A8c | no unnamed check | acceptance 2 | X8 a file of 2001 lines |
