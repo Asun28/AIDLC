@@ -28,7 +28,7 @@ non_goals:
   - "a change to any other metric, journey, slack or allowance"
   - "a change to bench/ratchet.ts or the rule that a ratchet never raises a ceiling"
   - "a cut of the modules that the CLI start loads"
-hygiene: "Data only, no RED. One value changes, 2 counted lines; budget 10. Lessons checked 2026-12-10: a card whose import the CLI start reaches lists bench/baseline.json when main uses the allowance of the cli.start modules ceiling (T1-CONTINUE-REVIEW-2); a ceiling raise is owner-approved (T0-PATH-MATCH-CORE). This card stays staged until the owner approves the raise with the move budgets."
+hygiene: "Data only, no RED. One value changes, 2 counted lines; budget 10. Lessons checked 2026-12-10: a card whose import the CLI start reaches lists bench/baseline.json when main uses the allowance of the cli.start modules ceiling (T1-CONTINUE-REVIEW-2); a ceiling raise is owner-approved (T0-PATH-MATCH-CORE). The owner (asun28) approved the ceiling 264 in the session of 2026-12-10, with the budgets of the move cards; main a67b0cd6 counts 264. A base that counts another value needs the owner's approval of that value before the change."
 ---
 
 # T1-RUNNER-SPLIT-BENCH
@@ -53,8 +53,9 @@ The least ceiling that passes the split is 259, with a limit of 271 and no margi
 This card takes the count on main, the rule of T0-BENCH-START-CEILING.
 
 A ceiling raise needs the owner's approval (lesson T0-PATH-MATCH-CORE of 2026-12-02).
-The planning session asks for it with the budgets of the move cards.
-This card is registered only after that approval.
+The owner (asun28) approved the ceiling 264 in the session of 2026-12-10, with the budgets of the move cards.
+Main a67b0cd6 counts 264 modules on `cli.start`, the count of main c05c15a9.
+A base that counts another value needs the owner's approval of that value before the change.
 
 ## Steps
 1. On the base, run `npm run build`, then `npm run bench -- --json`, and record the `modules` count of journey `cli.start` in Attempt evidence.

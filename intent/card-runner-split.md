@@ -102,9 +102,10 @@ Fable 5.2 and Codex gpt-6-astra agreed both on 2026-12-10.
 
 How the plan reads the decisions:
 
-- D1. The four preparation cards change no file under `src/` and need no size exception. The ten
-  move cards are staged under `specs/tasks/_staged/` with their budgets. A session registers each
-  one only after the owner approves its budget, and records that approval in its `size_exception`.
+- D1. The four preparation cards change no file under `src/` and need no size exception. The
+  planning commit staged the ten move cards under `specs/tasks/_staged/` with their budgets. The
+  owner approved the ten budgets in the session of 2026-12-10. The registration commit moved each
+  card to `specs/tasks/` and recorded that approval in its `size_exception`.
 - D2. The deps object is one host object that the class builds in its constructor. Each new file
   takes the members it reads, as a `Pick` of the host type.
 - D3. Pre-review calls 27 review helpers that other groups share. They move in the first two

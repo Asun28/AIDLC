@@ -34,6 +34,7 @@ acceptance:
   - 7. `npm run build && npm run bench -- --check` exits 0, and the pull request states the counts of R8. [R8] [dod arm 4]
 depends_on: [T1-RUNNER-SPLIT-COMMON-HOST]
 budget: 180
+size_exception: "approved by the owner (asun28) in the session of 2026-12-10: the reply 'approve' to the planning session's report, which asked for the budgets of the ten move cards of plans/card-runner-split.md, section 7 (decision D1 of intent/card-runner-split.md). A moved line counts twice: the card deletes it from src/loop/card-runner.ts and adds it to another file. The planner's trial of this move added 69 and deleted 57 lines under src/. The budget 180 is that count plus 5 percent, plus 40 lines for the test lists, the docs and the changelog fragment, rounded up to 10."
 tdd: true
 sweep: "Main c05c15a9, `src/loop/card-runner.ts` (4258 lines). The 2 methods of section Manifest hold 50 lines. Methods of the class on this card's candidate that call a moved one: preReview, preReviewGate. `git grep -n -E \"CardRunner\\.(preReviewerNow|preReviewAdmission)\" -- docs .claude templates README.md CLAUDE.md REVIEW.md` gives no line. `aidlc cards impact T1-RUNNER-SPLIT-PRE-SELECT` is rerun before dispatch."
 forbid: [network, credentials]
