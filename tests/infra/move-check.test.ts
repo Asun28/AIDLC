@@ -410,6 +410,8 @@ test('CHECK-HOST acceptance 1: a public method moves with its delegate', async (
   assert.deepEqual([moved.moved, moved.delegates, moved.new], [['Sample.run'], ['Sample.run'], ['Sample.host', 'SampleDeps']]);
   passes(await check(MOVED, MOVED, HOST));
   assert.deepEqual(passes(await check(BASE, BOTH, BOTH_OPTIONS)).delegates, []);
+  // A new function that options.new names is no move of the class member of its name.
+  passes(await check(PUBLIC, { ...PUBLIC, [C]: `${SAMPLE_C}\nexport function run(): number {\n  return 1;\n}\n` }, { ...HOST, new: ['run'] }));
   // A rest parameter passes on spread; an overloaded method keeps its overloads and passes the names of its implementation.
   const rest = { ...one("import { go } from './b.ts';\n", '  go(...xs: number[]): number {\n    return go(this.host, ...xs);\n  }\n'), 'src/b.ts': 'export function go(deps: object, ...xs: number[]): number {\n  return xs.length;\n}\n' };
   assert.deepEqual(passes(await check(one('', '  go(...xs: number[]): number {\n    return xs.length;\n  }\n'), rest, { ...HOST, move: { go: 'src/b.ts' } })).delegates, ['Sample.go']);
@@ -465,6 +467,14 @@ test('CHECK-HOST acceptance 2: each delegate failure', async () => {
   failsOn(await check(CALLER, aliased, HOST), 'Sample.again:', 'run');
   const caller = (call: string): string => `  private n(a: string): unknown;\n  private n(a: unknown): unknown {\n    return ${call};\n  }\n`;
   failsOn(await check(OVERLOADED(caller('this.m(a)')), OVERLOADED(caller('m(this.host, a)')), HOST), 'Sample.n:', 'm');
+  // Any other use of the function, in a unit that options.changed lets differ: in parentheses, an optional call, a value, a namespace import.
+  const ns = swap(CALLER, A, 'import { run,', "import * as NS from './sample-b.ts';\nimport { run,");
+  for (const use of ['(run)(this.host, a)', 'run?.(this.host, a)', '[run][0]!(this.host, a)', 'NS.run(this.host, a)', "NS['run'](this.host, a)"]) {
+    failsOn(await check(CALLER, swap(ns, A, 'return this.run(a);', `return ${use};`), { ...HOST, changed: ['Sample.again'] }), 'Sample.again:', 'uses run');
+  }
+  // A namespace import of a module outside the family names none of its functions.
+  const ext = swap(swap(CALLER, A, 'import { run,', "import * as EXT from './ext.ts';\nimport { run,"), A, 'return this.run(a);', 'return EXT.run(a);');
+  passes(await check(ext, ext, HOST));
 });
 
 test('CHECK-HOST acceptance 3: member calls and call aliases', async () => {
@@ -487,6 +497,16 @@ test('CHECK-HOST acceptance 4: the constructor', async () => {
   failsOn(await check(PUBLIC, ctor(HOSTED.replace('= rate;', '= rate * 1;')), MOVED_OPTIONS), 'Sample.constructor', 'statement 1');
   failsOn(await check(PUBLIC, swap(MOVED, A, 'constructor(rate: number)', 'constructor(rate: number, extra = 0)'), MOVED_OPTIONS), 'Sample.constructor', 'parameters');
   failsOn(await check(PUBLIC, ctor(`${HOSTED}    // end\n`), MOVED_OPTIONS), 'Sample.constructor', 'braces');
+  failsOn(await check(PUBLIC, swap(MOVED, A, '  constructor(rate', '  /** New. */\n  constructor(rate'), MOVED_OPTIONS), 'Sample.constructor', 'leading comment');
+  // Statements and entries compare before the canonical form: a call `this.init()` stays, though `init` moved.
+  const initBase = one('', '  constructor() {\n    this.init();\n    this.host = { a: () => this.init() };\n  }\n\n  private init(): void {}\n');
+  const initHead = (st: string, entry: string): Files => ({ ...one("import { init } from './b.ts';\n", `  constructor() {\n    ${st};\n    this.host = { a: () => ${entry} };\n  }\n`), 'src/b.ts': 'export function init(deps: object): void {}\n' });
+  failsOn(await check(initBase, initHead('init(this.host)', 'this.init()'), { ...HOST, move: { init: 'src/b.ts' } }), 'Sample.constructor', 'statement 1');
+  failsOn(await check(initBase, initHead('this.init()', 'init(this.host)'), { ...HOST, move: { init: 'src/b.ts' } }), 'Sample.constructor', 'host entry a');
+  // A base host assignment that is not the last statement is a base statement.
+  const early = one('', '  constructor() {\n    this.host = { a: 1 };\n    this.x = 2;\n  }\n');
+  passes(await check(early, early, HOST));
+  failsOn(await check(early, one('', '  constructor() {\n    this.x = 2;\n  }\n'), HOST), 'Sample.constructor', 'statement 1');
   // K2: the host assignment is not the last statement.
   failsOn(await check(PUBLIC, ctor(`${host}    this.rate = rate;\n`), MOVED_OPTIONS), 'Sample.constructor', 'last');
   // K3: a second new statement.

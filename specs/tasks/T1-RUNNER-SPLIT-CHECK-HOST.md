@@ -100,7 +100,7 @@ The move check `scripts/move-check.ts` now accepts the three shapes that a move 
 Plan `plans/card-runner-split.md` moves seven public methods of `CardRunner` and adds a host object. Card T1-RUNNER-SPLIT-CHECK refused those shapes as changes. This card accepts them only in their exact form, so a move card can run the check with a host.
 
 ### How / Behaviour
-`checkMove` reads a moved member that is not `private` as a move plus a delegate, and checks the delegate token by token. With `--host`, `constructorRule` compares the constructor statement by statement and the host entries in base order. `--call-alias` maps a call `deps.<key>(` to `this.<member>(`. A direct call of a function that has a delegate fails in any unit but the delegate.
+`checkMove` reads a moved member that is not `private` as a move plus a delegate, and checks the delegate token by token. With `--host`, `constructorRule` compares the constructor statement by statement before the canonical form, and the host entries in base order. `--call-alias` maps a call `deps.<key>(` to `this.<member>(`. Any use of a function that has a delegate fails in any unit but the delegate.
 
 ### System impact
 The script and its docs change; no file under `src/` changes.
@@ -134,37 +134,44 @@ Card T1-RUNNER-SPLIT-CHECK-HOST, goal g-20261209172807-cf77a5, orchestrator item
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `tests/infra/move-check.test.ts` test `CHECK-HOST acceptance 1: a public method moves with its delegate`; the command prints `delegates: Sample.run` and exits 2 on five malformed `--call-alias` values | pass |
-| 2 | same file, test `CHECK-HOST acceptance 2: each delegate failure`: D1 to D7, a delegate with other modifiers, and a direct call from an overloaded member | pass |
+| 1 | `tests/infra/move-check.test.ts` test `CHECK-HOST acceptance 1: a public method moves with its delegate`; rest parameters and overloads; a new function that `new` names is no move; the command prints `delegates: Sample.run` and exits 2 on five malformed `--call-alias` values | pass |
+| 2 | same file, test `CHECK-HOST acceptance 2: each delegate failure`: D1 to D7, other modifiers, an overloaded caller, and five other uses of `run` (parentheses, optional call, value, namespace member and element) | pass |
 | 3 | same file, test `CHECK-HOST acceptance 3: member calls and call aliases` | pass |
-| 4 | same file, test `CHECK-HOST acceptance 4: the constructor`: K1 to K6 and four statements that are not the host assignment | pass |
+| 4 | same file, test `CHECK-HOST acceptance 4: the constructor`: K1 to K6, four statements that are not the host assignment, a call and an entry rewritten as a moved call, and a base host assignment before the last statement | pass |
 | 5 | RED: the candidate test file with `scripts/move-check.ts` of origin/main a67b0cd6, `node --test --test-reporter=tap tests/infra/move-check.test.ts`: 8 tests, 4 pass (the CHECK tests), 4 fail (the CHECK-HOST tests, `ERR_ASSERTION`). First RED commit 327fcb74 | fail as required |
 | 6 | `git diff origin/main -- tests/infra/move-check.test.ts`: 0 lines deleted; the four CHECK tests pass | pass |
 | 7 | `docs/OPERATIONS.md`, paragraph Move check: (a) delegate rule, (b) constructor rule, (c) `--call-alias` in the command line and its meaning | reviewer |
 | 8 | `changelog.d/T1-RUNNER-SPLIT-CHECK-HOST.md`, one line | reviewer |
+
+R3 decision 1 (candidate b2e01249) blocked on five findings. Each has a test that fails with the script of b2e01249: constructor statements and host entries now compare before the canonical form; only a last statement is the host assignment; any use of a function with a delegate fails outside the delegate; a function that `new` names is no move.
 
 Guard sweep: each mutant applied alone to `scripts/move-check.ts`, the test file run alone, the script restored from a copy outside the worktree.
 
 | Guard | Loosened form | Failing test |
 |---|---|---|
 | G1 async delegate refused | `async` ignored in both modifier checks | CHECK-HOST 2 |
-| G2 direct-call check | off | CHECK-HOST 2 |
+| G2 direct-use check | off | CHECK-HOST 2 |
 | G3 alias only on a call | also on a value use | CHECK-HOST 3 |
 | G4 appended statement refused | any count accepted | CHECK-HOST 4 |
 | G5 base host entries compared | not compared | CHECK-HOST 4 |
 | G6 a base delegate is no new move | `!b.units.has(asFunction)` dropped | CHECK-HOST 1 to 4 |
+| a function that `new` names is no move | dropped | CHECK-HOST 1 |
 | a move with a kept member is a move | only without a head member | CHECK-HOST 1, 2, 4 |
 | a private method keeps no member | private read as public | CHECK 1, 2, 4; CHECK-HOST 1 to 3 |
 | a delegate needs `--host` | check off | CHECK 2; CHECK-HOST 4 |
 | a public method needs its delegate | check off (D5) | CHECK-HOST 2 |
 | delegate modifiers, parameters, return type, body | each check off | CHECK-HOST 2 each |
 | rest parameter spread | name taken whole | CHECK-HOST 1 |
-| overloads: implementation names, body, calls | first signature's names; body not merged; calls not merged | CHECK-HOST 1, 2; 1, 2; 2 |
-| the delegate may call its function | no exclusion | CHECK-HOST 1 to 4 |
+| overloads: implementation names, body, uses | first signature's names; body not merged; uses not merged | CHECK-HOST 1, 2; 1, 2; 2 |
+| uses: family names; namespace member; namespace element; family namespace only | each off; any namespace | CHECK-HOST 2 each |
+| the delegate may use its function | no exclusion | CHECK-HOST 1 to 4 |
 | a kept delegate is matched; listed only without a failure | not matched; listed always; listed for any move | CHECK-HOST 1; 2; 1 |
-| host assigned once, last | twice accepted; position not checked | CHECK-HOST 4; 4 |
-| base statements, braces, doc, modifiers and parameters compared | each off | CHECK-HOST 4 each |
+| constructor doc; modifiers and parameters | each off | CHECK-HOST 4 each |
+| host assigned more often than at the base; not last | each off | CHECK-HOST 4 each |
+| only a last statement is the host assignment | any host statement left out | CHECK-HOST 4 |
+| base statements, braces compared | each off | CHECK-HOST 4 each |
 | host gone; entry order; order cursor; entry tokens | each off | CHECK-HOST 4 each |
+| statements and entries before the canonical form | canonical form | CHECK-HOST 4 each |
 | rule only with `--host` | rule always; rule never | CHECK-HOST 4; CHECK-HOST 1, 4 |
 | alias key is own | inherited key read | CHECK-HOST 3 |
 | host statement: `=`, `this`, the field, an object literal | each off | CHECK-HOST 4 each |
