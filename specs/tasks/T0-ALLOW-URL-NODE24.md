@@ -1,7 +1,7 @@
 ---
 id: T0-ALLOW-URL-NODE24
 title: "The web-devtools allow-url row for the host xn--zz follows the running URL parser, so the file passes on Node 22 and on Node 24"
-status: todo
+status: merged
 branch: T0-ALLOW-URL-NODE24
 worktree: D:\wt\AIDLC\T0-ALLOW-URL-NODE24
 allow_paths:
