@@ -42,6 +42,7 @@ export * from './artifacts/card.ts';
 export * from './artifacts/intent.ts';
 export * from './artifacts/spec.ts';
 export * from './artifacts/plan.ts';
+export * from './artifacts/ambition.ts';
 export * from './providers/types.ts';
 export * from './providers/mock.ts';
 export * from './providers/claude-api.ts';
