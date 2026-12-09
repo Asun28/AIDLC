@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import type { Card } from '../core/types.ts';
 import { withoutRetired } from '../artifacts/lessons.ts';
+import { isPlanSource } from '../artifacts/card.ts';
 
 export interface ContextSources { planSection: string; lessons: string; modules?: string[]; missingSources?: string[] }
 
@@ -121,7 +122,7 @@ export function loadContextPack(card: Card, root: string, modules: string[], pla
   root = realpathSync.native(root);
   const missingSources: string[] = [];
   const within = (file: string, dir: string) => { const rel = path.relative(dir, file); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
-  const isPlan = (file: string) => path.extname(file).toLowerCase() === '.md' && [plansDir, 'docs/plans'].some((dir) => within(file, path.resolve(root, dir)));
+  const isPlan = (file: string) => isPlanSource(file, root, plansDir);
   // A lesson source (docs/LESSONS.md or docs/LESSONS-RETIRED.md) must resolve to its own path; a missing optional one is not reported.
   const resolve = (ref: string, plan = false, optional = false): string | undefined => {
     const target = path.resolve(root, ref);

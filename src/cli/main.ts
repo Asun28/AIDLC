@@ -464,7 +464,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       // Only a configuration that does not parse is a config error; any other failure ends doctor as it ends every command.
       try { c = ctx(g()); } catch (err) { if (err instanceof ConfigError) return fail(`config: ERROR ${err.message}`); throw err; }
       const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir));
-      const validation = validateRegistry(registry, c.config.tierPaths);
+      const validation = validateRegistry(registry, c.config.tierPaths, { root: c.root, plansDir: c.config.plansDir });
       const blocking = [...validation.values()].flat().filter((f) => f.severity === 'block').length;
       const ops = loadDeliveryOps(c.root);
       const provider = providerFor(undefined, c.config);
@@ -1110,7 +1110,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       // Card T0-CARDS-VALIDATE-WORKTREE: the card files of this checkout, named in the output; without the option, main's.
       const root = o.worktree ? c.repo.worktreeRoot : c.root;
       const registry = loadCardRegistry(path.join(root, c.config.cardsDir), path.join(root, c.config.archiveDir));
-      const validation = validateRegistry(registry, c.config.tierPaths);
+      const validation = validateRegistry(registry, c.config.tierPaths, { root, plansDir: c.config.plansDir });
       const entries = [...validation.entries()].filter(([id]) => o.card === undefined || id === o.card);
       // An id no card has (an empty one too) is a refusal of its own, not an empty PASS (card T0-VALIDATE-ONE-CARD).
       const notFound = o.card !== undefined && !validation.has(o.card);

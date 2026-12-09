@@ -1,0 +1,1 @@
+- T0-PLAN-REF-VALIDATE (issue 947): `aidlc cards validate`, `aidlc doctor` and the goal's `project-cards` step report a blocking `[CARD-PLAN-REF]` for an active card whose `plan_ref` the context pack refuses, so the goal stops at registration, not at its first `run-card`.

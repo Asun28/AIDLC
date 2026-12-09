@@ -381,7 +381,7 @@ export class GoalController {
   private nextInCards(goal: Goal, now: string): Directive {
     const base = this.baseOf(goal);
     const registry = this.cardRegistry();
-    const validation = validateRegistry(registry, this.config.tierPaths);
+    const validation = validateRegistry(registry, this.config.tierPaths, { root: this.repo.mainRoot, plansDir: this.config.plansDir });
     const missing = goal.cards.filter((id) => !registry.cards.some((c) => c.card.id === id));
     const blocking = goal.cards.flatMap((id) => (validation.get(id) ?? []).filter((f) => f.severity === 'block').map((f) => `${id}: ${f.sentinel} ${f.message}`));
     if (!goal.cards.length || missing.length || blocking.length) {

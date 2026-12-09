@@ -332,6 +332,7 @@ interruptedWritesReport
 isBlock
 isDispatcherCommand
 isHookConfigError
+isPlanSource
 journalHoldsOwed
 killProcessTree
 ladderNumber

@@ -90,8 +90,11 @@ test('controller reports missing source data and refuses an outside plan referen
       writeCard(fx, { id: 'T1-PACK', title: 'project context', planRef });
       const goal = fx.controller.createGoal({ text: 'implement T1-PACK', source: 'card', ref: 'T1-PACK', affectedSurfaces: [] }, { cards: ['T1-PACK'] });
       const project = () => fx.controller.report({ goalId: goal.id, generation: 0, result: 'cards-projected' as const, data: { cards: ['T1-PACK'] } });
-      if (planRef.startsWith('..')) assert.throws(project, /outside repository/);
-      else {
+      if (planRef.startsWith('..')) {
+        const { directive } = project();
+        assert.equal(directive.kind, 'project-cards');
+        assert.ok(directive.narration.startsWith('Projection invalid: T1-PACK: [CARD-PLAN-REF]'), directive.narration);
+      } else {
         const { directive } = project();
         assert.equal(directive.kind, 'run-card');
         if (directive.kind !== 'run-card') throw new Error('expected run-card');
