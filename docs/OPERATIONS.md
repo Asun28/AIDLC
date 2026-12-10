@@ -1031,7 +1031,7 @@ The session records, the version records and the cache: docs/ARCHITECTURE.md, Pe
 
 ## Orchestrator (aidlc orch)
 
-`aidlc orch` lets one session keep several lanes busy, each lane one implementer subagent on one item (goal orchestrator, cards T1-ORCH-*). The `orch` skill gives the loop and the lane procedure. The CLI starts no agent: the session starts each lane.
+`aidlc orch` lets one session keep several lanes busy, each lane one fresh implementer subagent on one member card of an item (goal orchestrator, cards T1-ORCH-*). A group item runs its member cards in order, one fresh lane each, under one claim (card T0-LANE-FRESH-AGENT). The `orch` skill gives the loop and the lane procedure. The CLI starts no agent: the session starts each lane.
 
 ```bash
 aidlc orch
