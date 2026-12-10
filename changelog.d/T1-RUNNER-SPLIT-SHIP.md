@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-SHIP: the five functions of the ship dispatch, `movedHead`, `ship`, `settleThrownShip`, `shipBindings` and `shipDrift`, moved unchanged to `src/loop/card-ship.ts`.

@@ -104,3 +104,66 @@ npm run typecheck && node scripts/move-check.ts --base-ref origin/main --prefix 
 ```
 - Expected exit code: 0
 - Assertion: item 1 fails on the base and passes after; every other test passes on both with no line changed.
+
+## PR summary
+
+### What
+This change moves 5 methods of `CardRunner` from `src/loop/card-runner.ts` to the new file `src/loop/card-ship.ts`. The methods dispatch a ship: the bindings, the drift check, the ship call and a thrown ship. `src/loop/card-runner.ts` falls from 1734 to 1477 lines.
+
+### Why / Intent
+This is move card M10, the last of 10 in `plans/card-runner-split.md`.
+
+### How / Behaviour
+Read `src/loop/card-ship.ts`, then the delegate `shipBindings` in the class. Each method becomes a top-level function with the same body and comment. Each function takes `deps: ShipDeps` first.
+The host gains 2 entries, `shipBindings` and `applyShipResult`, each an arrow that calls the public method. A subclass override of either method still runs.
+`shipBindings` calls `reviewPolicy` under its plain name; `card-runner.ts` drops the import alias `reviewPolicyOf`.
+
+### System impact
+CLI/API/state compatibility: Not applicable: `src/loop/card-runner.ts` exports the same names. No command, record or configuration key changes.
+Performance and resource lifetime: the new file adds 1 module at start. After `npm run build`, `npm run bench -- --json` reports these counts for each journey, base 6cc10e88 then candidate.
+- `hook.pre-bash`: startFsCalls 151 to 152, modules 114 to 114.
+- `hook.pre-edit`: startFsCalls 151 to 152, modules 114 to 114.
+- `hook.prompt`: startFsCalls 151 to 152, modules 115 to 115.
+- `hook.stop`: startFsCalls 151 to 152, modules 118 to 118.
+- `hook.stop.200-goals`: startFsCalls 151 to 152, modules 118 to 118.
+- `cli.start`: startFsCalls 151 to 152, modules 271 to 272.
+Each count is within its ceiling plus slack; `npm run bench -- --check` exits 0.
+Concurrency and locking: Not applicable: the moved code takes the same card lease lock and run store writes through the host.
+
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none added.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+The test changes are the `FAMILY`, `MOVED` and `DELEGATES` lists of `tests/surface/card-runner-family.test.ts`. Acceptance 1 of the family test fails on the base and passes on the candidate. `scripts/move-check.ts` exits 0 and lists the 5 moved methods and the delegate `shipBindings`.
+Failure cases: Not applicable: no new code path. The 6 test files of the card pass, `tests/scenarios/fault-points.test.ts` included.
+Evidence and verification limits: the `dod_command` exits 0 in the worktree. The full suite runs in CI.
+
+### Risk
+Low: a relocation that the move check compares token by token with the base.
+Failure and detection: a changed token fails the move check; a lost call or a wrong import fails the typecheck.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T1-RUNNER-SPLIT-SHIP, goal g-20261210214800-885c64, plan `plans/card-runner-split.md`.
+
+### Docs
+`docs/ARCHITECTURE.md`, Module map, states what `src/loop/card-ship.ts` holds. Its line on `aidlc card withdraw` names `ship` of `src/loop/card-ship.ts`. The coverage record of `.claude/skills/verify-card-run-writes/SKILL.md` names `ship` on a line for the new file and drops `CardRunner.ship`. `changelog.d/T1-RUNNER-SPLIT-SHIP.md` records the move.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/card-runner-family.test.ts` on the base 6cc10e88 with the candidate's test file (commit b5e35caa), then on the candidate. | Base: acceptance 1 fails with 1 A1 and 9 A3 problems. Candidate: passes. |
+| 2 | The move check of the `dod_command` against origin/main 6cc10e88. | Exit 0. `moved: CardRunner.movedHead, CardRunner.settleThrownShip, CardRunner.ship, CardRunner.shipBindings, CardRunner.shipDrift`; `changed: CardHost`; `new: ShipDeps`; `delegates: CardRunner.shipBindings`. |
+| 3 | The 6 test files of section Tests, in the `dod_command`. | 195 of 195 pass; no line of them changed. The fault-point check passes its 10 commands with 49 fault points. |
+| 4 | RED receipt: raw TAP in `.review/red-T1-RUNNER-SPLIT-SHIP.tap` of the worktree. | `not ok 1`, exit 1, 10 problems. |
+| 5 | `tests/surface/module-map.test.ts`, in `npm run typecheck`. | Passes; 460 of 460 typecheck tests pass. |
+| 6 | The coverage-record test and `T0-VERIFY-SYNC-CMD` in `tests/surface/templates.test.ts`, in the `dod_command`. | Pass. The record names `ship` for `src/loop/card-ship.ts` and holds no `CardRunner.ship`. |
+| 7 | `changelog.d/T1-RUNNER-SPLIT-SHIP.md`. | One line, as R9 states. |
+| 8 | `npm run build && npm run bench -- --check`, in the `dod_command`; `npm run bench -- --json` on the base and the candidate. | Exit 0; 6 journeys within their ceilings plus slack. `cli.start` 272 modules (base 271), 152 start fs calls (base 151). Section PR summary states every count. |
+| DoD | The whole `dod_command` in the worktree. | Exit 0; the loop-run receipt is in the attempt record. |
+| Size | `git diff --numstat origin/main`, the card file excluded. | 588 lines (311 added, 277 deleted); budget 650. `src/loop/card-runner.ts`: 1734 to 1477 lines. |
+| Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1 to F7. | Not applicable. |
+| Trial | The generated `src/loop/card-ship.ts` against the trial file of tag `trial-m10`. | Equal but for the 2 lines of section Aliases: the import and the call of `reviewPolicy`. |
