@@ -73,12 +73,15 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
 
   const matches = new Map<string, string[]>();
   /**
-   * Classifies a path, or a pattern whose `*` stands for any text within one segment, by the tracked files it names; answers whether
-   * it names a tracked path. A leading `*` is read first as the checkout root, then as one segment.
+   * Classifies a path, or a pattern whose `*` stands for any text within one segment, as prose by its text or when each tracked file
+   * it matches is prose; answers whether it names a tracked path. A leading `*` is read first as the checkout root; a leading `*`
+   * segment then as one segment, when a later segment holds no `*`.
    */
   const classify = (raw: string, file: string, r: Reach): boolean => {
     const norm = path.posix.normalize(raw.replace(/\\/g, '/')).replace(/\/$/, '');
-    for (const p of [norm.replace(/^(\.\.\/|\/|\*)+/, ''), norm.replace(/^(\.\.\/|\/)+/, '')]) {
+    const lead = norm.replace(/^(\.\.\/|\/)+/, '');
+    const segment = lead.startsWith('*/') && lead.split('/').slice(1).some((s) => /^[^*]*[^*.][^*]*$/.test(s));
+    for (const p of [norm.replace(/^(\.\.\/|\/|\*)+/, ''), ...(segment ? [lead] : [])]) {
       if (!/[^*./]/.test(p)) continue;
       let hits = matches.get(p);
       if (hits === undefined) {
@@ -87,8 +90,9 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
       }
       if (hits.length === 0 && !dirs.has(p)) continue;
       const tag = file === r.home ? p : `${p} (${file})`;
-      if (hits.some((h) => !PROSE.test(h)) || (hits.length === 0 && !PROSE.test(p))) r.other.add(tag);
-      if (hits.some((h) => PROSE.test(h))) r.prose.add(tag);
+      const prose = PROSE.test(p) || (hits.length > 0 && hits.every((h) => PROSE.test(h)));
+      if (!prose) r.other.add(tag);
+      else if (hits.length > 0) r.prose.add(tag);
       return true;
     }
     return false;
