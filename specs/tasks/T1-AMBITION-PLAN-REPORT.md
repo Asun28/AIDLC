@@ -110,6 +110,8 @@ Base d51840fb (main after T0-RESUME-GATES), Node 22, Windows 11. RED commit ccab
 | 6 | `acceptance 6` of the same file, through `runCliInProcess` from a subdirectory of a git checkout | RED at ccab5235: unknown option. GREEN: ok |
 | 7 | `decideReport` in `src/loop/controller.ts`; `docs/OPERATIONS.md` Ambition assessment; `docs/ARCHITECTURE.md` report results paragraph; `changelog.d/T1-AMBITION-PLAN-REPORT.md`, one line; `changelog-fragments.test.ts` | reviewer item; fragment test pass |
 
+Size: 144 lines added plus deleted outside this card file (test 101, OPERATIONS.md 23, controller.ts 12, main.ts 5, ARCHITECTURE.md 2, changelog 1); budget 150.
+
 Guard sweep (each loosened form applied alone; `ambition-plan-report.test.ts` run; source restored):
 | Guard | Loosened form | Result |
 |---|---|---|
