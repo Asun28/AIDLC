@@ -668,10 +668,13 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--candidate <digest>')
     .option('--ops <list>', 'comma-separated operations for a production authorization')
     .option('--detail <text>')
-    .action((goalId: string | undefined, o: { result: string; goal?: string; card?: string; attempt?: string; data?: string; planRef?: string; cards?: string; kind?: string; by?: string; env?: string; candidate?: string; ops?: string; detail?: string }) => {
+    .option('--assessment <file>', 'ambition assessment JSON for plan-produced (docs/OPERATIONS.md, Ambition assessment)')
+    .action((goalId: string | undefined, o: { result: string; goal?: string; card?: string; attempt?: string; data?: string; planRef?: string; cards?: string; kind?: string; by?: string; env?: string; candidate?: string; ops?: string; detail?: string; assessment?: string }) => {
       const c = ctx(g());
       const id = latestActiveGoalId(c, goalId ?? o.goal);
       const data = parseData(o.data);
+      // The file is read against the invocation directory (the -C directory when given); one that cannot be read or parsed exits 1 and names it.
+      if (o.assessment !== undefined) try { data['assessment'] = JSON.parse(readFileSync(fileArg(o.assessment, '--assessment'), 'utf8')) as unknown; } catch (err) { fail(`--assessment ${o.assessment} must be a readable JSON file: ${(err as Error).message}`); }
       if (o.planRef) data['planRef'] = o.planRef;
       if (o.cards) data[o.result === 'arc-failed' ? 'repairCards' : 'cards'] = o.cards.split(',').map((s) => s.trim());
       if (o.kind) data['kind'] = o.kind;

@@ -368,6 +368,27 @@ Card T1-GOAL-OWED (issue 300): one failed append to the goal journal, or one fai
 
 Card T0-STORE-RENAME-RETRY (issue 619): a state write whose rename onto the record fails with `EPERM`, `EACCES` or `EBUSY`, as on Windows while a reader such as the Stop hook or another session has the record open, makes the rename again after waits of 5, 10, 20, 40 and 80 ms, then 100 ms each. When the next wait would end more than 2 s after the first rename, the write removes its temporary file and throws the last rename error, and the record keeps its earlier bytes; any other error is thrown at once. `updateJson` holds the record lock through these waits, so a competing writer can use all of its lock wait and get `LOCKED`. On POSIX a lasting `EACCES` or `EPERM` on a rename now fails after 2 s, not at once.
 
+## Ambition assessment
+
+- Card T1-AMBITION-PLAN-REPORT; the contract is section 6 of `plans/ambition-step.md`. Enrolled goals: a goal is enrolled when `ambitionExperiment.from <= createdAt < ambitionExperiment.until` in `aidlc.config.json`. Without the key no goal is enrolled. A revision or resume does not change enrollment.
+- A `plan-produced` report of an enrolled goal needs the assessment: `aidlc report --result plan-produced --plan-ref <path> --assessment <file>`. The command reads the file as JSON, resolved against the invocation directory (the `-C` directory when given), and passes it as `data.assessment`. A missing file, a directory or a file that does not hold JSON exits 1 and names the file.
+- The form is one JSON object, `{ binding, outcome, types, noneReason?, targets, preserved }`. `binding` is `{ goalId, generation, revision, requestHash }`, where `requestHash` is the lowercase hex SHA-256 of the request text of the last revision. `outcome` is the outcome behind the request. `types` is an array of `altitude`, `depth` or `range`, and `noneReason` says why no type applies. `targets` holds `{ id, type, rung, aim, gap, rawInput, method, judge, access, disposition, acceptance }`. `judge` is `{ kind, inputs, procedure, pass }` with `kind` `test`, `measurement`, `external-check` or `owner-check`. `access` is `{ available: true }` or `{ available: false, missing, fallback? }`. `disposition` is `within-scope`, `deferred` or `owner-decision`. `acceptance` holds `<card id>#<item number>` entries. `preserved` holds `{ requirement, kept }` entries: a quote of the request and where it is kept.
+- Rules, one problem each as `<rule> <path>`:
+  - V1: the value has the form above and no key the form does not name.
+  - V2: `binding` equals the goal's id, generation and revision, and `requestHash` matches the current request text.
+  - V3: each text field holds a non-blank character.
+  - V4: `types` and each target `type` hold known values, and `types` holds no value twice.
+  - V5: `types` is empty exactly when `noneReason` is given and `targets` is empty; each type has a target and each target type is in `types`.
+  - V6: at most three targets, and at most one that is `deferred` or `owner-decision`.
+  - V7: target ids differ, and `rung` is an integer of 1 or more.
+  - V8: `judge.kind` is one of the four values.
+  - V9: a `within-scope` target without access names a `fallback`, the id of another target with a lower `rung`.
+  - V10: a `deferred` or `owner-decision` target has an empty `acceptance`; where the caller gives the projected cards, a `within-scope` target names items those cards hold.
+  - V11: `preserved` has an entry, and each `requirement` occurs in the request text with white space folded.
+- The check is structural. It proves the form, the binding and the declared relations. It does not prove that the outcome is faithful to the request or that a judge is adequate.
+- A refused report throws `plan-produced needs a valid ambition assessment (--assessment <file>; form in docs/OPERATIONS.md, Ambition assessment): ` followed by the problems joined by `; `. It writes no goal record and no event. The refusals `plan-produced` had before, a stale generation, a terminal goal and a missing plan reference, come first.
+- An accepted assessment is in the `assessment` field of the report's `PLAN_INVOKED` event. The goal record holds no copy. A goal that is not enrolled reports as before, and its `PLAN_INVOKED` has no `assessment` field.
+
 ## Watching a goal
 
 The board (`aidlc board [goalId]`) has one row per card. A card with `superseded_by` and not merged shows `[~] SUPERSEDED` and `superseded by <id>` in its Blocker column when it has no run; with a run its state is followed by `(superseded)` and `superseded by <id>; ` is put before its existing Blocker text, and a row with a live owner lease keeps its box and state and gains only that Blocker prefix; the arc ignores the marker, so such a card still never counts as delivered (card T0-BOARD-SUPERSEDED).
