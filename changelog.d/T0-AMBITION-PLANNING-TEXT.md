@@ -1,0 +1,1 @@
+- T0-AMBITION-PLANNING-TEXT: the `plan` and `project-cards` directives of a goal enrolled in the ambition experiment carry one instruction to write the ambition assessment and pass it with `--assessment`.

@@ -13,28 +13,21 @@ const LOOKUP = 'Web goal: before you dispatch the planner, look up guidance with
 const ENROLLED = { ambitionExperiment: { from: '2026-09-10T00:00:00.000Z', until: '2026-09-12T00:00:00.000Z' } };
 const ENDS_AT_CLOCK = { ambitionExperiment: { from: '2026-09-10T00:00:00.000Z', until: T0 } };
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
-
 /** An assessment with no type that the validator accepts for the goal's current revision. */
 const assessment = (goal: Goal) => {
   const text = goal.revisions.at(-1)!.request.text;
   return { binding: { goalId: goal.id, generation: goal.generation, revision: goal.revision, requestHash: sha(text) }, outcome: 'the owner gets the change', types: [], noneReason: 'the request holds the whole outcome', targets: [], preserved: [{ requirement: text, kept: 'the card' }] };
 };
-const report = (fx: Fixture, id: string, result: 'plan-produced' | 'cards-projected' | 'revision', data: Record<string, unknown>) => {
-  const goal = fx.goal(id);
-  return fx.controller.report({ goalId: id, generation: goal.generation, result, data: { ...data, assessment: assessment(goal) } }).directive;
-};
+const report = (fx: Fixture, id: string, result: 'plan-produced' | 'cards-projected' | 'revision', data: Record<string, unknown>) =>
+  fx.controller.report({ goalId: id, generation: fx.goal(id).generation, result, data: { ...data, assessment: assessment(fx.goal(id)) } }).directive;
 const create = (fx: Fixture, text: string, size?: 'T0' | 'T1' | 'T2', cards: string[] = []) =>
   fx.controller.createGoal({ text, source: cards.length === 1 ? 'card' : 'natural-language', ref: cards.length === 1 ? cards[0] : undefined, affectedSurfaces: [], explicitSize: size }, { cards });
-
 /** The six planning situations of acceptance item 1, and the plan directive of a T1 web goal for item 2. */
 const SITUATIONS: [string, (fx: Fixture) => Directive, boolean][] = [
   ['(a) the plan directive of a T1 goal in PLAN', (fx) => fx.controller.next(create(fx, 'add a status page for the build queue', 'T1').id), false],
   ['(a) the plan directive of a T1 web goal in PLAN', (fx) => fx.controller.next(create(fx, 'Build a web app for the claims team', 'T1').id), true],
   ['(b) the plan directive of a T0 goal without a card', (fx) => fx.controller.next(create(fx, 'fix the typo in the status line', 'T0').id), false],
-  ['(c) the project-cards directive of a T0 goal created for a registered card', (fx) => {
-    writeCard(fx, { id: 'T0-A', title: 'a' });
-    return fx.controller.next(create(fx, 'implement T0-A', undefined, ['T0-A']).id);
-  }, false],
+  ['(c) the project-cards directive of a T0 goal created for a registered card', (fx) => (writeCard(fx, { id: 'T0-A', title: 'a' }), fx.controller.next(create(fx, 'implement T0-A', undefined, ['T0-A']).id)), false],
   ['(d) the project-cards directive of a goal in PLAN with a planRef after a revision from RUN', (fx) => {
     writeCard(fx, { id: 'T1-B', title: 'b' });
     const id = create(fx, 'build the hello feature', 'T1').id;
@@ -52,10 +45,7 @@ const SITUATIONS: [string, (fx: Fixture) => Directive, boolean][] = [
   }, false],
 ];
 
-const run = (config: Record<string, unknown>, body: (fx: Fixture) => void) => {
-  const fx = makeFixture({ config });
-  try { body(fx); } finally { fx.cleanup(); }
-};
+const run = (config: Record<string, unknown>, body: (fx: Fixture) => void) => { const fx = makeFixture({ config }); try { body(fx); } finally { fx.cleanup(); } };
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 for (const [name, situation, web] of SITUATIONS) {
@@ -66,9 +56,7 @@ for (const [name, situation, web] of SITUATIONS) {
       assert.equal(count(d.narration, INSTRUCTION), 1, d.narration);
     }));
   test(`acceptance 2: in ${name} the instruction follows the lesson sentences after one space${web ? ' and precedes the web lookup' : ''} [R2]`, () =>
-    run(ENROLLED, (fx) => {
-      assert.ok(situation(fx).narration.endsWith(`${IMPACT}${INSTRUCTION}${web ? ` ${LOOKUP}` : ''}`));
-    }));
+    run(ENROLLED, (fx) => assert.ok(situation(fx).narration.endsWith(`${IMPACT}${INSTRUCTION}${web ? ` ${LOOKUP}` : ''}`))));
   for (const [window, config] of [['without a window', {}], ['with a window that ends at the fixture clock', ENDS_AT_CLOCK]] as const) {
     test(`acceptance 3: ${name} ${window} holds no instruction [R3]`, () =>
       run(config, (fx) => {
@@ -80,10 +68,7 @@ for (const [name, situation, web] of SITUATIONS) {
 }
 
 for (const [name, kind, reach] of [
-  ['the ask directive of a goal with a routing ambiguity', 'ask', (fx: Fixture) => {
-    writeCard(fx, { id: 'T7-A', title: 'the card of stage 7' });
-    return fx.controller.next(create(fx, '7').id);
-  }],
+  ['the ask directive of a goal with a routing ambiguity', 'ask', (fx: Fixture) => (writeCard(fx, { id: 'T7-A', title: 'the card of stage 7' }), fx.controller.next(create(fx, '7').id))],
   ['the stop directive after the planning allowance is exhausted', 'stop', (fx: Fixture) => {
     const goal = create(fx, 'add a status page for the build queue', 'T1');
     fx.store.saveGoal({ ...goal, counters: { ...goal.counters, planningInvocations: MAX_PLANNING_INVOCATIONS } });
