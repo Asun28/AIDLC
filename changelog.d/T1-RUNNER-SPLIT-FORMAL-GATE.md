@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-FORMAL-GATE: the formal (R3) reviewer selection, the admission and the gate moved unchanged to `src/loop/card-formal-gate.ts`.

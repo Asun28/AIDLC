@@ -15,13 +15,13 @@ import { randomUUID } from 'node:crypto';
 import { CLOSE_REASON, REVIEW_EXHAUSTED_REASON, REVIEW_FIX_REASON, SHIP_REASON, selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { afterShipFailure, createEpisode, finishAttempt, ladderNumber, nextEffortAction, reopenAfterReviewBlock, repairAction, settleDisputedRepair, startAttempt, type ShipFailureStep } from '../core/effort.ts';
-import { acceptFinding, bindVerdict, classifyVerdict, decideStanding, findingMarker, followupFindings, followupIssueBody, disputeFinding, findingsOfBlock, findingsOfCandidate, parseVerdict, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, repeatedFindings, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, specAxisReason, staleVerdict, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
+import { acceptFinding, bindVerdict, classifyVerdict, decideStanding, findingMarker, followupFindings, followupIssueBody, disputeFinding, findingsOfBlock, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, repeatedFindings, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, specAxisReason, staleVerdict, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
 import { classifyCiFailure, canRerun, recordRerunIntent, reconcileRerun, hasUnreconciledRerun, type RerunDecision } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
 import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
-import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, RECONCILE_GRACE_MS, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type StopRecord, type Verdict } from '../core/types.ts';
+import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_SUBSTANTIVE_REVIEW_DECISIONS, RECONCILE_GRACE_MS, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
 import { baselineEffort, implementerLadder } from '../core/roles.ts';
 import { pathAllowed } from '../core/path-match.ts';
@@ -39,7 +39,7 @@ import { DryRunShipPath, ScaffoldShipPath, thrownText, type ShipPath, type ShipR
 import { GitHubShipPath } from '../delivery/github-ship.ts';
 import { dodCall, mutantsMarkerPath } from '../review/mutants.ts';
 import { REPRO_REQUEST } from '../review/repro.ts';
-import { canonicalPath, failedMarkerPath, formalStem, publishCanonical, publishEnvelope, readCompleteEnvelope, readJsonDoc, reservationPath, writeRetainedJson } from '../review/formal-artifacts.ts';
+import { failedMarkerPath, formalStem, publishCanonical, publishEnvelope, readCompleteEnvelope, reservationPath, writeRetainedJson } from '../review/formal-artifacts.ts';
 import { PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type PanelResult, type PriorFinding } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
@@ -47,17 +47,15 @@ import { StoreError, atomicWriteText } from '../state/store.ts';
 import { withCardStatus } from '../artifacts/card.ts';
 import { requireAuthority } from '../core/authorization.ts';
 import type { StatePaths, RepoIdentity } from '../state/paths.ts';
-import type { FormalReviewConfig, ProjectConfig } from '../config.ts';
+import type { ProjectConfig } from '../config.ts';
 import { resolveWorktreeRoot } from '../config.ts';
 import type { CardDirective, CardHost, DispatchWriter } from './card-host.ts';
-import { admitReview, blockAnswered, candidateDiff, classRepairNote, collectDelta, commitReviewed, contractChanged, contractGate, discardedDecision, findingIdentities, findingsSnapshot, formalAllowance, formalReviewerNames, inFlight as inFlightOf, invocationBlocking, keepReceipt, lastFormalInvocation, lastReviewedSha, mutantEvidence as mutantEvidenceOf, ofCurrentCandidate, pinDecided, preReviewEligibility, priorFindingsFor, quotedList, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, refuseStopped, renewOwnLease, revalidateReloaded, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, ruledPass, sameCandidateRefusal, secondPassDue, withContest } from './card-review-common.ts';
+import { admitReview, blockAnswered, candidateDiff, classRepairNote, collectDelta, commitReviewed, contractChanged, contractGate, discardedDecision, findingIdentities, findingsSnapshot, formalAllowance, formalReviewerNames, inFlight as inFlightOf, invocationBlocking, keepReceipt, lastFormalInvocation, lastReviewedSha, mutantEvidence as mutantEvidenceOf, pinDecided, preReviewEligibility, priorFindingsFor, quotedList, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, renewOwnLease, revalidateReloaded, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, ruledPass, secondPassDue, withContest } from './card-review-common.ts';
 import { preReview, preReviewGate } from './card-pre-review.ts';
+import { type FormalReviewer, formalAdmission, formalPool, formalReviewGate, formalReviewerFor, formalReviewerNow } from './card-formal-gate.ts';
 
 export type { CardDirective } from './card-host.ts';
 export { quotedList } from './card-review-common.ts';
-
-/** One formal reviewer's settings: the primary `formalReview`, its `fallback` or its `baseSync` reviewer. */
-type FormalReviewer = Omit<FormalReviewConfig, 'fallback' | 'baseSync'>;
 
 export interface CardRunnerDeps {
   paths: StatePaths;
@@ -1543,7 +1541,7 @@ export class CardRunner {
     const reloaded = revalidateReloaded(this.host, card, run, true);
     if (reloaded) return { run, directive: reloaded };
     // R3 as a command: a fresh formal pass for this candidate before any ship is issued.
-    const formal = this.formalReviewGate(goal, card, run);
+    const formal = formalReviewGate(this.host, goal, card, run);
     if (formal) return formal;
     // After an advisory R3 block, a HEAD R3 never read is not shipped (card T0-ADVISORY-WITHDRAW R3). Nothing is written, so the
     // stale verdict spends no retry; a HEAD read that throws ships as before.
@@ -1770,100 +1768,6 @@ export class CardRunner {
     return undefined;
   }
 
-  /** The allowance a stop detail or a refusal names: the continuation's admitted count, the one for repairs, or the two decisions. */
-  private allowanceName(run: CardRun, allowance: number, noun: string): string {
-    if (admittedDecisions(run.continuations) !== undefined) return `the continuation's admitted count of ${allowance} decisions`;
-    return allowance === MAX_R3_DECISIONS ? `the ${MAX_R3_DECISIONS}-decision ${noun} for repairs` : `the two-decision ${noun}`;
-  }
-
-  /**
-   * R3 gate inside SHIP when the formal reviewer is a configured command. The ledger rules apply (decisions up to
-   * `formalAllowance`, one no-verdict retry); a block was already handed to
-   * REVIEW_FIX by `formalReview`; a quota hold dispatches the fallback when one is configured and not held, else parks the card
-   * until the earlier hold clears.
-   */
-  private formalReviewGate(goal: Goal, card: Card, run: CardRun): { run: CardRun; directive: CardDirective } | undefined {
-    const primary = this.config.formalReview;
-    if (!primary.command.length) return undefined;
-    const now = this.clock();
-    const digest = run.candidate?.digest;
-    // A pass by ruling admits the ship of its candidate with no review and no second pass (card T1-REVIEW-RULE-SHIP R4).
-    const ruled = ruledPass(run);
-    if (ruled) {
-      this.publishRuled(card, run, ruled);
-      return undefined;
-    }
-    // A decision by either configured reviewer decides the candidate; the reviewer that runs next is resolved below.
-    const last = lastFormalInvocation(this.host, run.review.invocations, digest);
-    if (last?.outcome === 'pass') {
-      // The ship paths read the canonical document: a publication that did not land at commit time is repaired here.
-      this.repairCanonical(goal, card, run, last);
-      if (!secondPassDue(this.host, run)) return undefined;
-    }
-    let disputedNote = '';
-    if (last?.outcome === 'block') {
-      // Only a merge-blocking block is pending; advisory findings are retained and never become a silent merge bar, and the
-      // advisory decision's canonical document (a pass with every finding under advisory) is repaired like a pass.
-      if (!invocationBlocking(this.host, run, card, last)) {
-        this.repairCanonical(goal, card, run, last);
-        return undefined;
-      }
-      const answered = run.candidate?.sha ? blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }) : { answered: false, open: [] };
-      if (!answered.answered) {
-        this.storedReason(REVIEW_FIX_REASON);
-        const next = this.save({ ...run, state: 'REVIEW_FIX', dodReceipt: undefined, blockedReceipt: keepReceipt(run, { stage: 'formal', candidateSha: run.candidate?.sha }) });
-        const ids = answered.open.length ? ` Open finding(s): ${answered.open.join(', ')}; dispute one with \`aidlc review dispute ${card.id} <id> --note "<why>"\`, and the next decision runs on the unchanged candidate once every finding of the block is disputed.` : '';
-        return { run: next, directive: { kind: 'review-fix', cardId: card.id, reasons: run.review.lastVerdict?.reasons ?? [], remainingDecisions: Math.max(0, formalAllowance(this.host, run, card) - run.review.substantiveDecisions), narration: `Formal review block still pending on candidate ${digest ?? 'unknown'}: fix within scope or revert, rebuild, and record the attempt with the new candidate sha.${ids}${classRepairNote(run)} ${REPRO_REQUEST}` } };
-      }
-      disputedNote = ` Every finding of the last decision on this candidate is disputed; the next decision runs on the unchanged candidate with the author's notes.`;
-    }
-    const { cfg, waitUntil: held } = this.formalReviewerNow(run, digest, now);
-    // The reviewer's pool can keep a later reset than its own hold (issue 54): the wait names the hold the pool keeps.
-    const waitUntil = held && this.queue.heldUntil(this.formalPool(goal, cfg), held, now);
-    if (waitUntil) {
-      const pollSeconds = Math.max(60, Math.ceil((Date.parse(waitUntil) - Date.parse(now)) / 1000));
-      // The held reviewer is the one resolved above: a due base-sync decision waits on the base-sync reviewer alone.
-      const held = cfg === primary.baseSync
-        ? `Base-sync reviewer ${cfg.reviewer} reported a quota/rate limit`
-        : primary.fallback
-          ? `Formal reviewers ${primary.reviewer} and fallback ${primary.fallback.reviewer} both reported a quota/rate limit`
-          : `Formal reviewer ${cfg.reviewer} reported a quota/rate limit`;
-      return this.waitOn(run, card, 'review-quota', pollSeconds, `${held}; holding until ${waitUntil} (not a decision). Then run \`aidlc card next ${card.id}\`.`);
-    }
-    // R3 policy: a further required review beyond the allowance is STOP/review, except the one base-sync decision a
-    // base-sync candidate gets from `formalReview.baseSync` (T0-BASE-SYNC-REVIEW). The allowance is two decisions, or up to
-    // MAX_R3_DECISIONS while the last decision was a merge-blocking block (card T1-EFF-R3-PROGRESS).
-    const baseSyncDecision = this.baseSyncDue(run);
-    const allowance = formalAllowance(this.host, run, card);
-    if (run.review.substantiveDecisions >= allowance && !baseSyncDecision) {
-      const stop = makeStop('review', `a further required review of candidate ${digest ?? 'unknown'} exceeds ${this.allowanceName(run, allowance, 'allowance')} (${run.review.substantiveDecisions} used)`, reviewNextAction(card.id, run.review, 'return the retained verdict evidence for human adjudication; no counter reset'), { at: now, global: false });
-      const stopped = this.save({ ...run, state: 'STOP', stop });
-      return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
-    }
-    const decision = run.review.substantiveDecisions + 1;
-    const retry = last?.outcome === 'no-verdict' ? ' (retry: the previous run produced no verdict)' : '';
-    const next = this.save({ ...run, state: 'SHIP' });
-    if (secondPassDue(this.host, run)) {
-      return { run: next, directive: { kind: 'review', cardId: card.id, reviewer: cfg.reviewer, decision, maxDecisions: allowance, narration: `Second R3 pass (${cfg.reviewer}) before the ship: this candidate passed, and one more R3 runs on it with rules matched to its diff${retry}: run \`aidlc review r3 ${card.id}\`. A pass hands the candidate to the ship and spends no decision; a merge-blocking block returns it to REVIEW_FIX.` } };
-    }
-    if (baseSyncDecision) {
-      return { run: next, directive: { kind: 'review', cardId: card.id, reviewer: cfg.reviewer, decision, maxDecisions: decision, narration: `Base-sync decision (R3, ${cfg.reviewer}) before the ship: both decisions are used and this candidate merges a moved base, so it gets one more decision of its own${retry}: run \`aidlc review r3 ${card.id}\`. A pass hands the candidate to the ship; a block stops the card for review.` } };
-    }
-    return { run: next, directive: { kind: 'review', cardId: card.id, reviewer: cfg.reviewer, decision, maxDecisions: allowance, narration: `Formal review (R3, ${cfg.reviewer}) before the ship, decision ${decision}/${allowance}${retry}: run \`aidlc review r3 ${card.id}\`. A pass hands the candidate to the ship; a merge-blocking block returns it to REVIEW_FIX and the repaired candidate restarts the pre-review cycle.${disputedNote}` } };
-  }
-
-  /**
-   * The review pool a formal reviewer queues in. The base-sync reviewer always queues in its own pool, `<pool>/<reviewer>`,
-   * since its quota is its own. The primary and the fallback queue in the goal's pool, or with a fallback configured in one
-   * pool each (`<pool>/<reviewer>`), since a quota hold resets the whole pool it lands in and the two reviewers hold
-   * separate quotas. The ship's own admission stays in the goal's pool either way.
-   */
-  private formalPool(goal: Goal, cfg: FormalReviewer): string {
-    // The base-sync reviewer always queues in its own pool (its quota is its own); the primary moves only with a fallback,
-    // so a base-sync reviewer alone leaves the primary, its pool limits and its holds where they were (T0-BASE-SYNC-REVIEW).
-    return this.config.formalReview.fallback !== undefined || cfg === this.config.formalReview.baseSync ? `${goal.reviewPool}/${cfg.reviewer}` : goal.reviewPool;
-  }
-
   /**
    * R7: once one formal reviewer is admitted for a candidate, the card will not run the other one for it again unless its
    * hold passes, so the other reviewer's queued or held request for the candidate (the one a hold left behind) is cancelled
@@ -1888,112 +1792,6 @@ export class CardRunner {
       } catch {
         /* the request stays; the review this card reserved goes on */
       }
-    }
-  }
-
-  /**
-   * A base-sync decision is due on the run's candidate (T0-BASE-SYNC-REVIEW): `formalReview.baseSync` is configured, the
-   * candidate is a base-sync candidate, both decisions are used, and no decision was taken on it yet. A base that moved makes
-   * a new solution, and it is reviewed rather than carried; any other candidate past the allowance still stops for review.
-   */
-  private baseSyncDue(run: CardRun): boolean {
-    const candidate = run.candidate;
-    if (!this.config.formalReview.baseSync || !candidate?.baseSync) return false;
-    if (run.review.substantiveDecisions < MAX_SUBSTANTIVE_REVIEW_DECISIONS) return false;
-    return !run.review.invocations.some((i) => i.candidateDigest === candidate.digest && (i.outcome === 'pass' || i.outcome === 'block'));
-  }
-
-  /**
-   * The canonical document of a pass by ruling (card T1-REVIEW-RULE-SHIP R5), written by the gate before the ship: a pass for the
-   * candidate sha with one `advisory` entry per ruled finding of that candidate (decision, `by`, reason).
-   */
-  private publishRuled(card: Card, run: CardRun, pass: ReviewInvocation): void {
-    const sha = pass.candidateSha ?? run.candidate?.sha;
-    const entries = (sha ? findingsOfCandidate(run.findings, 'formal', sha) : []).flatMap((f) => (f.ruling ? [`${f.id} ruled ${f.ruling.decision}${f.ruling.issue ? ` (issue ${f.ruling.issue})` : ''} by ${f.ruling.by}: ${f.ruling.reason}; the finding: ${f.reason}`] : []));
-    publishCanonical(card, path.join(reviewCheckout(this.host, run), '.review'), { verdict: 'block', reasons: entries, sha, branch: card.id, run_status: 'success' }, true, pass.invocationId, undefined, pass.reviewer);
-  }
-
-  /**
-   * The settings of the formal reviewer an invocation names, looked up by the name it records: the base-sync reviewer under
-   * its own name, else the configured fallback under its own name, else the primary.
-   */
-  private formalReviewerFor(name: string | undefined): FormalReviewer {
-    const primary = this.config.formalReview;
-    if (primary.baseSync && name === primary.baseSync.reviewer) return primary.baseSync;
-    return primary.fallback && name === primary.fallback.reviewer ? primary.fallback : primary;
-  }
-
-  /**
-   * The formal reviewer to dispatch for a candidate: the primary unless it holds an unexpired quota hold, then the
-   * configured fallback unless it holds one too. With every configured reviewer held, `waitUntil` is the earlier hold and
-   * `cfg` the reviewer whose hold clears first. With a fallback, a reviewer's hold is its latest invocation of the card on
-   * any candidate, since a quota belongs to the reviewer and a repaired candidate has no invocation of its own yet;
-   * without one it is the primary's latest invocation on the candidate, as before the fallback existed.
-   */
-  private formalReviewerNow(run: CardRun, candidateDigest: string | undefined, now: string): { cfg: FormalReviewer; waitUntil?: string } {
-    const primary = this.config.formalReview;
-    // A due base-sync decision goes to the base-sync reviewer alone; its hold is its latest invocation on the card.
-    const baseSync = primary.baseSync;
-    if (baseSync && this.baseSyncDue(run)) {
-      const last = [...run.review.invocations].reverse().find((i) => i.reviewer === baseSync.reviewer);
-      const hold = last?.outcome === 'quota-hold' && last.holdUntil && Date.parse(last.holdUntil) > Date.parse(now) ? last.holdUntil : undefined;
-      return hold ? { cfg: baseSync, waitUntil: hold } : { cfg: baseSync };
-    }
-    const holdOf = (name: string): string | undefined => {
-      const last = [...run.review.invocations].reverse().find((i) => i.reviewer === name && (primary.fallback !== undefined || i.candidateDigest === candidateDigest));
-      return last?.outcome === 'quota-hold' && last.holdUntil && Date.parse(last.holdUntil) > Date.parse(now) ? last.holdUntil : undefined;
-    };
-    const primaryHold = holdOf(primary.reviewer);
-    if (!primaryHold) return { cfg: primary };
-    const fallback = primary.fallback;
-    if (!fallback) return { cfg: primary, waitUntil: primaryHold };
-    const fallbackHold = holdOf(fallback.reviewer);
-    if (!fallbackHold) return { cfg: fallback };
-    return Date.parse(fallbackHold) < Date.parse(primaryHold) ? { cfg: fallback, waitUntil: fallbackHold } : { cfg: primary, waitUntil: primaryHold };
-  }
-
-  /** The R3 guards over one record: stop, R2 eligibility, an in-flight decision, a quota hold, the same-candidate rule, the allowances. */
-  private formalAdmission(current: CardRun, card: Card, candidateSha: string, candidateDigest: string, now: string, cfg: FormalReviewer): void {
-    refuseStopped(current);
-    // A decision recorded as a stop ends the review even when its commit landed only as history behind a newer candidate:
-    // no further decision is admitted, here and on the record locked at reservation (card T1-EFF-R3-PROGRESS-2).
-    const recordedStop = current.review.invocations.find((i) => i.stopReview && !i.stopLifted)?.stopReview;
-    if (recordedStop) throw new Error(`a formal decision of this card recorded a stop for a ruling (${recordedStop}); no review may run: return the retained verdict evidence for human adjudication`);
-    // A candidate that passed by ruling takes no further decision and no second pass (card T1-REVIEW-RULE-SHIP, forbid).
-    const ruled = ruledPass(current);
-    if (ruled) throw new Error(`candidate ${candidateSha.slice(0, 12)} passed by ruling (${ruled.reviewer}); no review may run: ship it with \`aidlc card next ${card.id}\``);
-    const eligibility = preReviewEligibility(this.host, current, candidateDigest);
-    if (!eligibility.eligible) throw new Error(`pre-review pass required first (${eligibility.reason}): run \`aidlc review pre ${card.id}\` on candidate ${candidateSha.slice(0, 12)} before the formal review`);
-    const ledger = current.review;
-    const forCandidate = ledger.invocations.filter((i) => i.reviewer === cfg.reviewer && i.candidateDigest === candidateDigest);
-    const inFlight = inFlightOf(current, 'formal');
-    if (inFlight) throw new Error(inFlight);
-    const lastForCandidate = forCandidate[forCandidate.length - 1];
-    if (lastForCandidate?.outcome === 'quota-hold' && lastForCandidate.holdUntil && Date.parse(lastForCandidate.holdUntil) > Date.parse(now)) {
-      throw new Error(`formal reviewer ${cfg.reviewer} is on a quota hold until ${lastForCandidate.holdUntil}; do not re-run before it clears`);
-    }
-    // The reviewer resolved on this record must be the one the dispatch was prepared for: a hold recorded or cleared meanwhile moves it.
-    const active = this.formalReviewerNow(current, candidateDigest, now);
-    if (active.waitUntil) throw new Error(`formal reviewer ${active.cfg.reviewer} is on a quota hold until ${active.waitUntil}; do not re-run before it clears`);
-    if (active.cfg.reviewer !== cfg.reviewer) throw new Error(`the formal reviewer changed since the review was prepared (${cfg.reviewer} prepared, ${active.cfg.reviewer} due now); run the command again`);
-    // Same-candidate rule, keyed by the committed sha (`ofCurrentCandidate`) and independent of the reviewer's name: a blocked, unchanged
-    // candidate (an advisory block included) is re-decided only with every finding of the block disputed.
-    const lastDecided = [...ledger.invocations].reverse().find((i) => ofCurrentCandidate(current, i, candidateSha, candidateDigest) && (i.outcome === 'pass' || i.outcome === 'block'));
-    if (lastDecided?.outcome === 'block') {
-      const answered = blockAnswered(current, { stage: 'formal', candidateSha });
-      if (!answered.answered) throw new Error(sameCandidateRefusal(card, candidateSha, 'its last formal decision', answered.open));
-    }
-    // A decision in flight for another candidate is spent as far as the allowance is concerned.
-    const pendingDecisions = ledger.invocations.filter((i) => i.outcome === 'pending').length;
-    // The one base-sync decision of a base-sync candidate is outside the allowance (T0-BASE-SYNC-REVIEW): `active` above
-    // resolves the base-sync reviewer only for a due base-sync decision and requires it to be the reviewer prepared for.
-    const baseSyncDecision = cfg === this.config.formalReview.baseSync;
-    const allowance = formalAllowance(this.host, current, card);
-    if (ledger.substantiveDecisions + pendingDecisions >= allowance && !baseSyncDecision) {
-      throw new Error(`${this.allowanceName(current, allowance, 'review allowance')} is used (${ledger.substantiveDecisions} decided${pendingDecisions ? `, ${pendingDecisions} in flight` : ''}); ${lastFormalInvocation(this.host, ledger.invocations, candidateDigest)?.outcome === 'pass' ? 'the current candidate already holds its pass, ship it' : 'a further required review is STOP/review'}, not another run`);
-    }
-    if (ledger.noVerdictRetriesUsed > MAX_NO_VERDICT_RETRIES) {
-      throw new Error(`no verdict after the single retry (${ledger.noVerdictRetriesUsed} used); the card is STOP/review, not another run`);
     }
   }
 
@@ -2030,7 +1828,7 @@ export class CardRunner {
     const { now, cwd, baseRef, candidateSha, candidateDigest } = reviewInputs(this.host, card, persisted);
     // The primary, or the fallback while the primary holds a quota hold (on the card when a fallback is configured); admission
     // re-checks it under the lock.
-    const cfg = this.formalReviewerNow(persisted, candidateDigest, now).cfg;
+    const cfg = formalReviewerNow(this.host, persisted, candidateDigest, now).cfg;
     // The base-sync reviewer is resolved only for a due base-sync decision; admission re-checks it on the locked record.
     const baseSyncDecision = cfg === this.config.formalReview.baseSync;
     const capName = cfg === this.config.formalReview ? 'formalReview.maxDiffBytes' : cfg === this.config.formalReview.baseSync ? 'formalReview.baseSync.maxDiffBytes' : 'formalReview.fallback.maxDiffBytes';
@@ -2067,7 +1865,7 @@ export class CardRunner {
     // reservation lock below (the hand-off itself is R2 bookkeeping and stands).
     const eligibility = preReviewEligibility(this.host, persisted, candidateDigest);
     if (eligibility.eligible && eligibility.exhausted) persisted = recordResidualHandoff(this.host, goal, card, persisted, persisted.review.substantiveBlocks, candidateDigest);
-    this.formalAdmission(persisted, card, candidateSha, candidateDigest, now, cfg);
+    formalAdmission(this.host, persisted, card, candidateSha, candidateDigest, now, cfg);
     // Only the lease owner at the run's generation may reserve a decision.
     if (persisted.ownerGeneration !== undefined) {
       renewOwnLease(this.host, card.id, persisted, now);
@@ -2091,7 +1889,7 @@ export class CardRunner {
     // Shared review admission (MS3): the command reviewer takes a pool slot like any other formal reviewer.
     const key = reviewRequestKey({ repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: cfg.reviewer });
     // A request already stored under this key keeps its pool: enqueue and requeue never move it, so admission reads that pool.
-    const pool = this.queue.get(key)?.pool ?? this.formalPool(goal, cfg);
+    const pool = this.queue.get(key)?.pool ?? formalPool(this.host, goal, cfg);
     let enq = this.queue.enqueue({ pool, repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: cfg.reviewer, requester: `${goal.id}:${card.id}`, deadline: run.deadline, now });
     if (enq.status === 'completed') enq = { status: 'enqueued', request: this.queue.requeue(key, now, run.deadline) };
     if (enq.status === 'joined' && enq.request.state === 'running') throw new ReviewPoolWaitError(`a matching formal review is already running in pool ${JSON.stringify(pool)}; join it, do not dispatch another`, { cardId: card.id, pool, status: 'running', key });
@@ -2121,7 +1919,7 @@ export class CardRunner {
         refuseAmendedContract(card, current);
         refuseReplacedCandidate(current, card, 'formal', candidateSha, candidateDigest);
         refuseChangedCheckout(this.host, current, cwd, candidateSha);
-        this.formalAdmission(current, card, candidateSha, candidateDigest, now, cfg);
+        formalAdmission(this.host, current, card, candidateSha, candidateDigest, now, cfg);
         if (lastReviewedSha(current, 'formal') !== since) throw new Error('a formal decision was recorded since the delta was collected; run the command again');
         if (secondPassDue(this.host, current) !== secondPass) throw new Error('the second pass changed since the review was prepared; run the command again');
         if (current.ownerGeneration !== undefined) {
@@ -2216,57 +2014,6 @@ export class CardRunner {
   }
 
   /**
-   * The canonical verdict document of a committed, publishable decision (a pass, or an advisory block published as a pass),
-   * repaired when the publication at commit time did not land: the file is missing, names another sha, or still carries an
-   * earlier decision on the same sha (the block a disputed re-review then passed). The document is rebuilt from the
-   * decision's committed result envelope (bound to the invocation and agreeing with its outcome) with
-   * the classification the ledger recorded, never from the verdict sidecar beside the envelope; a decision committed before
-   * envelopes existed falls back to a sidecar whose verdict agrees with the recorded outcome. A repair that writes is
-   * journaled once; a document that already publishes this decision is left alone.
-   */
-  private repairCanonical(goal: Goal, card: Card, run: CardRun, decided: ReviewInvocation): void {
-    const stem = r3Stem(decided.invocationId);
-    if (stem === undefined) return;
-    const reviewDir = path.join(reviewCheckout(this.host, run), '.review');
-    const canonicalFile = canonicalPath(reviewDir, card.id);
-    const sha = decided.candidateSha ?? run.candidate?.sha;
-    try {
-      if (existsSync(canonicalFile)) {
-        const current = JSON.parse(readFileSync(canonicalFile, 'utf8')) as { sha?: string; verdict?: string; invocationId?: string };
-        // Intact: this sha, published as a pass, by this decision (a document from before the binding existed is kept when it is a pass for this sha).
-        if (current.sha === sha && current.verdict === 'pass' && (current.invocationId === undefined || current.invocationId === decided.invocationId)) return;
-      }
-    } catch {
-      /* unreadable: repaired below */
-    }
-    let verdict: Verdict | undefined;
-    let source: 'envelope' | 'sidecar' | undefined;
-    const envelope = readCompleteEnvelope(reviewDir, stem, decided);
-    if (envelope) {
-      if (envelope.outcome === decided.outcome && envelope.verdict) {
-        verdict = envelope.verdict;
-        source = 'envelope';
-      }
-    } else {
-      const raw = readJsonDoc(path.join(reviewDir, `${stem}.json`));
-      const parsed = raw ? parseVerdict(raw) : undefined;
-      if (parsed && parsed.verdict === decided.outcome) {
-        verdict = parsed;
-        source = 'sidecar';
-      }
-    }
-    // No agreeing document: the ship path reads the missing or stale file and refuses; the decision stays committed.
-    if (!verdict || !source) return;
-    try {
-      // The document has no sha when the verdict, the decision and the run's candidate give none.
-      publishCanonical(card, reviewDir, bindVerdict(verdict, sha, card.id, verdict.run_status ?? 'success'), decided.outcome === 'block', decided.invocationId, decided.policyHash ?? envelope?.policyHash, decided.reviewer);
-    } catch {
-      return;
-    }
-    this.journal(goal.id).append({ type: 'NOTE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { canonicalRepaired: decided.invocationId, file: canonicalFile, source } });
-  }
-
-  /**
    * The pool request of a formal review is completed (or held) once, and only the request the review was admitted under:
    * a request under the same reusable key with another queue sequence belongs to a later attempt of the candidate and is
    * left alone (a recovery without a sequence, from a reservation that left no envelope, settles by key). A request already
@@ -2324,7 +2071,7 @@ export class CardRunner {
       const age = existsSync(logRef) ? Date.now() - since : Date.parse(at) - since;
       // The timeout the reservation recorded, whatever the configuration says now; a reservation written before the field
       // is reconciled against the live timeout of the reviewer it names (card T0-R3-RECONCILE-TIMEOUT).
-      if (age <= (pending.timeoutMs ?? this.formalReviewerFor(pending.reviewer).timeoutMs) + RECONCILE_GRACE_MS) return undefined;
+      if (age <= (pending.timeoutMs ?? formalReviewerFor(this.host, pending.reviewer).timeoutMs) + RECONCILE_GRACE_MS) return undefined;
       const classified = this.classifyFormal(card, candidateSha, undefined, 'no-verdict', 'malformed', [existsSync(logRef) ? 'the reviewer ran but no result envelope was published' : 'no result and no receipt within the reviewer timeout and the grace']);
       const key = reviewRequestKey({ repository: goal.repository, candidateDigest, base: pending.base, policyVersion: pending.policyVersion, reviewer: pending.reviewer });
       return { invocationId: pending.invocationId, fileStem, reviewDir, candidateSha, candidateDigest, seen: {}, decision: pending.decision, secondPass: pending.secondPass, held: pending.held, policyHash: pending.policyHash, requestedAt: pending.requestedAt, at, verdict: undefined, classified, advisory: [], logRef: existsSync(logRef) ? logRef : undefined, durationMs: 0, receiptSha256: '', reviewer: pending.reviewer, effort: pending.effort, baseSync: pending.baseSync, timeoutMs: pending.timeoutMs, retained: true, key };
