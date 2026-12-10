@@ -753,11 +753,20 @@ export class GoalController {
         const registry = this.cardRegistry();
         const unknown = cards.filter((id) => !registry.cards.some((c) => c.card.id === id));
         if (unknown.length) throw new Error(`cards not found in ${this.config.cardsDir}: ${unknown.join(',')} (human sign-off writes the card files first)`);
+        // An enrolled goal projects cards only with a valid ambition assessment whose targets name items of those cards (card
+        // T1-AMBITION-PROJECTION-REPORT). An item number is the digits before the first `.` of an acceptance entry.
+        let assessment: Record<string, unknown> = {};
+        if (ambitionEnrolled(this.config, goal.createdAt)) {
+          const items = (id: string) => registry.cards.find((c) => c.card.id === id)!.card.acceptance.flatMap((entry) => /^(\d+)\./.exec(entry)?.slice(1).map(Number) ?? []);
+          const checked = validateAmbitionAssessment(d['assessment'], { goalId: goal.id, generation: goal.generation, revision: goal.revision, requestText: goal.revisions.at(-1)!.request.text, cards: Object.fromEntries(cards.map((id) => [id, items(id)])) });
+          if (!checked.ok) throw new Error(`cards-projected needs a valid ambition assessment (--assessment <file>; form in docs/OPERATIONS.md, Ambition assessment): ${checked.problems.join('; ')}`);
+          assessment = { assessment: checked.assessment };
+        }
         const cardRevisions = { ...goal.cardRevisions };
         for (const id of cards) cardRevisions[id] = cardRevisions[id] ?? 0;
         goal = { ...goal, cards, cardRevisions, projectionRef: typeof d['projectionRef'] === 'string' ? d['projectionRef'] : goal.projectionRef };
         if (goal.state === 'PLAN') goal = transitionGoal(goal, 'CARDS', now, { intentAccepted: true });
-        owe('CARDS_PROJECTED', { cards, projectionRef: goal.projectionRef });
+        owe('CARDS_PROJECTED', { cards, projectionRef: goal.projectionRef, ...assessment });
         break;
       }
       case 'approved': {
