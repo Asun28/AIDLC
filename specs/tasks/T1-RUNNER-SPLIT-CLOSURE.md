@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-CLOSURE
 title: "CI reconcile, close, adopt merge and the closure records move unchanged to `src/loop/card-closure.ts`, and three public methods stay as delegates"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-CLOSURE
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-CLOSURE
 plan_ref: plans/card-runner-split.md#order-of-work
