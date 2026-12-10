@@ -120,6 +120,7 @@ test('interface heritage', () => { interface S extends Base {} read('README.md')
 test('implements', () => { class I implements Base {} read('README.md'); });
 test('interface property', () => { interface P { 'docs/guide.md': string } return 1; });
 test('outer test', async () => { await test('inner test', () => read('README.md')); });
+test('member of a named import', () => Base.of(read('README.md')));
 `;
 const FILES: Record<string, string> = {
   'README.md': '', 'CLAUDE.md': '', 'REVIEW.md': '', 'package.json': '', 'docs/guide.md': '', 'specs/tasks/T0-A.md': '', 'changelog.d/T0-A.md': '',
@@ -190,6 +191,7 @@ const EXPECTED: Record<string, [string, string[], string[], string[]]> = {
   implements: ['pin', ['README.md'], [], []],
   'outer test': ['pin', ['README.md'], [], []],
   'inner test': ['pin', ['README.md'], [], []],
+  'member of a named import': ['mixed', ['README.md'], [], ['Base (src/x.ts)']],
 };
 
 /** The number of the first line of TESTS that holds the test name in quotes. */
@@ -228,7 +230,7 @@ test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts p
     assert.ok(lines.includes(`mixed\ttests/surface/a.test.ts:${line('src call')}\tsrc call\tdocs/guide.md\t\tparse (src/x.ts)`));
     const summary = run(repo, '--summary');
     assert.equal(summary.status, 0, summary.stderr);
-    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/infra\tpin 0\tmixed 0\ntests/surface\tpin 48\tmixed 9\ntotal\tpin 49\tmixed 9\n');
+    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/infra\tpin 0\tmixed 0\ntests/surface\tpin 48\tmixed 10\ntotal\tpin 49\tmixed 10\n');
     const bad = run(repo, '--bogus');
     assert.equal(bad.status, 2);
     assert.match(bad.stderr, /--bogus/);
