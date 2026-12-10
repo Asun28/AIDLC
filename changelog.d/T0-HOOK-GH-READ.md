@@ -1,0 +1,1 @@
+- T0-HOOK-GH-READ: the production gate reads `gh issue list|view`, `gh pr list|view|checks|diff` and `gh run list|view` as read-only, so a search whose words hold a deploy verb and a production word is no longer refused; every other `gh` command is tested as before.
