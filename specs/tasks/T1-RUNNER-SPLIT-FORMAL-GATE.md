@@ -155,7 +155,7 @@ Card T1-RUNNER-SPLIT-FORMAL-GATE, goal g-20261210191140-6c63df, plan `plans/card
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `node --test tests/surface/card-runner-family.test.ts` on the base 817a0511 with the candidate's test file, then on the candidate in `check:tree`. | Base: acceptance 1 fails with 1 A1 and 18 A3 problems. Candidate: passes in the typecheck run, 459 of 459. |
-| 2 | The move check of the `dod_command` against origin/main 817a0511. | Exit 0. `moved:` the 9 methods `CardRunner.allowanceName` to `CardRunner.repairCanonical`, and `FormalReviewer`; `changed: -`; `new: FormalGateDeps`; `delegates: -`. |
+| 2 | The move check of the `dod_command` against origin/main 817a0511, and again against 8f47533d after the merge of main. | Exit 0. `moved:` the 9 methods `CardRunner.allowanceName` to `CardRunner.repairCanonical`, and `FormalReviewer`; `changed: -`; `new: FormalGateDeps`; `delegates: -`. |
 | 3 | The 6 test files of section Tests, in the `dod_command`. | 185 of 185 pass; no line of them changed. |
 | 4 | RED receipt: raw TAP below. | `not ok 1`, exit 1. |
 | 5 | `tests/surface/module-map.test.ts` in `check:tree`. | Passes. `docs/ARCHITECTURE.md` line 10 states what `card-formal-gate.ts` holds. |
