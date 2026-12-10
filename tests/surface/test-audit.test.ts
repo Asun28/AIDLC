@@ -176,6 +176,14 @@ test('T1-TEST-AUDIT-LIST-2 acceptance 2: no row proposes remove without a coveri
   assert.deepEqual(fixture([row({ coveredBy: 'none' }), row({ action: 'remove' })]), []);
 });
 
+test('T0-PROSE-PIN-CLASS acceptance 1: the schema accepts the class prose-pin, and only a prose-pin row may propose remove with coveredBy none', () => {
+  assert.equal(Audit.safeParse({ commit: '1a757adb', rows: [row({ class: 'prose-pin' })] }).success, true, 'the class prose-pin');
+  assert.deepEqual(fixture([row({ class: 'prose-pin', coveredBy: 'none', action: 'remove' })]), [], 'a prose-pin row proposes remove with no covering test');
+  const others = Row.shape.class.options.filter((c) => c !== 'prose-pin');
+  assert.equal(others.length, 4, 'the four classes of main');
+  for (const c of others) assert.equal(fixture([row({ class: c, coveredBy: 'none', action: 'remove' })]).length, 1, `a ${c} row proposes remove with no covering test`);
+});
+
 test('T1-TEST-AUDIT-LIST-2 acceptance 3: the Markdown table is exactly the rendering of the JSON rows', () => {
   const table = render(audit().rows);
   assert.equal(table.split('\n').length, audit().rows.length + 2, 'one physical line per row of the repository file');
