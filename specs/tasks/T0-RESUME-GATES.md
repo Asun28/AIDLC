@@ -86,3 +86,74 @@ npm run typecheck && node --test tests/scenarios/resume-gates.test.ts tests/core
 | Found by | a Claude agent's scenario run (cases 1 and 2); Codex round 2 gave the rule for every goal with a card; Claude ran cases 3 and 4 |
 | Full suite with all seven prototype changes together | 8,130 tests: 8,084 pass, 0 fail, 46 skipped (`_local/four-goals-consensus/suite-all.txt`) |
 | Codex agreement | round 2 AGREE on the item; round 3 AMEND, every amendment applied; round 4 CONFIRMED (`_local/four-goals-consensus/codex-round4.md`) |
+
+## Attempt evidence
+Base 4a213b7e (main after T0-QUOTA-DELAY-BOUND), Node 22.23.1, Windows 11.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `acceptance 1` of `tests/scenarios/resume-gates.test.ts` | RED at 6f69142a (tests only): resumed state `WAIT`, `arc-verified` accepted. GREEN: ok |
+| 2 | both `acceptance 2` tests of the same file | RED at 6f69142a: state `WAIT`, `run-card` dispatched. GREEN: ok |
+| 3 | `acceptance 3` of the same file | RED at 6f69142a: state `WAIT`. GREEN: ok |
+| 4 | `acceptance 4` of the same file | RED at 6f69142a: state `WAIT`, no `CARDS->RUN` event. GREEN: ok |
+| 5 | `T0-GOAL-READMIT-MACHINE acceptance 1` of `tests/core/goal-machine.test.ts`, eight rows | RED at 6f69142a. GREEN: ok |
+| 6 | `tests/scenarios/goal-owed.test.ts` rows `a resume`, `a resume whose derived stop follows`, `a resume after a cancellation`; `prod-gate-generation.test.ts:421` expects `CARDS` | RED at 6f69142a. GREEN: ok |
+| 7 | the other DoD files, no line changed (`resume-done-goal`, `journal-owed`, `card-terminal-goal`, `review-rule-goal`, `deadline`, `two-windows`) | pass |
+| 8 | `resumedGoal` comment, `docs/ARCHITECTURE.md` goal state table (DONE / STOP row), `docs/OPERATIONS.md` Deadline extensions (resume bullet); `changelog.d/T0-RESUME-GATES.md`, one line; `changelog-fragments.test.ts` | pass |
+| 9 | `npm run typecheck` (tsc, then `npm run check:tree`) | exit 0; check:tree 459 pass, 0 fail |
+
+DoD: exit 0; check:tree 459 pass, 0 fail; card tests 196: 195 pass, 0 fail, 1 skipped.
+
+Other test files that resume a goal or that `cards impact` lists for `goal-machine.ts`, with `prose` and `readme`: 615 tests, 607 pass, 0 fail, 8 skipped.
+The 37 test files that read `docs/ARCHITECTURE.md`: 1,231 tests, 1,222 pass, 0 fail.
+
+Guard sweep (each loosened form applied alone; `resume-gates.test.ts` and `goal-machine.test.ts` run; source restored):
+| Guard | Loosened form | Result |
+|---|---|---|
+| stopped: `stop.reason === 'time'` arm | removed | goal-machine acceptance 1 fails (RUN rows) |
+| stopped: `state === 'STOP'` arm | removed | goal-machine acceptance 1 and resume-gates acceptance 1 to 4 fail |
+| stopped | every goal stopped | goal-machine acceptance 1 fails (DONE rows) |
+| `cards.length === 0` gives PLAN | `cards.length <= 1` | goal-machine acceptance 1 and resume-gates acceptance 2 to 4 fail |
+| `cards.length === 0` gives PLAN | always CARDS | goal-machine acceptance 1 and resume-gates acceptance 1 fail |
+| CARDS with a card | always PLAN | goal-machine acceptance 1 and resume-gates acceptance 2 to 4 fail |
+| PLAN and CARDS | swapped | goal-machine acceptance 1 and resume-gates acceptance 1 to 4 fail |
+| CARDS with a card | WAIT, as on main | goal-machine acceptance 1 and resume-gates acceptance 2 to 4 fail |
+
+## PR summary
+
+### What
+A goal resumed with no revision re-enters PLAN when it has no card, else CARDS. Before, it resumed in WAIT. A T1 goal cancelled in PLAN then reached DONE with no card.
+
+### Why / Intent
+`resumedGoal` put every stopped goal in WAIT, and `next` sends WAIT to the run step. The PLAN and CARDS checks then never ran: registry validation and the T2 plan checkpoint. The controller was left unchanged; the checks stay where PLAN and CARDS already make them.
+
+### How / Behaviour
+`resumedGoal` in `src/core/goal-machine.ts` selects PLAN for a stopped goal with no card, else CARDS. A goal that is not stopped keeps its state. The controller then runs its existing PLAN and CARDS steps before any dispatch.
+
+### System impact
+A resume now journals one more `GOAL_STATE` event, CARDS to RUN, when the projection is valid and authorized.
+CLI/API/state compatibility: `aidlc goal resume` returns a goal in PLAN or CARDS, not WAIT. No option, exit code or record shape changes.
+Performance and resource lifetime: Not applicable: one more goal write on a valid resume; no process or file handle.
+Concurrency and locking: Not applicable: no new lock; the resume writes through the existing goal write path.
+
+### Security
+Permissions and trust boundaries: a resumed T2 goal again needs the plan checkpoint before a card runs.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: nothing new is logged or stored.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/resume-gates.test.ts` runs five resume cases on the real `GoalController`. Three existing tests change pinned expectations from WAIT to CARDS or PLAN.
+Failure cases: no card, a rejected T2 checkpoint, a card with a blocking finding, a removed card file, and the fault rows of `goal-owed.test.ts`.
+Evidence and verification limits: the DoD passed on Windows 11 with Node 22.23.1. CI runs the full suite and the build.
+
+### Risk
+Medium: every resume of a stopped goal takes a new path through PLAN or CARDS.
+Failure and detection: a wrong state skips or repeats a check; the scenario and fault-point tests fail.
+Rollback and state recovery: revert the commit; stored goals keep their state.
+
+### Ownership
+Card T0-RESUME-GATES, goal g-20261210002052-4c0229.
+
+### Docs
+`docs/ARCHITECTURE.md` (goal state table) and `docs/OPERATIONS.md` (Deadline extensions) state the rule. `changelog.d/T0-RESUME-GATES.md` records the change.
