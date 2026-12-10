@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-SHIP
 title: "The ship dispatch moves unchanged to `src/loop/card-ship.ts`, and `CardRunner.shipBindings` stays as a delegate"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-SHIP
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-SHIP
 plan_ref: plans/card-runner-split.md#order-of-work
