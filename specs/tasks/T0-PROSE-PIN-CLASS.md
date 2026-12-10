@@ -1,7 +1,7 @@
 ---
 id: T0-PROSE-PIN-CLASS
 title: "The test audit has the class `prose-pin`, a test or test arm that reads only docs, changelog, card or lesson text and calls no `src/` code, with the rule for mixed tests (issue 516, part 1)"
-status: todo
+status: merged
 branch: T0-PROSE-PIN-CLASS
 worktree: D:\wt\AIDLC\T0-PROSE-PIN-CLASS
 allow_paths:
