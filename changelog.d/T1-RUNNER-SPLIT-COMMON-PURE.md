@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-COMMON-PURE: the 15 review helpers of `CardRunner` that read no member of the class moved unchanged to `src/loop/card-review-common.ts` as functions, with `quotedList`, which `src/loop/card-runner.ts` re-exports.

@@ -15,13 +15,13 @@ import { randomUUID } from 'node:crypto';
 import { CLOSE_REASON, REVIEW_EXHAUSTED_REASON, REVIEW_FIX_REASON, SHIP_REASON, selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { afterShipFailure, createEpisode, finishAttempt, ladderNumber, nextEffortAction, reopenAfterReviewBlock, repairAction, settleDisputedRepair, startAttempt, type ShipFailureStep } from '../core/effort.ts';
-import { acceptFinding, bindVerdict, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, nonAcceptanceRounds, parseVerdict, preReviewEvidenceId, preReviewReservationId, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, stoppingDecision, repeatedFindings, rerunAllowed, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, snapshotFindings, specAxisReason, staleVerdict, type BlockSelector, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
+import { acceptFinding, bindVerdict, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, parseVerdict, preReviewEvidenceId, preReviewReservationId, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, repeatedFindings, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, specAxisReason, staleVerdict, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
 import { classifyCiFailure, canRerun, recordRerunIntent, reconcileRerun, hasUnreconciledRerun, type RerunDecision } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
 import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
-import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type BlockedReceipt, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type FindingStage, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
+import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
 import { baselineEffort, implementerLadder } from '../core/roles.ts';
 import { pathAllowed } from '../core/path-match.ts';
@@ -50,6 +50,9 @@ import type { StatePaths, RepoIdentity } from '../state/paths.ts';
 import type { FormalReviewConfig, ProjectConfig } from '../config.ts';
 import { resolveWorktreeRoot } from '../config.ts';
 import { preReviewFallbackSettings, type PreReviewer } from '../config.ts';
+import { blockAnswered, contractChanged, contractGate, findingsSnapshot, inFlight as inFlightOf, keepReceipt, lastReviewedSha, ofCurrentCandidate, priorFindingsFor, quotedList, refuseAmendedContract, refuseReplacedCandidate, refuseStopped, reviewNextAction, ruledPass, sameCandidateRefusal } from './card-review-common.ts';
+
+export { quotedList } from './card-review-common.ts';
 
 /** One formal reviewer's settings: the primary `formalReview`, its `fallback` or its `baseSync` reviewer. */
 type FormalReviewer = Omit<FormalReviewConfig, 'fallback' | 'baseSync'>;
@@ -530,16 +533,11 @@ export class CardRunner {
     if (status.dirty) throw new Error(`the review checkout ${cwd} has uncommitted or untracked changes (${status.entries.slice(0, 5).join(', ')}${status.entries.length > 5 ? ', ...' : ''}); commit them, record the attempt, then review`);
   }
 
-  /** A stopped run takes no review: the refusal of both review stages and of their admissions. */
-  private refuseStopped(run: CardRun): void {
-    if (run.stop || run.state === 'STOP') throw new Error(`card run is stopped (${run.stop?.reason ?? 'STOP'}); no review may run: ${run.stop?.nextAction ?? 'resolve the stop first'}`);
-  }
-
   /** The read-only inputs both review stages share, read after the recovery of a retained result or an owed event and before a new
    * reservation or pool request. The contract gate (card T0-CONTRACT-GATE-2 R3) runs again under the reservation lock (R5). */
   private reviewInputs(card: Card, run: CardRun): { now: string; cwd: string; baseRef: string; candidateSha: string; candidateDigest: string } {
-    this.refuseStopped(run);
-    const gate = this.contractGate(card, run);
+    refuseStopped(run);
+    const gate = contractGate(card, run);
     if (gate) throw new Error(gate);
     const now = this.clock();
     const cwd = this.reviewCheckout(run);
@@ -556,45 +554,9 @@ export class CardRunner {
     return collected;
   }
 
-  /** The run's unresolved findings as the prompt renders them: open ones to verify, disputed ones with the author's note. */
-  private priorFindingsFor(run: CardRun, keep: string[] = []): PriorFinding[] {
-    // A finding in `keep` is sent even after an R2 pass resolved it, so a re-raise can cite it (card T1-EFF-R3-PROGRESS-2).
-    return run.findings
-      .filter((f) => !f.resolvedAt || keep.includes(f.id))
-      .map((f) => ({
-        id: f.id,
-        reason: f.reason,
-        disposition: f.disposition,
-        note: f.disposition === 'disputed' ? f.disputes.at(-1)?.note : undefined,
-        notes: f.disputes.map((d) => d.note),
-        reraisedReasons: f.reraised.map((r) => r.reason),
-        origin: `${f.stage === 'pre' ? `pre-review round ${f.round}${f.perspective ? ` (${f.perspective})` : ''}` : `R3 decision ${f.round}`}${f.advisory ? ', advisory block' : ''}`,
-        nonAcceptanceRounds: nonAcceptanceRounds(f),
-        ...(f.class ? { class: f.class } : {}),
-        ...(f.repro ? { repro: f.repro } : {}),
-      }));
-  }
-
   /** The class list a formal repair narration appends (card T1-REVIEW-CLASS-SWEEP): the classes of the block's open findings on the run's candidate. */
   private classRepairNote(run: CardRun): string {
     return run.candidate?.sha ? classRepairText(blockClasses(findingsOfBlock(run.findings, { stage: 'formal', candidateSha: run.candidate.sha }))) : '';
-  }
-
-  /** The findings as a reviewer receives them at dispatch: disposition and dispute count of every unresolved finding. */
-  private findingsSnapshot(run: CardRun): Record<string, FindingSnapshot> {
-    return snapshotFindings(run.findings);
-  }
-
-  /**
-   * The committed sha the stage last decided on (a pass or a block, whichever reviewer recorded it); undefined before the stage's
-   * first decision, and undefined when that decision was requested no later than an amendment that invalidated review (card
-   * T0-AMEND-DELTA), so the next decision is judged as a first one: no delta, no finding marked outside it.
-   */
-  private lastReviewedSha(run: CardRun, stage: FindingStage): string | undefined {
-    const decisions: Array<{ outcome: string; candidateSha?: string; requestedAt: string }> = stage === 'pre' ? run.preReview.rounds : run.review.invocations;
-    const last = [...decisions].reverse().find((d) => (d.outcome === 'pass' || d.outcome === 'block') && d.candidateSha);
-    if (!last || run.amendments.some((a) => a.invalidated.includes('review') && last.requestedAt <= a.at)) return undefined;
-    return last.candidateSha;
   }
 
   /**
@@ -620,12 +582,6 @@ export class CardRunner {
     return [...run.preReview.rounds].reverse().find((r) => (r.outcome === 'pass' || r.outcome === 'block') && ((r.candidateSha ?? r.candidateDigest) === candidateSha || r.candidateDigest === candidateDigest))?.advisory ?? [];
   }
 
-  /** The DoD receipt a block clears, kept for the candidate it was bound to. */
-  private keepReceipt(run: CardRun, block: Omit<BlockedReceipt, 'dodReceipt' | 'candidateDigest'>): BlockedReceipt | undefined {
-    if (!run.dodReceipt || !run.candidate?.digest) return run.blockedReceipt;
-    return { dodReceipt: run.dodReceipt, candidateDigest: run.candidate.digest, ...block };
-  }
-
   /**
    * A receipt cleared by a block is evidence for the same candidate, base and inputs: it is reused when the
    * unchanged candidate goes back to review with every finding of the block disputed (a formal block only
@@ -637,23 +593,12 @@ export class CardRunner {
     if (run.dodReceipt || !kept || run.candidate?.digest !== kept.candidateDigest) return undefined;
     if (kept.stage === 'formal') {
       const sha = kept.candidateSha ?? run.candidate?.sha;
-      return this.config.formalReview.command.length && sha && this.blockAnswered(run, { stage: 'formal', candidateSha: sha }).answered ? kept.dodReceipt : undefined;
+      return this.config.formalReview.command.length && sha && blockAnswered(run, { stage: 'formal', candidateSha: sha }).answered ? kept.dodReceipt : undefined;
     }
-    if (kept.round !== undefined && this.blockAnswered(run, { stage: 'pre', cycle: kept.cycle, round: kept.round }).answered) return kept.dodReceipt;
+    if (kept.round !== undefined && blockAnswered(run, { stage: 'pre', cycle: kept.cycle, round: kept.round }).answered) return kept.dodReceipt;
     const cfg = this.config.preReview;
     const blocks = run.preReview.rounds.filter((r) => r.cycle === run.review.substantiveBlocks && r.outcome === 'block').length;
     return cfg.command.length && blocks >= cfg.rounds ? kept.dodReceipt : undefined;
-  }
-
-  /**
-   * Same-candidate rule: a block is answered when every finding it raised or re-raised is disputed, so a
-   * new round or decision on the unchanged candidate receives new information. A block that recorded no
-   * finding is never answered: the candidate must change.
-   */
-  private blockAnswered(run: CardRun, block: BlockSelector): { answered: boolean; open: string[] } {
-    if (!findingsOfBlock(run.findings, block).length) return { answered: false, open: [] };
-    const { allowed, open } = rerunAllowed(run.findings, block);
-    return { answered: allowed, open };
   }
 
   /** Whether a recorded block invocation stops the ship: its own record, else (records written before the field) the run's last verdict. */
@@ -663,26 +608,10 @@ export class CardRunner {
     return run.review.lastVerdict ? classifyVerdict(run.review.lastVerdict, { candidateSha: run.candidate?.sha, tier: card.tier, gateRequired: this.config.gateRequired }).mergeBlocking : true;
   }
 
-  /** The refusal text for a round or decision on a blocked, unchanged candidate. */
-  private sameCandidateRefusal(card: Card, candidateSha: string, blockedBy: string, open: string[]): string {
-    const ids = open.length ? open.join(', ') : 'none recorded';
-    return `candidate ${candidateSha.slice(0, 12)} was blocked by ${blockedBy} and is unchanged; open finding(s): ${ids}. Repair it and record the attempt with the new candidate sha, or dispute each finding with \`aidlc review dispute ${card.id} <id> --note "<why it does not hold>"\`; the round runs on the unchanged candidate only when every finding of the block is disputed`;
-  }
-
   /** A stop detail with the deadlocked or contested findings named after it. */
   private withContest(detail: string, findings: ReviewFinding[]): string {
     const named = describeDeadlock(findings) || describeContested(findings);
     return named ? `${detail}; ${named}` : detail;
-  }
-
-  /**
-   * The `nextAction` of a stop for review (card T1-REVIEW-RULE-GOAL-2, R5): `base`, and after it the ruling guidance exactly
-   * when `review` holds a block decision recorded with `stopReview` that no ruling has lifted, the stop `aidlc review rule`
-   * acts on. Every site that builds or materializes a stop for review takes its `nextAction` from here.
-   */
-  private reviewNextAction(cardId: string, review: ReviewLedger, base: string): string {
-    if (stoppingDecision(review)?.outcome !== 'block') return base;
-    return `${base}. The ruling on each finding is the owner's: only on the owner's instruction in the session, record it with \`aidlc review rule ${cardId} <finding> --reject|--defer --by <who> --reason "<text>"\` (--reject: the finding does not hold; --defer: it holds and is left to follow-up work); a finding left unruled keeps the stop`;
   }
 
   private guardFindingsMutation(run: CardRun): void {
@@ -812,7 +741,7 @@ export class CardRunner {
     if (run.mergeVerified) return 'the candidate is merged; a change to the card goes to a follow-up card';
     const open = this.ops.list({ cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
     if (open.length) return `operation(s) of this card are unresolved (${open.join(', ')}); reconcile them first`;
-    const flight = this.inFlight(run, 'formal');
+    const flight = inFlightOf(run, 'formal');
     if (flight) return `${flight}; amend after its verdict lands`;
     if (run.pendingRepair) return `a ${run.pendingRepair.kind} repair is pending (${run.pendingRepair.detail}); finish it first`;
     if (!run.contract) return 'the card run holds no contract (it was created before T1-CARD-CONTRACT-2), so no amendment can be recorded';
@@ -834,32 +763,6 @@ export class CardRunner {
         return kind;
       },
     };
-  }
-
-  /**
-   * The contract gate (card T0-CONTRACT-GATE-2 R1): the contract fields, in the order of `CONTRACT_FIELDS`, in which `card`
-   * differs from the contract `run` recorded, when the run holds a `contract`, no `mergeVerified` and is not DONE; empty on
-   * every other record. It reads the card and that one record and nothing else (no operation, no review in flight, no
-   * pending repair), so it does not depend on whether `amendmentRefusal` would admit the owner's amendment.
-   */
-  private contractChanged(card: Card, run: CardRun): string[] {
-    return !run.contract || run.mergeVerified || run.state === 'DONE' ? [] : changedContractFields(run.contract, card);
-  }
-
-  /**
-   * The gate on the record locked where `preReview` reserves its round or `formalReview` its decision (card T0-CONTRACT-GATE-2
-   * R5): the call holds the card it read, so a change found here is an amendment another caller recorded during the call.
-   */
-  private refuseAmendedContract(card: Card, locked: CardRun): void {
-    const changed = this.contractChanged(card, locked);
-    if (changed.length) throw new Error(`the contract of card ${card.id} was amended after this command read the run (${changed.join(', ')}); run the command again`);
-  }
-
-  /** The refusal of `next`, `recordAttempt`, `preReview` and `formalReview` while the gate applies (card T0-CONTRACT-GATE-2 R6). */
-  private contractGate(card: Card, run: CardRun): string | undefined {
-    const changed = this.contractChanged(card, run);
-    if (!changed.length) return undefined;
-    return `card ${card.id} differs from the contract its run recorded in ${changed.join(', ')}: nothing is recorded, reviewed, shipped or built on it until the owner's amendment is recorded with \`aidlc card amend ${card.id} --by <who> --reason <text>\` or the card text is restored to the recorded contract, which is the way on where the amendment is refused`;
   }
 
   /**
@@ -1136,7 +1039,7 @@ export class CardRunner {
     // before the refusal; a renewal that does not land keeps an ownership stop, which selects STOP (WAIT on an unknown
     // operation), never a gated state. It saves nothing, appends nothing and renews no lease; in every other state the
     // dispatch goes on as before.
-    const gate = read?.gated && !dry ? this.contractGate(card, run) : undefined;
+    const gate = read?.gated && !dry ? contractGate(card, run) : undefined;
     if (gate && ['BUILD', 'REVIEW_FIX', 'SHIP'].includes(this.assess(goal, card, run, now, undefined, { lease, dry: true, record: run, facts }).decision.state)) throw new Error(gate);
     // A merged card stopped for ownership is reconciled once the blocking lease is gone (released, expired or ours):
     // the replacement session may then reclaim the card in CLOSE instead of reading the old stop forever.
@@ -1180,7 +1083,7 @@ export class CardRunner {
       // BUILD opened after the block settled as not counted, the candidate's success standing (card T0-DISPUTE-RUNNING-ATTEMPT);
       // exhausted pre-review rounds reuse the receipt with the finding open, and settle nothing (R3 decision 1 F1).
       const kept = run.blockedReceipt;
-      const disputed = kept?.stage === 'formal' || (kept?.round !== undefined && this.blockAnswered(run, { stage: 'pre', cycle: kept.cycle, round: kept.round }).answered);
+      const disputed = kept?.stage === 'formal' || (kept?.round !== undefined && blockAnswered(run, { stage: 'pre', cycle: kept.cycle, round: kept.round }).answered);
       const repair = disputed ? run.effort?.attempts.find((a) => a.outcome === 'running') : undefined;
       run = save({ ...run, dodReceipt: reusable, blockedReceipt: undefined, effort: repair && run.effort ? settleDisputedRepair(run.effort, now) : run.effort });
       if (repair && !run.effort?.attempts.some((a) => a.outcome === 'running')) append({ type: 'ATTEMPT_FINISHED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { n: repair.n, outcome: 'not-counted', reason: 'review-disputed' } });
@@ -1228,7 +1131,7 @@ export class CardRunner {
         const lastBlock = [...run.review.invocations].reverse().find((i) => i.candidateDigest === run.candidate?.digest && (i.outcome === 'block' || i.outcome === 'pass'));
         if (!lastBlock || lastBlock.outcome !== 'block' || reviewExhausted) return false;
         // Disputes reach a reviewer only through the command path; a ship-path reviewer re-reads a verdict file.
-        const answered = this.config.formalReview.command.length > 0 && run.candidate?.sha ? this.blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }).answered : false;
+        const answered = this.config.formalReview.command.length > 0 && run.candidate?.sha ? blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }).answered : false;
         return this.invocationBlocking(run, card, lastBlock) && !answered;
       })(),
       reviewExhausted,
@@ -1245,7 +1148,7 @@ export class CardRunner {
     // A CI WAIT the run cannot resume is a STOP that keeps `ciWait`, decided before any save (card T0-SHIP-CI-WAIT-GUARDS R2 to R5).
     const ciStop = selected.ciWait !== undefined ? this.ciWaitStop(run, now) : undefined;
     // A stop the machine builds here from a recorded decision (`reviewStop`) has its generic text: the runner names the ruling.
-    const decision: CardDecision = ciStop ? { state: 'STOP', reason: ciStop.detail, stop: ciStop, admitMutations: false } : selected.reason === REVIEW_EXHAUSTED_REASON && selected.stop ? { ...selected, stop: { ...selected.stop, nextAction: this.reviewNextAction(card.id, run.review, selected.stop.nextAction) } } : selected;
+    const decision: CardDecision = ciStop ? { state: 'STOP', reason: ciStop.detail, stop: ciStop, admitMutations: false } : selected.reason === REVIEW_EXHAUSTED_REASON && selected.stop ? { ...selected, stop: { ...selected.stop, nextAction: reviewNextAction(card.id, run.review, selected.stop.nextAction) } } : selected;
     let next: CardRun = { ...run, state: decision.state, stop: decision.stop ?? run.stop, blocker: decision.state === 'STOP' ? decision.reason : undefined };
     // The selection's CARD_STATE is owed, not appended (card T0-CARD-STATE-OWED R1): the write that stores the selected state
     // carries it, and it is appended once that write lands. The caller makes that write; a dry assessment owes nothing.
@@ -1400,7 +1303,7 @@ export class CardRunner {
         // The handoff (`review-fix`) was returned by the ship; from here on the repair is BUILD work.
         const running = episode?.attempts.find((a) => a.outcome === 'running');
         const reasons = run.review.lastVerdict?.reasons ?? [];
-        const open = run.candidate?.sha ? this.blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }).open : [];
+        const open = run.candidate?.sha ? blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }).open : [];
         const commandReviewer = this.config.formalReview.command.length > 0;
         const disputeHint = open.length
           ? ` Open finding(s): ${open.join(', ')}; a finding that does not hold is disputed with \`aidlc review dispute ${card.id} <id> --note "<why>"\`${commandReviewer ? ', and the next decision runs on the unchanged candidate once every finding of the block is disputed.' : '; the ship-path reviewer re-reads a verdict file and receives no notes, so a dispute is recorded for the human adjudicator and the candidate ships again only once it changes.'}`
@@ -1733,7 +1636,7 @@ export class CardRunner {
     this.deliverOwed(goal, card, run);
     // The contract gate (card T0-CONTRACT-GATE-2 R2) on the record read above, before the one write; an amendment recorded
     // after that read refuses the write as stale.
-    const gate = this.contractGate(card, run);
+    const gate = contractGate(card, run);
     if (gate) throw new Error(gate);
     // A success that lost checks contradicts itself: lost checks are a failed check, recorded as one.
     if (input.outcome === 'success' && input.checksLost?.length) throw new Error(`a successful attempt cannot report lost checks (${input.checksLost.join(', ')}); record the attempt as fail with the cause`);
@@ -1851,13 +1754,13 @@ export class CardRunner {
     if (!candidate) return 'no candidate is bound to this run; nothing to withdraw';
     if (run.effort?.terminal !== 'succeeded') return 'the effort episode is open, so no success binds the candidate; repair it and record the attempt';
     if (run.pendingRepair) return `a ${run.pendingRepair.kind} repair is pending (${run.pendingRepair.detail}); finish it first`;
-    const flight = this.inFlight(run, 'pre') ?? this.inFlight(run, 'formal');
+    const flight = inFlightOf(run, 'pre') ?? inFlightOf(run, 'formal');
     if (flight) return `${flight}; withdraw after its verdict lands`;
     // The latest R3 decision on the candidate refuses unless it is an advisory block (card T0-ADVISORY-WITHDRAW, issue 449): the
     // advisory finding may be an introduced defect, and its fix goes back through the DoD and its own R3 decision. A ruled pass is
     // the standing decision and refuses whatever invocation follows it.
     const decided = [...run.review.invocations].reverse().find((i) => i.candidateDigest === candidate.digest && (i.outcome === 'pass' || i.outcome === 'block'));
-    if (this.ruledPass(run) || (decided && !(decided.outcome === 'block' && !this.invocationBlocking(run, card, decided)))) return `R3 decided candidate ${candidate.sha.slice(0, 12)}, so it cannot be withdrawn; ship it, repair a block, or take the defect to a follow-up card`;
+    if (ruledPass(run) || (decided && !(decided.outcome === 'block' && !this.invocationBlocking(run, card, decided)))) return `R3 decided candidate ${candidate.sha.slice(0, 12)}, so it cannot be withdrawn; ship it, repair a block, or take the defect to a follow-up card`;
     const open = this.ops.list({ goalId: goal.id, cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
     return open.length ? `operation(s) of this card are unresolved (${open.join(', ')}); reconcile them first` : undefined;
   }
@@ -1869,7 +1772,7 @@ export class CardRunner {
    */
   private movedHead(card: Card, run: CardRun): CardDirective | undefined {
     const sha = run.candidate?.sha;
-    if (!this.repo.isGit || sha === undefined || this.ruledPass(run)) return undefined;
+    if (!this.repo.isGit || sha === undefined || ruledPass(run)) return undefined;
     const decided = [...run.review.invocations].reverse().find((i) => i.candidateDigest === run.candidate?.digest && (i.outcome === 'pass' || i.outcome === 'block'));
     if (decided?.outcome !== 'block' || this.invocationBlocking(run, card, decided)) return undefined;
     let head: string;
@@ -2085,7 +1988,7 @@ export class CardRunner {
    * the committed diff for another commit in a git repository (a delta above the cap refuses the dispatch), none elsewhere.
    */
   shipBindings(run: CardRun): { policyHash: string; deltaPaths?: string[] } {
-    const since = this.lastReviewedSha(run, 'formal');
+    const since = lastReviewedSha(run, 'formal');
     const sha = run.candidate?.sha;
     const deltaPaths = since === undefined ? undefined : since === sha ? [] : this.repo.isGit && sha ? this.collectDelta(this.reviewCheckout(run), since, sha, this.config.formalReview.maxDiffBytes, 'formalReview.maxDiffBytes').changedPaths : undefined;
     return { policyHash: policyHash(this.reviewPolicy()), deltaPaths };
@@ -2098,7 +2001,7 @@ export class CardRunner {
     if (armed.stop || armed.state === 'STOP') return `the card run was stopped (${armed.stop?.reason ?? 'STOP'})`;
     // The contract gate on the record re-read under the lock (card T0-CONTRACT-GATE-2 R5): the ship holds the card it read,
     // so a change found here is an amendment another caller recorded after the dispatch read the run.
-    const amended = this.contractChanged(card, armed);
+    const amended = contractChanged(card, armed);
     if (amended.length) return `the contract of the card was amended meanwhile (${amended.join(', ')})`;
     if ((armed.candidate?.digest ?? 'unknown') !== (issued.candidate?.digest ?? 'unknown')) return `the candidate changed (${(issued.candidate?.digest ?? 'unknown').slice(0, 12)} admitted, ${(armed.candidate?.digest ?? 'none').slice(0, 12)} recorded meanwhile)`;
     if (!armed.dodReceipt || (card.tdd && !armed.redReceipt) || armed.candidate?.dirty) return 'the candidate is no longer ready (a receipt was cleared meanwhile)';
@@ -2118,7 +2021,7 @@ export class CardRunner {
     if (!eligibility.eligible) return `the candidate lost its pre-review eligibility (${eligibility.reason})`;
     const formal = this.config.formalReview;
     if (formal.command.length) {
-      const last = this.ruledPass(armed) ?? this.lastFormalInvocation(armed.review.invocations, digest);
+      const last = ruledPass(armed) ?? this.lastFormalInvocation(armed.review.invocations, digest);
       const admitted = last?.outcome === 'pass' || (last?.outcome === 'block' && !this.invocationBlocking(armed, card, last));
       if (!admitted) return `the candidate lost its formal review admission (${last?.outcome ?? 'no decision'} recorded meanwhile)`;
     }
@@ -2187,7 +2090,7 @@ export class CardRunner {
     }
     // A ruled candidate takes no pre-review round: the stopping R3 block opened a cycle that holds none, and a candidate handed
     // to R3 by exhausted rounds holds no pass. The in-flight check above stays; the formal gate admits the ship (card T1-REVIEW-RULE-SHIP).
-    if (this.ruledPass(run)) return { run };
+    if (ruledPass(run)) return { run };
     const rounds = run.preReview.rounds.filter((r) => r.cycle === cycle && r.outcome !== 'pending');
     const decided = rounds.filter((r) => r.outcome === 'pass' || r.outcome === 'block');
     const blocks = decided.filter((r) => r.outcome === 'block');
@@ -2208,19 +2111,19 @@ export class CardRunner {
         }
         return { run: handed };
       }
-      const stop = makeStop('review', `pre-review rounds exhausted (${blocks.length}/${cfg.rounds} blocks in R3 cycle ${cycle}); last block: ${quotedList(residual) || 'see the retained verdicts'}${deadlock ? `; ${deadlock}` : ''}`, this.reviewNextAction(card.id, run.review, `read the retained verdicts under .review/${card.id}.pre.*; fix within scope and re-run, or set preReview.onExhausted to "ship" to hand the residual findings to R3`), { at: now, global: false });
+      const stop = makeStop('review', `pre-review rounds exhausted (${blocks.length}/${cfg.rounds} blocks in R3 cycle ${cycle}); last block: ${quotedList(residual) || 'see the retained verdicts'}${deadlock ? `; ${deadlock}` : ''}`, reviewNextAction(card.id, run.review, `read the retained verdicts under .review/${card.id}.pre.*; fix within scope and re-run, or set preReview.onExhausted to "ship" to hand the residual findings to R3`), { at: now, global: false });
       const stopped = this.save({ ...run, state: 'STOP', stop });
       return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
     }
     const last = [...rounds].reverse().find((r) => r.candidateDigest === digest);
     let disputedNote = '';
     if (last?.outcome === 'block') {
-      const answered = this.blockAnswered(run, { stage: 'pre', cycle, round: last.round });
+      const answered = blockAnswered(run, { stage: 'pre', cycle, round: last.round });
       if (!answered.answered) {
         // Reaching SHIP with a blocked, unrepaired candidate: hand it back with the reasons and the open finding ids.
         // The episode reopens so the repair can be recorded; the review budget, not the ladder, paid for the block.
         this.storedReason('pre-review block still pending');
-        const next = this.save({ ...run, state: 'BUILD', dodReceipt: undefined, effort: run.effort ? reopenAfterReviewBlock(run.effort, 'pre-review block still pending') : run.effort, blockedReceipt: this.keepReceipt(run, { stage: 'pre', cycle, round: last.round, candidateSha: run.candidate?.sha }) });
+        const next = this.save({ ...run, state: 'BUILD', dodReceipt: undefined, effort: run.effort ? reopenAfterReviewBlock(run.effort, 'pre-review block still pending') : run.effort, blockedReceipt: keepReceipt(run, { stage: 'pre', cycle, round: last.round, candidateSha: run.candidate?.sha }) });
         const admitted = run.effort ? repairAction(run.effort, { harderProblem: true, limitsPermit: true }) : undefined;
         const ids = answered.open.length ? ` Open finding(s): ${answered.open.join(', ')}; dispute one with \`aidlc review dispute ${card.id} <id> --note "<why>"\`, and the round runs on the unchanged candidate once every finding of the block is disputed.` : '';
         return { run: next, directive: { kind: 'build', cardId: card.id, worktree: run.worktree ?? this.worktreePath(card.id), tdd: card.tdd, redReceipt: run.redReceipt, dodCommand: card.dod_command, effort: admitted?.action === 'attempt' ? admitted.effort : (run.effort?.baseline ?? 'medium'), attempt: admitted?.action === 'attempt' ? admitted.n : run.effort ? ladderNumber(run.effort, run.effort.attempts.length) : 1, skills: this.buildSkills(goal, card), narration: `Pre-review block still pending on candidate ${digest ?? 'unknown'}: ${quotedList(last.reasons) || 'see the retained verdict'}. Fix within scope, rerun the DoD, record the attempt with the new candidate sha, then \`aidlc review pre ${card.id}\`.${ids}` } };
@@ -2284,7 +2187,7 @@ export class CardRunner {
     const now = this.clock();
     const digest = run.candidate?.digest;
     // A pass by ruling admits the ship of its candidate with no review and no second pass (card T1-REVIEW-RULE-SHIP R4).
-    const ruled = this.ruledPass(run);
+    const ruled = ruledPass(run);
     if (ruled) {
       this.publishRuled(card, run, ruled);
       return undefined;
@@ -2304,10 +2207,10 @@ export class CardRunner {
         this.repairCanonical(goal, card, run, last);
         return undefined;
       }
-      const answered = run.candidate?.sha ? this.blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }) : { answered: false, open: [] };
+      const answered = run.candidate?.sha ? blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }) : { answered: false, open: [] };
       if (!answered.answered) {
         this.storedReason(REVIEW_FIX_REASON);
-        const next = this.save({ ...run, state: 'REVIEW_FIX', dodReceipt: undefined, blockedReceipt: this.keepReceipt(run, { stage: 'formal', candidateSha: run.candidate?.sha }) });
+        const next = this.save({ ...run, state: 'REVIEW_FIX', dodReceipt: undefined, blockedReceipt: keepReceipt(run, { stage: 'formal', candidateSha: run.candidate?.sha }) });
         const ids = answered.open.length ? ` Open finding(s): ${answered.open.join(', ')}; dispute one with \`aidlc review dispute ${card.id} <id> --note "<why>"\`, and the next decision runs on the unchanged candidate once every finding of the block is disputed.` : '';
         return { run: next, directive: { kind: 'review-fix', cardId: card.id, reasons: run.review.lastVerdict?.reasons ?? [], remainingDecisions: Math.max(0, this.formalAllowance(run, card) - run.review.substantiveDecisions), narration: `Formal review block still pending on candidate ${digest ?? 'unknown'}: fix within scope or revert, rebuild, and record the attempt with the new candidate sha.${ids}${this.classRepairNote(run)} ${REPRO_REQUEST}` } };
       }
@@ -2332,7 +2235,7 @@ export class CardRunner {
     const baseSyncDecision = this.baseSyncDue(run);
     const allowance = this.formalAllowance(run, card);
     if (run.review.substantiveDecisions >= allowance && !baseSyncDecision) {
-      const stop = makeStop('review', `a further required review of candidate ${digest ?? 'unknown'} exceeds ${this.allowanceName(run, allowance, 'allowance')} (${run.review.substantiveDecisions} used)`, this.reviewNextAction(card.id, run.review, 'return the retained verdict evidence for human adjudication; no counter reset'), { at: now, global: false });
+      const stop = makeStop('review', `a further required review of candidate ${digest ?? 'unknown'} exceeds ${this.allowanceName(run, allowance, 'allowance')} (${run.review.substantiveDecisions} used)`, reviewNextAction(card.id, run.review, 'return the retained verdict evidence for human adjudication; no counter reset'), { at: now, global: false });
       const stopped = this.save({ ...run, state: 'STOP', stop });
       return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
     }
@@ -2416,16 +2319,7 @@ export class CardRunner {
     const decided = run.review.invocations.filter((i) => i.outcome === 'pass' || i.outcome === 'block');
     if (decided.some((i) => i.secondPass)) return false;
     const last = [...decided].reverse().find((i) => i.candidateDigest === run.candidate?.digest);
-    return last?.outcome === 'pass' && !this.ruledPass(run);
-  }
-
-  /**
-   * The pass by ruling recorded for the run's candidate digest (card T1-REVIEW-RULE-SHIP R4), found by its own identity: `ruled`
-   * and that digest. It is the candidate's standing decision whatever invocation the ledger holds after it, under any reviewer
-   * name, since `formalAdmission` admits no review of a ruled candidate. A candidate with another digest has none.
-   */
-  private ruledPass(run: CardRun): ReviewInvocation | undefined {
-    return [...run.review.invocations].reverse().find((i) => i.ruled && i.candidateDigest === run.candidate?.digest);
+    return last?.outcome === 'pass' && !ruledPass(run);
   }
 
   /**
@@ -2484,19 +2378,6 @@ export class CardRunner {
   }
 
   /**
-   * The candidate a review was prepared for (its diff collected, its guards checked) must still be the record's candidate
-   * when the round or decision is reserved: a candidate recorded meanwhile refuses the reservation, and the command is
-   * run again for the current candidate.
-   */
-  private refuseReplacedCandidate(current: CardRun, card: Card, stage: 'pre' | 'formal', candidateSha: string, candidateDigest: string): void {
-    const sha = current.candidate?.sha;
-    const digest = current.candidate?.digest ?? sha;
-    if ((sha !== undefined && sha !== candidateSha) || (digest !== undefined && digest !== candidateDigest)) {
-      throw new Error(`the candidate changed since the review was prepared (${candidateSha.slice(0, 12)} prepared, ${(sha ?? digest ?? 'none').slice(0, 12)} recorded meanwhile); run \`aidlc review ${stage === 'pre' ? 'pre' : 'r3'} ${card.id}\` again for the current candidate`);
-    }
-  }
-
-  /**
    * The checkout as it is right before dispatch: still at the pinned candidate and still clean. The diff was collected
    * before the reservation; a change since then would send inputs the recorded candidate does not have.
    */
@@ -2506,31 +2387,21 @@ export class CardRunner {
     if (head !== candidateSha) throw new Error(`checkout ${cwd} moved to ${head.slice(0, 12)} since the review was prepared for ${candidateSha.slice(0, 12)}; check out the candidate and run the review again`);
   }
 
-  /** One round or decision in flight per card, whatever the candidate: a reservation for any candidate refuses a second dispatch. */
-  private inFlight(current: CardRun, stage: 'pre' | 'formal'): string | undefined {
-    if (stage === 'pre') {
-      const pending = current.preReview.rounds.find((r) => r.outcome === 'pending');
-      return pending ? `a pre-review round of this card is in flight (candidate ${(pending.candidateSha ?? pending.candidateDigest).slice(0, 12)}, reservation ${pending.reservationId ?? 'unknown'}, requested ${pending.requestedAt}); wait for it, do not dispatch another` : undefined;
-    }
-    const pending = current.review.invocations.find((i) => i.outcome === 'pending');
-    return pending ? `a formal review of this card is in flight (candidate ${(pending.candidateSha ?? pending.candidateDigest).slice(0, 12)}, ${pending.invocationId}, requested ${pending.requestedAt}); wait for it, do not dispatch another` : undefined;
-  }
-
   /** The R3 guards over one record: stop, R2 eligibility, an in-flight decision, a quota hold, the same-candidate rule, the allowances. */
   private formalAdmission(current: CardRun, card: Card, candidateSha: string, candidateDigest: string, now: string, cfg: FormalReviewer): void {
-    this.refuseStopped(current);
+    refuseStopped(current);
     // A decision recorded as a stop ends the review even when its commit landed only as history behind a newer candidate:
     // no further decision is admitted, here and on the record locked at reservation (card T1-EFF-R3-PROGRESS-2).
     const recordedStop = current.review.invocations.find((i) => i.stopReview && !i.stopLifted)?.stopReview;
     if (recordedStop) throw new Error(`a formal decision of this card recorded a stop for a ruling (${recordedStop}); no review may run: return the retained verdict evidence for human adjudication`);
     // A candidate that passed by ruling takes no further decision and no second pass (card T1-REVIEW-RULE-SHIP, forbid).
-    const ruled = this.ruledPass(current);
+    const ruled = ruledPass(current);
     if (ruled) throw new Error(`candidate ${candidateSha.slice(0, 12)} passed by ruling (${ruled.reviewer}); no review may run: ship it with \`aidlc card next ${card.id}\``);
     const eligibility = this.preReviewEligibility(current, candidateDigest);
     if (!eligibility.eligible) throw new Error(`pre-review pass required first (${eligibility.reason}): run \`aidlc review pre ${card.id}\` on candidate ${candidateSha.slice(0, 12)} before the formal review`);
     const ledger = current.review;
     const forCandidate = ledger.invocations.filter((i) => i.reviewer === cfg.reviewer && i.candidateDigest === candidateDigest);
-    const inFlight = this.inFlight(current, 'formal');
+    const inFlight = inFlightOf(current, 'formal');
     if (inFlight) throw new Error(inFlight);
     const lastForCandidate = forCandidate[forCandidate.length - 1];
     if (lastForCandidate?.outcome === 'quota-hold' && lastForCandidate.holdUntil && Date.parse(lastForCandidate.holdUntil) > Date.parse(now)) {
@@ -2542,10 +2413,10 @@ export class CardRunner {
     if (active.cfg.reviewer !== cfg.reviewer) throw new Error(`the formal reviewer changed since the review was prepared (${cfg.reviewer} prepared, ${active.cfg.reviewer} due now); run the command again`);
     // Same-candidate rule, keyed by the committed sha (`ofCurrentCandidate`) and independent of the reviewer's name: a blocked, unchanged
     // candidate (an advisory block included) is re-decided only with every finding of the block disputed.
-    const lastDecided = [...ledger.invocations].reverse().find((i) => this.ofCurrentCandidate(current, i, candidateSha, candidateDigest) && (i.outcome === 'pass' || i.outcome === 'block'));
+    const lastDecided = [...ledger.invocations].reverse().find((i) => ofCurrentCandidate(current, i, candidateSha, candidateDigest) && (i.outcome === 'pass' || i.outcome === 'block'));
     if (lastDecided?.outcome === 'block') {
-      const answered = this.blockAnswered(current, { stage: 'formal', candidateSha });
-      if (!answered.answered) throw new Error(this.sameCandidateRefusal(card, candidateSha, 'its last formal decision', answered.open));
+      const answered = blockAnswered(current, { stage: 'formal', candidateSha });
+      if (!answered.answered) throw new Error(sameCandidateRefusal(card, candidateSha, 'its last formal decision', answered.open));
     }
     // A decision in flight for another candidate is spent as far as the allowance is concerned.
     const pendingDecisions = ledger.invocations.filter((i) => i.outcome === 'pending').length;
@@ -2617,13 +2488,13 @@ export class CardRunner {
     // mutation: a retry of the candidate on that reviewer runs at the same level, and a moved HEAD changes nothing.
     const effort: ReviewEffortLevel | undefined = cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths) : undefined;
     // The delta since the candidate the stage last decided on (R9), collected before the lock and bound to that decision under it.
-    let since = this.lastReviewedSha(persisted, 'formal');
+    let since = lastReviewedSha(persisted, 'formal');
     // A second pass reads the whole diff, so it is not a follow-up to the pass before it.
     let delta = since && !secondPass ? this.collectDelta(cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
     persisted = this.releaseFailedReservation(goal, card, persisted, reviewDir);
     // The release re-reads the record: a decision another window committed meanwhile moves the last reviewed candidate, and the delta follows it (under the same cap) before anything is reserved.
-    if (this.lastReviewedSha(persisted, 'formal') !== since) {
-      since = this.lastReviewedSha(persisted, 'formal');
+    if (lastReviewedSha(persisted, 'formal') !== since) {
+      since = lastReviewedSha(persisted, 'formal');
       delta = since && !secondPass ? this.collectDelta(cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
     }
     // Exhausted rounds reach R3 through the command as through the gate: the hand-off is recorded once either way, and only
@@ -2682,11 +2553,11 @@ export class CardRunner {
       this.journal(goal.id).append({ type: 'REVIEW_ADMITTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, seq: admittedSeq, reviewer: cfg.reviewer } });
       this.updateRun(goal.id, card.id, (locked) => {
         const current = locked ?? persisted;
-        this.refuseAmendedContract(card, current);
-        this.refuseReplacedCandidate(current, card, 'formal', candidateSha, candidateDigest);
+        refuseAmendedContract(card, current);
+        refuseReplacedCandidate(current, card, 'formal', candidateSha, candidateDigest);
         this.refuseChangedCheckout(current, cwd, candidateSha);
         this.formalAdmission(current, card, candidateSha, candidateDigest, now, cfg);
-        if (this.lastReviewedSha(current, 'formal') !== since) throw new Error('a formal decision was recorded since the delta was collected; run the command again');
+        if (lastReviewedSha(current, 'formal') !== since) throw new Error('a formal decision was recorded since the delta was collected; run the command again');
         if (this.secondPassDue(current) !== secondPass) throw new Error('the second pass changed since the review was prepared; run the command again');
         if (current.ownerGeneration !== undefined) {
           this.renewOwnLease(card.id, current, now);
@@ -2698,9 +2569,9 @@ export class CardRunner {
         decisionNo = current.review.substantiveDecisions + 1;
         maxDecisionsNo = this.formalAllowance(current, card);
         advisoryNotes = secondPass ? [] : this.advisoryNotesFor(current, candidateSha, candidateDigest);
-        seen = this.findingsSnapshot(current);
+        seen = findingsSnapshot(current);
         held = heldFindings(current.findings, seen);
-        priorFindings = this.priorFindingsFor(current, [...held, ...previousDecisionFindings(current.findings, decisionNo)]);
+        priorFindings = priorFindingsFor(current, [...held, ...previousDecisionFindings(current.findings, decisionNo)]);
         const reservation: ReviewInvocation = { invocationId, candidateDigest, candidateSha, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: cfg.reviewer, requestedAt: now, outcome: 'pending', ...(secondPass ? { secondPass: true } : {}), decision: decisionNo, held, policyHash: hash, ...(effort ? { effort } : {}), ...(baseSyncDecision ? { baseSync: true } : {}), timeoutMs: cfg.timeoutMs };
         // What the reviewer receives is retained next to its verdict, so a commit from the retained result binds the same snapshot.
         writeRetainedJson(reservationPath(reviewDir, fileStem), { invocationId, candidateSha, candidateDigest, requestedAt: now, changedPaths, seen, policyHash: hash, deltaPaths: delta?.changedPaths, timeoutMs: cfg.timeoutMs });
@@ -2998,11 +2869,11 @@ export class CardRunner {
                 case 'review-fix': {
                   // The review budget, not the ladder, paid for this block: the episode reopens and the repair is the next attempt.
                   const effort = x.effort ? reopenAfterReviewBlock(x.effort, classified.reasons[0] ?? 'review block') : x.effort;
-                  next = { ...next, state: 'REVIEW_FIX', effort, dodReceipt: undefined, blocker: undefined, blockedReceipt: this.keepReceipt(x, { stage: 'formal', candidateSha }) };
+                  next = { ...next, state: 'REVIEW_FIX', effort, dodReceipt: undefined, blocker: undefined, blockedReceipt: keepReceipt(x, { stage: 'formal', candidateSha }) };
                   break;
                 }
                 case 'stop-review': {
-                  const stop = makeStop('review', this.withContest(rec.decision.detail, next.findings), this.reviewNextAction(card.id, next.review, 'return the retained verdict evidence for human adjudication; no counter reset'), { at: after, global: false });
+                  const stop = makeStop('review', this.withContest(rec.decision.detail, next.findings), reviewNextAction(card.id, next.review, 'return the retained verdict evidence for human adjudication; no counter reset'), { at: after, global: false });
                   next = { ...next, state: 'STOP', stop };
                   break;
                 }
@@ -3119,25 +2990,15 @@ export class CardRunner {
     return Date.parse(fallbackHold) < Date.parse(primaryHold) ? { cfg: fallbackCfg, waitUntil: fallbackHold } : { cfg: primary, waitUntil: primaryHold };
   }
 
-  /**
-   * Whether a review invocation or pre-review round is a decision of the current candidate in the same-candidate rules (card
-   * T1-CARD-AMEND): its digest is the candidate's, or its commit is and no amendment of the run invalidated `review`; once one
-   * has, a record under an earlier digest of the same commit belongs to an earlier candidate. No record is rewritten.
-   */
-  private ofCurrentCandidate(run: CardRun, entry: { candidateSha?: string; candidateDigest: string }, candidateSha: string, candidateDigest: string): boolean {
-    if (entry.candidateDigest === candidateDigest) return true;
-    return (entry.candidateSha ?? entry.candidateDigest) === candidateSha && !run.amendments.some((a) => a.invalidated.includes('review'));
-  }
-
   /** The R2 guards over one record: stop, an in-flight round, a quota hold, exhausted rounds, the same-candidate rule. Returns the round numbering and the pre-reviewer to run. */
   private preReviewAdmission(current: CardRun, card: Card, candidateSha: string, candidateDigest: string, now: string): { cycle: number; round: number; attemptNo: number; reviewer: PreReviewer } {
     const cfg = this.config.preReview;
-    this.refuseStopped(current);
+    refuseStopped(current);
     // As for R3 (`formalAdmission`): a candidate that passed by ruling takes no pre-review round, so none can be in flight or block it (card T1-REVIEW-RULE-SHIP).
-    if (this.ruledPass(current)) throw new Error(`candidate ${candidateSha.slice(0, 12)} passed by ruling; no review may run: ship it with \`aidlc card next ${card.id}\``);
+    if (ruledPass(current)) throw new Error(`candidate ${candidateSha.slice(0, 12)} passed by ruling; no review may run: ship it with \`aidlc card next ${card.id}\``);
     const cycle = current.review.substantiveBlocks; // an R3 block restarts the pre-review cycle; an R3 pass does not
-    const forCandidate = current.preReview.rounds.filter((r) => this.ofCurrentCandidate(current, r, candidateSha, candidateDigest));
-    const inFlight = this.inFlight(current, 'pre');
+    const forCandidate = current.preReview.rounds.filter((r) => ofCurrentCandidate(current, r, candidateSha, candidateDigest));
+    const inFlight = inFlightOf(current, 'pre');
     if (inFlight) throw new Error(inFlight);
     const rounds = current.preReview.rounds.filter((r) => r.cycle === cycle && r.outcome !== 'pending');
     const pendingInCycle = current.preReview.rounds.filter((r) => r.cycle === cycle && r.outcome === 'pending').length;
@@ -3150,8 +3011,8 @@ export class CardRunner {
     const lastDecided = [...forCandidate].reverse().find((r) => r.outcome === 'pass' || r.outcome === 'block');
     if (lastDecided?.outcome === 'pass') throw new Error(`candidate ${candidateSha.slice(0, 12)} already holds a pre-review pass (round ${lastDecided.round} of cycle ${lastDecided.cycle}); run \`aidlc card next ${card.id}\` instead of another round`);
     if (lastDecided?.outcome === 'block') {
-      const answered = this.blockAnswered(current, { stage: 'pre', cycle: lastDecided.cycle, round: lastDecided.round });
-      if (!answered.answered) throw new Error(this.sameCandidateRefusal(card, candidateSha, `pre-review round ${lastDecided.round}`, answered.open));
+      const answered = blockAnswered(current, { stage: 'pre', cycle: lastDecided.cycle, round: lastDecided.round });
+      if (!answered.answered) throw new Error(sameCandidateRefusal(card, candidateSha, `pre-review round ${lastDecided.round}`, answered.open));
     }
     return { cycle, round: rounds.filter((r) => r.outcome === 'pass' || r.outcome === 'block').length + pendingInCycle + 1, attemptNo: forCandidate.length + 1, reviewer };
   }
@@ -3181,7 +3042,7 @@ export class CardRunner {
     // has no effort policy, and its argv is dispatched as before.
     const effort = cfg.reviewer !== primary.reviewer && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths) : undefined;
     // The delta since the candidate the stage last decided on (R9), collected before the lock and bound to that decision under it.
-    const since = this.lastReviewedSha(persisted, 'pre');
+    const since = lastReviewedSha(persisted, 'pre');
     const delta = since ? this.collectDelta(cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
     // The in-round fallback (card T1-EFF-R2-ANGLE-FALLBACK): a round on the primary hands the panel preReview.fallback when one
     // is configured and the diff and the delta fit its cap, so an angle without a verdict reruns on it; otherwise the round runs
@@ -3204,8 +3065,8 @@ export class CardRunner {
     let seen: Record<string, FindingSnapshot> = {};
     this.updateRun(goal.id, card.id, (locked) => {
       const current = locked ?? persisted;
-      this.refuseAmendedContract(card, current);
-      this.refuseReplacedCandidate(current, card, 'pre', candidateSha, candidateDigest);
+      refuseAmendedContract(card, current);
+      refuseReplacedCandidate(current, card, 'pre', candidateSha, candidateDigest);
       this.refuseChangedCheckout(current, cwd, candidateSha);
       const admitted = this.preReviewAdmission(current, card, candidateSha, candidateDigest, now);
       // The reviewer is re-read on the locked record at the clock of the lock: a hold recorded, or one that expired while the
@@ -3213,15 +3074,15 @@ export class CardRunner {
       const atLock = this.preReviewerNow(current, candidateDigest, this.clock()).cfg.reviewer;
       if (atLock !== cfg.reviewer) throw new Error(`the pre-reviewer changed since the first read (${cfg.reviewer}, now ${atLock}: a hold was recorded or cleared meanwhile); run the command again`);
       numbering = { cycle: admitted.cycle, round: admitted.round, attemptNo: admitted.attemptNo };
-      if (this.lastReviewedSha(current, 'pre') !== since) throw new Error('a pre-review round was decided since the delta was collected; run the command again');
+      if (lastReviewedSha(current, 'pre') !== since) throw new Error('a pre-review round was decided since the delta was collected; run the command again');
       if (current.ownerGeneration !== undefined) {
         this.renewOwnLease(card.id, current, now);
         this.leases.fence(resourceKeys.card(this.repo.key, card.id), current.ownerGeneration, currentActor(), now);
       }
       fileStem = preReviewReservationId(card.id, numbering.cycle, numbering.round, numbering.attemptNo, randomUUID().slice(0, 8));
       reservation = { round: numbering.round, cycle: numbering.cycle, reviewer: cfg.reviewer, candidateDigest, candidateSha, requestedAt: now, durationMs: 0, outcome: 'pending', reasons: [], reservationId: fileStem, policyHash: hash, advisory: [], ...(effort ? { effort } : {}), ...(primary.fallback ? { timeoutMs: cfg.timeoutMs } : {}), ...(angleFallback ? { fallbackTimeoutMs: angleFallback.timeoutMs } : {}) };
-      priorFindings = this.priorFindingsFor(current);
-      seen = this.findingsSnapshot(current);
+      priorFindings = priorFindingsFor(current);
+      seen = findingsSnapshot(current);
       return { ...current, preReview: { ...current.preReview, rounds: [...current.preReview.rounds, reservation] } };
     });
     if (!reservation) throw new Error('pre-review round not reserved');
@@ -3298,7 +3159,7 @@ export class CardRunner {
             if (result.outcome === 'block') {
               // The R2 rounds are the pre-review's own budget: the episode reopens and the repair is the next attempt.
               const effort = current.effort ? reopenAfterReviewBlock(current.effort, `pre-review: ${result.reasons[0] ?? 'block'}`) : current.effort;
-              next = { ...next, state: 'BUILD', effort, dodReceipt: undefined, blocker: undefined, blockedReceipt: this.keepReceipt(current, { stage: 'pre', cycle, round, candidateSha }) };
+              next = { ...next, state: 'BUILD', effort, dodReceipt: undefined, blocker: undefined, blockedReceipt: keepReceipt(current, { stage: 'pre', cycle, round, candidateSha }) };
             }
             return next;
           },
@@ -3389,7 +3250,7 @@ export class CardRunner {
       JSON.stringify(verdictInfo.verdict.reasons) === JSON.stringify(commandReasons);
     // The canonical document of a pass by ruling (`publishRuled`), re-read by the ship path, is that ruled pass and never a
     // new decision: a ship pass recorded after it would become the candidate's latest decision and hide it (card T1-REVIEW-RULE-SHIP).
-    const ruled = this.ruledPass(run);
+    const ruled = ruledPass(run);
     const ruledArtifact = ruled !== undefined && verdictInfo.verdict?.verdict === 'pass' && verdictInfo.verdict.sha === run.candidate?.sha && (!rawDoc || (rawDoc.reviewer === ruled.reviewer && rawDoc.sha === run.candidate?.sha));
     // Record a substantive decision only when a verdict exists or the ship outcome is review-related; a
     // merge without a readable verdict is noted as evidence, never counted as a decision or a retry.
@@ -3616,17 +3477,17 @@ export class CardRunner {
             if (classified.outcome === 'pass') {
               // R10: the document blocked on advisory notes only. The loop recorded a pass, no block was consumed and the
               // candidate keeps its receipts; the ship path still refused the merge, so a human decides, not a repair.
-              const stop = makeStop('review', `the ship path refused the merge on reasons the loop reads as advisory notes, never a block: ${quotedList(shipAdvisory) || 'none named'}`, this.reviewNextAction(card.id, latest.review, 'answer the notes or adjust the ship path reviewer; the candidate and its DoD receipt stand, no decision or block was consumed'), { at: now, global: false });
+              const stop = makeStop('review', `the ship path refused the merge on reasons the loop reads as advisory notes, never a block: ${quotedList(shipAdvisory) || 'none named'}`, reviewNextAction(card.id, latest.review, 'answer the notes or adjust the ship path reviewer; the candidate and its DoD receipt stand, no decision or block was consumed'), { at: now, global: false });
               return { state: 'STOP', stop };
             }
             if (latest.review.substantiveBlocks >= MAX_SUBSTANTIVE_REVIEW_DECISIONS || reviewDecision?.action === 'stop-review') {
-              const stop = makeStop('review', this.withContest(reviewDecision?.action === 'stop-review' ? reviewDecision.detail : 'second substantive block', latest.findings), this.reviewNextAction(card.id, latest.review, 'return the PR and retained verdict evidence for human adjudication; no counter reset'), { at: now, global: false });
+              const stop = makeStop('review', this.withContest(reviewDecision?.action === 'stop-review' ? reviewDecision.detail : 'second substantive block', latest.findings), reviewNextAction(card.id, latest.review, 'return the PR and retained verdict evidence for human adjudication; no counter reset'), { at: now, global: false });
               return { state: 'STOP', stop };
             }
             // The two R3 decisions are the formal review's own budget: the episode reopens and the repair is the next attempt.
             const effort = latest.effort ? reopenAfterReviewBlock(latest.effort, classified.reasons[0] ?? 'review block') : latest.effort;
             this.storedReason(REVIEW_FIX_REASON);
-        return { state: 'REVIEW_FIX', effort, dodReceipt: undefined, blockedReceipt: this.keepReceipt(latest, { stage: 'formal', candidateSha: latest.candidate?.sha }) };
+        return { state: 'REVIEW_FIX', effort, dodReceipt: undefined, blockedReceipt: keepReceipt(latest, { stage: 'formal', candidateSha: latest.candidate?.sha }) };
           },
           (next) =>
             next.state === 'STOP' && next.stop
@@ -3644,7 +3505,7 @@ export class CardRunner {
         if (reviewDecision?.action === 'retry-review') {
           return finish(() => ({ state: 'SHIP' }), (next) => ({ run: next, directive: { kind: 'ship', cardId: card.id, base: this.config.base, mode: run.mode, narration: `No verdict (${classified.runStatus}); raw evidence preserved. One retry remains across script and driver: re-run the same ship command.` } }));
         }
-        return stopWith(makeStop('review', 'missing/malformed/stale verdict after the single retry', this.reviewNextAction(card.id, run.review, 'preserve raw output; never pass; hand off for adjudication'), { at: now, global: false }));
+        return stopWith(makeStop('review', 'missing/malformed/stale verdict after the single retry', reviewNextAction(card.id, run.review, 'preserve raw output; never pass; hand off for adjudication'), { at: now, global: false }));
       }
       case 'ci-red':
       case 'ci-timeout': {
@@ -4213,15 +4074,6 @@ export function webSkillsFor(goal: Goal, card: Card): string[] {
     return WEB_EXTENSIONS.has(path.posix.extname(name).toLowerCase()) || segments.some((segment) => WEB_SEGMENTS.has(segment));
   });
   return browser ? [...WEB_SKILLS] : [];
-}
-
-/**
- * Text the loop read from outside (a reviewer's reason, a ship or CI output line, a gh field, an intent line) in a narration or a
- * stop detail: each value is a JSON string, so a quote or a line break inside it cannot end it and it never reads as the loop's
- * own words (card T0-NARRATION-QUOTE). The stored records keep the value as it is.
- */
-export function quotedList(values: string[], separator = ' | '): string {
-  return values.map((v) => JSON.stringify(v)).join(separator);
 }
 
 /**
