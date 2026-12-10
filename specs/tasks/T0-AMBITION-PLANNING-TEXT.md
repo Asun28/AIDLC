@@ -1,7 +1,7 @@
 ---
 id: T0-AMBITION-PLANNING-TEXT
 title: "The four planning directives of an enrolled goal carry one generated instruction for the ambition assessment"
-status: todo
+status: merged
 branch: T0-AMBITION-PLANNING-TEXT
 worktree: D:\wt\AIDLC\T0-AMBITION-PLANNING-TEXT
 plan_ref: plans/ambition-step.md#6-contracts-and-core-interfaces
