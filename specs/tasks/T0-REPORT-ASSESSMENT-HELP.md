@@ -1,7 +1,7 @@
 ---
 id: T0-REPORT-ASSESSMENT-HELP
 title: "`aidlc report --help` says that `--assessment` is read for `plan-produced` and for `cards-projected` (issue 1003)"
-status: todo
+status: merged
 branch: T0-REPORT-ASSESSMENT-HELP
 worktree: D:\wt\AIDLC\T0-REPORT-ASSESSMENT-HELP
 allow_paths:
