@@ -2,13 +2,13 @@
 slug: card-runner-split
 title: src/loop/card-runner.ts is split along its method groups, so an agent reads each part in one read
 author: asun28 (owner)
-status: accepted
+status: closed
 created: 2026-12-05T00:00:00Z
 source: human
 ---
 
 # Intent: src/loop/card-runner.ts is split along its method groups, so an agent reads each part in one read
-Author: asun28 (owner). Status: accepted.
+Author: asun28 (owner). Status: closed (2026-12-11, section Closure).
 
 ## Problem
 `src/loop/card-runner.ts` is 4281 lines on main cc056b17. The class `CardRunner` covers
@@ -114,6 +114,24 @@ How the plan reads the decisions:
 - Outcome 1 is tested as a limit of 2000 lines for every `.ts` file directly under `src/loop/`.
   The class remainder is about 1470 lines and about 115000 bytes. A second stage that splits it is
   the owner's decision after this one.
+
+## Closure (2026-12-11)
+Step 18 of `plans/card-runner-split.md`. The ten move cards merged one after another, from PR
+1001 (M1) to PR 1028 (M10, closure fb7e3336). Integrated acceptance on main fb7e3336:
+
+- Outcome 1: no `.ts` file directly under `src/loop/` has more than 2000 lines.
+  `src/loop/card-runner.ts` has 1477 lines, down from 4258. The eight new files have 72 to 577
+  lines.
+- Outcome 2: the moved groups live in `card-host.ts`, `card-review-common.ts`,
+  `card-pre-review.ts`, `card-formal-gate.ts`, `card-formal-review.ts`, `card-closure.ts`,
+  `card-ship-result.ts` and `card-ship.ts` under `src/loop/`. The class keeps the other groups,
+  as the plan names them.
+- Outcome 3: each move card passed its move check, the family test and R3. The fault-point test
+  passed 47 of 47 on each merge commit, and `git diff c6717f9c^ fb7e3336 --
+  tests/scenarios/fault-points.test.ts` is empty. All four CI workflows passed on fb7e3336.
+
+Three R3 findings on moved lines were defects already on main. They became issues 1005, 1016 and
+1025, and they are not part of this intent.
 
 ## Open questions
 none
