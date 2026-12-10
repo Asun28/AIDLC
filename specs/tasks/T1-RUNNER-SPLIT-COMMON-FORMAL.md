@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-COMMON-FORMAL
 title: "The 12 helpers that the formal review, the ship path and the class share move unchanged to `src/loop/card-review-common.ts`"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-COMMON-FORMAL
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-COMMON-FORMAL
 plan_ref: plans/card-runner-split.md#order-of-work
