@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-SHIP-RESULT: the two functions that apply a ship result, `shipChangedLines` and `applyShipResult`, moved unchanged to `src/loop/card-ship-result.ts`.
