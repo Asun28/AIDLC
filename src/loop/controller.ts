@@ -72,7 +72,8 @@ import { StoreError, withLock } from '../state/store.ts';
 import { renderBoard, outcomeOf } from '../state/board.ts';
 import type { StatePaths, RepoIdentity } from '../state/paths.ts';
 import { loadCardRegistry, validateRegistry, type CardRegistry } from '../artifacts/card.ts';
-import type { ProjectConfig } from '../config.ts';
+import { ambitionEnrolled, type ProjectConfig } from '../config.ts';
+import { validateAmbitionAssessment } from '../artifacts/ambition.ts';
 import { Directive, type ReportInput } from './directive.ts';
 import { loadContextPack } from './context-pack.ts';
 
@@ -726,9 +727,16 @@ export class GoalController {
       case 'plan-produced': {
         const planRef = typeof d['planRef'] === 'string' ? d['planRef'] : undefined;
         if (!planRef) throw new Error('plan-produced requires data.planRef');
+        // An enrolled goal's plan needs a valid ambition assessment (card T1-AMBITION-PLAN-REPORT), checked in both passes.
+        let assessment: Record<string, unknown> = {};
+        if (ambitionEnrolled(this.config, goal.createdAt)) {
+          const checked = validateAmbitionAssessment(d['assessment'], { goalId: goal.id, generation: goal.generation, revision: goal.revision, requestText: goal.revisions.at(-1)!.request.text });
+          if (!checked.ok) throw new Error(`plan-produced needs a valid ambition assessment (--assessment <file>; form in docs/OPERATIONS.md, Ambition assessment): ${checked.problems.join('; ')}`);
+          assessment = { assessment: checked.assessment };
+        }
         goal = { ...goal, planRef, counters: { ...goal.counters, planningInvocations: goal.counters.planningInvocations + 1 } };
         if (goal.state === 'PLAN') goal = transitionGoal(goal, 'CARDS', now, { intentAccepted: true });
-        owe('PLAN_INVOKED', { planRef, invocation: goal.counters.planningInvocations, invocationId: d['invocationId'] });
+        owe('PLAN_INVOKED', { planRef, invocation: goal.counters.planningInvocations, invocationId: d['invocationId'], ...assessment });
         break;
       }
       case 'plan-failed':

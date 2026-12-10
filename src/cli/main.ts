@@ -264,6 +264,15 @@ function parseData(raw: string | undefined): Record<string, unknown> {
   }
 }
 
+/** The JSON value of the `--assessment` file, resolved against the invocation directory; exits 1 naming the file when it cannot be read or parsed. */
+function readAssessment(file: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path.resolve(file), 'utf8')) as unknown;
+  } catch (err) {
+    return fail(`--assessment ${file} must be a readable JSON file: ${(err as Error).message}`);
+  }
+}
+
 /** The card from the registry, or nothing: a lookup that never exits, for a caller that holds a lock. */
 function findCard(c: Ctx, cardId: string): ParsedCard | undefined {
   return findRegistryCard(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir), cardId);
@@ -668,10 +677,12 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--candidate <digest>')
     .option('--ops <list>', 'comma-separated operations for a production authorization')
     .option('--detail <text>')
-    .action((goalId: string | undefined, o: { result: string; goal?: string; card?: string; attempt?: string; data?: string; planRef?: string; cards?: string; kind?: string; by?: string; env?: string; candidate?: string; ops?: string; detail?: string }) => {
+    .option('--assessment <file>', 'ambition assessment JSON for plan-produced (docs/OPERATIONS.md, Ambition assessment)')
+    .action((goalId: string | undefined, o: { result: string; goal?: string; card?: string; attempt?: string; data?: string; planRef?: string; cards?: string; kind?: string; by?: string; env?: string; candidate?: string; ops?: string; detail?: string; assessment?: string }) => {
       const c = ctx(g());
       const id = latestActiveGoalId(c, goalId ?? o.goal);
       const data = parseData(o.data);
+      if (o.assessment !== undefined) data['assessment'] = readAssessment(o.assessment);
       if (o.planRef) data['planRef'] = o.planRef;
       if (o.cards) data[o.result === 'arc-failed' ? 'repairCards' : 'cards'] = o.cards.split(',').map((s) => s.trim());
       if (o.kind) data['kind'] = o.kind;

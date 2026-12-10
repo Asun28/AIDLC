@@ -189,7 +189,7 @@ stateDiagram-v2
 | `done` | evidence | return the existing result |
 | `stop` | stop record (reason, detail, nextAction, global, unresolved operations) | preserved partial effects and the precise next action |
 
-`ReportResult` values accepted by `aidlc report --result`: `intent-accepted`, `plan-produced`, `plan-failed`, `cards-projected`, `approved`, `rejected`, `card-result`, `arc-verified`, `arc-failed`, `release-result`, `revision`, `cancel`, `resume`. A report carrying a stale `generation` is refused. A `release-result` patch that holds `state`, `disposition`, `steps` or `operations` is refused.
+`ReportResult` values accepted by `aidlc report --result`: `intent-accepted`, `plan-produced`, `plan-failed`, `cards-projected`, `approved`, `rejected`, `card-result`, `arc-verified`, `arc-failed`, `release-result`, `revision`, `cancel`, `resume`. A report carrying a stale `generation` is refused. For a `plan-produced` report of a goal enrolled in the ambition experiment, `decideReport` validates `data.assessment` with `validateAmbitionAssessment` before any mutation, in both of its passes: before the goal update and on the record read inside it (card T1-AMBITION-PLAN-REPORT). A `release-result` patch that holds `state`, `disposition`, `steps` or `operations` is refused.
 
 Report results by goal state (card T0-CARDS-PROJECTED-REENTRY). A listed card is merged when the card registry records it with status `merged` or this goal's run of it has `mergeVerified`; only the cards the goal lists now count.
 

@@ -99,6 +99,8 @@ for (const [name, config] of [
 test('T1-AMBITION-PLAN-REPORT acceptance 6: aidlc report --assessment reads the file against the invocation directory and refuses a missing, directory or non-JSON file [R1] [R2]', async () => {
   const { fx, goal } = planned();
   try {
+    // The CLI reads its own clock: a deadline past any run of this test keeps the directive after the report from stopping the goal.
+    fx.controller.extendDeadline(goal.id, 'owner', '2099-01-01T00:00:00.000Z', 'the CLI clock');
     execFileSync('git', ['init', '-q', fx.tmp]);
     writeFileSync(path.join(fx.tmp, 'aidlc.config.json'), JSON.stringify({ cardsDir: 'specs/tasks', ambitionExperiment: window }));
     const sub = path.join(fx.tmp, 'sub');

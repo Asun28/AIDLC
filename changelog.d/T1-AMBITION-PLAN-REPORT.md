@@ -1,0 +1,1 @@
+- T1-AMBITION-PLAN-REPORT: `plan-produced` of a goal enrolled in the ambition experiment is refused without a valid ambition assessment, and `aidlc report` reads it from `--assessment <file>`.
