@@ -1,7 +1,7 @@
 ---
 id: T0-BUG-PROPERTY-ROWS
 title: "Ten rows of the bug property index list each cause that their card's root_cause states, and each covered cause cites a test that fails when that defect is put back (issue 992)"
-status: todo
+status: merged
 branch: T0-BUG-PROPERTY-ROWS
 worktree: D:\wt\AIDLC\T0-BUG-PROPERTY-ROWS
 allow_paths:
