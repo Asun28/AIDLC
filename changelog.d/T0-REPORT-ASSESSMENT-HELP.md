@@ -1,0 +1,1 @@
+- T0-REPORT-ASSESSMENT-HELP: `aidlc report --help` says that `--assessment` is read for `plan-produced` and for `cards-projected`.

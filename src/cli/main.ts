@@ -666,7 +666,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--candidate <digest>')
     .option('--ops <list>', 'comma-separated operations for a production authorization')
     .option('--detail <text>')
-    .option('--assessment <file>', 'ambition assessment JSON for plan-produced (docs/OPERATIONS.md, Ambition assessment)')
+    .option('--assessment <file>', 'ambition assessment JSON for plan-produced and cards-projected (docs/OPERATIONS.md, Ambition assessment)')
     .action((goalId: string | undefined, o: { result: string; goal?: string; card?: string; attempt?: string; data?: string; planRef?: string; cards?: string; kind?: string; by?: string; env?: string; candidate?: string; ops?: string; detail?: string; assessment?: string }) => {
       const c = ctx(g());
       const id = latestActiveGoalId(c, goalId ?? o.goal);
