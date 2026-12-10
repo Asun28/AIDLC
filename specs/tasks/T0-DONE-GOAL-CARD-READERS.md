@@ -1,7 +1,7 @@
 ---
 id: T0-DONE-GOAL-CARD-READERS
 title: "The card-goal resolution, the planning claims and the worktree sweep read a goal in state DONE as ended, whatever its `terminal` field holds, through one `goalEnded` in src/core/types.ts (issue 796)"
-status: todo
+status: merged
 branch: T0-DONE-GOAL-CARD-READERS
 worktree: D:\wt\AIDLC\T0-DONE-GOAL-CARD-READERS
 allow_paths:
