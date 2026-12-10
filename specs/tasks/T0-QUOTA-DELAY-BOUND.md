@@ -1,7 +1,7 @@
 ---
 id: T0-QUOTA-DELAY-BOUND
 title: "A retry delay read from process text is taken only from zero to one day; a longer one is left out and the quota hold stays"
-status: todo
+status: merged
 branch: T0-QUOTA-DELAY-BOUND
 worktree: D:\wt\AIDLC\T0-QUOTA-DELAY-BOUND
 allow_paths:
