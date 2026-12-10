@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-CLOSURE: CI reconcile, close, adopt merge and the closure records moved unchanged to `src/loop/card-closure.ts`.
