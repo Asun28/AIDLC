@@ -90,12 +90,12 @@ npm run typecheck && node --test tests/surface/prose-pins.test.ts tests/surface/
 Part of #516 (part 2; five later cards add the rows). The class needs a list of candidates that a script can reproduce at any commit.
 
 ### How / Behaviour
-The script parses each tracked test file with the TypeScript compiler API. It follows names into declarations and into the helpers under `tests/`. It keeps the paths that git tracks and sorts them into prose and other. `--summary` counts `pin` and `mixed` per directory under `tests/`.
+The script builds a TypeScript program of the tracked files under `tests/`. The checker resolves each name to its declaration, also through imports and re-exports. It keeps the paths that git tracks and sorts them into prose and other. `--summary` counts `pin` and `mixed` per directory under `tests/`.
 
 ### System impact
 No `src/` code changes. No test changes. The audit rows and their table stay as on main.
 CLI/API/state compatibility: Not applicable: the script is new and no command, option or stored record changes.
-Performance and resource lifetime: The script reads the tracked test files once. At 32abe845 it ran in about 26 seconds on Windows.
+Performance and resource lifetime: The script reads the tracked test files once. At fb7e3336 it ran in about 16 seconds on Windows.
 Concurrency and locking: Not applicable: the script takes no lock and writes no file.
 
 ### Security
@@ -106,7 +106,7 @@ Dependency changes: Not applicable: `typescript` is already a devDependency.
 
 ### Tests and review
 New tests "T0-PROSE-PIN-FINDER acceptance 1" and "acceptance 2" failed on main and pass with the change. The reviewer checks the doc text and the counts against the diff.
-Failure cases: 39 prototype mutants and 17 of 19 build mutants fail a test. The other 2 are equivalent (Attempt evidence, Guard sweep).
+Failure cases: 26 of 28 mutants of the repaired script fail a test. The other 2 are equivalent (Attempt evidence, Guard sweep).
 Evidence and verification limits: The DoD passed on Windows. CI runs the full suite and the build.
 
 ### Risk
@@ -125,35 +125,70 @@ Card T0-PROSE-PIN-FINDER, issue 516.
 |---|---|---|
 | 1 | `node --test tests/surface/prose-pins.test.ts`, "T0-PROSE-PIN-FINDER acceptance 1" | pass (DoD run below) |
 | 2 | `node --test tests/surface/prose-pins.test.ts`, "T0-PROSE-PIN-FINDER acceptance 2" | pass (DoD run below) |
-| 3 | Reviewer against the diff. `grep` finds no write call in `scripts/prose-pins.ts`. `node <worktree>/scripts/prose-pins.ts --summary` with the working directory in the main checkout at `32abe845` | core pin 10 mixed 9; infra 20, 41; scenarios 59, 70; surface 111, 228; total 200, 348; equal to the doc table |
+| 3 | Reviewer against the diff. `grep` finds no write call in `scripts/prose-pins.ts`. `node <worktree>/scripts/prose-pins.ts --summary` with the working directory in the main checkout at `fb7e3336` | core pin 10 mixed 9; infra 20, 41; scenarios 59, 70; surface 111, 228; total 200, 348; equal to the doc table. The list of 548 lines is the same, line for line, as the attempt 1 list at `32abe845` |
 | 4 | `node --test tests/surface/changelog-fragments.test.ts` | pass (DoD run below) |
 | 5 | `npm run typecheck` and `tests/surface/test-audit.test.ts` in the DoD | pass (DoD run below) |
 | RED | Commit `fdb324cd`: the fixture test without the script | exit 1; tests 2, fail 2; acceptance 1 `ERR_MODULE_NOT_FOUND`; acceptance 2 CLI status 1, expected 0 |
-| RED 2 | Commit `91feb226`: rows for the guard sweep against the prototype script | exit 1; tests 2, fail 2; `spaced name` is not listed, since the path character guard drops `docs/a b.md` |
-| DoD | The `dod_command` on the merge with `6cc10e88` | exit 0; typecheck and check:tree tests 460, pass 460; DoD tests 10, pass 10 |
-| GREEN 2 | The path character guard of `classify` removed: a tracked path with a space now counts, as R4 states | tests 2, pass 2; the list at `32abe845` is unchanged, line for line |
+| RED 2 | Commit `91feb226`: rows for the attempt 1 guard sweep against the prototype script | exit 1; `spaced name` is not listed, since the path character guard drops `docs/a b.md`; the guard was then removed |
+| RED 3 | Commit `223e9a8c`: rows for R3 decision 1, F1 to F14, against the attempt 1 script `aaf64f68` | exit 1; tests 2, fail 2; first failure `default import` |
+| Per finding | A scratch harness runs one small checkout per finding through `proseCandidates` and `renderSummary` | attempt 1 script: 21 of 21 cases wrong; repaired script: 21 of 21 right |
+| RED 4 | Commit `d8cffff3`: `Base.of(...)` of a named import | exit 1; the code was `of (src/x.ts)`, expected `Base (src/x.ts)` |
+| RED 5 | Commit `0b248c52`: rows for the repair guard sweep | exit 1; `parameter default` is not listed by the script before the repair |
+| DoD | The `dod_command` on the repaired candidate | see the attempt record |
 
-Guard sweep. The fixture holds every row of the prototype, so its 39 killed mutants (`mutants.txt`) stay killed. Build sweep: each guard loosened in turn, then `node --test tests/surface/prose-pins.test.ts`.
+Repair of R3 decision 1. The script now builds a TypeScript program of the tracked `.ts` files under `tests/`, with no library and a module resolver that admits only those files. The checker resolves each identifier to its symbol. This replaces the hand-written scope walk, so the scope findings F4 to F11 have one cause and one fix. Input forms the repair hunks handle, each with its row in acceptance 1 or 2:
+
+| Form | Row |
+|---|---|
+| default export, anonymous and named (F1) | `default import`, `named default` |
+| `export * as` re-export (F2) | `namespace re-export` |
+| namespace passed as a value; re-export only module (F3) | `namespace value` |
+| namespace re-export cycle | `namespace cycle` |
+| member missing from a module | `missing member` (not listed) |
+| member of a named import | `member of a named import` |
+| `switch` case scope (F4) | `switch scope` (not listed) |
+| class expression name; static block `var` (F5) | `class expression name` (not listed), `static block` |
+| `for (var ...)` with a later assignment (F6) | `loop var assignment` |
+| redeclared `var`, in `describe` and at module level (F7, F8) | `var redeclared`, `module var redeclared` |
+| array destructuring, `??=` and `for (p of ...)` assignments (F9) | `destructuring assignment`, `logical assignment`, `for target` |
+| shorthand destructuring assignment | `shorthand assignment` |
+| assignment to a function declaration (F10) | `function reassigned` |
+| binding property name, label, getter name (F11) | `binding property name`, `label and getter` (not listed) |
+| property reached only through a type | `property through a type` (not listed) |
+| interface `extends`, class `implements`, interface property name (F12) | `interface heritage`, `implements`, `interface property` (not listed) |
+| test inside a test (F13) | `outer test`, `inner test` |
+| a test group with no candidate; a directory of helpers only (F14) | acceptance 2: `tests/infra pin 0 mixed 0`, no `tests/helpers` line |
+| destructured declaration; parameter default; shorthand property; dynamic import of a file with no import or export | `destructured declaration`, `parameter default`, `shorthand property`, `script file import` |
+
+Guard sweep of the repaired script: each guard loosened in turn, then `node --test tests/surface/prose-pins.test.ts`. The attempt 1 sweep (39 prototype mutants and 19 build mutants) covered the path text and CLI guards, which the repair keeps unchanged.
 
 | Guard | Loosened form | Result |
 |---|---|---|
-| `classify`: a pattern with no name text | check removed | killed, acceptance 1 and 2 (`placeholders only`) |
-| `classify`: an untracked path | check removed | killed, acceptance 1 and 2 |
-| `classify`: a prose directory | directory counted as prose | killed, acceptance 1 and 2 |
-| `reachModule`: a path that leaves the checkout | check removed | killed, acceptance 1 and 2 (`import outside the checkout`) |
-| `reachModule`: an untracked helper | check removed | killed, acceptance 1 and 2 (`untracked helper`) |
-| `walk`: type nodes | type nodes walked | killed, acceptance 1 and 2 |
-| `walk`: a run of one argument | `run.length > 0` | equivalent: a run of one is the argument's own path text, which the next check in `walk` classifies in the same way |
-| `walk`: an inner `+` | inner concatenation classified | killed, acceptance 1 |
-| test files: `*.test.ts` only | `tests/**/*.ts` | killed, acceptance 1 and 2 (`tests/surface/_define.ts`) |
-| test call: two or more arguments | one or more | equivalent: with the name alone the reach is empty, so no prose path makes a row |
-| candidate: a prose path | every test listed | killed, acceptance 1 and 2 |
-| summary group | group always `tests` | killed, acceptance 2 |
-| CLI: an unknown argument | accepted | killed, acceptance 2 |
-| CLI: one argument at most | two accepted | killed, acceptance 2 |
-| `declared`: assignments of the walked binding | filter removed | killed, acceptance 1 and 2 |
-| `resolve`: module assignments of a nested binding | counted | killed, acceptance 1 and 2 |
-| `hoisted`: nested functions skipped | not skipped | killed, acceptance 1 and 2 (`nested function var`) |
-| `hoisted`: `var` only | `let` and `const` too | killed, acceptance 1 and 2 (`block let`) |
-| `walk`: a declaration after the root | only declarations before it | killed, acceptance 1 and 2 (`later helper`) |
-| `classify`: path characters `[\w.\-/\\*]` | removed in GREEN 2 | no guard left; `spaced name` holds the new behaviour |
+| `valueOf`: climb a binding element | no climb | killed, 1 and 2 |
+| `valueOf`: loop variable to its iterated expression | the declaration | killed, 1 and 2 |
+| `typeOnly`: interfaces | walked | killed, 1 and 2 |
+| `typeOnly`: `implements` clauses | walked | killed, 1 and 2 |
+| `typeOnly`: class `extends` walked | skipped | killed, 1 and 2 |
+| `typeOnly`: type nodes | walked | killed, 1 and 2 |
+| `isReference`: shorthand property | not a reference | killed, 1 and 2 |
+| `isReference`: the name of the parent | a reference | killed, 1 and 2 (`property through a type`) |
+| `unalias`: a named import keeps its name | the member name | killed, 1 |
+| `unalias`: each specifier on the chain | not checked | killed, 1 and 2 |
+| `unalias`: hop bound 64 | no bound | equivalent: the checker resolves a circular alias to the unknown symbol, which is no alias, so the loop ends first |
+| host: resolve only tracked `tests/` files | resolve any relative file | equivalent: `getSourceFile` gives no file outside that set, so the program has the same files |
+| assignments: shorthand target | property symbol | killed, 1 and 2 |
+| assignments: destructuring targets | ignored | killed, 1 and 2 |
+| assignments: every assignment operator | `=` only | killed, 1 and 2 |
+| assignments: `for` with an expression target | ignored | killed, 1 and 2 |
+| `reach`: module exports | not walked | killed, 1 and 2 |
+| `reach`: declarations | not walked | killed, 1 and 2 |
+| `reach`: assignments | dropped | killed, 1 and 2 |
+| `reach`: symbols seen once | no check | killed, 1 and 2 (`namespace cycle`) |
+| member of a module: that export alone | the whole module | killed, 1 and 2 |
+| member of a module: branch | off | killed, 1 and 2 |
+| member missing from a module | falls through to the whole module | killed, 1 and 2 |
+| `reachFile`: a file that is no module | not walked | killed, 1 and 2 |
+| test discovery inside a test | not visited | killed, 1 and 2 |
+| summary: groups of tracked test files | not seeded | killed, 2 |
+| summary: test files only | every file under `tests/` | killed, 2 |
+| CLI: paths passed to the summary | not passed | killed, 2 |
