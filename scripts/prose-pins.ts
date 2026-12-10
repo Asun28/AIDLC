@@ -45,12 +45,13 @@ function valueOf(d: ts.Node): ts.Node {
   return ts.isVariableDeclaration(d) && (ts.isForOfStatement(loop) || ts.isForInStatement(loop)) ? loop.expression : d;
 }
 
-/** A type node, except an expression with type arguments (a class `extends`); or a declaration or clause that only types. */
-const typeOnly = (n: ts.Node): boolean => ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)
+/** A type node, except an expression with type arguments (a class `extends`); a declaration or clause that only types; an import or export. */
+const skipped = (n: ts.Node): boolean => ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n) || ts.isImportDeclaration(n) || ts.isExportDeclaration(n)
   || (ts.isHeritageClause(n) && n.token === ts.SyntaxKind.ImplementsKeyword)
   || (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n));
 
 /** An identifier other than the name of its parent, such as a property or a declared name; a shorthand property is a reference. */
+const memberName = (e: ts.Node): string | undefined => (ts.isPropertyAccessExpression(e) ? e.name.text : ts.isElementAccessExpression(e) ? literal(e.argumentExpression) : undefined);
 const isReference = (id: ts.Identifier): boolean => ts.isShorthandPropertyAssignment(id.parent) || (id.parent as ts.Node & { name?: ts.Node }).name !== id;
 
 /** The candidate prose pins of the tracked `tests/**\/*.test.ts` files among `paths`, read with `read`, by file and line. */
@@ -59,7 +60,7 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
   const dirs = new Set(paths.flatMap((p) => p.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))));
   const sources = new Set(paths.filter((p) => /^tests\/.+\.ts$/.test(p)));
   const host: ts.CompilerHost = {
-    getSourceFile: (f) => (sources.has(f.slice(1)) ? ts.createSourceFile(f, read(f.slice(1)), ts.ScriptTarget.Latest, true) : undefined),
+    getSourceFile: (f, options) => (sources.has(f.slice(1)) ? ts.createSourceFile(f, read(f.slice(1)), options, true) : undefined),
     getDefaultLibFileName: () => '/lib.d.ts', writeFile: () => undefined, getCurrentDirectory: () => '/', getCanonicalFileName: (f) => f,
     useCaseSensitiveFileNames: () => true, getNewLine: () => '\n', fileExists: (f) => sources.has(f.slice(1)), readFile: () => undefined,
     resolveModuleNameLiterals: (specs, from) => specs.map((s) => {
@@ -67,24 +68,30 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
       return { resolvedModule: s.text.startsWith('.') && sources.has(target.slice(1)) ? { resolvedFileName: target, extension: ts.Extension.Ts } : undefined };
     }),
   };
-  const program = ts.createProgram([...sources].sort().map((f) => `/${f}`), { noLib: true, types: [], allowImportingTsExtensions: true, noEmit: true }, host);
+  const program = ts.createProgram([...sources].sort().map((f) => `/${f}`), { noLib: true, types: [], allowImportingTsExtensions: true, noEmit: true, moduleDetection: ts.ModuleDetectionKind.Force }, host);
   const checker = program.getTypeChecker();
 
-  const matches = new Map<string, number>();
-  /** Classifies a path, or a pattern whose `*` stands for any text within one segment; answers whether it names a tracked path. */
+  const matches = new Map<string, string[]>();
+  /**
+   * Classifies a path, or a pattern whose `*` stands for any text within one segment, by the tracked files it names; answers whether
+   * it names a tracked path. A leading `*` is read first as the checkout root, then as one segment.
+   */
   const classify = (raw: string, file: string, r: Reach): boolean => {
-    const p = path.posix.normalize(raw.replace(/\\/g, '/')).replace(/^(\.\.\/|\/|\*)+/, '').replace(/\/$/, '');
-    if (!/[^*./]/.test(p)) return false;
-    let files = matches.get(p);
-    if (files === undefined) {
-      const glob = new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}$`);
-      matches.set(p, (files = p.includes('*') ? paths.filter((f) => glob.test(f)).length : Number(tracked.has(p))));
+    const norm = path.posix.normalize(raw.replace(/\\/g, '/')).replace(/\/$/, '');
+    for (const p of [norm.replace(/^(\.\.\/|\/|\*)+/, ''), norm.replace(/^(\.\.\/|\/)+/, '')]) {
+      if (!/[^*./]/.test(p)) continue;
+      let hits = matches.get(p);
+      if (hits === undefined) {
+        const glob = new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}$`);
+        matches.set(p, (hits = p.includes('*') ? paths.filter((f) => glob.test(f)) : tracked.has(p) ? [p] : []));
+      }
+      if (hits.length === 0 && !dirs.has(p)) continue;
+      const tag = file === r.home ? p : `${p} (${file})`;
+      if (hits.some((h) => !PROSE.test(h)) || (hits.length === 0 && !PROSE.test(p))) r.other.add(tag);
+      if (hits.some((h) => PROSE.test(h))) r.prose.add(tag);
+      return true;
     }
-    if (files === 0 && !dirs.has(p)) return false;
-    const tag = file === r.home ? p : `${p} (${file})`;
-    if (!PROSE.test(p)) r.other.add(tag);
-    else if (files > 0) r.prose.add(tag);
-    return true;
+    return false;
   };
   /** The path text of a literal, a template or a `+` concatenation, each other part as `*`; undefined for any other node. */
   const pathText = (n: ts.Node): string | undefined => {
@@ -106,15 +113,17 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
 
   /** Follows an alias through its imports and re-exports; the symbol it names, or undefined where it leaves the program. */
   const unalias = (sym: ts.Symbol, r: Reach, member?: string): ts.Symbol | undefined => {
-    for (let s = sym, hops = 0; hops < 64; hops++) {
+    for (let s = sym, visited = new Set<ts.Symbol>(); !visited.has(s);) {
       if (!(s.flags & ts.SymbolFlags.Alias)) return s;
+      visited.add(s);
       const d = s.declarations?.[0];
+      if (d && ts.findAncestor(d, (x) => (x as { isTypeOnly?: boolean }).isTypeOnly === true)) return undefined;
       const owner = d && ts.findAncestor(d, (x) => ts.isImportDeclaration(x) || ts.isExportDeclaration(x));
       const spec = owner && (owner as ts.ImportDeclaration | ts.ExportDeclaration).moduleSpecifier;
       const name = d && (ts.isImportSpecifier(d) || ts.isExportSpecifier(d)) ? (d.propertyName ?? d.name).text : member ?? '*';
       if (d && spec && ts.isStringLiteral(spec) && !followSpec(fileOf(d), spec.text, name, r)) return undefined;
       const next = checker.getImmediateAliasedSymbol(s);
-      if (!next || next === s) return undefined;
+      if (!next) return undefined;
       s = next;
     }
     return undefined;
@@ -130,7 +139,8 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
         if (ts.isIdentifier(target)) {
           const s = ts.isShorthandPropertyAssignment(target.parent) ? checker.getShorthandAssignmentValueSymbol(target.parent) : checker.getSymbolAtLocation(target);
           if (s) idx.set(s, [...(idx.get(s) ?? []), value]);
-        } else if (ts.isArrayLiteralExpression(target) || ts.isObjectLiteralExpression(target) || ts.isParenthesizedExpression(target)
+        } else if (ts.isArrayLiteralExpression(target) || ts.isObjectLiteralExpression(target) || ts.isParenthesizedExpression(target) || ts.isAsExpression(target)
+          || ts.isTypeAssertionExpression(target) || ts.isNonNullExpression(target) || ts.isSatisfiesExpression(target)
           || ts.isSpreadElement(target) || ts.isSpreadAssignment(target) || ts.isShorthandPropertyAssignment(target) || ts.isPropertyAssignment(target)
           || (ts.isBinaryExpression(target) && target.operatorToken.kind === ts.SyntaxKind.EqualsToken)) {
           const parts = ts.isPropertyAssignment(target) ? [target.initializer] : ts.isShorthandPropertyAssignment(target) ? [target.name]
@@ -155,17 +165,31 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
     const s = unalias(sym, r);
     if (!s || r.seen.has(s)) return;
     r.seen.add(s);
-    if (s.flags & ts.SymbolFlags.ValueModule) return checker.getExportsOfModule(s).forEach((e) => reach(e, r));
+    if (s.flags & ts.SymbolFlags.ValueModule) { stars(s, '*', r); return checker.getExportsOfModule(s).forEach((e) => reach(e, r)); }
     for (const d of s.declarations ?? []) walk(valueOf(d), r);
     assignmentsTo(s).forEach((a) => walk(a, r));
   };
 
-  /** Reaches every export of a module file, or its whole text when it is not a module. */
-  const reachFile = (target: string, r: Reach): void => {
-    const sf = program.getSourceFile(`/${target}`)!;
-    const m = checker.getSymbolAtLocation(sf);
-    if (m) reach(m, r);
-    else walk(sf, r);
+  /** Records the code of each `export * from` of a module outside tests/, through the star exports of its helpers. */
+  const stars = (m: ts.Symbol, name: string, r: Reach): void => m.declarations?.filter(ts.isSourceFile).forEach((sf) => {
+    if (r.seen.has(sf.fileName)) return;
+    r.seen.add(sf.fileName);
+    for (const st of sf.statements) {
+      if (!ts.isExportDeclaration(st) || st.exportClause || !st.moduleSpecifier || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+      const target = path.posix.join(path.posix.dirname(sf.fileName), st.moduleSpecifier.text);
+      if (followSpec(fileOf(st), st.moduleSpecifier.text, name, r)) stars(checker.getSymbolAtLocation(program.getSourceFile(target)!)!, name, r);
+    }
+  });
+
+  /** The module an expression names: an imported namespace or a module member of one; null where it leaves the program. */
+  const moduleOf = (e: ts.Expression, member: string, r: Reach): ts.Symbol | null | undefined => {
+    const inner = memberName(e);
+    const outer = inner === undefined ? undefined : moduleOf((e as ts.PropertyAccessExpression).expression, inner, r);
+    if (outer === null) return null;
+    const sym = ts.isIdentifier(e) ? checker.getSymbolAtLocation(e) : outer && checker.tryGetMemberInModuleExports(inner!, outer);
+    if (!sym || !(sym.flags & ts.SymbolFlags.Alias)) return undefined;
+    const target = unalias(sym, r, member);
+    return target === undefined ? null : target.flags & ts.SymbolFlags.ValueModule ? target : undefined;
   };
 
   const walk = (root: ts.Node, r: Reach): void => {
@@ -174,13 +198,13 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
     const file = fileOf(root);
     const consumed = new Set<ts.Node>();
     const visit = (n: ts.Node): void => {
-      if (typeOnly(n)) return;
+      if (skipped(n)) return;
       const call = ts.isCallExpression(n) ? n : undefined;
       const callee = call && (ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : ts.isIdentifier(call.expression) ? call.expression.text : '');
       const spec = call?.arguments[0];
       if (call?.expression.kind === ts.SyntaxKind.ImportKeyword && spec && literal(spec) !== undefined) {
         const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), literal(spec)!));
-        if (followSpec(file, literal(spec)!, '*', r)) reachFile(target, r);
+        if (followSpec(file, literal(spec)!, '*', r)) walk(program.getSourceFile(`/${target}`)!, r);
         consumed.add(spec);
       } else if (call || ts.isArrayLiteralExpression(n)) {
         // A run of arguments or elements with path text; in a join or resolve call a later one without path text adds `*`.
@@ -188,22 +212,22 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
         for (const a of [...(call ? call.arguments : (n as ts.ArrayLiteralExpression).elements), undefined]) {
           const t = a && pathText(a);
           if (a && (t !== undefined || (run.length > 0 && (callee === 'join' || callee === 'resolve')))) { run.push(a); continue; }
-          if (run.length > 1 && classify(run.map((x) => pathText(x) ?? '*').join('/'), file, r)) run.forEach((x) => consumed.add(x));
+          // The parts of a join or resolve run count only as the whole path.
+          const named = run.length > 1 && classify(run.map((x) => pathText(x) ?? '*').join('/'), file, r);
+          if (named || (call && run.length > 1 && (callee === 'join' || callee === 'resolve'))) run.forEach((x) => consumed.add(x));
           run = [];
         }
       }
       const s = pathText(n);
-      if (s !== undefined && !consumed.has(n) && !(isPlus(n) && isPlus(n.parent))) classify(s, file, r);
-      if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression)) {
+      if (s !== undefined && !consumed.has(n) && !isPlus(n.parent)) classify(s, file, r);
+      const member = memberName(n);
+      if (member !== undefined) {
         // A member of an imported module reaches that export alone.
-        const sym = checker.getSymbolAtLocation(n.expression);
-        if (sym && sym.flags & ts.SymbolFlags.Alias) {
-          const target = unalias(sym, r, n.name.text);
-          if (!target) return;
-          const one = target.flags & ts.SymbolFlags.ValueModule ? checker.tryGetMemberInModuleExports(n.name.text, target) : undefined;
-          if (one) return reach(one, r);
-          if (target.flags & ts.SymbolFlags.ValueModule) return;
-        }
+        const m = moduleOf((n as ts.PropertyAccessExpression).expression, member, r);
+        if (m === null) return;
+        const one = m && checker.tryGetMemberInModuleExports(member, m);
+        if (one) return reach(one, r);
+        if (m) return stars(m, member, r);
       }
       if (ts.isIdentifier(n) && isReference(n)) {
         const sym = ts.isShorthandPropertyAssignment(n.parent) ? checker.getShorthandAssignmentValueSymbol(n.parent) : checker.getSymbolAtLocation(n);
