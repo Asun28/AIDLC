@@ -1,0 +1,1 @@
+- T0-AMBITION-EXPERIMENT-ENABLE: `aidlc.config.json` opens the ambition experiment window from 2026-12-12T00:00:00.000Z until 2027-01-26T00:00:00.000Z, and section 5 of `docs/reliability/rule-retirement.md` records the activation with the frozen guard values of the current cohort.

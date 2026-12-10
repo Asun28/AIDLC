@@ -74,5 +74,12 @@ Recommendation: `pending`. The missing observation is the first substantive form
   - Cost of the read: about 7 builder sessions and 15 Codex audit sessions, plus reconciliation. The dollar cost is not measured.
   - Sensitivity: 30 outcomes can show a large change. They cannot separate a moderate one: a fall from 34.6% to 17.3% needs about 100 outcomes per group. In the pilot, 19 of the 26 requests have a scored later ask of origin `stated` or `knowable`, so zero of 30 is a strict target.
   - Alternative readings for the owner, changeable before activation: count any later ask on the same outcome; compare each guard without a margin.
+- Activation record (card T0-AMBITION-EXPERIMENT-ENABLE):
+  - Window: `from` 2026-12-12T00:00:00.000Z, `until` 2027-01-26T00:00:00.000Z, set as `ambitionExperiment` in `aidlc.config.json`.
+  - Baseline run: main commit 9dd3de83f48763f1ea8e816f252d82714b68378c, read time 2026-12-10T02:43:09Z, DuckDB v1.5.6.
+  - Command: `node bench/outcome/run.ts --no-github --no-history --cohort current=2026-12-06T04:23:55Z..2026-12-10T02:43:09Z`.
+  - `summary_cohort_guards`, cohort `current`: from 2026-12-06T04:23:55Z, until 2026-12-10T02:43:09Z, goals 161, cards 152, decided_cards 150, first_decision_pass_share 0.7733333333333333, cost_usd 1479.0379141000008, superseded_cost_usd 0, superseded_share 0, unpriced_requests 2, families 152, priced_families 152, family_p50_usd 5.4949052, family_p90_usd 17.342892250000002, budget_cards 152, median_budget 110.
+  - `summary_unattributed`: unattributed 34205 requests and 8966254117 tokens, request share 0.3894987360222278, token share 0.5108028506023096. Unpriced: `<synthetic>` 24 requests and 0 tokens; `codex-auto-review` 1 request and 969651 tokens; `gpt-6-astra` 1383 requests and 81245870 tokens.
+  - These values are frozen. The read compares the experiment cohort with them by the margins of part (e).
 
 Recommendation: `pending`. The missing observation is the 30 days of observation of each of the first 30 outcome families enrolled after activation; the window is not open.
