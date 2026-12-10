@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-COMMON-HOST
 title: "The 12 review helpers that pre-review reaches and that read members of `CardRunner` move unchanged to `src/loop/card-review-common.ts`, taking a typed host object that the class builds"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-COMMON-HOST
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-COMMON-HOST
 plan_ref: plans/card-runner-split.md#order-of-work
@@ -138,6 +138,7 @@ npm run typecheck && node scripts/move-check.ts --base-ref origin/main --prefix 
 | Size | `git diff --numstat origin/main`, the card file excluded. | 620 lines (338 added, 282 deleted); budget 680. `src/loop/card-runner.ts`: 4110 to 3892 lines. |
 | Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1, F2 and F4 to F8. | Not applicable. |
 | Verify skill | `verify-card-run-writes`: `node --test tests/scenarios/fault-points.test.ts`, in the `dod_command`. | Passes. The coverage record follows `commitReviewed` to its new file. |
+| R3 decisions 1-2 | Finding F1 (`recordResidualHandoff`, handoff event lost after the save), raised at decision 1 and re-raised at decision 2. | Pre-existing: the same lines are `CardRunner.recordResidualHandoff` at main 6b0088d8 `src/loop/card-runner.ts:505-527`, and the card forbids a fix of a moved line. Disputed, then deferred by the owner's ruling to issue 1005. |
 
 RED receipt, the raw TAP of acceptance item 1 on the base 6b0088d8 with the candidate's `tests/surface/card-runner-family.test.ts`
 (`node --test --test-reporter=tap --test-name-pattern "^acceptance 1:" tests/surface/card-runner-family.test.ts`):
