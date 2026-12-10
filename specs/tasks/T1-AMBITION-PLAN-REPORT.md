@@ -1,7 +1,7 @@
 ---
 id: T1-AMBITION-PLAN-REPORT
 title: "A plan-produced report of an enrolled goal is refused without a valid ambition assessment, and aidlc report reads the assessment from --assessment <file>"
-status: todo
+status: merged
 branch: T1-AMBITION-PLAN-REPORT
 worktree: D:\wt\AIDLC\T1-AMBITION-PLAN-REPORT
 plan_ref: plans/ambition-step.md#6-contracts-and-core-interfaces
