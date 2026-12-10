@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-FORMAL-RUN
 title: "The formal review run and its commit move unchanged to `src/loop/card-formal-review.ts`, and `CardRunner.formalReview` stays as a delegate"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-FORMAL-RUN
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-FORMAL-RUN
 plan_ref: plans/card-runner-split.md#order-of-work
