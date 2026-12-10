@@ -1,7 +1,7 @@
 ---
 id: T0-RESUME-GATES
 title: "A goal resumed with no revision re-enters PLAN with no card and CARDS otherwise, so planning, projection validation and the T2 checkpoint run before any dispatch"
-status: todo
+status: merged
 branch: T0-RESUME-GATES
 worktree: D:\wt\AIDLC\T0-RESUME-GATES
 allow_paths:
