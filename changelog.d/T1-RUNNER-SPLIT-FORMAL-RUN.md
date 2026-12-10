@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-FORMAL-RUN: the formal (R3) review run and the commit of its result moved unchanged to `src/loop/card-formal-review.ts`.

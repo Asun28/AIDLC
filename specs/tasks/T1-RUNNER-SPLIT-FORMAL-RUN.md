@@ -117,3 +117,144 @@ npm run typecheck && node scripts/move-check.ts --base-ref origin/main --prefix 
 ```
 - Expected exit code: 0
 - Assertion: item 1 fails on the base and passes after; every other test passes on both with no line changed.
+
+## PR summary
+
+### What
+This change moves 9 methods of `CardRunner` and the declarations `ReviewPoolWaitError`, `FormalResult` and `RetainedFormalResult` from `src/loop/card-runner.ts` to the new file `src/loop/card-formal-review.ts`. The methods run the formal (R3) review and commit its result. `src/loop/card-runner.ts` falls from 3149 to 2608 lines.
+
+### Why / Intent
+This is move card M7 of 10 in `plans/card-runner-split.md`. The split brings `src/loop/card-runner.ts` to 2000 lines or fewer.
+
+### How / Behaviour
+Read `src/loop/card-formal-review.ts`, then the delegate `CardRunner.formalReview` and the host literal in the constructor. Each method becomes a top-level function with the same body and comment. A function that reads a class member takes `deps: FormalReviewDeps` first.
+The host gains `shipPath`, `allowShip` and `callAsyncRunner`. `formalReview` keeps its locals `reviewPolicy` and `mutantEvidence`, so the new file imports those functions as `reviewPolicyOf` and `mutantEvidenceOf`.
+
+### System impact
+CLI/API/state compatibility: Not applicable: `src/loop/card-runner.ts` exports the same names and re-exports `ReviewPoolWaitError`. No command, record or configuration key changes.
+Performance and resource lifetime: the new file adds 1 module at start. After `npm run build`, `npm run bench -- --json` reports these counts for each journey, base 8b888854 then candidate.
+- `hook.pre-bash`: startFsCalls 148 to 149, modules 114 to 114.
+- `hook.pre-edit`: startFsCalls 148 to 149, modules 114 to 114.
+- `hook.prompt`: startFsCalls 148 to 149, modules 115 to 115.
+- `hook.stop`: startFsCalls 148 to 149, modules 118 to 118.
+- `hook.stop.200-goals`: startFsCalls 148 to 149, modules 118 to 118.
+- `cli.start`: startFsCalls 148 to 149, modules 268 to 269.
+Each count is within its ceiling plus slack; `npm run bench -- --check` exits 0.
+Concurrency and locking: Not applicable: the moved code reads the same queue and takes the same locks through the host.
+
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none added.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+The test change is the `FAMILY`, `MOVED` and `DELEGATES` lists of `tests/surface/card-runner-family.test.ts`. Acceptance 1 of that test fails on the base and passes on the candidate. `scripts/move-check.ts` exits 0 and lists the 9 moved methods, the 3 moved declarations and the delegate `formalReview`.
+Failure cases: Not applicable: no new code path. The 6 test files of the card pass with no line changed, `tests/scenarios/fault-points.test.ts` included.
+Evidence and verification limits: the `dod_command` exits 0 in the worktree. The full suite runs in CI.
+
+### Risk
+Low: a relocation that the move check compares token by token with the base.
+Failure and detection: a changed token fails the move check; a lost call or a wrong import fails the typecheck.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T1-RUNNER-SPLIT-FORMAL-RUN, goal g-20261210195357-689790, plan `plans/card-runner-split.md`.
+
+### Docs
+`docs/ARCHITECTURE.md`, Module map, states what `src/loop/card-formal-review.ts` holds after this card. The coverage record of `.claude/skills/verify-card-run-writes/SKILL.md` names `formalReview` and `commitFormalResult` on a line for the new file. `changelog.d/T1-RUNNER-SPLIT-FORMAL-RUN.md` records the move.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/card-runner-family.test.ts` on the base 8b888854 with the candidate's test file, then on the candidate. | Base: acceptance 1 fails with 1 A1 and 17 A3 problems. Candidate: 190 of 190 pass. |
+| 2 | The move check of the `dod_command` against origin/main 8b888854. | Exit 0. `moved:` the 9 methods `CardRunner.advisoryNotesFor` to `CardRunner.settlePoolRequest`, and `FormalResult`, `RetainedFormalResult`, `ReviewPoolWaitError`; `changed: CardHost`; `new: FormalReviewDeps`; `delegates: CardRunner.formalReview`. |
+| 3 | The 6 test files of section Tests, in the `dod_command`. | All pass; no line of them changed. |
+| 4 | RED receipt: raw TAP below. | `not ok 1`, exit 1. |
+| 5 | `tests/surface/module-map.test.ts`. | Passes. `docs/ARCHITECTURE.md`, Module map, states what `card-formal-review.ts` holds. |
+| 6 | The coverage-record test and `T0-VERIFY-SYNC-CMD` in `tests/surface/templates.test.ts`, in the `dod_command`. | Pass. The record names `formalReview`, `commitFormalResult` for `src/loop/card-formal-review.ts` and keeps `CardRunner.formalReview`. |
+| 7 | `changelog.d/T1-RUNNER-SPLIT-FORMAL-RUN.md`. | One line, as R9 states. |
+| 8 | `npm run build && npm run bench -- --check`, in the `dod_command`; `npm run bench -- --json` on the base and the candidate. | Exit 0; 6 journeys within their ceilings. `cli.start` 269 modules (base 268), 149 start fs calls (base 148). Section PR summary states every count. |
+| DoD | The whole `dod_command` in the worktree. | Exit 0; the loop-run receipt is in the attempt record. |
+| Size | `git diff --numstat origin/main`, the card file excluded. | 1161 lines (602 added, 559 deleted); budget 1250. `src/loop/card-runner.ts`: 3149 to 2608 lines. |
+| Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1 to F7. | Not applicable. |
+| Verify skill | `verify-card-run-writes`: `node --test tests/scenarios/fault-points.test.ts`, in the `dod_command`. | Passes. |
+
+RED receipt, the raw TAP of acceptance item 1 on the base 8b888854 with the candidate's `tests/surface/card-runner-family.test.ts`
+(`node --test --test-reporter=tap --test-name-pattern "^acceptance 1:" tests/surface/card-runner-family.test.ts`, run in an export of the base tree):
+
+```text
+TAP version 13
+# Subtest: acceptance 1: the card runner family holds its rules [R1] [R2]
+not ok 1 - acceptance 1: the card runner family holds its rules [R1] [R2]
+  ---
+  duration_ms: 298.1599
+  type: 'test'
+  location: 'C:\\Users\\Admin\\AppData\\Local\\Temp\\claude\\s\\788118187628\\scratchpad\\base\\tests\\surface\\card-runner-family.test.ts:26:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + [
+    +   'A1 src/loop/card-formal-review.ts: named by FAMILY, but no such file',
+    +   'A3 src/loop/card-formal-review.ts: advisoryNotesFor is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares advisoryNotesFor, which DELEGATES does not name',
+    +   'A3 src/loop/card-formal-review.ts: cancelOtherReviewerRequest is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares cancelOtherReviewerRequest, which DELEGATES does not name',
+    +   'A3 src/loop/card-formal-review.ts: settlePoolRequest is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares settlePoolRequest, which DELEGATES does not name',
+    +   'A3 src/loop/card-formal-review.ts: classifyFormal is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares classifyFormal, which DELEGATES does not name',
+    +   'A3 src/loop/card-formal-review.ts: retainedFormalResult is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares retainedFormalResult, which DELEGATES does not name',
+    +   'A3 src/loop/card-formal-review.ts: releaseFailedReservation is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares releaseFailedReservation, which DELEGATES does not name',
+    +   'A3 src/loop/card-formal-review.ts: releaseReservation is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares releaseReservation, which DELEGATES does not name',
+    +   'A3 src/loop/card-formal-review.ts: commitFormalResult is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares commitFormalResult, which DELEGATES does not name',
+    +   'A3 src/loop/card-formal-review.ts: formalReview is not a top-level function of the file'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'A1 src/loop/card-formal-review.ts: named by FAMILY, but no such file'
+    1: 'A3 src/loop/card-formal-review.ts: advisoryNotesFor is not a top-level function of the file'
+    2: 'A3 src/loop/card-runner.ts: the class still declares advisoryNotesFor, which DELEGATES does not name'
+    3: 'A3 src/loop/card-formal-review.ts: cancelOtherReviewerRequest is not a top-level function of the file'
+    4: 'A3 src/loop/card-runner.ts: the class still declares cancelOtherReviewerRequest, which DELEGATES does not name'
+    5: 'A3 src/loop/card-formal-review.ts: settlePoolRequest is not a top-level function of the file'
+    6: 'A3 src/loop/card-runner.ts: the class still declares settlePoolRequest, which DELEGATES does not name'
+    7: 'A3 src/loop/card-formal-review.ts: classifyFormal is not a top-level function of the file'
+    8: 'A3 src/loop/card-runner.ts: the class still declares classifyFormal, which DELEGATES does not name'
+    9: 'A3 src/loop/card-formal-review.ts: retainedFormalResult is not a top-level function of the file'
+    10: 'A3 src/loop/card-runner.ts: the class still declares retainedFormalResult, which DELEGATES does not name'
+    11: 'A3 src/loop/card-formal-review.ts: releaseFailedReservation is not a top-level function of the file'
+    12: 'A3 src/loop/card-runner.ts: the class still declares releaseFailedReservation, which DELEGATES does not name'
+    13: 'A3 src/loop/card-formal-review.ts: releaseReservation is not a top-level function of the file'
+    14: 'A3 src/loop/card-runner.ts: the class still declares releaseReservation, which DELEGATES does not name'
+    15: 'A3 src/loop/card-formal-review.ts: commitFormalResult is not a top-level function of the file'
+    16: 'A3 src/loop/card-runner.ts: the class still declares commitFormalResult, which DELEGATES does not name'
+    17: 'A3 src/loop/card-formal-review.ts: formalReview is not a top-level function of the file'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/Admin/AppData/Local/Temp/claude/s/788118187628/scratchpad/base/tests/surface/card-runner-family.test.ts:33:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 788.0692
+```

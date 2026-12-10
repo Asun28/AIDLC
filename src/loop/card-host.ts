@@ -8,6 +8,7 @@ import type { ReviewQueue } from '../coordination/review-queue.ts';
 import type { GitProbe } from '../probes/git.ts';
 import type { Runner, SyncRunner } from '../probes/exec.ts';
 import type { LessonsContext } from '../artifacts/lessons.ts';
+import type { ShipPath } from '../delivery/ship.ts';
 import type { Journal } from '../state/journal.ts';
 import type { GoalStore } from '../state/goal-store.ts';
 import type { RepoIdentity } from '../state/paths.ts';
@@ -36,6 +37,9 @@ export interface CardHost {
   waitOn(run: CardRun, card: Card, on: string, pollSeconds: number, narration: string): { run: CardRun; directive: CardDirective };
   deliverOwed(goal: Goal, card: Card, read: CardRun, own?: { keys: string[]; extra?: Record<string, unknown>; hold?: string[] | 'others'; append?: DispatchWriter['append'] }): void;
   readonly queue: ReviewQueue;
+  readonly shipPath: ShipPath;
+  readonly allowShip: boolean;
+  readonly callAsyncRunner: Runner;
 }
 
 export type CardDirective =
