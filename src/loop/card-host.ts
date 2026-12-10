@@ -4,6 +4,7 @@
  */
 import type { CardRun, Card, EffortLevel, Goal, JournalEvent, OwedEvent, ShipMode, StopRecord } from '../core/types.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
+import type { ReviewQueue } from '../coordination/review-queue.ts';
 import type { GitProbe } from '../probes/git.ts';
 import type { Runner, SyncRunner } from '../probes/exec.ts';
 import type { LessonsContext } from '../artifacts/lessons.ts';
@@ -34,6 +35,7 @@ export interface CardHost {
   storedReason(reason: string): void;
   waitOn(run: CardRun, card: Card, on: string, pollSeconds: number, narration: string): { run: CardRun; directive: CardDirective };
   deliverOwed(goal: Goal, card: Card, read: CardRun, own?: { keys: string[]; extra?: Record<string, unknown>; hold?: string[] | 'others'; append?: DispatchWriter['append'] }): void;
+  readonly queue: ReviewQueue;
 }
 
 export type CardDirective =
