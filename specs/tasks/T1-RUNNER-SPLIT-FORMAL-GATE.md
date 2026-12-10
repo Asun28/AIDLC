@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-FORMAL-GATE
 title: "The formal reviewer selection, the admission and the formal review gate move unchanged to `src/loop/card-formal-gate.ts`"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-FORMAL-GATE
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-FORMAL-GATE
 plan_ref: plans/card-runner-split.md#order-of-work
