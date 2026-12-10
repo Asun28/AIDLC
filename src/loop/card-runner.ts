@@ -21,7 +21,7 @@ import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
 import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
-import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type ShipMode, type StopRecord, type Verdict } from '../core/types.ts';
+import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
 import { baselineEffort, implementerLadder } from '../core/roles.ts';
 import { pathAllowed } from '../core/path-match.ts';
@@ -34,13 +34,13 @@ import { GitProbe, oneLine } from '../probes/git.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
 import { cardWorktreePath, codeSpan, decideWorktree, shellArg, worktreeStartCommands } from '../delivery/worktree.ts';
-import { appendLesson, findLesson, formatLesson, hasLesson, lessonFromText, lessonsPath, matchedLessons, parseLessonLine, readLessons, reviewLessons, type LessonsContext } from '../artifacts/lessons.ts';
+import { appendLesson, findLesson, formatLesson, hasLesson, lessonFromText, lessonsPath, matchedLessons, parseLessonLine, readLessons, reviewLessons } from '../artifacts/lessons.ts';
 import { DryRunShipPath, ScaffoldShipPath, thrownText, type ShipPath, type ShipResult } from '../delivery/ship.ts';
 import { GitHubShipPath } from '../delivery/github-ship.ts';
 import { dodCall, mutantsMarkerPath, mutantsReportPath } from '../review/mutants.ts';
 import { REPRO_REQUEST } from '../review/repro.ts';
 import { canonicalPath, failedMarkerPath, formalStem, publishCanonical, publishEnvelope, readCompleteEnvelope, readJsonDoc, reservationPath, writeRetainedJson } from '../review/formal-artifacts.ts';
-import { COVERAGE_ANGLE, MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
+import { COVERAGE_ANGLE, MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { StoreError, atomicWriteText } from '../state/store.ts';
@@ -50,8 +50,10 @@ import type { StatePaths, RepoIdentity } from '../state/paths.ts';
 import type { FormalReviewConfig, ProjectConfig } from '../config.ts';
 import { resolveWorktreeRoot } from '../config.ts';
 import { preReviewFallbackSettings, type PreReviewer } from '../config.ts';
-import { blockAnswered, contractChanged, contractGate, findingsSnapshot, inFlight as inFlightOf, keepReceipt, lastReviewedSha, ofCurrentCandidate, priorFindingsFor, quotedList, refuseAmendedContract, refuseReplacedCandidate, refuseStopped, reviewNextAction, ruledPass, sameCandidateRefusal } from './card-review-common.ts';
+import type { CardDirective, CardHost } from './card-host.ts';
+import { blockAnswered, candidateDiff, collectDelta, commitReviewed, contractChanged, contractGate, discardedDecision, findingsSnapshot, inFlight as inFlightOf, keepReceipt, lastReviewedSha, ofCurrentCandidate, priorFindingsFor, quotedList, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, refuseStopped, renewOwnLease, revalidateReloaded, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, ruledPass, sameCandidateRefusal } from './card-review-common.ts';
 
+export type { CardDirective } from './card-host.ts';
 export { quotedList } from './card-review-common.ts';
 
 /** One formal reviewer's settings: the primary `formalReview`, its `fallback` or its `baseSync` reviewer. */
@@ -83,18 +85,6 @@ export const LOOP_DOD_TIMEOUT_MS = 540_000;
 /** The bytes of DoD output a recorded success keeps (card T1-DOD-RECORD R3). */
 const LOOP_DOD_TAIL_BYTES = 4096;
 
-export type CardDirective =
-  | { kind: 'prepare'; cardId: string; action: 'start' | 'attach'; worktree: string; skills?: string[]; lessons?: LessonsContext; narration: string }
-  | { kind: 'build'; cardId: string; worktree: string; tdd: boolean; redReceipt?: string; dodCommand: string; effort: EffortLevel; attempt: number; skills?: string[]; narration: string }
-  | { kind: 'ship'; cardId: string; base: string; mode: ShipMode; narration: string }
-  | { kind: 'review-fix'; cardId: string; reasons: string[]; remainingDecisions: number; narration: string }
-  | { kind: 'pre-review'; cardId: string; round: number; maxRounds: number; reviewer: string; narration: string }
-  | { kind: 'review'; cardId: string; reviewer: string; decision: number; maxDecisions: number; narration: string }
-  | { kind: 'wait'; cardId: string; on: string; pollSeconds: number; narration: string }
-  | { kind: 'close'; cardId: string; missing: string[]; narration: string }
-  | { kind: 'done'; cardId: string; narration: string }
-  | { kind: 'stop'; cardId: string; stop: StopRecord; narration: string };
-
 /**
  * The formal review waits (card T0-R3-POOL-WAIT): the shared review pool did not admit the request (`status` is the admission
  * status) or a matching request is already running (`status` `running`). `aidlc review r3` answers it with `waitDirective`.
@@ -125,23 +115,6 @@ export class ReviewPoolWaitError extends Error {
     return { kind: 'wait', cardId: this.cardId, on: `review-pool:${this.pool}:${this.status}`, pollSeconds: 120, narration: `Review pool ${this.pool} is ${this.status}${until}; waiting holds no active slot. Run ${again} once the pool admits the request (aidlc review status --pool ${JSON.stringify(this.pool)}).` };
   }
 }
-
-/** One review result to commit under the card-run lock (`CardRunner.commitReviewed`). */
-interface CommitReviewInput {
-  /** The candidate the result is bound to; a record whose candidate moved on keeps the result as history only. */
-  candidateDigest: string;
-  evidence: CardRun['evidence'][number];
-  /** Whether the locked record still carries the reservation this result completes. */
-  reserved: (latest: CardRun) => boolean;
-  /** The locked record without the reservation (a stopped run, a lost lease). */
-  release: (latest: CardRun) => CardRun;
-  /** The decision computed from the locked record: the findings input, the full commit and the history-only commit. */
-  decide: (latest: CardRun) => { findingsInput: RecordFindingsInput; commit: (run: CardRun, found: RecordFindingsResult) => CardRun; history: (run: CardRun, found: RecordFindingsResult) => CardRun };
-  /** The decision event the commit owes the journal, for whatever status it reaches (card T0-JOURNAL-FAULT-EVENTS). */
-  event: (status: CommitReviewStatus, found: RecordFindingsResult) => { type: 'PRE_REVIEW_DECIDED' | 'REVIEW_DECIDED'; data: Record<string, unknown> };
-}
-
-type CommitReviewStatus = 'committed' | 'stopped' | 'abandoned' | 'fenced' | 'superseded';
 
 /** One formal (R3) result to commit: from the reviewer that just ran, or retained by a reservation whose commit did not land. */
 interface FormalResult {
@@ -237,22 +210,6 @@ interface DispatchWriter {
   own: () => void;
 }
 
-/** The journal's `decision` text for a result that did not commit; undefined for a committed one. */
-function discardedDecision(status: CommitReviewStatus): string | undefined {
-  switch (status) {
-    case 'stopped':
-      return 'discarded: card run stopped meanwhile';
-    case 'abandoned':
-      return 'discarded: reservation abandoned meanwhile';
-    case 'fenced':
-      return 'discarded: ownership lost';
-    case 'superseded':
-      return 'superseded: the candidate changed meanwhile';
-    default:
-      return undefined;
-  }
-}
-
 /** The ship path a project config selects; the `github` block carries the required checks, the verdict rule and the CI polling limits. */
 export function shipPathFor(config: ProjectConfig, mainRoot: string, runner: SyncRunner): ShipPath {
   if (config.shipPath === 'scaffold') return new ScaffoldShipPath({ mainRoot, worktreeRoot: resolveWorktreeRoot(config, mainRoot), runner });
@@ -314,6 +271,7 @@ export class CardRunner {
   private readonly allowShip: boolean;
   private readonly clock: () => string;
   private readonly dodTimeoutMs: number;
+  private readonly host: CardHost;
 
   constructor(deps: CardRunnerDeps) {
     this.paths = deps.paths;
@@ -332,6 +290,19 @@ export class CardRunner {
     this.shipPath = deps.shipPath ?? shipPathFor(deps.config, deps.repo.mainRoot, this.runner);
     this.allowShip = deps.allowShip ?? true;
     this.dodTimeoutMs = deps.dodTimeoutMs ?? LOOP_DOD_TIMEOUT_MS;
+    this.host = {
+      config: this.config,
+      repo: this.repo,
+      git: this.git,
+      leases: this.leases,
+      runner: this.runner,
+      clock: () => this.clock(),
+      callRunner: (...args) => this.runner(...args),
+      journal: (goalId) => this.journal(goalId),
+      updateRun: (goalId, cardId, change, within) => this.updateRun(goalId, cardId, change, within),
+      owe: (goal, type, data) => this.owe(goal, type, data),
+      owedWith: (goalId, run, ...fresh) => this.owedWith(goalId, run, ...fresh),
+    };
   }
 
   /**
@@ -376,11 +347,6 @@ export class CardRunner {
 
   worktreePath(cardId: string): string {
     return cardWorktreePath(resolveWorktreeRoot(this.config, this.repo.mainRoot), cardId);
-  }
-
-  /** The checkout a review reads: the card worktree when it exists, else the main checkout. */
-  private reviewCheckout(run: CardRun): string {
-    return run.worktree && existsSync(run.worktree) ? run.worktree : this.repo.mainRoot;
   }
 
   /**
@@ -457,27 +423,6 @@ export class CardRunner {
     }
   }
 
-  /** The candidate a review is bound to: the pinned sha, verified against the checkout HEAD in a git repository. */
-  private pinnedCandidate(run: CardRun, cwd: string): string {
-    // Every review dispatch reads the candidate here, first and under the lock, so a dispatch racing a withdrawal refuses too.
-    if (run.pendingRepair?.kind === 'withdrawn') throw new Error(`the candidate was withdrawn (${run.pendingRepair.detail}); repair it and record the attempt, then run \`aidlc card next ${run.cardId}\``);
-    const pinned = run.candidate?.sha;
-    if (this.repo.isGit) {
-      const head = this.git.head(cwd);
-      if (pinned && head !== pinned) throw new Error(`checkout ${cwd} is at ${head.slice(0, 12)}, not the pinned candidate ${pinned.slice(0, 12)}; check out the candidate before the review`);
-      return pinned ?? head;
-    }
-    if (!pinned) throw new Error('no candidate recorded for this run; record the attempt with --candidate-sha first');
-    return pinned;
-  }
-
-  private reviewPolicy(): string {
-    const policyFile = path.join(this.repo.mainRoot, 'REVIEW.md');
-    return existsSync(policyFile)
-      ? readFileSync(policyFile, 'utf8')
-      : 'Must-block: out of scope, hard boundaries, frozen contracts, license, non-original code, missing or fake tests. Two axes, spec and standards. Output the JSON verdict as the last line.';
-  }
-
   /**
    * R2 eligibility for R3, shared by the gate and the command: the candidate holds a pre-review pass
    * (from any cycle: a pass stays valid for the candidate it reviewed), or the current cycle's rounds
@@ -498,83 +443,9 @@ export class CardRunner {
     return { eligible: false, reason: latest ? `latest pre-review outcome for this candidate is ${latest.outcome}` : 'no pre-review round for this candidate' };
   }
 
-  /**
-   * The residual hand-off of exhausted pre-review rounds to R3 (`onExhausted: ship`), journaled once per
-   * cycle and candidate whether the gate or the R3 command reaches it first; the deadlock is named there.
-   */
-  private recordResidualHandoff(goal: Goal, card: Card, run: CardRun, cycle: number, candidateDigest: string): CardRun {
-    if (run.preReview.handoffs.some((h) => h.cycle === cycle && h.candidateDigest === candidateDigest)) return run;
-    // The marker is persisted under the lock first; the event is journaled only for the write that inserted it.
-    let inserted = false;
-    const next = this.updateRun(goal.id, card.id, (persisted) => {
-      const current = persisted ?? run;
-      if (current.preReview.handoffs.some((h) => h.cycle === cycle && h.candidateDigest === candidateDigest)) return current;
-      inserted = true;
-      return { ...current, preReview: { ...current.preReview, handoffs: [...current.preReview.handoffs, { cycle, candidateDigest, at: this.clock() }] } };
-    });
-    if (inserted) {
-      const blocks = next.preReview.rounds.filter((r) => r.cycle === cycle && r.outcome === 'block');
-      const residual = blocks[blocks.length - 1]?.reasons ?? [];
-      const residualFindings = next.findings.filter((f) => f.stage === 'pre' && !f.resolvedAt).map((f) => f.id);
-      const deadlock = describeDeadlock(next.findings);
-      this.journal(goal.id).append({ type: 'PRE_REVIEW_DECIDED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { cycle, exhausted: true, action: 'ship', residual, residualFindings, findings: [], reraised: [], resolved: [], deadlock: deadlock || undefined, policyHash: blocks[blocks.length - 1]?.policyHash } });
-    }
-    return next;
-  }
-
-  /**
-   * A review reads the committed candidate: the recorded candidate and the review checkout as it is now (a file
-   * edited or added after the attempt was recorded leaves HEAD unchanged) must both be clean.
-   */
-  private refuseDirtyCandidate(run: CardRun, cwd: string): void {
-    if (run.candidate?.dirty || run.candidate?.untracked.length) throw new Error(`the candidate has uncommitted or untracked inputs (${run.candidate.untracked.join(', ') || 'dirty worktree'}); commit them, record the attempt, then review`);
-    if (!this.repo.isGit) return;
-    const status = this.git.status(cwd);
-    if (status.dirty) throw new Error(`the review checkout ${cwd} has uncommitted or untracked changes (${status.entries.slice(0, 5).join(', ')}${status.entries.length > 5 ? ', ...' : ''}); commit them, record the attempt, then review`);
-  }
-
-  /** The read-only inputs both review stages share, read after the recovery of a retained result or an owed event and before a new
-   * reservation or pool request. The contract gate (card T0-CONTRACT-GATE-2 R3) runs again under the reservation lock (R5). */
-  private reviewInputs(card: Card, run: CardRun): { now: string; cwd: string; baseRef: string; candidateSha: string; candidateDigest: string } {
-    refuseStopped(run);
-    const gate = contractGate(card, run);
-    if (gate) throw new Error(gate);
-    const now = this.clock();
-    const cwd = this.reviewCheckout(run);
-    this.refuseDirtyCandidate(run, cwd);
-    const baseRef = run.base?.oid ?? this.config.base;
-    const candidateSha = this.pinnedCandidate(run, cwd);
-    return { now, cwd, baseRef, candidateSha, candidateDigest: run.candidate?.digest ?? candidateSha };
-  }
-
-  /** The committed candidate diff a review receives, under its cap; an empty diff is refused. */
-  private candidateDiff(cwd: string, baseRef: string, candidateSha: string, maxBytes: number, capName: string): ReturnType<typeof collectCandidateDiff> {
-    const collected = collectCandidateDiff(this.runner, cwd, baseRef, maxBytes, this.repo.isGit ? candidateSha : 'HEAD', capName);
-    if (!collected.diff.trim()) throw new Error(`no committed candidate diff against ${baseRef} in ${cwd}; commit the candidate first`);
-    return collected;
-  }
-
   /** The class list a formal repair narration appends (card T1-REVIEW-CLASS-SWEEP): the classes of the block's open findings on the run's candidate. */
   private classRepairNote(run: CardRun): string {
     return run.candidate?.sha ? classRepairText(blockClasses(findingsOfBlock(run.findings, { stage: 'formal', candidateSha: run.candidate.sha }))) : '';
-  }
-
-  /**
-   * The delta since the candidate the stage last reviewed (R9): the same commit gives an empty delta, another commit its committed diff
-   * under the candidate diff's cap. In a git repository only a merge count of exactly 0 for the interval permits it (card
-   * T0-DELTA-NO-MERGE): a merge, or a probe that fails, times out or prints no count, omits it with the reason.
-   */
-  private collectDelta(cwd: string, sinceSha: string, candidateSha: string, maxBytes: number, cap: string): ReviewDelta {
-    if (sinceSha === candidateSha) return { sinceSha, changedPaths: [], diff: '' };
-    if (this.repo.isGit) {
-      // Bounded as the collector's reads (60 s, tree cleanup).
-      const probe = this.runner('git', ['rev-list', '--min-parents=2', '--count', `${sinceSha}..${candidateSha}`], { cwd, timeoutMs: 60_000, killTree: true });
-      const count = probe.stdout.trim();
-      const omitted = probe.timedOut ? 'the merge probe timed out' : probe.exitCode !== 0 ? `the merge probe failed (exit ${probe.exitCode})` : count === '0' ? undefined : /^[1-9]\d*$/.test(count) ? `the interval holds ${count} merge commit(s), so it carries changes of other branches` : 'the merge probe printed no count';
-      if (omitted) return { sinceSha, omitted };
-    }
-    const { changedPaths, diff } = collectCandidateDiff(this.runner, cwd, sinceSha, maxBytes, this.repo.isGit ? candidateSha : 'HEAD', cap);
-    return { sinceSha, changedPaths, diff };
   }
 
   /** The advisory notes of the latest decided pre-review round on the candidate, handed to the formal review (R10). */
@@ -798,14 +669,6 @@ export class CardRunner {
   /** Every finding of the run, in id order; readable on a stopped run too (the adjudicator reads it after a STOP). */
   listFindings(run: CardRun): ReviewFinding[] {
     return [...run.findings].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
-  }
-
-  /** Renew the card lease when this session owns it at the run's generation (a review can outlast the TTL). */
-  private renewOwnLease(cardId: string, run: CardRun, now: string): void {
-    const key = resourceKeys.card(this.repo.key, cardId);
-    const lease = this.leases.read(key);
-    const me = currentActor();
-    if (lease && !lease.released && sameLeaseOwner(lease.owner, me) && run.ownerGeneration === lease.generation) this.leases.claim(key, { operation: lease.operation, now });
   }
 
   /**
@@ -1622,7 +1485,7 @@ export class CardRunner {
     run = this.store.getCardRun(goal.id, card.id) ?? run;
     // A marker means a source file may hold a mutant (card T1-VERIFY-MUTANTS-PROMPT), so nothing is recorded, not even an owed event.
     // Only whether something is at the path counts: no marker is read, and a dangling link is still something there.
-    const mutantMarker = mutantsMarkerPath(this.reviewCheckout(run), card.id);
+    const mutantMarker = mutantsMarkerPath(reviewCheckout(this.host, run), card.id);
     // ENOTDIR (the worktree path is a regular file; POSIX says so where Windows reports no entry) is no marker (card
     // T0-DIRTY-SUCCESS-2 R9); every other error propagates.
     let markerStat: ReturnType<typeof lstatSync> | undefined;
@@ -1777,7 +1640,7 @@ export class CardRunner {
     if (decided?.outcome !== 'block' || this.invocationBlocking(run, card, decided)) return undefined;
     let head: string;
     try {
-      head = this.git.head(this.reviewCheckout(run));
+      head = this.git.head(reviewCheckout(this.host, run));
     } catch {
       return undefined;
     }
@@ -1798,7 +1661,7 @@ export class CardRunner {
     run = gate.run;
     // The gate may have reloaded the run from the locked record (a dropped round, a recorded hand-off): a stop or a
     // lost candidate recorded meanwhile is honoured here, before any further write or external effect.
-    const reloaded = this.revalidateReloaded(card, run, true);
+    const reloaded = revalidateReloaded(this.host, card, run, true);
     if (reloaded) return { run, directive: reloaded };
     // R3 as a command: a fresh formal pass for this candidate before any ship is issued.
     const formal = this.formalReviewGate(goal, card, run);
@@ -1990,8 +1853,8 @@ export class CardRunner {
   shipBindings(run: CardRun): { policyHash: string; deltaPaths?: string[] } {
     const since = lastReviewedSha(run, 'formal');
     const sha = run.candidate?.sha;
-    const deltaPaths = since === undefined ? undefined : since === sha ? [] : this.repo.isGit && sha ? this.collectDelta(this.reviewCheckout(run), since, sha, this.config.formalReview.maxDiffBytes, 'formalReview.maxDiffBytes').changedPaths : undefined;
-    return { policyHash: policyHash(this.reviewPolicy()), deltaPaths };
+    const deltaPaths = since === undefined ? undefined : since === sha ? [] : this.repo.isGit && sha ? collectDelta(this.host, reviewCheckout(this.host, run), since, sha, this.config.formalReview.maxDiffBytes, 'formalReview.maxDiffBytes').changedPaths : undefined;
+    return { policyHash: policyHash(reviewPolicyOf(this.host)), deltaPaths };
   }
 
   /** Why the record re-read before the ship dispatch is not the one the gate admitted; undefined when it still is. */
@@ -2029,22 +1892,6 @@ export class CardRunner {
   }
 
   /**
-   * A run reloaded from the locked record inside SHIP is not the caller's snapshot any more: a stop recorded meanwhile
-   * ends the call as it stands, and a candidate no longer ready (a receipt cleared by a failed check meanwhile) sends
-   * the caller back to `card next`, which re-derives the state from the record.
-   */
-  private revalidateReloaded(card: Card, run: CardRun, evidence: boolean): CardDirective | undefined {
-    if (run.stop || run.state === 'STOP') {
-      const stop = run.stop ?? makeStop('card', 'the card run was stopped while the ship gate ran', 'inspect the card run record', { at: this.clock(), global: false });
-      return { kind: 'stop', cardId: card.id, stop, narration: stop.detail };
-    }
-    if (evidence && (!run.dodReceipt || (card.tdd && !run.redReceipt) || run.candidate?.dirty)) {
-      return { kind: 'wait', cardId: card.id, on: 'evidence-changed', pollSeconds: 0, narration: `The card run changed while the ship gate ran (the candidate is no longer ready); run \`aidlc card next ${card.id}\` again.` };
-    }
-    return undefined;
-  }
-
-  /**
    * Pre-review gate inside SHIP (R2). Rounds are counted per R3 cycle (substantive R3 blocks so
    * far), so an R3 block restarts the cycle. A pass on the current candidate opens the ship; a block
    * was already handed back to BUILD by `preReview`; blocks beyond `rounds` apply `onExhausted`.
@@ -2059,7 +1906,7 @@ export class CardRunner {
     const pending = run.preReview.rounds.find((r) => r.outcome === 'pending');
     if (pending) {
       // A round whose dispatch failed before any receipt (its retained failure marker, no log) never ran: it expires at once.
-      const reviewDir = path.join(this.reviewCheckout(run), '.review');
+      const reviewDir = path.join(reviewCheckout(this.host, run), '.review');
       const failedBeforeDispatch = (r: PreReviewRound) => r.reservationId !== undefined && existsSync(path.join(reviewDir, `${r.reservationId}.failed.json`)) && !existsSync(path.join(reviewDir, `${r.reservationId}.log`)) && !existsSync(path.join(reviewDir, `${r.reservationId}.json`));
       // A round runs under the timeout its reservation recorded, whatever the configuration says now; a round with none
       // recorded (dispatched without a fallback configured) under the primary's (card T0-R2-FALLBACK-3). A round whose angles
@@ -2081,7 +1928,7 @@ export class CardRunner {
       });
       if (cancelled) this.journal(goal.id).append({ type: 'PRE_REVIEW_DECIDED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { cycle: cancelled.cycle, round: cancelled.round, reviewer: cancelled.reviewer, candidateDigest: digest, outcome: 'no-verdict', decision: 'abandoned: no result within the timeout and the grace', reservationId: cancelled.reservationId, findings: [], reraised: [], resolved: [], policyHash: cancelled.policyHash } });
       // The gate's own logic handles the reloaded evidence (a decided round, a cleared receipt); only a stop ends it here.
-      const reloaded = this.revalidateReloaded(card, run, false);
+      const reloaded = revalidateReloaded(this.host, card, run, false);
       if (reloaded) return { run, directive: reloaded };
       // The reloaded record may hold another candidate or another cycle: the gate reads them from it, never from the caller's copy.
       if (run.candidate?.digest !== digest || run.review.substantiveBlocks !== cycle) {
@@ -2103,8 +1950,8 @@ export class CardRunner {
       if (cfg.onExhausted === 'ship') {
         // The hand-off transaction reloads the run: a stop, another candidate or another cycle recorded meanwhile ends
         // the gate here, never with the exhaustion of a cycle the record has left.
-        const handed = this.recordResidualHandoff(goal, card, run, cycle, digest ?? 'unknown');
-        const reloaded = this.revalidateReloaded(card, handed, true);
+        const handed = recordResidualHandoff(this.host, goal, card, run, cycle, digest ?? 'unknown');
+        const reloaded = revalidateReloaded(this.host, card, handed, true);
         if (reloaded) return { run: handed, directive: reloaded };
         if (handed.candidate?.digest !== digest || handed.review.substantiveBlocks !== cycle) {
           return { run: handed, directive: { kind: 'wait', cardId: card.id, on: 'record-changed', pollSeconds: 0, narration: `The card run changed while the ship gate ran (${handed.candidate?.digest !== digest ? 'the candidate' : 'the review cycle'} moved on); run \`aidlc card next ${card.id}\` again.` } };
@@ -2329,7 +2176,7 @@ export class CardRunner {
   private publishRuled(card: Card, run: CardRun, pass: ReviewInvocation): void {
     const sha = pass.candidateSha ?? run.candidate?.sha;
     const entries = (sha ? findingsOfCandidate(run.findings, 'formal', sha) : []).flatMap((f) => (f.ruling ? [`${f.id} ruled ${f.ruling.decision}${f.ruling.issue ? ` (issue ${f.ruling.issue})` : ''} by ${f.ruling.by}: ${f.ruling.reason}; the finding: ${f.reason}`] : []));
-    publishCanonical(card, path.join(this.reviewCheckout(run), '.review'), { verdict: 'block', reasons: entries, sha, branch: card.id, run_status: 'success' }, true, pass.invocationId, undefined, pass.reviewer);
+    publishCanonical(card, path.join(reviewCheckout(this.host, run), '.review'), { verdict: 'block', reasons: entries, sha, branch: card.id, run_status: 'success' }, true, pass.invocationId, undefined, pass.reviewer);
   }
 
   /** The latest invocation on a candidate by either configured formal reviewer, whatever its outcome (pending included). */
@@ -2375,16 +2222,6 @@ export class CardRunner {
     const fallbackHold = holdOf(fallback.reviewer);
     if (!fallbackHold) return { cfg: fallback };
     return Date.parse(fallbackHold) < Date.parse(primaryHold) ? { cfg: fallback, waitUntil: fallbackHold } : { cfg: primary, waitUntil: primaryHold };
-  }
-
-  /**
-   * The checkout as it is right before dispatch: still at the pinned candidate and still clean. The diff was collected
-   * before the reservation; a change since then would send inputs the recorded candidate does not have.
-   */
-  private refuseChangedCheckout(current: CardRun, cwd: string, candidateSha: string): void {
-    this.refuseDirtyCandidate(current, cwd);
-    const head = this.pinnedCandidate(current, cwd);
-    if (head !== candidateSha) throw new Error(`checkout ${cwd} moved to ${head.slice(0, 12)} since the review was prepared for ${candidateSha.slice(0, 12)}; check out the candidate and run the review again`);
   }
 
   /** The R3 guards over one record: stop, R2 eligibility, an in-flight decision, a quota hold, the same-candidate rule, the allowances. */
@@ -2444,7 +2281,7 @@ export class CardRunner {
     // R4: an owed event a lost append left is journaled before anything else, every refusal included (card T0-JOURNAL-FAULT-EVENTS).
     this.deliverOwed(goal, card, persisted);
     if (!this.config.formalReview.command.length) throw new Error('formalReview.command is not configured (aidlc.config.json)');
-    const reviewDir = path.join(this.reviewCheckout(persisted), '.review');
+    const reviewDir = path.join(reviewCheckout(this.host, persisted), '.review');
     // A result retained for a reservation of this card whose commit did not land (the card-run lock was held by another
     // writer at the time) is committed now, under the same invocation, without running the reviewer again. The recovery
     // comes before every guard of a new dispatch: a run stopped meanwhile commits it as evidence only (`commitReviewed`
@@ -2462,14 +2299,14 @@ export class CardRunner {
       if (!stoppedBefore) return committed;
       persisted = this.store.getCardRun(goal.id, card.id) ?? committed.run;
     }
-    const { now, cwd, baseRef, candidateSha, candidateDigest } = this.reviewInputs(card, persisted);
+    const { now, cwd, baseRef, candidateSha, candidateDigest } = reviewInputs(this.host, card, persisted);
     // The primary, or the fallback while the primary holds a quota hold (on the card when a fallback is configured); admission
     // re-checks it under the lock.
     const cfg = this.formalReviewerNow(persisted, candidateDigest, now).cfg;
     // The base-sync reviewer is resolved only for a due base-sync decision; admission re-checks it on the locked record.
     const baseSyncDecision = cfg === this.config.formalReview.baseSync;
     const capName = cfg === this.config.formalReview ? 'formalReview.maxDiffBytes' : cfg === this.config.formalReview.baseSync ? 'formalReview.baseSync.maxDiffBytes' : 'formalReview.fallback.maxDiffBytes';
-    const reviewPolicy = this.reviewPolicy();
+    const reviewPolicy = reviewPolicyOf(this.host);
     const hash = policyHash(reviewPolicy);
     // The learned invariants are a prompt input like the policy and the diff: read here, with everything else this dispatch
     // sends, before its first mutation (T1-REVIEW-INPUTS), so a lesson written later never changes what the reviewer receives.
@@ -2478,7 +2315,7 @@ export class CardRunner {
     const mutantEvidence = this.mutantEvidence(cwd, card.id, candidateSha);
     // The cap is checked first (R7): a candidate diff or a delta above it is refused before the hand-off, the release of a
     // failed reservation, the pool request and the reservation, so nothing records the refused review.
-    const { changedPaths, diff } = this.candidateDiff(cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);
+    const { changedPaths, diff } = candidateDiff(this.host, cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);
     // A second pass takes the rules that match this diff, so it follows the diff and still comes before the first mutation.
     const lessons = secondPass ? matchedLessons(this.lessonsFile(), { changedPaths, diff, history: this.git.commitFiles(cwd, baseRef) }) : reviewLessons(this.lessonsFile());
     // The changed lines a [pre-existing] reason is judged against (card T1-REVIEW-PRE-EXISTING), from the diff the reviewer receives.
@@ -2490,22 +2327,22 @@ export class CardRunner {
     // The delta since the candidate the stage last decided on (R9), collected before the lock and bound to that decision under it.
     let since = lastReviewedSha(persisted, 'formal');
     // A second pass reads the whole diff, so it is not a follow-up to the pass before it.
-    let delta = since && !secondPass ? this.collectDelta(cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
+    let delta = since && !secondPass ? collectDelta(this.host, cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
     persisted = this.releaseFailedReservation(goal, card, persisted, reviewDir);
     // The release re-reads the record: a decision another window committed meanwhile moves the last reviewed candidate, and the delta follows it (under the same cap) before anything is reserved.
     if (lastReviewedSha(persisted, 'formal') !== since) {
       since = lastReviewedSha(persisted, 'formal');
-      delta = since && !secondPass ? this.collectDelta(cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
+      delta = since && !secondPass ? collectDelta(this.host, cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
     }
     // Exhausted rounds reach R3 through the command as through the gate: the hand-off is recorded once either way, and only
     // after the last cap check, so a refused review never records it; a decision landing during its write is caught by the
     // reservation lock below (the hand-off itself is R2 bookkeeping and stands).
     const eligibility = this.preReviewEligibility(persisted, candidateDigest);
-    if (eligibility.eligible && eligibility.exhausted) persisted = this.recordResidualHandoff(goal, card, persisted, persisted.review.substantiveBlocks, candidateDigest);
+    if (eligibility.eligible && eligibility.exhausted) persisted = recordResidualHandoff(this.host, goal, card, persisted, persisted.review.substantiveBlocks, candidateDigest);
     this.formalAdmission(persisted, card, candidateSha, candidateDigest, now, cfg);
     // Only the lease owner at the run's generation may reserve a decision.
     if (persisted.ownerGeneration !== undefined) {
-      this.renewOwnLease(card.id, persisted, now);
+      renewOwnLease(this.host, card.id, persisted, now);
       this.leases.fence(resourceKeys.card(this.repo.key, card.id), persisted.ownerGeneration, currentActor(), now);
     }
     const schema = materialiseVerdictSchema(reviewDir);
@@ -2555,12 +2392,12 @@ export class CardRunner {
         const current = locked ?? persisted;
         refuseAmendedContract(card, current);
         refuseReplacedCandidate(current, card, 'formal', candidateSha, candidateDigest);
-        this.refuseChangedCheckout(current, cwd, candidateSha);
+        refuseChangedCheckout(this.host, current, cwd, candidateSha);
         this.formalAdmission(current, card, candidateSha, candidateDigest, now, cfg);
         if (lastReviewedSha(current, 'formal') !== since) throw new Error('a formal decision was recorded since the delta was collected; run the command again');
         if (this.secondPassDue(current) !== secondPass) throw new Error('the second pass changed since the review was prepared; run the command again');
         if (current.ownerGeneration !== undefined) {
-          this.renewOwnLease(card.id, current, now);
+          renewOwnLease(this.host, card.id, current, now);
           this.leases.fence(resourceKeys.card(this.repo.key, card.id), current.ownerGeneration, currentActor(), now);
         }
         const n = current.review.invocations.filter((i) => i.reviewer === cfg.reviewer).length + 1;
@@ -2662,7 +2499,7 @@ export class CardRunner {
   private repairCanonical(goal: Goal, card: Card, run: CardRun, decided: ReviewInvocation): void {
     const stem = r3Stem(decided.invocationId);
     if (stem === undefined) return;
-    const reviewDir = path.join(this.reviewCheckout(run), '.review');
+    const reviewDir = path.join(reviewCheckout(this.host, run), '.review');
     const canonicalFile = canonicalPath(reviewDir, card.id);
     const sha = decided.candidateSha ?? run.candidate?.sha;
     try {
@@ -2839,10 +2676,10 @@ export class CardRunner {
     // The decision (counters and action), the finding round and the resulting state are computed from the ledger
     // locked at completion, so a decision another completion recorded meanwhile is counted, never overwritten.
     let decision: LedgerDecision | undefined;
-    const pin = this.pinDecided(classified.outcome, this.reviewCheckout(persisted), candidateSha);
+    const pin = this.pinDecided(classified.outcome, reviewCheckout(this.host, persisted), candidateSha);
     // The identities of the cited reasons, read before the lock (card T1-FINDING-IDENTITY); a pass cites nothing.
-    const identities = verdict && (classified.outcome === 'block-defect' || classified.outcome === 'block-advisory') ? this.findingIdentities(this.reviewCheckout(persisted), candidateSha, citedReasonsOf(verdict, r.changedPaths)) : {};
-    const committed = this.commitReviewed(
+    const identities = verdict && (classified.outcome === 'block-defect' || classified.outcome === 'block-advisory') ? this.findingIdentities(reviewCheckout(this.host, persisted), candidateSha, citedReasonsOf(verdict, r.changedPaths)) : {};
+    const committed = commitReviewed(this.host,
       goal,
       card,
       persisted,
@@ -2911,61 +2748,6 @@ export class CardRunner {
   }
 
   /**
-   * Commit a review result under the card-run lock, from the record as persisted at that moment, in this order:
-   * a stopped run keeps the result as evidence only and releases the reservation; a reservation released meanwhile
-   * (abandoned by the gate) is never resurrected; the owner's lease is renewed and fenced before anything is written
-   * (a review can outlast the lease TTL; a lost lease releases the reservation and stops the run); the findings and
-   * the decision are computed from the locked record; a result for a candidate the author replaced meanwhile is
-   * recorded as history without touching the newer candidate's receipts, effort or state.
-   */
-  private commitReviewed(goal: Goal, card: Card, expected: CardRun, input: CommitReviewInput, now: string): { run: CardRun; found: RecordFindingsResult; status: CommitReviewStatus; owedKey: string } {
-    let found: RecordFindingsResult = { findings: [], raised: [], reraised: [], resolved: [] };
-    const outcome: { status: CommitReviewStatus } = { status: 'committed' };
-    let owedKey = '';
-    const change = (persisted: CardRun | undefined): CardRun => {
-      const latest = persisted ?? expected;
-      const evidence = [...latest.evidence, input.evidence];
-      if (latest.stop || latest.state === 'STOP') {
-        outcome.status = 'stopped';
-        return { ...input.release(latest), evidence };
-      }
-      if (!input.reserved(latest)) {
-        outcome.status = 'abandoned';
-        return { ...latest, evidence };
-      }
-      if (latest.ownerGeneration !== undefined) {
-        this.renewOwnLease(card.id, latest, now);
-        try {
-          this.leases.fence(resourceKeys.card(this.repo.key, card.id), latest.ownerGeneration, currentActor(), now);
-        } catch (err) {
-          outcome.status = 'fenced';
-          const stop = makeStop('ownership', (err as FencedError).message, 'revalidate ownership; a stale generation cannot commit a review result', { at: now });
-          return { ...input.release(latest), state: 'STOP', stop, evidence };
-        }
-      }
-      const decision = input.decide(latest);
-      // The findings are recomputed against the locked record: a disposition recorded during the review survives.
-      found = recordFindings(latest.findings, decision.findingsInput);
-      const withFindings: CardRun = { ...latest, findings: found.findings, evidence };
-      if (latest.candidate?.digest !== input.candidateDigest) {
-        outcome.status = 'superseded';
-        return decision.history(withFindings, found);
-      }
-      return { ...decision.commit(withFindings, found), ownerGeneration: latest.ownerGeneration };
-    };
-    // The decision event of whatever status the write reaches is owed in that same write (card T0-JOURNAL-FAULT-EVENTS, R1).
-    const run = this.updateRun(goal.id, card.id, (persisted) => {
-      const next = change(persisted);
-      const event = input.event(outcome.status, found);
-      const entry = this.owe(goal, event.type, event.data);
-      owedKey = entry.key;
-      return { ...next, journalOwed: this.owedWith(goal.id, persisted ?? expected, entry) };
-    });
-    if (outcome.status === 'stopped') this.journal(goal.id).append({ type: 'CARD_STATE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { from: run.state, to: 'STOP', reason: 'a stop was saved while the review result was being committed; the result is kept as evidence only' } });
-    return { run, found, status: outcome.status, owedKey };
-  }
-
-  /**
    * The pre-reviewer to dispatch for a candidate (card T0-R2-FALLBACK), the R2 twin of `formalReviewerNow`: the primary
    * unless it holds an unexpired quota hold, then the configured fallback unless it holds one too. With both held,
    * `waitUntil` is the earlier hold and `cfg` the reviewer whose hold clears first. With a fallback, a reviewer's hold is its
@@ -3025,17 +2807,17 @@ export class CardRunner {
     // R4: an owed event a lost append left is journaled before the round is reserved or refused (card T0-JOURNAL-FAULT-EVENTS).
     this.deliverOwed(goal, card, persisted);
     if (!primary.command.length) throw new Error('preReview.command is not configured (aidlc.config.json)');
-    const { now, cwd, baseRef, candidateSha, candidateDigest } = this.reviewInputs(card, persisted);
+    const { now, cwd, baseRef, candidateSha, candidateDigest } = reviewInputs(this.host, card, persisted);
     // The primary, or its fallback while the primary holds (card T0-R2-FALLBACK); re-checked on the locked record below.
     const cfg = this.preReviewAdmission(persisted, card, candidateSha, candidateDigest, now).reviewer;
     const capName = cfg.reviewer === primary.reviewer ? 'preReview.maxDiffBytes' : 'preReview.fallback.maxDiffBytes';
-    const reviewPolicy = this.reviewPolicy();
+    const reviewPolicy = reviewPolicyOf(this.host);
     const hash = policyHash(reviewPolicy);
     // The learned invariants are a prompt input like the policy and the diff: read here, with everything else this dispatch
     // sends, before its first mutation (T1-REVIEW-INPUTS), so a lesson written later never changes what the reviewer receives.
     const lessons = reviewLessons(this.lessonsFile());
     // A diff above the cap is refused here, before the reservation: no round, receipt or event records it (R7).
-    const { changedPaths, diff } = this.candidateDiff(cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);
+    const { changedPaths, diff } = candidateDiff(this.host, cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);
     // The changed lines a [pre-existing] reason is judged against (card T1-REVIEW-PRE-EXISTING), from the diff the reviewer receives; an R2 angle rerun on the fallback reads them too.
     const changedLines = changedLineRanges(diff, changedPaths);
     // `{effort}` in the fallback's argv expands to the level its policy selects over the collected diff, as for R3; the primary
@@ -3043,7 +2825,7 @@ export class CardRunner {
     const effort = cfg.reviewer !== primary.reviewer && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths) : undefined;
     // The delta since the candidate the stage last decided on (R9), collected before the lock and bound to that decision under it.
     const since = lastReviewedSha(persisted, 'pre');
-    const delta = since ? this.collectDelta(cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
+    const delta = since ? collectDelta(this.host, cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
     // The in-round fallback (card T1-EFF-R2-ANGLE-FALLBACK): a round on the primary hands the panel preReview.fallback when one
     // is configured and the diff and the delta fit its cap, so an angle without a verdict reruns on it; otherwise the round runs
     // as before and nothing is refused.
@@ -3067,7 +2849,7 @@ export class CardRunner {
       const current = locked ?? persisted;
       refuseAmendedContract(card, current);
       refuseReplacedCandidate(current, card, 'pre', candidateSha, candidateDigest);
-      this.refuseChangedCheckout(current, cwd, candidateSha);
+      refuseChangedCheckout(this.host, current, cwd, candidateSha);
       const admitted = this.preReviewAdmission(current, card, candidateSha, candidateDigest, now);
       // The reviewer is re-read on the locked record at the clock of the lock: a hold recorded, or one that expired while the
       // diff was collected, since the first read hands the dispatch back.
@@ -3076,7 +2858,7 @@ export class CardRunner {
       numbering = { cycle: admitted.cycle, round: admitted.round, attemptNo: admitted.attemptNo };
       if (lastReviewedSha(current, 'pre') !== since) throw new Error('a pre-review round was decided since the delta was collected; run the command again');
       if (current.ownerGeneration !== undefined) {
-        this.renewOwnLease(card.id, current, now);
+        renewOwnLease(this.host, card.id, current, now);
         this.leases.fence(resourceKeys.card(this.repo.key, card.id), current.ownerGeneration, currentActor(), now);
       }
       fileStem = preReviewReservationId(card.id, numbering.cycle, numbering.round, numbering.attemptNo, randomUUID().slice(0, 8));
@@ -3142,7 +2924,7 @@ export class CardRunner {
     }
     const findingsInput: RecordFindingsInput = { stage: 'pre', cycle, round, candidateSha, at: after, outcome: result.outcome, reasons: result.outcome === 'block' && result.verdict ? citedReasonsOf(result.verdict, changedPaths) : [], perspectives: cfg.perspectives, perspectiveByReason, seen, deltaPaths: delta?.changedPaths };
     const withRecord = (current: CardRun): CardRun => ({ ...current, preReview: { ...current.preReview, rounds: current.preReview.rounds.map((r) => (r.reservationId === fileStem ? record : r)) } });
-    const committed = this.commitReviewed(
+    const committed = commitReviewed(this.host,
       goal,
       card,
       persisted,
@@ -3199,7 +2981,7 @@ export class CardRunner {
     if (!reasons.some((r) => PRE_EXISTING_TAG.test(r))) return undefined;
     try {
       const head = this.repo.isGit && run.candidate?.sha ? run.candidate.sha : 'HEAD';
-      const { changedPaths, diff } = collectCandidateDiff(this.runner, this.reviewCheckout(run), run.base?.oid ?? this.config.base, this.config.formalReview.maxDiffBytes, head, 'formalReview.maxDiffBytes');
+      const { changedPaths, diff } = collectCandidateDiff(this.runner, reviewCheckout(this.host, run), run.base?.oid ?? this.config.base, this.config.formalReview.maxDiffBytes, head, 'formalReview.maxDiffBytes');
       // A diff with no hunk text (an empty answer from git) reads nothing: no map, so the tag is ignored and a block stands.
       return diff.trim() ? changedLineRanges(diff, changedPaths) : undefined;
     } catch {
@@ -3267,8 +3049,8 @@ export class CardRunner {
       let rec: ReturnType<typeof recordReviewOutcome> | undefined;
       let recorded = false;
       let found: RecordFindingsResult = { findings: run.findings, raised: [], reraised: [], resolved: [] };
-      const pin = this.pinDecided(classified.outcome, this.reviewCheckout(run), run.candidate?.sha);
-      const identities = shipVerdict && (classified.outcome === 'block-defect' || classified.outcome === 'block-advisory') ? this.findingIdentities(this.reviewCheckout(run), run.candidate?.sha, citedReasonsOf(shipVerdict)) : {};
+      const pin = this.pinDecided(classified.outcome, reviewCheckout(this.host, run), run.candidate?.sha);
+      const identities = shipVerdict && (classified.outcome === 'block-defect' || classified.outcome === 'block-advisory') ? this.findingIdentities(reviewCheckout(this.host, run), run.candidate?.sha, citedReasonsOf(shipVerdict)) : {};
       const locked = this.updateRun(goal.id, card.id, (persisted) => {
         const current = persisted ?? run;
         rec = undefined;

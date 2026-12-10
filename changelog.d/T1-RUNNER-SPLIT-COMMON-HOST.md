@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-COMMON-HOST: the 12 review helpers that pre-review reaches and that read members of `CardRunner` moved unchanged to `src/loop/card-review-common.ts` as functions that take the typed host object `CardHost` of the new `src/loop/card-host.ts`, which the class builds.
