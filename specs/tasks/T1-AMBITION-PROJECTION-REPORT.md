@@ -1,7 +1,7 @@
 ---
 id: T1-AMBITION-PROJECTION-REPORT
 title: "A cards-projected report of an enrolled goal is refused without a valid ambition assessment whose in-scope targets name acceptance items of the projected cards"
-status: todo
+status: merged
 branch: T1-AMBITION-PROJECTION-REPORT
 worktree: D:\wt\AIDLC\T1-AMBITION-PROJECTION-REPORT
 plan_ref: plans/ambition-step.md#6-contracts-and-core-interfaces
