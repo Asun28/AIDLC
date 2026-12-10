@@ -1,0 +1,1 @@
+- T1-AMBITION-PROJECTION-REPORT: `cards-projected` of a goal enrolled in the ambition experiment is refused without a valid ambition assessment whose in-scope targets name acceptance items of the projected cards.

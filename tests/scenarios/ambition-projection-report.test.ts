@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { makeFixture, writeCard, T0, type Fixture } from './_harness.ts';
-import { Goal } from '../../src/core/types.ts';
+import { makeFixture, writeCard, driveCardToDone, T0, type Fixture } from './_harness.ts';
+import type { Goal } from '../../src/core/types.ts';
+import type { ReportInput } from '../../src/loop/directive.ts';
 
 const REFUSAL = 'cards-projected needs a valid ambition assessment (--assessment <file>; form in docs/OPERATIONS.md, Ambition assessment): ';
 const window = { from: '2026-09-10T00:00:00.000Z', until: '2026-09-12T00:00:00.000Z' };
@@ -14,13 +15,13 @@ const refusal = (problems: string) => new RegExp(`^Error: ${escape(REFUSAL)}${pr
 const withFixture = async (body: (fx: Fixture) => unknown, config: Record<string, unknown> = { ambitionExperiment: window }) => {
   const fx = makeFixture({ config });
   try {
-    writeCard(fx, { id: 'T1-A', title: 'a', acceptance: ['01. a holds', '2. b holds', 'x3. no item number', '3 no item number'] });
+    writeCard(fx, { id: 'T1-A', title: 'a', acceptance: ['01. a holds', '2. b holds', '+3. no item number', '3 no item number'] });
     writeCard(fx, { id: 'T1-B', title: 'b', acceptance: ['1. c holds', '2. d holds'] });
     await body(fx);
   } finally { fx.cleanup(); }
 };
 /** A T0 goal created for card T1-A, in PLAN. */
-const t0Goal = (fx: Fixture) => fx.controller.createGoal({ text: 'implement T1-A', source: 'card', ref: 'T1-A', affectedSurfaces: [] }, { cards: ['T1-A'] });
+const t0Goal = (fx: Fixture, target?: 'staging') => fx.controller.createGoal({ text: 'implement T1-A', source: 'card', ref: 'T1-A', affectedSurfaces: [], explicitTarget: target }, { cards: ['T1-A'] });
 /** A T1 goal in CARDS after an accepted plan-produced. */
 const t1Goal = (fx: Fixture) => {
   const goal = fx.controller.createGoal({ text: T1_TEXT, source: 'natural-language', affectedSurfaces: [], explicitSize: 'T1' }, { cards: [] });
@@ -72,7 +73,7 @@ for (const [name, cards, acceptance, problem] of [
 test('T1-AMBITION-PROJECTION-REPORT acceptance 4: a deferred target without an entry passes and registers only data.cards; with an entry it is refused with V10 [R1] [R5]', () =>
   withFixture((fx) => {
     const goal = t1Goal(fx), within = target('t', 'within-scope', ['T1-A#1']);
-    refused(fx, goal, { cards: ['T1-A'], assessment: withTargets(goal, within, target('d', 'deferred', ['T1-B#1'])) }, refusal('V10 targets\\[1\\]\\.acceptance$'));
+    refused(fx, goal, { cards: ['T1-A'], assessment: withTargets(goal, within, target('d', 'deferred', ['T1-A#1'])) }, refusal('V10 targets\\[1\\]\\.acceptance$'));
     assert.deepEqual(report(fx, goal, { cards: ['T1-A'], assessment: withTargets(goal, within, target('d', 'deferred', [])) }).goal.cards, ['T1-A']);
   }));
 for (const [name, state, data, message, generation] of [
@@ -86,8 +87,17 @@ for (const [name, state, data, message, generation] of [
 ] as const) {
   test(`T1-AMBITION-PROJECTION-REPORT acceptance 5: an enrolled goal without an assessment and ${name} keeps the refusal of main [R4]`, () =>
     withFixture((fx) => {
-      const goal = t0Goal(fx);
-      if (state) fx.store.saveGoal(Goal.parse({ ...goal, state, terminal: state === 'STOP' }));
+      const goal = t0Goal(fx, state === 'DELIVER' ? 'staging' : undefined), at = (result: string, more: Record<string, unknown> = {}) => fx.controller.report({ goalId: goal.id, generation: 0, result, data: more } as ReportInput);
+      if (state === 'STOP') at('cancel');
+      else if (state) { // The goal reaches the state through the loop: the card merges, then arc-verified moves it on.
+        report(fx, goal, { cards: ['T1-A'], assessment: valid(goal) });
+        driveCardToDone(fx, goal.id, 'T1-A');
+        assert.equal(fx.controller.next(goal.id).kind, 'verify-arc');
+        const run = fx.store.getCardRun(goal.id, 'T1-A')!; // An open lesson step keeps the goal in CLOSE, as in arc-reentry.test.ts.
+        if (state === 'CLOSE') fx.store.saveCardRun({ ...run, state: 'CLOSE', closure: { ...run.closure, lessons: false } });
+        if (state !== 'VERIFY_ARC') at('arc-verified', { evidence: ['dod:ok'] });
+      }
+      assert.equal(fx.goal(goal.id).state, state ?? 'PLAN');
       refused(fx, fx.goal(goal.id), data, message, generation);
     }));
 }
@@ -99,6 +109,13 @@ test('T1-AMBITION-PROJECTION-REPORT acceptance 6: an enrolled goal in RUN that r
     const running = fx.goal(goal.id);
     refused(fx, running, { cards: ['T1-A', 'T1-B'] }, refusal('V1 value$'));
     assert.deepEqual(report(fx, running, { cards: ['T1-A', 'T1-B'], assessment: valid(running) }).goal.cards, ['T1-A', 'T1-B']);
+    // The revision report that `aidlc goal amend` sends: the assessment binds to the new revision and request text.
+    fx.controller.report({ goalId: goal.id, generation: 0, result: 'revision', data: { text: 'implement T1-A and T1-B', cards: ['T1-A', 'T1-B'], replacements: {} } });
+    const revised = fx.goal(goal.id);
+    refused(fx, revised, { cards: ['T1-A', 'T1-B'], assessment: valid(running) }, refusal('V2 binding\\.revision; V2 binding\\.requestHash$'));
+    assert.equal(report(fx, revised, { cards: ['T1-A', 'T1-B'], assessment: valid(revised) }).goal.revision, 1);
+    for (const result of ['cancel', 'resume']) fx.controller.report({ goalId: goal.id, generation: fx.goal(goal.id).generation, result, data: {} } as ReportInput);
+    refused(fx, fx.goal(goal.id), { cards: ['T1-A'], assessment: valid(revised) }, refusal('V2 binding\\.generation$'));
   }));
 for (const [name, config] of [['no window', {}], ['a window that ends at the fixture clock', { ambitionExperiment: { from: window.from, until: T0 } }]] as const) {
   test(`T1-AMBITION-PROJECTION-REPORT acceptance 7: with ${name} cards-projected behaves as on main and CARDS_PROJECTED holds no assessment [R7]`, async () => {

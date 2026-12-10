@@ -93,3 +93,41 @@ Loop controller.
 
 ### Docs
 `docs/OPERATIONS.md`, Ambition assessment.
+
+## Attempt evidence
+Base 45d0704b (main after T1-AMBITION-PLAN-REPORT), Node 22, Windows 11. RED commit 12c048e7 (test only): 8 of 18 tests fail with a missing exception or a missing `assessment` in `CARDS_PROJECTED`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `acceptance 1` of `tests/scenarios/ambition-projection-report.test.ts` | RED at 12c048e7: no exception. GREEN: ok |
+| 2 | `acceptance 2` of the same file | RED at 12c048e7: no `assessment` in `CARDS_PROJECTED`. GREEN: ok |
+| 3 | the five `acceptance 3` tests of the same file (one pass row, four refused rows) | refused rows RED at 12c048e7: no exception. GREEN: ok |
+| 4 | `acceptance 4` of the same file | RED at 12c048e7: no exception. GREEN: ok |
+| 5 | the seven `acceptance 5` tests of the same file; VERIFY_ARC, DELIVER and CLOSE are reached through `driveCardToDone` and `arc-verified`, the terminal goal through `cancel` | pass on main and after the change |
+| 6 | `acceptance 6` of the same file; it also reports `revision` (the report `aidlc goal amend` sends), then `cancel` and `resume`, and checks the V2 binding each time | RED at 12c048e7: no exception. GREEN: ok |
+| 7 | the two `acceptance 7` tests of the same file, each with no and with an invalid assessment | pass on main and after the change |
+| 8 | `decideReport` in `src/loop/controller.ts`; `docs/OPERATIONS.md` Ambition assessment; `changelog.d/T1-AMBITION-PROJECTION-REPORT.md`, one line | reviewer item; fragment test pass |
+
+The CLI needs no change: `aidlc report --assessment <file>` already sets `data.assessment` for every result, through `fileArg`, so `-C` applies.
+
+Size: 147 lines added plus deleted outside this card file (test 130, controller.ts 11, OPERATIONS.md 5, changelog 1); budget 150.
+
+Guard sweep (each loosened form applied alone; `ambition-projection-report.test.ts` run; source restored):
+| Guard | Loosened form | Result |
+|---|---|---|
+| enrolled-only scope: `if (ambitionEnrolled(...))` | `if (true)` | the two acceptance 7 tests fail |
+| refusal: `if (!checked.ok) throw` | never throws | acceptance 1, four acceptance 3 rows, 4 and 6 fail |
+| projected cards passed to the validator | `cards` left out | four acceptance 3 rows fail |
+| item numbers only of `data.cards` | of every registered card | acceptance 3 (T1-B left out) fails |
+| item regex anchor `^` | dropped | acceptance 3 (`T1-A#3`, entry `+3. ...`) fails |
+| item regex `\.` | dropped | acceptance 3 (`T1-A#3`, entry `3 no item number`) fails |
+| item regex `\d+` | `\d` | acceptance 3 pass row (`T1-A#1` from `01.`) and 4 fail |
+| item regex `\d` | `[^.]` | acceptance 3 (`T1-A#3`, entry `+3. ...`) fails |
+| `CARDS_PROJECTED` holds `assessment` | left out | acceptance 2 fails |
+| refusal after the state refusals | before them | acceptance 5 (VERIFY_ARC, DELIVER, CLOSE, unknown card, no data.cards) fails |
+| refusal after the data.cards refusal | before it | acceptance 5 (no data.cards, unknown card) fails |
+| refusal after the unknown-card refusal | before it | acceptance 5 (unknown card) fails |
+| binding revision `goal.revision` | `0` | acceptance 6 fails |
+| request text of the last revision | of the first revision | acceptance 6 fails |
+| binding generation `goal.generation` | `0` | acceptance 6 fails |
+| capture group `.slice(1)` | `.slice(0)` | equivalent: the whole match ends in `.`, so it adds `NaN`, and no schema-valid entry number equals `NaN` |
