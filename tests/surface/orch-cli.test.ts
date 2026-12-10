@@ -260,8 +260,12 @@ function agreeRoot(mode: string, ledger: object, command?: string[]): string {
   return root;
 }
 const runningB = () => claim('T1-B', { at: NOW, goals: { 'T1-B': 'g-b' } }); // bound to the open goal g-b, so g-b adds no running card
+// T0-ORCH-AGREE-NO-LANE (issue 1013): with no running card the prompt says no other lane runs; a running card with no card file is named with an unknown scope.
+const REPLY = '{"verdict":"agree"|"disagree","reason":TEXT}';
+const NO_LANE = 'No other lane is running, so no running card follows.';
+const UNKNOWN = (id: string) => `${id} has no card file in the card registry, so its scope is unknown.`;
 test('agree', async () => {
-  const root = agreeRoot('agree', { claims: [runningB(), claim('T9-NONE', { at: NOW }), mine()] }); // T9-NONE is in no registry: no text
+  const root = agreeRoot('agree', { claims: [runningB(), claim('T9-NONE', { at: NOW }), mine()] }); // T9-NONE is in no registry: its scope is unknown
   addGoal(root, 'g-b', ['T1-B']);
   const [before, t0] = [ledgerOf(root), new Date().toISOString()];
   const { r, seen } = await observed(root, 'S1', ['agree', 'T1-A']);
@@ -270,8 +274,29 @@ test('agree', async () => {
   const want = { item: 'T1-A', generation: 1, verdict: 'agree', reason: 'disjoint', by: 'S1', at: within(t0, l.verdicts[0]?.at) };
   assert.deepEqual([r.status, r.stderr, JSON.parse(r.stdout || '{}'), l.verdicts, l.holds, l.claims, seen], [0, '', want, [want], before.holds, before.claims, [[true, 0]]]);
   const text = (id: string) => readFileSync(path.join(root, 'specs', 'tasks', `${id}.md`), 'utf8');
-  const prompt = [QUESTION, '== member T1-A ==', text('T1-A'), '== running T1-B ==', text('T1-B'), '== running T1-C ==', text('T1-C'), '{"verdict":"agree"|"disagree","reason":TEXT}'];
+  const prompt = [QUESTION, '== member T1-A ==', text('T1-A'), '== running T1-B ==', text('T1-B'), '== running T9-NONE ==', UNKNOWN('T9-NONE'), '== running T1-C ==', text('T1-C'), '{"verdict":"agree"|"disagree","reason":TEXT}'];
   assert.equal(readFileSync(path.join(root, 'prompt.txt'), 'utf8'), prompt.join('\n'));
+});
+/** The prompt of `agree T1-A` by S1 on `base()` with the open goal g-c made terminal, the claims `others` beside `mine(own)` and the open goals `goals`. */
+async function agreePrompt(others: object[], goals: [id: string, cards: string[]][] = [], own: object = {}): Promise<{ prompt: string; member: string }> {
+  const root = agreeRoot('agree', { claims: [...others, mine(own)] });
+  addGoal(root, 'g-c', ['T1-C'], true);
+  for (const [id, cards] of goals) addGoal(root, id, cards);
+  const r = await lane(root, 'S1', 'agree', (own as { item?: string }).item ?? 'T1-A');
+  assert.equal(r.status, 0, r.stderr);
+  return { prompt: readFileSync(path.join(root, 'prompt.txt'), 'utf8'), member: readFileSync(path.join(root, 'specs', 'tasks', 'T1-A.md'), 'utf8') };
+}
+test('agree with no other lane running says so in place of the running cards', async () => {
+  const { prompt, member } = await agreePrompt([]);
+  assert.equal(prompt, [QUESTION, '== member T1-A ==', member, NO_LANE, REPLY].join('\n'));
+});
+test('agree names each running card with no card file and says its scope is unknown, and does not say no lane runs', async () => {
+  const { prompt, member } = await agreePrompt([claim('T9-NONE', { at: NOW })], [['g-x', ['T9-GONE']]]);
+  assert.equal(prompt, [QUESTION, '== member T1-A ==', member, '== running T9-NONE ==', UNKNOWN('T9-NONE'), '== running T9-GONE ==', UNKNOWN('T9-GONE'), REPLY].join('\n'));
+});
+test('agree adds no text for a member with no card file', async () => {
+  const { prompt, member } = await agreePrompt([], [], { item: 'group:T1-A+T9-X', cards: ['T1-A', 'T9-X'] });
+  assert.equal(prompt, [QUESTION, '== member T1-A ==', member, NO_LANE, REPLY].join('\n'));
 });
 test('disagree', async () => {
   const item = 'group:T1-A+T1-D';
