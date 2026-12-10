@@ -1,7 +1,7 @@
 ---
 id: T0-AMBITION-EXPERIMENT-ENABLE
 title: "aidlc.config.json opens the 45-day ambition experiment window, and the keep rule record gains the activation record with the frozen guard values of the current cohort"
-status: todo
+status: merged
 branch: T0-AMBITION-EXPERIMENT-ENABLE
 worktree: D:\wt\AIDLC\T0-AMBITION-EXPERIMENT-ENABLE
 plan_ref: plans/ambition-step.md#keep-rule
