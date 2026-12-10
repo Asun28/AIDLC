@@ -1,6 +1,8 @@
 # Shown failing
 Scratch break, never committed: in `src/loop/card-runner.ts`,
-`CardRunner.preReview`, the `PRE_REVIEW_DECIDED` journal append was moved
+`CardRunner.preReview` (since card T1-RUNNER-SPLIT-PRE-RUN its body is
+`preReview` in `src/loop/card-pre-review.ts`), the `PRE_REVIEW_DECIDED`
+journal append was moved
 from after `this.commitReviewed` (the store write that saves the R2 pass
 round) to before it. `git diff --name-only` against the sync commit listed
 `src/loop/card-runner.ts`; the check failed (exit 1, 2 of 28 failed):

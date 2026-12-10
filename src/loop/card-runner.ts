@@ -8,14 +8,14 @@
  * back; CLOSE verifies closure predicates; DONE/STOP return. Every attempt is recorded in the
  * effort episode; every external mutation records intent first.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { CLOSE_REASON, REVIEW_EXHAUSTED_REASON, REVIEW_FIX_REASON, SHIP_REASON, selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { afterShipFailure, createEpisode, finishAttempt, ladderNumber, nextEffortAction, reopenAfterReviewBlock, repairAction, settleDisputedRepair, startAttempt, type ShipFailureStep } from '../core/effort.ts';
-import { acceptFinding, bindVerdict, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, parseVerdict, preReviewEvidenceId, preReviewReservationId, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, repeatedFindings, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, specAxisReason, staleVerdict, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
+import { acceptFinding, bindVerdict, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, parseVerdict, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, repeatedFindings, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, specAxisReason, staleVerdict, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
 import { classifyCiFailure, canRerun, recordRerunIntent, reconcileRerun, hasUnreconciledRerun, type RerunDecision } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
@@ -40,7 +40,7 @@ import { GitHubShipPath } from '../delivery/github-ship.ts';
 import { dodCall, mutantsMarkerPath, mutantsReportPath } from '../review/mutants.ts';
 import { REPRO_REQUEST } from '../review/repro.ts';
 import { canonicalPath, failedMarkerPath, formalStem, publishCanonical, publishEnvelope, readCompleteEnvelope, readJsonDoc, reservationPath, writeRetainedJson } from '../review/formal-artifacts.ts';
-import { COVERAGE_ANGLE, MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding } from '../review/pre-review.ts';
+import { MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { StoreError, atomicWriteText } from '../state/store.ts';
@@ -49,10 +49,9 @@ import { requireAuthority } from '../core/authorization.ts';
 import type { StatePaths, RepoIdentity } from '../state/paths.ts';
 import type { FormalReviewConfig, ProjectConfig } from '../config.ts';
 import { resolveWorktreeRoot } from '../config.ts';
-import { preReviewFallbackSettings } from '../config.ts';
-import type { CardDirective, CardHost } from './card-host.ts';
+import type { CardDirective, CardHost, DispatchWriter } from './card-host.ts';
 import { blockAnswered, candidateDiff, collectDelta, commitReviewed, contractChanged, contractGate, discardedDecision, findingsSnapshot, inFlight as inFlightOf, keepReceipt, lastReviewedSha, ofCurrentCandidate, priorFindingsFor, quotedList, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, refuseStopped, renewOwnLease, revalidateReloaded, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, ruledPass, sameCandidateRefusal } from './card-review-common.ts';
-import { preReviewAdmission, preReviewerNow } from './card-pre-review.ts';
+import { preReview, preReviewGate } from './card-pre-review.ts';
 
 export type { CardDirective } from './card-host.ts';
 export { quotedList } from './card-review-common.ts';
@@ -201,16 +200,6 @@ class ForeignLeaseError extends Error {
   }
 }
 
-/**
- * The run saves and journal appends of a `card next` dispatch, each admitted under the card lease's lock until the dispatch
- * holds a live lease of its own (`own`, after its renewal or claim), which no other session can take while it is live.
- */
-interface DispatchWriter {
-  save: (run: CardRun) => CardRun;
-  append: (event: Parameters<Journal['append']>[0]) => JournalEvent;
-  own: () => void;
-}
-
 /** The ship path a project config selects; the `github` block carries the required checks, the verdict rule and the CI polling limits. */
 export function shipPathFor(config: ProjectConfig, mainRoot: string, runner: SyncRunner): ShipPath {
   if (config.shipPath === 'scaffold') return new ScaffoldShipPath({ mainRoot, worktreeRoot: resolveWorktreeRoot(config, mainRoot), runner });
@@ -303,6 +292,15 @@ export class CardRunner {
       updateRun: (goalId, cardId, change, within) => this.updateRun(goalId, cardId, change, within),
       owe: (goal, type, data) => this.owe(goal, type, data),
       owedWith: (goalId, run, ...fresh) => this.owedWith(goalId, run, ...fresh),
+      store: this.store,
+      asyncRunner: this.asyncRunner,
+      worktreePath: (cardId) => this.worktreePath(cardId),
+      lessonsFile: () => this.lessonsFile(),
+      buildSkills: (goal, card) => this.buildSkills(goal, card),
+      save: (run) => this.save(run),
+      storedReason: (reason) => this.storedReason(reason),
+      waitOn: (run, card, on, pollSeconds, narration) => this.waitOn(run, card, on, pollSeconds, narration),
+      deliverOwed: (goal, card, read, own) => this.deliverOwed(goal, card, read, own),
     };
   }
 
@@ -1657,7 +1655,7 @@ export class CardRunner {
     }
     // R2: a fresh pre-review pass for this candidate is required before any ship is issued. The gate may have
     // written the run (a dropped abandoned round, a recorded hand-off): the ship continues from that record.
-    const gate = this.preReviewGate(goal, card, run);
+    const gate = preReviewGate(this.host, goal, card, run);
     if (gate.directive) return { run: gate.run, directive: gate.directive };
     run = gate.run;
     // The gate may have reloaded the run from the locked record (a dropped round, a recorded hand-off): a stop or a
@@ -1890,115 +1888,6 @@ export class CardRunner {
       if (!admitted) return `the candidate lost its formal review admission (${last?.outcome ?? 'no decision'} recorded meanwhile)`;
     }
     return undefined;
-  }
-
-  /**
-   * Pre-review gate inside SHIP (R2). Rounds are counted per R3 cycle (substantive R3 blocks so
-   * far), so an R3 block restarts the cycle. A pass on the current candidate opens the ship; a block
-   * was already handed back to BUILD by `preReview`; blocks beyond `rounds` apply `onExhausted`.
-   */
-  private preReviewGate(goal: Goal, card: Card, run: CardRun): { run: CardRun; directive?: CardDirective } {
-    const cfg = this.config.preReview;
-    if (!cfg.command.length) return { run };
-    const now = this.clock();
-    const cycle = run.review.substantiveBlocks; // an R3 block restarts the pre-review cycle; an R3 pass does not
-    const digest = run.candidate?.digest;
-    // A round in flight parks the card; one abandoned past the reviewer timeout and the reconciliation grace is dropped.
-    const pending = run.preReview.rounds.find((r) => r.outcome === 'pending');
-    if (pending) {
-      // A round whose dispatch failed before any receipt (its retained failure marker, no log) never ran: it expires at once.
-      const reviewDir = path.join(reviewCheckout(this.host, run), '.review');
-      const failedBeforeDispatch = (r: PreReviewRound) => r.reservationId !== undefined && existsSync(path.join(reviewDir, `${r.reservationId}.failed.json`)) && !existsSync(path.join(reviewDir, `${r.reservationId}.log`)) && !existsSync(path.join(reviewDir, `${r.reservationId}.json`));
-      // A round runs under the timeout its reservation recorded, whatever the configuration says now; a round with none
-      // recorded (dispatched without a fallback configured) under the primary's (card T0-R2-FALLBACK-3). A round whose angles
-      // may rerun on the fallback runs under both timeouts (card T1-EFF-R2-ANGLE-FALLBACK).
-      const timeoutOf = (r: PreReviewRound) => (r.timeoutMs ?? cfg.timeoutMs) + (r.fallbackTimeoutMs ?? 0);
-      const expiry = (r: PreReviewRound) => (failedBeforeDispatch(r) ? Date.parse(r.requestedAt) : Date.parse(r.requestedAt) + timeoutOf(r) + RECONCILE_GRACE_MS);
-      if (Date.parse(now) < expiry(pending)) {
-        return this.waitOn(run, card, `pre-review:${pending.reservationId ?? pending.requestedAt}`, 60, `A pre-review round of this candidate is in flight (requested ${pending.requestedAt}); wait for it instead of dispatching another. A round is dropped ${Math.round((timeoutOf(pending) + RECONCILE_GRACE_MS) / 60_000)} minutes after its dispatch when nothing came back.`);
-      }
-      // Abandonment is decided on the locked record: only a round still pending and still expired there is dropped, and
-      // only that drop is journaled; a round decided meanwhile stays and drives the gate from here on.
-      let cancelled: PreReviewRound | undefined;
-      run = this.updateRun(goal.id, card.id, (current) => {
-        const latest = current ?? run;
-        const still = latest.preReview.rounds.find((r) => r.outcome === 'pending' && r.reservationId === pending.reservationId && r.requestedAt === pending.requestedAt);
-        if (!still || Date.parse(now) < expiry(still)) return latest;
-        cancelled = still;
-        return { ...latest, preReview: { ...latest.preReview, rounds: latest.preReview.rounds.filter((r) => r !== still) } };
-      });
-      if (cancelled) this.journal(goal.id).append({ type: 'PRE_REVIEW_DECIDED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { cycle: cancelled.cycle, round: cancelled.round, reviewer: cancelled.reviewer, candidateDigest: digest, outcome: 'no-verdict', decision: 'abandoned: no result within the timeout and the grace', reservationId: cancelled.reservationId, findings: [], reraised: [], resolved: [], policyHash: cancelled.policyHash } });
-      // The gate's own logic handles the reloaded evidence (a decided round, a cleared receipt); only a stop ends it here.
-      const reloaded = revalidateReloaded(this.host, card, run, false);
-      if (reloaded) return { run, directive: reloaded };
-      // The reloaded record may hold another candidate or another cycle: the gate reads them from it, never from the caller's copy.
-      if (run.candidate?.digest !== digest || run.review.substantiveBlocks !== cycle) {
-        return { run, directive: { kind: 'wait', cardId: card.id, on: 'record-changed', pollSeconds: 0, narration: `The card run changed while the ship gate ran (${run.candidate?.digest !== digest ? 'the candidate' : 'the review cycle'} moved on); run \`aidlc card next ${card.id}\` again.` } };
-      }
-    }
-    // A ruled candidate takes no pre-review round: the stopping R3 block opened a cycle that holds none, and a candidate handed
-    // to R3 by exhausted rounds holds no pass. The in-flight check above stays; the formal gate admits the ship (card T1-REVIEW-RULE-SHIP).
-    if (ruledPass(run)) return { run };
-    const rounds = run.preReview.rounds.filter((r) => r.cycle === cycle && r.outcome !== 'pending');
-    const decided = rounds.filter((r) => r.outcome === 'pass' || r.outcome === 'block');
-    const blocks = decided.filter((r) => r.outcome === 'block');
-    // A pass stays valid for the candidate it reviewed, whatever cycle recorded it.
-    if (run.preReview.rounds.some((r) => r.candidateDigest === digest && r.outcome === 'pass')) return { run };
-    // Exhausted rounds decide first: a candidate after the last allowed block stops or ships, whether or not it changed.
-    if (blocks.length >= cfg.rounds) {
-      const residual = blocks[blocks.length - 1]?.reasons ?? [];
-      const deadlock = describeDeadlock(run.findings);
-      if (cfg.onExhausted === 'ship') {
-        // The hand-off transaction reloads the run: a stop, another candidate or another cycle recorded meanwhile ends
-        // the gate here, never with the exhaustion of a cycle the record has left.
-        const handed = recordResidualHandoff(this.host, goal, card, run, cycle, digest ?? 'unknown');
-        const reloaded = revalidateReloaded(this.host, card, handed, true);
-        if (reloaded) return { run: handed, directive: reloaded };
-        if (handed.candidate?.digest !== digest || handed.review.substantiveBlocks !== cycle) {
-          return { run: handed, directive: { kind: 'wait', cardId: card.id, on: 'record-changed', pollSeconds: 0, narration: `The card run changed while the ship gate ran (${handed.candidate?.digest !== digest ? 'the candidate' : 'the review cycle'} moved on); run \`aidlc card next ${card.id}\` again.` } };
-        }
-        return { run: handed };
-      }
-      const stop = makeStop('review', `pre-review rounds exhausted (${blocks.length}/${cfg.rounds} blocks in R3 cycle ${cycle}); last block: ${quotedList(residual) || 'see the retained verdicts'}${deadlock ? `; ${deadlock}` : ''}`, reviewNextAction(card.id, run.review, `read the retained verdicts under .review/${card.id}.pre.*; fix within scope and re-run, or set preReview.onExhausted to "ship" to hand the residual findings to R3`), { at: now, global: false });
-      const stopped = this.save({ ...run, state: 'STOP', stop });
-      return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
-    }
-    const last = [...rounds].reverse().find((r) => r.candidateDigest === digest);
-    let disputedNote = '';
-    if (last?.outcome === 'block') {
-      const answered = blockAnswered(run, { stage: 'pre', cycle, round: last.round });
-      if (!answered.answered) {
-        // Reaching SHIP with a blocked, unrepaired candidate: hand it back with the reasons and the open finding ids.
-        // The episode reopens so the repair can be recorded; the review budget, not the ladder, paid for the block.
-        this.storedReason('pre-review block still pending');
-        const next = this.save({ ...run, state: 'BUILD', dodReceipt: undefined, effort: run.effort ? reopenAfterReviewBlock(run.effort, 'pre-review block still pending') : run.effort, blockedReceipt: keepReceipt(run, { stage: 'pre', cycle, round: last.round, candidateSha: run.candidate?.sha }) });
-        const admitted = run.effort ? repairAction(run.effort, { harderProblem: true, limitsPermit: true }) : undefined;
-        const ids = answered.open.length ? ` Open finding(s): ${answered.open.join(', ')}; dispute one with \`aidlc review dispute ${card.id} <id> --note "<why>"\`, and the round runs on the unchanged candidate once every finding of the block is disputed.` : '';
-        return { run: next, directive: { kind: 'build', cardId: card.id, worktree: run.worktree ?? this.worktreePath(card.id), tdd: card.tdd, redReceipt: run.redReceipt, dodCommand: card.dod_command, effort: admitted?.action === 'attempt' ? admitted.effort : (run.effort?.baseline ?? 'medium'), attempt: admitted?.action === 'attempt' ? admitted.n : run.effort ? ladderNumber(run.effort, run.effort.attempts.length) : 1, skills: this.buildSkills(goal, card), narration: `Pre-review block still pending on candidate ${digest ?? 'unknown'}: ${quotedList(last.reasons) || 'see the retained verdict'}. Fix within scope, rerun the DoD, record the attempt with the new candidate sha, then \`aidlc review pre ${card.id}\`.${ids}` } };
-      }
-      disputedNote = ` Every finding of round ${last.round} is disputed; the round runs on the unchanged candidate with the author's notes.`;
-    }
-    // The pre-reviewer of this dispatch: the primary, or its fallback while the primary holds (card T0-R2-FALLBACK).
-    const { cfg: reviewer, waitUntil } = preReviewerNow(this.host, run, digest, now);
-    // A quota hold is WAIT, never a decision: park the card until the hold clears; no round is consumed.
-    if (waitUntil) {
-      const pollSeconds = Math.max(60, Math.ceil((Date.parse(waitUntil) - Date.parse(now)) / 1000));
-      const held = cfg.fallback ? `Pre-reviewers ${cfg.reviewer} and fallback ${cfg.fallback.reviewer} both reported a quota/rate limit` : `Pre-reviewer ${cfg.reviewer} reported a quota/rate limit`;
-      return this.waitOn(run, card, 'pre-review-quota', pollSeconds, `${held}; holding until ${waitUntil} (no round consumed). Continue independent work within limits, then run \`aidlc card next ${card.id}\`.`);
-    }
-    // One no-verdict retry per cycle (initial run plus one retry), like R3.
-    const noVerdicts = rounds.filter((r) => r.outcome === 'no-verdict').length;
-    if (last?.outcome === 'no-verdict' && noVerdicts > 1) {
-      // With a fallback the two no-verdicts can come from either reviewer: the stop names the one whose round was last.
-      const stop = makeStop('tool', `pre-reviewer ${cfg.fallback ? last.reviewer : reviewer.reviewer} produced no usable verdict twice in R3 cycle ${cycle} (${last.runStatus ?? 'unknown'})`, `inspect the retained output under .review/${card.id}.pre.*.log and fix the pre-review command (or clear preReview.command to skip R2)`, { at: now, global: false, finalFor: { goalId: goal.id, cardId: card.id } });
-      const stopped = this.save({ ...run, state: 'STOP', stop });
-      return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
-    }
-    const round = decided.length + 1;
-    const switched = reviewer.reviewer !== cfg.reviewer ? ` (the primary ${cfg.reviewer} is on a quota hold; its fallback runs)` : '';
-    const retry = last?.outcome === 'no-verdict' ? (cfg.fallback && last.reviewer !== reviewer.reviewer ? ` (retry: the previous run, by ${last.reviewer}, produced no verdict)` : ' (retry: the previous run produced no verdict)') : last?.outcome === 'quota-hold' && !switched && (!cfg.fallback || last.reviewer === reviewer.reviewer) ? ' (the previous run reported a quota hold; retry once it clears)' : '';
-    const next = this.save({ ...run, state: 'SHIP' });
-    return { run: next, directive: { kind: 'pre-review', cardId: card.id, round, maxRounds: Math.max(cfg.rounds, round), reviewer: reviewer.reviewer, narration: `Pre-review round ${round}/${Math.max(cfg.rounds, round)} (R2, ${reviewer.reviewer}) before the ship${retry}${switched}: run \`aidlc review pre ${card.id}\`. A pass hands the candidate to the ship and R3; a block returns to BUILD with the reasons.${disputedNote}` } };
   }
 
   /**
@@ -2748,160 +2637,9 @@ export class CardRunner {
     return { run: committed.run, ...result, reviewer };
   }
 
-  /** R2: run the configured pre-reviewer on the committed candidate and record the round. */
-  async preReview(goal: Goal, card: Card, run: CardRun): Promise<{ run: CardRun; result: PanelResult; round: PreReviewRound }> {
-    const primary = this.config.preReview;
-    // Guards, prior findings and the snapshot come from the persisted run, never from the caller's copy.
-    const persisted = this.store.getCardRun(goal.id, card.id) ?? run;
-    // R4: an owed event a lost append left is journaled before the round is reserved or refused (card T0-JOURNAL-FAULT-EVENTS).
-    this.deliverOwed(goal, card, persisted);
-    if (!primary.command.length) throw new Error('preReview.command is not configured (aidlc.config.json)');
-    const { now, cwd, baseRef, candidateSha, candidateDigest } = reviewInputs(this.host, card, persisted);
-    // The primary, or its fallback while the primary holds (card T0-R2-FALLBACK); re-checked on the locked record below.
-    const cfg = preReviewAdmission(this.host, persisted, card, candidateSha, candidateDigest, now).reviewer;
-    const capName = cfg.reviewer === primary.reviewer ? 'preReview.maxDiffBytes' : 'preReview.fallback.maxDiffBytes';
-    const reviewPolicy = reviewPolicyOf(this.host);
-    const hash = policyHash(reviewPolicy);
-    // The learned invariants are a prompt input like the policy and the diff: read here, with everything else this dispatch
-    // sends, before its first mutation (T1-REVIEW-INPUTS), so a lesson written later never changes what the reviewer receives.
-    const lessons = reviewLessons(this.lessonsFile());
-    // A diff above the cap is refused here, before the reservation: no round, receipt or event records it (R7).
-    const { changedPaths, diff } = candidateDiff(this.host, cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);
-    // The changed lines a [pre-existing] reason is judged against (card T1-REVIEW-PRE-EXISTING), from the diff the reviewer receives; an R2 angle rerun on the fallback reads them too.
-    const changedLines = changedLineRanges(diff, changedPaths);
-    // `{effort}` in the fallback's argv expands to the level its policy selects over the collected diff, as for R3; the primary
-    // has no effort policy, and its argv is dispatched as before.
-    const effort = cfg.reviewer !== primary.reviewer && cfg.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(cfg.effort, diff, changedPaths) : undefined;
-    // The delta since the candidate the stage last decided on (R9), collected before the lock and bound to that decision under it.
-    const since = lastReviewedSha(persisted, 'pre');
-    const delta = since ? collectDelta(this.host, cwd, since, candidateSha, cfg.maxDiffBytes, capName) : undefined;
-    // The in-round fallback (card T1-EFF-R2-ANGLE-FALLBACK): a round on the primary hands the panel preReview.fallback when one
-    // is configured and the diff and the delta fit its cap, so an angle without a verdict reruns on it; otherwise the round runs
-    // as before and nothing is refused.
-    const fallbackCfg = cfg.reviewer === primary.reviewer ? preReviewFallbackSettings(primary) : undefined;
-    const angleFallback = fallbackCfg && [diff, delta?.diff ?? ''].every((text) => Buffer.byteLength(text, 'utf8') <= fallbackCfg.maxDiffBytes) ? fallbackCfg : undefined;
-    const fallbackEffort = angleFallback?.command.some((a) => a.includes('{effort}')) ? selectReviewEffortFromDiff(angleFallback.effort, diff, changedPaths) : undefined;
-    const reviewDir = path.join(cwd, '.review');
-    // An argument of the round's reviewer or its fallback that holds {schema} receives the schema path, written before the reservation.
-    const schema = [cfg.command, angleFallback?.command ?? []].some((c) => c.some((a) => a.includes('{schema}'))) ? materialiseVerdictSchema(reviewDir) : undefined;
-    // Reserve the round under the card-run lock before dispatch: the guards are re-checked on the locked record (a dispute
-    // withdrawn or a round recorded since the first read refuses here), the owner's lease is renewed and fenced in the same
-    // transaction, and the numbering, the prior findings and the snapshot the reviewer receives come from that record.
-    // Retention names carry the attempt number for this candidate and a nonce, so a retried or overlapping round never
-    // overwrites earlier evidence; the nonce is the reservation id of the round.
-    let numbering = { cycle: 0, round: 0, attemptNo: 0 };
-    let fileStem = '';
-    let reservation: PreReviewRound | undefined;
-    let priorFindings: PriorFinding[] = [];
-    let seen: Record<string, FindingSnapshot> = {};
-    this.updateRun(goal.id, card.id, (locked) => {
-      const current = locked ?? persisted;
-      refuseAmendedContract(card, current);
-      refuseReplacedCandidate(current, card, 'pre', candidateSha, candidateDigest);
-      refuseChangedCheckout(this.host, current, cwd, candidateSha);
-      const admitted = preReviewAdmission(this.host, current, card, candidateSha, candidateDigest, now);
-      // The reviewer is re-read on the locked record at the clock of the lock: a hold recorded, or one that expired while the
-      // diff was collected, since the first read hands the dispatch back.
-      const atLock = preReviewerNow(this.host, current, candidateDigest, this.clock()).cfg.reviewer;
-      if (atLock !== cfg.reviewer) throw new Error(`the pre-reviewer changed since the first read (${cfg.reviewer}, now ${atLock}: a hold was recorded or cleared meanwhile); run the command again`);
-      numbering = { cycle: admitted.cycle, round: admitted.round, attemptNo: admitted.attemptNo };
-      if (lastReviewedSha(current, 'pre') !== since) throw new Error('a pre-review round was decided since the delta was collected; run the command again');
-      if (current.ownerGeneration !== undefined) {
-        renewOwnLease(this.host, card.id, current, now);
-        this.leases.fence(resourceKeys.card(this.repo.key, card.id), current.ownerGeneration, currentActor(), now);
-      }
-      fileStem = preReviewReservationId(card.id, numbering.cycle, numbering.round, numbering.attemptNo, randomUUID().slice(0, 8));
-      reservation = { round: numbering.round, cycle: numbering.cycle, reviewer: cfg.reviewer, candidateDigest, candidateSha, requestedAt: now, durationMs: 0, outcome: 'pending', reasons: [], reservationId: fileStem, policyHash: hash, advisory: [], ...(effort ? { effort } : {}), ...(primary.fallback ? { timeoutMs: cfg.timeoutMs } : {}), ...(angleFallback ? { fallbackTimeoutMs: angleFallback.timeoutMs } : {}) };
-      priorFindings = priorFindingsFor(current);
-      seen = findingsSnapshot(current);
-      return { ...current, preReview: { ...current.preReview, rounds: [...current.preReview.rounds, reservation] } };
-    });
-    if (!reservation) throw new Error('pre-review round not reserved');
-    const reserved: PreReviewRound = reservation;
-    const { cycle, round, attemptNo } = numbering;
-    const dropReservation = () => this.updateRun(goal.id, card.id, (locked) => ({ ...(locked ?? persisted), preReview: { ...(locked ?? persisted).preReview, rounds: (locked ?? persisted).preReview.rounds.filter((r) => r.reservationId !== fileStem) } }));
-    // Deterministic scope gate (dimension 1) first: a block with no model call and no tokens spent.
-    const outOfScope = changedPaths.filter((p) => !pathAllowed(p, card.allow_paths));
-    let result: PanelResult;
-    if (outOfScope.length) {
-      const reasons = outOfScope.map((p) => `[spec] 1 out of scope @ ${p}: outside allow_paths -> revert the change or amend the card (scope-gate)`);
-      const verdict: Verdict = { verdict: 'block', reasons, axes: { spec: { verdict: 'block', reasons }, standards: { verdict: 'pass', reasons: [] } }, sha: candidateSha, branch: card.id, run_status: 'success' };
-      result = { outcome: 'block', runStatus: 'success', reasons, verdict, perspectives: [{ perspective: 'scope-gate', outcome: 'block', runStatus: 'success', reasons, verdict, durationMs: 0, logRef: '', receiptSha256: '', exitCode: 0 }], durationMs: 0, receiptSha256: '' };
-    } else {
-      // Acceptance coverage is asked of the one angle that answers it, so a panel without that angle asks for nothing and
-      // records nothing: an empty record would read as a reviewer that ignored a request nobody made.
-      const coverage = cfg.coverage === 'shadow' && cfg.perspectives.includes(COVERAGE_ANGLE);
-      // One builder for the primary and the fallback: runReviewPanel passes includeDiff from the argv of the reviewer it runs.
-      const promptFor = (perspective: string | undefined, includeDiff: boolean) => buildReviewPrompt({ stage: 'pre', includeDiff, perspective, reviewPolicy, lessons, coverage, card, base: baseRef, head: candidateSha, changedPaths, diff, priorFindings, delta, round, maxRounds: Math.max(cfg.rounds, round) });
-      const vars = { cwd, base: baseRef, head: candidateSha, card: card.id, ...(schema ? { schema } : {}) };
-      const fallback = angleFallback ? { command: angleFallback.command, reviewer: angleFallback.reviewer, timeoutMs: angleFallback.timeoutMs, shell: angleFallback.shell, answerMarker: angleFallback.answerMarker, vars: { ...vars, ...(fallbackEffort ? { effort: fallbackEffort } : {}) }, promptFor } : undefined;
-      try {
-        result = await runReviewPanel({ runner: this.asyncRunner, command: cfg.command, perspectives: cfg.perspectives, promptFor, vars: { ...vars, ...(effort ? { effort } : {}) }, cwd, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir, fileStem, head: candidateSha, reviewer: cfg.reviewer, changedPaths, changedLines, policyHash: hash, coverage: coverage ? { expected: card.acceptance.length } : undefined, answerMarker: cfg.answerMarker, fallback });
-      } catch (err) {
-        // The failure is retained next to the reservation first (no lock needed), so the gate drops the round at once even
-        // when the drop below is refused; neither masks the panel's own error.
-        try {
-          mkdirSync(reviewDir, { recursive: true });
-          writeFileSync(path.join(reviewDir, `${fileStem}.failed.json`), JSON.stringify({ reservationId: fileStem, candidateSha, at: this.clock(), error: (err as Error).message }, null, 2) + '\n', 'utf8');
-        } catch {
-          /* the drop below, or the expiry of the round, covers a marker that could not be written */
-        }
-        try {
-          dropReservation();
-        } catch {
-          /* the retained failure drops it on the next gate pass */
-        }
-        throw err;
-      }
-    }
-    const after = this.clock();
-    // Timed from the clock after the run: a review can outlast the hold it reports.
-    const holdUntil = result.outcome === 'quota-hold' ? addMs(after, result.retryAfterMs ?? DEFAULT_QUOTA_HOLD_MS) : undefined;
-    // A rerun angle records the fallback that decided it and its primary run (card T1-EFF-R2-ANGLE-FALLBACK).
-    const perspectives = result.perspectives.map((p) => ({ name: p.perspective, outcome: p.outcome, runStatus: p.runStatus, reasons: p.reasons, durationMs: p.durationMs, verdictRef: p.verdictRef, receiptSha256: p.receiptSha256, ...(p.fallback ? { fallback: { reviewer: p.fallback.reviewer, ...(fallbackEffort ? { effort: fallbackEffort } : {}), primaryRunStatus: p.fallback.primaryRunStatus, primaryReceiptSha256: p.fallback.primaryReceiptSha256 } } : {}) }));
-    const fallbackAngles = perspectives.flatMap((p) => (p.fallback ? [{ name: p.name, outcome: p.outcome, reviewer: p.fallback.reviewer, ...(p.fallback.effort ? { effort: p.fallback.effort } : {}), primaryRunStatus: p.fallback.primaryRunStatus }] : []));
-    const record: PreReviewRound = { ...reserved, durationMs: result.durationMs, outcome: result.outcome, runStatus: result.runStatus, reasons: result.reasons, advisory: result.advisory ?? [], verdictRef: result.verdictRef, receiptSha256: result.receiptSha256, holdUntil, perspectives, coverage: result.coverage };
-    const evidenceEntry = { id: preReviewEvidenceId(cycle, round, attemptNo), kind: 'artifact' as const, createdAt: after, candidateDigest, note: `pre-review ${cfg.reviewer}${effort ? ` (effort ${effort})` : ''} ${result.outcome}: ${result.reasons.join(' | ')}`.slice(0, 500) };
-    // The angle that wrote each reason, from the structured result: every cited reason of the angle's own document (root
-    // list and both axes), so a single-angle panel, whose reasons carry no trailing tag, keeps its angle on axis findings too.
-    const perspectiveByReason: Record<string, string> = {};
-    for (const p of result.perspectives) {
-      for (const reason of new Set([...p.reasons, ...(p.verdict?.reasons ?? []), ...(p.verdict?.axes?.spec?.reasons ?? []), ...(p.verdict?.axes?.standards?.reasons ?? [])])) {
-        perspectiveByReason[reason] = p.perspective;
-        perspectiveByReason[`${reason} (${p.perspective})`] = p.perspective;
-      }
-    }
-    const findingsInput: RecordFindingsInput = { stage: 'pre', cycle, round, candidateSha, at: after, outcome: result.outcome, reasons: result.outcome === 'block' && result.verdict ? citedReasonsOf(result.verdict, changedPaths) : [], perspectives: cfg.perspectives, perspectiveByReason, seen, deltaPaths: delta?.changedPaths };
-    const withRecord = (current: CardRun): CardRun => ({ ...current, preReview: { ...current.preReview, rounds: current.preReview.rounds.map((r) => (r.reservationId === fileStem ? record : r)) } });
-    const committed = commitReviewed(this.host,
-      goal,
-      card,
-      persisted,
-      {
-        candidateDigest,
-        evidence: evidenceEntry,
-        reserved: (latest) => latest.preReview.rounds.some((r) => r.reservationId === fileStem),
-        release: (latest) => ({ ...latest, preReview: { ...latest.preReview, rounds: latest.preReview.rounds.filter((r) => !(r.reservationId === fileStem && r.outcome === 'pending')) } }),
-        decide: () => ({
-          findingsInput,
-          history: withRecord,
-          commit: (current) => {
-            let next = withRecord(current);
-            if (result.outcome === 'block') {
-              // The R2 rounds are the pre-review's own budget: the episode reopens and the repair is the next attempt.
-              const effort = current.effort ? reopenAfterReviewBlock(current.effort, `pre-review: ${result.reasons[0] ?? 'block'}`) : current.effort;
-              next = { ...next, state: 'BUILD', effort, dodReceipt: undefined, blocker: undefined, blockedReceipt: keepReceipt(current, { stage: 'pre', cycle, round, candidateSha }) };
-            }
-            return next;
-          },
-        }),
-        event: (status, found) => ({ type: 'PRE_REVIEW_DECIDED', data: { cycle, round, reviewer: cfg.reviewer, candidateDigest, outcome: result.outcome, decision: discardedDecision(status), runStatus: result.runStatus, reasons: result.reasons, advisory: result.advisory ?? [], findings: found.raised, reraised: found.reraised, resolved: found.resolved, verdictRef: result.verdictRef, receiptSha256: result.receiptSha256, durationMs: record.durationMs, holdUntil, perspectives: perspectives.map((p) => `${p.name}:${p.outcome}`), policyHash: hash, coverage: record.coverage, ...(record.effort ? { effort: record.effort } : {}), ...(fallbackAngles.length ? { fallbackAngles } : {}) } }),
-      },
-      after,
-    );
-    const { run: saved } = committed;
-    this.deliverOwed(goal, card, saved, { keys: [committed.owedKey] });
-    return { run: saved, result, round: record };
+  /** Calls `preReview` in `src/loop/card-pre-review.ts`. */
+  preReview(goal: Goal, card: Card, run: CardRun): Promise<{ run: CardRun; result: PanelResult; round: PreReviewRound }> {
+    return preReview(this.host, goal, card, run);
   }
 
   /**

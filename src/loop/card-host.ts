@@ -2,12 +2,13 @@
  * The members of `CardRunner` that the functions of the `card-*.ts` files take as `deps`, and the types those files and
  * `CardRunner` share.
  */
-import type { CardRun, EffortLevel, Goal, OwedEvent, ShipMode, StopRecord } from '../core/types.ts';
+import type { CardRun, Card, EffortLevel, Goal, JournalEvent, OwedEvent, ShipMode, StopRecord } from '../core/types.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
 import type { GitProbe } from '../probes/git.ts';
-import type { SyncRunner } from '../probes/exec.ts';
+import type { Runner, SyncRunner } from '../probes/exec.ts';
 import type { LessonsContext } from '../artifacts/lessons.ts';
 import type { Journal } from '../state/journal.ts';
+import type { GoalStore } from '../state/goal-store.ts';
 import type { RepoIdentity } from '../state/paths.ts';
 import type { ProjectConfig } from '../config.ts';
 
@@ -24,6 +25,15 @@ export interface CardHost {
   updateRun(goalId: string, cardId: string, change: (current: CardRun | undefined) => CardRun, within?: (write: () => void) => void): CardRun;
   owe(goal: Goal, type: OwedEvent['type'], data: Record<string, unknown>): OwedEvent;
   owedWith(goalId: string, run: CardRun, ...fresh: OwedEvent[]): OwedEvent[];
+  readonly store: GoalStore;
+  readonly asyncRunner: Runner;
+  worktreePath(cardId: string): string;
+  lessonsFile(): string;
+  buildSkills(goal: Goal, card: Card): string[];
+  save(run: CardRun): CardRun;
+  storedReason(reason: string): void;
+  waitOn(run: CardRun, card: Card, on: string, pollSeconds: number, narration: string): { run: CardRun; directive: CardDirective };
+  deliverOwed(goal: Goal, card: Card, read: CardRun, own?: { keys: string[]; extra?: Record<string, unknown>; hold?: string[] | 'others'; append?: DispatchWriter['append'] }): void;
 }
 
 export type CardDirective =
@@ -37,3 +47,13 @@ export type CardDirective =
   | { kind: 'close'; cardId: string; missing: string[]; narration: string }
   | { kind: 'done'; cardId: string; narration: string }
   | { kind: 'stop'; cardId: string; stop: StopRecord; narration: string };
+
+/**
+ * The run saves and journal appends of a `card next` dispatch, each admitted under the card lease's lock until the dispatch
+ * holds a live lease of its own (`own`, after its renewal or claim), which no other session can take while it is live.
+ */
+export interface DispatchWriter {
+  save: (run: CardRun) => CardRun;
+  append: (event: Parameters<Journal['append']>[0]) => JournalEvent;
+  own: () => void;
+}
