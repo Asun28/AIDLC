@@ -131,6 +131,10 @@ let ob; ({ ob } = { ob: 'README.md' });
 test('shorthand assignment', () => ob);
 test('script file import', async () => { await import('./_script.ts'); });
 test('namespace cycle', () => consume(cyc));
+test('missing member', () => docs.missing());
+class Kp { a = read('README.md'); }
+const viaType = (k: Kp) => k.a;
+test('property through a type', () => viaType);
 `;
 const FILES: Record<string, string> = {
   'README.md': '', 'CLAUDE.md': '', 'REVIEW.md': '', 'package.json': '', 'docs/guide.md': '', 'specs/tasks/T0-A.md': '', 'changelog.d/T0-A.md': '',
