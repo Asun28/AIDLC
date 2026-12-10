@@ -67,8 +67,8 @@ test('T0-HOOK-GH-READ acceptance 2: every other gh segment with a production phr
   refusedEverywhere(WRITES);
 });
 
-test('T0-HOOK-GH-READ R3: another subcommand of a listed noun, a listed verb of another noun, another case or name, and a non-gh deploy stay refused', () => {
-  refusedEverywhere([
+test('T0-HOOK-GH-READ R3: another subcommand of a listed noun, a listed verb of another noun, another case or name, and a non-gh deploy stay refused; mutatingSegments keeps each', () => {
+  const others = [
     'gh issue edit 981 --title "deploy to production"',
     'gh pr close 5 --comment "release to production"',
     'gh run cancel 1 --job deploy-production',
@@ -80,7 +80,9 @@ test('T0-HOOK-GH-READ R3: another subcommand of a listed noun, a listed verb of 
     'ghx issue list --search "release to production"',
     'hub issue list --search "release to production"',
     'make deploy production',
-  ]);
+  ];
+  refusedEverywhere(others);
+  for (const c of [...WRITES, ...others]) assert.notDeepEqual(mutatingSegments(c), [], c);
 });
 
 test('T0-HOOK-GH-READ acceptance 3: after a gh read joined by a line break or a lone &, the second pass refuses the deploy [R4]', () => {

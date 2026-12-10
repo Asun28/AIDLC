@@ -381,6 +381,17 @@ function gitReads(args: string[]): boolean {
 }
 
 /**
+ * The gh subcommands that only read whatever their options, as the second and third words (card T0-HOOK-GH-READ, issue 981).
+ * `gh api` is not one: a word the hook does not read (a quoted `-X`, an option cluster, an expansion) can make it send.
+ */
+const READ_ONLY_GH = new Set(['issue list', 'issue view', 'pr list', 'pr view', 'pr checks', 'pr diff', 'run list', 'run view']);
+
+/** Whether a gh segment only reads (`args` after `gh`): its second and third words, as written, name a subcommand of `READ_ONLY_GH`. */
+function ghReads(args: string[]): boolean {
+  return READ_ONLY_GH.has(`${args[0] ?? ''} ${args[1] ?? ''}`);
+}
+
+/**
  * Whether a segment writes files through a subcommand of its own command (protect-paths): `git worktree <sub>` with a listed
  * writing subcommand as the third word. No option of any command is read (issue 135).
  */
@@ -407,6 +418,7 @@ function isMutating(segment: string): boolean {
   const { name, qualified, args } = commandOf(segment);
   if (qualified) return true;
   if (name === 'git') return !gitReads(args);
+  if (name === 'gh') return !ghReads(args);
   return !READ_ONLY_TOOLS.has(name);
 }
 
@@ -428,11 +440,15 @@ function powerShellWrites(cmd: string): boolean {
   return PS_WRITE_FORMS.test(cmd) || powerShellSegments(cmd).some((segment) => PS_WRITE_COMMANDS.has(commandOf(segment).name));
 }
 
-/** The classification before card T0-HOOK-CLASSIFIER-3: a first word on the read-only lists, any path stripped, reads. */
+/**
+ * The classification before card T0-HOOK-CLASSIFIER-3: a first word on the read-only lists, any path stripped, reads. A bare
+ * `gh` with a subcommand of `READ_ONLY_GH` reads too (card T0-HOOK-GH-READ): the one exception to deciding as main did.
+ */
 function mainMutating(segment: string): boolean {
-  const { name, args } = commandOf(segment);
+  const { name, qualified, args } = commandOf(segment);
   if (READ_ONLY_TOOLS.has(name)) return false;
   if (name === 'git' && READ_ONLY_GIT.has((args[0] ?? '').toLowerCase())) return false;
+  if (name === 'gh' && !qualified && ghReads(args)) return false;
   return true;
 }
 
@@ -448,9 +464,10 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
   const cmd = String(event.tool_input?.['command'] ?? '');
   if (!cmd) return { exitCode: 0 };
   // The segments main tested come first, in main's order and classified as main classified them, so every match and every
-  // pattern error main reached is reached first and the gate decides as main did wherever main denied or threw; then the
-  // segments of the new split with the new classification. `classic`, the legacy decision of a config that cannot be used
-  // and the first pass of `dispatchHook`, tests main's segments alone, classified as main classified them.
+  // pattern error main reached is reached first and the gate decides as main did wherever main denied or threw, except for
+  // a segment of a bare gh read (card T0-HOOK-GH-READ), the one exception, which neither list tests; then the segments of
+  // the new split with the new classification. `classic`, the legacy decision of a config that cannot be used and the first
+  // pass of `dispatchHook`, tests main's segments alone, classified as main classified them.
   const main = mainSegments(cmd).filter(mainMutating);
   const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd), ...(event.tool_name === 'PowerShell' ? powerShellSegments(cmd).filter(isMutating) : [])])];
   const hit = segments.some((seg) => config.productionPatterns.some((p) => new RegExp(p, 'i').test(seg)));
