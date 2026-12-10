@@ -23,6 +23,7 @@ Harm: a card the journal reports in one state while the run record holds another
 - `src/loop/card-pre-review.ts`: `preReview`
 - `src/loop/card-formal-review.ts`: `formalReview`, `commitFormalResult`
 - `src/loop/card-closure.ts`: `markClosure`, `recordFollowups`, `writeFollowups`, `writeClosure`
+- `src/loop/card-ship-result.ts`: `applyShipResult`
 - `src/state/goal-store.ts`: `GoalStore.saveCardRun`, `GoalStore.updateCardRun`
 - `src/state/store.ts`: `atomicWriteJson`, `atomicWriteText`
 - `src/state/journal.ts`: `Journal.append`
