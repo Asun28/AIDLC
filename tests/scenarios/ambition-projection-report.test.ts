@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { makeFixture, writeCard, driveCardToDone, T0, type Fixture } from './_harness.ts';
 import type { Goal } from '../../src/core/types.ts';
 import type { ReportInput } from '../../src/loop/directive.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 
 const REFUSAL = 'cards-projected needs a valid ambition assessment (--assessment <file>; form in docs/OPERATIONS.md, Ambition assessment): ';
 const window = { from: '2026-09-10T00:00:00.000Z', until: '2026-09-12T00:00:00.000Z' };
@@ -128,3 +129,11 @@ for (const [name, config] of [['no window', {}], ['a window that ends at the fix
     }
   });
 }
+test('T0-REPORT-ASSESSMENT-HELP acceptance 1: aidlc report --help says that --assessment is read for plan-produced and for cards-projected [R1]', () =>
+  withFixture(async (fx) => {
+    const r = await runCliInProcess(['report', '--help'], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root } });
+    assert.equal(r.status, 0, r.stderr);
+    // Commander wraps a long description onto the next lines, so the line is compared with its white space collapsed.
+    const line = r.stdout.replace(/\s+/g, ' ').split(' --assessment <file> ')[1]?.split(' -h, --help ')[0];
+    assert.equal(line, 'ambition assessment JSON for plan-produced and cards-projected (docs/OPERATIONS.md, Ambition assessment)');
+  }));
