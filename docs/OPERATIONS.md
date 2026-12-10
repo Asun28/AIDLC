@@ -393,6 +393,8 @@ Card T0-STORE-RENAME-RETRY (issue 619): a state write whose rename onto the reco
 - An accepted assessment is in the `assessment` field of the report's `PLAN_INVOKED` event. The goal record holds no copy. A goal that is not enrolled reports as before, and its `PLAN_INVOKED` has no `assessment` field.
 - An accepted assessment of `cards-projected` is in the `assessment` field of its `CARDS_PROJECTED` event. A goal that is not enrolled gets no such field.
 - `goal amend`, `goal repair` and `goal resume` take no assessment. They are not planning reports.
+- For an enrolled goal, four directives carry one instruction to write the assessment and pass it with `--assessment` (card T0-AMBITION-PLANNING-TEXT). They are the `plan` directive, the two `project-cards` directives of PLAN, and the `project-cards` directive of CARDS. The instruction follows the lesson sentences and precedes the web lookup sentence of a web goal. Other directives and goals that are not enrolled get no instruction.
+- The controller generates the text from one constant in `src/loop/controller.ts`. No skill, agent, template or `CLAUDE.md` file holds it.
 
 ## Watching a goal
 
