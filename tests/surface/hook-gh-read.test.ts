@@ -67,19 +67,13 @@ test('T0-HOOK-GH-READ acceptance 2: every other gh segment with a production phr
   refusedEverywhere(WRITES);
 });
 
-test('T0-HOOK-GH-READ R3: another subcommand of a listed noun, a listed verb of another noun, another case or name, and a non-gh deploy stay refused; mutatingSegments keeps each', () => {
+test('T0-HOOK-GH-READ R3: another subcommand, a listed verb of another noun, another case, name, prefix or .exe, and a non-gh deploy stay refused; mutatingSegments keeps each', () => {
+  const p = ' --search "release to production"';
   const others = [
-    'gh issue edit 981 --title "deploy to production"',
-    'gh pr close 5 --comment "release to production"',
-    'gh run cancel 1 --job deploy-production',
-    'gh release view deploy-production',
-    'gh workflow view deploy-production.yml',
-    'gh search issues "release to production"',
-    'gh PR list --search "release to production"',
-    'gh issue LIST --search "release to production"',
-    'ghx issue list --search "release to production"',
-    'hub issue list --search "release to production"',
-    'make deploy production',
+    'gh issue edit 981 --title "deploy to production"', 'gh pr close 5 --comment "release to production"', 'gh run cancel 1 --job deploy-production',
+    'gh release view deploy-production', 'gh workflow view deploy-production.yml', `gh search issues${p}`, `gh PR list${p}`, `gh issue LIST${p}`,
+    `ghx issue list${p}`, `hub issue list${p}`, `GH issue list${p}`, `gh.exe issue list${p}`, `sudo gh issue list${p}`, `env A=1 gh pr list${p}`,
+    'time gh run list --workflow deploy-production.yml', 'make deploy production',
   ];
   refusedEverywhere(others);
   for (const c of [...WRITES, ...others]) assert.notDeepEqual(mutatingSegments(c), [], c);

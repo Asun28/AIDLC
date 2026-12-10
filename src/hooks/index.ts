@@ -386,9 +386,13 @@ function gitReads(args: string[]): boolean {
  */
 const READ_ONLY_GH = new Set(['issue list', 'issue view', 'pr list', 'pr view', 'pr checks', 'pr diff', 'run list', 'run view']);
 
-/** Whether a gh segment only reads (`args` after `gh`): its second and third words, as written, name a subcommand of `READ_ONLY_GH`. */
-function ghReads(args: string[]): boolean {
-  return READ_ONLY_GH.has(`${args[0] ?? ''} ${args[1] ?? ''}`);
+/**
+ * Whether a segment is a gh read: its words as written, before `commandOf` drops a prefix, a path, `.exe` or the case, are
+ * `gh` and a subcommand of `READ_ONLY_GH`. `GH`, `gh.exe`, `sudo gh` and `env A=1 gh` are not.
+ */
+function ghReads(segment: string): boolean {
+  const [first, noun, verb] = segment.trim().split(/\s+/);
+  return first === 'gh' && READ_ONLY_GH.has(`${noun} ${verb}`);
 }
 
 /**
@@ -418,7 +422,7 @@ function isMutating(segment: string): boolean {
   const { name, qualified, args } = commandOf(segment);
   if (qualified) return true;
   if (name === 'git') return !gitReads(args);
-  if (name === 'gh') return !ghReads(args);
+  if (ghReads(segment)) return false;
   return !READ_ONLY_TOOLS.has(name);
 }
 
@@ -441,14 +445,14 @@ function powerShellWrites(cmd: string): boolean {
 }
 
 /**
- * The classification before card T0-HOOK-CLASSIFIER-3: a first word on the read-only lists, any path stripped, reads. A bare
- * `gh` with a subcommand of `READ_ONLY_GH` reads too (card T0-HOOK-GH-READ): the one exception to deciding as main did.
+ * The classification before card T0-HOOK-CLASSIFIER-3: a first word on the read-only lists, any path stripped, reads. A
+ * segment of `ghReads` reads too (card T0-HOOK-GH-READ): the one exception to deciding as main did.
  */
 function mainMutating(segment: string): boolean {
-  const { name, qualified, args } = commandOf(segment);
+  const { name, args } = commandOf(segment);
   if (READ_ONLY_TOOLS.has(name)) return false;
   if (name === 'git' && READ_ONLY_GIT.has((args[0] ?? '').toLowerCase())) return false;
-  if (name === 'gh' && !qualified && ghReads(args)) return false;
+  if (ghReads(segment)) return false;
   return true;
 }
 
