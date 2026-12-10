@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-GH-READ
 title: "The hook reads a bare `gh issue|pr|run list|view` and `gh pr checks|diff` as read-only in both dispatch passes, so `gh issue list --search \"<words>\"` passes the production gate whatever the words (issue 981)"
-status: todo
+status: merged
 branch: T0-HOOK-GH-READ
 worktree: D:\wt\AIDLC\T0-HOOK-GH-READ
 allow_paths:
