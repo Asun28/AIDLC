@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-PRE-SELECT: the pre-review (R2) reviewer selection and admission, `preReviewerNow` and `preReviewAdmission`, moved unchanged from `CardRunner` to `src/loop/card-pre-review.ts`.
