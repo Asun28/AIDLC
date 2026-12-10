@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-PRE-SELECT
 title: "The pre-review reviewer selection and admission move unchanged to `src/loop/card-pre-review.ts`"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-PRE-SELECT
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-PRE-SELECT
 plan_ref: plans/card-runner-split.md#order-of-work
