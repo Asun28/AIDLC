@@ -100,16 +100,20 @@ describe('goal state machine (Q10 / Q15 / Q16)', () => {
 describe('T0-GOAL-READMIT-MACHINE: the resumed and the re-admitted goal', () => {
   const stopFor = (reason: 'time' | 'review', cards?: string[]) => ({ ...makeStop(reason, 'stopped', 'resume', { at: T0 }), ...(cards ? { cards } : {}) });
   const rows = [
-    { state: 'STOP', reason: 'time', out: 'WAIT' },
-    { state: 'STOP', reason: 'review', out: 'WAIT' },
-    { state: 'DONE', reason: undefined, out: 'DONE' },
-    { state: 'RUN', reason: 'time', out: 'WAIT' },
+    { state: 'STOP', reason: 'time', cards: ['T1-A'], out: 'CARDS' },
+    { state: 'STOP', reason: 'review', cards: ['T1-A'], out: 'CARDS' },
+    { state: 'DONE', reason: undefined, cards: ['T1-A'], out: 'DONE' },
+    { state: 'RUN', reason: 'time', cards: ['T1-A'], out: 'CARDS' },
+    { state: 'STOP', reason: 'time', cards: [], out: 'PLAN' },
+    { state: 'STOP', reason: 'review', cards: [], out: 'PLAN' },
+    { state: 'DONE', reason: undefined, cards: [], out: 'DONE' },
+    { state: 'RUN', reason: 'time', cards: [], out: 'PLAN' },
   ] as const;
 
-  test('T0-GOAL-READMIT-MACHINE acceptance 1: resumedGoal links the next generation and resumes in WAIT after a stop [R1] [R2]', async (t) => {
+  test('T0-GOAL-READMIT-MACHINE acceptance 1: resumedGoal links the next generation and resumes in CARDS, or in PLAN with no card, after a stop [R1] [R2]', async (t) => {
     for (const row of rows) {
-      await t.test(`${row.state} stopped for ${row.reason ?? 'none'} resumes in ${row.out}`, () => {
-        const input = goal({ state: row.state, terminal: true, ...(row.reason ? { stop: stopFor(row.reason) } : {}) });
+      await t.test(`${row.state} stopped for ${row.reason ?? 'none'} with ${row.cards.length} cards resumes in ${row.out}`, () => {
+        const input = goal({ state: row.state, terminal: true, cards: [...row.cards], ...(row.reason ? { stop: stopFor(row.reason) } : {}) });
         const before = structuredClone(input);
         const out = machine.resumedGoal(input);
         assert.deepEqual(out, { ...before, state: row.out, generation: 1, terminal: false, stop: undefined, linkedFrom: 'g1@0' });
