@@ -1,11 +1,22 @@
 /**
- * Checks and reads of a card run that take every input as an argument: the stop, contract and candidate checks, the findings a
- * review receives, the same-candidate rule and the receipt a block keeps.
+ * Checks and reads of a card run that both review stages share: the stop, contract and candidate checks, the findings a review
+ * receives, the same-candidate rule and the receipt a block keeps, which take every input as an argument; and the review
+ * checkout, the review inputs, the candidate diff and the commit of a reviewed decision, which read members of `CardRunner`
+ * through `deps`.
  */
-import { findingsOfBlock, nonAcceptanceRounds, stoppingDecision, rerunAllowed, snapshotFindings, type BlockSelector, type FindingSnapshot } from '../core/review-policy.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describeDeadlock, findingsOfBlock, nonAcceptanceRounds, recordFindings, stoppingDecision, rerunAllowed, snapshotFindings, type BlockSelector, type FindingSnapshot, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
+import { makeStop } from '../core/stop.ts';
 import { changedContractFields } from '../core/contract.ts';
-import type { CardRun, BlockedReceipt, Card, FindingStage, ReviewInvocation, ReviewLedger } from '../core/types.ts';
-import type { PriorFinding } from '../review/pre-review.ts';
+import { sameLeaseOwner, type CardRun, type BlockedReceipt, type Card, type FindingStage, type Goal, type ReviewInvocation, type ReviewLedger } from '../core/types.ts';
+import { resourceKeys, type FencedError } from '../coordination/lease.ts';
+import { collectCandidateDiff, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
+import { currentActor } from '../state/journal.ts';
+import type { CardDirective, CardHost } from './card-host.ts';
+
+/** What the functions of this file read through `deps`: members of `CardHost`. */
+export type ReviewCommonDeps = Pick<CardHost, 'config' | 'repo' | 'git' | 'leases' | 'runner' | 'clock' | 'callRunner' | 'journal' | 'updateRun' | 'owe' | 'owedWith'>;
 
 /** A stopped run takes no review: the refusal of both review stages and of their admissions. */
 export function refuseStopped(run: CardRun): void {
@@ -156,4 +167,226 @@ export function ofCurrentCandidate(run: CardRun, entry: { candidateSha?: string;
  */
 export function quotedList(values: string[], separator = ' | '): string {
   return values.map((v) => JSON.stringify(v)).join(separator);
+}
+
+/** One review result to commit under the card-run lock (`CardRunner.commitReviewed`). */
+interface CommitReviewInput {
+  /** The candidate the result is bound to; a record whose candidate moved on keeps the result as history only. */
+  candidateDigest: string;
+  evidence: CardRun['evidence'][number];
+  /** Whether the locked record still carries the reservation this result completes. */
+  reserved: (latest: CardRun) => boolean;
+  /** The locked record without the reservation (a stopped run, a lost lease). */
+  release: (latest: CardRun) => CardRun;
+  /** The decision computed from the locked record: the findings input, the full commit and the history-only commit. */
+  decide: (latest: CardRun) => { findingsInput: RecordFindingsInput; commit: (run: CardRun, found: RecordFindingsResult) => CardRun; history: (run: CardRun, found: RecordFindingsResult) => CardRun };
+  /** The decision event the commit owes the journal, for whatever status it reaches (card T0-JOURNAL-FAULT-EVENTS). */
+  event: (status: CommitReviewStatus, found: RecordFindingsResult) => { type: 'PRE_REVIEW_DECIDED' | 'REVIEW_DECIDED'; data: Record<string, unknown> };
+}
+
+type CommitReviewStatus = 'committed' | 'stopped' | 'abandoned' | 'fenced' | 'superseded';
+
+/** The journal's `decision` text for a result that did not commit; undefined for a committed one. */
+export function discardedDecision(status: CommitReviewStatus): string | undefined {
+  switch (status) {
+    case 'stopped':
+      return 'discarded: card run stopped meanwhile';
+    case 'abandoned':
+      return 'discarded: reservation abandoned meanwhile';
+    case 'fenced':
+      return 'discarded: ownership lost';
+    case 'superseded':
+      return 'superseded: the candidate changed meanwhile';
+    default:
+      return undefined;
+  }
+}
+
+/** The checkout a review reads: the card worktree when it exists, else the main checkout. */
+export function reviewCheckout(deps: ReviewCommonDeps, run: CardRun): string {
+  return run.worktree && existsSync(run.worktree) ? run.worktree : deps.repo.mainRoot;
+}
+
+/** The candidate a review is bound to: the pinned sha, verified against the checkout HEAD in a git repository. */
+function pinnedCandidate(deps: ReviewCommonDeps, run: CardRun, cwd: string): string {
+  // Every review dispatch reads the candidate here, first and under the lock, so a dispatch racing a withdrawal refuses too.
+  if (run.pendingRepair?.kind === 'withdrawn') throw new Error(`the candidate was withdrawn (${run.pendingRepair.detail}); repair it and record the attempt, then run \`aidlc card next ${run.cardId}\``);
+  const pinned = run.candidate?.sha;
+  if (deps.repo.isGit) {
+    const head = deps.git.head(cwd);
+    if (pinned && head !== pinned) throw new Error(`checkout ${cwd} is at ${head.slice(0, 12)}, not the pinned candidate ${pinned.slice(0, 12)}; check out the candidate before the review`);
+    return pinned ?? head;
+  }
+  if (!pinned) throw new Error('no candidate recorded for this run; record the attempt with --candidate-sha first');
+  return pinned;
+}
+
+export function reviewPolicy(deps: ReviewCommonDeps): string {
+  const policyFile = path.join(deps.repo.mainRoot, 'REVIEW.md');
+  return existsSync(policyFile)
+    ? readFileSync(policyFile, 'utf8')
+    : 'Must-block: out of scope, hard boundaries, frozen contracts, license, non-original code, missing or fake tests. Two axes, spec and standards. Output the JSON verdict as the last line.';
+}
+
+/**
+ * The residual hand-off of exhausted pre-review rounds to R3 (`onExhausted: ship`), journaled once per
+ * cycle and candidate whether the gate or the R3 command reaches it first; the deadlock is named there.
+ */
+export function recordResidualHandoff(deps: ReviewCommonDeps, goal: Goal, card: Card, run: CardRun, cycle: number, candidateDigest: string): CardRun {
+  if (run.preReview.handoffs.some((h) => h.cycle === cycle && h.candidateDigest === candidateDigest)) return run;
+  // The marker is persisted under the lock first; the event is journaled only for the write that inserted it.
+  let inserted = false;
+  const next = deps.updateRun(goal.id, card.id, (persisted) => {
+    const current = persisted ?? run;
+    if (current.preReview.handoffs.some((h) => h.cycle === cycle && h.candidateDigest === candidateDigest)) return current;
+    inserted = true;
+    return { ...current, preReview: { ...current.preReview, handoffs: [...current.preReview.handoffs, { cycle, candidateDigest, at: deps.clock() }] } };
+  });
+  if (inserted) {
+    const blocks = next.preReview.rounds.filter((r) => r.cycle === cycle && r.outcome === 'block');
+    const residual = blocks[blocks.length - 1]?.reasons ?? [];
+    const residualFindings = next.findings.filter((f) => f.stage === 'pre' && !f.resolvedAt).map((f) => f.id);
+    const deadlock = describeDeadlock(next.findings);
+    deps.journal(goal.id).append({ type: 'PRE_REVIEW_DECIDED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { cycle, exhausted: true, action: 'ship', residual, residualFindings, findings: [], reraised: [], resolved: [], deadlock: deadlock || undefined, policyHash: blocks[blocks.length - 1]?.policyHash } });
+  }
+  return next;
+}
+
+/**
+ * A review reads the committed candidate: the recorded candidate and the review checkout as it is now (a file
+ * edited or added after the attempt was recorded leaves HEAD unchanged) must both be clean.
+ */
+function refuseDirtyCandidate(deps: ReviewCommonDeps, run: CardRun, cwd: string): void {
+  if (run.candidate?.dirty || run.candidate?.untracked.length) throw new Error(`the candidate has uncommitted or untracked inputs (${run.candidate.untracked.join(', ') || 'dirty worktree'}); commit them, record the attempt, then review`);
+  if (!deps.repo.isGit) return;
+  const status = deps.git.status(cwd);
+  if (status.dirty) throw new Error(`the review checkout ${cwd} has uncommitted or untracked changes (${status.entries.slice(0, 5).join(', ')}${status.entries.length > 5 ? ', ...' : ''}); commit them, record the attempt, then review`);
+}
+
+/** The read-only inputs both review stages share, read after the recovery of a retained result or an owed event and before a new
+ * reservation or pool request. The contract gate (card T0-CONTRACT-GATE-2 R3) runs again under the reservation lock (R5). */
+export function reviewInputs(deps: ReviewCommonDeps, card: Card, run: CardRun): { now: string; cwd: string; baseRef: string; candidateSha: string; candidateDigest: string } {
+  refuseStopped(run);
+  const gate = contractGate(card, run);
+  if (gate) throw new Error(gate);
+  const now = deps.clock();
+  const cwd = reviewCheckout(deps, run);
+  refuseDirtyCandidate(deps, run, cwd);
+  const baseRef = run.base?.oid ?? deps.config.base;
+  const candidateSha = pinnedCandidate(deps, run, cwd);
+  return { now, cwd, baseRef, candidateSha, candidateDigest: run.candidate?.digest ?? candidateSha };
+}
+
+/** The committed candidate diff a review receives, under its cap; an empty diff is refused. */
+export function candidateDiff(deps: ReviewCommonDeps, cwd: string, baseRef: string, candidateSha: string, maxBytes: number, capName: string): ReturnType<typeof collectCandidateDiff> {
+  const collected = collectCandidateDiff(deps.runner, cwd, baseRef, maxBytes, deps.repo.isGit ? candidateSha : 'HEAD', capName);
+  if (!collected.diff.trim()) throw new Error(`no committed candidate diff against ${baseRef} in ${cwd}; commit the candidate first`);
+  return collected;
+}
+
+/**
+ * The delta since the candidate the stage last reviewed (R9): the same commit gives an empty delta, another commit its committed diff
+ * under the candidate diff's cap. In a git repository only a merge count of exactly 0 for the interval permits it (card
+ * T0-DELTA-NO-MERGE): a merge, or a probe that fails, times out or prints no count, omits it with the reason.
+ */
+export function collectDelta(deps: ReviewCommonDeps, cwd: string, sinceSha: string, candidateSha: string, maxBytes: number, cap: string): ReviewDelta {
+  if (sinceSha === candidateSha) return { sinceSha, changedPaths: [], diff: '' };
+  if (deps.repo.isGit) {
+    // Bounded as the collector's reads (60 s, tree cleanup).
+    const probe = deps.callRunner('git', ['rev-list', '--min-parents=2', '--count', `${sinceSha}..${candidateSha}`], { cwd, timeoutMs: 60_000, killTree: true });
+    const count = probe.stdout.trim();
+    const omitted = probe.timedOut ? 'the merge probe timed out' : probe.exitCode !== 0 ? `the merge probe failed (exit ${probe.exitCode})` : count === '0' ? undefined : /^[1-9]\d*$/.test(count) ? `the interval holds ${count} merge commit(s), so it carries changes of other branches` : 'the merge probe printed no count';
+    if (omitted) return { sinceSha, omitted };
+  }
+  const { changedPaths, diff } = collectCandidateDiff(deps.runner, cwd, sinceSha, maxBytes, deps.repo.isGit ? candidateSha : 'HEAD', cap);
+  return { sinceSha, changedPaths, diff };
+}
+
+/** Renew the card lease when this session owns it at the run's generation (a review can outlast the TTL). */
+export function renewOwnLease(deps: ReviewCommonDeps, cardId: string, run: CardRun, now: string): void {
+  const key = resourceKeys.card(deps.repo.key, cardId);
+  const lease = deps.leases.read(key);
+  const me = currentActor();
+  if (lease && !lease.released && sameLeaseOwner(lease.owner, me) && run.ownerGeneration === lease.generation) deps.leases.claim(key, { operation: lease.operation, now });
+}
+
+/**
+ * A run reloaded from the locked record inside SHIP is not the caller's snapshot any more: a stop recorded meanwhile
+ * ends the call as it stands, and a candidate no longer ready (a receipt cleared by a failed check meanwhile) sends
+ * the caller back to `card next`, which re-derives the state from the record.
+ */
+export function revalidateReloaded(deps: ReviewCommonDeps, card: Card, run: CardRun, evidence: boolean): CardDirective | undefined {
+  if (run.stop || run.state === 'STOP') {
+    const stop = run.stop ?? makeStop('card', 'the card run was stopped while the ship gate ran', 'inspect the card run record', { at: deps.clock(), global: false });
+    return { kind: 'stop', cardId: card.id, stop, narration: stop.detail };
+  }
+  if (evidence && (!run.dodReceipt || (card.tdd && !run.redReceipt) || run.candidate?.dirty)) {
+    return { kind: 'wait', cardId: card.id, on: 'evidence-changed', pollSeconds: 0, narration: `The card run changed while the ship gate ran (the candidate is no longer ready); run \`aidlc card next ${card.id}\` again.` };
+  }
+  return undefined;
+}
+
+/**
+ * The checkout as it is right before dispatch: still at the pinned candidate and still clean. The diff was collected
+ * before the reservation; a change since then would send inputs the recorded candidate does not have.
+ */
+export function refuseChangedCheckout(deps: ReviewCommonDeps, current: CardRun, cwd: string, candidateSha: string): void {
+  refuseDirtyCandidate(deps, current, cwd);
+  const head = pinnedCandidate(deps, current, cwd);
+  if (head !== candidateSha) throw new Error(`checkout ${cwd} moved to ${head.slice(0, 12)} since the review was prepared for ${candidateSha.slice(0, 12)}; check out the candidate and run the review again`);
+}
+
+/**
+ * Commit a review result under the card-run lock, from the record as persisted at that moment, in this order:
+ * a stopped run keeps the result as evidence only and releases the reservation; a reservation released meanwhile
+ * (abandoned by the gate) is never resurrected; the owner's lease is renewed and fenced before anything is written
+ * (a review can outlast the lease TTL; a lost lease releases the reservation and stops the run); the findings and
+ * the decision are computed from the locked record; a result for a candidate the author replaced meanwhile is
+ * recorded as history without touching the newer candidate's receipts, effort or state.
+ */
+export function commitReviewed(deps: ReviewCommonDeps, goal: Goal, card: Card, expected: CardRun, input: CommitReviewInput, now: string): { run: CardRun; found: RecordFindingsResult; status: CommitReviewStatus; owedKey: string } {
+  let found: RecordFindingsResult = { findings: [], raised: [], reraised: [], resolved: [] };
+  const outcome: { status: CommitReviewStatus } = { status: 'committed' };
+  let owedKey = '';
+  const change = (persisted: CardRun | undefined): CardRun => {
+    const latest = persisted ?? expected;
+    const evidence = [...latest.evidence, input.evidence];
+    if (latest.stop || latest.state === 'STOP') {
+      outcome.status = 'stopped';
+      return { ...input.release(latest), evidence };
+    }
+    if (!input.reserved(latest)) {
+      outcome.status = 'abandoned';
+      return { ...latest, evidence };
+    }
+    if (latest.ownerGeneration !== undefined) {
+      renewOwnLease(deps, card.id, latest, now);
+      try {
+        deps.leases.fence(resourceKeys.card(deps.repo.key, card.id), latest.ownerGeneration, currentActor(), now);
+      } catch (err) {
+        outcome.status = 'fenced';
+        const stop = makeStop('ownership', (err as FencedError).message, 'revalidate ownership; a stale generation cannot commit a review result', { at: now });
+        return { ...input.release(latest), state: 'STOP', stop, evidence };
+      }
+    }
+    const decision = input.decide(latest);
+    // The findings are recomputed against the locked record: a disposition recorded during the review survives.
+    found = recordFindings(latest.findings, decision.findingsInput);
+    const withFindings: CardRun = { ...latest, findings: found.findings, evidence };
+    if (latest.candidate?.digest !== input.candidateDigest) {
+      outcome.status = 'superseded';
+      return decision.history(withFindings, found);
+    }
+    return { ...decision.commit(withFindings, found), ownerGeneration: latest.ownerGeneration };
+  };
+  // The decision event of whatever status the write reaches is owed in that same write (card T0-JOURNAL-FAULT-EVENTS, R1).
+  const run = deps.updateRun(goal.id, card.id, (persisted) => {
+    const next = change(persisted);
+    const event = input.event(outcome.status, found);
+    const entry = deps.owe(goal, event.type, event.data);
+    owedKey = entry.key;
+    return { ...next, journalOwed: deps.owedWith(goal.id, persisted ?? expected, entry) };
+  });
+  if (outcome.status === 'stopped') deps.journal(goal.id).append({ type: 'CARD_STATE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { from: run.state, to: 'STOP', reason: 'a stop was saved while the review result was being committed; the result is kept as evidence only' } });
+  return { run, found, status: outcome.status, owedKey };
 }
