@@ -117,7 +117,7 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
       const d = s.declarations?.[0];
       const owner = d && ts.findAncestor(d, (x) => ts.isImportDeclaration(x) || ts.isExportDeclaration(x));
       const spec = owner && (owner as ts.ImportDeclaration | ts.ExportDeclaration).moduleSpecifier;
-      const name = member ?? (d && (ts.isImportSpecifier(d) || ts.isExportSpecifier(d)) ? (d.propertyName ?? d.name).text : '*');
+      const name = d && (ts.isImportSpecifier(d) || ts.isExportSpecifier(d)) ? (d.propertyName ?? d.name).text : member ?? '*';
       if (d && spec && ts.isStringLiteral(spec) && !followSpec(fileOf(d), spec.text, name, r)) return undefined;
       const next = checker.getImmediateAliasedSymbol(s);
       if (!next || next === s) return undefined;
