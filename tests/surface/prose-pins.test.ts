@@ -24,6 +24,7 @@ import * as docs from './_docs.ts';
 import { guide, cli, card } from './_docs.ts';
 import type { T } from '../../src/x.ts';
 import { parse, Base } from '../../src/x.ts';
+import { gone } from './_gone.ts';
 class Local extends Base {}
 const root = path.resolve(import.meta.dirname, '..', '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
@@ -77,11 +78,20 @@ if (Date.now()) { var top = read('docs/guide.md'); }
 test('module hoisted var', () => top);
 const file = 'docs/guide.md';
 function suite(file: string) { test('parameter', () => read(file)); }
+test('untracked helper', () => { gone(); read('README.md'); });
+test('placeholders only', () => { read(\`\${root}.\${root}\`); read('README.md'); });
+function inner() { var deep = read('README.md'); return deep; }
+test('nested function var', () => deep);
+if (Date.now()) { let blocked = read('README.md'); }
+test('block let', () => blocked);
+describe('late', () => { it('later helper', () => helper()); const helper = () => read('README.md'); });
+test('spaced name', () => read('docs/a b.md'));
 `;
 const FILES: Record<string, string> = {
   'README.md': '', 'CLAUDE.md': '', 'REVIEW.md': '', 'package.json': '', 'docs/guide.md': '', 'specs/tasks/T0-A.md': '', 'changelog.d/T0-A.md': '',
-  'templates/x.md': '', '.claude/x.md': '', 'bin/aidlc.js': '', 'src/x.ts': '', 'scripts/s.ts': '',
+  'templates/x.md': '', '.claude/x.md': '', '.gitignore': '', 'docs/a b.md': '', 'bin/aidlc.js': '', 'src/x.ts': '', 'scripts/s.ts': '',
   'tests/surface/_docs.ts': HELPER, 'tests/surface/_cards.ts': CARDS, 'tests/surface/a.test.ts': TESTS,
+  'tests/surface/_define.ts': "test('helper test', () => readFileSync('README.md'));\n",
 };
 const H = (p: string) => `${p} (tests/surface/_docs.ts)`;
 /** Each listed test of TESTS: kind, prose paths, other paths, code reached. A test of TESTS not named here is not listed. */
@@ -122,6 +132,10 @@ const EXPECTED: Record<string, [string, string[], string[], string[]]> = {
   'block assignment scope': ['pin', ['README.md'], [], []],
   'hoisted var': ['pin', ['README.md'], [], []],
   'module hoisted var': ['pin', ['docs/guide.md'], [], []],
+  'untracked helper': ['pin', ['README.md'], [], []],
+  'placeholders only': ['pin', ['README.md'], [], []],
+  'later helper': ['pin', ['README.md'], [], []],
+  'spaced name': ['pin', ['docs/a b.md'], [], []],
 };
 
 /** The number of the first line of TESTS that holds the test name in quotes. */
@@ -160,7 +174,7 @@ test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts p
     assert.ok(lines.includes(`mixed\ttests/surface/a.test.ts:${line('src call')}\tsrc call\tdocs/guide.md\t\tparse (src/x.ts)`));
     const summary = run(repo, '--summary');
     assert.equal(summary.status, 0, summary.stderr);
-    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/surface\tpin 27\tmixed 9\ntotal\tpin 28\tmixed 9\n');
+    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/surface\tpin 31\tmixed 9\ntotal\tpin 32\tmixed 9\n');
     const bad = run(repo, '--bogus');
     assert.equal(bad.status, 2);
     assert.match(bad.stderr, /--bogus/);
