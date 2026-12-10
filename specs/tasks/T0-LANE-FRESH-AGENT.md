@@ -1,7 +1,7 @@
 ---
 id: T0-LANE-FRESH-AGENT
 title: "Each card gets a fresh implementer subagent: a group item gets one lane per member card, and no lane is a fork or an agent that ran another card"
-status: todo
+status: merged
 allow_paths:
   - .claude/skills/orch/SKILL.md
   - templates/claude/skills/orch/SKILL.md
