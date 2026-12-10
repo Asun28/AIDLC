@@ -66,3 +66,44 @@ npm run typecheck && node --test tests/surface/ambition-none-reason.test.ts test
 | Prototype (with the plan, guide and fragment lines), `npm run typecheck` | exit 0; check:tree 459 pass, 0 fail |
 | Prototype, the six DoD test files | exit 0; tests 151, pass 151, fail 0 |
 | Prototype diff | `_local/issue-cards-2026-12-10/proto-987.diff` |
+
+## Attempt evidence
+| Check | Result |
+|---|---|
+| RED, commit 85bc2045 on base 9dd3de83, `node --test tests/surface/ambition-none-reason.test.ts` | exit 1; tests 3, pass 1, fail 2 (acceptance 1: `ok` three times; acceptance 2: `['V5 types[0]']`) |
+| DoD on the candidate | exit 0; typecheck and check:tree 459 pass, 0 fail; six DoD files 151 pass, 0 fail |
+| Guard sweep: the new line removed | 2 fail: acceptance 1 and 2 of the new test |
+| Guard sweep: `types.length >= 0` | 5 fail: acceptance 3 of the new test, ambition-assessment acceptance 1 (a), three ambition-plan-report rows |
+| Guard sweep: the `noneReason !== undefined` condition dropped | 31 fail: acceptance 3 of the new test (row b) and the valid rows of ambition-assessment |
+| Guard sweep: `types.length > 1` | 2 fail: acceptance 1 (rows 1 and 3) and acceptance 2 of the new test |
+| Guard sweep: `\|\|` in place of `&&` | fail: acceptance 3 of the new test and the valid rows of ambition-assessment and ambition-plan-report |
+| Guard sweep: problem path `V5 types` in place of `V5 noneReason` | 2 fail: acceptance 1 and 2 of the new test |
+| Size outside the card file | 46 lines (budget 57) |
+
+## PR summary
+### What
+Rule V5 of the ambition assessment now refuses a `noneReason` next to a non-empty `types` list. The problem is `V5 noneReason`. Closes issue 987.
+
+### Why / Intent
+A `noneReason` says why no ambition type applies. Next to named types it contradicts the assessment. The old V5 text allowed that case.
+
+### How / Behaviour
+`relationProblems` in `src/artifacts/ambition.ts` adds one check. The plan and the operations guide state V5 as: `noneReason` is given exactly when `types` is empty, and then `targets` is empty.
+
+### System impact
+Only `validateAmbitionAssessment` changes. Other assessments get the same result as before.
+
+### Security
+No change to secrets, credentials or network access.
+
+### Tests and review
+New test `tests/surface/ambition-none-reason.test.ts` was red on main and is green with the fix. A guard sweep of six mutants failed tests for each. Formal review runs through `aidlc review r3`.
+
+### Risk
+Low. A stored assessment is not read again, so no record changes.
+
+### Ownership
+The aidlc loop owns this change through card T0-AMBITION-NONE-REASON.
+
+### Docs
+`plans/ambition-step.md` section 6 and `docs/OPERATIONS.md` (Ambition assessment) state the new V5. A changelog fragment records it.

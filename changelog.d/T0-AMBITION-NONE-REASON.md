@@ -1,0 +1,1 @@
+- T0-AMBITION-NONE-REASON: rule V5 of the ambition assessment refuses a `noneReason` next to a non-empty `types` list with the problem `V5 noneReason`; a `noneReason` is given exactly when `types` is empty.
