@@ -106,7 +106,7 @@ Dependency changes: Not applicable: `typescript` is already a devDependency.
 
 ### Tests and review
 New tests "T0-PROSE-PIN-FINDER acceptance 1" and "acceptance 2" failed on main and pass with the change. The reviewer checks the doc text and the counts against the diff.
-Failure cases: 26 of 28 mutants of the repaired script fail a test. The other 2 are equivalent (Attempt evidence, Guard sweep).
+Failure cases: each guard of the repaired script was loosened in turn. Each loosened form fails a test or is shown equivalent (Attempt evidence).
 Evidence and verification limits: The DoD passed on Windows. CI runs the full suite and the build.
 
 ### Risk
@@ -134,6 +134,7 @@ Card T0-PROSE-PIN-FINDER, issue 516.
 | Per finding | A scratch harness runs one small checkout per finding through `proseCandidates` and `renderSummary` | attempt 1 script: 21 of 21 cases wrong; repaired script: 21 of 21 right |
 | RED 4 | Commit `d8cffff3`: `Base.of(...)` of a named import | exit 1; the code was `of (src/x.ts)`, expected `Base (src/x.ts)` |
 | RED 5 | Commit `0b248c52`: rows for the repair guard sweep | exit 1; `parameter default` is not listed by the script before the repair |
+| RED 6 | Commit `a1c2569b`: rows for R3 decision 2, F15 to F22 and the re-raised F2, F3, F9, F12, against `f8e0f643` | exit 1; tests 2, fail 2; first failure `type-only re-export` |
 | DoD | The `dod_command` on the repaired candidate | see the attempt record |
 
 Repair of R3 decision 1. The script now builds a TypeScript program of the tracked `.ts` files under `tests/`, with no library and a module resolver that admits only those files. The checker resolves each identifier to its symbol. This replaces the hand-written scope walk, so the scope findings F4 to F11 have one cause and one fix. Input forms the repair hunks handle, each with its row in acceptance 1 or 2:
@@ -192,3 +193,21 @@ Guard sweep of the repaired script: each guard loosened in turn, then `node --te
 | summary: groups of tracked test files | not seeded | killed, 2 |
 | summary: test files only | every file under `tests/` | killed, 2 |
 | CLI: paths passed to the summary | not passed | killed, 2 |
+
+Repair of R3 decision 2. Each finding has a row in acceptance 1 or 2; the attempt 2 script fails each of them (RED 6).
+
+| Finding | Change | Row |
+|---|---|---|
+| type-only re-export (F12 again) | an alias under `import type` or `export type` ends the chain | `type-only re-export` |
+| target under `as`, `<T>`, `satisfies` or `!` (F9 again) | the assignment index unwraps them | `assertion target`, `non-null target` |
+| `var` merged across script files (F15, F19) | `moduleDetection: force`, and the host passes the compiler's source file options | `own global` of `tests/surface/g2.test.ts` (not listed) |
+| `export * from` a file outside `tests/` (F3 again) | the star exports of a module and of its helpers record code, for a namespace and for a missing member | `external star`, `external star member` |
+| leading wildcard segment (F16, F20) | a leading `*` segment before a literal segment is tried as one segment after the root reading | `leading wildcard`; `star patterns` (not listed) |
+| parts of a `+` or of a `join` run (F17, F21) | an operand of `+` is not classified alone; a `join` or `resolve` run counts only as a whole | `concatenated suffix`, `join suffix` (not listed) |
+| alias chain over 64 hops (F18, F22) | a visited set replaces the bound | `long chain` (66 helper files) |
+| namespace member chain and literal element access (F2 again) | `moduleOf` resolves the chain to the selected export | `namespace chain`, `element access`, `external namespace chain` |
+| a dynamically imported file | walked whole, its import and export declarations skipped | `script file import` |
+
+A pattern is prose by its text, or when each tracked file it matches is prose. At `fb7e3336` the counts stay 200 pin and 348 mixed; 8 rows lose an other path that only a part of a failed `join` run gave.
+
+Guard sweep of the decision 2 repair: 24 of 25 loosened forms fail a test. One is equivalent: the alias loop without the visited set, since the checker resolves a circular alias to the unknown symbol, which is no alias. Loosened forms: each unwrapped target kind; one global scope; source options not passed; import and export declarations walked; star exports not recorded, not followed into helpers, named ones counted, seen twice; a missing member records no star; member chains off; element access off; a member that leaves the program walked on; the leading segment retry off, for any star, without a literal segment; prose by text only, or when any match is prose; failed `join` parts classified; a failed run of any call consumed; `+` operands classified.
