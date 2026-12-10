@@ -48,7 +48,7 @@ test file and in docs/OPERATIONS.md, Fault-point check. Stage J drives
 `card next` at SHIP whose ship ends `dod-failed` once: the failed-result write
 owes the refutation `ATTEMPT_FINISHED`, and its end is CLOSE after a second success ships.
 
-Sync commit: `0f4d81f3c7c8f69522dec7e1fca435cd88e813fe`
+Sync commit: `b13ca71869fe72a19b7800bf2e527ebb16e3d6f1`
 
 ## Run
 ```

@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-PRE-RUN
 title: "The pre-review gate and run move unchanged to `src/loop/card-pre-review.ts`, and `CardRunner.preReview` stays as a delegate"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-PRE-RUN
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-PRE-RUN
 plan_ref: plans/card-runner-split.md#order-of-work
