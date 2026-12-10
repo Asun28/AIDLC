@@ -1,4 +1,4 @@
-// Card T0-AMBITION-NONE-REASON (issue 987): rule V5 of plans/ambition-step.md, "`noneReason` is present exactly when `types` is
+// Card T0-AMBITION-NONE-REASON (issue 987): rule V5 of plans/ambition-step.md, "`noneReason` is given exactly when `types` is
 // empty, and then `targets` is empty", refuses a noneReason next to a non-empty types list.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

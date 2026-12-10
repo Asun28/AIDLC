@@ -379,7 +379,7 @@ Card T0-STORE-RENAME-RETRY (issue 619): a state write whose rename onto the reco
   - V2: `binding` equals the goal's id, generation and revision, and `requestHash` matches the current request text.
   - V3: each text field holds a non-blank character.
   - V4: `types` and each target `type` hold known values, and `types` holds no value twice.
-  - V5: `types` is empty exactly when `noneReason` is given and `targets` is empty; each type has a target and each target type is in `types`.
+  - V5: `noneReason` is given exactly when `types` is empty, and then `targets` is empty; each type has a target and each target type is in `types`.
   - V6: at most three targets, and at most one that is `deferred` or `owner-decision`.
   - V7: target ids differ, and `rung` is an integer of 1 or more.
   - V8: `judge.kind` is one of the four values.

@@ -76,7 +76,7 @@ Rules. Each has a counterexample that fails it.
 - V2. `binding` equals the goal's id, generation and revision. `requestHash` is the lowercase hex SHA-256 of the UTF-8 bytes of the current request text.
 - V3. `outcome`, `noneReason` when present, and the `id`, `aim`, `gap`, `rawInput`, `method`, the three texts of `judge`, `missing`, `requirement` and `kept` each hold a non-blank character.
 - V4. `types` and the `type` of a target hold no unknown value, and `types` holds no value twice.
-- V5. `types` is empty exactly when `noneReason` is non-blank and `targets` is empty. Every target's `type` is in `types`, and every value of `types` has a target.
+- V5. `noneReason` is given exactly when `types` is empty, and then `targets` is empty. Every target's `type` is in `types`, and every value of `types` has a target.
 - V6. `targets` holds at most three targets. At most one target has the disposition `deferred` or `owner-decision`.
 - V7. Target ids differ. `rung` is an integer of 1 or more.
 - V8. `judge.kind` is one of the four values. A self-assessment is not one of them.

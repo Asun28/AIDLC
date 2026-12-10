@@ -58,6 +58,7 @@ function relationProblems(a: AmbitionAssessment, context: AmbitionContext): stri
   for (const key of ['goalId', 'generation', 'revision'] as const) if (binding[key] !== context[key]) problems.push(`V2 binding.${key}`);
   if (binding.requestHash !== createHash('sha256').update(context.requestText, 'utf8').digest('hex')) problems.push('V2 binding.requestHash');
   if (a.types.length === 0 && a.noneReason === undefined) problems.push('V5 types');
+  if (a.types.length > 0 && a.noneReason !== undefined) problems.push('V5 noneReason');
   a.types.forEach((type, i) => { if (!targets.some((t) => t.type === type)) problems.push(`V5 types[${i}]`); });
   if (targets.length > 3) problems.push('V6 targets');
   let proposals = 0;
