@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-COMMON-PURE
 title: "The 15 review helpers of `CardRunner` that read no member move unchanged to `src/loop/card-review-common.ts` as functions"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-COMMON-PURE
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-COMMON-PURE
 plan_ref: plans/card-runner-split.md#order-of-work
