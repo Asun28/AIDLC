@@ -110,6 +110,9 @@ Base d51840fb (main after T0-RESUME-GATES), Node 22, Windows 11. RED commit ccab
 | 6 | `acceptance 6` of the same file, through `runCliInProcess` from a subdirectory of a git checkout | RED at ccab5235: unknown option. GREEN: ok |
 | 7 | `decideReport` in `src/loop/controller.ts`; `docs/OPERATIONS.md` Ambition assessment; `docs/ARCHITECTURE.md` report results paragraph; `changelog.d/T1-AMBITION-PLAN-REPORT.md`, one line; `changelog-fragments.test.ts` | reviewer item; fragment test pass |
 
+DoD at d2a296b1: exit 0; typecheck and check:tree 459 pass, 0 fail; card tests 55 pass, 0 fail.
+The 12 test files that report `plan-produced` (`git grep -l plan-produced -- tests`): 171 pass, 0 fail. `tests/surface/*.test.ts` at the first candidate: 2,861 pass; the one failure (real clock read in the test) is fixed.
+
 Size: 144 lines added plus deleted outside this card file (test 101, OPERATIONS.md 23, controller.ts 12, main.ts 5, ARCHITECTURE.md 2, changelog 1); budget 150.
 
 Guard sweep (each loosened form applied alone; `ambition-plan-report.test.ts` run; source restored):
