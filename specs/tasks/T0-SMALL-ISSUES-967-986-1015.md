@@ -74,3 +74,54 @@ npm run typecheck && node --test tests/surface/templates.test.ts tests/surface/b
 | Prototype, `cards validate --worktree` for both edited cards | exit 0 each |
 | Prototype, the DoD command with this card in place | exit 0; `_local/issue-cards-2026-12-11b/dod-967-986-1015.txt` |
 | Prototype diff | `_local/issue-cards-2026-12-11b/proto-967-986-1015.diff` |
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `git grep -c "^id: " -- specs/tasks/T1-AMBITION-LIVE-MEASURES.md`; `status:` lines | Before (16580502): 2; `status: merged` at line 4 and `status: todo` at line 91. After: 1; one `status: merged` at line 4. |
+| 2 | `git diff origin/main -- specs/tasks/T1-AMBITION-LIVE-MEASURES.md` | Before: no diff. After: one hunk, lines 88 to 175 replaced by the one Untrusted input line of R2; numstat 1 added, 88 deleted. |
+| 3 | `git diff origin/main -- specs/tasks/T1-RUNNER-SPLIT-BENCH.md` | Before: line 102 `up to 10 more modules`, line 118 `more than 10 modules`. After: lines 102 and 118 only, to the statements of R4; numstat 2 and 2. `bench/ratchet.ts:66`: max(264 x 1.05, 264 + 10) = 277.2, so 277 passes and 278 fails. |
+| 4 | `git grep -c "O1 to O8"` and `"O1 to O9"` in `tests/surface/templates.test.ts` | Before: 1 and 0. After: 0 and 1; numstat 1 and 1. `LOOP` (`:1278`) holds 9 entries and `LANE` (`:1279`) holds 4, counted by evaluating each array. |
+| 5 | DoD: `npm run typecheck && node --test tests/surface/templates.test.ts tests/surface/bug-properties.test.ts` | Exit 0; check:tree tests 459, pass 459, fail 0; DoD tests 103, pass 103, fail 0. |
+| 6 | `node bin/aidlc.js cards validate --worktree --card T1-AMBITION-LIVE-MEASURES` | Exit 0; `"ok": true`, `"blocking": []`, `"errors": []`; one warn finding `[CARD-TIER] tier=S`. |
+| 6 | `node bin/aidlc.js cards validate --worktree --card T1-RUNNER-SPLIT-BENCH` | Exit 0; `"ok": true`, `"blocking": []`, `"errors": []`; one warn finding `[CARD-TIER] tier=S`. |
+| Size | `git diff --numstat origin/main` outside this card file | 4 added, 91 deleted: 95 lines; budget 115. |
+| Guard sweep | Guards the change adds | None: the change edits card text and one test title; it adds no guard. |
+
+## PR summary
+### What
+This change repairs three text slips. Card T1-AMBITION-LIVE-MEASURES holds one copy of itself again. Card T1-RUNNER-SPLIT-BENCH states the bench margin as 13 modules. The orch skill test title names O1 to O9 and L1 to L4.
+
+### Why / Intent
+Closes #967. Closes #986. Closes #1015. Each is a review follow-up or a stale title that an earlier card left behind.
+
+### How / Behaviour
+In T1-AMBITION-LIVE-MEASURES, lines 88 to 175 become one Untrusted input line; the pasted front matter and body copy are gone. In T1-RUNNER-SPLIT-BENCH, lines 102 and 118 state that 13 more modules than the base count 264 pass and 14 fail. In `tests/surface/templates.test.ts`, one test title changes.
+
+### System impact
+No code or behaviour changes.
+CLI/API/state compatibility: Not applicable: no command, option, exit code or stored record changes.
+Performance and resource lifetime: Not applicable: no runtime code changes.
+Concurrency and locking: Not applicable: no lock changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no code changes.
+Untrusted input: Not applicable: no input handling changes.
+Secrets and personal data: Not applicable: the files hold card text and a test title only.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+No test is added; the card adds no prose pin. The DoD runs the typecheck, `tests/surface/templates.test.ts` and `tests/surface/bug-properties.test.ts`.
+Failure cases: Not applicable: the change adds no guard.
+Evidence and verification limits: The DoD and both `cards validate --worktree` runs passed in the card worktree on Windows. CI runs the full suite and the build.
+
+### Risk
+Low. Only card text and one test title change.
+Failure and detection: A wrong edit shows in the diff against main.
+Rollback and state recovery: Revert the commit. No stored state changes.
+
+### Ownership
+Card T0-SMALL-ISSUES-967-986-1015, goal g-20261210183238-faacdd, issues 967, 986 and 1015.
+
+### Docs
+Not applicable: no command, file name or behaviour changes; no changelog fragment.

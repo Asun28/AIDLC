@@ -99,7 +99,7 @@ One value in `bench/baseline.json` is edited by hand. `npm run bench -- --ratche
 
 ### System impact
 CLI/API/state compatibility: Not applicable: no command, option, record or configuration key changes.
-Performance and resource lifetime: the CLI start may load up to 10 more modules before the bench job fails. No runtime code changes.
+Performance and resource lifetime: the CLI start may load up to 13 modules more than the base count 264 before the bench job fails. No runtime code changes.
 Concurrency and locking: Not applicable: data file only.
 
 ### Security
@@ -115,7 +115,7 @@ Evidence and verification limits: `npm run build && npm run bench -- --check` ex
 
 ### Risk
 Low: one ceiling value, raised by 10 modules with owner approval.
-Failure and detection: a later change that adds more than 10 modules to the CLI start fails the `bench` CI job.
+Failure and detection: a later change that adds 14 or more modules to the base count 264 of the CLI start fails the `bench` CI job.
 Rollback and state recovery: revert the commit; no stored state changes.
 
 ### Ownership
