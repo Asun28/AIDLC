@@ -1,0 +1,1 @@
+- T0-DONE-GOAL-CARD-READERS: a command that names a card, the planning claims and `aidlc worktree reclaim` read a goal in state DONE as ended, whatever its `terminal` field holds.

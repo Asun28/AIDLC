@@ -1,4 +1,4 @@
-import { goalFinished } from './types.ts';
+import { goalEnded, goalFinished } from './types.ts';
 
 /**
  * The goal a command that names a card acts on (card T0-CARD-GOAL-RESOLVE, issue #72). Pure: the caller passes the goal
@@ -15,6 +15,8 @@ export interface CardGoalCandidate {
   /** The goal's card projection. */
   cards: readonly string[];
   terminal: boolean;
+  /** The goal's state; a goal in DONE counts as terminal whatever `terminal` holds (issue 796). */
+  state?: string;
 }
 
 export type CardGoalResolution = { ok: true; goalId: string } | { ok: false; error: string };
@@ -28,7 +30,7 @@ export function resolveCardGoal(goals: readonly CardGoalCandidate[], cardId: str
     const others = projecting.length ? `the goals that project it: ${projecting.map((g) => g.id).join(', ')}` : 'no goal projects it';
     return { ok: false, error: `goal ${named.id} does not project card ${cardId} and holds no run of it (${others}); pass --goal <id> of a goal that projects the card` };
   }
-  const active = projecting.filter((g) => !g.terminal);
+  const active = projecting.filter((g) => !goalEnded(g));
   if (active.length === 1) return { ok: true, goalId: active[0]!.id };
   if (active.length > 1) return { ok: false, error: `card ${cardId} is projected by ${active.length} active goals (${active.map((g) => g.id).join(', ')}); pass --goal <id>` };
   if (projecting.length === 1) return { ok: true, goalId: projecting[0]!.id };

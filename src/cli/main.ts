@@ -66,7 +66,7 @@ import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCa
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
 import { resolveRoleProfile } from '../core/roles.ts';
-import { Goal, OperationKind, OrchDirective, OrchVerdict, nowIso, sameLeaseOwner, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
+import { Goal, OperationKind, OrchDirective, OrchVerdict, goalEnded, nowIso, sameLeaseOwner, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
 import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
 interface Ctx {
@@ -93,8 +93,6 @@ function ctx(opts: { json?: boolean; cwd?: string }): Ctx {
 }
 
 type OrchModules = typeof import('../core/orch.ts') & typeof import('../state/orch-ledger.ts');
-/** A goal the orch readers, `aidlc status` and `latestActiveGoalId` count as ended: terminal, or in DONE whatever its `terminal` field holds (cards T0-DONE-GOAL-TERMINAL, T0-DONE-GOAL-OPEN-READERS). */
-const goalEnded = (goal: { terminal: boolean; state: string }): boolean => goal.terminal || goal.state === 'DONE';
 /** The input of `selectOrch` and `admitClaim` for `ledger` now: the registry, the open goals and the live claims; no read takes a lock (spec R21). */
 function orchInput(c: Ctx, liveClaims: OrchModules['liveClaims'], ledger: OrchLedger, target: number): OrchInput {
   const cards = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => p.card);

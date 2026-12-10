@@ -21,7 +21,7 @@
  */
 import path from 'node:path';
 import { parsePlanCards } from '../artifacts/plan.ts';
-import type { Goal, Lease } from '../core/types.ts';
+import { goalEnded, type Goal, type Lease } from '../core/types.ts';
 import { readErrorCode } from './store.ts';
 import { GitProbeError } from '../probes/git.ts';
 
@@ -91,7 +91,7 @@ export interface ClaimOptions {
  * claimed nor read.
  */
 function planningArtifactsOf(goal: Goal, dirs: PlanningDirs, readPlan: (planRef: string) => string | undefined, onPlanError?: (code: string) => void, options: ClaimOptions = {}): string[] {
-  if (goal.terminal) return [];
+  if (goalEnded(goal)) return [];
   const roots = planningRoots(dirs, options.windows);
   const planning = (p: string | undefined): p is string => p !== undefined && roots.all.some((root) => under(p, root));
   const files = new Set<string>();

@@ -314,6 +314,7 @@ gateChecksPayload
 gateStepPayload
 gitOut
 gitVersionLine
+goalEnded
 goalFinished
 hasConflictDiagnostic
 hasKey

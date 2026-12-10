@@ -31,5 +31,5 @@ test('T0-DONE-GOAL-CARD-READERS acceptance 3: with no open goal, a DONE goal wit
 
 test('T0-DONE-GOAL-CARD-READERS acceptance 4: a DONE goal with terminal false claims no planning file; a RUN, CARDS or STOP goal still claims its card [R3] [R5]', () => {
   const open = ([['RUN', 'T0-Y'], ['CARDS', 'T0-Z'], ['STOP', 'T0-W']] as const).map(([state, card]) => makeGoal(`g-${state.toLowerCase()}`, { state, cards: [card] }));
-  assert.deepEqual([...planningClaims([doneOpen, ...open], dirs, () => undefined).entries()], [['specs/tasks/T0-Y.md', 'g-run'], ['specs/tasks/T0-Z.md', 'g-cards'], ['specs/tasks/T0-W.md', 'g-stop']]);
+  assert.deepEqual(Object.fromEntries(planningClaims([doneOpen, ...open], dirs, () => undefined)), { 'specs/tasks/T0-Y.md': 'g-run', 'specs/tasks/T0-Z.md': 'g-cards', 'specs/tasks/T0-W.md': 'g-stop' });
 });

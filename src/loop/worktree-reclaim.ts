@@ -10,7 +10,7 @@ import { resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
 import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
 import { cardWorktreePath } from '../delivery/worktree.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
-import { leaseLive, sameLeaseOwner, type CardRun, type Goal } from '../core/types.ts';
+import { goalEnded, leaseLive, sameLeaseOwner, type CardRun, type Goal } from '../core/types.ts';
 import { runSync } from '../probes/exec.ts';
 import { GitProbe, oneLine, type WorktreeEntry } from '../probes/git.ts';
 import type { GoalStore } from '../state/goal-store.ts';
@@ -135,7 +135,7 @@ function decide(deps: Required<Pick<ReclaimDeps, 'leases' | 'ops' | 'git' | 'now
   if (!cardId || !sameDirectory(entry.path, cardWorktreePath(root, cardId))) return { skip: `not a card worktree at ${root}` };
   const card = cards.get(cardId);
   if (!card) return { skip: `no card file for ${cardId}` };
-  const live = goals.find((g) => !g.terminal && (g.cards.includes(cardId) || held.some((h) => h.goal.id === g.id)));
+  const live = goals.find((g) => !goalEnded(g) && (g.cards.includes(cardId) || held.some((h) => h.goal.id === g.id)));
   if (live) return { skip: `goal ${live.id} is not terminal` };
   const first = held[0];
   if (!first) return { skip: `no run of ${cardId}` };
