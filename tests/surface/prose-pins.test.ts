@@ -33,6 +33,7 @@ import * as cyc from './_cycle.ts';
 import * as tn from './_types.ts';
 import * as es from './_extstar.ts';
 import * as nh from './_nsh.ts';
+import * as xs from '../../src/x.ts';
 import { c as chained } from './_c0.ts';
 class Local extends Base {}
 const root = path.resolve(import.meta.dirname, '..', '..');
@@ -140,8 +141,8 @@ class Kp { a = read('README.md'); }
 const viaType = (k: Kp) => k.a;
 test('property through a type', () => viaType);
 test('type-only re-export', () => { consume(tn); read('README.md'); });
-let asx; (asx as string) = 'README.md';
-test('assertion target', () => asx);
+let asx, ta, sa; (asx as string) = 'README.md'; (<string>ta) = 'docs/guide.md'; (sa satisfies string) = 'changelog.d/T0-A.md';
+test('assertion target', () => [asx, ta, sa]);
 let nn; nn! = 'README.md';
 test('non-null target', () => nn);
 test('external star', () => { consume(es); read('README.md'); });
@@ -152,6 +153,8 @@ test('join suffix', () => read(path.join(root, 'README.md', g)));
 test('long chain', () => chained());
 test('namespace chain', () => nh.inner.good());
 test('element access', () => nh['inner']['good']());
+test('external namespace chain', () => xs.a.b(read('README.md')));
+test('star patterns', () => [read(\`\${x}ME.md\`), read(\`\${x}/g\${x}.md\`), read(\`R\${x}\`)]);
 `;
 const FILES: Record<string, string> = {
   'README.md': '', 'CLAUDE.md': '', 'REVIEW.md': '', 'package.json': '', 'docs/guide.md': '', 'specs/tasks/T0-A.md': '', 'changelog.d/T0-A.md': '',
@@ -161,13 +164,14 @@ const FILES: Record<string, string> = {
   'tests/surface/_default.ts': "export default () => readFileSync('README.md');\nexport const unrelated = () => readFileSync('CLAUDE.md');\n",
   'tests/surface/_named.ts': "export default function named() { return readFileSync('README.md'); }\nexport const unrelated = () => readFileSync('CLAUDE.md');\n",
   'tests/surface/_ns.ts': "export * as ns from './_docs.ts';\n", 'tests/surface/_reexport.ts': "export { guide } from './_docs.ts';\n",
-  'tests/surface/_types.ts': "export type { T } from '../../src/x.ts';\n", 'tests/surface/_extstar.ts': "export * from '../../src/x.ts';\n",
+  'tests/surface/_types.ts': "export type { T } from '../../src/x.ts';\n", 'tests/surface/_extstar.ts': "export * from './_extstar2.ts';\n", 'tests/surface/_extstar2.ts': "export * from '../../src/x.ts';\n",
   'tests/surface/_nsh.ts': "export * as inner from './_inner.ts';\n",
   'tests/surface/_inner.ts': "export const good = () => readFileSync('README.md');\nexport const bad = () => readFileSync('CLAUDE.md');\n",
   'tests/surface/g1.test.ts': "var gp = 'README.md';\n", 'tests/surface/g2.test.ts': "var gp = 'none';\ntest('own global', () => gp);\n",
   ...Object.fromEntries(Array.from({ length: 66 }, (_, i) => [`tests/surface/_c${i}.ts`,
     i < 65 ? `export { c } from './_c${i + 1}.ts';\n` : "export const c = () => readFileSync('README.md');\n"])),
-  'tests/surface/_script.ts': "readFileSync('README.md');\n", 'tests/surface/_cycle.ts': "export * as self from './_cycle.ts';\nexport const c = () => readFileSync('README.md');\n",
+  'tests/surface/_script.ts': "import type { T } from '../../src/x.ts';\nreadFileSync('README.md');\n",
+  'tests/surface/_cycle.ts': "export * as self from './_cycle.ts';\nexport * from './_cycle.ts';\nexport const c = () => readFileSync('README.md');\n",
 };
 const H = (p: string) => `${p} (tests/surface/_docs.ts)`;
 /** Each listed test of TESTS: kind, prose paths, other paths, code reached. A test of TESTS not named here is not listed. */
@@ -237,7 +241,7 @@ const EXPECTED: Record<string, [string, string[], string[], string[]]> = {
   'script file import': ['pin', ['README.md (tests/surface/_script.ts)'], [], []],
   'namespace cycle': ['pin', ['README.md (tests/surface/_cycle.ts)'], [], []],
   'type-only re-export': ['pin', ['README.md'], [], []],
-  'assertion target': ['pin', ['README.md'], [], []],
+  'assertion target': ['pin', ['README.md', 'changelog.d/T0-A.md', 'docs/guide.md'], [], []],
   'non-null target': ['pin', ['README.md'], [], []],
   'external star': ['mixed', ['README.md'], [], ['* (src/x.ts)']],
   'external star member': ['mixed', ['README.md'], [], ['parse (src/x.ts)']],
@@ -245,6 +249,7 @@ const EXPECTED: Record<string, [string, string[], string[], string[]]> = {
   'long chain': ['pin', ['README.md (tests/surface/_c65.ts)'], [], []],
   'namespace chain': ['pin', ['README.md (tests/surface/_inner.ts)'], [], []],
   'element access': ['pin', ['README.md (tests/surface/_inner.ts)'], [], []],
+  'external namespace chain': ['mixed', ['README.md'], [], ['a (src/x.ts)']],
 };
 
 /** The number of the first line of TESTS that holds the test name in quotes. */
@@ -283,7 +288,7 @@ test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts p
     assert.ok(lines.includes(`mixed\ttests/surface/a.test.ts:${line('src call')}\tsrc call\tdocs/guide.md\t\tparse (src/x.ts)`));
     const summary = run(repo, '--summary');
     assert.equal(summary.status, 0, summary.stderr);
-    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/infra\tpin 0\tmixed 0\ntests/surface\tpin 61\tmixed 12\ntotal\tpin 62\tmixed 12\n');
+    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/infra\tpin 0\tmixed 0\ntests/surface\tpin 61\tmixed 13\ntotal\tpin 62\tmixed 13\n');
     const bad = run(repo, '--bogus');
     assert.equal(bad.status, 2);
     assert.match(bad.stderr, /--bogus/);
