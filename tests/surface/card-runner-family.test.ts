@@ -11,9 +11,9 @@ const FAMILY = ['src/loop/card-runner.ts', 'src/loop/card-review-common.ts', 'sr
 const EXPORTS = ['CardRunner', 'CardRunnerDeps', 'LOOP_DOD_TIMEOUT_MS', 'CardDirective', 'ReviewPoolWaitError', 'shipPathFor', 'webSkillsFor', 'quotedList', 'hasConflictDiagnostic', 'clearsPendingRepair', 'reopenEpisode'];
 const MOVED: Record<string, string[]> = {
   'src/loop/card-review-common.ts': ['refuseStopped', 'priorFindingsFor', 'findingsSnapshot', 'lastReviewedSha', 'keepReceipt', 'blockAnswered', 'sameCandidateRefusal', 'reviewNextAction', 'contractChanged', 'refuseAmendedContract', 'contractGate', 'ruledPass', 'refuseReplacedCandidate', 'inFlight', 'ofCurrentCandidate', 'quotedList', 'reviewCheckout', 'revalidateReloaded', 'recordResidualHandoff', 'reviewInputs', 'reviewPolicy', 'candidateDiff', 'collectDelta', 'refuseChangedCheckout', 'renewOwnLease', 'commitReviewed', 'refuseDirtyCandidate', 'pinnedCandidate', 'discardedDecision'],
-  'src/loop/card-pre-review.ts': ['preReviewerNow', 'preReviewAdmission'],
+  'src/loop/card-pre-review.ts': ['preReviewerNow', 'preReviewAdmission', 'preReviewGate', 'preReview'],
 };
-const DELEGATES: string[] = [];
+const DELEGATES: string[] = ['preReview'];
 const BY_REFERENCE = ['paths', 'repo', 'config', 'store', 'leases', 'queue', 'ops', 'git', 'gh', 'shipPath', 'allowShip', 'runner', 'asyncRunner'];
 const CALL_ALIAS: Record<string, string> = { callRunner: 'runner', callAsyncRunner: 'asyncRunner' };
 const FORBIDDEN = ['stateOwed', 'storedState', 'dodTimeoutMs'];

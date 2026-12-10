@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-PRE-RUN: the pre-review (R2) gate and run moved unchanged to `src/loop/card-pre-review.ts`, and `CardRunner.preReview` stays as a delegate.
