@@ -370,10 +370,8 @@ Card T0-STORE-RENAME-RETRY (issue 619): a state write whose rename onto the reco
 
 ## Ambition assessment
 
-Card T1-AMBITION-PLAN-REPORT; the contract is section 6 of `plans/ambition-step.md`.
-
-- Enrolled goals: a goal is enrolled when `ambitionExperiment.from <= createdAt < ambitionExperiment.until` in `aidlc.config.json`. Without the key no goal is enrolled. A revision or resume does not change enrollment.
-- A `plan-produced` report of an enrolled goal needs the assessment: `aidlc report --result plan-produced --plan-ref <path> --assessment <file>`. The command reads the file as JSON, resolved against the invocation directory, and passes it as `data.assessment`. A missing file, a directory or a file that does not hold JSON exits 1 and names the file.
+- Card T1-AMBITION-PLAN-REPORT; the contract is section 6 of `plans/ambition-step.md`. Enrolled goals: a goal is enrolled when `ambitionExperiment.from <= createdAt < ambitionExperiment.until` in `aidlc.config.json`. Without the key no goal is enrolled. A revision or resume does not change enrollment.
+- A `plan-produced` report of an enrolled goal needs the assessment: `aidlc report --result plan-produced --plan-ref <path> --assessment <file>`. The command reads the file as JSON, resolved against the invocation directory (the `-C` directory when given), and passes it as `data.assessment`. A missing file, a directory or a file that does not hold JSON exits 1 and names the file.
 - The form is one JSON object, `{ binding, outcome, types, noneReason?, targets, preserved }`. `binding` is `{ goalId, generation, revision, requestHash }`, where `requestHash` is the lowercase hex SHA-256 of the request text of the last revision. `outcome` is the outcome behind the request. `types` is an array of `altitude`, `depth` or `range`, and `noneReason` says why no type applies. `targets` holds `{ id, type, rung, aim, gap, rawInput, method, judge, access, disposition, acceptance }`. `judge` is `{ kind, inputs, procedure, pass }` with `kind` `test`, `measurement`, `external-check` or `owner-check`. `access` is `{ available: true }` or `{ available: false, missing, fallback? }`. `disposition` is `within-scope`, `deferred` or `owner-decision`. `acceptance` holds `<card id>#<item number>` entries. `preserved` holds `{ requirement, kept }` entries: a quote of the request and where it is kept.
 - Rules, one problem each as `<rule> <path>`:
   - V1: the value has the form above and no key the form does not name.

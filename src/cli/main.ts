@@ -673,8 +673,8 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const c = ctx(g());
       const id = latestActiveGoalId(c, goalId ?? o.goal);
       const data = parseData(o.data);
-      // The file is read against the invocation directory; one that cannot be read or parsed exits 1 and names it.
-      if (o.assessment !== undefined) try { data['assessment'] = JSON.parse(readFileSync(path.resolve(o.assessment), 'utf8')) as unknown; } catch (err) { fail(`--assessment ${o.assessment} must be a readable JSON file: ${(err as Error).message}`); }
+      // The file is read against the invocation directory (the -C directory when given); one that cannot be read or parsed exits 1 and names it.
+      if (o.assessment !== undefined) try { data['assessment'] = JSON.parse(readFileSync(fileArg(o.assessment, '--assessment'), 'utf8')) as unknown; } catch (err) { fail(`--assessment ${o.assessment} must be a readable JSON file: ${(err as Error).message}`); }
       if (o.planRef) data['planRef'] = o.planRef;
       if (o.cards) data[o.result === 'arc-failed' ? 'repairCards' : 'cards'] = o.cards.split(',').map((s) => s.trim());
       if (o.kind) data['kind'] = o.kind;

@@ -38,13 +38,12 @@ const refused = (fx: Fixture, goal: Goal, data: Record<string, unknown>, message
 const invoked = (fx: Fixture, goal: Goal) => fx.events(goal.id).filter((e) => e.type === 'PLAN_INVOKED');
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const refusal = (problems: string) => new RegExp(`^Error: ${escape(REFUSAL)}${problems}`);
-/** The CLI in `cwd` of a git checkout at `fx.tmp` whose configuration holds the window; it reads its own clock, so the goal gets a deadline past any run. */
-const cliFor = (fx: Fixture, goal: Goal, cwd: string) => {
+/** The CLI, run in a given directory of a git checkout at `fx.tmp` whose configuration holds the window; it reads its own clock, so the goal gets a deadline past any run. */
+const cliFor = (fx: Fixture, goal: Goal) => {
   fx.controller.extendDeadline(goal.id, 'owner', '2099-01-01T00:00:00.000Z', 'the CLI clock');
   execFileSync('git', ['init', '-q', fx.tmp]);
   writeFileSync(path.join(fx.tmp, 'aidlc.config.json'), JSON.stringify({ cardsDir: 'specs/tasks', ambitionExperiment: window }));
-  mkdirSync(cwd, { recursive: true });
-  return (...args: string[]) => runCliInProcess(args, { cwd, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root } });
+  return (cwd: string, ...args: string[]) => runCliInProcess(args, { cwd, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root } });
 };
 test('T1-AMBITION-PLAN-REPORT acceptance 1: plan-produced of an enrolled goal without an assessment is refused with V1 and writes nothing [R3] [R4]', () =>
   withGoal((fx, goal) => refused(fx, goal, {}, refusal('V1 value'))));
@@ -65,7 +64,7 @@ for (const [name, make, rule] of [
 test('T1-AMBITION-PLAN-REPORT acceptance 3: after aidlc goal amend the old assessment is refused with V2 and one bound to the new revision and text passes [R3] [R4]', () =>
   withGoal(async (fx, goal) => {
     const text = 'add a status page for the build queue and the deploy queue';
-    const amended = await cliFor(fx, goal, fx.tmp)('goal', 'amend', goal.id, '--text', text);
+    const amended = await cliFor(fx, goal)(fx.tmp, 'goal', 'amend', goal.id, '--text', text);
     const revised = fx.goal(goal.id);
     assert.deepEqual([amended.status, revised.revision, revised.state], [0, goal.revision + 1, 'PLAN'], amended.stderr);
     refused(fx, revised, { assessment: valid(goal) }, refusal('V2 binding\\.revision; V2 binding\\.requestHash$'));
@@ -92,13 +91,15 @@ for (const [name, config] of [
 }
 test('T1-AMBITION-PLAN-REPORT acceptance 6: aidlc report --assessment reads the file against the invocation directory and refuses a missing, directory or non-JSON file [R1] [R2]', () =>
   withGoal(async (fx, goal) => {
-    const sub = path.join(fx.tmp, 'sub'), run = cliFor(fx, goal, sub);
-    mkdirSync(path.join(sub, 'dir.json'));
+    const sub = path.join(fx.tmp, 'sub'), run = cliFor(fx, goal);
+    mkdirSync(path.join(sub, 'dir.json'), { recursive: true });
     writeFileSync(path.join(sub, 'broken.json'), '{');
     writeFileSync(path.join(sub, 'ok.json'), JSON.stringify(valid(goal)));
-    const cli = (file: string) => run('report', '--goal', goal.id, '--result', 'plan-produced', '--plan-ref', 'plans/s.md', '--assessment', file);
-    for (const file of ['missing.json', 'dir.json', 'broken.json']) {
-      const r = await cli(file);
+    writeFileSync(path.join(fx.tmp, 'caller.json'), JSON.stringify(valid(goal)));
+    // Run from `sub`, or from `fx.tmp` with `-C sub`: there `caller.json` exists only in the caller's directory, not in the -C one.
+    const cli = (file: string, ...at: string[]) => run(at.length ? fx.tmp : sub, ...at, 'report', '--goal', goal.id, '--result', 'plan-produced', '--plan-ref', 'plans/s.md', '--assessment', file);
+    for (const [file, ...at] of [['missing.json'], ['dir.json'], ['broken.json'], ['caller.json', '-C', sub]] as const) {
+      const r = await cli(file, ...at);
       assert.deepEqual([r.status, new RegExp(escape(file)).test(r.stderr), fx.goal(goal.id).state], [1, true, 'PLAN'], r.stderr);
     }
     const r = await cli('ok.json');

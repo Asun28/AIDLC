@@ -107,15 +107,16 @@ Base d51840fb (main after T0-RESUME-GATES), Node 22, Windows 11. RED commit ccab
 | 3 | the four `acceptance 3` tests of the same file (revision plus 1, another hash, four targets, after `aidlc goal amend` through `runCliInProcess`) | RED at ccab5235: no exception. GREEN: ok |
 | 4 | `acceptance 4` of the same file | pass on main and after the change |
 | 5 | the three `acceptance 5` tests of the same file, each with no, a valid and an invalid assessment | pass on main and after the change |
-| 6 | `acceptance 6` of the same file, through `runCliInProcess` from a subdirectory of a git checkout | RED at ccab5235: unknown option. GREEN: ok |
+| 6 | `acceptance 6` of the same file, through `runCliInProcess` from a subdirectory of a git checkout, and from the checkout root with `-C` that subdirectory | RED at ccab5235: unknown option. GREEN: ok |
 | 7 | `decideReport` in `src/loop/controller.ts`; `docs/OPERATIONS.md` Ambition assessment; `docs/ARCHITECTURE.md` report results paragraph; `changelog.d/T1-AMBITION-PLAN-REPORT.md`, one line; `changelog-fragments.test.ts` | reviewer item; fragment test pass |
 
 R3 decision 1 (block, F1): acceptance 3 called the controller's `revision` report, not `aidlc goal amend`. Repair: the test runs `goal amend` through `runCliInProcess` and reads the stored goal.
+R3 decision 2 passed on 5ae83474; its second pass blocked (F1): `--assessment` ignored `-C`. Repair: the CLI resolves the file with `fileArg`, and acceptance 6 adds a `-C` row whose file exists only in the caller's directory.
 
 DoD at d2a296b1: exit 0; typecheck and check:tree 459 pass, 0 fail; card tests 55 pass, 0 fail.
 The 12 test files that report `plan-produced` (`git grep -l plan-produced -- tests`): 171 pass, 0 fail. `tests/surface/*.test.ts` at the first candidate: 2,861 pass; the one failure (real clock read in the test) is fixed.
 
-Size: 149 lines added plus deleted outside this card file (test 106, OPERATIONS.md 23, controller.ts 12, main.ts 5, ARCHITECTURE.md 2, changelog 1); budget 150.
+Size: 148 lines added plus deleted outside this card file (test 107, OPERATIONS.md 21, controller.ts 12, main.ts 5, ARCHITECTURE.md 2, changelog 1); budget 150.
 
 Guard sweep (each loosened form applied alone; `ambition-plan-report.test.ts` run; source restored):
 | Guard | Loosened form | Result |
@@ -129,5 +130,6 @@ Guard sweep (each loosened form applied alone; `ambition-plan-report.test.ts` ru
 | refusal order: after the planRef refusal | check before it | acceptance 4 fails (and acceptance 3 rows) |
 | plan-produced-only scope | the same check also for every other result | acceptance 3 (after `goal amend`) fails: the `revision` report is refused |
 | CLI refusal: `fail(...)` on a read or parse error | error passes, `data.assessment` undefined | acceptance 6 fails (stderr does not name the file) |
-| CLI path: `path.resolve(file)` against the invocation directory | resolved against the parent (the checkout root) | acceptance 6 fails |
+| CLI path: `fileArg(o.assessment, '--assessment')`, against the `-C` directory when given | `path.resolve(o.assessment)`, which ignores `-C` | acceptance 6 fails (the `-C` row reads the caller's file) |
+| the same | resolved against the parent of the process directory | acceptance 6 fails |
 | CLI `o.assessment !== undefined` | `if (o.assessment)` | equivalent: only `--assessment ""` differs, and both forms exit 1 and write nothing; the original refuses the directory, the loosened form gets the controller's V1 refusal |
