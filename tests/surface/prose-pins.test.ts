@@ -29,6 +29,7 @@ import def from './_default.ts';
 import named from './_named.ts';
 import { ns } from './_ns.ts';
 import * as re from './_reexport.ts';
+import * as cyc from './_cycle.ts';
 class Local extends Base {}
 const root = path.resolve(import.meta.dirname, '..', '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
@@ -121,6 +122,15 @@ test('implements', () => { class I implements Base {} read('README.md'); });
 test('interface property', () => { interface P { 'docs/guide.md': string } return 1; });
 test('outer test', async () => { await test('inner test', () => read('README.md')); });
 test('member of a named import', () => Base.of(read('README.md')));
+const { dest } = { dest: read('README.md') };
+test('destructured declaration', () => dest);
+function withDefault(p = 'docs/guide.md') { test('parameter default', () => read(p)); }
+const sh = read('README.md');
+test('shorthand property', () => ({ sh }));
+let ob; ({ ob } = { ob: 'README.md' });
+test('shorthand assignment', () => ob);
+test('script file import', async () => { await import('./_script.ts'); });
+test('namespace cycle', () => consume(cyc));
 `;
 const FILES: Record<string, string> = {
   'README.md': '', 'CLAUDE.md': '', 'REVIEW.md': '', 'package.json': '', 'docs/guide.md': '', 'specs/tasks/T0-A.md': '', 'changelog.d/T0-A.md': '',
@@ -130,6 +140,7 @@ const FILES: Record<string, string> = {
   'tests/surface/_default.ts': "export default () => readFileSync('README.md');\nexport const unrelated = () => readFileSync('CLAUDE.md');\n",
   'tests/surface/_named.ts': "export default function named() { return readFileSync('README.md'); }\nexport const unrelated = () => readFileSync('CLAUDE.md');\n",
   'tests/surface/_ns.ts': "export * as ns from './_docs.ts';\n", 'tests/surface/_reexport.ts': "export { guide } from './_docs.ts';\n",
+  'tests/surface/_script.ts': "readFileSync('README.md');\n", 'tests/surface/_cycle.ts': "export * as self from './_cycle.ts';\nexport const c = () => readFileSync('README.md');\n",
 };
 const H = (p: string) => `${p} (tests/surface/_docs.ts)`;
 /** Each listed test of TESTS: kind, prose paths, other paths, code reached. A test of TESTS not named here is not listed. */
@@ -192,6 +203,12 @@ const EXPECTED: Record<string, [string, string[], string[], string[]]> = {
   'outer test': ['pin', ['README.md'], [], []],
   'inner test': ['pin', ['README.md'], [], []],
   'member of a named import': ['mixed', ['README.md'], [], ['Base (src/x.ts)']],
+  'destructured declaration': ['pin', ['README.md'], [], []],
+  'parameter default': ['pin', ['docs/guide.md'], [], []],
+  'shorthand property': ['pin', ['README.md'], [], []],
+  'shorthand assignment': ['pin', ['README.md'], [], []],
+  'script file import': ['pin', ['README.md (tests/surface/_script.ts)'], [], []],
+  'namespace cycle': ['pin', ['README.md (tests/surface/_cycle.ts)'], [], []],
 };
 
 /** The number of the first line of TESTS that holds the test name in quotes. */
@@ -212,7 +229,7 @@ test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts p
   const repo = tmpDir('prose-pins-');
   const outside = tmpDir('prose-pins-none-');
   try {
-    const files: Record<string, string> = { ...FILES, 'tests/core/b.test.ts': "test('core', () => read('README.md'));\ntest('untracked', () => read('docs/untracked.md'));\n", 'tests/infra/c.test.ts': "test('none', () => read('package.json'));\n" };
+    const files: Record<string, string> = { ...FILES, 'tests/core/b.test.ts': "test('core', () => read('README.md'));\ntest('untracked', () => read('docs/untracked.md'));\n", 'tests/infra/c.test.ts': "test('none', () => read('package.json'));\n", 'tests/helpers/_h.ts': '' };
     for (const [f, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
       writeFileSync(path.join(repo, f), text);
@@ -230,7 +247,7 @@ test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts p
     assert.ok(lines.includes(`mixed\ttests/surface/a.test.ts:${line('src call')}\tsrc call\tdocs/guide.md\t\tparse (src/x.ts)`));
     const summary = run(repo, '--summary');
     assert.equal(summary.status, 0, summary.stderr);
-    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/infra\tpin 0\tmixed 0\ntests/surface\tpin 48\tmixed 10\ntotal\tpin 49\tmixed 10\n');
+    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/infra\tpin 0\tmixed 0\ntests/surface\tpin 54\tmixed 10\ntotal\tpin 55\tmixed 10\n');
     const bad = run(repo, '--bogus');
     assert.equal(bad.status, 2);
     assert.match(bad.stderr, /--bogus/);
