@@ -69,3 +69,63 @@ npm run typecheck && node --test tests/surface/orch-cli.test.ts tests/surface/bu
 | Same, with the prototype change | exit 0; tests 71, pass 71, fail 0 |
 | Prototype, `npm run typecheck` | exit 0; check:tree 459 pass, 0 fail |
 | Prototype diff | `_local/issue-cards-2026-12-11/proto-1013.diff` |
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `agree with no other lane running says so in place of the running cards` | pass; RED on fec59974 (R1 line missing) |
+| 2 | `agree names each running card with no card file and says its scope is unknown, and does not say no lane runs` | pass; RED on fec59974 (no running block) |
+| 3 | `agree` (expected prompt gains the T9-NONE lines; comment says its scope is unknown) | pass; RED on fec59974 (T9-NONE lines missing) |
+| 4 | DoD: every other test of `orch-cli.test.ts`, `bug-properties.test.ts`, `changelog-fragments.test.ts` | pass, no line changed |
+| 5 | Reviewer check of the diff; `agree adds no text for a member with no card file` pins R6; `changelog-fragments.test.ts` | pass |
+| 6 | `npm run typecheck` (includes `check:tree`) | exit 0 |
+
+RED receipt: commit b3d64e58, `node --test tests/surface/orch-cli.test.ts`: tests 72, pass 68, fail 4 (`agree` and the three new tests).
+
+Guard sweep (each mutant applied alone to `src/cli/main.ts`, `orch-cli.test.ts` run, source restored):
+| Guard | Loosened form | Failing tests |
+|---|---|---|
+| `running.length === 0` writes the R1 line | R1 line never written | no-lane test, member test |
+| same | R1 line also written beside running cards | `agree`, unknown-scope test |
+| same | keyed on `texts('running', running).length === 0` | equivalent: each running id now yields two lines, so the running text is empty exactly when the running list is |
+| `kind === 'running'` branch writes the R2 lines | branch `false` (no R2 lines) | `agree`, unknown-scope test |
+| same | branch `true` (R2 lines for members too) | member test |
+| R2 lines at the id's place in running order | R2 lines moved after the running cards with files | `agree` |
+
+## PR summary
+### What
+The `aidlc orch agree` prompt now says when no other lane is running. It also names each running card that has no card file. Before, an empty running list gave no running text, and a running card with no card file was dropped.
+
+### Why / Intent
+Issue 1013. On 2026-12-10 the Codex agreement command disagreed because the prompt gave no running-lane scope. Each disagreement held cards until the owner returned.
+
+### How / Behaviour
+In `src/cli/main.ts`, an empty running list writes one line: `No other lane is running, so no running card follows.` A running card with no card file gets its `== running <id> ==` line and a line that says its scope is unknown.
+
+### System impact
+Agreement commands get a prompt with a running section in every case. The question, the member blocks and the reply contract stay the same.
+CLI/API/state compatibility: Not applicable: no command, option, exit code or stored record changes.
+Performance and resource lifetime: Not applicable: the prompt build reads no new files and starts no new process.
+Concurrency and locking: Not applicable: no lock or ledger section changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: the agreement command runs with the same argv and access.
+Untrusted input: A card id from the ledger or a goal goes into the prompt text, as card ids did before.
+Secrets and personal data: Not applicable: the prompt holds card ids and card text only.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/orch-cli.test.ts` gains three tests: no running lane, running cards with no card file, and a member with no card file. The `agree` test now expects the T9-NONE lines.
+Failure cases: Each guard was loosened alone; a test failed for each, except one equivalent form recorded in the card.
+Evidence and verification limits: The DoD passed on the candidate in the card worktree on Windows. CI runs the full suite and the build.
+
+### Risk
+Low. The change affects only the text sent to the agreement command.
+Failure and detection: A wrong prompt shows in the agreement reason and in the tests that pin the whole prompt.
+Rollback and state recovery: Revert the commit. The change leaves no stored state.
+
+### Ownership
+Card T0-ORCH-AGREE-NO-LANE, goal g-20261210112343-3876b8, issue 1013.
+
+### Docs
+The Agreement paragraph of `docs/OPERATIONS.md` states both new lines. `changelog.d/T0-ORCH-AGREE-NO-LANE.md` states the deliverable.
