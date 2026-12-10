@@ -130,6 +130,7 @@ Card T0-PROSE-PIN-FINDER, issue 516.
 | 5 | `npm run typecheck` and `tests/surface/test-audit.test.ts` in the DoD | pass (DoD run below) |
 | RED | Commit `fdb324cd`: the fixture test without the script | exit 1; tests 2, fail 2; acceptance 1 `ERR_MODULE_NOT_FOUND`; acceptance 2 CLI status 1, expected 0 |
 | RED 2 | Commit `91feb226`: rows for the guard sweep against the prototype script | exit 1; tests 2, fail 2; `spaced name` is not listed, since the path character guard drops `docs/a b.md` |
+| DoD | The `dod_command` on the merge with `6cc10e88` | exit 0; typecheck and check:tree tests 460, pass 460; DoD tests 10, pass 10 |
 | GREEN 2 | The path character guard of `classify` removed: a tracked path with a space now counts, as R4 states | tests 2, pass 2; the list at `32abe845` is unchanged, line for line |
 
 Guard sweep. The fixture holds every row of the prototype, so its 39 killed mutants (`mutants.txt`) stay killed. Build sweep: each guard loosened in turn, then `node --test tests/surface/prose-pins.test.ts`.
