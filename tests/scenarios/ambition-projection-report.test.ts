@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { makeFixture, writeCard, T0, type Fixture } from './_harness.ts';
+import { Goal } from '../../src/core/types.ts';
+
+const REFUSAL = 'cards-projected needs a valid ambition assessment (--assessment <file>; form in docs/OPERATIONS.md, Ambition assessment): ';
+const window = { from: '2026-09-10T00:00:00.000Z', until: '2026-09-12T00:00:00.000Z' };
+const T1_TEXT = 'add a status page for the build queue';
+const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const refusal = (problems: string) => new RegExp(`^Error: ${escape(REFUSAL)}${problems}`);
+/** Runs `body` with cards T1-A, whose entries give the item numbers 1 and 2 only, and T1-B (items 1 and 2) registered. */
+const withFixture = async (body: (fx: Fixture) => unknown, config: Record<string, unknown> = { ambitionExperiment: window }) => {
+  const fx = makeFixture({ config });
+  try {
+    writeCard(fx, { id: 'T1-A', title: 'a', acceptance: ['01. a holds', '2. b holds', 'x3. no item number', '3 no item number'] });
+    writeCard(fx, { id: 'T1-B', title: 'b', acceptance: ['1. c holds', '2. d holds'] });
+    await body(fx);
+  } finally { fx.cleanup(); }
+};
+/** A T0 goal created for card T1-A, in PLAN. */
+const t0Goal = (fx: Fixture) => fx.controller.createGoal({ text: 'implement T1-A', source: 'card', ref: 'T1-A', affectedSurfaces: [] }, { cards: ['T1-A'] });
+/** A T1 goal in CARDS after an accepted plan-produced. */
+const t1Goal = (fx: Fixture) => {
+  const goal = fx.controller.createGoal({ text: T1_TEXT, source: 'natural-language', affectedSurfaces: [], explicitSize: 'T1' }, { cards: [] });
+  assert.equal(fx.controller.report({ goalId: goal.id, generation: 0, result: 'plan-produced', data: { planRef: 'plans/s.md', assessment: valid(goal) } }).goal.state, 'CARDS');
+  return fx.goal(goal.id);
+};
+const valid = (goal: Goal, over: Record<string, unknown> = {}) => {
+  const text = goal.revisions.at(-1)!.request.text;
+  return { binding: { goalId: goal.id, generation: goal.generation, revision: goal.revision, requestHash: sha(text) }, outcome: 'the owner gets the change', types: [], noneReason: 'the card holds the whole outcome', targets: [], preserved: [{ requirement: text, kept: 'the card' }], ...over };
+};
+const target = (id: string, disposition: string, acceptance: string[]) => ({ id, type: 'depth', rung: 1, aim: 'a', gap: 'g', rawInput: 'r', method: 'm', judge: { kind: 'test', inputs: 'i', procedure: 'p', pass: 'x' }, access: { available: true }, disposition, acceptance });
+/** An assessment with one `depth` target per entry of `targets`. */
+const withTargets = (goal: Goal, ...targets: object[]) => valid(goal, { types: ['depth'], noneReason: undefined, targets });
+const report = (fx: Fixture, goal: Goal, data: Record<string, unknown>, generation = goal.generation) => fx.controller.report({ goalId: goal.id, generation, result: 'cards-projected', data });
+/** The report throws `message` and writes neither the goal record nor an event. */
+const refused = (fx: Fixture, goal: Goal, data: Record<string, unknown>, message: RegExp, generation?: number) => {
+  const record = fx.goal(goal.id), events = fx.events(goal.id).length;
+  assert.throws(() => report(fx, goal, data, generation), message);
+  assert.deepEqual(fx.goal(goal.id), record);
+  assert.equal(fx.events(goal.id).length, events);
+};
+const projected = (fx: Fixture, goal: Goal) => fx.events(goal.id).filter((e) => e.type === 'CARDS_PROJECTED');
+
+test('T1-AMBITION-PROJECTION-REPORT acceptance 1: cards-projected of an enrolled T0 goal without an assessment is refused with V1 and writes nothing [R1] [R3] [R6]', () =>
+  withFixture((fx) => refused(fx, t0Goal(fx), { cards: ['T1-A'] }, refusal('V1 value$'))));
+test('T1-AMBITION-PROJECTION-REPORT acceptance 2: an assessment with no type moves the T0 goal to CARDS and CARDS_PROJECTED holds it beside cards [R5]', () =>
+  withFixture((fx) => {
+    const goal = t0Goal(fx), assessment = valid(goal);
+    assert.equal(report(fx, goal, { cards: ['T1-A'], assessment }).goal.state, 'CARDS');
+    assert.deepEqual(projected(fx, goal).map((e) => [e.data['cards'], e.data['assessment']]), [[['T1-A'], assessment]]);
+  }));
+test('T1-AMBITION-PROJECTION-REPORT acceptance 3: a within-scope target that names items T1-A holds passes [R1] [R2]', () =>
+  withFixture((fx) => {
+    const goal = t1Goal(fx);
+    assert.equal(report(fx, goal, { cards: ['T1-A', 'T1-B'], assessment: withTargets(goal, target('t', 'within-scope', ['T1-A#2', 'T1-A#1'])) }).goal.state, 'CARDS');
+  }));
+for (const [name, cards, acceptance, problem] of [
+  ['no entry', ['T1-A', 'T1-B'], [], 'V10 targets[0].acceptance'],
+  ['T1-A#3, which T1-A has as text but not as an item', ['T1-A', 'T1-B'], ['T1-A#3'], 'V10 targets[0].acceptance[0]'],
+  ['T1-B#1 while data.cards leaves T1-B out', ['T1-A'], ['T1-B#1'], 'V10 targets[0].acceptance[0]'],
+  ['T1-A#x', ['T1-A', 'T1-B'], ['T1-A#x'], 'V10 targets[0].acceptance[0]'],
+] as const) {
+  test(`T1-AMBITION-PROJECTION-REPORT acceptance 3: a within-scope target with ${name} is refused with V10 and writes nothing [R1] [R2] [R3]`, () =>
+    withFixture((fx) => {
+      const goal = t1Goal(fx);
+      refused(fx, goal, { cards, assessment: withTargets(goal, target('t', 'within-scope', [...acceptance])) }, refusal(`${escape(problem)}$`));
+    }));
+}
+test('T1-AMBITION-PROJECTION-REPORT acceptance 4: a deferred target without an entry passes and registers only data.cards; with an entry it is refused with V10 [R1] [R5]', () =>
+  withFixture((fx) => {
+    const goal = t1Goal(fx), within = target('t', 'within-scope', ['T1-A#1']);
+    refused(fx, goal, { cards: ['T1-A'], assessment: withTargets(goal, within, target('d', 'deferred', ['T1-B#1'])) }, refusal('V10 targets\\[1\\]\\.acceptance$'));
+    assert.deepEqual(report(fx, goal, { cards: ['T1-A'], assessment: withTargets(goal, within, target('d', 'deferred', [])) }).goal.cards, ['T1-A']);
+  }));
+for (const [name, state, data, message, generation] of [
+  ['an unknown card id', undefined, { cards: ['T1-NOPE'] }, /^Error: cards not found in specs\/tasks: T1-NOPE /, 0],
+  ['a goal in VERIFY_ARC', 'VERIFY_ARC', { cards: ['T1-A'] }, /^Error: cards-projected is refused in VERIFY_ARC: /, 0],
+  ['a goal in DELIVER', 'DELIVER', { cards: ['T1-A'] }, /^Error: cards-projected is refused in DELIVER: /, 0],
+  ['a goal in CLOSE', 'CLOSE', { cards: ['T1-A'] }, /^Error: cards-projected is refused in CLOSE: /, 0],
+  ['no data.cards', undefined, {}, /^Error: cards-projected requires data\.cards \(ids\)$/, 0],
+  ['a stale generation', undefined, { cards: ['T1-A'] }, /^Error: stale report: observed generation 1, current 0/, 1],
+  ['a terminal goal', 'STOP', { cards: ['T1-A'] }, /^Error: goal \S+ is terminal \(STOP\)/, 0],
+] as const) {
+  test(`T1-AMBITION-PROJECTION-REPORT acceptance 5: an enrolled goal without an assessment and ${name} keeps the refusal of main [R4]`, () =>
+    withFixture((fx) => {
+      const goal = t0Goal(fx);
+      if (state) fx.store.saveGoal(Goal.parse({ ...goal, state, terminal: state === 'STOP' }));
+      refused(fx, fx.goal(goal.id), data, message, generation);
+    }));
+}
+test('T1-AMBITION-PROJECTION-REPORT acceptance 6: an enrolled goal in RUN that reports cards-projected again needs a valid assessment [R6]', () =>
+  withFixture((fx) => {
+    const goal = t0Goal(fx);
+    report(fx, goal, { cards: ['T1-A'], assessment: valid(goal) });
+    assert.equal(fx.controller.next(goal.id).goalState, 'RUN');
+    const running = fx.goal(goal.id);
+    refused(fx, running, { cards: ['T1-A', 'T1-B'] }, refusal('V1 value$'));
+    assert.deepEqual(report(fx, running, { cards: ['T1-A', 'T1-B'], assessment: valid(running) }).goal.cards, ['T1-A', 'T1-B']);
+  }));
+for (const [name, config] of [['no window', {}], ['a window that ends at the fixture clock', { ambitionExperiment: { from: window.from, until: T0 } }]] as const) {
+  test(`T1-AMBITION-PROJECTION-REPORT acceptance 7: with ${name} cards-projected behaves as on main and CARDS_PROJECTED holds no assessment [R7]`, async () => {
+    for (const assessment of [undefined, { bogus: true }]) {
+      await withFixture((fx) => {
+        const goal = t0Goal(fx);
+        assert.equal(report(fx, goal, assessment ? { cards: ['T1-A'], assessment } : { cards: ['T1-A'] }).goal.state, 'CARDS');
+        assert.deepEqual(projected(fx, goal).map((e) => 'assessment' in e.data), [false]);
+      }, config);
+    }
+  });
+}
