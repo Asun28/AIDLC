@@ -143,6 +143,14 @@ const finishedWays: Array<[string, (fx: Fixture) => void]> = [
     assert.ok(run);
     fx.store.saveCardRun({ ...run, state: 'DONE' });
   }],
+  // Card T0-DONE-GOAL-CARD-READERS (issue 796): a DONE goal whose terminal field a resume cleared keeps no worktree.
+  ['a DONE run in a DONE goal whose terminal field is false', (fx) => {
+    const goalId = ended(fx, CARD, 'done');
+    const run = fx.store.getCardRun(goalId, CARD);
+    assert.ok(run);
+    fx.store.saveCardRun({ ...run, state: 'DONE' });
+    fx.store.saveGoal({ ...fx.goal(goalId), terminal: false });
+  }],
   ['a latest goal that was cancelled', (fx) => {
     ended(fx, CARD, 'cancelled');
   }],
