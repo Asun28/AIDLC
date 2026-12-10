@@ -92,6 +92,12 @@ export type GoalState = z.infer<typeof GoalState>;
 export const goalFinished = (goal: { terminal: boolean; state: string }): boolean =>
   goal.terminal || ['DONE', 'STOP'].includes(goal.state);
 
+/**
+ * A goal the orch, status, card-goal, claims and sweep readers count as ended: terminal, or in DONE whatever `terminal` holds
+ * (issue 796). Without a `state` it is `terminal` alone. A STOP goal that is not terminal is open.
+ */
+export const goalEnded = (goal: { terminal: boolean; state?: string }): boolean => goal.terminal || goal.state === 'DONE';
+
 export const CardState = z.enum(['PREPARE', 'BUILD', 'SHIP', 'REVIEW_FIX', 'WAIT', 'CLOSE', 'DONE', 'STOP']);
 export type CardState = z.infer<typeof CardState>;
 

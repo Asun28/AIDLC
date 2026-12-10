@@ -143,6 +143,14 @@ const finishedWays: Array<[string, (fx: Fixture) => void]> = [
     assert.ok(run);
     fx.store.saveCardRun({ ...run, state: 'DONE' });
   }],
+  // Card T0-DONE-GOAL-CARD-READERS (issue 796): a DONE goal whose terminal field a resume cleared keeps no worktree.
+  ['a DONE run in a DONE goal whose terminal field is false', (fx) => {
+    const goalId = ended(fx, CARD, 'done');
+    const run = fx.store.getCardRun(goalId, CARD);
+    assert.ok(run);
+    fx.store.saveCardRun({ ...run, state: 'DONE' });
+    fx.store.saveGoal({ ...fx.goal(goalId), terminal: false });
+  }],
   ['a latest goal that was cancelled', (fx) => {
     ended(fx, CARD, 'cancelled');
   }],
@@ -187,6 +195,13 @@ const notFinished: Array<[string, (fx: Fixture) => void, RegExp]> = [
     fx.controller.ensureCardRun(fx.goal(goal.id), CARD);
     fx.store.saveGoal({ ...fx.goal(goal.id), cards: [] });
   }, /goal g-\S+ is not terminal/],
+  // Card T0-DONE-GOAL-CARD-READERS R5: a goal in any state but DONE whose terminal field is false still keeps a merged card's worktree.
+  ...(['RUN', 'CARDS', 'STOP'] as const).map((state): [string, (fx: Fixture) => void, RegExp] => [`a merged card in a ${state} goal whose terminal field is false`, (fx) => {
+    const goalId = ended(fx, CARD, 'done');
+    const file = path.join(fx.cardsDir, `${CARD}.md`);
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/^status: todo$/m, 'status: merged'), 'utf8');
+    fx.store.saveGoal({ ...fx.goal(goalId), state, terminal: false });
+  }, /goal g-\S+ is not terminal/]),
   ['a card stopped for a ruling', (fx) => {
     ended(fx, CARD, 'review');
   }, /not merged, superseded or cancelled/],
