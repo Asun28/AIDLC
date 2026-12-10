@@ -38,26 +38,20 @@ const fileOf = (n: ts.Node): string => n.getSourceFile().fileName.slice(1);
 const isAssignment = (n: ts.Node): n is ts.BinaryExpression => ts.isBinaryExpression(n)
   && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
 
-/** The node that gives a declaration its value: a loop variable's iterated expression, else the variable declaration; undefined for a parameter or a caught error. */
-function valueOf(d: ts.Node): ts.Node | undefined {
+/** The node that gives a declaration its value: a loop variable's iterated expression, else the whole declaration. */
+function valueOf(d: ts.Node): ts.Node {
   while (ts.isBindingElement(d) || ts.isObjectBindingPattern(d) || ts.isArrayBindingPattern(d)) d = d.parent;
-  if (ts.isParameter(d) || ts.isTypeParameterDeclaration(d) || ts.isInterfaceDeclaration(d) || ts.isTypeAliasDeclaration(d)) return undefined;
-  if (!ts.isVariableDeclaration(d)) return d;
-  if (ts.isCatchClause(d.parent)) return undefined;
   const loop = d.parent.parent;
-  return ts.isForOfStatement(loop) || ts.isForInStatement(loop) ? loop.expression : d;
+  return ts.isVariableDeclaration(d) && (ts.isForOfStatement(loop) || ts.isForInStatement(loop)) ? loop.expression : d;
 }
 
-/** A type node, except a runtime `extends` of a class; or a declaration or clause that only types. */
+/** A type node, except an expression with type arguments (a class `extends`); or a declaration or clause that only types. */
 const typeOnly = (n: ts.Node): boolean => ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)
   || (ts.isHeritageClause(n) && n.token === ts.SyntaxKind.ImplementsKeyword)
-  || (ts.isTypeNode(n) && !(ts.isExpressionWithTypeArguments(n) && ts.isHeritageClause(n.parent) && ts.isClassLike(n.parent.parent)));
+  || (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n));
 
-/** An identifier that names a property, a label or the declared name of its parent; a shorthand property is a reference. */
-function isReference(id: ts.Identifier): boolean {
-  const p = id.parent as ts.Node & { name?: ts.Node; label?: ts.Node; propertyName?: ts.Node };
-  return ts.isShorthandPropertyAssignment(p) || (p.name !== id && p.label !== id && p.propertyName !== id);
-}
+/** An identifier other than the name of its parent, such as a property or a declared name; a shorthand property is a reference. */
+const isReference = (id: ts.Identifier): boolean => ts.isShorthandPropertyAssignment(id.parent) || (id.parent as ts.Node & { name?: ts.Node }).name !== id;
 
 /** The candidate prose pins of the tracked `tests/**\/*.test.ts` files among `paths`, read with `read`, by file and line. */
 export function proseCandidates(paths: readonly string[], read: (file: string) => string): Candidate[] {
@@ -156,25 +150,21 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
     return m.get(sym) ?? [];
   });
 
-  /** Follows a symbol: through its aliases, then each module export, or its declarations and assignments outside `root`. */
-  const reach = (sym: ts.Symbol, root: ts.Node, r: Reach): void => {
+  /** Follows a symbol: through its aliases, then each module export, or its declarations and assignments. */
+  const reach = (sym: ts.Symbol, r: Reach): void => {
     const s = unalias(sym, r);
     if (!s || r.seen.has(s)) return;
     r.seen.add(s);
-    if (s.flags & ts.SymbolFlags.ValueModule) return checker.getExportsOfModule(s).forEach((e) => reach(e, root, r));
-    const outside = (x: ts.Node) => x.getSourceFile() !== root.getSourceFile() || x.pos < root.pos || x.end > root.end;
-    for (const d of s.declarations ?? []) {
-      const v = valueOf(d);
-      if (v && outside(v)) walk(v, r);
-    }
-    assignmentsTo(s).filter(outside).forEach((a) => walk(a, r));
+    if (s.flags & ts.SymbolFlags.ValueModule) return checker.getExportsOfModule(s).forEach((e) => reach(e, r));
+    for (const d of s.declarations ?? []) walk(valueOf(d), r);
+    assignmentsTo(s).forEach((a) => walk(a, r));
   };
 
   /** Reaches every export of a module file, or its whole text when it is not a module. */
-  const reachFile = (target: string, root: ts.Node, r: Reach): void => {
+  const reachFile = (target: string, r: Reach): void => {
     const sf = program.getSourceFile(`/${target}`)!;
     const m = checker.getSymbolAtLocation(sf);
-    if (m) reach(m, root, r);
+    if (m) reach(m, r);
     else walk(sf, r);
   };
 
@@ -190,7 +180,7 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
       const spec = call?.arguments[0];
       if (call?.expression.kind === ts.SyntaxKind.ImportKeyword && spec && literal(spec) !== undefined) {
         const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), literal(spec)!));
-        if (followSpec(file, literal(spec)!, '*', r)) reachFile(target, root, r);
+        if (followSpec(file, literal(spec)!, '*', r)) reachFile(target, r);
         consumed.add(spec);
       } else if (call || ts.isArrayLiteralExpression(n)) {
         // A run of arguments or elements with path text; in a join or resolve call a later one without path text adds `*`.
@@ -207,17 +197,17 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
       if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression)) {
         // A member of an imported module reaches that export alone.
         const sym = checker.getSymbolAtLocation(n.expression);
-        if (sym && sym.flags & ts.SymbolFlags.Alias && !ts.isShorthandPropertyAssignment(n.expression.parent)) {
+        if (sym && sym.flags & ts.SymbolFlags.Alias) {
           const target = unalias(sym, r, n.name.text);
           if (!target) return;
           const one = target.flags & ts.SymbolFlags.ValueModule ? checker.tryGetMemberInModuleExports(n.name.text, target) : undefined;
-          if (one) return reach(one, root, r);
+          if (one) return reach(one, r);
           if (target.flags & ts.SymbolFlags.ValueModule) return;
         }
       }
       if (ts.isIdentifier(n) && isReference(n)) {
         const sym = ts.isShorthandPropertyAssignment(n.parent) ? checker.getShorthandAssignmentValueSymbol(n.parent) : checker.getSymbolAtLocation(n);
-        if (sym) reach(sym, root, r);
+        if (sym) reach(sym, r);
       }
       ts.forEachChild(n, visit);
     };
