@@ -1,0 +1,1 @@
+- T0-RESUME-GATES: a goal resumed with no revision re-enters PLAN when it has no card, else CARDS, so planning, projection validation and the T2 plan checkpoint run before any dispatch.

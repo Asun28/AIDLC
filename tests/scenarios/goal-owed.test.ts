@@ -204,9 +204,9 @@ test('T1-GOAL-OWED acceptance 1 and 2: an owner act survives a failure of its ev
     ['an extension of a goal in WAIT whose card is merged', closed('WAIT'), extend, { 'record 1': 'again', 'append NOTE 1': 'next' }],
     ['an extension that moves a card deadline', waiting, extend, { 'record 1': 'again', 'append NOTE 1': 'next', 'append NOTE 2': 'next' }],
     ['an extension of a time stop', stoppedForTime, extend, { 'append NOTE 1': 'again', 'append GOAL_STATE 1': 'again', 'record 1': 'again' }],
-    ['a resume', cancelled, resume, { 'append GOAL_TAKEOVER 1': 'again', 'record 1': 'again', 'record 2': 'next' }],
+    ['a resume', cancelled, resume, { 'append GOAL_TAKEOVER 1': 'again', 'record 1': 'again', 'record 2': 'next', 'append GOAL_STATE 1': 'next' }],
     ['a resume that carries a revision', cancelled, (fx, id) => report(fx, id, 'resume', { reason: 'again', text: 'print hello twice', cards: [CARD] }), { 'append GOAL_TAKEOVER 1': 'again', 'append GOAL_REVISED 1': 'again', 'record 1': 'again', 'record 2': 'next', 'append GOAL_STATE 1': 'next' }],
-    ['a resume whose derived stop follows', stoppedByCard, resume, { 'append GOAL_TAKEOVER 1': 'again', 'record 1': 'again', 'record 2': 'next', 'append GOAL_STOPPED 1': 'next' }],
+    ['a resume whose derived stop follows', stoppedByCard, resume, { 'append GOAL_TAKEOVER 1': 'again', 'record 1': 'again', 'record 2': 'next', 'append GOAL_STATE 1': 'next', 'record 3': 'next', 'append GOAL_STOPPED 1': 'next' }],
     ['a revision', running, (fx, id) => report(fx, id, 'revision', { text: 'print hello twice' }), { 'record 1': 'again', 'append GOAL_REVISED 1': 'next' }],
     ['an approval', running, (fx, id) => report(fx, id, 'approved', { kind: 'development', by: 'a lead' }), { 'record 1': 'again', 'append AUTHORIZATION_GRANTED 1': 'next' }],
     ['a rejection', at('CARDS'), (fx, id) => report(fx, id, 'rejected', { detail: 'no' }), STOPPED],
@@ -301,7 +301,7 @@ test('T1-GOAL-OWED acceptance 1: a resume that landed, whose derived stop was no
 
 test('T1-GOAL-OWED acceptance 1: the next goal command that writes the goal appends an owed event once, marked completed, before its own [R3]', () => {
   const rows: Array<[name: string, setup: (fx: Fixture) => Goal, first: Act, owed: string, then: Act, own: string[]]> = [
-    ['a resume after a cancellation', running, cancel, 'GOAL_STOPPED', resume, ['GOAL_TAKEOVER']],
+    ['a resume after a cancellation', running, cancel, 'GOAL_STOPPED', resume, ['GOAL_TAKEOVER', 'GOAL_STATE']],
     ['an extension after a time stop', (fx) => {
       const g = running(fx);
       fx.advance(4 * HOUR_MS);

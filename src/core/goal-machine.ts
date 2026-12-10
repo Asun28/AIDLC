@@ -94,10 +94,12 @@ export function transitionGoal(goal: Goal, to: GoalState, now: string, guards: G
 
 /**
  * The resumed goal: the next generation, linked to the terminal one it continues. A goal stopped for time, or
- * in STOP, resumes in WAIT; any other goal keeps its state (card T0-GOAL-READMIT-MACHINE).
+ * in STOP, resumes in PLAN with no card, else in CARDS, so planning, projection validation and the T2 plan checkpoint
+ * run again before any dispatch (card T0-RESUME-GATES); any other goal keeps its state (card T0-GOAL-READMIT-MACHINE).
  */
 export function resumedGoal(goal: Goal): Goal {
-  const state = goal.stop?.reason === 'time' || goal.state === 'STOP' ? 'WAIT' : goal.state;
+  const stopped = goal.stop?.reason === 'time' || goal.state === 'STOP';
+  const state = !stopped ? goal.state : goal.cards.length === 0 ? 'PLAN' : 'CARDS';
   return { ...goal, generation: goal.generation + 1, terminal: false, state, stop: undefined, linkedFrom: `${goal.id}@${goal.generation}` };
 }
 

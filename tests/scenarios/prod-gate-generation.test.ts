@@ -418,7 +418,7 @@ describe('production gate generation', () => {
       assert.equal(at(old), 2, 'cancelled');
       const resumed = fx.controller.report({ goalId: id, generation: 0, result: 'resume', data: { reason: 'again' } }).goal;
       assert.equal(resumed.generation, 1);
-      assert.equal(resumed.state, 'WAIT');
+      assert.equal(resumed.state, 'CARDS');
       assert.equal(at(old), 2, 'resumed');
       const fresh = fx.controller.report({ goalId: id, generation: 1, result: 'approved', data: PROD_DATA }).goal.authorizations.at(-1)!.id;
       assert.equal(at(fresh), 0, 'new generation record');
