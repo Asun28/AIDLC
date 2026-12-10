@@ -119,3 +119,65 @@ npm run typecheck && node scripts/move-check.ts --base-ref origin/main --prefix 
 ```
 - Expected exit code: 0
 - Assertion: item 1 fails on the base and passes after; the behavioural tests pass on both with no line changed, and `tests/surface/removed-surface.test.ts` passes on each side with the traceability row of that side.
+
+## PR summary
+
+### What
+This change moves 11 methods of `CardRunner` and the declaration `FOLLOWUP_LABEL` from `src/loop/card-runner.ts` to the new file `src/loop/card-closure.ts`. The methods do the CI rerun reconciliation, the close step, the merge adoption and the closure records. `src/loop/card-runner.ts` falls from 2608 to 2187 lines.
+
+### Why / Intent
+This is move card M8 of 10 in `plans/card-runner-split.md`. The split brings `src/loop/card-runner.ts` to 2000 lines or fewer.
+
+### How / Behaviour
+Read `src/loop/card-closure.ts`, then the delegates `ciReconcile`, `adoptMerge`, `markClosure` and the host literal in the constructor. Each method becomes a top-level function with the same body and comment. A function that reads a class member takes `deps: ClosureDeps` first.
+The host gains `paths`, `ops` and `gh`. The class calls `close` directly in `act` and in `applyShipResult`.
+
+### System impact
+CLI/API/state compatibility: Not applicable: `src/loop/card-runner.ts` exports the same names. No command, record or configuration key changes.
+Performance and resource lifetime: the new file adds 1 module at start. After `npm run build`, `npm run bench -- --json` reports these counts for each journey, base a0fbfa9b then candidate.
+- `hook.pre-bash`: startFsCalls 149 to 150, modules 114 to 114.
+- `hook.pre-edit`: startFsCalls 149 to 150, modules 114 to 114.
+- `hook.prompt`: startFsCalls 149 to 150, modules 115 to 115.
+- `hook.stop`: startFsCalls 149 to 150, modules 118 to 118.
+- `hook.stop.200-goals`: startFsCalls 149 to 150, modules 118 to 118.
+- `cli.start`: startFsCalls 149 to 150, modules 269 to 270.
+Each count is within its ceiling plus slack; `npm run bench -- --check` exits 0.
+Concurrency and locking: Not applicable: the moved code takes the same card-run and lease locks through the host.
+
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none added.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+The test changes are the `FAMILY`, `MOVED` and `DELEGATES` lists of `tests/surface/card-runner-family.test.ts` and the pinned traceability row of `tests/surface/removed-surface.test.ts`. Acceptance 1 of the family test fails on the base and passes on the candidate. `scripts/move-check.ts` exits 0 and lists the 11 moved methods, `FOLLOWUP_LABEL` and the 3 delegates.
+Failure cases: Not applicable: no new code path. The 9 test files of the card pass, `tests/scenarios/fault-points.test.ts` included.
+Evidence and verification limits: the `dod_command` exits 0 in the worktree. The full suite runs in CI.
+
+### Risk
+Low: a relocation that the move check compares token by token with the base.
+Failure and detection: a changed token fails the move check; a lost call or a wrong import fails the typecheck.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T1-RUNNER-SPLIT-CLOSURE, goal g-20261210202932-738422, plan `plans/card-runner-split.md`.
+
+### Docs
+`docs/ARCHITECTURE.md`, Module map, states what `src/loop/card-closure.ts` holds, and the CLOSE paragraph names `recordFollowups` of that file. Rows R25-R27 and Q7 of `docs/REQUIREMENTS-TRACEABILITY.md` name `src/loop/card-closure.ts`. The coverage record of `.claude/skills/verify-card-run-writes/SKILL.md` names the 4 covered functions on a line for the new file and keeps `CardRunner.markClosure`. `changelog.d/T1-RUNNER-SPLIT-CLOSURE.md` records the move.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/card-runner-family.test.ts` on the base a0fbfa9b with the candidate's test file (commit 2d9ff71f), then on the candidate. | Base: acceptance 1 fails with 1 A1 and 19 A3 problems. Candidate: 190 of 190 pass. |
+| 2 | The move check of the `dod_command` against origin/main a0fbfa9b. | Exit 0. `moved:` the 11 methods `CardRunner.adoptMerge` to `CardRunner.writeMergedStatus`, and `FOLLOWUP_LABEL`; `changed: CardHost`; `new: ClosureDeps`; `delegates: CardRunner.adoptMerge, CardRunner.ciReconcile, CardRunner.markClosure`. |
+| 3 | The 9 test files of section Tests, in the `dod_command`. | All pass; no line of them changed but the pinned R25-R27 row of `tests/surface/removed-surface.test.ts`. |
+| 4 | RED receipt: raw TAP in `.review/T1-RUNNER-SPLIT-CLOSURE.red.tap` of the worktree. | `not ok 1`, exit 1, 20 problems. |
+| 5 | `tests/surface/module-map.test.ts`. | Passes. `docs/ARCHITECTURE.md`, Module map, states what `card-closure.ts` holds; line 165 names `recordFollowups` of `card-closure.ts`. |
+| 6 | The coverage-record test and `T0-VERIFY-SYNC-CMD` in `tests/surface/templates.test.ts`, in the `dod_command`. | Pass. The record names `markClosure`, `recordFollowups`, `writeFollowups`, `writeClosure` for `src/loop/card-closure.ts` and keeps `CardRunner.markClosure`. |
+| 7 | `changelog.d/T1-RUNNER-SPLIT-CLOSURE.md`. | One line, as R10 states. |
+| 8 | `npm run build && npm run bench -- --check`, in the `dod_command`; `npm run bench -- --json` on the base and the candidate. | Exit 0; 6 journeys within their ceilings plus slack. `cli.start` 270 modules (base 269), 150 start fs calls (base 149). Section PR summary states every count. |
+| DoD | The whole `dod_command` in the worktree. | Exit 0; the loop-run receipt is in the attempt record. |
+| Size | `git diff --numstat origin/main`, the card file excluded. | 945 lines (497 added, 448 deleted); budget 1020. `src/loop/card-runner.ts`: 2608 to 2187 lines. |
+| Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1 to F7. | Not applicable. |
+| Verify skill | `verify-card-run-writes`: `node --test tests/scenarios/fault-points.test.ts`, in the `dod_command`. | Passes. |

@@ -4,14 +4,16 @@
  */
 import type { CardRun, Card, EffortLevel, Goal, JournalEvent, OwedEvent, ShipMode, StopRecord } from '../core/types.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
+import type { OperationLedger } from '../coordination/reconcile.ts';
 import type { ReviewQueue } from '../coordination/review-queue.ts';
 import type { GitProbe } from '../probes/git.ts';
+import type { GhProbe } from '../probes/gh.ts';
 import type { Runner, SyncRunner } from '../probes/exec.ts';
 import type { LessonsContext } from '../artifacts/lessons.ts';
 import type { ShipPath } from '../delivery/ship.ts';
 import type { Journal } from '../state/journal.ts';
 import type { GoalStore } from '../state/goal-store.ts';
-import type { RepoIdentity } from '../state/paths.ts';
+import type { StatePaths, RepoIdentity } from '../state/paths.ts';
 import type { ProjectConfig } from '../config.ts';
 
 /** The fields and methods of `CardRunner` that a moved function reads through `deps`. `CardRunner` builds one in its constructor. */
@@ -40,6 +42,9 @@ export interface CardHost {
   readonly shipPath: ShipPath;
   readonly allowShip: boolean;
   readonly callAsyncRunner: Runner;
+  readonly paths: StatePaths;
+  readonly ops: OperationLedger;
+  readonly gh: GhProbe;
 }
 
 export type CardDirective =
