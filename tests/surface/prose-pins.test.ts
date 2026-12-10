@@ -86,6 +86,7 @@ if (Date.now()) { let blocked = read('README.md'); }
 test('block let', () => blocked);
 describe('late', () => { it('later helper', () => helper()); const helper = () => read('README.md'); });
 test('spaced name', () => read('docs/a b.md'));
+test('import outside the checkout', async () => { await import('../../../outside.ts'); read('README.md'); });
 `;
 const FILES: Record<string, string> = {
   'README.md': '', 'CLAUDE.md': '', 'REVIEW.md': '', 'package.json': '', 'docs/guide.md': '', 'specs/tasks/T0-A.md': '', 'changelog.d/T0-A.md': '',
@@ -136,6 +137,7 @@ const EXPECTED: Record<string, [string, string[], string[], string[]]> = {
   'placeholders only': ['pin', ['README.md'], [], []],
   'later helper': ['pin', ['README.md'], [], []],
   'spaced name': ['pin', ['docs/a b.md'], [], []],
+  'import outside the checkout': ['pin', ['README.md'], [], []],
 };
 
 /** The number of the first line of TESTS that holds the test name in quotes. */
@@ -174,7 +176,7 @@ test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts p
     assert.ok(lines.includes(`mixed\ttests/surface/a.test.ts:${line('src call')}\tsrc call\tdocs/guide.md\t\tparse (src/x.ts)`));
     const summary = run(repo, '--summary');
     assert.equal(summary.status, 0, summary.stderr);
-    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/surface\tpin 31\tmixed 9\ntotal\tpin 32\tmixed 9\n');
+    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/surface\tpin 32\tmixed 9\ntotal\tpin 33\tmixed 9\n');
     const bad = run(repo, '--bogus');
     assert.equal(bad.status, 2);
     assert.match(bad.stderr, /--bogus/);

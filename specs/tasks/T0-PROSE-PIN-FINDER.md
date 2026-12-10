@@ -95,7 +95,7 @@ The script parses each tracked test file with the TypeScript compiler API. It fo
 ### System impact
 No `src/` code changes. No test changes. The audit rows and their table stay as on main.
 CLI/API/state compatibility: Not applicable: the script is new and no command, option or stored record changes.
-Performance and resource lifetime: The script reads the tracked test files once; at af047a92 it runs in about 8 seconds.
+Performance and resource lifetime: The script reads the tracked test files once. At 32abe845 it ran in about 26 seconds on Windows.
 Concurrency and locking: Not applicable: the script takes no lock and writes no file.
 
 ### Security
@@ -106,7 +106,7 @@ Dependency changes: Not applicable: `typescript` is already a devDependency.
 
 ### Tests and review
 New tests "T0-PROSE-PIN-FINDER acceptance 1" and "acceptance 2" failed on main and pass with the change. The reviewer checks the doc text and the counts against the diff.
-Failure cases: 39 mutants of the script each fail a test (Attempt evidence, Guard sweep).
+Failure cases: 39 prototype mutants and 17 of 19 build mutants fail a test. The other 2 are equivalent (Attempt evidence, Guard sweep).
 Evidence and verification limits: The DoD passed on Windows. CI runs the full suite and the build.
 
 ### Risk
@@ -119,3 +119,40 @@ Card T0-PROSE-PIN-FINDER, issue 516.
 
 ### Docs
 `docs/reliability/test-audit.md` gains the subsection Candidate search. The fragment `changelog.d/T0-PROSE-PIN-FINDER.md` records the change.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/prose-pins.test.ts`, "T0-PROSE-PIN-FINDER acceptance 1" | pass (DoD run below) |
+| 2 | `node --test tests/surface/prose-pins.test.ts`, "T0-PROSE-PIN-FINDER acceptance 2" | pass (DoD run below) |
+| 3 | Reviewer against the diff. `grep` finds no write call in `scripts/prose-pins.ts`. `node <worktree>/scripts/prose-pins.ts --summary` with the working directory in the main checkout at `32abe845` | core pin 10 mixed 9; infra 20, 41; scenarios 59, 70; surface 111, 228; total 200, 348; equal to the doc table |
+| 4 | `node --test tests/surface/changelog-fragments.test.ts` | pass (DoD run below) |
+| 5 | `npm run typecheck` and `tests/surface/test-audit.test.ts` in the DoD | pass (DoD run below) |
+| RED | Commit `fdb324cd`: the fixture test without the script | exit 1; tests 2, fail 2; acceptance 1 `ERR_MODULE_NOT_FOUND`; acceptance 2 CLI status 1, expected 0 |
+| RED 2 | Commit `91feb226`: rows for the guard sweep against the prototype script | exit 1; tests 2, fail 2; `spaced name` is not listed, since the path character guard drops `docs/a b.md` |
+| GREEN 2 | The path character guard of `classify` removed: a tracked path with a space now counts, as R4 states | tests 2, pass 2; the list at `32abe845` is unchanged, line for line |
+
+Guard sweep. The fixture holds every row of the prototype, so its 39 killed mutants (`mutants.txt`) stay killed. Build sweep: each guard loosened in turn, then `node --test tests/surface/prose-pins.test.ts`.
+
+| Guard | Loosened form | Result |
+|---|---|---|
+| `classify`: a pattern with no name text | check removed | killed, acceptance 1 and 2 (`placeholders only`) |
+| `classify`: an untracked path | check removed | killed, acceptance 1 and 2 |
+| `classify`: a prose directory | directory counted as prose | killed, acceptance 1 and 2 |
+| `reachModule`: a path that leaves the checkout | check removed | killed, acceptance 1 and 2 (`import outside the checkout`) |
+| `reachModule`: an untracked helper | check removed | killed, acceptance 1 and 2 (`untracked helper`) |
+| `walk`: type nodes | type nodes walked | killed, acceptance 1 and 2 |
+| `walk`: a run of one argument | `run.length > 0` | equivalent: a run of one is the argument's own path text, which the next check in `walk` classifies in the same way |
+| `walk`: an inner `+` | inner concatenation classified | killed, acceptance 1 |
+| test files: `*.test.ts` only | `tests/**/*.ts` | killed, acceptance 1 and 2 (`tests/surface/_define.ts`) |
+| test call: two or more arguments | one or more | equivalent: with the name alone the reach is empty, so no prose path makes a row |
+| candidate: a prose path | every test listed | killed, acceptance 1 and 2 |
+| summary group | group always `tests` | killed, acceptance 2 |
+| CLI: an unknown argument | accepted | killed, acceptance 2 |
+| CLI: one argument at most | two accepted | killed, acceptance 2 |
+| `declared`: assignments of the walked binding | filter removed | killed, acceptance 1 and 2 |
+| `resolve`: module assignments of a nested binding | counted | killed, acceptance 1 and 2 |
+| `hoisted`: nested functions skipped | not skipped | killed, acceptance 1 and 2 (`nested function var`) |
+| `hoisted`: `var` only | `let` and `const` too | killed, acceptance 1 and 2 (`block let`) |
+| `walk`: a declaration after the root | only declarations before it | killed, acceptance 1 and 2 (`later helper`) |
+| `classify`: path characters `[\w.\-/\\*]` | removed in GREEN 2 | no guard left; `spaced name` holds the new behaviour |

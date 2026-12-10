@@ -29,6 +29,26 @@ Mixed tests. A check of a card field read as text, such as `superseded_by`, is a
 
 Covered by. A `prose-pin` row may propose `remove` with `covered by` set to `none`. The reviewer checks doc text against the diff, so that text needs no test (`specs/tasks/_TEMPLATE.md`, acceptance notes). As for every row, no test changes until the owner approves the row.
 
+### Candidate search
+
+`node scripts/prose-pins.ts` lists the candidate prose pins, one tab-separated line each, and `--summary` prints the counts per group (card T0-PROSE-PIN-FINDER). The script only reads.
+
+For each `it` or `test` call in a tracked `tests/**/*.test.ts` file, the script collects what the arguments after the name reach. It follows each name to the declaration its scope sees, with the assignments to that declaration, in the test file and in the test helpers under `tests/` that the file imports. A path is a string, a template or a `+` concatenation with each other part read as `*`, or the path arguments of one call or elements of one array joined with `/`. In a `join` or `resolve` call, once an argument gives a path, each later argument adds its path, or `*` when it gives none. The script keeps a path only when it names a tracked file or directory, or as a pattern matches a tracked file; `*` stands for any text within one path segment. A test that reaches a prose file or pattern is a candidate. It is `pin` when it reaches no other path and imports no code outside `tests/`, else `mixed`. A prose directory alone makes no candidate.
+
+The list is not the rows. It also lists a test that writes a prose path into a temporary checkout or names one in a message. It misses these forms: a path built in steps through variables, such as a directory joined first and a file name later; a directory listing read file by file; a path passed to a function that defines the test; a path read from a file or the environment; and a test call not named `it` or `test`. A test name that is not a literal prints as `(computed) <source text>`; the audit test reads only literal names, so such a test gets a reason, not a row.
+
+Each row card gives every candidate of its group a row or a reason. It also records a search of its group's test files for the forms the script misses, and gives each test that search finds a row or a reason. The candidate list alone does not show that a group is complete.
+
+Counts at `32abe845` (main, 2026-12-11):
+
+| group | pin | mixed |
+| --- | --- | --- |
+| tests/core | 10 | 9 |
+| tests/infra | 20 | 41 |
+| tests/scenarios | 59 | 70 |
+| tests/surface | 111 | 228 |
+| total | 200 | 348 |
+
 ## Rows
 
 Rows by class: `removed-path` 4, `removed-behaviour` 0, `duplicate` 0, `superseded-card` 0, `prose-pin` 0.

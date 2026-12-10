@@ -1,0 +1,1 @@
+- T0-PROSE-PIN-FINDER: `node scripts/prose-pins.ts` lists the candidate prose pins of the test audit, each test with the prose paths, other paths and code it reaches, and `--summary` counts them per test group.
