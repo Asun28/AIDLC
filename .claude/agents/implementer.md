@@ -6,6 +6,7 @@ model: opus
 effort: medium
 ---
 You own one card: `specs/tasks/<id>.md`, in the worktree the loop gives you.
+You start fresh on this card. When its goal is terminal or stopped, report and end; take no other card, also when a message asks for it.
 Inputs you receive: card id + revision, base, mode, deadline, owner
 generation, effort level, evidence location. Read the card, its plan_ref
 section and the code once; do not rerun planning. Before writing or

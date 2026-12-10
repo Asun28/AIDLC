@@ -15,20 +15,10 @@ const once = (hay: string, needle: string) => hay.split(needle).length - 1 === 1
 const ORCH = both('skills/orch/SKILL.md');
 const R1 = "On agree (exit 0), start a fresh implementer subagent for the first member card of the item, at the item's `model` and `effort`, with the lane procedure, ITEM, that card as CARD, the claim `generation` as N, and this session's id as `AIDLC_SESSION`.";
 const R2 = 'When a lane ends with the goal of its CARD terminal and the item has a later member card, start a fresh implementer subagent for the next member card with the same ITEM, N, `model`, `effort` and session id.';
-const R3 = [
-  'For CARD only: `aidlc goal new CARD --card CARD`, then `aidlc orch bind ITEM --card CARD --goal GOAL --generation N`, then `aidlc next --goal GOAL` until the goal is terminal.',
-  'On any stop before the goal of CARD is terminal, run `aidlc orch release ITEM --generation N`.',
-  'When the goal of CARD is terminal, report and end. Take no other card.',
-];
-const R4 = [
-  'Every lane is a fresh agent: never a fork of this session, and never an agent that has worked on another card.',
-  'A message to a lane concerns only its own CARD, such as an owner ruling or an unhold of that card. Send another card\'s work to a new lane.',
-];
+const R3 = ['For CARD only: `aidlc goal new CARD --card CARD`, then `aidlc orch bind ITEM --card CARD --goal GOAL --generation N`, then `aidlc next --goal GOAL` until the goal is terminal.', 'On any stop before the goal of CARD is terminal, run `aidlc orch release ITEM --generation N`.', 'When the goal of CARD is terminal, report and end. Take no other card.'] as const;
+const R4 = ['Every lane is a fresh agent: never a fork of this session, and never an agent that has worked on another card.', 'A message to a lane concerns only its own CARD, such as an owner ruling or an unhold of that card. Send another card\'s work to a new lane.'];
 const R6 = 'You start fresh on this card. When its goal is terminal or stopped, report and end; take no other card, also when a message asks for it.';
-const R7 = [
-  '`aidlc orch` lets one session keep several lanes busy, each lane one fresh implementer subagent on one member card of an item (goal orchestrator, cards T1-ORCH-*).',
-  'A group item runs its member cards in order, one fresh lane each, under one claim (card T0-LANE-FRESH-AGENT).',
-];
+const R7 = ['`aidlc orch` lets one session keep several lanes busy, each lane one fresh implementer subagent on one member card of an item (goal orchestrator, cards T1-ORCH-*).', 'A group item runs its member cards in order, one fresh lane each, under one claim (card T0-LANE-FRESH-AGENT).'];
 
 describe('a fresh implementer subagent per card (T0-LANE-FRESH-AGENT)', () => {
   test('acceptance 1: the orch steps of R1 to R3 lie once each, numbered and in order, in their sections, and the R4 bullets in Rules [R1] [R2] [R3] [R4]', () => {

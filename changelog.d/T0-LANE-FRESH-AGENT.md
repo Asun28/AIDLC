@@ -1,0 +1,1 @@
+- T0-LANE-FRESH-AGENT: each card runs in a fresh implementer subagent, and a group item of `aidlc orch` gets one lane per member card under one claim.

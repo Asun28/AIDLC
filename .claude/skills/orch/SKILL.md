@@ -16,25 +16,31 @@ runs its cards through the goal loop, the card loop, the DoD and R3.
 1. Run `aidlc orch` and read `kind`.
 2. On `dispatch`, for each item, run `aidlc orch claim ITEM`, then `aidlc orch agree ITEM`, in this session, before starting that item's lane.
 3. If `aidlc orch claim` exits 1, skip the item.
-4. On agree (exit 0), start one implementer subagent at the item's `model` and `effort`, with the lane procedure, ITEM, the claim `generation` as N, and this session's id as `AIDLC_SESSION`.
-5. On disagree (exit 2), start no lane: the cards are held.
-6. If `aidlc orch agree` exits 1, run `aidlc orch release ITEM --generation N` and start no lane.
-7. When a lane ends, or every 10 minutes, run `aidlc orch` again.
-8. On `wait` or `idle`, wait, then run `aidlc orch` again; only the owner ends this loop.
+4. On agree (exit 0), start a fresh implementer subagent for the first member card of the item, at the item's `model` and `effort`, with the lane procedure, ITEM, that card as CARD, the claim `generation` as N, and this session's id as `AIDLC_SESSION`.
+5. When a lane ends with the goal of its CARD terminal and the item has a later member card, start a fresh implementer subagent for the next member card with the same ITEM, N, `model`, `effort` and session id.
+6. On disagree (exit 2), start no lane: the cards are held.
+7. If `aidlc orch agree` exits 1, run `aidlc orch release ITEM --generation N` and start no lane.
+8. When a lane ends, or every 10 minutes, run `aidlc orch` again.
+9. On `wait` or `idle`, wait, then run `aidlc orch` again; only the owner ends this loop.
 
 ## Lane procedure
-The orchestrator gives the lane ITEM, the claim generation N, the model, the
+The orchestrator gives the lane ITEM, CARD, the claim generation N, the model, the
 effort and the session id. The lane claims no item and asks for no
 agreement.
 1. Run every command with `AIDLC_SESSION` set to the id the orchestrator gave.
-2. For each member card, in order: `aidlc goal new CARD --card CARD`, then `aidlc orch bind ITEM --card CARD --goal GOAL --generation N`, then `aidlc next --goal GOAL` until the goal is terminal.
-3. On any stop before every member goal is terminal, run `aidlc orch release ITEM --generation N`.
+2. For CARD only: `aidlc goal new CARD --card CARD`, then `aidlc orch bind ITEM --card CARD --goal GOAL --generation N`, then `aidlc next --goal GOAL` until the goal is terminal.
+3. On any stop before the goal of CARD is terminal, run `aidlc orch release ITEM --generation N`.
+4. When the goal of CARD is terminal, report and end. Take no other card.
 
 Bind each goal as soon as `aidlc goal new` prints it. A claim with no bound
 member expires after `orch.claimTtlMs`. A member goal that stops ends the
 lane, and the unstarted members become ready again.
 
 ## Rules
+- Every lane is a fresh agent: never a fork of this session, and never an
+  agent that has worked on another card.
+- A message to a lane concerns only its own CARD, such as an owner ruling or
+  an unhold of that card. Send another card's work to a new lane.
 - Every agreement goes through `aidlc orch agree`. Start no agreement
   reviewer by hand.
 - When `orch.agree.command` is empty, record the verdict the session
