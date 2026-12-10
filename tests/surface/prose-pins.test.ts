@@ -25,6 +25,10 @@ import { guide, cli, card } from './_docs.ts';
 import type { T } from '../../src/x.ts';
 import { parse, Base } from '../../src/x.ts';
 import { gone } from './_gone.ts';
+import def from './_default.ts';
+import named from './_named.ts';
+import { ns } from './_ns.ts';
+import * as re from './_reexport.ts';
 class Local extends Base {}
 const root = path.resolve(import.meta.dirname, '..', '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
@@ -87,12 +91,44 @@ test('block let', () => blocked);
 describe('late', () => { it('later helper', () => helper()); const helper = () => read('README.md'); });
 test('spaced name', () => read('docs/a b.md'));
 test('import outside the checkout', async () => { await import('../../../outside.ts'); read('README.md'); });
+test('default import', () => def());
+test('named default', () => named());
+test('namespace re-export', () => ns.guide());
+const consume = (m: unknown) => m;
+test('namespace value', () => consume(re));
+const sw = 'README.md';
+test('switch scope', () => { switch (1) { default: const sw = 'none'; return sw; } });
+function Cls() { return read('README.md'); }
+test('class expression name', () => new (class Cls { m() { return Cls; } })());
+class Holder { static { var held = read('README.md'); test('static block', () => held); } }
+for (var lv of ['none']) { lv = 'README.md'; }
+test('loop var assignment', () => lv);
+describe('redeclared', () => { var rd; var rd = read('README.md'); it('var redeclared', () => rd); });
+var md = read('README.md'); var md;
+test('module var redeclared', () => md);
+let ds = ''; [ds] = ['README.md'];
+test('destructuring assignment', () => ds);
+let la; la ??= 'README.md';
+test('logical assignment', () => la);
+let fo; for (fo of ['README.md']) {}
+test('for target', () => fo);
+describe('reassigned', () => { function rf() { return ''; } rf = () => read('README.md'); it('function reassigned', () => rf()); });
+const key = 'README.md';
+test('binding property name', () => { const { key: value } = { key: 1 }; return value; });
+test('label and getter', () => { key: for (;;) break key; return { get key() { return 1; } }; });
+test('interface heritage', () => { interface S extends Base {} read('README.md'); });
+test('implements', () => { class I implements Base {} read('README.md'); });
+test('interface property', () => { interface P { 'docs/guide.md': string } return 1; });
+test('outer test', async () => { await test('inner test', () => read('README.md')); });
 `;
 const FILES: Record<string, string> = {
   'README.md': '', 'CLAUDE.md': '', 'REVIEW.md': '', 'package.json': '', 'docs/guide.md': '', 'specs/tasks/T0-A.md': '', 'changelog.d/T0-A.md': '',
   'templates/x.md': '', '.claude/x.md': '', '.gitignore': '', 'docs/a b.md': '', 'bin/aidlc.js': '', 'src/x.ts': '', 'scripts/s.ts': '',
   'tests/surface/_docs.ts': HELPER, 'tests/surface/_cards.ts': CARDS, 'tests/surface/a.test.ts': TESTS,
   'tests/surface/_define.ts': "test('helper test', () => readFileSync('README.md'));\n",
+  'tests/surface/_default.ts': "export default () => readFileSync('README.md');\nexport const unrelated = () => readFileSync('CLAUDE.md');\n",
+  'tests/surface/_named.ts': "export default function named() { return readFileSync('README.md'); }\nexport const unrelated = () => readFileSync('CLAUDE.md');\n",
+  'tests/surface/_ns.ts': "export * as ns from './_docs.ts';\n", 'tests/surface/_reexport.ts': "export { guide } from './_docs.ts';\n",
 };
 const H = (p: string) => `${p} (tests/surface/_docs.ts)`;
 /** Each listed test of TESTS: kind, prose paths, other paths, code reached. A test of TESTS not named here is not listed. */
@@ -138,6 +174,22 @@ const EXPECTED: Record<string, [string, string[], string[], string[]]> = {
   'later helper': ['pin', ['README.md'], [], []],
   'spaced name': ['pin', ['docs/a b.md'], [], []],
   'import outside the checkout': ['pin', ['README.md'], [], []],
+  'default import': ['pin', ['README.md (tests/surface/_default.ts)'], [], []],
+  'named default': ['pin', ['README.md (tests/surface/_named.ts)'], [], []],
+  'namespace re-export': ['pin', [H('docs/guide.md')], [], []],
+  'namespace value': ['pin', [H('docs/guide.md')], [], []],
+  'static block': ['pin', ['README.md'], [], []],
+  'loop var assignment': ['pin', ['README.md'], [], []],
+  'var redeclared': ['pin', ['README.md'], [], []],
+  'module var redeclared': ['pin', ['README.md'], [], []],
+  'destructuring assignment': ['pin', ['README.md'], [], []],
+  'logical assignment': ['pin', ['README.md'], [], []],
+  'for target': ['pin', ['README.md'], [], []],
+  'function reassigned': ['pin', ['README.md'], [], []],
+  'interface heritage': ['pin', ['README.md'], [], []],
+  implements: ['pin', ['README.md'], [], []],
+  'outer test': ['pin', ['README.md'], [], []],
+  'inner test': ['pin', ['README.md'], [], []],
 };
 
 /** The number of the first line of TESTS that holds the test name in quotes. */
@@ -158,7 +210,7 @@ test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts p
   const repo = tmpDir('prose-pins-');
   const outside = tmpDir('prose-pins-none-');
   try {
-    const files: Record<string, string> = { ...FILES, 'tests/core/b.test.ts': "test('core', () => read('README.md'));\ntest('untracked', () => read('docs/untracked.md'));\n" };
+    const files: Record<string, string> = { ...FILES, 'tests/core/b.test.ts': "test('core', () => read('README.md'));\ntest('untracked', () => read('docs/untracked.md'));\n", 'tests/infra/c.test.ts': "test('none', () => read('package.json'));\n" };
     for (const [f, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
       writeFileSync(path.join(repo, f), text);
@@ -176,7 +228,7 @@ test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts p
     assert.ok(lines.includes(`mixed\ttests/surface/a.test.ts:${line('src call')}\tsrc call\tdocs/guide.md\t\tparse (src/x.ts)`));
     const summary = run(repo, '--summary');
     assert.equal(summary.status, 0, summary.stderr);
-    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/surface\tpin 32\tmixed 9\ntotal\tpin 33\tmixed 9\n');
+    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/infra\tpin 0\tmixed 0\ntests/surface\tpin 48\tmixed 9\ntotal\tpin 49\tmixed 9\n');
     const bad = run(repo, '--bogus');
     assert.equal(bad.status, 2);
     assert.match(bad.stderr, /--bogus/);
