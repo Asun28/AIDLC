@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-SHIP-RESULT
 title: "The handling of a ship result moves unchanged to `src/loop/card-ship-result.ts`, and `CardRunner.applyShipResult` stays as a delegate"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-SHIP-RESULT
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-SHIP-RESULT
 plan_ref: plans/card-runner-split.md#order-of-work
