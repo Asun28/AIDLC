@@ -1,0 +1,1 @@
+- T0-PROSE-PIN-CLASS: the test audit (`docs/reliability/test-audit.md`) has the class `prose-pin`, a test or test arm whose assertions read only docs, changelog, card or lesson text and call no `src/` code, with the rule for a test that mixes in other checks; a `prose-pin` row may propose `remove` with no covering test.

@@ -24,7 +24,7 @@ const text = z.string().min(1)
 const Row = z.strictObject({
   file: text,
   test: text,
-  class: z.enum(['removed-behaviour', 'duplicate', 'removed-path', 'superseded-card']),
+  class: z.enum(['removed-behaviour', 'duplicate', 'removed-path', 'superseded-card', 'prose-pin']),
   evidence: text,
   coveredBy: text,
   action: z.enum(['update', 'remove']),
@@ -46,6 +46,9 @@ function testNames(source: string): Set<string> {
   return names;
 }
 
+/** Whether a row proposes remove with no covering test, which only a prose-pin row may do (card T0-PROSE-PIN-CLASS). */
+const removeWithoutCover = (r: Row) => r.coveredBy === 'none' && r.action !== 'update' && r.class !== 'prose-pin';
+
 /** The problems of R2; `read` answers a file's text or undefined, `allNames` the test names of every file under tests/. */
 function rowProblems(rows: Row[], read: (file: string) => string | undefined, allNames: Set<string>): string[] {
   const problems: string[] = [];
@@ -53,7 +56,7 @@ function rowProblems(rows: Row[], read: (file: string) => string | undefined, al
     const source = read(r.file);
     if (source === undefined) problems.push(`${r.file}: no such file under tests/`);
     else if (!testNames(source).has(r.test)) problems.push(`${r.file}: no it/test named ${r.test}`);
-    if (r.coveredBy === 'none' && r.action !== 'update') problems.push(`${r.test}: remove without a covering test`);
+    if (removeWithoutCover(r)) problems.push(`${r.test}: remove without a covering test`);
     if (r.coveredBy !== 'none' && !allNames.has(r.coveredBy)) problems.push(`${r.test}: covered by names no test: ${r.coveredBy}`);
   }
   return problems;
@@ -170,8 +173,8 @@ test('T1-TEST-AUDIT-LIST-2 acceptance 1: the JSON rows are valid and each names 
   }
 });
 
-test('T1-TEST-AUDIT-LIST-2 acceptance 2: no row proposes remove without a covering test', () => {
-  assert.deepEqual(audit().rows.filter((r) => r.coveredBy === 'none' && r.action !== 'update'), []);
+test('T1-TEST-AUDIT-LIST-2 acceptance 2: no row proposes remove without a covering test unless its class is prose-pin', () => {
+  assert.deepEqual(audit().rows.filter(removeWithoutCover), []);
   assert.equal(fixture([row({ coveredBy: 'none', action: 'remove' })]).length, 1);
   assert.deepEqual(fixture([row({ coveredBy: 'none' }), row({ action: 'remove' })]), []);
 });

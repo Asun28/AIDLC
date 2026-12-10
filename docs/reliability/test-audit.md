@@ -1,6 +1,6 @@
 # Test audit: tests that no longer match the code
 
-Card T1-TEST-AUDIT-LIST. This list is a proposal for the owner. No test changes until the owner approves rows; a later card then changes or removes exactly the approved rows (owner decision of 2026-11-19, `intent/test-time.md`, Owner decisions). `tests/surface/test-audit.test.ts` checks that each row names an existing `it`/`test` call in its file, that `class` and `action` take the allowed values, and that no row proposes `remove` while `covered by` is `none`. `covered by` is either exactly `none` (no other test asserts the behaviour) or the name of the covering test; any other cell that starts with the word `none` is refused, so the reason a behaviour is uncovered goes in `evidence`.
+Card T1-TEST-AUDIT-LIST. This list is a proposal for the owner. No test changes until the owner approves rows; a later card then changes or removes exactly the approved rows (owner decision of 2026-11-19, `intent/test-time.md`, Owner decisions). `tests/surface/test-audit.test.ts` checks that each row names an existing `it`/`test` call in its file, that `class` and `action` take the allowed values, and that no row proposes `remove` while `covered by` is `none`, unless its class is `prose-pin`. `covered by` is either exactly `none` (no other test asserts the behaviour) or the name of the covering test; any other cell that starts with the word `none` is refused, so the reason a behaviour is uncovered goes in `evidence`.
 
 ## Search
 
@@ -14,9 +14,24 @@ Commit searched: `1a757adb` (main, 2026-11-19). Scope: every `*.ts` file under `
 
 Not searched: behaviour a test asserts without naming it in its title or reaching it through a removed export; a full read of every assertion against the current code was out of this card's budget.
 
+## Prose pins
+
+The class `prose-pin` comes from issue 516 (owner decision of 2026-11-27). A prose pin is a test, or an arm of a test, whose assertions read only prose files and call no `src/` code. An arm is one assertion, or a group of assertions on one subject.
+
+Prose files are `README.md`, `CHANGELOG.md`, `changelog.d/**`, `docs/**` (with the lessons in `docs/LESSONS.md`), and the cards and planning documents under `specs/`, `intent/` and `plans/`. `CLAUDE.md`, `REVIEW.md`, `templates/**` and `.claude/**` are not prose files for this audit: they hold instructions that an agent loads.
+
+A prose pin asserts that a fixed text is present in a prose file, absent from it, or at a stated place in it. The test holds that text or copies it from a card. These tests are not prose pins:
+
+- A doc check: one size, form, link or rendering rule that holds for any text of a file or a set of files, such as a line limit, a line form, a link check, or equality with the rendering of a data file. It checks no fixed text.
+- A check of a text that `src/` code reads exactly, such as the `## Unreleased` heading of `CHANGELOG.md`, which the base-sync merge reads.
+
+Mixed tests. A check of a card field read as text, such as `superseded_by`, is a prose arm unless one of the two exclusions above applies. These arms are not prose arms: an arm that calls `src/` code, runs the CLI, or reads a file that is not a prose file, and an arm that one of the two exclusions covers. A source-contract check, which reads a `src/` file as text, is not a prose arm. A test with both kinds of arm gets a `prose-pin` row with action `update`. The update removes only the prose arms and keeps every other check. The row's `evidence` names the lines of each prose arm. A test whose prose check and other check share one assertion gets no row.
+
+Covered by. A `prose-pin` row may propose `remove` with `covered by` set to `none`. The reviewer checks doc text against the diff, so that text needs no test (`specs/tasks/_TEMPLATE.md`, acceptance notes). As for every row, no test changes until the owner approves the row.
+
 ## Rows
 
-Rows by class: `removed-path` 4, `removed-behaviour` 0, `duplicate` 0, `superseded-card` 0.
+Rows by class: `removed-path` 4, `removed-behaviour` 0, `duplicate` 0, `superseded-card` 0, `prose-pin` 0.
 
 The rows live in `docs/reliability/test-audit.json`, which is the source: `tests/surface/test-audit.test.ts` validates it and checks that the table below, between the two marker comments, is exactly its rendering. Change a row in the JSON file and render the table again; an edit to the table alone fails the test.
 

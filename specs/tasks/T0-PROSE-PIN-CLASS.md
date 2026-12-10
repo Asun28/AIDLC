@@ -73,3 +73,57 @@ npm run typecheck && node --test tests/surface/test-audit.test.ts tests/surface/
 | Prototype on 817a0511, `cards validate --worktree --card T0-PROSE-PIN-CLASS` | exit 0; `"ok": true`, no blocking finding; one warn `[CARD-TIER] tier=S` |
 | Prototype diff | `_local/issue-cards-2026-12-11c/516/proto-516.diff` (39 lines) |
 | Codex gpt-6-astra | round 1 NOT YET, two required changes (`answer-1.txt`); round 2 AGREE, no required or optional change (`answer-2.txt`) |
+
+## PR summary
+### What
+The test audit accepts rows of the class `prose-pin`. `docs/reliability/test-audit.md` defines the class, the prose files and the rule for mixed tests.
+
+### Why / Intent
+Part of #516 (part 1; later cards add the rows). Many tests only check that docs, the changelog or a card hold a fixed text. The owner approved a `prose-pin` class on 2026-11-27.
+
+### How / Behaviour
+The row schema in `tests/surface/test-audit.test.ts` accepts `prose-pin`. One predicate refuses a row with `covered by` `none` and action `remove`, unless its class is `prose-pin`. The row check and acceptance 2 both use it.
+
+### System impact
+No `src/` code changes. The JSON rows and the rendered table stay as on main.
+CLI/API/state compatibility: Not applicable: no command, option, exit code or stored record changes.
+Performance and resource lifetime: Not applicable: no runtime code changes.
+Concurrency and locking: Not applicable: no lock changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no code changes.
+Untrusted input: Not applicable: the audit test reads repository files only.
+Secrets and personal data: Not applicable: the files hold test code and doc text only.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+New test "T0-PROSE-PIN-CLASS acceptance 1" failed on main and passes with the change. The reviewer checks the doc text against the diff.
+Failure cases: Four mutants of the schema and the predicate each fail a test (Attempt evidence, Guard sweep).
+Evidence and verification limits: The DoD and `npm run check:tree` passed in the card worktree on Windows. CI runs the full suite and the build.
+
+### Risk
+Low. Only an audit test and its doc change.
+Failure and detection: A wrong class rule fails the audit test, or shows in the diff.
+Rollback and state recovery: Revert the commit. No stored state changes.
+
+### Ownership
+Card T0-PROSE-PIN-CLASS, goal g-20261210191836-7b59c1, issue 516.
+
+### Docs
+`docs/reliability/test-audit.md` gains the section Prose pins. The fragment `changelog.d/T0-PROSE-PIN-CLASS.md` records the change.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| RED | `node --test --test-name-pattern T0-PROSE-PIN-CLASS tests/surface/test-audit.test.ts` at 9c6cc844 (test only) | Exit 1; tests 1, fail 1; `expected: true, actual: false`: the schema refuses `prose-pin`. |
+| 1 | "T0-PROSE-PIN-CLASS acceptance 1" | Pass. |
+| 2 | "T1-TEST-AUDIT-LIST-2 acceptance 2: no row proposes remove without a covering test unless its class is prose-pin" | Pass; it filters the repository rows with `removeWithoutCover`, the predicate of `rowProblems`. |
+| 3 | Reviewer-verified against the diff | `docs/reliability/test-audit.md`: opening paragraph, section Prose pins, Rows by class. `docs/reliability/test-audit.json` and the table have no diff. |
+| 4 | `tests/surface/changelog-fragments.test.ts` | Pass; the fragment is one line. |
+| 5 | `npm run typecheck`; `npm run check:tree` | Exit 0; check:tree tests 460, pass 460, fail 0. |
+| DoD | `npm run typecheck && node --test tests/surface/test-audit.test.ts tests/surface/changelog-fragments.test.ts` | Exit 0; DoD tests 8, pass 8, fail 0. |
+| Size | `git diff --numstat origin/main` outside this card file | 33 added, 6 deleted: 39 lines; budget 48. |
+| Guard sweep | M1: `prose-pin` removed from the class enum | acceptance 1 fails. |
+| Guard sweep | M2: the class exception removed from `removeWithoutCover` | acceptance 1 fails. |
+| Guard sweep | M3: the exception applied to every class | acceptance 1 and T1-TEST-AUDIT-LIST-2 acceptance 2 fail. |
+| Guard sweep | M4: the exception keyed on `removed-path` | acceptance 1 fails. |
