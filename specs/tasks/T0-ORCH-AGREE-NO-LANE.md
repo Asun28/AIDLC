@@ -1,7 +1,7 @@
 ---
 id: T0-ORCH-AGREE-NO-LANE
 title: "The `aidlc orch agree` prompt says when no other lane runs and names each running card with no card file (issue 1013)"
-status: todo
+status: merged
 branch: T0-ORCH-AGREE-NO-LANE
 allow_paths:
   - src/cli/main.ts
