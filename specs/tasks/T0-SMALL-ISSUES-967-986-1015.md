@@ -1,7 +1,7 @@
 ---
 id: T0-SMALL-ISSUES-967-986-1015
 title: "Three text fixes in one card: the T1-AMBITION-LIVE-MEASURES card loses the copy of itself pasted into its Security paragraph (issue 967), the T1-RUNNER-SPLIT-BENCH card states the module margin as 13 (issue 986), and an orch skill test title names O1 to O9 and L1 to L4 (issue 1015)"
-status: todo
+status: merged
 branch: T0-SMALL-ISSUES-967-986-1015
 worktree: D:\wt\AIDLC\T0-SMALL-ISSUES-967-986-1015
 allow_paths:
