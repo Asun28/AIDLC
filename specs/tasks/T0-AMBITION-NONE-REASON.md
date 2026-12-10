@@ -1,7 +1,7 @@
 ---
 id: T0-AMBITION-NONE-REASON
 title: "Rule V5 of the ambition assessment gives a `noneReason` exactly when `types` is empty, so a `noneReason` next to a non-empty `types` list is refused (issue 987)"
-status: todo
+status: merged
 branch: T0-AMBITION-NONE-REASON
 worktree: D:\wt\AIDLC\T0-AMBITION-NONE-REASON
 allow_paths:
