@@ -122,3 +122,162 @@ npm run typecheck && node scripts/move-check.ts --base-ref origin/main --prefix 
 ```
 - Expected exit code: 0
 - Assertion: item 1 fails on the base and passes after; every other test passes on both with no line changed.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/card-runner-family.test.ts` on the base 6b0088d8 with the candidate's test file, then on the candidate. | Base: acceptance 1 fails with 1 A1 and 25 A3 problems. Candidate: 190 of 190 pass. |
+| 2 | The move check of the `dod_command` against origin/main 6b0088d8. | Exit 0. `moved:` names the 12 methods, `CardDirective`, `CommitReviewInput`, `CommitReviewStatus` and `discardedDecision`; `changed: -`; `new: CardHost, CardRunner.host, ReviewCommonDeps`; `delegates: -`. |
+| 3 | The 6 test files of section Tests, in the `dod_command`. | 297 of 297 pass; no line of them changed. |
+| 4 | RED receipt: raw TAP below. | `not ok 1`, exit 1. |
+| 5 | `tests/surface/module-map.test.ts` in `npm run check:tree`. | Passes. `docs/ARCHITECTURE.md` line 10 states what `card-host.ts` and `card-review-common.ts` hold; line 14 names `renewOwnLease` in `loop/card-review-common.ts`. |
+| 6 | The coverage-record test and `T0-VERIFY-SYNC-CMD` in `tests/surface/templates.test.ts`. | Pass. The record names `commitReviewed` on a line for `src/loop/card-review-common.ts` and no longer names `CardRunner.commitReviewed`. |
+| 7 | `changelog.d/T1-RUNNER-SPLIT-COMMON-HOST.md`. | One line, as R10 states. |
+| 8 | `npm run build && npm run bench -- --check`, and `npm run bench -- --json` on the base and the candidate. | Exit 0; 6 journeys within their ceilings. Counts in `## PR summary`. |
+| DoD | The whole `dod_command` in the worktree. | Exit 0: typecheck and `check:tree` 459 of 459 pass, move check passed, 297 of 297 tests pass, build, bench within ceilings. |
+| Size | `git diff --numstat origin/main`, the card file excluded. | 620 lines (338 added, 282 deleted); budget 680. `src/loop/card-runner.ts`: 4110 to 3892 lines. |
+| Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1, F2 and F4 to F8. | Not applicable. |
+| Verify skill | `verify-card-run-writes`: `node --test tests/scenarios/fault-points.test.ts`, in the `dod_command`. | Passes. The coverage record follows `commitReviewed` to its new file. |
+
+RED receipt, the raw TAP of acceptance item 1 on the base 6b0088d8 with the candidate's `tests/surface/card-runner-family.test.ts`
+(`node --test --test-reporter=tap --test-name-pattern "^acceptance 1:" tests/surface/card-runner-family.test.ts`):
+
+```text
+TAP version 13
+# Subtest: acceptance 1: the card runner family holds its rules [R1] [R2]
+not ok 1 - acceptance 1: the card runner family holds its rules [R1] [R2]
+  ---
+  duration_ms: 291.8967
+  type: 'test'
+  location: 'D:\\wt\\AIDLC\\T1-RUNNER-SPLIT-COMMON-HOST\\tests\\surface\\card-runner-family.test.ts:23:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + [
+    +   'A1 src/loop/card-host.ts: named by FAMILY, but no such file',
+    +   'A3 src/loop/card-review-common.ts: reviewCheckout is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares reviewCheckout, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: revalidateReloaded is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares revalidateReloaded, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: recordResidualHandoff is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares recordResidualHandoff, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: reviewInputs is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares reviewInputs, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: reviewPolicy is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares reviewPolicy, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: candidateDiff is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares candidateDiff, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: collectDelta is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares collectDelta, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: refuseChangedCheckout is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares refuseChangedCheckout, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: renewOwnLease is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares renewOwnLease, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: commitReviewed is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares commitReviewed, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: refuseDirtyCandidate is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares refuseDirtyCandidate, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: pinnedCandidate is not a top-level function of the file',
+    +   'A3 src/loop/card-runner.ts: the class still declares pinnedCandidate, which DELEGATES does not name',
+    +   'A3 src/loop/card-review-common.ts: discardedDecision is not a top-level function of the file'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'A1 src/loop/card-host.ts: named by FAMILY, but no such file'
+    1: 'A3 src/loop/card-review-common.ts: reviewCheckout is not a top-level function of the file'
+    2: 'A3 src/loop/card-runner.ts: the class still declares reviewCheckout, which DELEGATES does not name'
+    3: 'A3 src/loop/card-review-common.ts: revalidateReloaded is not a top-level function of the file'
+    4: 'A3 src/loop/card-runner.ts: the class still declares revalidateReloaded, which DELEGATES does not name'
+    5: 'A3 src/loop/card-review-common.ts: recordResidualHandoff is not a top-level function of the file'
+    6: 'A3 src/loop/card-runner.ts: the class still declares recordResidualHandoff, which DELEGATES does not name'
+    7: 'A3 src/loop/card-review-common.ts: reviewInputs is not a top-level function of the file'
+    8: 'A3 src/loop/card-runner.ts: the class still declares reviewInputs, which DELEGATES does not name'
+    9: 'A3 src/loop/card-review-common.ts: reviewPolicy is not a top-level function of the file'
+    10: 'A3 src/loop/card-runner.ts: the class still declares reviewPolicy, which DELEGATES does not name'
+    11: 'A3 src/loop/card-review-common.ts: candidateDiff is not a top-level function of the file'
+    12: 'A3 src/loop/card-runner.ts: the class still declares candidateDiff, which DELEGATES does not name'
+    13: 'A3 src/loop/card-review-common.ts: collectDelta is not a top-level function of the file'
+    14: 'A3 src/loop/card-runner.ts: the class still declares collectDelta, which DELEGATES does not name'
+    15: 'A3 src/loop/card-review-common.ts: refuseChangedCheckout is not a top-level function of the file'
+    16: 'A3 src/loop/card-runner.ts: the class still declares refuseChangedCheckout, which DELEGATES does not name'
+    17: 'A3 src/loop/card-review-common.ts: renewOwnLease is not a top-level function of the file'
+    18: 'A3 src/loop/card-runner.ts: the class still declares renewOwnLease, which DELEGATES does not name'
+    19: 'A3 src/loop/card-review-common.ts: commitReviewed is not a top-level function of the file'
+    20: 'A3 src/loop/card-runner.ts: the class still declares commitReviewed, which DELEGATES does not name'
+    21: 'A3 src/loop/card-review-common.ts: refuseDirtyCandidate is not a top-level function of the file'
+    22: 'A3 src/loop/card-runner.ts: the class still declares refuseDirtyCandidate, which DELEGATES does not name'
+    23: 'A3 src/loop/card-review-common.ts: pinnedCandidate is not a top-level function of the file'
+    24: 'A3 src/loop/card-runner.ts: the class still declares pinnedCandidate, which DELEGATES does not name'
+    25: 'A3 src/loop/card-review-common.ts: discardedDecision is not a top-level function of the file'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T1-RUNNER-SPLIT-COMMON-HOST/tests/surface/card-runner-family.test.ts:30:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 818.0552
+```
+
+## PR summary
+
+### What
+This change moves 12 private methods of `CardRunner` from `src/loop/card-runner.ts` to `src/loop/card-review-common.ts`. Each method becomes a top-level function with the same name, body and comment, and takes `deps: ReviewCommonDeps` first. The new file `src/loop/card-host.ts` holds only types: `CardHost` and `CardDirective`. `src/loop/card-runner.ts` falls from 4110 to 3892 lines.
+
+### Why / Intent
+This is move card M2 of 10 in `plans/card-runner-split.md`. The split brings `src/loop/card-runner.ts` to 2000 lines or fewer. M2 moves the review helpers that pre-review reaches and that read members of the class, so later moves can call them as functions.
+
+### How / Behaviour
+Read `src/loop/card-host.ts`, then `src/loop/card-review-common.ts`, then the constructor of `CardRunner`. The class builds a `host` object of 11 entries as the last statement of its constructor and passes it as `deps`. The only token changes are those of rules F1, F2 and F4 to F8 of `specs/card-runner-split.md`: `this.m(` becomes `m(deps, `, `this.k` becomes `deps.k`, and `this.runner(` becomes `deps.callRunner(`. `reviewPolicy` is imported as `reviewPolicyOf`, since two methods bind a local `reviewPolicy`. `CommitReviewInput`, `CommitReviewStatus` and `discardedDecision` move with `commitReviewed`. No behaviour changes.
+
+### System impact
+CLI/API/state compatibility: Not applicable: `src/loop/card-runner.ts` exports the same names and re-exports `CardDirective`. No command, record or configuration key changes.
+Performance and resource lifetime: `card-host.ts` holds only types, so the build emits no module that loads. Bench counts after `npm run build`, from `npm run bench -- --json`, base 6b0088d8 and candidate:
+
+| Journey | startFsCalls base | startFsCalls candidate | modules base | modules candidate |
+|---|---|---|---|---|
+| hook.pre-bash | 145 | 146 | 114 | 114 |
+| hook.pre-edit | 145 | 146 | 114 | 114 |
+| hook.prompt | 145 | 146 | 115 | 115 |
+| hook.stop | 145 | 146 | 118 | 118 |
+| hook.stop.200-goals | 145 | 146 | 118 | 118 |
+| cli.start | 145 | 146 | 266 | 266 |
+
+Concurrency and locking: Not applicable: the host entries call the same class methods, so no write, lock or order changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none added.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+The test change is the `FAMILY` and `MOVED` lists of `tests/surface/card-runner-family.test.ts`. Acceptance 1 of that test fails on the base and passes on the candidate. `scripts/move-check.ts` exits 0 and lists the 12 moved methods and the 4 moved declarations.
+Failure cases: Not applicable: no new code path. The 6 test files of the card pass with no line changed, `tests/scenarios/fault-points.test.ts` included.
+Evidence and verification limits: the `dod_command` exits 0 in the worktree. The full suite runs in CI.
+
+### Risk
+Low: a relocation that the move check compares token by token with the base.
+Failure and detection: a changed token fails the move check; a lost call or a wrong host entry fails the typecheck.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T1-RUNNER-SPLIT-COMMON-HOST, goal g-20261210020932-32bdb9, plan `plans/card-runner-split.md`.
+
+### Docs
+`docs/ARCHITECTURE.md`, Module map, states what `src/loop/card-host.ts` and `src/loop/card-review-common.ts` hold. Line 14 names `renewOwnLease` in `loop/card-review-common.ts`. The coverage record of `verify-card-run-writes` names `commitReviewed` in its new file. `changelog.d/T1-RUNNER-SPLIT-COMMON-HOST.md` records the move.
