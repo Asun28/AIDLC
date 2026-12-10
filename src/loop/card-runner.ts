@@ -15,27 +15,26 @@ import { randomUUID } from 'node:crypto';
 import { REVIEW_EXHAUSTED_REASON, SHIP_REASON, selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { afterShipFailure, createEpisode, finishAttempt, ladderNumber, nextEffortAction, reopenAfterReviewBlock, settleDisputedRepair, startAttempt } from '../core/effort.ts';
-import { acceptFinding, disputeFinding, findingsOfBlock, liftRuledStop, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, type ClassifiedVerdict } from '../core/review-policy.ts';
-import { hasUnreconciledRerun } from '../core/ci-policy.ts';
+import { acceptFinding, disputeFinding, findingsOfBlock, liftRuledStop, reviewExhausted as reviewExhaustedOf, ruleFinding, type ClassifiedVerdict } from '../core/review-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
 import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
 import { ActorIdentity, CardRun, type CardState, type FindingRuling, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PreReviewRound, type ReviewFinding, type StopRecord, type Verdict } from '../core/types.ts';
 import { baselineEffort, implementerLadder } from '../core/roles.ts';
-import { LeaseStore, FencedError, resourceKeys, type ClaimResult } from '../coordination/lease.ts';
-import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
+import { LeaseStore, resourceKeys, type ClaimResult } from '../coordination/lease.ts';
+import { OPEN_OPERATION_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
 import { ReviewQueue } from '../coordination/review-queue.ts';
 import { GitProbe } from '../probes/git.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
 import { cardWorktreePath, codeSpan, decideWorktree, shellArg, worktreeStartCommands } from '../delivery/worktree.ts';
 import { lessonsPath, readLessons } from '../artifacts/lessons.ts';
-import { DryRunShipPath, ScaffoldShipPath, thrownText, type ShipPath, type ShipResult } from '../delivery/ship.ts';
+import { DryRunShipPath, ScaffoldShipPath, type ShipPath, type ShipResult } from '../delivery/ship.ts';
 import { GitHubShipPath } from '../delivery/github-ship.ts';
 import { dodCall, mutantsMarkerPath } from '../review/mutants.ts';
 import { REPRO_REQUEST } from '../review/repro.ts';
-import { policyHash, type PanelResult } from '../review/pre-review.ts';
+import type { PanelResult } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { StoreError } from '../state/store.ts';
@@ -44,12 +43,12 @@ import type { StatePaths, RepoIdentity } from '../state/paths.ts';
 import type { ProjectConfig } from '../config.ts';
 import { resolveWorktreeRoot } from '../config.ts';
 import type { CardDirective, CardHost, DispatchWriter } from './card-host.ts';
-import { admitReview, blockAnswered, classRepairNote, collectDelta, contractChanged, contractGate, formalAllowance, inFlight as inFlightOf, invocationBlocking, lastFormalInvocation, lastReviewedSha, preReviewEligibility, quotedList, revalidateReloaded, reviewCheckout, reviewNextAction, reviewPolicy as reviewPolicyOf, ruledPass, withContest } from './card-review-common.ts';
-import { preReview, preReviewGate } from './card-pre-review.ts';
-import { formalReviewGate } from './card-formal-gate.ts';
+import { blockAnswered, classRepairNote, contractGate, formalAllowance, inFlight as inFlightOf, invocationBlocking, quotedList, reviewCheckout, reviewNextAction, ruledPass, withContest } from './card-review-common.ts';
+import { preReview } from './card-pre-review.ts';
 import { formalReview } from './card-formal-review.ts';
 import { adoptMerge, ciReconcile, close, markClosure } from './card-closure.ts';
 import { applyShipResult } from './card-ship-result.ts';
+import { ship, shipBindings } from './card-ship.ts';
 
 export type { CardDirective } from './card-host.ts';
 export { quotedList } from './card-review-common.ts';
@@ -214,6 +213,8 @@ export class CardRunner {
       paths: this.paths,
       ops: this.ops,
       gh: this.gh,
+      shipBindings: (run) => this.shipBindings(run),
+      applyShipResult: (goal, card, run, result, operationId, reviewKey, candidateDigest, bindings, resume) => this.applyShipResult(goal, card, run, result, operationId, reviewKey, candidateDigest, bindings, resume),
     };
   }
 
@@ -923,7 +924,7 @@ export class CardRunner {
       case 'BUILD':
         return this.build(goal, card, next, options.effort, write.save);
       case 'SHIP':
-        return this.ship(goal, card, next);
+        return ship(this.host, goal, card, next);
       case 'REVIEW_FIX': {
         // The repair is a counted attempt of the same episode (MA2): start it here so `aidlc card attempt` can finish it.
         // A dispute the gate settled leaves the episode succeeded; once the author accepts the finding the block stands
@@ -976,7 +977,7 @@ export class CardRunner {
       }
       case 'WAIT': {
         // A CI WAIT that no stop of `assess` replaced resumes the retained PR through `ship` (card T0-SHIP-CI-WAIT-RESUME R1).
-        if (decision.ciWait !== undefined) return this.ship(goal, card, next, decision.ciWait);
+        if (decision.ciWait !== undefined) return ship(this.host, goal, card, next, decision.ciWait);
         next = write.save(next);
         return { run: next, directive: { kind: 'wait', cardId: card.id, on: decision.reason, pollSeconds: 60, narration: decision.reason } };
       }
@@ -1413,267 +1414,9 @@ export class CardRunner {
     return open.length ? `operation(s) of this card are unresolved (${open.join(', ')}); reconcile them first` : undefined;
   }
 
-  /**
-   * The directive for a review checkout whose HEAD is not the bound candidate, when the candidate's latest R3 decision is an
-   * advisory block; undefined otherwise, or when HEAD cannot be read. A pass ships as before, and so does a ruled pass, the
-   * standing decision whatever invocation follows it (owner's ruling).
-   */
-  private movedHead(card: Card, run: CardRun): CardDirective | undefined {
-    const sha = run.candidate?.sha;
-    if (!this.repo.isGit || sha === undefined || ruledPass(run)) return undefined;
-    const decided = [...run.review.invocations].reverse().find((i) => i.candidateDigest === run.candidate?.digest && (i.outcome === 'pass' || i.outcome === 'block'));
-    if (decided?.outcome !== 'block' || invocationBlocking(this.host, run, card, decided)) return undefined;
-    let head: string;
-    try {
-      head = this.git.head(reviewCheckout(this.host, run));
-    } catch {
-      return undefined;
-    }
-    if (head === sha) return undefined;
-    return { kind: 'wait', cardId: card.id, on: 'candidate-moved', pollSeconds: 0, narration: `Nothing was shipped: the checkout HEAD ${head.slice(0, 12)} is not the bound candidate ${sha.slice(0, 12)}. If the new commit fixes an advisory R3 finding, run \`aidlc card withdraw ${card.id} --cause "<finding>"\`, then \`aidlc card next ${card.id}\` to record the repair; otherwise check out the candidate ${sha.slice(0, 12)} and run \`aidlc card next ${card.id}\` again.` };
-  }
-
-  /** Ship the candidate, or with `resume` call `resumeCi` on that PR under the same checks and fence, with no review step (card T0-SHIP-CI-WAIT-RESUME). */
-  private ship(goal: Goal, card: Card, run: CardRun, resume?: number): { run: CardRun; directive: CardDirective } {
-    const now = this.clock();
-    if (hasUnreconciledRerun(run.ci)) {
-      return this.waitOn(run, card, 'ci-rerun', 90, 'A CI rerun is persisted but not reconciled; look it up (aidlc card ci-reconcile) before shipping again.');
-    }
-    // R2: a fresh pre-review pass for this candidate is required before any ship is issued. The gate may have
-    // written the run (a dropped abandoned round, a recorded hand-off): the ship continues from that record.
-    const gate = preReviewGate(this.host, goal, card, run);
-    if (gate.directive) return { run: gate.run, directive: gate.directive };
-    run = gate.run;
-    // The gate may have reloaded the run from the locked record (a dropped round, a recorded hand-off): a stop or a
-    // lost candidate recorded meanwhile is honoured here, before any further write or external effect.
-    const reloaded = revalidateReloaded(this.host, card, run, true);
-    if (reloaded) return { run, directive: reloaded };
-    // R3 as a command: a fresh formal pass for this candidate before any ship is issued.
-    const formal = formalReviewGate(this.host, goal, card, run);
-    if (formal) return formal;
-    // After an advisory R3 block, a HEAD R3 never read is not shipped (card T0-ADVISORY-WITHDRAW R3). Nothing is written, so the
-    // stale verdict spends no retry; a HEAD read that throws ships as before.
-    const moved = this.movedHead(card, run);
-    if (moved) return { run, directive: moved };
-    if (!this.allowShip) {
-      const next = this.save({ ...run, state: 'SHIP', blocker: 'driver-ship-boundary' });
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: 'driver-ship-boundary', pollSeconds: 90, narration: 'Shipping requires a separate operator invocation outside aidlc run.' } };
-    }
-    // A ship-path decision is bound here, before any intent: the policy in force (R8) and the delta since the formal stage's
-    // last reviewed candidate (R9); a delta above the cap refuses the dispatch with nothing recorded.
-    const bindings = this.shipBindings(run);
-    // Fence and record intent before the external mutation, in one section of the card lease lock, the lock the takeover's
-    // ledger check holds: an intent recorded first refuses the takeover, a takeover first fences this ship before any intent.
-    const cardKey = resourceKeys.card(this.repo.key, card.id);
-    const candidateDigest = run.candidate?.digest ?? 'unknown';
-    const intent = { kind: 'merge' as const, goalId: goal.id, cardId: card.id, target: this.config.base, candidateDigest, ownerGeneration: run.ownerGeneration ?? 0 };
-    let duplicate: OperationRecord | undefined;
-    let op: OperationRecord | undefined;
-    // Whether this call recorded the intent; an intent taken over from an earlier ship that failed before its dispatch is not
-    // this call's to cancel (card T0-OP-INTENT-DUP).
-    let recorded = false;
-    try {
-      this.leases.update(cardKey, (lease) => {
-        if (run.ownerGeneration !== undefined) this.leases.fence(cardKey, run.ownerGeneration, currentActor(), now);
-        duplicate = this.ops.findDuplicate({ ...intent, timeoutMs: 1 });
-        if (!duplicate || !OPEN_PAST_INTENT_STATUSES.includes(duplicate.status)) {
-          // The earliest `intended` merge intent of this goal, card, target, candidate and owner generation is the one an earlier
-          // ship recorded and never dispatched: this ship continues under it instead of recording a second one.
-          op = this.ops
-            .list({ goalId: goal.id, cardId: card.id, kind: 'merge', status: 'intended' })
-            .find((r) => r.target === intent.target && r.candidateDigest === candidateDigest && r.ownerGeneration === intent.ownerGeneration);
-          if (!op) {
-            op = this.ops.recordIntent({ ...intent, timeoutMs: 60 * 60 * 1000, effects: resume === undefined ? ['push', 'pr', 'review', 'ci', 'merge'] : ['ci', 'merge'] }, now);
-            recorded = true;
-          }
-        }
-        return lease;
-      });
-    } catch (err) {
-      if (!(err instanceof FencedError)) throw err;
-      const stop = makeStop('ownership', err.message, 'revalidate ownership; a stale generation cannot commit an admitted effect', { at: now });
-      const stopped = this.save({ ...run, state: 'STOP', stop });
-      return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
-    }
-    if (!op) {
-      return this.waitOn(run, card, `operation:${duplicate!.id}`, 60, `A ship for this candidate is already ${duplicate!.status} (${duplicate!.id}); reconcile it instead of launching a second one.`);
-    }
-    const opId = op.id;
-    if (recorded || !this.journal(goal.id).readAll().some((e) => e.type === 'OPERATION_INTENT' && operationIdOf(e.data) === opId)) {
-      this.journal(goal.id).append({ type: 'OPERATION_INTENT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId: op.id, kind: 'merge', candidateDigest } });
-    }
-    // Shared review admission (MS3): one request per candidate/base/policy/reviewer. A resume makes no review request (R4).
-    const key = resume !== undefined ? undefined : reviewRequestKey({ repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: this.config.reviewer });
-    if (key !== undefined) {
-    let enq = this.queue.enqueue({ pool: goal.reviewPool, repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: this.config.reviewer, requester: `${goal.id}:${card.id}`, deadline: run.deadline, now });
-    if (enq.status === 'completed') {
-      // Same candidate shipped again (no-verdict retry or CI rerun): the request is requeued in order; the
-      // ledger's allowances (one no-verdict retry, one rerun) decide whether it may run at all.
-      enq = { status: 'enqueued', request: this.queue.requeue(key, now, run.deadline) };
-    }
-    this.journal(goal.id).append({ type: 'REVIEW_REQUESTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, status: enq.status } });
-    if (enq.status === 'joined' && enq.request.state === 'running') {
-      if (recorded) this.ops.markResult(op.id, 'cancelled', { error: 'joined running review request' }, now);
-      return this.waitOn(run, card, `review:${key}`, 60, 'A matching review is already running in the shared pool; join it instead of launching another.');
-    }
-    const admit = admitReview(this.host, goal, card, key, now);
-    // `admitReview` asks with its key, so an admission is always this request's own.
-    if (admit.status !== 'admitted') {
-      if (recorded) this.ops.markResult(op.id, 'cancelled', { error: `review not admitted: ${admit.status}` }, now);
-      const until = admit.status === 'reset-pending' ? ` until ${admit.resetAt}` : admit.status === 'behind' ? ` the request of ${admit.ahead.requesters.join(', ')}` : '';
-      return this.waitOn(run, card, `review-pool:${goal.reviewPool}:${admit.status}`, 120, `Review pool ${goal.reviewPool} is ${admit.status}${until}; waiting holds no active slot. Continue independent work within limits.`);
-    }
-    try {
-      this.journal(goal.id).append({ type: 'REVIEW_ADMITTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, seq: admit.request.seq } });
-    } catch (err) {
-      // Nothing is dispatched: the admitted request is cancelled so its slot is freed, and the append's error is the caller's.
-      // The merge intent stays `intended` (the next ship continues under it); a cancellation that fails leaves the request running.
-      try {
-        this.queue.cancel(key, `ship not dispatched: ${(err as Error).message}`, now);
-      } catch {
-        /* the append's error is reported; the request stays running */
-      }
-      throw err;
-    }
-    }
-    // The record is re-read under the card-run lock right before the external effect: the candidate this ship was issued
-    // for must still be the record's, with its receipts, no stop, no round or decision reserved meanwhile and the same
-    // owner generation; anything else cancels the intent and the pool request and sends the caller back to `card next`.
-    let armed: CardRun;
-    try {
-      armed = this.updateRun(goal.id, card.id, (current) => current ?? run);
-    } catch (err) {
-      // Nothing was dispatched: the intent and the pool admission are withdrawn, each step on its own so none masks the
-      // failure or skips the next; the failure is the caller's.
-      const reason = `ship not dispatched: ${(err as Error).message}`;
-      try {
-        this.ops.markResult(op.id, 'cancelled', { error: reason }, now);
-      } catch {
-        /* the operation is reconciled from the ledger */
-      }
-      try {
-        this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId: op.id, status: 'cancelled', reason: (err as Error).message } });
-      } catch {
-        /* the journal is reconciled from the ledger */
-      }
-      try {
-        if (key !== undefined) this.queue.cancel(key, reason, now);
-      } catch {
-        /* the request is reconciled from the pool */
-      }
-      throw err;
-    }
-    const drift = this.shipDrift(card, armed, run);
-    if (drift) {
-      // Nothing is dispatched: the intent and the pool admission are withdrawn, each step on its own so none skips the
-      // next or hides the drift; a step that failed is named in the directive and reconciled from its ledger.
-      const failures: string[] = [];
-      try {
-        this.ops.markResult(op.id, 'cancelled', { error: `ship not dispatched: ${drift}` }, now);
-      } catch (err) {
-        failures.push(`operation ${op.id} not marked cancelled (${(err as Error).message})`);
-      }
-      try {
-        this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId: op.id, status: 'cancelled', reason: drift } });
-      } catch (err) {
-        failures.push(`journal not appended (${(err as Error).message})`);
-      }
-      try {
-        if (key !== undefined) this.queue.cancel(key, `ship not dispatched: ${drift}`, now);
-      } catch (err) {
-        failures.push(`pool request ${key} not cancelled (${(err as Error).message})`);
-      }
-      const cleanup = failures.length ? ` Cleanup left to reconcile: ${failures.join('; ')}.` : '';
-      if (armed.stop || armed.state === 'STOP') {
-        const stop = armed.stop ?? makeStop('card', drift, 'inspect the card run record', { at: now, global: false });
-        return { run: armed, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
-      }
-      return { run: armed, directive: { kind: 'wait', cardId: card.id, on: 'record-changed', pollSeconds: 0, narration: `The card run changed after the ship gate (${drift}); nothing was dispatched. Run \`aidlc card next ${card.id}\` again.${cleanup}` } };
-    }
-    this.ops.markIssued(op.id, undefined, now);
-    this.journal(goal.id).append({ type: 'OPERATION_ISSUED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId: op.id } });
-    let result: ShipResult;
-    try {
-      // `assess` stops a CI WAIT whose ship path has no `resumeCi` (card T0-SHIP-CI-WAIT-GUARDS R4), so a resume has one here.
-      result = resume !== undefined ? this.shipPath.resumeCi!({ cardId: card.id, base: this.config.base, mode: armed.mode, candidateSha: armed.candidate?.sha, mergeBy: armed.deadline }, resume) : this.shipPath.ship({ cardId: card.id, base: this.config.base, mode: armed.mode, skipRed: !card.tdd, timeoutMs: 60 * 60 * 1000, candidateSha: armed.candidate?.sha });
-    } catch (err) {
-      this.settleThrownShip(goal, card, op.id, key, err);
-      throw err;
-    }
-    return this.applyShipResult(goal, card, armed, result, op.id, key ?? '', candidateDigest, bindings, resume);
-  }
-
-  /**
-   * A ship that threw (card T0-SHIP-THROW-SLOT) no longer runs, so its slot is free, and its push, PR or merge may have landed, so
-   * its operation is UNKNOWN until it is looked up. Each step runs whatever the others do, since one failed write must not keep the
-   * slot or replace the thrown value, and each failure leaves what recovers it: the owed result for the next command, an `issued`
-   * operation for `aidlc ops reconcile`, a running request for `aidlc review release`.
-   */
-  private settleThrownShip(goal: Goal, card: Card, operationId: string, key: string | undefined, thrown: unknown): void {
-    const error = `ship threw: ${thrownText(thrown)}`;
-    const result = this.owe(goal, 'OPERATION_RESULT', { operationId, status: 'UNKNOWN', outcome: 'ship-threw' });
-    const attempt = (step: () => void): boolean => {
-      try {
-        step();
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    const owed = attempt(() => this.updateRun(goal.id, card.id, (run) => ({ ...run!, journalOwed: this.owedWith(goal.id, run!, result) })));
-    attempt(() => this.ops.markResult(operationId, 'UNKNOWN', { error }, this.clock()));
-    attempt(() => key !== undefined && this.queue.cancel(key, error, this.clock()));
-    attempt(() => {
-      if (owed) this.deliverOwed(goal, card, this.store.getCardRun(goal.id, card.id)!, { keys: [result.key] });
-      else this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: result.data });
-    });
-  }
-
-  /**
-   * What binds a ship-path decision at dispatch (its reviewer receives no prompt): the sha256 of the REVIEW.md in force, recorded
-   * when the verdict document names no `policy_hash`, and the paths of the delta since the candidate the formal stage last
-   * reviewed, against which its new findings are marked: none before the stage's first decision, empty for the same commit,
-   * the committed diff for another commit in a git repository (a delta above the cap refuses the dispatch), none elsewhere.
-   */
+  /** Calls `shipBindings` in `src/loop/card-ship.ts`. */
   shipBindings(run: CardRun): { policyHash: string; deltaPaths?: string[] } {
-    const since = lastReviewedSha(run, 'formal');
-    const sha = run.candidate?.sha;
-    const deltaPaths = since === undefined ? undefined : since === sha ? [] : this.repo.isGit && sha ? collectDelta(this.host, reviewCheckout(this.host, run), since, sha, this.config.formalReview.maxDiffBytes, 'formalReview.maxDiffBytes').changedPaths : undefined;
-    return { policyHash: policyHash(reviewPolicyOf(this.host)), deltaPaths };
-  }
-
-  /** Why the record re-read before the ship dispatch is not the one the gate admitted; undefined when it still is. */
-  private shipDrift(card: Card, armed: CardRun, issued: CardRun): string | undefined {
-    // An adoption committed after this ship read the run (card T0-ADOPT-EXTERNAL-MERGE-3 R10): the merge is done, nothing ships.
-    if (armed.mergeVerified) return 'the merge of the card was verified meanwhile (adopt-merge)';
-    if (armed.stop || armed.state === 'STOP') return `the card run was stopped (${armed.stop?.reason ?? 'STOP'})`;
-    // The contract gate on the record re-read under the lock (card T0-CONTRACT-GATE-2 R5): the ship holds the card it read,
-    // so a change found here is an amendment another caller recorded after the dispatch read the run.
-    const amended = contractChanged(card, armed);
-    if (amended.length) return `the contract of the card was amended meanwhile (${amended.join(', ')})`;
-    if ((armed.candidate?.digest ?? 'unknown') !== (issued.candidate?.digest ?? 'unknown')) return `the candidate changed (${(issued.candidate?.digest ?? 'unknown').slice(0, 12)} admitted, ${(armed.candidate?.digest ?? 'none').slice(0, 12)} recorded meanwhile)`;
-    if (!armed.dodReceipt || (card.tdd && !armed.redReceipt) || armed.candidate?.dirty) return 'the candidate is no longer ready (a receipt was cleared meanwhile)';
-    const round = armed.preReview.rounds.find((r) => r.outcome === 'pending');
-    if (round) return `a pre-review round was reserved meanwhile (${round.reservationId ?? round.requestedAt})`;
-    const decision = armed.review.invocations.find((i) => i.outcome === 'pending');
-    if (decision) return `a formal review was reserved meanwhile (${decision.invocationId})`;
-    if (armed.ownerGeneration !== issued.ownerGeneration) return `the owner generation changed (${issued.ownerGeneration ?? 'none'} admitted, ${armed.ownerGeneration ?? 'none'} recorded meanwhile)`;
-    // The review gates are recomputed on the reloaded record, not carried over from the admitted snapshot: a decision
-    // recorded meanwhile moves the ledger (a block advances the cycle, and a candidate admitted on the exhausted hand-off
-    // of the previous cycle holds no round in the new one), and a formal pass recorded meanwhile is not the one admitted.
-    if (armed.review.substantiveBlocks !== issued.review.substantiveBlocks || armed.review.substantiveDecisions !== issued.review.substantiveDecisions) {
-      return `the review ledger changed (cycle ${issued.review.substantiveBlocks}, ${issued.review.substantiveDecisions} decision(s) admitted; cycle ${armed.review.substantiveBlocks}, ${armed.review.substantiveDecisions} decision(s) recorded meanwhile)`;
-    }
-    const digest = armed.candidate?.digest ?? 'unknown';
-    const eligibility = preReviewEligibility(this.host, armed, digest);
-    if (!eligibility.eligible) return `the candidate lost its pre-review eligibility (${eligibility.reason})`;
-    const formal = this.config.formalReview;
-    if (formal.command.length) {
-      const last = ruledPass(armed) ?? lastFormalInvocation(this.host, armed.review.invocations, digest);
-      const admitted = last?.outcome === 'pass' || (last?.outcome === 'block' && !invocationBlocking(this.host, armed, card, last));
-      if (!admitted) return `the candidate lost its formal review admission (${last?.outcome ?? 'no decision'} recorded meanwhile)`;
-    }
-    return undefined;
+    return shipBindings(this.host, run);
   }
 
   /** Calls `formalReview` in `src/loop/card-formal-review.ts`. */

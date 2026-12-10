@@ -18,12 +18,13 @@ Harm: a card the journal reports in one state while the run record holds another
 
 ## Coverage
 - `tests/scenarios/fault-points.test.ts`: `enumerate`, `underFaults`, `recover`, `check`, `drive`, `endState`, `judge`
-- `src/loop/card-runner.ts`: `CardRunner.recordAttempt`, `CardRunner.preReview`, `CardRunner.formalReview`, `CardRunner.next`, `CardRunner.ship`, `CardRunner.applyShipResult`, `CardRunner.save`, `CardRunner.deliverOwed`, `CardRunner.markClosure`
+- `src/loop/card-runner.ts`: `CardRunner.recordAttempt`, `CardRunner.preReview`, `CardRunner.formalReview`, `CardRunner.next`, `CardRunner.applyShipResult`, `CardRunner.save`, `CardRunner.deliverOwed`, `CardRunner.markClosure`
 - `src/loop/card-review-common.ts`: `commitReviewed`
 - `src/loop/card-pre-review.ts`: `preReview`
 - `src/loop/card-formal-review.ts`: `formalReview`, `commitFormalResult`
 - `src/loop/card-closure.ts`: `markClosure`, `recordFollowups`, `writeFollowups`, `writeClosure`
 - `src/loop/card-ship-result.ts`: `applyShipResult`
+- `src/loop/card-ship.ts`: `ship`
 - `src/state/goal-store.ts`: `GoalStore.saveCardRun`, `GoalStore.updateCardRun`
 - `src/state/store.ts`: `atomicWriteJson`, `atomicWriteText`
 - `src/state/journal.ts`: `Journal.append`

@@ -10,7 +10,7 @@ import type { GitProbe } from '../probes/git.ts';
 import type { GhProbe } from '../probes/gh.ts';
 import type { Runner, SyncRunner } from '../probes/exec.ts';
 import type { LessonsContext } from '../artifacts/lessons.ts';
-import type { ShipPath } from '../delivery/ship.ts';
+import type { ShipPath, ShipResult } from '../delivery/ship.ts';
 import type { Journal } from '../state/journal.ts';
 import type { GoalStore } from '../state/goal-store.ts';
 import type { StatePaths, RepoIdentity } from '../state/paths.ts';
@@ -45,6 +45,8 @@ export interface CardHost {
   readonly paths: StatePaths;
   readonly ops: OperationLedger;
   readonly gh: GhProbe;
+  shipBindings(run: CardRun): { policyHash: string; deltaPaths?: string[] };
+  applyShipResult(goal: Goal, card: Card, run: CardRun, result: ShipResult, operationId: string, reviewKey: string, candidateDigest: string, bindings?: { policyHash?: string; deltaPaths?: string[] }, resume?: number): { run: CardRun; directive: CardDirective };
 }
 
 export type CardDirective =
