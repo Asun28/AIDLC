@@ -15,13 +15,13 @@ import { randomUUID } from 'node:crypto';
 import { CLOSE_REASON, REVIEW_EXHAUSTED_REASON, REVIEW_FIX_REASON, SHIP_REASON, selectCardState, type CardDecision, type CardEvidence } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { afterShipFailure, createEpisode, finishAttempt, ladderNumber, nextEffortAction, reopenAfterReviewBlock, repairAction, settleDisputedRepair, startAttempt, type ShipFailureStep } from '../core/effort.ts';
-import { acceptFinding, bindVerdict, blockClasses, classRepairText, classifyVerdict, decideStanding, findingIdentity, findingMarker, followupFindings, followupIssueBody, describeContested, describeDeadlock, disputeFinding, findingsOfBlock, findingsOfCandidate, parseVerdict, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, repeatedFindings, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, specAxisReason, staleVerdict, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
+import { acceptFinding, bindVerdict, classifyVerdict, decideStanding, findingMarker, followupFindings, followupIssueBody, disputeFinding, findingsOfBlock, findingsOfCandidate, parseVerdict, r3EvidenceId, r3InvocationId, r3Stem, previousDecisionFindings, recordFindings, recordReviewOutcome, heldFindings, liftRuledStop, repeatedFindings, reviewExhausted as reviewExhaustedOf, ruleFinding, reviewRequestKey, specAxisReason, staleVerdict, type ClassifiedVerdict, type FindingSnapshot, type LedgerDecision, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
 import { classifyCiFailure, canRerun, recordRerunIntent, reconcileRerun, hasUnreconciledRerun, type RerunDecision } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { envValue } from '../core/env-name.ts';
 import { amendedDigest, changedContractFields, contractDigests, invalidatedBy } from '../core/contract.ts';
 import { admittedDecisions, continueAuthStop, continueCiStop, continueReviewStop, type ContinuationAct } from '../core/continuation.ts';
-import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, RECONCILE_GRACE_MS, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type StopRecord, type Verdict } from '../core/types.ts';
+import { ActorIdentity, CardRun, type CardState, DEFAULT_QUOTA_HOLD_MS, type FindingRuling, MAX_NO_VERDICT_RETRIES, MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, RECONCILE_GRACE_MS, ShippedFacts, addMs, cardOwedEvent, journalHoldsOwed, leaseEventFor, leaseLive, operationIdOf, sameLeaseOwner, takeoverIntentFor, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type Goal, type JournalEvent, type Lease, type LoopDod, type OperationRecord, type OwedEvent, type PrInfo, type PreReviewRound, type ReviewFinding, type ReviewEffortLevel, type ReviewInvocation, type ReviewLedger, type StopRecord, type Verdict } from '../core/types.ts';
 import { selectReviewEffortFromDiff } from '../core/review-effort.ts';
 import { baselineEffort, implementerLadder } from '../core/roles.ts';
 import { pathAllowed } from '../core/path-match.ts';
@@ -37,10 +37,10 @@ import { cardWorktreePath, codeSpan, decideWorktree, shellArg, worktreeStartComm
 import { appendLesson, findLesson, formatLesson, hasLesson, lessonFromText, lessonsPath, matchedLessons, parseLessonLine, readLessons, reviewLessons } from '../artifacts/lessons.ts';
 import { DryRunShipPath, ScaffoldShipPath, thrownText, type ShipPath, type ShipResult } from '../delivery/ship.ts';
 import { GitHubShipPath } from '../delivery/github-ship.ts';
-import { dodCall, mutantsMarkerPath, mutantsReportPath } from '../review/mutants.ts';
+import { dodCall, mutantsMarkerPath } from '../review/mutants.ts';
 import { REPRO_REQUEST } from '../review/repro.ts';
 import { canonicalPath, failedMarkerPath, formalStem, publishCanonical, publishEnvelope, readCompleteEnvelope, readJsonDoc, reservationPath, writeRetainedJson } from '../review/formal-artifacts.ts';
-import { MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type MutantEvidence, type PanelResult, type PriorFinding } from '../review/pre-review.ts';
+import { PRE_EXISTING_TAG, buildReviewPrompt, changedLineRanges, citedReasonsOf, collectCandidateDiff, materialiseVerdictSchema, policyHash, runReviewPanel, stripAdvisoryTags, type ChangedLines, type PanelResult, type PriorFinding } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { StoreError, atomicWriteText } from '../state/store.ts';
@@ -50,7 +50,7 @@ import type { StatePaths, RepoIdentity } from '../state/paths.ts';
 import type { FormalReviewConfig, ProjectConfig } from '../config.ts';
 import { resolveWorktreeRoot } from '../config.ts';
 import type { CardDirective, CardHost, DispatchWriter } from './card-host.ts';
-import { blockAnswered, candidateDiff, collectDelta, commitReviewed, contractChanged, contractGate, discardedDecision, findingsSnapshot, inFlight as inFlightOf, keepReceipt, lastReviewedSha, ofCurrentCandidate, priorFindingsFor, quotedList, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, refuseStopped, renewOwnLease, revalidateReloaded, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, ruledPass, sameCandidateRefusal } from './card-review-common.ts';
+import { admitReview, blockAnswered, candidateDiff, classRepairNote, collectDelta, commitReviewed, contractChanged, contractGate, discardedDecision, findingIdentities, findingsSnapshot, formalAllowance, formalReviewerNames, inFlight as inFlightOf, invocationBlocking, keepReceipt, lastFormalInvocation, lastReviewedSha, mutantEvidence as mutantEvidenceOf, ofCurrentCandidate, pinDecided, preReviewEligibility, priorFindingsFor, quotedList, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, refuseStopped, renewOwnLease, revalidateReloaded, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, ruledPass, sameCandidateRefusal, secondPassDue, withContest } from './card-review-common.ts';
 import { preReview, preReviewGate } from './card-pre-review.ts';
 
 export type { CardDirective } from './card-host.ts';
@@ -210,15 +210,6 @@ export function shipPathFor(config: ProjectConfig, mainRoot: string, runner: Syn
   return new DryRunShipPath();
 }
 
-/** One nonempty line for whatever a failed pin threw. It never throws itself, since a failed pin never changes a review. */
-function pinFailure(thrown: unknown): string {
-  try {
-    return oneLine(thrown instanceof Error ? thrown.message : String(thrown)) || 'the pin threw an empty message';
-  } catch {
-    return 'the pin threw a value with no text';
-  }
-}
-
 /**
  * What is at `p`, links followed (card T0-PREPARE-WORKTREE R2): a directory, something else, nothing (stat reports ENOENT,
  * or ENOTDIR for a path under a file), or unknown (any other stat error, such as a denied read or an I/O error).
@@ -301,6 +292,7 @@ export class CardRunner {
       storedReason: (reason) => this.storedReason(reason),
       waitOn: (run, card, on, pollSeconds, narration) => this.waitOn(run, card, on, pollSeconds, narration),
       deliverOwed: (goal, card, read, own) => this.deliverOwed(goal, card, read, own),
+      queue: this.queue,
     };
   }
 
@@ -348,105 +340,6 @@ export class CardRunner {
     return cardWorktreePath(resolveWorktreeRoot(this.config, this.repo.mainRoot), cardId);
   }
 
-  /**
-   * The identity of each cited reason of a formal decision (card T1-FINDING-IDENTITY), with the cited lines read by
-   * `git --no-lazy-fetch cat-file blob <candidateSha>:<file>` in the review checkout: the blob `git show` would print, and
-   * nothing else. A tree, a gitlink or any other non-blob is refused, and `--no-lazy-fetch` makes an object a partial clone
-   * lacks an error instead of a fetch from its promisor remote, so no identity read touches the network. A missing sha, a
-   * read git refuses (a file the commit does not hold, a path that leaves the repository, a missing object, a git without
-   * the option) or a runner that throws (an argument it refuses, such as a NUL byte in the path) gives the reason no
-   * identity and no error. Reads only; writes nothing.
-   */
-  private findingIdentities(checkout: string, candidateSha: string | undefined, reasons: string[]): Record<string, string> {
-    const identities: Record<string, string> = {};
-    if (!candidateSha) return identities;
-    const files = new Map<string, string[] | undefined>();
-    const readLines = (file: string, from: number, to: number): string[] | undefined => {
-      if (!files.has(file)) {
-        // A cited path comes from the reviewer: one the runner refuses (a NUL byte) or any other throw is an unread file, never an error of the decision.
-        let lines: string[] | undefined;
-        try {
-          const shown = this.runner('git', ['--no-lazy-fetch', 'cat-file', 'blob', `${candidateSha}:${file}`], { cwd: checkout, timeoutMs: 30_000 });
-          lines = shown.exitCode === 0 && !shown.timedOut ? shown.stdout.split(/\r?\n/) : undefined;
-        } catch {
-          lines = undefined;
-        }
-        files.set(file, lines);
-      }
-      return files.get(file)?.slice(from - 1, to);
-    };
-    for (const reason of reasons) {
-      const identity = findingIdentity(reason, readLines);
-      if (identity) identities[reason] = identity;
-    }
-    return identities;
-  }
-
-  /**
-   * The state of the mutant report of the candidate under review (cards T1-VERIFY-MUTANTS-PROMPT, T0-MUTANT-EVIDENCE-STATE), as
-   * evidence for the formal prompt: the report never fails or gates a review. A path inside a checkout is chosen by the candidate,
-   * so a report reached through a link, one past a size limit, one that cannot be read or parsed and one with more mutants than it
-   * generated are unusable; `missing` is no entry at the path. The limits run before the schema, whose issues per element of an
-   * array cost far more memory than the file: its two arrays are bounded.
-   */
-  private mutantEvidence(checkout: string, cardId: string, candidateSha: string): MutantEvidence {
-    const file = mutantsReportPath(checkout, cardId);
-    try {
-      const stat = lstatSync(file, { throwIfNoEntry: false });
-      if (!stat) return { state: 'missing' };
-      if (!lstatSync(path.dirname(file)).isDirectory() || !stat.isFile() || stat.nlink > 1 || stat.size > MUTANT_REPORT_MAX_BYTES) return { state: 'unusable' };
-      const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
-      const { mutants, operators } = parsed as { mutants?: unknown; operators?: unknown };
-      if (!Array.isArray(mutants) || mutants.length > MUTANT_REPORT_MAX_MUTANTS || !Array.isArray(operators) || operators.length > MUTATION_OPERATORS.length) return { state: 'unusable' };
-      const report = MutantReport.safeParse(parsed);
-      if (!report.success || report.data.generated < report.data.mutants.length) return { state: 'unusable' };
-      if (report.data.candidateSha !== candidateSha) return { state: 'other-candidate' };
-      return { state: 'current', generated: report.data.generated, mutants: report.data.mutants };
-    } catch {
-      return { state: 'unusable' };
-    }
-  }
-
-  /**
-   * Keep a commit R3 decides on before the decision is written (card T0-REVIEW-CANDIDATE-PINS): a squash merge leaves it on its
-   * branch alone, so a deleted branch and a gc would lose a commit the ledger names. A failure never changes the review; the
-   * decision's event carries it. A pass or a block is a decision here; a no-verdict and a quota hold name no decision.
-   */
-  private pinDecided(outcome: string, cwd: string, sha: string | undefined): { candidatePinned?: boolean; pinError?: string } {
-    if (!this.repo.isGit || !sha || !(outcome === 'pass' || outcome === 'block-defect' || outcome === 'block-advisory')) return {};
-    try {
-      this.git.pinCandidate(cwd, sha);
-      return { candidatePinned: true };
-    } catch (err) {
-      return { candidatePinned: false, pinError: pinFailure(err) };
-    }
-  }
-
-  /**
-   * R2 eligibility for R3, shared by the gate and the command: the candidate holds a pre-review pass
-   * (from any cycle: a pass stays valid for the candidate it reviewed), or the current cycle's rounds
-   * are exhausted and the policy hands the residual findings on.
-   */
-  private preReviewEligibility(run: CardRun, candidateDigest: string): { eligible: boolean; reason: string; exhausted?: boolean } {
-    const cfg = this.config.preReview;
-    if (!cfg.command.length) return { eligible: true, reason: 'pre-review not configured' };
-    // A candidate digest that passed by ruling needs no pre-review round (card T1-REVIEW-RULE-SHIP); another digest gets nothing from it.
-    if (run.review.invocations.some((i) => i.ruled && i.candidateDigest === candidateDigest)) return { eligible: true, reason: 'the candidate passed by ruling' };
-    const cycle = run.review.substantiveBlocks;
-    const passed = [...run.preReview.rounds].reverse().find((r) => r.candidateDigest === candidateDigest && r.outcome === 'pass');
-    if (passed) return { eligible: true, reason: `pre-review round ${passed.round} of cycle ${passed.cycle} passed` };
-    const rounds = run.preReview.rounds.filter((r) => r.cycle === cycle);
-    const latest = [...rounds].reverse().find((r) => r.candidateDigest === candidateDigest && r.outcome !== 'pending');
-    const blocks = rounds.filter((r) => r.outcome === 'block').length;
-    if (blocks >= cfg.rounds && cfg.onExhausted === 'ship') return { eligible: true, reason: 'pre-review rounds exhausted; residual findings handed to R3', exhausted: true };
-    return { eligible: false, reason: latest ? `latest pre-review outcome for this candidate is ${latest.outcome}` : 'no pre-review round for this candidate' };
-  }
-
-  /** The class list a formal repair narration appends (card T1-REVIEW-CLASS-SWEEP): the classes of the block's open findings on the run's candidate. */
-  private classRepairNote(run: CardRun): string {
-    return run.candidate?.sha ? classRepairText(blockClasses(findingsOfBlock(run.findings, { stage: 'formal', candidateSha: run.candidate.sha }))) : '';
-  }
-
   /** The advisory notes of the latest decided pre-review round on the candidate, handed to the formal review (R10). */
   private advisoryNotesFor(run: CardRun, candidateSha: string, candidateDigest: string): string[] {
     return [...run.preReview.rounds].reverse().find((r) => (r.outcome === 'pass' || r.outcome === 'block') && ((r.candidateSha ?? r.candidateDigest) === candidateSha || r.candidateDigest === candidateDigest))?.advisory ?? [];
@@ -469,19 +362,6 @@ export class CardRunner {
     const cfg = this.config.preReview;
     const blocks = run.preReview.rounds.filter((r) => r.cycle === run.review.substantiveBlocks && r.outcome === 'block').length;
     return cfg.command.length && blocks >= cfg.rounds ? kept.dodReceipt : undefined;
-  }
-
-  /** Whether a recorded block invocation stops the ship: its own record, else (records written before the field) the run's last verdict. */
-  private invocationBlocking(run: CardRun, card: Card, invocation: { mergeBlocking?: boolean } | undefined): boolean {
-    if (!invocation) return false;
-    if (invocation.mergeBlocking !== undefined) return invocation.mergeBlocking;
-    return run.review.lastVerdict ? classifyVerdict(run.review.lastVerdict, { candidateSha: run.candidate?.sha, tier: card.tier, gateRequired: this.config.gateRequired }).mergeBlocking : true;
-  }
-
-  /** A stop detail with the deadlocked or contested findings named after it. */
-  private withContest(detail: string, findings: ReviewFinding[]): string {
-    const named = describeDeadlock(findings) || describeContested(findings);
-    return named ? `${detail}; ${named}` : detail;
   }
 
   private guardFindingsMutation(run: CardRun): void {
@@ -994,10 +874,10 @@ export class CardRunner {
         if (!lastBlock || lastBlock.outcome !== 'block' || reviewExhausted) return false;
         // Disputes reach a reviewer only through the command path; a ship-path reviewer re-reads a verdict file.
         const answered = this.config.formalReview.command.length > 0 && run.candidate?.sha ? blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }).answered : false;
-        return this.invocationBlocking(run, card, lastBlock) && !answered;
+        return invocationBlocking(this.host, run, card, lastBlock) && !answered;
       })(),
       reviewExhausted,
-      reviewStop: recordedStop ? this.withContest(recordedStop, run.findings) : undefined,
+      reviewStop: recordedStop ? withContest(recordedStop, run.findings) : undefined,
       buildIncomplete: !run.dodReceipt || (card.tdd && !run.redReceipt) || (run.candidate?.dirty ?? false),
       candidateReady: Boolean(run.dodReceipt) && (!card.tdd || Boolean(run.redReceipt)) && !(run.candidate?.dirty ?? false),
       ownershipCurrent,
@@ -1184,7 +1064,7 @@ export class CardRunner {
             effort: running?.effort ?? episode?.baseline ?? 'medium',
             attempt: running && episode ? ladderNumber(episode, episode.attempts.indexOf(running)) : episode ? episode.attempts.length : 1,
             skills: this.buildSkills(goal, card),
-            narration: `Review block to repair: ${quotedList(reasons) || 'see verdict'}. Fix the introduced defects within scope or revert the defective change; do not defer a required fix as a nit.${attemptNote} ${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE} Rerun the DoD and record \`aidlc card attempt ${card.id} --outcome success --candidate-sha <new sha> --dod-receipt ...\`; the repaired candidate ships with ${Math.max(0, this.formalAllowance(run, card) - run.review.substantiveDecisions)} substantive decision(s) left.${disputeHint} ${REPAIR_CHECK}${this.classRepairNote(run)} ${REPRO_REQUEST}`,
+            narration: `Review block to repair: ${quotedList(reasons) || 'see verdict'}. Fix the introduced defects within scope or revert the defective change; do not defer a required fix as a nit.${attemptNote} ${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE} Rerun the DoD and record \`aidlc card attempt ${card.id} --outcome success --candidate-sha <new sha> --dod-receipt ...\`; the repaired candidate ships with ${Math.max(0, formalAllowance(this.host, run, card) - run.review.substantiveDecisions)} substantive decision(s) left.${disputeHint} ${REPAIR_CHECK}${classRepairNote(run)} ${REPRO_REQUEST}`,
           },
         };
       }
@@ -1622,7 +1502,7 @@ export class CardRunner {
     // advisory finding may be an introduced defect, and its fix goes back through the DoD and its own R3 decision. A ruled pass is
     // the standing decision and refuses whatever invocation follows it.
     const decided = [...run.review.invocations].reverse().find((i) => i.candidateDigest === candidate.digest && (i.outcome === 'pass' || i.outcome === 'block'));
-    if (ruledPass(run) || (decided && !(decided.outcome === 'block' && !this.invocationBlocking(run, card, decided)))) return `R3 decided candidate ${candidate.sha.slice(0, 12)}, so it cannot be withdrawn; ship it, repair a block, or take the defect to a follow-up card`;
+    if (ruledPass(run) || (decided && !(decided.outcome === 'block' && !invocationBlocking(this.host, run, card, decided)))) return `R3 decided candidate ${candidate.sha.slice(0, 12)}, so it cannot be withdrawn; ship it, repair a block, or take the defect to a follow-up card`;
     const open = this.ops.list({ goalId: goal.id, cardId: card.id }).filter((o) => OPEN_OPERATION_STATUSES.includes(o.status)).map((o) => o.id);
     return open.length ? `operation(s) of this card are unresolved (${open.join(', ')}); reconcile them first` : undefined;
   }
@@ -1636,7 +1516,7 @@ export class CardRunner {
     const sha = run.candidate?.sha;
     if (!this.repo.isGit || sha === undefined || ruledPass(run)) return undefined;
     const decided = [...run.review.invocations].reverse().find((i) => i.candidateDigest === run.candidate?.digest && (i.outcome === 'pass' || i.outcome === 'block'));
-    if (decided?.outcome !== 'block' || this.invocationBlocking(run, card, decided)) return undefined;
+    if (decided?.outcome !== 'block' || invocationBlocking(this.host, run, card, decided)) return undefined;
     let head: string;
     try {
       head = this.git.head(reviewCheckout(this.host, run));
@@ -1730,7 +1610,7 @@ export class CardRunner {
       if (recorded) this.ops.markResult(op.id, 'cancelled', { error: 'joined running review request' }, now);
       return this.waitOn(run, card, `review:${key}`, 60, 'A matching review is already running in the shared pool; join it instead of launching another.');
     }
-    const admit = this.admitReview(goal, card, key, now);
+    const admit = admitReview(this.host, goal, card, key, now);
     // `admitReview` asks with its key, so an admission is always this request's own.
     if (admit.status !== 'admitted') {
       if (recorded) this.ops.markResult(op.id, 'cancelled', { error: `review not admitted: ${admit.status}` }, now);
@@ -1879,31 +1759,15 @@ export class CardRunner {
       return `the review ledger changed (cycle ${issued.review.substantiveBlocks}, ${issued.review.substantiveDecisions} decision(s) admitted; cycle ${armed.review.substantiveBlocks}, ${armed.review.substantiveDecisions} decision(s) recorded meanwhile)`;
     }
     const digest = armed.candidate?.digest ?? 'unknown';
-    const eligibility = this.preReviewEligibility(armed, digest);
+    const eligibility = preReviewEligibility(this.host, armed, digest);
     if (!eligibility.eligible) return `the candidate lost its pre-review eligibility (${eligibility.reason})`;
     const formal = this.config.formalReview;
     if (formal.command.length) {
-      const last = ruledPass(armed) ?? this.lastFormalInvocation(armed.review.invocations, digest);
-      const admitted = last?.outcome === 'pass' || (last?.outcome === 'block' && !this.invocationBlocking(armed, card, last));
+      const last = ruledPass(armed) ?? lastFormalInvocation(this.host, armed.review.invocations, digest);
+      const admitted = last?.outcome === 'pass' || (last?.outcome === 'block' && !invocationBlocking(this.host, armed, card, last));
       if (!admitted) return `the candidate lost its formal review admission (${last?.outcome ?? 'no decision'} recorded meanwhile)`;
     }
     return undefined;
-  }
-
-  /**
-   * The R3 decisions the allowance admits for this run (card T1-EFF-R3-PROGRESS): with a command reviewer whose latest
-   * decided decision is a merge-blocking block, up to MAX_R3_DECISIONS, so a repaired candidate gets the next decision;
-   * otherwise the two-decision allowance, so a review needed after two decisions whose last passed still stops for review.
-   */
-  private formalAllowance(run: CardRun, card: Card): number {
-    if (!this.config.formalReview.command.length) return MAX_SUBSTANTIVE_REVIEW_DECISIONS;
-    // A continuation's admitted count replaces both allowances from the act on (card T1-CONTINUE-REVIEW-2).
-    const admitted = admittedDecisions(run.continuations);
-    if (admitted !== undefined) return admitted;
-    if (this.secondPassDue(run)) return MAX_R3_DECISIONS;
-    const decided = run.review.invocations.filter((i) => i.outcome === 'pass' || i.outcome === 'block');
-    const last = decided[decided.length - 1];
-    return last?.outcome === 'block' && this.invocationBlocking(run, card, last) ? MAX_R3_DECISIONS : MAX_SUBSTANTIVE_REVIEW_DECISIONS;
   }
 
   /** The allowance a stop detail or a refusal names: the continuation's admitted count, the one for repairs, or the two decisions. */
@@ -1930,17 +1794,17 @@ export class CardRunner {
       return undefined;
     }
     // A decision by either configured reviewer decides the candidate; the reviewer that runs next is resolved below.
-    const last = this.lastFormalInvocation(run.review.invocations, digest);
+    const last = lastFormalInvocation(this.host, run.review.invocations, digest);
     if (last?.outcome === 'pass') {
       // The ship paths read the canonical document: a publication that did not land at commit time is repaired here.
       this.repairCanonical(goal, card, run, last);
-      if (!this.secondPassDue(run)) return undefined;
+      if (!secondPassDue(this.host, run)) return undefined;
     }
     let disputedNote = '';
     if (last?.outcome === 'block') {
       // Only a merge-blocking block is pending; advisory findings are retained and never become a silent merge bar, and the
       // advisory decision's canonical document (a pass with every finding under advisory) is repaired like a pass.
-      if (!this.invocationBlocking(run, card, last)) {
+      if (!invocationBlocking(this.host, run, card, last)) {
         this.repairCanonical(goal, card, run, last);
         return undefined;
       }
@@ -1949,7 +1813,7 @@ export class CardRunner {
         this.storedReason(REVIEW_FIX_REASON);
         const next = this.save({ ...run, state: 'REVIEW_FIX', dodReceipt: undefined, blockedReceipt: keepReceipt(run, { stage: 'formal', candidateSha: run.candidate?.sha }) });
         const ids = answered.open.length ? ` Open finding(s): ${answered.open.join(', ')}; dispute one with \`aidlc review dispute ${card.id} <id> --note "<why>"\`, and the next decision runs on the unchanged candidate once every finding of the block is disputed.` : '';
-        return { run: next, directive: { kind: 'review-fix', cardId: card.id, reasons: run.review.lastVerdict?.reasons ?? [], remainingDecisions: Math.max(0, this.formalAllowance(run, card) - run.review.substantiveDecisions), narration: `Formal review block still pending on candidate ${digest ?? 'unknown'}: fix within scope or revert, rebuild, and record the attempt with the new candidate sha.${ids}${this.classRepairNote(run)} ${REPRO_REQUEST}` } };
+        return { run: next, directive: { kind: 'review-fix', cardId: card.id, reasons: run.review.lastVerdict?.reasons ?? [], remainingDecisions: Math.max(0, formalAllowance(this.host, run, card) - run.review.substantiveDecisions), narration: `Formal review block still pending on candidate ${digest ?? 'unknown'}: fix within scope or revert, rebuild, and record the attempt with the new candidate sha.${ids}${classRepairNote(run)} ${REPRO_REQUEST}` } };
       }
       disputedNote = ` Every finding of the last decision on this candidate is disputed; the next decision runs on the unchanged candidate with the author's notes.`;
     }
@@ -1970,7 +1834,7 @@ export class CardRunner {
     // base-sync candidate gets from `formalReview.baseSync` (T0-BASE-SYNC-REVIEW). The allowance is two decisions, or up to
     // MAX_R3_DECISIONS while the last decision was a merge-blocking block (card T1-EFF-R3-PROGRESS).
     const baseSyncDecision = this.baseSyncDue(run);
-    const allowance = this.formalAllowance(run, card);
+    const allowance = formalAllowance(this.host, run, card);
     if (run.review.substantiveDecisions >= allowance && !baseSyncDecision) {
       const stop = makeStop('review', `a further required review of candidate ${digest ?? 'unknown'} exceeds ${this.allowanceName(run, allowance, 'allowance')} (${run.review.substantiveDecisions} used)`, reviewNextAction(card.id, run.review, 'return the retained verdict evidence for human adjudication; no counter reset'), { at: now, global: false });
       const stopped = this.save({ ...run, state: 'STOP', stop });
@@ -1979,7 +1843,7 @@ export class CardRunner {
     const decision = run.review.substantiveDecisions + 1;
     const retry = last?.outcome === 'no-verdict' ? ' (retry: the previous run produced no verdict)' : '';
     const next = this.save({ ...run, state: 'SHIP' });
-    if (this.secondPassDue(run)) {
+    if (secondPassDue(this.host, run)) {
       return { run: next, directive: { kind: 'review', cardId: card.id, reviewer: cfg.reviewer, decision, maxDecisions: allowance, narration: `Second R3 pass (${cfg.reviewer}) before the ship: this candidate passed, and one more R3 runs on it with rules matched to its diff${retry}: run \`aidlc review r3 ${card.id}\`. A pass hands the candidate to the ship and spends no decision; a merge-blocking block returns it to REVIEW_FIX.` } };
     }
     if (baseSyncDecision) {
@@ -2027,12 +1891,6 @@ export class CardRunner {
     }
   }
 
-  /** The names of the configured formal reviewers: the primary, and the fallback and the base-sync reviewer when configured. */
-  private formalReviewerNames(): Set<string> {
-    const formal = this.config.formalReview;
-    return new Set([formal.reviewer, ...(formal.fallback ? [formal.fallback.reviewer] : []), ...(formal.baseSync ? [formal.baseSync.reviewer] : [])]);
-  }
-
   /**
    * A base-sync decision is due on the run's candidate (T0-BASE-SYNC-REVIEW): `formalReview.baseSync` is configured, the
    * candidate is a base-sync candidate, both decisions are used, and no decision was taken on it yet. A base that moved makes
@@ -2046,20 +1904,6 @@ export class CardRunner {
   }
 
   /**
-   * The one second pass of a card run is due (card T1-R3-SECOND-PASS): the last decision on the candidate is a pass, no second
-   * pass was decided in this run, and a block from it leaves a decision for the repaired candidate. After a first pass at
-   * decision MAX_R3_DECISIONS - 1 or later none is due (card T0-R3-SECOND-PASS-ROOM): a block there would be the last decision,
-   * which can only stop the card. A no-verdict or a quota hold decides nothing, so it stays due.
-   */
-  private secondPassDue(run: CardRun): boolean {
-    if (!this.config.formalReview.secondPass || run.review.substantiveDecisions >= (admittedDecisions(run.continuations) ?? MAX_R3_DECISIONS) - 1) return false;
-    const decided = run.review.invocations.filter((i) => i.outcome === 'pass' || i.outcome === 'block');
-    if (decided.some((i) => i.secondPass)) return false;
-    const last = [...decided].reverse().find((i) => i.candidateDigest === run.candidate?.digest);
-    return last?.outcome === 'pass' && !ruledPass(run);
-  }
-
-  /**
    * The canonical document of a pass by ruling (card T1-REVIEW-RULE-SHIP R5), written by the gate before the ship: a pass for the
    * candidate sha with one `advisory` entry per ruled finding of that candidate (decision, `by`, reason).
    */
@@ -2067,12 +1911,6 @@ export class CardRunner {
     const sha = pass.candidateSha ?? run.candidate?.sha;
     const entries = (sha ? findingsOfCandidate(run.findings, 'formal', sha) : []).flatMap((f) => (f.ruling ? [`${f.id} ruled ${f.ruling.decision}${f.ruling.issue ? ` (issue ${f.ruling.issue})` : ''} by ${f.ruling.by}: ${f.ruling.reason}; the finding: ${f.reason}`] : []));
     publishCanonical(card, path.join(reviewCheckout(this.host, run), '.review'), { verdict: 'block', reasons: entries, sha, branch: card.id, run_status: 'success' }, true, pass.invocationId, undefined, pass.reviewer);
-  }
-
-  /** The latest invocation on a candidate by either configured formal reviewer, whatever its outcome (pending included). */
-  private lastFormalInvocation(invocations: ReviewInvocation[], candidateDigest: string | undefined): ReviewInvocation | undefined {
-    const names = this.formalReviewerNames();
-    return [...invocations].reverse().find((i) => names.has(i.reviewer) && i.candidateDigest === candidateDigest);
   }
 
   /**
@@ -2124,7 +1962,7 @@ export class CardRunner {
     // A candidate that passed by ruling takes no further decision and no second pass (card T1-REVIEW-RULE-SHIP, forbid).
     const ruled = ruledPass(current);
     if (ruled) throw new Error(`candidate ${candidateSha.slice(0, 12)} passed by ruling (${ruled.reviewer}); no review may run: ship it with \`aidlc card next ${card.id}\``);
-    const eligibility = this.preReviewEligibility(current, candidateDigest);
+    const eligibility = preReviewEligibility(this.host, current, candidateDigest);
     if (!eligibility.eligible) throw new Error(`pre-review pass required first (${eligibility.reason}): run \`aidlc review pre ${card.id}\` on candidate ${candidateSha.slice(0, 12)} before the formal review`);
     const ledger = current.review;
     const forCandidate = ledger.invocations.filter((i) => i.reviewer === cfg.reviewer && i.candidateDigest === candidateDigest);
@@ -2150,9 +1988,9 @@ export class CardRunner {
     // The one base-sync decision of a base-sync candidate is outside the allowance (T0-BASE-SYNC-REVIEW): `active` above
     // resolves the base-sync reviewer only for a due base-sync decision and requires it to be the reviewer prepared for.
     const baseSyncDecision = cfg === this.config.formalReview.baseSync;
-    const allowance = this.formalAllowance(current, card);
+    const allowance = formalAllowance(this.host, current, card);
     if (ledger.substantiveDecisions + pendingDecisions >= allowance && !baseSyncDecision) {
-      throw new Error(`${this.allowanceName(current, allowance, 'review allowance')} is used (${ledger.substantiveDecisions} decided${pendingDecisions ? `, ${pendingDecisions} in flight` : ''}); ${this.lastFormalInvocation(ledger.invocations, candidateDigest)?.outcome === 'pass' ? 'the current candidate already holds its pass, ship it' : 'a further required review is STOP/review'}, not another run`);
+      throw new Error(`${this.allowanceName(current, allowance, 'review allowance')} is used (${ledger.substantiveDecisions} decided${pendingDecisions ? `, ${pendingDecisions} in flight` : ''}); ${lastFormalInvocation(this.host, ledger.invocations, candidateDigest)?.outcome === 'pass' ? 'the current candidate already holds its pass, ship it' : 'a further required review is STOP/review'}, not another run`);
     }
     if (ledger.noVerdictRetriesUsed > MAX_NO_VERDICT_RETRIES) {
       throw new Error(`no verdict after the single retry (${ledger.noVerdictRetriesUsed} used); the card is STOP/review, not another run`);
@@ -2200,9 +2038,9 @@ export class CardRunner {
     const hash = policyHash(reviewPolicy);
     // The learned invariants are a prompt input like the policy and the diff: read here, with everything else this dispatch
     // sends, before its first mutation (T1-REVIEW-INPUTS), so a lesson written later never changes what the reviewer receives.
-    const secondPass = this.secondPassDue(persisted);
+    const secondPass = secondPassDue(this.host, persisted);
     // The mutant report is read with them, so a report written during the review never changes what this reviewer receives.
-    const mutantEvidence = this.mutantEvidence(cwd, card.id, candidateSha);
+    const mutantEvidence = mutantEvidenceOf(cwd, card.id, candidateSha);
     // The cap is checked first (R7): a candidate diff or a delta above it is refused before the hand-off, the release of a
     // failed reservation, the pool request and the reservation, so nothing records the refused review.
     const { changedPaths, diff } = candidateDiff(this.host, cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);
@@ -2227,7 +2065,7 @@ export class CardRunner {
     // Exhausted rounds reach R3 through the command as through the gate: the hand-off is recorded once either way, and only
     // after the last cap check, so a refused review never records it; a decision landing during its write is caught by the
     // reservation lock below (the hand-off itself is R2 bookkeeping and stands).
-    const eligibility = this.preReviewEligibility(persisted, candidateDigest);
+    const eligibility = preReviewEligibility(this.host, persisted, candidateDigest);
     if (eligibility.eligible && eligibility.exhausted) persisted = recordResidualHandoff(this.host, goal, card, persisted, persisted.review.substantiveBlocks, candidateDigest);
     this.formalAdmission(persisted, card, candidateSha, candidateDigest, now, cfg);
     // Only the lease owner at the run's generation may reserve a decision.
@@ -2257,7 +2095,7 @@ export class CardRunner {
     let enq = this.queue.enqueue({ pool, repository: goal.repository, candidateDigest, base: this.config.base, policyVersion: this.config.reviewPolicyVersion, reviewer: cfg.reviewer, requester: `${goal.id}:${card.id}`, deadline: run.deadline, now });
     if (enq.status === 'completed') enq = { status: 'enqueued', request: this.queue.requeue(key, now, run.deadline) };
     if (enq.status === 'joined' && enq.request.state === 'running') throw new ReviewPoolWaitError(`a matching formal review is already running in pool ${JSON.stringify(pool)}; join it, do not dispatch another`, { cardId: card.id, pool, status: 'running', key });
-    const admit = this.admitReview(goal, card, key, now, pool);
+    const admit = admitReview(this.host, goal, card, key, now, pool);
     if (admit.status !== 'admitted') {
       const wait = { cardId: card.id, pool, status: admit.status, key, ...(admit.status === 'behind' ? { ahead: admit.ahead.requesters } : {}), ...(admit.status === 'reset-pending' ? { resetAt: admit.resetAt } : {}) };
       throw new ReviewPoolWaitError(`review pool ${JSON.stringify(pool)} is ${admit.status === 'behind' ? `behind the request of ${admit.ahead.requesters.join(', ')}` : admit.status}; the formal review waits for admission (aidlc review status --pool ${JSON.stringify(pool)})`, wait);
@@ -2285,7 +2123,7 @@ export class CardRunner {
         refuseChangedCheckout(this.host, current, cwd, candidateSha);
         this.formalAdmission(current, card, candidateSha, candidateDigest, now, cfg);
         if (lastReviewedSha(current, 'formal') !== since) throw new Error('a formal decision was recorded since the delta was collected; run the command again');
-        if (this.secondPassDue(current) !== secondPass) throw new Error('the second pass changed since the review was prepared; run the command again');
+        if (secondPassDue(this.host, current) !== secondPass) throw new Error('the second pass changed since the review was prepared; run the command again');
         if (current.ownerGeneration !== undefined) {
           renewOwnLease(this.host, card.id, current, now);
           this.leases.fence(resourceKeys.card(this.repo.key, card.id), current.ownerGeneration, currentActor(), now);
@@ -2294,7 +2132,7 @@ export class CardRunner {
         fileStem = formalStem(card.id, n);
         invocationId = r3InvocationId(fileStem);
         decisionNo = current.review.substantiveDecisions + 1;
-        maxDecisionsNo = this.formalAllowance(current, card);
+        maxDecisionsNo = formalAllowance(this.host, current, card);
         advisoryNotes = secondPass ? [] : this.advisoryNotesFor(current, candidateSha, candidateDigest);
         seen = findingsSnapshot(current);
         held = heldFindings(current.findings, seen);
@@ -2566,9 +2404,9 @@ export class CardRunner {
     // The decision (counters and action), the finding round and the resulting state are computed from the ledger
     // locked at completion, so a decision another completion recorded meanwhile is counted, never overwritten.
     let decision: LedgerDecision | undefined;
-    const pin = this.pinDecided(classified.outcome, reviewCheckout(this.host, persisted), candidateSha);
+    const pin = pinDecided(this.host, classified.outcome, reviewCheckout(this.host, persisted), candidateSha);
     // The identities of the cited reasons, read before the lock (card T1-FINDING-IDENTITY); a pass cites nothing.
-    const identities = verdict && (classified.outcome === 'block-defect' || classified.outcome === 'block-advisory') ? this.findingIdentities(reviewCheckout(this.host, persisted), candidateSha, citedReasonsOf(verdict, r.changedPaths)) : {};
+    const identities = verdict && (classified.outcome === 'block-defect' || classified.outcome === 'block-advisory') ? findingIdentities(this.host, reviewCheckout(this.host, persisted), candidateSha, citedReasonsOf(verdict, r.changedPaths)) : {};
     const committed = commitReviewed(this.host,
       goal,
       card,
@@ -2600,7 +2438,7 @@ export class CardRunner {
                   break;
                 }
                 case 'stop-review': {
-                  const stop = makeStop('review', this.withContest(rec.decision.detail, next.findings), reviewNextAction(card.id, next.review, 'return the retained verdict evidence for human adjudication; no counter reset'), { at: after, global: false });
+                  const stop = makeStop('review', withContest(rec.decision.detail, next.findings), reviewNextAction(card.id, next.review, 'return the retained verdict evidence for human adjudication; no counter reset'), { at: after, global: false });
                   next = { ...next, state: 'STOP', stop };
                   break;
                 }
@@ -2643,21 +2481,6 @@ export class CardRunner {
   }
 
   /**
-   * Pool admission in queue order, for this card's own request only (card T0-REVIEW-ADMIT-FOREIGN). A stale request of
-   * this same card ahead of it (an earlier candidate that never ran, left by a refused admission) is superseded; another
-   * requester's request ahead is waited for (`behind`).
-   */
-  private admitReview(goal: Goal, card: Card, key: string, now: string, pool: string = goal.reviewPool): ReturnType<ReviewQueue['admit']> {
-    const requester = `${goal.id}:${card.id}`;
-    let admit = this.queue.admit(pool, currentActor(), now, key);
-    for (let guard = 0; admit.status === 'behind' && admit.ahead.requesters.every((r) => r === requester) && guard < 10; guard += 1) {
-      this.queue.complete(admit.ahead.key, 'superseded by a newer candidate of the same card', now);
-      admit = this.queue.admit(pool, currentActor(), now, key);
-    }
-    return admit;
-  }
-
-  /**
    * The changed lines a ship-path document's [pre-existing] reasons are judged against (card T1-REVIEW-PRE-EXISTING): the
    * candidate diff against the run's base, pinned to the candidate, under `formalReview.maxDiffBytes`, collected only for a
    * document that carries the tag. A failed, empty or oversized collection returns none, so the tag is ignored and the document is
@@ -2692,7 +2515,7 @@ export class CardRunner {
     // The document the command-run formal reviewer already decided for this candidate, re-read by the ship
     // path, is the same artifact and never a second decision; any other ship review outcome is recorded.
     const formal = this.config.formalReview;
-    const commandReviewers = formal.command.length ? this.formalReviewerNames() : undefined;
+    const commandReviewers = formal.command.length ? formalReviewerNames(this.host) : undefined;
     const decidedByCommand = commandReviewers !== undefined && run.review.invocations.some((i) => commandReviewers.has(i.reviewer) && i.candidateDigest === candidateDigest && (i.outcome === 'pass' || i.outcome === 'block'));
     const rawDoc = (() => {
       try {
@@ -2736,8 +2559,8 @@ export class CardRunner {
       let rec: ReturnType<typeof recordReviewOutcome> | undefined;
       let recorded = false;
       let found: RecordFindingsResult = { findings: run.findings, raised: [], reraised: [], resolved: [] };
-      const pin = this.pinDecided(classified.outcome, reviewCheckout(this.host, run), run.candidate?.sha);
-      const identities = shipVerdict && (classified.outcome === 'block-defect' || classified.outcome === 'block-advisory') ? this.findingIdentities(reviewCheckout(this.host, run), run.candidate?.sha, citedReasonsOf(shipVerdict)) : {};
+      const pin = pinDecided(this.host, classified.outcome, reviewCheckout(this.host, run), run.candidate?.sha);
+      const identities = shipVerdict && (classified.outcome === 'block-defect' || classified.outcome === 'block-advisory') ? findingIdentities(this.host, reviewCheckout(this.host, run), run.candidate?.sha, citedReasonsOf(shipVerdict)) : {};
       const locked = this.updateRun(goal.id, card.id, (persisted) => {
         const current = persisted ?? run;
         rec = undefined;
@@ -2950,7 +2773,7 @@ export class CardRunner {
               return { state: 'STOP', stop };
             }
             if (latest.review.substantiveBlocks >= MAX_SUBSTANTIVE_REVIEW_DECISIONS || reviewDecision?.action === 'stop-review') {
-              const stop = makeStop('review', this.withContest(reviewDecision?.action === 'stop-review' ? reviewDecision.detail : 'second substantive block', latest.findings), reviewNextAction(card.id, latest.review, 'return the PR and retained verdict evidence for human adjudication; no counter reset'), { at: now, global: false });
+              const stop = makeStop('review', withContest(reviewDecision?.action === 'stop-review' ? reviewDecision.detail : 'second substantive block', latest.findings), reviewNextAction(card.id, latest.review, 'return the PR and retained verdict evidence for human adjudication; no counter reset'), { at: now, global: false });
               return { state: 'STOP', stop };
             }
             // The two R3 decisions are the formal review's own budget: the episode reopens and the repair is the next attempt.
@@ -2961,7 +2784,7 @@ export class CardRunner {
           (next) =>
             next.state === 'STOP' && next.stop
               ? { run: next, directive: { kind: 'stop', cardId: card.id, stop: next.stop, narration: next.stop.detail } }
-              : { run: next, directive: { kind: 'review-fix', cardId: card.id, reasons: classified.reasons, remainingDecisions: Math.max(0, MAX_SUBSTANTIVE_REVIEW_DECISIONS - next.review.substantiveDecisions), narration: `Substantive block: fix within scope or revert; then rebuild and ship the repaired candidate (run \`aidlc card next\` to open the repair attempt).${this.classRepairNote(next)} ${REPRO_REQUEST}` } },
+              : { run: next, directive: { kind: 'review-fix', cardId: card.id, reasons: classified.reasons, remainingDecisions: Math.max(0, MAX_SUBSTANTIVE_REVIEW_DECISIONS - next.review.substantiveDecisions), narration: `Substantive block: fix within scope or revert; then rebuild and ship the repaired candidate (run \`aidlc card next\` to open the repair attempt).${classRepairNote(next)} ${REPRO_REQUEST}` } },
         );
       }
       case 'review-no-verdict': {

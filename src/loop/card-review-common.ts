@@ -4,19 +4,23 @@
  * checkout, the review inputs, the candidate diff and the commit of a reviewed decision, which read members of `CardRunner`
  * through `deps`.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeDeadlock, findingsOfBlock, nonAcceptanceRounds, recordFindings, stoppingDecision, rerunAllowed, snapshotFindings, type BlockSelector, type FindingSnapshot, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
+import { blockClasses, classRepairText, classifyVerdict, describeContested, describeDeadlock, findingIdentity, findingsOfBlock, nonAcceptanceRounds, recordFindings, stoppingDecision, rerunAllowed, snapshotFindings, type BlockSelector, type FindingSnapshot, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { changedContractFields } from '../core/contract.ts';
-import { sameLeaseOwner, type CardRun, type BlockedReceipt, type Card, type FindingStage, type Goal, type ReviewInvocation, type ReviewLedger } from '../core/types.ts';
+import { admittedDecisions } from '../core/continuation.ts';
+import { MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, sameLeaseOwner, type CardRun, type BlockedReceipt, type Card, type FindingStage, type Goal, type ReviewFinding, type ReviewInvocation, type ReviewLedger } from '../core/types.ts';
 import { resourceKeys, type FencedError } from '../coordination/lease.ts';
-import { collectCandidateDiff, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
+import type { ReviewQueue } from '../coordination/review-queue.ts';
+import { oneLine } from '../probes/git.ts';
+import { mutantsReportPath } from '../review/mutants.ts';
+import { MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, collectCandidateDiff, type MutantEvidence, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
 import { currentActor } from '../state/journal.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
 
 /** What the functions of this file read through `deps`: members of `CardHost`. */
-export type ReviewCommonDeps = Pick<CardHost, 'config' | 'repo' | 'git' | 'leases' | 'runner' | 'clock' | 'callRunner' | 'journal' | 'updateRun' | 'owe' | 'owedWith'>;
+export type ReviewCommonDeps = Pick<CardHost, 'config' | 'repo' | 'git' | 'leases' | 'runner' | 'clock' | 'callRunner' | 'journal' | 'updateRun' | 'owe' | 'owedWith' | 'queue'>;
 
 /** A stopped run takes no review: the refusal of both review stages and of their admissions. */
 export function refuseStopped(run: CardRun): void {
@@ -389,4 +393,182 @@ export function commitReviewed(deps: ReviewCommonDeps, goal: Goal, card: Card, e
   });
   if (outcome.status === 'stopped') deps.journal(goal.id).append({ type: 'CARD_STATE', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { from: run.state, to: 'STOP', reason: 'a stop was saved while the review result was being committed; the result is kept as evidence only' } });
   return { run, found, status: outcome.status, owedKey };
+}
+
+/** One nonempty line for whatever a failed pin threw. It never throws itself, since a failed pin never changes a review. */
+function pinFailure(thrown: unknown): string {
+  try {
+    return oneLine(thrown instanceof Error ? thrown.message : String(thrown)) || 'the pin threw an empty message';
+  } catch {
+    return 'the pin threw a value with no text';
+  }
+}
+
+/**
+ * The identity of each cited reason of a formal decision (card T1-FINDING-IDENTITY), with the cited lines read by
+ * `git --no-lazy-fetch cat-file blob <candidateSha>:<file>` in the review checkout: the blob `git show` would print, and
+ * nothing else. A tree, a gitlink or any other non-blob is refused, and `--no-lazy-fetch` makes an object a partial clone
+ * lacks an error instead of a fetch from its promisor remote, so no identity read touches the network. A missing sha, a
+ * read git refuses (a file the commit does not hold, a path that leaves the repository, a missing object, a git without
+ * the option) or a runner that throws (an argument it refuses, such as a NUL byte in the path) gives the reason no
+ * identity and no error. Reads only; writes nothing.
+ */
+export function findingIdentities(deps: ReviewCommonDeps, checkout: string, candidateSha: string | undefined, reasons: string[]): Record<string, string> {
+  const identities: Record<string, string> = {};
+  if (!candidateSha) return identities;
+  const files = new Map<string, string[] | undefined>();
+  const readLines = (file: string, from: number, to: number): string[] | undefined => {
+    if (!files.has(file)) {
+      // A cited path comes from the reviewer: one the runner refuses (a NUL byte) or any other throw is an unread file, never an error of the decision.
+      let lines: string[] | undefined;
+      try {
+        const shown = deps.callRunner('git', ['--no-lazy-fetch', 'cat-file', 'blob', `${candidateSha}:${file}`], { cwd: checkout, timeoutMs: 30_000 });
+        lines = shown.exitCode === 0 && !shown.timedOut ? shown.stdout.split(/\r?\n/) : undefined;
+      } catch {
+        lines = undefined;
+      }
+      files.set(file, lines);
+    }
+    return files.get(file)?.slice(from - 1, to);
+  };
+  for (const reason of reasons) {
+    const identity = findingIdentity(reason, readLines);
+    if (identity) identities[reason] = identity;
+  }
+  return identities;
+}
+
+/**
+ * The state of the mutant report of the candidate under review (cards T1-VERIFY-MUTANTS-PROMPT, T0-MUTANT-EVIDENCE-STATE), as
+ * evidence for the formal prompt: the report never fails or gates a review. A path inside a checkout is chosen by the candidate,
+ * so a report reached through a link, one past a size limit, one that cannot be read or parsed and one with more mutants than it
+ * generated are unusable; `missing` is no entry at the path. The limits run before the schema, whose issues per element of an
+ * array cost far more memory than the file: its two arrays are bounded.
+ */
+export function mutantEvidence(checkout: string, cardId: string, candidateSha: string): MutantEvidence {
+  const file = mutantsReportPath(checkout, cardId);
+  try {
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return { state: 'missing' };
+    if (!lstatSync(path.dirname(file)).isDirectory() || !stat.isFile() || stat.nlink > 1 || stat.size > MUTANT_REPORT_MAX_BYTES) return { state: 'unusable' };
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    const { mutants, operators } = parsed as { mutants?: unknown; operators?: unknown };
+    if (!Array.isArray(mutants) || mutants.length > MUTANT_REPORT_MAX_MUTANTS || !Array.isArray(operators) || operators.length > MUTATION_OPERATORS.length) return { state: 'unusable' };
+    const report = MutantReport.safeParse(parsed);
+    if (!report.success || report.data.generated < report.data.mutants.length) return { state: 'unusable' };
+    if (report.data.candidateSha !== candidateSha) return { state: 'other-candidate' };
+    return { state: 'current', generated: report.data.generated, mutants: report.data.mutants };
+  } catch {
+    return { state: 'unusable' };
+  }
+}
+
+/**
+ * Keep a commit R3 decides on before the decision is written (card T0-REVIEW-CANDIDATE-PINS): a squash merge leaves it on its
+ * branch alone, so a deleted branch and a gc would lose a commit the ledger names. A failure never changes the review; the
+ * decision's event carries it. A pass or a block is a decision here; a no-verdict and a quota hold name no decision.
+ */
+export function pinDecided(deps: ReviewCommonDeps, outcome: string, cwd: string, sha: string | undefined): { candidatePinned?: boolean; pinError?: string } {
+  if (!deps.repo.isGit || !sha || !(outcome === 'pass' || outcome === 'block-defect' || outcome === 'block-advisory')) return {};
+  try {
+    deps.git.pinCandidate(cwd, sha);
+    return { candidatePinned: true };
+  } catch (err) {
+    return { candidatePinned: false, pinError: pinFailure(err) };
+  }
+}
+
+/**
+ * R2 eligibility for R3, shared by the gate and the command: the candidate holds a pre-review pass
+ * (from any cycle: a pass stays valid for the candidate it reviewed), or the current cycle's rounds
+ * are exhausted and the policy hands the residual findings on.
+ */
+export function preReviewEligibility(deps: ReviewCommonDeps, run: CardRun, candidateDigest: string): { eligible: boolean; reason: string; exhausted?: boolean } {
+  const cfg = deps.config.preReview;
+  if (!cfg.command.length) return { eligible: true, reason: 'pre-review not configured' };
+  // A candidate digest that passed by ruling needs no pre-review round (card T1-REVIEW-RULE-SHIP); another digest gets nothing from it.
+  if (run.review.invocations.some((i) => i.ruled && i.candidateDigest === candidateDigest)) return { eligible: true, reason: 'the candidate passed by ruling' };
+  const cycle = run.review.substantiveBlocks;
+  const passed = [...run.preReview.rounds].reverse().find((r) => r.candidateDigest === candidateDigest && r.outcome === 'pass');
+  if (passed) return { eligible: true, reason: `pre-review round ${passed.round} of cycle ${passed.cycle} passed` };
+  const rounds = run.preReview.rounds.filter((r) => r.cycle === cycle);
+  const latest = [...rounds].reverse().find((r) => r.candidateDigest === candidateDigest && r.outcome !== 'pending');
+  const blocks = rounds.filter((r) => r.outcome === 'block').length;
+  if (blocks >= cfg.rounds && cfg.onExhausted === 'ship') return { eligible: true, reason: 'pre-review rounds exhausted; residual findings handed to R3', exhausted: true };
+  return { eligible: false, reason: latest ? `latest pre-review outcome for this candidate is ${latest.outcome}` : 'no pre-review round for this candidate' };
+}
+
+/** The class list a formal repair narration appends (card T1-REVIEW-CLASS-SWEEP): the classes of the block's open findings on the run's candidate. */
+export function classRepairNote(run: CardRun): string {
+  return run.candidate?.sha ? classRepairText(blockClasses(findingsOfBlock(run.findings, { stage: 'formal', candidateSha: run.candidate.sha }))) : '';
+}
+
+/** Whether a recorded block invocation stops the ship: its own record, else (records written before the field) the run's last verdict. */
+export function invocationBlocking(deps: ReviewCommonDeps, run: CardRun, card: Card, invocation: { mergeBlocking?: boolean } | undefined): boolean {
+  if (!invocation) return false;
+  if (invocation.mergeBlocking !== undefined) return invocation.mergeBlocking;
+  return run.review.lastVerdict ? classifyVerdict(run.review.lastVerdict, { candidateSha: run.candidate?.sha, tier: card.tier, gateRequired: deps.config.gateRequired }).mergeBlocking : true;
+}
+
+/** A stop detail with the deadlocked or contested findings named after it. */
+export function withContest(detail: string, findings: ReviewFinding[]): string {
+  const named = describeDeadlock(findings) || describeContested(findings);
+  return named ? `${detail}; ${named}` : detail;
+}
+
+/**
+ * The R3 decisions the allowance admits for this run (card T1-EFF-R3-PROGRESS): with a command reviewer whose latest
+ * decided decision is a merge-blocking block, up to MAX_R3_DECISIONS, so a repaired candidate gets the next decision;
+ * otherwise the two-decision allowance, so a review needed after two decisions whose last passed still stops for review.
+ */
+export function formalAllowance(deps: ReviewCommonDeps, run: CardRun, card: Card): number {
+  if (!deps.config.formalReview.command.length) return MAX_SUBSTANTIVE_REVIEW_DECISIONS;
+  // A continuation's admitted count replaces both allowances from the act on (card T1-CONTINUE-REVIEW-2).
+  const admitted = admittedDecisions(run.continuations);
+  if (admitted !== undefined) return admitted;
+  if (secondPassDue(deps, run)) return MAX_R3_DECISIONS;
+  const decided = run.review.invocations.filter((i) => i.outcome === 'pass' || i.outcome === 'block');
+  const last = decided[decided.length - 1];
+  return last?.outcome === 'block' && invocationBlocking(deps, run, card, last) ? MAX_R3_DECISIONS : MAX_SUBSTANTIVE_REVIEW_DECISIONS;
+}
+
+/** The names of the configured formal reviewers: the primary, and the fallback and the base-sync reviewer when configured. */
+export function formalReviewerNames(deps: ReviewCommonDeps): Set<string> {
+  const formal = deps.config.formalReview;
+  return new Set([formal.reviewer, ...(formal.fallback ? [formal.fallback.reviewer] : []), ...(formal.baseSync ? [formal.baseSync.reviewer] : [])]);
+}
+
+/**
+ * The one second pass of a card run is due (card T1-R3-SECOND-PASS): the last decision on the candidate is a pass, no second
+ * pass was decided in this run, and a block from it leaves a decision for the repaired candidate. After a first pass at
+ * decision MAX_R3_DECISIONS - 1 or later none is due (card T0-R3-SECOND-PASS-ROOM): a block there would be the last decision,
+ * which can only stop the card. A no-verdict or a quota hold decides nothing, so it stays due.
+ */
+export function secondPassDue(deps: ReviewCommonDeps, run: CardRun): boolean {
+  if (!deps.config.formalReview.secondPass || run.review.substantiveDecisions >= (admittedDecisions(run.continuations) ?? MAX_R3_DECISIONS) - 1) return false;
+  const decided = run.review.invocations.filter((i) => i.outcome === 'pass' || i.outcome === 'block');
+  if (decided.some((i) => i.secondPass)) return false;
+  const last = [...decided].reverse().find((i) => i.candidateDigest === run.candidate?.digest);
+  return last?.outcome === 'pass' && !ruledPass(run);
+}
+
+/** The latest invocation on a candidate by either configured formal reviewer, whatever its outcome (pending included). */
+export function lastFormalInvocation(deps: ReviewCommonDeps, invocations: ReviewInvocation[], candidateDigest: string | undefined): ReviewInvocation | undefined {
+  const names = formalReviewerNames(deps);
+  return [...invocations].reverse().find((i) => names.has(i.reviewer) && i.candidateDigest === candidateDigest);
+}
+
+/**
+ * Pool admission in queue order, for this card's own request only (card T0-REVIEW-ADMIT-FOREIGN). A stale request of
+ * this same card ahead of it (an earlier candidate that never ran, left by a refused admission) is superseded; another
+ * requester's request ahead is waited for (`behind`).
+ */
+export function admitReview(deps: ReviewCommonDeps, goal: Goal, card: Card, key: string, now: string, pool: string = goal.reviewPool): ReturnType<ReviewQueue['admit']> {
+  const requester = `${goal.id}:${card.id}`;
+  let admit = deps.queue.admit(pool, currentActor(), now, key);
+  for (let guard = 0; admit.status === 'behind' && admit.ahead.requesters.every((r) => r === requester) && guard < 10; guard += 1) {
+    deps.queue.complete(admit.ahead.key, 'superseded by a newer candidate of the same card', now);
+    admit = deps.queue.admit(pool, currentActor(), now, key);
+  }
+  return admit;
 }

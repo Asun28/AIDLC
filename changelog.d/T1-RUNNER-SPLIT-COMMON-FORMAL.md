@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-COMMON-FORMAL: the 12 helpers that the formal review, the ship path and the class share moved unchanged to `src/loop/card-review-common.ts`.
