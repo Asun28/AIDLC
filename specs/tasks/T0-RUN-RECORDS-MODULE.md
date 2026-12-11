@@ -1,7 +1,7 @@
 ---
 id: T0-RUN-RECORDS-MODULE
 title: "`stripRunRecords` moves from `scripts/strip-run-records.ts` to `src/artifacts/run-records.ts` with the same body, and the script imports it"
-status: todo
+status: merged
 branch: T0-RUN-RECORDS-MODULE
 worktree: D:\wt\AIDLC\T0-RUN-RECORDS-MODULE
 allow_paths:
