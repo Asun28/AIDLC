@@ -92,6 +92,15 @@ npm run typecheck && node --test tests/surface/card-runner-family.test.ts tests/
 | Repair guard, `unwrap` call removed | fails the X5 `import()` row |
 | Repair guard, each `unwrap` arm removed in turn (parentheses, `as`, `satisfies`, `!`, `<T>`) | each fails the X5 `import()` row |
 | Repair guard, `startsWith('.')` removed | fails both X5 rows |
+| Repair input forms | `import()` with a plain literal (X5 `import()` row, `./store.ts`), wrapped in parentheses, `as`, `satisfies`, `!` and `<T>` (same row), a bare specifier in `import()` and in an import type (both X5 rows), a relative non-host specifier (`./store.ts`). Not read: a specifier that is no string literal after unwrapping, such as a variable or a concatenation; no static read resolves it, and a rule for it is beyond the five forms. |
+
+| Acceptance item | Proof | Result |
+|---|---|---|
+| 1 | the six "(issue 991)" rows in `tests/surface/card-runner-family.test.ts`; RED at 044c06e7 | each passes on the candidate |
+| 2 | row "A6 an interface CardRunnerDeps outside card-runner.ts is supported (issue 991)" | passes; RED at 044c06e7 |
+| 3 | every other row, no line changed (`git diff origin/main` shows one changed line, the row of item 2) | 196 of 196 pass |
+| 4 | `npm run typecheck` with `check:tree` | exit 0; 466 pass |
+| 5 | diff limited to `nameOf`, the S1 walk, the S6 `CardRunner` walk, the A5 section and the A6 interface check; one-line fragment; `tests/surface/changelog-fragments.test.ts` | passes in the DoD |
 
 ## PR summary
 
@@ -102,7 +111,7 @@ The family check handles the five forms of issue 991 as the family rules state.
 Two forms made the check refuse valid code, and three let refused code pass. Closes #991.
 
 ### How / Behaviour
-The S1 walk refuses nested module declarations, the S6 walk refuses `this` types and parameters, and A5 walks non-family files for `import()` of the host. `nameOf` reads numeric names, and the A6 interface check uses `isDepsName`.
+The S1 walk refuses nested module declarations, the S6 walk refuses `this` types and parameters, and A5 walks non-family files for `import()` of the host. A5 removes parentheses and type wrappers from the specifier and reads a relative specifier only. `nameOf` reads numeric names, and the A6 interface check uses `isDepsName`.
 
 ### System impact
 Only the test helper changes; no shipped code changes.
