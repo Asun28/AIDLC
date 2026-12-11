@@ -1,0 +1,1 @@
+- T0-PROSE-PIN-ROWS-1: the test audit gives each candidate prose pin of range 1, from the first test file to `tests/scenarios/fault-points.test.ts`, a `prose-pin` row or a one-line reason (issue 516).
