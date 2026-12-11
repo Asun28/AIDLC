@@ -188,3 +188,10 @@ test('acceptance 6: a refusal prints one line on standard error, nothing on stan
   writeFileSync(path.join(fx.repo, 'aidlc.config.json'), '{}');
   assert.equal(fx.run('--write').status, 0);
 });
+
+test('T0-RUN-RECORDS-MODULE acceptance 1: the script exports the function of src/artifacts/run-records.ts and holds no copy of it [R1] [R2]', async () => {
+  const moved = ((await import(pathToFileURL(path.join(ROOT, 'src', 'artifacts', 'run-records.ts')).href)) as { stripRunRecords: unknown }).stripRunRecords;
+  assert.equal(await load(), moved);
+  const text = readFileSync(SCRIPT, 'utf8');
+  assert.ok(!text.includes('function stripRunRecords') && !text.includes('splitFrontMatter'), 'the script holds its own copy');
+});
