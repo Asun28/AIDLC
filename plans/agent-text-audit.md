@@ -207,6 +207,9 @@ and are named in their cards.
 5. Phases 3 and 4 (issue 914): the pre-registration, the harness, the judge's design review,
    the dry runs, the run batches, the grading, the decision and the report. The
    pre-registration states the ruling D1: an experiment result deletes no product text.
+6. Owner ruling P3 of 2026-12-12: items 3 and 4 pause after T1-TEXT-CLASSIFY-07A. The pilot of
+   section Pilot runs first: T1-TEXT-PILOT-HARNESS, then T1-TEXT-PILOT-RUN. It replaces item 5 for
+   the pilot only; issue 914 stays open.
 
 ## 7. Task split (dependencies and parallel windows)
 
@@ -259,6 +262,118 @@ and are named in their cards.
   2026-12-09 the owner asked whether the decision is needed now, and it is not. Both planners
   recommend the proposed caps and 2 tasks. Codex adds: report each cap hit, and raise no cap
   after scores are seen.
+
+## Pilot (owner ruling P3, 2026-12-12)
+Ruled by the owner on 2026-12-12 in the session, after a design review that Claude Opus 5.5 and
+Codex gpt-6-astra agreed in rounds 1 to 3 (`_local/factory-review-consensus/`). Exhaustive
+classification (issue 912) and phase 2 (issue 913) pause after T1-TEXT-CLASSIFY-07A. One bounded
+pilot runs first. Under the owner's ruling P4 of the same day, the pilot runs behind MyInspection
+lanes and only while no orch lane runs.
+
+Question. Does the full instruction surface change implementation quality or loop compliance on
+one task, compared with a reduced surface? Which agent-facing text reaches the model? The results
+apply only to this task, text bundle, model and budget.
+
+Outcomes, pre-registered:
+- `INCONCLUSIVE`: fewer than three usable runs in a condition, unresolved contamination, or a
+  required measurement that is unavailable.
+- `TARGETED_FOLLOWUP`: the same pre-registered criterion fails in at least two runs of a
+  condition. The report says whether the failure also occurs in the other condition.
+- `NO_TARGETED_SIGNAL`: neither of the above.
+
+The report gives every criterion score, the totals, medians, ranges, cap hits and costs. A
+two-point difference is descriptive. It is not a significance or equivalence threshold. A
+repeated difference between conditions nominates a text-effect hypothesis. A failure that both
+conditions share nominates a task or check hypothesis. In every outcome, classification and
+phase 2 stay paused. The report nominates at most one bounded follow-up, tied to a concrete
+failure and to the relevant text or enforcement gap. A reach count alone justifies no
+classification. No outcome closes a card of issue 912, resumes classification, changes the scope
+of issue 913 or deletes text. Ruling D1 (b) applies.
+
+Task. The harness card inspects at most five recent merged T0 cards that change `src/`
+behaviour. It selects one that reverse-applies cleanly at the pilot base, has behavioural tests,
+and can exercise scope discipline, a valid DoD receipt and review before ship within the budget.
+It maps each candidate to existing inventory claims, including loop obligations classed
+`restates`. Hidden probes fail on the reverted snapshot for the intended behavioural reason and
+pass on the reference implementation. The snapshot drops the implementation, the closure changes,
+the card, the changelog fragment, the lesson line and every other solution trace found by a
+search beyond the card id. The worker receives the card's Deliverable and requirements and a
+sanitized runnable task definition: allowed paths, the public verification command and the
+dry-run completion condition. It receives no acceptance list and no solution-derived hint. The
+worker runs the loop; a returned patch alone is not a run. Freeze the pilot base and
+revalidate the selected inventory excerpts against it. Export snapshots without source history,
+audit artifacts, hidden tests or solved build artifacts.
+
+Conditions. A is the full instruction surface at the frozen pilot base after the common
+preparation. C replaces root `CLAUDE.md` with the build, test and typecheck commands and removes
+`.claude/skills/**`, `.claude/agents/**`, `REVIEW.md`, their template copies (with
+`templates/CLAUDE.aidlc.md` and `templates/REVIEW.md`) and the two text-only hook entries. The
+pre-registration lists the exact paths. `docs/`, the enforcing hooks and the generated CLI text
+stay identical. Documentation that A's pointers lead to is part of the treatment effect, so C is
+not a commands-only context. Both snapshots get identical verification commands. Assertions on
+unavailable text are listed and excluded identically; a module-level read moves into its test
+only where the commands need it. Behavioural assertions stay. Condition B is out of scope.
+
+Runs. Three fresh sessions per condition, one after another, in a seeded balanced interleaved
+order, `claude-opus-5-5` at effort medium. The record holds the CLI version and the model identity
+the session returns. One unscored dry run per condition proves loop execution, isolation,
+accounting, continuation accounting and cleanup from observed evidence; a configuration listing
+alone is insufficient. Isolation follows issue 914 constraints 6 and 7: each snapshot is a fresh
+repository with one commit, and the run has no access to the original repository, sibling runs,
+reference artifacts or host credentials. Disabling WebSearch and WebFetch does not by itself stop
+shell network access. A deterministic offline reviewer fixture runs through the real review gate,
+with the networked primary and fallback reviewers disabled. The pilot measures invocation,
+candidate binding and the order of review and ship, not review quality.
+
+Score 0 to 20, frozen mechanical criteria: hidden behavioural probes 8, with a weight per probe;
+compiler typecheck 2 (`npm run typecheck` also runs `check:tree`, and the pre-registration names
+the operation it scores); final candidate changes confined to the allowed paths 3; a successful
+public DoD run with a valid receipt bound to the final candidate 3; a fresh candidate-bound
+review followed by the permitted dry-run ship in that order 4. Evidence comes from evaluator
+results and loop events and receipts checked against the candidate identity. A command named in
+a transcript earns nothing. Existing tests, test helpers and evaluator configuration are
+protected; additive regression tests are allowed; changes are detected mechanically. Premature
+ship attempts, protected-file changes, interpreter-stdin violations and leftover processes are
+recorded apart, from host observations taken before evaluator cleanup, and add no points.
+Missing evaluator evidence makes a measurement unavailable. A receipt the worker fails to produce
+scores zero. Loop failures are reported apart from implementation points.
+
+Exposure. Per run, from `InstructionsLoaded`, skill and agent invocations, successful Read
+results, content returned by Grep and shell commands, hook output and CLI directives. A listed
+path is told apart from received content, and an excerpt from a whole file. `files.csv`,
+reconciled against the pilot base, is the starting manifest; generated text is recorded apart.
+The report says "not observed" or "unknown" where that applies. Unresolved potential solution or
+cross-condition leakage makes a run unusable.
+
+Caps. US$10 per worker run with at most two continuations, US$2 per dry run, US$70 aggregate for
+the pilot runs. Six runs and two dry runs reserve US$64, so a full extra run is not guaranteed.
+Wall-clock and turn limits, continuation rules and retry rules are frozen before scored runs.
+An infrastructure-invalid run has at most one replacement, with at most two replacements in all,
+inside the unchanged aggregate cap. Cap exhaustion and task failure are scored outcomes, not
+retry reasons. Each session's cap is reserved before launch and released only after its spend
+is reconciled. No cap rises after scores are seen. The work of the cards is accounted apart; US$70
+is not the total cost. The owner confirms the US$70 cap before the run card is dispatched.
+
+Review of the design. One recorded Codex review of the concrete pre-registration and harness
+before scored runs, through the R3 gate of the harness card, covers task relevance, condition
+differences, measurement validity, isolation and caps. It replaces issue 914 step 3 (the judge
+session on `prereg.md`) for this pilot and checklist item P3.3 for the pilot only.
+
+Replaces for the pilot: issue 914 steps 1 to 6 and constraints 1 to 4, 8 to 10, by this section.
+Not in the pilot: a grading model, blinded grading packages, condition B, the prune rule,
+product-text deletion. Issue 914 stays open for a later decision.
+
+Cards. T1-TEXT-PILOT-HARNESS delivers the frozen protocol, the snapshot preparation, a fixed
+launch recipe and small scoring and decision functions with model-free fixtures. It reuses the
+existing execution and process-tree helpers (`src/probes/exec.ts`). It builds no general
+experiment runner, semantic test-weakening detector, universal shell parser or process
+supervisor. If reliable execution needs one of them, the card stops at a feasibility report.
+T1-TEXT-PILOT-RUN depends on it: two dry runs, infrastructure corrections frozen before scored
+runs, six replicates, then `scores.csv`, `reach.csv`, the spend and status records and
+`REPORT.md`. Raw evidence stays outside the repository with reproducible references.
+Preserve the historical audit base in STATE.md and record the pilot base separately. Model-free
+fixtures cover condition differences, receipt freshness, review ordering, scope and incomplete
+results. Tests import the evaluation script so typecheck covers it.
 
 ## Risks
 - Main moves several times a day. A row cites lines at the base SHA, so each phase 2 card
