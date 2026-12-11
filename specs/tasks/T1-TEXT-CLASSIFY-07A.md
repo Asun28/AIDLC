@@ -108,3 +108,5 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 | 6 | `git diff origin/main...HEAD --stat`; the DoD typecheck and test arms | only the fragment and the card file |
 
 Guard sweep: none. The card adds data rows only, and `tdd: false`.
+
+Repair after R3 decision 1 (17 findings): the rows of rules 2, 3, 4, 6 and 7 and the four endpoint-check rows are `enforceable` with proposed endpoint, session or completion checks. The generic-messages row of rule 7 moves with its details row, which R3 named. The advisory row restates `docs/ARCHITECTURE.md:262`. No other row cites that line.
