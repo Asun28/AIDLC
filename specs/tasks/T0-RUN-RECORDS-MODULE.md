@@ -70,14 +70,14 @@ npm run typecheck && node --test tests/infra/strip-run-records.test.ts tests/sur
 | Codex agreement | round 6 AGREE on the outline that moves the function when closure calls it; round 10 AGREE on the split and on the card, AMEND on one evidence row (applied); round 11 AGREE, "Agreed for registration as written" |
 
 ## Attempt evidence
-Attempt 1, base main 927ac9ae, Windows 11, Node 22.23.1, card worktree `D:\wt\AIDLC\T0-RUN-RECORDS-MODULE`.
+Attempt 1, branch point main 927ac9ae, merged with main 6ca52eb6 (the merge base of the candidate), Windows 11, Node 22.23.1, card worktree `D:\wt\AIDLC\T0-RUN-RECORDS-MODULE`.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `node --test tests/infra/strip-run-records.test.ts`, test `T0-RUN-RECORDS-MODULE acceptance 1`; RED commit e80067ab (the test on main 927ac9ae) | RED: `not ok 7`, `ERR_MODULE_NOT_FOUND` for `src/artifacts/run-records.ts`, the six earlier tests pass; GREEN: 7 of 7 pass |
 | 2 | the same file; `git diff 927ac9ae -- tests/infra/strip-run-records.test.ts` adds 7 lines after line 190 and changes no other line | the six earlier tests pass |
 | 3 | `sed -n 11,43p` of the script at 927ac9ae against `sed -n 5,37p src/artifacts/run-records.ts`: `diff` exit 0, both sha256 prefixes `3a94e66e2f0f36a4`. Lines 1 to 4 of the module are its two header comment lines, its import and a blank line. The script loses lines 11 to 43 and its `frontmatter.ts` import, and gains the `run-records.ts` import and `export { stripRunRecords };` | identical, same order |
-| 4 | `node scripts/strip-run-records.ts` in the card worktree, with the candidate script and with the script of 927ac9ae checked out in its place | both print `{"cards":851,"changed":1,"lines":59,"bytes":3329,"written":false}`, exit 0 |
+| 4 | `node scripts/strip-run-records.ts` in the card worktree, with the candidate script and with the script of the merge base 6ca52eb6 checked out in its place; before the merge, against 927ac9ae, both printed `{"cards":851,"changed":1,"lines":59,"bytes":3329,"written":false}` | both print `{"cards":851,"changed":2,"lines":112,"bytes":6968,"written":false}`, exit 0 |
 | 5 | `npm run typecheck` (tsc, then `check:tree` with `export-importers.test.ts` and `module-map.test.ts`) | exit 0; 466 of 466 tree tests pass |
 | 6 | `tests/surface/changelog-fragments.test.ts`; the `src/artifacts/` paragraph of `docs/ARCHITECTURE.md` gains one sentence on `run-records.ts` | pass |
 | DoD | `npm run typecheck && node --test tests/infra/strip-run-records.test.ts tests/surface/changelog-fragments.test.ts` | exit 0; typecheck 466 of 466; 11 of 11 |
