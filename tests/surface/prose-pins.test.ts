@@ -317,3 +317,25 @@ test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts p
     cleanup(outside);
   }
 });
+
+test('T0-PROSE-PIN-BRACKET-KEY acceptance 1: a string key in brackets on a namespace import is path text where the export exists, where it is missing and where the namespace leaves tests/ [R1] [R2]', async () => {
+  const { proseCandidates } = await finder();
+  // Prose paths this repository does not track, so the finder lists no line for this test.
+  const files: Record<string, string> = {
+    'docs/one.md': '', 'docs/two.md': '', 'src/x.ts': '',
+    'tests/surface/_keys.ts': "const one = () => 'none';\nexport { one as 'docs/one.md' };\n",
+    'tests/surface/k.test.ts': "import * as keys from './_keys.ts';\nimport * as xs from '../../src/x.ts';\n"
+      + "test('export key', () => keys['docs/one.md']());\ntest('missing key', () => keys['docs/two.md']);\ntest('external key', () => xs['docs/one.md']);\n",
+  };
+  const got = proseCandidates(Object.keys(files), (p) => files[p]!).map((c) => [c.test, c.kind, c.prose, c.other, c.code]);
+  assert.deepEqual(got, [
+    ['export key', 'pin', ['docs/one.md'], [], []],
+    ['missing key', 'pin', ['docs/two.md'], [], []],
+    ['external key', 'mixed', ['docs/one.md'], [], ['docs/one.md (src/x.ts)']],
+  ]);
+});
+
+test('T0-PROSE-PIN-BRACKET-KEY guard: a dotted member on a namespace import is no path text [R1]', async () => {
+  const files: Record<string, string> = { docs: '', 'tests/surface/_keys.ts': 'export const docs = 1;\n', 'tests/surface/k.test.ts': "import * as keys from './_keys.ts';\ntest('dotted', () => keys.docs);\n" };
+  assert.deepEqual((await finder()).proseCandidates(Object.keys(files), (p) => files[p]!), []);
+});

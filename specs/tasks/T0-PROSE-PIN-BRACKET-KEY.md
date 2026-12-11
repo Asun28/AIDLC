@@ -68,6 +68,24 @@ npm run typecheck && node --test tests/surface/prose-pins.test.ts tests/surface/
 | Fault-point check | not run: the card changes no file the coverage record of `verify-card-run-writes` names |
 | Files | `_local/issue-cards-2026-12-11g/proto-1031.diff`, `red-1031.txt`, `mutants-1031.txt`, `dod-1031.txt`, `validate-1031.txt` |
 
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| RED | `node --test --test-name-pattern T0-PROSE-PIN-BRACKET-KEY tests/surface/prose-pins.test.ts` with the test alone on base d029caf6 | exit 1; tests 1, fail 1; actual `+ []` |
+| 1 | Test "T0-PROSE-PIN-BRACKET-KEY acceptance 1" | pass |
+| 2 | Tests "T0-PROSE-PIN-FINDER acceptance 1" and "acceptance 2", no line changed | pass |
+| 3 | `node scripts/prose-pins.ts` on base d029caf6 and on the candidate | 550 lines each, identical (`cmp`) |
+| 4 | `git diff --numstat`: `scripts/prose-pins.ts` 2 added 1 deleted, the added line before `moduleOf`; fragment 1 line; `changelog-fragments.test.ts` in the DoD | pass |
+| 5 | `npm run typecheck` in the DoD | pass |
+
+Guard sweep. The change adds one guard, `ts.isElementAccessExpression(n)`, before the read of the key.
+| Guard | Loosened form | Test that failed |
+|---|---|---|
+| `if (ts.isElementAccessExpression(n))` | `if (true)`: a dotted member name is read as path text | "T0-PROSE-PIN-BRACKET-KEY guard: a dotted member on a namespace import is no path text": actual pin `docs` for `keys.docs`. The acceptance tests alone did not catch it, so this test was added. On the repository the loosened form adds `scripts` to tests/infra/build-atomic.test.ts:345 |
+| The added line | removed (base code) | "T0-PROSE-PIN-BRACKET-KEY acceptance 1": actual `+ []` |
+
+Size: `scripts/prose-pins.ts` 2+1, `tests/surface/prose-pins.test.ts` 22, fragment 1: 26 lines, budget 26.
+
 ## PR summary
 
 ### What
@@ -94,6 +112,7 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 One new test covers the three branches of the lookup with its own fixture.
+A second test shows that a dotted member name stays no path text.
 Failure cases: an existing export, a missing export, a namespace outside `tests/`.
 Evidence and verification limits: the card DoD passed locally on Windows; CI runs the full suite and the build.
 
