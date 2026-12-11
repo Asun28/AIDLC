@@ -355,7 +355,7 @@ describe('T0-DIRTY-SUCCESS: every case outside R1 is recorded as before [R4] [R5
     }
   });
 
-  it('a worktree path that is a file is probed, the probe fails and the success is recorded with no candidate [acceptance 4]', () =>
+  it('a worktree path that is a file is probed, the probe fails and, with no prior candidate, the success is refused as binding none (T0-SUCCESS-NO-CANDIDATE) [acceptance 4]', () =>
     withCtx(
       () => atBuild(),
       (c) => {
@@ -363,15 +363,13 @@ describe('T0-DIRTY-SUCCESS: every case outside R1 is recorded as before [R4] [R5
         writeFileSync(c.worktree, 'not a directory');
         c.git.status = ' M src/a.ts\n';
         c.git.exit = 128;
-        const saved = attempt(c);
+        refused(c, () => attempt(c), /binds no candidate/);
         assert.equal(c.git.probes, 1, 'the probe runs');
-        assert.equal(saved.effort?.terminal, 'succeeded');
-        assert.equal(saved.candidate, undefined);
       },
     ));
 
   for (const prior of ['absent', 'clean', 'dirty'] as const) {
-    it(`a probe whose git status exits 128 keeps the ${prior} prior candidate and records the success [acceptance 4]`, () =>
+    it(`a probe whose git status exits 128 keeps the ${prior} prior candidate and records the success, or with none refuses it as binding none [acceptance 4]`, () =>
       withCtx(
         () => atBuild(),
         (c) => {
@@ -379,6 +377,7 @@ describe('T0-DIRTY-SUCCESS: every case outside R1 is recorded as before [R4] [R5
           c.patch((run) => ({ ...run, candidate: kept }));
           c.git.status = ' M src/a.ts\n';
           c.git.exit = 128;
+          if (prior === 'absent') return void (refused(c, () => attempt(c), /binds no candidate/), assert.equal(c.git.probes, 1, 'the probe runs'));
           const saved = attempt(c);
           assert.equal(c.git.probes, 1, 'the probe runs');
           assert.equal(saved.effort?.terminal, 'succeeded');
