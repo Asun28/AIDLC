@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_QUOTA_HOLD_MS, RECONCILE_GRACE_MS, addMs, type CardRun, type Card, type Goal, type PreReviewRound, type Verdict } from '../core/types.ts';
+import { DEFAULT_QUOTA_HOLD_MS, RECONCILE_GRACE_MS, addMs, type CardRun, type Card, type Goal, type OwedEvent, type PreReviewRound, type Verdict } from '../core/types.ts';
 import { ladderNumber, reopenAfterReviewBlock, repairAction } from '../core/effort.ts';
 import { describeDeadlock, preReviewEvidenceId, preReviewReservationId, type FindingSnapshot, type RecordFindingsInput } from '../core/review-policy.ts';
 import { makeStop } from '../core/stop.ts';
@@ -20,7 +20,7 @@ import type { CardDirective, CardHost } from './card-host.ts';
 import { blockAnswered, candidateDiff, collectDelta, commitReviewed, discardedDecision, findingsSnapshot, inFlight as inFlightOf, keepReceipt, lastReviewedSha, ofCurrentCandidate, priorFindingsFor, quotedList, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, refuseStopped, renewOwnLease, revalidateReloaded, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, ruledPass, sameCandidateRefusal, type ReviewCommonDeps } from './card-review-common.ts';
 
 /** What the functions of this file read through `deps`: members of `CardHost`. */
-export type PreReviewDeps = Pick<CardHost, 'config' | 'repo' | 'leases' | 'clock' | 'journal' | 'updateRun' | 'store' | 'asyncRunner' | 'worktreePath' | 'lessonsFile' | 'buildSkills' | 'save' | 'storedReason' | 'waitOn' | 'deliverOwed'> & ReviewCommonDeps;
+export type PreReviewDeps = Pick<CardHost, 'config' | 'repo' | 'leases' | 'clock' | 'owe' | 'owedWith' | 'updateRun' | 'store' | 'asyncRunner' | 'worktreePath' | 'lessonsFile' | 'buildSkills' | 'save' | 'storedReason' | 'waitOn' | 'deliverOwed'> & ReviewCommonDeps;
 
 /**
  * The pre-reviewer to dispatch for a candidate (card T0-R2-FALLBACK), the R2 twin of `formalReviewerNow`: the primary
@@ -100,16 +100,17 @@ export function preReviewGate(deps: PreReviewDeps, goal: Goal, card: Card, run: 
       return deps.waitOn(run, card, `pre-review:${pending.reservationId ?? pending.requestedAt}`, 60, `A pre-review round of this candidate is in flight (requested ${pending.requestedAt}); wait for it instead of dispatching another. A round is dropped ${Math.round((timeoutOf(pending) + RECONCILE_GRACE_MS) / 60_000)} minutes after its dispatch when nothing came back.`);
     }
     // Abandonment is decided on the locked record: only a round still pending and still expired there is dropped, and
-    // only that drop is journaled; a round decided meanwhile stays and drives the gate from here on.
-    let cancelled: PreReviewRound | undefined;
+    // only that drop is journaled; a round decided meanwhile stays and drives the gate from here on. The drop owes its
+    // event in the same write, appended after it (card T0-PRE-REVIEW-OWED).
+    let owed: OwedEvent | undefined;
     run = deps.updateRun(goal.id, card.id, (current) => {
       const latest = current ?? run;
       const still = latest.preReview.rounds.find((r) => r.outcome === 'pending' && r.reservationId === pending.reservationId && r.requestedAt === pending.requestedAt);
       if (!still || Date.parse(now) < expiry(still)) return latest;
-      cancelled = still;
-      return { ...latest, preReview: { ...latest.preReview, rounds: latest.preReview.rounds.filter((r) => r !== still) } };
+      owed = deps.owe(goal, 'PRE_REVIEW_DECIDED', { cycle: still.cycle, round: still.round, reviewer: still.reviewer, candidateDigest: digest, outcome: 'no-verdict', decision: 'abandoned: no result within the timeout and the grace', reservationId: still.reservationId, findings: [], reraised: [], resolved: [], policyHash: still.policyHash });
+      return { ...latest, preReview: { ...latest.preReview, rounds: latest.preReview.rounds.filter((r) => r !== still) }, journalOwed: deps.owedWith(goal.id, latest, owed) };
     });
-    if (cancelled) deps.journal(goal.id).append({ type: 'PRE_REVIEW_DECIDED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { cycle: cancelled.cycle, round: cancelled.round, reviewer: cancelled.reviewer, candidateDigest: digest, outcome: 'no-verdict', decision: 'abandoned: no result within the timeout and the grace', reservationId: cancelled.reservationId, findings: [], reraised: [], resolved: [], policyHash: cancelled.policyHash } });
+    if (owed) deps.deliverOwed(goal, card, run, { keys: [owed.key], hold: 'others' });
     // The gate's own logic handles the reloaded evidence (a decided round, a cleared receipt); only a stop ends it here.
     const reloaded = revalidateReloaded(deps, card, run, false);
     if (reloaded) return { run, directive: reloaded };

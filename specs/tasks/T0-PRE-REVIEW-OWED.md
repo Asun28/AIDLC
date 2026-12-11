@@ -117,3 +117,23 @@ Card T0-PRE-REVIEW-OWED, issues 1005 and 1016.
 
 ### Docs
 `docs/OPERATIONS.md` gains one sentence in the paragraph of card T0-JOURNAL-FAULT-EVENTS; the verify skill's coverage record names the two functions. The changelog fragment records the change.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `fault-points.test.ts` "acceptance 1 (issue 1016)" | RED at a23fe833 on main source: `the next card next appends the lost event`, 0 !== 1; GREEN with the change |
+| 2 | `fault-points.test.ts` "acceptance 2 (issue 1005)" | RED at a23fe833 on main source: same message, 0 !== 1; GREEN with the change |
+| 3 | the DoD files: fault-points stages A to J, t0-flow, journal-owed, r2-fallback | pass, no line changed (DoD receipt below) |
+| 4 | `tests/surface/templates.test.ts` | pass in the DoD |
+| 5 | reviewer against the diff; `tests/surface/changelog-fragments.test.ts` | fragment test passes in the DoD; diff for R3 |
+| 6 | `npm run typecheck` (check:tree, `card-runner-family.test.ts` included) | exit 0; 466 pass |
+
+Guard sweep (each mutant run against the two new tests and against t0-flow plus r2-fallback, then restored):
+| Mutant | Result |
+|---|---|
+| G1 `preReviewGate`: `if (owed)` removed, `owed!.key` | no test fails. The guard is main's `if (cancelled)` renamed; it holds only when the locked record shows the round decided meanwhile, which no named seam drives (R5 rests on acceptance 3). Follow-up |
+| G2 `recordResidualHandoff`: `if (owed)` removed, `owed!.key` | no test fails. The guard is main's `if (inserted)` renamed; it holds only when another writer stored the marker between the read and the lock. Follow-up |
+| G3 `preReviewGate`: `deliverOwed` options `{ keys, hold: 'others' }` dropped | acceptance 1 fails; t0-flow plus r2-fallback 11 fail |
+| G4 `recordResidualHandoff`: same | acceptance 2 fails (`the append follows a card-run write`); t0-flow plus r2-fallback 9 fail |
+| M3a/M3b the `deliverOwed` call removed | acceptance 1 / acceptance 2 fails |
+| M4a/M4b the write records nothing owed | acceptance 1 / acceptance 2 fails; t0-flow plus r2-fallback 1 / 4 fail |

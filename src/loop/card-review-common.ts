@@ -10,7 +10,7 @@ import { blockClasses, classRepairText, classifyVerdict, describeContested, desc
 import { makeStop } from '../core/stop.ts';
 import { changedContractFields } from '../core/contract.ts';
 import { admittedDecisions } from '../core/continuation.ts';
-import { MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, sameLeaseOwner, type CardRun, type BlockedReceipt, type Card, type FindingStage, type Goal, type ReviewFinding, type ReviewInvocation, type ReviewLedger } from '../core/types.ts';
+import { MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, sameLeaseOwner, type CardRun, type BlockedReceipt, type Card, type FindingStage, type Goal, type OwedEvent, type ReviewFinding, type ReviewInvocation, type ReviewLedger } from '../core/types.ts';
 import { resourceKeys, type FencedError } from '../coordination/lease.ts';
 import type { ReviewQueue } from '../coordination/review-queue.ts';
 import { oneLine } from '../probes/git.ts';
@@ -20,7 +20,7 @@ import { currentActor } from '../state/journal.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
 
 /** What the functions of this file read through `deps`: members of `CardHost`. */
-export type ReviewCommonDeps = Pick<CardHost, 'config' | 'repo' | 'git' | 'leases' | 'runner' | 'clock' | 'callRunner' | 'journal' | 'updateRun' | 'owe' | 'owedWith' | 'queue'>;
+export type ReviewCommonDeps = Pick<CardHost, 'config' | 'repo' | 'git' | 'leases' | 'runner' | 'clock' | 'callRunner' | 'journal' | 'updateRun' | 'owe' | 'owedWith' | 'deliverOwed' | 'queue'>;
 
 /** A stopped run takes no review: the refusal of both review stages and of their admissions. */
 export function refuseStopped(run: CardRun): void {
@@ -238,21 +238,19 @@ export function reviewPolicy(deps: ReviewCommonDeps): string {
  */
 export function recordResidualHandoff(deps: ReviewCommonDeps, goal: Goal, card: Card, run: CardRun, cycle: number, candidateDigest: string): CardRun {
   if (run.preReview.handoffs.some((h) => h.cycle === cycle && h.candidateDigest === candidateDigest)) return run;
-  // The marker is persisted under the lock first; the event is journaled only for the write that inserted it.
-  let inserted = false;
+  // The write that inserts the marker owes its event, appended after the write (card T0-PRE-REVIEW-OWED).
+  let owed: OwedEvent | undefined;
   const next = deps.updateRun(goal.id, card.id, (persisted) => {
     const current = persisted ?? run;
     if (current.preReview.handoffs.some((h) => h.cycle === cycle && h.candidateDigest === candidateDigest)) return current;
-    inserted = true;
-    return { ...current, preReview: { ...current.preReview, handoffs: [...current.preReview.handoffs, { cycle, candidateDigest, at: deps.clock() }] } };
-  });
-  if (inserted) {
-    const blocks = next.preReview.rounds.filter((r) => r.cycle === cycle && r.outcome === 'block');
+    const blocks = current.preReview.rounds.filter((r) => r.cycle === cycle && r.outcome === 'block');
     const residual = blocks[blocks.length - 1]?.reasons ?? [];
-    const residualFindings = next.findings.filter((f) => f.stage === 'pre' && !f.resolvedAt).map((f) => f.id);
-    const deadlock = describeDeadlock(next.findings);
-    deps.journal(goal.id).append({ type: 'PRE_REVIEW_DECIDED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { cycle, exhausted: true, action: 'ship', residual, residualFindings, findings: [], reraised: [], resolved: [], deadlock: deadlock || undefined, policyHash: blocks[blocks.length - 1]?.policyHash } });
-  }
+    const residualFindings = current.findings.filter((f) => f.stage === 'pre' && !f.resolvedAt).map((f) => f.id);
+    const deadlock = describeDeadlock(current.findings);
+    owed = deps.owe(goal, 'PRE_REVIEW_DECIDED', { cycle, exhausted: true, action: 'ship', residual, residualFindings, findings: [], reraised: [], resolved: [], deadlock: deadlock || undefined, policyHash: blocks[blocks.length - 1]?.policyHash });
+    return { ...current, preReview: { ...current.preReview, handoffs: [...current.preReview.handoffs, { cycle, candidateDigest, at: deps.clock() }] }, journalOwed: deps.owedWith(goal.id, current, owed) };
+  });
+  if (owed) deps.deliverOwed(goal, card, next, { keys: [owed.key], hold: 'others' });
   return next;
 }
 
