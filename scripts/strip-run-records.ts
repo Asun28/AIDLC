@@ -5,42 +5,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scalar, splitFrontMatter } from '../src/artifacts/frontmatter.ts';
+import { stripRunRecords } from '../src/artifacts/run-records.ts';
 import { loadProjectConfig } from '../src/config.ts';
 
-/** The body lines that start a removed section, trailing white space ignored. */
-const STARTS = new Set(['## Attempt evidence', '## PR summary']);
-/** A level 1 or 2 ATX heading: up to three spaces, one or two hashes, then a space, a tab or the end of the line. */
-const HEADING = /^ {0,3}#{1,2}(?:[ \t]|$)/;
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/s;
-const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
-
-/**
- * The text with each `## Attempt evidence` and `## PR summary` section removed when its front matter `status` reads `merged`;
- * any other text unchanged. A section runs to the next level 1 or 2 heading outside a fenced code block, or to the end of the
- * text; when it ends the text, the blank lines directly before it go too. Every other line is kept byte for byte.
- */
-export function stripRunRecords(text: string): string {
-  const doc = splitFrontMatter(text);
-  if (!doc || scalar(doc.frontMatter, 'status') !== 'merged') return text;
-  const kept: string[] = [];
-  let fence: string | undefined;
-  let removing = false;
-  for (const line of doc.body.match(/[^\n]*\n|[^\n]+/g) ?? []) {
-    const bare = line.replace(/\r?\n?$/, '');
-    if (fence !== undefined) {
-      const close = FENCE_CLOSE.exec(bare)?.[1];
-      if (close !== undefined && close[0] === fence[0] && close.length >= fence.length) fence = undefined;
-    } else {
-      const open = FENCE_OPEN.exec(bare);
-      if (open && !(open[1]![0] === '`' && open[2]!.includes('`'))) fence = open[1];
-      else if (HEADING.test(bare)) removing = STARTS.has(bare.trimEnd());
-    }
-    if (!removing) kept.push(line);
-  }
-  if (removing) while (kept.length > 0 && /^[ \t]*\r?\n?$/.test(kept.at(-1)!)) kept.pop();
-  return text.slice(0, text.length - doc.body.length) + kept.join('');
-}
+export { stripRunRecords };
 
 /** The number of lines of `text`; an unterminated last line counts. */
 const lineCount = (text: string): number => text.split('\n').length - (text === '' || text.endsWith('\n') ? 1 : 0);

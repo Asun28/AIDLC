@@ -1,0 +1,1 @@
+- T0-RUN-RECORDS-MODULE: `stripRunRecords` and its four constants moved unchanged from `scripts/strip-run-records.ts` to `src/artifacts/run-records.ts`, and the script imports and exports it, with no change in what the script prints, writes or returns.
