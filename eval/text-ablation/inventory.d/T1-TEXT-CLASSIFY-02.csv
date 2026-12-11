@@ -34,7 +34,7 @@ CLAUDE.md,141-142,8365,8390,blank line and heading Verifying your work,markup,no
 CLAUDE.md,143-144,8390,8470,The card's dod_command runs the typecheck and the card's own tests,restates,path:.claude/agents/planner.md:18 path:.claude/agents/planner.md:19,delete
 CLAUDE.md,144-144,8470,8481,The DoD checks must all pass,restates,path:src/core/card-machine.ts:36,delete
 CLAUDE.md,144-145,8481,8542,The full suite and the build run in CI on every candidate,restates,path:.github/workflows/ci.yml:13 path:.github/workflows/ci.yml:48 path:.github/workflows/ci.yml:49,delete
-CLAUDE.md,145-146,8542,8636,Run the full suite and the build locally only when the change can break them in a way the card's tests cannot show,judgment,none,keep
+CLAUDE.md,145-146,8542,8636,Run the full suite and the build locally only when the change can break them in a way the card's tests cannot show,restates,path:specs/tasks/T1-EFF-AGENTS-DOD.md:26,delete
 CLAUDE.md,147-147,8636,8684,Lint: zero warnings where a lint gate exists,enforceable,proposed:a CI step that runs the configured lint gate and fails on any warning,convert
 CLAUDE.md,148-148,8684,8739,Paste the DoD output before reporting a task complete,restates,path:src/hooks/index.ts:721 path:.claude/agents/implementer.md:24,delete
 CLAUDE.md,148-149,8739,8792,The card machine refuses SHIP without a DoD receipt,restates,path:docs/ARCHITECTURE.md:170 path:src/core/card-machine.ts:36,delete
@@ -53,13 +53,14 @@ CLAUDE.md,159-160,9367,9463,"At a maker/checker deadlock, after two rounds of mu
 CLAUDE.md,160-160,9463,9488,Do not fan out reviewers,restates,path:docs/plans/PLAN-aidlc-loop.md:230,delete
 CLAUDE.md,160-160,9488,9508,Do not switch accounts,restates,path:docs/plans/PLAN-aidlc-loop.md:206,delete
 CLAUDE.md,161-161,9508,9608,Record a review ruling (aidlc review rule) only on the owner's instruction in the session,restates,path:src/loop/card-runner.ts:685 path:docs/OPERATIONS.md:582,delete
-CLAUDE.md,162-164,9608,9778,"Review a candidate only through the configured gates, aidlc review r3 and first aidlc review pre where preReview.command is set, and run no other review of it",judgment,none,keep
+CLAUDE.md,162-164,9608,9778,"Review a candidate only through the configured gates, aidlc review r3 and first aidlc review pre where preReview.command is set, and run no other review of it",restates,path:CHANGELOG.md:29,delete
 CLAUDE.md,165-166,9778,9865,"After a card run starts, a session does not change the card's contract on its own",restates,path:src/loop/card-runner.ts:858 path:src/loop/card-runner.ts:862,delete
 CLAUDE.md,166-166,9865,9923,The owner's amendment is recorded with aidlc card amend,restates,path:docs/OPERATIONS.md:597,delete
 CLAUDE.md,166-167,9923,9981,A stopped run continues with aidlc card continue,restates,path:docs/OPERATIONS.md:585,delete
 CLAUDE.md,167-169,9981,10096,Run aidlc card amend and aidlc card continue only on the owner's instruction in the session or under a delegation the owner gave and the record names,restates,path:intent/anthropic-practices-study.md:79 path:docs/OPERATIONS.md:597,delete
-CLAUDE.md,169-170,10096,10186,A point the card does not cover and the owner does not amend becomes a follow-up issue,judgment,none,keep
-CLAUDE.md,171-171,10186,10218,Never echo or commit secrets,enforceable,proposed:the gitleaks job of .github/workflows/security-scanners.yml for commits and a hook that refuses a command that prints a secret value,convert
+CLAUDE.md,169-170,10096,10186,A point the card does not cover and the owner does not amend becomes a follow-up issue,restates,path:specs/card-continuation.md:30,delete
+CLAUDE.md,171-171,10186,10199,Never echo secrets,enforceable,proposed:a PreToolUse hook that refuses a command that prints a secret value,convert
+CLAUDE.md,171-171,10199,10218,Never commit secrets,enforceable,check:.github/workflows/security-scanners.yml,convert
 CLAUDE.md,171-171,10218,10262,"Never fabricate endpoints, keys or results",old-model,proposed:unscoped never,rewrite
 CLAUDE.md,172-173,10262,10359,Never feed a script to an interpreter on standard input,restates,path:.claude/agents/implementer.md:35,delete
 CLAUDE.md,173-173,10359,10399,Write the script to a file outside the worktree,restates,path:.claude/agents/implementer.md:35 path:.claude/agents/implementer.md:36,delete
@@ -87,7 +88,7 @@ CLAUDE.md,195-195,11369,11402,Write one action or fact per sentence,restates,pat
 CLAUDE.md,195-196,11402,11445,"Write at most 25 words a sentence, a literal counting as 1",enforceable,proposed:a sentence-length check of at most 25 words over new card and doc prose,convert
 CLAUDE.md,196-196,11445,11470,Write at most 40 words per EARS requirement,restates,path:.claude/agents/planner.md:63 path:.claude/agents/planner.md:64,delete
 CLAUDE.md,196-196,11470,11499,Name actors in active voice,restates,path:intent/ste-writing.md:17,delete
-CLAUDE.md,196-197,11499,11519,Use one term per thing,judgment,none,keep
+CLAUDE.md,196-197,11499,11519,Use one term per thing,restates,path:specs/tasks/T0-STE-WRITING-RULE.md:49 path:specs/tasks/T0-STE-WRITING-RULE.md:50,delete
 CLAUDE.md,197-197,11519,11541,No openers or recaps,restates,path:intent/ste-writing.md:17,delete
 CLAUDE.md,197-198,11541,11606,"Keep needed conditions, exceptions and exact terms over brevity",restates,path:intent/ste-writing.md:54,delete
 CLAUDE.md,198-198,11606,11625,The targets are not gates,restates,path:intent/ste-writing.md:53 path:intent/ste-writing.md:66,delete
