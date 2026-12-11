@@ -715,3 +715,21 @@ test('T0-FOLLOWUP-SECRET-CHECK acceptance 1 and 2: a finding that matches a cred
     recorded(fx, goalId, 101);
   });
 });
+
+test('T0-CLOSURE-GOAL-LOCK acceptance 1: a goal cancelled or moved to another generation after the goal check of card close and before its closure write commits no flag (issue 1025) [R1] [R2]', async (t) => {
+  const expected = { 'goal cancelled': /is terminal \(STOP\); closure cannot change/, 'goal at another generation': /is at generation \d+, the caller holds \d+; reload the goal/ };
+  for (const [name, message] of Object.entries(expected)) {
+    await t.test(name, () => withClose((fx, goalId) => {
+      const update = fx.store.updateCardRun.bind(fx.store);
+      let fired = 0;
+      // The closure write is the close's first card-run update: the goal changes right before it takes the card-run lock.
+      fx.store.updateCardRun = (...args) => {
+        if (!fired) (fired += 1, meanwhile[name]!(fx, goalId));
+        return update(...args);
+      };
+      assert.match(refusal(() => close(fx, goalId, ghOf().runner, { docSync: true })), message, name);
+      assert.equal(fired, 1, `${name}: the goal changed before the closure write`);
+      assert.equal((raw(fx, goalId)['closure'] as Record<string, unknown>)['docSync'], false, `${name}: docSync is not committed`);
+    }));
+  }
+});
