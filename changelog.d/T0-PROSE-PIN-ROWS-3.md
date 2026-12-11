@@ -1,0 +1,1 @@
+- T0-PROSE-PIN-ROWS-3: the test audit gives each candidate prose pin of range 3, from the test file after `tests/scenarios/t0-flow.test.ts` to `tests/surface/lessons.test.ts`, a `prose-pin` row or a one-line reason (issue 516).
