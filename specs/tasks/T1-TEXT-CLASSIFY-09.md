@@ -2,6 +2,7 @@
 id: T1-TEXT-CLASSIFY-09
 title: "eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-09.csv classifies the claims of the implementer and planner agents at the audit base (issue 912, window 1, batch 9 of 10)"
 status: todo
+superseded_by: T1-TEXT-CLASSIFY-09A
 branch: T1-TEXT-CLASSIFY-09
 worktree: D:\wt\AIDLC\T1-TEXT-CLASSIFY-09
 plan_ref: plans/agent-text-audit.md#order-of-work
@@ -41,6 +42,10 @@ hygiene: "Window 1 of issue 912, batch 9 of 10, group agent. Read every file and
 # T1-TEXT-CLASSIFY-09
 
 From issue 912, the agent-text audit, phase 1 steps 3 and 4. Window 1, batch 9 of 10: group `agent`. Plan: `plans/agent-text-audit.md`, Order of work step 3.
+
+Recut on 2026-12-11 on the owner's instruction, so that no batch passes the cap of about 150 rows of `plans/agent-text-audit.md`, Order of work step 3. Fragments 03 to 05 hold 171, 181 and 181 rows against card estimates of at most 140, 139 and 133. At their ratios, counted over its whole files, this batch would hold about 161 rows, 197 at the high count. The batch is split in two, and this card is not run:
+1. T1-TEXT-CLASSIFY-09A: `.claude/agents/implementer.md`.
+2. T1-TEXT-CLASSIFY-09B: `.claude/agents/planner.md`.
 
 ## Deliverable
 `eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-09.csv` holds one row for each claim of the spans of section Batch. It also holds one `markup` row for each span that holds no claim. Each claim row has one class, typed evidence and an action. The card adds this one file, classifies only, and changes no agent-facing text.
