@@ -128,7 +128,7 @@ Card T0-PROSE-PIN-FINDER, issue 516.
 |---|---|---|
 | 1 | `node --test tests/surface/prose-pins.test.ts`, "T0-PROSE-PIN-FINDER acceptance 1" | pass (DoD run below) |
 | 2 | `node --test tests/surface/prose-pins.test.ts`, "T0-PROSE-PIN-FINDER acceptance 2" | pass (DoD run below) |
-| 3 | Reviewer against the diff. `grep` finds no write call in `scripts/prose-pins.ts`. `node <worktree>/scripts/prose-pins.ts --summary` with the working directory in the main checkout at `fb7e3336` | core pin 10 mixed 9; infra 20, 41; scenarios 59, 70; surface 111, 228; total 200, 348; equal to the doc table. The list of 548 lines is the same, line for line, as the attempt 1 list at `32abe845` |
+| 3 | Reviewer against the diff. `grep` finds no write call in `scripts/prose-pins.ts`. `node <worktree>/scripts/prose-pins.ts --summary` with the working directory in the main checkout at `ef3fbd27` | core pin 10 mixed 9; infra 20, 41; scenarios 59, 70; surface 111, 228; total 200, 348; equal to the doc table |
 | 4 | `node --test tests/surface/changelog-fragments.test.ts` | pass (DoD run below) |
 | 5 | `npm run typecheck` and `tests/surface/test-audit.test.ts` in the DoD | pass (DoD run below) |
 | RED | Commit `fdb324cd`: the fixture test without the script | exit 1; tests 2, fail 2; acceptance 1 `ERR_MODULE_NOT_FOUND`; acceptance 2 CLI status 1, expected 0 |
@@ -214,3 +214,22 @@ Repair of R3 decision 2. Each finding has a row in acceptance 1 or 2; the attemp
 A pattern is prose by its text, or when each tracked file it matches is prose. At `fb7e3336` the counts stay 200 pin and 348 mixed; 8 rows lose an other path that only a part of a failed `join` run gave.
 
 Guard sweep of the decision 2 repair: 24 of 25 loosened forms fail a test. One is equivalent: the alias loop without the visited set, since the checker resolves a circular alias to the unknown symbol, which is no alias. Loosened forms: each unwrapped target kind; one global scope; source options not passed; import and export declarations walked; star exports not recorded, not followed into helpers, named ones counted, seen twice; a missing member records no star; member chains off; element access off; a member that leaves the program walked on; the leading segment retry off, for any star, without a literal segment; prose by text only, or when any match is prose; failed `join` parts classified; a failed run of any call consumed; `+` operands classified.
+
+Repair to the amended contract (owner amendment of 2026-12-11, `ef3fbd27`). RED 9: commit `7f6a8b3f` adds the rows the amendment names; against `7081ffb4` it fails at `type-only external star` and at the summary counts.
+
+| Item | Change | Row |
+|---|---|---|
+| R14 | the line counts U+000A only | `after separator`, with its line asserted |
+| R7, decision 3 finding 6 | the external star key is file and member | `external star two members` |
+| R2 (f), decision 3 finding 7 | `export type * from` is skipped | `type-only external star` |
+| R5, F23 | no code change; the rule already gives other | `mixed pattern` |
+| R4 | no code change | `literal key` |
+| R5 | no code change | `resolve parts` |
+| R8 | no code change | acceptance 2: `tests/deep` |
+| R11 (b), (e), (j) | the doc states the candidate-list claim, any other unnamed form as a miss, and the wildcard rule | reviewer |
+
+At `ef3fbd27` the counts stay 200 pin and 348 mixed; 20 candidates get a corrected line (R14).
+
+Guard sweep of this repair: type-only star followed, star key by file only, line by the TypeScript line map; each killed (acceptance 1).
+
+Budget-counted diff of the candidate against its base `6cc10e88`, card file excluded: script 312, test 319, doc 20, fragment 1, all added: 652 lines, within 720.
