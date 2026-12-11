@@ -40,7 +40,7 @@ CLAUDE.md,41-41,2038,2128,"docs/ARCHITECTURE.md, Module map, describes each laye
 CLAUDE.md,42-42,2128,2190,State lives under <main checkout>/.aidlc/,restates,path:docs/ARCHITECTURE.md:210,delete
 CLAUDE.md,42-43,2190,2215,The state directory is shared by all worktrees,restates,path:docs/ARCHITECTURE.md:210 path:src/state/paths.ts:7,delete
 CLAUDE.md,43-44,2215,2315,"Every ShipPath adapter (scaffold, github, dry-run) prints the same scaffold-style sentinels; the dry-run path prints only [SAGA-DONE] merged or the bare outcome name",stale,path:src/delivery/ship.ts:472,fix
-CLAUDE.md,44-45,2315,2364,classifyShipOutput maps the outcomes of every ship path uniformly,restates,path:docs/ARCHITECTURE.md:246 path:src/delivery/ship.ts:471,delete
+CLAUDE.md,44-45,2315,2364,classifyShipOutput maps the outcomes of every ship path uniformly; a dry-run ci-red receipt prints no sentinel and classifies as unclassified,stale,path:src/delivery/ship.ts:472 path:src/delivery/ship.ts:327 path:src/delivery/ship.ts:103,fix
 CLAUDE.md,45-45,2364,2414,A review verdict is the last stdout line of JSON,restates,path:src/config.ts:42 path:src/review/pre-review.ts:5,delete
 CLAUDE.md,45-46,2414,2473,The verdict is written next to the candidate under <worktree>/.review/,restates,path:docs/OPERATIONS.md:506 path:docs/ARCHITECTURE.md:246,delete
 CLAUDE.md,46-47,2473,2567,"The hooks are wired in .claude/settings.json for PreToolUse, Stop and UserPromptSubmit",restates,path:.claude/settings.json:49 path:.claude/settings.json:61 path:.claude/settings.json:71,delete
@@ -51,7 +51,7 @@ CLAUDE.md,53-54,2857,2955,"To change what the loop does next, change the evidenc
 CLAUDE.md,55-55,2955,2956,blank line,markup,none,none
 CLAUDE.md,56-56,2956,2976,Review comes before ship,restates,path:src/cli/main.ts:1356,delete
 CLAUDE.md,56-57,2976,3041,SHIP requires an R3 formal review pass on the current candidate,restates,path:src/cli/main.ts:1356 path:docs/OPERATIONS.md:494,delete
-CLAUDE.md,57-57,3041,3120,SHIP requires a fresh R2 pre-review pass before R3 only when preReview.command is set,restates,path:docs/OPERATIONS.md:506 path:docs/OPERATIONS.md:524,delete
+CLAUDE.md,57-57,3041,3120,"SHIP requires a fresh R2 pre-review pass before R3 when preReview.command is set; exhausted rounds with onExhausted ship, or a ruling, also let the candidate on",stale,path:src/loop/card-runner.ts:494 path:src/loop/card-runner.ts:487 path:docs/OPERATIONS.md:524,fix
 CLAUDE.md,58-58,3120,3153,This repository leaves preReview.command empty,restates,path:aidlc.config.json:53 path:docs/OPERATIONS.md:494,delete
 CLAUDE.md,58-58,3153,3193,A candidate here goes from the DoD to R3,restates,path:docs/OPERATIONS.md:494,delete
 CLAUDE.md,58-60,3193,3284,R2 and R3 are external commands configured in aidlc.config.json under preReview and formalReview,restates,path:src/config.ts:43 path:src/config.ts:83 path:aidlc.config.json:52 path:aidlc.config.json:97,delete
@@ -95,7 +95,7 @@ CLAUDE.md,96-97,5496,5544,"Tests live under tests/core, tests/infra, tests/scena
 CLAUDE.md,97-99,5544,5704,"The shared fixtures are tests/core/_fixtures.ts, tests/infra/helpers.ts and makeFixture in tests/scenarios/_harness.ts for end-to-end goal and card runs",restates,path:tests/core/_fixtures.ts:1 path:tests/scenarios/_harness.ts:2 path:tests/scenarios/_harness.ts:11 path:tests/scenarios/_harness.ts:83,delete
 CLAUDE.md,99-100,5704,5732,Use fixed ISO timestamps in tests,restates,path:docs/plans/PLAN-v5.1-hardening.md:36,delete
 CLAUDE.md,101-102,5732,5842,templates/claude/** and .claude/** are kept identical apart from the hook command in settings.json,restates,path:tests/surface/mirror.test.ts:33 path:tests/surface/mirror.test.ts:65,delete
-CLAUDE.md,102-102,5842,5853,Edit both copies,enforceable,check:tests/surface/mirror.test.ts,convert
+CLAUDE.md,102-102,5842,5853,Edit both copies,restates,path:tests/surface/mirror.test.ts:38 path:tests/surface/mirror.test.ts:39 path:tests/surface/mirror.test.ts:65,delete
 CLAUDE.md,103-103,5853,5925,.claude/skills/verify-*/ holds this repository's own verify skills,restates,path:docs/OPERATIONS.md:939,delete
 CLAUDE.md,104-104,5925,5972,The verify skills have no copy under templates/claude/,restates,path:docs/OPERATIONS.md:945 path:tests/surface/mirror.test.ts:52,delete
 CLAUDE.md,104-105,5972,6015,aidlc init does not install the verify skills,restates,path:docs/OPERATIONS.md:945,delete
