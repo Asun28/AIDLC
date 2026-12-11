@@ -1,7 +1,7 @@
 ---
 id: T0-PROSE-PIN-ROWS-3
 title: "The test audit gives each candidate prose pin of range 3, from the test file after `tests/scenarios/t0-flow.test.ts` to `tests/surface/lessons.test.ts`, a `prose-pin` row or a one-line reason, by fixed row rules (issue 516, rows 3 of 5)"
-status: todo
+status: merged
 branch: T0-PROSE-PIN-ROWS-3
 worktree: D:\wt\AIDLC\T0-PROSE-PIN-ROWS-3
 allow_paths:
