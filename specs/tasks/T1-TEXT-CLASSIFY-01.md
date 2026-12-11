@@ -1,7 +1,7 @@
 ---
 id: T1-TEXT-CLASSIFY-01
 title: "eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-01.csv classifies the claims of CLAUDE.md lines 1 to 114 at the audit base (issue 912, window 1, batch 1 of 10)"
-status: todo
+status: merged
 branch: T1-TEXT-CLASSIFY-01
 worktree: D:\wt\AIDLC\T1-TEXT-CLASSIFY-01
 plan_ref: plans/agent-text-audit.md#order-of-work
