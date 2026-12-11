@@ -1,7 +1,7 @@
 ---
 id: T0-PROSE-PIN-ROWS-2
 title: "The test audit gives each candidate prose pin of range 2, from the test file after `tests/scenarios/fault-points.test.ts` to `tests/scenarios/t0-flow.test.ts`, a `prose-pin` row or a one-line reason, by fixed row rules (issue 516, rows 2 of 5)"
-status: todo
+status: merged
 branch: T0-PROSE-PIN-ROWS-2
 worktree: D:\wt\AIDLC\T0-PROSE-PIN-ROWS-2
 allow_paths:
