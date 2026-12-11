@@ -1,0 +1,1 @@
+- T0-PRE-REVIEW-OWED: the card-run write that drops an abandoned R2 round, and the one that stores the residual hand-off of exhausted R2 rounds, owe their `PRE_REVIEW_DECIDED` event, so an append that fails after the write is made once by the next card command (issues 1005 and 1016).

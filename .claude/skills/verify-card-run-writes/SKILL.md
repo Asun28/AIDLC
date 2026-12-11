@@ -19,8 +19,8 @@ Harm: a card the journal reports in one state while the run record holds another
 ## Coverage
 - `tests/scenarios/fault-points.test.ts`: `enumerate`, `underFaults`, `recover`, `check`, `drive`, `endState`, `judge`
 - `src/loop/card-runner.ts`: `CardRunner.recordAttempt`, `CardRunner.preReview`, `CardRunner.formalReview`, `CardRunner.next`, `CardRunner.applyShipResult`, `CardRunner.save`, `CardRunner.deliverOwed`, `CardRunner.markClosure`
-- `src/loop/card-review-common.ts`: `commitReviewed`
-- `src/loop/card-pre-review.ts`: `preReview`
+- `src/loop/card-review-common.ts`: `commitReviewed`, `recordResidualHandoff`
+- `src/loop/card-pre-review.ts`: `preReview`, `preReviewGate`
 - `src/loop/card-formal-review.ts`: `formalReview`, `commitFormalResult`
 - `src/loop/card-closure.ts`: `markClosure`, `recordFollowups`, `writeFollowups`, `writeClosure`
 - `src/loop/card-ship-result.ts`: `applyShipResult`
@@ -51,6 +51,10 @@ stores the CI WAIT, and its end is CLOSE after one ship and one `resumeCi` call.
 test file and in docs/OPERATIONS.md, Fault-point check. Stage J drives
 `card next` at SHIP whose ship ends `dod-failed` once: the failed-result write
 owes the refutation `ATTEMPT_FINISHED`, and its end is CLOSE after a second success ships.
+Two further tests fail the `PRE_REVIEW_DECIDED` append of `card next` after the
+write that drops an expired R2 round, and after the write that stores the
+residual hand-off of exhausted R2 rounds (`onExhausted: ship`); the next
+`card next` appends the event once.
 
 Sync commit: `1145a81b009a2bc2e9c6f2ddd5f660b643e4a6ff`
 
