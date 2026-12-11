@@ -228,7 +228,8 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
       if (s !== undefined && !consumed.has(n) && !isPlus(n.parent)) classify(s, file, r);
       const member = memberName(n);
       if (member !== undefined) {
-        // A member of an imported module reaches that export alone.
+        // A member of an imported module reaches that export alone; a key in brackets is path text first (card T0-PROSE-PIN-BRACKET-KEY).
+        if (ts.isElementAccessExpression(n)) classify(member, file, r);
         const m = moduleOf((n as ts.PropertyAccessExpression).expression, member, r);
         if (m === null) return;
         const one = m && checker.tryGetMemberInModuleExports(member, m);

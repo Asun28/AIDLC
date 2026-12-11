@@ -1,0 +1,1 @@
+- T0-PROSE-PIN-BRACKET-KEY (issue 1031): `node scripts/prose-pins.ts` reads a string key in brackets on a namespace import, such as `ns['README.md']`, as path text, also where the export is missing or the namespace leaves `tests/`.
