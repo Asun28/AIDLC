@@ -1,7 +1,7 @@
 ---
 id: T0-CLOSURE-GOAL-LOCK
 title: "`card close` writes no closure flag when the goal was cancelled or moved to another generation after its goal check (issue 1025)"
-status: todo
+status: merged
 branch: T0-CLOSURE-GOAL-LOCK
 worktree: D:\wt\AIDLC\T0-CLOSURE-GOAL-LOCK
 allow_paths:
