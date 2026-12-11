@@ -1,0 +1,1 @@
+- T0-RUN-RECORDS-STRIP: `node scripts/strip-run-records.ts` counts the `## Attempt evidence` and `## PR summary` sections of the tracked merged cards under `cardsDir` and `archiveDir`, and removes them with `--write`; the loop does not run it and closure keeps both sections.
