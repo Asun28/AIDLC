@@ -127,6 +127,178 @@ npm run typecheck && node --test tests/surface/test-audit.test.ts tests/surface/
 | Budget | 580 = 12.3 x 47, rounded to 10; approved 670 |
 | Range prototype, S1 to S5 and measured diff | registration gate (hygiene) |
 
+## Attempt evidence
+Base `d28747f2` (origin/main at PREPARE). Range 5 at the base holds the 41 files and 133 candidates of the draft prototype at `43223b35`.
+
+| Check | Result |
+|---|---|
+| Finder at `d28747f2`, `node scripts/prose-pins.ts` | exit 0; 550 lines; range 5 (41 files, `tests/surface/release-version.test.ts` to `tests/surface/worktree-path-once.test.ts`, the tracked `tests/**/*.test.ts` files that sort after `tests/surface/readme.test.ts`): 133 candidates, 31 `pin`, 102 `mixed`, none `(computed)`. `tests/surface/text-inventory.test.ts:384` holds one U+2028. The finder counts U+000A only, so each finder line is the `git grep -n` call line (checked for all 133). |
+| C1, candidate to row or reason (script over the finder list and the written JSON and md files) | 133 candidates: 36 rows, 97 reason entries in 12 lines; 0 match both, 0 match neither, 0 new rows unmatched; rows in finder order; block counts equal the matches. 2 supplemental tests in 1 line. Table below. |
+| C2, arm ranges (TypeScript AST over each row's test) | Every `assert` call, from its first to its last line, lies inside one named range. No line is in both arms, no range lies outside its test, and each range holds an assertion. No row's test calls a helper under `tests/` that holds an `assert`; the `section` closure of `tests/surface/verifier.test.ts:482` lies inside the test. E form, the finder kind in E and A checked on all 36 rows: 0 errors. |
+| Changelog source of each row | 26 rows name `CHANGELOG.md`. Each reads the whole file, reads it through `changelogSince010` of `tests/infra/changelog.ts` (from `## Unreleased` down to the 0.1.0 heading), or slices it itself from `## Unreleased` to `## 0.1.0`, which holds the 0.2.0 section. No row slices the Unreleased section alone, so no row names `CHANGELOG.md Unreleased`. |
+| Existence and `shared` rules | The existence assertions of `tests/surface/removed-surface.test.ts:115`, `:154` and `:188` are other arms. `:42` only checks existence and reads no file, so it is `data`. Each `shared` line names the fixed text that its assertion combines with another check. No consistency check without fixed text is `shared`. |
+| Rows | 36: 23 `remove` (all `pin`, `Other arms: none`), 13 `update`. 8 are `mixed` with other arms. 5 are `pin` with other arms: existence checks (`removed-surface.test.ts:115`, `:154`, `:188`), the count of the release entries, a size check (`release-version.test.ts:22`), and the form check of the `--dod-receipt` examples, a doc check (`unattended.test.ts:67`). |
+| Reasons | 97 finder candidates in 12 lines: 88 `data`, 6 `shared`, 3 `excluded`, 0 `unnamed`. 2 supplemental tests in 1 line: `excluded` (supplemental). |
+| S1 `git grep -n -E 'readdirSync\|opendirSync\|globSync\|\.readdir\(' -- <41 files>` | 75 hits, 19 import lines, 56 others. None lists a prose directory of the repository: they list `src/`, `src/probes`, `tests/`, `.claude`, `templates`, the workflow directory, or a temporary, state, cache or case directory. Issue 1031 form, a bracketed string key: `git grep -n -E "[A-Za-z_]\[['\"\`](readFileSync\|readFile\|readdirSync\|openSync\|createReadStream)['\"\`]\]"` has 3 hits, `tests/surface/web-guidance.test.ts:455`, `:457` and `:466`. They replace `readdirSync` for the `specs/tasks` of a temporary repository. Adds 0 tests. |
+| S2 `git grep -n -E 'README\.md\|CHANGELOG\|changelog\.d\|OPERATIONS\|ARCHITECTURE\|LESSONS\|DELIVERY-OPS\|THIRD-PARTY\|(^\|[^A-Za-z])(docs\|specs\|intent\|plans)([^A-Za-z]\|$)' -- <41 files>` | 405 hits: 1 import line, 254 inside a candidate's call, 64 inside 16 other tests, 86 outside every test call. The hits inside other tests are values: in-memory trees and fixture rows of `text-inventory.test.ts`, a literal that `task-ps1-argv.test.ts:130` counts in `src/`, test names of `test-temp-cleanup.test.ts:147`, the `intent` helper of `verifier-binding.test.ts` and `verifier.test.ts`, and the `specs/tasks` of a temporary repository (`web-guidance.test.ts:452`). The hits outside every call are comments, fixture builders, in-memory trees, and constants and helpers that only listed candidates read (`audit` of `test-audit.test.ts`, `section` of `verifier-binding.test.ts`, the sentence constants and `docsHold` of `review-bench.test.ts` and `templates.test.ts`). Adds 0 tests. |
+| S3 `git grep -n -E 'process\.env\|readFileSync\((path\.)?(join\|resolve)\([A-Za-z_]+\)' -- <41 files>` | 27 hits: 26 `process.env`, and `verifier-binding.test.ts:277` in `section`, read only by candidate `:305`. `tests/surface/stats.test.ts:478` and `:609` run `aidlc review stats` with `cwd: root`. The command reads the cards of this repository through `loadCardRegistry` (`src/cli/main.ts`, `review stats`), so the hits find the tests `stats.test.ts:471` and `:599`: `excluded` (supplemental). The other hits pass, filter or replace the environment of a child process in a temporary directory. Adds 2 tests. |
+| S4 `git grep -n -E '(^\|[^A-Za-z_.])(it\|test)\.(skip\|only\|todo\|each)\(\|[=:,(]\s*(it\|test)\s*[,;)]' -- <41 files>` | 0 hits. Adds 0 tests. |
+| S5 `git grep -n -E "(^\|[^A-Za-z_.])(it\|test)\(\s*[^'\"[:space:]]" -- <41 files>` | 47 hits: 46 calls with a template name, none a finder candidate, and `test-audit.test.ts:113`, a string of the fixture source. Of the files where S2 has a hit outside the candidates' calls, `web-guidance.test.ts` (27 hits) and `test-audit.test.ts` hold S5 hits; their values are refusal forms, platforms and layouts of temporary repositories. The tests of `review-git-bounds.test.ts`, `review-ids-once.test.ts`, `secret-token-patterns.test.ts` and `web-devtools-cli.test.ts` read `src/` files or no file. Adds 0 tests. |
+| DoD `npm run typecheck && node --test tests/surface/test-audit.test.ts tests/surface/changelog-fragments.test.ts` | exit 0; typecheck clean; `check:tree` in the typecheck: tests 466, pass 466; DoD tests 8, pass 8. `tests/surface/prose-pins.test.ts` and `tests/surface/text-inventory.test.ts`, which name the md file: tests 25, pass 25. |
+| `git diff --numstat` outside the card file | JSON 288 added; md 55 added, 1 deleted; fragment 1 added: 345 of 580 |
+
+Acceptance items:
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/test-audit.test.ts` (in the DoD) | pass |
+| 2 | C1 script over the finder list and the written files (table below) | 133 matched: 36 rows, 97 reasons; 0 both, 0 neither; S1 to S5 add 2 tests, each with a reason; block counts equal |
+| 3 | C2 script (arm ranges), the E pattern and the changelog source check over all 36 rows | 0 errors; A is `remove` only for `pin` with `Other arms: none` |
+| 4 | Each reason line read against its tests; the first rule that applies gives the code | 13 lines checked |
+| 5 | Diff of `docs/reliability/test-audit.md` and the JSON file | range-5 block right after the range-4 block; Rows by class `prose-pin` 228; the 196 rows of main and `commit` `1a757adb` unchanged and first |
+| 6 | S1 to S5 rows above | commands, hit counts, 2 tests added with their reason |
+| 7 | `node --test tests/surface/changelog-fragments.test.ts` (in the DoD) | pass |
+| 8 | `npm run typecheck`, which runs `npm run check:tree` | exit 0; check:tree 466 of 466 |
+| 9 | `## PR summary`, Why / Intent | holds `Closes #516` |
+
+C1 table (finder order; `#` is the line of the range-5 finder list):
+
+| # | kind | finder line | match |
+|---|---|---|---|
+| 1 | pin | `tests/surface/release-version.test.ts:22` | row, update |
+| 2 | mixed | `tests/surface/release-version.test.ts:35` | reason `shared` |
+| 3 | pin | `tests/surface/removed-surface.test.ts:22` | row, remove |
+| 4 | pin | `tests/surface/removed-surface.test.ts:42` | reason `data` |
+| 5 | pin | `tests/surface/removed-surface.test.ts:47` | row, remove |
+| 6 | pin | `tests/surface/removed-surface.test.ts:68` | row, remove |
+| 7 | mixed | `tests/surface/removed-surface.test.ts:99` | row, update |
+| 8 | pin | `tests/surface/removed-surface.test.ts:115` | row, update |
+| 9 | pin | `tests/surface/removed-surface.test.ts:137` | row, remove |
+| 10 | pin | `tests/surface/removed-surface.test.ts:154` | row, update |
+| 11 | pin | `tests/surface/removed-surface.test.ts:177` | row, remove |
+| 12 | pin | `tests/surface/removed-surface.test.ts:188` | row, update |
+| 13 | mixed | `tests/surface/review-bench-export.test.ts:117` | reason `data` |
+| 14 | mixed | `tests/surface/review-bench-export.test.ts:144` | reason `data` |
+| 15 | mixed | `tests/surface/review-bench-export.test.ts:155` | reason `data` |
+| 16 | mixed | `tests/surface/review-bench-export.test.ts:178` | reason `data` |
+| 17 | mixed | `tests/surface/review-bench-export.test.ts:202` | reason `data` |
+| 18 | mixed | `tests/surface/review-bench-export.test.ts:221` | reason `data` |
+| 19 | mixed | `tests/surface/review-bench-export.test.ts:237` | reason `data` |
+| 20 | mixed | `tests/surface/review-bench-export.test.ts:268` | reason `data` |
+| 21 | mixed | `tests/surface/review-bench-export.test.ts:279` | reason `data` |
+| 22 | mixed | `tests/surface/review-bench-export.test.ts:293` | reason `data` |
+| 23 | mixed | `tests/surface/review-bench-export.test.ts:306` | reason `data` |
+| 24 | mixed | `tests/surface/review-bench-export.test.ts:326` | reason `data` |
+| 25 | mixed | `tests/surface/review-bench-export.test.ts:346` | reason `data` |
+| 26 | mixed | `tests/surface/review-bench-export.test.ts:365` | reason `data` |
+| 27 | mixed | `tests/surface/review-bench-export.test.ts:387` | reason `data` |
+| 28 | mixed | `tests/surface/review-bench-export.test.ts:408` | reason `data` |
+| 29 | mixed | `tests/surface/review-bench-export.test.ts:424` | reason `data` |
+| 30 | mixed | `tests/surface/review-bench-export.test.ts:443` | reason `data` |
+| 31 | mixed | `tests/surface/review-bench-export.test.ts:457` | reason `data` |
+| 32 | mixed | `tests/surface/review-bench-export.test.ts:471` | reason `data` |
+| 33 | mixed | `tests/surface/review-bench-export.test.ts:505` | reason `data` |
+| 34 | mixed | `tests/surface/review-bench-export.test.ts:527` | reason `data` |
+| 35 | mixed | `tests/surface/review-bench-export.test.ts:556` | reason `data` |
+| 36 | mixed | `tests/surface/review-bench-export.test.ts:604` | reason `data` |
+| 37 | mixed | `tests/surface/review-bench-export.test.ts:626` | reason `data` |
+| 38 | mixed | `tests/surface/review-bench-export.test.ts:639` | reason `data` |
+| 39 | mixed | `tests/surface/review-bench-export.test.ts:653` | reason `data` |
+| 40 | mixed | `tests/surface/review-bench-export.test.ts:679` | reason `data` |
+| 41 | mixed | `tests/surface/review-bench-export.test.ts:691` | reason `data` |
+| 42 | mixed | `tests/surface/review-bench-export.test.ts:731` | reason `data` |
+| 43 | mixed | `tests/surface/review-bench-export.test.ts:750` | reason `data` |
+| 44 | mixed | `tests/surface/review-bench-export.test.ts:780` | reason `data` |
+| 45 | mixed | `tests/surface/review-bench-export.test.ts:809` | reason `data` |
+| 46 | mixed | `tests/surface/review-bench-export.test.ts:822` | reason `data` |
+| 47 | mixed | `tests/surface/review-bench-export.test.ts:842` | reason `data` |
+| 48 | mixed | `tests/surface/review-bench-export.test.ts:867` | reason `data` |
+| 49 | mixed | `tests/surface/review-bench-export.test.ts:905` | reason `data` |
+| 50 | mixed | `tests/surface/review-bench-export.test.ts:926` | row, update |
+| 51 | mixed | `tests/surface/review-bench-formal-command.test.ts:101` | reason `data` |
+| 52 | mixed | `tests/surface/review-bench-formal-command.test.ts:137` | reason `data` |
+| 53 | mixed | `tests/surface/review-bench-formal-command.test.ts:151` | reason `data` |
+| 54 | mixed | `tests/surface/review-bench-order-pre.test.ts:98` | reason `data` |
+| 55 | mixed | `tests/surface/review-bench-order-pre.test.ts:154` | reason `data` |
+| 56 | mixed | `tests/surface/review-bench-order-pre.test.ts:216` | reason `data` |
+| 57 | mixed | `tests/surface/review-bench-rounds.test.ts:115` | reason `data` |
+| 58 | mixed | `tests/surface/review-bench-rounds.test.ts:135` | reason `data` |
+| 59 | mixed | `tests/surface/review-bench-rounds.test.ts:190` | reason `data` |
+| 60 | mixed | `tests/surface/review-bench-rounds.test.ts:246` | reason `data` |
+| 61 | mixed | `tests/surface/review-bench.test.ts:135` | reason `data` |
+| 62 | mixed | `tests/surface/review-bench.test.ts:151` | reason `data` |
+| 63 | mixed | `tests/surface/review-bench.test.ts:171` | reason `data` |
+| 64 | mixed | `tests/surface/review-bench.test.ts:213` | reason `data` |
+| 65 | mixed | `tests/surface/review-bench.test.ts:258` | reason `data` |
+| 66 | mixed | `tests/surface/review-bench.test.ts:295` | reason `data` |
+| 67 | mixed | `tests/surface/review-bench.test.ts:330` | reason `data` |
+| 68 | mixed | `tests/surface/review-bench.test.ts:356` | reason `data` |
+| 69 | mixed | `tests/surface/review-bench.test.ts:393` | reason `data` |
+| 70 | mixed | `tests/surface/review-bench.test.ts:428` | reason `data` |
+| 71 | mixed | `tests/surface/review-bench.test.ts:507` | reason `shared` |
+| 72 | mixed | `tests/surface/review-bench.test.ts:531` | reason `data` |
+| 73 | mixed | `tests/surface/review-bench.test.ts:556` | reason `data` |
+| 74 | pin | `tests/surface/review-bench.test.ts:572` | row, remove |
+| 75 | mixed | `tests/surface/review-bench.test.ts:593` | reason `data` |
+| 76 | mixed | `tests/surface/review-bench.test.ts:651` | reason `data` |
+| 77 | mixed | `tests/surface/review-bench.test.ts:689` | reason `data` |
+| 78 | mixed | `tests/surface/review-bench.test.ts:714` | reason `data` |
+| 79 | mixed | `tests/surface/review-bench.test.ts:729` | reason `data` |
+| 80 | mixed | `tests/surface/review-bench.test.ts:746` | reason `data` |
+| 81 | mixed | `tests/surface/review-bench.test.ts:768` | reason `data` |
+| 82 | mixed | `tests/surface/review-bench.test.ts:817` | reason `data` |
+| 83 | mixed | `tests/surface/review-bench.test.ts:837` | reason `data` |
+| 84 | mixed | `tests/surface/review-bench.test.ts:867` | reason `data` |
+| 85 | mixed | `tests/surface/review-bench.test.ts:923` | reason `data` |
+| 86 | mixed | `tests/surface/review-bench.test.ts:946` | reason `data` |
+| 87 | mixed | `tests/surface/review-bench.test.ts:981` | reason `data` |
+| 88 | mixed | `tests/surface/review-bench.test.ts:1026` | reason `data` |
+| 89 | mixed | `tests/surface/review-bench.test.ts:1053` | reason `data` |
+| 90 | mixed | `tests/surface/review-bench.test.ts:1070` | reason `data` |
+| 91 | mixed | `tests/surface/review-bench.test.ts:1097` | reason `data` |
+| 92 | mixed | `tests/surface/review-bench.test.ts:1115` | reason `data` |
+| 93 | mixed | `tests/surface/review-bench.test.ts:1144` | reason `data` |
+| 94 | mixed | `tests/surface/review-bench.test.ts:1171` | reason `data` |
+| 95 | mixed | `tests/surface/review-bench.test.ts:1207` | reason `data` |
+| 96 | mixed | `tests/surface/review-bench.test.ts:1247` | reason `data` |
+| 97 | mixed | `tests/surface/review-bench.test.ts:1269` | reason `data` |
+| 98 | mixed | `tests/surface/review-bench.test.ts:1289` | row, update |
+| 99 | mixed | `tests/surface/review-bench.test.ts:1294` | reason `data` |
+| 100 | pin | `tests/surface/reviewer-env.test.ts:111` | row, remove |
+| 101 | pin | `tests/surface/templates.test.ts:114` | row, remove |
+| 102 | mixed | `tests/surface/templates.test.ts:136` | reason `data` |
+| 103 | mixed | `tests/surface/templates.test.ts:224` | row, update |
+| 104 | mixed | `tests/surface/templates.test.ts:245` | row, update |
+| 105 | pin | `tests/surface/templates.test.ts:267` | row, remove |
+| 106 | mixed | `tests/surface/templates.test.ts:282` | row, update |
+| 107 | mixed | `tests/surface/templates.test.ts:302` | row, update |
+| 108 | pin | `tests/surface/templates.test.ts:326` | row, remove |
+| 109 | pin | `tests/surface/templates.test.ts:342` | row, remove |
+| 110 | mixed | `tests/surface/templates.test.ts:389` | reason `shared` |
+| 111 | pin | `tests/surface/templates.test.ts:397` | row, remove |
+| 112 | mixed | `tests/surface/templates.test.ts:625` | reason `shared` |
+| 113 | pin | `tests/surface/templates.test.ts:689` | row, remove |
+| 114 | pin | `tests/surface/templates.test.ts:734` | row, remove |
+| 115 | pin | `tests/surface/templates.test.ts:801` | row, remove |
+| 116 | mixed | `tests/surface/templates.test.ts:860` | reason `shared` |
+| 117 | pin | `tests/surface/templates.test.ts:882` | row, remove |
+| 118 | mixed | `tests/surface/templates.test.ts:948` | reason `shared` |
+| 119 | mixed | `tests/surface/test-audit.test.ts:118` | reason `excluded` |
+| 120 | pin | `tests/surface/test-audit.test.ts:176` | reason `excluded` |
+| 121 | pin | `tests/surface/test-audit.test.ts:190` | reason `excluded` |
+| 122 | mixed | `tests/surface/text-inventory.test.ts:53` | reason `data` |
+| 123 | mixed | `tests/surface/text-inventory.test.ts:85` | reason `data` |
+| 124 | mixed | `tests/surface/text-inventory.test.ts:450` | reason `data` |
+| 125 | mixed | `tests/surface/tsconfig-gate.test.ts:23` | row, update |
+| 126 | pin | `tests/surface/unattended.test.ts:21` | row, remove |
+| 127 | pin | `tests/surface/unattended.test.ts:57` | row, remove |
+| 128 | pin | `tests/surface/unattended.test.ts:67` | row, update |
+| 129 | pin | `tests/surface/unattended.test.ts:82` | row, remove |
+| 130 | pin | `tests/surface/unattended.test.ts:94` | row, remove |
+| 131 | pin | `tests/surface/verifier-binding.test.ts:305` | row, remove |
+| 132 | pin | `tests/surface/verifier.test.ts:229` | row, remove |
+| 133 | pin | `tests/surface/verifier.test.ts:482` | row, remove |
+
 ## PR summary
 ### What
 The test audit lists the prose pins of range 5, from the test file after `tests/surface/readme.test.ts` to the last test file. Each finder candidate there has a `prose-pin` row or a one-line reason.

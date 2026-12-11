@@ -1568,6 +1568,294 @@
       "evidence": "Finder: mixed. Prose arms: line 280 (docs/QUICKSTART.md). Other arms: line 278 (the count of the `aidlc` command lines, a size check that Prose pins excludes) and lines 281-287 (the CLI help of each command and option the doc names), kept.",
       "coveredBy": "none",
       "action": "update"
+    },
+    {
+      "file": "tests/surface/release-version.test.ts",
+      "test": "CHANGELOG.md holds the release section between Unreleased and 0.1.0",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 23-28 and 30-32 (CHANGELOG.md). Other arms: line 29 (the count of the entries of the release section, a size check that Prose pins excludes), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/removed-surface.test.ts",
+      "test": "T1-SWEEP-DEAD-CODE acceptance 3: the README Limits table states the lifecycle repair bound as unenforced [R1] [T0-README-PLAIN R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 23-27 (README.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/removed-surface.test.ts",
+      "test": "T1-SWEEP-DEAD-CODE acceptance 7: the CHANGELOG names the card, the removed exports, the dropped field and the refused value [R6]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 48-54 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/removed-surface.test.ts",
+      "test": "T1-SWEEP2-DUPLICATES acceptance 6: the traceability rows cite the production code and the new tests; the CHANGELOG names the card and the nine removed names [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 69-84 (docs/REQUIREMENTS-TRACEABILITY.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/removed-surface.test.ts",
+      "test": "T1-SWEEP2-TEST-ONLY acceptance 4: row R25-R27 says the loop calls findingMarker; ship.ts names classifyCiFailure as the decoder; the CHANGELOG names the card [R4] [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 100-102 and 106-112 (docs/REQUIREMENTS-TRACEABILITY.md, CHANGELOG.md). Other arms: lines 103-105 (the text of `src/delivery/ship.ts`, a source-contract check), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/removed-surface.test.ts",
+      "test": "T0-STALE-DOCS-REMOVE acceptance 1: the dated project snapshot and the v3 plan archive are gone, and nothing live names them [R1] [R2]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 117-120 (README.md, docs/plans/PLAN-aidlc-loop.md). Other arms: line 116 (the absence of `docs/PROJECT-STATE.md` and `docs/plans/PLAN-aidlc-loop-v3-archive.md`, an existence check), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/removed-surface.test.ts",
+      "test": "T0-SWEEP3-METHODS acceptance 2: the changelog fragment names the four removed methods [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 138-141 (changelog.d/T0-SWEEP3-METHODS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/removed-surface.test.ts",
+      "test": "T0-SWEEP3-AMEND-ROUTE acceptance 2: row Q5 says no command selects among the five routes; the legend defines partial with implementation; the fragment names the card [R4] [R5] [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 155-162 and 164-168 (docs/REQUIREMENTS-TRACEABILITY.md, changelog.d/T0-SWEEP3-AMEND-ROUTE.md). Other arms: line 163 (the existence of `changelog.d/T0-SWEEP3-AMEND-ROUTE.md`), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/removed-surface.test.ts",
+      "test": "T0-SWEEP3-PURE-CHECKS acceptance 2: rows MA3, LC4 and LC9 say what no code checks; no row calls a check uncalled [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 178-185 (docs/REQUIREMENTS-TRACEABILITY.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/removed-surface.test.ts",
+      "test": "T0-SWEEP3-PURE-CHECKS acceptance 3: the changelog fragment names the three removed checks [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 190-194 (changelog.d/T0-SWEEP3-PURE-CHECKS.md). Other arms: line 189 (the existence of `changelog.d/T0-SWEEP3-PURE-CHECKS.md`), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/review-bench-export.test.ts",
+      "test": "T1-REVIEW-BENCH-EXPORT acceptance 10: the docs describe the export and keep the hand-written route [R11]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 927-930 and 933-934 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: lines 931-932 (the text of `evals/review/README.md`, which is not a prose file), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/review-bench.test.ts",
+      "test": "T1-REVIEW-BENCH-2 acceptance 15: the Reviewer bench section ends with the sentence of the card and the changelog carries its entry [R15]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 574-581 (specs/tasks/T1-REVIEW-BENCH-2.md, docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/review-bench.test.ts",
+      "test": "T0-VERDICT-BINDING-BENCH acceptance 3: the bench holds no copy of the branch reason, and the changelog fragment states the deliverable [R4] [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: line 1291 (changelog.d/T0-VERDICT-BINDING-BENCH.md). Other arms: line 1290 (the text of `src/review/bench.ts`, a source-contract check), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/reviewer-env.test.ts",
+      "test": "T0-REVIEWER-UTF8 acceptance 5: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the rule and its limit [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 113-117 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "the CI gate docs state the security class, the github config block and the changelog entry (T1-LOOP-GATES-2 acceptance 6)",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 115-126 (docs/ARCHITECTURE.md, docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "T1-REVIEW-FINDINGS-2 acceptance 8: the operating guide, the architecture note, both card-loop copies and the changelog record findings and dispositions",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 225-233 and 239-242 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: lines 234-238 (both card-loop copies, which are not prose files), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "T1-REVIEW-INPUTS acceptance 4 and 5: REVIEW.md names the advisory tags, both configs carry the current policy version (REVIEW.md@9 since T0-REVIEW-AREAS), and the docs record the cap refusal, the policy hash, the delta and the tags",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 253-264 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: lines 246-252 (both `REVIEW.md` copies and the `reviewPolicyVersion` of both `aidlc.config.json` files, which are not prose files), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "T1-REVIEW-STATS acceptance 4: the operating guide documents the statistics command and its fields, the architecture names the module and the changelog carries the entry",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 268-279 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "T0-PLANNING-CLAIMS acceptance 5 and 6: entry check 1 carries the claim rule in both identical copies under the cap; the docs and the changelog record the two surfaces",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 291-299 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: lines 283-290 (both `SKILL.md` copies of `aidlc-loop`, which are not prose files), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "T0-DOCTOR-BASE-SYNC acceptance 4 and 5: entry check 1 says to push main and names baseSync in both identical copies under the cap; the docs and the changelog state the check",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 311-323 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: lines 303-310 (both `SKILL.md` copies of `aidlc-loop`, which are not prose files), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "T1-REVIEW-COVERAGE acceptance 6: the operating guide documents the coverage setting, its contract line, the round field and the summary line; the architecture names the join and the schemas; the changelog carries the entry",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 327-339 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "T1-REVIEW-COVERAGE-STATS acceptance 4: the operating guide documents the coverage fields under Review statistics and the changelog carries the entry",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 343-353 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "acceptance 5: OPERATIONS names the six agent defaults and the implementer effort rule; the CHANGELOG Unreleased section names the card [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 398-404 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "acceptance 11: OPERATIONS.md carries the class paragraph whole and the current version REVIEW.md@9, ARCHITECTURE.md the finding class, and the CHANGELOG Unreleased section the entry; removing any one sentence fails the check [R21]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 690-699 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "acceptance 7: OPERATIONS.md carries the kinds and the responses paragraphs whole in their sections, ARCHITECTURE.md the dispute kind in the card-run row, the CHANGELOG Unreleased section the entry; removing any one sentence fails the check [R8]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 735-748 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "acceptance 11: OPERATIONS.md carries the pre-review and statistics paragraphs whole, ARCHITECTURE.md the advisory notes per decision in the card-run row, the CHANGELOG Unreleased section the entry; removing any one sentence fails the check [R14]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 802-816 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/templates.test.ts",
+      "test": "acceptance 5: the CHANGELOG Unreleased section carries the entry; removing any sentence fails [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 883-886 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/tsconfig-gate.test.ts",
+      "test": "T1-SWEEP-UNUSED-GATE acceptance 4: CLAUDE.md names the unused-code options in its static gate sentence; the CHANGELOG names the card [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 25-27 (CHANGELOG.md). Other arms: line 24 (the text of `CLAUDE.md`, which is not a prose file), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/unattended.test.ts",
+      "test": "docs/OPERATIONS.md carries the /goal condition and its three rules (acceptance 1)",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 22-40 (docs/OPERATIONS.md, README.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/unattended.test.ts",
+      "test": "docs/OPERATIONS.md carries the /loop prompt and the /schedule sentence (acceptance 3)",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 58-64 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/unattended.test.ts",
+      "test": "every --dod-receipt example names an exit code and a pass count, and OPERATIONS.md says why (acceptance 4)",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 77-79 (docs/OPERATIONS.md). Other arms: lines 68-76 (the form check of each `--dod-receipt` example of `docs/OPERATIONS.md` and `README.md`, a doc check that Prose pins excludes), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/unattended.test.ts",
+      "test": "CHANGELOG.md Unreleased carries the entry under the card id (acceptance 5)",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 83-91 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/unattended.test.ts",
+      "test": "CHANGELOG.md Unreleased carries the T0-UNATTENDED-TEST-SCAN entry [T0-UNATTENDED-TEST-SCAN R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 95-98 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/verifier-binding.test.ts",
+      "test": "T0-AUDIT-BINDING: docs/OPERATIONS.md and the CHANGELOG state the warnings, the comparison and the seal",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 306-309 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/verifier.test.ts",
+      "test": "T0-AUDIT-READMIT acceptance 5: docs/OPERATIONS.md and the CHANGELOG Unreleased section state which events re-admit a goal for WORK_AFTER_TERMINAL",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 231-244 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/verifier.test.ts",
+      "test": "T1-AUDIT-FACTS acceptance 8: docs/OPERATIONS.md (Audit), docs/ARCHITECTURE.md (Evidence and audit chain) and the CHANGELOG Unreleased section state what audit verify re-derives and what --claim-full requires [R2] [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 484-501 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, README.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
     }
   ]
 }
