@@ -96,3 +96,43 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 ## Budget
 - Row size: issue 912 cuts a batch at about 150 inventory rows (What to card). The high estimate of this batch is 80 rows (section Batch).
 - Diff budget: 160 lines of the fragment, the header line and up to about 150 rows with a margin. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
+
+## PR summary
+### What
+This change adds `eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-02.csv`. It classifies the claims of `CLAUDE.md` bytes 6663 to 11657 at base 183f90d4.
+
+### Why / Intent
+Issue 912, phase 1, needs every claim of the agent-facing text classified. This card is window 1, batch 2 of 10.
+
+### How / Behaviour
+The fragment holds the header and 86 rows: 77 claim rows and 9 `markup` rows. The claim rows are 56 `restates`, 15 `judgment`, 4 `enforceable`, 1 `stale` and 1 `old-model`.
+
+### System impact
+No code, test or agent-facing text changes. `inventory.ts check` reads the new fragment.
+
+### Security
+No secret, credential or network access is involved.
+
+### Tests and review
+The DoD runs the typecheck, `tests/surface/text-inventory.test.ts`, `inventory.ts check` and a `git grep` for the first and last row. R3 verifies the classes against the base.
+
+### Risk
+Low. A wrong class affects only the phase 2 work on that row, and each phase 2 card revalidates its rows.
+
+### Ownership
+The agent-text audit lane of issue 912 owns this file.
+
+### Docs
+No doc changes. The plan asks for no changelog fragment.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of the DoD | exit 0, no problem line; the first row starts at 6663, the last row ends at 11657 |
+| 2 | Each row checked against its span of the base blob; a claim is split where a second instruction or fact begins | 77 claim rows, 9 `markup` rows, no two `markup` rows touch |
+| 3 | Each cited `path:<file>:<line>` read at base 183f90d4 with `git cat-file blob` | each cited line holds the cited text |
+| 4 | Order `stale`, `restates`, `enforceable`, `old-model`, `judgment` applied to each claim | the first matching class is taken |
+| 5 | Rows generated in `start` order by one script outside the worktree | one line a row, 87 lines with the header |
+| 6 | `git diff origin/main...HEAD --stat`; the DoD typecheck and test arms | only the fragment and the card file; typecheck clean, test file passes |
+
+Guard sweep: none. The card adds data rows only, and `tdd: false`.
