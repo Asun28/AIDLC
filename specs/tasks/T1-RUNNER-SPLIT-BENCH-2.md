@@ -18,7 +18,7 @@ requirements:
 acceptance:
   - 1. `npm run build && npm run bench -- --check` exits 0 on the candidate. [R1] [dod]
   - 2. Reviewer-verified against the diff. Only the `modules` value of journey `cli.start` changes, and the new value equals the base count recorded in Attempt evidence. [R1] [R2]
-  - 3. Reviewer-verified against the PR body. It states the count on the base, the limit before this card, the four modules that stage 2 adds to the CLI start, each other card that added a module since main a8389063, and the owner's approval of the raise. [R3]
+  - 3. Reviewer-verified against the PR body. It states the count on the base, the limit before this card, the four modules that stage 2 adds to the CLI start, each other card that added a module since main a8389063, and the owner's approval of that count (decision D5 for 276, decision D7 for 277). [R3]
 depends_on: [T1-RUNNER-SPLIT-ACT]
 budget: 10
 tdd: false
@@ -28,7 +28,7 @@ non_goals:
   - "a change to any other metric, journey, slack or allowance"
   - "a change to bench/ratchet.ts or the rule that a ratchet never raises a ceiling"
   - "a cut of the modules that the CLI start loads"
-hygiene: "Data only, no RED. One value changes, 2 counted lines; budget 10. Lessons checked 2026-12-11: a ceiling raise is owner-approved (T0-PATH-MATCH-CORE); the Attempt evidence table and the PR summary are written before the final DoD run (T1-CONTEXT-PACK-POSIX). The owner (asun28) approved the raise in the session of 2026-12-11 (decision D5 of intent/card-runner-split-2.md): the first 'yes' of the answer 'yes, yes, yes' to three questions, of which the first was 'raise the cli.start modules ceiling after the ACT move (276 against a limit of 277)'. A base that counts another value than 276 needs the owner's approval of that value before the change."
+hygiene: "Data only, no RED. One value changes, 2 counted lines; budget 10. Lessons checked 2026-12-11: a ceiling raise is owner-approved (T0-PATH-MATCH-CORE); the Attempt evidence table and the PR summary are written before the final DoD run (T1-CONTEXT-PACK-POSIX). The owner (asun28) approved the raise in the session of 2026-12-11 (decision D5 of intent/card-runner-split-2.md): the first 'yes' of the answer 'yes, yes, yes' to three questions, of which the first was 'raise the cli.start modules ceiling after the ACT move (276 against a limit of 277)'. The owner also approved the count 277 in that session (decision D7): 'yes' to the question 'approve the ceiling raise at 277 if T0-CLOSE-RUN-RECORDS merges before the ACT move?'. The planners read D7 as each order in which that card merges before this one. A base that counts another value, or 277 without that card, needs the owner's approval of that value before the change."
 ---
 
 # T1-RUNNER-SPLIT-BENCH-2
@@ -58,11 +58,12 @@ This card takes the count on main, the rule of T0-BENCH-START-CEILING and of T1-
 
 A ceiling raise needs the owner's approval (lesson T0-PATH-MATCH-CORE of 2026-12-02).
 The owner (asun28) approved the raise in the session of 2026-12-11 (decision D5 of `intent/card-runner-split-2.md`); the question named the count 276.
+The owner then approved the count 277 on a base that holds card T0-CLOSE-RUN-RECORDS (decision D7).
 A base that counts another value needs the owner's approval of that value before the change.
 
 ## Steps
 1. On the base, run `npm run build`, then `npm run bench -- --json`, and record the `modules` count of journey `cli.start` in Attempt evidence.
-2. Where the count is not 276, stop. Report the count and each card that added a module since main a8389063. The owner approves the value before step 3.
+2. Where the count is 276, go to step 3. Where it is 277 and the base holds the merge of card T0-CLOSE-RUN-RECORDS, go to step 3. Otherwise stop: report the count and each card that added a module since main a8389063. The owner approves the value before step 3.
 3. Set the `modules` ceiling of journey `cli.start` to that count by hand; `--ratchet` never raises a ceiling.
 4. Write the Attempt evidence table and the reason of R3 in the PR summary, which becomes the PR body.
 5. Run the final DoD.

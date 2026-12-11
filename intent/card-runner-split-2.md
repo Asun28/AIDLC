@@ -89,6 +89,9 @@ add work to this intent. The third filed issue 1046, on the 10 s limit of
   card adds a size limit for each file of the card runner to the family test
   (`tests/infra/card-family.ts`). The limit guards against file growth after closure; it does
   not guarantee outcome 1 for every token density.
+- D7. "approve the ceiling raise at 277 if T0-CLOSE-RUN-RECORDS merges before the ACT move":
+  yes, in the same session after the answers above. That card adds one module to the CLI
+  start. With it on main, the count of D5 is 277 and not 276.
 
 The constraint on the rules of stage 1 holds for the four moves. D6 adds one rule to the family
 test after them.
