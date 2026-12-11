@@ -1560,6 +1560,14 @@
       "evidence": "Finder: pin. Prose arms: lines 172-180 (README.md, docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
+    },
+    {
+      "file": "tests/surface/readme.test.ts",
+      "test": "T1-INIT-PROFILE acceptance 7: every aidlc command of docs/QUICKSTART.md is a registered command with the options the line names",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: line 280 (docs/QUICKSTART.md). Other arms: line 278 (the count of the `aidlc` command lines, a size check that Prose pins excludes) and lines 281-287 (the CLI help of each command and option the doc names), kept.",
+      "coveredBy": "none",
+      "action": "update"
     }
   ]
 }

@@ -131,28 +131,29 @@ Base `a84c5a08` (origin/main at PREPARE). Between the draft prototype base `4322
 | Check | Result |
 |---|---|
 | Finder at `a84c5a08`, `node scripts/prose-pins.ts` | exit 0; 550 lines; range 4 (46 files, `tests/surface/loop-evidence-docs.test.ts` to `tests/surface/readme.test.ts`): 108 candidates, 41 `pin`, 67 `mixed`. No range-4 file holds U+2028 or U+2029 (`git grep -n -P '[\x{2028}\x{2029}]'` finds none), so each finder line is the `git grep -n` call line. |
-| C1, candidate to row or reason (script over the finder list and the written JSON and md files) | 108 candidates: 47 rows, 61 reason entries in 17 lines; 0 match both, 0 match neither, 0 rows left unmatched; rows in finder order; block counts equal the matches. No supplemental test. Table below. |
-| C2, arm ranges (TypeScript AST over each row's test) | every `assert` call and every call to a same-file helper holding an `assert` (`docLines` of `tests/surface/outcome-baseline.test.ts`) lies inside one named range; no line is in both arms; no range lies outside its test; each range holds an assertion. E form, the finder kind in E and A checked on all 47 rows: 0 errors. |
+| C1, candidate to row or reason (script over the finder list and the written JSON and md files) | 108 candidates: 48 rows, 60 reason entries in 16 lines; 0 match both, 0 match neither, 0 rows left unmatched; rows in finder order; block counts equal the matches. No supplemental test. Table below. |
+| C2, arm ranges (TypeScript AST over each row's test) | every `assert` call and every call to a same-file helper holding an `assert` (`docLines` of `tests/surface/outcome-baseline.test.ts`) lies inside one named range; no line is in both arms; no range lies outside its test; each range holds an assertion. E form, the finder kind in E and A checked on all 48 rows: 0 errors. |
 | R3 decision 1 repair (block, 3 findings of one class: an existence assertion counted as a prose arm) | The existence assertions of `docs/reliability/baseline.md` (in `docLines`, called at `tests/surface/outcome-baseline.test.ts:126` and `:133`) and of `docs/reliability/panel.md` (`tests/surface/outcome-panel.test.ts:401`) move to Other arms in the rows of `:125`, `:132` and `outcome-panel.test.ts:400`. No other range-4 row holds an `existsSync` assertion in a prose range (`grep -n existsSync` over the 16 row files). C1 and C2 rerun: 0 errors, the C1 table unchanged. |
+| R3 decision 2 repair (block, 4 findings of one class: a `shared` reason with no prose arm) | `tests/surface/mirror.test.ts:153`, `tests/surface/module-map.test.ts:55` and `tests/surface/readme.test.ts:152` change from `shared` to `excluded`: each assertion is a consistency or coverage check with no fixed text. `tests/surface/readme.test.ts:275` gets a row: line 280 is its prose arm, and the command count and the CLI help checks are other arms. The other 3 `shared` lines name the fixed text that their assertion combines with another check. C1 and C2 rerun: 0 errors. |
 | Changelog source of each row | 20 rows name `CHANGELOG.md`. 18 read `changelogSince010` of `tests/infra/changelog.ts` (from `## Unreleased` down to the 0.1.0 heading); `tests/surface/loop-evidence-docs.test.ts:43` also counts its entry in the whole file. `tests/surface/outcome-baseline.test.ts:156` reads the whole file and slices from `## Unreleased` to the next heading itself, and `tests/surface/prose.test.ts:436` reads the whole file. Each of those two also checks the whole file, so no row slices the Unreleased section alone, and no row names `CHANGELOG.md Unreleased`. |
-| Rows | 47: 37 `remove` (all `pin`, `Other arms: none`), 10 `update`. 6 are `mixed` with other arms, and `tests/surface/module-map.test.ts:61` is `mixed` with `Other arms: none`. `tests/surface/outcome-baseline.test.ts:125` and `:156` and `tests/surface/prose.test.ts:347` are `pin` with other arms: a doc check, the `## Unreleased` heading count, and two size checks. |
-| Reasons | 61 finder candidates in 17 lines: 43 `data`, 9 `unnamed`, 7 `shared`, 2 `excluded`. 0 supplemental tests. |
+| Rows | 48: 37 `remove` (all `pin`, `Other arms: none`), 11 `update`. 7 are `mixed` with other arms, and `tests/surface/module-map.test.ts:61` is `mixed` with `Other arms: none`. `tests/surface/outcome-baseline.test.ts:125` and `:156` and `tests/surface/prose.test.ts:347` are `pin` with other arms: a doc check, the `## Unreleased` heading count, and two size checks. |
+| Reasons | 60 finder candidates in 16 lines: 43 `data`, 9 `unnamed`, 3 `shared`, 5 `excluded`. 0 supplemental tests. |
 | S1 `git grep -n -E 'readdirSync\|opendirSync\|globSync\|\.readdir\(' -- <46 files>` | 40 hits, 14 import lines, 26 others. One lists prose directories: `tests/surface/prose.test.ts:29` (`markdownFiles`), which builds `SCOPE`, read only by candidate `:59`. The others list a temporary, state, fixture, `src/`, `templates/claude`, `.claude` or `evals/` directory. Adds 0 tests. |
 | S2 `git grep -n -E 'README\.md\|CHANGELOG\|changelog\.d\|OPERATIONS\|ARCHITECTURE\|LESSONS\|DELIVERY-OPS\|THIRD-PARTY\|(^\|[^A-Za-z])(docs\|specs\|intent\|plans)([^A-Za-z]\|$)' -- <46 files>` | 454 hits: 2 import lines, 156 inside a candidate's call, 43 inside 27 other tests, 253 outside every test call. The hits inside other tests are path values passed to `src/` or `bench/` code (`pathAllowed`, `selectReviewEffort`, `changedSourceLines`, `promptFor`, `runLabels`), fixture files of temporary directories (`mirror.test.ts:125`, `:130`), scripted git output, card ids and a test name (`readme.test.ts:291`, which reads only the CLI help). The hits outside every test call are comments, the fixture source text of `tests/surface/prose-pins.test.ts` (lines 15-182), and helpers and constants that only listed candidates read (`doc` of `module-map.test.ts`, `operations` and `readmeLines` of `notebook-edit-guards.test.ts`, `DOC` and `docLines` of `outcome-baseline.test.ts`, `DOC` of `outcome-arms.test.ts` and `outcome-panel.test.ts`, `docProblems` of `outcome-panel.test.ts`, `SCOPE` and `sessions` of `prose.test.ts`, `initSection` and `setupSection` of `readme.test.ts`, `MIRROR_EXCEPTIONS` of `mirror.test.ts`). Issue 1031 form, a bracketed string key: `git grep -n -E "[A-Za-z_]\[['\"\`](readFileSync\|readFile\|readdirSync\|openSync\|createReadStream)['\"\`]\]"` has 0 hits. Adds 0 tests. |
 | S3 `git grep -n -E 'process\.env\|readFileSync\((path\.)?(join\|resolve)\([A-Za-z_]+\)' -- <46 files>` | 49 hits, all `process.env`. Each passes, filters, saves or restores the environment, or reads `DUCKDB_BIN`; none reads a prose file. Adds 0 tests. |
 | S4 `git grep -n -E '(^\|[^A-Za-z_.])(it\|test)\.(skip\|only\|todo\|each)\(\|[=:,(]\s*(it\|test)\s*[,;)]' -- <46 files>` | 1 hit: `tests/surface/prose-pins.test.ts:21`, an `import` line inside the fixture text `TESTS`. Adds 0 tests. |
 | S5 `git grep -n -E "(^\|[^A-Za-z_.])(it\|test)\(\s*[^'\"[:space:]]" -- <46 files>` | 17 hits; 9 are finder candidates (`tests/surface/orch-cli.test.ts:88`, `:133`, `:162`, `:220`, `:331`, `:351`, `:381`, `:404` and `tests/surface/readme.test.ts:105`, all `unnamed`). Of the other 8, `prose-pins.test.ts:62` lies in the fixture text and `prose.test.ts:100` is a type member, not a call. In the files where S2 has a hit outside the candidates' calls (`ops-intent.test.ts`, `pre-review.test.ts`, `prose-pins.test.ts`, `prose.test.ts`), the loop values are timeout values and rename paths. The tests of `outcome-cohort.test.ts:91`, `outcome-history.test.ts:368`, `ps-guard-read.test.ts:87` and `ps-guard-wire.test.ts:98` read no prose file. Adds 0 tests. |
 | DoD `npm run typecheck && node --test tests/surface/test-audit.test.ts tests/surface/changelog-fragments.test.ts` | exit 0; typecheck clean; `check:tree` in the typecheck: tests 466, pass 466; DoD tests 8, pass 8. `tests/surface/prose-pins.test.ts`, which names the md file in a comment: tests 2, pass 2. |
-| `git diff --numstat` outside the card file | JSON 376 added; md 70 added, 1 deleted; fragment 1 added: 448 of 590 |
+| `git diff --numstat` outside the card file | JSON 384 added; md 70 added, 1 deleted; fragment 1 added: 456 of 590 |
 
 Acceptance items:
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `node --test tests/surface/test-audit.test.ts` (in the DoD) | pass |
-| 2 | C1 script over the finder list and the written files (table below) | 108 matched: 47 rows, 61 reasons; 0 both, 0 neither; S1 to S5 add 0 tests; block counts equal |
-| 3 | C2 script (arm ranges), the E pattern and the changelog source check over all 47 rows | 0 errors; A is `remove` only for `pin` with `Other arms: none` |
-| 4 | Each reason line read against its tests; the first rule that applies gives the code (the computed names of `orch-cli.test.ts` and `readme.test.ts:105` are `unnamed` first) | 17 lines checked |
+| 2 | C1 script over the finder list and the written files (table below) | 108 matched: 48 rows, 60 reasons; 0 both, 0 neither; S1 to S5 add 0 tests; block counts equal |
+| 3 | C2 script (arm ranges), the E pattern and the changelog source check over all 48 rows | 0 errors; A is `remove` only for `pin` with `Other arms: none` |
+| 4 | Each reason line read against its tests; the first rule that applies gives the code (the computed names of `orch-cli.test.ts` and `readme.test.ts:105` are `unnamed` first) | 16 lines checked |
 | 5 | Diff of `docs/reliability/test-audit.md` and the JSON file | range-4 block right after the range-3 block; Rows by class `prose-pin` 191; the 4 main rows, the 144 rows of ranges 1 to 3 and `commit` unchanged and first |
 | 6 | S1 to S5 rows above | commands, hit counts, 0 tests added |
 | 7 | `node --test tests/surface/changelog-fragments.test.ts` (in the DoD) | pass |
@@ -165,9 +166,9 @@ C1 table (finder order; `#` is the line of the range-4 finder list):
 | 1 | pin | `tests/surface/loop-evidence-docs.test.ts:43` | row, remove |
 | 2 | pin | `tests/surface/loop-evidence-docs.test.ts:57` | row, remove |
 | 3 | pin | `tests/surface/loop-evidence-docs.test.ts:64` | row, remove |
-| 4 | mixed | `tests/surface/mirror.test.ts:153` | reason `shared` |
+| 4 | mixed | `tests/surface/mirror.test.ts:153` | reason `excluded` |
 | 5 | mixed | `tests/surface/mirror.test.ts:158` | reason `data` |
-| 6 | mixed | `tests/surface/module-map.test.ts:55` | reason `shared` |
+| 6 | mixed | `tests/surface/module-map.test.ts:55` | reason `excluded` |
 | 7 | mixed | `tests/surface/module-map.test.ts:61` | row, update |
 | 8 | pin | `tests/surface/mutant-gen.test.ts:1017` | row, remove |
 | 9 | pin | `tests/surface/mutants.test.ts:1038` | row, remove |
@@ -266,10 +267,10 @@ C1 table (finder order; `#` is the line of the range-4 finder list):
 | 102 | pin | `tests/surface/readme.test.ts:26` | row, remove |
 | 103 | mixed | `tests/surface/readme.test.ts:68` | reason `shared` |
 | 104 | pin | `tests/surface/readme.test.ts:105` | reason `unnamed` |
-| 105 | mixed | `tests/surface/readme.test.ts:152` | reason `shared` |
+| 105 | mixed | `tests/surface/readme.test.ts:152` | reason `excluded` |
 | 106 | mixed | `tests/surface/readme.test.ts:163` | reason `shared` |
 | 107 | pin | `tests/surface/readme.test.ts:171` | row, remove |
-| 108 | mixed | `tests/surface/readme.test.ts:275` | reason `shared` |
+| 108 | mixed | `tests/surface/readme.test.ts:275` | row, update |
 
 ## PR summary
 ### What

@@ -130,11 +130,11 @@ Card T0-PROSE-PIN-ROWS-3. Finder at `55d76afe` over 100 test files: 104 candidat
 
 #### Range 4: `tests/surface/loop-evidence-docs.test.ts` to `tests/surface/readme.test.ts`
 
-Card T0-PROSE-PIN-ROWS-4. Finder at `a84c5a08` over 46 test files: 108 candidates, 41 `pin` and 67 `mixed`; 47 rows and 61 candidates with a reason. The supplemental search, steps S1 to S5, adds 0 tests.
+Card T0-PROSE-PIN-ROWS-4. Finder at `a84c5a08` over 46 test files: 108 candidates, 41 `pin` and 67 `mixed`; 48 rows and 60 candidates with a reason. The supplemental search, steps S1 to S5, adds 0 tests.
 
-- `tests/surface/mirror.test.ts:153`: `shared`; line 155 compares the prose files `aidlc init` writes, such as `docs/DELIVERY-OPS.md`, and files that are not prose files with the `initProject` output in one assertion.
+- `tests/surface/mirror.test.ts:153`: `excluded`; line 155 is a consistency check that each file `aidlc init` writes, prose files such as `docs/DELIVERY-OPS.md` among them, equals the repository file byte for byte, with no fixed text.
 - `tests/surface/mirror.test.ts:158`: `data`; the prose paths are keys of the exception table, checked against the paths `initProject` writes.
-- `tests/surface/module-map.test.ts:55`: `shared`; line 58 checks `docs/ARCHITECTURE.md` against the listing of `src/` in one assertion.
+- `tests/surface/module-map.test.ts:55`: `excluded`; line 58 is a coverage check of `docs/ARCHITECTURE.md` against the listing of `src/`, with no fixed text.
 - `tests/surface/orch-cli.test.ts:88`, `:133`, `:162`, `:220`, `:331`, `:351`, `:381`, `:404`: `unnamed`; the names are expressions or templates.
 - `tests/surface/orch-cli.test.ts:70`, `:125`, `:135`, `:140`, `:141`, `:152`, `:168`, `:178`, `:185`, `:186`, `:198`, `:208`, `:221`, `:229`, `:267`, `:289`, `:293`, `:297`, `:301`, `:313`, `:340`, `:362`, `:388`, `:393`, `:425`, `:429`, `:434`: `data`; the card files are written into a temporary root.
 - `tests/surface/outcome-arms.test.ts:96`, `:107`, `:185`, `:232`, `:316`: `data`; the card paths are values of fixture cases and case files.
@@ -144,15 +144,14 @@ Card T0-PROSE-PIN-ROWS-4. Finder at `a84c5a08` over 46 test files: 108 candidate
 - `tests/surface/outcome-panel.test.ts:102`, `:199`, `:214`, `:267`: `data`; the card paths are values of fixture cases, and `docs/LESSONS.md` is a value of a lesson stub and a refusal message.
 - `tests/surface/prose-pins.test.ts:272`, `:284`: `data`; the prose paths are texts of in-memory and temporary test files that the finder reads.
 - `tests/surface/prose.test.ts:59`: `excluded`; line 66 is a doc check that no tracked prose or instruction file holds an em dash or a corner bracket.
-- `tests/surface/readme.test.ts:68`: `shared`; line 70 checks the Status section of `README.md` against the version read from `package.json` in one assertion.
+- `tests/surface/readme.test.ts:68`: `shared`; line 70 checks the fixed Status text of `README.md` with the version read from `package.json` in one assertion.
 - `tests/surface/readme.test.ts:105`: `unnamed`; the name is a template.
-- `tests/surface/readme.test.ts:152`: `shared`; line 157 compares the path list of `docs/OPERATIONS.md` Setup with the paths `initProject` writes in one assertion.
-- `tests/surface/readme.test.ts:163`: `shared`; lines 165 and 167 each check the guard rows of `README.md` against `HOOK_NAMES` or the event cells from `hookNamesFor` in one assertion.
-- `tests/surface/readme.test.ts:275`: `shared`; lines 286-287 each check the CLI help against a command or option read from `docs/QUICKSTART.md` in one assertion.
+- `tests/surface/readme.test.ts:152`: `excluded`; line 157 is a consistency check of the path list of `docs/OPERATIONS.md` Setup against the paths `initProject` writes, with no fixed text.
+- `tests/surface/readme.test.ts:163`: `shared`; line 167 checks each guard row of `README.md`, with its fixed text of what the guard blocks, against the event cell from `hookNamesFor` in one assertion.
 
 ## Rows
 
-Rows by class: `removed-path` 4, `removed-behaviour` 0, `duplicate` 0, `superseded-card` 0, `prose-pin` 191.
+Rows by class: `removed-path` 4, `removed-behaviour` 0, `duplicate` 0, `superseded-card` 0, `prose-pin` 192.
 
 The rows live in `docs/reliability/test-audit.json`, which is the source: `tests/surface/test-audit.test.ts` validates it and checks that the table below, between the two marker comments, is exactly its rendering. Change a row in the JSON file and render the table again; an edit to the table alone fails the test.
 
@@ -354,4 +353,5 @@ The rows live in `docs/reliability/test-audit.json`, which is the source: `tests
 | tests/surface/readme.test.ts | T1-README-SCOPE: docs/ARCHITECTURE.md Patterns borrowed still credits the AWS AI-DLC workflows | prose-pin | Finder: pin. Prose arms: lines 22-23 (docs/ARCHITECTURE.md). Other arms: none. | none | remove |
 | tests/surface/readme.test.ts | T1-README-SCOPE: Unreleased records the clarification in plain prose | prose-pin | Finder: pin. Prose arms: lines 27-30 (CHANGELOG.md). Other arms: none. | none | remove |
 | tests/surface/readme.test.ts | T1-INIT-SURFACE acceptance 6: the README section, OPERATIONS Setup and Hooks, and Unreleased carry the exact text [R1] [T0-README-PLAIN R3] | prose-pin | Finder: pin. Prose arms: lines 172-180 (README.md, docs/OPERATIONS.md, CHANGELOG.md). Other arms: none. | none | remove |
+| tests/surface/readme.test.ts | T1-INIT-PROFILE acceptance 7: every aidlc command of docs/QUICKSTART.md is a registered command with the options the line names | prose-pin | Finder: mixed. Prose arms: line 280 (docs/QUICKSTART.md). Other arms: line 278 (the count of the `aidlc` command lines, a size check that Prose pins excludes) and lines 281-287 (the CLI help of each command and option the doc names), kept. | none | update |
 <!-- audit-table:end -->
