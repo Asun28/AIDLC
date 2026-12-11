@@ -1,7 +1,7 @@
 ---
 id: T1-TEXT-CLASSIFY-07A
 title: "(replaces T1-TEXT-CLASSIFY-07) eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-07A.csv classifies the claims of the secure-api-review skill at the audit base (issue 912, window 1, batch 7A)"
-status: todo
+status: merged
 branch: T1-TEXT-CLASSIFY-07A
 worktree: D:\wt\AIDLC\T1-TEXT-CLASSIFY-07A
 plan_ref: plans/agent-text-audit.md#order-of-work
