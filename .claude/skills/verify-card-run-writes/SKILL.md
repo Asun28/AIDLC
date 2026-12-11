@@ -56,7 +56,7 @@ write that drops an expired R2 round, and after the write that stores the
 residual hand-off of exhausted R2 rounds (`onExhausted: ship`); the next
 `card next` appends the event once.
 
-Sync commit: `1145a81b009a2bc2e9c6f2ddd5f660b643e4a6ff`
+Sync commit: `46f638220461b5f1b3c95370c71bf0157dcfd569`
 
 ## Run
 ```

@@ -1,7 +1,7 @@
 ---
 id: T0-PRE-REVIEW-OWED
 title: "The write that drops an expired R2 round, and the write that stores the residual hand-off of exhausted R2 rounds, owe their PRE_REVIEW_DECIDED event (issues 1005 and 1016)"
-status: todo
+status: merged
 branch: T0-PRE-REVIEW-OWED
 worktree: D:\wt\AIDLC\T0-PRE-REVIEW-OWED
 allow_paths:
