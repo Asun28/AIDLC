@@ -5,7 +5,7 @@ CLAUDE.md,6-6,128,169,This repository runs the aidlc loop on itself,restates,pat
 CLAUDE.md,6-7,169,255,.claude/ here is the live copy of what aidlc init installs from templates/,restates,path:tests/surface/mirror.test.ts:33 path:tests/surface/mirror.test.ts:43 path:docs/ARCHITECTURE.md:48,delete
 CLAUDE.md,8-8,255,301,This repository's own cards live in specs/tasks/,restates,path:aidlc.config.json:3,delete
 CLAUDE.md,8-8,301,328,Node >= 22.18 is required,restates,path:package.json:8,delete
-CLAUDE.md,8-9,328,400,The CLI and tests run the TypeScript sources directly through type stripping,restates,path:README.md:26 path:bin/aidlc.js:3 path:package.json:32,delete
+CLAUDE.md,8-9,328,400,The CLI and tests run the TypeScript sources directly through type stripping; the CLI runs dist/ when a build exists that is at least as new as src/,stale,path:bin/aidlc.js:2 path:bin/resolve-entry.js:17,fix
 CLAUDE.md,9-10,400,444,Development needs no build step,restates,path:README.md:26 path:bin/aidlc.js:4,delete
 CLAUDE.md,11-14,444,466,"blank line, section heading, blank line and fence line",markup,none,none
 CLAUDE.md,15-15,466,544,npm run check runs the typecheck of src and tests and then the full suite,restates,path:package.json:34 path:package.json:31 path:tsconfig.test.json:12,delete
