@@ -1,7 +1,7 @@
 ---
 id: T0-PROSE-PIN-FINDER
 title: "`node scripts/prose-pins.ts` lists the candidate prose pins of the test audit, each test with the prose paths, other paths and code it reaches, and counts them per test group (issue 516, part 2)"
-status: todo
+status: merged
 branch: T0-PROSE-PIN-FINDER
 worktree: D:\wt\AIDLC\T0-PROSE-PIN-FINDER
 allow_paths:
