@@ -48,10 +48,10 @@ const modifiers = (node: ts.Node): ts.SyntaxKind[] => (ts.canHaveModifiers(node)
 const isThis = (node: ts.Node) => node.kind === ts.SyntaxKind.ThisKeyword;
 /** The member of `this` that `node` names: `this.k` (S6 refuses every other form). */
 const thisMember = (node: ts.Node): string | undefined => (ts.isPropertyAccessExpression(node) && isThis(node.expression) ? node.name.text : undefined);
-/** The name of a declaration or member written as an identifier or a string; S7 refuses a computed name. */
+/** The name of a declaration or member written as an identifier, a string or a number; S7 refuses a computed name. */
 const nameOf = (node: { name?: ts.Node }): string | undefined => {
   const name = node.name;
-  return name && (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteral(name)) ? name.text : undefined;
+  return name && (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) ? name.text : undefined;
 };
 /** The names a binding declares, through object and array patterns. */
 const bindingNames = (name: ts.BindingName): string[] => (ts.isIdentifier(name) ? [name.text] : name.elements.flatMap((e) => (ts.isOmittedExpression(e) ? [] : bindingNames(e.name))));
@@ -177,6 +177,8 @@ function unsupported(file: string, sf: ts.SourceFile, sources: ReadonlyMap<strin
   walk(sf, (n) => {
     // S1: no import(), import('...') type, import.meta or require.
     if ((ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) || ts.isImportTypeNode(n) || (ts.isMetaProperty(n) && n.keywordToken === ts.SyntaxKind.ImportKeyword) || (ts.isIdentifier(n) && n.text === 'require' && !memberName(n))) refuse(n, 'an import(), import type node, import.meta or require');
+    // S1: a namespace or module declaration below the top level, each one (the statement loop refuses the top-level one).
+    if (ts.isModuleDeclaration(n) && !ts.isSourceFile(n.parent)) refuse(n, 'an import =, export =, export default or a namespace, module or global declaration');
     // S7: no computed property name.
     if (ts.isComputedPropertyName(n)) refuse(n, 'a computed property name');
     // S3: no declaration below the top level binds the name of a family function the file binds.
@@ -213,6 +215,7 @@ function unsupported(file: string, sf: ts.SourceFile, sources: ReadonlyMap<strin
   if (cls) walk(cls, (n) => {
     if (n !== cls && (ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isClassLike(n) || ts.isClassStaticBlockDeclaration(n) || ((ts.isMethodDeclaration(n) || ts.isAccessor(n)) && ts.isObjectLiteralExpression(n.parent)))) refuse(n, 'a function, class, static block or object literal method with its own this in CardRunner');
     if (ts.isParameter(n) && ts.isConstructorDeclaration(n.parent) && modifiers(n).length > 0) refuse(n, 'a parameter property of CardRunner');
+    if (ts.isThisTypeNode(n) || (ts.isParameter(n) && ts.isIdentifier(n.name) && n.name.text === 'this')) refuse(n, 'a use of this other than this.<k>');
     if (!isThis(n)) return;
     const p = n.parent;
     if (!(ts.isPropertyAccessExpression(p) && p.expression === n && !p.questionDotToken)) return refuse(p, 'a use of this other than this.<k>');
@@ -388,6 +391,14 @@ export function familyProblems(files: ReadonlyMap<string, string>, expected: Fam
 
   // A5: every import of the host file is an import type statement.
   for (const [file, edges] of imports) for (const edge of edges) if (edge.target === HOST && edge.value) problems.push(`A5 ${file}: imports or re-exports ${HOST} without import type or export type`);
+  // A5: no file outside the family imports the host file by import() or an import type node (A0 refuses both in a family file).
+  for (const [file, sf] of sources) {
+    if (familyFile(file)) continue;
+    walk(sf, (n) => {
+      const spec = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword ? n.arguments[0] : ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument) ? n.argument.literal : undefined;
+      if (spec && ts.isStringLiteralLike(spec) && resolveSpec(file, spec.text) === HOST) problems.push(`A5 ${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: imports ${HOST} by import(), not by an import type statement: ${n.getText(sf).slice(0, 80)}`);
+    });
+  }
 
   // A6: the Deps types and the deps parameters. S2 to S5 make each name below one top-level binding, so no scope is read.
   const paramType = (file: string, fn: ts.FunctionDeclaration): string | undefined => {
@@ -443,8 +454,8 @@ export function familyProblems(files: ReadonlyMap<string, string>, expected: Fam
       if (isDepsType(id)) called.set(id!, targetName);
     });
     for (const stmt of sf.statements) {
-      // CardRunnerDeps is the constructor's configuration, not a Deps type of a moved function.
-      if (ts.isInterfaceDeclaration(stmt) && stmt.name.text.endsWith('Deps') && !(file === RUNNER && stmt.name.text === 'CardRunnerDeps')) problems.push(`A6 ${file}: ${stmt.name.text} is an interface, not Pick<CardHost, K>`);
+      // CardRunnerDeps is the constructor's configuration, not a Deps name, in any file.
+      if (ts.isInterfaceDeclaration(stmt) && isDepsName(stmt.name.text)) problems.push(`A6 ${file}: ${stmt.name.text} is an interface, not Pick<CardHost, K>`);
     }
     for (const stmt of depsAliases(file)) {
       const type = stmt.name.text;

@@ -71,6 +71,24 @@ npm run typecheck && node --test tests/surface/card-runner-family.test.ts tests/
 | Mutants, each with the family test | M1 numeric names, M2 nested modules, M3a this type, M3b this parameter, M4 CardRunnerDeps, M5a dynamic import, M5b type import, M5c family files walked too: each fails its own row (`mutants-991.txt`) |
 | Files | `_local/issue-cards-2026-12-11e/proto-991.diff` |
 
+## Attempt evidence
+| Check | Result |
+|---|---|
+| RED at 044c06e7 (test rows only, on main 0fd9acc8) | exit 1; tests 196, pass 188, fail 8: the 7 rows of items 1 and 2 and the table test. Each fails at its assertion. |
+| GREEN, `node --test tests/surface/card-runner-family.test.ts` | exit 0; tests 196, pass 196 |
+| Guard G1, `nameOf` without the numeric arm | fails "A4 a numeric member of CardHost is supported (issue 991)" |
+| Guard G2, nested module check removed | fails "S1 a namespace nested in a namespace (issue 991)" |
+| Guard G2, `!ts.isSourceFile(n.parent)` removed | fails "S1 a module declaration that augments CardHost" and the nested row (a duplicate line) |
+| Guard G3, `ThisTypeNode` arm removed | fails "S6 a this type in CardRunner (issue 991)" |
+| Guard G3, `this` parameter arm removed | fails "S6 a this parameter in CardRunner (issue 991)" |
+| Guard G3, any parameter name, not only `this` | fails 193 rows |
+| Guard G4, A5 walk without `familyFile` skip | fails both X5 rows (a second line beside the A0 line) |
+| Guard G4, `import()` arm removed | fails "X5 an import() of the host file outside the family (issue 991)" |
+| Guard G4, import type arm removed | fails "X5 a type import() of the host file outside the family (issue 991)" |
+| Guard G4, any target, not only `HOST` | first passed every row. The X5 `import()` row now also holds `import('./store.ts')`, and this mutant fails it. |
+| Guard G4, `isStringLiteralLike` and `isLiteralTypeNode` narrowing removed | caught by `npm run typecheck`: `spec.text` does not exist on the wider type |
+| Guard G5, old `CardRunnerDeps` exemption in `card-runner.ts` only | fails "A6 an interface CardRunnerDeps outside card-runner.ts is supported (issue 991)" |
+
 ## PR summary
 
 ### What
