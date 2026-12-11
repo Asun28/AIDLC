@@ -95,3 +95,43 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 ## Budget
 - Row size: issue 912 cuts a batch at about 150 inventory rows (What to card). The high estimate of this batch is 77 rows (section Batch).
 - Diff budget: 160 lines of the fragment, the header line and up to about 150 rows with a margin. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of `dod_command` | exit 0, no problem line; grep exit 0 |
+| 2 | Each row span printed from the base blob and read: one claim per row, markup rows hold no claim, no two markup rows touch | 97 rows for `CLAUDE.md` bytes 0 to 6663 |
+| 3 | Each `path:` line printed from `git cat-file blob 183f90d4:<path>` and read against its claim | 67 restates, 4 stale, 4 enforceable (3 `proposed:`, 1 `check:`), 10 judgment, 12 markup |
+| 4 | Each claim tested for `stale` first, then `restates`, then `enforceable` | stale: the precedence list without CI WAIT, the dry-run sentinels, the only static gate, every side effect injectable |
+| 5 | Offsets computed by a script outside the worktree from `git cat-file blob 183f90d4:CLAUDE.md` | rows in `start` order, one line each |
+| 6 | `git diff origin/main...HEAD --stat`; `npm run typecheck`; `node --test tests/surface/text-inventory.test.ts` | two files; fragment 98 lines, budget 160; see the DoD receipt |
+
+Guard sweep: not applicable; the card adds data only and no guard.
+
+## PR summary
+### What
+This change adds one inventory fragment. It classifies every claim of `CLAUDE.md` lines 1 to 114 at the audit base.
+
+### Why / Intent
+Issue 912 phase 1 needs claim rows for each agent-facing file. This is batch 1 of window 1.
+
+### How / Behaviour
+Each row gives a byte span, a claim, a class, evidence and an action. Markup rows cover the spans with no claim. Four rows are stale: they contradict the code at the base.
+
+### System impact
+No code or agent-facing text changes. Only `eval/text-ablation/inventory.d/` gets a new file.
+
+### Security
+The change adds no secret, endpoint or permission.
+
+### Tests and review
+The DoD runs the typecheck, the inventory test, `inventory.ts check` and a `git grep` for the first and last rows. R3 checks the classes against the base.
+
+### Risk
+Low. A wrong class affects only the phase 2 plan, and phase 2 revalidates each row against main.
+
+### Ownership
+Card T1-TEXT-CLASSIFY-01, issue 912.
+
+### Docs
+Not applicable: the card changes no doc. The plan asks for no changelog fragment.
