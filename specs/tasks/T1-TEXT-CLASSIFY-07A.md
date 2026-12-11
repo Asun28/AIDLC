@@ -110,3 +110,5 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 Guard sweep: none. The card adds data rows only, and `tdd: false`.
 
 Repair after R3 decision 1 (17 findings): the rows of rules 2, 3, 4, 6 and 7 and the four endpoint-check rows are `enforceable` with proposed endpoint, session or completion checks. The generic-messages row of rule 7 moves with its details row, which R3 named. The advisory row restates `docs/ARCHITECTURE.md:262`. No other row cites that line.
+
+Repair after R3 decision 2 (4 findings): the three use-the-skill rows are `enforceable` with proposed eval cases that use the used-skill check of `src/evals/runner.ts:273`. The apply-the-rules row is `enforceable` with a proposed required CI security suite. No `judgment` row remains.
