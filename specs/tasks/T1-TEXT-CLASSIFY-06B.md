@@ -105,7 +105,7 @@ This change adds `eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-06B.csv`. It c
 Issue 912, phase 1, needs every claim of the agent-facing text classified. This card is window 1, batch 6B, the second of two cards that replace batch 6.
 
 ### How / Behaviour
-The fragment holds the header and 83 rows: 74 claim rows and 9 `markup` rows. The claim rows are 35 `restates`, 35 `judgment`, 1 `enforceable` and 3 `stale`.
+The fragment holds the header and 83 rows: 74 claim rows and 9 `markup` rows. The claim rows are 36 `restates`, 34 `judgment`, 1 `enforceable` and 3 `stale`.
 The `stale` rows are the card-loop.md delta list, the `never Date.now()` rule and the RED receipt command without `--outcome`.
 
 ### System impact
@@ -149,3 +149,5 @@ Not applicable: the plan asks for no doc change and no changelog fragment.
 Guard sweep: none. The card adds data rows only, and `tdd: false`.
 
 Repair after R3 decision 1 (7 findings): the card-loop.md delta list is four rows, and only the never-weaken row is `stale`. The missing-seam row and the wrong-test row are each split in two. The new-units, right-reason and vertical-slice rows are `restates` on the cited spec lines. The no-conditional-mock row is `enforceable` with a proposed syntax-tree check. The GREEN row is also split at `inside allow_paths`, which restates `.claude/agents/implementer.md:20`.
+
+Repair after R3 decision 2 (1 finding): the one-slice-per-cycle row is `restates` on `specs/tasks/T0-CLAUDE-MD-REUSE.md:61`, as the vertical-slice row is.

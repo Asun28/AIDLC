@@ -74,7 +74,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/tdd/SKILL.md,64-64,3062,3087,GREEN writes the least code that passes,judgment,none,keep
 .claude/skills/tdd/SKILL.md,64-64,3087,3121,GREEN code stays inside allow_paths,restates,path:.claude/agents/implementer.md:20,delete
 .claude/skills/tdd/SKILL.md,64-65,3121,3162,GREEN writes nothing speculative for a later test,judgment,none,keep
-.claude/skills/tdd/SKILL.md,66-66,3162,3186,Do one slice per cycle,judgment,none,keep
+.claude/skills/tdd/SKILL.md,66-66,3162,3186,Do one slice per cycle,restates,path:specs/tasks/T0-CLAUDE-MD-REUSE.md:61,delete
 .claude/skills/tdd/SKILL.md,66-67,3186,3257,"Refactoring is review work (R2/R3 findings), not part of the cycle",judgment,none,keep
 .claude/skills/tdd/SKILL.md,68-68,3257,3297,A wrong test is corrected with evidence,restates,path:.claude/skills/aidlc-loop/card-loop.md:51 path:.claude/skills/aidlc-loop/card-loop.md:52,delete
 .claude/skills/tdd/SKILL.md,68-68,3297,3313,A corrected test is re-run RED,judgment,none,keep
