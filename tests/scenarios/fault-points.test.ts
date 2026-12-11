@@ -17,7 +17,7 @@ import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { Journal } from '../../src/state/journal.ts';
 import type { StatePaths } from '../../src/state/paths.ts';
-import { CardRun, type Card, type Goal, type JournalEvent, type ReviewInvocation } from '../../src/core/types.ts';
+import { CardRun, RECONCILE_GRACE_MS, type Card, type Goal, type JournalEvent, type PreReviewRound, type ReviewInvocation } from '../../src/core/types.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -1181,5 +1181,53 @@ describe('fault-point check: the pending record of card close --followups (T1-RE
       c.fx.store.updateCardRun = update;
       c.fx.cleanup();
     }
+  });
+});
+
+// card next at SHIP -> preReviewGate: the drop of an expired R2 round (acceptance 1), or recordResidualHandoff for exhausted rounds
+// (acceptance 2); each write owes its PRE_REVIEW_DECIDED and deliverOwed appends it after the write.
+describe('fault-point check: a lost decision append of the pre-review stage is owed (card T0-PRE-REVIEW-OWED)', { timeout: 30_000 }, () => {
+  const decided = (c: Ctx, match: (e: JournalEvent) => boolean): number => Journal.forGoal(c.fx.paths.journal, c.goalId).readAll().filter((e) => e.type === 'PRE_REVIEW_DECIDED' && match(e)).length;
+  /** Stage B with `round` of the candidate stored and `prepare` applied: card next writes the run, then appends the decision `match` finds. */
+  const lostOnce = async (round: Omit<PreReviewRound, 'requestedAt'>, prepare: (c: Ctx) => Ctx, landed: (run: CardRun) => boolean, match: (e: JournalEvent) => boolean, recovery: string) => {
+    const at = async (): Promise<Ctx> => {
+      const c = await startAt('B');
+      c.fx.store.updateCardRun(c.goalId, CARD, (run) => ({ ...run!, preReview: { ...run!.preReview, rounds: [...run!.preReview.rounds, { ...round, requestedAt: c.fx.now() }] } }));
+      return prepare(c);
+    };
+    const clean = await at();
+    let k = 0;
+    try {
+      const pass = await underFaults(clean.fx.paths, 0, () => next(clean));
+      k = pass.points.findIndex((p) => p.event === 'PRE_REVIEW_DECIDED') + 1;
+      assert.ok(k > 0 && pass.points.slice(0, k - 1).some((p) => p.call === 'renameSync'), `the append follows a card-run write: ${pass.points.map(describePoint).join(', ')}`);
+      assert.equal(decided(clean, match), 1, 'the fault-free run journals the decision once');
+    } finally {
+      clean.fx.cleanup();
+    }
+    const c = await at();
+    try {
+      assert.equal((await underFaults(c.fx.paths, k, () => next(c))).points[k - 1]?.event, 'PRE_REVIEW_DECIDED', `k=${k} fails the PRE_REVIEW_DECIDED append`);
+      assert.ok(landed(c.run()), 'the write before the append landed');
+      assert.equal(decided(c, match), 0, 'the append is lost');
+      assert.equal(next(c).directive.kind, recovery, 'the recovery goes on');
+      assert.equal(decided(c, match), 1, 'the next card next appends the lost event');
+      next(c);
+      assert.equal(decided(c, match), 1, 'a further card next appends it no second time');
+    } finally {
+      c.fx.cleanup();
+    }
+  };
+  const round = { round: 1, cycle: 0, reviewer: 'fake-r2', candidateDigest: 'sha-fp', candidateSha: 'sha-fp', durationMs: 0, reasons: [] as string[] };
+
+  it('acceptance 1 (issue 1016): a PRE_REVIEW_DECIDED append lost after the write that drops an expired R2 round is appended once by the next card next', async () => {
+    const expire = (c: Ctx): Ctx => (c.fx.advance(1000 + RECONCILE_GRACE_MS + 1), c);
+    await lostOnce({ ...round, outcome: 'pending', reservationId: 'r2-expired' }, expire, (run) => !run.preReview.rounds.some((r) => r.outcome === 'pending'), (e) => String(e.data['decision'] ?? '').startsWith('abandoned'), 'pre-review');
+  });
+
+  it('acceptance 2 (issue 1005): with onExhausted ship, a PRE_REVIEW_DECIDED append lost after the write that stores the hand-off of the exhausted R2 rounds is appended once by the next card next', async () => {
+    // The one allowed round blocked; a runner whose rounds hand off when exhausted drives the card.
+    const handOff = (c: Ctx): Ctx => ({ ...c, runner: new CardRunner({ ...c.fx.deps, config: { ...c.fx.config, preReview: { ...c.fx.config.preReview, onExhausted: 'ship' } }, shipPath: c.ship, runner: scriptedRunner({ 'git diff --numstat': { stdout: '0\t0\tsrc/t1-fp.ts\n' }, 'git diff --name-only': { stdout: 'src/t1-fp.ts\u0000' }, 'git diff': { stdout: 'diff --git a/src/t1-fp.ts b/src/t1-fp.ts\n+export const fp = 1;\n' } }) }) });
+    await lostOnce({ ...round, outcome: 'block', reasons: ['[spec] 6 tests @ src/t1-fp.ts:1: no RED -> add a failing test first'] }, handOff, (run) => run.preReview.handoffs.length === 1, (e) => e.data['exhausted'] === true, 'review');
   });
 });
