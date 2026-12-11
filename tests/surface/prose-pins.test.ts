@@ -34,6 +34,7 @@ import * as tn from './_types.ts';
 import * as es from './_extstar.ts';
 import * as nh from './_nsh.ts';
 import * as xs from '../../src/x.ts';
+import * as tstar from './_typestar.ts';
 import { c as chained } from './_c0.ts';
 class Local extends Base {}
 const root = path.resolve(import.meta.dirname, '..', '..');
@@ -155,6 +156,13 @@ test('namespace chain', () => nh.inner.good());
 test('element access', () => nh['inner']['good']());
 test('external namespace chain', () => xs.a.b(read('README.md')));
 test('star patterns', () => [read(\`\${x}ME.md\`), read(\`\${x}/g\${x}.md\`), read(\`R\${x}\`)]);
+test('mixed pattern', () => [read('R*.md'), read('docs/guide.md')]);
+test('literal key', () => ({ 'README.md': 1 }));
+test('resolve parts', () => read(path.resolve(root, 'docs', g)));
+test('type-only external star', () => { consume(tstar); read('README.md'); });
+test('external star two members', () => [es.parse(read('README.md')), es.other()]);
+const sep = 'a\u2028b\u2029c';
+test('after separator', () => read('README.md'));
 `;
 const FILES: Record<string, string> = {
   'README.md': '', 'CLAUDE.md': '', 'REVIEW.md': '', 'package.json': '', 'docs/guide.md': '', 'specs/tasks/T0-A.md': '', 'changelog.d/T0-A.md': '',
@@ -164,7 +172,7 @@ const FILES: Record<string, string> = {
   'tests/surface/_default.ts': "export default () => readFileSync('README.md');\nexport const unrelated = () => readFileSync('CLAUDE.md');\n",
   'tests/surface/_named.ts': "export default function named() { return readFileSync('README.md'); }\nexport const unrelated = () => readFileSync('CLAUDE.md');\n",
   'tests/surface/_ns.ts': "export * as ns from './_docs.ts';\n", 'tests/surface/_reexport.ts': "export { guide } from './_docs.ts';\n",
-  'tests/surface/_types.ts': "export type { T } from '../../src/x.ts';\n", 'tests/surface/_extstar.ts': "export * from './_extstar2.ts';\n", 'tests/surface/_extstar2.ts': "export * from '../../src/x.ts';\n",
+  'tests/surface/_types.ts': "export type { T } from '../../src/x.ts';\n", 'tests/surface/_extstar.ts': "export * from './_extstar2.ts';\n", 'tests/surface/_typestar.ts': "export type * from '../../src/x.ts';\n", 'tests/surface/_extstar2.ts': "export * from '../../src/x.ts';\n",
   'tests/surface/_nsh.ts': "export * as inner from './_inner.ts';\n",
   'tests/surface/_inner.ts': "export const good = () => readFileSync('README.md');\nexport const bad = () => readFileSync('CLAUDE.md');\n",
   'tests/surface/g1.test.ts': "var gp = 'README.md';\n", 'tests/surface/g2.test.ts': "var gp = 'none';\ntest('own global', () => gp);\n",
@@ -250,6 +258,12 @@ const EXPECTED: Record<string, [string, string[], string[], string[]]> = {
   'namespace chain': ['pin', ['README.md (tests/surface/_inner.ts)'], [], []],
   'element access': ['pin', ['README.md (tests/surface/_inner.ts)'], [], []],
   'external namespace chain': ['mixed', ['README.md'], [], ['a (src/x.ts)']],
+  'mixed pattern': ['mixed', ['docs/guide.md'], ['R*.md'], []],
+  'literal key': ['pin', ['README.md'], [], []],
+  'resolve parts': ['pin', ['docs/*'], [], []],
+  'type-only external star': ['pin', ['README.md'], [], []],
+  'external star two members': ['mixed', ['README.md'], [], ['other (src/x.ts)', 'parse (src/x.ts)']],
+  'after separator': ['pin', ['README.md'], [], []],
 };
 
 /** The number of the first line of TESTS that holds the test name in quotes. */
@@ -264,13 +278,14 @@ test('T0-PROSE-PIN-FINDER acceptance 1: each test that reaches a prose file or p
   assert.ok(got.every((c) => c.file === 'tests/surface/a.test.ts'), 'helpers are not test files');
   assert.deepEqual(got.map((c) => c.line), [...got.map((c) => c.line)].sort((a, b) => a - b), 'in line order');
   assert.equal(got.find((c) => c.test === 'own literal')!.line, line('own literal'));
+  assert.equal(got.find((c) => c.test === 'after separator')!.line, line('after separator'), 'U+2028 and U+2029 are no line breaks [R14]');
 });
 
 test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts per group of the checkout of its working directory, and refuses an unknown argument and a directory outside a checkout [R8] [R9]', () => {
   const repo = tmpDir('prose-pins-');
   const outside = tmpDir('prose-pins-none-');
   try {
-    const files: Record<string, string> = { ...FILES, 'tests/core/b.test.ts': "test('core', () => read('README.md'));\ntest('untracked', () => read('docs/untracked.md'));\n", 'tests/infra/c.test.ts': "test('none', () => read('package.json'));\n", 'tests/helpers/_h.ts': '' };
+    const files: Record<string, string> = { ...FILES, 'tests/core/b.test.ts': "test('core', () => read('README.md'));\ntest('untracked', () => read('docs/untracked.md'));\n", 'tests/infra/c.test.ts': "test('none', () => read('package.json'));\n", 'tests/helpers/_h.ts': '', 'tests/deep/x/d.test.ts': "test('deep', () => read('package.json'));\n" };
     for (const [f, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
       writeFileSync(path.join(repo, f), text);
@@ -288,7 +303,7 @@ test('T0-PROSE-PIN-FINDER acceptance 2: the CLI prints the list and the counts p
     assert.ok(lines.includes(`mixed\ttests/surface/a.test.ts:${line('src call')}\tsrc call\tdocs/guide.md\t\tparse (src/x.ts)`));
     const summary = run(repo, '--summary');
     assert.equal(summary.status, 0, summary.stderr);
-    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/infra\tpin 0\tmixed 0\ntests/surface\tpin 61\tmixed 13\ntotal\tpin 62\tmixed 13\n');
+    assert.equal(summary.stdout, 'tests/core\tpin 1\tmixed 0\ntests/deep\tpin 0\tmixed 0\ntests/infra\tpin 0\tmixed 0\ntests/surface\tpin 65\tmixed 15\ntotal\tpin 66\tmixed 15\n');
     const bad = run(repo, '--bogus');
     assert.equal(bad.status, 2);
     assert.match(bad.stderr, /--bogus/);
