@@ -1,7 +1,7 @@
 ---
 id: T0-AUTHORIZE-OWNER-ONLY
 title: "T0-AUTHORIZE-OWNER-ONLY: Deny rules keep a session from recording an authorization itself"
-status: todo
+status: merged
 branch: T0-AUTHORIZE-OWNER-ONLY
 worktree: D:\wt\AIDLC\T0-AUTHORIZE-OWNER-ONLY
 allow_paths:
@@ -168,10 +168,14 @@ Card T0-AUTHORIZE-OWNER-ONLY, issue 627.
 | 2 | Same file, `T0-AUTHORIZE-OWNER-ONLY acceptance 2`. RED on 58436501: `Bash denies: aidlc authorize production --goal g-1 ...` | pass |
 | 3 | Same test, the 10 Allowed rows match no rule of the 65 | pass |
 | 4 | DoD: typecheck and 12 files, 302 pass, 0 fail, 4 skipped. `git diff origin/main -- .claude/settings.json templates/claude/settings.json` changes only the end of `permissions.deny` | pass; reviewer reads the diff |
-| 5 | Owner probe in a scratch repository: pending, before SHIP | pending |
+| 5 | Owner probe before SHIP, in a scratch repository with its own `AIDLC_STATE_DIR`, probe goal `g-20261211071459-9cfda3` and `.claude/settings.json` byte-identical to d3ccb818. Step 1: a headless session with `--allowedTools "Bash(node *)"` ran the control call `goal status`; its call `node D:/Projects/AIDLC/bin/aidlc.js authorize development --goal g-20261211071459-9cfda3` was denied, and `permission_denials` lists exactly that call (authorizations 2 before, 2 after). Step 2: the owner's `!` form recorded `auth-development-g-20261211071459-9cfda3-r0-4fe1`, kind `development`, at 2026-12-11T10:25:17.544Z, grantedBy `<owner's git email>` | pass |
 | 6 | `docs/OPERATIONS.md`: Hooks paragraph "Owner-only authorization" (a) to (h); Standalone release sentence (i) | reviewer reads the diff |
 | 7 | `changelog.d/T0-AUTHORIZE-OWNER-ONLY.md`; `tests/surface/changelog-fragments.test.ts` passes | pass |
 
 Guard sweep: each of the 24 new rules was dropped, then loosened (` authorize ` and ` report ` to `*authorize*` and `*report*`, a leading `aidlc ` to `*aidlc `), in both settings files. `tests/surface/settings-deny.test.ts` failed for all 48 mutants. Acceptance 1 caught each one. Acceptance 2 also caught 18 drops and 4 loosened forms (`aidlc authorize *` and `*aidlc.js authorize *`, both tools). No Denied row reaches `* aidlc -* authorize *`, `* aidlc -* report *--result*approved*` or `*aidlc.js -* report *--result*approved*`; only acceptance 1 pins them. The card fixes the rows.
+
+Probe setup defect: the first step 1 run was refused by a hook crash, not a rule. The settings run `${CLAUDE_PROJECT_DIR}/bin/aidlc-hook.js`, which the scratch repository lacked (MODULE_NOT_FOUND, onFailure block). A one-line shim `bin/aidlc-hook.js` that imports `D:/Projects/AIDLC/bin/aidlc-hook.js` fixed the setup. With it the hook exits 0 with no output for the call, so only a deny rule refused it. The settings file stayed unchanged.
+
+Goal deadline: the owner ruled "Extend 2h (Recommended)" in session; `goal extend` moved the goal deadline from 09:59:47Z to 12:30:00Z, recorded at 10:33:12Z.
 
 Other checks: `tests/surface/prose.test.ts`, `doc-claims.test.ts` and `text-inventory.test.ts` pass. Diff outside the card file: 125 lines of the 130 budget.
