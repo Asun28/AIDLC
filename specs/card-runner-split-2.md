@@ -10,11 +10,13 @@ skills_applied: []
 # Spec: The class that stage 1 left in src/loop/card-runner.ts is split into four more files by the rules of stage 1, with no behaviour change
 From intent: intent/card-runner-split-2.md. Status: accepted. Skills applied: (none).
 Revision 1: agreed by Claude Fable 5.2 and Codex gpt-6-astra on 2026-12-11, in consensus round 3 of stage 2. Measurements are from main cb84c5e4.
+Revision 2: the owner approved two follow-up cards in the session of 2026-12-11 (decisions D5 and D6 of the intent). It adds R16 and R17, section Follow-up cards, one flagged concern and acceptance 10 and 11. It changes the non-goals on the family test rules and on a byte limit. Its measurements are from main a8389063 and from the trial's end state. Claude Fable 5.2 and Codex gpt-6-astra agreed it on 2026-12-11, in consensus round 6 of stage 2.
 
 ## Terms
 - Stage 1 spec: `specs/card-runner-split.md`. Its terms Family, Unit, Move card, Base, Host and Manifest apply here.
 - Rule F<n>, check C<n> and rule A<n>: the rule of a move, the check of the move check and the rule of the family test with that number in the stage 1 spec, as `scripts/move-check.ts` and `tests/infra/card-family.ts` hold them on main cb84c5e4.
 - Rule S3: rule S3 of card T1-RUNNER-SPLIT-FAMILY, which rule A0 enforces: no declaration below the top level of a family file binds a name that the file binds to a family function. A file binds a family function by its declaration or by a named import.
+- Rule A9: the rule of section Follow-up cards. The stage 1 spec does not hold it.
 
 ## Requirements (EARS)
 - R1. The family shall be exactly the thirteen files of section Design.
@@ -32,6 +34,8 @@ Revision 1: agreed by Claude Fable 5.2 and Codex gpt-6-astra on 2026-12-11, in c
 - R13. The rows of `docs/REQUIREMENTS-TRACEABILITY.md` that name a moved method or code within one shall each name the file that holds that code after the move.
 - R14. The coverage record of the verify skill `verify-card-run-writes` shall relocate each function named in its base coverage record to the line of the file that holds it, and retain each named public delegate as `CardRunner.<name>`.
 - R15. WHEN the last move card is merged, the Read tool shall return each family file whole in one call without `offset` or `limit`.
+- R16. WHEN card T1-RUNNER-SPLIT-BENCH-2 is merged, the `modules` ceiling of journey `cli.start` in `bench/baseline.json` shall equal the `modules` count of that journey on the base of that card.
+- R17. IF a family file holds more than 53000 bytes, THEN the family test shall fail with a problem that names the file and its byte count.
 
 ## Design
 
@@ -75,16 +79,30 @@ The host holds 29 entries on main cb84c5e4. Each base entry stays unchanged and 
 Each entry is an arrow that passes its parameters to the method of that name (rule F6, form b). `CardHost` declares none of `stateOwed`, `storedState` and `dodTimeoutMs`, as before.
 
 ### The move check and the family test
-Neither changes. Each move card adds its file to `FAMILY`, its functions to `MOVED` and its public methods to `DELEGATES` in `tests/surface/card-runner-family.test.ts`, which is the test that fails on its base. `tests/surface/lease-ttl-once.test.ts` counts two owner-session comparisons in `src/loop/card-runner.ts`; both are in `assess` and `takeover`, so card N2 changes that file name to `src/loop/card-assess.ts` and keeps the count.
+No move card changes the move check or a rule of the family test. Card T1-RUNNER-SPLIT-BYTES adds rule A9 after N4 (section Follow-up cards). Each move card adds its file to `FAMILY`, its functions to `MOVED` and its public methods to `DELEGATES` in `tests/surface/card-runner-family.test.ts`, which is the test that fails on its base. `tests/surface/lease-ttl-once.test.ts` counts two owner-session comparisons in `src/loop/card-runner.ts`; both are in `assess` and `takeover`, so card N2 changes that file name to `src/loop/card-assess.ts` and keeps the count.
 
 ### What the proof does not cover
 The fault-point test enumerates write failures for the ten command cases A to J. It executes none of the nine functions of N1, nor `foreignDispatch`, `takeover`, `withdrawCandidate`, `withdrawalRefusal` and `staleRegistration`. For each of those a move card names the scenario test that executes it. The move check compares every moved function token by token, executed or not.
+
+### Follow-up cards
+The owner approved two follow-up cards in the session of 2026-12-11: decisions D5 and D6 of the intent. Each depends on N4, T1-RUNNER-SPLIT-ACT. Neither changes a file under `src/`, and the two share no file.
+
+T1-RUNNER-SPLIT-BENCH-2 sets the `modules` ceiling of journey `cli.start` in `bench/baseline.json` to the count on its base, as card T1-RUNNER-SPLIT-BENCH did in stage 1. It changes no other value. The trial's end state counts 276 against the ceiling 264. The check fails a count above 277.2, the larger of 264 times 1.05 and 264 plus 10 (`bench/ratchet.ts`). With the ceiling 276 it fails a count above 289.8. The question that the owner answered named the count 276. Where the base of the card counts another value, the card stops, and the owner approves that value.
+
+T1-RUNNER-SPLIT-BYTES adds rule A9 to `familyProblems` (`tests/infra/card-family.ts`) and four counterexample rows to `tests/surface/card-runner-family.test.ts`.
+
+- A9. Each family file holds at most 53000 bytes, counted as the UTF-8 bytes of its text. The rule has no exception list.
+
+Rule A9 limits file growth after closure; it does not guarantee that every file below the byte limit fits within the Read tool's token cap. The Read tool returns at most 25000 tokens for one call, and a test cannot count the tokens of that tool, so the rule limits bytes. On 2026-12-11 the tool counted 0.3963 to 0.4212 tokens a byte on five texts made from family files (plan, section Trial results). At 0.4212 tokens a byte, 53000 bytes count about 22300 tokens. One call returned a text of 53000 bytes whole; the text came from `src/loop/card-pre-review.ts`, the file with the highest count a byte. The largest family file of the trial's end state holds 48053 bytes.
+
+Rule A9 reads family files only. `src/loop/controller.ts` holds 100998 bytes on main a8389063, and rule A8 alone limits it.
 
 ## Interfaces and contracts
 - Exports of `src/loop/card-runner.ts`, unchanged: `CardRunner`, `CardRunnerDeps`, `LOOP_DOD_TIMEOUT_MS`, `CardDirective`, `ReviewPoolWaitError`, `shipPathFor`, `webSkillsFor`, `quotedList`, `hasConflictDiagnostic`, `clearsPendingRepair`, `reopenEpisode`. `clearsPendingRepair` is re-exported from `src/loop/card-attempt.ts` after N3. `tests/surface/public-surface.txt` does not change.
 - `CardHost` (internal, not exported from `src/index.ts`) gains the methods `saveRun`, `deliverState` and `loopDod`.
 - The public methods that become delegates: `disputeFinding`, `acceptFinding`, `ruleFinding`, `continueStop`, `amendCard`, `findRun` (N1), `takeover` (N2), `recordAttempt`, `withdrawCandidate` (N3). N4 moves private methods only.
 - New internal types: `FindingsDeps`, `AssessDeps`, `AttemptDeps`, `ActDeps`.
+- `familyProblems` (`tests/infra/card-family.ts`) gains the problem `A9 <file>: <n> bytes, above 53000`. `FamilyLists` does not change.
 
 ## Data model and migration impact
 none. No persisted record, schema, journal event or configuration key changes.
@@ -92,13 +110,15 @@ none. No persisted record, schema, journal event or configuration key changes.
 ## Flagged concerns (route to policy owners)
 - Card size: each move card is over the budget of 150 lines, since a moved line counts twice. Decision D1 of the stage 1 intent asks for an approval per card. Owner: asun28.
 - Review policy: a blocking finding on a moved line is not advisory under `REVIEW.md`, though the line is old. Owner: asun28. A finding of that kind needs an owner ruling on that finding, or a separate card that changes the behaviour first. Stage 1 had three such findings; they became issues 1005, 1016 and 1025.
-- Bench ceiling: each new file adds 1 to `modules` of journey `cli.start` and 1 to `startFsCalls` of each journey. Main cb84c5e4 counts 272 modules against a limit of 277 and 152 calls against a limit of 168. Stage 2 ends at 276 and 156. One more module from another card fits; two do not. A ceiling raise needs the owner's approval. Owner: asun28.
+- Bench ceiling: each new file adds 1 to `modules` of journey `cli.start` and 1 to `startFsCalls` of each journey. Main cb84c5e4 counts 272 modules against a limit of 277 and 152 calls against a limit of 168. Stage 2 ends at 276 and 156. One more module from another card fits; two do not. A ceiling raise needs the owner's approval. The owner approved a raise after N4 in the session of 2026-12-11, and card T1-RUNNER-SPLIT-BENCH-2 makes it. Card T0-CLOSE-RUN-RECORDS, registered on 2026-12-11, adds one module to `cli.start`. Where it merges before card T1-RUNNER-SPLIT-BENCH-2, the count is 277, the last one that passes, and the owner approves that value for the raise. Owner: asun28.
+- Byte limit: rule A9 fails a card that brings a family file above 53000 bytes, and a move card then comes first. At the trial's end state `src/loop/card-ship-result.ts` has 4947 bytes of room and `src/loop/card-formal-review.ts` 5101. The cards T0-SHIP-POOL-AFTER-MERGE, T1-R3-PANEL, T1-R3-PANEL-FOLD and T1-REVIEW-POLICY-PIN have not started, and each lists one or both. Owner: asun28.
 
 ## Non-goals
 - A move of the run store, of owed-event delivery, of the per-dispatch state or of the dispatch entry.
 - A fix, a rename or a simplification of moved code.
-- A change to the move check, to the family test rules, to `REVIEW.md` or to the card size rule.
-- A byte or token limit in a test. The plan reports bytes, and R15 is checked once, at closure.
+- A change to the move check, to the rules A0 to A8 of the family test, to `REVIEW.md` or to the card size rule.
+- A token count in a test, a byte limit for a file outside the family, or an exception list for rule A9.
+- A change to a bench value other than the `modules` ceiling of journey `cli.start`.
 - A change to `docs/LESSONS.md`, `CHANGELOG.md`, an intent or a plan that names a moved method: they are records.
 
 ## Acceptance
@@ -111,3 +131,5 @@ none. No persisted record, schema, journal event or configuration key changes.
 - 7. The pull request of each move card states the bench counts, and the `bench` job passes. [R11]
 - 8. The merge order on main is N1 to N4. [R12]
 - 9. At closure a session calls the Read tool once for each of the thirteen family files, without `offset` or `limit`, and each call returns the whole file. [R15]
+- 10. The diff of card T1-RUNNER-SPLIT-BENCH-2 changes the one `modules` ceiling of journey `cli.start` to the count on its base, and `npm run build && npm run bench -- --check` exits 0 on it. [R16]
+- 11. The family test holds a row that fails a family file of 53001 bytes and a row that passes one of 53000 bytes, and it passes on main after card T1-RUNNER-SPLIT-BYTES. [R17]

@@ -77,5 +77,21 @@ written later that lists the file.
 - Each move card names the existing tests that cover the methods it moves. For a method on a
   path the fault-point test does not cover, it names the scenario test that does.
 
+## Decisions (owner, 2026-12-11)
+The owner answered "yes, yes, yes" in the planning session to three questions. The first two
+add work to this intent. The third filed issue 1046, on the 10 s limit of
+`tests/surface/evals-exit.test.ts`.
+
+- D5. "raise the `cli.start` modules ceiling after the ACT move (276 against a limit of 277)":
+  yes. After the fourth move a card sets the `modules` ceiling of journey `cli.start` in
+  `bench/baseline.json` to the count on main.
+- D6. "add a guard test for the size of each card-runner file": yes. After the fourth move a
+  card adds a size limit for each file of the card runner to the family test
+  (`tests/infra/card-family.ts`). The limit guards against file growth after closure; it does
+  not guarantee outcome 1 for every token density.
+
+The constraint on the rules of stage 1 holds for the four moves. D6 adds one rule to the family
+test after them.
+
 ## Open questions
 none
