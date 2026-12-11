@@ -1340,6 +1340,9 @@ export class CardRunner {
       // not-counted attempt never records a base-sync candidate.
       const clearsMerge = run.pendingRepair?.kind === 'merge-conflict' && clearsPendingRepair(run.pendingRepair, input);
       if (candidate && (clearsMerge || repairsBaseSync)) candidate = { ...candidate, baseSync: true };
+      // Each review gate finds its decisions by the candidate digest, so with a gate configured a success that binds no
+      // candidate could never ship (card T0-SUCCESS-NO-CANDIDATE, issue 968): it is refused before the attempt is recorded.
+      if (!candidate && (this.config.preReview.command.length > 0 || this.config.formalReview.command.length > 0)) throw new Error(`a successful attempt on card ${card.id} binds no candidate: the worktree ${run.worktree ?? '(none recorded)'} gave none and the run holds none, so no review decision could be found for it; no attempt was recorded. Record it again with --candidate-sha <sha> of the committed candidate, or from a worktree whose candidate the loop can read`);
       // The DoD receipt is the session's own statement and has no default (card T0-DOD-RECEIPT-REQUIRED): after every refusal above, before the save.
       if (typeof input.dodReceipt !== 'string' || input.dodReceipt.trim() === '') throw new Error(`a successful attempt on card ${card.id} needs a DoD receipt: the attempt carries none or a blank one, and nothing was recorded; record it again with --dod-receipt "<command: exit code and counts>"`);
       // Every refusal has passed: the loop runs the DoD once and records what it gave on the attempt; the record rides on
