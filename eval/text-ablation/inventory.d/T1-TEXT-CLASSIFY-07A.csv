@@ -1,0 +1,41 @@
+file,lines,start,end,claim,class,evidence,action
+.claude/skills/secure-api-review/SKILL.md,1-3,0,44,"frontmatter delimiter, name line and description key",markup,none,none
+.claude/skills/secure-api-review/SKILL.md,4-6,44,192,"The skill checks API endpoint code for authentication, authorization, input validation, audit events, PII in logs, sessions and tokens, and error text",restates,path:specs/tasks/T0-API-REVIEW-SKILL.md:20 path:changelog.d/T0-API-REVIEW-SKILL.md:1,delete
+.claude/skills/secure-api-review/SKILL.md,6-6,192,256,Use the skill when creating or modifying an external-facing endpoint,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,7-7,256,278,Use the skill when reviewing API code,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,7-7,278,309,Use the skill when generating an OpenAPI spec,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,8-10,309,334,"frontmatter delimiter, heading and blank line",markup,none,none
+.claude/skills/secure-api-review/SKILL.md,11-11,334,398,Rules 1 and 5 check the code against what the project declares,restates,path:specs/tasks/T0-API-REVIEW-SKILL.md:17 path:specs/tasks/T0-API-REVIEW-SKILL.md:18 path:changelog.d/T0-API-REVIEW-SKILL.md:1,delete
+.claude/skills/secure-api-review/SKILL.md,11-13,398,548,"Read the project's authentication scheme and public routes from the OpenAPI securitySchemes and security entries, CLAUDE.md or the project's security docs",restates,path:specs/tasks/T0-API-REVIEW-SKILL.md:19 path:changelog.d/T0-API-REVIEW-SKILL.md:1,delete
+.claude/skills/secure-api-review/SKILL.md,13-15,548,642,Read the project's data classification from the schema's field tags or the project's classification doc,restates,path:specs/tasks/T0-API-REVIEW-SKILL.md:19 path:changelog.d/T0-API-REVIEW-SKILL.md:1,delete
+.claude/skills/secure-api-review/SKILL.md,15-15,642,698,A default applies only where the project declares none,restates,path:specs/tasks/T0-API-REVIEW-SKILL.md:19 path:changelog.d/T0-API-REVIEW-SKILL.md:1,delete
+.claude/skills/secure-api-review/SKILL.md,16-16,698,699,blank line,markup,none,none
+.claude/skills/secure-api-review/SKILL.md,17-17,699,742,Apply the rules below when you create or change an API endpoint,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,18-19,742,848,"Every endpoint requires the authentication scheme the project declares, by default the gateway JWT",restates,path:specs/tasks/T0-API-REVIEW-SKILL.md:17 path:changelog.d/T0-API-REVIEW-SKILL.md:1,delete
+.claude/skills/secure-api-review/SKILL.md,19-20,848,931,"The only anonymous routes are the ones the project declares public, by default /health",restates,path:specs/tasks/T0-API-REVIEW-SKILL.md:17 path:changelog.d/T0-API-REVIEW-SKILL.md:1,delete
+.claude/skills/secure-api-review/SKILL.md,21-21,931,999,Every state-changing route has server-side authorization checks,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,21-22,999,1042,"Object ownership is verified, so there is no IDOR",judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,22-22,1042,1077,No role or tenant is taken from the client,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,23-23,1077,1154,Validate request bodies against the OpenAPI or JSON schema,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,24-24,1154,1184,Reject unknown fields in request bodies,enforceable,proposed:an OpenAPI schema check that every request body schema sets additionalProperties to false,convert
+.claude/skills/secure-api-review/SKILL.md,24-24,1184,1214,Bound the sizes and list lengths of request input,enforceable,proposed:an OpenAPI schema check that every request string has maxLength and every request array has maxItems,convert
+.claude/skills/secure-api-review/SKILL.md,25-26,1214,1320,"Every state-changing endpoint emits an audit event with actor, action, entity and timestamp",judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,27-29,1320,1511,"Fields the project's classification marks as personal data, by default fields tagged pii in the schema, never appear in logs, error messages, URLs or analytics",restates,path:specs/tasks/T0-API-REVIEW-SKILL.md:18 path:changelog.d/T0-API-REVIEW-SKILL.md:1,delete
+.claude/skills/secure-api-review/SKILL.md,30-30,1511,1556,Sessions allow no session fixation,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,30-31,1556,1610,Tokens are stored server-side or in http-only cookies,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,31-31,1610,1661,Cookie-authenticated mutations have CSRF protection,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,32-32,1661,1708,Passwords are hashed with a slow adaptive hash,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,33-33,1708,1748,Errors give clients generic messages,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,33-33,1748,1781,Error details go to structured logs only,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,34-34,1781,1782,blank line,markup,none,none
+.claude/skills/secure-api-review/SKILL.md,35-35,1782,1815,Run the project's endpoint check,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,35-35,1815,1855,Include the output of the endpoint check in your summary,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,36-36,1855,1904,"If scripts/check-endpoints.* exists, run it",judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,37-37,1904,1943,Otherwise run aidlc security check,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,37-38,1943,2001,aidlc security check prints NOT CONFIGURED until a project script is bound,stale,path:src/cli/main.ts:1967,fix
+.claude/skills/secure-api-review/SKILL.md,38-38,2001,2032,NOT CONFIGURED is not a pass,restates,path:src/cli/main.ts:1967,delete
+.claude/skills/secure-api-review/SKILL.md,39-39,2032,2033,blank line,markup,none,none
+.claude/skills/secure-api-review/SKILL.md,40-40,2033,2103,Report each finding as [security] <rule> @ <file:line>: <why> -> <fix>,enforceable,proposed:an output check that each security finding line matches [security] <rule> @ <file:line>: <why> -> <fix>,convert
+.claude/skills/secure-api-review/SKILL.md,41-41,2103,2127,This skill is advisory,judgment,none,keep
+.claude/skills/secure-api-review/SKILL.md,41-41,2127,2157,The review gate (REVIEW.md) blocks on security findings,restates,path:REVIEW.md:10 path:REVIEW.md:61,delete
+.claude/skills/secure-api-review/SKILL.md,41-41,2157,2176,The hooks enforce the security rules,stale,path:src/hooks/index.ts:10,delete

@@ -96,3 +96,15 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 ## Budget
 - Row size: issue 912 cuts a batch at about 150 inventory rows (What to card). The high estimate of this batch is 51 rows (section Batch).
 - Diff budget: 60 lines of the fragment: the header line and the high estimate, rounded up to the next 10. Fragments 03 to 05 hold 172, 182 and 182 lines for 94, 93 and 85 units, 1.97 lines per unit; this rule gives them 240, 230 and 230. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of the DoD | exit 0, no problem line; a row starts at 0 and a row ends at 2176 |
+| 2 | Each row read against its span of the base blob; a claim is split where a second instruction or fact begins | 35 claim rows, 5 `markup` rows, no two `markup` rows touch |
+| 3 | Each cited `path:<file>:<line>` read at base 183f90d4 with `git cat-file blob`; specs/, CHANGELOG.md, changelog.d/, intent/ and docs/ searched before `judgment` | each cited line holds the cited text; `aidlc security check` always prints NOT CONFIGURED (src/cli/main.ts:1967), and no hook in src/hooks/index.ts:10-22 checks endpoint code |
+| 4 | Order `stale`, `restates`, `enforceable`, `old-model`, `judgment` applied to each claim | the description, the declaration paragraph and rules 1 and 5 restate specs/tasks/T0-API-REVIEW-SKILL.md:17-20 before the surface test could make them `enforceable` |
+| 5 | Rows generated in `start` order by one script outside the worktree | one line a row, 41 lines with the header |
+| 6 | `git diff origin/main...HEAD --stat`; the DoD typecheck and test arms | only the fragment and the card file |
+
+Guard sweep: none. The card adds data rows only, and `tdd: false`.
