@@ -1,7 +1,7 @@
 ---
 id: T0-SUCCESS-NO-CANDIDATE
 title: "With a review gate configured, a success attempt that binds no candidate is refused and records no attempt (issue 968)"
-status: todo
+status: merged
 branch: T0-SUCCESS-NO-CANDIDATE
 worktree: D:\wt\AIDLC\T0-SUCCESS-NO-CANDIDATE
 allow_paths:
