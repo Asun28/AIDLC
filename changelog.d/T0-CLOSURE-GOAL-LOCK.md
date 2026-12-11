@@ -1,0 +1,1 @@
+- T0-CLOSURE-GOAL-LOCK: `card close` reads the goal again inside the lock sections of each closure write and writes no closure flag when the goal was cancelled or moved to another generation after its first check (issue 1025).

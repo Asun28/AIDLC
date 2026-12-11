@@ -96,8 +96,8 @@ Secrets and personal data: Not applicable: no data reaches logs or records.
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-One new test changes the goal right before the closure write and checks that no flag is written.
-Failure cases: a cancelled goal and a goal at another generation.
+One new test changes the goal right before the closure write. It checks that no flag is written.
+Failure cases: a cancelled goal, a goal at another generation and a goal with no record.
 Evidence and verification limits: the card DoD passed locally on Windows; CI runs the full suite and the build.
 
 ### Risk
@@ -110,3 +110,23 @@ Card T0-CLOSURE-GOAL-LOCK, issue 1025.
 
 ### Docs
 `docs/OPERATIONS.md`, Closure steps, gains one sentence. The changelog fragment records the change.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test --test-name-pattern T0-CLOSURE-GOAL-LOCK tests/scenarios/followup-issue.test.ts`; RED commit c1e3fbb3 on main 0fd9acc8 | RED: exit 1, both subtests `expected a refusal`. GREEN: exit 0, tests 4, pass 4 |
+| 2 | the card's dod_command, files followup-issue, card-terminal-goal, card-close-cleanup; no existing line changed | see the DoD row below |
+| 3 | `tests/scenarios/fault-points.test.ts` in the dod_command | see the DoD row below |
+| 4 | diff of `src/loop/card-closure.ts`: the goal read sits after `deps.leases.fence`, before `before?.(next)`; `writeFollowups` passes `before`; fragment one line; `changelog-fragments.test.ts` in the DoD | reviewer to verify |
+| 5 | `npm run typecheck` (includes `check:tree`) in the dod_command | see the DoD row below |
+
+Guard sweep. Each mutant was run with `followup-issue.test.ts` and `card-terminal-goal.test.ts`, then restored.
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| G1 terminal or missing goal refused | M1: the line removed | acceptance 1 `goal cancelled`; T1-REVIEW-FOLLOWUP-ISSUE-2 acceptance 8 and 9 |
+| G1 missing-goal arm | M4: `!persisted \|\|` dropped, so a missing goal gets the generation message | acceptance 1 `goal record removed`, added for this sweep (fail 2) |
+| G2 generation refused | M2: the line removed | acceptance 1 `goal at another generation`; T1-REVIEW-FOLLOWUP-ISSUE-2 acceptance 8 and 9 |
+| G3 the read sits under both locks | M3: the three lines moved before `deps.updateRun` | acceptance 1, all three subtests |
+
+The subtests follow the T0-HOOK-STDIN-EOF lesson: each case shows its own RED.

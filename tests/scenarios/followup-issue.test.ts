@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EvidenceStore } from '../../src/audit/manifest.ts';
@@ -716,15 +716,19 @@ test('T0-FOLLOWUP-SECRET-CHECK acceptance 1 and 2: a finding that matches a cred
   });
 });
 
-test('T0-CLOSURE-GOAL-LOCK acceptance 1: a goal cancelled or moved to another generation after the goal check of card close and before its closure write commits no flag (issue 1025) [R1] [R2]', async (t) => {
-  const expected = { 'goal cancelled': /is terminal \(STOP\); closure cannot change/, 'goal at another generation': /is at generation \d+, the caller holds \d+; reload the goal/ };
-  for (const [name, message] of Object.entries(expected)) {
+test('T0-CLOSURE-GOAL-LOCK acceptance 1: a goal cancelled, moved to another generation or without a record after the goal check of card close and before its closure write commits no flag (issue 1025) [R1] [R2]', async (t) => {
+  const cases: Array<[string, (fx: Fixture, goalId: string) => void, RegExp]> = [
+    ['goal cancelled', meanwhile['goal cancelled']!, /is terminal \(STOP\); closure cannot change/],
+    ['goal at another generation', meanwhile['goal at another generation']!, /is at generation \d+, the caller holds \d+; reload the goal/],
+    ['goal record removed', (fx, goalId) => rmSync(fx.store.goalFile(goalId)), /is terminal \(no record\); closure cannot change/],
+  ];
+  for (const [name, act, message] of cases) {
     await t.test(name, () => withClose((fx, goalId) => {
       const update = fx.store.updateCardRun.bind(fx.store);
       let fired = 0;
       // The closure write is the close's first card-run update: the goal changes right before it takes the card-run lock.
       fx.store.updateCardRun = (...args) => {
-        if (!fired) (fired += 1, meanwhile[name]!(fx, goalId));
+        if (!fired) (fired += 1, act(fx, goalId));
         return update(...args);
       };
       assert.match(refusal(() => close(fx, goalId, ghOf().runner, { docSync: true })), message, name);

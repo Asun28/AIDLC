@@ -291,7 +291,8 @@ function recordClosure(deps: ClosureDeps, goal: Goal, card: Card, current: CardR
 /**
  * One closure write (card T1-REVIEW-FOLLOWUP-ISSUE-2): `change` receives the run as stored under the card-run lock, which
  * must still be a CLOSE run with its merge verified at the caller's lease generation. The write runs inside the card lease
- * section, after a fence on a clock read there; `before` runs there too, right before the write.
+ * section, after a fence on a clock read there and a read of the persisted goal, which must be live and at the caller's
+ * generation (card T0-CLOSURE-GOAL-LOCK); `before` runs there too, right before the write.
  */
 function writeClosure(deps: ClosureDeps, goal: Goal, card: Card, generation: number, change: (stored: CardRun) => CardRun, before?: (next: CardRun) => void): CardRun {
   const key = resourceKeys.card(deps.repo.key, card.id);
@@ -307,6 +308,9 @@ function writeClosure(deps: ClosureDeps, goal: Goal, card: Card, generation: num
     (write) => {
       deps.leases.update(key, (lease) => {
         deps.leases.fence(key, generation, currentActor(), deps.clock());
+        const persisted = deps.store.getGoal(goal.id);
+        if (!persisted || persisted.terminal) throw new Error(`goal ${goal.id} is terminal (${persisted?.state ?? 'no record'}); closure cannot change`);
+        if (persisted.generation !== goal.generation) throw new Error(`goal ${goal.id} is at generation ${persisted.generation}, the caller holds ${goal.generation}; reload the goal before closing`);
         before?.(next);
         write();
         return lease;
@@ -315,10 +319,7 @@ function writeClosure(deps: ClosureDeps, goal: Goal, card: Card, generation: num
   );
 }
 
-/**
- * A write of the follow-up step: `writeClosure` on a run whose step is open, with the persisted goal live and at the
- * caller's generation inside the lock sections.
- */
+/** A write of the follow-up step: `writeClosure` on a run whose step is open. */
 function writeFollowups(deps: ClosureDeps, goal: Goal, card: Card, generation: number, change: (stored: CardRun) => CardRun, before?: (next: CardRun) => void): CardRun {
   return writeClosure(deps,
     goal,
@@ -328,12 +329,7 @@ function writeFollowups(deps: ClosureDeps, goal: Goal, card: Card, generation: n
       if (stored.closure.followups) throw new Error(`the step was recorded meanwhile (${stored.followupIssue ? `issue #${stored.followupIssue}` : (stored.followupNote ?? 'no issue')})`);
       return change(stored);
     },
-    (next) => {
-      const persisted = deps.store.getGoal(goal.id);
-      if (!persisted || persisted.terminal) throw new Error(`goal ${goal.id} is terminal (${persisted?.state ?? 'no record'}); closure cannot change`);
-      if (persisted.generation !== goal.generation) throw new Error(`goal ${goal.id} is at generation ${persisted.generation}, the caller holds ${goal.generation}; reload the goal before closing`);
-      before?.(next);
-    },
+    before,
   );
 }
 
