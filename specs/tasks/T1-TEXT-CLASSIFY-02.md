@@ -105,7 +105,7 @@ This change adds `eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-02.csv`. It cl
 Issue 912, phase 1, needs every claim of the agent-facing text classified. This card is window 1, batch 2 of 10.
 
 ### How / Behaviour
-The fragment holds the header and 86 rows: 77 claim rows and 9 `markup` rows. The claim rows are 56 `restates`, 15 `judgment`, 4 `enforceable`, 1 `stale` and 1 `old-model`.
+The fragment holds the header and 93 rows: 84 claim rows and 9 `markup` rows. The claim rows are 64 `restates`, 12 `judgment`, 5 `enforceable`, 1 `stale` and 2 `old-model`.
 
 ### System impact
 No code, test or agent-facing text changes. `inventory.ts check` reads the new fragment.
@@ -129,7 +129,7 @@ No doc changes. The plan asks for no changelog fragment.
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of the DoD | exit 0, no problem line; the first row starts at 6663, the last row ends at 11657 |
-| 2 | Each row checked against its span of the base blob; a claim is split where a second instruction or fact begins | 77 claim rows, 9 `markup` rows, no two `markup` rows touch |
+| 2 | Each row checked against its span of the base blob; a claim is split where a second instruction or fact begins | 84 claim rows, 9 `markup` rows, no two `markup` rows touch |
 | 3 | Each cited `path:<file>:<line>` read at base 183f90d4 with `git cat-file blob` | each cited line holds the cited text |
 | 4 | Order `stale`, `restates`, `enforceable`, `old-model`, `judgment` applied to each claim | the first matching class is taken |
 | 5 | Rows generated in `start` order by one script outside the worktree | one line a row, 87 lines with the header |
