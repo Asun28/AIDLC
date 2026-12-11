@@ -159,3 +159,19 @@ Card T0-AUTHORIZE-OWNER-ONLY, issue 627.
 
 ### Docs
 `docs/OPERATIONS.md` Hooks and Standalone release.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/settings-deny.test.ts`, `T0-DENY-IRREVERSIBLE-GIT acceptance 1`: `EXPECTED` gains the 24 rules, 41 becomes 65. RED on 58436501: deep-equal failed (41 rules, 65 expected) | pass |
+| 2 | Same file, `T0-AUTHORIZE-OWNER-ONLY acceptance 2`. RED on 58436501: `Bash denies: aidlc authorize production --goal g-1 ...` | pass |
+| 3 | Same test, the 10 Allowed rows match no rule of the 65 | pass |
+| 4 | DoD: typecheck and 12 files, 302 pass, 0 fail, 4 skipped. `git diff origin/main -- .claude/settings.json templates/claude/settings.json` changes only the end of `permissions.deny` | pass; reviewer reads the diff |
+| 5 | Owner probe in a scratch repository: pending, before SHIP | pending |
+| 6 | `docs/OPERATIONS.md`: Hooks paragraph "Owner-only authorization" (a) to (h); Standalone release sentence (i) | reviewer reads the diff |
+| 7 | `changelog.d/T0-AUTHORIZE-OWNER-ONLY.md`; `tests/surface/changelog-fragments.test.ts` passes | pass |
+
+Guard sweep: each of the 24 new rules was dropped, then loosened (` authorize ` and ` report ` to `*authorize*` and `*report*`, a leading `aidlc ` to `*aidlc `), in both settings files. `tests/surface/settings-deny.test.ts` failed for all 48 mutants. Acceptance 1 caught each one. Acceptance 2 also caught 18 drops and 4 loosened forms (`aidlc authorize *` and `*aidlc.js authorize *`, both tools). No Denied row reaches `* aidlc -* authorize *`, `* aidlc -* report *--result*approved*` or `*aidlc.js -* report *--result*approved*`; only acceptance 1 pins them. The card fixes the rows.
+
+Other checks: `tests/surface/prose.test.ts`, `doc-claims.test.ts` and `text-inventory.test.ts` pass. Diff outside the card file: 125 lines of the 130 budget.
