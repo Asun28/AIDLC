@@ -37,7 +37,7 @@
       "file": "tests/core/ci-policy.test.ts",
       "test": "docs/OPERATIONS.md and CHANGELOG.md Unreleased carry the rule",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 234-238 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 234-238 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -45,7 +45,7 @@
       "file": "tests/core/effort.test.ts",
       "test": "the JSDoc of afterShipFailure, docs/OPERATIONS.md and the CHANGELOG Unreleased section state both rules [R3]",
       "class": "prose-pin",
-      "evidence": "Finder: mixed. Prose arms: lines 489-499 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: lines 479-488 (the JSDoc of `afterShipFailure` read from `src/core/effort.ts`, a source-contract check), kept.",
+      "evidence": "Finder: mixed. Prose arms: lines 489-499 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: lines 479-488 (the JSDoc of `afterShipFailure` read from `src/core/effort.ts`, a source-contract check), kept.",
       "coveredBy": "none",
       "action": "update"
     },
@@ -53,7 +53,7 @@
       "file": "tests/core/journal-event-types.test.ts",
       "test": "T0-UNWRITTEN-EVENT-TYPES acceptance 3: CHANGELOG.md Unreleased carries the entry [R3]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 58-60 (CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 58-60 (CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -69,7 +69,7 @@
       "file": "tests/core/parse-guard.test.ts",
       "test": "docs/OPERATIONS.md and the CHANGELOG Unreleased section state the billing hold [R3]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 218-224 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 218-224 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -117,7 +117,7 @@
       "file": "tests/core/roles.test.ts",
       "test": "CHANGELOG.md carries the entry under Unreleased [R5]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 109-111 (CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 109-111 (CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -165,7 +165,7 @@
       "file": "tests/infra/exec-sync-tree.test.ts",
       "test": "acceptance 6: OPERATIONS.md, ARCHITECTURE.md and the CHANGELOG Unreleased section carry each sentence, the old OPERATIONS sentence is gone, and removing any one sentence or restoring the old one fails",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 103-115 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 103-115 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -181,7 +181,7 @@
       "file": "tests/infra/exec.test.ts",
       "test": "acceptance 7: OPERATIONS.md, ARCHITECTURE.md and the CHANGELOG Unreleased section carry each sentence, and removing any one fails",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 800-809 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 800-809 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -189,7 +189,7 @@
       "file": "tests/infra/github-ship-merge-refused.test.ts",
       "test": "T0-SHIP-MERGE-REFUSED: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the rule [R5]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 353-366 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 353-366 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -205,7 +205,7 @@
       "file": "tests/infra/github-ship.test.ts",
       "test": "T0-CI-RED-LOGS-BOUNDS acceptance 5: docs/OPERATIONS.md (Ship gates) and the CHANGELOG Unreleased section state the changed rules and the limit that remains",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 839-845 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 839-845 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -221,7 +221,7 @@
       "file": "tests/infra/github-ship.test.ts",
       "test": "T0-CI-RED-LOGS-2 acceptance 4: docs/OPERATIONS.md (Ship gates) and the CHANGELOG Unreleased section state the log lines, the step bound and how the loop reads them",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 945-950 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 945-950 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -229,7 +229,7 @@
       "file": "tests/infra/github-ship.test.ts",
       "test": "T0-BASE-SYNC-CHANGELOG-EDGES acceptance 6: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the changed rules and the limit [R6]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 1645-1650 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 1645-1650 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -237,7 +237,7 @@
       "file": "tests/infra/github-ship.test.ts",
       "test": "acceptance 4: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the rule, what it leaves to the skill and that the merge is a new candidate",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 1654-1668 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 1654-1668 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -253,7 +253,7 @@
       "file": "tests/infra/init.test.ts",
       "test": "acceptance 5: the CHANGELOG Unreleased section carries the T0-INIT-REVIEW-IGNORE entry, and fails with it removed [R4]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 202-204 (CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 202-204 (CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -269,7 +269,7 @@
       "file": "tests/infra/ship.test.ts",
       "test": "acceptance 5: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the rule and its limit",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 574-580 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 574-580 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -277,7 +277,7 @@
       "file": "tests/infra/ship.test.ts",
       "test": "acceptance 5: docs/OPERATIONS.md, docs/ARCHITECTURE.md and CHANGELOG.md Unreleased state the rule under this card id [R4]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 756-763 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 756-763 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -285,7 +285,7 @@
       "file": "tests/infra/stray-processes.test.ts",
       "test": "the documents state the check [R12]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 658-678 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 658-678 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -293,7 +293,7 @@
       "file": "tests/scenarios/base-sync-review.test.ts",
       "test": "acceptance 6: docs/OPERATIONS.md and the CHANGELOG Unreleased section state when a base-sync decision runs, who runs it and what its outcomes do",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 275-290 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 275-290 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -301,7 +301,7 @@
       "file": "tests/scenarios/base-sync-review.test.ts",
       "test": "T0-BASE-SYNC-HOLD-NARRATION acceptance 3: the CHANGELOG Unreleased section states the fix",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 393-396 (CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 393-396 (CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -309,7 +309,7 @@
       "file": "tests/scenarios/candidate-pins.test.ts",
       "test": "T0-REVIEW-CANDIDATE-PINS acceptance 9: the docs describe the pins [R5]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 517-525 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 517-525 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -317,7 +317,7 @@
       "file": "tests/scenarios/card-close-cleanup.test.ts",
       "test": "T0-CLOSE-EVIDENCE-CHECK acceptance 11: the guide, the architecture note, both card-loop copies, the close directive and the changelog state the check [R7]",
       "class": "prose-pin",
-      "evidence": "Finder: mixed. Prose arms: lines 704-707 and 714-715 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md Unreleased). Other arms: lines 708-713 (both card-loop copies, which are not prose files) and lines 716-723 (the close directive of `CardRunner`), kept.",
+      "evidence": "Finder: mixed. Prose arms: lines 704-707 and 714-715 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: lines 708-713 (both card-loop copies, which are not prose files) and lines 716-723 (the close directive of `CardRunner`), kept.",
       "coveredBy": "none",
       "action": "update"
     },
@@ -325,7 +325,7 @@
       "file": "tests/scenarios/card-close-cleanup.test.ts",
       "test": "T0-CLOSE-CLEANUP-2 acceptance 8: the guide, the architecture note, both card-loop copies, the close directive and the changelog say what the steps do [R7]",
       "class": "prose-pin",
-      "evidence": "Finder: mixed. Prose arms: lines 728, 730-731 and 738-739 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md Unreleased). Other arms: lines 732-737 (both card-loop copies, which are not prose files) and lines 740-748 (the close directive of `CardRunner`), kept.",
+      "evidence": "Finder: mixed. Prose arms: lines 728, 730-731 and 738-739 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: lines 732-737 (both card-loop copies, which are not prose files) and lines 740-748 (the close directive of `CardRunner`), kept.",
       "coveredBy": "none",
       "action": "update"
     },
@@ -333,7 +333,7 @@
       "file": "tests/scenarios/card-goal.test.ts",
       "test": "T0-CARD-GOAL-RESOLVE acceptance 4: docs/OPERATIONS.md, docs/ARCHITECTURE.md and the CHANGELOG Unreleased section state the rule [R5]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 109-127 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 109-127 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -341,7 +341,7 @@
       "file": "tests/scenarios/dispute-running-attempt.test.ts",
       "test": "T0-DISPUTE-RUNNING-ATTEMPT acceptance 5: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the rules and the limit [R4]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 379-384 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 379-384 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -349,7 +349,7 @@
       "file": "tests/scenarios/dispute-running-attempt.test.ts",
       "test": "T0-ATTEMPT-NUMBER: docs/OPERATIONS.md, docs/ARCHITECTURE.md and the CHANGELOG state the ladder number",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 661-671 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 661-671 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -365,7 +365,7 @@
       "file": "tests/scenarios/extend-reason.test.ts",
       "test": "T1-SWEEP2-EXTEND-REASON acceptance 4: OPERATIONS states that a blank reason is refused and the CHANGELOG names the card [R3]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 72-82 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 72-82 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -373,7 +373,7 @@
       "file": "tests/scenarios/extend-running-card.test.ts",
       "test": "T0-EXTEND-RUNNING-CARD acceptance 4: docs/OPERATIONS.md, docs/ARCHITECTURE.md and CHANGELOG.md Unreleased state the rule [R3]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 342-350 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 342-350 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -389,7 +389,7 @@
       "file": "tests/scenarios/fault-points.test.ts",
       "test": "the CHANGELOG Unreleased section carries the T1-VERIFY-FAULT-POINTS entry [R9]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 1094-1096 (CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 1094-1096 (CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     },
@@ -405,7 +405,7 @@
       "file": "tests/scenarios/fault-points.test.ts",
       "test": "the CHANGELOG Unreleased section carries the T1-VERIFY-LIVENESS entry [R10]",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 1110-1112 (CHANGELOG.md Unreleased). Other arms: none.",
+      "evidence": "Finder: pin. Prose arms: lines 1110-1112 (CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
     }

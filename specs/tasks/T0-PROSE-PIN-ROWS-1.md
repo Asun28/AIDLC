@@ -151,6 +151,20 @@ Base `ba92557a` (origin/main at PREPARE). No range-1 file changed between the pr
 | DoD `npm run typecheck && node --test tests/surface/test-audit.test.ts tests/surface/changelog-fragments.test.ts` | exit 0; typecheck clean; tests 8, pass 8 (with `tests/surface/prose-pins.test.ts`, which names the md file: tests 10, pass 10) |
 | `npm run check:tree` | exit 0; tests 466, pass 466 |
 | `git diff --numstat` outside the card file | JSON 376 added; md 81 added, 1 deleted; fragment 1 added: 459 of 580 |
+| R3 decision 2 repair (F1, class incorrect-prose-section) | 28 rows named `CHANGELOG.md Unreleased` where the prose arms read `changelogSince010` of `tests/infra/changelog.ts`, which returns `## Unreleased` down to the `## 0.1.0` heading, so the 0.2.0 section too. These 28 rows now name `CHANGELOG.md`. The one row left with `CHANGELOG.md Unreleased` is `tests/infra/github-ship.test.ts:931`: its line 935 slices from `## Unreleased` to `## 0.2.0`. Every site checked: the 29 rows that named the section, read by a script that lists each test's changelog reads (direct call, the local helpers `docsHold` of `tests/infra/exec.test.ts` and `tests/infra/exec-sync-tree.test.ts`, and `hasChangelogEntry` of `tests/infra/init.test.ts`). The reason lines name no section. Regenerated from the base files; table rendering checked by the DoD. |
+
+Acceptance items:
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/test-audit.test.ts` (in the DoD) | pass 4 of 4 |
+| 2 | C1 script over the finder list and the written files (table below) | 120 matched: 47 rows, 73 reasons; 0 both, 0 neither; S1 to S5 add 0 tests; block counts equal |
+| 3 | C2 script (arm ranges) and the E pattern over all 47 rows | 0 range errors; 47 of 47 match the E form; A is `remove` only for `pin` with `Other arms: none` |
+| 4 | Each reason line read against its tests; the first rule applies (5 `unnamed` names are templates) | 19 lines checked |
+| 5 | Diff of `docs/reliability/test-audit.md` and the JSON file | subsection holds (a) to (d); Rows by class `prose-pin` 47; 4 main rows and `commit` `1a757adb` unchanged and first |
+| 6 | S1 to S5 rows above | commands, hit counts, 0 tests added |
+| 7 | `node --test tests/surface/changelog-fragments.test.ts` (in the DoD) | pass 4 of 4 |
+| 8 | `npm run typecheck`; `npm run check:tree` | exit 0; check:tree 466 of 466 |
 
 C1 table (finder order; `#` is the line of the range-1 finder list):
 
