@@ -101,8 +101,8 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 |---|---|---|
 | 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of `dod_command` | exit 0, no problem line; grep exit 0 |
 | 2 | Each row span printed from the base blob and read: one claim per row, markup rows hold no claim, no two markup rows touch | 112 rows for `CLAUDE.md` bytes 0 to 6663; R3 decision 1 splits applied (rows of lines 8, 18, 20, 42, 43, 62, 74, 88, 89, 96, 104 to 107, 109 to 110) |
-| 3 | Each `path:` line printed from `git cat-file blob 183f90d4:<path>` and read against its claim | 81 restates, 6 stale, 3 enforceable (`proposed:`), 10 judgment, 12 markup; R3 decision 2: classifyShipOutput and R2 rows now stale, edit-both row now restates; R3 decision 1: shared fixtures now restates, config-keys row now judgment, session-load row has path evidence |
-| 4 | Each claim tested for `stale` first, then `restates`, then `enforceable` | stale: the precedence list without CI WAIT, the dry-run sentinels, uniform classification, the unconditional R2 pass, the only static gate, every side effect injectable |
+| 3 | Each `path:` line printed from `git cat-file blob 183f90d4:<path>` and read against its claim | 78 restates, 9 stale, 3 enforceable (`proposed:`), 10 judgment, 12 markup; R3 decision 3: the three entry-freshness rows now stale (unreadable src/ root selects dist/); R3 decision 2: classifyShipOutput and R2 rows now stale, edit-both row now restates; R3 decision 1: shared fixtures now restates, config-keys row now judgment, session-load row has path evidence |
+| 4 | Each claim tested for `stale` first, then `restates`, then `enforceable` | stale: the three entry-freshness rows, the precedence list without CI WAIT, the dry-run sentinels, uniform classification, the unconditional R2 pass, the only static gate, every side effect injectable |
 | 5 | Offsets computed by a script outside the worktree from `git cat-file blob 183f90d4:CLAUDE.md` | rows in `start` order, one line each |
 | 6 | `git diff origin/main...HEAD --stat`; `npm run typecheck`; `node --test tests/surface/text-inventory.test.ts` | two files; fragment 113 lines, budget 160; see the DoD receipt |
 
@@ -116,7 +116,7 @@ This change adds one inventory fragment. It classifies every claim of `CLAUDE.md
 Issue 912 phase 1 needs claim rows for each agent-facing file. This is batch 1 of window 1.
 
 ### How / Behaviour
-Each row gives a byte span, a claim, a class, evidence and an action. Markup rows cover the spans with no claim. Six rows are stale: they contradict the code at the base.
+Each row gives a byte span, a claim, a class, evidence and an action. Markup rows cover the spans with no claim. Nine rows are stale: they contradict the code at the base.
 
 ### System impact
 No code or agent-facing text changes. Only `eval/text-ablation/inventory.d/` gets a new file.

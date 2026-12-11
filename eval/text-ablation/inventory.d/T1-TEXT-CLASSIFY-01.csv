@@ -15,15 +15,15 @@ CLAUDE.md,17-17,662,753,node --test --test-name-pattern <name> <file> runs one t
 CLAUDE.md,18-18,753,818,"npm run build runs scripts/build.ts, which compiles with tsc to dist/",restates,path:package.json:30 path:scripts/build.ts:1 path:tsconfig.json:24,delete
 CLAUDE.md,18-18,818,842,npm run build writes each file whole,restates,path:scripts/build.ts:6,delete
 CLAUDE.md,18-18,842,872,npm run build rewrites .ts imports to .js,restates,path:tsconfig.json:20,delete
-CLAUDE.md,19-19,872,967,"node bin/aidlc.js <cmd> runs the CLI from dist/ when it is at least as new as src/, else from src/",restates,path:bin/aidlc.js:2 path:bin/resolve-entry.js:17,delete
+CLAUDE.md,19-19,872,967,"node bin/aidlc.js <cmd> runs the CLI from dist/ when it is at least as new as src/, else from src/; a src/ root that cannot be read also selects dist/",stale,path:bin/resolve-entry.js:30 path:bin/resolve-entry.js:44 path:bin/resolve-entry.js:17,fix
 CLAUDE.md,20-20,967,1084,npm run bench is the loop benchmark: deterministic counts of each hook event against bench/baseline.json,restates,path:package.json:38 path:bench/run.ts:1 path:bench/run.ts:2 path:docs/OPERATIONS.md:809,delete
 CLAUDE.md,20-20,1084,1115,"npm run bench takes --check, --ratchet and --time <n>",restates,path:bench/run.ts:2 path:bench/run.ts:3,delete
 CLAUDE.md,21-22,1115,1120,fence line and blank line,markup,none,none
 CLAUDE.md,23-23,1120,1140,There is no linter,restates,path:package.json:29 path:package.json:47,delete
 CLAUDE.md,23-23,1140,1225,"Strict tsc with noUnusedLocals and noUnusedParameters is the only static gate; npm run typecheck also runs check:tree, whose surface tests read imports and code forms from the syntax tree",stale,path:package.json:31 path:package.json:35 path:tests/surface/layers.test.ts:112,fix
 CLAUDE.md,24-24,1225,1226,blank line,markup,none,none
-CLAUDE.md,25-27,1226,1401,"bin/aidlc.js and bin/aidlc-hook.js load dist/ only when the compiled entry is at least as new as every file under src/, links followed (bin/resolve-entry.js)",restates,path:bin/resolve-entry.js:1 path:bin/resolve-entry.js:29 path:bin/aidlc-hook.js:3,delete
-CLAUDE.md,27-28,1401,1504,"A build older than any source file, or a source tree that cannot be fully inspected, runs the sources",restates,path:bin/resolve-entry.js:15 path:bin/resolve-entry.js:17,delete
+CLAUDE.md,25-27,1226,1401,"bin/aidlc.js and bin/aidlc-hook.js load dist/ only when the compiled entry is at least as new as every file under src/, links followed; a src/ root that cannot be read also selects dist/",stale,path:bin/resolve-entry.js:30 path:bin/resolve-entry.js:44 path:bin/resolve-entry.js:17,fix
+CLAUDE.md,27-28,1401,1504,"A build older than any source file, or a source tree that cannot be fully inspected, runs the sources; only a failure below the root selects the sources, and a root that cannot be read selects the build",stale,path:bin/resolve-entry.js:30 path:bin/resolve-entry.js:44 path:bin/resolve-entry.js:17,fix
 CLAUDE.md,28-28,1504,1545,AIDLC_ENTRY_DEBUG=1 prints the entry choice,restates,path:bin/aidlc.js:13 path:bin/aidlc-hook.js:14,delete
 CLAUDE.md,29-31,1545,1563,"blank line, section heading and blank line",markup,none,none
 CLAUDE.md,32-32,1563,1645,"docs/ARCHITECTURE.md holds the module map, the state diagrams and the persisted-state table",restates,path:docs/ARCHITECTURE.md:8 path:docs/ARCHITECTURE.md:63 path:docs/ARCHITECTURE.md:208,delete
