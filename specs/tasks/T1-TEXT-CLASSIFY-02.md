@@ -132,7 +132,9 @@ No doc changes. The plan asks for no changelog fragment.
 | 2 | Each row checked against its span of the base blob; a claim is split where a second instruction or fact begins | 84 claim rows, 9 `markup` rows, no two `markup` rows touch |
 | 3 | Each cited `path:<file>:<line>` read at base 183f90d4 with `git cat-file blob` | each cited line holds the cited text |
 | 4 | Order `stale`, `restates`, `enforceable`, `old-model`, `judgment` applied to each claim | the first matching class is taken |
-| 5 | Rows generated in `start` order by one script outside the worktree | one line a row, 87 lines with the header |
+| 5 | Rows generated in `start` order by one script outside the worktree | one line a row, 94 lines with the header |
 | 6 | `git diff origin/main...HEAD --stat`; the DoD typecheck and test arms | only the fragment and the card file; typecheck clean, test file passes |
 
 Guard sweep: none. The card adds data rows only, and `tdd: false`.
+
+Repair after R3 decision 1 (10 findings): five rows split (state and gitignore, board view and truth, cards validate and check-cards, orch and its skill, script file and run). The monitor row became `stale`, the lint row `enforceable`, the fabricate row `old-model`, and the review-ruling and delegation rows `restates`. The same sweep split two more rows: the DoD row and the fan-out row.
