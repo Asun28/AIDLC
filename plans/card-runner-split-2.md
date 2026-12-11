@@ -3,7 +3,7 @@ slug: card-runner-split-2
 title: Split the class that stage 1 left in src/loop/card-runner.ts into four more files by four token-exact move cards
 spec: specs/card-runner-split-2.md
 size: T1
-status: draft
+status: approved
 created: 2026-12-11T00:00:00Z
 ---
 
