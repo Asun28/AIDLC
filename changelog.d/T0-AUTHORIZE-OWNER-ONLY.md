@@ -1,0 +1,1 @@
+- T0-AUTHORIZE-OWNER-ONLY: both settings files deny a session's own call of `aidlc authorize <kind>` and `aidlc report --result approved`, as 12 `Bash` and 12 `PowerShell` rules; the owner types these commands with the `!` prefix (issue 627).
