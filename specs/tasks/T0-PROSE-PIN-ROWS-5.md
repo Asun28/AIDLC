@@ -1,7 +1,7 @@
 ---
 id: T0-PROSE-PIN-ROWS-5
 title: "The test audit gives each candidate prose pin of range 5, from the test file after `tests/surface/readme.test.ts` to the last test file, a `prose-pin` row or a one-line reason, by fixed row rules (issue 516, rows 5 of 5)"
-status: todo
+status: merged
 branch: T0-PROSE-PIN-ROWS-5
 worktree: D:\wt\AIDLC\T0-PROSE-PIN-ROWS-5
 allow_paths:
