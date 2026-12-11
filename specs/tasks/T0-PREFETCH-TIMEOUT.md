@@ -51,54 +51,9 @@ The hook entry starts `prefetchRepoIdentity`, an asynchronous `git rev-parse` wi
 ## Deliverable
 The early lookup gets the bound of the synchronous lookup, `GIT_LOOKUP_TIMEOUT_MS` (120 s). At the bound it settles as not answered and ends the child, so the guards ask git through `gitOut`, which has the same bound and throws an error that names the command, the bound and the directory.
 
-## PR summary
-### What
-The hook entry's early `git rev-parse` now stops after 120 seconds, the bound the synchronous repository lookup already has.
-
-### Why / Intent
-Issue 456, follow-up of issue 371. A git that started and did not exit held every guarded hook until Claude Code's hook timeout.
-
-### How / Behaviour
-- `prefetchRepoIdentity` starts a 120 s timer beside the git child.
-- At the bound the lookup settles as not answered and the child is ended, so the guards call the synchronous lookup, bounded at 120 s.
-- The timer is cleared when git closes, errors or overflows, and does not keep the process alive.
-
-### System impact
-Only the hook entry's early lookup changes. Its answer, when git answers in time, is the same.
-
-### Security
-No new input or command. The child is the same `git rev-parse`.
-
-### Tests and review
-- A new test runs a child that never exits and checks that the lookup settles at the bound and the guards' identity comes from git.
-- Mocked timers check the default bound and that an answered lookup is never killed.
-- The existing prefetch, lookup and hook tests pass unchanged.
-
-### Risk
-Low. The bound only acts on a git that runs for 120 seconds.
-
-### Ownership
-Card `T0-PREFETCH-TIMEOUT`, issue 456.
-
-### Docs
-`docs/OPERATIONS.md` (doctor paragraph), `docs/ARCHITECTURE.md` (`src/state/`) and `changelog.d/T0-PREFETCH-TIMEOUT.md`.
-
 ## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
 ```powershell
 npm run typecheck && node --test tests/infra/git-prefetch-timeout.test.ts tests/infra/git-lookup-timeout.test.ts tests/surface/hook-git-prefetch.test.ts tests/infra/cli-inprocess.test.ts tests/infra/paths.test.ts tests/infra/bin-entry.test.ts tests/surface/changelog-fragments.test.ts tests/surface/prose.test.ts
 ```
 - Expected exit code: 0
 - Assertion: the new test passes, and the prefetch, lookup, hook entry and changelog tests pass unchanged.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `tests/infra/git-prefetch-timeout.test.ts`, test `acceptance 1: ...`. RED at 43b09073 (seam parameters, no timer): `settled after 10020 ms, not at the 500 ms bound`, the seam's own 10 s kill ending the child | pass |
-| 2 | Same file, test `acceptance 2: ...`: the spawner's command, arguments and options; with mocked `setTimeout`, no kill at 119 999 ms and one kill at 120 000 ms; git's identity after settling. RED at 43b09073: `ended at 120000 ms`, 0 kills | pass |
-| 3 | Same file, test `acceptance 3: ...`: a real git answers, no kill after 120 000 mocked ms, and with `.git` moved away the cached identity is still git's | pass (also at 43b09073: a guard for R2) |
-| 4 | DoD arms 3-7: `git-lookup-timeout`, `hook-git-prefetch`, `cli-inprocess`, `paths`, `bin-entry`, none in the diff | pass |
-| 5 | DoD arm 1 (`npm run typecheck`) exit 0; `changelog-fragments`, `prose` pass; docs/OPERATIONS.md doctor paragraph, docs/ARCHITECTURE.md `src/state/` sentence, `changelog.d/T0-PREFETCH-TIMEOUT.md` | pass; doc text is for the reviewer |
-
-DoD on the candidate: exit 0, 63 tests, 62 pass, 0 fail, 1 skipped (`bin-entry` file links, EPERM on this platform, as on main).
-
-Repair after CI on PR 460 (attempt 2): `tests/surface/test-temp.test.ts` (T0-TEST-TEMP-SWEEP) failed on ubuntu and build-test because the new test made its directory with a direct call instead of `tmpDir` from `tests/infra/helpers.ts`, which registers the removal. The test now uses `tmpDir`; `test-temp.test.ts` passes, and `npm run check` in the worktree exits 0 (4128 tests, 4096 pass, 0 fail, 32 skipped).

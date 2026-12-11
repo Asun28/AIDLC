@@ -54,19 +54,3 @@ npm run typecheck && node --test tests/surface/card.test.ts tests/surface/budget
 ```
 - Expected exit code: 0
 - Assertion: the typecheck is clean and both test files pass.
-
-## Attempt evidence
-
-Attempt 1 (RED 577557e, fix cbce2f7): R3 decision 1 blocked on F1 (blank-size-exception-bypass), and the full suite failed 70 scenario tests because renderCard's default budget 400 blocked every harness card.
-Attempt 2 (RED bf77662: the F1 forms and the renderCard default failed before the repair): size_exception is decoded from its own line as a YAML scalar; renderCard defaults budget to MAX_CODE_CARD_BUDGET. R3 decision 2 blocked on F2 (an alias size_exception threw in toJS and aborted the registry load).
-Attempt 3 (RED 2939fba: the alias form threw before the repair): only a scalar node holding a string is read, with no conversion.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | tests/surface/card.test.ts, "a todo card that changes src/ with budget 251 gets one blocking finding ..." (incl. the renderCard card) | pass |
-| 2 | same file, "merged, superseded or a non-blank size_exception makes it a warning ..." (incl. the F1 forms, 42 and the F2 alias and collection forms) | pass |
-| 3 | same file, "this repository loads with no blocking [CARD-SIZE] ..." (reads the worktree registry; `aidlc cards validate` reads the main checkout's until the merge) | pass |
-| 4 | tests/surface/budget-doc.test.ts, unchanged | pass |
-| 5 | same card.test.ts file, "docs/OPERATIONS.md, the CHANGELOG Unreleased section and both card templates carry the rule" | pass |
-
-DoD and full suite: see the attempt 3 receipt.

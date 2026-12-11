@@ -72,19 +72,3 @@ npm run typecheck && node --test tests/surface/hook-gh-read.test.ts tests/surfac
 | Prototype, `npm run typecheck` | exit 0; check:tree 459 pass, 0 fail |
 | Prototype, the DoD test files | exit 0; tests 305, pass 300, fail 0, skipped 5 |
 | Prototype diff | `_local/issue-cards-2026-12-10/proto-981.diff` |
-
-## Attempt evidence
-| Check | Result |
-|---|---|
-| RED, commit 1bace2eb on base c82468bf, `node --test tests/surface/hook-gh-read.test.ts` | exit 1; tests 5, pass 2, fail 3 (acceptance 1, 3, 4: exit 2 where 0 was expected) |
-| Attempt 1, candidate 6f1aa476 | DoD exit 0; R3 decision 1 blocked: the exemption read the name `commandOf` normalizes, so `GH`, `gh.exe` and `sudo`, `env` or `time gh` reads passed both classifiers |
-| Repair | `ghReads` reads the segment's words as written: the first word is exactly `gh`; the R3 test of candidate 6f1aa476 with the new rows fails (exit 1, 1 of 5) |
-| Deviation from the prototype | `ghReads` compares the words as written, with no lower-casing: gh subcommands are case-sensitive, so `gh PR list` stays tested as on main |
-| Rows beyond acceptance 2 (R3 test) | `gh issue edit`, `gh pr close`, `gh run cancel`, `gh release view`, `gh workflow view`, `gh search issues`, `gh PR list`, `gh issue LIST`, `ghx`, `hub`, `GH`, `gh.exe`, `sudo gh`, `env A=1 gh`, `time gh`, `make deploy production`: refused by the three decisions for both tools; `mutatingSegments` keeps each row of acceptance 2 and of this list |
-| Guard sweep: no `ghReads` rule in `isMutating` | fail: acceptance 1 |
-| Guard sweep: no `ghReads` rule in `mainMutating` | fail: acceptance 1, 3, 4 |
-| Guard sweep: each of the 8 subcommands removed from `READ_ONLY_GH`, one at a time | each fails acceptance 1 (`issue list` also 3 and 4) |
-| Guard sweep: `workflow run`, a `gh api` call, `issue edit`, `release view` or `search issues` added, one at a time | each fails acceptance 2 or the R3 test |
-| Guard sweep: first word not checked; case folded; `.exe` dropped; path dropped; `startsWith('gh')`; `commandOf` name and args | each fails acceptance 2 or the R3 test |
-| Guard sweep: noun only; verb only; words case folded; quotes stripped; `-R o/r` skipped | each fails acceptance 2 or the R3 test |
-| Guard sweep: the `isMutating` rule moved before the path check | equivalent: `ghReads` needs the first word to be exactly `gh`, which holds no `/` or `\`, so no segment it accepts is qualified |

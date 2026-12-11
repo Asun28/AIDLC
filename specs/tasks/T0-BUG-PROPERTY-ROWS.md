@@ -130,16 +130,3 @@ npm run typecheck && node --test tests/surface/bug-properties.test.ts
 | Recheck at main 8f47533d (T1-RUNNER-SPLIT-COMMON-FORMAL merged) | the index file is unchanged; the texts of M1, M9 and M15 still occur once under src/; M1, M9 and M15 rerun: exit 0 without, exit 1 with; the DoD exits 0 (check:tree 459 pass, card test 4 pass; `dod-8f47533d.txt`) |
 | `node bin/aidlc.js cards validate --worktree --card T0-BUG-PROPERTY-ROWS` | exit 0, `"blocking": []`; one warn finding `[CARD-TIER] tier=S` |
 | Prototype diff, mutant list and results | `_local/issue-cards-2026-12-11c/992/proto-992.diff`, `mutants.json`, `mutants-result.jsonl` |
-
-## Attempt evidence
-Candidate 65e9dec2 on main 55fad5ea.
-
-| Check | Result |
-|---|---|
-| Rows | the prototype diff applies unchanged; 10 lines changed, all in the ten rows; 22 causes in the order of table Rows; 9 kept causes byte-identical to main |
-| DoD, `npm run typecheck && node --test tests/surface/bug-properties.test.ts` | exit 0; check:tree 459 pass, 0 fail; card test 4 pass, 0 fail |
-| Mutant texts | M1, M9 and M15 each occur once under src/, in src/loop/card-runner.ts; every other text occurs once in its named file |
-| Revert check, scratch worktree detached at 65e9dec2 | 16 of 16: exit 0 without the mutant, exit 1 with it, and each failing test is the cited one; each file restored from its copy, `git status` clean after each |
-| M9 | 3 pass, 2 fail of the 5 acceptance 1 cases: another PR MERGED at the candidate; no number |
-| M3 | both SKILL.md copies edited; the cited test fails |
-| Guard sweep | no guard added: the change is data in one JSON file, and the revert check is its proof |

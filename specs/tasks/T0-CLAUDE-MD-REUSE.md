@@ -94,77 +94,9 @@ Conventions. The reuse rule is new, and the schema bullet changes:
 +  Core schemas: `src/core/types.ts`; manifest: `src/audit/manifest.ts`.
 ```
 
-## PR summary
-### What
-`CLAUDE.md` has one new rule: look at what exists before you add a package or write code. Three sentences that were wrong now state the facts.
-
-### Why / Intent
-Two past cards wrote code that existed already. One cost two review blocks and one failed CI. Each session reads `CLAUDE.md`, and three of its sentences said things that the repository contradicts.
-
-### How / Behaviour
-- Conventions has a new second bullet: check the `package.json` dependencies, the Node built-ins and the helpers first.
-- The Layers paragraph calls its four facts runtime details. One of them is in `docs/ARCHITECTURE.md`, so "facts it leaves out" was wrong.
-- The file no longer says that no test calls `Date.now()`. Seven test files call it.
-- The schema bullet names `src/audit/manifest.ts` beside `src/core/types.ts`.
-
-### System impact
-The change is to the instructions for agents in this repository only. No source file, template or installed file changes. `CLAUDE.md` has 198 of its 200 lines.
-
-### Security
-No code, input or permission changes.
-
-### Tests and review
-- Three new tests fail on the base and pass on the change.
-- The DoD passes with 306 tests. The 15 other test files that read `CLAUDE.md` pass with no line changed.
-- 14 single wrong edits of `CLAUDE.md`: a new test fails for each one.
-
-### Risk
-Low. The change is text. One line stays free under the limit after card `T0-INIT-CLI-PATH` merges.
-
-### Ownership
-Card `T0-CLAUDE-MD-REUSE`, goal `g-20261123193430-ee2aec`. The repository owner chose the rule and the corrections after a consultation with Codex.
-
-### Docs
-`CLAUDE.md` is the document. `templates/CLAUDE.aidlc.md` does not change. There is no changelog fragment, because no file of the package changes.
-
 ## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
 ```powershell
 npm run typecheck && node --test tests/surface/claude-md-reuse.test.ts tests/surface/claude-md-size.test.ts tests/surface/mirror.test.ts tests/surface/templates.test.ts tests/surface/command-lines.test.ts tests/surface/config.test.ts tests/surface/bench.test.ts tests/surface/tsconfig-gate.test.ts tests/surface/prose.test.ts tests/surface/readme.test.ts tests/surface/evals.test.ts tests/surface/pre-review.test.ts tests/surface/changelog-fragments.test.ts tests/infra/build-atomic.test.ts tests/infra/init.test.ts tests/infra/stray-processes.test.ts
 ```
 - Expected exit code: 0
 - Assertion: the three new tests pass, the 15 other test files pass with no line changed, and the typecheck is clean.
-
-## Attempt evidence
-Candidate on the base 4d3ab57c. `CLAUDE.md` there is the file of 41593464, where the sweep ran.
-
-| Acceptance | Evidence |
-|---|---|
-| 1 | test 1 passes. RED at 889f62f1 |
-| 2 | test 2 passes. RED at 889f62f1 |
-| 3 | test 3 passes. RED at 889f62f1 |
-| 4 | `git diff --stat 4d3ab57c -- CLAUDE.md`: 8 insertions, 5 deletions. `CLAUDE.md` has 198 lines. `git diff --quiet 4d3ab57c -- templates/CLAUDE.aidlc.md` exits 0 |
-| 5 | The DoD exits 0: 306 tests, 305 pass, 0 fail, 1 skipped. The diff of `tests/` holds the new file only |
-| 6 | The sweep field gives each command and line |
-
-RED: commit 889f62f1 holds the new test file alone. `node --test tests/surface/claude-md-reuse.test.ts` exits 1 there: 3 tests, 3 fail, each with `ERR_ASSERTION`.
-
-Guard sweep: each change was made to `CLAUDE.md` alone, the new test file ran, and the file was restored. 14 changes, and a test fails for each:
-
-| Change | Failing tests |
-|---|---|
-| the reuse rule is removed | 1 |
-| the reuse rule comes after the schema bullet | 1 |
-| the reuse rule is in the file twice | 1 |
-| the reuse rule and the schema bullet are in Architecture, not in Conventions | 1 |
-| the reuse rule does not name the Node built-ins | 1 |
-| the reuse rule has no second sentence | 1 |
-| the schema bullet does not name the manifest | 1 |
-| the schema bullet is as on the base | 1, 3 |
-| the Layers paragraph is as on the base | 2, 3 |
-| the words of R2 are in the file twice | 2 |
-| the last sentence of the paragraph on side effects is as on the base | 2, 3 |
-| the real-time sentence is added and the old clause stays | 2, 3 |
-| the real-time sentence does not name the file time | 2 |
-| the real-time sentence is in Conventions, not in Architecture | 2 |
-
-The trial of the sweep field ran every file of `tests/surface` with a first wording of the real-time sentence (`Some tests use real time to bound a wait or to set a file time.`). The words changed after it, when the sweep found calls that measure a wait and one that a stat stand-in returns. The DoD ran with the final words; it holds each test file that reads `CLAUDE.md`.

@@ -62,15 +62,6 @@ npm run typecheck && node --test tests/surface/test-temp-cleanup.test.ts tests/s
 - Expected exit code: 0
 - Assertion: every acceptance test above passes.
 
-## Attempt evidence
-| item | test or command | result |
-|---|---|---|
-| 1 | test-temp-cleanup.test.ts "a directory from tmpDir is removed when its process exits" | pass (fails on main: directory left) |
-| 2 | same file, "the owner removes a directory its child used once the child is done" | pass (fails on main) |
-| 3 | same file, "a removal that fails is reported and left, and the others are removed" | pass (fails on main: no export removeTempDirs) |
-| 4 | same file, "the fixtures that leaked leave nothing in the temporary directory" | pass (fails on main: aidlc-hooks-, -discovery-, -audit-, -prereview-, -panel-join-, -answer-marker-, -scn- left) |
-| 5 | dod_command, exit 0: tests 196, pass 192, fail 0, skipped 4 (the skips exist on main) | pass |
-
 ## Attempt evidence, attempt 2
 R3 decision 1 blocked on class `missing-fixture-leak-coverage`: F1 hooks.test.ts:127 and F2 :647 (`aidlc-nocfg-`) and F3 :856 (`aidlc-nl-`) had no test in the isolated leak check. Class sweep: every site the branch migrated, with the test that runs it. The leak check of acceptance 4 now selects the tests of all of them, and a new test of the same file covers the Linux-only site, skipped on Windows with its reason.
 

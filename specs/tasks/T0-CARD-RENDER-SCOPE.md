@@ -76,21 +76,3 @@ npm run typecheck && node --test tests/surface/card-render-lists.test.ts tests/s
 | Found by | a Claude agent's round-trip enumeration; Claude reproduced both calls |
 | Full suite with all seven prototype changes together | 8,130 tests: 8,084 pass, 0 fail, 46 skipped (`_local/four-goals-consensus/suite-all.txt`) |
 | Codex agreement | round 2 AGREE on the item; round 3 AMEND, every amendment applied; round 4 CONFIRMED (`_local/four-goals-consensus/codex-round4.md`) |
-
-## PR summary
-`renderCard` writes each nonempty list field one item to a line, as `blockList` reads it, and reads the written front matter back before it returns. An item the reader would return changed (a line break, ` #` with text, an outer space) makes it throw `renderCard: an item of <key> cannot be written to a card unchanged`. Every other value is written by YAML as on main. New test `tests/surface/card-render-lists.test.ts`.
-
-## Attempt evidence
-| Check | Result |
-|---|---|
-| RED at a196cfa2 (test only, main code) | acceptance 1 to 3 fail (quoted items read back; no refusal), acceptance 4 passes |
-| Test correction after RED | acceptance 2 matched the error with `^renderCard`; `assert.throws` with a RegExp tests `Error: renderCard ...`, so the anchor now reads `^Error: renderCard` |
-| DoD on the candidate | exit 0; 269 + 63 + 189 tests, 0 fail, 2 skipped (typecheck, `check:tree`, then the seven DoD files) |
-| Size outside the card file | 81 of 90 after R3 decision 1 (card.ts 9/2, test 69, fragment 1) |
-| Guard: `value.length > 0` in `isList` | loosened to `Array.isArray(value)`: acceptance 4 fails (`allow_paths:` with no item in place of `allow_paths: []`) |
-| Guard: `Array.isArray(value)` in `isList` | removed: all 4 tests fail (a string value has a length and no `map`); loosened to `typeof value === 'object'`: equivalent, since the only other object value is `diagnosis`, which has no `length` |
-| Guard: the read-back comparison | removed (never throws): acceptance 2 and 3 fail; compared by length only: acceptance 2 and 3 fail; compared on the first item only: acceptance 2 and 3 fail (each refused item follows a plain one) |
-| Guard: `isList` in the refusal loop | loosened to `Array.isArray(value)`: equivalent, since `blockList` reads `<key>: []` back as `[]` and an empty list always compares equal |
-| Guard: the field name in the error | replaced by a fixed text: acceptance 2 and 3 fail |
-| R3 decision 1 (block, scalar trailing line feeds) | each scalar field was trimmed, so `title: 'a\n\n'` lost its blank line; each field is now written whole and only the joined front matter is trimmed, as main does. New acceptance 4 row pins main's text for three such scalars: fails on c4df2faa, passes on main and on the repair |
-| Guard: the one `trimEnd` of the joined front matter | removed: acceptance 4 fails (a blank line before `---`); moved back to each field: acceptance 4 fails (the new row) |

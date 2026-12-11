@@ -79,14 +79,3 @@ Estimated added plus deleted lines per file, for the smaller form of item 4. The
 | `t0-flow.test.ts`: the `goalB` intake with no card, before its existing `cards-projected` | 4 |
 | `worktree-reclaim.test.ts`: the later goal of `ended` in the row, projected after an intake with no card | 6 |
 | Margin | 26 |
-
-## Attempt evidence
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 5. DoD [R3] | the `dod_command` in the worktree | candidate 5ac20c5b: exit 0; tests 280, pass 276, fail 0, skipped 4; loop-run DoD 229 s, `loopDod.timedOut` false, limit 540 s (a hand run with `TEMP` and `TMP` in `D:\tmp` took 958 s). Rerun after the merge-sync with main f44b6bf7, which brought T0-CLI-PROTOCOLS-TAKEOVER-STEP |
-| 2. Trial on the base [R1] [R2] | `git archive` of base 14d0be5a into `D:\tmp\busy-setups\base`, an uncommitted guard in `createGoalInScope` after the merged-card refusal: for a route other than `card-amendment`, it throws when a goal with `terminal` false lists a card of `explicitCards`, or a goal has a run of it with `mergeVerified` true. The six DoD files, `TEMP` and `TMP` in `D:\tmp\busy-setups\tmp` | tests 280, pass 266, fail 10, 2111 s. The ten failures are the ten Setup rows, each with the guard's error: held for `goal-card-count` (3), `t0-flow` `T1-FR`, `two-windows` (2), `worktree-reclaim` `T0-FINISHED`, `arc-reentry.test.ts:246` and `ask-reclassify.test.ts:154` (`T1-A`); merged for `arc-reentry.test.ts:200` (`T1-A`). No other test fails |
-| 2. Trial on the candidate [R1] [R2] | the same guard in `D:\tmp\busy-setups\cand`: base 14d0be5a with the six changed test files | tests 280, pass 276, fail 0, skipped 4, 1977 s; no guard error |
-| 3, 4. Diff [R3] | `git diff -U0` lines matching `assert` or `test(` | none. Each changed intake's result is read for its goal id only. `goal-card-count`: `fixturePerIntake` gives each intake of the three rows its own fixture, with the same request and `cards`, all ended by `cleanup`. `arc-reentry` (`atVerifyArc`, `projecting`), `ask-reclassify` (`twoCards`), `two-windows` (`other`, `second`), `t0-flow` (`goalB`) and `worktree-reclaim` (`ended`, used by every row) name no card at intake and get the card by `cards-projected` |
-| Budget | `git diff --numstat` outside the card file | 54 added, 15 deleted: 69 of 100 |
-| Guard sweep | the change adds no guard: it changes test setups only | none to loosen |

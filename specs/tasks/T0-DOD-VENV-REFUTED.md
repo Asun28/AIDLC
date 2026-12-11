@@ -41,10 +41,3 @@ npm run typecheck && node --test tests/scenarios/dod-virtualenv.test.ts tests/su
 ```
 - Expected exit code: 0
 - Assertion: every test passes, with the three new assertions.
-
-## Attempt evidence
-| Item | Evidence |
-|---|---|
-| tdd | `tdd: false`: no RED; main refutes this success since PR 867. |
-| Guard run (acceptance 2) | `src/loop/card-runner.ts:1760` set to `const refuted = undefined` uncommitted: no-virtualenv test failed at the `outcome` assertion (expected 'fail', actual 'success'); pass 2, fail 1. Edit removed by edit; `git status` shows no diff for the file. |
-| Guards added | 3 assertions (outcome, cause, no `dodReceipt`); loosened form = no refutation, caught by the `outcome` assertion above. |

@@ -56,53 +56,9 @@ When the GitHub ship path uses again an open pull request, it writes the text it
 would give a new pull request, unless a person wrote the current text. A failed
 read or edit is a line on the ship output and does not stop the ship.
 
-## PR summary
-### What
-The GitHub ship path now writes the pull request text again when it uses an open pull request. Before, only a new pull request got the text.
-
-### Why / Intent
-After a failed ship, the author corrects the code and the summary. The next ship used the same pull request with the first text and the first `Formal review:` line. Old pull requests showed the one-line text.
-
-### How / Behaviour
-- The ship calculates the text as for a new pull request.
-- It reads the current text with `gh pr view --json body`.
-- It writes the new text with `gh pr edit --body` only when the texts are different and the ship wrote the current text. That is the fixed line, or a text whose last line is the `Card: ... Formal review: ...` line.
-- The ship output has one `PR body:` line: updated, unchanged, kept or not updated.
-
-### System impact
-Only `src/delivery/github-ship.ts` changes. A new pull request gets the same text as before.
-
-### Security
-The text goes to `gh` as one argument, as before. A text that a person wrote is not replaced. The rules for the at sign and the NUL character do not change.
-
-### Tests and review
-- New tests in `tests/infra/pr-summary.test.ts` cover the rule, the edit, the unchanged and kept texts, and each failed read or edit.
-- One existing test moves its case of an open pull request to the new tests.
-
-### Risk
-Low. A failed read or edit does not change the result of the ship. The CI gate and the merge run as before.
-
-### Ownership
-Card `T0-PR-SUMMARY-REUSED`, goal `g-20261123104327-35cdb9`, from issue 446.
-
-### Docs
-`docs/OPERATIONS.md` (Ship gates, Pull request text) and `docs/ARCHITECTURE.md` describe the new step. `changelog.d/T0-PR-SUMMARY-REUSED.md` holds the entry.
-
 ## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
 ```powershell
 npm run typecheck && node --test tests/infra/pr-summary.test.ts tests/infra/github-ship.test.ts tests/infra/github-ship-merge-refused.test.ts tests/surface/templates.test.ts tests/surface/prose.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
 - Assertion: the new tests pass, the existing ship and template tests pass, the typecheck is clean and the changelog fragment is well formed.
-
-## Attempt evidence
-RED commit 964118c7 holds the new tests and a seam: `shipWroteBody` is exported and returns false, and the ship does not read or write the text of a reused pull request. Acceptance 1 to 4 fail on assertions there; acceptance 5 passes, as it states behaviour that stays.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `pr-summary.test.ts`, T0-PR-SUMMARY-REUSED acceptance 1 | pass |
-| 2 | `pr-summary.test.ts`, T0-PR-SUMMARY-REUSED acceptance 2 | pass |
-| 3 | `pr-summary.test.ts`, T0-PR-SUMMARY-REUSED acceptance 3 | pass |
-| 4 | `pr-summary.test.ts`, T0-PR-SUMMARY-REUSED acceptance 4 | pass |
-| 5 | `pr-summary.test.ts`, T0-PR-SUMMARY-REUSED acceptance 5 and T0-PR-SUMMARY acceptance 6; DoD: typecheck, `github-ship.test.ts`, `github-ship-merge-refused.test.ts`, `templates.test.ts` | pass |
-| 6 | `changelog-fragments.test.ts`; the two documents in the diff | pass |

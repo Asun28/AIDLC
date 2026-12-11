@@ -52,15 +52,3 @@ npm run typecheck && node --test tests/surface/orch-cli.test.ts tests/surface/ch
 ```
 - Expected exit code: 0
 - Assertion: item 1 passes; the `agree` test passes unchanged.
-
-## Attempt evidence
-| Check | Result |
-|---|---|
-| RED at 1432a781 | new test fails: prompt line 2 is `== member T1-A ==`, not the R1 sentence (pass 68, fail 1) |
-| RED at 25305793 (base d9aa0ae6) | new test fails: prompt line 2 is `== member T1-A ==`, not the R1 sentence (pass 0, fail 1 with the name pattern) |
-| DoD | exit 0: typecheck and tree 269 pass, 0 fail; orch-cli + changelog-fragments 73 pass, 0 fail |
-| Extra checks | prose, doc-claims, cli-cwd-paths: 47 pass, 0 fail |
-| Guard `deps.length === 0 ? []` loosened to `false ? []` | `agree` fails (R3) |
-| Guard `?? 'not in the card registry'` loosened to `?? 'todo'` | acceptance 1 test fails |
-| Status read from the dependency, mutated to the member (`cards.get(id)`) | acceptance 1 test fails |
-| Member order, mutated to reversed `claim.cards` | no test fails: acceptance 1 fixes T1-A with no `depends_on`, so one member carries entries; acceptance 4 assigns member order to the reviewer |

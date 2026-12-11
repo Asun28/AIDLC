@@ -63,17 +63,3 @@ npm run typecheck && node --test tests/surface/card-loop-ci-wait.test.ts tests/s
 | `tests/surface/card-loop-ci-wait.test.ts` | 36 |
 | Changelog fragment | 1 |
 | Margin | 11 |
-
-## Attempt evidence
-| Check | Result |
-|---|---|
-| RED at a8ae1845 | `card-loop-ci-wait.test.ts` fails: `.claude/skills/aidlc-loop/card-loop.md: items 1 to 12` (pass 0, fail 1) |
-| DoD | exit 0; typecheck tree 269 pass; DoD tests 225, 223 pass, 0 fail, 2 skipped |
-| Size | both copies 6496 bytes, identical, ASCII-only |
-| Sweep: drop `card next` | killed |
-| Sweep: drop or change the deadline item number (`item 6` to none, to `item 7`) | killed |
-| Sweep: map to a state other than WAIT | killed |
-| Sweep: CI item after SHIP | killed |
-| Sweep: numbering gap (SHIP as 13) | killed |
-| Sweep: drop `CI` from the item | killed |
-| Impact tests outside the DoD | `dod-receipt-required.test.ts`, `init.test.ts`: 43 pass, 0 fail; `pre-review.test.ts` reads the path only as a string |

@@ -82,30 +82,3 @@ npm run typecheck && node --test tests/core/done-goal-readers.test.ts tests/core
 | Prototype (with the doc and fragment lines), `npm run typecheck` | exit 0; check:tree 459 pass, 0 fail (public-surface included) |
 | Prototype, the 16 DoD test files | exit 0; tests 369, pass 361, fail 0, skipped 8 |
 | Prototype diff | `_local/issue-cards-2026-12-10/proto-796.diff` |
-
-## Attempt evidence
-| Check | Result |
-|---|---|
-| RED, commit f1649765: `tests/core/done-goal-readers.test.ts` | exit 1: `does not provide an export named 'goalEnded'` |
-| RED, commit f1649765: the new reclaim row of acceptance 2 | exit 1: actual `skipped`, expected `removed` |
-| GREEN: `tests/core/done-goal-readers.test.ts` | pass 4, fail 0 |
-| GREEN: the four rows of `worktree-reclaim.test.ts` whose name ends `whose terminal field is false` | pass 4, fail 0 |
-| Size outside the card file, `git diff --numstat` against origin/main | 88 lines (budget 95) |
-| Sessions section of `docs/OPERATIONS.md` | 13,690 bytes (limit 13,701) |
-| DoD command | exit 0; tests 372, pass 364, fail 0, skipped 8 |
-| `npm run check:tree` | exit 0; tests 459, pass 459, fail 0 |
-
-R5 rows beyond the prototype: acceptance 2 and 4 also check a RUN, CARDS and STOP goal with `terminal` false. Three reclaim rows of T0-WORKTREE-RECLAIM-2 acceptance 3 show that such a goal keeps a merged card's worktree. The board-view fact the shortened Sessions bullet drops now stands in Watching a goal.
-
-Guard sweep. Each mutant was applied alone, its test file run, and the source restored.
-| Guard | Loosened form | Result |
-|---|---|---|
-| `goalEnded`: `goal.state === 'DONE'` | `['DONE', 'STOP'].includes(goal.state)` | acceptance 1, 2, 4 fail (3 of 4) |
-| `goalEnded`: `goal.terminal \|\|` | dropped | acceptance 1, 3 fail (2 of 4) |
-| `goalEnded`: no `state` reads `terminal` alone | `\|\| goal.state === undefined` | `tests/core/card-goal.test.ts`: 2 of 16 fail |
-| `resolveCardGoal` active filter | `!g.terminal` | acceptance 2, 3 fail |
-| `resolveCardGoal` active filter | also drops STOP, or CARDS | acceptance 2 fails |
-| `planningArtifactsOf` early return | `goal.terminal` | acceptance 4 fails |
-| `planningArtifactsOf` early return | also returns for STOP, or CARDS | acceptance 4 fails |
-| sweep `live` goal | `!g.terminal` | the DONE goal row of acceptance 2 fails |
-| sweep `live` goal | also skips RUN, CARDS or STOP | the matching keep row fails (1 of 4 each) |

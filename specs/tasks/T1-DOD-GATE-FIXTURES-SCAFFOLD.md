@@ -47,13 +47,3 @@ npm run typecheck && node --test tests/scenarios/dirty-success.test.ts
 ```
 - Expected exit code: 0
 - Assertion: dod arm 1 is `npm run typecheck`, dod arm 2 is the `node --test` command; every test of the file passes, the new test included.
-
-## Attempt evidence
-| Check | Result |
-|---|---|
-| Probe before the entry (base 8ffc137c, same file content as c3cbbb93) | An uncommitted line after the `loopDod` call in src/loop/card-runner.ts logged each success whose loop-run DoD ran and did not meet `dod_exit`. `node --test tests/scenarios/dirty-success.test.ts`: 8 successes, all `shell=pwsh exit=127`, the 8 `scaffold:` variants. |
-| RED (f0d2a5d0) | Acceptance 1 fails by assertion: `loopDod` is `[true, 127, 0, false]`, expected `[true, 0, 0, false]`. |
-| Probe after the entry | Same probe line, same file: 0 successes miss `dod_exit`. 36 tests, 35 pass, 0 fail, 1 skipped (acceptance 9 of T0-DIRTY-SUCCESS, which skips on Windows before and after). The probe line was removed; src/loop/card-runner.ts has no diff. |
-| Revert: entry removed | Acceptance 1 fails with exitCode 127 (the RED run at f0d2a5d0). |
-| Guard sweep | The change adds no guard: one scripted entry keyed by the whole scaffold DoD call of R1, and one assertion. |
-| Diff | `git diff --numstat` against the base: 12 added, 0 deleted in tests/scenarios/dirty-success.test.ts. |

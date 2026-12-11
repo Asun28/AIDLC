@@ -65,34 +65,6 @@ npm run typecheck && node --test tests/surface/card-plan-ref.test.ts tests/scena
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; the other DoD tests pass with only the item 5 row changed.
 
-## PR summary
-### What
-`aidlc cards validate` reports `[CARD-PLAN-REF]` for a card whose `plan_ref` the context pack refuses.
-
-### Why / Intent
-Issue 947: such a goal stopped after `cards-projected`, and `aidlc next` gave only an error.
-
-### How / Behaviour
-One predicate, `isPlanSource`, serves the pack and the validator. The goal stays in `project-cards` and names the finding.
-
-### System impact
-Downstream cards with such a `plan_ref` now fail `cards validate`.
-
-### Security
-The pack keeps its read rule and its link checks.
-
-### Tests and review
-`tests/surface/card-plan-ref.test.ts`; one row of `tests/scenarios/context-pack.test.ts` changes.
-
-### Risk
-Low. Lexical check only.
-
-### Ownership
-Card registry validation.
-
-### Docs
-`docs/OPERATIONS.md`, Plan references.
-
 ## Draft evidence
 | Check | Result |
 |---|---|
@@ -100,35 +72,3 @@ Card registry validation.
 | DoD tests without the typecheck, at 74326d1a | pass 82, fail 4: items 1 to 4; item 4 throws `Context plan source must be Markdown in plansDir or docs/plans` |
 | Prototype | DoD tests pass; full suite 7909 pass, 1 fail (changelog fragment without the card file in the scratch worktree) |
 | Codex agreement | round 1 AGREE WITH CHANGES (3, all accepted); round 2 AGREE |
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `tests/surface/card-plan-ref.test.ts` acceptance 1 | pass; fails at 52bfd321 (RED 723ca9c1) |
-| 2 | `tests/surface/card-plan-ref.test.ts` acceptance 2 | pass; fails at 52bfd321 (no warning on merged) |
-| 3 | `tests/surface/card-plan-ref.test.ts` acceptance 3 | pass; fails at 52bfd321 (exit 0) |
-| 4 | `tests/surface/card-plan-ref.test.ts` acceptance 4 | pass; fails at 52bfd321 (report throws the pack refusal) |
-| 5 | `tests/scenarios/context-pack.test.ts`, `../outside.md` row only changed | pass |
-| 6 | `public-surface.txt` lists `isPlanSource`; `npm run typecheck` (runs `check:tree`) | pass |
-| 7 | reviewer: doctor and `cards validate` pass root and `plansDir`; OPERATIONS.md "Plan references"; changelog fragment | for R3 |
-
-Guard sweep (each mutant run against `card-plan-ref.test.ts` and `context-pack.test.ts`, restored from a copy outside the worktree):
-
-| Guard | Loosened form | Failing test |
-|---|---|---|
-| `.md` extension, any case | case-sensitive / dropped | acceptance 2 / acceptance 1 |
-| inside `root` | dropped | acceptance 1 (`../shared/a.md`) |
-| `docs/plans` source | dropped | acceptance 2; context-pack plansDir test |
-| `plansDir` source | dropped | acceptance 2, 3; most context-pack tests |
-| `within`: `..` prefix / `rel !== '..'` / `isAbsolute` | each dropped | acceptance 1 (`plans-old/x.md`; parent of plansDir; plansDir `Q:/plans`) |
-| anchor split before `#` | whole value | acceptance 2 (`plans/sub/a.MD#section`) |
-| empty file part exempt | `planFile !== undefined` | acceptance 2 (`#section`) |
-| block when active | always block / always warn | acceptance 2 / acceptance 1, 3, 4 |
-| superseded is not active | dropped | acceptance 2 (superseded) |
-| archived cards skipped | check archived cards | acceptance 2 (archived) |
-| `cards validate` passes root and `plansDir` | no argument / default `plans` | acceptance 3 |
-| controller passes root and `plansDir` | no argument | acceptance 4; context-pack item 5 row |
-| doctor passes root and `plansDir` | not tested | reviewer-verified (item 7) |
-| quoted value reported as read (R3 decision 2, F1) | strip the quotes before the check | acceptance 1 (`plan_ref: "plans/a.md"` blocks with the quoted value in the message) |
-
-R3 decision 2 repair (F1, class untested-quoted-plan-ref): the repair adds one test row and no code. Input forms of `plan_ref` now covered: absent, empty file part (`#section`), plain path, path with anchor, quoted value.

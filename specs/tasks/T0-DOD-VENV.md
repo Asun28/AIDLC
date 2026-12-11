@@ -59,52 +59,9 @@ The loop-run DoD of a successful `card attempt` inherits the loop's PATH. In a P
 ## Deliverable
 The DoD call puts the scripts directory of a virtualenv first on PATH, sets `VIRTUAL_ENV` and removes `PYTHONHOME`, as an activate script does, when the card worktree or (for the loop-run DoD) the main checkout holds `.venv` or `venv` with a `pyvenv.cfg`. The `loopDod` record names the virtualenv it used.
 
-## PR summary
-### What
-The loop's DoD re-run now uses the repository's Python virtualenv when the card worktree or the main checkout has one.
-
-### Why / Intent
-Issue 450. The worker's DoD passed with `.venv` active, and the loop's re-run used the system Python and failed at import.
-
-### How / Behaviour
-- `virtualenvFor` finds `.venv`, else `venv`, holding `pyvenv.cfg` and its scripts directory, in the given roots in order.
-- `dodCall` runs the DoD with that scripts directory first on PATH, `VIRTUAL_ENV` set and `PYTHONHOME` removed.
-- The loop-run DoD looks in the card worktree, then the main checkout; `aidlc card mutants` looks in the worktree.
-- The `loopDod` record carries `virtualenv` when one was used.
-
-### System impact
-A repository with no virtualenv in either root runs the DoD exactly as before. The loop-run DoD still changes no card state.
-
-### Security
-No new command. Paths go into the environment object, not into a shell command line.
-
-### Tests and review
-- Unit rows over real temporary directories for the lookup order, the layout per platform and the environment it builds.
-- A scenario runs a probe program from a virtualenv in the main checkout, and one in the worktree that takes precedence.
-- The existing DoD record, DoD shell, docs and fault-point tests pass unchanged.
-
-### Risk
-Low. Only a repository holding a virtualenv in one of the two roots sees a different PATH.
-
-### Ownership
-Card `T0-DOD-VENV`, issue 450.
-
-### Docs
-`docs/OPERATIONS.md` (new paragraph before the DoD shell paragraph), `docs/ARCHITECTURE.md` (`src/probes/`) and `changelog.d/T0-DOD-VENV.md`.
-
 ## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
 ```powershell
 npm run typecheck && node --test tests/infra/virtualenv.test.ts tests/scenarios/dod-virtualenv.test.ts tests/scenarios/dod-record.test.ts tests/infra/dod-shell.test.ts tests/surface/loop-evidence-docs.test.ts tests/infra/stray-processes.test.ts tests/scenarios/fault-points.test.ts tests/surface/changelog-fragments.test.ts tests/surface/prose.test.ts
 ```
 - Expected exit code: 0
 - Assertion: the new tests pass, and the DoD record, DoD shell, docs and fault-point tests pass unchanged.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | tests/infra/virtualenv.test.ts rows (a) to (h), (b2) to (b5), (c2) | pass |
-| 2 | tests/infra/virtualenv.test.ts, `dodCall carries the virtualenv env on every ship path, and no env without one` | pass |
-| 3 | tests/scenarios/dod-virtualenv.test.ts, acceptance 3 (RED on main at b282eab0: exit 1, expected 0) | pass |
-| 4 | tests/scenarios/dod-virtualenv.test.ts, acceptance 4 (RED on main at b282eab0: exit 1, expected 0) | pass |
-| 5 | dod-record, dod-shell, loop-evidence-docs, stray-processes and fault-points tests, no line changed | pass |
-| 6 | `npm run typecheck`, changelog-fragments and prose tests; texts of R6 in the diff | pass |
