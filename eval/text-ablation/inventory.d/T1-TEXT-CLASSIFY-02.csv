@@ -1,0 +1,95 @@
+file,lines,start,end,claim,class,evidence,action
+CLAUDE.md,115-117,6663,6691,"blank line, heading AI-native SDLC (aidlc) and blank line",markup,none,none
+CLAUDE.md,118-118,6691,6737,This repository runs the AI-native SDLC loop,restates,path:aidlc.config.json,delete
+CLAUDE.md,118-119,6737,6778,State lives in .aidlc/ of the main checkout,restates,path:docs/ARCHITECTURE.md:210,delete
+CLAUDE.md,119-119,6778,6790,Git ignores the state directory,restates,path:.gitignore:9,delete
+CLAUDE.md,119-119,6790,6823,The aidlc CLI owns the state,restates,path:.claude/skills/aidlc-loop/SKILL.md:14,delete
+CLAUDE.md,119-119,6823,6846,Never edit the state by hand,restates,path:.claude/skills/aidlc-loop/SKILL.md:14 path:.claude/skills/aidlc-loop/SKILL.md:15,delete
+CLAUDE.md,120-120,6846,6891,The loop skill is .claude/skills/aidlc-loop/SKILL.md,restates,path:docs/plans/PLAN-aidlc-loop.md:133,delete
+CLAUDE.md,120-120,6891,6919,The review policy is REVIEW.md,restates,path:REVIEW.md:1 path:REVIEW.md:3,delete
+CLAUDE.md,121-122,6919,6933,blank line and heading Commands,markup,none,none
+CLAUDE.md,123-123,6933,7022,"aidlc doctor is the preflight of git, gh, the state dir and interrupted writes",restates,path:src/cli/main.ts:479 path:src/cli/main.ts:480 path:src/cli/main.ts:485 path:src/cli/main.ts:486,delete
+CLAUDE.md,124-124,7022,7108,"aidlc goal new does the intake of a request and routes it by size, kind, target and modules",restates,path:src/cli/main.ts:508 path:src/core/router.ts:282,delete
+CLAUDE.md,125-125,7108,7186,"aidlc next --goal <id> prints one JSON directive, the only next move",restates,path:src/cli/main.ts:628,delete
+CLAUDE.md,126-126,7186,7263,aidlc report --goal <id> --result <...> commits the outcome of that move,restates,path:src/cli/main.ts:657,delete
+CLAUDE.md,127-127,7263,7328,aidlc board --goal <id> regenerates the board view,restates,path:src/cli/main.ts:712,delete
+CLAUDE.md,127-127,7328,7346,The board view is never the truth,restates,path:.claude/skills/aidlc-loop/arc.md:5,delete
+CLAUDE.md,128-128,7346,7406,aidlc cards validate runs the card registry checks,restates,path:src/cli/main.ts:1103,delete
+CLAUDE.md,128-128,7406,7433,aidlc cards validate is compatible with check-cards,restates,path:src/artifacts/frontmatter.ts:2,delete
+CLAUDE.md,129-129,7433,7509,aidlc evals run --threshold 0.9 runs the continuous evals over evals/*.json,restates,path:src/cli/main.ts:1792 path:src/cli/main.ts:1795 path:docs/ARCHITECTURE.md:32,delete
+CLAUDE.md,130-130,7509,7591,"aidlc audit verify --goal <id> checks the journal chain, the operations and the manifest and reports the level",restates,path:docs/OPERATIONS.md:828 path:src/cli/main.ts:1836,delete
+CLAUDE.md,131-131,7591,7695,aidlc release start --goal <id> creates a release attempt for the target that aidlc goal new --target set,restates,path:src/cli/main.ts:1688 path:.claude/agents/release-specialist.md:14,delete
+CLAUDE.md,132-132,7695,7777,aidlc monitor check --bands bands.yaml --data <file> turns control bands into an intent,stale,path:src/cli/main.ts:1926 path:src/cli/main.ts:1936,fix
+CLAUDE.md,133-133,7777,7860,"aidlc orch prints the orchestrator directive of lanes, items and holds",restates,path:src/cli/main.ts:1561,delete
+CLAUDE.md,133-133,7860,7875,The skill orch covers aidlc orch,restates,path:.claude/skills/orch/SKILL.md:2 path:.claude/skills/orch/SKILL.md:4,delete
+CLAUDE.md,134-134,7875,7984,"With no aidlc on PATH, run node <aidlc checkout>/bin/aidlc.js in its place or npm link in that checkout",restates,path:README.md:38 path:src/scaffold/init.ts:346,delete
+CLAUDE.md,134-134,7984,8014,aidlc init prints the path of the CLI,restates,path:docs/OPERATIONS.md:68,delete
+CLAUDE.md,135-135,8014,8015,blank line,markup,none,none
+CLAUDE.md,136-136,8015,8078,Each stage of the artifact chain commits what the next stage consumes,judgment,none,keep
+CLAUDE.md,137-138,8078,8233,"The artifact chain runs from intent through spec, plan, cards, diff/PR, review verdict and release evidence to incident intent",restates,path:src/index.ts:4,delete
+CLAUDE.md,139-139,8233,8273,The plan is the single source of truth,restates,path:templates/specs/README.md:14,delete
+CLAUDE.md,139-140,8273,8317,Cards are the machine-checkable projection of the plan,restates,path:templates/specs/README.md:13 path:templates/specs/README.md:14,delete
+CLAUDE.md,140-140,8317,8365,Findings from monitoring re-enter as an intent file,restates,path:docs/OPERATIONS.md:295,delete
+CLAUDE.md,141-142,8365,8390,blank line and heading Verifying your work,markup,none,none
+CLAUDE.md,143-144,8390,8470,The card's dod_command runs the typecheck and the card's own tests,restates,path:.claude/agents/planner.md:18 path:.claude/agents/planner.md:19,delete
+CLAUDE.md,144-144,8470,8481,The DoD checks must all pass,restates,path:src/core/card-machine.ts:36,delete
+CLAUDE.md,144-145,8481,8542,The full suite and the build run in CI on every candidate,restates,path:.github/workflows/ci.yml:13 path:.github/workflows/ci.yml:48 path:.github/workflows/ci.yml:49,delete
+CLAUDE.md,145-146,8542,8636,Run the full suite and the build locally only when the change can break them in a way the card's tests cannot show,restates,path:specs/tasks/T1-EFF-AGENTS-DOD.md:26,delete
+CLAUDE.md,147-147,8636,8684,Lint: zero warnings where a lint gate exists,enforceable,proposed:a CI step that runs the configured lint gate and fails on any warning,convert
+CLAUDE.md,148-148,8684,8739,Paste the DoD output before reporting a task complete,restates,path:src/hooks/index.ts:721 path:.claude/agents/implementer.md:24,delete
+CLAUDE.md,148-149,8739,8792,The card machine refuses SHIP without a DoD receipt,restates,path:docs/ARCHITECTURE.md:170 path:src/core/card-machine.ts:36,delete
+CLAUDE.md,149-149,8792,8820,The Stop hook only reminds of a missing DoD receipt,restates,path:README.md:87,delete
+CLAUDE.md,150-151,8820,8837,blank line and heading Hard limits,markup,none,none
+CLAUDE.md,152-152,8837,8887,"Never weaken, skip or delete tests to go green",restates,path:.claude/agents/implementer.md:31 path:.claude/agents/implementer.md:32,delete
+CLAUDE.md,152-152,8887,8932,"If a test fails, fix the code, not the test",restates,path:src/hooks/index.ts:721,delete
+CLAUDE.md,153-154,8932,9037,"Done has one definition: the machine gate passed (DoD, review, CI, integrated acceptance)",judgment,none,keep
+CLAUDE.md,154-154,9037,9078,Green cards alone do not deliver a goal,restates,path:.claude/skills/aidlc-loop/arc.md:50,delete
+CLAUDE.md,155-155,9078,9098,No --no-verify,restates,path:.claude/agents/implementer.md:34,delete
+CLAUDE.md,155-156,9098,9167,"No force-push, reset --hard or history rewrite on shared branches",restates,path:docs/OPERATIONS.md:444 path:.claude/agents/implementer.md:34,delete
+CLAUDE.md,156-156,9167,9225,Never rebase or amend receipt-bound or published history,restates,path:docs/plans/PLAN-aidlc-loop.md:318,delete
+CLAUDE.md,157-157,9225,9293,Stop and confirm before hard-to-reverse actions or scope changes,old-model,proposed:broad approval or stop condition,rewrite
+CLAUDE.md,158-158,9293,9367,"Production, tag/publish and data operations require recorded authority",restates,path:README.md:81 path:.claude/skills/aidlc-loop/release.md:65 path:.claude/skills/aidlc-loop/release.md:66 path:docs/plans/PLAN-aidlc-loop.md:94,delete
+CLAUDE.md,159-160,9367,9463,"At a maker/checker deadlock, after two rounds of mutual non-acceptance, stop for a human ruling",restates,path:src/core/review-policy.ts:228 path:src/core/review-policy.ts:229,delete
+CLAUDE.md,160-160,9463,9488,Do not fan out reviewers,restates,path:docs/plans/PLAN-aidlc-loop.md:230,delete
+CLAUDE.md,160-160,9488,9508,Do not switch accounts,restates,path:docs/plans/PLAN-aidlc-loop.md:206,delete
+CLAUDE.md,161-161,9508,9608,Record a review ruling (aidlc review rule) only on the owner's instruction in the session,restates,path:src/loop/card-runner.ts:685 path:docs/OPERATIONS.md:582,delete
+CLAUDE.md,162-164,9608,9778,"Review a candidate only through the configured gates, aidlc review r3 and first aidlc review pre where preReview.command is set, and run no other review of it",restates,path:CHANGELOG.md:29,delete
+CLAUDE.md,165-166,9778,9865,"After a card run starts, a session does not change the card's contract on its own",restates,path:src/loop/card-runner.ts:858 path:src/loop/card-runner.ts:862,delete
+CLAUDE.md,166-166,9865,9923,The owner's amendment is recorded with aidlc card amend,restates,path:docs/OPERATIONS.md:597,delete
+CLAUDE.md,166-167,9923,9981,A stopped run continues with aidlc card continue,restates,path:docs/OPERATIONS.md:585,delete
+CLAUDE.md,167-169,9981,10096,Run aidlc card amend and aidlc card continue only on the owner's instruction in the session or under a delegation the owner gave and the record names,restates,path:intent/anthropic-practices-study.md:79 path:docs/OPERATIONS.md:597,delete
+CLAUDE.md,169-170,10096,10186,A point the card does not cover and the owner does not amend becomes a follow-up issue,restates,path:specs/card-continuation.md:30,delete
+CLAUDE.md,171-171,10186,10199,Never echo secrets,enforceable,proposed:a PreToolUse hook that refuses a command that prints a secret value,convert
+CLAUDE.md,171-171,10199,10218,Never commit secrets,enforceable,check:.github/workflows/security-scanners.yml,convert
+CLAUDE.md,171-171,10218,10262,"Never fabricate endpoints, keys or results",old-model,proposed:unscoped never,rewrite
+CLAUDE.md,172-173,10262,10359,Never feed a script to an interpreter on standard input,restates,path:.claude/agents/implementer.md:35,delete
+CLAUDE.md,173-173,10359,10399,Write the script to a file outside the worktree,restates,path:.claude/agents/implementer.md:35 path:.claude/agents/implementer.md:36,delete
+CLAUDE.md,173-174,10399,10419,Run the script file,restates,path:.claude/agents/implementer.md:36,delete
+CLAUDE.md,175-175,10419,10447,Leave no process running,restates,path:.claude/agents/implementer.md:37,delete
+CLAUDE.md,175-176,10447,10517,"Before you report, find any process you started that has not ended",restates,path:.claude/agents/implementer.md:37 path:.claude/agents/implementer.md:38 path:.claude/agents/implementer.md:39,delete
+CLAUDE.md,176-176,10517,10543,Check that it is that process,restates,path:.claude/agents/implementer.md:39,delete
+CLAUDE.md,176-177,10543,10582,"Stop its tree by pid, never by name",restates,path:.claude/agents/implementer.md:39,delete
+CLAUDE.md,177-177,10582,10609,Name the process in the report,restates,path:.claude/agents/implementer.md:39 path:.claude/agents/implementer.md:40,delete
+CLAUDE.md,178-179,10609,10619,blank line and heading Docs,markup,none,none
+CLAUDE.md,180-181,10619,10729,"When adding, removing or renaming files, commands or flags, grep docs/ and README.md for stale references",enforceable,"proposed:a CI check that every file, command and flag that docs/ and README.md name exists",convert
+CLAUDE.md,181-181,10729,10762,Fix the stale references in the same commit,enforceable,"proposed:a CI check on each commit that every file, command and flag that docs/ and README.md name exists",convert
+CLAUDE.md,182-183,10762,10783,blank line and heading Writing density,markup,none,none
+CLAUDE.md,184-186,10783,10954,"The writing density rules apply to everything written in or about this repository: chat output, PR titles and bodies, commit messages, code comments, docs, cards, skill files and changelog entries",judgment,none,keep
+CLAUDE.md,187-187,10954,10955,blank line,markup,none,none
+CLAUDE.md,188-189,10955,11091,"No mannered prose, that is metaphor or flourish in place of a direct statement",judgment,none,keep
+CLAUDE.md,189-190,11091,11123,Mannered prose makes the reader work harder,judgment,none,keep
+CLAUDE.md,190-190,11123,11175,Mannered prose carries connotations the writer did not choose,judgment,none,keep
+CLAUDE.md,190-191,11175,11219,"When a literal phrase is available, use it",judgment,none,keep
+CLAUDE.md,191-192,11219,11287,Remove mannered prose wherever you find it in text you are editing,judgment,none,keep
+CLAUDE.md,193-193,11287,11288,blank line,markup,none,none
+CLAUDE.md,194-194,11288,11355,"New card and doc prose, not chat or console output, follows STE-inspired targets",restates,path:intent/ste-writing.md:15 path:intent/ste-writing.md:16 path:intent/ste-writing.md:17,delete
+CLAUDE.md,194-195,11355,11369,Put the result first,restates,path:intent/ste-writing.md:16,delete
+CLAUDE.md,195-195,11369,11402,Write one action or fact per sentence,restates,path:intent/ste-writing.md:16,delete
+CLAUDE.md,195-196,11402,11445,"Write at most 25 words a sentence, a literal counting as 1",restates,path:specs/tasks/T0-STE-WRITING-RULE.md:48 path:specs/tasks/T0-STE-WRITING-RULE.md:49,delete
+CLAUDE.md,196-196,11445,11470,Write at most 40 words per EARS requirement,restates,path:.claude/agents/planner.md:63 path:.claude/agents/planner.md:64,delete
+CLAUDE.md,196-196,11470,11499,Name actors in active voice,restates,path:intent/ste-writing.md:17,delete
+CLAUDE.md,196-197,11499,11519,Use one term per thing,restates,path:specs/tasks/T0-STE-WRITING-RULE.md:49 path:specs/tasks/T0-STE-WRITING-RULE.md:50,delete
+CLAUDE.md,197-197,11519,11541,No openers or recaps,restates,path:intent/ste-writing.md:17,delete
+CLAUDE.md,197-198,11541,11606,"Keep needed conditions, exceptions and exact terms over brevity",restates,path:intent/ste-writing.md:54,delete
+CLAUDE.md,198-198,11606,11625,The targets are not gates,restates,path:intent/ste-writing.md:53 path:intent/ste-writing.md:66,delete
+CLAUDE.md,198-198,11625,11657,The targets are no reason to rewrite old prose,restates,path:intent/ste-writing.md:68 path:intent/ste-writing.md:69,delete
