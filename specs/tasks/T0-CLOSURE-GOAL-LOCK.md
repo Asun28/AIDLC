@@ -119,6 +119,7 @@ Card T0-CLOSURE-GOAL-LOCK, issue 1025.
 | 3 | `tests/scenarios/fault-points.test.ts` in the dod_command | see the DoD row below |
 | 4 | diff of `src/loop/card-closure.ts`: the goal read sits after `deps.leases.fence`, before `before?.(next)`; `writeFollowups` passes `before`; fragment one line; `changelog-fragments.test.ts` in the DoD | reviewer to verify |
 | 5 | `npm run typecheck` (includes `check:tree`) in the dod_command | see the DoD row below |
+| DoD | the dod_command on 6926dcba (GREEN merged with origin/main) | exit 0; typecheck and check:tree 460 pass, 0 fail; tests 126, pass 124, 2 skipped, 0 fail; 208 s |
 
 Guard sweep. Each mutant was run with `followup-issue.test.ts` and `card-terminal-goal.test.ts`, then restored.
 
