@@ -1,0 +1,1 @@
+- T0-PROSE-PIN-ROWS-5: the test audit gives each candidate prose pin of range 5, from the test file after `tests/surface/readme.test.ts` to the last test file, a `prose-pin` row or a one-line reason, so every range of issue 516 has its rows and reasons.
