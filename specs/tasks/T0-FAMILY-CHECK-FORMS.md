@@ -88,6 +88,10 @@ npm run typecheck && node --test tests/surface/card-runner-family.test.ts tests/
 | Guard G4, any target, not only `HOST` | first passed every row. The X5 `import()` row now also holds `import('./store.ts')`, and this mutant fails it. |
 | Guard G4, `isStringLiteralLike` and `isLiteralTypeNode` narrowing removed | caught by `npm run typecheck`: `spec.text` does not exist on the wider type |
 | Guard G5, old `CardRunnerDeps` exemption in `card-runner.ts` only | fails "A6 an interface CardRunnerDeps outside card-runner.ts is supported (issue 991)" |
+| R3 decision 1 repair, RED at 0c4bb89b | The X5 `import()` row wraps the host specifier in parentheses, `as`, `satisfies`, `!` and `<string>`. Both X5 rows add a bare `card-host.ts` specifier. Exit 1; fail 3: both X5 rows and the table test. |
+| Repair guard, `unwrap` call removed | fails the X5 `import()` row |
+| Repair guard, each `unwrap` arm removed in turn (parentheses, `as`, `satisfies`, `!`, `<T>`) | each fails the X5 `import()` row |
+| Repair guard, `startsWith('.')` removed | fails both X5 rows |
 
 ## PR summary
 

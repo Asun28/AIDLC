@@ -392,11 +392,14 @@ export function familyProblems(files: ReadonlyMap<string, string>, expected: Fam
   // A5: every import of the host file is an import type statement.
   for (const [file, edges] of imports) for (const edge of edges) if (edge.target === HOST && edge.value) problems.push(`A5 ${file}: imports or re-exports ${HOST} without import type or export type`);
   // A5: no file outside the family imports the host file by import() or an import type node (A0 refuses both in a family file).
+  const unwrap = (e: ts.Node): ts.Node => (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) || ts.isTypeAssertionExpression(e) ? unwrap(e.expression) : e);
   for (const [file, sf] of sources) {
     if (familyFile(file)) continue;
     walk(sf, (n) => {
-      const spec = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword ? n.arguments[0] : ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument) ? n.argument.literal : undefined;
-      if (spec && ts.isStringLiteralLike(spec) && resolveSpec(file, spec.text) === HOST) problems.push(`A5 ${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: imports ${HOST} by import(), not by an import type statement: ${n.getText(sf).slice(0, 80)}`);
+      const arg = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword ? n.arguments[0] : ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument) ? n.argument.literal : undefined;
+      const spec = arg && unwrap(arg);
+      // A relative specifier only, as importsOf reads: a bare one names a package.
+      if (spec && ts.isStringLiteralLike(spec) && spec.text.startsWith('.') && resolveSpec(file, spec.text) === HOST) problems.push(`A5 ${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: imports ${HOST} by import(), not by an import type statement: ${n.getText(sf).slice(0, 80)}`);
     });
   }
 
