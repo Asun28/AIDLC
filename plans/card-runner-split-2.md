@@ -9,7 +9,9 @@ created: 2026-12-11T00:00:00Z
 
 # Plan: split the class in src/loop/card-runner.ts, stage 2 (from intent/card-runner-split-2.md)
 
-Agreed by Claude Fable 5.2 and Codex gpt-6-astra on 2026-12-11, in consensus round 3 of stage 2. The budgets of the four move cards wait for the owner's approval (decision D1 of `intent/card-runner-split.md`); step 2 records it.
+Agreed by Claude Fable 5.2 and Codex gpt-6-astra on 2026-12-11, in consensus round 3 of stage 2. The owner approved the budgets of the four move cards on 2026-12-11 (decision D1 of `intent/card-runner-split.md`); commit c6115f32 records it.
+
+Revision after the owner's ruling of 2026-12-11 on issue 1040: card T0-FINDING-EVENTS-OWED merges before N1, and N1 adds its line to the coverage record of the verify skill. Claude Fable 5.2 and Codex gpt-6-astra agreed it on 2026-12-11, in consensus round 4 of stage 2.
 
 ## 1. Goal and boundaries
 - `src/loop/card-runner.ts` falls from 1480 lines and 115901 bytes to 588 lines and 35235 bytes. Its code moves to four new files.
@@ -51,13 +53,16 @@ The four move cards are the chosen decomposition: they meet outcomes 1 and 2 of 
 
 Each move card merges before the next starts (decision D4 of `intent/card-runner-split.md`). After each merge a session confirms the fault-point check on the merge commit; the closure commit on main then moves the sync commit of the verify skill to it. No move calls a function of a later move.
 
+Card T0-FINDING-EVENTS-OWED (issue 1040) merges before N1, by the owner's ruling of 2026-12-11. R3 blocked N1 twice on two findings in `disputeFinding` and `acceptFinding`, lines that N1 moves and does not change. In `src/loop/card-runner.ts` that card changes only the bodies and comments of `disputeFinding`, `acceptFinding` and `changeFinding`. It adds `CardRunner.disputeFinding` and `CardRunner.acceptFinding` to the coverage record of the verify skill. N1 then moves the changed bodies and names the two functions in that record on a line for `src/loop/card-findings.ts`.
+
 The host grows from 29 entries to 32: N2 adds 2 and N3 adds 1. The card of each move lists its entries.
 
 ## Risks
-- A reviewer finds a defect in a moved line. Under `REVIEW.md` a finding on a line of a changed hunk blocks, though the line is old. A move card does not fix it. The lessons of 2026-12-10 state the two paths: the author disputes the finding with the line range on main, the non-goal of the card and a filed issue; or the owner rules on it.
+- A reviewer finds a defect in a moved line. Under `REVIEW.md` a finding on a line of a changed hunk blocks, though the line is old. A move card does not fix it. The lessons of 2026-12-10 state the two paths: the author disputes the finding with the line range on main, the non-goal of the card and a filed issue; or the owner rules on it. On 2026-12-11 R3 blocked N1 twice on findings F1 and F2 (issue 1040), and the owner chose a third path: the fix merges first, as card T0-FINDING-EVENTS-OWED.
 - Another card changes `src/loop/card-runner.ts` while a move card is open. Decision D4 applies: one of them finishes first. Cards T1-R3-PANEL, T1-R3-PANEL-FOLD and T1-REVIEW-POLICY-PIN list the file and name no unit of this plan. Each move card reruns `aidlc cards impact` before dispatch.
 - Main changes a family file between this plan and a move card. A card's manifest names units, not lines, and the move check compares each unit with the merge base of the candidate. The line numbers of a card are those of main cb84c5e4 and serve to find a unit.
 - A new file raises two bench counts. `bin/resolve-entry.js` stats every file under `src/`, so each new file adds 1 to `startFsCalls` of each journey. Each new file also adds 1 to `modules` of journey `cli.start`. Main counts 272 modules against a limit of 277 and 152 calls against a limit of 168. Four files give 276 and 156. Another card that adds two modules to `cli.start` before N4 merges makes the bench check of N4 fail; the owner then decides on the ceiling.
+- The verify skill file has a cap of 8000 bytes (`tests/surface/templates.test.ts`) and holds 7694 on main 1a917a3a. Card T0-FINDING-EVENTS-OWED adds 57 bytes of names and one sentence. N1 adds a line of 65 bytes and N3 a line of 46. With those 168 bytes the file stays within the cap after N3 only when that sentence holds at most 138 bytes, line breaks counted. The orchestrator gives the lane of that card the limit as a note.
 - N2 changes about 770 lines. Splitting it would put `assess` and the lease takeover, which calls `assess`, on two sides of a card boundary. The owner approves each budget (decision D1).
 - The DoD of a move card runs `tests/scenarios/fault-points.test.ts`, the longest test of its list.
 - A moved function that no test executes: none. The move check compares each of them token by token, and the reviewer reads them.
@@ -69,9 +74,9 @@ The host grows from 29 entries to 32: N2 adds 2 and N3 adds 1. The card of each 
 - The trial. A codemod applied the four moves in this order to a clone of main cb84c5e4, with each card registered. Section Trial results states what ran at each step.
 - Coverage. 32 test files ran alone with V8 coverage on main cb84c5e4. Of the 23 moved methods, the fault-point test executes 9 and the scenario tests of the cards the other 14. Each move card names a test for each function it moves.
 - Tests that read the source. `tests/surface/lease-ttl-once.test.ts` counts two comparisons in `src/loop/card-runner.ts`; N2 moves both and changes the key. The other tests that read the card runner's source read every `src/loop/card-*.ts` since card T1-RUNNER-SPLIT-PINS.
-- Docs that follow moved code: the Module map of `docs/ARCHITECTURE.md`; rows R14-R16, R17-R19, R20-R21, MS2, MA2 and Q23 of `docs/REQUIREMENTS-TRACEABILITY.md`, which name `prepare`, the RED receipt and the `tdd` flag, `capabilityBlocker`, `takeover`, `build` and `recordAttempt`; the coverage record of the verify skill, which names `CardRunner.recordAttempt`. Each move card lists its lines.
+- Docs that follow moved code: the Module map of `docs/ARCHITECTURE.md`; rows R14-R16, R17-R19, R20-R21, MS2, MA2 and Q23 of `docs/REQUIREMENTS-TRACEABILITY.md`, which name `prepare`, the RED receipt and the `tdd` flag, `capabilityBlocker`, `takeover`, `build` and `recordAttempt`; the coverage record of the verify skill, which names `CardRunner.recordAttempt` and, after card T0-FINDING-EVENTS-OWED, `CardRunner.disputeFinding` and `CardRunner.acceptFinding`. Each move card lists its lines.
 - Docs that stay. Each `CardRunner.<name>` in `docs/ARCHITECTURE.md` and `docs/OPERATIONS.md` names a public method, which the class keeps, as it is or as a delegate. `docs/ARCHITECTURE.md:215` names `loop/card-runner.ts` as the writer of the card run record: the run store stays in the class. Line 251 records why card T1-CONTINUE-REVIEW-2 set a bench ceiling by hand, with the counts of that time, and names the import of `src/core/continuation.ts` by `src/loop/card-runner.ts`; the file still imports it after N2, for a type. Rows MS4, Q1 and Q13 of the traceability file, and its note on scenario tests, name `src/loop/card-runner.ts` with no unit, for the card runner as a whole, as they did after stage 1. Intents, plans, `CHANGELOG.md` and `docs/LESSONS.md` are records.
-- The coverage record names no function of `card-findings.ts`, `card-assess.ts` or `card-act.ts`: the record on main names none of their functions. The sync command of the skill reads every `src/loop/card-*.ts`.
+- The coverage record names no function of `card-assess.ts` or `card-act.ts`: the record on main names none of their functions. After card T0-FINDING-EVENTS-OWED it names `CardRunner.disputeFinding` and `CardRunner.acceptFinding`, so N1 names both functions on a line for `src/loop/card-findings.ts` (spec R14). The sync command of the skill reads every `src/loop/card-*.ts`.
 
 ## Trial results
 Rehearsal R4 ran on 2026-12-11 on a clone of main cb84c5e4. It committed the intent, the spec, this plan and the four staged cards, and `aidlc intent validate`, `aidlc spec validate`, `aidlc plan check` and `aidlc cards validate` passed. It registered the four cards with a rehearsal `size_exception`, and `aidlc cards validate` passed on 832 cards. For each move a codemod cut the methods and wrote the new file, and a script edited the test lists, the docs and the changelog fragment. The card's `dod_command` then ran as the card states it, with the commit before the step as the base of the move check.
@@ -87,6 +92,8 @@ The base counts 272 modules and 152 calls. The module count of each hook journey
 
 Earlier rehearsals. R1 ran the four steps on main ef3fbd27, R2 on main ef3fbd27 with the changes of four fix cards, and R3 on main ba92557a. In each rehearsal the `dod_command` of each step exited 0. R3 ran N3 without `tests/scenarios/success-candidate.test.ts`, which main ba92557a does not hold. Cards T0-PRE-REVIEW-OWED and T0-SUCCESS-NO-CANDIDATE then merged, and R4 ran on the main that holds them.
 
+Rehearsal R5 ran on 2026-12-11 on a clone of main 1a917a3a with the prototype of card T0-FINDING-EVENTS-OWED, whose sentence in the verify skill file was cut to 128 bytes. It tried the revision of N1. The `dod_command` of N1 ran as the revised card states it, with the commit before the step as the base of the move check, and exited 0. 466 tree tests passed, and the 9 test files of the DoD ran 183 tests: 183 passed. The step changed 369 lines outside the card file; under `src/` it added 205 and deleted 155. `cli.start` loaded 273 modules. For N2, N3 and N4, R5 ran the typecheck, the move check and the test files of each `dod_command` under `tests/surface/`; each exited 0. R5 did not rerun the scenario tests, the build or the bench check of those three cards. After each step `src/loop/card-runner.ts` was byte for byte the file of R4 at that step. The verify skill file held 7879 bytes on the base of R5, 7944 after N1 and 7990 after N3.
+
 The full suite. `npm test` ran at the end state of R1: of 8416 tests, 8370 passed, none failed and 46 were skipped. It ran twice at the end state of R3, with 8428 tests and 46 skipped in each run. In the first run 1 test failed, and in the second 2 failed. Each failure is a row of `tests/surface/evals-exit.test.ts` whose child process reached the 10 s limit of that test. Alone, that file passed in 11 of 11 runs at the end state of R3. It passed in 11 of 11 runs on main ba92557a with the planning files. In those 22 runs each of the two rows took 1.8 to 5.5 s. At the end state of R4 the full suite ran once: of 8434 tests, 8388 passed, none failed and 46 were skipped. CI runs the full suite on each candidate.
 
 One-read check. On 2026-12-11 one call of the Read tool, without `offset` or `limit`, returned each of these files whole: `src/loop/card-ship-result.ts` (48053 bytes), `src/loop/card-formal-review.ts` (47899), `src/loop/card-review-common.ts` (38994), the `src/loop/card-runner.ts` of the trial's end state (35235) and `src/loop/card-pre-review.ts` (34319). Each other family file of the end state holds fewer bytes.
@@ -96,10 +103,12 @@ Budgets count added plus deleted lines outside the card file. Each move card nee
 
 | Card | Depends on | Parallel window | Budget | Changed in the trial under `src/` | `card-runner.ts` after |
 |---|---|---|---|---|---|
-| T1-RUNNER-SPLIT-FINDINGS | none | none: one move at a time | 420 | 202 added, 152 deleted | 1344 |
+| T1-RUNNER-SPLIT-FINDINGS | T0-FINDING-EVENTS-OWED | none: one move at a time | 420 | 202 added, 152 deleted | 1344 |
 | T1-RUNNER-SPLIT-ASSESS | T1-RUNNER-SPLIT-FINDINGS | none: one move at a time | 850 | 400 added, 367 deleted | 995 |
 | T1-RUNNER-SPLIT-ATTEMPT | T1-RUNNER-SPLIT-ASSESS | none: one move at a time | 420 | 197 added, 162 deleted | 846 |
 | T1-RUNNER-SPLIT-ACT | T1-RUNNER-SPLIT-ATTEMPT | none: one move at a time | 630 | 293 added, 267 deleted | 588 |
+
+The counts of the table are those of R4. In R5 the step of N1 added 205 and deleted 155 lines under `src/`, and the formula gives 420 for them too.
 
 End state of the trial:
 
