@@ -85,7 +85,7 @@ CLAUDE.md,193-193,11287,11288,blank line,markup,none,none
 CLAUDE.md,194-194,11288,11355,"New card and doc prose, not chat or console output, follows STE-inspired targets",restates,path:intent/ste-writing.md:15 path:intent/ste-writing.md:16 path:intent/ste-writing.md:17,delete
 CLAUDE.md,194-195,11355,11369,Put the result first,restates,path:intent/ste-writing.md:16,delete
 CLAUDE.md,195-195,11369,11402,Write one action or fact per sentence,restates,path:intent/ste-writing.md:16,delete
-CLAUDE.md,195-196,11402,11445,"Write at most 25 words a sentence, a literal counting as 1",enforceable,proposed:a sentence-length check of at most 25 words over new card and doc prose,convert
+CLAUDE.md,195-196,11402,11445,"Write at most 25 words a sentence, a literal counting as 1",restates,path:specs/tasks/T0-STE-WRITING-RULE.md:48 path:specs/tasks/T0-STE-WRITING-RULE.md:49,delete
 CLAUDE.md,196-196,11445,11470,Write at most 40 words per EARS requirement,restates,path:.claude/agents/planner.md:63 path:.claude/agents/planner.md:64,delete
 CLAUDE.md,196-196,11470,11499,Name actors in active voice,restates,path:intent/ste-writing.md:17,delete
 CLAUDE.md,196-197,11499,11519,Use one term per thing,restates,path:specs/tasks/T0-STE-WRITING-RULE.md:49 path:specs/tasks/T0-STE-WRITING-RULE.md:50,delete

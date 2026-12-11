@@ -105,7 +105,7 @@ This change adds `eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-02.csv`. It cl
 Issue 912, phase 1, needs every claim of the agent-facing text classified. This card is window 1, batch 2 of 10.
 
 ### How / Behaviour
-The fragment holds the header and 94 rows: 85 claim rows and 9 `markup` rows. The claim rows are 68 `restates`, 8 `judgment`, 6 `enforceable`, 1 `stale` and 2 `old-model`.
+The fragment holds the header and 94 rows: 85 claim rows and 9 `markup` rows. The claim rows are 69 `restates`, 8 `judgment`, 5 `enforceable`, 1 `stale` and 2 `old-model`.
 
 ### System impact
 No code, test or agent-facing text changes. `inventory.ts check` reads the new fragment.
@@ -140,3 +140,5 @@ Guard sweep: none. The card adds data rows only, and `tdd: false`.
 Repair after R3 decision 1 (10 findings): five rows split (state and gitignore, board view and truth, cards validate and check-cards, orch and its skill, script file and run). The monitor row became `stale`, the lint row `enforceable`, the fabricate row `old-model`, and the review-ruling and delegation rows `restates`. The same sweep split two more rows: the DoD row and the fan-out row.
 
 Repair after R3 decision 2 (3 findings): the configured-gates row cites CHANGELOG.md:29, the follow-up-issue row cites specs/card-continuation.md:30, and the secrets row is split at "or commit". A sweep of the other `judgment` rows against CHANGELOG.md, changelog.d/ and specs/ at the base moved two more rows to `restates`: run-locally (specs/tasks/T1-EFF-AGENTS-DOD.md:26) and one term per thing (specs/tasks/T0-STE-WRITING-RULE.md:49).
+
+Repair after R3 decision 3 (1 finding): the 25-word row is `restates`, citing specs/tasks/T0-STE-WRITING-RULE.md:48-49. A sweep of the remaining `judgment`, `enforceable` and `old-model` rows against specs/, CHANGELOG.md, changelog.d/, intent/ and docs/ at the base found no other restatement.
