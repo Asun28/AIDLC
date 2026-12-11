@@ -1,7 +1,7 @@
 ---
 id: T0-RUN-RECORDS-STRIP
 title: "`scripts/strip-run-records.ts` counts the sections `Attempt evidence` and `PR summary` of the merged cards of a checkout, and removes them with `--write`"
-status: todo
+status: merged
 branch: T0-RUN-RECORDS-STRIP
 worktree: D:\wt\AIDLC\T0-RUN-RECORDS-STRIP
 allow_paths:
