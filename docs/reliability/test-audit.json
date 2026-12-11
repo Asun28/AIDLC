@@ -408,6 +408,334 @@
       "evidence": "Finder: pin. Prose arms: lines 1110-1112 (CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/finding-repro.test.ts",
+      "test": "T0-REPRO-SAME-SHA acceptance 3: docs/OPERATIONS.md (Repros) and CHANGELOG.md Unreleased carry the refusal under the card id [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 233-239 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/goal-card-count.test.ts",
+      "test": "T0-GOAL-CARD-COUNT-3 acceptance 5: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the three rules [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 110-117 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/goal-card-count.test.ts",
+      "test": "T0-GOAL-CARD-COUNT acceptance 3: docs/OPERATIONS.md, docs/ARCHITECTURE.md and the CHANGELOG Unreleased section state how the count is decided [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 121-133 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/lesson-dup.test.ts",
+      "test": "T0-LESSON-DUP acceptance 4: docs/OPERATIONS.md and the CHANGELOG Unreleased section carry each Doc text sentence [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 123-129 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/merge-unconfirmed.test.ts",
+      "test": "T0-EXIT-ZERO-NOT-MERGED acceptance 5: docs/OPERATIONS.md, docs/ARCHITECTURE.md and CHANGELOG.md Unreleased state the rule [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 422-427 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/mutants-review.test.ts",
+      "test": "acceptance 7: the Mutant sweep section has the two sentences, ARCHITECTURE names the survivors among the formal prompt inputs and the CHANGELOG has the entry [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 366-377 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/op-intent-dup.test.ts",
+      "test": "acceptance 7: docs/OPERATIONS.md carries the OPERATIONS sentence right after the lock-failure sentence of the same-candidate paragraph [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 355 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/op-intent-dup.test.ts",
+      "test": "acceptance 7: docs/ARCHITECTURE.md carries the ARCHITECTURE sentence right after the reconcile.ts sentence [R6]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 359 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/op-intent-dup.test.ts",
+      "test": "acceptance 7: the CHANGELOG Unreleased section carries the first sentence of the entry [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 363 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/op-intent-dup.test.ts",
+      "test": "acceptance 7: the CHANGELOG Unreleased section carries the second sentence of the entry [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 367 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/op-intent-dup.test.ts",
+      "test": "acceptance 7: removing any one sentence from its document fails its check",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 371-378 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/r3-fallback.test.ts",
+      "test": "T0-R3-RECONCILE-TIMEOUT acceptance 4: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the recorded timeout [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 759-766 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/repair-check.test.ts",
+      "test": "T0-REPAIR-FORMS acceptance 3: docs/OPERATIONS.md holds the Repair check paragraph and the CHANGELOG Unreleased section the entry, each as exact text [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 86-91 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-admit-foreign.test.ts",
+      "test": "acceptance 6: docs/OPERATIONS.md carries the OPERATIONS sentence right after the sentence ending \"even if the candidate already holds its pass.\" [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 226 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-admit-foreign.test.ts",
+      "test": "acceptance 6: docs/ARCHITECTURE.md carries the ARCHITECTURE sentence right after T0-REVIEW-ADMIT-STRAND's sentence [R6]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 230 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-admit-foreign.test.ts",
+      "test": "acceptance 6: the CHANGELOG Unreleased section carries the first sentence of the entry [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 234 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-admit-foreign.test.ts",
+      "test": "acceptance 6: the CHANGELOG Unreleased section carries the second sentence of the entry [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 238 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-admit-foreign.test.ts",
+      "test": "acceptance 6: removing any one sentence from its document fails its check",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 242-249 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-admit-strand.test.ts",
+      "test": "acceptance 5: docs/OPERATIONS.md carries the OPERATIONS sentence right after the refused-reservation sentence of the same-candidate paragraph [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 234 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-admit-strand.test.ts",
+      "test": "acceptance 5: docs/ARCHITECTURE.md carries the ARCHITECTURE sentence right after the review-queue.ts sentence [R6]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 238 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-admit-strand.test.ts",
+      "test": "acceptance 5: the CHANGELOG Unreleased section carries the first sentence of the entry [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 242 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-admit-strand.test.ts",
+      "test": "acceptance 5: the CHANGELOG Unreleased section carries the second sentence of the entry [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 246 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-admit-strand.test.ts",
+      "test": "acceptance 5: removing any one sentence from its document fails its check",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 250-257 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-no-run.test.ts",
+      "test": "acceptance 4: docs/OPERATIONS.md carries the Review with no run paragraph and CHANGELOG.md Unreleased carries the entry [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 226 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-no-run.test.ts",
+      "test": "acceptance 4: removing any one sentence from its document fails its check [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 230-232 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-r3-wait.test.ts",
+      "test": "acceptance 5: docs/OPERATIONS.md carries the Pool wait paragraph and CHANGELOG.md Unreleased carries the entry [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 297 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-r3-wait.test.ts",
+      "test": "acceptance 5: removing any one sentence from its document fails its check [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 301-304 (docs/OPERATIONS.md, CHANGELOG.md Unreleased). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-release.test.ts",
+      "test": "acceptance 8: the OPERATIONS sentence is the last paragraph of Ship gates and not in Sessions [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 799-802 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-release.test.ts",
+      "test": "acceptance 8: the CHANGELOG Unreleased section carries the entry [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 806-807 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-resolve.test.ts",
+      "test": "docs/OPERATIONS.md Ship gates carries paragraph S directly above the review release paragraph",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 996-998 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-resolve.test.ts",
+      "test": "docs/OPERATIONS.md Setup lists review resolve --verdict among the -C file arguments",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 1002-1004 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/review-resolve.test.ts",
+      "test": "CHANGELOG.md carries entry C directly above the T0-UNRESOLVED-NARRATION entry",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 1008-1010 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/ship-throw.test.ts",
+      "test": "T0-SHIP-THROW-SLOT-2 acceptance 9: the OPERATIONS sentence and the CHANGELOG entry",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 243-246 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/t0-flow.test.ts",
+      "test": "T0-SHIP-QUOTA-RESET: docs/OPERATIONS.md and the CHANGELOG Unreleased section state that a quota wait names the pool reset",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 4038-4045 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/t0-flow.test.ts",
+      "test": "T0-SHIP-QUOTA-WAIT-3 acceptance 4: docs/OPERATIONS.md and the CHANGELOG Unreleased section state that a ship-path quota hold is WAIT on review-quota",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 4103-4116 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/t0-flow.test.ts",
+      "test": "T0-SHIP-HOLD-OUTCOME acceptance 4: docs/OPERATIONS.md and the CHANGELOG Unreleased section state that only a review-no-verdict ship outcome holds the review pool",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 4262-4275 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/t0-flow.test.ts",
+      "test": "T0-SHIP-REPAIR-ATTEMPT acceptance 5: docs/OPERATIONS.md and the CHANGELOG Unreleased section state which ship failures count and that they reopen the episode",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 4501-4515 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/t0-flow.test.ts",
+      "test": "T0-RUNNING-REPAIR-STOP acceptance 4: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the running repair rules",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 4636-4649 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/t0-flow.test.ts",
+      "test": "T0-SHIP-NOTHING-REFUTED acceptance 3: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the no-refutation narration and the ladder attempt number",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 4728-4742 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/t0-flow.test.ts",
+      "test": "T0-TOOL-STOP-TEXT: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the tool stop text [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 4930-4940 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/t0-flow.test.ts",
+      "test": "T0-PROBE-STOP-TEXT: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the probe stop [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 5013-5018 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
     }
   ]
 }
