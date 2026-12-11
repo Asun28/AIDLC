@@ -1,0 +1,1 @@
+- T0-FAMILY-CHECK-FORMS: the card-runner family check now refuses a nested namespace, a `this` type or `this` parameter in `CardRunner`, and an `import()` of `src/loop/card-host.ts` outside the family, and it accepts a numeric member of `CardHost` and an interface named `CardRunnerDeps` outside `card-runner.ts` (issue 991).
