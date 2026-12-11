@@ -92,13 +92,15 @@ npm run typecheck && node --test tests/infra/strip-run-records.test.ts tests/sur
 | Codex agreement | round 5 AGREE on the rule and on exact headings, AMEND on the status reader (applied); round 6 AGREE on the split, AMEND on the card with five prototype defects (every amendment applied, every defect corrected); round 7 AGREE, "Agreed for registration as written" (`_local/four-goals-consensus/codex-round7.md`) |
 
 ## Attempt evidence
-Attempt 1, base b6e23203 (origin/main merged at 59efdc99). Budget: 280 of 290 lines outside the card file (script 82, test 193, docs 4, fragment 1).
+Attempt 2, the repair of R3 decision 1 (finding F1, class fence-start-coverage), base b6e23203 (origin/main merged at 59efdc99). Budget: 277 of 290 lines outside the card file (script 82, test 190, docs 4, fragment 1).
+
+Repair of F1: acceptance 2 now checks every fence form both ways. A `## Closure` line inside the fence ends no section, and a run-record heading inside it starts none. The three non-fence lines (four-space indent, two backticks, a backtick in the text) also precede a start that is removed. The script is unchanged.
 
 | Item | Proof | Result |
 |---|---|---|
 | RED | RED commit c0dabb99, `node --test tests/infra/strip-run-records.test.ts` with no script | exit 1; tests 6, fail 6, each `ERR_MODULE_NOT_FOUND` for `scripts/strip-run-records.ts` |
 | 1 | `tests/infra/strip-run-records.test.ts`, acceptance 1: 17 fixed rows | pass |
-| 2 | same file, acceptance 2: 14 fence rows, 10 unchanged texts | pass |
+| 2 | same file, acceptance 2: 9 fence rows, each on the end side and the start side; 4 non-fence lines on the end side and 3 on the start side; the three-space heading row; 10 unchanged texts | pass |
 | 3 | same file, acceptance 3: 20,000 seeded bodies, LF and CRLF, second run unchanged, lost count inside 5,000 to 19,000 | pass |
 | 4 | same file, acceptance 4: every `.md` of `specs/tasks` and five fixed cards | pass |
 | 5 | same file, acceptance 5: default and configured directories (`my cards/tasks`, `old cards`) with decoys | pass; `{"cards":3,"changed":2,"lines":6,"bytes":40,"written":false}` |
@@ -107,7 +109,7 @@ Attempt 1, base b6e23203 (origin/main merged at 59efdc99). Budget: 280 of 290 li
 | 8 | `docs/OPERATIONS.md`, paragraphs "Run records of merged cards" after Closure steps: (a) rule, (b) loop and closure, (c) `git show`, (d) write preconditions; fragment one line; `changelog-fragments.test.ts` | reviewer-verified; fragment test pass |
 | 9 | dod_command: `npm run typecheck` (runs `check:tree`) and the two test files | exit 0: typecheck and check:tree tests 466, pass 466; DoD tests 10, pass 10, fail 0 |
 
-Guard sweep: each guard loosened in turn on the script, the test file run, then restored (39 mutants).
+Guard sweep: each guard loosened in turn on the script, the test file run, then restored (40 mutants, run again after the repair with the same results).
 
 | Guard | Loosened form | Failing test |
 |---|---|---|
@@ -115,7 +117,7 @@ Guard sweep: each guard loosened in turn on the script, the test file run, then 
 | heading indent ` {0,3}` | ` {0,4}` | acceptance 2 (four-space heading row) |
 | heading `#{1,2}` | `#{1,3}` | acceptance 1, 3 |
 | heading `(?:[ \t]\|$)` | dropped; space only; no end | acceptance 1, 3 (each) |
-| fence open indent ` {0,3}` | ` *` | acceptance 2, 3 |
+| fence open indent ` {0,3}` | ` *`; no indent (F1) | acceptance 2, 3; acceptance 2 (three-space fence, start side) |
 | fence open `{3,}` | `{2,}` | acceptance 2 (two backticks row) |
 | tilde fence | backtick only | acceptance 2, 3 |
 | backtick in backtick info | opens a fence | acceptance 2 |
@@ -166,7 +168,7 @@ Secrets and personal data: an error prints one line with the git diagnostic; no 
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-`tests/infra/strip-run-records.test.ts` holds fixed cases, fence cases, 20,000 seeded bodies, every card of the repository, a temporary repository and each refusal.
+`tests/infra/strip-run-records.test.ts` holds fixed cases, fence cases on both section boundaries, 20,000 seeded bodies, every card of the repository, a temporary repository and each refusal.
 Failure cases: a usage error, git that cannot start, a failed `rev-parse`, a failed `ls-files` with two lines of diagnostics, and a configuration that is not JSON.
 Evidence and verification limits: the card DoD passed locally on Windows; CI runs the full suite and the build.
 

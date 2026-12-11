@@ -48,21 +48,18 @@ test('acceptance 1: a merged card loses each run-record section up to the next l
 });
 
 test('acceptance 2: fenced code starts and ends no section, and other texts are returned unchanged [R1] [R2] [R5]', async () => {
-  const fenced = (open: string, close: string, inner = '## Closure'): string => `${M}## PR summary\n${open}\n${inner}\n${close}\np\n## Closure\nc\n`;
+  // Each fence row is checked twice: a `## Closure` line inside it ends no section, and a `## Attempt evidence` line inside it starts none.
+  const fences: Array<[string, string, string]> = [['a backtick fence', '```', '```'], ['a tilde fence', '~~~', '~~~'], ['a fence with an info string', '```text', '```'],
+    ['a four-backtick fence that holds a three-backtick line', '````', '```\nH\n```\n````'], ['a fence indented three spaces', '   ```', '   ```'], ['a longer fence line closes', '```', '`````'],
+    ['a fence line followed by text closes no fence', '```', '```x\nH\n```'], ['a fence line of the other character closes no fence', '```', '~~~\nH\n```'],
+    ['a fence line indented four spaces closes no fence', '```', '    ```\nH\n```']];
+  const lines: Array<[string, string]> = [['a line indented four spaces opens no fence', '    ```'], ['two backticks open no fence', '``'],
+    ['a backtick line with a backtick in its text opens no fence', '```a`b'], ['a heading indented four spaces ends no section', '    ## Closure']];
   await check([
-    ['a backtick fence', fenced('```', '```'), CLOSURE],
-    ['a tilde fence', fenced('~~~', '~~~'), CLOSURE],
-    ['a fence with an info string', fenced('```text', '```'), CLOSURE],
-    ['a four-backtick fence that holds a three-backtick line', fenced('````', '````', '```\n## Closure\n```'), CLOSURE],
-    ['a fence indented three spaces', fenced('   ```', '   ```'), CLOSURE],
-    ['a longer fence line closes', fenced('```', '`````'), CLOSURE],
-    ['a fence line followed by text closes no fence', fenced('```', '```x\n## Closure\n```'), CLOSURE],
-    ['a fence line of the other character closes no fence', fenced('```', '~~~\n## Closure\n```'), CLOSURE],
-    ['a fence line indented four spaces closes no fence', fenced('```', '    ```\n## Closure\n```'), CLOSURE],
-    ['a line indented four spaces opens no fence', `${M}## PR summary\n    \`\`\`\n## Closure\nc\n`, CLOSURE],
-    ['two backticks open no fence', `${M}## PR summary\n\`\`\n## Closure\nc\n`, CLOSURE],
-    ['a heading indented four spaces ends no section', `${M}## PR summary\n    ## Closure\n## Closure\nc\n`, CLOSURE],
-    ['a backtick line with a backtick in its text opens no fence', `${M}## PR summary\n\`\`\`a\`b\n## Closure\nc\n`, CLOSURE],
+    ...fences.map(([name, open, close]): [string, string, string] => [`${name}: ends none`, `${M}## PR summary\n${open}\n## Closure\n${close.replaceAll('H', '## Closure')}\np\n## Closure\nc\n`, CLOSURE]),
+    ...fences.map(([name, open, close]): [string, string, string] => [`${name}: starts none`, `${M}k\n${open}\n## Attempt evidence\n${close.replaceAll('H', '## PR summary')}\n`, `${M}k\n${open}\n## Attempt evidence\n${close.replaceAll('H', '## PR summary')}\n`]),
+    ...lines.map(([name, line]): [string, string, string] => [name, `${M}## PR summary\n${line}\n## Closure\nc\n`, CLOSURE]),
+    ...lines.slice(0, 3).map(([name, line]): [string, string, string] => [`${name}: a start after it`, `${M}k\n${line}\n## PR summary\np\n`, `${M}k\n${line}\n`]),
     ['a heading indented three spaces ends a section and stays', `${M}## PR summary\np\n   ## Closure\nc\n`, `${M}   ## Closure\nc\n`],
   ]);
   const same = [`${M}k\n\`\`\`\n## PR summary\n\`\`\`\n~~~md\n## Attempt evidence\n~~~\n`, `${M}## Attempt evidence form\na\n`, `${M}## Attempt evidence, attempt 2\na\n`,
