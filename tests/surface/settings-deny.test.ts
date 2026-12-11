@@ -46,7 +46,23 @@ const GIT_PATTERNS = [
   '* --no-verify*',
 ];
 
-const EXPECTED = [...SECRET_READS, 'Read(~/.ssh/**)', ...GIT_PATTERNS.map((p) => `Bash(${p})`), ...GIT_PATTERNS.map((p) => `PowerShell(${p})`)];
+/** The 12 patterns of card T0-AUTHORIZE-OWNER-ONLY, section Rules, in their order. */
+const AUTHORIZE_PATTERNS = [
+  'aidlc authorize *',
+  '* aidlc authorize *',
+  '*aidlc.js authorize *',
+  'aidlc -* authorize *',
+  '* aidlc -* authorize *',
+  '*aidlc.js -* authorize *',
+  'aidlc report *--result*approved*',
+  '* aidlc report *--result*approved*',
+  '*aidlc.js report *--result*approved*',
+  'aidlc -* report *--result*approved*',
+  '* aidlc -* report *--result*approved*',
+  '*aidlc.js -* report *--result*approved*',
+];
+
+const EXPECTED = [...SECRET_READS, 'Read(~/.ssh/**)', ...GIT_PATTERNS.map((p) => `Bash(${p})`), ...GIT_PATTERNS.map((p) => `PowerShell(${p})`), ...AUTHORIZE_PATTERNS.map((p) => `Bash(${p})`), ...AUTHORIZE_PATTERNS.map((p) => `PowerShell(${p})`)];
 
 /**
  * The matching the Claude Code permissions page documents, as far as these rows need it: a rule matches the whole command,
@@ -97,12 +113,12 @@ const ALLOWED = [
 ];
 
 describe('T0-DENY-IRREVERSIBLE-GIT: the settings deny lists', () => {
-  test('acceptance 1: the live and template deny lists are the same 41 rules, the 18 secret reads first [R1] [R2]', () => {
+  test('acceptance 1: the live and template deny lists are the same 65 rules, the 18 secret reads first [R1] [R2]', () => {
     const live = denyList('.claude/settings.json');
     const template = denyList('templates/claude/settings.json');
     assert.deepEqual(live, template);
     assert.deepEqual(template, EXPECTED);
-    assert.equal(template.length, 41);
+    assert.equal(template.length, 65);
   });
 
   test('acceptance 2: each denied row matches a Bash and a PowerShell rule, and no allowed row matches any rule [R3]', () => {
@@ -120,4 +136,50 @@ describe('T0-DENY-IRREVERSIBLE-GIT: the settings deny lists', () => {
       }
     }
   });
+});
+
+const AUTHORIZE_DENIED = [
+  'aidlc authorize production --goal g-1 --env production --candidate d1 --ops deploy',
+  'aidlc authorize $KIND --goal g-1',
+  'npx --no-install aidlc authorize staging --env staging',
+  'node bin/aidlc.js authorize recovery --env production',
+  'node D:/Projects/AIDLC/bin/aidlc.js authorize development',
+  'aidlc --json authorize production',
+  'aidlc -C D:/repo authorize staging',
+  'node bin/aidlc.js --json authorize production',
+  'aidlc report --result approved --kind production',
+  'aidlc report g-1 --result=approved',
+  'npx --no-install aidlc report --goal g-1 --result approved',
+  'node bin/aidlc.js report --result "approved" --kind staging',
+  'aidlc --json report --result approved',
+  "aidlc -C D:/repo report --result 'approved'",
+];
+
+const AUTHORIZE_ALLOWED = [
+  'aidlc report --result card-result --card T0-X',
+  'aidlc report --result rejected --goal g-1',
+  'aidlc next --goal g-1 --json',
+  'aidlc release next a-1',
+  'aidlc release packet a-1',
+  'aidlc plan approve g-1',
+  'grep -n "aidlc authorize" docs/OPERATIONS.md',
+  'git log --grep "aidlc authorize"',
+  'node bin/aidlc.js goal new "record who may authorize a release"',
+  'aidlc goal new "authorize production deploys"',
+];
+
+test('T0-AUTHORIZE-OWNER-ONLY acceptance 2: each denied authorization matches a Bash and a PowerShell rule, and no allowed row matches any rule [R3] [R4]', () => {
+  const rules = denyList('templates/claude/settings.json');
+  for (const command of AUTHORIZE_DENIED) {
+    for (const tool of ['Bash', 'PowerShell'] as const) {
+      assert.ok(rules.some((r) => matches(r, tool, command)), `${tool} denies: ${command}`);
+    }
+  }
+  assert.ok(rules.some((r) => matches(r, 'PowerShell', 'AIDLC AUTHORIZE production')), 'PowerShell denies: AIDLC AUTHORIZE production');
+  for (const command of AUTHORIZE_ALLOWED) {
+    for (const tool of ['Bash', 'PowerShell'] as const) {
+      const hit = rules.filter((r) => matches(r, tool, command));
+      assert.deepEqual(hit, [], `${tool} allows: ${command}`);
+    }
+  }
 });
