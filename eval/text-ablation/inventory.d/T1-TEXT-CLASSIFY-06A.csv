@@ -1,0 +1,109 @@
+file,lines,start,end,claim,class,evidence,action
+.claude/skills/grilling/SKILL.md,1-3,0,35,"frontmatter delimiter, name line and description key",markup,none,none
+.claude/skills/grilling/SKILL.md,4-5,35,117,The skill runs question rounds for a T1/T2 intent whose Open questions section is not empty,restates,path:docs/OPERATIONS.md:922,delete
+.claude/skills/grilling/SKILL.md,5-5,117,174,The skill runs question rounds for a T2 plan checkpoint decision only the user can make,restates,path:docs/OPERATIONS.md:922 path:intent/README.md:12,delete
+.claude/skills/grilling/SKILL.md,5-6,174,226,Use the skill after routing and before the spec is written,restates,path:src/core/router.ts:256 path:docs/ARCHITECTURE.md:176 path:src/loop/controller.ts:938 path:src/loop/controller.ts:944,delete
+.claude/skills/grilling/SKILL.md,6-6,226,244,Use the skill when the user says grill me,judgment,none,keep
+.claude/skills/grilling/SKILL.md,6-7,244,264,Never use the skill for T0 work,restates,path:docs/OPERATIONS.md:922 path:src/core/router.ts:256,delete
+.claude/skills/grilling/SKILL.md,7-7,264,300,Never use the skill for facts the agent can look up,restates,path:docs/OPERATIONS.md:922,delete
+.claude/skills/grilling/SKILL.md,8-8,300,304,frontmatter delimiter,markup,none,none
+.claude/skills/grilling/SKILL.md,9-9,304,353,The grilling skill settles the decisions before the spec,restates,path:src/loop/controller.ts:944,delete
+.claude/skills/grilling/SKILL.md,10-10,353,354,blank line,markup,none,none
+.claude/skills/grilling/SKILL.md,11-11,354,391,The scope of the skill is T1/T2 intake (intent -> spec),restates,path:docs/OPERATIONS.md:922 path:intent/README.md:10,delete
+.claude/skills/grilling/SKILL.md,11-11,391,419,The scope of the skill includes the T2 plan checkpoint,restates,path:docs/OPERATIONS.md:922,delete
+.claude/skills/grilling/SKILL.md,11-12,419,449,T0 and T0-bugfix never grill,restates,path:src/core/router.ts:256 path:intent/README.md:12,delete
+.claude/skills/grilling/SKILL.md,12-12,449,498,"The router's ""ask once"" rule for an ambiguous id is unchanged",restates,path:.claude/skills/aidlc-loop/SKILL.md:44,delete
+.claude/skills/grilling/SKILL.md,13-13,498,554,The planner's single sizing question is unchanged,restates,path:.claude/agents/planner.md:27,delete
+.claude/skills/grilling/SKILL.md,14-15,554,584,"blank line, heading The tree and the frontier",markup,none,none
+.claude/skills/grilling/SKILL.md,16-16,584,646,Every decision branches into the decisions that depend on it,judgment,none,keep
+.claude/skills/grilling/SKILL.md,16-19,646,787,The frontier is every decision whose prerequisites are settled: the questions you can ask now without guessing an answer you have not heard,judgment,none,keep
+.claude/skills/grilling/SKILL.md,19-19,787,824,Ask the whole frontier in one round,judgment,none,keep
+.claude/skills/grilling/SKILL.md,19-20,824,898,A question that depends on another open question waits for a later round,judgment,none,keep
+.claude/skills/grilling/SKILL.md,21-22,898,910,"blank line, heading A round",markup,none,none
+.claude/skills/grilling/SKILL.md,23-23,910,932,Number the questions,restates,path:intent/README.md:11,delete
+.claude/skills/grilling/SKILL.md,23-23,932,966,Put the recommended answer first,restates,path:intent/README.md:11 path:docs/OPERATIONS.md:922,delete
+.claude/skills/grilling/SKILL.md,23-24,966,1001,"After the recommended answer, give the question and its options",enforceable,proposed:a question-round schema check that each question gives its recommended answer before the question body and options,convert
+.claude/skills/grilling/SKILL.md,24-24,1001,1023,Wait for the answers,judgment,none,keep
+.claude/skills/grilling/SKILL.md,24-24,1023,1047,"After the answers, recompute the frontier",judgment,none,keep
+.claude/skills/grilling/SKILL.md,25-25,1047,1067,Then ask the next round,judgment,none,keep
+.claude/skills/grilling/SKILL.md,26-26,1067,1068,blank line,markup,none,none
+.claude/skills/grilling/SKILL.md,27-29,1068,1185,"Write each question as Q<n> and a title, then -> recommended: with the answer and its one reason, then the question body with options when there are some",enforceable,"proposed:a question-round schema check that each question holds Q<n> with a title, a recommended line with the answer and one reason, and a body, in that order",convert
+.claude/skills/grilling/SKILL.md,30-30,1185,1186,blank line,markup,none,none
+.claude/skills/grilling/SKILL.md,31-31,1186,1208,Grilling takes at most three rounds,restates,path:docs/OPERATIONS.md:922,delete
+.claude/skills/grilling/SKILL.md,31-32,1208,1309,"Anything still open after the rounds becomes a [TBD: <closed question>] line in the spec, the existing convention",restates,path:docs/OPERATIONS.md:922 path:specs/README.md:9,delete
+.claude/skills/grilling/SKILL.md,32-33,1309,1365,"The plan check reports a [TBD: <closed question>] line as needs-clarification; the plan check exempts a closed [TBD: ...] question and reads the plan, not the spec",stale,path:src/artifacts/plan.ts:63 path:src/artifacts/plan.ts:84,fix
+.claude/skills/grilling/SKILL.md,34-35,1365,1392,"blank line, heading Facts versus decisions",markup,none,none
+.claude/skills/grilling/SKILL.md,36-36,1392,1436,"Facts live in files, git, config and tools",judgment,none,keep
+.claude/skills/grilling/SKILL.md,36-36,1436,1450,Look facts up,restates,path:intent/README.md:12,delete
+.claude/skills/grilling/SKILL.md,36-37,1450,1470,Never ask the user for facts,restates,path:docs/OPERATIONS.md:922,delete
+.claude/skills/grilling/SKILL.md,37-38,1470,1549,"Decisions (trade-offs, scope, priority, budget, risk appetite) are the user's",restates,path:intent/README.md:12,delete
+.claude/skills/grilling/SKILL.md,38-38,1549,1562,Put each decision to the user,judgment,none,keep
+.claude/skills/grilling/SKILL.md,38-38,1562,1572,Wait for the user to answer each decision,judgment,none,keep
+.claude/skills/grilling/SKILL.md,38-39,1572,1634,Never fill a decision with a default the user did not choose,judgment,none,keep
+.claude/skills/grilling/SKILL.md,40-41,1634,1643,"blank line, heading Done",markup,none,none
+.claude/skills/grilling/SKILL.md,42-42,1643,1665,Grilling is done when the frontier is empty,judgment,none,keep
+.claude/skills/grilling/SKILL.md,42-42,1665,1698,Grilling is done only when nothing is silently assumed,judgment,none,keep
+.claude/skills/grilling/SKILL.md,42-43,1698,1766,"Write the answers into intent/<slug>.md, with the Open questions resolved",judgment,none,keep
+.claude/skills/grilling/SKILL.md,43-43,1766,1779,Write the answers into the spec,judgment,none,keep
+.claude/skills/grilling/SKILL.md,44-44,1779,1833,"In the spec, mark a number that came from an answer with [SOURCE: ...]",restates,path:specs/README.md:9,delete
+.claude/skills/grilling/SKILL.md,44-45,1833,1861,Grilling adds no extra confirmation step,restates,path:docs/OPERATIONS.md:922,delete
+.claude/skills/grilling/SKILL.md,45-45,1861,1910,T1 work proceeds under the goal's authorization,restates,path:.claude/skills/aidlc-loop/SKILL.md:52,delete
+.claude/skills/grilling/SKILL.md,45-46,1910,1955,The T2 confirmation is aidlc plan approve,restates,path:.claude/skills/aidlc-loop/SKILL.md:53 path:.claude/skills/aidlc-loop/SKILL.md:54 path:src/cli/main.ts:1243,delete
+.claude/skills/grilling/SKILL.md,47-47,1955,1956,blank line,markup,none,none
+.claude/skills/grilling/SKILL.md,48-48,1956,2016,"The skill is adapted from mattpocock/skills (MIT, (c) 2026 Matt Pocock)",restates,path:docs/THIRD-PARTY-NOTICES.md:5 path:docs/THIRD-PARTY-NOTICES.md:12,delete
+.claude/skills/grilling/SKILL.md,48-49,2016,2055,The notice is in docs/THIRD-PARTY-NOTICES.md,restates,path:docs/THIRD-PARTY-NOTICES.md:3,delete
+.claude/skills/orch/SKILL.md,1-3,0,31,"frontmatter delimiter, name line and description key",markup,none,none
+.claude/skills/orch/SKILL.md,4-4,31,73,The skill gives the orchestrator loop over aidlc orch,restates,path:changelog.d/T1-ORCH-SKILL.md:1,delete
+.claude/skills/orch/SKILL.md,4-5,73,129,The skill gives the lane procedure for each implementer subagent,restates,path:changelog.d/T1-ORCH-SKILL.md:1 path:specs/tasks/T1-ORCH-SKILL.md:65,delete
+.claude/skills/orch/SKILL.md,5-6,129,189,Use the skill when the owner asks this session to orchestrate lanes,restates,path:specs/tasks/T1-ORCH-SKILL.md:63,delete
+.claude/skills/orch/SKILL.md,6-6,189,228,Use the skill when the owner asks this session to run the ready cards in parallel,restates,path:specs/tasks/T1-ORCH-SKILL.md:63,delete
+.claude/skills/orch/SKILL.md,6-6,228,249,Never use the skill inside a lane,restates,path:specs/tasks/T1-ORCH-SKILL.md:63,delete
+.claude/skills/orch/SKILL.md,7-7,249,253,frontmatter delimiter,markup,none,none
+.claude/skills/orch/SKILL.md,8-8,253,302,The orch skill keeps the lanes busy through aidlc orch,restates,path:docs/OPERATIONS.md:985,delete
+.claude/skills/orch/SKILL.md,9-9,302,303,blank line,markup,none,none
+.claude/skills/orch/SKILL.md,10-10,303,342,aidlc orch prints one JSON directive,restates,path:docs/OPERATIONS.md:1000,delete
+.claude/skills/orch/SKILL.md,10-10,342,362,aidlc orch writes no file,restates,path:docs/OPERATIONS.md:1000,delete
+.claude/skills/orch/SKILL.md,10-11,362,406,"The kind of the directive is dispatch, wait or idle",restates,path:docs/OPERATIONS.md:1000,delete
+.claude/skills/orch/SKILL.md,11-12,406,463,"Each item names its id, cards, model and effort",restates,path:docs/OPERATIONS.md:1000,delete
+.claude/skills/orch/SKILL.md,12-12,463,488,The CLI starts no agent,restates,path:docs/OPERATIONS.md:985,delete
+.claude/skills/orch/SKILL.md,12-12,488,519,This session starts the lanes,restates,path:docs/OPERATIONS.md:985,delete
+.claude/skills/orch/SKILL.md,12-13,519,598,"Each lane runs its cards through the goal loop, the card loop, the DoD and R3",restates,path:intent/orchestrator.md:56,delete
+.claude/skills/orch/SKILL.md,14-15,598,620,"blank line, heading Orchestrator loop",markup,none,none
+.claude/skills/orch/SKILL.md,16-16,620,640,Run aidlc orch,restates,path:specs/tasks/T1-ORCH-SKILL.md:72,delete
+.claude/skills/orch/SKILL.md,16-16,640,657,Read the kind of the directive,restates,path:specs/tasks/T1-ORCH-SKILL.md:72,delete
+.claude/skills/orch/SKILL.md,17-17,657,719,"On dispatch, for each item, run aidlc orch claim ITEM in this session",restates,path:specs/tasks/T1-ORCH-SKILL.md:73,delete
+.claude/skills/orch/SKILL.md,17-17,719,800,"Then run aidlc orch agree ITEM in this session, before starting that item's lane",restates,path:specs/tasks/T1-ORCH-SKILL.md:73,delete
+.claude/skills/orch/SKILL.md,18-18,800,849,"If aidlc orch claim exits 1, skip the item",restates,path:specs/tasks/T1-ORCH-SKILL.md:74 path:docs/OPERATIONS.md:998,delete
+.claude/skills/orch/SKILL.md,19-19,849,1040,"On agree (exit 0), start one implementer subagent at the item's model and effort, with the lane procedure, ITEM, the claim generation as N, and this session's id as AIDLC_SESSION",restates,path:specs/tasks/T1-ORCH-SKILL.md:75,delete
+.claude/skills/orch/SKILL.md,20-20,1040,1080,"On disagree (exit 2), start no lane",restates,path:specs/tasks/T1-ORCH-SKILL.md:76,delete
+.claude/skills/orch/SKILL.md,20-20,1080,1100,On disagree the cards are held,restates,path:specs/tasks/T1-ORCH-SKILL.md:76 path:docs/OPERATIONS.md:1014,delete
+.claude/skills/orch/SKILL.md,21-21,1100,1179,"If aidlc orch agree exits 1, run aidlc orch release ITEM --generation N",restates,path:specs/tasks/T1-ORCH-SKILL.md:77,delete
+.claude/skills/orch/SKILL.md,21-21,1179,1198,"If aidlc orch agree exits 1, start no lane",restates,path:specs/tasks/T1-ORCH-SKILL.md:77,delete
+.claude/skills/orch/SKILL.md,22-22,1198,1264,"When a lane ends, or every 10 minutes, run aidlc orch again",restates,path:specs/tasks/T1-ORCH-SKILL.md:78,delete
+.claude/skills/orch/SKILL.md,23-23,1264,1294,"On wait or idle, wait",restates,path:specs/tasks/T1-ORCH-SKILL.md:79,delete
+.claude/skills/orch/SKILL.md,23-23,1294,1323,"After the wait, run aidlc orch again",restates,path:specs/tasks/T1-ORCH-SKILL.md:79,delete
+.claude/skills/orch/SKILL.md,23-23,1323,1354,Only the owner ends the orchestrator loop,restates,path:specs/tasks/T1-ORCH-SKILL.md:79,delete
+.claude/skills/orch/SKILL.md,24-25,1354,1373,"blank line, heading Lane procedure",markup,none,none
+.claude/skills/orch/SKILL.md,26-27,1373,1477,"The orchestrator gives the lane ITEM, the claim generation N, the model, the effort and the session id",restates,path:specs/tasks/T1-ORCH-SKILL.md:65,delete
+.claude/skills/orch/SKILL.md,27-27,1477,1501,The lane claims no item,restates,path:specs/tasks/T1-ORCH-SKILL.md:24,delete
+.claude/skills/orch/SKILL.md,27-28,1501,1528,The lane asks for no agreement,restates,path:specs/tasks/T1-ORCH-SKILL.md:24,delete
+.claude/skills/orch/SKILL.md,29-29,1528,1607,Run every command of the lane with AIDLC_SESSION set to the id the orchestrator gave,restates,path:specs/tasks/T1-ORCH-SKILL.md:82,delete
+.claude/skills/orch/SKILL.md,30-30,1607,1677,"For each member card, in order, run aidlc goal new CARD --card CARD",restates,path:specs/tasks/T1-ORCH-SKILL.md:83,delete
+.claude/skills/orch/SKILL.md,30-30,1677,1745,Then run aidlc orch bind ITEM --card CARD --goal GOAL --generation N,restates,path:specs/tasks/T1-ORCH-SKILL.md:83,delete
+.claude/skills/orch/SKILL.md,30-30,1745,1803,Then run aidlc next --goal GOAL until the goal is terminal,restates,path:specs/tasks/T1-ORCH-SKILL.md:83,delete
+.claude/skills/orch/SKILL.md,31-31,1803,1902,"On any stop before every member goal is terminal, run aidlc orch release ITEM --generation N",restates,path:specs/tasks/T1-ORCH-SKILL.md:84,delete
+.claude/skills/orch/SKILL.md,32-32,1902,1903,blank line,markup,none,none
+.claude/skills/orch/SKILL.md,33-33,1903,1957,Bind each goal as soon as aidlc goal new prints it,enforceable,"proposed:aidlc goal new takes the orch item and claim generation and binds the new goal to the claim in the same command, so no member goal exists unbound",convert
+.claude/skills/orch/SKILL.md,33-34,1957,2019,A claim with no bound member expires after orch.claimTtlMs,restates,path:docs/OPERATIONS.md:1008,delete
+.claude/skills/orch/SKILL.md,34-35,2019,2059,A member goal that stops ends the lane,restates,path:specs/orchestrator.md:92 path:specs/orchestrator.md:93,delete
+.claude/skills/orch/SKILL.md,35-35,2059,2105,"After the lane releases the claim, the unstarted members become ready again",restates,path:specs/orchestrator.md:93,delete
+.claude/skills/orch/SKILL.md,36-37,2105,2115,"blank line, heading Rules",markup,none,none
+.claude/skills/orch/SKILL.md,38-38,2115,2166,Every agreement goes through aidlc orch agree,restates,path:specs/orchestrator.md:65,delete
+.claude/skills/orch/SKILL.md,38-39,2166,2205,Start no agreement reviewer by hand,restates,path:specs/orchestrator.md:65 path:specs/tasks/T1-ORCH-SKILL.md:25,delete
+.claude/skills/orch/SKILL.md,40-41,2205,2354,"When orch.agree.command is empty, record the verdict the session obtained with aidlc orch agree ITEM --verdict agree|disagree --reason TEXT",restates,path:docs/OPERATIONS.md:1014 path:specs/orchestrator.md:60,delete
+.claude/skills/orch/SKILL.md,42-42,2354,2415,aidlc orch holds lists the held cards and their reasons,restates,path:docs/OPERATIONS.md:1012,delete
+.claude/skills/orch/SKILL.md,43-43,2415,2508,Run aidlc orch unhold CARD --reason TEXT only on the owner's instruction in the session,restates,path:docs/OPERATIONS.md:1012 path:specs/orchestrator.md:66,delete
+.claude/skills/orch/SKILL.md,44-44,2508,2520,A ruling also needs the owner,restates,path:intent/orchestrator.md:70 path:intent/orchestrator.md:71,delete
+.claude/skills/orch/SKILL.md,44-44,2520,2533,An amendment also needs the owner,restates,path:intent/orchestrator.md:70 path:intent/orchestrator.md:71,delete
+.claude/skills/orch/SKILL.md,44-44,2533,2586,A review pool limit above 1 also needs the owner,restates,path:intent/orchestrator.md:71 path:docs/OPERATIONS.md:349,delete
+.claude/skills/orch/SKILL.md,45-45,2586,2661,This session may open a goal for each item that aidlc orch dispatches,restates,path:intent/orchestrator.md:69 path:intent/orchestrator.md:70,delete

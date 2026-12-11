@@ -1,7 +1,7 @@
 ---
 id: T1-TEXT-CLASSIFY-06A
 title: "(replaces T1-TEXT-CLASSIFY-06) eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-06A.csv classifies the claims of the grilling and orch skills at the audit base (issue 912, window 1, batch 6A)"
-status: todo
+status: merged
 branch: T1-TEXT-CLASSIFY-06A
 worktree: D:\wt\AIDLC\T1-TEXT-CLASSIFY-06A
 plan_ref: plans/agent-text-audit.md#order-of-work
@@ -98,3 +98,56 @@ Tie-break (R4): test the claim against each definition as issue 912 writes it, t
 ## Budget
 - Row size: issue 912 cuts a batch at about 150 inventory rows (What to card). The high estimate of this batch is 130 rows (section Batch).
 - Diff budget: 140 lines of the fragment: the header line and the high estimate, rounded up to the next 10. Fragments 03 to 05 hold 172, 182 and 182 lines for 94, 93 and 85 units, 1.97 lines per unit; this rule gives them 240, 230 and 230. The card file does not count: a card's `budget` counts the added and deleted lines of its lane outside the card file (`docs/OPERATIONS.md`, Budget count).
+
+## PR summary
+### What
+This change adds `eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-06A.csv`. It classifies the claims of `.claude/skills/grilling/SKILL.md` and `.claude/skills/orch/SKILL.md` at base 183f90d4.
+
+### Why / Intent
+Issue 912, phase 1, needs every claim of the agent-facing text classified. This card is window 1, batch 6A, one of two cards that replace batch 6.
+
+### How / Behaviour
+The fragment holds the header and 108 rows: 91 claim rows and 17 `markup` rows. The claim rows are 71 `restates`, 16 `judgment`, 3 `enforceable` and 1 `stale`.
+The `stale` row is the grilling claim that the plan check reports a closed `[TBD: ...]` as `needs-clarification`. `src/artifacts/plan.ts:63` and `:84` exempt a closed question.
+
+### System impact
+No code, test or agent-facing text changes. `inventory.ts check` reads the new fragment.
+CLI/API/state compatibility: Not applicable: no command, option, exit code, key or record changes.
+Performance and resource lifetime: Not applicable: the change adds one data file.
+Concurrency and locking: Not applicable: no lock changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path runs.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: the file holds no secret or personal data.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+The DoD runs the typecheck, `tests/surface/text-inventory.test.ts`, `inventory.ts check` and a `git grep` for the first and last row of each file.
+Failure cases: Not applicable: the card adds no code path.
+Evidence and verification limits: the DoD passed on Windows in the lane worktree. R3 verifies the classes against the base.
+
+### Risk
+Low. A wrong class affects only the phase 2 work on that row, and each phase 2 card revalidates its rows.
+Failure and detection: `inventory.ts check` exits 1 and names the rule for a malformed row.
+Rollback and state recovery: revert the commit. The change leaves no state.
+
+### Ownership
+The agent-text audit lane of issue 912 owns this file.
+
+### Docs
+Not applicable: the plan asks for no doc change and no changelog fragment.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of the DoD | exit 0, no problem line; each file has a row at 0 and a row that ends at 2055 or 2661 |
+| 2 | Each row read against its span of the base blob; a claim is split where a second instruction or fact begins | 91 claim rows, 17 `markup` rows, no two `markup` rows touch |
+| 3 | Each cited `path:<file>:<line>` read at base 183f90d4 with `git cat-file blob`; specs/, CHANGELOG.md, changelog.d/, intent/ and docs/ searched before `judgment` | each cited line holds the cited text |
+| 4 | Order `stale`, `restates`, `enforceable`, `old-model`, `judgment` applied to each claim | the first matching class is taken |
+| 5 | Rows generated in `start` order by one script outside the worktree | one line a row, 109 lines with the header |
+| 6 | `git diff origin/main...HEAD --stat`; the DoD typecheck and test arms | only the fragment and the card file; typecheck clean, 23 tests pass |
+
+Guard sweep: none. The card adds data rows only, and `tdd: false`.
+
+Repair after R3 decision 1 (6 findings): the T2-checkpoint row cites intent/README.md:12, and the after-routing row cites src/core/router.ts:256 and docs/ARCHITECTURE.md:176. The question-order row and the Q1 template row are `enforceable` with a proposed question-round schema check. The spec row is split at the `[SOURCE: ...]` clause. The bind row proposes binding inside `aidlc goal new`.
