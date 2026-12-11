@@ -1,7 +1,7 @@
 ---
 id: T0-PROSE-PIN-BRACKET-KEY
 title: "The prose-pin finder reads a string key in brackets on a namespace import as path text (issue 1031)"
-status: todo
+status: merged
 branch: T0-PROSE-PIN-BRACKET-KEY
 worktree: D:\wt\AIDLC\T0-PROSE-PIN-BRACKET-KEY
 allow_paths:
