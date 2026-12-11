@@ -1,7 +1,7 @@
 ---
 id: T1-TEXT-CLASSIFY-06A
 title: "(replaces T1-TEXT-CLASSIFY-06) eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-06A.csv classifies the claims of the grilling and orch skills at the audit base (issue 912, window 1, batch 6A)"
-status: todo
+status: merged
 branch: T1-TEXT-CLASSIFY-06A
 worktree: D:\wt\AIDLC\T1-TEXT-CLASSIFY-06A
 plan_ref: plans/agent-text-audit.md#order-of-work
