@@ -1,7 +1,7 @@
 ---
 id: T0-FAMILY-CHECK-FORMS
 title: "The card-runner family check handles five forms as rules S1, S6, A4, A5 and A6 state (issue 991)"
-status: todo
+status: merged
 branch: T0-FAMILY-CHECK-FORMS
 worktree: D:\wt\AIDLC\T0-FAMILY-CHECK-FORMS
 allow_paths:
