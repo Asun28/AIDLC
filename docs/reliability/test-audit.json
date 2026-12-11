@@ -1325,7 +1325,7 @@
       "file": "tests/surface/outcome-baseline.test.ts",
       "test": "T1-OUTCOME-REPORT acceptance 1: baseline.md has the title, the nine headings in order and no banned character",
       "class": "prose-pin",
-      "evidence": "Finder: pin. Prose arms: lines 126-128 (docs/reliability/baseline.md). Other arms: line 129 (the em dash and corner bracket check, a doc check that Prose pins excludes), kept.",
+      "evidence": "Finder: pin. Prose arms: lines 127-128 (docs/reliability/baseline.md). Other arms: line 126 (the existence of `docs/reliability/baseline.md`, which `docLines` asserts) and line 129 (the em dash and corner bracket check, a doc check that Prose pins excludes), kept.",
       "coveredBy": "none",
       "action": "update"
     },
@@ -1333,7 +1333,7 @@
       "file": "tests/surface/outcome-baseline.test.ts",
       "test": "T1-OUTCOME-REPORT acceptance 2: every table row of baseline.md names its source and its value equals it",
       "class": "prose-pin",
-      "evidence": "Finder: mixed. Prose arms: lines 133 and 136 (docs/reliability/baseline.md). Other arms: lines 134-135 (the table form check and the values checked against the files under `bench/outcome/`), kept.",
+      "evidence": "Finder: mixed. Prose arms: line 136 (docs/reliability/baseline.md). Other arms: lines 133-135 (the existence of `docs/reliability/baseline.md`, which `docLines` asserts, the table form check and the values checked against the files under `bench/outcome/`), kept.",
       "coveredBy": "none",
       "action": "update"
     },
@@ -1349,7 +1349,7 @@
       "file": "tests/surface/outcome-panel.test.ts",
       "test": "T1-PANEL-ARMS-REPORT acceptance 4: panel.md has its title, sections and the banned-character rule, and every table value equals its source",
       "class": "prose-pin",
-      "evidence": "Finder: mixed. Prose arms: lines 401-404, 408-409 and 414-418 (docs/reliability/panel.md). Other arms: lines 405 and 419-420 (the em dash, corner bracket and loose-number checks, doc checks that Prose pins excludes) and lines 406-407 and 411-413 (the table values checked against `bench/outcome/panel.json` and the records of `intent/review-panel.md`, with their swap cases), kept.",
+      "evidence": "Finder: mixed. Prose arms: lines 402-404, 408-409 and 414-418 (docs/reliability/panel.md). Other arms: line 401 (the existence of `docs/reliability/panel.md`) and lines 405 and 419-420 (the em dash, corner bracket and loose-number checks, doc checks that Prose pins excludes) and lines 406-407 and 411-413 (the table values checked against `bench/outcome/panel.json` and the records of `intent/review-panel.md`, with their swap cases), kept.",
       "coveredBy": "none",
       "action": "update"
     },
