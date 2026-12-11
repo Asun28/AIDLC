@@ -107,7 +107,7 @@ This change adds `eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-06A.csv`. It c
 Issue 912, phase 1, needs every claim of the agent-facing text classified. This card is window 1, batch 6A, one of two cards that replace batch 6.
 
 ### How / Behaviour
-The fragment holds the header and 107 rows: 90 claim rows and 17 `markup` rows. The claim rows are 71 `restates`, 17 `judgment`, 1 `enforceable` and 1 `stale`.
+The fragment holds the header and 108 rows: 91 claim rows and 17 `markup` rows. The claim rows are 71 `restates`, 16 `judgment`, 3 `enforceable` and 1 `stale`.
 The `stale` row is the grilling claim that the plan check reports a closed `[TBD: ...]` as `needs-clarification`. `src/artifacts/plan.ts:63` and `:84` exempt a closed question.
 
 ### System impact
@@ -142,10 +142,12 @@ Not applicable: the plan asks for no doc change and no changelog fragment.
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of the DoD | exit 0, no problem line; each file has a row at 0 and a row that ends at 2055 or 2661 |
-| 2 | Each row read against its span of the base blob; a claim is split where a second instruction or fact begins | 90 claim rows, 17 `markup` rows, no two `markup` rows touch |
+| 2 | Each row read against its span of the base blob; a claim is split where a second instruction or fact begins | 91 claim rows, 17 `markup` rows, no two `markup` rows touch |
 | 3 | Each cited `path:<file>:<line>` read at base 183f90d4 with `git cat-file blob`; specs/, CHANGELOG.md, changelog.d/, intent/ and docs/ searched before `judgment` | each cited line holds the cited text |
 | 4 | Order `stale`, `restates`, `enforceable`, `old-model`, `judgment` applied to each claim | the first matching class is taken |
-| 5 | Rows generated in `start` order by one script outside the worktree | one line a row, 108 lines with the header |
+| 5 | Rows generated in `start` order by one script outside the worktree | one line a row, 109 lines with the header |
 | 6 | `git diff origin/main...HEAD --stat`; the DoD typecheck and test arms | only the fragment and the card file; typecheck clean, 23 tests pass |
 
 Guard sweep: none. The card adds data rows only, and `tdd: false`.
+
+Repair after R3 decision 1 (6 findings): the T2-checkpoint row cites intent/README.md:12, and the after-routing row cites src/core/router.ts:256 and docs/ARCHITECTURE.md:176. The question-order row and the Q1 template row are `enforceable` with a proposed question-round schema check. The spec row is split at the `[SOURCE: ...]` clause. The bind row proposes binding inside `aidlc goal new`.
