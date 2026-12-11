@@ -6,17 +6,19 @@
 // With --summary, prints the pin and mixed counts of each directory under tests/ that holds a test file, and the total.
 // Exit 0: printed; 2: a usage or git error.
 //
+// The list is a candidate list: complete and precise only for the forms that card T0-PROSE-PIN-FINDER R2, R4 and R5 name.
 // A test is a call `it(...)` or `test(...)` in a tracked `tests/**/*.test.ts` file, also inside another test; its reach is what
 // its arguments after the name reach. A reach walks the syntax tree, skipping type nodes, interfaces, type aliases and
 // `implements` clauses. The TypeScript checker, on a program of the tracked `.ts` files under tests/, resolves each referenced
-// identifier to its symbol. The reach follows the symbol's declarations (a loop variable to its iterated expression; a parameter
-// or a caught error has no value), each assignment to it, and imports and re-exports into those files. A path text is a string
+// identifier to its symbol. The reach follows the symbol's declarations (a loop variable to its iterated expression), each
+// assignment to it, and imports and re-exports into those files. A path text is a string
 // literal, a template or a `+` concatenation with each other part as `*`, or a run of two or more arguments of one call or
 // elements of one array that have path text, joined with `/`; in a `join` or `resolve` call, once an argument has path text,
 // each later argument adds its path text, or `*` when it has none. Normalised, a path text names a tracked file, a directory that
 // holds one, or with `*` (any text within one segment) a pattern that matches a tracked file; a pattern of only `*`, `.` and `/`
-// names nothing. Prose is `README.md`, `CHANGELOG.md` and what lies under `changelog.d/`, `docs/`, `specs/`, `intent/` and
-// `plans/`; every other named path is other. A prose directory alone is neither. A path found in a helper file carries that file
+// names nothing (the wildcard rule: `classify`). Prose is `README.md`, `CHANGELOG.md` and what lies under `changelog.d/`, `docs/`,
+// `specs/`, `intent/` and `plans/`, and a pattern whose every match is prose; every other named path is other. A prose directory
+// alone is neither. A path found in a helper file carries that file
 // in parentheses. An import of a `.ts` or `.js` file outside tests/ is code reached. A test that reaches a prose file or pattern
 // is a candidate: `pin` when it reaches no other path and no code, else `mixed`. A test name that is not a literal is printed as
 // `(computed) <source text>`.
@@ -176,10 +178,10 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
 
   /** Records the code of each `export * from` of a module outside tests/, through the star exports of its helpers. */
   const stars = (m: ts.Symbol, name: string, r: Reach): void => m.declarations?.filter(ts.isSourceFile).forEach((sf) => {
-    if (r.seen.has(sf.fileName)) return;
-    r.seen.add(sf.fileName);
+    if (r.seen.has(`${sf.fileName}#${name}`)) return;
+    r.seen.add(`${sf.fileName}#${name}`);
     for (const st of sf.statements) {
-      if (!ts.isExportDeclaration(st) || st.exportClause || !st.moduleSpecifier || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+      if (!ts.isExportDeclaration(st) || st.isTypeOnly || st.exportClause || !st.moduleSpecifier || !ts.isStringLiteral(st.moduleSpecifier)) continue;
       const target = path.posix.join(path.posix.dirname(sf.fileName), st.moduleSpecifier.text);
       if (followSpec(fileOf(st), st.moduleSpecifier.text, name, r)) stars(checker.getSymbolAtLocation(program.getSourceFile(target)!)!, name, r);
     }
@@ -251,7 +253,8 @@ export function proseCandidates(paths: readonly string[], read: (file: string) =
         const r: Reach = { home: file, prose: new Set(), other: new Set(), code: new Set(), seen: new Set() };
         n.arguments.slice(1).forEach((a) => walk(a, r));
         if (r.prose.size > 0) {
-          out.push({ file, line: sf.getLineAndCharacterOfPosition(n.getStart()).line + 1, test: literal(first) ?? `(computed) ${first.getText()}`,
+          // The line counts U+000A only; U+2028 and U+2029 are no line breaks (R14).
+          out.push({ file, line: sf.text.slice(0, n.getStart()).split('\n').length, test: literal(first) ?? `(computed) ${first.getText()}`,
             kind: r.other.size === 0 && r.code.size === 0 ? 'pin' : 'mixed', prose: [...r.prose].sort(), other: [...r.other].sort(), code: [...r.code].sort() });
         }
       }
