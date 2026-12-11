@@ -105,7 +105,7 @@ This change adds `eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-06B.csv`. It c
 Issue 912, phase 1, needs every claim of the agent-facing text classified. This card is window 1, batch 6B, the second of two cards that replace batch 6.
 
 ### How / Behaviour
-The fragment holds the header and 77 rows: 68 claim rows and 9 `markup` rows. The claim rows are 28 `restates`, 37 `judgment` and 3 `stale`.
+The fragment holds the header and 83 rows: 74 claim rows and 9 `markup` rows. The claim rows are 35 `restates`, 35 `judgment`, 1 `enforceable` and 3 `stale`.
 The `stale` rows are the card-loop.md delta list, the `never Date.now()` rule and the RED receipt command without `--outcome`.
 
 ### System impact
@@ -140,10 +140,12 @@ Not applicable: the plan asks for no doc change and no changelog fragment.
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `node eval/text-ablation/scripts/inventory.ts check` and the `git grep` arm of the DoD | exit 0, no problem line; a row starts at 0 and a row ends at 3461 |
-| 2 | Each row read against its span of the base blob; a claim is split where a second instruction or fact begins | 68 claim rows, 9 `markup` rows, no two `markup` rows touch |
+| 2 | Each row read against its span of the base blob; a claim is split where a second instruction or fact begins | 74 claim rows, 9 `markup` rows, no two `markup` rows touch |
 | 3 | Each cited `path:<file>:<line>` read at base 183f90d4 with `git cat-file blob`; specs/, CHANGELOG.md, changelog.d/, intent/ and docs/ searched before `judgment` | each cited line holds the cited text |
 | 4 | Order `stale`, `restates`, `enforceable`, `old-model`, `judgment` applied to each claim | the first matching class is taken; the Guards rows, pinned by tests/surface/guard-sweep.test.ts, restate specs/tasks/T0-GUARD-SWEEP.md first |
-| 5 | Rows generated in `start` order by one script outside the worktree | one line a row, 78 lines with the header |
+| 5 | Rows generated in `start` order by one script outside the worktree | one line a row, 84 lines with the header |
 | 6 | `git diff origin/main...HEAD --stat`; the DoD typecheck and test arms | only the fragment and the card file; typecheck clean, 23 tests pass |
 
 Guard sweep: none. The card adds data rows only, and `tdd: false`.
+
+Repair after R3 decision 1 (7 findings): the card-loop.md delta list is four rows, and only the never-weaken row is `stale`. The missing-seam row and the wrong-test row are each split in two. The new-units, right-reason and vertical-slice rows are `restates` on the cited spec lines. The no-conditional-mock row is `enforceable` with a proposed syntax-tree check. The GREEN row is also split at `inside allow_paths`, which restates `.claude/agents/implementer.md:20`.

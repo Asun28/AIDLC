@@ -9,7 +9,10 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/tdd/SKILL.md,7-7,277,318,card-loop.md owns the process rules,restates,path:specs/tasks/T0-SMALL-ISSUES-463-428-ZOD.md:80,delete
 .claude/skills/tdd/SKILL.md,8-10,318,350,"frontmatter delimiter, heading tdd: tests worth keeping, blank line",markup,none,none
 .claude/skills/tdd/SKILL.md,11-11,350,380,This file is a delta to card-loop.md BUILD,judgment,none,keep
-.claude/skills/tdd/SKILL.md,11-12,380,448,"card-loop.md BUILD holds RED first, the RED receipt, the diff budget and never weaken a test; at the base its BUILD section has no never-weaken rule",stale,path:.claude/skills/aidlc-loop/card-loop.md:47 path:.claude/skills/aidlc-loop/card-loop.md:51 path:specs/tasks/T1-WEB-CARD-SKILLS.md:62 path:specs/tasks/T1-WEB-CARD-SKILLS.md:97,fix
+.claude/skills/tdd/SKILL.md,11-11,380,392,card-loop.md BUILD holds the RED-first rule,restates,path:.claude/skills/aidlc-loop/card-loop.md:49,delete
+.claude/skills/tdd/SKILL.md,11-11,392,409,card-loop.md BUILD holds the RED receipt,restates,path:.claude/skills/aidlc-loop/card-loop.md:49,delete
+.claude/skills/tdd/SKILL.md,11-12,409,426,card-loop.md BUILD holds the diff budget,restates,path:.claude/skills/aidlc-loop/card-loop.md:54 path:.claude/skills/aidlc-loop/card-loop.md:55,delete
+.claude/skills/tdd/SKILL.md,12-12,426,448,card-loop.md BUILD holds the never-weaken-a-test rule; at the base its BUILD section has no such rule,stale,path:.claude/skills/aidlc-loop/card-loop.md:47 path:.claude/skills/aidlc-loop/card-loop.md:51 path:specs/tasks/T1-WEB-CARD-SKILLS.md:62 path:specs/tasks/T1-WEB-CARD-SKILLS.md:97,fix
 .claude/skills/tdd/SKILL.md,12-12,448,484,This file says what a test must be,judgment,none,keep
 .claude/skills/tdd/SKILL.md,13-14,484,500,"blank line, heading A good test",markup,none,none
 .claude/skills/tdd/SKILL.md,15-15,500,549,A good test observes behaviour through a public interface,judgment,none,keep
@@ -25,12 +28,13 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/tdd/SKILL.md,25-25,1018,1076,A bugfix card's diagnosis field may add the regression seam,judgment,none,keep
 .claude/skills/tdd/SKILL.md,26-26,1076,1120,Add no test at a seam the card does not name,restates,path:docs/OPERATIONS.md:920,delete
 .claude/skills/tdd/SKILL.md,26-27,1120,1164,"A seam gap is a [FOLLOW-UP], not a new test",judgment,none,keep
-.claude/skills/tdd/SKILL.md,27-27,1164,1208,"A missing seam is reported, never invented",judgment,none,keep
+.claude/skills/tdd/SKILL.md,27-27,1164,1192,A missing seam is reported,judgment,none,keep
+.claude/skills/tdd/SKILL.md,27-27,1192,1208,A missing seam is never invented,judgment,none,keep
 .claude/skills/tdd/SKILL.md,28-28,1208,1278,Prefer the highest existing seam that still isolates the behaviour,judgment,none,keep
 .claude/skills/tdd/SKILL.md,29-29,1278,1303,Fewer seams beat more,judgment,none,keep
 .claude/skills/tdd/SKILL.md,30-30,1303,1349,Read the existing tests for that seam once,judgment,none,keep
 .claude/skills/tdd/SKILL.md,30-31,1349,1388,Match the vocabulary and placement of the existing tests,judgment,none,keep
-.claude/skills/tdd/SKILL.md,31-31,1388,1415,New units get new test files,judgment,none,keep
+.claude/skills/tdd/SKILL.md,31-31,1388,1415,New units get new test files,restates,path:specs/tasks/T0-DOD-RECEIPT-REQUIRED.md:140 path:specs/tasks/T1-WEB-CARD-SKILLS.md:62,delete
 .claude/skills/tdd/SKILL.md,32-33,1415,1426,"blank line, heading Guards",markup,none,none
 .claude/skills/tdd/SKILL.md,34-36,1426,1601,"A guard the change adds (a bound or comparison, a regex class, quantifier or anchor, an early return, a filter, sort or dedupe) is behaviour of the acceptance item it serves",restates,path:specs/tasks/T0-GUARD-SWEEP.md:66 path:specs/tasks/T0-GUARD-SWEEP.md:67 path:specs/tasks/T0-GUARD-SWEEP.md:68,delete
 .claude/skills/tdd/SKILL.md,36-36,1601,1630,Test a guard at the seam of the acceptance item it serves,restates,path:specs/tasks/T0-GUARD-SWEEP.md:68,delete
@@ -51,7 +55,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/tdd/SKILL.md,47-47,2229,2269,A tautological test can never disagree with the code,judgment,none,keep
 .claude/skills/tdd/SKILL.md,48-48,2269,2323,"Horizontal slicing writes all tests first, then all code",judgment,none,keep
 .claude/skills/tdd/SKILL.md,48-49,2323,2362,Bulk tests assert an imagined shape,judgment,none,keep
-.claude/skills/tdd/SKILL.md,49-50,2362,2427,"Work in vertical slices: one test, one implementation, repeat",judgment,none,keep
+.claude/skills/tdd/SKILL.md,49-50,2362,2427,"Work in vertical slices: one test, one implementation, repeat",restates,path:specs/tasks/T0-CLAUDE-MD-REUSE.md:61,delete
 .claude/skills/tdd/SKILL.md,50-50,2427,2473,Each test answers what the last cycle taught,judgment,none,keep
 .claude/skills/tdd/SKILL.md,51-52,2473,2483,"blank line, heading Mocks",markup,none,none
 .claude/skills/tdd/SKILL.md,53-53,2483,2510,Mock only at system boundaries,restates,path:docs/OPERATIONS.md:920,delete
@@ -59,19 +63,21 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/tdd/SKILL.md,54-55,2593,2643,Never mock your own modules or internal collaborators,restates,path:docs/OPERATIONS.md:920,delete
 .claude/skills/tdd/SKILL.md,55-55,2643,2687,Inject boundary dependencies as parameters,restates,path:CLAUDE.md:66 path:CLAUDE.md:67,delete
 .claude/skills/tdd/SKILL.md,55-56,2687,2761,Give each external operation its own function so a mock returns one shape,judgment,none,keep
-.claude/skills/tdd/SKILL.md,57-57,2761,2799,A mock holds no conditional logic,judgment,none,keep
+.claude/skills/tdd/SKILL.md,57-57,2761,2799,A mock holds no conditional logic,enforceable,"proposed:a syntax-tree check over tests/ that finds each mock implementation (a function passed to mock.fn or mock.method of node:test, or a property of an object passed as a deps parameter) and fails on an if, switch, conditional expression or logical branch in its body",convert
 .claude/skills/tdd/SKILL.md,57-57,2799,2821,Tests use fixed ISO timestamps,restates,path:CLAUDE.md:99 path:CLAUDE.md:100,delete
 .claude/skills/tdd/SKILL.md,57-58,2821,2841,Tests never call Date.now(); at the base the tests on the real-time list read the clock,stale,path:CLAUDE.md:70 path:tests/surface/convention-checks.test.ts:12,fix
 .claude/skills/tdd/SKILL.md,59-60,2841,2854,"blank line, heading The loop",markup,none,none
 .claude/skills/tdd/SKILL.md,61-61,2854,2898,RED: the test fails for the right reason,restates,path:.claude/agents/implementer.md:18,delete
-.claude/skills/tdd/SKILL.md,61-62,2898,2950,"The right reason is the assertion, not a typo or a missing import",judgment,none,keep
+.claude/skills/tdd/SKILL.md,61-62,2898,2950,"The right reason is the assertion, not a typo or a missing import",restates,path:specs/tasks/T0-CONTRACT-GATE-2.md:43,delete
 .claude/skills/tdd/SKILL.md,62-63,2950,3017,"The RED receipt command is aidlc card attempt <id> --red-receipt ""<sha>:<test>""; at the base card attempt requires --outcome",stale,path:src/cli/main.ts:832,fix
 .claude/skills/tdd/SKILL.md,63-63,3017,3062,On the scaffold ship path the RED step is aidlc card red <id>,restates,path:src/cli/main.ts:1084 path:src/cli/main.ts:1087 path:.claude/skills/aidlc-loop/card-loop.md:50,delete
-.claude/skills/tdd/SKILL.md,64-64,3062,3121,GREEN: write the least code inside allow_paths that passes,judgment,none,keep
+.claude/skills/tdd/SKILL.md,64-64,3062,3087,GREEN writes the least code that passes,judgment,none,keep
+.claude/skills/tdd/SKILL.md,64-64,3087,3121,GREEN code stays inside allow_paths,restates,path:.claude/agents/implementer.md:20,delete
 .claude/skills/tdd/SKILL.md,64-65,3121,3162,GREEN writes nothing speculative for a later test,judgment,none,keep
 .claude/skills/tdd/SKILL.md,66-66,3162,3186,Do one slice per cycle,judgment,none,keep
 .claude/skills/tdd/SKILL.md,66-67,3186,3257,"Refactoring is review work (R2/R3 findings), not part of the cycle",judgment,none,keep
-.claude/skills/tdd/SKILL.md,68-68,3257,3313,A wrong test is corrected with evidence and re-run RED,restates,path:.claude/skills/aidlc-loop/card-loop.md:51 path:.claude/skills/aidlc-loop/card-loop.md:52,delete
+.claude/skills/tdd/SKILL.md,68-68,3257,3297,A wrong test is corrected with evidence,restates,path:.claude/skills/aidlc-loop/card-loop.md:51 path:.claude/skills/aidlc-loop/card-loop.md:52,delete
+.claude/skills/tdd/SKILL.md,68-68,3297,3313,A corrected test is re-run RED,judgment,none,keep
 .claude/skills/tdd/SKILL.md,68-69,3313,3361,"A wrong test is never weakened, skipped or deleted to go green",restates,path:CLAUDE.md:152,delete
 .claude/skills/tdd/SKILL.md,70-70,3361,3362,blank line,markup,none,none
 .claude/skills/tdd/SKILL.md,71-71,3362,3422,"The skill is adapted from mattpocock/skills (MIT, (c) 2026 Matt Pocock)",restates,path:docs/THIRD-PARTY-NOTICES.md:5 path:docs/THIRD-PARTY-NOTICES.md:6 path:docs/THIRD-PARTY-NOTICES.md:12,delete
