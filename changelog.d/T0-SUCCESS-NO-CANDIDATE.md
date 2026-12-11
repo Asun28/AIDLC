@@ -1,0 +1,1 @@
+- T0-SUCCESS-NO-CANDIDATE: with a pre-review or formal review command configured, `aidlc card attempt --outcome success` is refused and records no attempt when it binds no candidate, so a run no longer reaches SHIP with no candidate that its R2 or R3 decisions could be found by (issue 968).

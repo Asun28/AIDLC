@@ -1,7 +1,7 @@
 ---
 id: T0-SUCCESS-NO-CANDIDATE
 title: "With a review gate configured, a success attempt that binds no candidate is refused and records no attempt (issue 968)"
-status: todo
+status: merged
 branch: T0-SUCCESS-NO-CANDIDATE
 worktree: D:\wt\AIDLC\T0-SUCCESS-NO-CANDIDATE
 allow_paths:
@@ -75,6 +75,31 @@ npm run typecheck && node --test tests/scenarios/success-candidate.test.ts tests
 | The card's dod_command on the prototype, with this card and the two cards before it in the scratch worktree's specs/tasks | exit 0; typecheck 460 pass; tests 162, pass 161, 1 skipped, fault-points included (`dod-968.txt`). `aidlc cards validate --worktree --card T0-SUCCESS-NO-CANDIDATE`: ok, one [CARD-TIER] warn |
 | Mutants, each with `success-candidate.test.ts` | M1 no R2 arm: `Missing expected exception: R2`. M2 no R3 arm: `Missing expected exception: R3`. M3 no gate condition: acceptance 2 fails. M4 check after the DoD receipt guard: `the check comes before the missing DoD receipt` fails (`mutants-968.txt`) |
 | Files | `_local/issue-cards-2026-12-11e/proto-968.diff` |
+
+## Attempt evidence
+Attempt 1, base d1b5b8d9. Acceptance 1 is three tests, one for each gate configuration, so each shows its own RED (lesson of T0-HOOK-STDIN-EOF).
+
+| Item | Proof | Result |
+|---|---|---|
+| RED | RED commit 6a227377, the three changed test files on main source | exit 1; tests 66, pass 60, fail 5, 1 skipped: acceptance 1 (R3), (R2), (R2 and R3) `Missing expected exception: <name>`; the two dirty-success rows `Missing expected exception.` |
+| 1 | `tests/scenarios/success-candidate.test.ts`, acceptance 1 (R3), (R2), (R2 and R3) | pass |
+| 2 | same file, acceptance 2 | pass |
+| 3 | `tests/scenarios/dirty-success.test.ts`, acceptance 4 rows "a worktree path that is a file" and prior `absent` | pass; `clean` and `dirty` rows unchanged and pass |
+| 4 | `tests/scenarios/dod-receipt-required.test.ts`, acceptance 5 | pass |
+| 5 | dod_command: candidate-withdraw, retain-stale-candidate, dod-record, fault-points, changelog-fragments, no line changed | dod_command exit 0: typecheck and check:tree tests 466, pass 466; DoD tests 166, pass 165, fail 0, 1 skipped (fault-points included), 205 s |
+| 6 | Diff: one statement in `recordAttempt` between the base-sync line and the DoD receipt guard; R5 and R6 sentences; one-line fragment | reviewer-verified |
+| 7 | `npm run typecheck` (in dod_command) and `npm run check:tree` | pass: `npm run typecheck` runs `check:tree`, tests 466, pass 466 |
+
+Guard sweep of the added guard `!candidate && (preReview.command.length > 0 \|\| formalReview.command.length > 0)`, each mutant run with the three changed test files, then restored:
+
+| Mutant | Failing test |
+|---|---|
+| M1 no `formalReview` arm | acceptance 1 (R3): `Missing expected exception: R3` |
+| M2 no `preReview` arm | acceptance 1 (R2): `Missing expected exception: R2` |
+| M3 no gate condition | acceptance 2: refused with `binds no candidate` |
+| M4 `> 0` to `>= 0` on both arms | acceptance 2: refused with `binds no candidate` |
+| M5 no `!candidate` | 36 tests fail, among them every acceptance 1 test on the bound success and the dirty-success rows |
+| M6 the check after the DoD receipt guard | the three acceptance 1 tests: `the check comes before the missing DoD receipt` |
 
 ## PR summary
 

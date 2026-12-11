@@ -335,6 +335,7 @@ describe('T0-DOD-RECEIPT-REQUIRED: the refusal comes after every existing one an
 
   it('a probe that fails keeps the prior candidate and the DoD refusal still comes after it [acceptance 5]', (t) => {
     const c = atBuildGit(t, 'github');
+    c.patch((run) => ({ ...run, candidate: { sha: HEAD, dirty: false, untracked: [], digest: HEAD } }));
     c.git.exit = 128;
     refused(c, () => c.attempt(NOREC), msg('T0-DRG'));
     assert.equal(c.git.probes, 1);
