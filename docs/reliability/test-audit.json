@@ -736,6 +736,454 @@
       "evidence": "Finder: pin. Prose arms: lines 5013-5018 (CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
       "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/t1-plan.test.ts",
+      "test": "acceptance 5: the documentation statements the card requires are present",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 144-150 (docs/ARCHITECTURE.md, docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/takeover-foreign-line.test.ts",
+      "test": "T0-TAKEOVER-FOREIGN-LINE acceptance 5: the OPERATIONS sentence and the CHANGELOG entry",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 144-145 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/two-windows.test.ts",
+      "test": "T0-TAKEOVER-LOCKED-HINT: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the refusal after the lease write [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 1689-1694 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/scenarios/worktree-reclaim.test.ts",
+      "test": "T0-WORKTREE-RECLAIM-2 acceptance 12: the guide, the architecture note and the changelog state the sweep [R8]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 781-785 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: line 786 (the listing of `tests/scenarios`, which is not a prose directory), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/agent-text-audit.test.ts",
+      "test": "T0-AGENT-TEXT-AUDIT acceptance 4 - the changelog fragment holds the entry for the reviewer description",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 54 (changelog.d/T0-AGENT-TEXT-AUDIT.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/approver.test.ts",
+      "test": "docs/OPERATIONS.md states the default approver (acceptance 4)",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 142-147 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/base-sync-jsdoc.test.ts",
+      "test": "CHANGELOG.md Unreleased carries the entry under the card id (acceptance 3) [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 66-69 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/bench-drafts-ignore.test.ts",
+      "test": "CHANGELOG.md carries the entry above the 0.1.0 section",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 84-88 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/budget-doc.test.ts",
+      "test": "acceptance 2: docs/OPERATIONS.md states where budget-over comes from [R2]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 27 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/budget-doc.test.ts",
+      "test": "T0-BUDGET-COUNT-RULE acceptance 2: docs/OPERATIONS.md holds the count rule once, after the Card size paragraph [R1]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 45-47 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/budget-doc.test.ts",
+      "test": "T0-BUDGET-COUNT-RULE acceptance 6: the changelog fragment states the count rule [R6]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 73-74 (changelog.d/T0-BUDGET-COUNT-RULE.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/bug-properties.test.ts",
+      "test": "T1-BUG-PROPERTY-INDEX acceptance 1: the index parses, and each row names an eligible card, its causes and existing tests [R1] [R2] [R3] [R4] [R5] [R6]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: line 117 (docs/reliability/bug-properties.json). Other arms: line 116 (`problems`, the form and link check of the index against the card registry and the test files) and lines 118-121 (`repoRead` on test-file paths), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/bug-properties.test.ts",
+      "test": "T1-BUG-PROPERTY-INDEX acceptance 6: the invariants list is empty, and a row lacking any of its six fields is refused [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: line 198 (docs/reliability/bug-properties.json). Other arms: lines 199-208 (the `Invariant` schema and `problems` on a row the test holds), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/card-phase-doc.test.ts",
+      "test": "acceptance 2: on the scaffold ship path each command runs task.ps1 in the main checkout with -TaskId, its own -Phase, -Base and, when asked, -Local, and exits with the script's exit code [R2] [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: line 137 (docs/OPERATIONS.md). Other arms: lines 138-149 (the CLI phase commands on the scaffold ship path), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/card.test.ts",
+      "test": "the CHANGELOG Unreleased section states the comment rule and the report [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 376-379 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/changelog-fragments.test.ts",
+      "test": "T1-CHANGELOG-FRAGMENTS acceptance 3 - the fragment of this card holds its entry",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 81 (changelog.d/T1-CHANGELOG-FRAGMENTS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/check-tree.test.ts",
+      "test": "acceptance 2: the dod_command line of the card template of this repository and the line after it name check:tree, and the installed template does not [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 68-71 (specs/tasks/_TEMPLATE.md). Other arms: line 72 (`templates/cards/_TEMPLATE.md`, which is not a prose file), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/claude-md-size.test.ts",
+      "test": "T0-CLAUDE-MD-TRIM-2 acceptance 6: the CHANGELOG Unreleased section carries the entry [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 50-52 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/command-lines.test.ts",
+      "test": "T1-EVALS-NO-KEY acceptance 3: the CHANGELOG Unreleased section names the card and T1-SWEEP-FLAGS-2 [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 73-75 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/command-lines.test.ts",
+      "test": "T1-SWEEP-FLAGS-2 acceptance 4: CLAUDE.md and OPERATIONS name the env vars the code reads and sets; the CHANGELOG names the card [R3] [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 102-107 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: lines 97-101 (the text of `CLAUDE.md`, which is not a prose file), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/command-lines.test.ts",
+      "test": "T1-BENCH-TRIALS-2 acceptance 5: the CLI declares `bench run --trials <n>` and `bench compare <before.json> <after.json>`, and OPERATIONS names both [R1] [R6]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 133-134 (docs/OPERATIONS.md). Other arms: lines 130-132 (the CLI help of `review bench run` and `review bench compare`), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/command-lines.test.ts",
+      "test": "T1-FINDING-REPRO-2 acceptance 7: the CLI declares `review repro <cardId> <findingId>` with a required --argv <json>, --files <paths> and --goal <id>, and OPERATIONS.md documents that command line [R1]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: line 193 (docs/OPERATIONS.md). Other arms: lines 185-192 (the CLI help and the refusal of `review repro`), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/config.test.ts",
+      "test": "docs/OPERATIONS.md, CLAUDE.md, the pre-review header and CHANGELOG.md name Codex gpt-6-astra as the R3 reviewer and Opus 5.5 as its fallback [T0-R3-CODEX-ASTRA R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 129-140 and 143-150 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: line 141 (the text of `CLAUDE.md`, which is not a prose file) and line 142 (the header of `src/review/pre-review.ts`, a source-contract check), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/config.test.ts",
+      "test": "docs/OPERATIONS.md documents the effort object, the placeholder and the flag each reviewer receives [R1] [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 202-206 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/config.test.ts",
+      "test": "docs/OPERATIONS.md says the level is counted from the pinned --text diff collected for the review, which an {instructions} reviewer does not receive [T1-OPUS55-R3-2 acceptance 10]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 210-212 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/config.test.ts",
+      "test": "docs/ARCHITECTURE.md names src/core/review-effort.ts [R1]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 216 (docs/ARCHITECTURE.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/config.test.ts",
+      "test": "CHANGELOG.md carries the entry under Unreleased [R1] [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 220-222 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/config.test.ts",
+      "test": "docs/OPERATIONS.md and the CHANGELOG Unreleased section state the refused blank values and the doctor config error [R1] [R2]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 332-342 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/config.test.ts",
+      "test": "docs/OPERATIONS.md and the CHANGELOG Unreleased section state the ConfigError and the doctor catch [R6]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 424-429 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/config.test.ts",
+      "test": "this repository runs no R2 panel: its primary command is empty and the rest of the block stays, one round per R3 cycle with coverage off, with Claude Sonnet 5.5 as the fallback; the template has no fallback [R4] [T1-EFF-REVIEW-CONFIG R1 R2] [T0-R2-OFF R1]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: line 474 (docs/OPERATIONS.md). Other arms: lines 465-471 and 475-487 (the `preReview` blocks of `aidlc.config.json` and `templates/aidlc.config.json`, raw and through `ProjectConfig`) and line 473 (the text of `CLAUDE.md`, which is not a prose file), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/config.test.ts",
+      "test": "docs/OPERATIONS.md and the CHANGELOG Unreleased section state the fallback, and the temporary swap of a8293d7 is gone from both [R4] [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 490-509 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/config.test.ts",
+      "test": "T1-EFF-REVIEW-CONFIG acceptance 4: OPERATIONS says this repository runs coverage off and names claude-sonnet-5-5 for the investigator, and the CHANGELOG Unreleased section names the card [R4] [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 512-519 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/convention-checks.test.ts",
+      "test": "acceptance 3: changelog.d/T0-CONVENTION-CHECKS.md holds the entry of the card [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 162 (changelog.d/T0-CONVENTION-CHECKS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/coordinator-effort.test.ts",
+      "test": "acceptance 3: docs/OPERATIONS.md states the coordinator's effort two lines after the Claude Code effort paragraph [R6]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 50-56 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/doc-claims.test.ts",
+      "test": "T0-DOC-CLAIMS-3 acceptance 1a: the Sessions lock sentence lists release records, not review-pool records, as last-writer-wins [R1]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 9-13 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/doc-claims.test.ts",
+      "test": "T0-DOC-CLAIMS-3 acceptance 1d: REQUIREMENTS-TRACEABILITY no longer says init and the CLI have no tests [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 31-32 (docs/REQUIREMENTS-TRACEABILITY.md). Other arms: lines 33-35 (the existence of four test files), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/edge-scope.test.ts",
+      "test": "acceptance 3: OPERATIONS holds the Edge scope paragraph and lists requirements among the prompt fields; the CHANGELOG Unreleased section holds the entry [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 73-80 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/fix-task-clear.test.ts",
+      "test": "T1-SWEEP2-FIX-TASK acceptance 3: CardRunner has no setFixTaskMarker, ARCHITECTURE names the CLI as the only writer, and the CHANGELOG names the card [R2] [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 66-73 (docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: line 65 (`CardRunner` of `src/loop/card-runner.ts`), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/frontmatter.test.ts",
+      "test": "docs/OPERATIONS.md states the comment rule of card front matter (T0-FM-COMMENT-CUT) [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 111-117 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/guard-sweep.test.ts",
+      "test": "T0-GUARD-SWEEP acceptance 3 - the fragment holds its entry",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 83 (changelog.d/T0-GUARD-SWEEP.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/hook-git-prefetch.test.ts",
+      "test": "T0-HOOK-GIT-PREFETCH acceptance 5: the docs carry every sentence this card adds, and removing any one of them fails [R5]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 425-432 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/hook-lazy.test.ts",
+      "test": "T0-HOOK-LAZY-2 acceptance 5: the docs carry every sentence this card adds, and removing any one of them fails [R4]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 269-278 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md, specs/tasks/T0-HOOK-LAZY.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/hook-name.test.ts",
+      "test": "T1-SWEEP-HOOK-NAME acceptance 4: OPERATIONS states the unknown-name exit and the CHANGELOG names the card [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 92-99 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/hooks.test.ts",
+      "test": "T0-HOOK-CONFIG-CLOSED-3 acceptance 6: docs/OPERATIONS.md (Hooks) and the CHANGELOG Unreleased section state the fail-closed config",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 879-888 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/hooks.test.ts",
+      "test": "T0-HOOK-CONFIG-NONSTRING acceptance 4: the CHANGELOG Unreleased section states the rule",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 949-952 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/hooks.test.ts",
+      "test": "T0-HOOK-CLASSIFIER-3 acceptance 5: docs/OPERATIONS.md (Hooks) and the CHANGELOG Unreleased section state the classifier",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 1115-1124 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/hooks.test.ts",
+      "test": "T0-HOOK-CONFIG-DISCOVERY acceptance 5: docs/OPERATIONS.md (Hooks) and the CHANGELOG Unreleased section state the discovery",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 1469-1478 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/init-base-ci.test.ts",
+      "test": "T1-INIT-BASE-CI acceptance 6: OPERATIONS and the CHANGELOG hold the exact texts [R5] [R6]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 406-413 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/init-no-package.test.ts",
+      "test": "T1-INIT-HOOK-PATH acceptance 7: OPERATIONS and the CHANGELOG hold the exact texts [R6] [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 542-549 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/lane-fresh-agent.test.ts",
+      "test": "acceptance 4: docs/OPERATIONS.md holds the two orch sentences of R7 once each and not the old lane sentence [R7]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 59-62 (docs/OPERATIONS.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/layers.test.ts",
+      "test": "the docs sentence with two ranked directories swapped differs from ORDER [R2]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 222-223 (docs/ARCHITECTURE.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/layers.test.ts",
+      "test": "the docs sentence with one unranked unit removed differs from UNRANKED [R2]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 227-228 (docs/ARCHITECTURE.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/layers.test.ts",
+      "test": "the docs sentence as it stands gives ORDER and UNRANKED [R2]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: line 232 (docs/ARCHITECTURE.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/layers.test.ts",
+      "test": "the docs sentence no longer names the Layers sentence of CLAUDE.md [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: line 240 (docs/ARCHITECTURE.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
+    },
+    {
+      "file": "tests/surface/lesson-retire-data.test.ts",
+      "test": "T0-LESSON-RETIRE-DATA acceptance 2: docs/LESSONS-RETIRED.md retires lines 30, 32, 33, 194 and 247 by their named replacements with no problem [R2] [R3]",
+      "class": "prose-pin",
+      "evidence": "Finder: mixed. Prose arms: lines 15-18 (docs/LESSONS.md). Other arms: lines 14 and 19-24 (`lessonRetirements` of `src/artifacts/lessons.ts` over the two lesson files, and the existence of the retired file it reads), kept.",
+      "coveredBy": "none",
+      "action": "update"
+    },
+    {
+      "file": "tests/surface/lessons.test.ts",
+      "test": "acceptance 4: the CHANGELOG Unreleased section names the card [R2]",
+      "class": "prose-pin",
+      "evidence": "Finder: pin. Prose arms: lines 253-255 (CHANGELOG.md). Other arms: none.",
+      "coveredBy": "none",
+      "action": "remove"
     }
   ]
 }
