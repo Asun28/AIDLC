@@ -1,7 +1,7 @@
 ---
 id: T1-TEXT-CLASSIFY-06B
 title: "eval/text-ablation/inventory.d/T1-TEXT-CLASSIFY-06B.csv classifies the claims of the tdd skill at the audit base (issue 912, window 1, batch 6B, recut of batch 6)"
-status: todo
+status: merged
 branch: T1-TEXT-CLASSIFY-06B
 worktree: D:\wt\AIDLC\T1-TEXT-CLASSIFY-06B
 plan_ref: plans/agent-text-audit.md#order-of-work
