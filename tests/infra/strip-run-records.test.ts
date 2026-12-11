@@ -58,22 +58,16 @@ test('acceptance 2: fenced code starts and ends no section, and other texts are 
     ['a longer fence line closes', fenced('```', '`````'), CLOSURE],
     ['a fence line followed by text closes no fence', fenced('```', '```x\n## Closure\n```'), CLOSURE],
     ['a fence line of the other character closes no fence', fenced('```', '~~~\n## Closure\n```'), CLOSURE],
+    ['a fence line indented four spaces closes no fence', fenced('```', '    ```\n## Closure\n```'), CLOSURE],
     ['a line indented four spaces opens no fence', `${M}## PR summary\n    \`\`\`\n## Closure\nc\n`, CLOSURE],
+    ['two backticks open no fence', `${M}## PR summary\n\`\`\n## Closure\nc\n`, CLOSURE],
+    ['a heading indented four spaces ends no section', `${M}## PR summary\n    ## Closure\n## Closure\nc\n`, CLOSURE],
     ['a backtick line with a backtick in its text opens no fence', `${M}## PR summary\n\`\`\`a\`b\n## Closure\nc\n`, CLOSURE],
     ['a heading indented three spaces ends a section and stays', `${M}## PR summary\np\n   ## Closure\nc\n`, `${M}   ## Closure\nc\n`],
   ]);
-  const same = [
-    `${M}k\n\`\`\`\n## PR summary\n\`\`\`\n~~~md\n## Attempt evidence\n~~~\n`,
-    `${M}## Attempt evidence form\na\n`,
-    `${M}## Attempt evidence, attempt 2\na\n`,
-    `${M}### PR summary\np\n`,
-    `${M}   ## PR summary\np\n`,
-    '---\nstatus: todo\n---\n## PR summary\np\n',
-    '---\nstatus: superseded\n---\n## Attempt evidence\na\n',
-    '# X\n\nstatus: merged\n\n## PR summary\np\n',
-    `${M}## Deliverable\nd\n`,
-    '',
-  ];
+  const same = [`${M}k\n\`\`\`\n## PR summary\n\`\`\`\n~~~md\n## Attempt evidence\n~~~\n`, `${M}## Attempt evidence form\na\n`, `${M}## Attempt evidence, attempt 2\na\n`,
+    `${M}### PR summary\np\n`, `${M}   ## PR summary\np\n`, '---\nstatus: todo\n---\n## PR summary\np\n', '---\nstatus: superseded\n---\n## Attempt evidence\na\n',
+    '# X\n\nstatus: merged\n\n## PR summary\np\n', `${M}## Deliverable\nd\n`, ''];
   await check(same.map((text): [string, string, string] => [JSON.stringify(text), text, text]));
 });
 
@@ -150,9 +144,7 @@ function fixture(cards: string, archive: string, config?: string): { repo: strin
     ...(config === undefined ? {} : { 'aidlc.config.json': config, 'specs/tasks/G.md': A_IN, 'specs/archive/tasks/H.md': A_IN }),
   };
   for (const [f, text] of Object.entries(files)) { mkdirSync(path.dirname(path.join(repo, f)), { recursive: true }); writeFileSync(path.join(repo, f), text); }
-  git(repo, ['init', '-q']);
-  git(repo, ['add', '-A']);
-  git(repo, ['commit', '-q', '-m', 'cards']);
+  for (const args of [['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'cards']]) git(repo, args);
   writeFileSync(path.join(repo, cards, 'F.md'), A_IN);
   const read = (): Record<string, string> => Object.fromEntries(readdirSync(repo, { recursive: true, encoding: 'utf8' }).filter((f) => !f.startsWith('.git') && f.includes('.')).map((f) => [f.replaceAll('\\', '/'), readFileSync(path.join(repo, f), 'utf8')]));
   const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: path.join(repo, 'docs'), encoding: 'utf8', windowsHide: true });
@@ -165,11 +157,9 @@ test('acceptance 5: the script counts the tracked cards of both card directories
     const fx = fixture(cards, archive, config);
     const before = fx.files();
     const dry = fx.run();
-    assert.equal(dry.status, 0, String(dry.stderr));
-    assert.equal(dry.stdout, '{"cards":3,"changed":2,"lines":6,"bytes":40,"written":false}\n');
+    assert.deepEqual([dry.status, dry.stdout], [0, '{"cards":3,"changed":2,"lines":6,"bytes":40,"written":false}\n'], dry.stderr);
     assert.deepEqual(fx.files(), before);
-    const wet = fx.run('--write');
-    assert.equal(wet.stdout, '{"cards":3,"changed":2,"lines":6,"bytes":40,"written":true}\n');
+    assert.equal(fx.run('--write').stdout, '{"cards":3,"changed":2,"lines":6,"bytes":40,"written":true}\n');
     assert.deepEqual(fx.files(), { ...before, [`${cards}/A.md`]: KEPT, [`${archive}/C.md`]: KEPT });
     assert.equal(fx.run('--write').stdout, '{"cards":3,"changed":0,"lines":0,"bytes":0,"written":true}\n');
   }
@@ -180,7 +170,6 @@ test('acceptance 6: a refusal prints one line on standard error, nothing on stan
   const fx = fixture('specs/tasks', 'specs/archive/tasks');
   const card = path.join(fx.repo, 'specs', 'tasks', 'A.md');
   const outside = tmpDir('strip-run-records-');
-  const env = (extra: Record<string, string>): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH')), PATH: outside, ...extra });
   const refuses = (cwd: string, args: string[], name: string, environment: NodeJS.ProcessEnv = process.env): void => {
     const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', windowsHide: true, env: environment });
     assert.deepEqual([r.status, r.stdout], [2, ''], `${name}: ${r.stderr}`);
@@ -191,10 +180,9 @@ test('acceptance 6: a refusal prints one line on standard error, nothing on stan
   refuses(fx.repo, ['--all'], '--all');
   refuses(fx.repo, ['--write', '--write'], '--write --write');
   refuses(fx.repo, ['--write\nx'], 'a line break');
-  refuses(fx.repo, ['--write'], 'git cannot start', env({}));
+  refuses(fx.repo, ['--write'], 'git cannot start', { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH')), PATH: outside });
   refuses(fx.repo, ['--write'], 'rev-parse fails', { ...process.env, GIT_DIR: path.join(outside, 'none') });
-  const index = path.join(fx.repo, '.git', 'index');
-  const saved = readFileSync(index);
+  const index = path.join(fx.repo, '.git', 'index'), saved = readFileSync(index);
   writeFileSync(index, 'garbage garbage garbage garbage garbage');
   refuses(fx.repo, ['--write'], 'ls-files fails with two lines of diagnostics');
   writeFileSync(index, saved);
