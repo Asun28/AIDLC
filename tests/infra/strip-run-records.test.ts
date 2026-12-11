@@ -37,7 +37,7 @@ test('acceptance 1: a merged card loses each run-record section up to the next l
     ['trailing white space on the heading', `${M}k\n\n## PR summary  \t\np\n`, `${M}k\n`],
     ['no last line feed', `${M}k\n\n## PR summary\np`, `${M}k\n`],
     ['a kept end with no line feed', `${M}## PR summary\np\n## Closure\nc`, `${M}## Closure\nc`],
-    ['every blank line before a last section', `${M}k\n\n \t\n\n## Attempt evidence\na\n`, `${M}k\n`],
+    ['every blank line before a last section; a line of U+00A0 or U+2028 is not blank', `${M}k\n \n \n\n \t\r\n\n## Attempt evidence\na\n`, `${M}k\n \n \n`],
     ['blank lines at the end of a kept section', `${M}## PR summary\np\n## Closure\nc\n\n\n`, `${CLOSURE}\n\n`],
     ['a body of sections only', `${M}## PR summary\np\n\n## Attempt evidence\na\n`, M],
     ['CRLF line ends', `${crlf}## Deliverable\r\nd\r\n\r\n## PR summary\r\np\r\n`, `${crlf}## Deliverable\r\nd\r\n`],
@@ -52,7 +52,7 @@ test('acceptance 2: fenced code starts and ends no section, and other texts are 
   const fences: Array<[string, string, string]> = [['a backtick fence', '```', '```'], ['a tilde fence', '~~~', '~~~'], ['a fence with an info string', '```text', '```'],
     ['a four-backtick fence that holds a three-backtick line', '````', '```\nH\n```\n````'], ['a fence indented three spaces', '   ```', '   ```'], ['a longer fence line closes', '```', '`````'],
     ['a fence line followed by text closes no fence', '```', '```x\nH\n```'], ['a fence line of the other character closes no fence', '```', '~~~\nH\n```'],
-    ['a fence line indented four spaces closes no fence', '```', '    ```\nH\n```']];
+    ['a fence line indented four spaces closes no fence', '```', '    ```\nH\n```'], ['U+2028, U+2029 and CR in an info string', '```text a b c\rd', '```']];
   const lines: Array<[string, string]> = [['a line indented four spaces opens no fence', '    ```'], ['two backticks open no fence', '``'],
     ['a backtick line with a backtick in its text opens no fence', '```a`b'], ['a heading indented four spaces ends no section', '    ## Closure']];
   await check([

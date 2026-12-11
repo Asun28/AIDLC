@@ -12,7 +12,7 @@ import { loadProjectConfig } from '../src/config.ts';
 const STARTS = new Set(['## Attempt evidence', '## PR summary']);
 /** A level 1 or 2 ATX heading: up to three spaces, one or two hashes, then a space, a tab or the end of the line. */
 const HEADING = /^ {0,3}#{1,2}(?:[ \t]|$)/;
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/s;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 /**
@@ -38,7 +38,7 @@ export function stripRunRecords(text: string): string {
     }
     if (!removing) kept.push(line);
   }
-  if (removing) while (kept.length > 0 && kept.at(-1)!.trim() === '') kept.pop();
+  if (removing) while (kept.length > 0 && /^[ \t]*\r?\n?$/.test(kept.at(-1)!)) kept.pop();
   return text.slice(0, text.length - doc.body.length) + kept.join('');
 }
 

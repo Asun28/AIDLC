@@ -92,7 +92,11 @@ npm run typecheck && node --test tests/infra/strip-run-records.test.ts tests/sur
 | Codex agreement | round 5 AGREE on the rule and on exact headings, AMEND on the status reader (applied); round 6 AGREE on the split, AMEND on the card with five prototype defects (every amendment applied, every defect corrected); round 7 AGREE, "Agreed for registration as written" (`_local/four-goals-consensus/codex-round7.md`) |
 
 ## Attempt evidence
-Attempt 2, the repair of R3 decision 1 (finding F1, class fence-start-coverage), base b6e23203 (origin/main merged at 59efdc99). Budget: 277 of 290 lines outside the card file (script 82, test 190, docs 4, fragment 1).
+Attempt 3, the repair of the second R3 pass (class unicode-fence-info-deletion), base b6e23203 (origin/main merged at 59efdc99). Budget: 277 of 290 lines outside the card file (script 82, test 190, docs 4, fragment 1).
+
+Repair of unicode-fence-info-deletion: `FENCE_OPEN` takes the `s` flag, so an info string with U+2028, U+2029 or a CR still opens a fence. The same class sat in the blank-line test of R3: `trim()` read a line of U+00A0 or U+2028 as blank. A blank line is now spaces and tabs only, with its line end. Input forms, each a row of the test file: an info string holding U+2028, U+2029 and CR, on the start side and the end side (acceptance 2); a line of U+00A0, a line of U+2028, an empty line and a CRLF line of a space and a tab before a last section (acceptance 1).
+
+Attempt 2, the repair of R3 decision 1 (finding F1, class fence-start-coverage).
 
 Repair of F1: acceptance 2 now checks every fence form both ways. A `## Closure` line inside the fence ends no section, and a run-record heading inside it starts none. The three non-fence lines (four-space indent, two backticks, a backtick in the text) also precede a start that is removed. The script is unchanged.
 
@@ -100,7 +104,7 @@ Repair of F1: acceptance 2 now checks every fence form both ways. A `## Closure`
 |---|---|---|
 | RED | RED commit c0dabb99, `node --test tests/infra/strip-run-records.test.ts` with no script | exit 1; tests 6, fail 6, each `ERR_MODULE_NOT_FOUND` for `scripts/strip-run-records.ts` |
 | 1 | `tests/infra/strip-run-records.test.ts`, acceptance 1: 17 fixed rows | pass |
-| 2 | same file, acceptance 2: 9 fence rows, each on the end side and the start side; 4 non-fence lines on the end side and 3 on the start side; the three-space heading row; 10 unchanged texts | pass |
+| 2 | same file, acceptance 2: 10 fence rows, each on the end side and the start side; 4 non-fence lines on the end side and 3 on the start side; the three-space heading row; 10 unchanged texts | pass |
 | 3 | same file, acceptance 3: 20,000 seeded bodies, LF and CRLF, second run unchanged, lost count inside 5,000 to 19,000 | pass |
 | 4 | same file, acceptance 4: every `.md` of `specs/tasks` and five fixed cards | pass |
 | 5 | same file, acceptance 5: default and configured directories (`my cards/tasks`, `old cards`) with decoys | pass; `{"cards":3,"changed":2,"lines":6,"bytes":40,"written":false}` |
@@ -127,7 +131,9 @@ Guard sweep: each guard loosened in turn on the script, the test file run, then 
 | close indent ` {0,3}` | ` *` | acceptance 2 (four-space close row) |
 | fences read | not read | acceptance 2, 3 |
 | `trimEnd` on the start line; exact match | no trim; prefix match | acceptance 1, 3; acceptance 2, 3 |
-| blank lines popped only before a last section | always; never; whitespace line not blank | acceptance 1, 3; acceptance 1, 3, 5; acceptance 1 |
+| blank lines popped only before a last section | always; never | acceptance 1, 3; acceptance 1, 3, 5 |
+| blank line `/^[ \t]*\r?\n?$/` (attempt 3) | `trim() === ''`; no `\r?`; no tab | acceptance 1; acceptance 1, 3; acceptance 1 |
+| `FENCE_OPEN` flag `s` (attempt 3) | no flag | acceptance 2 (U+2028, U+2029 and CR info string) |
 | arguments | a second accepted; any single accepted | acceptance 6 |
 | `.md` filter | every extension | acceptance 5, 6 |
 | directories | archive not read; defaults in place of the configured | acceptance 5 |
