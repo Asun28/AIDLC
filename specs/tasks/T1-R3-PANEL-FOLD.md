@@ -17,6 +17,7 @@ allow_paths:
   - changelog.d/T1-R3-PANEL-FOLD.md
   - .claude/skills/verify-card-run-writes/SKILL.md
   - .claude/skills/verify-card-run-writes/references/commands-driven.md
+  - .claude/skills/verify-card-run-writes/references/not-covered.md
   - specs/tasks/T1-R3-PANEL-FOLD.md
 dod_command: npm run typecheck && node --test tests/core/panel-fold.test.ts tests/scenarios/r3-panel.test.ts tests/core/review-policy.test.ts tests/scenarios/fault-points.test.ts
 dod_exit: 0
@@ -34,7 +35,7 @@ depends_on: [T1-R3-PANEL]
 budget: 160
 size_exception: "approved by Claude and Codex on accepting R5 of T0-CARD-SIZE-150; preserves this pre-existing budget during the limit change"
 tdd: true
-sweep: "Main at ff925160. review-policy.ts: findingLocation :249, findingClass :281, findingIdentity :299 (hashes the cited lines, so one defect at two lines gets two identities: Fable 5.2, panel of 2026-11-19). ReviewFinding src/core/types.ts:510-560. Card runner split (plans/card-runner-split.md, 2026-12-09): the method names stay. The findings recording of the card runner moves to src/loop/card-review-common.ts (commitReviewed, card T1-RUNNER-SPLIT-COMMON-HOST) and src/loop/card-formal-review.ts (commitFormalResult, card T1-RUNNER-SPLIT-FORMAL-RUN). Until a split card merges, its methods are in src/loop/card-runner.ts. Skill verify-card-run-writes (card T0-VERIFY-SKILL-COVERAGE-REF): the text on the commands the fault-point check drives moves from its SKILL.md to references/commands-driven.md beside it. The coverage lines and the sync line stay in SKILL.md. Until that card merges, the text is in SKILL.md. Only that card creates references/commands-driven.md. Read the lines again at PREPARE."
+sweep: "Main at ff925160. review-policy.ts: findingLocation :249, findingClass :281, findingIdentity :299 (hashes the cited lines, so one defect at two lines gets two identities: Fable 5.2, panel of 2026-11-19). ReviewFinding src/core/types.ts:510-560. Card runner split (plans/card-runner-split.md, 2026-12-09): the method names stay. The findings recording of the card runner moves to src/loop/card-review-common.ts (commitReviewed, card T1-RUNNER-SPLIT-COMMON-HOST) and src/loop/card-formal-review.ts (commitFormalResult, card T1-RUNNER-SPLIT-FORMAL-RUN). Until a split card merges, its methods are in src/loop/card-runner.ts. Skill verify-card-run-writes (card T0-VERIFY-SKILL-COVERAGE-REF): the text on the commands the fault-point check drives moves from its SKILL.md to references/commands-driven.md beside it. The coverage lines and the sync line stay in SKILL.md. Until that card merges, the text is in SKILL.md. Only that card creates references/commands-driven.md. references/not-covered.md of the same skill lists what the check does not drive, R2/R3 blocks and no-verdict results among them. A card that adds a command the check does not drive edits that file, not SKILL.md (rule of card T0-VERIFY-SKILL-REFS). The fixture of tests/scenarios/fault-points.test.ts (open) sets formalReview without a panel, so the check drives no panel decision. Read the lines again at PREPARE."
 forbid:
   - weakening, skipping or deleting a test to go green, or changing a line of an existing test other than a record shape this card's requirements add to
   - dropping a reason: every cited reason is in exactly one finding or one re-raise
