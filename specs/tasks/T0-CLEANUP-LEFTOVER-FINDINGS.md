@@ -71,13 +71,13 @@ npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts test
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/scenarios/card-close-cleanup.test.ts`, `T0-CLEANUP-LEFTOVER-FINDINGS acceptance 1(a)` to `1(l)`, one test per row on `stopped`; each asserts `record(dir)` before and after. RED on 02fc9332 (base 8ea5a345 src): 12 fail, `leftoverFindings is not a function` | pass |
-| 2 | `git diff origin/main...HEAD -U0 -- tests/` shows one import line and the appended block only. Both scenario files: 186 tests, 180 pass, 6 skipped as on main | pass; reviewer reads the diff |
+| 2 | `git diff origin/main...HEAD -U0 -- tests/` shows one import line and the appended block only. Both scenario files with the changelog test: 187 tests, 181 pass, 6 skipped as on main | pass; reviewer reads the diff |
 | 3 | Mutant sweep, each alone, the rows run, the file restored (SHA-256 1413e92a... before and after): M1 (c, f to i); M2 (a to c, f to j, l); M3 (d, k); M4 (a to c, e to j, l); M5 (h); M6 (f, g, h); M7 (i); M8 (j); M9 (b); M10 (k); M11 (l); M12 (l); M13 (a to c, f to j, l). Each set equals the hygiene field. The guard row below also fails on M1, M2, M4, M7, M11, M12 and M13 | pass |
 | 4 | `changelog.d/T0-CLEANUP-LEFTOVER-FINDINGS.md` holds one line; `changelog-fragments.test.ts` passes | pass |
 | 5 | `npm run typecheck`, `check:tree` included: 466 pass, 0 fail | pass |
 
-DoD on Windows (git 2.56.1, Node 22): exit 0; typecheck clean; `check:tree` 466 pass; DoD test files 186 tests, 180 pass, 0 fail, 6 skipped.
-Linux (lesson T0-DIRTY-SUCCESS-2): WSL Ubuntu, git 2.43.0, Node 22.23.1, the 13 `T0-CLEANUP-LEFTOVER-FINDINGS` tests of a5720831: 13 pass.
+DoD on Windows (git 2.56.1, Node 22): exit 0; typecheck clean; `check:tree` 466 pass; DoD test files 187 tests, 181 pass, 0 fail, 6 skipped (045cc5b0).
+Linux (lesson T0-DIRTY-SUCCESS-2): WSL Ubuntu, git 2.43.0, Node 22.23.1, the 13 `T0-CLEANUP-LEFTOVER-FINDINGS` tests of a5720831: 13 pass; the 14 of 045cc5b0: 14 pass.
 
 Guard sweep. The test `acceptance 1(guards)` commits nested rules at a new tip: `app/.gitignore` with a comment, a blank line, `*.log`, `!keep.log`, `/top.txt`, `rebuild/` and `build`; `app/-x/.gitignore` with `!a.log`; `app/[x]/.gitignore` with `y.txt`; and a gitlink `lib` that `dir` lacks. Each guard below, loosened alone, fails that test, and the rows named:
 - G1 `p.endsWith('/')` dropped, so an ignored non-directory `build` counts as output: guard test.
