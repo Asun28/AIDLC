@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-FINDINGS
 title: "The dispute, ruling, continuation and amendment commands of `CardRunner` move unchanged to `src/loop/card-findings.ts`, and six public methods stay as delegates"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-FINDINGS
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-FINDINGS
 plan_ref: plans/card-runner-split-2.md#order-of-work
