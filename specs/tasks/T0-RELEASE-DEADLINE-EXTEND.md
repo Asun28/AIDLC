@@ -1,7 +1,7 @@
 ---
 id: T0-RELEASE-DEADLINE-EXTEND
 title: "`aidlc goal extend` also moves the deadline of each nonterminal release attempt of the goal's current generation, stores the move on the attempt, and its goal write owes the release NOTE"
-status: todo
+status: merged
 branch: T0-RELEASE-DEADLINE-EXTEND
 worktree: D:\wt\AIDLC\T0-RELEASE-DEADLINE-EXTEND
 allow_paths:
