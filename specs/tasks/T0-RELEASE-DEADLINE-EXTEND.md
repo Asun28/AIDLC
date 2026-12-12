@@ -138,3 +138,73 @@ npm run typecheck && node --test tests/scenarios/goal-owed.test.ts tests/scenari
 ```
 - Expected exit code: 0
 - Assertion: the RED rows of acceptances 1 to 3 fail on main and pass after; every other DoD test passes with no line changed.
+
+## PR summary
+
+### What
+`aidlc goal extend` now moves the deadline of each open release attempt of the goal's current generation to the new goal deadline. Each move is stored on the attempt and journaled as a `releaseDeadline` NOTE that the goal write owes.
+
+### Why / Intent
+A release attempt took the goal deadline at its start, and an extension did not move it. A release that waits on an operation of unknown outcome then stopped for time at the old deadline. Issue 540 part (c); closes #880. The first run kept the NOTEs in memory and lost them on a failure; this version stores each move.
+
+### How / Behaviour
+After the card-run loop, `extendDeadline` reads each attempt of the goal again. An attempt of this generation that is neither DONE nor STOP, with an earlier deadline, takes the new deadline and `deadlineMove` in one `saveRelease`. Each stored move the journal lacks joins the owed NOTEs after the card NOTEs. Read `src/core/types.ts`, then `src/loop/controller.ts`, then `tests/scenarios/goal-owed.test.ts`.
+
+### System impact
+Open release attempts no longer stop for time right after an extension.
+CLI/API/state compatibility: `ReleaseAttempt` gains the optional field `deadlineMove`. No command, option or exit code changes. An older record parses unchanged.
+Performance and resource lifetime: one read and at most one write for each release attempt of the goal, in the existing goal lock section.
+Concurrency and locking: `saveRelease` has no stale check, so a release command that overlaps an extension can write the old deadline back. The docs state this limit; issue 537 tracks the guard.
+
+### Security
+No new path, input or authority.
+Permissions and trust boundaries: Not applicable: the extension keeps its existing authority, and it changes no authorization and no operation record.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: the NOTE holds the attempt id, two timestamps and the `--by` value.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Three new tests in `goal-owed.test.ts`. Acceptance 1 checks which attempts move and which stay, and the NOTE order. Acceptance 2 fails each write and append in turn and checks the recovery. Acceptance 3 checks that later extensions journal stored moves once.
+Failure cases: a failed attempt write, a failed goal write, each failed NOTE append, and a process that ends at each append.
+Evidence and verification limits: the card DoD passed on Windows with Node 22 (exit 0). Ten guard mutants each failed the expected tests. CI runs the full suite and the build.
+
+### Risk
+Medium: the change writes release attempts, which the release path reads.
+Failure and detection: a wrong move or a lost NOTE fails the new tests. In use, `aidlc release next` stops an attempt for time at its stored deadline.
+Rollback and state recovery: revert the commit. An older build drops `deadlineMove` when it parses an attempt, and keeps the moved deadline. Owed NOTEs stay plain `NOTE` events that an older build appends.
+
+### Ownership
+Card T0-RELEASE-DEADLINE-EXTEND, goal g-20261212112348-29aea9, issues 540 and 880.
+
+### Docs
+`docs/OPERATIONS.md` (Deadline extensions, Goal writes) and `docs/ARCHITECTURE.md` (persistence, goal machine, releases row). The changelog fragment records the change.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `goal-owed.test.ts`, `T0-RELEASE-DEADLINE-EXTEND acceptance 1`. RED at 600bb30c on main src 28800135 (AssertionError on the moved records) | pass |
+| 2 | Same file, `acceptance 2`. RED at 600bb30c: `fault-free calls` and all 12 fault rows fail | pass |
+| 3 | Same file, `acceptance 3`. RED at 600bb30c | pass |
+| 4 | DoD test files: 290 tests, 290 pass. `git diff origin/main -- tests/` only appends lines after the GUARDS test | pass |
+| 5 | Guard sweep below: the unmutated candidate passes the whole file (43 tests, in the DoD) | pass |
+| 6 | `docs/OPERATIONS.md` Deadline extensions (new bullet: R14, R15, R16) and Goal writes (R17, R22, R23); `docs/ARCHITECTURE.md` :14 (R20), :58 (R18), :222 (R19) | reviewer reads the diff |
+| 7 | `changelog.d/T0-RELEASE-DEADLINE-EXTEND.md`; `changelog-fragments.test.ts` passes | pass |
+| 8 | `npm run typecheck` with `check:tree`: 466 pass | pass |
+
+RED run: 43 tests, 27 pass, 16 fail (acceptance 1; acceptance 2 and its 13 subtests; acceptance 3); T0-RELEASE-EXTEND-GUARDS acceptance 1 passes.
+DoD on Windows (Node 22), host CPU loaded by parallel lanes: exit 0 in 1236 s (466 + 290 + 1 tests, 0 fail).
+Diff outside this card file: 113 added, 6 deleted (budget 150).
+`updatedAt` of a moved attempt takes the controller clock (R5 permits it).
+
+Guard sweep. Each row alone on `src/loop/controller.ts` in a scratch copy of `src/` and `tests/` under `D:/tmp/rde-sweep/G<n>`; the worktree file stays unmutated. Each ran the whole `goal-owed.test.ts` (43 tests):
+- G1 no DONE/STOP filter: guards acceptance 1, acceptances 1 and 3 fail.
+- G2 no generation filter: guards acceptance 1, acceptances 1 and 3 fail.
+- G3 `listReleases()` without the goal: guards acceptance 1 and acceptance 1 fail.
+- G4 `>=`: guards acceptance 1 and acceptance 1 fail.
+- G5 no stored `deadlineMove`: acceptance 1, acceptance 2 rows `save rel-2` and `record 1`, and acceptance 3 fail.
+- G6 unjournaled check ignores the journal: acceptance 3 fails.
+- G7 `from` always the attempt deadline: acceptance 3 fails.
+- G8 skip a DONE attempt: acceptance 3 fails.
+- G9 release NOTEs through `ofRuns`: acceptances 1 and 3 and all 12 fault rows of acceptance 2 fail.
+- G10 release NOTEs owed before card NOTEs: acceptances 1 and 3 and all 12 fault rows of acceptance 2 fail.

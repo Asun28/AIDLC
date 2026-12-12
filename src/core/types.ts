@@ -1064,6 +1064,8 @@ export const ReleaseAttempt = z.object({
   deadline: IsoTimestamp,
   evidence: z.array(EvidenceRef).default([]),
   stop: StopRecord.optional(),
+  /** The last deadline move of an extension, written with the move (card T0-RELEASE-DEADLINE-EXTEND): `key` is `<goal>:<attempt>:deadline:<to>`, unjournaled while the goal journal holds no `NOTE` with it as `eventKey`. */
+  deadlineMove: z.object({ key: z.string().min(1), from: IsoTimestamp, to: IsoTimestamp, by: z.string() }).optional(),
   updatedAt: IsoTimestamp,
 });
 export type ReleaseAttempt = z.infer<typeof ReleaseAttempt>;
