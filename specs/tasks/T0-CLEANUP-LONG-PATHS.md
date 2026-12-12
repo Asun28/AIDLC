@@ -112,3 +112,5 @@ Card T0-CLEANUP-LONG-PATHS, goal g-20261212065927-f596a7, issue 1044.
 DoD on Windows (git for Windows, Node 22): exit 0; typecheck clean; `check:tree` 466 pass; DoD test files 173 tests, 167 pass, 0 fail, 6 skipped.
 
 Guard sweep: the change adds no guard in `src/`. The two matchers are test runner guards; M2 and M3 above loosen each back to the position check, and named tests fail.
+
+R3 decision 1 (codex) blocked on one finding: the `docs/ARCHITECTURE.md` sentence omitted the kept error text of R1. Repair: the sentence in `docs/ARCHITECTURE.md` and, by the same class, the one in `docs/OPERATIONS.md` now name `GitProbe.removeWorktree`, the option before `worktree` on every platform, and the error text `git worktree remove <path> failed (<exit>): <output>`.
