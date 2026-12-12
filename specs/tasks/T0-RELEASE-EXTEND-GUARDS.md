@@ -1,7 +1,7 @@
 ---
 id: T0-RELEASE-EXTEND-GUARDS
 title: "A goal-owed test pins what `aidlc goal extend` leaves unchanged among release attempts, the authorizations and the operation ledger"
-status: todo
+status: merged
 branch: T0-RELEASE-EXTEND-GUARDS
 worktree: D:\wt\AIDLC\T0-RELEASE-EXTEND-GUARDS
 allow_paths:
