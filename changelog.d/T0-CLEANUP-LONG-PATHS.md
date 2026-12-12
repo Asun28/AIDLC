@@ -1,0 +1,1 @@
+- T0-CLEANUP-LONG-PATHS (issue 1044): `card close --cleanup` and `aidlc worktree reclaim` run `git worktree remove` with `-c core.longpaths=true`, so on Windows a worktree whose ignored build output passes 260 characters is removed in one call instead of failing with "Filename too long" and leaving an unregistered folder; the error text of a failed removal is unchanged.

@@ -941,7 +941,7 @@ for (const [name, arrange] of refused) {
 function puttingBack(dir: string, putBack: (dir: string) => void): SyncRunner {
   return (command, args, options) => {
     const r = runSync(command, args, options);
-    if (command === 'git' && args[0] === 'worktree' && args[1] === 'remove' && r.exitCode === 0) {
+    if (command === 'git' && args.includes('worktree') && args.includes('remove') && r.exitCode === 0) {
       mkdirSync(dir, { recursive: true });
       putBack(dir);
     }
