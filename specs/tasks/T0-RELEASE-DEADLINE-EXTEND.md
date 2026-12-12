@@ -138,3 +138,33 @@ npm run typecheck && node --test tests/scenarios/goal-owed.test.ts tests/scenari
 ```
 - Expected exit code: 0
 - Assertion: the RED rows of acceptances 1 to 3 fail on main and pass after; every other DoD test passes with no line changed.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `goal-owed.test.ts`, `T0-RELEASE-DEADLINE-EXTEND acceptance 1`. RED at 600bb30c on main src 28800135 (AssertionError on the moved records) | pass |
+| 2 | Same file, `acceptance 2`. RED at 600bb30c: `fault-free calls` and all 12 fault rows fail | pass |
+| 3 | Same file, `acceptance 3`. RED at 600bb30c | pass |
+| 4 | DoD test files: 290 tests, 290 pass. `git diff origin/main -- tests/` only appends lines after the GUARDS test | pass |
+| 5 | Guard sweep below: the unmutated candidate passes the whole file (43 tests, in the DoD) | pass |
+| 6 | `docs/OPERATIONS.md` Deadline extensions (new bullet: R14, R15, R16) and Goal writes (R17, R22, R23); `docs/ARCHITECTURE.md` :14 (R20), :58 (R18), :222 (R19) | reviewer reads the diff |
+| 7 | `changelog.d/T0-RELEASE-DEADLINE-EXTEND.md`; `changelog-fragments.test.ts` passes | pass |
+| 8 | `npm run typecheck` with `check:tree`: 466 pass | pass |
+
+RED run: 43 tests, 27 pass, 16 fail (acceptance 1; acceptance 2 and its 13 subtests; acceptance 3); T0-RELEASE-EXTEND-GUARDS acceptance 1 passes.
+DoD on Windows (Node 22), host CPU loaded by parallel lanes: exit 0 in 1236 s (466 + 290 + 1 tests, 0 fail).
+Diff outside this card file: 113 added, 6 deleted (budget 150).
+`updatedAt` of a moved attempt takes the controller clock (R5 permits it).
+
+Guard sweep. Each row alone on `src/loop/controller.ts` in a scratch copy of `src/` and `tests/` under `D:/tmp/rde-sweep/G<n>`; the worktree file stays unmutated. Each ran the whole `goal-owed.test.ts` (43 tests):
+- G1 no DONE/STOP filter: guards acceptance 1, acceptances 1 and 3 fail.
+- G2 no generation filter: guards acceptance 1, acceptances 1 and 3 fail.
+- G3 `listReleases()` without the goal: guards acceptance 1 and acceptance 1 fail.
+- G4 `>=`: guards acceptance 1 and acceptance 1 fail.
+- G5 no stored `deadlineMove`: acceptance 1, acceptance 2 rows `save rel-2` and `record 1`, and acceptance 3 fail.
+- G6 unjournaled check ignores the journal: acceptance 3 fails.
+- G7 `from` always the attempt deadline: acceptance 3 fails.
+- G8 skip a DONE attempt: acceptance 3 fails.
+- G9 release NOTEs through `ofRuns`: acceptances 1 and 3 and all 12 fault rows of acceptance 2 fail.
+- G10 release NOTEs owed before card NOTEs: acceptances 1 and 3 and all 12 fault rows of acceptance 2 fail.
