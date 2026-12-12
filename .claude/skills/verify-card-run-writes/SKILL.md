@@ -52,14 +52,14 @@ stores the CI WAIT, and its end is CLOSE after one ship and one `resumeCi` call.
 test file and in docs/OPERATIONS.md, Fault-point check. Stage J drives
 `card next` at SHIP whose ship ends `dod-failed` once: the failed-result write
 owes the refutation `ATTEMPT_FINISHED`, and its end is CLOSE after a second success ships.
-Two further tests fail the `PRE_REVIEW_DECIDED` append of `card next` after the
-write that drops an expired R2 round, and after the write that stores the
+Two tests fail the `PRE_REVIEW_DECIDED` append of `card next` after the
+write that drops an expired R2 round and the write that stores the
 residual hand-off of exhausted R2 rounds (`onExhausted: ship`); the next
 `card next` appends the event once.
-Two more tests fail each card-run write and journal append of
+Two tests fail each card-run write and journal append of
 `review dispute` and of `review accept` in turn; after each fault, the next
-`card next` journals the event once if the disposition is stored, and
-otherwise not at all.
+`card next` journals the event once if the disposition is stored, else
+never.
 
 Sync commit: `baaf4732d64a5743656db44f2d502b1d00fb8419`
 
@@ -94,8 +94,8 @@ when deciding whether a change, a command or a write is covered.
 ## Shown failing
 A scratch break of `CardRunner.preReview` in `src/loop/card-runner.ts`
 made the check fail on the real code. Read
-`references/shown-failing.md` when you doubt that the check can fail, or
-when Extending the check asks for a scratch break of your own.
+`references/shown-failing.md` when you doubt the check can fail, or
+when Extending the check asks for your own scratch break.
 
 ## Bug or modelling error
 Replay the counterexample against the real code step by step: the
@@ -107,7 +107,7 @@ break, and record the correction under Extending the check. If
 every step can happen, it is a bug.
 
 ## Findings
-Report a bug as a short numbered sequence in the code's words: the
+Report a bug as a numbered sequence in the code's words: the
 command, the write that failed, the stored run and the journal after it,
 the next step, the invariant or end state broken. Open a T0-bugfix card
 with it and pin it in `KNOWN_VIOLATIONS` with that counterexample until
