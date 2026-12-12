@@ -880,11 +880,12 @@ export type ShippedFacts = z.infer<typeof ShippedFacts>;
  * `card next`, `card attempt`, `review pre` or `review r3` on the card. `FINDING_RULED` is the event the ruling write of
  * `aidlc review rule` owes (card T1-REVIEW-RULE-2). `CARD_STATE` is the event the write recording the continuation of a
  * stopped run owes (card T1-CONTINUE-REVIEW), and `NOTE` the event the write recording the amendment of a started card
- * owes (card T1-CARD-AMEND) (card T1-OWED-EVENT-TYPES).
+ * owes (card T1-CARD-AMEND) (card T1-OWED-EVENT-TYPES). `FINDING_DISPUTED` and `FINDING_ACCEPTED` are the events the disposition
+ * writes of `aidlc review dispute` and `aidlc review accept` owe (card T0-FINDING-EVENTS-OWED).
  */
 export const OwedEvent = z.object({
   key: z.string().min(1),
-  type: z.enum(['CARD_DISPATCHED', 'ATTEMPT_STARTED', 'ATTEMPT_FINISHED', 'PRE_REVIEW_DECIDED', 'REVIEW_DECIDED', 'OPERATION_RESULT', 'FINDING_RULED', 'MERGE_ADOPTED', 'CARD_STATE', 'NOTE', 'CI_RERUN']),
+  type: z.enum(['CARD_DISPATCHED', 'ATTEMPT_STARTED', 'ATTEMPT_FINISHED', 'PRE_REVIEW_DECIDED', 'REVIEW_DECIDED', 'OPERATION_RESULT', 'FINDING_DISPUTED', 'FINDING_ACCEPTED', 'FINDING_RULED', 'MERGE_ADOPTED', 'CARD_STATE', 'NOTE', 'CI_RERUN']),
   generation: z.number().int().nonnegative(),
   data: z.record(z.string(), z.unknown()),
 });
