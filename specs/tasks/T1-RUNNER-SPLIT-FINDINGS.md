@@ -113,3 +113,68 @@ npm run typecheck && node scripts/move-check.ts --base-ref origin/main --prefix 
 ```
 - Expected exit code: 0
 - Assertion: item 1 fails on the base and passes after; every other test passes on both with no line changed.
+
+## PR summary
+
+### What
+This change moves 9 methods of `CardRunner` from `src/loop/card-runner.ts` to the new file `src/loop/card-findings.ts`. The methods are the dispute, ruling, continuation and amendment commands and the read of a card's run. `src/loop/card-runner.ts` falls from 1483 to 1344 lines.
+
+### Why / Intent
+This is move card N1, the first of 4 in `plans/card-runner-split-2.md`. The owner approved its budget of 420 lines on 2026-12-11. It runs after T0-FINDING-EVENTS-OWED (PR 1059), by the owner's ruling, so the moved bodies carry that card's owed-event code.
+
+### How / Behaviour
+Read `src/loop/card-findings.ts`, then the six delegates in the class. Each method becomes a top-level function with the same body and comment. Each function that reads a class member takes `deps: FindingsDeps` first.
+The class keeps `disputeFinding`, `acceptFinding`, `ruleFinding`, `continueStop`, `amendCard` and `findRun` as delegates. The host gains no entry.
+The new file imports the three functions of `src/core/review-policy.ts` that share a moved name as `disputeFindingOf`, `acceptFindingOf` and `ruleFindingOf`. It imports `inFlight` under its plain name.
+
+### System impact
+CLI/API/state compatibility: Not applicable: `src/loop/card-runner.ts` exports the same names. No command, record or configuration key changes.
+Performance and resource lifetime: the new file adds 1 module at start. After `npm run build`, `npm run bench -- --json` reports these counts for each journey, base 2f55ffd4 then candidate.
+- `hook.pre-bash`: startFsCalls 153 to 154, modules 114 to 114.
+- `hook.pre-edit`: startFsCalls 153 to 154, modules 114 to 114.
+- `hook.prompt`: startFsCalls 153 to 154, modules 115 to 115.
+- `hook.stop`: startFsCalls 153 to 154, modules 118 to 118.
+- `hook.stop.200-goals`: startFsCalls 153 to 154, modules 118 to 118.
+- `cli.start`: startFsCalls 153 to 154, modules 272 to 273.
+Each count is within its ceiling plus slack; `npm run bench -- --check` exits 0.
+Concurrency and locking: Not applicable: the moved code takes the same card-run lock and lease fence through the host.
+
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none added.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+The test changes are the `FAMILY`, `MOVED` and `DELEGATES` lists of `tests/surface/card-runner-family.test.ts`. Acceptance 1 of the family test fails on the base and passes on the candidate. `scripts/move-check.ts` exits 0 and lists the 9 moved methods and the 6 delegates.
+Failure cases: Not applicable: no new code path. The 9 test files of the card pass, `tests/scenarios/fault-points.test.ts` included.
+Evidence and verification limits: the `dod_command` exits 0 in the worktree on Windows. The full suite runs in CI.
+
+### Risk
+Low: a relocation that the move check compares token by token with the base.
+Failure and detection: a changed token fails the move check; a lost call or a wrong import fails the typecheck.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T1-RUNNER-SPLIT-FINDINGS, goal g-20261212124940-d36f03, plan `plans/card-runner-split-2.md`.
+
+### Docs
+`docs/ARCHITECTURE.md`, Module map, states what `src/loop/card-findings.ts` holds. The coverage record of `.claude/skills/verify-card-run-writes/SKILL.md` names `disputeFinding` and `acceptFinding` for `src/loop/card-findings.ts`. `changelog.d/T1-RUNNER-SPLIT-FINDINGS.md` records the move.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/card-runner-family.test.ts` on the base 2f55ffd4 with the candidate's test file (commit f914d3af), then on the candidate. | Base: acceptance 1 fails with 1 A1 and 12 A3 problems. Candidate: passes. |
+| 2 | The move check of the `dod_command` against origin/main 2f55ffd4. | Exit 0. `moved:` the 9 methods `CardRunner.acceptFinding` to `CardRunner.ruleFinding`; `changed: -`; `new: FindingsDeps`; `delegates: CardRunner.acceptFinding, CardRunner.amendCard, CardRunner.continueStop, CardRunner.disputeFinding, CardRunner.findRun, CardRunner.ruleFinding`. |
+| 3 | The 9 test files of section Tests, in the `dod_command`. | All pass; no line of them changed. |
+| 4 | RED receipt: raw TAP in `.review/red-T1-RUNNER-SPLIT-FINDINGS.tap` of the worktree. | `not ok 1`, exit 1, 196 tests, 195 pass, 1 fail, 13 problems. |
+| 5 | `tests/surface/module-map.test.ts`, in `npm run typecheck`. | Passes. `docs/ARCHITECTURE.md`, Module map, states what `card-findings.ts` holds. |
+| 6 | `tests/surface/changelog-fragments.test.ts`, in the `dod_command`. | Passes. `changelog.d/T1-RUNNER-SPLIT-FINDINGS.md` is one line, as R7 states. |
+| 7 | `npm run build && npm run bench -- --check`, in the `dod_command`; `npm run bench -- --json` on the base and the candidate. | Exit 0; 6 journeys within their ceilings plus slack. Section PR summary states every count. |
+| 8 | The coverage-record test and `T0-VERIFY-SYNC-CMD` of `tests/surface/templates.test.ts`, in the `dod_command`. | Pass. The record has a line for `src/loop/card-findings.ts` with `disputeFinding`, `acceptFinding`, and keeps `CardRunner.disputeFinding`, `CardRunner.acceptFinding`. |
+| DoD | The whole `dod_command` in the worktree. | See the loop-run receipt in the attempt record. |
+| Size | `git diff --numstat origin/main`, the card file excluded. | 385 lines (219 added, 166 deleted); budget 420. `src/loop/card-runner.ts`: 1483 to 1344 lines. |
+| Byte check | `git diff --no-index` of `card-findings.ts` against the earlier trial (commit 7b2f1b7b). | Differs only in the T0-FINDING-EVENTS-OWED bodies of `disputeFinding`, `acceptFinding`, `changeFinding` and the dropped `journal` key of `FindingsDeps`; the move check reports `changed: -` against main. |
+| Skill size | `wc -c .claude/skills/verify-card-run-writes/SKILL.md`; acceptance 1 of T1-VERIFY-SKILL in `tests/surface/templates.test.ts`. | The R9 line took the file to 8046 bytes, over the 8000-byte cap. Seven wording cuts that change no stated fact and no pinned text bring it to 7996 bytes; the test passes. |
+| Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1 to F7, F5a and F12. | Not applicable. |
+| Verify skill | `verify-card-run-writes`: `node --test tests/scenarios/fault-points.test.ts`, in the `dod_command`. | Passes. |
