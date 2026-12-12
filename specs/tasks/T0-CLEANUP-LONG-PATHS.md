@@ -1,7 +1,7 @@
 ---
 id: T0-CLEANUP-LONG-PATHS
 title: "card close --cleanup runs git worktree remove with -c core.longpaths=true, so a worktree whose paths pass 260 characters is removed on Windows (issue 1044)"
-status: todo
+status: merged
 branch: T0-CLEANUP-LONG-PATHS
 allow_paths:
   - src/probes/git.ts
