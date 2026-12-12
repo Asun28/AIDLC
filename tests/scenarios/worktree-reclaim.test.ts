@@ -793,7 +793,7 @@ test('T0-WORKTREE-RECLAIM-2 acceptance 12: the guide, the architecture note and 
 function afterRemoval(after: () => void, exitCode = 0, stderr = ''): SyncRunner {
   return (command, args, options) => {
     const r = runSync(command, args, options);
-    if (command !== 'git' || args[0] !== 'worktree' || args[1] !== 'remove' || r.exitCode !== 0) return r;
+    if (command !== 'git' || !args.includes('worktree') || !args.includes('remove') || r.exitCode !== 0) return r;
     after();
     return { ...r, exitCode, stderr };
   };

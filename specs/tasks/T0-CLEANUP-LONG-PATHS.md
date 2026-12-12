@@ -60,3 +60,58 @@ npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts test
 ```
 - Expected exit code: 0
 - Assertion: item 1 passes and fails on unchanged main; item 2 holds every existing test of both files.
+
+## PR summary
+
+### What
+`card close --cleanup` and `aidlc worktree reclaim` run `git -c core.longpaths=true worktree remove <path>`. On Windows a worktree with a path past 260 characters is now removed in one call.
+
+### Why / Intent
+Issue 1044. Git for Windows failed on Gradle `build/` paths past 260 characters with "Filename too long", exit 255, and still unregistered the worktree. Every retry was then refused. A repository-level `core.longpaths` setting was not taken, because it changes the user's configuration.
+
+### How / Behaviour
+`GitProbe.removeWorktree` in `src/probes/git.ts` puts `-c core.longpaths=true` before `worktree`. The `-c` value overrides a local `core.longpaths false`. The error text keeps the form `git worktree remove <path> failed (<exit>): <output>`.
+
+### System impact
+CLI/API/state compatibility: no command, option, exit code or stored record changes. Other git builds ignore the key.
+Performance and resource lifetime: Not applicable: one git option on an existing call.
+Concurrency and locking: Not applicable: no lock changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: the call removes the same worktree as before.
+Untrusted input: Not applicable: no new input; the argv is a fixed array.
+Secrets and personal data: Not applicable.
+Dependency changes: none.
+
+### Tests and review
+A new test in `tests/scenarios/card-close-cleanup.test.ts` closes a real worktree with a path past 260 characters under ignored `app/build/` while the repository sets `core.longpaths false`. It failed on main with "Filename too long", exit 255. Two test runner matchers now find `worktree` and `remove` anywhere in the argv; no assertion changes.
+Failure cases: the existing removal failure tests, among them the error text at `tests/scenarios/worktree-reclaim.test.ts:908`, pass unchanged.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite on Linux too.
+
+### Risk
+Low. The change adds one git option to one call.
+Failure and detection: a failed removal still exits nonzero and journals `closureFailures` with git's text.
+Rollback and state recovery: revert the commit. A folder left by an earlier failure is cards T0-CLEANUP-LEFTOVER-CHECK and T0-CLEANUP-LEFTOVER-REMOVE.
+
+### Ownership
+Card T0-CLEANUP-LONG-PATHS, goal g-20261212065927-f596a7, issue 1044.
+
+### Docs
+`docs/OPERATIONS.md` (Closure steps paragraph), `docs/ARCHITECTURE.md` (CLOSE item 5) and `changelog.d/T0-CLEANUP-LONG-PATHS.md`.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/card-close-cleanup.test.ts`, `T0-CLEANUP-LONG-PATHS acceptance 1`. RED on 062df65f (main src): `git worktree remove ... failed (exit 255): error: failed to delete ...: Filename too long` | pass |
+| 2 | Matchers at `card-close-cleanup.test.ts:944` and `worktree-reclaim.test.ts:796` use `args.includes`; `git diff origin/main...HEAD -U0 -- tests/` shows those two lines and the appended test only. Both files: the 168 existing tests pass or skip as on main (6 skipped), `worktree-reclaim.test.ts:908` included | pass; reviewer reads the diff |
+| 3 | Mutant sweep, each alone over the three DoD test files, then restored: M1 drop `...LONG_PATHS` fails acceptance 1 (166 pass, 1 fail); M2 matcher 944 back to `args[0]` fails `T0-CLOSE-LEFTOVER-DIR acceptance 3(b)` (166 pass, 1 fail); M3 matcher 796 back to `args[0]` fails all 11 `T0-RECLAIM-LEFTOVER-DIR` rows (156 pass, 11 fail) | pass |
+| 4 | `docs/OPERATIONS.md` Closure steps paragraph and `docs/ARCHITECTURE.md` CLOSE item 5 each gain one sentence; `changelog.d/T0-CLEANUP-LONG-PATHS.md` holds one line; pins at `card-close-cleanup.test.ts:703-749` and `changelog-fragments.test.ts` pass | pass; reviewer reads the diff |
+| 5 | `npm run typecheck`, `check:tree` included: 466 pass, 0 fail | pass |
+
+DoD on Windows (git for Windows, Node 22): exit 0; typecheck clean; `check:tree` 466 pass; DoD test files 173 tests, 167 pass, 0 fail, 6 skipped.
+
+Guard sweep: the change adds no guard in `src/`. The two matchers are test runner guards; M2 and M3 above loosen each back to the position check, and named tests fail.
+
+R3 decision 1 (codex) blocked on one finding: the `docs/ARCHITECTURE.md` sentence omitted the kept error text of R1. Repair: the sentence in `docs/ARCHITECTURE.md` and, by the same class, the one in `docs/OPERATIONS.md` now name `GitProbe.removeWorktree`, the option before `worktree` on every platform, and the error text `git worktree remove <path> failed (<exit>): <output>`.
+Class sweep of incomplete-r1-documentation inside allow_paths: the two R2 sentences above, both fixed; the changelog line already names the option and the unchanged error text. The repair hunks are prose only: they handle no input form or failure path. `doc-claims`, `prose-pins`, `prose`, `text-inventory` and `module-map` tests pass on the repair (55 pass).

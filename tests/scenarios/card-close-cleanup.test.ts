@@ -941,7 +941,7 @@ for (const [name, arrange] of refused) {
 function puttingBack(dir: string, putBack: (dir: string) => void): SyncRunner {
   return (command, args, options) => {
     const r = runSync(command, args, options);
-    if (command === 'git' && args[0] === 'worktree' && args[1] === 'remove' && r.exitCode === 0) {
+    if (command === 'git' && args.includes('worktree') && args.includes('remove') && r.exitCode === 0) {
       mkdirSync(dir, { recursive: true });
       putBack(dir);
     }
@@ -980,6 +980,39 @@ test('T0-CLOSE-LEFTOVER-DIR acceptance 3(b): a directory git leaves holding the 
     assert.equal(stored(fx, goalId).closure.cleanup, false);
     assert.deepEqual(record(dir).map((e) => [e.name, e.link]), [['left.txt', false], ['node_modules', true]]);
     assert.equal(readFileSync(path.join(target, 'kept.txt'), 'utf8'), 'kept\n');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// T0-CLEANUP-LONG-PATHS (issue 1044): `git worktree remove` runs with core.longpaths, so Git for Windows removes a path
+// past 260 characters.
+
+/** The card's worktree with `app/.gitignore` (`build/`) and `app/Main.kt` committed, and one file `depth` directories of 60 characters under `app/build/`. */
+function withOutput(fx: Fixture, depth: number): { dir: string; output: string } {
+  const dir = worktree(fx);
+  mkdirSync(path.join(dir, 'app'));
+  writeFileSync(path.join(dir, 'app', '.gitignore'), 'build/\n');
+  writeFileSync(path.join(dir, 'app', 'Main.kt'), 'main\n');
+  for (const args of [['add', '-A'], ['commit', '-q', '-m', 'app']]) git(dir, args);
+  const output = path.join(dir, 'app', 'build', ...Array.from({ length: depth }, (_, i) => String(i).repeat(60)), 'out.class');
+  mkdirSync(path.dirname(output), { recursive: true });
+  writeFileSync(output, 'class\n');
+  return { dir, output };
+}
+
+test('T0-CLEANUP-LONG-PATHS acceptance 1: git worktree remove runs with -c core.longpaths=true and takes a path past 260 characters while the repository sets core.longpaths false [R1]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run } = atClose(fx);
+    repository(fx);
+    git(fx.tmp, ['config', 'core.longpaths', 'false']);
+    const { dir, output } = withOutput(fx, 4);
+    assert.ok(output.length > 260, `${output.length} characters`);
+    const calls: string[][] = [];
+    assert.equal(closingRunner(fx, calls).markClosure(fx.goal(goalId), card, run, { cleanup: true }).closure.cleanup, true);
+    assert.equal(existsSync(dir), false);
+    assert.deepEqual(calls.filter((c) => c.includes('remove')), [['git', '-c', 'core.longpaths=true', 'worktree', 'remove', dir]]);
   } finally {
     fx.cleanup();
   }

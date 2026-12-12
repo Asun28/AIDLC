@@ -86,6 +86,9 @@ export const candidatePinRef = (sha: string): string => `refs/aidlc/candidates/$
 /** Paths `commitFiles` leaves out: what a card records about itself, which nearly every card changes. */
 const NO_CODE_PATH = /^(CHANGELOG\.md$|docs\/|specs\/|plans\/|intent\/|evals\/)/;
 
+/** Git for Windows reads and deletes a path past 260 characters only with this key (issue 1044); other builds ignore it. */
+const LONG_PATHS = ['-c', 'core.longpaths=true'];
+
 export class GitProbe {
   readonly runner: SyncRunner;
 
@@ -135,7 +138,7 @@ export class GitProbe {
   /** Remove a linked worktree, node_modules included, so it gets longer than a probe. Git refuses one with modified or untracked files; the branch stays. */
   removeWorktree(mainRoot: string, worktree: string): void {
     const args = ['worktree', 'remove', worktree];
-    const r = this.runner('git', args, { cwd: mainRoot, timeoutMs: 300_000 });
+    const r = this.runner('git', [...LONG_PATHS, ...args], { cwd: mainRoot, timeoutMs: 300_000 });
     if (r.exitCode !== 0) throw new GitProbeError(args, r);
   }
 
