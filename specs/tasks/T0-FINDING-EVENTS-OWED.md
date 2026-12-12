@@ -1,7 +1,7 @@
 ---
 id: T0-FINDING-EVENTS-OWED
 title: "The card-run writes of `review dispute` and `review accept` owe their FINDING_DISPUTED and FINDING_ACCEPTED events (issue 1040)"
-status: todo
+status: merged
 branch: T0-FINDING-EVENTS-OWED
 worktree: D:\wt\AIDLC\T0-FINDING-EVENTS-OWED
 allow_paths:
