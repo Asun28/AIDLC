@@ -173,7 +173,8 @@ Card T1-RUNNER-SPLIT-FINDINGS, goal g-20261212124940-d36f03, plan `plans/card-ru
 | 7 | `npm run build && npm run bench -- --check`, in the `dod_command`; `npm run bench -- --json` on the base and the candidate. | Exit 0; 6 journeys within their ceilings plus slack. Section PR summary states every count. |
 | 8 | The coverage-record test and `T0-VERIFY-SYNC-CMD` of `tests/surface/templates.test.ts`, in the `dod_command`. | Pass. The record has a line for `src/loop/card-findings.ts` with `disputeFinding`, `acceptFinding`, and keeps `CardRunner.disputeFinding`, `CardRunner.acceptFinding`. |
 | DoD | The whole `dod_command` in the worktree. | See the loop-run receipt in the attempt record. |
-| Size | `git diff --numstat origin/main`, the card file excluded. | 369 lines (211 added, 158 deleted); budget 420. `src/loop/card-runner.ts`: 1483 to 1344 lines. |
+| Size | `git diff --numstat origin/main`, the card file excluded. | 377 lines (215 added, 162 deleted); budget 420. `src/loop/card-runner.ts`: 1483 to 1344 lines. |
 | Byte check | `git diff --no-index` of `card-findings.ts` against the earlier trial (commit 7b2f1b7b). | Differs only in the T0-FINDING-EVENTS-OWED bodies of `disputeFinding`, `acceptFinding`, `changeFinding` and the dropped `journal` key of `FindingsDeps`; the move check reports `changed: -` against main. |
+| Skill size | `wc -c .claude/skills/verify-card-run-writes/SKILL.md`; acceptance 1 of T1-VERIFY-SKILL in `tests/surface/templates.test.ts`. | The R9 line took the file to 8046 bytes, over the 8000-byte cap. Seven wording cuts that change no stated fact and no pinned text bring it to 7996 bytes; the test passes. |
 | Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1 to F7, F5a and F12. | Not applicable. |
 | Verify skill | `verify-card-run-writes`: `node --test tests/scenarios/fault-points.test.ts`, in the `dod_command`. | Passes. |
