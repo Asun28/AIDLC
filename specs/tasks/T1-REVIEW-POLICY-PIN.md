@@ -1,54 +1,81 @@
 ---
 id: T1-REVIEW-POLICY-PIN
-title: An R2 or R3 decision applies the REVIEW.md of the card run's base commit, read with git, not the file in the main checkout's working tree, and records that blob's hash
+title: In a git repository an R2 round, an R3 decision and a ship-path binding apply and hash the REVIEW.md of the merge base of the base and the candidate, read with git (issue 383)
 status: todo
 branch: T1-REVIEW-POLICY-PIN
 worktree: D:\wt\AIDLC\T1-REVIEW-POLICY-PIN
 plan_ref: plans/review-panel.md#order-of-work
 allow_paths:
   - src/probes/git.ts
-  - src/loop/card-runner.ts
   - src/loop/card-review-common.ts
   - src/loop/card-pre-review.ts
   - src/loop/card-formal-review.ts
   - src/loop/card-ship.ts
-  - src/loop/card-ship-result.ts
-  - tests/scenarios/review-policy-pin.test.ts
   - tests/infra/git.test.ts
+  - tests/scenarios/_harness.ts
+  - tests/scenarios/r3-fallback.test.ts
+  - tests/scenarios/card-runner-host.test.ts
+  - tests/scenarios/t0-flow.test.ts
   - docs/OPERATIONS.md
+  - docs/ARCHITECTURE.md
   - changelog.d/T1-REVIEW-POLICY-PIN.md
   - specs/tasks/T1-REVIEW-POLICY-PIN.md
-dod_command: npm run typecheck && node --test tests/scenarios/review-policy-pin.test.ts tests/infra/git.test.ts tests/scenarios/second-pass.test.ts tests/scenarios/r3-fallback.test.ts
+dod_command: npm run typecheck && node --test tests/infra/git.test.ts tests/scenarios/r3-fallback.test.ts tests/scenarios/card-runner-host.test.ts tests/scenarios/second-pass.test.ts tests/surface/changelog-fragments.test.ts && node --test --test-name-pattern "T1-REVIEW-INPUTS|T1-REVIEW-FINDINGS-2 R3 decision 1: the review checkout|T1-REVIEW-FINDINGS-3 acceptance 12" tests/scenarios/t0-flow.test.ts
 dod_exit: 0
+review_gate: codex {verdict:pass}
 requirements:
-  - R1. `GitProbe.fileAt(cwd, oid, path)` (new, src/probes/git.ts) shall return the bytes of `<oid>:<path>` as UTF-8 text through `git cat-file blob`, or undefined when the commit holds no such file; a git failure other than a missing path throws `GitProbeError`.
-  - R2. The card runner's review policy (`reviewPolicy`) shall be the REVIEW.md of the run's base commit (`run.base.oid`) read with R1; a run with no recorded base reads the configured `base` ref's commit. When that commit holds no REVIEW.md the built-in policy text of main applies. The main checkout's working-tree REVIEW.md is not read on these paths.
-  - R3. The policy hash recorded on each decision (`policyHash`, :1527, :2031, :2670) shall be the hash of the text R2 read, so an uncommitted edit to REVIEW.md in the main checkout changes neither the prompt nor the hash.
-  - R4. docs/OPERATIONS.md (Formal review (R3) as a command) shall state R2 and R3 and that a REVIEW.md change applies to a card run only after it is on the base the run started from; changelog.d/T1-REVIEW-POLICY-PIN.md records the change.
+  - R1. `GitProbe.fileAtMergeBase(cwd, base, head, file)` (new) shall return the text of `file` at the root of `git merge-base <base> <head>`, undefined when that commit holds no blob there, and a `GitProbeError` when git cannot answer.
+  - R2. In a git repository, the REVIEW.md text that an R2 round, an R3 decision and a ship-path binding apply shall be the R1 text for the run's base ref and the candidate sha, else the built-in policy text.
+  - R3. The `policyHash` that an R2 round, an R3 decision and a ship-path binding record shall be the sha256 of the text R2 selects.
+  - R4. When the R1 read fails in a git repository, an R2, R3 or ship dispatch shall refuse before its reviewer runs or it records anything, and shall not read the main checkout's REVIEW.md instead.
+  - R5. Outside a git repository, the review policy shall stay the main checkout's REVIEW.md, else the built-in policy text.
+  - R6. The paragraph `Review inputs (card T1-REVIEW-INPUTS)` of docs/OPERATIONS.md shall state (a) the R2 source, the file of `git merge-base <base> <candidate>` read with git; (b) that an edit in the main checkout, the candidate's own REVIEW.md and a base commit after that merge base change no run; (c) that a base sync merging such a commit changes the next review; (d) R4; (e) R5.
+  - R7. The `src/loop/card-review-common.ts` entry of the docs/ARCHITECTURE.md module map shall name the R2 and R5 sources in one sentence, and changelog.d/T1-REVIEW-POLICY-PIN.md shall hold one line that states the deliverable.
 acceptance:
-  - 1. `tests/infra/git.test.ts`, new test "T1-REVIEW-POLICY-PIN acceptance 1: fileAt returns the blob, undefined for a missing path, and throws on a bad oid". Temp repository. Fails on main (no method). [R1] [dod arm 1]
-  - 2. `tests/scenarios/review-policy-pin.test.ts` (new), "T1-REVIEW-POLICY-PIN acceptance 2: an uncommitted REVIEW.md edit in the main checkout reaches neither the R3 prompt nor the recorded policy hash; the base commit's text does". makeFixture with a scripted reviewer capturing the prompt. Fails on main. [R2] [R3] [dod arm 1]
-  - 3. Same file, "T1-REVIEW-POLICY-PIN acceptance 3: a base commit without REVIEW.md gets the built-in policy". Fails on main only if the fallback path changes; else RED is acceptance 2. [R2] [dod arm 1]
-  - 4. second-pass.test.ts and r3-fallback.test.ts pass with no line changed. [R2] [dod arm 1]
-  - 5. The OPERATIONS.md and changelog text are as R4 states (reviewer-verified against the diff). [R4]
-depends_on: [T1-BENCH-FORMAL-COMMAND]
-parallelizable_with: [T1-BENCH-CLEAN-40-2]
-budget: 120
+  - 1. `tests/infra/git.test.ts`, new "T1-REVIEW-POLICY-PIN acceptance 1: fileAtMergeBase". Temporary repository; main commits REVIEW.md `base`, branch `card` commits `candidate`, main then commits `later`. Branch `synced` is `card` after a merge of main (`-X ours`, so its own REVIEW.md stays `candidate`), and the working tree holds `uncommitted`. The read returns `base\n` for `card` and `later\n` for `synced`: a base sync refreshes the policy. A missing file gives undefined; an unknown ref throws `GitProbeError`. Fails on main: no method. [R1] [R2] [dod arm 2]
+  - 2. `tests/scenarios/r3-fallback.test.ts`, new "T1-REVIEW-POLICY-PIN acceptance 2". A git-mode R2 round, then R3; scripted git answers `git merge-base main sha-1`, `git ls-tree` and `git cat-file blob`; the main checkout holds an uncommitted REVIEW.md. Both prompts hold the merge base text, not the checkout text. The round's and the invocation's `policyHash` and `shipBindings(run).policyHash` equal `policyHash` of the merge base text. Fails on main by assertion. [R2] [R3] [dod arm 2]
+  - 3. Same file, "acceptance 3-4", first part. `git ls-tree` prints nothing: the R2 prompt holds the built-in text, not the checkout text. Fails on main by assertion. [R2] [dod arm 2]
+  - 4. Same test, second part. While `git merge-base` exits 128, each dispatch rejects naming that command: R2 with no reviewer call and no round; R3 with no reviewer call and no invocation; `card next` at SHIP with no ship request and no operation record. Each later dispatch runs after the read succeeds once more. Fails on main by assertion. [R4] [dod arm 2]
+  - 5. `tests/scenarios/card-runner-host.test.ts` "acceptance 4: the receiver of each injected call" (real git) expects `other git merge-base main <sha>` and `other git ls-tree --full-tree <sha> -- REVIEW.md` before the candidate diff of its R2, both R3 and ship flows. No other expected line changes. Fails on main by assertion. [R2] [dod arm 2]
+  - 6. Existing tests. `POLICY_READ` (new, `tests/scenarios/_harness.ts`) answers the two reads with a merge base that holds no REVIEW.md. The three scripted git-mode tests that reach the read spread it: r3-fallback.test.ts:564, t0-flow.test.ts:1672 and :2293. No other existing line and no assertion changes. The T1-REVIEW-INPUTS tests of t0-flow.test.ts (no git, REVIEW.md in the main checkout) and second-pass.test.ts (real git) pass unchanged. Reviewer-verified with `git diff origin/main...HEAD -U0 -- tests/`. [R2] [R5] [dod arm 2] [dod arm 3]
+  - 7. Mutant sweep in the attempt evidence. Each hygiene mutant is applied alone, the DoD test files run, the named test fails, and the file is restored before the full DoD. [R1] [R2] [R4]
+  - 8. docs/OPERATIONS.md, docs/ARCHITECTURE.md and the changelog fragment meet R6 and R7 (reviewer-verified against the diff). [R6] [R7]
+  - 9. The typecheck is clean, `check:tree` included. [dod arm 1]
+depends_on: []
+budget: 149
 tdd: true
-sweep: "Main at ff925160. reviewPolicy src/loop/card-runner.ts:424-430 (reads <mainRoot>/REVIEW.md), callers :1527, :2031, :2670; run.base?.oid used at :2838. GitProbe src/probes/git.ts:47-264 (objectType :155 and treeOf :160 show the cat-file pattern). The candidate worktree's REVIEW.md was never read; this card closes the main-checkout working-tree gap (Codex gpt-6-astra, panel of 2026-11-19; Anthropic Code Review reads REVIEW.md from the base branch only). Card runner split (plans/card-runner-split.md, 2026-12-09): the method names stay. reviewPolicy moves to src/loop/card-review-common.ts with card T1-RUNNER-SPLIT-COMMON-HOST. Its callers preReview, formalReview and shipBindings move to src/loop/card-pre-review.ts (T1-RUNNER-SPLIT-PRE-RUN), src/loop/card-formal-review.ts (T1-RUNNER-SPLIT-FORMAL-RUN) and src/loop/card-ship.ts (T1-RUNNER-SPLIT-SHIP). shipChangedLines, which reads run.base?.oid, moves to src/loop/card-ship-result.ts (T1-RUNNER-SPLIT-SHIP-RESULT). Until a split card merges, its methods are in src/loop/card-runner.ts. Read the lines again at PREPARE."
+sweep: "Main 70cbf7c2. `reviewPolicy` (`src/loop/card-review-common.ts:228-233`) reads `<mainRoot>/REVIEW.md`; its callers are `card-pre-review.ts:199`, `card-formal-review.ts:189` and `shipBindings` (`card-ship.ts:251`). Nothing writes `run.base.oid`: `controller.ts:943` writes `base: { ref }` only, so `reviewInputs` (`card-review-common.ts:277`) takes `config.base`, and a read of `<base>:REVIEW.md` would follow the moving base. With the sketch the full suite failed in 4 git-mode tests, all fixed by acceptance 5 and 6. The real-git files (second-pass, candidate-pins, advisory-withdraw, delta-no-merge, finding-identity, review-rule-ship) make `main` with `git init -b main` and pass. `src/review/bench.ts:211` reads its own root (non-goal)."
 forbid:
-  - weakening, skipping or deleting a test to go green, or changing a line of an existing test
-non_goals: [the reviewer bench, which keeps reading the checkout it runs in so a card worktree can score its own policy; docs/LESSONS.md selection; CLAUDE.md or AGENTS.md handling]
+  - "weakening, skipping or deleting a test; a change to an existing assertion other than the expected call lists of acceptance 5"
+  - "a new field on `CardRun` or a write of `run.base.oid`"
+non_goals:
+  - "the reviewer bench (`src/review/bench.ts`), which keeps reading the REVIEW.md of the checkout it runs in"
+  - "a pin that outlives a base sync: a base sync that merges a REVIEW.md change applies it to the next review"
+  - "a REVIEW.md that is no blob at the root of the merge base (a directory or a submodule entry): read as absent, so the built-in text applies; a symbolic link gives its target path as text"
+  - "CLAUDE.md, AGENTS.md and docs/LESSONS.md, which keep their current sources"
+hygiene: "Issue 383 harness answer: the read stays behind `deps.repo.isGit`, so the non-git review tests (27 files per issue 383) keep reading the main checkout and need nothing; git-mode tests on real git need nothing; the 3 scripted git-mode tests spread `POLICY_READ`; one call-list test gains the 2 reads. 5 existing tests change, in 4 files. Sketch: main 70cbf7c2 plus 102 added and 17 deleted lines in 13 files outside the card file; budget 149 = 125% of 119, rounded up. RED on main with the sketch tests: acceptance 2, 3-4 and 5 fail by assertion, acceptance 1 by `probe.fileAtMergeBase is not a function`. Mutants, each alone, all 12 killed on the sketch (the tests that fail; 3-4 is one test): M1 ls-tree of `head` (1, 2, 3-4, 5); M2 ls-tree of `base` (1, 2, 3-4, 5); M3 a missing file read as '' (1, 3-4); M4 `reviewPolicy` falls back to the checkout file on a failed read (3-4); M5 `isGit` ignored, main's read (2, 3-4, 5); M6 `shipBindings` reads the checkout (2, 3-4, 5); M7 R2 reads the checkout (2, 3-4, 5); M8 R3 reads the checkout (2, 3-4, 5); M9 the first merge base kept, no refresh after a base sync (1, and later tests of the same process); M10, M11 and M12 R2, R3 and `shipBindings` each fall back to the checkout file on a failed read (3-4, at that step). Lesson T0-CLEANUP-LONG-PATHS: R6 lists each statement. Overlaps: `src/probes/git.ts` with T0-CLEANUP-LEFTOVER-FINDINGS; docs/OPERATIONS.md with T0-FINDING-EVENTS-OWED (running), T0-CLEANUP-LEFTOVER-CHECK and -REMOVE; docs/ARCHITECTURE.md with T1-RUNNER-SPLIT-FINDINGS (running), T0-CLEANUP-LEFTOVER-CHECK and -REMOVE; the base sync is a merge."
+doc_sync: docs/OPERATIONS.md (paragraph Review inputs), docs/ARCHITECTURE.md (module map, card-review-common.ts), changelog.d/T1-REVIEW-POLICY-PIN.md
 ---
 
 # T1-REVIEW-POLICY-PIN
 
+Issue: 383
+
 ## Deliverable
-The rubric a card is reviewed against is a committed fact on its base, the same for every decision of the run, and an edit sitting in the main checkout cannot change it.
+The rubric a card is reviewed against is the REVIEW.md committed on the base commit its candidate is built on. An edit in the main checkout, the candidate's own edit and a later REVIEW.md merge on the base do not change it.
+
+## Context
+`reviewPolicy` reads the main checkout's working-tree REVIEW.md at every R2 round, R3 decision and ship dispatch. A REVIEW.md merge, or an uncommitted edit, in the main checkout therefore changes the policy and the recorded hash of runs already in review. The first draft read `<run.base.oid>:REVIEW.md`, but no code records that oid. The merge base of the base ref and the candidate is the commit the reviewed diff starts from; it moves only when the card branch merges the base.
 
 ## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
 ```powershell
-npm run typecheck && node --test tests/scenarios/review-policy-pin.test.ts tests/infra/git.test.ts tests/scenarios/second-pass.test.ts tests/scenarios/r3-fallback.test.ts
+npm run typecheck && node --test tests/infra/git.test.ts tests/scenarios/r3-fallback.test.ts tests/scenarios/card-runner-host.test.ts tests/scenarios/second-pass.test.ts tests/surface/changelog-fragments.test.ts && node --test --test-name-pattern "T1-REVIEW-INPUTS|T1-REVIEW-FINDINGS-2 R3 decision 1: the review checkout|T1-REVIEW-FINDINGS-3 acceptance 12" tests/scenarios/t0-flow.test.ts
 ```
 - Expected exit code: 0
-- Assertion: the new tests pass and the existing tests pass unchanged.
+- Assertion: acceptance 1 to 6 pass, and every other test the command runs passes with no line changed.
+
+## Size estimate
+Sketch: 119 changed lines (102 added, 17 deleted). src: `src/probes/git.ts` 10, `card-review-common.ts` 9, three call sites 6. Tests: `git.test.ts` 26, `r3-fallback.test.ts` 47, `card-runner-host.test.ts` 9, `t0-flow.test.ts` 4, `_harness.ts` 3. Docs and changelog: 5. Budget 149.
+
+## Merge timing with MyInspection
+Before this card merges, a REVIEW.md merge into the main checkout of a repository changes the policy of every run in review there at its next R2 round, R3 decision or ship dispatch. After it merges and the repository runs this aidlc, such a merge applies only to runs whose candidate is built on it: new runs, and runs that merge the base. Land this card, and update the aidlc that MyInspection runs, before T0-AIDLC-SYNC-REVIEW-POLICY merges REVIEW.md there.
