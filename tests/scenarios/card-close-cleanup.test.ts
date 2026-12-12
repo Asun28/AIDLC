@@ -1037,23 +1037,30 @@ function put(root: string, name: string, text = 'x\n'): void {
   writeFileSync(path.join(root, name), text);
 }
 
-/** A repository at `sub` in `dir` with an untracked file, committed as a gitlink on a new card branch tip that `origin` holds. */
-function gitlinkAtTip(fx: Fixture, dir: string): void {
-  const sub = path.join(dir, 'sub');
-  put(sub, 'dirty.txt');
-  git(sub, ['init', '-q']);
-  git(sub, ['commit', '-q', '--allow-empty', '-m', 'sub']);
-  const listing = `${git(fx.tmp, ['ls-tree', CARD])}\n160000 commit ${git(sub, ['rev-parse', 'HEAD'])}\tsub\n`;
-  const made = spawnSync('git', ['mktree'], { cwd: fx.tmp, input: listing, encoding: 'utf8' });
-  assert.equal(made.status, 0, made.stderr);
-  const tip = git(fx.tmp, ['commit-tree', made.stdout.trim(), '-p', CARD, '-m', 'gitlink']);
-  git(fx.tmp, ['update-ref', `refs/heads/${CARD}`, tip]);
-  git(fx.tmp, ['update-ref', `refs/remotes/origin/${CARD}`, tip]);
+/** A new card branch tip that `origin` holds, made in a scratch worktree: `files` written and the gitlinks `links` (path, commit) added. */
+function commitAtTip(fx: Fixture, files: string[][], links: string[][] = []): void {
+  const scratch = path.join(fx.tmp, 'wt', 'scratch');
+  git(fx.tmp, ['worktree', 'add', '-q', scratch, CARD]);
+  for (const [name = '', text] of files) put(scratch, name, text);
+  git(scratch, ['add', '-A']);
+  for (const [name, commit] of links) git(scratch, ['update-index', '--add', '--cacheinfo', `160000,${commit},${name}`]);
+  git(scratch, ['commit', '-q', '-m', 'tip']);
+  git(fx.tmp, ['worktree', 'remove', '--force', scratch]);
+  git(fx.tmp, ['update-ref', `refs/remotes/origin/${CARD}`, CARD]);
 }
 
-/** A runner that fails `read-tree` with exit 128 and passes every other call to `runSync`. */
-const failingReadTree: SyncRunner = (command, args, options) =>
-  args.includes('read-tree') ? { ...runSync(command, ['--version'], options), exitCode: 128, stderr: 'scripted' } : runSync(command, args, options);
+/** A repository at `sub` in `dir` with an untracked file, committed as a gitlink at the tip. */
+function gitlinkAtTip(fx: Fixture, dir: string): void {
+  put(dir, path.join('sub', 'dirty.txt'));
+  for (const args of [['init', '-q'], ['commit', '-q', '--allow-empty', '-m', 'sub']]) git(path.join(dir, 'sub'), args);
+  commitAtTip(fx, [], [['sub', git(path.join(dir, 'sub'), ['rev-parse', 'HEAD'])]]);
+}
+
+/** The guard sweep: nested rules committed at the tip, a gitlink `lib` missing from `dir`, and the files those rules name in `dir`. */
+function nestedRules(fx: Fixture, dir: string): void {
+  commitAtTip(fx, [['app/.gitignore', '# build\n\n*.log\n!keep.log\n/top.txt\nrebuild/\nbuild\n'], ['app/-x/.gitignore', '!a.log\n'], ['app/[x]/.gitignore', 'y.txt\n']], [['lib', git(fx.tmp, ['rev-parse', CARD])]]);
+  for (const name of ['app/# build', 'app/-x/a.log', 'app/[x]/y.txt', 'app/keep.log', 'app/sub/top.txt', 'app/top.txt', 'app/sub/build', 'app/sub/rebuild/o.txt']) put(dir, name);
+}
 
 const NOT_ON_ORIGIN = /^no ref under refs\/remotes\/origin\/ contains [0-9a-f]{40}, the tip of T0-CLOSING$/;
 
@@ -1062,43 +1069,15 @@ const leftoverRows: Array<{ row: string; arrange: (fx: Fixture, dir: string) => 
   { row: '(b) [R3] a changed tracked file', arrange: (_fx, dir) => put(dir, path.join('app', 'Main.kt'), 'changed\n'), expected: /^M app\/Main\.kt$/ },
   { row: '(c) [R5] an untracked file', arrange: (_fx, dir) => put(dir, 'notes.txt'), expected: /^\?\? notes\.txt$/ },
   { row: '(d) [R2] no ref under refs/remotes/origin/ holds the tip', arrange: (fx) => void git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]), expected: NOT_ON_ORIGIN },
-  { row: '(e) [R6] a failing read-tree throws its GitProbeError', arrange: () => undefined, expected: /^git read-tree [0-9a-f]{40} failed \(exit 128\): scripted$/, runner: failingReadTree },
-  {
-    row: '(f) [R5] an untracked file only .git/info/exclude names',
-    arrange: (fx, dir) => {
-      put(fx.tmp, path.join('.git', 'info', 'exclude'), 'notes.txt\n');
-      put(dir, 'notes.txt');
-    },
-    expected: /^\?\? notes\.txt$/,
-  },
-  {
-    row: '(g) [R5] an untracked file only core.excludesFile names',
-    arrange: (fx, dir) => {
-      put(fx.tmp, path.join('.git', 'more-excludes'), 'notes.txt\n');
-      git(fx.tmp, ['config', 'core.excludesFile', path.join(fx.tmp, '.git', 'more-excludes')]);
-      put(dir, 'notes.txt');
-    },
-    expected: /^\?\? notes\.txt$/,
-  },
-  {
-    row: '(h) [R5] an untracked notes/.gitignore with * and notes/a.txt give two findings',
-    arrange: (_fx, dir) => {
-      put(dir, path.join('notes', '.gitignore'), '*\n');
-      put(dir, path.join('notes', 'a.txt'));
-    },
-    expected: /^\?\? notes\/\.gitignore, \?\? notes\/a\.txt$/,
-  },
+  { row: '(e) [R6] a failing read-tree throws its GitProbeError', arrange: () => undefined, expected: /^git read-tree [0-9a-f]{40} failed \(exit 128\): scripted$/, runner: (c, args, o) => (args.includes('read-tree') ? { ...runSync(c, ['--version'], o), exitCode: 128, stderr: 'scripted' } : runSync(c, args, o)) },
+  { row: '(f) [R5] an untracked file only .git/info/exclude names', arrange: (fx, dir) => { put(fx.tmp, path.join('.git', 'info', 'exclude'), 'notes.txt\n'); put(dir, 'notes.txt'); }, expected: /^\?\? notes\.txt$/ },
+  { row: '(g) [R5] an untracked file only core.excludesFile names', arrange: (fx, dir) => { put(fx.tmp, path.join('.git', 'excludes'), 'notes.txt\n'); git(fx.tmp, ['config', 'core.excludesFile', path.join(fx.tmp, '.git', 'excludes')]); put(dir, 'notes.txt'); }, expected: /^\?\? notes\.txt$/ },
+  { row: '(h) [R5] an untracked notes/.gitignore with * and notes/a.txt give two findings', arrange: (_fx, dir) => { put(dir, path.join('notes', '.gitignore'), '*\n'); put(dir, path.join('notes', 'a.txt')); }, expected: /^\?\? notes\/\.gitignore, \?\? notes\/a\.txt$/ },
   { row: '(i) [R5] build/out.class at the top, which only app/.gitignore names', arrange: (_fx, dir) => put(dir, path.join('build', 'out.class')), expected: /^\?\? build\/out\.class$/ },
   { row: '(j) [R3] a repository with an untracked file at a gitlink of the tip', arrange: gitlinkAtTip, expected: /^S sub$/ },
-  {
-    row: '(k) [R2] only refs/remotes/fork/ holds the tip',
-    arrange: (fx) => {
-      git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]);
-      git(fx.tmp, ['update-ref', `refs/remotes/fork/${CARD}`, CARD]);
-    },
-    expected: NOT_ON_ORIGIN,
-  },
+  { row: '(k) [R2] only refs/remotes/fork/ holds the tip', arrange: (fx) => { git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]); git(fx.tmp, ['update-ref', `refs/remotes/fork/${CARD}`, CARD]); }, expected: NOT_ON_ORIGIN },
   { row: '(l) [R8] elsewhere/.env, which the committed rule elsewhere/ ignores', arrange: (_fx, dir) => put(dir, path.join('elsewhere', '.env'), 'TOKEN=1\n'), expected: /^!! elsewhere\/$/ },
+  { row: '(guards) [R3] [R5] [R8] nested committed rules and a gitlink missing from the directory', arrange: nestedRules, expected: /^\?\? app\/# build, \?\? app\/-x\/a\.log, \?\? app\/keep\.log, \?\? app\/sub\/top\.txt, !! app\/\[x\]\/y\.txt, !! app\/sub\/build, !! app\/sub\/rebuild\/, !! app\/top\.txt$/ },
 ];
 
 for (const { row, arrange, expected, runner } of leftoverRows) {
