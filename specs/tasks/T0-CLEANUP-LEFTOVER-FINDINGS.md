@@ -1,0 +1,67 @@
+---
+id: T0-CLEANUP-LEFTOVER-FINDINGS
+title: "GitProbe.leftoverFindings reads a folder git already unregistered against the branch tip, with only the ignore rules committed there (issue 1044)"
+status: todo
+branch: T0-CLEANUP-LEFTOVER-FINDINGS
+allow_paths:
+  - src/probes/git.ts
+  - tests/scenarios/card-close-cleanup.test.ts
+  - changelog.d/T0-CLEANUP-LEFTOVER-FINDINGS.md
+  - specs/tasks/T0-CLEANUP-LEFTOVER-FINDINGS.md
+dod_command: npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts tests/scenarios/worktree-reclaim.test.ts tests/surface/changelog-fragments.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. `GitProbe.leftoverFindings(mainRoot, dir, branch, index)` shall return the findings of R2, R3, R5 and R8 for the directory `dir` against the commit that `refs/heads/<branch>` names, or no finding.
+  - R2. If no ref under `refs/remotes/origin/` contains that commit, then it shall return one finding that names the commit and the branch. A ref of another remote shall not count.
+  - R3. It shall return `S <path>` for each gitlink of that commit whose path exists in `dir`, and `M <path>` for each changed tracked file.
+  - R4. It shall read `dir` through the index file `index`, write only `index` and `<index>.exclude`, and change nothing in `dir`. A tracked file missing from `dir` shall be no finding.
+  - R5. It shall return `?? <path>` for each untracked file that no rule of a `.gitignore` committed at that commit ignores. Rules in `info/exclude`, in `core.excludesFile` or in an uncommitted `.gitignore` shall not count.
+  - R6. If a git call fails, then it shall throw the `GitProbeError` of that call.
+  - R7. `changelog.d/T0-CLEANUP-LEFTOVER-FINDINGS.md` shall hold one line in the form of `changelog.d/README.md`.
+  - R8. It shall return `!! <path>` for each path those committed rules ignore, unless the path is a whole directory named `build`, `.gradle`, `.kotlin` or `.review`.
+acceptance:
+  - 1. `tests/scenarios/card-close-cleanup.test.ts`, one new test per row, on the fixture `stopped`. `stopped` makes the leftover of a stopped removal from the fixture `withOutput` of T0-CLEANUP-LONG-PATHS. Its `.git` file, root `.gitignore` and `app/.gitignore` are deleted, `git worktree prune` unregisters it, and `refs/remotes/origin/<card>` holds the tip. Rows. (a) No change gives no finding. (b) A changed tracked file. (c) An untracked file. (d) No ref under `refs/remotes/origin/` holds the tip. (e) A failing `read-tree` throws. (f) A file only `.git/info/exclude` names. (g) A file only `core.excludesFile` names. (h) An untracked `notes/.gitignore` with `*` and `notes/a.txt` give two findings. (i) `build/out.class` at the top, which only `app/.gitignore` names. (j) A repository with an untracked file at a gitlink of the tip gives `S sub`. (k) Only `refs/remotes/fork/<card>` holds the tip. (l) `elsewhere/.env`, which the committed rule `elsewhere/` ignores, gives `!! elsewhere/`. Each row also asserts that the entries, links and bytes of `dir` are unchanged. RED on the base: the method does not exist. [R1] [R2] [R3] [R4] [R5] [R6] [R8] [dod arm 2]
+  - 2. Existing tests. No existing line of a test file changes. Every existing test of both scenario files passes. Reviewer-verified with `git diff origin/main...HEAD -U0 -- tests/`. [dod arm 2]
+  - 3. Mutant sweep in the attempt evidence. Each mutant of the hygiene field is applied alone, the rows run, the named rows fail, and the file is restored before the full DoD. [R2] [R3] [R4] [R5] [R8]
+  - 4. The changelog fragment meets R7, and `tests/surface/changelog-fragments.test.ts` passes. [R7] [dod arm 2]
+  - 5. The typecheck is clean, `check:tree` included. [dod arm 1]
+depends_on: [T0-CLEANUP-LONG-PATHS]
+budget: 148
+tdd: true
+diagnosis:
+  root_cause: "After a removal that failed part way, git no longer lists the worktree and the folder stays; every retry refuses it with no reason (`src/loop/card-closure.ts:443`). The owner decided each of 7 MyInspection folders by hand with a throwaway index against `origin/<card>`. That check kept only `build/`, `.gradle/`, `.kotlin/` and `.review/` paths as disposable. This card gives that check to the code as a `GitProbe` method. T0-CLEANUP-LEFTOVER-CHECK reports its findings, and T0-CLEANUP-LEFTOVER-REMOVE removes a folder with none."
+  same_class: "`git status` and `--exclude-standard` read `info/exclude` and `core.excludesFile`; `--exclude-per-directory=.gitignore` also reads a `.gitignore` the folder holds untracked. Each can hide a file that the committed rules do not ignore, so the method reads neither. `ls-files --modified` does not look inside a submodule, so a gitlink directory is a finding. A committed ignore rule alone does not make a file disposable: a rule for `.env` would let a secret go. So an ignored path is a finding unless it is a whole directory of the closed list."
+sweep: "Base: main 70cbf7c2 (T0-CLEANUP-LONG-PATHS merged as PR 1057). `GitProbe` is public (`src/index.ts:34` exports `src/probes/git.ts`), so the method is a library change with a changelog line. No caller is added. `rootedRules` and `LEFTOVER_OUTPUT` are not exported, so `tests/surface/export-importers.test.ts` needs no importer. `aidlc cards impact T0-CLEANUP-LEFTOVER-FINDINGS --worktree`, cards: T0-CLEANUP-LEFTOVER-CHECK and T0-CLEANUP-LEFTOVER-REMOVE come after this card by `depends_on`. T0-CLOSE-RUN-RECORDS (`src/probes/git.ts`, this test file) and T1-REVIEW-POLICY-PIN (`src/probes/git.ts`) are not ordered with this card; each changes other functions, and the second card to merge syncs its base by a merge. Test files: the three that read `src/probes/git.ts` as text or list `GitProbe` members (`tests/surface/layers.test.ts`, `tests/surface/temp-checkout-once.test.ts`, `tests/surface/removed-surface.test.ts`) pass on the sketch. The other files that import it call existing functions, and none of those changes."
+forbid:
+  - network
+  - "`git status`, `--exclude-standard`, `--exclude-per-directory` or any other read of `info/exclude`, `core.excludesFile` or a `.gitignore` file in `dir`"
+  - "an ignored path that is no finding outside a whole `build`, `.gradle`, `.kotlin` or `.review` directory"
+  - "a write in `dir`, in the main checkout or in the repository's own index"
+  - "a change to an existing line of a test file"
+  - "a new file under src/ or a new project import on the CLI start path"
+non_goals:
+  - "a caller of the method: cards T0-CLEANUP-LEFTOVER-CHECK and T0-CLEANUP-LEFTOVER-REMOVE"
+  - "a look inside a submodule: a gitlink directory that exists is a finding, an empty one included"
+  - "a setting for the list of output directories: the list is a constant; a configuration key is a follow-up issue"
+  - "a `node_modules` link: on Linux git lists it as untracked, and on Windows as a directory, ignored or untracked; each is a finding"
+hygiene: "Issue 1044, issue 615 end state; owner chose the run on 2026-12-12; split on the orchestrator's instruction so no card needs a size exception. Codex round 2 (DISAGREE) on the draft that held this check: `--exclude-per-directory=.gitignore` read an untracked `.gitignore` (row h), and `ls-files` skipped submodule content (row j). The method writes the committed `.gitignore` rules into `<index>.exclude`, each nested pattern anchored at its directory, root first so deeper rules win, and reads them with `--exclude-from`. Codex round 3 (DISAGREE): a ref of any remote counted (now only `origin`, row k), and any ignored file counted as disposable output (now a closed list, row l). Sketch: main 70cbf7c2 plus 117 added and 1 deleted lines in 3 files outside the card file (src 50, tests 67, changelog 1; diff SHA-256 5b575b7f...d618); budget 148 = 125% of 118, rounded up. The rows fail on main: the method does not exist. Mutants, each alone, and the rows that fail: M1 untracked files dropped (c, f to i); M2 no skip-worktree marks (a to c, f to j, l); M3 no remote check (d, k); M4 `read-tree HEAD` in place of the tip (a to c, e to j, l); M5 `--exclude-per-directory=.gitignore`, the round 2 form (h); M6 `--exclude-standard` added (f, g, h); M7 nested rules not anchored (i); M8 gitlinks dropped (j); M9 changed tracked files dropped (b); M10 any remote counts, the round 3 form (k); M11 ignored paths dropped (l); M12 any ignored directory counts as output (l); M13 ignored files listed one by one (a to c, f to j, l). On Windows the sketch passes the typecheck and the three DoD files. Lessons checked (docs/LESSONS.md): T0-DIRTY-SUCCESS-2 (run the test file on Linux before the first R3). No CLI-start module is added: `src/probes/git.ts` is already loaded by `goal list`."
+doc_sync: changelog.d/T0-CLEANUP-LEFTOVER-FINDINGS.md (no loop behaviour changes, so neither docs/OPERATIONS.md nor docs/ARCHITECTURE.md)
+---
+
+# T0-CLEANUP-LEFTOVER-FINDINGS
+
+Issue: 1044
+
+## Deliverable
+`GitProbe.leftoverFindings` lists why a folder that git no longer lists as a worktree is no copy of the branch tip. Only the ignore rules committed at the tip count, and only whole `build`, `.gradle`, `.kotlin` and `.review` directories are disposable.
+
+## Context
+A removal that stops on "Filename too long" leaves an unregistered folder. The owner checked 7 such folders by hand against `origin/<card>`. This card puts that check in `GitProbe`. Card T0-CLEANUP-LEFTOVER-CHECK names its findings in the cleanup refusal. Card T0-CLEANUP-LEFTOVER-REMOVE removes a folder with none.
+
+## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
+```powershell
+npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts tests/scenarios/worktree-reclaim.test.ts tests/surface/changelog-fragments.test.ts
+```
+- Expected exit code: 0
+- Assertion: item 1 passes and fails on main 70cbf7c2; item 2 holds every existing test of both files.

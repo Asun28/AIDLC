@@ -1,0 +1,65 @@
+---
+id: T0-CLEANUP-LEFTOVER-CHECK
+title: "card close --cleanup names why it keeps a folder git already unregistered, from GitProbe.leftoverFindings (issue 1044)"
+status: todo
+branch: T0-CLEANUP-LEFTOVER-CHECK
+allow_paths:
+  - src/loop/worktree-reclaim.ts
+  - src/loop/card-closure.ts
+  - tests/scenarios/card-close-cleanup.test.ts
+  - docs/OPERATIONS.md
+  - docs/ARCHITECTURE.md
+  - changelog.d/T0-CLEANUP-LEFTOVER-CHECK.md
+  - specs/tasks/T0-CLEANUP-LEFTOVER-CHECK.md
+dod_command: npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts tests/scenarios/worktree-reclaim.test.ts tests/surface/changelog-fragments.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. When git lists no worktree at the card's expected path, and that path is a directory, no link, that `removeLeftover` refuses, the cleanup step shall call `leftoverReason` on it.
+  - R2. `leftoverReason` shall pass `GitProbe.leftoverFindings` an index file in a new temporary directory outside the directory and the repository, and remove that temporary directory.
+  - R3. `leftoverReason` shall return `<n> findings: <the first three>` when there are findings, the one-line error text when a git call fails, and undefined otherwise.
+  - R4. If `leftoverReason` gives a reason, then the step shall throw main's text followed by `; it stays: <reason>`; otherwise it shall throw main's text. It shall remove nothing and record `closure.cleanup` false.
+  - R5. After the T0-CLEANUP-LONG-PATHS sentence, `docs/OPERATIONS.md` (paragraph `Closure steps (card T0-CLOSE-CLEANUP-2)`) shall name the `; it stays: <reason>` ending and each kind of reason. `docs/ARCHITECTURE.md` (CLOSE item 5) shall name the refusal with findings. `changelog.d/T0-CLEANUP-LEFTOVER-CHECK.md` shall hold one line.
+acceptance:
+  - 1. `tests/scenarios/card-close-cleanup.test.ts`, new test, on the fixture `stopped` of T0-CLEANUP-LEFTOVER-FINDINGS. `leftoverReason` returns undefined and the directory is unchanged. RED on the base: the module has no export `leftoverReason`. [R2] [R3] [dod arm 2]
+  - 2. Same file, one test per row on that leftover, through `markClosure`, in a table named `undecided`. (a) A changed tracked file. (b) No ref under `refs/remotes/origin/` holds the tip. (c) A runner that fails `read-tree` with exit 128. Each message starts with `cleanup: <path> exists and git lists no worktree of branch <id> there; it stays: ` and names the reason. The stored flag is false. The entries, links and file bytes of the path are the same before and after. [R1] [R3] [R4] [dod arm 2]
+  - 3. Existing tests. No existing line of a test file changes. Every existing test of both scenario files passes, among them the refusal rows of T0-CLOSE-LEFTOVER-DIR and acceptance 11 and 14 of T0-CLOSE-CLEANUP-2. Reviewer-verified with `git diff origin/main...HEAD -U0 -- tests/`. [R4] [dod arm 2]
+  - 4. Mutant sweep in the attempt evidence. Each mutant of the hygiene field is applied alone, the new tests run, the named tests fail, and the file is restored before the full DoD. [R2] [R3] [R4]
+  - 5. `docs/OPERATIONS.md`, `docs/ARCHITECTURE.md` and the changelog fragment meet R5 and promise no `.git` or `.review` check (reviewer-verified against the diff). The pins at `tests/scenarios/card-close-cleanup.test.ts:703-749` pass unchanged. [R5] [dod arm 2]
+  - 6. The typecheck is clean, `check:tree` included. [dod arm 1]
+depends_on: [T0-CLEANUP-LEFTOVER-FINDINGS]
+budget: 104
+tdd: true
+diagnosis:
+  root_cause: "After a removal that failed part way, git no longer lists the worktree and the folder stays. On a retry, `findWorktree` finds no entry of the branch (`src/probes/git.ts:146`) and `leftover()` runs (`src/loop/card-closure.ts:445`). `removeLeftover` refuses a folder with more than one entry (`src/loop/worktree-reclaim.ts:84`). The step then throws at `src/loop/card-closure.ts:443` on every retry, with no reason. This card adds the reason from T0-CLEANUP-LEFTOVER-FINDINGS. T0-CLEANUP-LEFTOVER-REMOVE removes a folder with none."
+  same_class: "The root-folder pass of `sweepWorktrees` (`src/loop/worktree-reclaim.ts:202-217`) skips the same leftover as `not empty and not only a node_modules link`; out of scope."
+sweep: "Base: main 70cbf7c2 plus the sketch of T0-CLEANUP-LEFTOVER-FINDINGS. The refusal rows of T0-CLOSE-LEFTOVER-DIR (`tests/scenarios/card-close-cleanup.test.ts:923-937`, `:968-986`) and acceptance 11 and 14 of T0-CLOSE-CLEANUP-2 (`:342-360`, `:406-425`) match main's text as a prefix; their fixtures have no remote-tracking ref, so the message gains that reason, and they pass. `src/loop/card-closure.ts` matches the coverage pathspec of verify-card-run-writes; `reclaimWorktree` adds no card-run write and no journal append. `aidlc cards impact T0-CLEANUP-LEFTOVER-CHECK --worktree`, cards: T0-CLEANUP-LEFTOVER-FINDINGS comes before this card and T0-CLEANUP-LEFTOVER-REMOVE after it, by `depends_on`. These open cards are not ordered with this card, and the second card to merge syncs its base by a merge. `src/loop/card-closure.ts`: T0-CLOSE-RUN-RECORDS, T0-LESSON-DEFAULT-NONE. This test file: T0-CLOSE-RUN-RECORDS. `docs/OPERATIONS.md`: T0-AGENT-GIT-READONLY, T0-CLOSE-RUN-RECORDS, T0-FINDING-EVENTS-OWED, T0-LESSON-DEFAULT-NONE, T0-RELEASE-DEADLINE-EXTEND, T0-REVIEW-DIM6-SPECIAL-CASE, T0-SHIP-POOL-AFTER-MERGE, T1-R3-PANEL, T1-R3-PANEL-FOLD, T1-R3-PANEL-ON, T1-REVIEW-POLICY-PIN. `docs/ARCHITECTURE.md`: T0-LESSON-DEFAULT-NONE, T0-RELEASE-DEADLINE-EXTEND, T0-SHIP-POOL-AFTER-MERGE, T1-R3-PANEL, T1-RUNNER-SPLIT-ACT, T1-RUNNER-SPLIT-ASSESS, T1-RUNNER-SPLIT-ATTEMPT, T1-RUNNER-SPLIT-BYTES, T1-RUNNER-SPLIT-FINDINGS. Each of them edits other text; this card adds one sentence to the Closure steps paragraph and one to CLOSE item 5. Test files: `tests/scenarios/worktree-reclaim.test.ts` is in the DoD; `tests/surface/card-runner-family.test.ts` and `tests/surface/removed-surface.test.ts` name `src/loop/card-closure.ts` and pass on the sketch."
+forbid:
+  - network
+  - "a removal of a directory with content: that is card T0-CLEANUP-LEFTOVER-REMOVE"
+  - "a `.git` or `.review` check, or a promise of one in the docs or the changelog: that is card T0-CLEANUP-LEFTOVER-REMOVE"
+  - "a change to an existing line of a test file"
+  - "a new file under src/ or a new project import on the CLI start path"
+non_goals:
+  - "the removal, and the `.git` and `.review` entry guards before it: card T0-CLEANUP-LEFTOVER-REMOVE"
+  - "the root-folder rows of `aidlc worktree reclaim` (follow-up issue)"
+hygiene: "Issue 1044, issue 615 end state; owner chose the run on 2026-12-12; split on the orchestrator's instruction so no card needs a size exception. Codex round 2 (DISAGREE): the changelog and OPERATIONS text promised a `.git` repository check this card does not run; both now name only the findings of `leftoverFindings`, and the `.git` text moved to T0-CLEANUP-LEFTOVER-REMOVE. Codex round 3: the open-card overlaps are now listed in `sweep`, and row 2b names `refs/remotes/origin/`. Sketch: main 70cbf7c2 plus T0-CLEANUP-LEFTOVER-FINDINGS plus 77 added and 6 deleted lines in 6 files outside the card file (src 29, tests 49, docs and changelog 5; diff SHA-256 1086d30f...40ab); budget 104 = 125% of 83, rounded up. The new tests fail on the base: the module has no export `leftoverReason`. Mutants, each alone on the sketch, and the tests that fail: M1 a failing git call read as no reason (2c); M2 the temporary directory kept (1); M3 `leftoverReason` not called (2a, 2b, 2c); M4 the reason left out of the message (2a, 2b, 2c); M5 findings read as no reason (2a, 2b). Lessons checked (docs/LESSONS.md): T0-DIRTY-SUCCESS-2 (run the test file on Linux before the first R3), T0-CLOSE-LEFTOVER-DIR (read `git diff origin/main...HEAD -U0` of each protected test file). No CLI-start module is added: the two src files are already loaded by `goal list`, and `node:os` is a built-in."
+doc_sync: docs/OPERATIONS.md (Closure steps paragraph), docs/ARCHITECTURE.md (CLOSE item 5, CLAUDE.md Conventions), changelog.d/T0-CLEANUP-LEFTOVER-CHECK.md, .claude/skills/verify-card-run-writes/SKILL.md (in sync: `src/loop/card-closure.ts` changes, no write or its order; at CLOSE the coordinator moves the sync commit to the merge commit)
+---
+
+# T0-CLEANUP-LEFTOVER-CHECK
+
+Issue: 1044
+
+## Deliverable
+When `card close --cleanup` refuses a folder that git already unregistered, the message names the findings of `GitProbe.leftoverFindings`. The folder always stays.
+
+## Context
+Card T0-CLEANUP-LONG-PATHS stops new "Filename too long" failures. A folder that an earlier failure left still refuses every retry, with no reason. Card T0-CLEANUP-LEFTOVER-FINDINGS gives the git check. This card reports its findings. Card T0-CLEANUP-LEFTOVER-REMOVE removes a folder with none.
+
+## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
+```powershell
+npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts tests/scenarios/worktree-reclaim.test.ts tests/surface/changelog-fragments.test.ts
+```
+- Expected exit code: 0
+- Assertion: items 1 and 2 pass and fail on the base with T0-CLEANUP-LEFTOVER-FINDINGS; item 3 holds every existing test of both files.
