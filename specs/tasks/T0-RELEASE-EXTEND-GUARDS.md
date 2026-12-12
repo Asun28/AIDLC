@@ -52,3 +52,62 @@ npm run typecheck && node --test tests/scenarios/goal-owed.test.ts
 ```
 - Expected exit code: 0
 - Assertion: the new test passes on main and after; every other test passes with no line changed.
+
+## PR summary
+
+### What
+A new scenario test pins what `aidlc goal extend` leaves unchanged. It covers six release attempts, the goal's authorizations and the operation ledger. No product code changes.
+
+### Why / Intent
+Issues 540 part (c) and 880. Card T0-RELEASE-DEADLINE-EXTEND will move release deadlines in an extension. This card first pins the attempts that must not move, on main. The owner split the earlier card in two on 2026-12-11, because one card was over the size limit.
+
+### How / Behaviour
+`tests/scenarios/goal-owed.test.ts` gains the helpers `release`, `deadlineNotes`, `shown`, `guarded` and `assertKept`. `guarded` builds the `waiting` goal with one authorization, one ledger record and six attempts. The test extends the goal to `LATER` and compares each kept record, the authorizations and the ledger bytes.
+
+### System impact
+CLI/API/state compatibility: Not applicable: the change is one test file.
+Performance and resource lifetime: the test uses one temporary state directory and removes it in `finally`.
+Concurrency and locking: Not applicable: no lock changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: test code only.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable.
+Dependency changes: none.
+
+### Tests and review
+The new test `T0-RELEASE-EXTEND-GUARDS acceptance 1` passes on main, as the card expects. It also checks that the journal holds no `releaseDeadline` NOTE. No existing test line changes.
+Failure cases: nine mutants of `extendDeadline` each make the new test fail. The table under Attempt evidence lists them.
+Evidence and verification limits: the DoD ran on Windows with Node 22. CI runs the full suite and the build.
+
+### Risk
+Low. The change adds one test and changes no product code.
+Failure and detection: a later change that moves a kept attempt fails this test and names the attempt.
+Rollback and state recovery: revert the commit. No state is left behind.
+
+### Ownership
+Card T0-RELEASE-EXTEND-GUARDS, goal g-20261212101032-560ca4, issues 540 and 880.
+
+### Docs
+Not applicable: the card changes no behaviour, so no changelog fragment and no doc change.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/goal-owed.test.ts`, `T0-RELEASE-EXTEND-GUARDS acceptance 1`, built on `release`, `deadlineNotes`, `shown`, `guarded` and `assertKept` | pass (ok 20) |
+| 2 | The other 26 tests of `goal-owed.test.ts` pass. `git diff origin/main` shows 40 added lines after the last line and no removed line; `git diff --stat origin/main` lists only the two allowed paths | pass |
+| 3 | `npm run typecheck`, `check:tree` included: 466 pass, 0 fail | pass |
+
+DoD on Windows (Node 22): exit 0; typecheck clean; `check:tree` 466 pass, 0 fail; `goal-owed.test.ts` 27 pass, 0 fail.
+
+Guard sweep: the change adds no guard in `src/`. tdd false: the test pins what main already does, so no RED exists. Mutant probes instead: each line alone was put before `this.writeBoard(saved)` in `extendDeadline` (`src/loop/controller.ts:1239`), the new test was run, and the file was restored with `git checkout`.
+- M1 re-save each DONE attempt with the new deadline: fails `rel-done is unchanged`.
+- M2 the same for STOP: fails `rel-stop is unchanged`.
+- M3 the same for another generation: fails `rel-gen is unchanged`.
+- M4 the same for every attempt of another goal: fails `rel-other is unchanged`.
+- M5 the same for a deadline equal to the new one: fails `rel-equal is unchanged`.
+- M6 the same for a later deadline: fails `rel-later is unchanged`.
+- M7 save the goal with no authorization: fails `the authorizations and the ledger are unchanged`.
+- M8 mark the goal's ledger record issued: fails `the authorizations and the ledger are unchanged`.
+- M9 append a `releaseDeadline` NOTE: fails the deep-equal of the deadline NOTEs.

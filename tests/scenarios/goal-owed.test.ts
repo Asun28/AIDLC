@@ -703,3 +703,43 @@ test('T0-EXTEND-CARD-NOTE-RECOVERY acceptance 3: a re-admission whose card NOTE 
     fx.cleanup();
   }
 });
+// Card T0-RELEASE-EXTEND-GUARDS (issue 540 part c, issue 880): what an extension leaves as it is among the release attempts of a goal.
+/** A release attempt of goal `g` in PREPARE at the goal deadline, with the fields of `extra`. */
+const release = (fx: Fixture, g: Goal, id: string, extra: Partial<ReleaseAttempt> = {}) =>
+  fx.store.saveRelease(ReleaseAttempt.parse({ id, goalId: g.id, generation: g.generation, target: 'staging', state: 'PREPARE', startedAt: fx.now(), deadline: g.deadlines.goalDeadline, updatedAt: fx.now(), ...extra }));
+/** The deadline NOTEs of the goal journal, in order, and each shown as `extension`, the card id, or the release move. */
+const deadlineNotes = (fx: Fixture, id: string) => fx.events(id).filter((e) => e.type === 'NOTE' && (e.data['extension'] || e.data['cardDeadline'] || e.data['releaseDeadline']));
+const shown = (fx: Fixture, id: string) => deadlineNotes(fx, id).map((e) => e.data['releaseDeadline'] ?? e.cardId ?? 'extension');
+/** The `waiting` goal with one authorization, one ledger record and six attempts that an extension to `LATER` leaves as they are. */
+function guarded(fx: Fixture) {
+  const g = waiting(fx);
+  fx.ops.recordIntent({ kind: 'deploy', goalId: g.id, releaseAttempt: 'rel-1', target: 'staging', candidateDigest: 'dg-1', ownerGeneration: 0, timeoutMs: 60_000, effects: ['deploy'] }, fx.now());
+  const ledger = () => Object.fromEntries(fs.readdirSync(fx.paths.operations).map((f) => [f, readFileSync(path.join(fx.paths.operations, f), 'utf8')]));
+  const kept = [
+    release(fx, g, 'rel-done', { state: 'DONE', disposition: 'delivered' }),
+    release(fx, g, 'rel-stop', { state: 'STOP', stop: makeStop('time', 'admission deadline reached', 'extend', { at: fx.now(), global: false }) }),
+    release(fx, g, 'rel-gen', { generation: g.generation + 1 }),
+    release(fx, { ...g, id: 'g-other' }, 'rel-other'),
+    release(fx, g, 'rel-equal', { deadline: LATER }),
+    release(fx, g, 'rel-later', { deadline: '2027-01-01T00:00:00.000Z' }),
+  ];
+  assert.deepEqual([Object.keys(ledger()).length, g.authorizations.length], [1, 1], 'one ledger record and one authorization');
+  return { g, kept, ledger, bytes: ledger() };
+}
+/** Each attempt of `kept` equals its earlier record, and the authorizations and the ledger bytes are unchanged. */
+function assertKept(fx: Fixture, { g, kept, ledger, bytes }: ReturnType<typeof guarded>): void {
+  for (const r of kept) assert.deepEqual(fx.store.getRelease(r.id), r, `${r.id} is unchanged`);
+  assert.deepEqual([fx.goal(g.id).authorizations, ledger()], [g.authorizations, bytes], 'the authorizations and the ledger are unchanged');
+}
+
+test('T0-RELEASE-EXTEND-GUARDS acceptance 1: an extension leaves a DONE, a STOP, another generation, another goal, an equal and a later attempt, the authorizations and the ledger as they are, and journals no release NOTE [R1] [R2] [R3] [R4] [R5]', () => {
+  const fx = makeFixture();
+  try {
+    const arranged = guarded(fx);
+    extend(fx, arranged.g.id);
+    assertKept(fx, arranged);
+    assert.deepEqual(shown(fx, arranged.g.id), ['extension', CARD]);
+  } finally {
+    fx.cleanup();
+  }
+});
