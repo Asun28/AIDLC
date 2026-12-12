@@ -91,3 +91,13 @@ Guard sweep. The test `acceptance 1(guards)` commits nested rules at a new tip: 
 - G9 every tracked path counts as a gitlink: rows a to c, f to j, l and the guard test.
 - G10 an output name matched as a substring of the path: guard test.
 The guard test adds no requirement: it checks R3, R5 and R8 on nested rules, which rows (a) to (l) do not reach.
+
+R3 decision 1 (codex) blocked on five findings; each is repaired on the next candidate.
+- index-hooks-enabled: every git call of the method carries `noHookOptions` (`core.hooksPath=/dev/null` and each named hook off). A failed read of the named hooks throws its `GitProbeError`.
+- split-index-side-write: every call carries `-c core.splitIndex=false`.
+- ignore-trailing-space-anchoring: `rootedRules` drops the trailing spaces no backslash escapes before it decides the anchoring.
+- ignore-file-bom-handling: `rootedRules` drops a leading UTF-8 BOM of each committed file.
+- exception-converted-to-result: row (e) uses `assert.throws` and checks `GitProbeError`, its message and exit 128. The other rows compare arrays with `deepEqual`.
+Class sweep in `allow_paths`. Writes: `GIT_NO_LAZY_FETCH=1` keeps a partial clone from fetching. Ignore parsing: a linked `.gitignore` (mode 120000) gives no rules, as git reads none. Fake tests: no other row catches an exception.
+Each repair, loosened alone, fails `acceptance 1(guards)`: H1 hooks on; H2 split index allowed; H3 BOM kept; H4 trailing spaces kept; H5 linked `.gitignore` read; G3 comments and blank lines rewritten. H6, the named-hook read failure as a plain `Error`, fails `acceptance 1(guards e)`. The guard test now also sets a `post-index-change` hook, a named hook and `core.splitIndex`, and asserts the top of `.git` is unchanged apart from the index files.
+Budget: 148 lines outside the card file (src 63, tests 84, changelog 1).

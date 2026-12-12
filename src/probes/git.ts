@@ -95,12 +95,14 @@ const LEFTOVER_OUTPUT = new Set(['build', '.gradle', '.kotlin', '.review']);
 /**
  * The rules of the `.gitignore` committed in directory `base` of a tree, rewritten for one exclude file read at the top (card
  * T0-CLEANUP-LEFTOVER-FINDINGS). A pattern with a slash before its end is anchored at `base`; any other matches at any depth
- * below `base`. The rules of the root file (`base` `.`), comments and blank lines stay as written.
+ * below `base`. As in git, a leading UTF-8 BOM and the trailing spaces no backslash escapes are dropped first. The rules of the
+ * root file (`base` `.`), comments and blank lines stay as written apart from that.
  */
 function rootedRules(base: string, text: string): string[] {
   const at = base.replace(/[*?[\\]/g, '\\$&');
-  return text.split(/\r?\n/).map((line) => {
-    if (base === '.' || !line.trim() || line.startsWith('#')) return line;
+  return text.replace(/^\uFEFF/, '').split(/\r?\n/).map((raw) => {
+    const line = raw.replace(/^((?:[^\\]|\\.)*?) +$/, '$1');
+    if (base === '.' || !line || line.startsWith('#')) return line;
     const bang = line.startsWith('!') ? '!' : '';
     const pattern = line.slice(bang.length);
     const anchored = pattern.replace(/\/$/, '').includes('/');
@@ -167,12 +169,13 @@ export class GitProbe {
    * `M <path>` for each changed tracked file, `?? <path>` for each untracked one, and `!! <path>` for each ignored path other
    * than a whole `LEFTOVER_OUTPUT` directory. A tracked file missing from `dir` is marked skip-worktree and is no finding.
    * Only the `.gitignore` files of the tip count: `info/exclude`, `core.excludesFile` and the files in `dir` do not. It writes
-   * only the index file `index` and `<index>.exclude`. Throws the `GitProbeError` of a git call that fails.
+   * only `index` and `<index>.exclude`, with hooks, a split index and lazy fetches off. Throws the `GitProbeError` of a failed git call.
    */
   leftoverFindings(mainRoot: string, dir: string, branch: string, index: string): string[] {
-    const env = { ...process.env, GIT_INDEX_FILE: index };
+    const env = { ...process.env, GIT_INDEX_FILE: index, GIT_NO_LAZY_FETCH: '1' };
+    const noHooks = noHookOptions(mainRoot, (command, args, options) => { const r = this.runner(command, args, { timeoutMs: 60_000, ...options }); if (r.timedOut || (r.exitCode !== 0 && r.exitCode !== 1)) throw new GitProbeError(args, r); return r; });
     const step = (args: string[], input?: string): string => {
-      const r = this.runner('git', [...LONG_PATHS, '-c', 'core.fsmonitor=false', `--work-tree=${dir}`, ...args], { cwd: mainRoot, timeoutMs: 300_000, env, input });
+      const r = this.runner('git', [...LONG_PATHS, ...noHooks, '-c', 'core.splitIndex=false', '-c', 'core.fsmonitor=false', `--work-tree=${dir}`, ...args], { cwd: mainRoot, timeoutMs: 300_000, env, input });
       if (!ok(r)) throw new GitProbeError(args, r);
       return r.stdout;
     };
@@ -188,8 +191,8 @@ export class GitProbe {
       const [mode = '', object = ''] = entry.slice(0, entry.indexOf('\t')).split(' ');
       return { mode, object, file: entry.slice(entry.indexOf('\t') + 1) };
     });
-    // Root first, deeper files later: the last rule that matches wins, so a deeper `.gitignore` wins as in git.
-    const ignoreFiles = staged.filter((e) => path.posix.basename(e.file) === '.gitignore').sort((a, b) => a.file.split('/').length - b.file.split('/').length);
+    // Regular files only, as git reads no linked `.gitignore`. Root first, deeper files later: the last matching rule wins, as in git.
+    const ignoreFiles = staged.filter((e) => /^100/.test(e.mode) && path.posix.basename(e.file) === '.gitignore').sort((a, b) => a.file.split('/').length - b.file.split('/').length);
     const rules = ignoreFiles.flatMap((e) => rootedRules(path.posix.dirname(e.file), step(['cat-file', 'blob', e.object])));
     writeFileSync(`${index}.exclude`, `${rules.join('\n')}\n`);
     const others = (more: string[]) => nulList(step(['ls-files', '-z', '--others', ...more, `--exclude-from=${index}.exclude`]));
