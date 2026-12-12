@@ -288,16 +288,12 @@ export class CardRunner {
   /** The author disputes an open finding with a note; the next round or decision receives the note. */
   disputeFinding(goal: Goal, card: Card, run: CardRun, id: string, note: string, kind: DisputeKind = 'wrong'): CardRun {
     const now = this.clock();
-    const next = this.changeFinding(goal, card, run, id, (findings) => disputeFinding(findings, id, note, now, kind));
-    this.journal(goal.id).append({ type: 'FINDING_DISPUTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { finding: id.toUpperCase(), note: note.trim(), kind, disputes: next.findings.find((f) => f.id === id.toUpperCase())?.disputes.length ?? 0 } });
-    return next;
+    return this.changeFinding(goal, card, run, id, (findings) => disputeFinding(findings, id, note, now, kind));
   }
 
   /** The author withdraws a dispute: the finding is open again and the next round verifies it. */
   acceptFinding(goal: Goal, card: Card, run: CardRun, id: string): CardRun {
-    const next = this.changeFinding(goal, card, run, id, (findings) => acceptFinding(findings, id));
-    this.journal(goal.id).append({ type: 'FINDING_ACCEPTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { finding: id.toUpperCase() } });
-    return next;
+    return this.changeFinding(goal, card, run, id, (findings) => acceptFinding(findings, id));
   }
 
   /**
@@ -436,16 +432,23 @@ export class CardRunner {
    * A disposition changes the persisted run under the card-run lock (`GoalStore.updateCardRun`), never the
    * caller's snapshot: the record is read inside the lock, a stop saved meanwhile refuses, the lease is
    * fenced at the run's generation, and only the changed finding is written back into that record, so no
-   * disposition overwrites another window's.
+   * disposition overwrites another window's. The write owes the event of the disposition it stores (card T0-FINDING-EVENTS-OWED):
+   * FINDING_DISPUTED for a disputed finding, FINDING_ACCEPTED for one open again. The command appends it after the write; an
+   * append that fails is made once by the next card command that delivers owed events.
    */
   private changeFinding(goal: Goal, card: Card, run: CardRun, id: string, change: (findings: ReviewFinding[]) => ReviewFinding[]): CardRun {
-    return this.updateRun(goal.id, card.id, (persisted) => {
+    let owed: OwedEvent | undefined;
+    const next = this.updateRun(goal.id, card.id, (persisted) => {
       const current = persisted ?? run;
       this.guardFindingsMutation(current);
       if (current.ownerGeneration !== undefined) this.leases.fence(resourceKeys.card(this.repo.key, card.id), current.ownerGeneration, currentActor(), this.clock());
-      const changed = change(current.findings).find((f) => f.id === id.toUpperCase());
-      return { ...current, findings: current.findings.map((f) => (changed && f.id === changed.id ? changed : f)) };
+      const changed = change(current.findings).find((f) => f.id === id.toUpperCase())!;
+      const last = changed.disputes.at(-1)!;
+      owed = changed.disposition === 'disputed' ? this.owe(goal, 'FINDING_DISPUTED', { finding: changed.id, note: last.note, kind: last.kind, disputes: changed.disputes.length }) : this.owe(goal, 'FINDING_ACCEPTED', { finding: changed.id });
+      return { ...current, findings: current.findings.map((f) => (f.id === changed.id ? changed : f)), journalOwed: this.owedWith(goal.id, current, owed) };
     });
+    this.deliverOwed(goal, card, next, { keys: [owed!.key] });
+    return next;
   }
 
   /**

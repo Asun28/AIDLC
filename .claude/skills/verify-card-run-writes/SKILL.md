@@ -18,7 +18,7 @@ Harm: a card the journal reports in one state while the run record holds another
 
 ## Coverage
 - `tests/scenarios/fault-points.test.ts`: `enumerate`, `underFaults`, `recover`, `check`, `drive`, `endState`, `judge`
-- `src/loop/card-runner.ts`: `CardRunner.recordAttempt`, `CardRunner.preReview`, `CardRunner.formalReview`, `CardRunner.next`, `CardRunner.applyShipResult`, `CardRunner.save`, `CardRunner.deliverOwed`, `CardRunner.markClosure`
+- `src/loop/card-runner.ts`: `CardRunner.recordAttempt`, `CardRunner.preReview`, `CardRunner.formalReview`, `CardRunner.next`, `CardRunner.applyShipResult`, `CardRunner.save`, `CardRunner.deliverOwed`, `CardRunner.markClosure`, `CardRunner.disputeFinding`, `CardRunner.acceptFinding`
 - `src/loop/card-review-common.ts`: `commitReviewed`, `recordResidualHandoff`
 - `src/loop/card-pre-review.ts`: `preReview`, `preReviewGate`
 - `src/loop/card-formal-review.ts`: `formalReview`, `commitFormalResult`
@@ -55,6 +55,10 @@ Two further tests fail the `PRE_REVIEW_DECIDED` append of `card next` after the
 write that drops an expired R2 round, and after the write that stores the
 residual hand-off of exhausted R2 rounds (`onExhausted: ship`); the next
 `card next` appends the event once.
+Two more tests fail each card-run write and journal append of
+`review dispute` and of `review accept` in turn; after each fault, the next
+`card next` journals the event once if the disposition is stored, and
+otherwise not at all.
 
 Sync commit: `b5503d6d70d9cef4e887c1ae4c132fcc9c107105`
 

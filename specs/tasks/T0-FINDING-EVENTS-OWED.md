@@ -117,3 +117,24 @@ Card T0-FINDING-EVENTS-OWED, issue 1040.
 
 ### Docs
 `docs/OPERATIONS.md` gains one sentence in the paragraph of card T0-JOURNAL-FAULT-EVENTS; the verify skill's coverage record names the two methods. The changelog fragment records the change.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/fault-points.test.ts`, `acceptance 1 (issue 1040)`. RED on 65c4c16d (main src): `k=2: the next card next appends the lost event once when the disposition is stored, and none when it is not`, 0 !== 1 | pass |
+| 2 | Same file, `acceptance 2 (issue 1040)`. RED on 65c4c16d: the same message, 0 !== 1 | pass |
+| 3 | The DoD test files: 332 tests, 332 pass, no existing test line changed (`git diff origin/main -- tests/` adds the import names and the new describe only) | pass |
+| 4 | `tests/surface/templates.test.ts` in the DoD, with `CardRunner.disputeFinding` and `CardRunner.acceptFinding` in the coverage record | pass |
+| 5 | `src/loop/card-runner.ts` 13 added, 10 deleted, in `disputeFinding`, `acceptFinding` and `changeFinding` only; `src/core/types.ts` the `OwedEvent.type` enum and its comment; `changelog-fragments.test.ts` passes | pass; reviewer reads the diff |
+| 6 | `npm run typecheck` with `check:tree`: 466 pass; `npm run build && npm run bench -- --check`: `bench: every count within its ceiling (6 journeys)`, `cli.start` modules 272 | pass |
+
+DoD on Windows (Node 22), host CPU at 100 % from parallel lanes: exit 0 in 856 s; the DoD test files took 593 s.
+
+Guard sweep, each mutant alone on `src/loop/card-runner.ts`, then restored. Items 1 and 2 ran for M1 to M6:
+- M1 the `deliverOwed` call removed: both fail.
+- M2 the write records nothing owed (`journalOwed` kept): both fail.
+- M3 `keys: []`: both fail.
+- M4 `hold: 'others'` added: both fail (`the fault-free command appends the earlier owed event once, completed`).
+- M5 the event type always `FINDING_DISPUTED`: acceptance 2 fails. M6 always `FINDING_ACCEPTED`: acceptance 1 fails.
+- M7 the finding filter `f.id === changed.id` loosened to `true`: 7 of 122 tests of `t0-flow`, `card-goal`, `dispute-kind` and `review-rule` fail.
