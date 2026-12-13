@@ -6,7 +6,7 @@ import path from 'node:path';
 import { GitProbe, GitProbeError, noHookOptions } from '../../src/probes/git.ts';
 import { runSync, scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
 import { collectCandidateDiff } from '../../src/review/pre-review.ts';
-import { tmpDir } from './helpers.ts';
+import { git, tmpDir } from './helpers.ts';
 
 // Drive-neutral fixture paths: Windows keeps a drive letter, POSIX runners use an absolute root.
 const D = process.platform === 'win32' ? 'C:' : '';
@@ -181,6 +181,26 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
+  });
+
+  it('cleanMergeParent names the second parent of a clean merge only (T0-BASE-SYNC-CLEAN-MERGE acceptance 3)', (t) => {
+    const repo = tmpDir('aidlc-clean-merge-'), probe = new GitProbe();
+    t.after(() => rmSync(repo, { recursive: true, force: true }));
+    const g = (...args: string[]) => git(repo, args);
+    const commit = (file: string, text: string, ...flags: string[]) => (writeFileSync(path.join(repo, file), text, 'utf8'), g('add', '-A'), g('commit', '-q', '-m', file, ...flags), g('rev-parse', 'HEAD'));
+    g('init', '-q', '-b', 'main');
+    const base0 = commit('a.txt', '1\n');
+    const card = (g('checkout', '-q', '-b', 'card'), commit('card.txt', 'card\n'));
+    const tip = (g('checkout', '-q', 'main'), commit('b.txt', 'base\n'));
+    const clean = (g('checkout', '-q', 'card'), g('merge', '-q', '--no-edit', 'main'), g('rev-parse', 'HEAD'));
+    const after = [probe.cleanMergeParent(repo, clean, card), probe.cleanMergeParent(repo, clean, tip), probe.cleanMergeParent(repo, card, base0), probe.cleanMergeParent(repo, 'f'.repeat(40), card), probe.cleanMergeParent(repo, commit('card.txt', 'evidence\n'), card)];
+    assert.deepEqual(after, [tip, undefined, undefined, undefined, undefined], 'a clean merge into the card; another first parent; one parent; no such commit; a commit after the merge');
+    g('reset', '-q', '--hard', clean);
+    assert.equal(probe.cleanMergeParent(repo, commit('extra.txt', 'x\n', '--amend'), card), undefined, 'a merge commit with a change of its own');
+    g('reset', '-q', '--hard', card);
+    const side = commit('b.txt', 'card side\n');
+    assert.equal(spawnSync('git', ['merge', '-q', '--no-edit', 'main'], { cwd: repo, windowsHide: true }).status, 1, 'the merge conflicts');
+    assert.equal(probe.cleanMergeParent(repo, commit('b.txt', 'resolved\n'), side), undefined, 'a merge that resolved a conflict');
   });
 });
 
