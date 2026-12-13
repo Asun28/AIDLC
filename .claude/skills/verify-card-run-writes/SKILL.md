@@ -26,11 +26,12 @@ Harm: a card the journal reports in one state while the run record holds another
 - `src/loop/card-ship-result.ts`: `applyShipResult`
 - `src/loop/card-ship.ts`: `ship`
 - `src/loop/card-findings.ts`: `disputeFinding`, `acceptFinding`
+- `src/loop/card-attempt.ts`: `recordAttempt`
 - `src/state/goal-store.ts`: `GoalStore.saveCardRun`, `GoalStore.updateCardRun`
 - `src/state/store.ts`: `atomicWriteJson`, `atomicWriteText`
 - `src/state/journal.ts`: `Journal.append`
 
-The commands driven are `card attempt` (a success at BUILD), `review pre`
+The check drives `card attempt` (a success at BUILD), `review pre`
 (an R2 pass), `review r3` (an R3 pass), `card next` at SHIP after the R3
 pass (ship to CLOSE; its `CARD_STATE` BUILD to CLOSE is owed in the CLOSE
 write and appended after it, through the runner's write wrappers
@@ -47,7 +48,7 @@ WAIT whose `ciWait` names an owner generation one above the run's (STOP/ci,
 the `ciWait` kept) and `card next` at a CI WAIT that passes its stops
 (`resumeCi` merges; CLOSE with no `ciWait` and no review-pool request);
 both stages seed the `ciWait`. Stage I drives `card next` at SHIP whose ship
-ends `ci-timeout` with checks still pending on PR 42: the failed-result write
+ends `ci-timeout` with checks pending on PR 42: the failed-result write
 stores the CI WAIT, and its end is CLOSE after one ship and one `resumeCi` call. Invariants I1 to I6 and the liveness comparison are in the
 test file and in docs/OPERATIONS.md, Fault-point check. Stage J drives
 `card next` at SHIP whose ship ends `dod-failed` once: the failed-result write
@@ -57,7 +58,7 @@ write that drops an expired R2 round and the write that stores the
 residual hand-off of exhausted R2 rounds (`onExhausted: ship`); the next
 `card next` appends the event once.
 Two tests fail each card-run write and journal append of
-`review dispute` and of `review accept` in turn; after each fault, the next
+`review dispute` and `review accept` in turn; after each fault, the next
 `card next` journals the event once if the disposition is stored, else
 never.
 
@@ -67,7 +68,7 @@ Sync commit: `aa855b6e99575a5a0c13168c02e22005a610b8cf`
 ```
 node --test tests/scenarios/fault-points.test.ts
 ```
-About 540 seconds on a loaded Windows machine (47 tests). CI runs it
+About 540 s on a loaded Windows machine (47 tests). CI runs it
 in `npm test` on each push.
 
 ## Bounds and assumptions
@@ -78,7 +79,7 @@ in `npm test` on each push.
   a failed write throws and changes nothing.
 - The lookup, label and submit calls of `card close --followups` go to
   a scripted gh; the interruption after its reservation is a throw from
-  a wrapped store update, not the death of a process.
+  a wrapped store update, not a process death.
 - A fault is a throw from `fs.renameSync` onto the card-run record or
   from `fs.appendFileSync` onto the goal journal.
 - Fixed fixture clock; git, gh and the reviewers are scripted
@@ -95,10 +96,10 @@ when deciding whether a change, a command or a write is covered.
 A scratch break of `CardRunner.preReview` in `src/loop/card-runner.ts`
 made the check fail on the real code. Read
 `references/shown-failing.md` when you doubt the check can fail, or
-when Extending the check asks for your own scratch break.
+when Extending the check asks for a scratch break.
 
 ## Bug or modelling error
-Replay the counterexample against the real code step by step: the
+Replay the counterexample on the real code step by step: the
 command, the write that failed, the stored run and the journal after it,
 each recovery step. If a step cannot happen in the code (a write or an
 order the code never makes, a recovery move no directive names), the
@@ -131,7 +132,7 @@ Tell whether a change touches covered code:
 and the quoted pathspec covers every file of the card runner, whether the
 record names it or not).
 Then exactly one outcome:
-- **in sync**: covered files unchanged, or changed without a change to a
+- **in sync**: covered files unchanged, or changed with no change to a
   write or its order, and the check passes; the sync commit may move.
 - **updated**: the check and the record were changed to match the code
   (Extending the check); then the sync commit moves.

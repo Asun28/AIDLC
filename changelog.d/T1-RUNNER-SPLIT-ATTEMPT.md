@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-ATTEMPT: the three functions of the attempt record and of the candidate withdrawal, `recordAttempt`, `withdrawCandidate` and `withdrawalRefusal`, moved unchanged to `src/loop/card-attempt.ts`.

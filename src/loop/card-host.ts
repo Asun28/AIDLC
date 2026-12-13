@@ -2,7 +2,7 @@
  * The members of `CardRunner` that the functions of the `card-*.ts` files take as `deps`, and the types those files and
  * `CardRunner` share.
  */
-import type { CardRun, Card, EffortLevel, Goal, JournalEvent, OwedEvent, ShipMode, StopRecord } from '../core/types.ts';
+import type { CardRun, Card, EffortLevel, Goal, JournalEvent, LoopDod, OwedEvent, ShipMode, StopRecord } from '../core/types.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
 import type { OperationLedger } from '../coordination/reconcile.ts';
 import type { ReviewQueue } from '../coordination/review-queue.ts';
@@ -49,6 +49,7 @@ export interface CardHost {
   applyShipResult(goal: Goal, card: Card, run: CardRun, result: ShipResult, operationId: string, reviewKey: string, candidateDigest: string, bindings?: { policyHash?: string; deltaPaths?: string[] }, resume?: number): { run: CardRun; directive: CardDirective };
   saveRun(run: CardRun, within?: (write: () => void) => void): CardRun;
   deliverState(goal: Goal, card: Card, saved: CardRun, owed: OwedEvent, writer?: DispatchWriter): void;
+  loopDod(card: Card, worktree: string | undefined, probe: { sha: string; clean: boolean } | undefined): LoopDod;
 }
 
 export type CardDirective =
