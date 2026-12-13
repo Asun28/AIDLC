@@ -92,8 +92,12 @@ export function removeLeftover(dir: string, dryRun = false): boolean {
   return true;
 }
 
-/** Why a leftover stays (card T0-CLEANUP-LEFTOVER-CHECK): `<n> findings: <the first three>` of `leftoverFindings`, whose index is in a new temporary directory removed after, the one-line error of a failed git call, or undefined. */
+/** Why a leftover stays (card T0-CLEANUP-LEFTOVER-CHECK): a resolved `os.tmpdir()` inside `dir` or `mainRoot`, with no git call; else `<n> findings: <the first three>` of `leftoverFindings`, whose index is in a new temporary directory removed after, the one-line error of a failed git call, or undefined. */
 export function leftoverReason(git: GitProbe, mainRoot: string, dir: string, branch: string): string | undefined {
+  const tmp = realpathSync.native(os.tmpdir());
+  const inside = (tree: string) => { const rel = path.relative(realpathSync.native(tree), tmp); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
+  const tree = [dir, mainRoot].find(inside);
+  if (tree) return `the temporary directory ${tmp} is inside ${tree}`;
   const temp = mkdtempSync(path.join(os.tmpdir(), 'aidlc-leftover-'));
   try {
     const findings = git.leftoverFindings(mainRoot, dir, branch, path.join(temp, 'index'));

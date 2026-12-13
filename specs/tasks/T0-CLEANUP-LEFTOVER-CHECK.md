@@ -75,7 +75,7 @@ npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts test
 Issue 1044: a removal that stops part way leaves a folder, and every retry refused it with no reason. This card reports the findings of `GitProbe.leftoverFindings`. The removal of a folder with no finding is card T0-CLEANUP-LEFTOVER-REMOVE.
 
 ### How / Behaviour
-`leftoverReason` in `src/loop/worktree-reclaim.ts` runs `leftoverFindings` with an index in a new temporary directory and removes that directory. It returns the count and the first three findings, the one-line error of a failed git call, or nothing. The cleanup step of `src/loop/card-closure.ts` calls it only for a directory, no link, that git does not list and `removeLeftover` refuses.
+`leftoverReason` in `src/loop/worktree-reclaim.ts` first resolves `os.tmpdir()`. When it is inside the folder or the repository, it returns `the temporary directory <t> is inside <tree>` and runs no git call. Otherwise it runs `leftoverFindings` with an index in a new temporary directory and removes that directory. It returns the count and the first three findings, the one-line error of a failed git call, or nothing. The cleanup step of `src/loop/card-closure.ts` calls it only for a directory, no link, that git does not list and `removeLeftover` refuses.
 
 ### System impact
 An operator sees why a folder stays and can act on it. The folder always stays and `closure.cleanup` stays false.
@@ -91,7 +91,8 @@ Dependency changes: Not applicable: `node:os` is a built-in.
 
 ### Tests and review
 `tests/scenarios/card-close-cleanup.test.ts` adds acceptance 1 (no finding, the index directory removed) and the `undecided` rows (a) to (c) and a guard row for the first three.
-Failure cases: a changed file, a tip on no `origin` ref, a failing `read-tree`, and four findings.
+Acceptance 7 points `TMPDIR`, `TEMP` and `TMP` inside the leftover, then inside the repository.
+Failure cases: a changed file, a tip on no `origin` ref, a failing `read-tree`, four findings, and a temporary directory inside each tree.
 Evidence and verification limits: the DoD ran on Windows; the Attempt evidence holds the counts. The Linux run of the new tests was not done locally (no Node in WSL); CI runs Linux.
 
 ### Risk
@@ -115,6 +116,7 @@ Card T0-CLEANUP-LEFTOVER-CHECK, issue 1044.
 | 4 | Mutant sweep below, each alone, the file restored from its text before the next | pass |
 | 5 | OPERATIONS and ARCHITECTURE sentences and the changelog line name the ending and the reasons, and no `.git` or `.review` check; the pins of T0-CLOSE-EVIDENCE-CHECK acceptance 11 and T0-CLOSE-CLEANUP-2 acceptance 8 pass | pass |
 | 6 | `npm run typecheck`, `check:tree` included, in the DoD | pass |
+| 7 | `acceptance 7 (leftover)` and `acceptance 7 (repository)`: exact message, no entry in the temporary directory, no `read-tree` call, `state(dir)` unchanged. RED on 092dc853: the message named findings (`?? leftover-check-*/aidlc-leftover-*/index` for the leftover row) | pass |
 
 Mutants (hygiene field, plus the guards of the repair), each run on the `LEFTOVER-CHECK` and `LEFTOVER-DIR` tests:
 - M1 a failing git call read as no reason: 2(c) fails.
@@ -124,6 +126,15 @@ Mutants (hygiene field, plus the guards of the repair), each run on the `LEFTOVE
 - M5 findings read as no reason: 2(a), 2(b), 2(guards a) fail.
 - M6 guard `slice(0, 3)` loosened to every finding: 2(guards a) fails.
 - M7 guard `if (held) throw` removed, so a link or a listed worktree reaches `removeLeftover`: T0-CLOSE-LEFTOVER-DIR 2(f) and 2(g) fail.
+- M8 the inside check removed: 7 (leftover) and 7 (repository) fail.
+- G1 guard `rel !== '..'` removed (the default temporary directory is the parent of the fixture): 2(a), 2(b), 2(c), 2(guards a) fail.
+- G2 guard `!rel.startsWith('..' + sep)` removed: 1, 2(a), 2(b), 2(c), 2(guards a), 7 (repository) fail.
+- G3 guard `!path.isAbsolute(rel)` removed: no test fails. equivalent on one drive: `path.relative` gives an absolute path only across Windows drives, and the fixture has one drive.
+- G4 the trees in the order repository, directory: 7 (leftover) fails.
+- G5 the tree not resolved: no test fails. The fixture trees are already real paths; not covered.
+- G6 `os.tmpdir()` not resolved: 7 (leftover) and 7 (repository) fail; the test sets the variables to `<temp>/.`.
+- The redundant `rel === ''` test was removed: an empty `rel` passes the three other guards.
 
-DoD on Windows (Node 22.23.1): exit 0; `check:tree` 466 pass, 0 fail; DoD test files 196 tests, 189 pass, 0 fail, 7 skipped (platform skips of main; the new tests skip none). The first DoD failed T0-TEST-TEMP-SWEEP acceptance 1: the test helper made its directory without `tmpDir`; it now uses `tmpDir` of `tests/infra/helpers.ts`, and the mutants were run again on that file.
+Repair 1 (R3 decision 1, `temp-index-inside-worktree`): diff 125 lines outside the card file, at the budget.
+DoD on Windows (Node 22.23.1), before repair 1: exit 0; `check:tree` 466 pass, 0 fail; DoD test files 196 tests, 189 pass, 0 fail, 7 skipped (platform skips of main; the new tests skip none). The first DoD failed T0-TEST-TEMP-SWEEP acceptance 1: the test helper made its directory without `tmpDir`; it now uses `tmpDir` of `tests/infra/helpers.ts`, and the mutants were run again on that file.
 Not done locally: the Linux run of the new tests (lesson T0-DIRTY-SUCCESS-2); WSL Ubuntu has no Node. CI runs Linux.

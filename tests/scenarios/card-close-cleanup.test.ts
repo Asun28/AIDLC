@@ -1115,7 +1115,7 @@ for (const { row, arrange, expected, runner, skip } of leftoverRows) {
 function inTemp(work: (temp: string) => void, parent?: string): void {
   const temp = tmpDir('leftover-check-', parent);
   const saved = ['TMPDIR', 'TEMP', 'TMP'].map((key) => [key, process.env[key]] as const);
-  for (const [key] of saved) process.env[key] = temp;
+  for (const [key] of saved) process.env[key] = `${temp}${path.sep}.`; // not resolved, so the reason must resolve it
   try {
     work(temp);
   } finally {
