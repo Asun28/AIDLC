@@ -90,3 +90,40 @@ No pass is carried. A base change outside the card's paths can still change the 
 | Surface and core tests that `aidlc cards impact` lists for the changed files, and three success-recording scenarios | exit 0; tests 1463, pass 1453, 10 skipped, `review-bench.test.ts` included (`impact-tests.txt`) |
 | Codex agreement (gpt-6-astra, high, read-only) | round 1 NOT YET, round 2 NOT YET, round 3 AGREE; every required change applied (`answer-1.txt` to `answer-3.txt`) |
 | Files | `_local/issue-cards-2026-12-13/979/proto.diff` |
+
+## Attempt evidence
+Branch commits on main 69c1d38a: RED 44aa73f4 (tests only), GREEN 9ea8b5b1, guard-sweep rows 1636b9b2. The prototype `proto.diff` applied with no conflict, split by `git apply --include='tests/*'` and `--exclude='tests/*'`. Changed lines outside the card file: 147 (140 added, 7 deleted) in 10 files; budget 150. The sweep line numbers hold on 69c1d38a, with the new code at `card-attempt.ts:107-114` and `git.ts:344-354`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | Both rows pass. RED on 44aa73f4: each stops with `exceeds the two-decision allowance (2 used)` (`red.log`: tests 46, fail 4, with acceptance 3 and the JSDoc pin) | pass |
+| 2 | Seven rows and the continuation test pass; on 44aa73f4 they pass too, as they pin main's outcome | pass |
+| 3 | The `cleanMergeParent` test passes on a real repository; RED on 44aa73f4: `probe.cleanMergeParent is not a function` | pass |
+| 4 | `git diff 69c1d38a HEAD -- tests/infra tests/surface` changes the import line and the JSDoc string only, and adds the acceptance 3 test; `base-sync-review.test.ts` passes as written | pass |
+| 5 | `fault-points.test.ts` passes in the DoD; `recordAttempt` adds three git reads before its one save and no write | pass |
+| 6 | Mutant sweep below, each in its own `git archive` copy, so the worktree file is never mutated | pass |
+| 7 | OPERATIONS paragraph after the Base-sync decision paragraph, the two JSDoc comments, the probes sentence and the fragment; `changelog-fragments.test.ts` passes | pass; reviewer reads the diff |
+| 8 | `npm run typecheck`, `check:tree` included, in the DoD | pass |
+
+The `dod_command` on 1636b9b2: exit 0 in 311 s; typecheck 466 pass; tests 177, pass 176, 1 skipped, fault-points included (`dod.log`).
+The 232 test files that `aidlc cards impact --worktree` lists for the changed files, on 9ea8b5b1: exit 0; tests 4889, pass 4856, 33 skipped (`impact.log`).
+
+Mutants of the hygiene field, each alone with the scenario file and `tests/infra/git.test.ts` (`mutants.log`, on 1636b9b2):
+- M1 any latest decision: the advisory-block row fails.
+- M1b any pass on B: the advisory-block row fails.
+- M1c no decision counts as a pass: the no-decision row fails.
+- M2 no base check: the not-on-base and exit-128 rows fail.
+- M2b an unknown containment counts: the exit-128 row fails.
+- M3 no tree check: the own-change row and acceptance 3 fail.
+- M4 no first-parent check: acceptance 3 fails.
+- M5 no second-parent test: survives, as the hygiene field says.
+- M6 merge-tree read whatever its exit: the conflict row fails.
+- M7 no allowance check: the continuation test fails.
+- M8 the allowance read for the prior candidate: the second-pass row of acceptance 1 fails.
+
+Guards the change adds beyond the hygiene list (`guards.log`):
+- G1 the latest invocation on B, any outcome: on 9ea8b5b1 no test failed. The second-pass row now appends a no-verdict to B's invocations, so B's second pass is pending; with G1 that row fails.
+- G2 the latest decision on any candidate: on 9ea8b5b1 no test failed. The no-decision row now keeps A's decision as a pass, not a block; with G2 that row fails.
+- G3 `resolveBase` read without a second parent: equivalent. The mark still needs `second`, so G3 adds a read and changes no outcome.
+- `prior && probed && run.worktree`: equivalent for `run.worktree`, since `probed` is set only inside the `run.worktree` branch. Removing `prior` or `probed` does not typecheck.
+- `base &&`: removing it does not typecheck, since `resolveBase` may give undefined.
