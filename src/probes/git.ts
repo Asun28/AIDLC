@@ -102,7 +102,7 @@ const LEFTOVER_OUTPUT = new Set(['build', '.gradle', '.kotlin', '.review']);
 function rootedRules(base: string, text: string): string[] {
   const at = base.replace(/[*?[\\]/g, '\\$&').replace(/\n/g, '?');
   return text.replace(/^\uFEFF/, '').split(/\r?\n/).map((raw) => {
-    const line = (raw.split('\0', 1)[0] ?? '').replace(/^((?:[^\\]|\\.)*?) +$/, '$1');
+    const line = raw.replace(/\0[\s\S]*/, '').replace(/^((?:[^\\]|\\.)*?) +$/, '$1');
     if (base === '.' || !line || line.startsWith('#')) return line;
     const bang = line.startsWith('!') ? '!' : '';
     const pattern = line.slice(bang.length);
