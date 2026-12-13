@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-SIZE-PATHS
 title: "aidlc.config.json gains codePaths, the path prefixes of the repository's code, and [CARD-SIZE] reads a card under one of them where it read src/ only"
-status: todo
+status: merged
 branch: T0-CARD-SIZE-PATHS
 allow_paths:
   - src/config.ts
