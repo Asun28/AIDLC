@@ -109,7 +109,7 @@ Card T0-CLEANUP-LEFTOVER-CHECK, issue 1044.
 |---|---|---|
 | 1 | `T0-CLEANUP-LEFTOVER-CHECK acceptance 1`: undefined, one index under a new directory in the temporary directory, that directory empty after, `record(dir)` unchanged. RED on 5748a8c0: `does not provide an export named 'leftoverReason'` | pass |
 | 2 | `acceptance 2(a)`, `2(b)`, `2(c)` and `2(guards a)` of the `undecided` table: exact message, `closure.cleanup` false, `state(dir)` unchanged. RED on 5748a8c0, the same import error | pass |
-| 3 | `git diff origin/main...HEAD -U0 -- tests/` shows three import lines and the appended block only; both scenario files pass (counts below) | pass; reviewer reads the diff |
+| 3 | `git diff origin/main...HEAD -U0 -- tests/` shows two import lines and the appended block only; both scenario files pass (counts below) | pass; reviewer reads the diff |
 | 4 | Mutant sweep below, each alone, the file restored from its text before the next | pass |
 | 5 | OPERATIONS and ARCHITECTURE sentences and the changelog line name the ending and the reasons, and no `.git` or `.review` check; the pins of T0-CLOSE-EVIDENCE-CHECK acceptance 11 and T0-CLOSE-CLEANUP-2 acceptance 8 pass | pass |
 | 6 | `npm run typecheck`, `check:tree` included, in the DoD | pass |
@@ -122,3 +122,6 @@ Mutants (hygiene field, plus the guards of the repair), each run on the `LEFTOVE
 - M5 findings read as no reason: 2(a), 2(b), 2(guards a) fail.
 - M6 guard `slice(0, 3)` loosened to every finding: 2(guards a) fails.
 - M7 guard `if (held) throw` removed, so a link or a listed worktree reaches `removeLeftover`: T0-CLOSE-LEFTOVER-DIR 2(f) and 2(g) fail.
+
+DoD on Windows (Node 22.23.1): exit 0; `check:tree` 466 pass, 0 fail; DoD test files 196 tests, 189 pass, 0 fail, 7 skipped (platform skips of main; the new tests skip none). The first DoD failed T0-TEST-TEMP-SWEEP acceptance 1: the test helper made its directory without `tmpDir`; it now uses `tmpDir` of `tests/infra/helpers.ts`, and the mutants were run again on that file.
+Not done locally: the Linux run of the new tests (lesson T0-DIRTY-SUCCESS-2); WSL Ubuntu has no Node. CI runs Linux.

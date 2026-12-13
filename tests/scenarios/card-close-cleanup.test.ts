@@ -14,8 +14,7 @@ import { runSync, type SyncRunner } from '../../src/probes/exec.ts';
 import { GitProbe, GitProbeError } from '../../src/probes/git.ts';
 import { cleanup, git } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
-import { mkdtempSync } from 'node:fs';
-import os from 'node:os';
+import { tmpDir } from '../infra/helpers.ts';
 import { leftoverReason } from '../../src/loop/worktree-reclaim.ts';
 
 // T0-CLOSE-CLEANUP-2: `aidlc card close` does the cleanup and metadata steps it records. The card reaches CLOSE on the
@@ -1114,7 +1113,7 @@ for (const { row, arrange, expected, runner, skip } of leftoverRows) {
 
 /** `work` with `os.tmpdir()` set to a new directory outside the repository; the variables are restored and the directory removed after. */
 function inTemp(work: (temp: string) => void): void {
-  const temp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'leftover-check-')));
+  const temp = tmpDir('leftover-check-');
   const saved = ['TMPDIR', 'TEMP', 'TMP'].map((key) => [key, process.env[key]] as const);
   for (const [key] of saved) process.env[key] = temp;
   try {
