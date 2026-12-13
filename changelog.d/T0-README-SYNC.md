@@ -1,0 +1,1 @@
+- T0-README-SYNC: README.md names `aidlc init --profile`, `aidlc status`, `aidlc orch`, `aidlc goal extend` and `aidlc goal takeover`, links docs/QUICKSTART.md, and states the init deny list and the `github` CI WAIT. No behaviour of aidlc changes.

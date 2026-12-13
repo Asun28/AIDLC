@@ -64,3 +64,56 @@ npm run typecheck && node --test tests/surface/readme.test.ts tests/surface/remo
 ```
 - Expected exit code: 0
 - Assertion: arm 1 is the typecheck with `check:tree`, which runs readme.test.ts and prose.test.ts. Arm 2 is the README.md pins and the fragment test, all passing.
+
+## PR summary
+
+### What
+README.md now names five features from issue 1055. Each one has a few sentences and a link to its guide.
+
+### Why / Intent
+README.md last changed on 2026-12-07, and later cards added features it did not name. Issue 1055 reports the gap. Edits to docs/OPERATIONS.md were not needed, because it already states each item.
+
+### How / Behaviour
+The change adds lines to README.md and deletes none. It adds text on `aidlc init --profile`, four commands, the init deny list and the CI WAIT of a `github` ship.
+
+### System impact
+No code changes, so callers and stored state do not change.
+CLI/API/state compatibility: Not applicable: documentation only.
+Performance and resource lifetime: Not applicable: documentation only.
+Concurrency and locking: Not applicable: documentation only.
+
+### Security
+The text describes the existing deny list and does not change it.
+Permissions and trust boundaries: Not applicable: no permission changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no secrets in the text.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+No test changes. The README.md prose pins and the fragment test pass.
+Failure cases: Not applicable: no code path changes.
+Evidence and verification limits: The DoD passed with exit 0, 286 tests, on Windows 11 and Node 22. CI runs the full suite.
+
+### Risk
+Low, because only documentation changes.
+Failure and detection: A wrong sentence misleads a reader. R3 checks each sentence against the code.
+Rollback and state recovery: Revert the commit. No state remains.
+
+### Ownership
+Card T0-README-SYNC, goal g-20261213040748-bdb34b, issue 1055.
+
+### Docs
+README.md and changelog.d/T0-README-SYNC.md.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | README.md diff: Install, First goal (CI WAIT paragraph and More commands list), What aidlc init writes, Documentation | reviewer-verified (R3) |
+| 2 | Each sentence checked against main d3d6ee45: init.ts, profiles, card-ship-result.ts, card-assess.ts ciWaitStop, card-machine.ts, OPERATIONS.md; the deny sentence names the git `--ext-diff`, `--textconv` and `--output` rules added since f9c06f22 | reviewer-verified (R3) |
+| 3 | Links to QUICKSTART.md, Watching a goal, Deadline extensions, Sessions, Orchestrator (aidlc orch), Hooks, Ship gates (GitHub ship path) | reviewer-verified (R3) |
+| 4 | `git diff --numstat origin/main -- README.md`: 14 added, 0 deleted | pass |
+| 5 | DoD command | exit 0, 286 pass, 0 fail |
+| 6 | changelog.d/T0-README-SYNC.md one line; changelog-fragments.test.ts | pass |
+
+Guard sweep: not applicable, the card adds no guard (docs only, tdd false).
