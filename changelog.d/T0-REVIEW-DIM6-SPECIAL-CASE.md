@@ -1,0 +1,1 @@
+- T0-REVIEW-DIM6-SPECIAL-CASE: `REVIEW.md` dimension 6 blocks production code that recognizes a test input and returns its expected result in place of the required behaviour; `reviewPolicyVersion` is `REVIEW.md@10`.
