@@ -29,9 +29,9 @@ export interface ParsedCard {
 }
 
 /**
- * The largest budget a card that changes `src/` may declare without a `size_exception` (card T0-CARD-SIZE; 250 until
- * card T0-CARD-SIZE-150). On the records of 2026-11-28, such cards passed their first R3 decision in 51 of 73 runs at a
- * budget of 150 or less, in 50 of 108 from 151 to 250 and in 62 of 178 above.
+ * The largest budget a card under a configured code prefix may declare without a `size_exception` (card T0-CARD-SIZE;
+ * 250 until card T0-CARD-SIZE-150). On the records of 2026-11-28, src/ cards passed their first R3 decision in 51 of 73
+ * runs at a budget of 150 or less, in 50 of 108 from 151 to 250 and in 62 of 178 above.
  */
 export const MAX_CODE_CARD_BUDGET = 150;
 
@@ -81,6 +81,8 @@ function parseBool(v: string | undefined): boolean | undefined {
 export interface CardParseOptions {
   /** true (default) = upstream scaffold contract where missing acceptance/sweep BLOCK; false = downstream advisory contract. */
   strict?: boolean;
+  /** The configured `codePaths` (card T0-CARD-SIZE-PATHS); absent = `src/` alone. */
+  codePaths?: readonly string[];
 }
 
 export function parseCardText(text: string, file?: string, options: CardParseOptions = {}): ParsedCard | { error: string; findings: CardFinding[] } {
@@ -159,9 +161,10 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
   if (CARD_RULES.blockScalar.test(card.dod_command)) findings.push({ sentinel: '[CARD-DOD-BLOCK-SCALAR]', severity: 'block', message: 'dod_command is a bare block-scalar indicator' });
   if (CARD_RULES.noopDod.test(card.dod_command)) findings.push({ sentinel: '[CARD-DOD-NOOP]', severity: 'block', message: 'dod_command is a no-op' });
   if (/pwsh\s+-Command[^\n]*\$[A-Za-z_]/.test(card.dod_command)) findings.push({ sentinel: '[CARD-DOD-NESTED-VAR]', severity: 'block', message: 'no `$variable` inside a nested pwsh -Command payload (L95)' });
-  const changesSrc = card.allow_paths.some((p) => p.replace(/\\/g, '/').replace(/^\.\//, '').startsWith('src/'));
-  if (changesSrc && card.budget !== undefined && card.budget > MAX_CODE_CARD_BUDGET) {
-    findings.push({ sentinel: '[CARD-SIZE]', severity: active && !card.size_exception?.trim() ? 'block' : 'warn', message: `budget ${card.budget} is over ${MAX_CODE_CARD_BUDGET} on a card that changes src/: split the card, or record who approved it and why as size_exception` });
+  const slashed = (p: string) => p.replace(/\\/g, '/').replace(/^\.\//, '');
+  const codePath = (options.codePaths ?? ['src/']).map(slashed).find((prefix) => card.allow_paths.some((p) => slashed(p).startsWith(prefix)));
+  if (codePath !== undefined && card.budget !== undefined && card.budget > MAX_CODE_CARD_BUDGET) {
+    findings.push({ sentinel: '[CARD-SIZE]', severity: active && !card.size_exception?.trim() ? 'block' : 'warn', message: `budget ${card.budget} is over ${MAX_CODE_CARD_BUDGET} on a card that changes ${codePath}: split the card, or record who approved it and why as size_exception` });
   }
   if (card.allow_paths.length > 5 && !card.sweep) findings.push({ sentinel: '[CARD-SWEEP]', severity: advisory, message: `allow_paths has ${card.allow_paths.length} entries (>5) but no sweep` });
   if (CARD_RULES.tokenLiteral.test(text)) findings.push({ sentinel: '[CARD-TOKEN-LITERAL]', severity: 'block', message: 'template token literal {{...}} left in card' });

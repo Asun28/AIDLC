@@ -1,0 +1,1 @@
+- T0-CARD-SIZE-PATHS: `aidlc.config.json` gains `codePaths`, the path prefixes of the repository's code (default `src/` alone); `[CARD-SIZE]` of `aidlc cards validate`, `aidlc doctor` and the goal's `project-cards` step reads a card with an `allow_paths` entry under one of them, where it read `src/` only, and its message names the prefix.

@@ -205,6 +205,8 @@ STOP accepts `resume` only. DONE accepts only a `resume` that carries a revision
 
 Within one outermost `next`, `report` or `createGoal` call of `GoalController`, the card registry is read at most once after a successful load, and a load that throws is not kept, so a later step of the same call loads again; a change to a card file after that load becomes visible to a later call that loads the registry (card T0-REGISTRY-PER-CALL).
 
+Code paths (card T0-CARD-SIZE-PATHS). The goal controller passes configured `codePaths` to its registry loader, so project-cards applies `[CARD-SIZE]` to those prefixes before RUN.
+
 ## Persisted state
 
 Everything lives under `<main checkout>/.aidlc/` (gitignored, shared by all linked worktrees):

@@ -157,6 +157,8 @@ export const ProjectConfig = z.object({
     })
     .default({ frozenPaths: [] }),
   tierPaths: z.object({ tierS: z.array(nonBlank).default([]), tier0: z.array(nonBlank).default([]), frozen: z.array(nonBlank).default([]) }).default({ tierS: [], tier0: [], frozen: [] }),
+  /** The path prefixes of this repository's code (card T0-CARD-SIZE-PATHS): `[CARD-SIZE]` reads a card with an `allow_paths` entry under one of them. */
+  codePaths: z.array(nonBlank).default(['src/']),
   preReview: PreReviewConfig.prefault({}),
   formalReview: FormalReviewConfig.prefault({}),
   github: GitHubShipConfig.prefault({}),
