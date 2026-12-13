@@ -43,6 +43,8 @@ aidlc doctor    # checks git, gh, the state directory, the configuration and the
 
 `aidlc init` sets the provider to `mock` and the ship path to `dry-run`. For real runs, choose the ship path (`shipPath`), the provider (`provider`) and the R3 reviewer (`formalReview.command`) in `aidlc.config.json`; [Setup](docs/OPERATIONS.md#setup) lists every key.
 
+`aidlc init --profile claude-github --reviewer-model <id>` writes an `aidlc.config.json` with provider `claude-code`, ship path `github`, `gateRequired: true` and an R3 reviewer that runs `claude` with that model. `--ship-path` still sets its own key, and an existing `aidlc.config.json` is kept unless `--force` is set. [docs/QUICKSTART.md](docs/QUICKSTART.md) gives the commands from a package install to a first pull request with this profile.
+
 ## First goal
 
 A dry run of one bug fix on a fresh `aidlc init` repository with the default configuration. Each comment names the directive the call returned. Commands print JSON when the output is piped or `--json` is set; `aidlc board` prints text. A receipt is the observed result of a check: the RED receipt names the commit and the test that failed before the fix, and the DoD receipt names the command, its exit code and the pass count.
@@ -68,11 +70,22 @@ aidlc next                              # done
 
 `aidlc card next` is also the operator's shipping command. On the `github` ship path it pushes the branch, opens the pull request, waits for the required CI checks and squash-merges. Before that it returns `pre-review` when a pre-review (R2) command is configured, which `aidlc review pre <card>` runs, and then `review` when an R3 reviewer is configured, which `aidlc review r3 <card>` runs.
 
+On that path, a CI gate that times out with checks pending (`ci-timeout` of class `unknown`) leaves the card in a CI WAIT on its pull request. It does so when the run holds a candidate and an owner generation. The next `aidlc card next` resumes the checks of that pull request with no new push. It stops the wait instead when the run's owner generation is not the wait's. It also stops it when the configured base differs from the wait's base, with one leading `origin/` removed from each. A ship path that cannot resume CI also stops it. A wait stopped at the card deadline keeps its pull request. After `aidlc goal extend`, the next `aidlc card next` resumes it unless one of those stops applies ([Ship gates](docs/OPERATIONS.md#ship-gates-github-ship-path)).
+
 `aidlc run --goal <id> --max-steps 40` lets the `claude-code` provider do the steps. It needs `provider` set to `claude-code`, stops before shipping, and also stops at a question, a checkpoint, a release step, a review block or quota hold, the end of the goal or its step limit ([Running a goal](docs/OPERATIONS.md#running-a-goal)). `aidlc board --watch` shows a goal and its cards ([Watching a goal](docs/OPERATIONS.md#watching-a-goal)).
+
+More commands:
+
+- `aidlc status` prints one row per card of every open goal, from the stored records ([Watching a goal](docs/OPERATIONS.md#watching-a-goal)).
+- `aidlc goal extend <id> --until <iso> --by <who> --reason "<text>"` is the only way to move a deadline. It re-admits the goal and the cards of its current projection stopped for time ([Deadline extensions](docs/OPERATIONS.md#deadline-extensions)).
+- `aidlc goal takeover <id>` takes over an expired goal lease once the previous owner's operations are reconciled. It takes no card lease ([Sessions](docs/OPERATIONS.md#sessions)).
+- `aidlc orch` prints the lanes, the items to start and the holds for one session that runs cards in parallel lanes. The session starts one implementer subagent per lane ([Orchestrator](docs/OPERATIONS.md#orchestrator-aidlc-orch)).
 
 ## What aidlc init writes
 
 `aidlc init` adds the configuration (`aidlc.config.json`), Claude Code skills, agents and hook settings, the review policy (`REVIEW.md`), CI workflows and planning templates; [Setup](docs/OPERATIONS.md#setup) lists every path. It skips a file that exists unless `--force` is set, and merges `.claude/settings.json`, `.gitignore` and its `CLAUDE.md` section into files that exist. Without `--no-hooks` it also writes or updates `.claude/settings.local.json` in the cases that [Hooks](docs/OPERATIONS.md#hooks) gives.
+
+The `.claude/settings.json` that init writes or merges holds a `permissions.deny` list, also with `--no-hooks`. Its rules match command text and paths: secret-file reads, some git commands that force-push or discard changes, `--no-verify`, git's `--ext-diff`, `--textconv` and `--output`, and a session's own `aidlc authorize <kind>` and `aidlc report --result approved`. The owner types those two commands with the `!` prefix. [Hooks](docs/OPERATIONS.md#hooks) lists the forms the rules miss.
 
 The hook settings run these guards on Claude Code tool calls; [Hooks](docs/OPERATIONS.md#hooks) gives the exact conditions.
 
@@ -109,6 +122,7 @@ Values are defaults. A shorter admission limit, set with `aidlc goal new --limit
 
 ## Documentation
 
+- [docs/QUICKSTART.md](docs/QUICKSTART.md): the commands from install to a first pull request, with the `claude-github` profile.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): modules, state machines, the directive contract, persisted state, the audit chain and ship paths.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): setup, running goals, sessions, hooks, review, audit and STOP reasons.
 - [docs/DELIVERY-OPS.md](docs/DELIVERY-OPS.md): binding release, migration and recovery to your own tools.
