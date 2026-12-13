@@ -79,6 +79,46 @@ No pass is carried. A base change outside the card's paths can still change the 
 - Expected exit code: 0
 - Assertion: the typecheck is clean and the eight test files pass, the fault-point check among them.
 
+## PR summary
+
+### What
+A lane that merges the base cleanly into its R3-passed candidate now gets the base-sync decision past the R3 allowance. Before: `card next` stopped with `exceeds the two-decision allowance (2 used)`. After: it names the base-sync reviewer, and that reviewer's pass ships the merge.
+
+### Why / Intent
+Issue 979: a lane that repairs a CI failure caused by main merges main, and the new digest needs R3 again. Option 2 of the issue gives that merge the base-sync decision of T0-BASE-SYNC-REVIEW. No pass is carried, and a skill text for lanes (option 3) was not taken.
+
+### How / Behaviour
+`GitProbe.cleanMergeParent` in `src/probes/git.ts` returns the second parent only for a merge with no change of its own. It reads the parents, then compares the tree of `git merge-tree --write-tree` with the commit's tree. `recordAttempt` in `src/loop/card-attempt.ts` reads it only when the latest R3 decision on the run's candidate is a pass and the allowance is used. It marks the new candidate `baseSync` only when the resolved base ref contains that parent.
+
+### System impact
+The SHIP gate is unchanged; it reads the existing mark.
+CLI/API/state compatibility: no command, option, exit code or configuration key changes. The optional `baseSync` field of the candidate record already exists.
+Performance and resource lifetime: a qualifying success runs up to six git reads more. `git merge-tree --write-tree` writes git objects only.
+Concurrency and locking: Not applicable: no new lock, and `recordAttempt` keeps its one save.
+
+### Security
+Permissions and trust boundaries: the reads run with `GIT_OPTIONAL_LOCKS=0`, as every `GitProbe` read does.
+Untrusted input: the commit ids come from git output and go to git as argv entries, never through a shell.
+Secrets and personal data: Not applicable: no new output names file content.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/base-sync-clean-merge.test.ts` proves the mark and the ship of the merge, and seven rows with no mark. A continuation test proves that admitted decisions stay with the primary reviewer.
+Failure cases: a merge with its own change, a conflict, a parent off the base, git exit 128, a later block, no decision and a decision-2 block.
+`tests/infra/git.test.ts` runs `cleanMergeParent` on a real repository, with six inputs that give no parent.
+Evidence and verification limits: the DoD and the mutant sweep ran on Windows; the Attempt evidence holds the counts. CI runs Linux.
+
+### Risk
+Low. The change adds one more way to set an existing mark, and every other path is as before.
+Failure and detection: a missed mark shows the old stop text; a wrong mark gets one base-sync decision, never a carried pass.
+Rollback and state recovery: revert the commit. A stored `baseSync` mark stays valid for the gate.
+
+### Ownership
+Card T0-BASE-SYNC-CLEAN-MERGE, issue 979.
+
+### Docs
+`docs/OPERATIONS.md` adds the Clean base merge paragraph, and `docs/ARCHITECTURE.md` names `cleanMergeParent`. `changelog.d/T0-BASE-SYNC-CLEAN-MERGE.md` holds the line.
+
 ## Draft evidence
 | Check | Result |
 |---|---|
