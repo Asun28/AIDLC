@@ -124,3 +124,5 @@ RED commit 695c08e5: 8 failures in `tests/surface/templates.test.ts`, the new te
 | 5 | `tests/surface/changelog-fragments.test.ts` | pass |
 
 Guard sweep of the new test: the line moved to the end of `REVIEW.md` (outside the section) failed it; the old line appended to `templates/REVIEW.md` failed it. Both files were restored with `git checkout`.
+
+After the owner amendment of 2026-12-13, the rows of the two renamed version titles in `docs/reliability/test-audit.json` and `docs/reliability/test-audit.md` carry the new titles. DoD exit 0: `check:tree` 466 of 466 pass; the card tests 250 of 250 pass.
