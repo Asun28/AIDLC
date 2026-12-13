@@ -480,7 +480,7 @@ describe('T1-VERIFY-SKILL: the verify-card-run-writes skill, the card-loop rule 
     assert.equal(sync.length, 1, 'one Sync commit: line');
     assert.match(sync[0]!, /^Sync commit: `[0-9a-f]{40}`$/, 'the sync commit is a full 40-hex sha in backticks');
     const paths = spansOf(body).filter(isPath);
-    for (const p of paths) assert.ok(existsSync(path.join(root, p)), `${p} does not exist`);
+    for (const p of paths) assert.ok(existsSync(path.join(root, p.startsWith('references/') ? path.dirname(SKILL) : '', p)), `${p} does not exist`);
     for (const p of [CHECK, 'src/loop/card-runner.ts', 'src/state/goal-store.ts', 'src/state/journal.ts']) assert.ok(paths.includes(p), `the record names ${p}`);
     const lines = coverage(body);
     assert.ok(lines.length >= 4, 'one coverage line per file');
@@ -565,6 +565,24 @@ describe('T1-VERIFY-SKILL: the verify-card-run-writes skill, the card-loop rule 
     assert.match(notCovered, /\breview[- ]queue\b/i, 'references/not-covered.md names the review queue');
     assert.match(notCovered, /more than one fault per run/i, 'references/not-covered.md names more than one fault per run');
     assert.doesNotMatch(text, /not\s+ok/i, 'SKILL.md holds no TAP result line: the excerpt is in references/shown-failing.md');
+  });
+
+  /** The reference file that holds the text on the commands the check drives (card T0-VERIFY-SKILL-COVERAGE-REF), relative to the skill directory. */
+  const COMMANDS = 'references/commands-driven.md';
+
+  test('T0-VERIFY-SKILL-COVERAGE-REF: the text on the commands the check drives is a reference file beside SKILL.md, and the pointer text of the Coverage section is at most 400 bytes, names the file and says when to read it', () => {
+    assert.ok(existsSync(path.join(root, path.dirname(SKILL), COMMANDS)), `${COMMANDS} missing beside SKILL.md`);
+    const file = reference(COMMANDS);
+    assert.ok(file.startsWith('# Commands driven\n'), `${COMMANDS} opens with the line # Commands driven`);
+    assert.ok(!/[^\x00-\x7F]/.test(file), `${COMMANDS} must be ASCII`);
+    for (const marker of [/\bTODO\b/, /\bTBD\b/, /\bFIXME\b/, /<[A-Za-z][^<>\n]*>/]) assert.ok(!marker.test(file), `${COMMANDS} carries a placeholder: ${marker}`);
+    // The pointer text: the Coverage body without its coverage lines and its sync line.
+    const pointer = section(read(SKILL), 'Coverage').split('\n').filter((l) => !l.startsWith('- `') && !l.startsWith('Sync commit:')).join('\n');
+    assert.ok(Buffer.byteLength(pointer, 'utf8') <= 400, `the pointer text is ${Buffer.byteLength(pointer, 'utf8')} bytes > 400`);
+    assert.doesNotMatch(pointer, FENCE, 'the pointer text holds no code fence');
+    for (const fenced of FENCED) assert.match(`${pointer}${fenced}\n`, FENCE, `the pointer text with ${JSON.stringify(fenced)} as its last lines is refused`);
+    assert.ok(spansOf(pointer).includes(COMMANDS), `the pointer text names \`${COMMANDS}\``);
+    assert.ok(pointer.replace(/\s+/g, ' ').includes(`Read \`${COMMANDS}\` when `), `the pointer text says when to read ${COMMANDS}`);
   });
 
   test('acceptance 4: Shown failing (references/shown-failing.md) names an existing src/ file and a covered function and holds a TAP excerpt with a not ok line of the check [R10]', () => {

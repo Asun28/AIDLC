@@ -133,3 +133,52 @@ npm run typecheck && node --test tests/surface/templates.test.ts tests/surface/a
 ```
 - Expected exit code: 0
 - Assertion: the new test and the existing tests of the skill pass, the three tests of the Coverage text pass on the section with its reference file, and the tree check and the changelog fragment test pass.
+
+## Attempt evidence
+Base: main d0055a8a. The cited lines moved since the card was written, and each statement of the card still holds. `SKILL.md` held 7999 bytes, not 7694. The commands text is lines 34 to 63, not 32 to 57: cards T0-FINDING-EVENTS-OWED, T1-RUNNER-SPLIT-FINDINGS and T1-RUNNER-SPLIT-ATTEMPT added to it. The Coverage body of the base has the form of the third rule: 13 coverage lines, one blank line, the commands text, one blank line and the sync line `e1d7e3c5`. A script cut the commands text from `SKILL.md`; no line was retyped. `SKILL.md` now holds 6315 bytes, the pointer text 314 bytes and the reference file 2014 bytes. RED commit 84c74307: the new test failed on `references/commands-driven.md missing beside SKILL.md`, and the three tests of acceptance 4 failed on ENOENT for the reference file. Diff: 99 counted lines against the budget of 125.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-VERIFY-SKILL-COVERAGE-REF` test of `tests/surface/templates.test.ts` | RED on 84c74307 (file missing); pass on the candidate |
+| 2 | `acceptance 3` of describe `T1-VERIFY-SKILL`; one line changed, `references/` spans resolve beside `SKILL.md` | pass |
+| 3 | acceptance 1, 2, 4 and 5, `T0-VERIFY-SYNC-CMD` and `T0-VERIFY-SKILL-REFS`, no line changed | pass |
+| 4 | three tests of `tests/surface/agent-text-audit.test.ts` read the section with the reference file; acceptance 1 and 4 tests unchanged | RED on 84c74307 (ENOENT); pass on the candidate |
+| 5 | guard sweep below, each change alone, file restored with `git checkout` | each change failed as listed |
+| 6 | command of section Check of the move | exit 0, no output |
+| 7 | DoD: `npm run typecheck` (with its tree check) and the three test files | see the DoD run |
+
+Guard sweep, each change alone, run on the two test files:
+- G1, the reference file deleted: the new test (`missing beside SKILL.md`), `acceptance 3` (`references/commands-driven.md does not exist`) and the three tests of acceptance 4 of `agent-text-audit` (ENOENT) failed.
+- G2, the commands text also put back after the pointer text: the new test failed on `the pointer text is 2311 bytes > 400`, and acceptance 1 failed on `SKILL.md is 8312 bytes > 8000`.
+- G3, `See` in place of `Read`: the new test failed on `the pointer text says when to read references/commands-driven.md`.
+- G4, `references/commands.md` in each place of the name: `acceptance 3` failed on `references/commands.md does not exist`, and the new test failed on `the pointer text names`.
+- G5, the reference file without the words in parentheses from `ship to CLOSE`: acceptance 2 of `agent-text-audit` failed.
+- G6, `since card` appended to the reference file: the acceptance 3 test that refuses `since card` failed.
+
+## PR summary
+### What
+The text on the commands that the fault-point check drives moves to a reference file. The file is `references/commands-driven.md` beside the verify skill.
+
+### Why / Intent
+`SKILL.md` held 7999 bytes against its cap of 8000 bytes. The owner decided to move the commands text out on 2026-12-11.
+
+### How / Behaviour
+A script moved the text byte for byte. The Coverage section keeps its coverage lines and its sync line. A pointer text of 314 bytes says when to read the file.
+
+### System impact
+No code changes. `SKILL.md` goes from 7999 to 6315 bytes. A card that adds a command, stage or test of the check writes its sentence in the reference file.
+
+### Security
+Not applicable: the change moves skill text and changes tests only.
+
+### Tests and review
+A new test in `tests/surface/templates.test.ts` checks the reference file and the pointer text. Three tests of `tests/surface/agent-text-audit.test.ts` read the section with the file. The guard sweep G1 to G6 failed as the card says.
+
+### Risk
+Low. The move check prints no difference against the base.
+
+### Ownership
+The owner decided the card. The aidlc loop runs it.
+
+### Docs
+No document names the commands text. The changelog fragment records the move.
