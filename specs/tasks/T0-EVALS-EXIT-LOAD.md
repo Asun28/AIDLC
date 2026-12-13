@@ -69,7 +69,6 @@ Issue 1046: loaded `npm test` runs failed healthy child rows by `ETIMEDOUT`. A l
 
 ### How / Behaviour
 `HOLD_MS` sets the preload timer and `LIMIT_MS = HOLD_MS / 2` sets the `spawnSync` timeout. A held child is still alive at the limit. If the kill comes late, the timer exits 99 and the row fails at its status.
-CLI/API/state compatibility: Not applicable: only a test file changes.
 
 ### System impact
 No caller, operator or stored state changes.
