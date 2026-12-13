@@ -85,3 +85,54 @@ The limit now applies under a configured prefix; its counts were measured on `sr
 - Command: the `dod_command` of the front matter, run from the card worktree root.
 - Expected exit code: 0
 - Assertion: the typecheck is clean and the eight test files pass, the four new tests among them.
+
+## Attempt evidence
+Attempt 1 on base d0055a8a, Windows 11, Node 22. The sketch `_local/T0-CARD-SIZE-PATHS-consensus/sketch-8887ed7b.diff` applied with no conflict: `git apply --include='tests/*'` for the RED commit c15fcd88, `--exclude='tests/*'` for the rest. Main moved from f9c06f22; in the cited files only two module-map lines of `docs/ARCHITECTURE.md` and `docs/OPERATIONS.md` changed. Every cited statement still holds. `validateRegistry` is at `src/artifacts/card.ts:292` on main, not `:296` as the sweep says, also on cdc54e22; the other cited lines match: `src/artifacts/card.ts:162`, `:81`, `src/cli/main.ts:464`, `:465`, `:1113`, `:1114`, `:1120` and `src/loop/controller.ts:161`, `:388`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1-4 | RED on c15fcd88: the four new tests | 5 fail by AssertionError (the paragraph pin among them); 101 pass |
+| 1-6, 8 | DoD (`dod_command`) on the GREEN commit | exit 0; 147 tests, 144 pass, 0 fail, 3 skipped (Windows-only skips of `cli-cwd-paths.test.ts`); typecheck clean |
+| 5 | `git diff c15fcd88~1 c15fcd88 -- tests/surface/card.test.ts` | two pin strings changed, one test added; no other existing line |
+| 7 | Mutants M1-M10 of the hygiene field, each alone in a `git archive` copy with a node_modules junction | 10 applied, 10 killed by the named test (`_local/lanes/T0-CARD-SIZE-PATHS/mutants.txt`) |
+
+Guard sweep: the change adds the default `['src/']`, the `nonBlank` entry rule, the normalization of the prefix (`.map(slashed)`), the `startsWith` comparison, the matched prefix in the message and the three loader options. Loosened forms: M1 (default only), M2 (no prefix normalization), M3 (`src/` in the message), M4 (`includes`), M10 (slash added to a prefix) each fail `tests/surface/card.test.ts` acceptance 2; M5 (default `[]`) and M6 (`z.string()`) fail `tests/surface/config.test.ts` acceptance 1; M7 (`cards validate`) and M8 (`doctor`) fail `tests/surface/cards-validate-one.test.ts` acceptance 3; M9 (controller loader) fails `tests/scenarios/card-size-paths.test.ts`.
+
+## PR summary
+
+### What
+`aidlc.config.json` gains `codePaths`, the path prefixes of the repository's code, default `src/` alone. `[CARD-SIZE]` reads a card with an `allow_paths` entry under one of them, and its message names that prefix.
+
+### Why / Intent
+A repository that keeps its code outside `src/`, such as `android/`, got no size check. The owner installs aidlc in more repositories, so the prefix is a setting.
+
+### How / Behaviour
+`CardParseOptions` takes `codePaths`; both sides are read with backslashes as slashes and a leading `./` removed, and compared with `startsWith`. `aidlc cards validate`, `aidlc doctor` and the registry loader of `GoalController` pass `config.codePaths`. A parser call without it reads `src/` alone.
+
+### System impact
+A repository without the key behaves as on main.
+CLI/API/state compatibility: One optional config key and one optional parser option; no record changes.
+Performance and resource lifetime: Not applicable: one list scan per card.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no permission changes.
+Untrusted input: The key is parsed by its zod schema; a blank entry or a non-list is refused.
+Secrets and personal data: Not applicable: nothing new is written.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Four new tests cover the default and schema, the prefix comparison and normalization, the two commands and the project-cards step.
+Failure cases: Each of the ten mutants of the hygiene field fails its named test.
+Evidence and verification limits: The DoD exited 0 on base d0055a8a, Windows 11. CI runs the full suite.
+
+### Risk
+Low: the default keeps the rule of main.
+Failure and detection: A wrong prefix read shows as a missing or extra `[CARD-SIZE]` finding in `aidlc cards validate`.
+Rollback and state recovery: Revert the commit. No state remains.
+
+### Ownership
+Card T0-CARD-SIZE-PATHS, goal g-20261213062512-cb3382.
+
+### Docs
+`docs/OPERATIONS.md` (key list, Card size), `docs/ARCHITECTURE.md` (project-cards validation), both card templates and `changelog.d/T0-CARD-SIZE-PATHS.md`.
