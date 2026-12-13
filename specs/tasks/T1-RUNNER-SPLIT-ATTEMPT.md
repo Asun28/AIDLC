@@ -107,3 +107,68 @@ npm run typecheck && node scripts/move-check.ts --base-ref origin/main --prefix 
 ```
 - Expected exit code: 0
 - Assertion: item 1 fails on the base and passes after; every other test passes on both with no line changed.
+
+## PR summary
+
+### What
+This change moves 3 methods of `CardRunner` from `src/loop/card-runner.ts` to the new file `src/loop/card-attempt.ts`. It also moves the function `clearsPendingRepair`, which `card-runner.ts` re-exports. `src/loop/card-runner.ts` falls from 995 to 846 lines.
+
+### Why / Intent
+This is move card N3, the third of 4 in `plans/card-runner-split-2.md`. The owner approved its budget of 420 lines on 2026-12-11. The class file is too large for one read; this move puts the attempt commands of a card run in their own file.
+
+### How / Behaviour
+Read `src/loop/card-attempt.ts`, then the two delegates and the host entry in `src/loop/card-runner.ts`. Each method becomes a top-level function with the same body and comment. Each function that reads a class member takes `deps: AttemptDeps` first.
+The host gains `loopDod`, an arrow to the private method, and `CardHost` declares it. `loopDod` stays in the class, since it reads `dodTimeoutMs`.
+`recordAttempt` and `withdrawCandidate` stay in the class as delegates. `card-attempt.ts` imports `inFlight` under its plain name, so `card-runner.ts` drops the import `inFlightOf`.
+
+### System impact
+CLI/API/state compatibility: Not applicable: `src/loop/card-runner.ts` exports the same names. No command, record or configuration key changes.
+Performance and resource lifetime: the new file adds 1 module at start. After `npm run build`, `npm run bench -- --json` reports these counts for each journey, base cec616ff then candidate.
+- `hook.pre-bash`: startFsCalls 155 to 156, modules 114 to 114.
+- `hook.pre-edit`: startFsCalls 155 to 156, modules 114 to 114.
+- `hook.prompt`: startFsCalls 155 to 156, modules 115 to 115.
+- `hook.stop`: startFsCalls 155 to 156, modules 118 to 118.
+- `hook.stop.200-goals`: startFsCalls 155 to 156, modules 118 to 118.
+- `cli.start`: startFsCalls 155 to 156, modules 274 to 275.
+Each count is within its ceiling plus slack; `npm run bench -- --check` exits 0.
+Concurrency and locking: Not applicable: the moved code takes the same card-run lock and lease fence through the host.
+
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none added.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+The test change is the `FAMILY`, `MOVED` and `DELEGATES` lists of `tests/surface/card-runner-family.test.ts`. Acceptance 1 of the family test fails on the base and passes on the candidate. `scripts/move-check.ts` exits 0 and lists the 3 moved methods, the 1 moved declaration and the 2 delegates.
+Failure cases: Not applicable: no new code path. The 9 test files of the card pass, `tests/scenarios/fault-points.test.ts` included.
+Evidence and verification limits: the `dod_command` exits 0 in the worktree on Windows. The full suite runs in CI.
+
+### Risk
+Low: a relocation that the move check compares token by token with the base.
+Failure and detection: a changed token fails the move check; a lost call or a wrong import fails the typecheck.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T1-RUNNER-SPLIT-ATTEMPT, goal g-20261213033543-526ba0, plan `plans/card-runner-split-2.md`.
+
+### Docs
+`docs/ARCHITECTURE.md`, Module map, states what `src/loop/card-attempt.ts` holds. The rows MA2 and R17-R19 of `docs/REQUIREMENTS-TRACEABILITY.md` name `src/loop/card-attempt.ts`. The verify skill names `recordAttempt` on a line for `src/loop/card-attempt.ts`. `changelog.d/T1-RUNNER-SPLIT-ATTEMPT.md` records the move.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/card-runner-family.test.ts` on the base cec616ff with the candidate's test file (commit 98852ca5), then on the candidate in `npm run typecheck`. | Base: acceptance 1 fails with 1 A1 and 5 A3 problems. Candidate: passes. |
+| 2 | The move check of the `dod_command` against origin/main cec616ff. | Exit 0. `moved:` `CardRunner.recordAttempt`, `CardRunner.withdrawCandidate`, `CardRunner.withdrawalRefusal`, `clearsPendingRepair`; `changed: CardHost`; `new: AttemptDeps`; `delegates:` `CardRunner.recordAttempt`, `CardRunner.withdrawCandidate`. |
+| 3 | The 9 test files of section Tests, in the `dod_command`. | All pass; no line of them changed. |
+| 4 | RED receipt: raw TAP in `.review/red-T1-RUNNER-SPLIT-ATTEMPT.tap` of the worktree. | `not ok 1`, exit 1, 196 tests, 195 pass, 1 fail. |
+| 5 | `tests/surface/module-map.test.ts`, in `npm run typecheck`. | Passes. The Module map states what `card-attempt.ts` holds; the rows MA2 and R17-R19 name it. |
+| 6 | The `T1-VERIFY-SKILL` and `T0-VERIFY-SYNC-CMD` tests of `tests/surface/templates.test.ts`, in the `dod_command`. | Pass. The coverage record names `recordAttempt` on a line for `src/loop/card-attempt.ts` and keeps `CardRunner.recordAttempt`. |
+| 7 | `tests/surface/changelog-fragments.test.ts`, in the `dod_command`. | Passes. `changelog.d/T1-RUNNER-SPLIT-ATTEMPT.md` is one line, as R10 states. |
+| 8 | `npm run build && npm run bench -- --check`, in the `dod_command`; `npm run bench -- --json` on the base and the candidate. | Exit 0; 6 journeys within their ceilings plus slack. Section PR summary states every count. |
+| DoD | The whole `dod_command` in the worktree. | See the loop-run receipt in the attempt record. |
+| Size | `git diff --numstat origin/main`, the card file excluded. | 388 lines (213 added, 175 deleted); budget 420. `src/loop/card-runner.ts`: 995 to 846 lines. |
+| Byte check | `git apply` of the planner's trial patch of step N3 (`step-N3.patch`, rehearsal R5); the family test part in the RED commit, the rest after. | Applied with no conflict; `card-attempt.ts`, `card-host.ts` and `card-runner.ts` equal the trial files. |
+| Skill cap | `verify-card-run-writes/SKILL.md` is at most 8000 bytes (acceptance 1 of `T1-VERIFY-SKILL`). | The trial line took the file from 7996 to 8042 bytes. Eight wording cuts with no fact changed bring it to 7992. |
+| Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1 to F7, F5a and F12. | Not applicable. |
+| Verify skill | `verify-card-run-writes`: `node --test tests/scenarios/fault-points.test.ts`, in the `dod_command`. | Passes. |
