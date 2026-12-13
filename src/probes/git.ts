@@ -96,15 +96,17 @@ const LEFTOVER_OUTPUT = new Set(['build', '.gradle', '.kotlin', '.review']);
  * The rules of the `.gitignore` committed in directory `base` of a tree, rewritten for one exclude file read at the top (card
  * T0-CLEANUP-LEFTOVER-FINDINGS). A pattern with a slash before its end is anchored at `base`; any other matches at any depth
  * below `base`. As in git, a leading UTF-8 BOM and the trailing spaces no backslash escapes are dropped first. The rules of the
- * root file (`base` `.`), comments and blank lines stay as written apart from that.
+ * root file (`base` `.`), comments and blank lines stay as written apart from that. An empty negation is dropped. Under a `base`
+ * with a line feed, which no rule line can hold, each `?` stands for a line feed and only negations stay: no path is ignored more.
  */
 function rootedRules(base: string, text: string): string[] {
-  const at = base.replace(/[*?[\\]/g, '\\$&');
+  const at = base.replace(/[*?[\\]/g, '\\$&').replace(/\n/g, '?');
   return text.replace(/^\uFEFF/, '').split(/\r?\n/).map((raw) => {
     const line = raw.replace(/^((?:[^\\]|\\.)*?) +$/, '$1');
     if (base === '.' || !line || line.startsWith('#')) return line;
     const bang = line.startsWith('!') ? '!' : '';
     const pattern = line.slice(bang.length);
+    if (!pattern || (!bang && base.includes('\n'))) return '';
     const anchored = pattern.replace(/\/$/, '').includes('/');
     return `${bang}/${at}/${anchored ? pattern.replace(/^\//, '') : `**/${pattern}`}`;
   });
@@ -169,13 +171,17 @@ export class GitProbe {
    * `M <path>` for each changed tracked file, `?? <path>` for each untracked one, and `!! <path>` for each ignored path other
    * than a whole `LEFTOVER_OUTPUT` directory. A tracked file missing from `dir` is marked skip-worktree and is no finding.
    * Only the `.gitignore` files of the tip count: `info/exclude`, `core.excludesFile` and the files in `dir` do not. It writes
-   * only `index` and `<index>.exclude`, with hooks, a split index and lazy fetches off. Throws the `GitProbeError` of a failed git call.
+   * only `index` and `<index>.exclude`, with hooks, filter commands, a split index and lazy fetches off. Throws the `GitProbeError` of a failed git call.
    */
   leftoverFindings(mainRoot: string, dir: string, branch: string, index: string): string[] {
-    const env = { ...process.env, GIT_INDEX_FILE: index, GIT_NO_LAZY_FETCH: '1' };
-    const noHooks = noHookOptions(mainRoot, (command, args, options) => { const r = this.runner(command, args, { timeoutMs: 60_000, ...options }); if (r.timedOut || (r.exitCode !== 0 && r.exitCode !== 1)) throw new GitProbeError(args, r); return r; });
+    const env = { ...process.env, GIT_INDEX_FILE: index, GIT_NO_LAZY_FETCH: '1', AIDLC_NO_FILTER: '' };
+    const read: SyncRunner = (command, args, options) => { const r = this.runner(command, args, { timeoutMs: 60_000, ...options }); if (r.timedOut || (r.exitCode !== 0 && r.exitCode !== 1)) throw new GitProbeError(args, r); return r; };
+    const noHooks = noHookOptions(mainRoot, read);
+    // Each configured filter command set empty, so none runs; git still applies its own end-of-line and encoding rules. `--config-env` reads the last = as the end of the key.
+    const drivers = new Set(nulList(read('git', ['config', '-z', '--name-only', '--get-regexp', '^filter\\..+\\.(clean|smudge|process)$'], { cwd: mainRoot }).stdout).map((key) => key.slice('filter.'.length, key.lastIndexOf('.'))));
+    const noFilters = [...drivers].flatMap((name) => ['clean', 'smudge', 'process', 'required'].map((key) => `--config-env=filter.${name}.${key}=AIDLC_NO_FILTER`));
     const step = (args: string[], input?: string): string => {
-      const r = this.runner('git', [...LONG_PATHS, ...noHooks, '-c', 'core.splitIndex=false', '-c', 'core.fsmonitor=false', `--work-tree=${dir}`, ...args], { cwd: mainRoot, timeoutMs: 300_000, env, input });
+      const r = this.runner('git', [...LONG_PATHS, ...noHooks, ...noFilters, '-c', 'core.splitIndex=false', '-c', 'core.fsmonitor=false', `--work-tree=${dir}`, ...args], { cwd: mainRoot, timeoutMs: 300_000, env, input });
       if (!ok(r)) throw new GitProbeError(args, r);
       return r.stdout;
     };

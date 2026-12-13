@@ -1056,13 +1056,14 @@ function gitlinkAtTip(fx: Fixture, dir: string): void {
   commitAtTip(fx, [], [`160000,${git(path.join(dir, 'sub'), ['rev-parse', 'HEAD'])},sub`]);
 }
 
-/** The guard sweep: nested rules, a linked `.gitignore` and a gitlink `lib` committed at the tip, none in `dir`; the files those rules name in `dir`; a hook, a named hook and a split index on. */
+/** The guard sweep: nested rules, a linked `.gitignore` and a gitlink `lib` committed at the tip, none in `dir`; the files those rules name in `dir`; a hook, a named hook, a split index and a required process filter on. */
 function nestedRules(fx: Fixture, dir: string): void {
   const rules = [['app/.gitignore', '# build\n\n*.log\n!keep.log\n/top.txt\nrebuild/ \nbuild\n'], ['app/-x/.gitignore', '\uFEFF!a.log\n'], ['app/[x]/.gitignore', 'y.txt\n']];
   commitAtTip(fx, rules, [`160000,${git(fx.tmp, ['rev-parse', CARD])},lib`, `120000,${git(fx.tmp, ['rev-parse', `${CARD}:${TRACKED}`])},app/sub/.gitignore`]);
   for (const name of ['app/# build', 'app/-x/a.log', 'app/[x]/y.txt', 'app/keep.log', 'app/sub/base', 'app/sub/top.txt', 'app/top.txt', 'app/sub/build', 'app/sub/rebuild/o.txt']) put(dir, name);
   writeFileSync(path.join(fx.tmp, '.git', 'hooks', 'post-index-change'), `#!/bin/sh\ntouch "${dir.replace(/\\/g, '/')}/hooked"\n`, { mode: 0o755 });
-  for (const pair of [['core.splitIndex', 'true'], ['hook.mark.event', 'post-index-change'], ['hook.mark.command', `touch "${fx.tmp.replace(/\\/g, '/')}/.git/named"`]]) git(fx.tmp, ['config', ...pair]);
+  put(fx.tmp, path.join('.git', 'info', 'attributes'), '*.txt filter=proc\n');
+  for (const pair of [['core.splitIndex', 'true'], ['hook.mark.event', 'post-index-change'], ['hook.mark.command', `touch "${fx.tmp.replace(/\\/g, '/')}/.git/named"`], ['filter.proc.process', `touch "${fx.tmp.replace(/\\/g, '/')}/.git/processed"`], ['filter.proc.required', 'true']]) git(fx.tmp, ['config', ...pair]);
 }
 
 const NOT_ON_ORIGIN = ['no ref under refs/remotes/origin/ contains <tip>, the tip of T0-CLOSING'];
@@ -1083,7 +1084,7 @@ const leftoverRows: Array<{ row: string; arrange: (fx: Fixture, dir: string) => 
   { row: '(guards) [R3] [R4] [R5] [R8] nested committed rules, hooks and a split index', arrange: nestedRules, expected: ['?? app/# build', '?? app/-x/a.log', '?? app/keep.log', '?? app/sub/base', '?? app/sub/top.txt', '!! app/[x]/y.txt', '!! app/sub/build', '!! app/sub/rebuild/', '!! app/top.txt'] },
   { row: '(m) [R4] a changed app/Main.kt with a clean filter that .git/info/attributes and the repository configuration name', arrange: (fx, dir) => { put(fx.tmp, path.join('.git', 'info', 'attributes'), '*.kt filter=mark\n'); git(fx.tmp, ['config', 'filter.mark.clean', `touch "${fx.tmp.replace(/\\/g, '/')}/.git/filtered"; cat`]); put(dir, path.join('app', 'Main.kt'), 'changed\n'); }, expected: ['M app/Main.kt'] },
   { row: '(n) [R5] [R8] a committed app/.gitignore with build/ and then a lone !', arrange: (fx) => commitAtTip(fx, [['app/.gitignore', 'build/\n!\n']]), expected: [] },
-  { row: '(o) [R5] a committed directory a<LF> whose .gitignore holds build/, and build/out at the top', arrange: (fx, dir) => { commitAtTip(fx, [['a\n/.gitignore', 'build/\n']]); put(dir, path.join('build', 'out')); }, expected: ['?? build/out'], skip: process.platform === 'win32' },
+  { row: '(o) [R5] a committed directory a<LF> whose .gitignore holds build/ (and !.review/), and build/out at the top', arrange: (fx, dir) => { commitAtTip(fx, [['a\n/.gitignore', 'build/\n!.review/\n']]); put(dir, path.join('build', 'out')); put(dir, path.join('a\n', '.review', 'x')); }, expected: ['?? a\n/.review/x', '?? build/out'], skip: process.platform === 'win32' },
 ];
 
 for (const { row, arrange, expected, runner, skip } of leftoverRows) {
