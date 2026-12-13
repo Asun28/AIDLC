@@ -174,3 +174,27 @@ Card T0-AGENT-GIT-READONLY, issue 628.
 
 ### Docs
 `docs/OPERATIONS.md` Setup, before the Agent files paragraph.
+
+## Attempt evidence
+RED: commit 0af1ad9f; on main the three tests of `agent-tools.test.ts`, `T0-DENY-IRREVERSIBLE-GIT acceptance 1` and `T0-AGENT-GIT-READONLY acceptance 5` fail on their assertions (5 fail, 2 pass).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `agent-tools.test.ts` `T0-AGENT-GIT-READONLY acceptance 1` | pass |
+| 2 | `agent-tools.test.ts` `T0-AGENT-GIT-READONLY acceptance 2` | pass |
+| 3 | `agent-tools.test.ts` `T0-AGENT-GIT-READONLY acceptance 3` | pass |
+| 4 | `settings-deny.test.ts` `T0-DENY-IRREVERSIBLE-GIT acceptance 1`, 71 rules | pass |
+| 5 | `settings-deny.test.ts` `T0-AGENT-GIT-READONLY acceptance 5` | pass |
+| 6 | the other DoD files, no line changed | pass |
+| 7 | probe, Claude Code 2.1.346, 2026-12-13, `claude -p --setting-sources project --output-format stream-json --verbose` | `default`: control denied (`This command requires approval`), `git log -1` inconclusive, alias inconclusive. `bypassPermissions`: control ran, `git log -1` inconclusive, alias inconclusive. The subagent declined both commands outside the grant on its procedure line, so no `tool_use` exists for them. |
+| 8 | procedure line in both `investigator.md` copies; `docs/OPERATIONS.md` paragraph before `Agent files name a model`, (e) as item 7 | reviewer |
+| 9 | `changelog.d/T0-AGENT-GIT-READONLY.md`; `changelog-fragments.test.ts` | pass |
+
+Guard sweep (each run of `settings-deny.test.ts` acceptance 5 on a mutated template, then restored):
+- `git * --ext-diff*` to `git * --ext-diff`: fails `Bash denies: git diff --no-ext-diff --no-textconv --ext-diff HEAD~1`.
+- `git * --textconv*` to `git * --textconv`: fails `Bash denies: git show --no-ext-diff --no-textconv --textconv HEAD:a.bin`.
+- `git * --output*` to `git * --output`: fails `Bash denies: git log --no-ext-diff --no-textconv -p --output=x.txt`.
+- `git * --ext-diff*` to `git --ext-diff*`: fails the same `--ext-diff` row.
+- `git * --output*` to `git * --outputs*`: fails the same `--output` row.
+- A widened rule such as `* --ext-diff*` passes acceptance 5, since no allowed row holds ` --ext-diff`; acceptance 1 fails it, as it pins the exact list.
+- The `tools:` grants are pinned as exact lines by acceptance 1 to 3.

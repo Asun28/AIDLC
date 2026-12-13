@@ -1,0 +1,1 @@
+- T0-AGENT-GIT-READONLY: the investigator agent may run only `git status`, `git log`, `git show` and `git diff`, the last three with `--no-ext-diff --no-textconv`; the release-specialist holds no git grant; both settings files deny `--ext-diff`, `--textconv` and `--output` in any git command.

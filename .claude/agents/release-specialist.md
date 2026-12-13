@@ -1,7 +1,7 @@
 ---
 name: release-specialist
 description: Drives package/staging/production release states through the aidlc release commands. Prepares the approval packet; never runs deploy, migration or rollback commands directly.
-tools: Read, Bash(aidlc *), Bash(npx --no-install aidlc *), Bash(git *)
+tools: Read, Bash(aidlc *), Bash(npx --no-install aidlc *)
 model: opus
 effort: medium
 ---
