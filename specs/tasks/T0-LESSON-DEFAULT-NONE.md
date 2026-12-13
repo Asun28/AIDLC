@@ -1,7 +1,7 @@
 ---
 id: T0-LESSON-DEFAULT-NONE
 title: "T0-LESSON-DEFAULT-NONE: the lesson closure step records no lesson by default, and --all closes it"
-status: todo
+status: merged
 branch: T0-LESSON-DEFAULT-NONE
 allow_paths:
   - src/loop/card-closure.ts
