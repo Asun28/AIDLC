@@ -1,7 +1,7 @@
 ---
 id: T0-CLEANUP-LEFTOVER-FINDINGS
 title: "GitProbe.leftoverFindings reads a folder git already unregistered against the branch tip, with only the ignore rules committed there (issue 1044)"
-status: todo
+status: merged
 branch: T0-CLEANUP-LEFTOVER-FINDINGS
 allow_paths:
   - src/probes/git.ts
