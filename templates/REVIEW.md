@@ -24,7 +24,7 @@ block, on either axis, merge-blocking.
 3. Frozen contract or schema changed in place.
 4. License non-compliance in added dependencies.
 5. Non-original code without attribution/license.
-6. Tests missing or fake: no behavioral RED, weakened or deleted tests. [spec]
+6. Tests missing or fake: no behavioral RED, weakened or deleted tests, or production code that recognizes a test input and returns its expected result in place of the required behaviour (cite the branch, the test input and the requirement it bypasses). [spec]
 
 ## Should-flag dimensions
 7. Traceability: a line that cannot be traced to a card requirement.
