@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-ASSESS
 title: "The assessment of a card run, the answer to a dispatch under another session's lease and the lease takeover move unchanged to `src/loop/card-assess.ts`, and `CardRunner.takeover` stays as a delegate"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-ASSESS
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-ASSESS
 plan_ref: plans/card-runner-split-2.md#order-of-work
