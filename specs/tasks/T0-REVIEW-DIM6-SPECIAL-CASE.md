@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-DIM6-SPECIAL-CASE
 title: "REVIEW.md dimension 6 blocks production code that recognizes a test input and returns its expected result in place of the required behaviour"
-status: todo
+status: merged
 branch: T0-REVIEW-DIM6-SPECIAL-CASE
 worktree: D:\wt\AIDLC\T0-REVIEW-DIM6-SPECIAL-CASE
 allow_paths:
