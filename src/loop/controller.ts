@@ -158,7 +158,7 @@ export class GoalController {
     this.queue = deps.queue ?? new ReviewQueue(deps.paths.reviewQueue);
     this.ops = deps.ops ?? new OperationLedger(deps.paths.operations);
     this.clock = deps.now ?? nowIso;
-    this.registryLoader = deps.cards ?? (() => loadCardRegistry(path.join(this.repo.mainRoot, this.config.cardsDir), path.join(this.repo.mainRoot, this.config.archiveDir)));
+    this.registryLoader = deps.cards ?? (() => loadCardRegistry(path.join(this.repo.mainRoot, this.config.cardsDir), path.join(this.repo.mainRoot, this.config.archiveDir), { codePaths: this.config.codePaths }));
     this.boardMirror = deps.boardMirror;
     this.releaseRunner = deps.releaseRunner;
   }

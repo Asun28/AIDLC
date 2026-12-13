@@ -632,3 +632,13 @@ test('T0-LOOP-DOD-TIMEOUT-KEY acceptance 8: this repository sets loopDod.timeout
   assert.equal(parsed('aidlc.config.json').loopDod?.timeoutMs, 2700000);
   assert.equal('loopDod' in parsed('templates/aidlc.config.json'), false);
 });
+
+describe('codePaths (T0-CARD-SIZE-PATHS)', () => {
+  test('defaults to src/ alone, keeps a given list and refuses a blank entry or a value that is no list [R1]', () => {
+    assert.deepEqual(ProjectConfig.parse({}).codePaths, ['src/']);
+    assert.deepEqual(ProjectConfig.parse({ codePaths: ['android/', 'shared/'] }).codePaths, ['android/', 'shared/']);
+    assert.deepEqual(ProjectConfig.parse({ codePaths: [] }).codePaths, []);
+    assert.throws(() => ProjectConfig.parse({ codePaths: ['android/', '  '] }), issueAt('codePaths.1'));
+    assert.throws(() => ProjectConfig.parse({ codePaths: 'android/' }), issueAt('codePaths'));
+  });
+});

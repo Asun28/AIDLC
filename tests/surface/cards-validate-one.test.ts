@@ -208,3 +208,17 @@ test('T0-CARDS-VALIDATE-WORKTREE acceptance 2: a card file of the worktree that 
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.deepEqual((JSON.parse(r.stdout) as Report).errors.map((e) => e.split(': ')[0]), ['T0-WT-BROKEN.md'], r.stdout);
 });
+
+test('T0-CARD-SIZE-PATHS acceptance 3: cards validate reads codePaths of aidlc.config.json for [CARD-SIZE]', async () => {
+  const { repo, env } = repository();
+  const id = 'T0-ONE-ANDROID';
+  writeFileSync(path.join(repo, ProjectConfig.parse({}).cardsDir, `${id}.md`), renderCard({ id, title: `card ${id}`, allowPaths: ['android/app/Foo.kt'], budget: 151, dodCommand: 'node --test tests/foo.test.ts', acceptance: ['1. Foo holds. [dod arm 1]'], deliverable: 'foo' }));
+  const sized = async () => (JSON.parse((await runCliInProcess(['cards', 'validate', '--card', id], { cwd: repo, env })).stdout) as Report).blocking.filter((b) => b.includes('[CARD-SIZE]'));
+  assert.deepEqual(await sized(), [], 'no codePaths key: android/ is not a code path');
+  writeFileSync(path.join(repo, 'aidlc.config.json'), JSON.stringify({ codePaths: ['android/'] }));
+  const blocking = await sized();
+  assert.equal(blocking.length, 1, blocking.join('\n'));
+  assert.ok(blocking[0]!.startsWith(`${id}: [CARD-SIZE] budget 151 is over 150 on a card that changes android/:`), blocking[0]);
+  const doctor = await runCliInProcess(['doctor'], { cwd: repo, env });
+  assert.equal((JSON.parse(doctor.stdout) as { cards: string }).cards, '3 cards, 0 unparseable, 1 blocking findings', doctor.stdout);
+});
