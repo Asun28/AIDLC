@@ -1,7 +1,7 @@
 ---
 id: T0-VERIFY-SKILL-COVERAGE-REF
 title: "The text on the commands the fault-point check drives is a reference file beside SKILL.md of the verify-card-run-writes skill, and the Coverage section says when to read it"
-status: todo
+status: merged
 branch: T0-VERIFY-SKILL-COVERAGE-REF
 worktree: D:\wt\AIDLC\T0-VERIFY-SKILL-COVERAGE-REF
 allow_paths:
