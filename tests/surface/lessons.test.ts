@@ -207,31 +207,33 @@ describe('aidlc card close --lesson / --skip-lesson / --all through the CLI (T1-
     return { tmp, goal, cli, env };
   }
 
-  test('--all leaves the lesson step open, the close hint names --lesson and --skip-lesson, and --lesson appends one line before DONE', async () => {
-    const { tmp, goal, cli } = await repoAtClose();
-    const all = await cli('card', 'close', 'T0-LESSON', '--goal', goal, '--all');
-    assert.equal(all['lessons'], false, '--all never records the lesson disposition');
-    const still = (await cli('card', 'next', 'T0-LESSON', '--goal', goal))['directive'];
-    assert.equal(still['kind'], 'close');
-    assert.deepEqual(still['missing'], ['lessons']);
-    assert.ok(String(still['narration']).includes('--lesson "'), String(still['narration']));
-    assert.ok(String(still['narration']).includes('--skip-lesson'), String(still['narration']));
-    assert.ok(!String(still['narration']).includes('--lessons'), 'no invented flag');
-    const recorded = await cli('card', 'close', 'T0-LESSON', '--goal', goal, '--lesson', 'NEVER close a card without its lesson step (source: T1-LOOP-LESSONS R6)');
-    assert.equal(recorded['lessons'], true);
-    const file = readFileSync(path.join(tmp, 'docs', 'LESSONS.md'), 'utf8');
-    assert.ok(file.startsWith('# Lessons'), 'the file is created from the header');
-    assert.equal(file.split('\n').filter((l) => LESSON_LINE.test(l)).length, 1);
-    assert.ok(file.includes('T0-LESSON: NEVER close a card without its lesson step (source: T1-LOOP-LESSONS R6)'), file);
-    assert.equal((await cli('card', 'next', 'T0-LESSON', '--goal', goal))['directive']['kind'], 'done');
+  test('T0-LESSON-DEFAULT-NONE acceptance 1: --all records the lesson step with no lesson, or with the --lesson or --skip-lesson given on the same call [R1] [R2]', async () => {
+    const TEXT = 'NEVER close a card without its lesson step (source: T1-LOOP-LESSONS R6)';
+    for (const [extra, lines] of [[[], 0], [['--lesson', TEXT], 1], [['--skip-lesson', 'the reviews taught no new rule'], 0]] as const) {
+      const { tmp, goal, cli } = await repoAtClose();
+      assert.equal((await cli('card', 'close', 'T0-LESSON', '--goal', goal, '--all', ...extra))['lessons'], true, `--all ${extra.join(' ')} records the lesson step`);
+      const file = path.join(tmp, 'docs', 'LESSONS.md');
+      assert.equal(existsSync(file), lines === 1, `--all ${extra.join(' ')} writes the lessons file only for a lesson`);
+      if (lines === 1) assert.deepEqual(readFileSync(file, 'utf8').split('\n').filter((l) => LESSON_LINE.test(l)).map((l) => l.slice(13)), [`T0-LESSON: ${TEXT}`]);
+      assert.equal((await cli('card', 'next', 'T0-LESSON', '--goal', goal))['directive']['kind'], 'done');
+    }
   });
 
   test('--skip-lesson records the reason and closes the step without touching the file; malformed --lesson text is refused', async () => {
     const { tmp, goal, cli, env } = await repoAtClose();
-    await cli('card', 'close', 'T0-LESSON', '--goal', goal, '--all');
+    await cli('card', 'close', 'T0-LESSON', '--goal', goal, '--metadata', '--doc-sync', '--findings', '--evidence', '--cleanup', '--followups');
     const bad = await runCliInProcess(['card', 'close', 'T0-LESSON', '--goal', goal, '--lesson', 'do it later', '--json'], { cwd: tmp, env });
     assert.notEqual(bad.status, 0, 'malformed lesson text is refused');
     assert.ok(!existsSync(path.join(tmp, 'docs', 'LESSONS.md')), 'nothing is written for a refused lesson');
+    // T0-LESSON-DEFAULT-NONE acceptance 2: blank text, a blank reason and both flags are refused, with and without --all [R3].
+    for (const extra of [['--lesson', ''], ['--lesson', ' '], ['--skip-lesson', ''], ['--skip-lesson', ' '], ['--lesson', 'NEVER do it twice (source: x)', '--skip-lesson', 'no rule'], ['--lesson', '', '--skip-lesson', 'no rule']]) {
+      for (const all of [[], ['--all']]) {
+        const refused = await runCliInProcess(['card', 'close', 'T0-LESSON', '--goal', goal, ...all, ...extra, '--json'], { cwd: tmp, env });
+        assert.notEqual(refused.status, 0, `${[...all, ...extra].join(' ')} is refused`);
+        assert.deepEqual((await cli('card', 'next', 'T0-LESSON', '--goal', goal))['directive']['missing'], ['lessons'], 'the lesson step stays unrecorded');
+        assert.ok(!existsSync(path.join(tmp, 'docs', 'LESSONS.md')), 'a refusal writes no lessons file');
+      }
+    }
     const skipped = await cli('card', 'close', 'T0-LESSON', '--goal', goal, '--skip-lesson', 'the reviews taught no new rule');
     assert.equal(skipped['lessons'], true);
     assert.ok(!existsSync(path.join(tmp, 'docs', 'LESSONS.md')), 'a skip writes no file');

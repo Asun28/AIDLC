@@ -166,8 +166,10 @@ aidlc card attempt T0-CLAIM-NPE --outcome success --dod-receipt "pytest exit 0: 
 aidlc card fix-task --clear
 aidlc card next T0-CLAIM-NPE                # ship (dry-run or scaffold task.ps1)
 aidlc card next T0-CLAIM-NPE                # close: lists missing closure steps
-aidlc card close T0-CLAIM-NPE --all         # the five mechanical steps and the follow-up issue (--followups); the lesson step stays open
-aidlc card close T0-CLAIM-NPE --lesson "NEVER <rule> (source: <ref>)"   # or --skip-lesson "<why>" (commander reserves --no-)
+aidlc card close T0-CLAIM-NPE --all         # the five mechanical steps, the follow-up issue and the lesson step, with no lesson by default
+#   optional, only for a reusable rule from a review finding or incident: add --lesson "NEVER <rule> (source: <ref>)" to that --all call
+#   (--skip-lesson "<why>" records an explicit skip reason instead; commander reserves --no-)
+aidlc card next T0-CLAIM-NPE                # done once every closure predicate holds
 aidlc next                                  # verify-arc, then report arc-verified
 aidlc report --result arc-verified --detail "regression test green on integrated SHA"
 aidlc next                                  # close -> done

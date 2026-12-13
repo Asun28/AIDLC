@@ -8,7 +8,7 @@ import { GitHubShipPath } from '../../src/delivery/github-ship.ts';
 import { makeStop } from '../../src/core/stop.ts';
 import { setActorForTests } from '../../src/state/journal.ts';
 import { actorA, actorB, asAnotherProcess } from './_harness.ts';
-import fs, { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -98,7 +98,16 @@ test('Q1/Q8/Q10/Q15: a T0 card flows PREPARE -> BUILD -> SHIP -> CLOSE -> DONE a
     assert.equal(r.directive.kind, 'close', 'the five mechanical steps leave the lesson step open');
     if (r.directive.kind === 'close') assert.deepEqual(r.directive.missing, ['lessons']);
     assert.ok(r.directive.narration.includes('--lesson "') && r.directive.narration.includes('--skip-lesson') && !r.directive.narration.includes('--lessons'), `the close hint names the real flags: ${r.directive.narration}`);
-    assert.throws(() => runner.markClosure(fx.goal(goal.id), card, r.run, { lessons: true }), /--lesson|--skip-lesson/, 'the lesson step needs a disposition');
+    // T0-LESSON-DEFAULT-NONE acceptance 3: on a copy of the state, `{ lessons: true }` alone records the step with no lesson [R1].
+    const stateDir = path.join(fx.tmp, '.aidlc');
+    renameSync(stateDir, `${stateDir}-kept`);
+    cpSync(`${stateDir}-kept`, stateDir, { recursive: true });
+    const none = runner.markClosure(fx.goal(goal.id), card, r.run, { lessons: true });
+    assert.equal(none.closure.lessons, true, 'no disposition records the lesson step');
+    assert.equal(fx.events(goal.id).filter((e) => e.type === 'EVIDENCE_RETAINED').at(-1)?.data['lessonNone'], true, 'the journal says no lesson was recorded');
+    assert.ok(!existsSync(path.join(fx.repo.mainRoot, 'docs', 'LESSONS.md')), 'no lessons file is written');
+    rmSync(stateDir, { recursive: true, force: true });
+    renameSync(`${stateDir}-kept`, stateDir);
     assert.throws(() => runner.markClosure(fx.goal(goal.id), card, r.run, { lessons: true }, { lessonText: 'MAYBE do it (source: x)' }), /NEVER/, 'the frozen format is enforced');
     const lessonsFile = path.join(fx.repo.mainRoot, 'docs', 'LESSONS.md');
     const run3 = runner.markClosure(fx.goal(goal.id), card, r.run, { lessons: true }, { lessonText: 'NEVER ship without the lesson step (source: T1-HELLO review)' });

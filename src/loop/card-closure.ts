@@ -98,7 +98,7 @@ export function close(deps: ClosureDeps, goal: Goal, card: Card, caller: CardRun
   const checked = flagged.includes('evidence') ? ` \`--evidence\` checks that the goal manifest holds an intact file retained with \`aidlc evidence retain --card ${card.id}\`; \`aidlc audit seal\` also needs \`--candidate <digest>\` on each retained \`dod-receipt\`, \`review-verdict\`, \`ci-run\`, \`test-output\` or \`health\` file.` : '';
   const steps = flagged.length ? ` Complete only the missing closure steps (${flagged.join(', ')}), then mark them with \`aidlc card close ${card.id} --${flagged[0]}\`.${performed}${checked}` : '';
   const followupHint = missing.includes('followups') ? ` \`--followups\`, which \`--all\` includes, records the GitHub issue of the advisory and deferred findings, found by its marker or submitted once, or why there is none; \`--skip-followups "<why>"\` records the step with no issue and no gh call.` : '';
-  const lessonHint = missing.includes('lessons') ? ` Record the lesson step with \`aidlc card close ${card.id} --lesson "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)"\`, which appends the line to docs/LESSONS.md itself (do not write it by hand), or \`--skip-lesson "<why>"\`; --all never records it. A lesson that supersedes or replaces an earlier line is followed, in the closure commit, by \`aidlc lessons retire --line <old> --by <new> --reason "<why>"\` run in the main checkout.` : '';
+  const lessonHint = missing.includes('lessons') ? ` Default to no lesson: \`aidlc card close ${card.id} --all\` records the lesson step without a lesson or skip explanation. Add \`--lesson "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)"\` to that call only when a concrete review finding or incident yields a reusable rule missing from current guidance; the command appends the line to docs/LESSONS.md itself (do not write it by hand). \`--skip-lesson "<why>"\` remains available for an explicit skip reason. Keep batch-specific observations in execution evidence. A lesson that supersedes or replaces an earlier line is followed, in the closure commit, by \`aidlc lessons retire --line <old> --by <new> --reason "<why>"\` run in the main checkout.` : '';
   return { run: next, directive: { kind: 'close', cardId: card.id, missing, narration: `Merge verified.${steps}${followupHint}${lessonHint}` } };
 }
 
@@ -189,7 +189,8 @@ export function adoptMerge(deps: ClosureDeps, goal: Goal, card: Card, caller: Ca
  * Closure flags for a card whose merge is verified. The card lease is the serialisation: the run is reloaded, its merge
  * evidence and a present lease generation are required, and the lease is fenced (a stale or foreign session refused);
  * only a CLOSE run of a live goal accepts flags, and the persisted goal is read again right before anything is written.
- * `lessons` needs a disposition: one lesson line appended to docs/LESSONS.md or a reason to skip. A lesson is journaled
+ * `lessons` takes one of three dispositions: no lesson (neither text nor reason given: nothing is written and `lessonNone`
+ * is journaled), one lesson line appended to docs/LESSONS.md, or a nonblank reason to skip. A lesson is journaled
  * as pending before the file changes and as recorded once the closure is saved; a retry reuses the pending line, so a
  * completed append is recognised even across a date rollover and no line is written twice. A line the file already
  * holds for the same card, kind, rule and source, under any date (written by hand or by an earlier close), is the
@@ -235,8 +236,9 @@ function recordClosure(deps: ClosureDeps, goal: Goal, card: Card, current: CardR
   const file = deps.lessonsFile();
   const data: Record<string, unknown> = {};
   if (flags.lessons) {
-    if (disposition.lessonText && disposition.skipped) throw new Error('record either a lesson or a reason to skip, not both');
-    if (disposition.lessonText) {
+    if (disposition.lessonText !== undefined && disposition.skipped !== undefined) throw new Error('record either a lesson or a reason to skip, not both');
+    if (disposition.lessonText === undefined && disposition.skipped === undefined) data['lessonNone'] = true;
+    else if (disposition.lessonText) {
       const entry = lessonFromText(disposition.lessonText, card.id, now.slice(0, 10));
       const pending = deps.journal(goal.id)
         .filter((e) => e.type === 'EVIDENCE_RETAINED' && e.cardId === card.id && typeof e.data['lessonPending'] === 'string')
@@ -254,7 +256,7 @@ function recordClosure(deps: ClosureDeps, goal: Goal, card: Card, current: CardR
       }
       data['lesson'] = line;
     } else if (disposition.skipped?.trim()) data['lessonSkipped'] = disposition.skipped.trim();
-    else throw new Error('the lessons closure step needs --lesson "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)" or --skip-lesson "<why>"');
+    else throw new Error('a blank value is refused: give --lesson "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)", --skip-lesson "<why>", or neither for no lesson');
   }
   const recorded = { ...flags };
   const lowered: Partial<CardRun['closure']> = {};

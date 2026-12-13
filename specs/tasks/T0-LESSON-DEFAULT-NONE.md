@@ -63,3 +63,65 @@ npm run typecheck && node --test tests/surface/lessons.test.ts tests/scenarios/t
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 3 pass and fail on unchanged main; item 2 passes.
+
+## Attempt evidence
+Base b69f201c. The cited lines still hold: `recordClosure` throws at `src/loop/card-closure.ts:257`; the CLI tests start at `tests/surface/lessons.test.ts:210` and 229; the disposition throw is at `tests/scenarios/t0-flow.test.ts:101`; `LESSON_HINT` is at `tests/scenarios/lesson-dup.test.ts:18`. The sweep cited main ba887be3; the statements hold on b69f201c.
+
+RED commit 3a8f0110: acceptance 1 failed on `--all records the lesson step` (lessons false), acceptance 3 failed on the old throw `the lessons closure step needs --lesson`, and lesson-dup acceptance 3 failed on the old hint. Acceptance 2 passed on main, as the card expects.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/lessons.test.ts` T0-LESSON-DEFAULT-NONE acceptance 1: three fresh fixtures for `--all`, `--all --lesson`, `--all --skip-lesson` | pass; failed on main |
+| 2 | `tests/surface/lessons.test.ts` standalone skip test: six-flag setup, malformed text, blank text, blank reason, both flags, each with and without `--all` | pass |
+| 3 | `tests/scenarios/t0-flow.test.ts` Q1 flow: `{ lessons: true }` on a copy of the state records the step and journals `lessonNone: true` | pass; failed on main |
+| 4 | `tests/scenarios/lesson-dup.test.ts` acceptance 3 with the R4 `LESSON_HINT`; other assertions unchanged | pass |
+| 5 | Diff: hint, option texts, both docs, `markClosure` comment, raw-patch refusal, fragment | for R3 |
+| 6 | `tests/scenarios/followup-issue.test.ts:687` expects `lessons: others`; `tests/scenarios/worktree-reclaim.test.ts:674` expects `lessons: true`; one line each | pass; each failed at that line with the R2 change and the old value |
+
+Guard sweep: each mutant ran `lessons.test.ts` and `t0-flow.test.ts` in its own `git archive` copy of 06a7e658; the worktree was never mutated.
+- G1, both flags `lessonText !== undefined && skipped !== undefined`, loosened to truthy `lessonText && skipped`: failed acceptance 2 on `--lesson  --skip-lesson no rule is refused`.
+- G2, no disposition `lessonText === undefined && skipped === undefined`, loosened to `!lessonText && !skipped`: failed acceptance 2 on `--lesson  is refused`.
+- G3, the same guard loosened to `lessonText === undefined`: failed acceptance 2 on `--skip-lesson  is refused`, and t0-flow `WAIT resumes` on its journaled skip reason.
+- G4, `o.all ||` removed from the CLI lesson request: failed acceptance 1 on `--all  records the lesson step`.
+
+Acceptance 6 (revision 1, after merging main 9f663fc3): with the R2 change and the old values, `followup-issue.test.ts` failed at line 687 and `worktree-reclaim.test.ts` failed at line 674, each on `lessons: true` against `false` (127 pass, 2 fail). With the edit both files pass.
+
+Budget: the diff outside this card file is 90 added plus deleted lines against the budget of 95. Acceptance 1-3, 6 and R5 mandate the lines: the replaced CLI test, the refusal matrix, the state copy in t0-flow, two pinned assertions and six doc and help texts.
+
+## PR summary
+
+### What
+`aidlc card close <card> --all` now records the lesson step with no lesson. Before, `--all` left the step open until `--lesson` or `--skip-lesson` ran. Now the next `aidlc card next` returns `done` after `--all` alone.
+
+### Why / Intent
+The required disposition gave one lesson line or one skip reason for each card, and many lines record batch-specific steps. The design review of 2026-12-12 chose a default of no lesson. A size cap or a novelty check on docs/LESSONS.md was not taken; the card lists them as non-goals.
+
+### How / Behaviour
+`recordClosure` in `src/loop/card-closure.ts` records the step with no lesson when neither text nor reason is given, and journals `lessonNone: true`. Given text or a reason keeps the old path, and both flags or a blank value are refused. The CLI in `src/cli/main.ts` requests the lesson step for `--all`. Read order: `src/loop/card-closure.ts`, `src/cli/main.ts`, `src/loop/controller.ts`, then the tests and docs.
+
+### System impact
+CLI/API/state compatibility: `--all` now also records `closure.lessons`; `--lesson` and `--skip-lesson` keep their effect. `--lesson ""` with a nonblank `--skip-lesson` is now refused as two flags. Stored runs and older journal records do not change.
+Performance and resource lifetime: No new process, file or lock. A close with no lesson reads and writes no lessons file.
+Concurrency and locking: Not applicable: the step uses the existing card-run and card-lease locks unchanged.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new command, path or permission.
+Untrusted input: The lesson text and skip reason are validated as before; blank values are refused.
+Secrets and personal data: Not applicable: no new data reaches logs or records.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/lessons.test.ts` closes three fresh fixtures with `--all`, `--all --lesson` and `--all --skip-lesson`, and checks refusals with and without `--all`. `tests/scenarios/t0-flow.test.ts` checks `{ lessons: true }` alone on a copy of the state. `tests/scenarios/lesson-dup.test.ts` pins the new hint. Two older assertions in `followup-issue.test.ts` and `worktree-reclaim.test.ts` now expect `--all` to record the lesson step.
+Failure cases: Blank lesson text, a blank skip reason and both flags together are refused, record no step and write no file.
+Evidence and verification limits: The DoD ran in the card worktree on Windows and exited 0. CI runs the full suite and the build.
+
+### Risk
+Low: the change removes a required step and keeps the explicit options.
+Failure and detection: A wrong default shows as a `close` directive that lists `lessons` after `--all`, or as `done` without a wanted lesson line.
+Rollback and state recovery: Revert the commit. Runs closed with no lesson keep `closure.lessons: true` and need no repair.
+
+### Ownership
+Card T0-LESSON-DEFAULT-NONE, run by its own goal. It supersedes the mandatory disposition of T1-LOOP-LESSONS R6.
+
+### Docs
+`docs/OPERATIONS.md` T0 bugfix example, `docs/ARCHITECTURE.md` closure predicates, and `changelog.d/T0-LESSON-DEFAULT-NONE.md`.
