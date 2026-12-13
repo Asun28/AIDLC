@@ -1,7 +1,7 @@
 ---
 id: T0-AGENT-GIT-READONLY
 title: "T0-AGENT-GIT-READONLY: The investigator names four read forms of git and the release-specialist holds no git grant"
-status: todo
+status: merged
 branch: T0-AGENT-GIT-READONLY
 worktree: D:\wt\AIDLC\T0-AGENT-GIT-READONLY
 allow_paths:
