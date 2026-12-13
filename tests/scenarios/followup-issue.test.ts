@@ -684,7 +684,7 @@ test('T1-REVIEW-FOLLOWUP-ISSUE-2 acceptance 10, CLI: the flags, the refusals bef
       const r = cli(flag);
       assert.equal(r.status, 0, `${flag}: ${r.stderr}`);
       const others = flag === '--all';
-      assert.deepEqual(JSON.parse(r.stdout), { metadata: others, docSync: others, findings: others, evidence: others, cleanup: others, lessons: false, followups: true }, flag);
+      assert.deepEqual(JSON.parse(r.stdout), { metadata: others, docSync: others, findings: others, evidence: others, cleanup: others, lessons: others, followups: true }, flag);
       recorded(fx, goalId, null, /ship path is dry-run/);
     });
   }
