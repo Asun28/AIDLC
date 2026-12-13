@@ -11,6 +11,7 @@ import { Journal } from '../../src/state/journal.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { EvidenceStore } from '../../src/audit/manifest.ts';
 import { runSync, type SyncRunner } from '../../src/probes/exec.ts';
+import { GitProbe, GitProbeError } from '../../src/probes/git.ts';
 import { cleanup, git } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
@@ -1017,3 +1018,91 @@ test('T0-CLEANUP-LONG-PATHS acceptance 1: git worktree remove runs with -c core.
     fx.cleanup();
   }
 });
+
+// T0-CLEANUP-LEFTOVER-FINDINGS (issue 1044): `GitProbe.leftoverFindings` compares a directory git no longer lists with the
+// branch tip. Only the `.gitignore` files committed at the tip count, and only whole output directories are disposable.
+
+/** The leftover of a removal that stopped part way: no `.git` file and no `.gitignore` in it, git lists no worktree there, `origin` holds the tip. */
+function stopped(fx: Fixture): string {
+  const { dir } = withOutput(fx, 1);
+  git(fx.tmp, ['update-ref', `refs/remotes/origin/${CARD}`, CARD]);
+  for (const name of ['.git', '.gitignore', path.join('app', '.gitignore')]) rmSync(path.join(dir, name));
+  git(fx.tmp, ['worktree', 'prune']);
+  return dir;
+}
+
+/** Write `text` to `name` under `root`, its directories made. */
+function put(root: string, name: string, text = 'x\n'): void {
+  mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+  writeFileSync(path.join(root, name), text);
+}
+
+/** A new card branch tip that `origin` holds, made in a scratch worktree: `files` written, then the index entries `entries` (`<mode>,<object>,<path>`) added. */
+function commitAtTip(fx: Fixture, files: string[][], entries: string[] = []): void {
+  const scratch = path.join(fx.tmp, 'wt', 'scratch');
+  git(fx.tmp, ['worktree', 'add', '-q', scratch, CARD]);
+  for (const [name = '', text] of files) put(scratch, name, text);
+  git(scratch, ['add', '-A']);
+  for (const entry of entries) git(scratch, ['update-index', '--add', '--cacheinfo', entry]);
+  git(scratch, ['commit', '-q', '-m', 'tip']);
+  git(fx.tmp, ['worktree', 'remove', '--force', scratch]);
+  git(fx.tmp, ['update-ref', `refs/remotes/origin/${CARD}`, CARD]);
+}
+
+/** A repository at `sub` in `dir` with an untracked file, committed as a gitlink at the tip. */
+function gitlinkAtTip(fx: Fixture, dir: string): void {
+  put(dir, path.join('sub', 'dirty.txt'));
+  for (const args of [['init', '-q'], ['commit', '-q', '--allow-empty', '-m', 'sub']]) git(path.join(dir, 'sub'), args);
+  commitAtTip(fx, [], [`160000,${git(path.join(dir, 'sub'), ['rev-parse', 'HEAD'])},sub`]);
+}
+
+/** The guard sweep: nested rules, a linked `.gitignore` and a gitlink `lib` committed at the tip, none in `dir`; the files those rules name in `dir`; a hook, a named hook, a split index and a required process filter and a clean filter of the empty driver name on. */
+function nestedRules(fx: Fixture, dir: string): void {
+  const rules = [['app/.gitignore', '# build\n\n*.log\n!keep.log\n/top.txt\nrebuild/ \nbuild\n'], ['app/-x/.gitignore', '\uFEFF!a.log\n'], ['app/[x]/.gitignore', 'y.txt\n']];
+  commitAtTip(fx, rules, [`160000,${git(fx.tmp, ['rev-parse', CARD])},lib`, `120000,${git(fx.tmp, ['rev-parse', `${CARD}:${TRACKED}`])},app/sub/.gitignore`]);
+  for (const name of ['app/# build', 'app/-x/a.log', 'app/[x]/y.txt', 'app/keep.log', 'app/sub/base', 'app/sub/top.txt', 'app/top.txt', 'app/sub/build', 'app/sub/rebuild/o.txt']) put(dir, name);
+  writeFileSync(path.join(fx.tmp, '.git', 'hooks', 'post-index-change'), `#!/bin/sh\ntouch "${dir.replace(/\\/g, '/')}/hooked"\n`, { mode: 0o755 });
+  put(fx.tmp, path.join('.git', 'info', 'attributes'), '*.txt filter=proc\n*.kt filter=\n');
+  for (const pair of [['core.splitIndex', 'true'], ['hook.mark.event', 'post-index-change'], ['hook.mark.command', `touch "${fx.tmp.replace(/\\/g, '/')}/.git/named"`], ['filter.proc.process', `touch "${fx.tmp.replace(/\\/g, '/')}/.git/processed"`], ['filter.proc.required', 'true'], ['filter..clean', `touch "${fx.tmp.replace(/\\/g, '/')}/.git/emptied"; cat`]]) git(fx.tmp, ['config', ...pair]);
+}
+
+const NOT_ON_ORIGIN = ['no ref under refs/remotes/origin/ contains <tip>, the tip of T0-CLOSING'];
+const leftoverRows: Array<{ row: string; arrange: (fx: Fixture, dir: string) => void; expected: string[] | RegExp; runner?: SyncRunner; skip?: boolean }> = [
+  { row: '(a) [R1] [R4] no change: only whole output directories and missing tracked files, no finding', arrange: () => undefined, expected: [] },
+  { row: '(b) [R3] a changed tracked file', arrange: (_fx, dir) => put(dir, path.join('app', 'Main.kt'), 'changed\n'), expected: ['M app/Main.kt'] },
+  { row: '(c) [R5] an untracked file', arrange: (_fx, dir) => put(dir, 'notes.txt'), expected: ['?? notes.txt'] },
+  { row: '(d) [R2] no ref under refs/remotes/origin/ holds the tip', arrange: (fx) => void git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]), expected: NOT_ON_ORIGIN },
+  { row: '(e) [R6] a failing read-tree throws its GitProbeError', arrange: () => undefined, expected: /^git read-tree [0-9a-f]{40} failed \(exit 128\): scripted$/, runner: (c, args, o) => (args.includes('read-tree') ? { ...runSync(c, ['--version'], o), exitCode: 128, stderr: 'scripted' } : runSync(c, args, o)) },
+  { row: '(guards e) [R6] a failing read of the named hooks throws its GitProbeError', arrange: () => undefined, expected: /^git config .+ failed \(exit 128\): scripted$/, runner: (c, args, o) => (args.includes('--get-regexp') ? { ...runSync(c, ['--version'], o), exitCode: 128, stderr: 'scripted' } : runSync(c, args, o)) },
+  { row: '(f) [R5] an untracked file only .git/info/exclude names', arrange: (fx, dir) => { put(fx.tmp, path.join('.git', 'info', 'exclude'), 'notes.txt\n'); put(dir, 'notes.txt'); }, expected: ['?? notes.txt'] },
+  { row: '(g) [R5] an untracked file only core.excludesFile names', arrange: (fx, dir) => { put(fx.tmp, path.join('.git', 'excludes'), 'notes.txt\n'); git(fx.tmp, ['config', 'core.excludesFile', path.join(fx.tmp, '.git', 'excludes')]); put(dir, 'notes.txt'); }, expected: ['?? notes.txt'] },
+  { row: '(h) [R5] an untracked notes/.gitignore with * and notes/a.txt give two findings', arrange: (_fx, dir) => { put(dir, path.join('notes', '.gitignore'), '*\n'); put(dir, path.join('notes', 'a.txt')); }, expected: ['?? notes/.gitignore', '?? notes/a.txt'] },
+  { row: '(i) [R5] build/out.class at the top, which only app/.gitignore names', arrange: (_fx, dir) => put(dir, path.join('build', 'out.class')), expected: ['?? build/out.class'] },
+  { row: '(j) [R3] a repository with an untracked file at a gitlink of the tip', arrange: gitlinkAtTip, expected: ['S sub'] },
+  { row: '(k) [R2] only refs/remotes/fork/ holds the tip', arrange: (fx) => { git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]); git(fx.tmp, ['update-ref', `refs/remotes/fork/${CARD}`, CARD]); }, expected: NOT_ON_ORIGIN },
+  { row: '(l) [R8] elsewhere/.env, which the committed rule elsewhere/ ignores', arrange: (_fx, dir) => put(dir, path.join('elsewhere', '.env'), 'TOKEN=1\n'), expected: ['!! elsewhere/'] },
+  { row: '(guards) [R3] [R4] [R5] [R8] nested committed rules, hooks and a split index', arrange: nestedRules, expected: ['?? app/# build', '?? app/-x/a.log', '?? app/keep.log', '?? app/sub/base', '?? app/sub/top.txt', '!! app/[x]/y.txt', '!! app/sub/build', '!! app/sub/rebuild/', '!! app/top.txt'] },
+  { row: '(m) [R4] a changed app/Main.kt with a clean filter that .git/info/attributes and the repository configuration name', arrange: (fx, dir) => { put(fx.tmp, path.join('.git', 'info', 'attributes'), '*.kt filter=mark\n'); git(fx.tmp, ['config', 'filter.mark.clean', `touch "${fx.tmp.replace(/\\/g, '/')}/.git/filtered"; cat`]); put(dir, path.join('app', 'Main.kt'), 'changed\n'); }, expected: ['M app/Main.kt'] },
+  { row: '(n) [R5] [R8] a committed app/.gitignore with build/ and then a lone ! (and !<NUL>x and <NUL>; at the end of a file with no line feed, ! and <CR> after build/, a lone <CR>, build/ and <CR>)', arrange: (fx, dir) => { commitAtTip(fx, [['app/.gitignore', 'build/\n!\n!\0x\n\0\n'], ['bang/.gitignore', 'build/\n!\r'], ['cr/.gitignore', '\r'], ['end/.gitignore', 'build/\r']]); for (const name of ['app/docs/a.txt', 'bang/build/out', 'cr/build/x', 'end/deep/build/x']) put(dir, name); }, expected: ['?? app/docs/a.txt', '?? cr/build/x', '!! end/deep/'] },
+  { row: '(guards n) [R5] [R8] a <CR> before <CR><LF>, two BOMs at the start of the root file, a backslash before U+2028 and then a trailing space', arrange: (fx, dir) => { commitAtTip(fx, [['.gitignore', '\uFEFF\uFEFFnotes.txt\n.aidlc/\n.review/\nwt/\nelsewhere/\n'], ['dcr/.gitignore', 'build/\r\r\n'], ['esc/.gitignore', 'x\\\u2028b/ \n']]); for (const name of ['notes.txt', 'dcr/build/x', 'esc/deep/x\u2028b/f']) put(dir, name); }, expected: ['?? dcr/build/x', '?? notes.txt', '!! esc/deep/', '!! esc/deep/x\u2028b/'] },
+  { row: '(o) [R5] a committed directory a<LF> whose .gitignore holds build/ (and !.review/), and build/out at the top (and a<LF>/build/out, ab/.review/x; m/a<CR>b, which the committed rule a<CR>b ignores)', arrange: (fx, dir) => { commitAtTip(fx, [['a\n/.gitignore', 'build/\n!.review/\n'], ['m/.gitignore', 'a\rb\n']]); for (const name of ['build/out', 'a\n/.review/x', 'a\n/build/out', 'ab/.review/x', 'm/a\rb']) put(dir, name); }, expected: ['?? build/out', '?? a\n/.review/x', '!! ab/', '!! m/a\rb'], skip: process.platform === 'win32' },
+];
+
+for (const { row, arrange, expected, runner, skip } of leftoverRows) {
+  test(`T0-CLEANUP-LEFTOVER-FINDINGS acceptance 1${row}; the directory and the top of .git are unchanged`, { skip }, () => {
+    const fx = makeFixture();
+    try {
+      repository(fx);
+      const dir = stopped(fx);
+      arrange(fx, dir);
+      const held = () => [record(dir), readdirSync(path.join(fx.tmp, '.git')).filter((name) => !name.startsWith('leftover-index'))];
+      const [before, tip] = [held(), git(fx.tmp, ['rev-parse', CARD])];
+      const probe = () => new GitProbe(runner).leftoverFindings(fx.tmp, dir, CARD, path.join(fx.tmp, '.git', 'leftover-index'));
+      if (expected instanceof RegExp) assert.throws(probe, (err) => err instanceof GitProbeError && expected.test(err.message) && err.receipt.exitCode === 128);
+      else assert.deepEqual(probe(), expected.map((line) => line.replace('<tip>', tip)));
+      assert.deepEqual(held(), before);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
