@@ -34,7 +34,7 @@ Harm: a card the journal reports in one state while the run record holds another
 The check drives `card attempt` (a success at BUILD), `review pre`
 (an R2 pass), `review r3` (an R3 pass), `card next` at SHIP after the R3
 pass (ship to CLOSE; its `CARD_STATE` BUILD to CLOSE is owed in the CLOSE
-write and appended after it, through the write wrappers
+write and appended after it, through the runner's write wrappers
 `updateRun` and `saveRun`, so that append is a fault point after the
 write),
 `card next` at SHIP past the card deadline
@@ -132,7 +132,7 @@ Tell whether a change touches covered code:
 and the quoted pathspec covers every file of the card runner, whether the
 record names it or not).
 Then exactly one outcome:
-- **in sync**: covered files unchanged, or changed without a change to a
+- **in sync**: covered files unchanged, or changed with no change to a
   write or its order, and the check passes; the sync commit may move.
 - **updated**: the check and the record were changed to match the code
   (Extending the check); then the sync commit moves.
