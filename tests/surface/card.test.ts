@@ -434,15 +434,33 @@ describe('[CARD-SIZE] (T0-CARD-SIZE)', () => {
     assert.equal(supersededBy('T1-RUN-DRIVER-3'), 'T1-BOARD-WATCH');
   });
 
+  test('T0-CARD-SIZE-PATHS: codePaths names the prefixes the rule reads, and the message names the prefix that matched [R2] [R4]', () => {
+    const at = (entry: string, codePaths?: string[]) => sized(parseCardText(templateCard({ allow_paths: `\n  - ${entry}\n  - tests/foo.test.ts` }, 'budget: 151'), 'T1-FOO.md', codePaths ? { codePaths } : {}));
+    const android = at('android/app/src/main/Foo.kt', ['android/']);
+    assert.deepEqual(android.map((f) => f.severity), ['block']);
+    assert.ok(android[0]!.message.includes('a card that changes android/:'), android[0]!.message);
+    assert.ok(at('src/foo.ts')[0]!.message.includes('a card that changes src/:'), 'the default message');
+    assert.deepEqual(at('src/foo.ts', ['android/']), [], 'src/ is not a code path unless listed');
+    assert.deepEqual(at('android/app/Foo.kt'), [], 'the default lists src/ alone');
+    const names = (entry: string, codePaths: string[]) => at(entry, codePaths).map((f) => `${f.severity} ${/changes (.*?): split/.exec(f.message)?.[1]}`);
+    assert.deepEqual(names('.\\lib\\foo.ts', ['android/', '.\\lib\\']), ['block lib/'], 'a second prefix; backslashes and a leading ./ on both sides');
+    assert.deepEqual(names('lib/foo.ts', ['.\\lib\\']), ['block lib/'], 'the prefix alone is written with backslashes and ./');
+    assert.deepEqual(names('.\\lib\\foo.ts', ['lib/']), ['block lib/'], 'the entry alone is written with backslashes and ./');
+    assert.deepEqual(names('library/foo.ts', ['lib/']), [], 'a prefix is compared as text, up to its last character');
+    assert.deepEqual(names('library/foo.ts', ['lib']), ['block lib'], 'no slash is added to a prefix');
+    assert.deepEqual(at('tools/android/Foo.kt', ['android/']), [], 'a prefix matches at the start of an entry only');
+    assert.deepEqual(at('src/foo.ts', []), [], 'an empty list checks no card');
+  });
+
   test('docs/OPERATIONS.md, the CHANGELOG Unreleased section and both card templates carry the rule [R5]', () => {
     const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
-    const paragraph = 'Card size (card T0-CARD-SIZE). `aidlc cards validate` reports `[CARD-SIZE]` for a card whose `allow_paths` holds an entry under `src/` (backslashes read as slashes, a leading `./` removed) and whose `budget` is above 150 (`MAX_CODE_CARD_BUDGET` in `src/artifacts/card.ts`): blocking on a card that is neither `merged` nor superseded and has no non-blank `size_exception`, a warning otherwise. `size_exception` is a front-matter line that records who approved the larger card and why, read from its own line as a YAML scalar (quote it): a value that does not parse alone or is not a non-blank string, such as a bare comment, an empty block scalar or a number, is no exception. Split the card instead where you can; the draft cards that `aidlc cards project` renders get `budget: 150` when none is given. The limit was 250 until card T0-CARD-SIZE-150. On the records of 2026-11-28, code cards with a budget of 150 or less passed their first R3 decision in 51 of 73 runs, those with 151 to 250 in 50 of 108 and those above 250 in 62 of 178. A card with no `src/` entry or no `budget` is not checked, and the ship paths read `budget` as before.';
+    const paragraph = 'Card size (card T0-CARD-SIZE). `aidlc cards validate` reports `[CARD-SIZE]` for a card whose `allow_paths` holds an entry that starts with a `codePaths` entry of `aidlc.config.json` (a list of non-blank strings, by default `src/` alone; an empty list checks no card; an entry is compared as text, so `lib/` reads `lib/foo.ts` and not `library/foo.ts`; backslashes read as slashes and a leading `./` removed on both sides) and whose `budget` is above 150 (`MAX_CODE_CARD_BUDGET` in `src/artifacts/card.ts`): blocking on a card that is neither `merged` nor superseded and has no non-blank `size_exception`, a warning otherwise. `size_exception` is a front-matter line that records who approved the larger card and why, read from its own line as a YAML scalar (quote it): a value that does not parse alone or is not a non-blank string, such as a bare comment, an empty block scalar or a number, is no exception. Split the card instead where you can; the draft cards that `aidlc cards project` renders get `budget: 150` when none is given. The limit was 250 until card T0-CARD-SIZE-150. On the records of 2026-11-28, code cards with a budget of 150 or less passed their first R3 decision in 51 of 73 runs, those with 151 to 250 in 50 of 108 and those above 250 in 62 of 178. A card with no entry under a `codePaths` prefix or no `budget` is not checked, and the ship paths read `budget` as before.';
     assert.ok(read('docs/OPERATIONS.md').split('\n').includes(paragraph), `docs/OPERATIONS.md holds: ${paragraph}`);
     const changelog = read('CHANGELOG.md');
     const unreleased = changelogSince010(changelog);
     const entry = '- T0-CARD-SIZE: `aidlc cards validate` reports `[CARD-SIZE]` for a card that changes a `src/` path with a `budget` above 250, blocking unless the card is merged, superseded or carries a non-blank `size_exception`, where it is a warning; on the records of 2026-11-10, code cards above that budget stopped on R3 review in 44 to 60 percent of runs against 10 to 15 percent at or below it. T1-BOUND-TELEMETRY-6 and T1-RUN-DRIVER-3 are marked superseded by T1-BOUND-STATS and T1-BOARD-WATCH, and T1-BOARD-WATCH, T0-CARD-TERMINAL-GOAL-2 and T0-CARD-LEASE-HEARTBEAT carry a `size_exception`.';
     assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
-    const line = '# size_exception: "<who approved, why>"   # [CARD-SIZE] blocks a card that changes src/ with a budget over 150 unless this records the approval; split the card instead where you can';
+    const line = '# size_exception: "<who approved, why>"   # [CARD-SIZE] blocks a card that changes a code path (codePaths of aidlc.config.json, default src/) with a budget over 150 unless this records the approval; split the card instead where you can';
     for (const rel of ['specs/tasks/_TEMPLATE.md', 'templates/cards/_TEMPLATE.md']) {
       const lines = read(rel).split('\n');
       const at = lines.findIndex((l) => l.startsWith('# budget: '));
