@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { familyProblems, type FamilyLists } from '../infra/card-family.ts';
 
-const FAMILY = ['src/loop/card-runner.ts', 'src/loop/card-review-common.ts', 'src/loop/card-host.ts', 'src/loop/card-pre-review.ts', 'src/loop/card-formal-gate.ts', 'src/loop/card-formal-review.ts', 'src/loop/card-closure.ts', 'src/loop/card-ship-result.ts', 'src/loop/card-ship.ts', 'src/loop/card-findings.ts'];
+const FAMILY = ['src/loop/card-runner.ts', 'src/loop/card-review-common.ts', 'src/loop/card-host.ts', 'src/loop/card-pre-review.ts', 'src/loop/card-formal-gate.ts', 'src/loop/card-formal-review.ts', 'src/loop/card-closure.ts', 'src/loop/card-ship-result.ts', 'src/loop/card-ship.ts', 'src/loop/card-findings.ts', 'src/loop/card-assess.ts'];
 const EXPORTS = ['CardRunner', 'CardRunnerDeps', 'LOOP_DOD_TIMEOUT_MS', 'CardDirective', 'ReviewPoolWaitError', 'shipPathFor', 'webSkillsFor', 'quotedList', 'hasConflictDiagnostic', 'clearsPendingRepair', 'reopenEpisode'];
 const MOVED: Record<string, string[]> = {
   'src/loop/card-review-common.ts': ['refuseStopped', 'priorFindingsFor', 'findingsSnapshot', 'lastReviewedSha', 'keepReceipt', 'blockAnswered', 'sameCandidateRefusal', 'reviewNextAction', 'contractChanged', 'refuseAmendedContract', 'contractGate', 'ruledPass', 'refuseReplacedCandidate', 'inFlight', 'ofCurrentCandidate', 'quotedList', 'reviewCheckout', 'revalidateReloaded', 'recordResidualHandoff', 'reviewInputs', 'reviewPolicy', 'candidateDiff', 'collectDelta', 'refuseChangedCheckout', 'renewOwnLease', 'commitReviewed', 'refuseDirtyCandidate', 'pinnedCandidate', 'discardedDecision', 'findingIdentities', 'pinDecided', 'preReviewEligibility', 'classRepairNote', 'invocationBlocking', 'withContest', 'formalReviewerNames', 'lastFormalInvocation', 'formalAllowance', 'secondPassDue', 'admitReview', 'mutantEvidence', 'pinFailure'],
@@ -18,8 +18,9 @@ const MOVED: Record<string, string[]> = {
   'src/loop/card-ship-result.ts': ['hasConflictDiagnostic', 'reopenEpisode', 'shipChangedLines', 'applyShipResult'],
   'src/loop/card-ship.ts': ['movedHead', 'ship', 'settleThrownShip', 'shipBindings', 'shipDrift'],
   'src/loop/card-findings.ts': ['guardFindingsMutation', 'disputeFinding', 'acceptFinding', 'ruleFinding', 'continueStop', 'amendCard', 'amendmentRefusal', 'changeFinding', 'findRun'],
+  'src/loop/card-assess.ts': ['pathKind', 'selectionFacts', 'reusableReceipt', 'assess', 'ciWaitStop', 'foreignDispatch', 'takeover'],
 };
-const DELEGATES: string[] = ['preReview', 'formalReview', 'ciReconcile', 'adoptMerge', 'markClosure', 'applyShipResult', 'shipBindings', 'disputeFinding', 'acceptFinding', 'ruleFinding', 'continueStop', 'amendCard', 'findRun'];
+const DELEGATES: string[] = ['preReview', 'formalReview', 'ciReconcile', 'adoptMerge', 'markClosure', 'applyShipResult', 'shipBindings', 'disputeFinding', 'acceptFinding', 'ruleFinding', 'continueStop', 'amendCard', 'findRun', 'takeover'];
 const BY_REFERENCE = ['paths', 'repo', 'config', 'store', 'leases', 'queue', 'ops', 'git', 'gh', 'shipPath', 'allowShip', 'runner', 'asyncRunner'];
 const CALL_ALIAS: Record<string, string> = { callRunner: 'runner', callAsyncRunner: 'asyncRunner' };
 const FORBIDDEN = ['stateOwed', 'storedState', 'dodTimeoutMs'];
