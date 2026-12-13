@@ -1,7 +1,7 @@
 ---
 id: T0-README-SYNC
 title: "README.md names the features merged since 2026-12-07: `aidlc init --profile`, docs/QUICKSTART.md, four commands, the deny list init writes and the CI WAIT of a `github` ship (issue 1055)"
-status: todo
+status: merged
 branch: T0-README-SYNC
 worktree: D:\wt\AIDLC\T0-README-SYNC
 allow_paths:
