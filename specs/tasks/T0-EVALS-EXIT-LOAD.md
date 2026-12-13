@@ -46,3 +46,54 @@ npm run typecheck && node --test tests/surface/evals-exit.test.ts tests/surface/
 ```
 - Expected exit code: 0
 - Assertion: every listed test passes and the typecheck is clean.
+
+## Attempt evidence
+Attempt 1 on base d3d6ee45, Windows 11, Node 22. Each mutant and slowed run used its own scratch copy under `_local/lanes/T0-EVALS-EXIT-LOAD/`. The worktree source was not changed.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD: `npm run typecheck && node --test tests/surface/evals-exit.test.ts tests/surface/bug-properties.test.ts` | exit 0; 14 pass, 0 fail; typecheck clean |
+| 2 | Scratch copy with `process.exitCode = ok ? code : 1` at `src/cli/main.ts:1824` | 6 of 6 child rows fail at `the child ended before the 30 s limit` by `ETIMEDOUT`; 4 pass |
+| 3 | Scratch copy with the item 2 defect and `timeout: HOLD_MS + 10_000` | 6 of 6 child rows fail at status 99 (`99 !== 0`, `99 !== 1`) |
+| 4 | Scratch copies whose preload first blocks 12 s with `Atomics.wait` | main's 10 s file: 6 of 6 fail by `ETIMEDOUT`; changed file: 10 of 10 pass, at about 12.7 s a row |
+
+Guard sweep: the change adds one bound, `timeout: LIMIT_MS`. Loosened to `HOLD_MS + 10_000`, the item 3 run fails 6 rows at status 99. Loosened back to 10 s, the item 4 run fails 6 rows by `ETIMEDOUT`. The timer exit `process.exit(99)` loosened to a no-op is the main file, which item 3's prototype evidence showed passes at the 70 s limit.
+
+## PR summary
+
+### What
+The six child rows of `tests/surface/evals-exit.test.ts` now get 30 s in place of 10 s. The preload's 60 s timer now ends the child with exit 99.
+
+### Why / Intent
+Issue 1046: loaded `npm test` runs failed healthy child rows by `ETIMEDOUT`. A literal `30_000` beside `60_000` was not taken, because two numbers must then stay in step.
+
+### How / Behaviour
+`HOLD_MS` sets the preload timer and `LIMIT_MS = HOLD_MS / 2` sets the `spawnSync` timeout. A held child is still alive at the limit. If the kill comes late, the timer exits 99 and the row fails at its status.
+
+### System impact
+No caller, operator or stored state changes.
+CLI/API/state compatibility: Not applicable: no command, option or record changes.
+Performance and resource lifetime: A regression of issue 666 now costs 30 s a row, 3 min for six rows. A healthy run is unchanged.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: test code only.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: nothing new is written.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+The ten tests of the file and `bug-properties.test.ts` pass.
+Failure cases: The issue 666 defect fails six rows by `ETIMEDOUT`. With a late kill they fail at status 99. A 12 s slow healthy child passes.
+Evidence and verification limits: The DoD exited 0 on base d3d6ee45, Windows 11. The mutant runs used scratch copies. CI runs the full suite.
+
+### Risk
+Low: one test file changes, and its assertions and titles stay.
+Failure and detection: A wrong limit shows as a failed row with `ETIMEDOUT` or status 99.
+Rollback and state recovery: Revert the commit. No state remains.
+
+### Ownership
+Card T0-EVALS-EXIT-LOAD, goal g-20261213040739-5de63d, issue 1046.
+
+### Docs
+Not applicable: no behaviour of aidlc changes.

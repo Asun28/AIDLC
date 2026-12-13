@@ -12,13 +12,17 @@ import { tmpDir } from '../infra/helpers.ts';
 const MAIN = path.resolve(import.meta.dirname, '..', '..', 'src', 'cli', 'main.ts');
 /** Above the 64 KiB a Linux pipe holds, so a write still queued at the exit would be cut. */
 const BIG = 200_000;
+/** The preload's timer: on the code before card T0-EVALS-EXIT it holds the child this long, then ends it with exit 99. */
+const HOLD_MS = 60_000;
+/** The child's limit (issue 1046): half the timer, so a held child is still alive at it and a slow healthy child gets 30 s. */
+const LIMIT_MS = HOLD_MS / 2;
 const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
 
 /**
- * The child's preload: a 60 s timer, the stderr block written right after the first stdout write, and, for the stream
+ * The child's preload: a timer of HOLD_MS that exits 99 if it fires, the stderr block written right after the first stdout write, and, for the stream
  * `T0_EVALS_EXIT_FLUSH_ERROR` names, an empty write made in order whose callback, once it completes, gets an error.
  */
-const PRELOAD = `setTimeout(() => {}, 60_000);
+const PRELOAD = `setTimeout(() => process.exit(99), ${HOLD_MS});
 let sent = false;
 for (const name of ['stdout', 'stderr']) {
   const s = process[name];
@@ -68,15 +72,15 @@ function child(cwd: string, state: string, args: string[], env: Record<string, s
   const dir = tmpDir('aidlc-evals-exit-preload-');
   const preload = path.join(dir, 'hold.mjs');
   writeFileSync(preload, PRELOAD, 'utf8');
-  // spawnSync ends the child at 10 s: on main it is still held by the timer then.
-  return spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, MAIN, 'evals', 'run', '--skip-model', ...args, '--json'], { cwd, encoding: 'utf8', windowsHide: true, timeout: 10_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, AIDLC_STATE_DIR: state, ...env } });
+  // spawnSync ends the child at LIMIT_MS: on the code before card T0-EVALS-EXIT the timer still holds it then.
+  return spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, MAIN, 'evals', 'run', '--skip-model', ...args, '--json'], { cwd, encoding: 'utf8', windowsHide: true, timeout: LIMIT_MS, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, AIDLC_STATE_DIR: state, ...env } });
 }
 
 for (const [name, args, pass, commit, exit] of ROWS) {
   test(`T0-EVALS-EXIT acceptance 1: ${name}: the child with a 60 s timer ends with exit ${exit}, the whole JSON and the whole stderr [R1] [R2]`, () => {
     const { cwd, id, state } = fixture(pass, commit);
     const r = child(cwd, state, args);
-    assert.equal(r.error, undefined, 'the child ended before the 10 s limit');
+    assert.equal(r.error, undefined, `the child ended before the ${LIMIT_MS / 1000} s limit`);
     assert.equal(r.signal, null);
     assert.equal(r.status, exit, r.stderr.slice(-500));
     const [ids, passed, checkoutError] = report(r.stdout, args.length > 0);
@@ -90,7 +94,7 @@ for (const stream of ['stdout', 'stderr']) {
   test(`T0-EVALS-EXIT acceptance 2: an error in the callback of the ${stream} flush exits 1 after a passing gate [R3]`, () => {
     const { cwd, id, state } = fixture(true);
     const r = child(cwd, state, [], { T0_EVALS_EXIT_FLUSH_ERROR: stream });
-    assert.equal(r.error, undefined, 'the child ended before the 10 s limit');
+    assert.equal(r.error, undefined, `the child ended before the ${LIMIT_MS / 1000} s limit`);
     assert.equal(r.status, 1);
     assert.deepEqual(report(r.stdout, false)[0], [id]);
   });
