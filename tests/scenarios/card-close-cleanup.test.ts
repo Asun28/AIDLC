@@ -1066,7 +1066,7 @@ function nestedRules(fx: Fixture, dir: string): void {
 }
 
 const NOT_ON_ORIGIN = ['no ref under refs/remotes/origin/ contains <tip>, the tip of T0-CLOSING'];
-const leftoverRows: Array<{ row: string; arrange: (fx: Fixture, dir: string) => void; expected: string[] | RegExp; runner?: SyncRunner }> = [
+const leftoverRows: Array<{ row: string; arrange: (fx: Fixture, dir: string) => void; expected: string[] | RegExp; runner?: SyncRunner; skip?: boolean }> = [
   { row: '(a) [R1] [R4] no change: only whole output directories and missing tracked files, no finding', arrange: () => undefined, expected: [] },
   { row: '(b) [R3] a changed tracked file', arrange: (_fx, dir) => put(dir, path.join('app', 'Main.kt'), 'changed\n'), expected: ['M app/Main.kt'] },
   { row: '(c) [R5] an untracked file', arrange: (_fx, dir) => put(dir, 'notes.txt'), expected: ['?? notes.txt'] },
@@ -1081,10 +1081,13 @@ const leftoverRows: Array<{ row: string; arrange: (fx: Fixture, dir: string) => 
   { row: '(k) [R2] only refs/remotes/fork/ holds the tip', arrange: (fx) => { git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]); git(fx.tmp, ['update-ref', `refs/remotes/fork/${CARD}`, CARD]); }, expected: NOT_ON_ORIGIN },
   { row: '(l) [R8] elsewhere/.env, which the committed rule elsewhere/ ignores', arrange: (_fx, dir) => put(dir, path.join('elsewhere', '.env'), 'TOKEN=1\n'), expected: ['!! elsewhere/'] },
   { row: '(guards) [R3] [R4] [R5] [R8] nested committed rules, hooks and a split index', arrange: nestedRules, expected: ['?? app/# build', '?? app/-x/a.log', '?? app/keep.log', '?? app/sub/base', '?? app/sub/top.txt', '!! app/[x]/y.txt', '!! app/sub/build', '!! app/sub/rebuild/', '!! app/top.txt'] },
+  { row: '(m) [R4] a changed app/Main.kt with a clean filter that .git/info/attributes and the repository configuration name', arrange: (fx, dir) => { put(fx.tmp, path.join('.git', 'info', 'attributes'), '*.kt filter=mark\n'); git(fx.tmp, ['config', 'filter.mark.clean', `touch "${fx.tmp.replace(/\\/g, '/')}/.git/filtered"; cat`]); put(dir, path.join('app', 'Main.kt'), 'changed\n'); }, expected: ['M app/Main.kt'] },
+  { row: '(n) [R5] [R8] a committed app/.gitignore with build/ and then a lone !', arrange: (fx) => commitAtTip(fx, [['app/.gitignore', 'build/\n!\n']]), expected: [] },
+  { row: '(o) [R5] a committed directory a<LF> whose .gitignore holds build/, and build/out at the top', arrange: (fx, dir) => { commitAtTip(fx, [['a\n/.gitignore', 'build/\n']]); put(dir, path.join('build', 'out')); }, expected: ['?? build/out'], skip: process.platform === 'win32' },
 ];
 
-for (const { row, arrange, expected, runner } of leftoverRows) {
-  test(`T0-CLEANUP-LEFTOVER-FINDINGS acceptance 1${row}; the directory and the top of .git are unchanged`, () => {
+for (const { row, arrange, expected, runner, skip } of leftoverRows) {
+  test(`T0-CLEANUP-LEFTOVER-FINDINGS acceptance 1${row}; the directory and the top of .git are unchanged`, { skip }, () => {
     const fx = makeFixture();
     try {
       repository(fx);
