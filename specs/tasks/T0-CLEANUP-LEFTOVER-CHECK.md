@@ -65,3 +65,80 @@ npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts test
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass and fail on the base with T0-CLEANUP-LEFTOVER-FINDINGS; item 3 holds every existing test of both files.
+
+## PR summary
+
+### What
+`card close --cleanup` now says why it keeps a folder that git no longer lists as a worktree. Before: `cleanup: <path> exists and git lists no worktree of branch <id> there`. After, for a changed file: the same text, then `; it stays: 1 findings: M app/Main.kt`.
+
+### Why / Intent
+Issue 1044: a removal that stops part way leaves a folder, and every retry refused it with no reason. This card reports the findings of `GitProbe.leftoverFindings`. The removal of a folder with no finding is card T0-CLEANUP-LEFTOVER-REMOVE.
+
+### How / Behaviour
+`leftoverReason` in `src/loop/worktree-reclaim.ts` first resolves `os.tmpdir()`. When it is inside the folder or the repository, it returns `the temporary directory <t> is inside <tree>` and runs no git call. Otherwise it runs `leftoverFindings` with an index in a new temporary directory and removes that directory. It returns the count and the first three findings, the one-line error of a failed git call, or nothing. The cleanup step of `src/loop/card-closure.ts` calls it only for a directory, no link, that git does not list and `removeLeftover` refuses.
+
+### System impact
+An operator sees why a folder stays and can act on it. The folder always stays and `closure.cleanup` stays false.
+CLI/API/state compatibility: the refusal text gains an ending; no option, exit code, key or record changes.
+Performance and resource lifetime: a refusal now runs the git calls of `leftoverFindings` once, and the temporary directory is removed on every path.
+Concurrency and locking: Not applicable: no new lock; the step runs under the locks `card close` already holds.
+
+### Security
+Permissions and trust boundaries: the git calls run no hook and no filter, as `leftoverFindings` sets.
+Untrusted input: the folder content goes only to git through `--work-tree`; findings are paths, printed as git lists them.
+Secrets and personal data: the message names up to three paths of the folder, never file content.
+Dependency changes: Not applicable: `node:os` is a built-in.
+
+### Tests and review
+`tests/scenarios/card-close-cleanup.test.ts` adds acceptance 1 (no finding, the index directory removed) and the `undecided` rows (a) to (c) and a guard row for the first three.
+Acceptance 7 points `TMPDIR`, `TEMP` and `TMP` inside the leftover, then inside the repository.
+A further test reaches each tree through a link: a junction on Windows, a symbolic link elsewhere.
+Failure cases: a changed file, a tip on no `origin` ref, a failing `read-tree`, four findings, and a temporary directory inside each tree.
+Evidence and verification limits: the DoD ran on Windows; the Attempt evidence holds the counts. The Linux run of the new tests was not done locally (no Node in WSL); CI runs Linux.
+
+### Risk
+Low. Only the text of a refusal changes, and nothing is removed.
+Failure and detection: a failing git call shows its error after `; it stays: `.
+Rollback and state recovery: revert the commit; the change leaves no state.
+
+### Ownership
+Card T0-CLEANUP-LEFTOVER-CHECK, issue 1044.
+
+### Docs
+`docs/OPERATIONS.md` (Closure steps) and `docs/ARCHITECTURE.md` (CLOSE item 5) name the ending and its reasons; `changelog.d/T0-CLEANUP-LEFTOVER-CHECK.md` holds the line.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-CLEANUP-LEFTOVER-CHECK acceptance 1`: undefined, one index under a new directory in the temporary directory, that directory empty after, `record(dir)` unchanged. RED on 5748a8c0: `does not provide an export named 'leftoverReason'` | pass |
+| 2 | `acceptance 2(a)`, `2(b)`, `2(c)` and `2(guards a)` of the `undecided` table: exact message, `closure.cleanup` false, `state(dir)` unchanged. RED on 5748a8c0, the same import error | pass |
+| 3 | `git diff origin/main...HEAD -U0 -- tests/` shows two import lines and the appended block only; both scenario files pass (counts below) | pass; reviewer reads the diff |
+| 4 | Mutant sweep below, each alone, the file restored from its text before the next | pass |
+| 5 | OPERATIONS and ARCHITECTURE sentences and the changelog line name the ending and the reasons, and no `.git` or `.review` check; the pins of T0-CLOSE-EVIDENCE-CHECK acceptance 11 and T0-CLOSE-CLEANUP-2 acceptance 8 pass | pass |
+| 6 | `npm run typecheck`, `check:tree` included, in the DoD | pass |
+| 7 | `acceptance 7 (leftover)` and `acceptance 7 (repository)`: exact message, no entry in the temporary directory, no `read-tree` call, `state(dir)` unchanged. RED on 092dc853: the message named findings (`?? leftover-check-*/aidlc-leftover-*/index` for the leftover row). `acceptance 7 (links)`: `leftoverReason` with a recording GitProbe, `os.tmpdir()` through a junction into the leftover, then the repository root given as a junction; exact reason with the resolved target, no folder made, no git call. RED on a4ace857 with M9 applied: the link test fails | pass |
+
+Mutants (hygiene field, plus the guards of the repair), each run on the `LEFTOVER-CHECK` and `LEFTOVER-DIR` tests:
+- M1 a failing git call read as no reason: 2(c) fails.
+- M2 the temporary directory kept: 1 fails.
+- M3 `leftoverReason` not called: 2(a), 2(b), 2(c), 2(guards a) fail.
+- M4 the reason left out of the message: 2(a), 2(b), 2(c), 2(guards a) fail.
+- M5 findings read as no reason: 2(a), 2(b), 2(guards a) fail.
+- M6 guard `slice(0, 3)` loosened to every finding: 2(guards a) fails.
+- M7 guard `if (held) throw` removed, so a link or a listed worktree reaches `removeLeftover`: T0-CLOSE-LEFTOVER-DIR 2(f) and 2(g) fail.
+- M8 the inside check removed: 7 (leftover), 7 (repository) and 7 (links) fail.
+- M9 the trees and `os.tmpdir()` resolved lexically (`path.resolve`): 7 (links) fails.
+- G1 guard `rel !== '..'` removed (the default temporary directory is the parent of the fixture): 2(a), 2(b), 2(c), 2(guards a) fail.
+- G2 guard `!rel.startsWith('..' + sep)` removed: 1, 2(a), 2(b), 2(c), 2(guards a), 7 (repository) fail.
+- G3 guard `!path.isAbsolute(rel)` removed: no test fails. equivalent on one drive: `path.relative` gives an absolute path only across Windows drives, and the fixture has one drive.
+- G4 the trees in the order repository, directory: 7 (leftover) and 7 (links) fail.
+- G5 the tree not resolved: 7 (links) fails.
+- G6 `os.tmpdir()` not resolved: 7 (leftover), 7 (repository) and 7 (links) fail.
+- The redundant `rel === ''` test was removed: an empty `rel` passes the three other guards.
+
+Repair 1 (R3 decision 1, `temp-index-inside-worktree`): diff 125 lines outside the card file, at the budget.
+Repair 2 (R3 decision 2, `untested-temp-link-containment`): test only, 20 lines; diff 145 lines outside the card file, at the budget.
+DoD on Windows (Node 22.23.1), after repair 2: exit 0; `check:tree` 466 pass, 0 fail; DoD test files 199 tests, 192 pass, 0 fail, 7 skipped (the same platform skips of main).
+DoD on Windows (Node 22.23.1), before repair 1: exit 0; `check:tree` 466 pass, 0 fail; DoD test files 196 tests, 189 pass, 0 fail, 7 skipped (platform skips of main; the new tests skip none). The first DoD failed T0-TEST-TEMP-SWEEP acceptance 1: the test helper made its directory without `tmpDir`; it now uses `tmpDir` of `tests/infra/helpers.ts`, and the mutants were run again on that file.
+Not done locally: the Linux run of the new tests (lesson T0-DIRTY-SUCCESS-2); WSL Ubuntu has no Node. CI runs Linux.
