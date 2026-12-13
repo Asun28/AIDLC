@@ -3,7 +3,8 @@
  * sweep over every linked worktree (card T0-WORKTREE-RECLAIM-2). The sweep writes no record. The goals, runs, leases,
  * operations and git decide what may go, and every branch stays, so `git worktree add` undoes a removal.
  */
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { loadCardRegistry } from '../artifacts/card.ts';
 import { resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
@@ -89,6 +90,19 @@ export function removeLeftover(dir: string, dryRun = false): boolean {
   }
   if (!dryRun) rmdirSync(dir);
   return true;
+}
+
+/** Why a leftover stays (card T0-CLEANUP-LEFTOVER-CHECK): `<n> findings: <the first three>` of `leftoverFindings`, whose index is in a new temporary directory removed after, the one-line error of a failed git call, or undefined. */
+export function leftoverReason(git: GitProbe, mainRoot: string, dir: string, branch: string): string | undefined {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'aidlc-leftover-'));
+  try {
+    const findings = git.leftoverFindings(mainRoot, dir, branch, path.join(temp, 'index'));
+    return findings.length ? `${findings.length} findings: ${findings.slice(0, 3).join(', ')}` : undefined;
+  } catch (err) {
+    return oneLine((err as Error).message);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 /**

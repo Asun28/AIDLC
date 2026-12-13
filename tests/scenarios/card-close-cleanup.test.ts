@@ -1112,18 +1112,15 @@ for (const { row, arrange, expected, runner, skip } of leftoverRows) {
 
 // T0-CLEANUP-LEFTOVER-CHECK (issue 1044): a refused leftover names the findings of `leftoverFindings`, or the git error, and stays.
 
-/** `work` with `os.tmpdir()` set to a new directory outside the repository, which is removed after. */
-function inTemp<T>(work: (temp: string) => T): T {
+/** `work` with `os.tmpdir()` set to a new directory outside the repository; the variables are restored and the directory removed after. */
+function inTemp(work: (temp: string) => void): void {
   const temp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'leftover-check-')));
-  const saved = { TMPDIR: process.env['TMPDIR'], TEMP: process.env['TEMP'], TMP: process.env['TMP'] };
-  Object.assign(process.env, { TMPDIR: temp, TEMP: temp, TMP: temp });
+  const saved = ['TMPDIR', 'TEMP', 'TMP'].map((key) => [key, process.env[key]] as const);
+  for (const [key] of saved) process.env[key] = temp;
   try {
-    return work(temp);
+    work(temp);
   } finally {
-    for (const [key, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
+    for (const [key, value] of saved) if (value === undefined) delete process.env[key]; else process.env[key] = value;
     rmSync(temp, { recursive: true, force: true });
   }
 }
@@ -1157,6 +1154,7 @@ const undecided: Array<{ row: string; arrange: (fx: Fixture, dir: string) => voi
   { row: '(a) a changed tracked file', arrange: (_fx, dir) => put(dir, path.join('app', 'Main.kt'), 'changed\n'), reason: () => '1 findings: M app/Main.kt' },
   { row: '(b) no ref under refs/remotes/origin/ holds the tip', arrange: (fx) => void git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]), reason: (tip) => `1 findings: no ref under refs/remotes/origin/ contains ${tip}, the tip of ${CARD}` },
   { row: '(c) a runner that fails read-tree with exit 128', arrange: () => undefined, reason: (tip) => `git read-tree ${tip} failed (exit 128): scripted`, runner: (c, args, o) => (args.includes('read-tree') ? { ...runSync(c, ['--version'], o), exitCode: 128, stderr: 'scripted' } : runSync(c, args, o)) },
+  { row: '(guards a) four untracked files: the count and the first three', arrange: (_fx, dir) => ['a', 'b', 'c', 'd'].forEach((name) => put(dir, `${name}.txt`)), reason: () => '4 findings: ?? a.txt, ?? b.txt, ?? c.txt' },
 ];
 
 for (const { row, arrange, reason, runner } of undecided) {

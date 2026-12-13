@@ -1,0 +1,1 @@
+- T0-CLEANUP-LEFTOVER-CHECK (issue 1044): when `card close --cleanup` refuses a folder that git no longer lists as a worktree, the message ends with `; it stays: ` and the count and first three findings of `GitProbe.leftoverFindings`, or the git error; the folder stays.
