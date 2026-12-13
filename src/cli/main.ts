@@ -923,9 +923,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--cleanup', 'copy .review/ into the evidence tree and remove the worktree')
     .option('--followups', 'record the GitHub issue of the advisory and deferred findings: the one found by its marker, else one submitted; or why there is none')
     .option('--skip-followups <why>', 'record the follow-up step with no issue and no gh call; not with --followups or --all')
-    .option('--all', 'the five mechanical steps and --followups; the lesson step stays open until a disposition is recorded')
-    .option('--lesson <text>', 'record the lesson: "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)"')
-    .option('--skip-lesson <why>', 'record why this card taught no rule (commander reserves the --no- prefix, so not --no-lesson)')
+    .option('--all', 'the five mechanical steps, --followups and the lesson step, recorded with no lesson unless --lesson or --skip-lesson is given')
+    .option('--lesson <text>', 'record the lesson step with this lesson, only for a reusable rule: "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)"')
+    .option('--skip-lesson <why>', 'record the lesson step with an explicit skip reason (commander reserves the --no- prefix, so not --no-lesson)')
     .action((cardId: string, o: { goal?: string; metadata?: boolean; docSync?: boolean; findings?: boolean; evidence?: boolean; cleanup?: boolean; followups?: boolean; skipFollowups?: string; all?: boolean; lesson?: string; skipLesson?: string }) => {
       // Before anything is read or written: a value that is itself an option is a missing reason.
       if (o.skipFollowups !== undefined && (!o.skipFollowups.trim() || o.skipFollowups.startsWith('--'))) fail('--skip-followups needs a reason: --skip-followups "<why>"');
@@ -936,7 +936,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       // On exit, not in a `finally`: `fail` exits from inside the load of the card, and the sweep concerns the other cards.
       if (o.all || o.cleanup) process.once('exit', () => sweepAfter(c));
       const { goalRec, parsed, run } = runCtx(c, checked, cardId);
-      const lessons = o.lesson !== undefined || o.skipLesson !== undefined ? true : undefined;
+      const lessons = o.all || o.lesson !== undefined || o.skipLesson !== undefined ? true : undefined;
       const flags = o.all ? { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, followups: true, lessons } : { metadata: o.metadata, docSync: o.docSync, findings: o.findings, evidence: o.evidence, cleanup: o.cleanup, followups: o.followups, lessons };
       const defined = Object.fromEntries(Object.entries(flags).filter(([, v]) => v !== undefined)) as Partial<typeof run.closure>;
       const updated = runnerFor(c).markClosure(goalRec, parsed.card, run, defined, { lessonText: o.lesson, skipped: o.skipLesson, skipFollowups: o.skipFollowups });

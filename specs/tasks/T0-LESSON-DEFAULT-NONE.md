@@ -59,3 +59,18 @@ npm run typecheck && node --test tests/surface/lessons.test.ts tests/scenarios/t
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 3 pass and fail on unchanged main; item 2 passes.
+
+## Attempt evidence
+Base b69f201c. The cited lines still hold: `recordClosure` throws at `src/loop/card-closure.ts:257`; the CLI tests start at `tests/surface/lessons.test.ts:210` and 229; the disposition throw is at `tests/scenarios/t0-flow.test.ts:101`; `LESSON_HINT` is at `tests/scenarios/lesson-dup.test.ts:18`. The sweep cited main ba887be3; the statements hold on b69f201c.
+
+RED commit 3a8f0110: acceptance 1 failed on `--all records the lesson step` (lessons false), acceptance 3 failed on the old throw `the lessons closure step needs --lesson`, and lesson-dup acceptance 3 failed on the old hint. Acceptance 2 passed on main, as the card expects.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/lessons.test.ts` T0-LESSON-DEFAULT-NONE acceptance 1: three fresh fixtures for `--all`, `--all --lesson`, `--all --skip-lesson` | pass; failed on main |
+| 2 | `tests/surface/lessons.test.ts` standalone skip test: six-flag setup, malformed text, blank text, blank reason, both flags, each with and without `--all` | pass |
+| 3 | `tests/scenarios/t0-flow.test.ts` Q1 flow: `{ lessons: true }` on a copy of the state records the step and journals `lessonNone: true` | pass; failed on main |
+| 4 | `tests/scenarios/lesson-dup.test.ts` acceptance 3 with the R4 `LESSON_HINT`; other assertions unchanged | pass |
+| 5 | Diff: hint, option texts, both docs, `markClosure` comment, raw-patch refusal, fragment | for R3 |
+
+Guard sweep (each loosened form run against the DoD test files, then restored):

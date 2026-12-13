@@ -1,0 +1,1 @@
+- T0-LESSON-DEFAULT-NONE: `aidlc card close <card> --all` now records the lesson step with no lesson by default; `--lesson` or `--skip-lesson` on the same call still record a lesson line or a skip reason.

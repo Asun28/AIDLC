@@ -226,7 +226,7 @@ describe('aidlc card close --lesson / --skip-lesson / --all through the CLI (T1-
     assert.notEqual(bad.status, 0, 'malformed lesson text is refused');
     assert.ok(!existsSync(path.join(tmp, 'docs', 'LESSONS.md')), 'nothing is written for a refused lesson');
     // T0-LESSON-DEFAULT-NONE acceptance 2: blank text, a blank reason and both flags are refused, with and without --all [R3].
-    for (const extra of [['--lesson', ''], ['--lesson', ' '], ['--skip-lesson', ''], ['--skip-lesson', ' '], ['--lesson', 'NEVER do it twice (source: x)', '--skip-lesson', 'no rule']]) {
+    for (const extra of [['--lesson', ''], ['--lesson', ' '], ['--skip-lesson', ''], ['--skip-lesson', ' '], ['--lesson', 'NEVER do it twice (source: x)', '--skip-lesson', 'no rule'], ['--lesson', '', '--skip-lesson', 'no rule']]) {
       for (const all of [[], ['--all']]) {
         const refused = await runCliInProcess(['card', 'close', 'T0-LESSON', '--goal', goal, ...all, ...extra, '--json'], { cwd: tmp, env });
         assert.notEqual(refused.status, 0, `${[...all, ...extra].join(' ')} is refused`);
