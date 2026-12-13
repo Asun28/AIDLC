@@ -1,0 +1,1 @@
+- T0-FINDING-EVENTS-OWED: the card-run write of `aidlc review dispute` and of `aidlc review accept` owes its `FINDING_DISPUTED` or `FINDING_ACCEPTED` event, so an append that fails after the write is made once by the next card command (issue 1040).

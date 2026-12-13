@@ -1015,7 +1015,7 @@ export class GoalController {
    * The record `goal` as a write that owes `events` stores it: they replace what the record before owed, which the command
    * appended before it writes; a write that owes none leaves them, and the journal holds them. A key names the write and the
    * place of the event in it, so no two events of a goal share one; an event that carries its own key, the move key of a
-   * `cardDeadline` NOTE, keeps it.
+   * `cardDeadline` or `releaseDeadline` NOTE, keeps it.
    */
   private owing(goal: Goal, events: Array<GoalEvent & { key?: string }>): Goal {
     if (!events.length) return { ...goal };
@@ -1225,13 +1225,25 @@ export class GoalController {
         if (move) moves.push({ type: 'NOTE', key: move.key, cardId: run.cardId, generation: goal.generation, data: { cardDeadline: { from: move.from, to: move.to, by } } });
         if (readmitted !== extended) journalRuns();
       }
+      // An attempt of this generation that is neither DONE nor STOP takes the later deadline the same way, its move stored in
+      // its write, and an attempt in any state that holds an unjournaled move has it journaled (card T0-RELEASE-DEADLINE-EXTEND).
+      // `saveRelease` has no stale check: a release command that overlaps the extension can write the old deadline back.
+      for (const listed of this.store.listReleases(goal.id)) {
+        const attempt = this.store.getRelease(listed.id) ?? listed;
+        let move = attempt.deadlineMove && !journalHoldsOwed({ ...attempt.deadlineMove, type: 'NOTE', data: {} }, events) ? attempt.deadlineMove : undefined;
+        if (attempt.generation === goal.generation && !['DONE', 'STOP'].includes(attempt.state) && Date.parse(newDeadline) > Date.parse(attempt.deadline)) {
+          move = { key: `${goal.id}:${attempt.id}:deadline:${newDeadline}`, from: move?.from ?? attempt.deadline, to: newDeadline, by };
+          this.store.saveRelease({ ...attempt, deadline: newDeadline, deadlineMove: move, updatedAt: this.clock() });
+        }
+        if (move) moves.push({ type: 'NOTE', key: move.key, generation: attempt.generation, data: { releaseDeadline: { attemptId: attempt.id, from: move.from, to: move.to, by } } });
+      }
       const owes = [...(readmitted === extended ? [note] : []), ...moves];
       written = this.owing(readmitted, owes);
       owed = owes.length ? written.journalOwed! : [];
       return written;
     }, (write) => {
       write();
-      const notes = owed.filter((o) => o.data['cardDeadline']);
+      const notes = owed.filter((o) => o.data['cardDeadline'] || o.data['releaseDeadline']);
       this.appendOwed(written!, owed.filter((o) => !notes.includes(o)));
       journalRuns();
       this.appendOwed(written!, notes);

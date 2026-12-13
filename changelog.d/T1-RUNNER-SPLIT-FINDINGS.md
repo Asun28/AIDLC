@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-FINDINGS: the nine functions of the dispute, ruling, continuation and amendment commands, `guardFindingsMutation`, `disputeFinding`, `acceptFinding`, `ruleFinding`, `continueStop`, `amendCard`, `amendmentRefusal`, `changeFinding` and `findRun`, moved unchanged to `src/loop/card-findings.ts`.

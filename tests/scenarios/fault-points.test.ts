@@ -17,7 +17,7 @@ import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { Journal } from '../../src/state/journal.ts';
 import type { StatePaths } from '../../src/state/paths.ts';
-import { CardRun, RECONCILE_GRACE_MS, type Card, type Goal, type JournalEvent, type PreReviewRound, type ReviewInvocation } from '../../src/core/types.ts';
+import { CardRun, RECONCILE_GRACE_MS, ReviewFinding, cardOwedEvent, type Card, type Goal, type JournalEvent, type PreReviewRound, type ReviewInvocation } from '../../src/core/types.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -1229,5 +1229,63 @@ describe('fault-point check: a lost decision append of the pre-review stage is o
     // The one allowed round blocked; a runner whose rounds hand off when exhausted drives the card.
     const handOff = (c: Ctx): Ctx => ({ ...c, runner: new CardRunner({ ...c.fx.deps, config: { ...c.fx.config, preReview: { ...c.fx.config.preReview, onExhausted: 'ship' } }, shipPath: c.ship, runner: scriptedRunner({ 'git diff --numstat': { stdout: '0\t0\tsrc/t1-fp.ts\n' }, 'git diff --name-only': { stdout: 'src/t1-fp.ts\u0000' }, 'git diff': { stdout: 'diff --git a/src/t1-fp.ts b/src/t1-fp.ts\n+export const fp = 1;\n' } }) }) });
     await lostOnce({ ...round, outcome: 'block', reasons: ['[spec] 6 tests @ src/t1-fp.ts:1: no RED -> add a failing test first'] }, handOff, (run) => run.preReview.handoffs.length === 1, (e) => e.data['exhausted'] === true, 'review');
+  });
+});
+
+// review dispute and review accept -> disputeFinding and acceptFinding: the disposition write owes its FINDING_DISPUTED or
+// FINDING_ACCEPTED, and deliverOwed appends it after the write; each fault point of the command fails once, then card next.
+describe('fault-point check: a lost disposition append is owed (card T0-FINDING-EVENTS-OWED)', { timeout: 30_000 }, () => {
+  const plain = (data: Record<string, unknown>) => Object.fromEntries(Object.entries(data).filter(([k]) => k !== 'eventKey' && k !== 'completed'));
+  const journaled = (c: Ctx, type: string): JournalEvent[] => Journal.forGoal(c.fx.paths.journal, c.goalId).readAll().filter((e) => e.type === type);
+  /** Stage B with F1 of an R2 round stored, disputed when `disputed`, and a NOTE an earlier command owes: `command` writes F1, then appends `type`. */
+  const lostOnce = async (type: string, disputed: boolean, command: (c: Ctx) => CardRun, landed: (f: ReviewFinding) => boolean, expected: Record<string, unknown>) => {
+    const at = async (): Promise<Ctx> => {
+      const c = await startAt('B');
+      const now = c.fx.now();
+      const f1 = ReviewFinding.parse({ id: 'F1', stage: 'pre', cycle: 0, round: 1, reason: '[spec] 6 tests @ src/t1-fp.ts:1: no RED -> add one', raisedAt: now, disposition: disputed ? 'disputed' : 'open', disputes: disputed ? [{ at: now, note: 'the test exists' }] : [] });
+      const earlier = cardOwedEvent('earlier-note', 'NOTE', c.g().generation, { note: 'owed by an earlier command' });
+      c.fx.store.updateCardRun(c.goalId, CARD, (run) => ({ ...run!, findings: [f1], journalOwed: [earlier] }));
+      return c;
+    };
+    const clean = await at();
+    let points: FaultPoint[] = [];
+    let data: Record<string, unknown> = {};
+    let earlier = 0;
+    try {
+      points = (await underFaults(clean.fx.paths, 0, () => command(clean))).points;
+      const k = points.findIndex((p) => p.event === type);
+      assert.ok(k > 0 && points.slice(0, k).some((p) => p.call === 'renameSync'), `the append follows the disposition write: ${points.map(describePoint).join(', ')}`);
+      const [event, ...more] = journaled(clean, type);
+      assert.ok(event && !more.length && event.data['completed'] === undefined, 'the fault-free command journals its event once, as its own');
+      data = plain(event.data);
+      assert.deepEqual(data, expected, 'the event carries the data of main');
+      earlier = journaled(clean, 'NOTE').filter((e) => e.data['eventKey'] === 'earlier-note' && e.data['completed'] === true).length;
+    } finally {
+      clean.fx.cleanup();
+    }
+    for (let k = 1; k <= points.length; k += 1) {
+      const c = await at();
+      try {
+        assert.ok((await underFaults(c.fx.paths, k, () => command(c))).error, `k=${k} fails ${describePoint(points[k - 1]!)}`);
+        const stored = landed(c.run().findings[0]!);
+        next(c);
+        const events = journaled(c, type);
+        assert.equal(events.length, stored ? 1 : 0, `k=${k}: the next card next appends the lost event once when the disposition is stored, and none when it is not`);
+        if (stored) assert.deepEqual([plain(events[0]!.data), events[0]!.data['completed']], [data, true], `k=${k}: the event carries the fault-free data, completed`);
+        next(c);
+        assert.equal(journaled(c, type).length, stored ? 1 : 0, `k=${k}: a further card next appends it no second time`);
+      } finally {
+        c.fx.cleanup();
+      }
+    }
+    assert.equal(earlier, 1, 'the fault-free command appends the earlier owed event once, completed, as review rule does');
+  };
+
+  it('acceptance 1 (issue 1040): a FINDING_DISPUTED append lost after the dispute write is appended once by the next card next', async () => {
+    await lostOnce('FINDING_DISPUTED', false, (c) => c.runner.disputeFinding(c.g(), c.card, c.run(), 'f1', ' the test is tests/t1-fp.test.ts ', 'intentional'), (f) => f.disposition === 'disputed', { finding: 'F1', note: 'the test is tests/t1-fp.test.ts', kind: 'intentional', disputes: 1 });
+  });
+
+  it('acceptance 2 (issue 1040): a FINDING_ACCEPTED append lost after the withdrawal write is appended once by the next card next', async () => {
+    await lostOnce('FINDING_ACCEPTED', true, (c) => c.runner.acceptFinding(c.g(), c.card, c.run(), 'f1'), (f) => f.disposition === 'open', { finding: 'F1' });
   });
 });
