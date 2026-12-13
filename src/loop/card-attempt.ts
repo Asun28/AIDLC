@@ -13,7 +13,7 @@ import { OPEN_OPERATION_STATUSES } from '../coordination/reconcile.ts';
 import { mutantsMarkerPath } from '../review/mutants.ts';
 import { currentActor } from '../state/journal.ts';
 import type { CardHost } from './card-host.ts';
-import { type ReviewCommonDeps, contractGate, inFlight, invocationBlocking, reviewCheckout, ruledPass } from './card-review-common.ts';
+import { type ReviewCommonDeps, contractGate, formalAllowance, inFlight, invocationBlocking, reviewCheckout, ruledPass } from './card-review-common.ts';
 
 /**
  * What the functions of this file read through `deps`: members of `CardHost`, and what the functions they call in other
@@ -104,7 +104,14 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
     // Only a success reaches this branch, and it must clear the merge-conflict repair (T0-BASE-SYNC-REVIEW R2): a failed or
     // not-counted attempt never records a base-sync candidate.
     const clearsMerge = run.pendingRepair?.kind === 'merge-conflict' && clearsPendingRepair(run.pendingRepair, input);
-    if (candidate && (clearsMerge || repairsBaseSync)) candidate = { ...candidate, baseSync: true };
+    // A clean merge of a base commit into the candidate R3 last passed is one too, once the gate finds the R3 allowance used for it (T0-BASE-SYNC-CLEAN-MERGE).
+    let mergesBase = false;
+    if (prior && probed && run.worktree && run.review.substantiveDecisions >= formalAllowance(deps, { ...run, candidate }, card) && [...run.review.invocations].reverse().find((i) => i.candidateDigest === prior.digest && (i.outcome === 'pass' || i.outcome === 'block'))?.outcome === 'pass') {
+      const second = deps.git.cleanMergeParent(run.worktree, probed.sha, prior.sha);
+      const base = second && deps.git.resolveBase(run.worktree, deps.config.base);
+      mergesBase = Boolean(second && base && deps.git.contains(run.worktree, base.ref, second));
+    }
+    if (candidate && (clearsMerge || repairsBaseSync || mergesBase)) candidate = { ...candidate, baseSync: true };
     // Each review gate finds its decisions by the candidate digest, so with a gate configured a success that binds no
     // candidate could never ship (card T0-SUCCESS-NO-CANDIDATE, issue 968): it is refused before the attempt is recorded.
     if (!candidate && (deps.config.preReview.command.length > 0 || deps.config.formalReview.command.length > 0)) throw new Error(`a successful attempt on card ${card.id} binds no candidate: the worktree ${run.worktree ?? '(none recorded)'} gave none and the run holds none, so no review decision could be found for it; no attempt was recorded. Record it again with --candidate-sha <sha> of the committed candidate, or from a worktree whose candidate the loop can read`);

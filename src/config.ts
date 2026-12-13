@@ -97,7 +97,7 @@ export const FormalReviewFallback = FormalReviewerConfig.extend({
   reviewer: z.string().refine((name) => name.trim().length > 0, 'formalReview.fallback.reviewer must name the reviewer'),
 });
 /**
- * The reviewer of a base-sync decision (card T0-BASE-SYNC-REVIEW): the one more R3 decision a candidate made by resolving a
+ * The reviewer of a base-sync decision (card T0-BASE-SYNC-REVIEW): the one more R3 decision a clean base merge or a candidate made by resolving a
  * base-sync conflict gets once both decisions are used. Its effort policy defaults to `medium`; no argument may be empty.
  */
 export const FormalReviewBaseSync = FormalReviewerConfig.extend({

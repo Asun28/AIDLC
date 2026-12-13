@@ -341,6 +341,17 @@ export class GitProbe {
     return ok(r) ? nulList(r.stdout) : undefined;
   }
 
+  /**
+   * The second parent of `sha` when `first` is its first parent and its tree is the one `git merge-tree --write-tree` builds for the
+   * two with no conflict, so the merge holds no change of its own (card T0-BASE-SYNC-CLEAN-MERGE); else, or when git fails, undefined.
+   */
+  cleanMergeParent(cwd: string, sha: string, first: string): string | undefined {
+    const [, one, two] = this.answer(cwd, ['rev-list', '--parents', '-n', '1', sha])?.split(/\s+/) ?? [];
+    if (one !== first || !two) return undefined;
+    const merged = this.answer(cwd, ['merge-tree', '--write-tree', one, two])?.split(/\r?\n/)[0];
+    return merged && merged === this.treeOf(cwd, sha) ? two : undefined;
+  }
+
   private answer(cwd: string, args: string[]): string | undefined {
     const r = this.git(cwd, args);
     return ok(r) ? r.stdout.trim() : undefined;

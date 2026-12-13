@@ -852,7 +852,8 @@ export const CandidateInfo = z.object({
   /**
    * A base-sync candidate (T0-BASE-SYNC-REVIEW): recorded by the successful attempt that cleared a merge-conflict repair,
    * the merge of a moved base, and by the successful attempt that repairs a base-sync candidate no R3 decision has decided
-   * yet (an R2 block after the merge), since the base moved all the same.
+   * yet (an R2 block after the merge), since the base moved all the same. Also recorded by a successful attempt whose probed
+   * candidate merges a base commit cleanly into the candidate R3 last passed, once the R3 allowance is used (T0-BASE-SYNC-CLEAN-MERGE).
    */
   baseSync: z.boolean().optional(),
 });
