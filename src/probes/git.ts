@@ -95,18 +95,18 @@ const LEFTOVER_OUTPUT = new Set(['build', '.gradle', '.kotlin', '.review']);
 /**
  * The rules of the `.gitignore` committed in directory `base` of a tree, rewritten for one exclude file read at the top (card
  * T0-CLEANUP-LEFTOVER-FINDINGS). A pattern with a slash before its end is anchored at `base`; any other matches at any depth
- * below `base`. As in git, a leading UTF-8 BOM and the trailing spaces no backslash escapes are dropped first. The rules of the
- * root file (`base` `.`), comments and blank lines stay as written apart from that. An empty negation is dropped. Under a `base`
- * with a line feed, which no rule line can hold, each `?` stands for a line feed and only negations stay: no path is ignored more.
+ * below `base`. As in git, a leading UTF-8 BOM, each line from its first NUL and the trailing spaces no backslash escapes are
+ * dropped first. The rules of the root file (`base` `.`), comments and blank lines stay as written apart from that. An empty
+ * negation is dropped. No rule line holds a line feed, so `?` stands for each line feed of `base`: the caller limits the listing.
  */
 function rootedRules(base: string, text: string): string[] {
   const at = base.replace(/[*?[\\]/g, '\\$&').replace(/\n/g, '?');
   return text.replace(/^\uFEFF/, '').split(/\r?\n/).map((raw) => {
-    const line = raw.replace(/^((?:[^\\]|\\.)*?) +$/, '$1');
+    const line = (raw.split('\0', 1)[0] ?? '').replace(/^((?:[^\\]|\\.)*?) +$/, '$1');
     if (base === '.' || !line || line.startsWith('#')) return line;
     const bang = line.startsWith('!') ? '!' : '';
     const pattern = line.slice(bang.length);
-    if (!pattern || (!bang && base.includes('\n'))) return '';
+    if (!pattern) return '';
     const anchored = pattern.replace(/\/$/, '').includes('/');
     return `${bang}/${at}/${anchored ? pattern.replace(/^\//, '') : `**/${pattern}`}`;
   });
@@ -178,7 +178,7 @@ export class GitProbe {
     const read: SyncRunner = (command, args, options) => { const r = this.runner(command, args, { timeoutMs: 60_000, ...options }); if (r.timedOut || (r.exitCode !== 0 && r.exitCode !== 1)) throw new GitProbeError(args, r); return r; };
     const noHooks = noHookOptions(mainRoot, read);
     // Each configured filter command set empty, so none runs; git still applies its own end-of-line and encoding rules. `--config-env` reads the last = as the end of the key.
-    const drivers = new Set(nulList(read('git', ['config', '-z', '--name-only', '--get-regexp', '^filter\\..+\\.(clean|smudge|process)$'], { cwd: mainRoot }).stdout).map((key) => key.slice('filter.'.length, key.lastIndexOf('.'))));
+    const drivers = new Set(nulList(read('git', ['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process)$'], { cwd: mainRoot }).stdout).map((key) => key.slice('filter.'.length, key.lastIndexOf('.'))));
     const noFilters = [...drivers].flatMap((name) => ['clean', 'smudge', 'process', 'required'].map((key) => `--config-env=filter.${name}.${key}=LEFTOVER_NO_FILTER`));
     const step = (args: string[], input?: string): string => {
       const r = this.runner('git', [...LONG_PATHS, ...noHooks, ...noFilters, '-c', 'core.splitIndex=false', '-c', 'core.fsmonitor=false', `--work-tree=${dir}`, ...args], { cwd: mainRoot, timeoutMs: 300_000, env, input });
@@ -199,13 +199,21 @@ export class GitProbe {
     });
     // Regular files only, as git reads no linked `.gitignore`. Root first, deeper files later: the last matching rule wins, as in git.
     const ignoreFiles = staged.filter((e) => /^100/.test(e.mode) && path.posix.basename(e.file) === '.gitignore').sort((a, b) => a.file.split('/').length - b.file.split('/').length);
-    const rules = ignoreFiles.flatMap((e) => rootedRules(path.posix.dirname(e.file), step(['cat-file', 'blob', e.object])));
-    writeFileSync(`${index}.exclude`, `${rules.join('\n')}\n`);
-    const others = (more: string[]) => nulList(step(['ls-files', '-z', '--others', ...more, `--exclude-from=${index}.exclude`]));
+    const texts = ignoreFiles.map((e) => ({ base: path.posix.dirname(e.file), text: step(['cat-file', 'blob', e.object]) }));
+    // Each directory with a line feed in its path gets its own listing, limited to it by a literal pathspec. It reads the rules of
+    // the directories without one and of itself and its parents, so a `?` for a line feed matches only it.
+    const within = (p: string, scope: string) => scope === '.' || p === scope || p.startsWith(`${scope}/`);
+    const scopes = ['.', ...new Set(texts.map((t) => t.base).filter((base) => base.includes('\n')))];
+    const owner = (p: string) => scopes.filter((scope) => within(p, scope)).sort((a, b) => b.length - a.length)[0];
+    const listings = scopes.map((scope) => {
+      writeFileSync(`${index}.exclude`, `${texts.filter((t) => !t.base.includes('\n') || within(scope, t.base)).flatMap((t) => rootedRules(t.base, t.text)).join('\n')}\n`);
+      const others = (more: string[]) => nulList(step(['ls-files', '-z', '--others', ...more, `--exclude-from=${index}.exclude`, '--', `:(literal)${scope}`])).filter((p) => owner(p) === scope);
+      return { untracked: others([]), ignored: others(['--ignored', '--directory']) };
+    });
     const gitlinks = staged.filter((e) => e.mode === '160000' && lstatSync(path.join(dir, e.file), { throwIfNoEntry: false })).map((e) => `S ${e.file}`);
     const changed = nulList(step(['ls-files', '-z', '--modified'])).map((p) => `M ${p}`);
-    const untracked = others([]).map((p) => `?? ${p}`);
-    const ignored = others(['--ignored', '--directory']).filter((p) => !(p.endsWith('/') && LEFTOVER_OUTPUT.has(path.posix.basename(p))));
+    const untracked = listings.flatMap((l) => l.untracked).map((p) => `?? ${p}`);
+    const ignored = listings.flatMap((l) => l.ignored).filter((p) => !(p.endsWith('/') && LEFTOVER_OUTPUT.has(path.posix.basename(p))));
     return [...gitlinks, ...changed, ...untracked, ...ignored.map((p) => `!! ${p}`)];
   }
 
