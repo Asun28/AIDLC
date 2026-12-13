@@ -69,3 +69,56 @@ In `docs/OPERATIONS.md`, the version sentence opens as below; the clauses after 
 - Document checks: `:654`, `:766`, `:777`, `:831`.
 - Test titles: `:235`, `:632`, `:650`, `:749`, `:821`, which the title guard at `:860` requires to name the configured version.
 - `HISTORY` at `:823`: its first entry becomes this card's clause and the `@9` clause of section Version history.
+
+## PR summary
+
+### What
+`REVIEW.md` dimension 6 now also blocks production code that recognises a test input and returns its expected result. `reviewPolicyVersion` moves to `REVIEW.md@10` in both configs.
+
+### Why / Intent
+Dimension 6 named a missing RED and a weakened test, but not code that special-cases a test input. The owner ruled on 2026-12-05 to add this block. A deterministic check was not taken: the reviewer judges it from the diff.
+
+### How / Behaviour
+The line asks the reviewer to cite the branch, the test input and the bypassed requirement. A matched test value alone is not a finding. Read `REVIEW.md`, then the configs, then `docs/OPERATIONS.md`.
+CLI/API/state compatibility: No command or record changes. Every later review round records a new policy hash.
+Performance and resource lifetime: Not applicable: text and configuration only.
+Concurrency and locking: Not applicable: no lock changes. The lane fence holds other formal reviews until the merge lands.
+
+### System impact
+Reviewers get one wider must-block line. A pass recorded under `REVIEW.md@9` stays valid for its candidate only.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no data reaches logs or records.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+A new test in `tests/surface/templates.test.ts` checks the line in both copies under the must-block heading, and the absence of the old line. The version pins and titles move to `REVIEW.md@10`.
+Failure cases: The line moved out of the section fails the test. The old line added back fails the test.
+Evidence and verification limits: The card DoD ran in the worktree on Windows. The full suite runs in CI.
+
+### Risk
+Low. The change is review text and one version string.
+Failure and detection: A stale pin fails `tests/surface/templates.test.ts` with the pin name.
+Rollback and state recovery: Revert the merge commit. Recorded decisions keep their own policy hash.
+
+### Ownership
+Card T0-REVIEW-DIM6-SPECIAL-CASE, goal g-20261213032114-416082.
+
+### Docs
+`docs/OPERATIONS.md` version sentence and `changelog.d/T0-REVIEW-DIM6-SPECIAL-CASE.md`.
+
+## Attempt evidence
+
+RED commit 695c08e5: 8 failures in `tests/surface/templates.test.ts`, the new test and the version pins.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/templates.test.ts`, dimension 6 of REVIEW.md, acceptance 1 | pass; failed on RED |
+| 2 | `tests/surface/mirror.test.ts` via `npm run typecheck` (`check:tree`) | pass |
+| 3 | `tests/surface/templates.test.ts`, version pins, HISTORY and title guard | pass |
+| 4 | `tests/core/review-policy.test.ts`, `tests/surface/pre-review.test.ts`, `tests/surface/r2-pass-notes.test.ts` | pass |
+| 5 | `tests/surface/changelog-fragments.test.ts` | pass |
+
+Guard sweep of the new test: the line moved to the end of `REVIEW.md` (outside the section) failed it; the old line appended to `templates/REVIEW.md` failed it. Both files were restored with `git checkout`.
