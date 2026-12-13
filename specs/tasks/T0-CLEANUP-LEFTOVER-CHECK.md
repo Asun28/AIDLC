@@ -1,7 +1,7 @@
 ---
 id: T0-CLEANUP-LEFTOVER-CHECK
 title: "card close --cleanup names why it keeps a folder git already unregistered, from GitProbe.leftoverFindings (issue 1044)"
-status: todo
+status: merged
 branch: T0-CLEANUP-LEFTOVER-CHECK
 allow_paths:
   - src/loop/worktree-reclaim.ts
