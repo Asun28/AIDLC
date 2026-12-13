@@ -1111,9 +1111,9 @@ for (const { row, arrange, expected, runner, skip } of leftoverRows) {
 
 // T0-CLEANUP-LEFTOVER-CHECK (issue 1044): a refused leftover names the findings of `leftoverFindings`, or the git error, and stays.
 
-/** `work` with `os.tmpdir()` set to a new directory outside the repository; the variables are restored and the directory removed after. */
-function inTemp(work: (temp: string) => void): void {
-  const temp = tmpDir('leftover-check-');
+/** `work` with `os.tmpdir()` set to a new directory under `parent`; the variables are restored and the directory removed after. */
+function inTemp(work: (temp: string) => void, parent?: string): void {
+  const temp = tmpDir('leftover-check-', parent);
   const saved = ['TMPDIR', 'TEMP', 'TMP'].map((key) => [key, process.env[key]] as const);
   for (const [key] of saved) process.env[key] = temp;
   try {
@@ -1169,6 +1169,28 @@ for (const { row, arrange, reason, runner } of undecided) {
       assert.equal(message, `cleanup: ${dir} exists and git lists no worktree of branch ${CARD} there; it stays: ${reason(git(fx.tmp, ['rev-parse', CARD]))}`);
       assert.equal(stored(fx, goalId).closure.cleanup, false);
       assert.deepEqual(state(dir), before);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+for (const tree of ['leftover', 'repository'] as const) {
+  test(`T0-CLEANUP-LEFTOVER-CHECK acceptance 7 (${tree}): a temporary directory inside the ${tree} is the reason, no index directory is made and the leftover is unchanged [R2] [R3] [R4]`, () => {
+    const fx = makeFixture();
+    try {
+      const { goalId, card, run } = atClose(fx);
+      repository(fx);
+      const dir = stopped(fx);
+      put(dir, path.join('app', 'Main.kt'), 'changed\n');
+      const root = tree === 'leftover' ? dir : fx.tmp;
+      inTemp((temp) => {
+        const [before, calls] = [state(dir), [] as string[][]];
+        const message = refusal(() => closingRunner(fx, calls).markClosure(fx.goal(goalId), card, run, { cleanup: true }));
+        assert.equal(message, `cleanup: ${dir} exists and git lists no worktree of branch ${CARD} there; it stays: the temporary directory ${temp} is inside ${root}`);
+        assert.deepEqual([readdirSync(temp), calls.filter((c) => c.includes('read-tree'))], [[], []], 'no index directory and no git call of leftoverFindings');
+        assert.deepEqual(state(dir), before);
+      }, root);
     } finally {
       fx.cleanup();
     }
