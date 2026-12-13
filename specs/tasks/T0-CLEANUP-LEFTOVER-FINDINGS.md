@@ -68,18 +68,47 @@ npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts test
 - Expected exit code: 0
 - Assertion: item 1 passes and fails on main 70cbf7c2; item 2 holds every existing test of both files.
 
+## PR summary
+
+### What
+`GitProbe.leftoverFindings` lists why a folder that git no longer lists as a worktree differs from the branch tip. No command calls it yet.
+
+### Why / Intent
+Issue 1044: a removal that stops part way leaves a folder that every retry refuses with no reason. This method gives the reasons.
+
+### How / Behaviour
+The method reads the folder through a separate index file at the tip. It writes the committed `.gitignore` rules into one exclude file, each anchored at its directory. It returns `S`, `M`, `??` and `!!` findings. Whole `build`, `.gradle`, `.kotlin` and `.review` directories are disposable.
+
+### System impact
+The change adds one public library method and no caller. The CLI start path loads no new module.
+
+### Security
+The method runs no hook and no clean, smudge or process filter, and it fetches nothing. It writes only the index file and its exclude file. Rules outside the tip do not hide a file.
+
+### Tests and review
+`tests/scenarios/card-close-cleanup.test.ts` adds one test per row, (a) to (o), and two guard tests. Row (o) runs only on Linux. R3 decisions 1 and 2 blocked; this candidate repairs both.
+
+### Risk
+Low. The method has no caller yet. A line feed in a committed directory name gives more findings, never fewer.
+
+### Ownership
+Card T0-CLEANUP-LEFTOVER-FINDINGS, issue 1044. Cards T0-CLEANUP-LEFTOVER-CHECK and T0-CLEANUP-LEFTOVER-REMOVE add the callers.
+
+### Docs
+`changelog.d/T0-CLEANUP-LEFTOVER-FINDINGS.md` holds the line. The loop does not change, so the architecture and operations guides stay as they are.
+
 ## Attempt evidence
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `tests/scenarios/card-close-cleanup.test.ts`, `T0-CLEANUP-LEFTOVER-FINDINGS acceptance 1(a)` to `1(l)`, one test per row on `stopped`; each asserts `record(dir)` before and after. RED on 02fc9332 (base 8ea5a345 src): 12 fail, `leftoverFindings is not a function` | pass |
-| 2 | `git diff origin/main...HEAD -U0 -- tests/` shows one import line and the appended block only. Both scenario files with the changelog test: 187 tests, 181 pass, 6 skipped as on main | pass; reviewer reads the diff |
-| 3 | Mutant sweep, each alone, the rows run, the file restored (SHA-256 1413e92a... before and after): M1 (c, f to i); M2 (a to c, f to j, l); M3 (d, k); M4 (a to c, e to j, l); M5 (h); M6 (f, g, h); M7 (i); M8 (j); M9 (b); M10 (k); M11 (l); M12 (l); M13 (a to c, f to j, l). Each set equals the hygiene field. The guard row below also fails on M1, M2, M4, M7, M11, M12 and M13 | pass |
+| 1 | `tests/scenarios/card-close-cleanup.test.ts`, `T0-CLEANUP-LEFTOVER-FINDINGS acceptance 1(a)` to `1(o)`, one test per row on `stopped`; each asserts `record(dir)` and the top of `.git` before and after. RED on 02fc9332 (base 8ea5a345 src): 12 fail, `leftoverFindings is not a function`. RED of rows (m) to (o) on 427d6de9 (src of 064ec0d3): (m) `.git/filtered` written, (n) `?? app/build/.../out.class`, (o) `[]` in place of `?? build/out` (Linux) | pass |
+| 2 | `git diff origin/main...HEAD -U0 -- tests/` shows one import line and the appended block only. Both scenario files with the changelog test: 190 tests, 183 pass, 7 skipped (the 6 of main and row (o) on Windows) | pass; reviewer reads the diff |
+| 3 | Mutants M14 to M16 of R3 decision 2, each alone, the file restored (SHA-256 045e3984... before and after): M14 (m, guards); M15 (n); M16 (o, Linux). Earlier sweep, each alone, the rows run, the file restored (SHA-256 1413e92a... before and after): M1 (c, f to i); M2 (a to c, f to j, l); M3 (d, k); M4 (a to c, e to j, l); M5 (h); M6 (f, g, h); M7 (i); M8 (j); M9 (b); M10 (k); M11 (l); M12 (l); M13 (a to c, f to j, l). Each set equals the hygiene field. The guard row below also fails on M1, M2, M4, M7, M11, M12 and M13 | pass |
 | 4 | `changelog.d/T0-CLEANUP-LEFTOVER-FINDINGS.md` holds one line; `changelog-fragments.test.ts` passes | pass |
-| 5 | `npm run typecheck`, `check:tree` included: 466 pass, 0 fail | pass |
+| 5 | `npm run typecheck`, `check:tree` included: 466 pass, 0 fail (repair of R3 decision 2 included) | pass |
 
-DoD on Windows (git 2.56.1, Node 22): exit 0; typecheck clean; `check:tree` 466 pass; DoD test files 187 tests, 181 pass, 0 fail, 6 skipped (045cc5b0).
-Linux (lesson T0-DIRTY-SUCCESS-2): WSL Ubuntu, git 2.43.0, Node 22.23.1, the 13 `T0-CLEANUP-LEFTOVER-FINDINGS` tests of a5720831: 13 pass; the 14 of 045cc5b0: 14 pass.
+DoD on Windows (git 2.56.1, Node 22): exit 0; typecheck clean; `check:tree` 466 pass; DoD test files 187 tests, 181 pass, 0 fail, 6 skipped (045cc5b0). Repair of R3 decision 2: exit 0; `check:tree` 466 pass; DoD test files 190 tests, 183 pass, 0 fail, 7 skipped (row (o) on Windows and the 6 of main). The filter variable is `LEFTOVER_NO_FILTER`: `tests/surface/task-ps1-argv.test.ts` admits no `AIDLC_` name outside `src/core/env-name.ts`.
+Linux (lesson T0-DIRTY-SUCCESS-2): WSL Ubuntu, git 2.43.0, Node 22.23.1, the 13 `T0-CLEANUP-LEFTOVER-FINDINGS` tests of a5720831: 13 pass; the 14 of 045cc5b0: 14 pass; the 17 of the repair of R3 decision 2: 17 pass. Windows: 16 pass, (o) skipped.
 
 Guard sweep. The test `acceptance 1(guards)` commits nested rules at a new tip: `app/.gitignore` with a comment, a blank line, `*.log`, `!keep.log`, `/top.txt`, `rebuild/` and `build`; `app/-x/.gitignore` with `!a.log`; `app/[x]/.gitignore` with `y.txt`; and a gitlink `lib` that `dir` lacks. Each guard below, loosened alone, fails that test, and the rows named:
 - G1 `p.endsWith('/')` dropped, so an ignored non-directory `build` counts as output: guard test.
@@ -102,4 +131,16 @@ R3 decision 1 (codex) blocked on five findings; each is repaired on the next can
 - exception-converted-to-result: row (e) uses `assert.throws` and checks `GitProbeError`, its message and exit 128. The other rows compare arrays with `deepEqual`.
 Class sweep in `allow_paths`. Writes: `GIT_NO_LAZY_FETCH=1` keeps a partial clone from fetching. Ignore parsing: a linked `.gitignore` (mode 120000) gives no rules, as git reads none. Fake tests: no other row catches an exception.
 Each repair, loosened alone, fails `acceptance 1(guards)`: H1 hooks on; H2 split index allowed; H3 BOM kept; H4 trailing spaces kept; H5 linked `.gitignore` read; G3 comments and blank lines rewritten. H6, the named-hook read failure as a plain `Error`, fails `acceptance 1(guards e)`. The guard test now also sets a `post-index-change` hook, a named hook and `core.splitIndex`, and asserts the top of `.git` is unchanged apart from the index files.
-Budget: 148 lines outside the card file (src 63, tests 84, changelog 1).
+R3 decision 2 (codex) on 064ec0d3 blocked on three findings; the owner amended the card on 7c0596cd, and this candidate repairs each.
+- clean-filter-side-effects: `git config -z --name-only --get-regexp` lists each configured filter driver. Each call sets its `clean`, `smudge`, `process` and `required` empty through `--config-env`, which reads the last = as the end of the key. Git still applies its own end-of-line and encoding rules. Row (m).
+- empty-negation-rewrite: `rootedRules` drops a `!` with no pattern; the trailing-space strip before it turns `!` and spaces into `!`. Row (n).
+- ignore-base-newline-injection: under a directory with a line feed, `rootedRules` writes each line feed as `?` and keeps only negations. No path is ignored more than git ignores it. Row (o), which also commits `!.review/` and asserts `?? a<LF>/.review/x`.
+Guard sweep of this repair, each loosened alone, the rows that fail:
+- G11 `required` not cleared: guards. The guard test now sets a required process filter `proc` for `*.txt` in `.git/info/attributes`.
+- G12 `process` not cleared: guards.
+- G13 `clean` not cleared: equivalent: git takes the clean command only when no `process` is set, and the empty `process` is set for each driver.
+- G14 `smudge` not cleared: equivalent: no call of the method writes the work tree, so git runs no smudge command.
+- G15 negations under a line-feed directory dropped too: (o), Linux.
+- G16 line feed kept raw with positives dropped: (o), Linux.
+- G17 the config read misses `process` keys: guards.
+Budget: 158 lines outside the card file (src 69, tests 88, changelog 1), within 175.

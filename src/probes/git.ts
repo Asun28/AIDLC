@@ -174,12 +174,12 @@ export class GitProbe {
    * only `index` and `<index>.exclude`, with hooks, filter commands, a split index and lazy fetches off. Throws the `GitProbeError` of a failed git call.
    */
   leftoverFindings(mainRoot: string, dir: string, branch: string, index: string): string[] {
-    const env = { ...process.env, GIT_INDEX_FILE: index, GIT_NO_LAZY_FETCH: '1', AIDLC_NO_FILTER: '' };
+    const env = { ...process.env, GIT_INDEX_FILE: index, GIT_NO_LAZY_FETCH: '1', LEFTOVER_NO_FILTER: '' };
     const read: SyncRunner = (command, args, options) => { const r = this.runner(command, args, { timeoutMs: 60_000, ...options }); if (r.timedOut || (r.exitCode !== 0 && r.exitCode !== 1)) throw new GitProbeError(args, r); return r; };
     const noHooks = noHookOptions(mainRoot, read);
     // Each configured filter command set empty, so none runs; git still applies its own end-of-line and encoding rules. `--config-env` reads the last = as the end of the key.
     const drivers = new Set(nulList(read('git', ['config', '-z', '--name-only', '--get-regexp', '^filter\\..+\\.(clean|smudge|process)$'], { cwd: mainRoot }).stdout).map((key) => key.slice('filter.'.length, key.lastIndexOf('.'))));
-    const noFilters = [...drivers].flatMap((name) => ['clean', 'smudge', 'process', 'required'].map((key) => `--config-env=filter.${name}.${key}=AIDLC_NO_FILTER`));
+    const noFilters = [...drivers].flatMap((name) => ['clean', 'smudge', 'process', 'required'].map((key) => `--config-env=filter.${name}.${key}=LEFTOVER_NO_FILTER`));
     const step = (args: string[], input?: string): string => {
       const r = this.runner('git', [...LONG_PATHS, ...noHooks, ...noFilters, '-c', 'core.splitIndex=false', '-c', 'core.fsmonitor=false', `--work-tree=${dir}`, ...args], { cwd: mainRoot, timeoutMs: 300_000, env, input });
       if (!ok(r)) throw new GitProbeError(args, r);
