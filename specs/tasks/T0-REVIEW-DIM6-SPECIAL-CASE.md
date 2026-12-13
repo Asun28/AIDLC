@@ -109,7 +109,7 @@ Rollback and state recovery: Revert the merge commit. Recorded decisions keep th
 Card T0-REVIEW-DIM6-SPECIAL-CASE, goal g-20261213032114-416082.
 
 ### Docs
-`docs/OPERATIONS.md` version sentence and `changelog.d/T0-REVIEW-DIM6-SPECIAL-CASE.md`.
+`docs/OPERATIONS.md` version sentence and `changelog.d/T0-REVIEW-DIM6-SPECIAL-CASE.md`. The two renamed test titles also change in the rows of `docs/reliability/test-audit.json` and `docs/reliability/test-audit.md`.
 
 ## Attempt evidence
 
