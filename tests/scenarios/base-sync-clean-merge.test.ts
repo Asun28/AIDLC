@@ -54,7 +54,7 @@ async function toMerge(t: TestContext, git: Merge) {
   return { fx, r: success(M), run, decide, ship };
 }
 
-for (const [name, git] of [['B passed', {}], ['B passed and its second pass is pending', { secondPass: true, edit: ledger((all) => all.map((i) => ({ ...i, secondPass: undefined }))) }]] as const) {
+for (const [name, git] of [['B passed', {}], ['B passed and its second pass is pending', { secondPass: true, edit: ledger((all) => [...all, { ...all.at(-1)!, invocationId: 'nv', outcome: 'no-verdict' as const }].map((i) => ({ ...i, secondPass: undefined }))) }]] as const) {
   test(`acceptance 1: ${name}: the clean merge of a base commit into B gets the base-sync decision, and its pass ships`, async (t) => {
     const s = await toMerge(t, git);
     assert.equal(s.run().candidate?.baseSync, true, `a base-sync candidate, not a stop: ${s.r.directive.narration}`);
@@ -71,7 +71,7 @@ const rows: Array<[string, Merge, 'stop' | readonly [string, number]]> = [
   ['the second parent is no commit of the base', { onBase: [] }, 'stop'],
   ['git cannot say whether the base holds the second parent', { onBase: 'unknown' }, 'stop'],
   ['an advisory block on B follows its pass', { edit: ledger((all) => [...all, { ...all.find((i) => i.candidateSha === B)!, invocationId: 'late', outcome: 'block', mergeBlocking: false }]) }, 'stop'],
-  ['B has no R3 decision', { edit: ledger((all) => all.filter((i) => i.candidateSha !== B).map((i) => ({ ...i, mergeBlocking: false }))) }, 'stop'],
+  ['B has no R3 decision', { edit: ledger((all) => all.filter((i) => i.candidateSha !== B).map((i) => ({ ...i, outcome: 'pass' as const }))) }, 'stop'],
   ['decision 2 blocks B', { primary: [BLOCK, BLOCK] }, ['primary', 3]],
 ];
 for (const [name, git, expect] of rows) {
