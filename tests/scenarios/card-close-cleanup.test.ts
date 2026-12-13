@@ -1196,3 +1196,23 @@ for (const tree of ['leftover', 'repository'] as const) {
     }
   });
 }
+
+test('T0-CLEANUP-LEFTOVER-CHECK acceptance 7 (links): leftoverReason follows a link to os.tmpdir() into the leftover and a link to the repository root, with no git call [R2] [R3]', () => {
+  const fx = makeFixture();
+  const saved = ['TMPDIR', 'TEMP', 'TMP'].map((key) => [key, process.env[key]] as const);
+  try {
+    repository(fx);
+    const [dir, links, calls] = [stopped(fx), tmpDir('leftover-links-'), [] as string[][]];
+    const probe = new GitProbe((command, args, options) => (calls.push(args), runSync(command, args, options)));
+    const [inLeftover, inRepository] = [tmpDir('leftover-check-', dir), tmpDir('leftover-check-', fx.tmp)];
+    for (const [target, name] of [[inLeftover, 'temp'], [fx.tmp, 'repository']] as const) link(target, links, name);
+    for (const [temp, root, real, tree] of [[path.join(links, 'temp'), fx.tmp, inLeftover, dir], [inRepository, path.join(links, 'repository'), inRepository, path.join(links, 'repository')]] as const) {
+      for (const [key] of saved) process.env[key] = temp;
+      assert.equal(leftoverReason(probe, root, dir, CARD), `the temporary directory ${real} is inside ${tree}`);
+    }
+    assert.deepEqual([readdirSync(inLeftover), readdirSync(inRepository), calls], [[], [], []], 'no aidlc-leftover- folder and no git call of leftoverFindings');
+  } finally {
+    for (const [key, value] of saved) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    fx.cleanup();
+  }
+});
