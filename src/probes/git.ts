@@ -344,12 +344,14 @@ export class GitProbe {
   /**
    * The second parent of `sha` when `first` is its first parent and its tree is the one `git merge-tree --write-tree` builds for the
    * two with no conflict, so the merge holds no change of its own (card T0-BASE-SYNC-CLEAN-MERGE); else, or when git fails, undefined.
+   * Its reads take no lazy fetch and no transport (R3 decision 1): a blob a partial clone lacks fails the merge, never a remote read.
    */
   cleanMergeParent(cwd: string, sha: string, first: string): string | undefined {
-    const [, one, two] = this.answer(cwd, ['rev-list', '--parents', '-n', '1', sha])?.split(/\s+/) ?? [];
+    const offline = new GitProbe((cmd, args, opts) => this.runner(cmd, args, { ...opts, env: { ...opts?.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }));
+    const [, one, two] = offline.answer(cwd, ['rev-list', '--parents', '-n', '1', sha])?.split(/\s+/) ?? [];
     if (one !== first || !two) return undefined;
-    const merged = this.answer(cwd, ['merge-tree', '--write-tree', one, two])?.split(/\r?\n/)[0];
-    return merged && merged === this.treeOf(cwd, sha) ? two : undefined;
+    const merged = offline.answer(cwd, ['merge-tree', '--write-tree', one, two])?.split(/\r?\n/)[0];
+    return merged && merged === offline.treeOf(cwd, sha) ? two : undefined;
   }
 
   private answer(cwd: string, args: string[]): string | undefined {
