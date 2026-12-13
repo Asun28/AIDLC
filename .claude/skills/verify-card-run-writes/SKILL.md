@@ -62,7 +62,7 @@ Two tests fail each card-run write and journal append of
 `card next` journals the event once if the disposition is stored, else
 never.
 
-Sync commit: `aa855b6e99575a5a0c13168c02e22005a610b8cf`
+Sync commit: `e1d7e3c506db024cc300d58c1205180aa58d2dba`
 
 ## Run
 ```

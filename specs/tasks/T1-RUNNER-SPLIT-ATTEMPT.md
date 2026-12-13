@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-ATTEMPT
 title: "The record of an attempt and the withdrawal of a candidate move unchanged to `src/loop/card-attempt.ts`, and two public methods stay as delegates"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-ATTEMPT
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-ATTEMPT
 plan_ref: plans/card-runner-split-2.md#order-of-work
