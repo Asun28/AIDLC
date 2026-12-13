@@ -202,6 +202,18 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
     assert.equal(spawnSync('git', ['merge', '-q', '--no-edit', 'main'], { cwd: repo, windowsHide: true }).status, 1, 'the merge conflicts');
     assert.equal(probe.cleanMergeParent(repo, commit('b.txt', 'resolved\n'), side), undefined, 'a merge that resolved a conflict');
   });
+  it('cleanMergeParent fetches no blob that a partial clone lacks (T0-BASE-SYNC-CLEAN-MERGE R3 decision 3)', (t) => {
+    const src = tmpDir('aidlc-partial-'), clone = `${src}-clone`, probe = new GitProbe();
+    t.after(() => [src, clone].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+    const commit = (text: string) => (writeFileSync(path.join(src, 'a.txt'), text, 'utf8'), git(src, ['commit', '-qam', text]), git(src, ['rev-parse', 'HEAD']));
+    writeFileSync(path.join(src, 'a.txt'), '1\n2\n3\n', 'utf8');
+    for (const args of [['init', '-q', '-b', 'main'], ['config', 'uploadpack.allowFilter', 'true'], ['add', 'a.txt'], ['commit', '-qm', 'base'], ['checkout', '-qb', 'card']]) git(src, args);
+    const card = commit('card\n2\n3\n'), tip = (git(src, ['checkout', '-q', 'main']), commit('1\n2\nbase\n'));
+    const merge = (git(src, ['checkout', '-q', 'card']), git(src, ['merge', '-q', '--no-edit', 'main']), git(src, ['rev-parse', 'HEAD']));
+    git(path.dirname(src), ['clone', '-q', '--no-local', '--filter=blob:none', '--no-checkout', src, clone]);
+    const missing = () => spawnSync('git', ['cat-file', '-e', `${tip}:a.txt`], { cwd: clone, windowsHide: true, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }).status !== 0;
+    assert.deepEqual([missing(), probe.cleanMergeParent(clone, merge, card), missing()], [true, undefined, true], 'the base blob is missing, gives no parent, and stays missing');
+  });
 });
 
 describe('T0-TIMEOUT-SHIP-READS acceptance 4: a GitProbe call through must that timed out with exit 0 throws, whatever it printed [R3] [R4]', () => {
