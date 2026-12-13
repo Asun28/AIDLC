@@ -123,3 +123,67 @@ npm run typecheck && node scripts/move-check.ts --base-ref origin/main --prefix 
 ```
 - Expected exit code: 0
 - Assertion: item 1 fails on the base and passes after; every other test passes on both with no line changed, and `tests/surface/lease-ttl-once.test.ts` passes on each side with the key of that side.
+
+## PR summary
+
+### What
+This change moves 6 methods of `CardRunner` from `src/loop/card-runner.ts` to the new file `src/loop/card-assess.ts`. It also moves the class `ForeignLeaseError`, the function `pathKind` and the interface `SelectionFacts`. `src/loop/card-runner.ts` falls from 1344 to 995 lines.
+
+### Why / Intent
+This is move card N2, the second of 4 in `plans/card-runner-split-2.md`. The owner approved its budget of 850 lines on 2026-12-11. The class file is too large for one read; this move puts the assessment of a card run in its own file.
+
+### How / Behaviour
+Read `src/loop/card-assess.ts`, then the `takeover` delegate and the host entries in `src/loop/card-runner.ts`. Each method becomes a top-level function with the same body and comment. Each function that reads a class member takes `deps: AssessDeps` first.
+The host gains `saveRun` and `deliverState`, and `CardHost` declares both. `foreignDispatch` reads no class member, so it takes no `deps`.
+`ForeignLeaseError` and `pathKind` gain `export`, since the class still uses both. `card-assess.ts` keeps the import alias `reviewExhaustedOf`.
+
+### System impact
+CLI/API/state compatibility: Not applicable: `src/loop/card-runner.ts` exports the same names. No command, record or configuration key changes.
+Performance and resource lifetime: the new file adds 1 module at start. After `npm run build`, `npm run bench -- --json` reports these counts for each journey, base f9c06f22 then candidate.
+- `hook.pre-bash`: startFsCalls 154 to 155, modules 114 to 114.
+- `hook.pre-edit`: startFsCalls 154 to 155, modules 114 to 114.
+- `hook.prompt`: startFsCalls 154 to 155, modules 115 to 115.
+- `hook.stop`: startFsCalls 154 to 155, modules 118 to 118.
+- `hook.stop.200-goals`: startFsCalls 154 to 155, modules 118 to 118.
+- `cli.start`: startFsCalls 154 to 155, modules 273 to 274.
+Each count is within its ceiling plus slack; `npm run bench -- --check` exits 0.
+Concurrency and locking: Not applicable: the moved code takes the same card-run lock and lease fence through the host.
+
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none added.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+The test changes are the `FAMILY`, `MOVED` and `DELEGATES` lists of `tests/surface/card-runner-family.test.ts`, and one key of `tests/surface/lease-ttl-once.test.ts`. Acceptance 1 of the family test fails on the base and passes on the candidate. `scripts/move-check.ts` exits 0 and lists the 6 moved methods, the 3 moved declarations and the `takeover` delegate.
+Failure cases: Not applicable: no new code path. The 7 test files of the card pass, `tests/scenarios/fault-points.test.ts` included.
+Evidence and verification limits: the `dod_command` exits 0 in the worktree on Windows. The full suite runs in CI.
+
+### Risk
+Low: a relocation that the move check compares token by token with the base.
+Failure and detection: a changed token fails the move check; a lost call or a wrong import fails the typecheck.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T1-RUNNER-SPLIT-ASSESS, goal g-20261213025004-9f4ba4, plan `plans/card-runner-split-2.md`.
+
+### Docs
+`docs/ARCHITECTURE.md`, Module map, states what `src/loop/card-assess.ts` holds. The rows MS2, Q23, R17-R19 and R20-R21 of `docs/REQUIREMENTS-TRACEABILITY.md` name `src/loop/card-assess.ts`. `changelog.d/T1-RUNNER-SPLIT-ASSESS.md` records the move.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/card-runner-family.test.ts` on the base f9c06f22 with the candidate's test file (commit c87bcff8), then on the candidate in `npm run typecheck`. | Base: acceptance 1 fails with 1 A1 and 12 A3 problems. Candidate: passes. |
+| 2 | The move check of the `dod_command` against origin/main f9c06f22. | Exit 0. `moved:` `CardRunner.assess`, `CardRunner.ciWaitStop`, `CardRunner.foreignDispatch`, `CardRunner.reusableReceipt`, `CardRunner.selectionFacts`, `CardRunner.takeover`, `ForeignLeaseError`, `SelectionFacts`, `pathKind`; `changed: CardHost`; `new: AssessDeps`; `delegates: CardRunner.takeover`. |
+| 3 | The 7 test files of section Tests, in the `dod_command`. | All pass; no line of them changed. |
+| 4 | RED receipt: raw TAP in `.review/red-T1-RUNNER-SPLIT-ASSESS.tap` of the worktree. | `not ok 1`, exit 1, 196 tests, 195 pass, 1 fail, 13 problems. |
+| 5 | `tests/surface/lease-ttl-once.test.ts`, in `npm run typecheck`. | Passes with the key `src/loop/card-assess.ts` and the count 2; no other line changed. |
+| 6 | `tests/surface/module-map.test.ts`, in `npm run typecheck`. | Passes. The Module map states what `card-assess.ts` holds; the four rows of section Docs name it. |
+| 7 | `tests/surface/changelog-fragments.test.ts`, in the `dod_command`. | Passes. `changelog.d/T1-RUNNER-SPLIT-ASSESS.md` is one line, as R10 states. |
+| 8 | `npm run build && npm run bench -- --check`, in the `dod_command`; `npm run bench -- --json` on the base and the candidate. | Exit 0; 6 journeys within their ceilings plus slack. Section PR summary states every count. |
+| DoD | The whole `dod_command` in the worktree. | See the loop-run receipt in the attempt record. |
+| Size | `git diff --numstat origin/main`, the card file excluded. | 785 lines (410 added, 375 deleted); budget 850. `src/loop/card-runner.ts`: 1344 to 995 lines. |
+| Byte check | `git apply` of the planner's trial patch of step N2 (`step-N2.patch`, rehearsal R5); the family test part in the RED commit, the rest after. | Applied with no conflict; the candidate files equal the trial files. The move check reports no changed moved unit against main. |
+| Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1 to F7, F5a and F12. | Not applicable. |
+| Verify skill | `verify-card-run-writes`: `node --test tests/scenarios/fault-points.test.ts`, in the `dod_command`. | Passes. |

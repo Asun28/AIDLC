@@ -47,6 +47,8 @@ export interface CardHost {
   readonly gh: GhProbe;
   shipBindings(run: CardRun): { policyHash: string; deltaPaths?: string[] };
   applyShipResult(goal: Goal, card: Card, run: CardRun, result: ShipResult, operationId: string, reviewKey: string, candidateDigest: string, bindings?: { policyHash?: string; deltaPaths?: string[] }, resume?: number): { run: CardRun; directive: CardDirective };
+  saveRun(run: CardRun, within?: (write: () => void) => void): CardRun;
+  deliverState(goal: Goal, card: Card, saved: CardRun, owed: OwedEvent, writer?: DispatchWriter): void;
 }
 
 export type CardDirective =

@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-ASSESS: the six functions of the assessment of a card run, of the answer to a dispatch under another session's lease and of the lease takeover, `selectionFacts`, `reusableReceipt`, `assess`, `ciWaitStop`, `foreignDispatch` and `takeover`, moved unchanged to `src/loop/card-assess.ts`.
