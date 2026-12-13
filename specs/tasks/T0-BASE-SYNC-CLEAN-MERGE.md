@@ -147,7 +147,7 @@ Branch commits on main 69c1d38a: RED 44aa73f4 (tests only), GREEN 9ea8b5b1, guar
 | 7 | OPERATIONS paragraph after the Base-sync decision paragraph, the two JSDoc comments, the probes sentence and the fragment; `changelog-fragments.test.ts` passes | pass; reviewer reads the diff |
 | 8 | `npm run typecheck`, `check:tree` included, in the DoD | pass |
 
-The `dod_command` on 1636b9b2: exit 0 in 311 s; typecheck 466 pass; tests 177, pass 176, 1 skipped, fault-points included (`dod.log`). On add27ca3, after the R3 decision 1 repair: exit 0 in 174 s, the same counts (`dod2.log`).
+The `dod_command` on 1636b9b2: exit 0 in 311 s; typecheck 466 pass; tests 177, pass 176, 1 skipped, fault-points included (`dod.log`). On add27ca3, after the R3 decision 1 repair: exit 0 in 174 s, the same counts (`dod2.log`). On the R3 decision 3 evidence commit after 404894e4: exit 0 in 110 s; typecheck 466 pass; tests 178, pass 177, 1 skipped (`dod3.log`).
 The 232 test files that `aidlc cards impact --worktree` lists for the changed files, on 9ea8b5b1: exit 0; tests 4889, pass 4856, 33 skipped (`impact.log`).
 After the R3 decision 1 repair, the scenario file and the 100 test files listed for `src/probes/git.ts` and the two docs, on 33b4475d: exit 0; tests 2705, pass 2682, 23 skipped (`impact2.log`).
 
