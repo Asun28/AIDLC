@@ -62,7 +62,10 @@ const AUTHORIZE_PATTERNS = [
   '*aidlc.js -* report *--result*approved*',
 ];
 
-const EXPECTED = [...SECRET_READS, 'Read(~/.ssh/**)', ...GIT_PATTERNS.map((p) => `Bash(${p})`), ...GIT_PATTERNS.map((p) => `PowerShell(${p})`), ...AUTHORIZE_PATTERNS.map((p) => `Bash(${p})`), ...AUTHORIZE_PATTERNS.map((p) => `PowerShell(${p})`)];
+/** The 3 patterns of card T0-AGENT-GIT-READONLY, section Deny, in their order. */
+const GIT_OPTION_PATTERNS = ['git * --ext-diff*', 'git * --textconv*', 'git * --output*'];
+
+const EXPECTED = [...SECRET_READS, 'Read(~/.ssh/**)', ...GIT_PATTERNS.map((p) => `Bash(${p})`), ...GIT_PATTERNS.map((p) => `PowerShell(${p})`), ...AUTHORIZE_PATTERNS.map((p) => `Bash(${p})`), ...AUTHORIZE_PATTERNS.map((p) => `PowerShell(${p})`), ...GIT_OPTION_PATTERNS.map((p) => `Bash(${p})`), ...GIT_OPTION_PATTERNS.map((p) => `PowerShell(${p})`)];
 
 /**
  * The matching the Claude Code permissions page documents, as far as these rows need it: a rule matches the whole command,
@@ -113,12 +116,12 @@ const ALLOWED = [
 ];
 
 describe('T0-DENY-IRREVERSIBLE-GIT: the settings deny lists', () => {
-  test('acceptance 1: the live and template deny lists are the same 65 rules, the 18 secret reads first [R1] [R2]', () => {
+  test('acceptance 1: the live and template deny lists are the same 71 rules, the 18 secret reads first [R1] [R2]', () => {
     const live = denyList('.claude/settings.json');
     const template = denyList('templates/claude/settings.json');
     assert.deepEqual(live, template);
     assert.deepEqual(template, EXPECTED);
-    assert.equal(template.length, 65);
+    assert.equal(template.length, 71);
   });
 
   test('acceptance 2: each denied row matches a Bash and a PowerShell rule, and no allowed row matches any rule [R3]', () => {
@@ -177,6 +180,33 @@ test('T0-AUTHORIZE-OWNER-ONLY acceptance 2: each denied authorization matches a 
   }
   assert.ok(rules.some((r) => matches(r, 'PowerShell', 'AIDLC AUTHORIZE production')), 'PowerShell denies: AIDLC AUTHORIZE production');
   for (const command of AUTHORIZE_ALLOWED) {
+    for (const tool of ['Bash', 'PowerShell'] as const) {
+      const hit = rules.filter((r) => matches(r, tool, command));
+      assert.deepEqual(hit, [], `${tool} allows: ${command}`);
+    }
+  }
+});
+
+const GIT_OPTION_DENIED = [
+  'git diff --no-ext-diff --no-textconv --ext-diff HEAD~1',
+  'git show --no-ext-diff --no-textconv --textconv HEAD:a.bin',
+  'git log --no-ext-diff --no-textconv -p --output=x.txt',
+];
+
+const GIT_OPTION_ALLOWED = [
+  'git diff --no-ext-diff --no-textconv HEAD~1',
+  'git log --no-ext-diff --no-textconv -5',
+  'git status --short',
+];
+
+test('T0-AGENT-GIT-READONLY acceptance 5: each denied git option matches a Bash and a PowerShell rule, and no allowed row matches any rule [R4]', () => {
+  const rules = denyList('templates/claude/settings.json');
+  for (const command of GIT_OPTION_DENIED) {
+    for (const tool of ['Bash', 'PowerShell'] as const) {
+      assert.ok(rules.some((r) => matches(r, tool, command)), `${tool} denies: ${command}`);
+    }
+  }
+  for (const command of GIT_OPTION_ALLOWED) {
     for (const tool of ['Bash', 'PowerShell'] as const) {
       const hit = rules.filter((r) => matches(r, tool, command));
       assert.deepEqual(hit, [], `${tool} allows: ${command}`);
