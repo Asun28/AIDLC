@@ -107,7 +107,8 @@ Dependency changes: Not applicable: no package changes.
 `tests/scenarios/base-sync-clean-merge.test.ts` proves the mark and the ship of the merge, and seven rows with no mark. A continuation test proves that admitted decisions stay with the primary reviewer.
 Failure cases: a merge with its own change, a conflict, a parent off the base, git exit 128, a later block, no decision and a decision-2 block.
 `tests/infra/git.test.ts` runs `cleanMergeParent` on a real repository, with six inputs that give no parent.
-Evidence and verification limits: the DoD, the mutant sweep and a partial-clone check ran on Windows; the Attempt evidence holds the counts. CI runs Linux. No suite test covers the partial clone, as the budget has one line left.
+A second test runs it on a `blob:none` partial clone: it gives no parent, and the missing base blob stays missing, so git fetched nothing.
+Evidence and verification limits: the DoD and the mutant sweep ran on Windows; the Attempt evidence holds the counts. CI runs Linux.
 
 ### Risk
 Low. The change adds one more way to set an existing mark, and every other path is as before.
@@ -133,13 +134,13 @@ Card T0-BASE-SYNC-CLEAN-MERGE, issue 979.
 | Files | `_local/issue-cards-2026-12-13/979/proto.diff` |
 
 ## Attempt evidence
-Branch commits on main 69c1d38a: RED 44aa73f4 (tests only), GREEN 9ea8b5b1, guard-sweep rows 1636b9b2, R3 decision 1 repair 33b4475d. The prototype `proto.diff` applied with no conflict, split by `git apply --include='tests/*'` and `--exclude='tests/*'`. Changed lines outside the card file: 149 (142 added, 7 deleted) in 10 files; budget 150. The sweep line numbers hold on 69c1d38a, with the new code at `card-attempt.ts:107-114` and `git.ts:344-355`.
+Branch commits on main 69c1d38a: RED 44aa73f4 (tests only), GREEN 9ea8b5b1, guard-sweep rows 1636b9b2, R3 decision 1 repair 33b4475d, the merge of main d863c3b3 (the amended card) bcd10130, R3 decision 3 test 404894e4. The prototype `proto.diff` applied with no conflict, split by `git apply --include='tests/*'` and `--exclude='tests/*'`. Changed lines outside the card file: 149 (142 added, 7 deleted) in 10 files; budget 150. On 404894e4: 161 (154 added, 7 deleted) against origin/main d863c3b3; budget 162. The sweep line numbers hold on 69c1d38a, with the new code at `card-attempt.ts:107-114` and `git.ts:344-355`.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | Both rows pass. RED on 44aa73f4: each stops with `exceeds the two-decision allowance (2 used)` (`red.log`: tests 46, fail 4, with acceptance 3 and the JSDoc pin) | pass |
 | 2 | Seven rows and the continuation test pass; on 44aa73f4 they pass too, as they pin main's outcome | pass |
-| 3 | The `cleanMergeParent` test passes on a real repository; RED on 44aa73f4: `probe.cleanMergeParent is not a function` | pass |
+| 3 | The `cleanMergeParent` test passes on a real repository; RED on 44aa73f4: `probe.cleanMergeParent is not a function`. The partial-clone test passes on 404894e4; with G4 it fails, as `cleanMergeParent` gives the base tip and the blob is fetched (`red-g4.log`) | pass |
 | 4 | `git diff 69c1d38a HEAD -- tests/infra tests/surface` changes the import line and the JSDoc string only, and adds the acceptance 3 test; `base-sync-review.test.ts` passes as written | pass |
 | 5 | `fault-points.test.ts` passes in the DoD; `recordAttempt` adds three git reads before its one save and no write | pass |
 | 6 | Mutant sweep below, each in its own `git archive` copy, so the worktree file is never mutated | pass |
@@ -169,5 +170,5 @@ Guards the change adds beyond the hygiene list (`guards.log`, on 33b4475d):
 - G3 `resolveBase` read without a second parent: equivalent. The mark still needs `second`, so G3 adds a read and changes no outcome.
 - `prior && probed && run.worktree`: equivalent for `run.worktree`, since `probed` is set only inside the `run.worktree` branch. Removing `prior` or `probed` does not typecheck.
 - `base &&`: removing it does not typecheck, since `resolveBase` may give undefined.
-- G4, R3 decision 1: the probe of `cleanMergeParent` without `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL`. No suite test covers it. `_local/lanes/T0-BASE-SYNC-CLEAN-MERGE/offline.mts` makes a `blob:none` partial clone of a `file://` source on git 2.56.1. Both sides of the merge change `a.txt`, so `git merge-tree` needs the base tip's blob. The fixed probe gives undefined, and the blob is still missing after the call. The G4 probe gives the base tip, and the blob is present after the call, so git fetched it (`offline.log`).
+- G4, R3 decision 1: the probe of `cleanMergeParent` without `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL`. On 404894e4 the partial-clone test of acceptance 3 fails with G4 and passes with the file restored (`red-g4.log`). Equivalent: removing one of the two settings alone, since the other still blocks the fetch; the test passes for each. Before that test, `_local/lanes/T0-BASE-SYNC-CLEAN-MERGE/offline.mts` makes a `blob:none` partial clone of a `file://` source on git 2.56.1. Both sides of the merge change `a.txt`, so `git merge-tree` needs the base tip's blob. The fixed probe gives undefined, and the blob is still missing after the call. The G4 probe gives the base tip, and the blob is present after the call, so git fetched it (`offline.log`).
 - The other reads of the rule (`rev-list --parents`, `rev-parse <sha>^{tree}`, `resolveBase` and `merge-base --is-ancestor`) read refs and commits only. A partial clone filters blobs or trees, not commits, so these reads need no fetch.
