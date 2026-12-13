@@ -10,11 +10,13 @@ allow_paths:
   - tests/surface/lessons.test.ts
   - tests/scenarios/t0-flow.test.ts
   - tests/scenarios/lesson-dup.test.ts
+  - tests/scenarios/followup-issue.test.ts
+  - tests/scenarios/worktree-reclaim.test.ts
   - docs/OPERATIONS.md
   - docs/ARCHITECTURE.md
   - changelog.d/T0-LESSON-DEFAULT-NONE.md
   - specs/tasks/T0-LESSON-DEFAULT-NONE.md
-dod_command: npm run typecheck && node --test tests/surface/lessons.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/lesson-dup.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && node --test tests/surface/lessons.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/lesson-dup.test.ts tests/scenarios/followup-issue.test.ts tests/scenarios/worktree-reclaim.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
@@ -30,8 +32,10 @@ acceptance:
   - 3. In `tests/scenarios/t0-flow.test.ts`, the `assert.throws` that the lesson step needs a disposition becomes an assertion that `{ lessons: true }` alone records the step and journals `lessonNone: true`, run on a copy of the fixture state before the later lesson assertions; the frozen-format refusal stays. On unchanged main it fails. [R1] [R3] [dod arm 2]
   - 4. Set `LESSON_HINT` in `tests/scenarios/lesson-dup.test.ts` to the R4 text. Preserve its duplicate-prevention and documentation assertions, and preserve the existing standalone lesson, format, retry, date-rollover, ownership and terminal-goal assertions in the DoD files. Permit the setup and assertion changes specified by acceptance items 1-3. [R3] [R4] [dod arm 2]
   - 5. Reviewer-verified against the diff: the hint meets R4, including the execution-evidence sentence; the option descriptions, both docs, `markClosure` comment and raw-patch refusal meet R5; the fragment meets R6. The card explicitly supersedes T1-LOOP-LESSONS R6's mandatory lesson-or-skip disposition and exclusion of lessons from `--all`. [R4] [R5] [R6]
+  - 6. Two assertions of earlier cards pin the old `--all` result and change with R2. In `tests/scenarios/followup-issue.test.ts` (T1-REVIEW-FOLLOWUP-ISSUE-2 acceptance 10, CLI), the expected `lessons` of each flag becomes `others`, so `--all` expects `true`. In `tests/scenarios/worktree-reclaim.test.ts` (T0-WORKTREE-RECLAIM-2 acceptance 8), the expected `lessons` becomes `true`. No other line of either file changes. On unchanged main each file passes; with the R2 change and without this edit each fails at that assertion. [R2]
 depends_on: []
-budget: 45
+budget: 95
+size_exception: "Owner, 2026-12-13 in session 462b5ede: acceptance 1 to 3 and R5 need 86 lines, and acceptance 6 adds two changed assertions; budget 95."
 tdd: true
 diagnosis:
   root_cause: "`recordClosure` (`src/loop/card-closure.ts:257`) throws when the lessons step has no disposition, and `--all` (`src/cli/main.ts`, card close) requests the lessons step only when `--lesson` or `--skip-lesson` is given. So every card close ends with a lesson line or a written skip reason. In the 14 days to 2026-12-11, 197 commits touched `docs/LESSONS.md`; it holds 471 lines and 208,856 bytes, and recent lines record steps of one card family (T1-TEXT-CLASSIFY)."
@@ -42,7 +46,7 @@ non_goals:
   - "retiring or consolidating existing lesson lines: a separate owner-requested task with `aidlc lessons retire`"
   - "removing closure commits on main (P1 of the design review: follow-up issue)"
   - "changing what `readLessons` puts into directives"
-hygiene: "From the design review of 2026-12-12 (owner request; Claude Opus 5.5 and Codex gpt-6-astra agreed in round 2, _local/factory-review-consensus/). Lessons checked (docs/LESSONS.md, 2026-12-12)."
+hygiene: "From the design review of 2026-12-12 (owner request; Claude Opus 5.5 and Codex gpt-6-astra agreed in round 2, _local/factory-review-consensus/). Lessons checked (docs/LESSONS.md, 2026-12-12). Owner amendment of 2026-12-13 (session 462b5ede): the lane found two assertions outside allow_paths that pin the old --all result (followup-issue.test.ts:687, worktree-reclaim.test.ts:674); acceptance 6 adds both files to allow_paths and the DoD, and the budget is 95 under a size exception."
 ---
 
 # T0-LESSON-DEFAULT-NONE
@@ -55,7 +59,7 @@ The design review of 2026-12-12 found that the required lesson disposition makes
 
 ## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
 ```powershell
-npm run typecheck && node --test tests/surface/lessons.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/lesson-dup.test.ts tests/surface/changelog-fragments.test.ts
+npm run typecheck && node --test tests/surface/lessons.test.ts tests/scenarios/t0-flow.test.ts tests/scenarios/lesson-dup.test.ts tests/scenarios/followup-issue.test.ts tests/scenarios/worktree-reclaim.test.ts tests/surface/changelog-fragments.test.ts
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 3 pass and fail on unchanged main; item 2 passes.
