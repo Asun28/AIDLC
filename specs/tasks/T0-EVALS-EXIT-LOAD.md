@@ -1,7 +1,7 @@
 ---
 id: T0-EVALS-EXIT-LOAD
 title: "The child rows of tests/surface/evals-exit.test.ts get 30 s, half the preload's 60 s timer, which exits 99 if it fires, so a slow healthy child passes and a held child still fails (issue 1046)"
-status: todo
+status: merged
 branch: T0-EVALS-EXIT-LOAD
 worktree: D:\wt\AIDLC\T0-EVALS-EXIT-LOAD
 allow_paths:
