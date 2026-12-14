@@ -1,7 +1,7 @@
 ---
 id: T0-BENCH-EXPORT-ENV
 title: "The bench export's git runner keeps the env each call passes, so noHookOptions sees a hook name that is not UTF-8 on Linux (issue 1074)"
-status: todo
+status: merged
 branch: T0-BENCH-EXPORT-ENV
 worktree: D:\wt\AIDLC\T0-BENCH-EXPORT-ENV
 allow_paths:
