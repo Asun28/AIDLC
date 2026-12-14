@@ -8,9 +8,9 @@
 // relative to the repository root, starts with the prefix. Exit 0: no failure; 1: a failure; 2: a usage or git error.
 //
 // A unit is a member of the class, the class header, or another top-level declaration but an import or an export
-// declaration. Each unit is read in a canonical form: a comment is one token with each line trimmed; a free identifier
-// reads as `import:<module>#<export>` or `fam:<name>`; `deps.<x>` reads as `this.<x>` in a function whose first
-// parameter is `deps`; a call of a family function, with `deps` or `this.<host>` as first argument or neither, reads as
+// declaration. Each unit is read from its syntax tree in a canonical form: a comment is one token with each line trimmed; a free
+// identifier reads as `import:<module>#<export>` or `fam:<name>`; `deps.<x>` reads as `this.<x>` where `deps` is the first
+// parameter of a function; a call of a family function, with `deps` or `this.<host>` as first argument or neither, reads as
 // `this.<f>(`; the first parameter `deps` and the modifier `export` are left out; a call `deps.<key>(` of a call alias reads as
 // `this.<member>(`. Card T1-RUNNER-SPLIT-CHECK-HOST: a moved member that is not `private` keeps a delegate in the class,
 // and with a host the constructor may only append the host assignment.
@@ -161,15 +161,16 @@ function declares(scope: ts.Node, name: string, from: ts.Node, value: boolean): 
   return false;
 }
 
-/** True when a scope between the identifier and the unit's root, the root included, binds it in its namespace, or a type parameter of the class of a member root does. A name in a type position is a type, but in `typeof`, a class `extends` or a type predicate. */
-function boundInside(id: ts.Identifier, root: ts.Node): boolean {
+/** The scope between the identifier and the unit's root, the root included, that binds it in its namespace, else the class of a member root whose type parameter does. A name in a type position is a type, but in `typeof`, a class `extends` or a type predicate. */
+function binder(id: ts.Identifier, root: ts.Node): ts.Node | undefined {
   const value = !ts.isPartOfTypeNode(id) || (ts.isTypePredicateNode(id.parent) && id.parent.parameterName === id);
   for (let from: ts.Node = id, n: ts.Node | undefined = id.parent; n; from = n, n = n.parent) {
-    if (declares(n, id.text, from, value)) return true;
-    if (n === root) return ts.isClassLike(root.parent) && declares(root.parent, id.text, root, value);
+    if (declares(n, id.text, from, value)) return n;
+    if (n === root) return ts.isClassLike(root.parent) && declares(root.parent, id.text, root, value) ? root.parent : undefined;
   }
-  return false;
+  return undefined;
 }
+const boundInside = (id: ts.Identifier, root: ts.Node): boolean => binder(id, root) !== undefined;
 /** The text of an entity name without its spaces and comments. */
 const entity = (e: ts.Node): string => (ts.isQualifiedName(e) ? `${entity(e.left)}.${e.right.text}` : ts.isIdentifier(e) ? e.text : e.getText());
 
@@ -270,58 +271,39 @@ function parseSide(files: Files, options: MoveOptions): Side {
   /**
    * The leaf tokens of a node in order, each comment one token, each free name resolved. A comment is taken once: the
    * comments on the line of a token follow it, the others precede the next token. Comments before `from` are left out.
+   * Unless `canon` is false, the tokens are the canonical form, read from the syntax tree; see the head comment of this file.
    */
-  const tokens = (node: ts.Node | undefined, sf: ts.SourceFile, file: string, root: ts.Node, from: number): string[] => {
+  const tokens = (node: ts.Node | undefined, sf: ts.SourceFile, file: string, root: ts.Node, from: number, canon: { deps: boolean } | false = { deps: false }): string[] => {
     const out: string[] = [];
     const comment = (pos: number, end: number): void => { if (pos >= from) out.push(trimLines(sf.text.slice(pos, end))); };
-    const visit = (n: ts.Node): void => {
+    const called = (n: ts.Node): boolean => ts.isCallExpression(n.parent) && n.parent.expression === n;
+    const name = (n: ts.Identifier): string => (isReference(n) && !boundInside(n, root) ? resolve(file, n.text) : n.getText(sf));
+    /** The family function that a free name calls. */
+    const fam = (n: ts.Node): string | undefined => (canon && ts.isIdentifier(n) && called(n) && /^fam:/.test(name(n)) && topFns.has(name(n).slice(4)) ? name(n).slice(4) : undefined);
+    const isDeps = (n: ts.Node): boolean => canon && canon.deps && ts.isIdentifier(n) && n.text === 'deps' && binder(n, root) === root;
+    const member = (n: ts.Node): boolean => isDeps(n) && ts.isPropertyAccessExpression(n.parent) && n.parent.expression === n && !n.parent.questionDotToken;
+    const word = (n: ts.Node): string[] => {
+      const p = n.parent, alias = options.callAlias ?? {}, f = fam(n);
+      if (!ts.isIdentifier(n)) return [n.getText(sf)];
+      if (member(n)) return ['this'];
+      if (ts.isPropertyAccessExpression(p) && p.name === n && member(p.expression) && called(p) && Object.hasOwn(alias, n.text)) return [alias[n.text]!];
+      return f === undefined ? [name(n)] : ['this', '.', f];
+    };
+    const visit = (n: ts.Node, quiet: boolean): void => {
       if (n.kind === ts.SyntaxKind.JSDoc) return;
-      const kids = n.getChildren(sf);
-      if (kids.length) { kids.forEach(visit); return; }
+      const kids = n.getChildren(sf), first = ts.isCallExpression(n) && fam(n.expression) !== undefined ? n.arguments[0] : undefined;
+      const host = first && ts.isPropertyAccessExpression(first) && first.expression.kind === ts.SyntaxKind.ThisKeyword && first.name.text === options.host;
+      // A first argument `deps` or `this.<host>` of a family call, and its comma, leave only their comments.
+      const drop = first && (isDeps(first) || host) ? (n as ts.CallExpression).arguments.pos : -1;
+      if (kids.length) return kids.forEach((k) => (k.pos === drop && k.kind === ts.SyntaxKind.SyntaxList ? k.getChildren(sf).forEach((a, i) => visit(a, quiet || i < 2)) : visit(k, quiet)));
       if (n.kind === ts.SyntaxKind.EndOfFileToken || n.getWidth(sf) === 0) return;
       ts.forEachLeadingCommentRange(sf.text, n.getFullStart(), comment);
-      if (ts.isIdentifier(n) && ts.isShorthandPropertyAssignment(n.parent) && n.parent.name === n) out.push(n.text, ':');
+      if (!quiet && ts.isIdentifier(n) && ts.isShorthandPropertyAssignment(n.parent) && n.parent.name === n) out.push(n.text, ':');
       // The keyword `export` of the unit is left out; its comments stay.
-      if (n.kind !== ts.SyntaxKind.ExportKeyword || n.parent !== root) out.push(ts.isIdentifier(n) && isReference(n) && !boundInside(n, root) ? resolve(file, n.text) : n.getText(sf));
+      if (!quiet && (n.kind !== ts.SyntaxKind.ExportKeyword || n.parent !== root)) out.push(...word(n));
       ts.forEachTrailingCommentRange(sf.text, n.getEnd(), comment);
     };
-    if (node) visit(node);
-    return out;
-  };
-  /** The canonical form: `deps.` as `this.`, and each call of a family function as `this.<f>(` without `deps` or the host. */
-  const canon = (toks: string[], hasDeps: boolean): string[] => {
-    const out: string[] = [];
-    // The index past the comments and type arguments after token `at`: `f /* c */ <T>(` reads as `this.f /* c */ <T>(`.
-    const note = (s: string | undefined): boolean => !!s && (s.startsWith('//') || s.startsWith('/*'));
-    const opens = (at: number): number => {
-      let open = at + 1;
-      while (note(toks[open])) open += 1;
-      for (let depth = 0; toks[open] === '<' || (depth > 0 && open < toks.length); open += 1) depth += toks[open] === '<' ? 1 : toks[open] === '>' ? -1 : 0;
-      while (note(toks[open])) open += 1;
-      return open;
-    };
-    for (let i = 0; i < toks.length; i += 1) {
-      const t = toks[i]!, prev = out[out.length - 1];
-      if (hasDeps && t === 'deps' && toks[i + 1] === '.' && prev !== '.') {
-        const alias = options.callAlias ?? {}, key = toks[i + 2]!;
-        // A call, an optional call included, past comments and type arguments.
-        const o = opens(i + 2), call = toks[o] === '(' || (toks[o] === '?.' && toks[opens(o)] === '(');
-        if (Object.hasOwn(alias, key) && call) { out.push('this', '.', alias[key]!); i += 2; } else out.push('this');
-        continue;
-      }
-      const fn = t.startsWith('fam:') ? t.slice(4) : undefined;
-      const open = opens(i);
-      if (fn !== undefined && topFns.has(fn) && toks[open] === '(' && prev !== '.') {
-        out.push('this', '.', fn, ...toks.slice(i + 1, open), '(');
-        i = open;
-        const skip = hasDeps && toks[i + 1] === 'deps' ? 1
-          : options.host !== undefined && toks[i + 1] === 'this' && toks[i + 2] === '.' && toks[i + 3] === options.host ? 3 : 0;
-        const after = toks[i + 1 + skip];
-        if (skip && (after === ',' || after === ')')) i += skip + (after === ',' ? 1 : 0);
-        continue;
-      }
-      out.push(t);
-    }
+    if (node) visit(node, false);
     return out;
   };
   /** The module a resolved name stands for as a whole: a namespace import, or `import X = require()`. */
@@ -409,9 +391,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
 
   for (const [file, sf] of sources) {
     /** The tokens of nodes, with the `function` keyword and the name `named` left out but their comments kept; a computed name stays, as no token of it is its whole text. */
-    const words = (nodes: ts.Node[], root: ts.Node, from: number, named?: ts.Node): string[] => nodes.flatMap((k) => {
+    const words = (nodes: ts.Node[], root: ts.Node, from: number, named?: ts.Node, canon: { deps: boolean } | false = { deps: false }): string[] => nodes.flatMap((k) => {
       const drop = k === named ? k.getText(sf) : k.kind === ts.SyntaxKind.FunctionKeyword ? 'function' : undefined;
-      return tokens(k, sf, file, root, from).filter((t) => t !== drop);
+      return tokens(k, sf, file, root, from, canon).filter((t) => t !== drop);
     });
     /** A function, method or constructor in four parts: its words before `(` but the name, the parameter list, the return type and the body. */
     const callable = (n: ts.FunctionDeclaration | ts.MethodDeclaration | ts.ConstructorDeclaration, name: string, member: boolean): Unit => {
@@ -420,8 +402,8 @@ function parseSide(files: Files, options: MoveOptions): Side {
       const kids = n.getChildren(sf);
       const open = kids.findIndex((k) => k.kind === ts.SyntaxKind.OpenParenToken);
       const close = kids.findIndex((k) => k.kind === ts.SyntaxKind.CloseParenToken);
-      const raw = (nodes: ts.Node[]): string[] => nodes.flatMap((k) => tokens(k, sf, file, n, from));
-      const part = (nodes: ts.Node[]): string[] => canon(raw(nodes), hasDeps);
+      const raw = (nodes: ts.Node[]): string[] => nodes.flatMap((k) => tokens(k, sf, file, n, from, false));
+      const part = (nodes: ts.Node[]): string[] => nodes.flatMap((k) => tokens(k, sf, file, n, from, { deps: hasDeps }));
       const list = kids[open + 1]!.getChildren(sf).filter((_, i) => !(hasDeps && i < 2));
       let ctor: Unit['ctor'];
       if (ts.isConstructorDeclaration(n) && options.host !== undefined) {
@@ -437,16 +419,16 @@ function parseSide(files: Files, options: MoveOptions): Side {
       }
       return {
         name, file, member, callable: true, hasDeps, doc: doc(n, sf), refs: usesOf([n], n, file), ctor,
-        sig: { modifiers: words(kids.slice(0, open), n, from, n.name), params: raw([kids[open]!, ...list, kids[close]!]), ret: raw(kids.slice(close + 1).filter((k) => k !== n.body)) },
+        sig: { modifiers: words(kids.slice(0, open), n, from, n.name, false), params: raw([kids[open]!, ...list, kids[close]!]), ret: raw(kids.slice(close + 1).filter((k) => k !== n.body)) },
         raw: raw(n.body ? [n.body] : []),
         args: n.parameters.map((p) => (p.dotDotDotToken ? '...' : '') + p.name.getText(sf)),
-        modifiers: canon(words(kids.slice(0, open), n, from, n.name), hasDeps),
+        modifiers: words(kids.slice(0, open), n, from, n.name, { deps: hasDeps }),
         params: part([kids[open]!, ...list, kids[close]!]),
         ret: part(kids.slice(close + 1).filter((k) => k !== n.body)),
         body: part(n.body ? [n.body] : []),
       };
     };
-    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf)), scope: readonly ts.Node[] = [n]): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: canon(toks, false), sig: { modifiers: [], params: [], ret: [] }, raw: [], args: [], refs: usesOf(scope, n, file) });
+    const plain = (n: ts.Node, name: string, member: boolean, toks = tokens(n, sf, file, n, n.getStart(sf)), scope: readonly ts.Node[] = [n]): Unit => ({ name, file, member, callable: false, hasDeps: false, doc: doc(n, sf), modifiers: [], params: [], ret: [], body: toks, sig: { modifiers: [], params: [], ret: [] }, raw: [], args: [], refs: usesOf(scope, n, file) });
     sf.statements.forEach((st, index) => {
       if (ts.isImportDeclaration(st) || ts.isImportEqualsDeclaration(st) || ts.isExportDeclaration(st)) return;
       const C = options.className;

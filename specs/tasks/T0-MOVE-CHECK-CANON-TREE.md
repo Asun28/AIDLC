@@ -88,3 +88,78 @@ npm run typecheck && node --test tests/infra/move-check.test.ts tests/surface/ch
 | The move-check command of 13 merged move cards and the T1-RUNNER-SPLIT-ACT trial | exit 0, `move check passed`, with both cards (`replay.txt`); the ACT trial on f7a1db77 too (`replay-act-head.txt`) |
 | The dod_command, with both cards in the scratch worktree's specs/tasks | exit 0; check:tree 466 pass; tests 28, pass 28 (`dod-2.txt`). `aidlc cards validate --worktree --card T0-MOVE-CHECK-CANON-TREE`: ok, one [CARD-TIER] warn (`validate-2.txt`) |
 | Files | `_local/issue-cards-2026-12-13/975/proto-card2.diff` (against the RESOLVE state), `proto-both.diff` |
+
+## PR summary
+
+### What
+The move check now builds the canonical form of a unit in one walk of its syntax tree. Two forms of issue 975 no longer let a change pass, and five valid moves are no longer refused.
+
+### Why / Intent
+Issue 975 found that the token rewrite `canon` misread comments, optional calls, comparisons and callback parameters named `deps`. Lesson 2026-12-09 asks for the syntax tree instead of token offsets. A patch of each token rule was the option not taken, because each new form would need a new rule.
+
+### How / Behaviour
+`tokens` in `scripts/move-check.ts` now writes the canonical form while it visits the tree. `binder` returns the scope that binds a name, so only the first parameter `deps` of the unit reads as `this`. A call alias applies only where `deps.<key>` is the callee of a call. A dropped first argument `deps` or `this.<host>` keeps its comments.
+
+### System impact
+The script keeps its command line, its output and its exit codes.
+CLI/API/state compatibility: Not applicable: no command, option, key or record changes.
+Performance and resource lifetime: The script reads the same files and starts no new process.
+Concurrency and locking: Not applicable: the script takes no lock and writes no file.
+
+### Security
+Permissions and trust boundaries: Not applicable: the script runs in the developer's own checkout and reads git only.
+Untrusted input: Not applicable: no new input; the script reads the same source text.
+Secrets and personal data: Not applicable: no secret or personal data reaches any output.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Five `CANON-TREE` tests in `tests/infra/move-check.test.ts` hold the seven forms of the issue. Each failed before the change.
+Failure cases: a callback `deps`, a comparison that looks like type arguments, `deps?.`, a method parameter `deps`, a bare family name, a called constant and a non-host first argument each fail.
+Evidence and verification limits: The DoD passed on Windows 11 and Node 22. The replay of 14 merged move commands and the ACT trial passed with the same `moved:` lines. CI runs the full suite.
+
+### Risk
+Low: the change is in a development script that no runtime path loads.
+Failure and detection: A wrong read refuses a valid move with `the body differs at token <n>`, or lets a change pass that the review then reads.
+Rollback and state recovery: Revert the commit. The script leaves no state.
+
+### Ownership
+Card T0-MOVE-CHECK-CANON-TREE, goal g-20261214035606-22ab25, issue 975.
+
+### Docs
+`docs/OPERATIONS.md`, Move check, and the head comment of `scripts/move-check.ts`.
+
+## Attempt evidence
+
+RED commit 55c98fdc: `node --test tests/infra/move-check.test.ts` exit 1; tests 24, pass 19, fail 5. F22 and H13 report `no failure starts with "Sample.go"`; F17, F23 H10 and F24 report `the body differs at token <n>`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `CANON-TREE F22`, `CANON-TREE H13` | RED on main 538794c2, then pass |
+| 2 | `CANON-TREE F17`, `CANON-TREE F23 H10`, `CANON-TREE F24` | RED on main 538794c2, then pass |
+| 3 | `CANON-TREE F24`, assertion `f(this.host /* c */, 2)` | pass |
+| 4 | the 19 tests of the file before this card, no line changed | pass |
+| 5 | `canon` removed; `tokens` builds the form; head comment and Move check paragraph; fragment | `changelog-fragments.test.ts` pass |
+| 6 | `npm run typecheck` (with `check:tree`) | pass, check:tree tests 466 pass 466 |
+
+Replay: the move command of each of 13 merged move cards and of T1-RUNNER-SPLIT-ACT, at its merge commit, and the ACT trial patch `step-N4.patch` on f7a1db77 and f320a3ce. Each exits 0 with `move check passed` under the main and the card script, and the `moved:` lines are equal (`_local/lanes/T0-MOVE-CHECK-CANON-TREE/replay.txt`).
+
+Guard sweep (each mutant run on the whole test file, `_local/lanes/T0-MOVE-CHECK-CANON-TREE/mutants.txt`):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| `binder(n, root) === root` | every `deps` reads as `this` | CANON-TREE F22 |
+| `canon.deps` in `isDeps` | a method parameter `deps` reads as `this` | CANON-TREE F22 |
+| `!n.parent.questionDotToken` in `member` | `deps?.<x>` reads as `this?.<x>` | CANON-TREE F22 |
+| `called(p)` for a call alias | an alias key without a call reads as the member | CANON-TREE H13, CHECK-HOST acceptance 3 |
+| `called(n)` in `fam` | a bare family name reads as `this.<f>` | CANON-TREE F17 |
+| `topFns.has` in `fam` | a called constant reads as `this.<f>` | CANON-TREE F17 |
+| optional call in `fam` | `f?.()` is no call | CANON-TREE F17 |
+| comments of quiet tokens | a dropped argument drops its comments | CANON-TREE F24 |
+| `first.name.text === options.host` | any `this.<x>` first argument is dropped | CANON-TREE F24 |
+| `i < 2` of the dropped argument | the comma stays | acceptance 1, 2, 4, CHECK-HOST acceptance 1 |
+| `drop` | no first argument is dropped | acceptance 1, 2, 4, CHECK-HOST acceptance 1, CANON-TREE F24 |
+| `member(n)` | `deps.<x>` keeps `deps` | acceptance 1, 2, 4, CHECK-HOST 1 to 3, CANON-TREE F23 H10 |
+| `raw` without the canonical form | `raw` is canonical | CHECK-HOST 1, 2, 4, RESOLVE H4a, H4b, H4c, H11, H12 |
+| `p.name === n` for a call alias | any child of `deps.<key>` | equivalent: the other child is `deps`, which `member(n)` returns first |
+
+Binder probe: a nested type alias, interface or type parameter `deps`, and a type-only import `deps`, bind no value, so `deps.rate` still reads as `this.rate`. A nested `declare const deps` binds a value and is refused.
