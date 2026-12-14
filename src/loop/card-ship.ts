@@ -45,6 +45,8 @@ function movedHead(deps: ShipDeps, card: Card, run: CardRun): CardDirective | un
 /** Ship the candidate, or with `resume` call `resumeCi` on that PR under the same checks and fence, with no review step (card T0-SHIP-CI-WAIT-RESUME). */
 export function ship(deps: ShipDeps, goal: Goal, card: Card, run: CardRun, resume?: number): { run: CardRun; directive: CardDirective } {
   const now = deps.clock();
+  // R4: the policy is read before the gates, which can record a hand-off, so a failed read refuses with nothing recorded.
+  reviewPolicy(deps, reviewCheckout(deps, run), run.base?.oid ?? deps.config.base, run.candidate?.sha ?? 'HEAD');
   if (hasUnreconciledRerun(run.ci)) {
     return deps.waitOn(run, card, 'ci-rerun', 90, 'A CI rerun is persisted but not reconciled; look it up (aidlc card ci-reconcile) before shipping again.');
   }

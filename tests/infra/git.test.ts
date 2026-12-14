@@ -367,5 +367,8 @@ describe('GitProbe.fileAtMergeBase (card T1-REVIEW-POLICY-PIN)', () => {
     const probe = new GitProbe();
     assert.deepEqual([probe.fileAtMergeBase(repo, 'main', 'card', 'REVIEW.md'), probe.fileAtMergeBase(repo, 'main', 'synced', 'REVIEW.md'), probe.fileAtMergeBase(repo, 'main', 'card', 'MISSING.md'), probe.fileAtMergeBase(repo, 'main', 'card', 'REVIEW.dir')], ['base\n', 'later\n', undefined, undefined]);
     assert.throws(() => probe.fileAtMergeBase(repo, 'main', 'no-such-ref', 'REVIEW.md'), GitProbeError);
+    const offline: unknown[] = [];
+    const recording = new GitProbe((c, a, o) => (offline.push([o?.env?.['GIT_NO_LAZY_FETCH'], o?.env?.['GIT_ALLOW_PROTOCOL']]), runSync(c, a, o)));
+    assert.deepEqual([recording.fileAtMergeBase(repo, 'main', 'card', 'REVIEW.md'), offline], ['base\n', [['1', ''], ['1', ''], ['1', '']]], 'each read takes no lazy fetch and no transport');
   });
 });

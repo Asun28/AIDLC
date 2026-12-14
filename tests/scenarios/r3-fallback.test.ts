@@ -1010,13 +1010,14 @@ test('T1-REVIEW-POLICY-PIN acceptance 3-4: a merge base without REVIEW.md gives 
 
 test('T1-REVIEW-POLICY-PIN R3 decision 1: a ship whose merge base read fails records no R2 hand-off and no event first [R4]', async () => {
   const { fx, runner, card, g, read, stored } = policyPin({ preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'ship', shell: false }, formalReview: { command: [], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } }, BLOCK.replace('src/t0-fb.ts', 'src/t1-pin.ts'));
+  const handoffs = () => [stored().preReview.handoffs.length, fx.events(g().id).filter((e) => e.type === 'PRE_REVIEW_DECIDED' && e.data['exhausted'] === true).length];
   try {
     const round = await runner.preReview(g(), card, stored());
     read.mergeBase = { exitCode: 128, stderr: 'fatal: Not a valid object name main\n' };
     assert.throws(() => runner.next(g(), card, round.run), /git merge-base main sha-1 failed \(exit 128\)/);
-    assert.deepEqual([stored().preReview.handoffs.length, fx.events(g().id).filter((e) => e.type === 'PRE_REVIEW_DECIDED' && e.data['exhausted'] === true).length], [0, 0]);
+    assert.deepEqual(handoffs(), [0, 0]);
     read.mergeBase = { stdout: 'base-1\n' };
-    assert.equal(runner.next(g(), card, stored()).directive.kind, 'close', 'the exhausted R2 rounds hand the candidate to the ship once the read succeeds');
+    assert.deepEqual([runner.next(g(), card, stored()).directive.kind, ...handoffs()], ['close', 1, 1]);
   } finally {
     fx.cleanup();
   }
