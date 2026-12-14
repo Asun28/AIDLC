@@ -24,6 +24,7 @@ import { gateChecksPayload, gateStepPayload } from '../core/ci-policy.ts';
 import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, readMergeTokenFile, readVerdictFile, thrownText, type PublishResult, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
 import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
 import { cardWorktreePath } from './worktree.ts';
+import { scalar, splitFrontMatter } from '../artifacts/frontmatter.ts';
 import { DEFAULT_CARDS_DIR, DEFAULT_CI_POLL_MS, DEFAULT_CI_TIMEOUT_MS } from '../config.ts';
 
 /**
@@ -300,6 +301,25 @@ export function shipWroteBody(body: string, cardId: string, cardsDir?: string): 
   });
 }
 
+/** The longest pull request title GitHub takes; the title of `prTitle` counts UTF-16 code units, so it never holds more characters. */
+const PR_TITLE_MAX = 256;
+
+/**
+ * The title of a new pull request, which GitHub makes the squash subject (card T0-SHIP-PR-TITLE, issue 1054): `feat: [<cardId>]`,
+ * a space and the card's `title:` value as `scalar` reads it, one pair of outer quotes removed and each run of white space and
+ * control characters made one space. No card file or title, an empty title or one that holds `@` gives `feat: [<cardId>]`. A
+ * title over PR_TITLE_MAX keeps its first 255 code units, less a high surrogate left last, and ends with an ellipsis, U+2026.
+ */
+function prTitle(cardText: string | undefined, cardId: string): string {
+  const fixed = `feat: [${cardId}]`;
+  const front = cardText === undefined ? undefined : splitFrontMatter(cardText)?.frontMatter;
+  const raw = front === undefined ? undefined : scalar(front, 'title');
+  const title = (raw?.match(/^(["'])(.*)\1$/)?.[2] ?? raw)?.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
+  if (!title || title.includes('@')) return fixed;
+  const full = `${fixed} ${title}`;
+  return full.length <= PR_TITLE_MAX ? full : `${full.slice(0, PR_TITLE_MAX - 1).replace(/[\uD800-\uDBFF]$/, '')}\u2026`;
+}
+
 /** A runner that throws `GhProbeError` on a timed-out receipt, whatever its exit code (card T0-SHIP-READ-TIMEOUTS), for every `GhProbe` call of the ship path. */
 const refuseTimedOut = (runner: SyncRunner): SyncRunner => (command, args, options) => {
   const r = runner(command, args, options);
@@ -406,7 +426,7 @@ export class GitHubShipPath implements ShipPath {
         cardText = undefined;
       }
       step = 'gh pr create';
-      const args = ['pr', 'create', '--draft', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', `feat: [${req.cardId}]`, '--body', prBody(cardText, req.cardId, false, this.options.cardsDir).body];
+      const args = ['pr', 'create', '--draft', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', prTitle(cardText, req.cardId), '--body', prBody(cardText, req.cardId, false, this.options.cardsDir).body];
       const create = this.runner('gh', args, { cwd: wt, timeoutMs: GH_MS, killTree: true });
       const prNumber = Number(create.stdout.match(/\/pull\/(\d+)/)?.[1]);
       const createFailed = failed('gh pr create --draft', create, GH_MS) ?? (prNumber ? undefined : `gh pr create --draft printed no pull request number: ${create.stdout.trim()}`);
@@ -584,7 +604,7 @@ export class GitHubShipPath implements ShipPath {
     const text = prBody(cardText, req.cardId, reviewed, this.options.cardsDir);
     const which = text.reason === undefined ? 'the PR summary of the card' : `the fixed line (${text.reason})`;
     if (!prNumber) {
-      const create = this.runner('gh', ['pr', 'create', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', `feat: [${req.cardId}]`, '--body', text.body], { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
+      const create = this.runner('gh', ['pr', 'create', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', prTitle(cardText, req.cardId), '--body', text.body], { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
       const unknownCreate = effectUnknown(`gh pr create --base ${base} --head ${req.cardId}`, create, GH_MS);
       if (unknownCreate) return fail('[SHIP-EFFECT-UNKNOWN]', unknownCreate);
       if (create.exitCode !== 0) return fail('[SHIP-PR-NUMBER-FAIL]', create.stderr);

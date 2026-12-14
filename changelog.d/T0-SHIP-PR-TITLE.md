@@ -1,0 +1,1 @@
+- T0-SHIP-PR-TITLE: the GitHub ship path titles a pull request it creates `feat: [<card id>] <card title>`, so a squash merge in the same call carries the summary (issue 1054).
