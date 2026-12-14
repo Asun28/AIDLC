@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-ACT
 title: "The action of the selected state, with the PREPARE and BUILD branches, moves unchanged to `src/loop/card-act.ts`"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-ACT
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-ACT
 plan_ref: plans/card-runner-split-2.md#order-of-work
