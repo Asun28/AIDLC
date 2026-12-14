@@ -325,9 +325,20 @@ describe('T0-TIMEOUT-PROBES-GIT: a timed-out read fails as a failed read of its 
 
 describe('GitProbe.fileAt (card T0-CLOSE-RUN-RECORDS)', () => {
   it('returns every byte git cat-file blob prints for <ref>:<file>, and undefined when git fails (acceptance 9) [R6]', () => {
-    const printed = new GitProbe(scriptedRunner({ 'git cat-file blob HEAD:specs/tasks/a.md': { stdout: '  ---\r\nstatus: todo\n\n' } }));
-    assert.equal(printed.fileAt(`${D}/repo`, 'HEAD', 'specs/tasks/a.md'), '  ---\r\nstatus: todo\n\n');
+    const offline: unknown[] = [];
+    const script = scriptedRunner({ 'git cat-file blob HEAD:specs/tasks/a.md': { stdout: '  ---\r\nstatus: todo\n\n' } });
+    const printed = new GitProbe((c, a, o) => (offline.push(o?.env?.['GIT_NO_LAZY_FETCH'], o?.env?.['GIT_ALLOW_PROTOCOL']), script(c, a, o)));
+    assert.deepEqual([printed.fileAt(`${D}/repo`, 'HEAD', 'specs/tasks/a.md'), offline], ['  ---\r\nstatus: todo\n\n', ['1', '']]);
     const failing = new GitProbe(scriptedRunner({ 'git cat-file blob HEAD:specs/tasks/a.md': { exitCode: 128, stdout: 'partial', stderr: 'fatal: path not in HEAD' } }));
     assert.equal(failing.fileAt(`${D}/repo`, 'HEAD', 'specs/tasks/a.md'), undefined);
+  });
+  it('fetches no blob that a partial clone lacks (R3 decision 1) [R6]', (t) => {
+    const src = tmpDir('aidlc-partial-'), clone = `${src}-clone`;
+    t.after(() => [src, clone].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+    writeFileSync(path.join(src, 'a.txt'), 'card\n', 'utf8');
+    for (const args of [['init', '-q', '-b', 'main'], ['config', 'uploadpack.allowFilter', 'true'], ['add', 'a.txt'], ['commit', '-qm', 'base']]) git(src, args);
+    git(path.dirname(src), ['clone', '-q', '--no-local', '--filter=blob:none', '--no-checkout', src, clone]);
+    const missing = () => spawnSync('git', ['cat-file', '-e', 'HEAD:a.txt'], { cwd: clone, windowsHide: true, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }).status !== 0;
+    assert.deepEqual([missing(), new GitProbe().fileAt(clone, 'HEAD', 'a.txt'), missing()], [true, undefined, true], 'the blob is missing, gives no text, and stays missing');
   });
 });

@@ -102,12 +102,12 @@ Concurrency and locking: no new lock; the card lease of the closing session guar
 
 ### Security
 Permissions and trust boundaries: the step writes only the card file under `cardsDir` of the main checkout.
-Untrusted input: the card text is read as before; the git argument is the card path, passed in an argv array.
+Untrusted input: the card text is read as before; the git argument is the card path, passed in an argv array. The read fetches no missing blob and opens no transport.
 Secrets and personal data: the message names the file path only.
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-`tests/scenarios/card-close-cleanup.test.ts` gains eight tests (acceptance 1 to 5); `tests/infra/git.test.ts` gains one (acceptance 9).
+`tests/scenarios/card-close-cleanup.test.ts` gains eight tests (acceptance 1 to 5); `tests/infra/git.test.ts` gains two (acceptance 9 and a partial clone).
 Failure cases: an unstaged added line, the same line staged, a card absent from `HEAD`, a `HEAD` copy with no `status`.
 Evidence and verification limits: the DoD and a mutant sweep ran on Windows. The full suite runs in CI.
 
@@ -162,3 +162,7 @@ Guard sweep: each guard loosened in its own scratch copy, then the RUN-RECORDS, 
 | `fileAt` on a failed git -> its stdout, or `''` | acceptance 9 |
 | `fileAt` output -> trimmed | acceptance 9, acceptance 1 and 2 |
 | `committed !== undefined` -> removed | equivalent: `withCardStatus(undefined)` throws inside the `try`, so the step fails the same way |
+| `fileAt` env `GIT_NO_LAZY_FETCH=1` -> removed | acceptance 9 (the scripted runner records the env) |
+| `fileAt` env `GIT_ALLOW_PROTOCOL=''` -> removed | acceptance 9 |
+
+R3 decision 1 (block) on 50295b36: P0 at `src/probes/git.ts:384`, `fileAt` could fetch a blob a partial clone lacks, which the card forbids (network, credentials). Repair: `fileAt` sets `GIT_NO_LAZY_FETCH=1` and `GIT_ALLOW_PROTOCOL=''`, as `cleanMergeParent` and `firstAfter` do. The acceptance 9 test now also asserts both values, and a new test `fetches no blob that a partial clone lacks` runs `fileAt` on a `--filter=blob:none` clone. On the src of 50295b36 both tests fail; the clone fetched the blob. Each env value removed alone fails the acceptance 9 test. To stay in budget, the repair also folded two comments and one test line. Budget: 129 lines outside the card file.

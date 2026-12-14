@@ -461,11 +461,8 @@ function reclaimWorktree(deps: ClosureDeps, goal: Goal, card: Card): void {
   leftover();
 }
 
-/**
- * The metadata step: `status: merged` in the card file of the main checkout, which the session commits, without the sections
- * `stripRunRecords` removes (card T0-CLOSE-RUN-RECORDS). A removal runs only when HEAD holds the same card, both read with
- * `status: merged` and LF line ends, so the removed text stays in a commit; else the step fails and writes nothing.
- */
+/** The metadata step: `status: merged` in the card file of the main checkout, which the session commits, without the sections `stripRunRecords`
+ * removes when HEAD holds the card, both read with `status: merged` and LF line ends; else it fails and writes nothing (T0-CLOSE-RUN-RECORDS). */
 function writeMergedStatus(deps: ClosureDeps, card: Card): void {
   if (deps.config.shipPath === 'dry-run') return;
   const file = path.join(deps.repo.mainRoot, deps.config.cardsDir, `${card.id}.md`);
@@ -478,9 +475,7 @@ function writeMergedStatus(deps: ClosureDeps, card: Card): void {
     let held = false;
     try {
       held = committed !== undefined && normal(committed) === normal(text);
-    } catch {
-      // A HEAD copy with no status is no copy of the card.
-    }
+    } catch {} // A HEAD copy with no status is no copy of the card.
     if (!held) throw new Error(`${file} differs from its copy at HEAD of the main checkout, so removing its run records could lose text; commit the card file, then run the step again`);
   }
   if (stripped !== text) atomicWriteText(file, stripped);

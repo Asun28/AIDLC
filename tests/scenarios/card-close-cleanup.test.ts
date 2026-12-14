@@ -1424,8 +1424,7 @@ test('T0-CLOSE-RUN-RECORDS acceptance 1: metadata removes both sections HEAD hol
 
 test('T0-CLOSE-RUN-RECORDS acceptance 2: a CRLF file already merged, whose HEAD copy is LF and todo, loses both sections and keeps CRLF [R3]', () => withRecords((fx, { goalId, card, run, file, expected }) => {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/^status: todo$/m, 'status: merged').replace(/\n/g, '\r\n'), 'utf8');
-  const marked = closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { metadata: true });
-  assert.deepEqual([marked.closure.metadata, readFileSync(file, 'utf8')], [true, expected.replace(/\n/g, '\r\n')]);
+  assert.deepEqual([closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { metadata: true }).closure.metadata, readFileSync(file, 'utf8')], [true, expected.replace(/\n/g, '\r\n')]);
 }));
 
 const uncommitted: Array<[string, (fx: Fixture, file: string) => void]> = [

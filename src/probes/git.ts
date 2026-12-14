@@ -379,9 +379,9 @@ export class GitProbe {
     return ok(r) && nulList(r.stdout).every((name) => name === file) ? oldest : undefined;
   }
 
-  /** `git cat-file blob <ref>:<file>`: every byte git prints, or undefined when git fails or the commit holds no such file (card T0-CLOSE-RUN-RECORDS). */
+  /** `git cat-file blob <ref>:<file>`: every byte git prints, or undefined when git fails or the commit holds no such file (card T0-CLOSE-RUN-RECORDS); no lazy fetch and no transport (R3 decision 1). */
   fileAt(cwd: string, ref: string, file: string): string | undefined {
-    const r = this.git(cwd, ['cat-file', 'blob', `${ref}:${file}`]);
+    const r = this.runner('git', ['cat-file', 'blob', `${ref}:${file}`], { cwd, timeoutMs: 60_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } });
     return ok(r) ? r.stdout : undefined;
   }
 
