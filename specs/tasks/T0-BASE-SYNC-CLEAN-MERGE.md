@@ -80,6 +80,47 @@ No pass is carried. A base change outside the card's paths can still change the 
 - Expected exit code: 0
 - Assertion: the typecheck is clean and the eight test files pass, the fault-point check among them.
 
+## PR summary
+
+### What
+A lane that merges the base cleanly into its R3-passed candidate now gets the base-sync decision past the R3 allowance. Before: `card next` stopped with `exceeds the two-decision allowance (2 used)`. After: it names the base-sync reviewer, and that reviewer's pass ships the merge.
+
+### Why / Intent
+Issue 979: a lane that repairs a CI failure caused by main merges main, and the new digest needs R3 again. Option 2 of the issue gives that merge the base-sync decision of T0-BASE-SYNC-REVIEW. No pass is carried, and a skill text for lanes (option 3) was not taken.
+
+### How / Behaviour
+`GitProbe.cleanMergeParent` in `src/probes/git.ts` returns the second parent only for a merge with no change of its own. It reads the parents, then compares the tree of `git merge-tree --write-tree` with the commit's tree. `recordAttempt` in `src/loop/card-attempt.ts` reads it only when the latest R3 decision on the run's candidate is a pass and the allowance is used. It marks the new candidate `baseSync` only when the resolved base ref contains that parent.
+
+### System impact
+The SHIP gate is unchanged; it reads the existing mark.
+CLI/API/state compatibility: no command, option, exit code or configuration key changes. The optional `baseSync` field of the candidate record already exists.
+Performance and resource lifetime: a qualifying success runs up to six git reads more. `git merge-tree --write-tree` writes git objects only.
+Concurrency and locking: Not applicable: no new lock, and `recordAttempt` keeps its one save.
+
+### Security
+Permissions and trust boundaries: the reads run with `GIT_OPTIONAL_LOCKS=0`, as every `GitProbe` read does. The reads of `cleanMergeParent` also set `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`. So a partial clone never fetches a missing blob from a remote.
+Untrusted input: the commit ids come from git output and go to git as argv entries, never through a shell.
+Secrets and personal data: Not applicable: no new output names file content.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/base-sync-clean-merge.test.ts` proves the mark and the ship of the merge, and seven rows with no mark. A continuation test proves that admitted decisions stay with the primary reviewer.
+Failure cases: a merge with its own change, a conflict, a parent off the base, git exit 128, a later block, no decision and a decision-2 block.
+`tests/infra/git.test.ts` runs `cleanMergeParent` on a real repository, with six inputs that give no parent.
+A second test runs it on a `blob:none` partial clone: it gives no parent, and the missing base blob stays missing, so git fetched nothing.
+Evidence and verification limits: the DoD and the mutant sweep ran on Windows; the Attempt evidence holds the counts. CI runs Linux.
+
+### Risk
+Low. The change adds one more way to set an existing mark, and every other path is as before.
+Failure and detection: a missed mark shows the old stop text; a wrong mark gets one base-sync decision, never a carried pass.
+Rollback and state recovery: revert the commit. A stored `baseSync` mark stays valid for the gate.
+
+### Ownership
+Card T0-BASE-SYNC-CLEAN-MERGE, issue 979.
+
+### Docs
+`docs/OPERATIONS.md` adds the Clean base merge paragraph, and `docs/ARCHITECTURE.md` names `cleanMergeParent`. `changelog.d/T0-BASE-SYNC-CLEAN-MERGE.md` holds the line.
+
 ## Draft evidence
 | Check | Result |
 |---|---|
@@ -91,3 +132,44 @@ No pass is carried. A base change outside the card's paths can still change the 
 | Surface and core tests that `aidlc cards impact` lists for the changed files, and three success-recording scenarios | exit 0; tests 1463, pass 1453, 10 skipped, `review-bench.test.ts` included (`impact-tests.txt`) |
 | Codex agreement (gpt-6-astra, high, read-only) | round 1 NOT YET, round 2 NOT YET, round 3 AGREE; every required change applied (`answer-1.txt` to `answer-3.txt`) |
 | Files | `_local/issue-cards-2026-12-13/979/proto.diff` |
+
+## Attempt evidence
+Branch commits on main 69c1d38a: RED 44aa73f4 (tests only), GREEN 9ea8b5b1, guard-sweep rows 1636b9b2, R3 decision 1 repair 33b4475d, the merge of main d863c3b3 (the amended card) bcd10130, R3 decision 3 test 404894e4. The prototype `proto.diff` applied with no conflict, split by `git apply --include='tests/*'` and `--exclude='tests/*'`. Changed lines outside the card file: 149 (142 added, 7 deleted) in 10 files; budget 150. On 404894e4: 161 (154 added, 7 deleted) against origin/main d863c3b3; budget 162. The sweep line numbers hold on 69c1d38a, with the new code at `card-attempt.ts:107-114` and `git.ts:344-355`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | Both rows pass. RED on 44aa73f4: each stops with `exceeds the two-decision allowance (2 used)` (`red.log`: tests 46, fail 4, with acceptance 3 and the JSDoc pin) | pass |
+| 2 | Seven rows and the continuation test pass; on 44aa73f4 they pass too, as they pin main's outcome | pass |
+| 3 | The `cleanMergeParent` test passes on a real repository; RED on 44aa73f4: `probe.cleanMergeParent is not a function`. The partial-clone test passes on 404894e4; with G4 it fails, as `cleanMergeParent` gives the base tip and the blob is fetched (`red-g4.log`) | pass |
+| 4 | `git diff 69c1d38a HEAD -- tests/infra tests/surface` changes the import line and the JSDoc string only, and adds the acceptance 3 test; `base-sync-review.test.ts` passes as written | pass |
+| 5 | `fault-points.test.ts` passes in the DoD; `recordAttempt` adds three git reads before its one save and no write | pass |
+| 6 | Mutant sweep below, each in its own `git archive` copy, so the worktree file is never mutated | pass |
+| 7 | OPERATIONS paragraph after the Base-sync decision paragraph, the two JSDoc comments, the probes sentence and the fragment; `changelog-fragments.test.ts` passes | pass; reviewer reads the diff |
+| 8 | `npm run typecheck`, `check:tree` included, in the DoD | pass |
+
+The `dod_command` on 1636b9b2: exit 0 in 311 s; typecheck 466 pass; tests 177, pass 176, 1 skipped, fault-points included (`dod.log`). On add27ca3, after the R3 decision 1 repair: exit 0 in 174 s, the same counts (`dod2.log`). On the R3 decision 3 evidence commit after 404894e4: exit 0 in 110 s; typecheck 466 pass; tests 178, pass 177, 1 skipped (`dod3.log`).
+The 232 test files that `aidlc cards impact --worktree` lists for the changed files, on 9ea8b5b1: exit 0; tests 4889, pass 4856, 33 skipped (`impact.log`).
+After the R3 decision 1 repair, the scenario file and the 100 test files listed for `src/probes/git.ts` and the two docs, on 33b4475d: exit 0; tests 2705, pass 2682, 23 skipped (`impact2.log`).
+CI on 33fe5619 (PR 1077, after the R3 decision 4 pass) failed 1 of 8511 tests: `tests/infra/git.test.ts:202`. Its bare `git merge` ran without a git identity, so git exited 128, not 1 (`ci-fail.log`). The owner (2026-12-14, session 462b5ede) approved the repair and one more R3 decision. The repair adds `-c user.name=t -c user.email=t@example.com` to that call; changed lines outside the card file stay 161. With `GIT_CONFIG_GLOBAL` set to an empty file and `GIT_CONFIG_NOSYSTEM=1`, the `cleanMergeParent` tests fail 1 of 2 before the repair and pass 2 of 2 after it (`ci-fix-before.log`, `ci-fix-after.log`).
+
+Mutants of the hygiene field, each alone with the scenario file and `tests/infra/git.test.ts` (`mutants.log`, on 33b4475d; the same results on 1636b9b2):
+- M1 any latest decision: the advisory-block row fails.
+- M1b any pass on B: the advisory-block row fails.
+- M1c no decision counts as a pass: the no-decision row fails.
+- M2 no base check: the not-on-base and exit-128 rows fail.
+- M2b an unknown containment counts: the exit-128 row fails.
+- M3 no tree check: the own-change row and acceptance 3 fail.
+- M4 no first-parent check: acceptance 3 fails.
+- M5 no second-parent test: survives, as the hygiene field says.
+- M6 merge-tree read whatever its exit: the conflict row fails.
+- M7 no allowance check: the continuation test fails.
+- M8 the allowance read for the prior candidate: the second-pass row of acceptance 1 fails.
+
+Guards the change adds beyond the hygiene list (`guards.log`, on 33b4475d):
+- G1 the latest invocation on B, any outcome: on 9ea8b5b1 no test failed. The second-pass row now appends a no-verdict to B's invocations, so B's second pass is pending; with G1 that row fails.
+- G2 the latest decision on any candidate: on 9ea8b5b1 no test failed. The no-decision row now keeps A's decision as a pass, not a block; with G2 that row fails.
+- G3 `resolveBase` read without a second parent: equivalent. The mark still needs `second`, so G3 adds a read and changes no outcome.
+- `prior && probed && run.worktree`: equivalent for `run.worktree`, since `probed` is set only inside the `run.worktree` branch. Removing `prior` or `probed` does not typecheck.
+- `base &&`: removing it does not typecheck, since `resolveBase` may give undefined.
+- G4, R3 decision 1: the probe of `cleanMergeParent` without `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL`. On 404894e4 the partial-clone test of acceptance 3 fails with G4 and passes with the file restored (`red-g4.log`). Equivalent: removing one of the two settings alone, since the other still blocks the fetch; the test passes for each. Before that test, `_local/lanes/T0-BASE-SYNC-CLEAN-MERGE/offline.mts` makes a `blob:none` partial clone of a `file://` source on git 2.56.1. Both sides of the merge change `a.txt`, so `git merge-tree` needs the base tip's blob. The fixed probe gives undefined, and the blob is still missing after the call. The G4 probe gives the base tip, and the blob is present after the call, so git fetched it (`offline.log`).
+- The other reads of the rule (`rev-list --parents`, `rev-parse <sha>^{tree}`, `resolveBase` and `merge-base --is-ancestor`) read refs and commits only. A partial clone filters blobs or trees, not commits, so these reads need no fetch.

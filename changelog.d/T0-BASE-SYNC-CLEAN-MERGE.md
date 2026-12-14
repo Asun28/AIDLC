@@ -1,0 +1,1 @@
+- T0-BASE-SYNC-CLEAN-MERGE: a clean merge of a base commit into the candidate R3 last passed is a base-sync candidate, so past the R3 allowance it gets the base-sync decision instead of a stop for review (issue 979).
