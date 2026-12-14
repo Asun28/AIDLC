@@ -79,3 +79,69 @@ npm run typecheck && node --test tests/scenarios/review-rule-ship.test.ts tests/
 | `aidlc cards validate --worktree` (`validate.txt`, `validate-all.txt`) | ok, one `[CARD-TIER]` warn; no blocking finding |
 | Mutants, each alone in its own copy (`mutants.txt`) | M1 to M4 fail item 2, each on its own row; M2 also fails the `already ruled` rerun row of `review-rule.test.ts`; M5 fails items 1 and 3; M6 and M7 fail item 1 |
 | Files | `_local/issue-cards-2026-12-13/906/proto.diff` |
+
+## PR summary
+
+### What
+The owner can now lift a review stop whose merge-blocking findings all hold rulings. The owner gives `aidlc review rule` the recorded ruling again. Before: the command exited 1 with `F1 is already ruled (deferred)`. After: it exits 0 with `ruled: false` and `lifted: true`, and the card ships.
+
+### Why / Intent
+Issue 906: a base-sync decision on a merge candidate re-raised F1 of T0-RELEASE-DEADLINE-EXTEND, which held a ruling, and stopped the card again. No ruling path could lift that stop. Option 2 of the issue, a re-raise that does not block, is not taken: every R3 block stays a block.
+
+### How / Behaviour
+`ruleFinding` in `src/core/review-policy.ts` accepts a ruled finding only when the given decision and issue equal the recorded ones. Every merge-blocking finding of the stopping decision must also hold a ruling. It then returns the findings unchanged. `ruleFinding` in `src/loop/card-findings.ts` owes no `FINDING_RULED` for that finding, and the existing `liftRuledStop` lifts the stop. `GoalController.ruleFinding` returns `ruled: false`.
+
+### System impact
+A refusal message for a ruled finding now also names the recorded issue.
+CLI/API/state compatibility: no new command, option, exit code or record field. A call that was refused now lifts the stop in the case above.
+Performance and resource lifetime: the controller reads the card run once more inside the goal lock. No process starts.
+Concurrency and locking: Not applicable: no new lock. The decision uses the card run read inside the card-run lock, as before.
+
+### Security
+Permissions and trust boundaries: only the owner's `aidlc review rule` command reaches the new path. It writes only the card run and the journal.
+Untrusted input: Not applicable: the flags are parsed by the existing `parseRuling`.
+Secrets and personal data: Not applicable: the given `--reason` is not recorded, and no new output holds file content.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/review-rule-ship.test.ts` adds five tests on a fixture where a base-sync decision re-raises a ruled F1. Three rows lift the stop with the recorded ruling and ship sha-3.
+Failure cases: the CLI refuses another decision, another issue and an unruled F2, with nothing written. A failed card-run write changes nothing, and a failed append is delivered once.
+Evidence and verification limits: the DoD and an 8-mutant sweep ran on Windows. CI runs the full suite on Linux.
+
+### Risk
+Low. The change adds one accepted case to an owner-only command, and every other ruling path is as before.
+Failure and detection: a wrong refusal shows `is already ruled` with the recorded decision and issue, exit 1.
+Rollback and state recovery: revert the commit. A run lifted this way holds only the existing `stopLifted` and ruled pass records.
+
+### Ownership
+Card T0-REVIEW-RULE-RERAISE, issue 906.
+
+### Docs
+`docs/OPERATIONS.md` adds a Rulings item and `docs/ARCHITECTURE.md` extends the lift item. `changelog.d/T0-REVIEW-RULE-RERAISE.md` holds the line.
+
+## Attempt evidence
+Branch commits on main d1fff073: RED ac4399b4 (tests only), GREEN 55a67dfd (source, docs and fragment). Changed lines outside the card file: 132 (123 added, 9 deleted) in 7 files; budget 150. The prototype applied on d1fff073 with no conflict; main changed none of its target lines since 9f663fc3. Lane evidence: `_local/lanes/T0-REVIEW-RULE-RERAISE/`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | The three `issue 906: the recorded ruling ...` rows pass. RED on ac4399b4: each fails with `aidlc: F1 is already ruled (deferred)` or `(rejected)` (`red.log`: tests 5, fail 5) | pass |
+| 2 | `issue 906: on that stop the CLI refuses ...` passes. RED on ac4399b4: the message lacks `, issue 880` | pass |
+| 3 | `issue 906, fault rows: ...` passes. RED on ac4399b4: `already ruled` in place of the injected fault | pass |
+| 4 | The other tests of the DoD files pass; the only changed existing line is the new `fake-bs` entry of `stopped` | pass |
+| 5 | `fault-points.test.ts` passes in the DoD. Keeping in sync: of the covered files only `src/loop/card-findings.ts` changes, in `ruleFinding`, which the check does not drive; outcome `in sync` | pass |
+| 6 | Mutant sweep below, each alone in its own copy with the five DoD scenario files of items 1 to 4 (`mutants.txt`) | pass |
+| 7 | OPERATIONS Rulings item, ARCHITECTURE lift item and fragment; `changelog-fragments.test.ts` passes | pass; reviewer reads the diff |
+| 8 | `npm run typecheck`, `check:tree` included, in the DoD: 466 pass | pass |
+
+The `dod_command` on 55a67dfd: exit 0 in 218 s; `check:tree` tests 466, pass 466; DoD files tests 149, pass 149, fault-points included (`dod.log`).
+With `GIT_CONFIG_GLOBAL` set to an empty file and `GIT_CONFIG_NOSYSTEM=1`, `review-rule-ship.test.ts` passes: tests 14, pass 14 (`noident.log`). The new tests run no git.
+
+Guard sweep, each mutant alone on 55a67dfd with `review-rule-ship`, `review-rule`, `review-rule-goal`, `goal-update` and `goal-owed` (`mutants.txt`, `mut/m<n>.tap`):
+- M1 no decision or issue match (`same = true`): item 2 fails, row `deferred, issue 880 given rejected`.
+- M2 no unruled-finding check: item 2 fails, row `the recorded ruling beside an unruled F2`; the `already ruled` rerun row of `review-rule.test.ts` acceptance 1, 2 and 6 fails too.
+- M3 the issue left out of the match: item 2 fails, row `deferred, issue 880 given deferred`.
+- M4 the decision left out of the match: item 2 fails, row `rejected given deferred`.
+- M5 `FINDING_RULED` owed on the lift: the three rows of item 1 and item 3 fail.
+- M6 the ruling recorded again: the three rows of item 1 fail (the findings array changes).
+- M7 `ruled` from `rerun` only: the three rows of item 1 fail (`ruled` true).
+- M8 the issue left out of the refusal message: item 2 fails, row `deferred, issue 880 given rejected`.
