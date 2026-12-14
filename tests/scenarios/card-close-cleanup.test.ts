@@ -1171,6 +1171,9 @@ const undecided: Array<{ row: string; arrange: (fx: Fixture, dir: string) => voi
   { row: '(remove j) [R4] elsewhere/.env, which the committed rule elsewhere/ ignores', arrange: (_fx, dir) => put(dir, path.join('elsewhere', '.env'), 'TOKEN=1\n'), reason: () => '1 findings: !! elsewhere/' },
   { row: '(remove k) [R4] only refs/remotes/fork/<card> holds the tip', arrange: (fx) => { git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]); git(fx.tmp, ['update-ref', `refs/remotes/fork/${CARD}`, CARD]); }, reason: (tip) => `1 findings: no ref under refs/remotes/origin/ contains ${tip}, the tip of ${CARD}` },
   { row: '(guards remove a) [R2] a .git file whose relative gitdir: target exists', arrange: (_fx, dir) => { at = dir; put(dir, '.git', 'gitdir: ../../.git\r\n'); }, reason: () => `${path.join(at, '.git')} names a repository` },
+  { row: '(guards remove c) [R2] [R3] a .git file whose gitdir: target is below a link l in the leftover: the scan gives the link, no lookup passes it', arrange: (fx, dir) => { at = dir; link(linkTarget(fx), dir, 'l'); put(dir, '.git', 'gitdir: l/kept.txt\n'); }, reason: () => `${path.join(at, 'l')} is a link` },
+  { row: '(guards remove d) [R2] a .git file whose gitdir: target ../../t<FF><space> exists, read as bytes (../../t on Windows)', arrange: (fx, dir) => { at = dir; const name = FF(process.platform === 'win32' ? 't' : 't\xff '); mkdirSync(Buffer.concat([Buffer.from(fx.tmp + path.sep), name])); writeFileSync(path.join(dir, '.git'), Buffer.concat([FF('gitdir: ../../'), name, FF('\r\n')])); }, reason: () => `${path.join(at, '.git')} names a repository` },
+  { row: '(guards remove e) [R2] a .git file whose absolute gitdir: target exists, as git worktree add writes it', arrange: (fx, dir) => { at = dir; put(dir, '.git', `gitdir: ${path.join(fx.tmp, '.git')}\n`); }, reason: () => `${path.join(at, '.git')} names a repository` },
   { row: '(guards remove b) [R2] a .git file whose gitdir: target does not exist, and a changed app/Main.kt', arrange: (_fx, dir) => { put(dir, '.git', 'gitdir: ../../missing\n'); put(dir, path.join('app', 'Main.kt'), 'changed\n'); }, reason: () => '1 findings: M app/Main.kt' },
 ];
 
@@ -1256,10 +1259,7 @@ const throwing: Array<{ row: string; arrange: (fx: Fixture, goalId: string, dir:
   { row: '(a) a file stands where the .review/ copy goes', arrange: (fx, goalId) => { put(path.join(fx.paths.evidence, goalId, 'review'), CARD); return () => undefined; }, code: /EEXIST|ENOTDIR/ },
   { row: '(b) rmSync of the directory throws EBUSY', arrange: (_fx, _goalId, dir) => {
     const real = fs.rmSync;
-    fs.rmSync = ((p: fs.PathLike, options?: fs.RmOptions) => {
-      if (path.relative(dir, String(p)) === '') throw Object.assign(new Error(`EBUSY: resource busy or locked, rm '${String(p)}'`), { code: 'EBUSY' });
-      return real(p, options);
-    }) as typeof fs.rmSync;
+    fs.rmSync = ((p: fs.PathLike, options?: fs.RmOptions) => (path.relative(dir, String(p)) === '' ? assert.fail(Object.assign(new Error(`EBUSY: resource busy or locked, rm '${String(p)}'`), { code: 'EBUSY' })) : real(p, options))) as typeof fs.rmSync;
     syncBuiltinESMExports();
     return () => { fs.rmSync = real; syncBuiltinESMExports(); };
   }, code: /EBUSY/ },
@@ -1274,12 +1274,7 @@ for (const { row, arrange, code } of throwing) {
       const dir = stopped(fx);
       const before = state(dir);
       const restore = arrange(fx, goalId, dir);
-      let message: string;
-      try {
-        message = refusal(() => closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true }));
-      } finally {
-        restore();
-      }
+      const message = (() => { try { return refusal(() => closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true })); } finally { restore(); } })();
       const main = `cleanup: ${dir} exists and git lists no worktree of branch ${CARD} there; it stays: `;
       assert.ok(message.startsWith(main) && code.test(message.slice(main.length)), message);
       assert.equal(stored(fx, goalId).closure.cleanup, false);
@@ -1376,7 +1371,7 @@ for (const { row, arrange, expected, skip } of byteRows) {
   });
 }
 
-test('T0-CLEANUP-LEFTOVER-REMOVE acceptance 2 (guards bytes) [R3] [R4]: a link named l<FF> keeps the leftover, read by its name bytes', { skip: process.platform === 'win32' }, () => {
+test('T0-CLEANUP-LEFTOVER-REMOVE acceptance 2 (guards bytes) [R1] [R3] [R4]: a link named l<FF> keeps the leftover, read by its name bytes; then .review/ names keep their bytes', { skip: process.platform === 'win32' }, () => {
   const fx = makeFixture();
   try {
     const { goalId, card, run } = atClose(fx);
@@ -1386,6 +1381,10 @@ test('T0-CLEANUP-LEFTOVER-REMOVE acceptance 2 (guards bytes) [R3] [R4]: a link n
     const before = recordBytes(Buffer.from(dir));
     assert.equal(refusal(() => closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true })), `cleanup: ${dir} exists and git lists no worktree of branch ${CARD} there; it stays: ${path.join(dir, 'l\uFFFD')} is a link`);
     assert.deepEqual([stored(fx, goalId).closure.cleanup, recordBytes(Buffer.from(dir))], [false, before]);
+    rmSync(Buffer.concat([Buffer.from(`${dir}/`), FF('l\xff')]));
+    for (const name of [FF('a\xff'), Buffer.from('a\uFFFD')]) writeFileSync(Buffer.concat([Buffer.from(`${dir}/.review/`), name]), name);
+    assert.equal(closingRunner(fx, []).markClosure(fx.goal(goalId), card, stored(fx, goalId), { cleanup: true }).closure.cleanup, true);
+    assert.deepEqual(recordBytes(Buffer.from(path.join(fx.paths.evidence, goalId, 'review', CARD))), [['612e6a736f6e', false, Buffer.from('{"verdict":"pass"}\n').toString('hex')], ['61efbfbd', false, '61efbfbd'], ['61ff', false, '61ff']]);
   } finally {
     fx.cleanup();
   }

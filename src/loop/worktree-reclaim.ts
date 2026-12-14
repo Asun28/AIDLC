@@ -71,21 +71,21 @@ function keepReview(worktree: string, kept: string): void {
   const reviewDir = path.join(worktree, '.review');
   if (existsSync(reviewDir)) {
     mkdirSync(kept, { recursive: true });
-    const files = readdirSync(reviewDir, { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name);
-    for (const name of files) copyFileSync(path.join(reviewDir, name), path.join(kept, name));
+    const files = readdirSync(reviewDir, { withFileTypes: true, encoding: 'buffer' }).filter((f) => f.isFile()).map((f) => f.name);
+    const at = (root: string, name: Buffer) => Buffer.concat([Buffer.from(root + path.sep), name]);
+    for (const name of files) copyFileSync(at(reviewDir, name), at(kept, name));
     // Two names the worktree keeps apart can reach one file here, so each copy is read back before the removal.
     for (const name of files) {
-      if (!readFileSync(path.join(reviewDir, name)).equals(readFileSync(path.join(kept, name)))) throw new Error(`the copy of .review/${name} in ${kept} differs from the file; another name may have reached it`);
+      if (!readFileSync(at(reviewDir, name)).equals(readFileSync(at(kept, name)))) throw new Error(`the copy of .review/${name.toString()} in ${kept} differs from the file; another name may have reached it`);
     }
   }
 }
 
-/** Why a leftover stays before any git call (card T0-CLEANUP-LEFTOVER-REMOVE): a `.git` directory, link or file whose `gitdir:` target exists, or a link at any depth; `lstat` reads each entry by its name bytes and enters no link. */
+/** Why a leftover stays before any git call (card T0-CLEANUP-LEFTOVER-REMOVE): a `.git` directory or link, a link at any depth, or a `.git` file whose `gitdir:` target exists, read as git reads it after the scan, so no lookup passes a link; `lstat` reads each entry by its name bytes and enters no link. */
 export function repositoryOrLink(dir: string): string | undefined {
   const dotGit = path.join(dir, '.git');
   const at = lstatSync(dotGit, { throwIfNoEntry: false });
-  const target = at?.isFile() ? /^gitdir: *(.*?)\s*$/m.exec(readFileSync(dotGit, 'utf8'))?.[1] : undefined;
-  if (at && (!at.isFile() || (target && lstatSync(path.resolve(dir, target), { throwIfNoEntry: false })))) return `${dotGit} names a repository`;
+  if (at && !at.isFile()) return `${dotGit} names a repository`;
   const walk = (from: Buffer): Buffer | undefined => {
     for (const name of readdirSync(from, { encoding: 'buffer' })) {
       const entry = Buffer.concat([from, Buffer.from(path.sep), name]);
@@ -96,7 +96,11 @@ export function repositoryOrLink(dir: string): string | undefined {
     return undefined;
   };
   const link = walk(Buffer.from(dir));
-  return link ? `${link.toString()} is a link` : undefined;
+  if (link) return `${link.toString()} is a link`;
+  const text = at ? readFileSync(dotGit) : Buffer.alloc(0);
+  const target = text.subarray(8, text.length - (/[\r\n]*$/.exec(text.toString('latin1'))?.[0].length ?? 0));
+  const full = path.isAbsolute(target.toString('latin1')) ? target : Buffer.concat([Buffer.from(dir + path.sep), target]);
+  return text.subarray(0, 8).toString('latin1') === 'gitdir: ' && lstatSync(full, { throwIfNoEntry: false }) ? `${dotGit} names a repository` : undefined;
 }
 
 /** A leftover that `repositoryOrLink` and `leftoverReason` give no reason for: its `.review/` files go to `kept`, then the directory is removed. */

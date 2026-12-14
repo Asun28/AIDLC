@@ -430,14 +430,12 @@ function checkRetained(deps: ClosureDeps, goal: Goal, card: Card, run: CardRun):
  * The cleanup step of a closing card: the files directly under `.review/` go to their own directory of the evidence
  * tree, outside the manifest, then git removes the worktree. Nothing at the expected path means an earlier call
  * finished the step, so a retry after a crash succeeds. A directory there that git does not list, empty or holding only
- * the `node_modules` link, is removed, before or after this call's own removal (card T0-CLOSE-LEFTOVER-DIR). Such a directory
- * with other content is removed after its `.review/` files are kept when no check gives a reason (card
- * T0-CLEANUP-LEFTOVER-REMOVE); else it stays and the message names why. A file or a link there is left for the operator.
+ * the `node_modules` link, is removed, before or after this call's own removal (card T0-CLOSE-LEFTOVER-DIR); any other
+ * path there is left for the operator and the message names why, unless no check gives a reason (card T0-CLEANUP-LEFTOVER-REMOVE).
  */
 function reclaimWorktree(deps: ClosureDeps, goal: Goal, card: Card): void {
   if (deps.config.shipPath === 'dry-run') return;
   const expected = cardWorktreePath(resolveWorktreeRoot(deps.config, deps.repo.mainRoot), card.id);
-  const kept = path.join(deps.paths.evidence, goal.id, 'review', card.id);
   const found = deps.git.findWorktree(deps.repo.mainRoot, card.id, expected);
   if (found.mismatch) throw new Error(found.mismatch);
   const leftover = (): void => {
@@ -450,7 +448,7 @@ function reclaimWorktree(deps: ClosureDeps, goal: Goal, card: Card): void {
     let reason: string | undefined;
     try {
       reason = repositoryOrLink(expected) ?? leftoverReason(deps.git, deps.repo.mainRoot, expected, card.id);
-      if (!reason) return removeCheckedLeftover(expected, kept);
+      if (!reason) return removeCheckedLeftover(expected, path.join(deps.paths.evidence, goal.id, 'review', card.id));
     } catch (err) {
       reason = oneLine((err as Error).message);
     }
@@ -458,7 +456,7 @@ function reclaimWorktree(deps: ClosureDeps, goal: Goal, card: Card): void {
   };
   if (!found.entry) return leftover();
   if (!sameDirectory(found.entry.path, expected)) throw new Error(`worktree for ${card.id} is at ${found.entry.path}, expected ${expected}`);
-  retireWorktree(deps.git, deps.repo.mainRoot, found.entry.path, kept);
+  retireWorktree(deps.git, deps.repo.mainRoot, found.entry.path, path.join(deps.paths.evidence, goal.id, 'review', card.id));
   leftover();
 }
 
