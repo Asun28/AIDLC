@@ -1,7 +1,7 @@
 ---
 id: T0-BASE-SYNC-CLEAN-MERGE-3
 title: "A real-git row pins that firstAfter accepts a later merge whose first-parent diff names only the card file (issue 1076)"
-status: todo
+status: merged
 branch: T0-BASE-SYNC-CLEAN-MERGE-3
 worktree: D:\wt\AIDLC\T0-BASE-SYNC-CLEAN-MERGE-3
 allow_paths:
