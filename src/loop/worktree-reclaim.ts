@@ -80,11 +80,7 @@ function keepReview(worktree: string, kept: string): void {
   }
 }
 
-/**
- * Why a leftover with content must stay before any git call (card T0-CLEANUP-LEFTOVER-REMOVE): its `.git` entry is a
- * directory, a link or a file whose `gitdir:` target exists, or an entry at any depth is a link. Each entry is read with
- * `lstat` and by its name bytes, and no link is entered.
- */
+/** Why a leftover stays before any git call (card T0-CLEANUP-LEFTOVER-REMOVE): a `.git` directory, link or file whose `gitdir:` target exists, or a link at any depth; `lstat` reads each entry by its name bytes and enters no link. */
 export function repositoryOrLink(dir: string): string | undefined {
   const dotGit = path.join(dir, '.git');
   const at = lstatSync(dotGit, { throwIfNoEntry: false });

@@ -1172,7 +1172,6 @@ const undecided: Array<{ row: string; arrange: (fx: Fixture, dir: string) => voi
   { row: '(remove k) [R4] only refs/remotes/fork/<card> holds the tip', arrange: (fx) => { git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]); git(fx.tmp, ['update-ref', `refs/remotes/fork/${CARD}`, CARD]); }, reason: (tip) => `1 findings: no ref under refs/remotes/origin/ contains ${tip}, the tip of ${CARD}` },
   { row: '(guards remove a) [R2] a .git file whose relative gitdir: target exists', arrange: (_fx, dir) => { at = dir; put(dir, '.git', 'gitdir: ../../.git\r\n'); }, reason: () => `${path.join(at, '.git')} names a repository` },
   { row: '(guards remove b) [R2] a .git file whose gitdir: target does not exist, and a changed app/Main.kt', arrange: (_fx, dir) => { put(dir, '.git', 'gitdir: ../../missing\n'); put(dir, path.join('app', 'Main.kt'), 'changed\n'); }, reason: () => '1 findings: M app/Main.kt' },
-  { row: '(guards remove c) [R3] an untracked file n<FF>, read by its name bytes (n<U+FFFD> on Windows)', arrange: (_fx, dir) => (process.platform === 'win32' ? put(dir, 'n\uFFFD') : writeFileSync(Buffer.concat([Buffer.from(`${dir}/`), FF('n\xff')]), 'x\n')), reason: () => '1 findings: ?? n\uFFFD' },
 ];
 
 for (const { row, arrange, reason, runner } of undecided) {
@@ -1376,3 +1375,18 @@ for (const { row, arrange, expected, skip } of byteRows) {
     }
   });
 }
+
+test('T0-CLEANUP-LEFTOVER-REMOVE acceptance 2 (guards bytes) [R3] [R4]: a link named l<FF> keeps the leftover, read by its name bytes', { skip: process.platform === 'win32' }, () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run } = atClose(fx);
+    repository(fx);
+    const dir = stopped(fx);
+    symlinkSync(linkTarget(fx), Buffer.concat([Buffer.from(`${dir}/`), FF('l\xff')]));
+    const before = recordBytes(Buffer.from(dir));
+    assert.equal(refusal(() => closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true })), `cleanup: ${dir} exists and git lists no worktree of branch ${CARD} there; it stays: ${path.join(dir, 'l\uFFFD')} is a link`);
+    assert.deepEqual([stored(fx, goalId).closure.cleanup, recordBytes(Buffer.from(dir))], [false, before]);
+  } finally {
+    fx.cleanup();
+  }
+});

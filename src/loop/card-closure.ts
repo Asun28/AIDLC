@@ -446,8 +446,7 @@ function reclaimWorktree(deps: ClosureDeps, goal: Goal, card: Card): void {
     const held = !lstatSync(expected).isDirectory() || deps.git.worktrees(deps.repo.mainRoot).some((e) => sameDirectory(e.path, expected));
     if (held) throw new Error(`${expected} exists and git lists no worktree of branch ${card.id} there`);
     if (removeLeftover(expected)) return;
-    // A directory git does not list that holds content goes only when no check gives a reason; else the reason, the
-    // findings or the error of a read, a copy or the removal say why it stays (cards T0-CLEANUP-LEFTOVER-CHECK and -REMOVE).
+    // Content goes only when no check gives a reason; else the reason or the error says why it stays (T0-CLEANUP-LEFTOVER-CHECK, -REMOVE).
     let reason: string | undefined;
     try {
       reason = repositoryOrLink(expected) ?? leftoverReason(deps.git, deps.repo.mainRoot, expected, card.id);
