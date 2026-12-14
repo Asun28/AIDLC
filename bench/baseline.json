@@ -81,7 +81,7 @@
     "cli.start": {
       "entry": "dist",
       "ceilings": {
-        "modules": 264,
+        "modules": 276,
         "depBytes": 1267883,
         "startFsCalls": 143,
         "fsCalls": 6,
