@@ -92,6 +92,8 @@ async function stopped(fx: ReturnType<typeof makeFixture>, blocks: string[][], d
     'fake-r3': () => { reviews.count += 1; return { stdout: verdicts.shift()! }; },
     // The pre-reviewer, when a test configures one, blocks every round.
     'fake-r2': () => { reviews.pre += 1; return { stdout: block([`r2 round ${reviews.pre} -> repair`]) }; },
+    // The base-sync reviewer, when a test configures one, re-raises F1 (issue 906).
+    'fake-bs': () => ({ stdout: block(['still no RED after the merge (re:F1) -> add one']) }),
   });
   const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
   writeCard(fx, { id: 'T1-RS', title: 'review rule ship', allowPaths: [FILE] });
@@ -455,5 +457,95 @@ test('R3 decision 3, F3: with R2 configured and its rounds exhausted (onExhauste
     } finally {
       fx.cleanup();
     }
+  }
+});
+
+/** CONFIG with a base-sync reviewer, which re-raises F1. */
+const BASE_SYNC = { config: { ...CONFIG.config, formalReview: { ...CONFIG.config.formalReview, baseSync: { command: ['fake-bs', '{instructions}'], reviewer: 'fake-bs', timeoutMs: 1000, shell: false } } } };
+/** The CLI flags of a ruling. */
+const flags = (decision: 'rejected' | 'deferred', issue?: number): string[] => [decision === 'rejected' ? '--reject' : '--defer', ...(issue ? ['--issue', String(issue)] : [])];
+/**
+ * Issue 906: F1, disputed and re-raised at decision 2, gets the ruling `decision` (with `issue`), which lifts the stop. The ship of
+ * sha-2 conflicts on the base sync, and the base-sync decision on the merge commit sha-3 re-raises F1, which stops the card again.
+ */
+async function reraisedAfterRuling(fx: ReturnType<typeof makeFixture>, decision: 'rejected' | 'deferred', issue: number | undefined) {
+  const ship = new InjectedShipPath(['merge-failed', 'merged'], 'CONFLICT (content): Merge conflict in docs/ARCHITECTURE.md\n[SHIP-BASE-SYNC-CONFLICT] refs/remotes/origin/main conflicts with HEAD sha-2 in docs/ARCHITECTURE.md');
+  const s = await stopped(fx, RERAISE, ['F1'], ship);
+  s.rule('F1', decision, issue);
+  assert.equal(s.next().directive.kind, 'build', 'the ship of sha-2 conflicts on the base sync');
+  s.attempt('sha-3');
+  assert.equal(s.next().directive.kind, 'review');
+  await s.review();
+  const stopping = s.persisted().review.invocations.at(-1)!;
+  assert.deepEqual([s.persisted().state, stopping.reviewer, stopping.candidateSha, typeof stopping.stopReview], ['STOP', 'fake-bs', 'sha-3', 'string']);
+  assert.match(s.persisted().stop?.detail ?? '', /second substantive block; F1 re-raised after the author's dispute/);
+  return { ...s, stopping };
+}
+
+for (const [decision, issue, stopGoal] of [['deferred', 880, true], ['deferred', undefined, false], ['rejected', undefined, false]] as const) {
+  test(`issue 906: the recorded ruling (${decision}${issue ? ` ${issue}` : ''}) given again ${stopGoal ? 'on a goal aidlc next stopped' : 'on a goal not stopped'} lifts the stop of a decision whose merge-blocking findings all hold rulings: no finding changes, no FINDING_RULED, one REVIEW_DECIDED by the new --by, and the merge candidate ships`, async () => {
+    const fx = makeFixture(BASE_SYNC);
+    try {
+      const { ship, persisted, stored, rulingEvents, events, cli, next, stopping } = await reraisedAfterRuling(fx, decision, issue);
+      const goalId = persisted().goalId;
+      if (stopGoal) assert.deepEqual([(fx.controller.next(goalId) as Stored)['kind'], fx.goal(goalId).stop?.reason], ['stop', 'review']);
+      const [goalState, findings] = [fx.goal(goalId).state, stored()['findings']];
+      const lifted = cli('review', 'rule', 'T1-RS', 'F1', ...flags(decision, issue), '--by', 'a lead', '--reason', 'the ruling stands after the base sync');
+      assert.equal(lifted.status, 0, lifted.stderr);
+      assert.deepEqual(((o: Stored) => [o['ruled'], o['lifted'], o['readmitted']])(JSON.parse(lifted.stdout)), [false, true, stopGoal]);
+      const now = stored();
+      const [base, pass] = now['review'].invocations.slice(-2);
+      assert.deepEqual([now['state'], 'stop' in now, now['findings'], base.invocationId, base.stopLifted?.by, pass.ruled, pass.reviewer, pass.candidateSha], ['SHIP', false, findings, stopping.invocationId, 'a lead', true, 'ruling:a lead', 'sha-3']);
+      assert.deepEqual(rulingEvents().map(([type]) => type), ['FINDING_RULED', 'REVIEW_DECIDED', 'REVIEW_DECIDED']);
+      const decided = events().filter((e) => e['type'] === 'REVIEW_DECIDED').at(-1)!;
+      assert.deepEqual([decided['data'].ruledFindings, decided['data'].candidateSha, decided['data'].by, fx.goal(goalId).state], [['F1'], 'sha-3', 'a lead', stopGoal ? 'CARDS' : goalState]);
+      assert.deepEqual([next().directive.kind, ship.requests.map((q) => q.candidateSha), persisted().mergeVerified], ['close', ['sha-2', 'sha-3'], true]);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+test('issue 906: on that stop the CLI refuses a ruling other than the recorded one, and the recorded one beside an unruled finding of the stopping decision, with exit 1, the recorded decision and issue named and nothing written', async () => {
+  type Given = ['rejected' | 'deferred', number?];
+  const table: Array<[recorded: Given, rows: Given[]]> = [[['deferred', 880], [['rejected'], ['deferred'], ['deferred', 881]]], [['rejected'], [['deferred']]]];
+  for (const [recorded, rows] of table) {
+    const fx = makeFixture(BASE_SYNC);
+    try {
+      const { bytes, seed, cli } = await reraisedAfterRuling(fx, recorded[0], recorded[1]);
+      const named = recorded[1] ? `${recorded[0]}, issue ${recorded[1]}` : recorded[0];
+      const refused = (given: Given, row: string) => {
+        const held = bytes();
+        const r = cli('review', 'rule', 'T1-RS', 'F1', ...flags(given[0], given[1]), ...OWNER);
+        assert.equal(r.status, 1, `${row}: ${r.stdout}`);
+        assert.ok(r.stderr.includes(`F1 is already ruled (${named}); a ruling is not withdrawn or changed`), `${row}: ${r.stderr}`);
+        assert.deepEqual(bytes(), held, `${row}: the card-run file and the journal are byte-identical`);
+      };
+      for (const given of rows) refused(given, `${named} given ${given.join(' ')}`);
+      if (recorded[1] === undefined) continue;
+      // The recorded ruling is refused too while the stopping decision also raised a finding that holds no ruling.
+      seed((run) => { run['findings'].push({ ...run['findings'][0], id: 'F2', candidateSha: 'sha-3', reraised: [], ruling: undefined }); });
+      refused(recorded, 'the recorded ruling beside an unruled F2');
+    } finally {
+      fx.cleanup();
+    }
+  }
+});
+
+test('issue 906, fault rows: a failed card-run write at that lift changes nothing; a failed REVIEW_DECIDED append keeps the lift, and card next delivers the event once', async () => {
+  const fx = makeFixture(BASE_SYNC);
+  try {
+    const { bytes, stored, rulingEvents, rule, next } = await reraisedAfterRuling(fx, 'deferred', 880);
+    const held = bytes();
+    failsUnder({ record: true }, () => rule('F1', 'deferred', 880));
+    assert.deepEqual(bytes(), held, 'the card-run file and the journal are byte-identical');
+    failsUnder({ append: 'REVIEW_DECIDED' }, () => rule('F1', 'deferred', 880));
+    const owed = stored()['journalOwed'].at(-1);
+    assert.deepEqual([stored()['state'], owed.type, owed.data.candidateSha, rulingEvents()], ['SHIP', 'REVIEW_DECIDED', 'sha-3', [['FINDING_RULED', undefined], ['REVIEW_DECIDED', undefined]]]);
+    next();
+    next();
+    assert.deepEqual(rulingEvents(), [['FINDING_RULED', undefined], ['REVIEW_DECIDED', undefined], ['REVIEW_DECIDED', true]], 'one REVIEW_DECIDED of the lift, completed by card next');
+  } finally {
+    fx.cleanup();
   }
 });
