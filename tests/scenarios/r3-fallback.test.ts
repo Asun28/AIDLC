@@ -1000,6 +1000,7 @@ test('T1-REVIEW-POLICY-PIN acceptance 3-4: a merge base without REVIEW.md gives 
     assert.equal((await runner.formalReview(g(), card, stored())).classified.outcome, 'pass');
     failing(true);
     assert.throws(() => runner.next(g(), card, stored()), refused);
+    assert.throws(() => runner.shipBindings(stored()), refused);
     assert.deepEqual([ship.requests.length, merges()], [0, 0]);
     failing(false);
     assert.deepEqual([runner.next(g(), card, stored()).directive.kind, ship.requests.length, merges()], ['close', 1, 1]);
