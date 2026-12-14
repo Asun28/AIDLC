@@ -574,3 +574,70 @@ test('CHECK-HOST acceptance 4: the constructor', async () => {
   failsOn(noHost, 'Sample.constructor', 'body');
   failsOn(noHost, 'Sample.run', 'host');
 });
+
+// Card T0-MOVE-CHECK-RESOLVE (issue 975): rare forms of names, exports and run-time uses. F<n> names a finding of the issue
+// text, H<n> one of its comment, from card T1-RUNNER-SPLIT-CHECK-HOST.
+/** MOVED with the declarations `text` added to src/sample-a.ts, and the family files `extra`. */
+const probe = (text: string, extra: Files = {}): Files => ({ ...MOVED, ...extra, [A]: `${MOVED[A]}\n${text}\n` });
+
+test('RESOLVE F4: a default export through a non-null or type assertion resolves to the name it wraps', async () => {
+  const defaults = (value: string): Files => ({ 'src/a.ts': `export function f(): number {\n  return 1;\n}\n\nexport function g(): number {\n  return 2;\n}\n\nexport default ${value};\n\nexport class Sample {}\n` });
+  for (const x of ['x!', '(x)!', 'x as never', 'x satisfies object', '<never>x']) failsOn(await check(defaults(x.replace('x', 'f')), defaults(x.replace('x', 'g')), { ...SAMPLE, changed: ['default'] }), 'src/a.ts', 'default', 'fam:g');
+});
+
+test('RESOLVE F5a: `export *` and `export type *` of one module export its values, in either order', async () => {
+  const star = (a: string): Files => ({ 'src/a.ts': `${a}export class Sample {}\n`, 'src/b.ts': 'export const x = 1;\n' });
+  failsOn(await check(star("export * from './b.ts';\nexport type * from './b.ts';\n"), star("export type * from './b.ts';\n"), SAMPLE), 'src/a.ts', 'x', 'type only');
+  passes(await check(star("export * from './b.ts';\nexport type * from './b.ts';\n"), star("export type * from './b.ts';\nexport * from './b.ts';\n"), SAMPLE));
+});
+
+test('RESOLVE F18: `import X = A . B` resolves A without the spaces and comments of the name', async () => {
+  const equals = (mod: string): Files => ({ 'src/a.ts': `import * as A from './${mod}.ts';\nimport X = A /* c */ . B;\n\nexport function f(): number {\n  return X.value;\n}\n\nexport class Sample {}\n` });
+  failsOn(await check(equals('m'), equals('n'), SAMPLE), 'f:', 'import:src/n.ts#*.B');
+});
+
+test('RESOLVE F21: a member reads a type parameter of its class as that parameter, not as an import of its name', async () => {
+  const generic = (head: string, mod = 'm'): Files => ({ 'src/a.ts': `import type { T } from './${mod}.ts';\n\nexport function g(): T | undefined {\n  return undefined;\n}\n\nexport class ${head} {\n  f(x: T): T {\n    return x;\n  }\n}\n` });
+  failsOn(await check(generic('Sample<T>'), generic('Sample<U>'), { ...SAMPLE, changed: ['Sample'] }), 'Sample.f:', 'import:src/m.ts#T');
+  passes(await check(generic('Sample<T>'), generic('Sample<T>', 'n'), { ...SAMPLE, changed: ['g'] }));
+});
+
+test('RESOLVE H4a: a use of a function that has a delegate fails in a class extends expression', async () => {
+  failsOn(await check(MOVED, swap(MOVED, A, 'export class Sample {', 'export class Sample extends run({} as never, 1) {'), { ...HOST, changed: ['Sample'] }), 'Sample:', 'uses run');
+});
+
+test('RESOLVE H4b: a type alias or a type parameter binds no value, and a parameter binds no type', async () => {
+  for (const text of ['function probe(): unknown {\n  type run = number;\n  return run({} as never, 1);\n}', 'function probe<run>(): unknown {\n  return run({} as never, 1);\n}']) failsOn(await check(MOVED, probe(text), { ...HOST, new: ['probe'] }), 'probe:', 'uses run');
+  const names = (mod: string): Files => ({ 'src/a.ts': `import { X } from './${mod}.ts';\n\nexport function f<X>(): unknown {\n  return X;\n}\n\nexport function g(X: number): X {\n  return X as never;\n}\n\nexport class Sample {}\n` });
+  const redirected = await check(names('m'), names('n'), SAMPLE);
+  for (const unit of ['f:', 'g:']) failsOn(redirected, unit, 'import:src/n.ts#X');
+  // The parameter of a type predicate is the value its function binds.
+  const predicate = (mod: string): Files => ({ 'src/a.ts': `import { x } from './${mod}.ts';\n\nexport function f(x: unknown): x is string {\n  return typeof x === 'string';\n}\n\nexport class Sample {}\n` });
+  passes(await check(predicate('m'), predicate('n'), SAMPLE));
+});
+
+test('RESOLVE H4c: require read as a value, in parentheses or through an alias, uses every family function', async () => {
+  for (const use of ["(require)('./sample-b.ts').run(this.host, a)", "((load: (s: string) => { run: typeof run }) => load('./sample-b.ts').run(this.host, a))(require)"]) failsOn(await check(CALLER, swap(CALLER, A, 'return this.run(a);', `return ${use};`), { ...HOST, changed: ['Sample.again'] }), 'Sample.again:', 'uses run');
+});
+
+test('RESOLVE F5b: a value `export *` of a module outside the family keeps a name of that module a value', async () => {
+  const outside = (a: string): Files => ({ 'src/a.ts': `${a}export * from 'ext';\n\nexport class Sample {}\n`, 'src/b.ts': "export { X } from 'ext';\n" });
+  passes(await check(outside("export type * from './b.ts';\n"), outside("export * from './b.ts';\n"), SAMPLE));
+});
+
+test('RESOLVE H6: a module that exports a delegated function as a type only does not use it', async () => {
+  for (const x of ["export type { run } from './sample-b.ts';\n", "export type * from './sample-b.ts';\n"]) passes(await check({ ...MOVED, 'src/sample-x.ts': x }, probe("function probe(): unknown {\n  return import('./sample-x.ts');\n}", { 'src/sample-x.ts': x }), { ...HOST, new: ['probe'] }));
+});
+
+test('RESOLVE H11: an `export *` of a module whose default export is a delegated function does not use it', async () => {
+  const defaulted = (x: string): Files => ({ ...swap(swap(MOVED, A, 'import { run, type SampleDeps }', 'import run, { type SampleDeps }'), B, 'export async function run', 'export default async function run'), 'src/sample-x.ts': x });
+  const loads = (files: Files): Files => ({ ...files, [A]: `${files[A]}\nfunction probe(): unknown {\n  return import('./sample-x.ts');\n}\n` });
+  passes(await check(defaulted("export * from './sample-b.ts';\n"), loads(defaulted("export * from './sample-b.ts';\n")), { ...HOST, new: ['probe'] }));
+  // A namespace re-export of the same module still carries its default export.
+  const both = defaulted("export * from './sample-b.ts';\nexport * as inner from './sample-b.ts';\n");
+  failsOn(await check(both, loads(both), { ...HOST, new: ['probe'] }), 'probe:', 'uses run');
+});
+
+test('RESOLVE H12: a call of a top-level function named require is no loader', async () => {
+  passes(await check(MOVED, probe("function require(s: string): number {\n  return s.length;\n}\n\nfunction probe(): unknown {\n  return require('./sample-b.ts');\n}"), { ...HOST, new: ['require', 'probe'] }));
+});
