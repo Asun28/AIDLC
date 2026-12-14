@@ -28,6 +28,11 @@ export interface ExecOptions {
    * ENOBUFS` line, as runSync's spawnSync reports its 64 MiB limit. The tree helper sets it to that limit.
    */
   maxBuffer?: number;
+  /**
+   * `runSync` without `killTree` only: `latin1` decodes stdout and encodes `input` one character per byte, so bytes that
+   * are not UTF-8 survive (card T0-CLEANUP-LEFTOVER-BYTES). Stderr stays UTF-8. Absent, both are UTF-8.
+   */
+  encoding?: 'latin1';
 }
 
 export interface ExecReceipt {
@@ -192,7 +197,7 @@ export const createRunSync = (spawner: SpawnSyncFn): SyncRunner => (command, arg
   const res = spawner(command, shell ? args.map(quoteForShell) : args, {
     cwd: options.cwd,
     env: options.env ?? process.env,
-    encoding: 'utf8',
+    encoding: options.encoding ?? 'utf8',
     timeout: options.timeoutMs,
     input: options.input,
     shell,
@@ -201,7 +206,8 @@ export const createRunSync = (spawner: SpawnSyncFn): SyncRunner => (command, arg
   });
   const finishedAt = new Date();
   const timedOut = res.error !== undefined && (res.error as NodeJS.ErrnoException).code === 'ETIMEDOUT';
-  const stderr = (res.stderr ?? '') + (res.error && !timedOut ? `\n[spawn error] ${res.error.message}` : '');
+  const text = options.encoding ? Buffer.from(res.stderr ?? '', 'latin1').toString('utf8') : (res.stderr ?? '');
+  const stderr = text + (res.error && !timedOut ? `\n[spawn error] ${res.error.message}` : '');
   return {
     command,
     args,

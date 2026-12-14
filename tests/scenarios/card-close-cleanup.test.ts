@@ -1243,3 +1243,62 @@ test('T0-CLEANUP-LEFTOVER-PATHS acceptance 1 [R1]: from another folder, a relati
     fx.cleanup();
   }
 });
+
+// T0-CLEANUP-LEFTOVER-BYTES (issue 1070): `leftoverFindings` keeps the bytes of git output.
+
+/** `git` of `tests/infra/helpers.ts` with byte input and output. */
+function gitBytes(cwd: string, args: string[], input?: Buffer, env = process.env): Buffer {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, input, env, windowsHide: true });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout;
+}
+
+/** A new card branch tip that `origin` holds: each entry `[mode, blob bytes or gitlink object, name bytes]` added to the tip. */
+function commitBytes(fx: Fixture, entries: Array<[string, Buffer | string, Buffer]>): void {
+  const run = (args: string[], input?: Buffer) => gitBytes(fx.tmp, args, input, { ...process.env, GIT_INDEX_FILE: path.join(fx.tmp, '.git', 'bytes-index') }).toString().trim();
+  run(['read-tree', CARD]);
+  const entry = ([mode, data, name]: [string, Buffer | string, Buffer]) => Buffer.concat([Buffer.from(`${mode} ${typeof data === 'string' ? data : run(['hash-object', '-w', '--stdin'], data)}\t`), name, Buffer.from([0])]);
+  run(['update-index', '-z', '--index-info'], Buffer.concat(entries.map(entry)));
+  run(['update-ref', `refs/heads/${CARD}`, run(['commit-tree', run(['write-tree']), '-p', CARD, '-m', 'tip'])]);
+  run(['update-ref', `refs/remotes/origin/${CARD}`, CARD]);
+}
+
+/** `record` by name bytes: each entry's name in hex, whether `lstat` reads a link, and its bytes or entries. */
+function recordBytes(dir: Buffer): unknown[] {
+  return readdirSync(dir, { encoding: 'buffer' }).sort(Buffer.compare).map((name) => {
+    const at = Buffer.concat([dir, Buffer.from(path.sep), name]);
+    const s = lstatSync(at);
+    return [name.toString('hex'), s.isSymbolicLink(), s.isFile() ? readFileSync(at).toString('hex') : s.isDirectory() ? recordBytes(at) : null];
+  });
+}
+
+const FF = (text: string) => Buffer.from(text, 'latin1');
+/** Append `text`, one byte per character, to the repository configuration. */
+const configBytes = (fx: Fixture, text: string) => writeFileSync(path.join(fx.tmp, '.git', 'config'), Buffer.concat([readFileSync(path.join(fx.tmp, '.git', 'config')), FF(text)]));
+const byteRows: Array<{ row: string; arrange: (fx: Fixture, dir: string) => void; expected: string[] | RegExp; skip?: boolean }> = [
+  { row: '(a) [R1] [R6] a root rule with byte FF before /build/, a tracked U+FFFD/keep and an untracked U+FFFD/build/out', arrange: (fx, dir) => { commitBytes(fx, [['100644', FF('\xff/build/\n.aidlc/\n.review/\nwt/\nelsewhere/\n'), FF('.gitignore')], ['100644', FF('k\n'), Buffer.from('\uFFFD/keep')]]); put(dir, '\uFFFD/keep', 'k\n'); put(dir, '\uFFFD/build/out'); }, expected: ['?? \uFFFD/build/out'] },
+  { row: '(b) [R2] [R6] a gitlink s<FF> whose directory exists', arrange: (fx, dir) => { mkdirSync(Buffer.concat([Buffer.from(`${dir}/`), FF('s\xff')])); writeFileSync(Buffer.concat([Buffer.from(`${dir}/`), FF('s\xff/dirty.txt')]), 'x\n'); commitBytes(fx, [['160000', git(fx.tmp, ['rev-parse', CARD]), FF('s\xff')]]); }, expected: ['S s\uFFFD'], skip: process.platform === 'win32' },
+  { row: '(c) [R3] a tracked file f<FF> missing from the directory', arrange: (fx) => commitBytes(fx, [['100644', FF('f\n'), FF('f\xff')]]), expected: [] },
+  { row: '(d) [R4] a clean filter of the driver <FF>, which .git/info/attributes and .git/config name, and a changed app/Main.kt', arrange: (fx, dir) => { mkdirSync(path.join(fx.tmp, '.git', 'info'), { recursive: true }); writeFileSync(path.join(fx.tmp, '.git', 'info', 'attributes'), FF('*.kt filter=\xff\n')); configBytes(fx, `[filter "\xff"]\n\tclean = touch "${fx.tmp.replace(/\\/g, '/')}/.git/filtered"; cat\n`); put(dir, path.join('app', 'Main.kt'), 'changed\n'); }, expected: /^Error: no argument holds a byte that is not UTF-8, so --config-env cannot disable the filter driver \uFFFD$/ },
+  { row: '(e) [R5] a named hook <FF> of post-index-change', arrange: (fx) => configBytes(fx, `[hook "\xff"]\n\tevent = post-index-change\n\tcommand = touch "${fx.tmp.replace(/\\/g, '/')}/.git/hooked"\n`), expected: /^Error: no argument holds a byte that is not UTF-8, so git -c cannot disable the hook of hook\.\uFFFD\.event$/ },
+  { row: '(guards f) [R1] a committed directory \u00E9<LF> whose .gitignore holds build/, and \u00E9<LF>/x and \u00E9<LF>/build/y', arrange: (fx, dir) => { commitAtTip(fx, [['\u00E9\n/.gitignore', 'build/\n']]); put(dir, '\u00E9\n/x'); put(dir, '\u00E9\n/build/y'); }, expected: ['?? \u00E9\n/x'], skip: process.platform === 'win32' },
+];
+
+for (const { row, arrange, expected, skip } of byteRows) {
+  test(`T0-CLEANUP-LEFTOVER-BYTES acceptance 1${row}; the directory and the top of .git are unchanged`, { skip }, () => {
+    const fx = makeFixture();
+    try {
+      repository(fx);
+      const dir = stopped(fx);
+      arrange(fx, dir);
+      const held = () => [recordBytes(Buffer.from(dir)), readdirSync(path.join(fx.tmp, '.git')).filter((name) => !name.startsWith('leftover-index'))];
+      const before = held();
+      const probe = () => new GitProbe().leftoverFindings(fx.tmp, dir, CARD, path.join(fx.tmp, '.git', 'leftover-index'));
+      if (expected instanceof RegExp) assert.throws(probe, (err) => !(err instanceof GitProbeError) && expected.test(String(err)) && !existsSync(path.join(fx.tmp, '.git', 'leftover-index')));
+      else assert.deepEqual(probe(), expected);
+      assert.deepEqual(held(), before);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}

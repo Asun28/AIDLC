@@ -8,7 +8,7 @@
  * - Base: explicit refresh and `git rev-list --left-right --count <base>...HEAD`.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { nulList, nulRecords } from '../core/parse-guard.ts';
 import { ok, runSync, type ExecReceipt, type SyncRunner } from './exec.ts';
@@ -41,14 +41,17 @@ export function gitVersionLine(firstLine: string | undefined): string {
 /**
  * The `-c` options that turn every hook off for one command and change no config file. `core.hooksPath` covers a hooks
  * directory; a hook defined by `hook.<name>.event` (git 2.54 and later) still runs under it, so each one is disabled by name.
- * A timed-out read throws, whatever its exit code (card T0-TIMEOUT-PROBES-GIT).
+ * A timed-out read throws, whatever its exit code (card T0-TIMEOUT-PROBES-GIT). The read runs with `LC_ALL=C`, so `.*` matches
+ * any byte. A name with U+FFFD throws: no argument can carry a byte that is not UTF-8 (card T0-CLEANUP-LEFTOVER-BYTES).
  */
 export function noHookOptions(root: string, git: SyncRunner): string[] {
-  const named = git('git', ['config', '--null', '--name-only', '--get-regexp', '^hook\\..*\\.event$'], { cwd: root });
+  const named = git('git', ['config', '--null', '--name-only', '--get-regexp', '^hook\\..*\\.event$'], { cwd: root, env: { ...process.env, LC_ALL: 'C' } });
   if (named.timedOut || (named.exitCode !== 0 && named.exitCode !== 1)) throw new Error(`git config failed${named.timedOut ? ' (timed out)' : ''}: ${oneLine(named.stderr)}`);
   const keys = nulList(named.stdout);
   const unnamed = keys.find((key) => key.includes('='));
   if (unnamed !== undefined) throw new Error(`git -c reads the first = as the end of the key, so it cannot disable the hook of ${unnamed}`);
+  const lossy = keys.find((key) => key.includes('\uFFFD'));
+  if (lossy !== undefined) throw new Error(`no argument holds a byte that is not UTF-8, so git -c cannot disable the hook of ${lossy}`);
   return ['-c', 'core.hooksPath=/dev/null', ...keys.flatMap((key) => ['-c', `${key.slice(0, -'.event'.length)}.enabled=false`])];
 }
 
@@ -99,10 +102,11 @@ const LEFTOVER_OUTPUT = new Set(['build', '.gradle', '.kotlin', '.review']);
  * NUL and the trailing spaces no backslash escapes are dropped first. The rules of the root file (`base` `.`), comments and blank
  * lines stay as written apart from that. An empty negation is dropped. A rule that ends in a CR gets a second one, as git drops
  * one when it reads the exclude file. No rule holds a line feed, so `?` stands for each line feed of `base`: the caller limits the listing.
+ * `base` and `text` hold one character per byte, as git compares bytes (card T0-CLEANUP-LEFTOVER-BYTES).
  */
 function rootedRules(base: string, text: string): string[] {
   const at = base.replace(/[*?[\\]/g, '\\$&').replace(/\n/g, '?');
-  return text.replace(/^\uFEFF/, '').split(/\r?\n|\r$/).map((raw) => {
+  return text.replace(/^\xEF\xBB\xBF/, '').split(/\r?\n|\r$/).map((raw) => {
     const line = raw.replace(/\0[\s\S]*/, '').replace(/^((?:[^\\]|\\[\s\S])*?) +$/, '$1');
     if (base === '.' || !line || line.startsWith('#')) return line;
     const bang = line.startsWith('!') ? '!' : '';
@@ -174,6 +178,8 @@ export class GitProbe {
    * Only the `.gitignore` files of the tip count: `info/exclude`, `core.excludesFile` and the files in `dir` do not. It writes
    * only `index` and `<index>.exclude`, with hooks, filter commands, a split index and lazy fetches off. Throws the `GitProbeError` of a failed git call.
    * Card T0-CLEANUP-LEFTOVER-PATHS: a relative `mainRoot`, `dir` or `index` is resolved from the process folder before any call.
+   * Card T0-CLEANUP-LEFTOVER-BYTES: git output keeps its bytes through parsing, the exclude file and the update-index input, so the
+   * runner must pass `encoding` on; each finding is then decoded as UTF-8. A filter driver name with U+FFFD throws, as `noHookOptions` does for a hook.
    */
   leftoverFindings(mainRoot: string, dir: string, branch: string, index: string): string[] {
     [mainRoot, dir, index] = [path.resolve(mainRoot), path.resolve(dir), path.resolve(index)];
@@ -181,10 +187,12 @@ export class GitProbe {
     const read: SyncRunner = (command, args, options) => { const r = this.runner(command, args, { timeoutMs: 60_000, ...options }); if (r.timedOut || (r.exitCode !== 0 && r.exitCode !== 1)) throw new GitProbeError(args, r); return r; };
     const noHooks = noHookOptions(mainRoot, read);
     // Each configured filter command set empty, so none runs; git still applies its own end-of-line and encoding rules. `--config-env` reads the last = as the end of the key.
-    const drivers = new Set(nulList(read('git', ['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process)$'], { cwd: mainRoot }).stdout).map((key) => key.slice('filter.'.length, key.lastIndexOf('.'))));
+    const drivers = new Set(nulList(read('git', ['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process)$'], { cwd: mainRoot, env: { ...process.env, LC_ALL: 'C' } }).stdout).map((key) => key.slice('filter.'.length, key.lastIndexOf('.'))));
+    const lossy = [...drivers].find((name) => name.includes('\uFFFD'));
+    if (lossy !== undefined) throw new Error(`no argument holds a byte that is not UTF-8, so --config-env cannot disable the filter driver ${lossy}`);
     const noFilters = [...drivers].flatMap((name) => ['clean', 'smudge', 'process', 'required'].map((key) => `--config-env=filter.${name}.${key}=LEFTOVER_NO_FILTER`));
     const step = (args: string[], input?: string): string => {
-      const r = this.runner('git', [...LONG_PATHS, ...noHooks, ...noFilters, '-c', 'core.splitIndex=false', '-c', 'core.fsmonitor=false', `--work-tree=${dir}`, ...args], { cwd: mainRoot, timeoutMs: 300_000, env, input });
+      const r = this.runner('git', [...LONG_PATHS, ...noHooks, ...noFilters, '-c', 'core.splitIndex=false', '-c', 'core.fsmonitor=false', `--work-tree=${dir}`, ...args], { cwd: mainRoot, timeoutMs: 300_000, env, input, encoding: 'latin1' });
       if (!ok(r)) throw new GitProbeError(args, r);
       return r.stdout;
     };
@@ -203,21 +211,23 @@ export class GitProbe {
     // Regular files only, as git reads no linked `.gitignore`. Root first, deeper files later: the last matching rule wins, as in git.
     const ignoreFiles = staged.filter((e) => /^100/.test(e.mode) && path.posix.basename(e.file) === '.gitignore').sort((a, b) => a.file.split('/').length - b.file.split('/').length);
     const texts = ignoreFiles.map((e) => ({ base: path.posix.dirname(e.file), text: step(['cat-file', 'blob', e.object]) }));
-    // Each directory with a line feed in its path gets its own listing, limited to it by a literal pathspec. It reads the rules of
+    // Each directory with a line feed in its path gets its own listing, limited to it by `owner`. It reads the rules of
     // the directories without one and of itself and its parents, so a `?` for a line feed matches only it. The file starts with a blank line, so git drops no BOM of the first rule.
     const within = (p: string, scope: string) => scope === '.' || p === scope || p.startsWith(`${scope}/`);
     const scopes = ['.', ...new Set(texts.map((t) => t.base).filter((base) => base.includes('\n')))];
     const owner = (p: string) => scopes.filter((scope) => within(p, scope)).sort((a, b) => b.length - a.length)[0];
     const listings = scopes.map((scope) => {
-      writeFileSync(`${index}.exclude`, `\n${texts.filter((t) => !t.base.includes('\n') || within(scope, t.base)).flatMap((t) => rootedRules(t.base, t.text)).join('\n')}\n`);
-      const others = (more: string[]) => nulList(step(['ls-files', '-z', '--others', ...more, `--exclude-from=${index}.exclude`, '--', `:(literal)${scope}`])).filter((p) => owner(p) === scope);
+      writeFileSync(`${index}.exclude`, `\n${texts.filter((t) => !t.base.includes('\n') || within(scope, t.base)).flatMap((t) => rootedRules(t.base, t.text)).join('\n')}\n`, 'latin1');
+      const others = (more: string[]) => nulList(step(['ls-files', '-z', '--others', ...more, `--exclude-from=${index}.exclude`])).filter((p) => owner(p) === scope);
       return { untracked: others([]), ignored: others(['--ignored', '--directory']) };
     });
-    const gitlinks = staged.filter((e) => e.mode === '160000' && lstatSync(path.join(dir, e.file), { throwIfNoEntry: false })).map((e) => `S ${e.file}`);
+    // A gitlink that `--deleted` does not list exists in `dir`: git looks it up by its bytes, from the work tree.
+    const gone = new Set(nulList(missing));
+    const gitlinks = staged.filter((e) => e.mode === '160000' && !gone.has(e.file)).map((e) => `S ${e.file}`);
     const changed = nulList(step(['ls-files', '-z', '--modified'])).map((p) => `M ${p}`);
     const untracked = listings.flatMap((l) => l.untracked).map((p) => `?? ${p}`);
     const ignored = listings.flatMap((l) => l.ignored).filter((p) => !(p.endsWith('/') && LEFTOVER_OUTPUT.has(path.posix.basename(p))));
-    return [...gitlinks, ...changed, ...untracked, ...ignored.map((p) => `!! ${p}`)];
+    return [...gitlinks, ...changed, ...untracked, ...ignored.map((p) => `!! ${p}`)].map((finding) => Buffer.from(finding, 'latin1').toString('utf8'));
   }
 
   /** Exact branch-ref and canonical path match; common dir must match the main checkout. */
