@@ -854,6 +854,7 @@ export const CandidateInfo = z.object({
    * the merge of a moved base, and by the successful attempt that repairs a base-sync candidate no R3 decision has decided
    * yet (an R2 block after the merge), since the base moved all the same. Also recorded by a successful attempt whose probed
    * candidate merges a base commit cleanly into the candidate R3 last passed, once the R3 allowance is used (T0-BASE-SYNC-CLEAN-MERGE).
+   * A probed candidate whose commits after such a merge change only the card file is one too (T0-BASE-SYNC-CLEAN-MERGE-2).
    */
   baseSync: z.boolean().optional(),
 });
