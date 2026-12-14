@@ -157,6 +157,7 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
   // pool on a quota message: the receipt is the output of the whole ship command (git, gh, the CI gate log), so any other
   // outcome settles its request whatever quota words it carries, and a merged or CI-red ship never leaves its request held.
   let holdUntil = new Date(Date.parse(now) + DEFAULT_QUOTA_HOLD_MS).toISOString();
+  let unsettled = '';
   if (resume !== undefined) {
     // A resume made no review request (R4): there is none to settle.
   } else if (result.outcome === 'review-no-verdict' && classified.outcome === 'quota-hold') {
@@ -167,7 +168,13 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
   } else if (result.outcome === 'unclassified' && result.receipt.timedOut) {
     deps.queue.markLost(reviewKey, 'ship timed out; look up the review before releasing the slot');
   } else {
-    deps.queue.complete(reviewKey, verdictInfo.file ?? 'no-verdict', now);
+    try {
+      deps.queue.complete(reviewKey, verdictInfo.file ?? 'no-verdict', now);
+    } catch (err) {
+      // A merge is recorded whatever the pool does (card T0-SHIP-POOL-AFTER-MERGE, issue 1033); the directive names the request.
+      if (result.outcome !== 'merged' && result.outcome !== 'merge-unconfirmed') throw err;
+      unsettled = ` The review-pool request ${reviewKey} was not completed (${(err as Error).message}). Once this process has exited, \`aidlc review release ${reviewKey} --reason "<why>"\` frees its slot if it is still running.`;
+    }
   }
   const evidenceEntry = { id: `ship-${operationId}`, kind: 'artifact' as const, createdAt: now, candidateDigest, note: `ship ${result.outcome}: ${result.sentinels.join(' ')}`.slice(0, 500) };
   // The outcome is applied to the record locked at that moment, never to the snapshot the ship was issued from: a
@@ -229,6 +236,8 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
     // gh's PR view decides when gh answers, the merge token only when it does not, and a PR gh reads as not merged at the
     // candidate stops the card.
     const unconfirmed = result.outcome === 'merge-unconfirmed';
+    // The directive names a request whose completion above was refused (issue 1033).
+    const noted = (applied: { run: CardRun; directive: CardDirective }) => (unsettled ? { ...applied, directive: { ...applied.directive, narration: `${applied.directive.narration}${unsettled}` } } : applied);
     const token = deps.shipPath.readMergeToken(card.id);
     const pr = result.prNumber ?? token?.mergedPr;
     // The PR as GitHub reports it: the merge check when the token does not settle it, and the facts of a verified merge.
@@ -266,22 +275,22 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
       const seen = answered;
       const stop = makeStop('tool', `ship exited 0 without its merge contract and gh reads PR #${pr} as ${seen.state} at ${seen.headRefOid !== undefined ? JSON.stringify(seen.headRefOid) : 'an unreported head'}, not merged at the candidate ${sha ?? '(no candidate sha)'}`, `merge PR #${pr} by hand once its head is the candidate, or find why the ship path exited 0 without merging`, { at: now, global: false, finalFor: { goalId: goal.id, cardId: card.id } });
       const stopResult = deps.owe(goal, 'OPERATION_RESULT', { operationId, status: 'failed', outcome: result.outcome });
-      return finish((latest) => ({ state: 'STOP', stop, journalOwed: deps.owedWith(goal.id, latest, stopResult) }), (next) => {
+      return noted(finish((latest) => ({ state: 'STOP', stop, journalOwed: deps.owedWith(goal.id, latest, stopResult) }), (next) => {
         deps.ops.markResult(operationId, 'failed', { evidenceRef: `ship-${operationId}`, error: `merge-unconfirmed: PR #${pr} ${seen.state} at ${seen.headRefOid ?? 'an unreported head'}` }, now);
         deps.deliverOwed(goal, card, next, { keys: [stopResult.key] });
         return { run: next, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
-      });
+      }));
     }
     // The merge result is owed in `finish`'s write and appended after `markResult`, while the ledger shows it (card T0-JOURNAL-FAULT-EVENTS).
     const owedResult = deps.owe(goal, 'OPERATION_RESULT', { operationId, status: mergeVerified ? 'succeeded' : 'UNKNOWN', ...facts });
     // The CARD_STATE of this write carries the reason of the directive it leads to (card T0-CARD-STATE-STORED R2).
   deps.storedReason(mergeVerified ? CLOSE_REASON : `merge-verify:${operationId}`);
-  return finish((latest) => ({ state: mergeVerified ? 'CLOSE' : 'WAIT', mergeVerified, pr: pr && mergeVerified ? { number: pr, state: 'MERGED' as const, headRefOid: unconfirmed ? sha : token?.tip ?? run.candidate?.sha } : latest.pr, journalOwed: deps.owedWith(goal.id, latest, owedResult) }), (next) => {
+  return noted(finish((latest) => ({ state: mergeVerified ? 'CLOSE' : 'WAIT', mergeVerified, pr: pr && mergeVerified ? { number: pr, state: 'MERGED' as const, headRefOid: unconfirmed ? sha : token?.tip ?? run.candidate?.sha } : latest.pr, journalOwed: deps.owedWith(goal.id, latest, owedResult) }), (next) => {
       const noSha = unconfirmed && !sha ? `; the run has no candidate sha to compare the head of PR #${pr ?? '?'} with` : '';
       deps.ops.markResult(operationId, mergeVerified ? 'succeeded' : 'UNKNOWN', { evidenceRef: `ship-${operationId}`, error: mergeVerified ? undefined : `merge reported but not verified against the intended base${noSha}` }, now);
       deps.deliverOwed(goal, card, next, { keys: [owedResult.key] });
       return mergeVerified ? close(deps, goal, card, next) : { run: next, directive: { kind: 'wait', cardId: card.id, on: `merge-verify:${operationId}`, pollSeconds: 60, narration: `Ship exited 0 but the merge is not verified on the intended base; reconcile the PR/merge token before CLOSE${noSha}.` } };
-    });
+    }));
   }
 
   if (result.outcome === 'effect-unknown') {

@@ -365,6 +365,7 @@ Card T0-REVIEW-POOL-LIMIT (issue 603): every pool starts at a limit of 1. `aidlc
 - A limit counts one pool: two pools that start the same provider, such as `default/codex` and `default/codex-base-sync`, share no limit and no quota hold.
 - A quota hold stops every new admission of its pool until the reset; the requests already running continue.
 - A queued request whose caller stops asking keeps its place until its deadline; no process starts it.
+- A ship that returns `merged` or `merge-unconfirmed` records its result even when the completion of its pool request is refused, for example `LOCKED` by another writer of the queue (card T0-SHIP-POOL-AFTER-MERGE, issue 1033). The directive then names the request key and the refusal. A refusal before the request write leaves the request `running` under the process that shipped. Once that process has exited, `aidlc review release <key> --reason <text>` frees the slot. A ship of any other outcome still throws the refusal and leaves its operation `issued`.
 
 ## Goal writes
 
