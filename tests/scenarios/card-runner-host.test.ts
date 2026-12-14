@@ -119,7 +119,7 @@ test('acceptance 4: the receiver of each injected call [R5]', async () => {
         // collectDelta probes (:609) with the runner as receiver and passes it on to the delta read (:614).
         r3Delta: [...policy('<c2>'), ...status, ...policy('<c2>'), ...diff('main...<c2>'), 'runner git rev-list --min-parents=2 --count <c1>..<c2>', ...diff('<c1>...<c2>'), ...status, 'runner fake-r3', ...pin('<c2>')],
         // shipChangedLines (:3341) passes the runner on.
-        ship: [...policy('<c2>'), ...policy('<c2>'), ...diff('main...<c2>'), ...pin('<c2>')],
+        ship: [...policy('<c2>'), ...diff('main...<c2>'), ...pin('<c2>')],
       },
     );
   } finally {
