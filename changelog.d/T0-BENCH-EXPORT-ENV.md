@@ -1,0 +1,1 @@
+- T0-BENCH-EXPORT-ENV (issue 1074): the git runner of `aidlc review bench export` keeps the `env` each call passes and sets its two fetch variables over it, so on Linux a hook name that is not UTF-8 ends the export, as it does on Windows.
