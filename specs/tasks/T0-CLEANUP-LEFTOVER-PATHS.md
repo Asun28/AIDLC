@@ -108,3 +108,12 @@ Guard sweep (Windows, git config global empty, no system config):
 
 Linux run (lesson T0-DIRTY-SUCCESS-2): WSL Ubuntu, Node v24.3.0, git 2.43.0. `tests/scenarios/card-close-cleanup.test.ts` on the candidate tree: 79 tests, 79 pass, 0 fail.
 DoD on Windows: exit 0; 200 tests, 193 pass, 0 fail, 7 skipped.
+
+Guard sweep on WSL Ubuntu (R3 decision 2): `git archive` of commit b4892ce9, Node v24.3.0, git 2.43.0, git config global empty, no system config. Each mutant is applied alone to `src/probes/git.ts:179`, the item 1 test runs, and the file is restored; `cmp` confirms the restore.
+
+| Mutant | Item 1 test |
+|---|---|
+| none | exit 0, 1 pass |
+| P1 `index` not resolved | exit 1, 1 fail |
+| P2 `dir` not resolved | exit 1, 1 fail |
+| P3 `mainRoot` not resolved | exit 0, 1 pass: equivalent, as above |
