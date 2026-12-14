@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-BYTES: the family test fails when a file of the card runner, `src/loop/card-*.ts`, holds more than 53000 UTF-8 bytes (rule A9).

@@ -135,6 +135,11 @@ const alone = (...changes: Array<[string, string, string]>) =>
   without(C, without(S, without(H, edit([R, "import { ship as shipOf } from './card-ship.ts';\nimport type { CardHost } from './card-host.ts';\n", ''], [R, 'shipOf(this.host, run)', 'run'], ...changes))));
 const entry = (to: string) => edit([R, 'save: (run) => this.save(run)', to]);
 const BIG = 'src/loop/big.ts';
+/** BASE with one comment line added to the host file, so that it holds `bytes` UTF-8 bytes; `wide` puts one two-byte character in it. */
+const hostOf = (bytes: number, wide = false) => {
+  const head = `${BASE[H]}// ${wide ? '\u00e9' : ''}`;
+  return withFile(H, `${head}${'x'.repeat(bytes - Buffer.byteLength(head) - 1)}\n`);
+};
 
 const FWD = 'export function forward(deps: ShipDeps, run: string): string {\n  return record(deps, run);';
 const fwd = (to: string) => edit([S, FWD, to]);
@@ -183,6 +188,10 @@ const CASES: Array<[string, Map<string, string>, Partial<FamilyLists>, string[]]
   ['X8 a file of 2000 lines with no final line feed that OVER_LIMIT names', withFile(BIG, `${'x\n'.repeat(1999)}x`), { overLimit: [BIG] }, [`A8 ${BIG}: named by OVER_LIMIT, but 2000 lines, not above 2000`]],
   ['X8 a file of 2000 lines', withFile(BIG, 'x\n'.repeat(2000)), {}, []],
   ['X8 a file of 2001 lines that OVER_LIMIT names', withFile(BIG, `${'x\n'.repeat(2000)}x`), { overLimit: [BIG] }, []],
+  ['X9 a family file of 53001 bytes', hostOf(53001), {}, [`A9 ${H}: 53001 bytes, above 53000`]],
+  ['X9 a family file of 53000 bytes', hostOf(53000), {}, []],
+  ['X9 a family file of 53000 characters and 53001 bytes', hostOf(53001, true), {}, [`A9 ${H}: 53001 bytes, above 53000`]],
+  ['X9 a file of src/loop/ outside the family of 53001 bytes', withFile(BIG, `${'x'.repeat(53000)}\n`), {}, []],
   // Rows of the guard sweep: each one fails when one guard of familyProblems is loosened.
   ['a file in a subdirectory and a .tsx file are neither family files nor checked for lines', withFile('src/loop/sub/card-deep.ts', 'x\n'.repeat(2001), withFile('src/loop/card-dir/inner.ts', 'x\n'.repeat(2001), withFile('src/loop/card-note.tsx', 'x\n'.repeat(2001)))), {}, []],
   ['X8 an empty file that OVER_LIMIT names', withFile(BIG, ''), { overLimit: [BIG] }, [`A8 ${BIG}: named by OVER_LIMIT, but 0 lines, not above 2000`]],

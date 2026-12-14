@@ -1,6 +1,6 @@
 // Card T1-RUNNER-SPLIT-PINS: the card runner may be split over several src/loop/card-*.ts files. A test that reads the
 // source text of the card runner reads every one of them, so its assertion follows code that moves between them.
-// Card T1-RUNNER-SPLIT-FAMILY: familyProblems checks the rules A1 to A8 of the family on the source text of src/loop/. The
+// Card T1-RUNNER-SPLIT-FAMILY: familyProblems checks the rules A1 to A9 of the family on the source text of src/loop/. The
 // rules A2 to A7 hold on the supported syntax S1 to S8 only; each construct of a family file outside it is refused (A0).
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -31,6 +31,8 @@ export interface FamilyLists {
 const RUNNER = 'src/loop/card-runner.ts';
 const HOST = 'src/loop/card-host.ts';
 const LIMIT = 2000;
+/** Rule A9 (card T1-RUNNER-SPLIT-BYTES): the UTF-8 bytes a family file may hold, a measured guard against the Read tool's cap of 25000 tokens a call. */
+const BYTE_LIMIT = 53000;
 const familyFile = (file: string) => /^src\/loop\/card-[^/]*\.ts$/.test(file);
 const loopFile = (file: string) => /^src\/loop\/[^/]*\.ts$/.test(file);
 
@@ -278,7 +280,7 @@ function forwardsTo(init: ts.Expression): string | undefined {
   return passed ? member : undefined;
 }
 
-/** One problem text for each broken rule A0 to A8 of card T1-RUNNER-SPLIT-FAMILY, for the files of `files` (repository path to source text). */
+/** One problem text for each broken rule A0 to A9 of card T1-RUNNER-SPLIT-FAMILY (A9: card T1-RUNNER-SPLIT-BYTES), for the files of `files` (repository path to source text). */
 export function familyProblems(files: ReadonlyMap<string, string>, expected: FamilyLists): string[] {
   const problems: string[] = [];
   const sources = new Map([...files].map(([file, text]) => [file, ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)] as const));
@@ -521,6 +523,12 @@ export function familyProblems(files: ReadonlyMap<string, string>, expected: Fam
   for (const file of expected.overLimit) {
     const lines = lineCount(files.get(file) ?? '');
     if (lines <= LIMIT) problems.push(`A8 ${file}: named by OVER_LIMIT, but ${lines} lines, not above ${LIMIT}`);
+  }
+
+  // A9: the byte limit of the family files, with no exception list.
+  for (const file of family) {
+    const bytes = Buffer.byteLength(files.get(file)!, 'utf8');
+    if (bytes > BYTE_LIMIT) problems.push(`A9 ${file}: ${bytes} bytes, above ${BYTE_LIMIT}`);
   }
   return problems;
 }
