@@ -103,3 +103,18 @@ One value changes by hand; `--ratchet` never raises a ceiling. Slack, allowance 
 
 ### System impact
 The required `bench` job allows up to 289 modules on `cli.start`. No source, test or doc changes.
+
+### Security
+The change sets one benchmark number. It adds no code, secret, credential or network access.
+
+### Tests and review
+`npm run build && npm run bench -- --check` exits 0, and `cli.start` counts 276 against 276. `tests/surface/bench.test.ts` and `tests/surface/hook-lazy.test.ts` pass, 15 tests. R3 reviews the candidate.
+
+### Risk
+Low. The limit rises from 277 to 289 modules, so a slower CLI start passes until a later ratchet.
+
+### Ownership
+Card T1-RUNNER-SPLIT-BENCH-2 of `plans/card-runner-split-2.md`. The owner approved the count 276 as decision D5.
+
+### Docs
+No doc names the value 264, so no doc changes. The card has no changelog entry because the loop behaviour does not change.
