@@ -322,3 +322,12 @@ describe('T0-TIMEOUT-PROBES-GIT: a timed-out read fails as a failed read of its 
     });
   }
 });
+
+describe('GitProbe.fileAt (card T0-CLOSE-RUN-RECORDS)', () => {
+  it('returns every byte git cat-file blob prints for <ref>:<file>, and undefined when git fails (acceptance 9) [R6]', () => {
+    const printed = new GitProbe(scriptedRunner({ 'git cat-file blob HEAD:specs/tasks/a.md': { stdout: '  ---\r\nstatus: todo\n\n' } }));
+    assert.equal(printed.fileAt(`${D}/repo`, 'HEAD', 'specs/tasks/a.md'), '  ---\r\nstatus: todo\n\n');
+    const failing = new GitProbe(scriptedRunner({ 'git cat-file blob HEAD:specs/tasks/a.md': { exitCode: 128, stdout: 'partial', stderr: 'fatal: path not in HEAD' } }));
+    assert.equal(failing.fileAt(`${D}/repo`, 'HEAD', 'specs/tasks/a.md'), undefined);
+  });
+});

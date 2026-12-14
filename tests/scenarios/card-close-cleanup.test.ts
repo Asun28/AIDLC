@@ -1386,3 +1386,118 @@ test('T0-CLEANUP-LEFTOVER-REMOVE acceptance 2 (guards bytes) [R1] [R3] [R4]: a l
     fx.cleanup();
   }
 });
+
+// T0-CLOSE-RUN-RECORDS: the metadata step removes `## Attempt evidence` and `## PR summary` from the card it marks merged, only
+// when HEAD of the main checkout holds the text the removal takes.
+
+const RECORDS = '\n## Attempt evidence\n| Item | Result |\n|---|---|\n```text\n# tests 2\n# pass 2\n```\n\n## PR summary\nThe summary.\n';
+const KEPT = '\n## Notes\nThis line stays.\n';
+const COMMIT_AGAIN = 'commit the card file, then run the step again';
+
+/** The card at CLOSE in a real repository whose HEAD holds it with both sections and a retained section after them. */
+function withRecords(fx: Fixture) {
+  const at = atClose(fx);
+  const file = path.join(fx.cardsDir, `${CARD}.md`);
+  const base = readFileSync(file, 'utf8');
+  writeFileSync(file, base + RECORDS + KEPT, 'utf8');
+  repository(fx);
+  return { ...at, file, expected: base.replace(/^status: todo$/m, 'status: merged') + KEPT };
+}
+
+test('T0-CLOSE-RUN-RECORDS acceptance 1: metadata removes both sections HEAD holds, keeps the later section, and a second call runs no git and writes nothing [R1] [R4]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run, file, expected } = withRecords(fx);
+    const other = path.join(worktree(fx), 'specs', 'tasks', `${CARD}.md`);
+    writeFileSync(other, 'the worktree card\n', 'utf8');
+    const calls: string[][] = [];
+    const runner = closingRunner(fx, calls);
+    const marked = runner.markClosure(fx.goal(goalId), card, run, { metadata: true });
+    assert.equal(marked.closure.metadata, true);
+    assert.equal(readFileSync(file, 'utf8'), expected);
+    assert.equal(readFileSync(other, 'utf8'), 'the worktree card\n');
+    const old = new Date('2020-01-02T03:04:05Z');
+    utimesSync(file, old, old);
+    const count = calls.length;
+    runner.markClosure(fx.goal(goalId), card, marked, { metadata: true });
+    assert.deepEqual([statSync(file).mtime.toISOString(), calls.length], [old.toISOString(), count]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-CLOSE-RUN-RECORDS acceptance 2: a CRLF file already merged, whose HEAD copy is LF and todo, loses both sections and keeps CRLF [R3]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run, file, expected } = withRecords(fx);
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/^status: todo$/m, 'status: merged').replace(/\n/g, '\r\n'), 'utf8');
+    const marked = closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { metadata: true });
+    assert.equal(marked.closure.metadata, true);
+    assert.equal(readFileSync(file, 'utf8'), expected.replace(/\n/g, '\r\n'));
+  } finally {
+    fx.cleanup();
+  }
+});
+
+const uncommitted: Array<[string, (fx: Fixture, file: string) => void]> = [
+  ['an unstaged added line', (_fx, file) => writeFileSync(file, readFileSync(file, 'utf8').replace('The summary.\n', 'The summary.\nAn added line.\n'), 'utf8')],
+  ['the same line staged', (fx, file) => {
+    writeFileSync(file, readFileSync(file, 'utf8').replace('The summary.\n', 'The summary.\nAn added line.\n'), 'utf8');
+    git(fx.tmp, ['add', '--', file]);
+  }],
+  ['a card absent from HEAD', (fx, file) => {
+    git(fx.tmp, ['rm', '-q', '--cached', '--', file]);
+    git(fx.tmp, ['commit', '-q', '-m', 'untrack the card']);
+  }],
+  ['a HEAD copy with no status', (fx, file) => {
+    const text = readFileSync(file, 'utf8');
+    writeFileSync(file, text.replace(/^status: todo\n/m, ''), 'utf8');
+    git(fx.tmp, ['commit', '-q', '-a', '-m', 'drop the status']);
+    writeFileSync(file, text, 'utf8');
+  }],
+];
+for (const [name, arrange] of uncommitted) {
+  test(`T0-CLOSE-RUN-RECORDS acceptance 3: ${name} fails the step, names the file and leaves it unchanged [R2] [R6]`, () => {
+    const fx = makeFixture();
+    try {
+      const { goalId, card, run, file } = withRecords(fx);
+      arrange(fx, file);
+      const before = readFileSync(file, 'utf8');
+      const message = refusal(() => closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { metadata: true }));
+      assert.ok(message.includes(file) && message.includes(COMMIT_AGAIN), message);
+      assert.deepEqual([stored(fx, goalId).closure.metadata, readFileSync(file, 'utf8')], [false, before]);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+test('T0-CLOSE-RUN-RECORDS acceptance 4: on the dry-run path a card with both sections stays and no command runs [R5]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run } = atClose(fx);
+    const file = path.join(fx.cardsDir, `${CARD}.md`);
+    writeFileSync(file, readFileSync(file, 'utf8') + RECORDS, 'utf8');
+    const before = readFileSync(file, 'utf8');
+    const calls: string[][] = [];
+    assert.equal(closingRunner(fx, calls, 'dry-run').markClosure(fx.goal(goalId), card, run, { metadata: true }).closure.metadata, true);
+    assert.deepEqual([readFileSync(file, 'utf8'), calls], [before, []]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-CLOSE-RUN-RECORDS acceptance 5: a card with no section changes its status and runs no command [R4]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run } = atClose(fx);
+    repository(fx);
+    const file = path.join(fx.cardsDir, `${CARD}.md`);
+    const before = readFileSync(file, 'utf8');
+    const calls: string[][] = [];
+    closingRunner(fx, calls).markClosure(fx.goal(goalId), card, run, { metadata: true });
+    assert.deepEqual([readFileSync(file, 'utf8'), calls], [before.replace(/^status: todo$/m, 'status: merged'), []]);
+  } finally {
+    fx.cleanup();
+  }
+});
