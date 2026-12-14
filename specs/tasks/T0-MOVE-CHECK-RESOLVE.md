@@ -1,7 +1,7 @@
 ---
 id: T0-MOVE-CHECK-RESOLVE
 title: "The move check resolves the rare name, export and loader forms of issue 975 that let a change pass or refuse a valid move"
-status: todo
+status: merged
 branch: T0-MOVE-CHECK-RESOLVE
 worktree: D:\wt\AIDLC\T0-MOVE-CHECK-RESOLVE
 allow_paths:
