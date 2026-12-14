@@ -1,7 +1,7 @@
 ---
 id: T0-CLOSE-RUN-RECORDS
 title: "`card close --metadata` removes the sections `Attempt evidence` and `PR summary` of the card it marks merged, when `HEAD` holds them"
-status: todo
+status: merged
 branch: T0-CLOSE-RUN-RECORDS
 worktree: D:\wt\AIDLC\T0-CLOSE-RUN-RECORDS
 allow_paths:
@@ -82,87 +82,3 @@ npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts test
 | Mutant sweep of the prototype | 14 of 14 caught |
 | The nine new tests on main, without the closure change | 7 fail; the dry-run case of item 4 and the no-record case of item 5 pass |
 | Codex agreement | round 5 AGREE on closure removal after owner approval, with a check that the removed text is recoverable; round 6 AGREE on the outline; round 10 AGREE on the split and the design, AMEND on R2, on acceptance 1, 3 and 5 and on the document, with one prototype defect (every amendment applied, the defect corrected); round 11 AGREE on the applied amendments and on the changes made after round 10 (the probe test of item 9, its file in `allow_paths` and the DoD, budget 110 to 130), "Agreed for registration as written" |
-
-## PR summary
-
-### What
-`aidlc card close --metadata` now removes the `## Attempt evidence` and `## PR summary` sections of the card it marks merged. It removes them only when `HEAD` of the main checkout holds the card text, so the removed text stays in a commit.
-
-### Why / Intent
-The owner decided on 2026-12-11 that closure removes both sections from each card it marks merged. Each merged card brings about 151 lines of them, and no code reads them after the merge.
-
-### How / Behaviour
-Read `writeMergedStatus` in `src/loop/card-closure.ts`, then `GitProbe.fileAt` in `src/probes/git.ts`. The step sets `status` to `merged` and applies `stripRunRecords`. When that removes text, it reads `git cat-file blob HEAD:<cardsDir>/<id>.md` and compares both texts with `status` set to `merged` and CRLF read as LF. A missing copy, a copy with no `status` or a difference fails the step before any write; the message names the file and says to commit the card file, then run the step again.
-
-### System impact
-Only the metadata step changes. A card with no section runs no git command, as before.
-CLI/API/state compatibility: no command, option, exit code or configuration key changes. `GitProbe` gains `fileAt`.
-Performance and resource lifetime: one `git cat-file` per closure that removes a section.
-Concurrency and locking: no new lock; the card lease of the closing session guards the write, as before.
-
-### Security
-Permissions and trust boundaries: the step writes only the card file under `cardsDir` of the main checkout.
-Untrusted input: the card text is read as before; the git argument is the card path, passed in an argv array. The read fetches no missing blob and opens no transport.
-Secrets and personal data: the message names the file path only.
-Dependency changes: Not applicable: no package changes.
-
-### Tests and review
-`tests/scenarios/card-close-cleanup.test.ts` gains eight tests (acceptance 1 to 5); `tests/infra/git.test.ts` gains two (acceptance 9 and a partial clone).
-Failure cases: an unstaged added line, the same line staged, a card absent from `HEAD`, a `HEAD` copy with no `status`.
-Evidence and verification limits: the DoD and a mutant sweep ran on Windows. The full suite runs in CI.
-
-### Risk
-Low: the step fails closed and writes nothing when `HEAD` does not hold the card text.
-Failure and detection: `card close --metadata` exits nonzero, journals the cause as `closureFailures` and keeps `closure.metadata` false.
-Rollback and state recovery: revert the commit; a removed section stays in Git, `git show <merge commit>:<cardsDir>/<id>.md`.
-
-### Ownership
-Card T0-CLOSE-RUN-RECORDS, goal g-20261214072153-1174ea; owner decision of 2026-12-11.
-
-### Docs
-`docs/OPERATIONS.md`, the paragraph on run records of merged cards; `changelog.d/T0-CLOSE-RUN-RECORDS.md`.
-
-## Attempt evidence
-
-Base: main 7f0956c8, which holds T0-RUN-RECORDS-MODULE (PR 1049), the cleanup-leftover family (PRs 1075, 1083, 1088, 1093) and the runner splits. `writeMergedStatus` is unchanged on this base, so the card's design fits; the sweep's line numbers moved: `withCardStatus` is at `src/artifacts/card.ts:220`, the call in `recordClosure` at `src/loop/card-closure.ts:278` and `writeMergedStatus` at `:464`.
-RED commit 4f2066f8 holds the tests on main's src (first RED commit bcaab25b, then the tests shared one fixture runner to stay in budget). Each run sets `GIT_CONFIG_GLOBAL` to an empty file, `GIT_CONFIG_NOSYSTEM=1`, and TEMP and TMP outside every checkout. Windows, Node 22.23.1, git 2.56.1.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-CLOSE-RUN-RECORDS acceptance 1` | RED on main (the sections stay); passes |
-| 2 | `acceptance 2` | RED on main; passes |
-| 3 | the four `acceptance 3` tests | RED on main (`the call throws`); pass |
-| 4 | `acceptance 4` | passes on main and on the candidate |
-| 5 | `acceptance 5`; `git diff origin/main -- tests` | passes on main and on the candidate; 0 removed test lines; every test of main in the file passes |
-| 6 | `tests/scenarios/fault-points.test.ts` in the DoD | passes unchanged; the step adds no card-run write and no journal append |
-| 7 | `docs/OPERATIONS.md`, `changelog.d/T0-CLOSE-RUN-RECORDS.md`, `changelog-fragments.test.ts` | the sentence on run records is replaced; the T0-CLOSE-CLEANUP-2 sentence is unchanged; passes |
-| 8 | `npm run typecheck` (with `check:tree`) in the DoD | exit 0; 470 tree tests pass |
-| 9 | `GitProbe.fileAt (card T0-CLOSE-RUN-RECORDS)` | RED on main (`fileAt is not a function`); passes |
-
-RED on 4f2066f8 (main's src), the nine new tests: 7 fail, the dry-run case of item 4 and the no-record case of item 5 pass.
-DoD on the source of this candidate with the tests of RED commit bcaab25b: typecheck exit 0, 470 tree tests pass; the four test files, 201 tests, 195 pass, 0 fail, 6 skipped; exit 0 in 1233 s while 16 mutant runs shared the host. The DoD of the committed candidate is the loop run that `aidlc card attempt` records.
-The guard sweep ran twice, on the tests of bcaab25b and of 4f2066f8, with the same result.
-
-Guard sweep: each guard loosened in its own scratch copy, then the RUN-RECORDS, CLEANUP-2 and `fileAt` tests run.
-
-| Guard and its loosened form | Test that fails |
-|---|---|
-| the check only when the removal changes the text -> always | CLEANUP-2 acceptance 6 and 9, RUN-RECORDS acceptance 1 and 5 |
-| the HEAD comparison -> always held | the four acceptance 3 tests |
-| CRLF read as LF -> not folded | acceptance 2 |
-| `status` set to `merged` in the comparison -> not set | acceptance 2 |
-| a HEAD copy with no status caught -> rethrown with another message | acceptance 3, a HEAD copy with no status |
-| `HEAD` -> the index (`:<file>`) | acceptance 3, the same line staged |
-| the dry-run return -> removed | CLEANUP-2 acceptance 7, RUN-RECORDS acceptance 4 |
-| the written text -> without the removal | acceptance 1 and 2 |
-| the write only on a change -> always | CLEANUP-2 acceptance 6 and 9, RUN-RECORDS acceptance 1 |
-| the file name in the message -> removed | the four acceptance 3 tests |
-| the write after the check -> before it | the four acceptance 3 tests |
-| the path joined with `/` -> with `path.sep` | acceptance 1 and 2 (Windows) |
-| `fileAt` on a failed git -> its stdout, or `''` | acceptance 9 |
-| `fileAt` output -> trimmed | acceptance 9, acceptance 1 and 2 |
-| `committed !== undefined` -> removed | equivalent: `withCardStatus(undefined)` throws inside the `try`, so the step fails the same way |
-| `fileAt` env `GIT_NO_LAZY_FETCH=1` -> removed | acceptance 9 (the scripted runner records the env) |
-| `fileAt` env `GIT_ALLOW_PROTOCOL=''` -> removed | acceptance 9 |
-
-R3 decision 1 (block) on 50295b36: P0 at `src/probes/git.ts:384`, `fileAt` could fetch a blob a partial clone lacks, which the card forbids (network, credentials). Repair: `fileAt` sets `GIT_NO_LAZY_FETCH=1` and `GIT_ALLOW_PROTOCOL=''`, as `cleanMergeParent` and `firstAfter` do. The acceptance 9 test now also asserts both values, and a new test `fetches no blob that a partial clone lacks` runs `fileAt` on a `--filter=blob:none` clone. On the src of 50295b36 both tests fail; the clone fetched the blob. Each env value removed alone fails the acceptance 9 test. To stay in budget, the repair also folded two comments and one test line. Budget: 129 lines outside the card file.
