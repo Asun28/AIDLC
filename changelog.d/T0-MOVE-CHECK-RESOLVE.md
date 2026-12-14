@@ -1,0 +1,1 @@
+- T0-MOVE-CHECK-RESOLVE: `scripts/move-check.ts` resolves the rare forms of issue 975: a name in its namespace, a class type parameter in a member, wrapped default exports, repeated and outside `export *`, `import X = A . B`, a class `extends` call and `require` read as a value.

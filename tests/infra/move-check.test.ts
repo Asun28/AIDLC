@@ -604,6 +604,8 @@ test('RESOLVE F21: a member reads a type parameter of its class as that paramete
 
 test('RESOLVE H4a: a use of a function that has a delegate fails in a class extends expression', async () => {
   failsOn(await check(MOVED, swap(MOVED, A, 'export class Sample {', 'export class Sample extends run({} as never, 1) {'), { ...HOST, changed: ['Sample'] }), 'Sample:', 'uses run');
+  // An `implements` clause is a type position.
+  passes(await check(MOVED, swap(MOVED, A, 'export class Sample {', 'export class Sample implements run {'), { ...HOST, changed: ['Sample'] }));
 });
 
 test('RESOLVE H4b: a type alias or a type parameter binds no value, and a parameter binds no type', async () => {
@@ -614,6 +616,12 @@ test('RESOLVE H4b: a type alias or a type parameter binds no value, and a parame
   // The parameter of a type predicate is the value its function binds.
   const predicate = (mod: string): Files => ({ 'src/a.ts': `import { x } from './${mod}.ts';\n\nexport function f(x: unknown): x is string {\n  return typeof x === 'string';\n}\n\nexport class Sample {}\n` });
   passes(await check(predicate('m'), predicate('n'), SAMPLE));
+  // Each value binder binds no type, and a mapped key or an `infer` binds no value.
+  const scoped = (mod: string, unit: string): Files => ({ 'src/a.ts': `import { X } from './${mod}.ts';\n\n${unit}\n\nexport class Sample {}\n` });
+  const body = (b: string): string => `export function f(): unknown { ${b} let y: X | undefined; return y; }`;
+  for (const unit of ['export const f = function X(): X | undefined { return undefined; };', body('{ var X = 1; }'), 'export enum f { X = 1, Y = (0 as unknown as X) }', body('const X = 1;'), body('function X(): void {}'),
+    'export function f(): unknown { for (const X of [1]) { let y: X | undefined; return y; } }', 'export function f(): unknown { try { return 1; } catch (X) { let y: X | undefined; return y; } }', "export type f = { [X in 'a']: typeof X };", 'export type f<T> = T extends infer X ? typeof X : never;'])
+    failsOn(await check(scoped('m', unit), scoped('n', unit), SAMPLE), 'f:', 'import:src/n.ts#X');
 });
 
 test('RESOLVE H4c: require read as a value, in parentheses or through an alias, uses every family function', async () => {
@@ -623,6 +631,8 @@ test('RESOLVE H4c: require read as a value, in parentheses or through an alias, 
 test('RESOLVE F5b: a value `export *` of a module outside the family keeps a name of that module a value', async () => {
   const outside = (a: string): Files => ({ 'src/a.ts': `${a}export * from 'ext';\n\nexport class Sample {}\n`, 'src/b.ts': "export { X } from 'ext';\n" });
   passes(await check(outside("export type * from './b.ts';\n"), outside("export * from './b.ts';\n"), SAMPLE));
+  // A value path to another target keeps a type-only name type only.
+  failsOn(await check({ ...outside("export type * from './b.ts';\n"), 'src/b.ts': 'export const X = 1;\n' }, { 'src/a.ts': "export * from './b.ts';\n\nexport class Sample {}\n", 'src/b.ts': 'export const X = 1;\n' }, SAMPLE), 'src/a.ts', 'X', 'type only');
 });
 
 test('RESOLVE H6: a module that exports a delegated function as a type only does not use it', async () => {
