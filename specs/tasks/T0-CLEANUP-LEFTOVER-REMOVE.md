@@ -69,3 +69,55 @@ npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts test
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass and fail on the base with T0-CLEANUP-LEFTOVER-CHECK; item 4 holds every existing test of both files.
+
+## Attempt evidence
+
+Base: main 0b3d7587, which holds T0-CLEANUP-LEFTOVER-CHECK (PR 1075), T0-CLEANUP-LEFTOVER-PATHS (PR 1083) and T0-CLEANUP-LEFTOVER-BYTES (PR 1088). No prototype was applied; the target lines were read on that base. RED commit c4220731 holds the new tests on unchanged src.
+Each run below sets `GIT_CONFIG_GLOBAL` to an empty file and `GIT_CONFIG_NOSYSTEM=1`. Windows: Node 22.23.1, git 2.56.1. WSL Ubuntu: Node 22.23.1, git 2.43.0, a copy of the worktree files.
+
+The checks run in this order: the empty-or-`node_modules` removal of T0-CLOSE-LEFTOVER-DIR, then `repositoryOrLink` (R2, R3), then `leftoverReason`, then `removeCheckedLeftover` (copy, then `rmSync`). The guards come before git, so git never reads through a link in the leftover.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED c4220731, `T0-CLEANUP-LEFTOVER-REMOVE acceptance 1` | fails on both by the refusal `... git lists no worktree of branch T0-CLOSING there` |
+| 2 | RED c4220731, rows (remove a), (remove b), (remove c), (remove i) | fail on both: the message has no `; it stays:` ending |
+| 2 | rows (remove d) to (remove h), (remove j), (remove k) on the base | pass on both; each fails under R5, R6 and its git.ts mutant below |
+| 3 | RED c4220731, `acceptance 3(a)` and `3(b)` | fail on both by the message |
+| 1 to 3 | the candidate | pass on both |
+| 4 | `git diff origin/main...HEAD -U0 -- tests/` | 0 removed lines; every existing test of both scenario files passes |
+| 5 | mutant sweep below | each named test fails |
+| 6 | the doc sentences and `changelog.d/T0-CLEANUP-LEFTOVER-REMOVE.md`; the pins of T0-CLOSE-CLEANUP-2 acceptance 8 and T0-CLOSE-EVIDENCE-CHECK acceptance 11 | pass unchanged |
+| 7 | `npm run typecheck` (with `check:tree`) in the DoD | clean |
+
+RED, `tests/scenarios/card-close-cleanup.test.ts` on c4220731: Windows 94 tests, 87 pass, 7 fail; WSL 99 tests, 92 pass, 7 fail. The same 7 tests fail on both.
+Both scenario files on a590645d, WSL: 219 tests, 213 pass, 0 fail, 6 skipped. Windows: the DoD below.
+The 92 test files that `aidlc cards impact T0-CLEANUP-LEFTOVER-REMOVE --worktree` lists, `tests/scenarios/fault-points.test.ts` of verify-card-run-writes among them, on a590645d, Windows: 2828 tests, 2804 pass, 0 fail, 24 skipped. `src/loop/card-closure.ts` changes no card-run write and no journal append.
+Guard rows added beside the card's rows: (guards remove a) a `.git` file whose relative `gitdir:` target exists; (guards remove b) a `.git` file whose target is missing, with a changed `app/Main.kt`; `acceptance 2 (guards bytes)` a link named `l<FF>`, WSL only, because the shared `record` helper reads names as strings.
+
+Guard sweep (acceptance 5). Each mutant is applied alone in its own copy and runs `tests/scenarios/card-close-cleanup.test.ts`; the worktree files are never mutated. C is a row of `undecided`, D a test of T0-CLOSE-LEFTOVER-DIR, F a row of T0-CLEANUP-LEFTOVER-FINDINGS. WSL ran on a590645d. Windows ran on 933b620a, which differs from a590645d in two comment lines of src and in the place of the bytes guard. On 933b620a that guard was row W of `undecided`: an untracked file `n<U+FFFD>` on Windows, reason `1 findings: ?? n<U+FFFD>`.
+
+| Mutant | Loosened form | Failing tests, WSL Ubuntu | Failing tests, Windows |
+|---|---|---|---|
+| R1 | `.review/` not kept | 1, 3a | 1, 3a |
+| R2 | no `.git` guard | C remove a, remove b, guards remove a | the same |
+| R3 | no link scan | C remove c, remove i, 2 (guards bytes) | C remove c, remove i |
+| R4 | the scan reads the top level only | C remove i | C remove i |
+| R5 | `leftoverReason` left out | C a, b, c, guards a, remove d to h, j, k, guards remove b; CHECK 7 (both); D 2c, 2d; CLEANUP-2 11, 14 | the same, plus row W |
+| R6 | the removal before `leftoverReason` | as R5 without CLEANUP-2 11 and 14, plus 1 | the same, plus row W |
+| R7 | the directory not removed | 1, 3b | 1, 3b |
+| R8 | a held path not refused | D 2f, 2g | D 2f, 2g |
+| R9 | a copy or removal that throws not caught | 3a, 3b | 3a, 3b |
+| R10 | `.review/` copied before the guards | every C row, 3a | every C row, 3a, plus row W |
+| R11 | `--exclude-standard` added (git.ts) | F f, g, h, guards; C remove d, e, f | the same |
+| R12 | nested rules not anchored (git.ts) | F i, guards, n, guards n, o; C remove g; BYTES a | the same without F o (skips) |
+| R13 | gitlinks dropped (git.ts) | F j; C remove h; PATHS 1; BYTES b | F j; C remove h; PATHS 1 |
+| R14 | any ignored directory counted as output (git.ts) | F l, guards, n, guards n, o; C remove j | the same without F o |
+| R15 | any remote counted (git.ts) | F k; C remove k | F k; C remove k |
+| G1 | `.git` guard: `isDirectory()` for `!isFile()` | C remove b | C remove b |
+| G2 | `.git` guard: any file passes | C guards remove a | C guards remove a |
+| G3 | `.git` guard: any file is a repository | C guards remove b | C guards remove b |
+| G4 | `gitdir:` resolved from the process folder | C guards remove a | C guards remove a |
+| G5 | the walk reads names as strings | 2 (guards bytes) | none, equivalent: Windows names are UTF-16, so a string read loses no byte |
+| G6 | no return after the removal | 1 | 1 |
+
+Equivalent: `oneLine` of the copy or removal error, because both errors are one line. Not tested: a `.git` entry that is neither a file, a directory nor a link (a FIFO); the guard counts it as a repository.
