@@ -1,7 +1,7 @@
 ---
 id: T0-MOVE-CHECK-CANON-TREE
 title: "The move check reads its canonical form from the syntax tree, so the comment, callback and call forms of issue 975 read right"
-status: todo
+status: merged
 branch: T0-MOVE-CHECK-CANON-TREE
 worktree: D:\wt\AIDLC\T0-MOVE-CHECK-CANON-TREE
 allow_paths:
