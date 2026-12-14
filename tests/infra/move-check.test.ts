@@ -662,6 +662,9 @@ const GO = { ...SAMPLE, move: { go: 'src/b.ts' }, callAlias: { callRate: 'rate' 
 
 test('CANON-TREE F22: only the parameter deps of the moved function reads as this, not a deps of a callback', async () => {
   failsOn(await check(goBase('return ((deps: { rate: number }) => this.rate)({ rate: x });'), goHead('return ((deps: { rate: number }) => deps.rate)({ rate: x });'), GO), 'Sample.go', 'body');
+  const method = (body: string): Files => one('', `  rate = 1;\n\n  go(deps: { rate: number }): number {\n    return ${body};\n  }\n`);
+  failsOn(await check(method('this.rate'), method('deps.rate'), SAMPLE), 'Sample.go', 'body');
+  failsOn(await check(goBase('return this?.rate(x);'), goHead('return deps?.rate(x);'), GO), 'Sample.go', 'body');
 });
 
 test('CANON-TREE H13: a call alias reads only a call, not a comparison that looks like type arguments', async () => {
@@ -672,6 +675,8 @@ test('CANON-TREE F17: an optional call with type arguments of a moved function p
   const optional = one('', '  private f<T>(x: T): T {\n    return x;\n  }\n\n  go(): number | undefined {\n    return this.f?.<number>(1);\n  }\n');
   const optionalHead = { ...one("import { f } from './b.ts';\n\n", '  go(): number | undefined {\n    return f?.<number>(1);\n  }\n'), 'src/b.ts': 'export function f<T>(x: T): T {\n  return x;\n}\n' };
   passes(await check(optional, optionalHead, { ...SAMPLE, move: { f: 'src/b.ts' } }));
+  failsOn(await check(swap(optional, 'src/a.ts', 'this.f?.<number>(1)', 'this.f'), swap(optionalHead, 'src/a.ts', 'f?.<number>(1)', 'f'), { ...SAMPLE, move: { f: 'src/b.ts' } }), 'Sample.go', 'body');
+  failsOn(await check(one('', '  K = (): number => 1;\n\n  go(): number {\n    return this.K();\n  }\n'), one('const K = (): number => 1;\n\n', '  go(): number {\n    return K();\n  }\n'), { ...SAMPLE, new: ['K'] }), 'Sample.go', 'body');
 });
 
 test('CANON-TREE F23 H10: a comment beside the dot of deps.<x> or of a call alias passes', async () => {
@@ -685,4 +690,5 @@ test('CANON-TREE F24: a comment in the arguments of a call that drops the host a
   passes(await check(noted('this.f(/* c */)'), notedHead('f(/* c */ this.host)'), options));
   // The comments of the dropped argument are kept.
   failsOn(await check(noted('this.f(2)'), notedHead('f(this.host /* c */, 2)'), options), 'Sample.go', '/* c */');
+  failsOn(await check(noted('this.f(2)'), notedHead('f(this.other, 2)'), options), 'Sample.go', 'other');
 });

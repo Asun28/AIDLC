@@ -1,0 +1,1 @@
+- T0-MOVE-CHECK-CANON-TREE: `scripts/move-check.ts` reads its canonical form from the syntax tree, so a comment or an optional call in a declared move passes, and a callback `deps` or a comparison never reads as a host member.
