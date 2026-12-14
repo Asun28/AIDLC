@@ -1,7 +1,7 @@
 ---
 id: T1-RUNNER-SPLIT-BYTES
 title: "The family test fails when a file of the card runner holds more than 53000 bytes, as a guard against files outgrowing one call of the Read tool"
-status: todo
+status: merged
 branch: T1-RUNNER-SPLIT-BYTES
 worktree: D:\wt\AIDLC\T1-RUNNER-SPLIT-BYTES
 plan_ref: plans/card-runner-split-2.md#order-of-work
