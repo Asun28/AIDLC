@@ -18,6 +18,7 @@ import { appendLesson, findLesson, formatLesson, hasLesson, lessonFromText, pars
 import { currentActor } from '../state/journal.ts';
 import { atomicWriteText } from '../state/store.ts';
 import { withCardStatus } from '../artifacts/card.ts';
+import { stripRunRecords } from '../artifacts/run-records.ts';
 import { resolveWorktreeRoot } from '../config.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
 
@@ -460,11 +461,27 @@ function reclaimWorktree(deps: ClosureDeps, goal: Goal, card: Card): void {
   leftover();
 }
 
-/** The metadata step: `status: merged` in the card file of the main checkout, which the session commits. */
+/**
+ * The metadata step: `status: merged` in the card file of the main checkout, which the session commits, without the sections
+ * `stripRunRecords` removes (card T0-CLOSE-RUN-RECORDS). A removal runs only when HEAD holds the same card, both read with
+ * `status: merged` and LF line ends, so the removed text stays in a commit; else the step fails and writes nothing.
+ */
 function writeMergedStatus(deps: ClosureDeps, card: Card): void {
   if (deps.config.shipPath === 'dry-run') return;
   const file = path.join(deps.repo.mainRoot, deps.config.cardsDir, `${card.id}.md`);
   const text = readFileSync(file, 'utf8');
   const merged = withCardStatus(text, 'merged');
-  if (merged !== text) atomicWriteText(file, merged);
+  const stripped = stripRunRecords(merged);
+  if (stripped !== merged) {
+    const normal = (t: string) => withCardStatus(t, 'merged').replace(/\r\n/g, '\n');
+    const committed = deps.git.fileAt(deps.repo.mainRoot, 'HEAD', path.relative(deps.repo.mainRoot, file).split(path.sep).join('/'));
+    let held = false;
+    try {
+      held = committed !== undefined && normal(committed) === normal(text);
+    } catch {
+      // A HEAD copy with no status is no copy of the card.
+    }
+    if (!held) throw new Error(`${file} differs from its copy at HEAD of the main checkout, so removing its run records could lose text; commit the card file, then run the step again`);
+  }
+  if (stripped !== text) atomicWriteText(file, stripped);
 }

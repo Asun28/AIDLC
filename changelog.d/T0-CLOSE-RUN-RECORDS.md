@@ -1,0 +1,1 @@
+- T0-CLOSE-RUN-RECORDS: `card close --metadata` removes the `## Attempt evidence` and `## PR summary` sections of the card it marks merged, and fails without a write when the card file differs from its copy at `HEAD` apart from `status` and line ends.

@@ -379,6 +379,12 @@ export class GitProbe {
     return ok(r) && nulList(r.stdout).every((name) => name === file) ? oldest : undefined;
   }
 
+  /** `git cat-file blob <ref>:<file>`: every byte git prints, or undefined when git fails or the commit holds no such file (card T0-CLOSE-RUN-RECORDS). */
+  fileAt(cwd: string, ref: string, file: string): string | undefined {
+    const r = this.git(cwd, ['cat-file', 'blob', `${ref}:${file}`]);
+    return ok(r) ? r.stdout : undefined;
+  }
+
   private answer(cwd: string, args: string[]): string | undefined {
     const r = this.git(cwd, args);
     return ok(r) ? r.stdout.trim() : undefined;
