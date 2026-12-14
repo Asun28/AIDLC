@@ -150,7 +150,7 @@ export class CardRunner {
       paths: this.paths,
       ops: this.ops,
       gh: this.gh,
-      shipBindings: (run) => this.shipBindings(run),
+      shipBindings: (run, policy) => this.shipBindings(run, policy),
       applyShipResult: (goal, card, run, result, operationId, reviewKey, candidateDigest, bindings, resume) => this.applyShipResult(goal, card, run, result, operationId, reviewKey, candidateDigest, bindings, resume),
       saveRun: (run, within) => this.saveRun(run, within),
       deliverState: (goal, card, saved, owed, writer) => this.deliverState(goal, card, saved, owed, writer),
@@ -533,8 +533,8 @@ export class CardRunner {
   }
 
   /** Calls `shipBindings` in `src/loop/card-ship.ts`. */
-  shipBindings(run: CardRun): { policyHash: string; deltaPaths?: string[] } {
-    return shipBindings(this.host, run);
+  shipBindings(run: CardRun, policy?: string): { policyHash: string; deltaPaths?: string[] } {
+    return shipBindings(this.host, run, policy);
   }
 
   /** Calls `formalReview` in `src/loop/card-formal-review.ts`. */

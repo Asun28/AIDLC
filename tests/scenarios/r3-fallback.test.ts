@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
-import { makeFixture, waitReasons, writeCard } from './_harness.ts';
+import { makeFixture, POLICY_READ, waitReasons, writeCard } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { GoalStore } from '../../src/state/goal-store.ts';
@@ -12,6 +12,7 @@ import { reviewerEnv } from '../../src/review/pre-review.ts';
 import { RECONCILE_GRACE_MS, addMs, type CardRun, type ReviewInvocation, type Verdict } from '../../src/core/types.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 import { stableStringify } from '../../src/state/store.ts';
+import { createHash } from 'node:crypto';
 
 const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n';
 const BLOCK = '{"verdict":"block","reasons":["[spec] 6 tests @ src/t0-fb.ts:1: no RED -> add a failing test"],"axes":{"spec":{"verdict":"block","reasons":["tests"]},"standards":{"verdict":"pass","reasons":[]}}}\n';
@@ -565,6 +566,7 @@ test('in a git repository the level is counted from the pinned candidate range, 
   const { fx, makeRunner, card, g, argv, run } = await atReview(false, {
     formalReview: EFFORT_PRIMARY,
     script: {
+      ...POLICY_READ,
       'git rev-parse': { stdout: 'sha-1\n' },
       'git status': { stdout: '' },
       'git diff --text main...sha-1': { stdout: NUL_THRESHOLD_DIFF },
@@ -932,5 +934,93 @@ test('T0-R3-FILES-NAMES acceptance 2: a dispatch whose command is empty rejects 
     assert.deepEqual(marker.keys, ['invocationId', 'candidateSha', 'at', 'error', 'key', 'seq']);
   } finally {
     s.fx.cleanup();
+  }
+});
+
+/** Card T1-REVIEW-POLICY-PIN: a git-mode card at R2 on sha-1, an uncommitted REVIEW.md in the main checkout, and `read` answering the merge base read. */
+function policyPin(config: Record<string, unknown> = {}, verdict = PASS) {
+  const fx = makeFixture({ config: { gateRequired: true, preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 3, timeoutMs: 1000, onExhausted: 'stop', shell: false }, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false }, ...config } });
+  writeFileSync(path.join(fx.repo.mainRoot, 'REVIEW.md'), 'checkout policy\n', 'utf8');
+  const read: { mergeBase: Partial<ExecReceipt>; tree: string } = { mergeBase: { stdout: 'base-1\n' }, tree: '100644 blob blob-1\tREVIEW.md\n' };
+  const prompts: string[] = [];
+  const script = scriptedRunner({
+    'git merge-base main sha-1': () => read.mergeBase,
+    'git ls-tree --full-tree base-1 -- REVIEW.md': () => ({ stdout: read.tree }),
+    'git cat-file blob blob-1': { stdout: 'merge base policy\n' },
+    'git rev-parse': { stdout: 'sha-1\n' },
+    'git status': { stdout: '' },
+    'git diff --name-only': { stdout: 'src/t1-pin.ts\u0000' },
+    'git diff': { stdout: 'diff --git a/src/t1-pin.ts b/src/t1-pin.ts\n+export const pin = 1;\n' },
+    'fake-r': (args) => (prompts.push(args.at(-1)!), { stdout: verdict }),
+  });
+  const ship = new DryRunShipPath(['merged']);
+  const runner = new CardRunner({ ...fx.deps, repo: { ...fx.repo, isGit: true }, shipPath: ship, runner: script });
+  writeCard(fx, { id: 'T1-PIN', title: 'policy pin', allowPaths: ['src/t1-pin.ts'] });
+  const goal = fx.controller.createGoal({ text: 'implement T1-PIN', source: 'card', ref: 'T1-PIN', affectedSurfaces: [] }, { cards: ['T1-PIN'] });
+  fx.controller.next(goal.id);
+  fx.controller.report({ goalId: goal.id, generation: 0, result: 'cards-projected', data: { cards: ['T1-PIN'] } });
+  const card = fx.card('T1-PIN');
+  const g = () => fx.goal(goal.id);
+  const r = runner.next(g(), card, fx.controller.ensureCardRun(g(), 'T1-PIN'));
+  runner.next(g(), card, runner.recordAttempt(g(), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-1' }));
+  return { fx, runner, ship, card, g, read, prompts, stored: () => fx.store.getCardRun(goal.id, 'T1-PIN')!, merges: () => fx.ops.list({ goalId: goal.id, kind: 'merge' }).length };
+}
+
+test('T1-REVIEW-POLICY-PIN acceptance 2: in git mode R2, R3 and the ship binding apply and hash the REVIEW.md of the merge base, not the checkout file [R2] [R3]', async () => {
+  const { fx, runner, card, g, prompts, stored } = policyPin();
+  try {
+    const hash = createHash('sha256').update('merge base policy\n', 'utf8').digest('hex');
+    const round = await runner.preReview(g(), card, stored());
+    assert.equal(runner.next(g(), card, round.run).directive.kind, 'review');
+    const f = await runner.formalReview(g(), card, stored());
+    assert.deepEqual(prompts.map((p) => [p.includes('merge base policy'), p.includes('checkout policy')]), [[true, false], [true, false]]);
+    assert.deepEqual([round.round.policyHash, f.run.review.invocations.at(-1)?.policyHash, runner.shipBindings(f.run).policyHash], [hash, hash, hash]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T1-REVIEW-POLICY-PIN acceptance 3-4: a merge base without REVIEW.md gives the built-in text; while the merge base read fails, R2, R3 and the ship refuse with nothing run or recorded [R2] [R4]', async () => {
+  const { fx, runner, ship, card, g, read, prompts, stored, merges } = policyPin();
+  const refused = /git merge-base main sha-1 failed \(exit 128\)/;
+  const failing = (fail: boolean) => void (read.mergeBase = fail ? { exitCode: 128, stderr: 'fatal: Not a valid object name main\n' } : { stdout: 'base-1\n' });
+  try {
+    read.tree = '';
+    failing(true);
+    await assert.rejects(() => runner.preReview(g(), card, stored()), refused);
+    assert.deepEqual([prompts.length, stored().preReview.rounds.length], [0, 0]);
+    failing(false);
+    const round = await runner.preReview(g(), card, stored());
+    assert.deepEqual([prompts[0]!.includes('Must-block: out of scope'), prompts[0]!.includes('checkout policy')], [true, false]);
+    assert.equal(runner.next(g(), card, round.run).directive.kind, 'review');
+    failing(true);
+    await assert.rejects(() => runner.formalReview(g(), card, stored()), refused);
+    assert.deepEqual([prompts.length, stored().review.invocations.length], [1, 0]);
+    failing(false);
+    assert.equal((await runner.formalReview(g(), card, stored())).classified.outcome, 'pass');
+    failing(true);
+    assert.throws(() => runner.next(g(), card, stored()), refused);
+    assert.throws(() => runner.shipBindings(stored()), refused);
+    assert.deepEqual([ship.requests.length, merges()], [0, 0]);
+    failing(false);
+    assert.deepEqual([runner.next(g(), card, stored()).directive.kind, ship.requests.length, merges()], ['close', 1, 1]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T1-REVIEW-POLICY-PIN R3 decisions 1-2: a ship whose merge base read fails records no R2 hand-off and no event first, and its binding reads no second time [R4]', async () => {
+  const { fx, runner, card, g, read, stored } = policyPin({ preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'ship', shell: false }, formalReview: { command: [], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } }, BLOCK.replace('src/t0-fb.ts', 'src/t1-pin.ts'));
+  const handoffs = () => [stored().preReview.handoffs.length, fx.events(g().id).filter((e) => e.type === 'PRE_REVIEW_DECIDED' && e.data['exhausted'] === true).length];
+  try {
+    const round = await runner.preReview(g(), card, stored());
+    read.mergeBase = { exitCode: 128, stderr: 'fatal: Not a valid object name main\n' };
+    assert.throws(() => runner.next(g(), card, round.run), /git merge-base main sha-1 failed \(exit 128\)/);
+    assert.deepEqual(handoffs(), [0, 0]);
+    let reads = 0; // decision 2: only the first read succeeds, so a second read would fail after the hand-off
+    Object.defineProperty(read, 'mergeBase', { get: () => (++reads === 1 ? { stdout: 'base-1\n' } : { exitCode: 128, stderr: 'fatal: Not a valid object name main\n' }) });
+    assert.deepEqual([runner.next(g(), card, stored()).directive.kind, ...handoffs(), reads], ['close', 1, 1, 1]);
+  } finally {
+    fx.cleanup();
   }
 });

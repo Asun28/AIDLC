@@ -1,0 +1,1 @@
+- T1-REVIEW-POLICY-PIN (issue 383): in a git repository an R2 round, an R3 decision and a ship-path binding apply and hash the REVIEW.md of the merge base of the base and the candidate, read with git, not the main checkout's working-tree file; a failed read refuses the dispatch.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { makeFixture, writeCard, driveCardToDone, candidateShaFor, countedFailures, goalForCards, InjectedShipPath, T0 } from './_harness.ts';
+import { makeFixture, POLICY_READ, writeCard, driveCardToDone, candidateShaFor, countedFailures, goalForCards, InjectedShipPath, T0 } from './_harness.ts';
 import { DryRunShipPath, ScaffoldShipPath, classifyShipOutput, type ShipOutcomeClass, type ShipRequest, type ShipResult } from '../../src/delivery/ship.ts';
 import { DEFAULT_LEASE_TTL_MS, FencedError, resourceKeys } from '../../src/coordination/lease.ts';
 import { CardRun, ShippedFacts, addMs, type JournalEvent, type Verdict } from '../../src/core/types.ts';
@@ -1684,6 +1684,7 @@ test('T1-REVIEW-FINDINGS-2 R3 decision 1: the review checkout is probed for unco
     let status = '';
     let dispatched = 0;
     const script = scriptedRunner({
+      ...POLICY_READ,
       'git rev-parse': { stdout: 'sha-1\n' },
       'git status': () => ({ stdout: status }),
       'git diff --name-only': { stdout: 'src/t1-wt.ts\u0000' },
@@ -2308,6 +2309,7 @@ test('T1-REVIEW-FINDINGS-3 acceptance 12: a failed attempt clears the active rec
     let statuses: string[] = [];
     let dispatched = 0;
     const script = scriptedRunner({
+      ...POLICY_READ,
       'git rev-parse': { stdout: 'sha-1\n' },
       'git status': () => ({ stdout: statuses.shift() ?? '' }),
       'git diff --name-only': { stdout: 'src/t1-tw.ts\u0000' },

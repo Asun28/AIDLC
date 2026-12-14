@@ -342,3 +342,33 @@ describe('GitProbe.fileAt (card T0-CLOSE-RUN-RECORDS)', () => {
     assert.deepEqual([missing(), new GitProbe().fileAt(clone, 'HEAD', 'a.txt'), missing()], [true, undefined, true], 'the blob is missing, gives no text, and stays missing');
   });
 });
+
+describe('GitProbe.fileAtMergeBase (card T1-REVIEW-POLICY-PIN)', () => {
+  it('T1-REVIEW-POLICY-PIN acceptance 1: fileAtMergeBase returns the file of the merge base, which a base sync moves [R1] [R2]', (t) => {
+    const repo = tmpDir('aidlc-policy-pin-');
+    t.after(() => rmSync(repo, { recursive: true, force: true }));
+    const commit = (text: string) => {
+      writeFileSync(path.join(repo, 'REVIEW.md'), text, 'utf8');
+      git(repo, ['add', '-A']);
+      git(repo, ['commit', '-qm', text.trim()]);
+    };
+    git(repo, ['init', '-q', '-b', 'main']);
+    mkdirSync(path.join(repo, 'REVIEW.dir'));
+    writeFileSync(path.join(repo, 'REVIEW.dir', 'x'), 'x\n', 'utf8');
+    commit('base\n');
+    git(repo, ['checkout', '-q', '-b', 'card']);
+    commit('candidate\n');
+    git(repo, ['checkout', '-q', 'main']);
+    commit('later\n');
+    // The base sync keeps the card's own REVIEW.md; the working tree holds an uncommitted one.
+    git(repo, ['checkout', '-q', '-b', 'synced', 'card']);
+    git(repo, ['merge', '-q', '--no-edit', '-X', 'ours', 'main']);
+    writeFileSync(path.join(repo, 'REVIEW.md'), 'uncommitted\n', 'utf8');
+    const probe = new GitProbe();
+    assert.deepEqual([probe.fileAtMergeBase(repo, 'main', 'card', 'REVIEW.md'), probe.fileAtMergeBase(repo, 'main', 'synced', 'REVIEW.md'), probe.fileAtMergeBase(repo, 'main', 'card', 'MISSING.md'), probe.fileAtMergeBase(repo, 'main', 'card', 'REVIEW.dir')], ['base\n', 'later\n', undefined, undefined]);
+    assert.throws(() => probe.fileAtMergeBase(repo, 'main', 'no-such-ref', 'REVIEW.md'), GitProbeError);
+    const offline: unknown[] = [];
+    const recording = new GitProbe((c, a, o) => (offline.push([o?.env?.['GIT_NO_LAZY_FETCH'], o?.env?.['GIT_ALLOW_PROTOCOL']]), runSync(c, a, o)));
+    assert.deepEqual([recording.fileAtMergeBase(repo, 'main', 'card', 'REVIEW.md'), offline], ['base\n', [['1', ''], ['1', ''], ['1', '']]], 'each read takes no lazy fetch and no transport');
+  });
+});

@@ -45,6 +45,8 @@ function movedHead(deps: ShipDeps, card: Card, run: CardRun): CardDirective | un
 /** Ship the candidate, or with `resume` call `resumeCi` on that PR under the same checks and fence, with no review step (card T0-SHIP-CI-WAIT-RESUME). */
 export function ship(deps: ShipDeps, goal: Goal, card: Card, run: CardRun, resume?: number): { run: CardRun; directive: CardDirective } {
   const now = deps.clock();
+  // R4: the policy is read before the gates, which can record a hand-off, so a failed read refuses with nothing recorded.
+  const policy = reviewPolicy(deps, reviewCheckout(deps, run), run.base?.oid ?? deps.config.base, run.candidate?.sha ?? 'HEAD');
   if (hasUnreconciledRerun(run.ci)) {
     return deps.waitOn(run, card, 'ci-rerun', 90, 'A CI rerun is persisted but not reconciled; look it up (aidlc card ci-reconcile) before shipping again.');
   }
@@ -70,7 +72,7 @@ export function ship(deps: ShipDeps, goal: Goal, card: Card, run: CardRun, resum
   }
   // A ship-path decision is bound here, before any intent: the policy in force (R8) and the delta since the formal stage's
   // last reviewed candidate (R9); a delta above the cap refuses the dispatch with nothing recorded.
-  const bindings = deps.shipBindings(run);
+  const bindings = deps.shipBindings(run, policy);
   // Fence and record intent before the external mutation, in one section of the card lease lock, the lock the takeover's
   // ledger check holds: an intent recorded first refuses the takeover, a takeover first fences this ship before any intent.
   const cardKey = resourceKeys.card(deps.repo.key, card.id);
@@ -239,16 +241,16 @@ function settleThrownShip(deps: ShipDeps, goal: Goal, card: Card, operationId: s
 }
 
 /**
- * What binds a ship-path decision at dispatch (its reviewer receives no prompt): the sha256 of the REVIEW.md in force, recorded
+ * What binds a ship-path decision at dispatch (its reviewer receives no prompt): the sha256 of the REVIEW.md in force (`policy`, the text ship() read, else read here), recorded
  * when the verdict document names no `policy_hash`, and the paths of the delta since the candidate the formal stage last
  * reviewed, against which its new findings are marked: none before the stage's first decision, empty for the same commit,
  * the committed diff for another commit in a git repository (a delta above the cap refuses the dispatch), none elsewhere.
  */
-export function shipBindings(deps: ShipDeps, run: CardRun): { policyHash: string; deltaPaths?: string[] } {
+export function shipBindings(deps: ShipDeps, run: CardRun, policy?: string): { policyHash: string; deltaPaths?: string[] } {
   const since = lastReviewedSha(run, 'formal');
   const sha = run.candidate?.sha;
   const deltaPaths = since === undefined ? undefined : since === sha ? [] : deps.repo.isGit && sha ? collectDelta(deps, reviewCheckout(deps, run), since, sha, deps.config.formalReview.maxDiffBytes, 'formalReview.maxDiffBytes').changedPaths : undefined;
-  return { policyHash: policyHash(reviewPolicy(deps)), deltaPaths };
+  return { policyHash: policyHash(policy ?? reviewPolicy(deps, reviewCheckout(deps, run), run.base?.oid ?? deps.config.base, sha ?? 'HEAD')), deltaPaths };
 }
 
 /** Why the record re-read before the ship dispatch is not the one the gate admitted; undefined when it still is. */
