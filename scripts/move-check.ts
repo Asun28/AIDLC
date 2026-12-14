@@ -346,6 +346,8 @@ function parseSide(files: Files, options: MoveOptions): Side {
    */
   const usesOf = (nodes: readonly ts.Node[], root: ts.Node, file: string): Set<string> => {
     const out = new Set<string>();
+    // `require` is the loader unless the file binds it as a value: a type alias, an interface, an ambient `declare` or a type-only import binds none.
+    const decl = side.declared.get(file)!.get('require'), imp = side.imports.get(file)!.get('require'), freeRequire = decl ? ts.isTypeAliasDeclaration(decl) || ts.isInterfaceDeclaration(decl) || hasModifier(decl, ts.SyntaxKind.DeclareKeyword) : !imp || imp.typeOnly;
     const chain = (start: ts.Node, first: string): string[] => {
       let n = start, mod = first;
       for (;;) {
@@ -367,9 +369,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
         if (t.startsWith('fam:')) out.add(t.slice(4));
         else if (mod !== undefined) for (const u of chain(n, mod)) out.add(u);
         // `require` read as a value, not called, can load any family file.
-        else if (t === 'require' && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) for (const u of topFns) out.add(u);
+        if (n.text === 'require' && freeRequire && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) for (const u of topFns) out.add(u);
       }
-      const loader = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require' && !boundInside(n.expression, root) && resolve(file, 'require') === 'require'));
+      const loader = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require' && !boundInside(n.expression, root) && freeRequire));
       if (loader) {
         let arg: ts.Expression | undefined = n.arguments[0];
         while (arg && ts.isParenthesizedExpression(arg)) arg = arg.expression;

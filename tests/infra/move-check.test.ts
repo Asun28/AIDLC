@@ -649,5 +649,6 @@ test('RESOLVE H11: an `export *` of a module whose default export is a delegated
 });
 
 test('RESOLVE H12: a call of a top-level function named require is no loader', async () => {
-  passes(await check(MOVED, probe("function require(s: string): number {\n  return s.length;\n}\n\nfunction probe(): unknown {\n  return require('./sample-b.ts');\n}"), { ...HOST, new: ['require', 'probe'] }));
+  passes(await check(MOVED, probe("function require(s: string): number {\n  return s.length;\n}\n\nfunction probe(): unknown {\n  return [require('./sample-b.ts'), (require)('./sample-b.ts')];\n}"), { ...HOST, new: ['require', 'probe'] }));
+  for (const t of ['type require = string;', 'interface require {}', 'declare function require(s: string): unknown;', "import type { require } from './sample-c.ts';"]) for (const use of ["require('./sample-b.ts')", "(require)('./sample-b.ts')"]) failsOn(await check(MOVED, probe(`${t}\n\nfunction probe(): unknown {\n  return ${use};\n}`), { ...HOST, new: ['require', 'probe'] }), 'probe:', 'uses run');
 });

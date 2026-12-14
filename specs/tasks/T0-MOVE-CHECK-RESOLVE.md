@@ -112,7 +112,7 @@ Base: main f320a3ce. Between 9f663fc3 and f320a3ce, `scripts/move-check.ts` and 
 | 5 | Diff of `docs/OPERATIONS.md`, Move check, and `changelog.d/T0-MOVE-CHECK-RESOLVE.md` | Statements (a) to (e) are in the paragraph; `changelog-fragments.test.ts` passes in the DoD |
 | 6 | `npm run typecheck` (runs `check:tree`) in the DoD | exit 0 |
 
-Guard sweep (`tools/mutants.mjs`, `mut2.txt`): each mutant loosens one guard in a scratch copy and runs the whole test file. All 31 fail at least one test.
+Guard sweep (`tools/mutants.mjs`, `mut4.txt`): each mutant loosens one guard in a scratch copy and runs the whole test file. All 37 fail at least one test.
 
 | Guard | Loosened form | Failing test |
 |---|---|---|
@@ -130,8 +130,12 @@ Guard sweep (`tools/mutants.mjs`, `mut2.txt`): each mutant loosens one guard in 
 | G27, G28 | a type-only re-export or `export type *` reaches its declaration | RESOLVE H6 |
 | G29, G30 | `export *` carries `default`; one visit of a module by star or not | RESOLVE H11 |
 | G31 | a family `function require` is a loader | RESOLVE H12 |
+| G32, G33, G37, G34 | a top-level `type require`, `interface require` or `declare function require`, or `import type { require }`, binds a value | RESOLVE H12 (repair F1) |
+| G35, G36 | a free read of a family `require` uses every function; the free read is skipped after a family name | RESOLVE H12 (repair F1) |
 
-Replay (`replay-act.txt`): the T1-RUNNER-SPLIT-ACT trial patch `step-N4.patch`, applied on main f320a3ce with the draft's ACT arguments. The main script and the card script both exit 0 with `move check passed` and the same `moved:` line.
+Replay (`replay-act.txt`): the T1-RUNNER-SPLIT-ACT trial patch `step-N4.patch`, applied on main f320a3ce with the draft's ACT arguments. The main script, the card script and the repaired card script each exit 0 with `move check passed` and the same `moved:` line.
+
+Repair of R3 decision 2, finding F1 (`.review/T0-MOVE-CHECK-RESOLVE.r3.2.72438424.json`): the loader test read a top-level `type require` as a run-time binding. `usesOf` now computes `freeRequire` once per unit: `require` is the loader unless the file declares it as a value or imports it as a value. Both sites of the class use it: the loader call and the free read. Input forms the repair hunks handle, each in RESOLVE H12: no `require` binding (H4c, CHECK-HOST tests), a top-level function (passes, call and free read), a type alias, an interface, an ambient `declare function`, and a type-only import (each fails `uses run`, call and free read). RED of the repair assertions against the pre-repair script aed9e46b: H12 fails `no failure starts with "probe:"` (`red-repair-1.txt`). Not handled: a non-instantiated `namespace require {}` reads as a value binding; issue 975 does not name it and no family file holds one. Budget after the repair: 150 lines.
 
 ## PR summary
 
@@ -142,7 +146,7 @@ Replay (`replay-act.txt`): the T1-RUNNER-SPLIT-ACT trial patch `step-N4.patch`, 
 R3 of T1-RUNNER-SPLIT-CHECK and T1-RUNNER-SPLIT-CHECK-HOST found these forms, and the owner deferred them to issue 975. The card-runner split depends on this check. The fix closes the gaps before a later move meets one.
 
 ### How / Behaviour
-`declares` and `boundInside` bind a name only in its namespace, value or type, and a member sees its class type parameters. The parser unwraps assertions in a default export, merges repeated `export *` and reads `import X = A.B` from the syntax tree. `follow` makes a name a value when any path to its target is a value. `reach` skips type-only exports and `default` behind `export *`. `usesOf` visits a class `extends` expression and counts `require` read as a value as a use of every family function.
+`declares` and `boundInside` bind a name only in its namespace, value or type, and a member sees its class type parameters. The parser unwraps assertions in a default export, merges repeated `export *` and reads `import X = A.B` from the syntax tree. `follow` makes a name a value when any path to its target is a value. `reach` skips type-only exports and `default` behind `export *`. `usesOf` visits a class `extends` expression and counts `require` read as a value as a use of every family function. A type-only or ambient declaration of `require` leaves it the loader.
 
 ### System impact
 CLI/API/state compatibility: Not applicable: the script options, output and exit codes do not change; it writes no state.
@@ -157,7 +161,7 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 Eleven `RESOLVE` tests in `tests/infra/move-check.test.ts` hold the forms. Each fails on main and passes on this change.
-Failure cases: each of 31 loosened guards fails a test; the card's Attempt evidence lists them.
+Failure cases: each of 37 loosened guards fails a test; the card's Attempt evidence lists them. The R3 decision 2 finding F1 has a regression assertion in RESOLVE H12.
 Evidence and verification limits: the DoD passed on Windows; CI runs the full suite and the build.
 
 ### Risk
