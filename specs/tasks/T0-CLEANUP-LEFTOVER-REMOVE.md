@@ -1,7 +1,7 @@
 ---
 id: T0-CLEANUP-LEFTOVER-REMOVE
 title: "card close --cleanup removes a folder git already unregistered when the git check gives no reason, no .git entry names a repository and no entry is a link (issue 1044)"
-status: todo
+status: merged
 branch: T0-CLEANUP-LEFTOVER-REMOVE
 allow_paths:
   - src/loop/worktree-reclaim.ts
