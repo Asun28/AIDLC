@@ -78,3 +78,28 @@ npm run build && npm run bench -- --check
 ```
 - Expected exit code: 0
 - Assertion: the diff changes the one value of R1 and nothing else in `bench/baseline.json`, and the PR body carries the reason of R3.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `npm run build && npm run bench -- --check` on the candidate | exit 0 |
+| 2 | Base origin/main c9ce29f6 (T1-RUNNER-SPLIT-ACT merged at 9efd4937); `npm run build`, then `npm run bench -- --json` | journey `cli.start` counts 276 modules against ceiling 264; the diff sets only that value to 276 |
+| 3 | `git log --oneline a8389063..c9ce29f6` | T0-CLOSE-RUN-RECORDS is not merged; the count 276 is the count of decision D5, so step 2 goes to step 3 |
+
+Other `cli.start` counts on the base, not changed by this card: depBytes 1269004 (ceiling 1267883), startFsCalls 157 (ceiling 143), both within their allowance.
+
+Guard sweep: none. The card changes one data value, and `tdd: false`.
+
+## PR summary
+
+### What
+`bench/baseline.json` sets the `modules` ceiling of journey `cli.start` from 264 to 276.
+
+### Why / Intent
+Step 7 of `plans/card-runner-split-2.md`. Main a8389063 counted 272 modules on `cli.start`. The four move cards of stage 2 (T1-RUNNER-SPLIT-FINDINGS, T1-RUNNER-SPLIT-ASSESS, T1-RUNNER-SPLIT-ATTEMPT, T1-RUNNER-SPLIT-ACT) each add one family file that holds code, so the base c9ce29f6 counts 276. The limit before this card is 277, the larger of 264 times 1.05 and 264 plus 10. No other card added a module to the CLI start since a8389063; T0-CLOSE-RUN-RECORDS is not merged. The owner (asun28) approved the count 276 in the session of 2026-12-11 (decision D5 of `intent/card-runner-split-2.md`). With the ceiling at 276 the limit is 289, so a later card can add a module to the CLI start.
+
+### How / Behaviour
+One value changes by hand; `--ratchet` never raises a ceiling. Slack, allowance and every other ceiling stay unchanged.
+
+### System impact
+The required `bench` job allows up to 289 modules on `cli.start`. No source, test or doc changes.
