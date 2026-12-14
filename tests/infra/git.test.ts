@@ -199,7 +199,7 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
     assert.equal(probe.cleanMergeParent(repo, commit('extra.txt', 'x\n', '--amend'), card), undefined, 'a merge commit with a change of its own');
     g('reset', '-q', '--hard', card);
     const side = commit('b.txt', 'card side\n');
-    assert.equal(spawnSync('git', ['merge', '-q', '--no-edit', 'main'], { cwd: repo, windowsHide: true }).status, 1, 'the merge conflicts');
+    assert.equal(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'merge', '-q', '--no-edit', 'main'], { cwd: repo, windowsHide: true }).status, 1, 'the merge conflicts');
     assert.equal(probe.cleanMergeParent(repo, commit('b.txt', 'resolved\n'), side), undefined, 'a merge that resolved a conflict');
   });
   it('cleanMergeParent fetches no blob that a partial clone lacks (T0-BASE-SYNC-CLEAN-MERGE R3 decision 3)', (t) => {
