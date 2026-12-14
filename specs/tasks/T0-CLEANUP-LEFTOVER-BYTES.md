@@ -1,7 +1,7 @@
 ---
 id: T0-CLEANUP-LEFTOVER-BYTES
 title: "GitProbe.leftoverFindings keeps the bytes of git output, and refuses a filter driver or named hook it cannot disable (issue 1070)"
-status: todo
+status: merged
 branch: T0-CLEANUP-LEFTOVER-BYTES
 allow_paths:
   - src/probes/git.ts
