@@ -8,31 +8,25 @@
  * back; CLOSE verifies closure predicates; DONE/STOP return. Every attempt is recorded in the
  * effort episode; every external mutation records intent first.
  */
-import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { SHIP_REASON, type CardDecision } from '../core/card-machine.ts';
-import { checkAdmission } from '../core/deadlines.ts';
-import { createEpisode, ladderNumber, nextEffortAction, reopenAfterReviewBlock, startAttempt } from '../core/effort.ts';
-import { findingsOfBlock, type ClassifiedVerdict } from '../core/review-policy.ts';
-import { makeStop } from '../core/stop.ts';
+import { SHIP_REASON } from '../core/card-machine.ts';
+import type { ClassifiedVerdict } from '../core/review-policy.ts';
 import { envValue } from '../core/env-name.ts';
 import type { ContinuationAct } from '../core/continuation.ts';
-import { type ActorIdentity, CardRun, type CardState, type FindingRuling, cardOwedEvent, journalHoldsOwed, leaseLive, operationIdOf, sameLeaseOwner, type Card, type DisputeKind, type EffortEpisode, type EffortLevel, type Goal, type JournalEvent, type Lease, type LoopDod, type OwedEvent, type PreReviewRound, type ReviewFinding, type Verdict } from '../core/types.ts';
-import { baselineEffort, implementerLadder } from '../core/roles.ts';
+import { type ActorIdentity, CardRun, type CardState, type FindingRuling, cardOwedEvent, journalHoldsOwed, leaseLive, operationIdOf, sameLeaseOwner, type Card, type DisputeKind, type EffortLevel, type Goal, type JournalEvent, type Lease, type LoopDod, type OwedEvent, type PreReviewRound, type ReviewFinding, type Verdict } from '../core/types.ts';
 import { LeaseStore, resourceKeys, type ClaimResult } from '../coordination/lease.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
 import { ReviewQueue } from '../coordination/review-queue.ts';
 import { GitProbe } from '../probes/git.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner, type SyncRunner } from '../probes/exec.ts';
-import { cardWorktreePath, codeSpan, decideWorktree, shellArg, worktreeStartCommands } from '../delivery/worktree.ts';
-import { lessonsPath, readLessons } from '../artifacts/lessons.ts';
+import { cardWorktreePath } from '../delivery/worktree.ts';
+import { lessonsPath } from '../artifacts/lessons.ts';
 import { DryRunShipPath, ScaffoldShipPath, type ShipPath, type ShipResult } from '../delivery/ship.ts';
 import { GitHubShipPath } from '../delivery/github-ship.ts';
 import { dodCall } from '../review/mutants.ts';
-import { REPRO_REQUEST } from '../review/repro.ts';
 import type { PanelResult } from '../review/pre-review.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
@@ -41,15 +35,15 @@ import type { StatePaths, RepoIdentity } from '../state/paths.ts';
 import type { ProjectConfig } from '../config.ts';
 import { resolveWorktreeRoot } from '../config.ts';
 import type { CardDirective, CardHost, DispatchWriter } from './card-host.ts';
-import { blockAnswered, classRepairNote, formalAllowance, quotedList } from './card-review-common.ts';
 import { preReview } from './card-pre-review.ts';
 import { formalReview } from './card-formal-review.ts';
-import { adoptMerge, ciReconcile, close, markClosure } from './card-closure.ts';
+import { adoptMerge, ciReconcile, markClosure } from './card-closure.ts';
 import { applyShipResult } from './card-ship-result.ts';
-import { ship, shipBindings } from './card-ship.ts';
+import { shipBindings } from './card-ship.ts';
 import { acceptFinding, amendCard, continueStop, disputeFinding, findRun, ruleFinding } from './card-findings.ts';
 import { ForeignLeaseError, assess, foreignDispatch, pathKind, takeover } from './card-assess.ts';
 import { recordAttempt, withdrawCandidate } from './card-attempt.ts';
+import { act as actOf } from './card-act.ts';
 
 export type { CardDirective } from './card-host.ts';
 export { quotedList } from './card-review-common.ts';
@@ -82,25 +76,6 @@ export interface CardRunnerDeps {
 export const LOOP_DOD_TIMEOUT_MS = 540_000;
 /** The bytes of DoD output a recorded success keeps (card T1-DOD-RECORD R3). */
 const LOOP_DOD_TAIL_BYTES = 4096;
-
-/** What the build and formal repair narrations ask for before the final DoD run (card T0-ACCEPT-TABLE). No code reads the table. */
-const ACCEPTANCE_TABLE = 'When allow_paths lists this card file, write a table in its `## Attempt evidence` section before the final DoD run, one row per acceptance item: the item number, the test or command that proves it, and its result. A row with no proof is unfinished work. Correct the table on every repair.';
-
-/** What the same narrations ask for directly before the table (card T0-PR-SUMMARY-ASK): the section the GitHub ship path makes the pull request text (`prBody`). No gate reads its style. */
-const PR_SUMMARY_ASK = 'When allow_paths lists this card file, write a `## PR summary` section in it before the final DoD run, for a person who reads the pull request: the headings `### What`, `### Why / Intent`, `### How / Behaviour`, `### System impact`, `### Security`, `### Tests and review`, `### Risk`, `### Ownership` and `### Docs` in that order, one to three short sentences under each, in ASD-STE100 style (at most 20 words a sentence, active voice, one meaning for each word) and New Zealand spelling, at most 6000 characters and no `@`. Where the repository holds `PR-TEMPLATE.md`, add each labelled line it names under its heading, with its answer, or with `Not applicable` or `Not verified` and the reason. The GitHub ship path makes it the text of the pull request it creates. Correct it on every repair.';
-
-/** What a formal repair narration asks of whoever makes the repair (card T0-REPAIR-CHECK). No gate reads it. */
-const REPAIR_CHECK = 'Before adding code, check whether removing the code the finding names fixes the defect at every site, and remove it if so. After the repair, read the repair hunks again for what they newly break: most later findings sit on or next to those lines. List in the attempt evidence each input form and failure path the repair hunks handle (for a parser, each kind of value it can be given; for I/O, each error it can raise), each with the test that covers it.';
-
-/**
- * The `Attempt <n>` label of a build narration (card T0-ATTEMPT-NUMBER): `ladder`, the ladder number of the attempt at
- * `index`, and its record number (the stored `n`, or the length plus one for an attempt not opened) when the two differ.
- */
-function attemptLabel(ladder: number, episode: EffortEpisode, index: number): string {
-  const record = episode.attempts[index]?.n ?? episode.attempts.length + 1;
-  if (record === ladder) return `Attempt ${ladder}`;
-  return `Attempt ${ladder} (record ${record} of this run; ${episode.attempts.slice(0, index).filter((a) => a.outcome === 'not-counted').length} not counted)`;
-}
 
 /** The ship path a project config selects; the `github` block carries the required checks, the verdict rule and the CI polling limits. */
 export function shipPathFor(config: ProjectConfig, mainRoot: string, runner: SyncRunner): ShipPath {
@@ -528,90 +503,10 @@ export class CardRunner {
     if (decision.state === 'SHIP' || decision.state === 'PREPARE' || decision.ciWait !== undefined) this.storedState = { goal, card, ...branch, writer: write, deferred: [] };
     else if (assessed.owed) this.stateOwed = { goal, card, owed: assessed.owed, writer: write };
     try {
-      return this.act(goal, card, run, assessed.next, decision, claimed, write, options);
+      return actOf(this.host, goal, card, run, assessed.next, decision, claimed, write, options);
     } finally {
       this.stateOwed = undefined;
       this.storedState = undefined;
-    }
-  }
-
-  /** The bounded action of the state `dispatch` selected; `next` is the run as the selection would save it. */
-  private act(goal: Goal, card: Card, run: CardRun, next: CardRun, decision: CardDecision, claimed: ClaimResult | undefined, write: DispatchWriter, options: { effort?: EffortLevel }): { run: CardRun; directive: CardDirective } {
-    const now = this.clock();
-    switch (decision.state) {
-      case 'PREPARE':
-        return this.prepare(goal, card, next, claimed, write);
-      case 'BUILD':
-        return this.build(goal, card, next, options.effort, write.save);
-      case 'SHIP':
-        return ship(this.host, goal, card, next);
-      case 'REVIEW_FIX': {
-        // The repair is a counted attempt of the same episode (MA2): start it here so `aidlc card attempt` can finish it.
-        // A dispute the gate settled leaves the episode succeeded; once the author accepts the finding the block stands
-        // again, and a succeeded episode would answer `done`: no attempt opens and none can be recorded. It reopens here,
-        // as the pre-review hand-back reopens it; the review budget, not the ladder, paid for the block.
-        let episode = next.effort?.terminal === 'succeeded' ? reopenAfterReviewBlock(next.effort, 'review block still pending') : next.effort;
-        let attemptNote = '';
-        let started: OwedEvent | undefined;
-        if (episode && !episode.attempts.some((a) => a.outcome === 'running')) {
-          const action = nextEffortAction(episode, { harderProblem: true, limitsPermit: checkAdmission(run.deadline, now).phase === 'open' });
-          if (action.action === 'stop') {
-            const stop = makeStop('card', `${action.reason}: ${action.detail}`, 'record cause, evidence and the next needed action; no counter reset via another session', { at: now, global: false });
-            const stopped = write.save({ ...next, state: 'STOP', stop, effort: { ...episode, terminal: action.reason } });
-            return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: action.detail } };
-          }
-          if (action.action === 'attempt') {
-            episode = startAttempt(episode, action.effort, now);
-            attemptNote = ` ${attemptLabel(action.n, episode, episode.attempts.length - 1)} at effort ${action.effort}${action.escalated ? ' (escalated)' : ''}.`;
-            started = this.owe(goal, 'ATTEMPT_STARTED', { n: action.n, effort: action.effort, escalated: action.escalated, reason: 'review-fix', startedAt: now });
-          }
-        }
-        // The attempt and its owed ATTEMPT_STARTED land in one write; the event is appended after it (card T0-JOURNAL-FAULT-EVENTS).
-        next = write.save({ ...next, effort: episode, ...(started ? { journalOwed: this.owedWith(goal.id, next, started) } : {}) });
-        if (started) this.deliverOwed(goal, card, next, { keys: [started.key] });
-        // The handoff (`review-fix`) was returned by the ship; from here on the repair is BUILD work.
-        const running = episode?.attempts.find((a) => a.outcome === 'running');
-        const reasons = run.review.lastVerdict?.reasons ?? [];
-        const open = run.candidate?.sha ? blockAnswered(run, { stage: 'formal', candidateSha: run.candidate.sha }).open : [];
-        const commandReviewer = this.config.formalReview.command.length > 0;
-        const disputeHint = open.length
-          ? ` Open finding(s): ${open.join(', ')}; a finding that does not hold is disputed with \`aidlc review dispute ${card.id} <id> --note "<why>"\`${commandReviewer ? ', and the next decision runs on the unchanged candidate once every finding of the block is disputed.' : '; the ship-path reviewer re-reads a verdict file and receives no notes, so a dispute is recorded for the human adjudicator and the candidate ships again only once it changes.'}`
-          : !commandReviewer && run.candidate?.sha && findingsOfBlock(run.findings, { stage: 'formal', candidateSha: run.candidate.sha }).length
-            ? ' The ship-path reviewer re-reads a verdict file and receives no notes: the disputes are recorded for the human adjudicator; repair the candidate to ship again.'
-            : '';
-        return {
-          run: next,
-          directive: {
-            kind: 'build',
-            cardId: card.id,
-            worktree: run.worktree ?? this.worktreePath(card.id),
-            tdd: card.tdd,
-            redReceipt: run.redReceipt,
-            dodCommand: card.dod_command,
-            effort: running?.effort ?? episode?.baseline ?? 'medium',
-            attempt: running && episode ? ladderNumber(episode, episode.attempts.indexOf(running)) : episode ? episode.attempts.length : 1,
-            skills: this.buildSkills(goal, card),
-            narration: `Review block to repair: ${quotedList(reasons) || 'see verdict'}. Fix the introduced defects within scope or revert the defective change; do not defer a required fix as a nit.${attemptNote} ${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE} Rerun the DoD and record \`aidlc card attempt ${card.id} --outcome success --candidate-sha <new sha> --dod-receipt ...\`; the repaired candidate ships with ${Math.max(0, formalAllowance(this.host, run, card) - run.review.substantiveDecisions)} substantive decision(s) left.${disputeHint} ${REPAIR_CHECK}${classRepairNote(run)} ${REPRO_REQUEST}`,
-          },
-        };
-      }
-      case 'WAIT': {
-        // A CI WAIT that no stop of `assess` replaced resumes the retained PR through `ship` (card T0-SHIP-CI-WAIT-RESUME R1).
-        if (decision.ciWait !== undefined) return ship(this.host, goal, card, next, decision.ciWait);
-        next = write.save(next);
-        return { run: next, directive: { kind: 'wait', cardId: card.id, on: decision.reason, pollSeconds: 60, narration: decision.reason } };
-      }
-      case 'CLOSE':
-        return close(this.host, goal, card, next, write.save);
-      case 'DONE': {
-        next = write.save(next);
-        return { run: next, directive: { kind: 'done', cardId: card.id, narration: 'Card DONE (child result). The parent still verifies and delivers the goal.' } };
-      }
-      case 'STOP':
-      default: {
-        next = write.save(next);
-        return { run: next, directive: { kind: 'stop', cardId: card.id, stop: next.stop ?? makeStop('card', decision.reason, 'inspect the card run record', { at: now, global: false }), narration: decision.reason } };
-      }
     }
   }
 
@@ -620,164 +515,11 @@ export class CardRunner {
     return takeover(this.host, goal, card, caller);
   }
 
-  private prepare(goal: Goal, card: Card, run: CardRun, claimed: ClaimResult | undefined, write: DispatchWriter): { run: CardRun; directive: CardDirective } {
-    const now = this.clock();
-    const key = resourceKeys.card(this.repo.key, card.id);
-    const claim = claimed ?? this.leases.claim(key, { operation: `card:${card.id}`, now });
-    if (claim.status === 'acquired' || claim.status === 'renewed') write.own();
-    // A lease another session took after the assessment read it: the same stop as a foreign dispatch, and no write.
-    if (claim.status === 'held') return foreignDispatch(goal, card, run, claim.lease, now);
-    if (claim.status === 'expired') {
-      const stop = makeStop('ownership', `card ${card.id} has an expired lease from session ${claim.lease.owner.session}`, `reconcile the old owner's in-flight operations (aidlc ops list --goal ${goal.id}), then \`aidlc card takeover ${card.id} --goal ${goal.id}\``, { at: now, global: false });
-      const stopped = write.save({ ...run, state: 'STOP', stop });
-      return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } };
-    }
-    write.append({ type: claim.status === 'acquired' ? 'LEASE_ACQUIRED' : 'LEASE_RENEWED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { resource: key, leaseGeneration: claim.lease.generation } });
-    const worktreeRoot = resolveWorktreeRoot(this.config, this.repo.mainRoot);
-    let decision: ReturnType<typeof decideWorktree>;
-    if (this.config.shipPath === 'dry-run') {
-      decision = { action: run.worktree ? 'attach' : 'start', path: cardWorktreePath(worktreeRoot, card.id), head: '', reason: 'dry-run' } as ReturnType<typeof decideWorktree>;
-    } else {
-      // A worktree git still registers for the card branch at the expected path with no directory there (deleted after an
-      // attach, replaced by a file, or a locked worktree on a drive that is not mounted) would fail decideWorktree's
-      // common-directory probe as a final tool stop. It is read first (card T0-PREPARE-WORKTREE R2): a failed listing is the
-      // tool stop decideWorktree records for one; a stale registration is a start that names it, so the run stays in PREPARE
-      // and `card next` asks again; anything else goes to decideWorktree unchanged.
-      const expected = cardWorktreePath(worktreeRoot, card.id);
-      decision = this.staleRegistration(card.id, expected) ?? decideWorktree(this.git, { mainRoot: this.repo.mainRoot, worktreeRoot, cardId: card.id, lease: claim.lease, session: currentActor().session });
-    }
-    if (decision.action === 'stop') {
-      // A failed probe is a tool stop nothing lifts (issue 111); an ownership stop is lifted by the owner's `card next`.
-      const tool = decision.stopReason === 'tool';
-      const stop = makeStop(decision.stopReason, decision.reason, tool ? 'inspect the git error in the detail' : 'resolve the worktree/ownership conflict before starting', { at: now, global: false, ...(tool ? { finalFor: { goalId: goal.id, cardId: card.id, candidate: Boolean(run.candidate) } } : {}) });
-      const stopped = write.save({ ...run, state: 'STOP', stop, ownerGeneration: claim.lease.generation });
-      return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: decision.reason } };
-    }
-    const lessons = readLessons(this.lessonsFile());
-    // A start leaves the worktree to the agent or the scaffold: the run stays in PREPARE and records no worktree path, so
-    // the next `card next` decides again (card T0-PREPARE-WORKTREE R1). An attach, and either decision of the dry-run ship
-    // path, which makes no worktree (R3), records the path and opens BUILD.
-    const start = decision.action === 'start' && this.config.shipPath !== 'dry-run';
-    // A write that stores BUILD carries the reason of the prepare directive's worktree decision (card T0-CARD-STATE-STORED R2).
-    if (!start) this.storedReason(`${decision.action} ${decision.path}: ${decision.reason}`);
-    const next = write.save({ ...run, state: start ? 'PREPARE' : 'BUILD', worktree: start ? undefined : decision.path, branch: card.id, ownerGeneration: claim.lease.generation, stop: undefined, blocker: undefined });
-    return {
-      run: next,
-      directive: {
-        kind: 'prepare',
-        cardId: card.id,
-        action: decision.action,
-        worktree: decision.path,
-        skills: [],
-        lessons,
-        narration: `${lessons.count} lessons so far; the most recent are in this directive, and docs/LESSONS.md holds them all for reference. ` + (decision.action === 'start' ? this.startNarration(card.id, decision.path, decision.reason) : `Attach to existing worktree ${decision.path}: ${decision.reason}. Do not re-run start.`),
-      },
-    };
-  }
-
-  /**
-   * The start sentence of a `prepare` directive. The scaffold path names its `task.ps1 -Phase start`; the github and dry-run
-   * paths, which have no such script, name `git worktree add` from the base ref and the main checkout's `node_modules` link
-   * when it has one (card T0-PREPARE-START-CMD, issue 376).
-   */
-  private startNarration(cardId: string, worktree: string, reason: string): string {
-    if (this.config.shipPath === 'scaffold') return `Start a new worktree for ${cardId} at ${worktree} (scaffold: pwsh scripts/task.ps1 -TaskId ${cardId} -Phase start from the main checkout). ${reason}`;
-    const ref = this.config.mode === 'local' ? this.config.base : `origin/${this.config.base}`;
-    const linkModules = existsSync(path.join(this.repo.mainRoot, 'node_modules'));
-    return `Start a new worktree for ${cardId} at ${worktree}: ${reason}. ` + worktreeStartCommands({ cardId, path: worktree, mainRoot: this.repo.mainRoot, ref, linkModules, platform: process.platform });
-  }
-
-  /**
-   * The PREPARE decision for a stale worktree registration of branch `cardId` (card T0-PREPARE-WORKTREE R2). A listing that
-   * fails is the tool stop decideWorktree records for one. One entry at `expected`, marked `prunable` or `locked` (git never
-   * marks a locked entry prunable), with nothing at its path or something that is not a directory, is a start that names how
-   * to clear it. No entry, a mismatch, an entry with neither mark, a directory, and a stat that cannot tell (any error but
-   * ENOENT and ENOTDIR) give undefined, and decideWorktree decides as before this card.
-   */
-  private staleRegistration(cardId: string, expected: string): ReturnType<typeof decideWorktree> | undefined {
-    let found: ReturnType<GitProbe['findWorktree']>;
-    try {
-      found = this.git.findWorktree(this.repo.mainRoot, cardId, expected);
-    } catch (err) {
-      return { action: 'stop', reason: `worktree probe failed: ${(err as Error).message}`, stopReason: 'tool' };
-    }
-    const { entry, mismatch } = found;
-    const kind = entry && !mismatch && (entry.locked || entry.prunable) ? pathKind(entry.path) : undefined;
-    if (kind !== 'absent' && kind !== 'other') return undefined;
-    const obstruction = kind === 'other' ? 'something that is not a directory is at this path: move or delete it, then ' : '';
-    if (this.config.shipPath === 'scaffold') {
-      // The scaffold reason stays as before card T0-PREPARE-START-CMD, which leaves the scaffold ship path unchanged.
-      const clear = entry!.locked ? `make the locked worktree's directory available again, or run \`git worktree unlock "${expected}"\` and \`git worktree prune\`` : 'run `git worktree prune`';
-      return { action: 'start', path: expected, reason: `git still registers a worktree of branch ${cardId} at this path, but no directory is there: ${obstruction}${clear} from the main checkout, then make the worktree with \`git worktree add "${expected}" ${cardId}\`, since the branch exists` };
-    }
-    // Off the scaffold path the path is quoted for the shell of this platform, and each command is one whole code span
-    // (card T0-PREPARE-START-CMD), as in the commands of worktreeStartCommands that follow this reason.
-    const quoted = shellArg(expected, process.platform);
-    const clear = entry!.locked ? `make the locked worktree's directory available again, or run ${codeSpan(`git worktree unlock ${quoted}`)} and \`git worktree prune\`` : 'run `git worktree prune`';
-    return { action: 'start', path: expected, reason: `git still registers a worktree of branch ${cardId} at this path, but no directory is there: ${obstruction}${clear} from the main checkout, then make the worktree with ${codeSpan(`git worktree add ${quoted} ${cardId}`)}, since the branch exists` };
-  }
-
   /** Companion skills for BUILD: the test-quality reference always, the diagnosis loop on bugfix evidence (goal kind or a card diagnosis). */
   private buildSkills(goal: Goal, card: Card): string[] {
     const bugfix = (goal.routing.skills ?? []).includes('diagnose') || goal.routing.size === 'T0-bugfix' || goal.routing.kind === 'bugfix' || goal.routing.kind === 'incident' || Boolean(card.diagnosis);
     const base = bugfix ? ['tdd', 'diagnose'] : ['tdd'];
     return [...base, ...webSkillsFor(goal, card).filter((name) => !base.includes(name))];
-  }
-
-  private build(goal: Goal, card: Card, run: CardRun, effortOverride?: EffortLevel, save: (run: CardRun) => CardRun = (r) => this.save(r)): { run: CardRun; directive: CardDirective } {
-    const now = this.clock();
-    const ladder = implementerLadder(goal.roleProfiles);
-    let episode = run.effort ?? createEpisode(card.id, 'implementer', effortOverride ?? baselineEffort(card, ladder), ladder);
-    const running = episode.attempts.find((a) => a.outcome === 'running');
-    const attemptIndex = running ? episode.attempts.indexOf(running) : episode.attempts.length;
-    let attemptNo = ladderNumber(episode, attemptIndex);
-    let effort: EffortLevel = running?.effort ?? episode.baseline;
-    let started: OwedEvent | undefined;
-    if (!running) {
-      const action = nextEffortAction(episode, { harderProblem: true, limitsPermit: checkAdmission(run.deadline, now).phase === 'open' });
-      if (action.action === 'stop') {
-        const stop = makeStop('card', `${action.reason}: ${action.detail}`, 'record cause, evidence and the next needed action; no fifth attempt or counter reset via another session', { at: now, global: false });
-        const stopped = save({ ...run, state: 'STOP', stop, effort: { ...episode, terminal: action.reason } });
-        return { run: stopped, directive: { kind: 'stop', cardId: card.id, stop, narration: action.detail } };
-      }
-      if (action.action === 'attempt') {
-        episode = startAttempt(episode, action.effort, now);
-        attemptNo = action.n;
-        effort = action.effort;
-        started = this.owe(goal, 'ATTEMPT_STARTED', { n: attemptNo, effort, escalated: action.escalated, startedAt: now });
-      }
-    }
-    // Refresh the RED receipt from the scaffold worktree when available.
-    let redReceipt = run.redReceipt;
-    if (!redReceipt && this.shipPath instanceof ScaffoldShipPath) {
-      const red = this.shipPath.readRedReceipt(card.id);
-      const id = red ? `${red.sha}:${red.dodExit}` : undefined;
-      // A receipt the ship path already rejected is never reloaded as proof; RED has to be established again.
-      if (id && id !== run.pendingRepair?.rejectedReceipt) redReceipt = id;
-    }
-    const repairPrefix = run.pendingRepair ? `Pending ${run.pendingRepair.kind} repair: ${JSON.stringify(run.pendingRepair.detail)} ` : '';
-    const next = save({ ...run, state: 'BUILD', effort: episode, redReceipt, ...(started ? { journalOwed: this.owedWith(goal.id, run, started) } : {}) });
-    if (started) this.deliverOwed(goal, card, next, { keys: [started.key] });
-    return {
-      run: next,
-      directive: {
-        kind: 'build',
-        cardId: card.id,
-        worktree: run.worktree ?? this.worktreePath(card.id),
-        tdd: card.tdd,
-        redReceipt,
-        dodCommand: card.dod_command,
-        effort,
-        attempt: attemptNo,
-        skills: run.pendingRepair?.kind === 'merge-conflict' ? ['merge-conflicts', ...this.buildSkills(goal, card)] : this.buildSkills(goal, card),
-        // `aidlc card red` records RED on the scaffold ship path only; elsewhere the success attempt carries it (card T0-RED-PATH-TEXT).
-        narration: card.tdd && !redReceipt
-          ? this.shipPath instanceof ScaffoldShipPath
-            ? `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: establish behavioural RED first with \`aidlc card red ${card.id}\` (task.ps1 -Phase red writes .review/${card.id}.red), then implement within allow_paths and run the DoD. Record the result with \`aidlc card attempt ${card.id} --outcome success --dod-receipt "<command: exit code and counts>"\` or \`aidlc card attempt ${card.id} --outcome fail --cause ...\`. ${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE}`
-            : `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: establish behavioural RED first, then implement within allow_paths and run the DoD. Record the result with \`aidlc card attempt ${card.id} --outcome success --dod-receipt "<command: exit code and counts>" --red-receipt "<sha>:<test>"\` or \`aidlc card attempt ${card.id} --outcome fail --cause ...\`. ${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE}`
-          : `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: implement/repair within allow_paths, run \`${card.dod_command}\` and the affected checks, then record the attempt outcome (\`aidlc card attempt\`) with the DoD receipt (\`--dod-receipt "<command: exit code and counts>"\`). ${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE}`,
-      },
-    };
   }
 
   /** Calls `recordAttempt` in `src/loop/card-attempt.ts`. */
