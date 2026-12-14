@@ -652,3 +652,37 @@ test('RESOLVE H12: a call of a top-level function named require is no loader', a
   passes(await check(MOVED, probe("function require(s: string): number {\n  return s.length;\n}\n\nfunction probe(): unknown {\n  return [require('./sample-b.ts'), (require)('./sample-b.ts')];\n}"), { ...HOST, new: ['require', 'probe'] }));
   for (const t of ['type require = string;', 'interface require {}', 'declare function require(s: string): unknown;', "import type { require } from './sample-c.ts';"]) for (const use of ["require('./sample-b.ts')", "(require)('./sample-b.ts')"]) failsOn(await check(MOVED, probe(`${t}\n\nfunction probe(): unknown {\n  return ${use};\n}`), { ...HOST, new: ['require', 'probe'] }), 'probe:', 'uses run');
 });
+
+// Card T0-MOVE-CHECK-CANON-TREE (issue 975): the canonical form is read from the syntax tree. F<n> and H<n> as above.
+/** The class `Sample` with a field `rate` and the private method `go`, which runs `body`. */
+const goBase = (body: string): Files => one('', `  rate = (x: number): number => x;\n\n  private go(x: number): number {\n    ${body}\n  }\n`);
+/** `go` moved to src/b.ts as a function of `deps`, which runs `body`. */
+const goHead = (body: string): Files => ({ ...one('', '  rate = (x: number): number => x;\n'), 'src/b.ts': `export function go(deps: { rate: (x: number) => number; callRate: (x: number) => number }, x: number): number {\n  ${body}\n}\n` });
+const GO = { ...SAMPLE, move: { go: 'src/b.ts' }, callAlias: { callRate: 'rate' } };
+
+test('CANON-TREE F22: only the parameter deps of the moved function reads as this, not a deps of a callback', async () => {
+  failsOn(await check(goBase('return ((deps: { rate: number }) => this.rate)({ rate: x });'), goHead('return ((deps: { rate: number }) => deps.rate)({ rate: x });'), GO), 'Sample.go', 'body');
+});
+
+test('CANON-TREE H13: a call alias reads only a call, not a comparison that looks like type arguments', async () => {
+  failsOn(await check(goBase('return Number(this.rate < x + 1 > (x));'), goHead('return Number(deps.callRate < x + 1 > (x));'), GO), 'Sample.go', 'callRate');
+});
+
+test('CANON-TREE F17: an optional call with type arguments of a moved function passes', async () => {
+  const optional = one('', '  private f<T>(x: T): T {\n    return x;\n  }\n\n  go(): number | undefined {\n    return this.f?.<number>(1);\n  }\n');
+  const optionalHead = { ...one("import { f } from './b.ts';\n\n", '  go(): number | undefined {\n    return f?.<number>(1);\n  }\n'), 'src/b.ts': 'export function f<T>(x: T): T {\n  return x;\n}\n' };
+  passes(await check(optional, optionalHead, { ...SAMPLE, move: { f: 'src/b.ts' } }));
+});
+
+test('CANON-TREE F23 H10: a comment beside the dot of deps.<x> or of a call alias passes', async () => {
+  for (const [base, head] of [['this /* c */ .rate(x)', 'deps /* c */ .rate(x)'], ['this /* c */ .rate(x)', 'deps /* c */ .callRate(x)'], ['this./* c */ rate(x)', 'deps./* c */ callRate(x)']]) passes(await check(goBase(`return ${base};`), goHead(`return ${head};`), GO));
+});
+
+test('CANON-TREE F24: a comment in the arguments of a call that drops the host argument passes', async () => {
+  const noted = (call: string): Files => one('', `  private f(x = 1): number {\n    return x;\n  }\n\n  go(): number {\n    return ${call};\n  }\n`);
+  const notedHead = (call: string): Files => ({ ...one("import { f } from './b.ts';\n\n", `  private readonly host = this;\n\n  go(): number {\n    return ${call};\n  }\n`), 'src/b.ts': 'export function f(deps: object, x = 1): number {\n  return x;\n}\n' });
+  const options = { ...SAMPLE, host: 'host', move: { f: 'src/b.ts' }, new: ['Sample.host'] };
+  passes(await check(noted('this.f(/* c */)'), notedHead('f(/* c */ this.host)'), options));
+  // The comments of the dropped argument are kept.
+  failsOn(await check(noted('this.f(2)'), notedHead('f(this.host /* c */, 2)'), options), 'Sample.go', '/* c */');
+});
