@@ -1008,7 +1008,7 @@ test('T1-REVIEW-POLICY-PIN acceptance 3-4: a merge base without REVIEW.md gives 
   }
 });
 
-test('T1-REVIEW-POLICY-PIN R3 decision 1: a ship whose merge base read fails records no R2 hand-off and no event first [R4]', async () => {
+test('T1-REVIEW-POLICY-PIN R3 decisions 1-2: a ship whose merge base read fails records no R2 hand-off and no event first, and its binding reads no second time [R4]', async () => {
   const { fx, runner, card, g, read, stored } = policyPin({ preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'ship', shell: false }, formalReview: { command: [], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } }, BLOCK.replace('src/t0-fb.ts', 'src/t1-pin.ts'));
   const handoffs = () => [stored().preReview.handoffs.length, fx.events(g().id).filter((e) => e.type === 'PRE_REVIEW_DECIDED' && e.data['exhausted'] === true).length];
   try {
@@ -1016,20 +1016,9 @@ test('T1-REVIEW-POLICY-PIN R3 decision 1: a ship whose merge base read fails rec
     read.mergeBase = { exitCode: 128, stderr: 'fatal: Not a valid object name main\n' };
     assert.throws(() => runner.next(g(), card, round.run), /git merge-base main sha-1 failed \(exit 128\)/);
     assert.deepEqual(handoffs(), [0, 0]);
-    read.mergeBase = { stdout: 'base-1\n' };
-    assert.deepEqual([runner.next(g(), card, stored()).directive.kind, ...handoffs()], ['close', 1, 1]);
-  } finally {
-    fx.cleanup();
-  }
-});
-
-test('T1-REVIEW-POLICY-PIN R3 decision 2: the ship binding hashes the policy the ship read first, with no second read that could fail after the R2 hand-off [R4]', async () => {
-  const { fx, runner, card, g, read, stored } = policyPin({ preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'ship', shell: false }, formalReview: { command: [], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } }, BLOCK.replace('src/t0-fb.ts', 'src/t1-pin.ts'));
-  let reads = 0;
-  try {
-    const round = await runner.preReview(g(), card, stored());
+    let reads = 0; // decision 2: only the first read succeeds, so a second read would fail after the hand-off
     Object.defineProperty(read, 'mergeBase', { get: () => (++reads === 1 ? { stdout: 'base-1\n' } : { exitCode: 128, stderr: 'fatal: Not a valid object name main\n' }) });
-    assert.deepEqual([runner.next(g(), card, round.run).directive.kind, reads], ['close', 1]);
+    assert.deepEqual([runner.next(g(), card, stored()).directive.kind, ...handoffs(), reads], ['close', 1, 1, 1]);
   } finally {
     fx.cleanup();
   }
