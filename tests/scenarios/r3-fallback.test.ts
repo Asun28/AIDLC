@@ -938,8 +938,8 @@ test('T0-R3-FILES-NAMES acceptance 2: a dispatch whose command is empty rejects 
 });
 
 /** Card T1-REVIEW-POLICY-PIN: a git-mode card at R2 on sha-1, an uncommitted REVIEW.md in the main checkout, and `read` answering the merge base read. */
-function policyPin() {
-  const fx = makeFixture({ config: { gateRequired: true, preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 3, timeoutMs: 1000, onExhausted: 'stop', shell: false }, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
+function policyPin(config: Record<string, unknown> = {}, verdict = PASS) {
+  const fx = makeFixture({ config: { gateRequired: true, preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 3, timeoutMs: 1000, onExhausted: 'stop', shell: false }, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false }, ...config } });
   writeFileSync(path.join(fx.repo.mainRoot, 'REVIEW.md'), 'checkout policy\n', 'utf8');
   const read: { mergeBase: Partial<ExecReceipt>; tree: string } = { mergeBase: { stdout: 'base-1\n' }, tree: '100644 blob blob-1\tREVIEW.md\n' };
   const prompts: string[] = [];
@@ -951,7 +951,7 @@ function policyPin() {
     'git status': { stdout: '' },
     'git diff --name-only': { stdout: 'src/t1-pin.ts\u0000' },
     'git diff': { stdout: 'diff --git a/src/t1-pin.ts b/src/t1-pin.ts\n+export const pin = 1;\n' },
-    'fake-r': (args) => (prompts.push(args.at(-1)!), { stdout: PASS }),
+    'fake-r': (args) => (prompts.push(args.at(-1)!), { stdout: verdict }),
   });
   const ship = new DryRunShipPath(['merged']);
   const runner = new CardRunner({ ...fx.deps, repo: { ...fx.repo, isGit: true }, shipPath: ship, runner: script });
@@ -1003,6 +1003,20 @@ test('T1-REVIEW-POLICY-PIN acceptance 3-4: a merge base without REVIEW.md gives 
     assert.deepEqual([ship.requests.length, merges()], [0, 0]);
     failing(false);
     assert.deepEqual([runner.next(g(), card, stored()).directive.kind, ship.requests.length, merges()], ['close', 1, 1]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T1-REVIEW-POLICY-PIN R3 decision 1: a ship whose merge base read fails records no R2 hand-off and no event first [R4]', async () => {
+  const { fx, runner, card, g, read, stored } = policyPin({ preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'ship', shell: false }, formalReview: { command: [], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } }, BLOCK.replace('src/t0-fb.ts', 'src/t1-pin.ts'));
+  try {
+    const round = await runner.preReview(g(), card, stored());
+    read.mergeBase = { exitCode: 128, stderr: 'fatal: Not a valid object name main\n' };
+    assert.throws(() => runner.next(g(), card, round.run), /git merge-base main sha-1 failed \(exit 128\)/);
+    assert.deepEqual([stored().preReview.handoffs.length, fx.events(g().id).filter((e) => e.type === 'PRE_REVIEW_DECIDED' && e.data['exhausted'] === true).length], [0, 0]);
+    read.mergeBase = { stdout: 'base-1\n' };
+    assert.equal(runner.next(g(), card, stored()).directive.kind, 'close', 'the exhausted R2 rounds hand the candidate to the ship once the read succeeds');
   } finally {
     fx.cleanup();
   }
