@@ -131,23 +131,23 @@ function varBinds(body: ts.Node | undefined, name: string): boolean {
   return found;
 }
 
-/** True when the scope node declares `name` for its child `from`: parameters, type parameters, a `var`, a catch variable, an `infer` type of the true branch, or a declaration of its block. */
-function declares(scope: ts.Node, name: string, from: ts.Node): boolean {
-  const typeParams = (n: { typeParameters?: ts.NodeArray<ts.TypeParameterDeclaration> }): boolean => (n.typeParameters ?? []).some((t) => t.name.text === name);
+/** True when the scope node declares `name` for its child `from` in the namespace of the reference, values with `value`: a parameter, a `var`, a catch variable and a function bind a value; a type parameter, an `infer` type of the true branch, a type alias and an interface bind a type; a class and an enum bind both. */
+function declares(scope: ts.Node, name: string, from: ts.Node, value: boolean): boolean {
+  const typeParams = (n: { typeParameters?: ts.NodeArray<ts.TypeParameterDeclaration> }): boolean => !value && (n.typeParameters ?? []).some((t) => t.name.text === name);
   if (ts.isFunctionLike(scope)) {
     const body = (scope as { body?: ts.Node }).body;
-    return scope.parameters.some((p) => binds(p.name, name)) || typeParams(scope) || (ts.isFunctionExpression(scope) && scope.name?.text === name) || (from === body && varBinds(body, name));
+    return typeParams(scope) || (value && (scope.parameters.some((p) => binds(p.name, name)) || (ts.isFunctionExpression(scope) && scope.name?.text === name) || (from === body && varBinds(body, name))));
   }
-  if (ts.isEnumDeclaration(scope)) return scope.members.some((m) => (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)) && m.name.text === name);
-  const inStatements = (sts: readonly ts.Statement[]): boolean => sts.some((st) => (ts.isVariableStatement(st) && st.declarationList.declarations.some((d) => binds(d.name, name)))
-    || ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isEnumDeclaration(st)) && st.name?.text === name));
+  if (ts.isEnumDeclaration(scope)) return value && scope.members.some((m) => (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)) && m.name.text === name);
+  const inStatements = (sts: readonly ts.Statement[]): boolean => sts.some((st) => (value && ts.isVariableStatement(st) && st.declarationList.declarations.some((d) => binds(d.name, name)))
+    || (((value && ts.isFunctionDeclaration(st)) || ts.isClassDeclaration(st) || (!value && (ts.isTypeAliasDeclaration(st) || ts.isInterfaceDeclaration(st))) || ts.isEnumDeclaration(st)) && st.name?.text === name));
   if (ts.isBlock(scope) || ts.isModuleBlock(scope)) return inStatements(scope.statements);
   if (ts.isCaseBlock(scope)) return scope.clauses.some((c) => inStatements(c.statements));
-  if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) return !!scope.initializer && ts.isVariableDeclarationList(scope.initializer) && scope.initializer.declarations.some((d) => binds(d.name, name));
-  if (ts.isCatchClause(scope)) return binds(scope.variableDeclaration?.name, name);
-  if (ts.isMappedTypeNode(scope)) return from !== scope.typeParameter && scope.typeParameter.name.text === name;
+  if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) return value && !!scope.initializer && ts.isVariableDeclarationList(scope.initializer) && scope.initializer.declarations.some((d) => binds(d.name, name));
+  if (ts.isCatchClause(scope)) return value && binds(scope.variableDeclaration?.name, name);
+  if (ts.isMappedTypeNode(scope)) return !value && from !== scope.typeParameter && scope.typeParameter.name.text === name;
   if (ts.isConditionalTypeNode(scope)) {
-    if (from !== scope.trueType) return false;
+    if (value || from !== scope.trueType) return false;
     let found = false;
     // An `infer` inside a nested conditional type binds in that type only.
     const visit = (n: ts.Node): void => {
@@ -161,14 +161,17 @@ function declares(scope: ts.Node, name: string, from: ts.Node): boolean {
   return false;
 }
 
-/** True when a scope between the identifier and the unit's root, the root included, binds it. */
+/** True when a scope between the identifier and the unit's root, the root included, binds it in its namespace, or a type parameter of the class of a member root does. A name in a type position is a type, but in `typeof`, a class `extends` or a type predicate. */
 function boundInside(id: ts.Identifier, root: ts.Node): boolean {
+  const value = !ts.isPartOfTypeNode(id) || (ts.isTypePredicateNode(id.parent) && id.parent.parameterName === id);
   for (let from: ts.Node = id, n: ts.Node | undefined = id.parent; n; from = n, n = n.parent) {
-    if (declares(n, id.text, from)) return true;
-    if (n === root) return false;
+    if (declares(n, id.text, from, value)) return true;
+    if (n === root) return ts.isClassLike(root.parent) && declares(root.parent, id.text, root, value);
   }
   return false;
 }
+/** The text of an entity name without its spaces and comments. */
+const entity = (e: ts.Node): string => (ts.isQualifiedName(e) ? `${entity(e.left)}.${e.right.text}` : ts.isIdentifier(e) ? e.text : e.getText());
 
 /** The names a top-level statement declares; an anonymous default export declares `default`. */
 function namesOf(st: ts.Statement): string[] {
@@ -197,7 +200,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
       } else if (ts.isImportEqualsDeclaration(st)) {
         // `import X = require('<module>')` binds the module; `import X = A.B` binds the entity it names.
         const ref = st.moduleReference;
-        const target = ts.isExternalModuleReference(ref) && ts.isStringLiteral(ref.expression) ? { module: resolveModule(file, ref.expression.text), name: 'export=' } : { module: '', name: ref.getText(sf) };
+        const target = ts.isExternalModuleReference(ref) && ts.isStringLiteral(ref.expression) ? { module: resolveModule(file, ref.expression.text), name: 'export=' } : { module: '', name: entity(ref) };
         imports.set(st.name.text, { ...target, typeOnly: st.isTypeOnly });
         if (hasModifier(st, ts.SyntaxKind.ExportKeyword)) exported.set(st.name.text, { kind: 'local', local: st.name.text, module: '', typeOnly: st.isTypeOnly });
       } else if (ts.isExportDeclaration(st)) {
@@ -205,7 +208,8 @@ function parseSide(files: Files, options: MoveOptions): Side {
         if (st.exportClause && ts.isNamedExports(st.exportClause)) {
           for (const e of st.exportClause.elements) exported.set(e.name.text, { kind: mod ? 're' : 'local', local: (e.propertyName ?? e.name).text, module: mod, typeOnly: st.isTypeOnly || e.isTypeOnly });
         } else if (st.exportClause) exported.set(st.exportClause.name.text, { kind: 're', local: '*', module: mod, typeOnly: st.isTypeOnly });
-        else exported.set(`* from ${mod}`, { kind: 'star', local: '', module: mod, typeOnly: st.isTypeOnly });
+        // `export *` and `export type *` of one module export its values.
+        else exported.set(`* from ${mod}`, { kind: 'star', local: '', module: mod, typeOnly: st.isTypeOnly && (exported.get(`* from ${mod}`)?.typeOnly ?? true) });
       } else {
         for (const n of namesOf(st)) {
           const first = topFile.get(n), prev = declared.get(n);
@@ -213,9 +217,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
           if (first !== undefined && !overload) side.twice.push(`${n}: declared twice, in ${first} and ${file}`);
           topFile.set(n, file);
           declared.set(n, st);
-          // `export default <name>` and `export = <name>` export what the name resolves to; another expression is its own declaration.
+          // `export default <name>` and `export = <name>`, in parentheses or assertions, export what the name resolves to; another expression is its own declaration.
           let value = ts.isExportAssignment(st) ? st.expression : undefined;
-          while (value && ts.isParenthesizedExpression(value)) value = value.expression;
+          while (value && (ts.isParenthesizedExpression(value) || ts.isNonNullExpression(value) || ts.isAssertionExpression(value) || ts.isSatisfiesExpression(value))) value = value.expression;
           if (ts.isExportAssignment(st)) exported.set(n, value && ts.isIdentifier(value) ? { kind: 'local', local: value.text, module: '', typeOnly: false } : { kind: 'decl', local: n, module: '', typeOnly: false });
           else if (hasModifier(st, ts.SyntaxKind.ExportKeyword) && hasModifier(st, ts.SyntaxKind.DefaultKeyword)) exported.set('default', { kind: 'local', local: n, module: '', typeOnly: false });
           else if (hasModifier(st, ts.SyntaxKind.ExportKeyword)) exported.set(n, { kind: 'decl', local: n, module: '', typeOnly: ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) });
@@ -248,9 +252,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
     // `export *` never carries `default`; a family file is searched before a module outside the family.
     const stars = e || name === 'default' ? [] : [...side.exports.get(mod)!.values()].filter((s) => s.kind === 'star');
     const found = stars.filter((s) => s.module in files).map((s) => side.follow(s.module, name, only || s.typeOnly, seen)).filter((r) => !r.target.startsWith('unresolved:'));
-    if (found.length) return found.find((r) => !r.typeOnly) ?? found[0]!;
-    const outside = stars.find((s) => !(s.module in files));
-    return outside ? { target: `import:${outside.module}#${name}`, typeOnly: only || outside.typeOnly } : { target: `unresolved:${key}`, typeOnly: only };
+    const outside = stars.filter((s) => !(s.module in files)).map((s) => ({ target: `import:${s.module}#${name}`, typeOnly: only || s.typeOnly })), pick = found.find((r) => !r.typeOnly) ?? found[0] ?? outside[0];
+    // Another `export *` with a value path to the same target makes it a value.
+    return pick ? { target: pick.target, typeOnly: !found.concat(outside).some((r) => r.target === pick.target && !r.typeOnly) } : { target: `unresolved:${key}`, typeOnly: only };
   };
   const resolve = (file: string, name: string): string => {
     if (side.declared.get(file)!.has(name)) return `fam:${name}`;
@@ -322,14 +326,15 @@ function parseSide(files: Files, options: MoveOptions): Side {
   };
   /** The module a resolved name stands for as a whole: a namespace import, or `import X = require()`. */
   const moduleOf = (target: string): string | undefined => /^(?:import|unresolved):(.+)#(?:\*|export=)$/.exec(target)?.[1];
-  /** The family declarations a family module exports, through re-exports, `export *` and namespace re-exports. */
-  const reach = (mod: string, seen = new Set<string>()): string[] => {
-    if (seen.has(mod) || !(mod in files)) return [];
-    seen.add(mod);
+  /** The family declarations a family module exports at run time, through re-exports, `export *` and namespace re-exports; `export *` carries no `default`. */
+  const reach = (mod: string, seen = new Set<string>(), star = false): string[] => {
+    if (seen.has(`${star}${mod}`) || !(mod in files)) return [];
+    seen.add(`${star}${mod}`);
     return [...side.exports.get(mod)!].flatMap(([name, e]) => {
-      if (e.kind === 'star') return reach(e.module, seen);
-      const t = side.follow(mod, name, false).target, inner = moduleOf(t);
-      return t.startsWith('fam:') ? [t.slice(4)] : inner === undefined ? [] : reach(inner, seen);
+      if (e.kind === 'star') return e.typeOnly ? [] : reach(e.module, seen, true);
+      const t = side.follow(mod, name, false), inner = moduleOf(t.target);
+      if (t.typeOnly || (star && name === 'default')) return [];
+      return t.target.startsWith('fam:') ? [t.target.slice(4)] : inner === undefined ? [] : reach(inner, seen);
     });
   };
   /**
@@ -341,6 +346,8 @@ function parseSide(files: Files, options: MoveOptions): Side {
    */
   const usesOf = (nodes: readonly ts.Node[], root: ts.Node, file: string): Set<string> => {
     const out = new Set<string>();
+    // `require` is the loader unless the file binds it as a value: a type alias, an interface, an ambient `declare` or a type-only import binds none.
+    const decl = side.declared.get(file)!.get('require'), imp = side.imports.get(file)!.get('require'), freeRequire = decl ? ts.isTypeAliasDeclaration(decl) || ts.isInterfaceDeclaration(decl) || hasModifier(decl, ts.SyntaxKind.DeclareKeyword) : !imp || imp.typeOnly;
     const chain = (start: ts.Node, first: string): string[] => {
       let n = start, mod = first;
       for (;;) {
@@ -354,13 +361,17 @@ function parseSide(files: Files, options: MoveOptions): Side {
       }
     };
     const visit = (n: ts.Node): void => {
+      // A class `extends` expression runs; its type arguments do not.
+      if (ts.isExpressionWithTypeArguments(n) && !ts.isPartOfTypeNode(n)) return visit(n.expression);
       if (ts.isTypeNode(n)) return;
       if (ts.isIdentifier(n) && isReference(n) && !boundInside(n, root)) {
         const t = resolve(file, n.text), mod = moduleOf(t);
         if (t.startsWith('fam:')) out.add(t.slice(4));
         else if (mod !== undefined) for (const u of chain(n, mod)) out.add(u);
+        // `require` read as a value, not called, can load any family file.
+        if (n.text === 'require' && freeRequire && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) for (const u of topFns) out.add(u);
       }
-      const loader = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require' && !boundInside(n.expression, root)));
+      const loader = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require' && !boundInside(n.expression, root) && freeRequire));
       if (loader) {
         let arg: ts.Expression | undefined = n.arguments[0];
         while (arg && ts.isParenthesizedExpression(arg)) arg = arg.expression;
