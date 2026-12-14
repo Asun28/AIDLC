@@ -5,7 +5,7 @@ import type { OrchInput } from '../../src/core/orch.ts';
 import { OrchClaim, type Card } from '../../src/core/types.ts';
 import { T0, card } from './_fixtures.ts';
 
-const input = (cards: Card[], extra: Partial<OrchInput> = {}): OrchInput => ({ cards, merged: [], goals: [], claims: [], holds: [], target: 9, smallBugBudget: 150, model: 'claude-opus-5-5', ladder: ['low', 'medium', 'high'], ...extra });
+const input = (cards: Card[], extra: Partial<OrchInput> = {}): OrchInput => ({ cards, merged: [], goals: [], claims: [], status: {}, holds: [], target: 9, smallBugBudget: 150, model: 'claude-opus-5-5', ladder: ['low', 'medium', 'high'], ...extra });
 const bug = (id: string, paths: string[], extra: Record<string, unknown> = {}) => card(id, { allow_paths: paths, diagnosis: { root_cause: 'r', same_class: 's' }, budget: 40, ...extra });
 const claim = (cards: string[], extra: Record<string, unknown> = {}) => OrchClaim.parse({ item: cards[0], cards, session: 's-1', at: T0, generation: 1, ...extra });
 
@@ -80,4 +80,15 @@ test('row S: a card with superseded_by is in no item, and admitClaim of an item 
   assert.deepEqual([orch.readyItems(input(cards)).map((i) => i.id), orch.selectOrch(input(cards)).items.map((i) => i.id)], [ids, ids]);
   const refused = { ok: false, failed: 'ready' };
   assert.deepEqual([orch.admitClaim('T0-PSUP', input(cards)), orch.admitClaim('group:T0-S1+T0-S2+T0-SUP', input(cards))], [refused, refused]);
+});
+
+test('row T: a claim member bound to a terminal goal adds no busy card; an unbound, open-bound or missing-bound member does [R1] [R2]', () => {
+  const files = ['done', 'next', 'open', 'gone'];
+  const members = files.map((f, i) => card(`T0-M${i + 1}`, { allow_paths: [`src/t/${f}.ts`], ...(f === 'done' ? { status: 'merged' } : {}) }));
+  const ready = files.map((f) => card(`T0-R-${f.toUpperCase()}`, { allow_paths: [`src/t/${f}.ts`] }));
+  const claims = [claim(['T0-M1', 'T0-M2'], { item: 'group:T0-M1+T0-M2', goals: { 'T0-M1': 'g-done' } }), claim(['T0-M3', 'T0-M4'], { item: 'group:T0-M3+T0-M4', goals: { 'T0-M3': 'g-open', 'T0-M4': 'g-gone' } })];
+  const row = input([...members, ...ready], { claims, status: { 'g-done': 'terminal', 'g-open': 'open' } }); // g-gone is absent: missing
+  const [sel, admitted] = [orch.selectOrch(row), ready.map((c) => ((r) => (r.ok ? 'ok' : r.failed))(orch.admitClaim(c.id, row)))];
+  const reasons = ['T0-R-NEXT: not resourcesDisjoint with T0-M2', 'T0-R-OPEN: not resourcesDisjoint with T0-M3', 'T0-R-GONE: not resourcesDisjoint with T0-M4'];
+  assert.deepEqual([sel.items.map((i) => i.id), sel.reasons, admitted], [['T0-R-DONE'], reasons, ['ok', 'disjoint', 'disjoint', 'disjoint']]);
 });
