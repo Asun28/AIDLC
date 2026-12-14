@@ -67,3 +67,15 @@ npm run typecheck && node --test tests/infra/git.test.ts
 | Mutants K1, K2, E1 (`mutants.txt`) | K1: main 2 of 2, new 1 of 2, scenario 15 of 15. K2: main 2 of 2, new 1 of 2, scenario 12 of 15. E1: all pass. The failing value is the new row's: undefined for `merge`. |
 | `aidlc cards validate --worktree` (`validate.txt`) | ok, 874 cards; one `[CARD-TIER]` warn for this card |
 | Files | `_local/issue-cards-2026-12-14/1076/` |
+
+## Attempt evidence
+Base f320a3ce. Files: `_local/lanes/T0-BASE-SYNC-CLEAN-MERGE-3/`. All runs: `GIT_CONFIG_GLOBAL` an empty file, `GIT_CONFIG_NOSYSTEM=1`.
+
+| Check | Result |
+|---|---|
+| The file with the new row, no source change (`cleanconfig.log`) | exit 0; tests 35, pass 35 |
+| K1 (`rev-list --merges` hit refused), main firstAfter tests (`K1-git-main.log`) | exit 0; 2 of 2 |
+| K1, new file (`K1-git.log`) | exit 1; 1 of 2; only the new third row fails: undefined for `merge` |
+| K2 (names read without `--first-parent`), main firstAfter tests (`K2-git-main.log`) | exit 0; 2 of 2 |
+| K2, new file (`K2-git.log`) | exit 1; 1 of 2; only the new third row fails: undefined for `merge` |
+| Guard sweep | The card adds no guard: one test row, no source change. E1 stays a non-goal. |
