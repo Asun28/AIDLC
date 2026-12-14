@@ -20,14 +20,14 @@ Lanes and CPU
 - R5. IF `orch.minLanes` is below 1, `orch.maxLanes` is above 16 or `orch.minLanes` is above `orch.maxLanes`, THEN the schema `ProjectConfig` shall refuse the configuration.
 
 Selection (pure, `src/core/orch.ts`)
-- R6. The function `selectOrch` shall take `Card[]` of `src/core/types.ts`, the merged card ids, the non-terminal goals with their card lists, the live claims, the holds, the lane target, the small-bug budget limit, the implementer model and the effort ladder, and import nothing outside `src/core/`.
+- R6. The function `selectOrch` shall take `Card[]` of `src/core/types.ts`, the merged card ids, the non-terminal goals with their card lists, the live claims, the status of each goal a live claim binds, the holds, the lane target, the small-bug budget limit, the implementer model and the effort ladder, and import nothing outside `src/core/`.
 - R7. The function `selectOrch` shall count as ready each card with status `todo`, no `superseded_by` field, every `depends_on` id merged, no non-terminal goal that lists it, no hold that names it, and no live claim that names it.
 - R8. The function `selectOrch` shall count the running lanes as the live claims plus the non-terminal goals that no live claim binds.
 - R9. The function `selectOrch` shall set the free lanes to the lane target less the running lanes, and to 0 when that difference is below 0.
 - R10. The function `selectOrch` shall make a small-bug group of up to 3 ready cards, in registry order, that each hold a `diagnosis` field and a `budget` at or below the limit and share a group key.
 - R11. The group key of a card shall be the first path segment after `src/` of its first `allow_paths` entry under `src/` in code-unit order, and a card with no such entry forms an item of its own.
 - R12. The item id shall be the card id for one card, and `group:` followed by the member ids in code-unit order joined by `+` for a group.
-- R13. The function `selectOrch` shall return at most the free lane count of items, and leave out an item with a card that is not `resourcesDisjoint` with a card of a running lane or of an item already chosen.
+- R13. The function `selectOrch` shall return at most the free lane count of items, and leave out an item with a card that is not `resourcesDisjoint` with a card of a running lane or of an item already chosen; a live claim member bound to a terminal goal is not such a card.
 - R14. The item shall name its member cards, the implementer model, and the highest effort that `baselineEffort` of `src/core/roles.ts` gives its members.
 - R15. The function `baselineEffort` shall hold the rule `GoalController` applies at `src/loop/controller.ts:458`, and the controller keeps a stored `run.effort.baseline` before it.
 
@@ -39,7 +39,7 @@ Ledger (`src/state/orch-ledger.ts`)
 Commands (`src/cli/main.ts`)
 - R19. The command `aidlc orch` shall print one JSON directive with `kind` `dispatch`, `wait` or `idle`, the CPU busy percentage, the lane target, the running and free lanes, the items, the holds and the reasons, and write no file.
 - R20. The command `aidlc orch` shall resolve the session without creating `STATE/session-default`.
-- R21. WHEN `aidlc orch claim ITEM` runs, the ledger section shall rebuild the item from the current registry, goals and ledger, and record the claim only when the same item id is ready with the same members and is `resourcesDisjoint` with every live claim and every non-terminal goal.
+- R21. WHEN `aidlc orch claim ITEM` runs, the ledger section shall rebuild the item from the current registry, goals and ledger, and record the claim only when the same item id is ready with the same members and is `resourcesDisjoint` with every live claim member not bound to a terminal goal and every non-terminal goal.
 - R22. IF the claim check of R21 fails, THEN the command `aidlc orch claim` shall exit 1, name the failing check, and write nothing.
 - R23. The command `aidlc orch bind ITEM --card CARD --goal GOAL --generation N` shall record GOAL for the member CARD of the live claim of the acting session at generation N.
 - R41. IF GOAL does not exist, is terminal or does not list CARD, or CARD is already bound to another goal, or the claim is not live at generation N, THEN the command `aidlc orch bind` shall exit 1, name the failing check, and write nothing.
@@ -51,7 +51,7 @@ Commands (`src/cli/main.ts`)
 
 Agreement
 - R29. WHEN `orch.agree.command` is set, the command `aidlc orch agree ITEM` shall run it as an argv array through the runner of `src/probes/exec.ts`, write the item prompt to its stdin and close stdin.
-- R30. The item prompt shall hold the member cards' text, the cards of the running lanes, and the reply contract `{"verdict":"agree"|"disagree","reason":TEXT}` as the last stdout line.
+- R30. The item prompt shall hold the member cards' text, the cards of the running lanes but no live claim member bound to a terminal goal, and the reply contract `{"verdict":"agree"|"disagree","reason":TEXT}` as the last stdout line.
 - R31. WHEN the verdict is `agree`, the command `aidlc orch agree` shall record the verdict with the item and the claim generation and exit 0.
 - R32. WHEN the verdict is `disagree`, the command `aidlc orch agree` shall record the verdict, record the holds of R26 with the verdict reason, end the claim in one ledger section, and exit 2.
 - R33. IF the command exits non-zero, gives no verdict line or gives a malformed one, THEN the command `aidlc orch agree` shall record nothing and exit 1.

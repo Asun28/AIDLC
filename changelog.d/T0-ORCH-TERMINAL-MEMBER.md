@@ -1,0 +1,1 @@
+- T0-ORCH-TERMINAL-MEMBER: `aidlc orch`, `aidlc orch claim` and the `aidlc orch agree` prompt no longer count a claim member bound to a terminal goal as running, so that member blocks no ready card on its paths.

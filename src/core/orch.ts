@@ -12,12 +12,13 @@ export function laneTarget(cpuBusy: number, minLanes: number, maxLanes: number):
   return maxLanes;
 }
 
-/** The input of `selectOrch` (spec R6): `claims` holds the live claims and `goals` the non-terminal goals; the caller computes both. */
+/** The input of `selectOrch` (spec R6): `claims` holds the live claims, `goals` the non-terminal goals and `status` the status of each goal a claim binds; the caller computes all three. */
 export interface OrchInput {
   cards: Card[];
   merged: CardId[];
   goals: { id: string; cards: CardId[] }[];
   claims: OrchClaim[];
+  status: Readonly<Record<string, GoalStatus>>;
   holds: OrchHold[];
   target: number;
   smallBugBudget: number;
@@ -65,26 +66,30 @@ export function readyItems(input: OrchInput): OrchItem[] {
   return items;
 }
 
-/** The registry cards of the claims and goals of `input`; an id the registry does not hold adds no card. */
+/** The registry cards of the running claim members and the goals of `input`; an id the registry does not hold adds no card. */
 function busyCards(input: OrchInput): Card[] {
   const byId = new Map(input.cards.map((c) => [c.id, c]));
-  return [...input.claims.flatMap((c) => c.cards), ...input.goals.flatMap((g) => g.cards)].flatMap((id) => byId.get(id) ?? []);
+  return [...input.claims.flatMap((c) => runningMembers(c, input.status)), ...input.goals.flatMap((g) => g.cards)].flatMap((id) => byId.get(id) ?? []);
 }
 
 export type GoalStatus = 'open' | 'terminal' | 'missing';
 
-/** Unended claims with a member unbound or bound to a goal not `terminal` (absent ids read `missing`); an unbound claim lives below `ttlMs` (spec R24). */
+/** The members of `claim` that are unbound or bound to a goal that `status` does not read `terminal` (an absent id is `missing`). */
+export function runningMembers(claim: OrchClaim, status: Readonly<Record<string, GoalStatus>>): CardId[] {
+  return claim.cards.filter((id) => ((goal) => goal === undefined || status[goal] !== 'terminal')(Object.hasOwn(claim.goals, id) ? claim.goals[id] : undefined));
+}
+
+/** Unended claims with a running member (`runningMembers`); an unbound claim lives below `ttlMs` (spec R24). */
 export function liveClaims(ledger: Pick<OrchLedger, 'claims'>, now: string, ttlMs: number, status: Readonly<Record<string, GoalStatus>>): OrchClaim[] {
-  const goalStatus = (id: string): GoalStatus => (Object.hasOwn(status, id) ? status[id]! : 'missing');
   return ledger.claims.filter((c) => {
     if (c.ended) return false;
     const bound = c.cards.map((id) => (Object.hasOwn(c.goals, id) ? c.goals[id] : undefined));
     if (bound.every((g) => g === undefined)) return Date.parse(now) - Date.parse(c.at) < ttlMs;
-    return bound.some((g) => g === undefined || goalStatus(g) !== 'terminal');
+    return runningMembers(c, status).length > 0;
   });
 }
 
-/** The ready item with id `id` when each of its cards is disjoint with every card of the claims and goals, else the failed check (spec R21, R22). */
+/** The ready item with id `id` when each of its cards is disjoint with every running claim member (`runningMembers`) and every goal card, else the failed check (spec R21, R22). */
 export function admitClaim(id: string, input: OrchInput): { ok: true; item: OrchItem } | { ok: false; failed: 'ready' | 'disjoint' } {
   const item = readyItems(input).find((i) => i.id === id);
   if (!item) return { ok: false, failed: 'ready' };

@@ -728,7 +728,8 @@ export function exportBenchCases(o: BenchExportOptions): BenchExportReport {
   const runner = o.git ?? runSync;
   // A git that ignores the first variable still tries a lazy fetch. An empty list makes it fail on every transport;
   // a value such as `none` would allow a protocol of that name, which a remote helper can have.
-  const git: SyncRunner = (command, args, options) => runner(command, args, { ...options, env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } });
+  // Both are set over the caller's `env`, else `process.env`, so the `LC_ALL=C` of `noHookOptions` stays (card T0-BENCH-EXPORT-ENV).
+  const git: SyncRunner = (command, args, options) => runner(command, args, { ...options, env: { ...(options?.env ?? process.env), GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } });
   if (o.stateDir !== undefined && existsSync(o.stateDir)) refuseStateOverlap(o.root, dir, o.stateDir, git);
   const ctx: ExportContext = { root: o.root, dir, config: loadProjectConfig(o.root).config, git, create: o.create, noHooks: noHookOptions(o.root, git), report: { written: [], existing: [], skipped: [], pinConflicts: [] } };
   const runs = o.runs.filter((r) => o.cardId === undefined || r.cardId === o.cardId).sort((a, b) => a.goalId.localeCompare(b.goalId) || a.cardId.localeCompare(b.cardId));

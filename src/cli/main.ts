@@ -93,7 +93,7 @@ function ctx(opts: { json?: boolean; cwd?: string }): Ctx {
 }
 
 type OrchModules = typeof import('../core/orch.ts') & typeof import('../state/orch-ledger.ts');
-/** The input of `selectOrch` and `admitClaim` for `ledger` now: the registry, the open goals and the live claims; no read takes a lock (spec R21). */
+/** The input of `selectOrch` and `admitClaim` for `ledger` now: the registry, the open goals, the live claims and the status of each bound goal; no read takes a lock (spec R21). */
 function orchInput(c: Ctx, liveClaims: OrchModules['liveClaims'], ledger: OrchLedger, target: number): OrchInput {
   const cards = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => p.card);
   const status = Object.fromEntries(ledger.claims.flatMap((claim) => Object.values(claim.goals)).map((id) => ((goal) => [id, goal === undefined ? 'missing' : goalEnded(goal) ? 'terminal' : 'open'] as const)(c.store.getGoal(id))));
@@ -101,7 +101,7 @@ function orchInput(c: Ctx, liveClaims: OrchModules['liveClaims'], ledger: OrchLe
   const implementer = resolveRoleProfile({ role: 'implementer', family: c.config.family });
   const claims = liveClaims(ledger, nowIso(), c.config.orch.claimTtlMs, status);
   const merged = cards.filter((card) => card.status === 'merged').map((card) => card.id);
-  return { cards, merged, goals, claims, holds: ledger.holds, target, smallBugBudget: MAX_CODE_CARD_BUDGET, model: implementer.model, ladder: implementer.supportedEfforts };
+  return { cards, merged, goals, claims, status, holds: ledger.holds, target, smallBugBudget: MAX_CODE_CARD_BUDGET, model: implementer.model, ladder: implementer.supportedEfforts };
 }
 
 /** The record accessors of `board --watch` and `status` for one goal: reads only, no controller, session, journal or board file. */
@@ -1616,7 +1616,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards;
       const [files, cards] = [new Map(registry.map((p) => [p.card.id, p.file])), new Map(registry.map((p) => [p.card.id, p.card]))];
       const bound = new Set(input.claims.flatMap((x) => Object.values(x.goals)));
-      const running = [...input.claims.filter((x) => x.item !== item).flatMap((x) => x.cards), ...input.goals.filter((x) => !bound.has(x.id)).flatMap((x) => x.cards)];
+      const running = [...input.claims.filter((x) => x.item !== item).flatMap((x) => m.runningMembers(x, input.status)), ...input.goals.filter((x) => !bound.has(x.id)).flatMap((x) => x.cards)];
       // A running card with no card file is named with an unknown scope (issue 1013).
       const texts = (kind: string, ids: string[]) => ids.flatMap((id) => ((f) => (f !== undefined ? [`== ${kind} ${id} ==`, readFileSync(f, 'utf8')] : kind === 'running' ? [`== running ${id} ==`, `${id} has no card file in the card registry, so its scope is unknown.`] : []))(files.get(id)));
       const deps = claim.cards.flatMap((id) => (cards.get(id)?.depends_on ?? []).map((dep) => `${id} depends_on ${dep}: ${cards.get(dep)?.status ?? 'not in the card registry'}`)); // readiness was checked at claim admission (readyItems)
