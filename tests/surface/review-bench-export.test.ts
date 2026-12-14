@@ -933,3 +933,38 @@ test('T1-REVIEW-BENCH-EXPORT acceptance 10: the docs describe the export and kee
   const changelog = read('CHANGELOG.md');
   assert.ok(changelogSince010(changelog).includes('- T1-REVIEW-BENCH-EXPORT-3:'));
 });
+
+// T0-BENCH-EXPORT-ENV (issue 1074): the export's git runner keeps the `env` its caller passes, such as the `LC_ALL=C` of `noHookOptions`.
+
+test('T0-BENCH-EXPORT-ENV acceptance 1: a named hook <FF> of reference-transaction ends the export before any draft, and the hook does not run [R2]', () => {
+  const r = repo();
+  try {
+    const marker = path.join(r.dir, 'hook-ran');
+    const config = path.join(r.root, '.git', 'config');
+    writeFileSync(config, Buffer.concat([readFileSync(config), Buffer.from(`[hook "\xff"]\n\tevent = reference-transaction\n\tcommand = ${mark(marker)}\n`, 'latin1')]));
+    assert.throws(() => exportBenchCases(options(r, [fixRun(r.candidate)])), /^Error: no argument holds a byte that is not UTF-8, so git -c cannot disable the hook of hook\.\uFFFD\.event$/);
+    assert.deepEqual([readdirSync(r.caseDir), benchRefs(r), existsSync(marker)], [[], [], false]);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test('T0-BENCH-EXPORT-ENV acceptance 2: the hook read reaches the git runner with the env of noHookOptions, LC_ALL=C included, and the two fetch variables over it [R1]', () => {
+  const r = repo();
+  const held = ['GIT_NO_LAZY_FETCH', 'GIT_ALLOW_PROTOCOL'].map((key) => [key, process.env[key]] as const);
+  Object.assign(process.env, { GIT_NO_LAZY_FETCH: '0', GIT_ALLOW_PROTOCOL: 'file' });
+  try {
+    const envs: Array<NodeJS.ProcessEnv | undefined> = [];
+    const recorder: SyncRunner = (command, args, opts) => {
+      if (subcommand(args) === 'config') envs.push(opts?.env);
+      return runSync(command, args, opts);
+    };
+    exportBenchCases(options(r, [fixRun(r.candidate)], { git: recorder }));
+    const want: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };
+    // Names only, so a failure prints no value of the environment.
+    assert.deepEqual(envs.map((env = {}) => [...new Set([...Object.keys(want), ...Object.keys(env)])].filter((key) => env[key] !== want[key])), [[]]);
+  } finally {
+    for (const [key, value] of held) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    r.cleanup();
+  }
+});
