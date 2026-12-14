@@ -52,6 +52,8 @@ export function asAnotherProcess<R>(body: () => R): R {
 export const T0 = '2026-09-11T00:00:00.000Z';
 export const actorA: ActorIdentity = { session: 'win-A', pid: 1, processStart: T0, host: 'h' };
 export const actorB: ActorIdentity = { session: 'win-B', pid: 2, processStart: T0, host: 'h' };
+/** Scripted git answers to the review policy read (card T1-REVIEW-POLICY-PIN): a merge base that holds no REVIEW.md. */
+export const POLICY_READ = { 'git merge-base': { stdout: `${'b'.repeat(40)}\n` }, 'git ls-tree': { stdout: '' } };
 
 /** The eight `CardRunnerDeps` fields every runner of one fixture shares; a test spreads `fx.deps` and adds its own (issue 579). */
 export type FixtureDeps = Required<Pick<CardRunnerDeps, 'paths' | 'repo' | 'config' | 'store' | 'leases' | 'queue' | 'ops' | 'now'>>;

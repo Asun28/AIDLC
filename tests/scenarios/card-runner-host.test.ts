@@ -109,16 +109,17 @@ test('acceptance 4: the receiver of each injected call [R5]', async () => {
     // The status and HEAD reads, the hook probe and the candidate pin run through GitProbe, so their receiver is the probe.
     const status = ['other git status --porcelain=v1 --untracked-files=all', 'other git rev-parse --verify HEAD'];
     const diff = (range: string) => [`other git diff --name-only -z ${range} --no-renames`, `other git diff --text ${range} --no-color --no-ext-diff --no-textconv --irreversible-delete`];
+    const policy = (sha: string) => [`other git merge-base main ${sha}`, 'other git ls-tree --full-tree <sha> -- REVIEW.md'];
     const pin = (sha: string) => ['other git config --null --name-only --get-regexp ^hook\\..*\\.event$', `other git -c core.hooksPath=/dev/null update-ref --no-deref refs/aidlc/candidates/${sha} ${sha}`];
     assert.deepEqual(
       { r3Block: recorded(h.calls, 'r3-block', names), r3Delta: recorded(h.calls, 'r3-delta', names), ship: recorded(h.calls, 'ship', names) },
       {
         // candidateDiff (:554) passes the runner on; the reviewer (:2726) and the identity read of findingIdentities (:401) call it.
-        r3Block: [...status, ...diff('main...<c1>'), ...status, 'runner fake-r3', ...pin('<c1>'), 'runner git --no-lazy-fetch cat-file blob <c1>:src/a.ts'],
+        r3Block: [...status, ...policy('<c1>'), ...diff('main...<c1>'), ...status, 'runner fake-r3', ...pin('<c1>'), 'runner git --no-lazy-fetch cat-file blob <c1>:src/a.ts'],
         // collectDelta probes (:609) with the runner as receiver and passes it on to the delta read (:614).
-        r3Delta: [...status, ...diff('main...<c2>'), 'runner git rev-list --min-parents=2 --count <c1>..<c2>', ...diff('<c1>...<c2>'), ...status, 'runner fake-r3', ...pin('<c2>')],
+        r3Delta: [...status, ...policy('<c2>'), ...diff('main...<c2>'), 'runner git rev-list --min-parents=2 --count <c1>..<c2>', ...diff('<c1>...<c2>'), ...status, 'runner fake-r3', ...pin('<c2>')],
         // shipChangedLines (:3341) passes the runner on.
-        ship: [...diff('main...<c2>'), ...pin('<c2>')],
+        ship: [...policy('<c2>'), ...diff('main...<c2>'), ...pin('<c2>')],
       },
     );
   } finally {
@@ -135,7 +136,7 @@ test('acceptance 4: the receiver of each injected call [R5]', async () => {
     // runReviewPanel (:3247) calls the asyncRunner it was passed, so its receiver is the panel's options, not the runner.
     const status = ['other git status --porcelain=v1 --untracked-files=all', 'other git rev-parse --verify HEAD'];
     const diff = ['other git diff --name-only -z main...<c1> --no-renames', 'other git diff --text main...<c1> --no-color --no-ext-diff --no-textconv --irreversible-delete'];
-    assert.deepEqual(recorded(pre.calls, 'r2', { '<c1>': pre.c1, '<tmp>': pre.fx.tmp }), [...status, ...diff, ...status, 'other fake-r2']);
+    assert.deepEqual(recorded(pre.calls, 'r2', { '<c1>': pre.c1, '<tmp>': pre.fx.tmp }), [...status, 'other git merge-base main <c1>', 'other git ls-tree --full-tree <sha> -- REVIEW.md', ...diff, ...status, 'other fake-r2']);
   } finally {
     pre.fx.cleanup();
   }
