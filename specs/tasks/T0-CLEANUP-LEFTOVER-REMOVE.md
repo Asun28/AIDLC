@@ -79,8 +79,8 @@ npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts test
 Issue 1044: the owner removed 7 leftover folders by hand after the check of T0-CLEANUP-LEFTOVER-CHECK. A `git worktree remove --force` was not used, because git no longer knows the folder.
 
 ### How / Behaviour
-Read `src/loop/worktree-reclaim.ts`, then `src/loop/card-closure.ts`. `repositoryOrLink` gives a reason for a `.git` directory or link, a link at any depth, or a `.git` file whose `gitdir:` target exists. Then `leftoverReason` runs git, and `removeCheckedLeftover` copies `.review/` to the evidence tree and removes the folder.
-The scan reads each entry with `lstat` by its name bytes and enters no link. It reads the `gitdir:` target only after the scan.
+Read `src/loop/worktree-reclaim.ts`, then `src/loop/card-closure.ts`. `repositoryOrLink` gives a reason for any `.git` entry, and for a link at any depth. Then `leftoverReason` runs git, and `removeCheckedLeftover` copies `.review/` to the evidence tree and removes the folder.
+The scan reads each entry with `lstat` by its name bytes and enters no link. It reads no `.git` content.
 
 ### System impact
 The cleanup step removes more folders than before; every other step is unchanged.
@@ -90,14 +90,14 @@ Concurrency and locking: no new lock. The card lease of the closing session is t
 
 ### Security
 Permissions and trust boundaries: the step removes only the expected card worktree path, after the guards and the git check.
-Untrusted input: folder entries and the `.git` file are read as bytes; no link is followed, and the copy reads no link.
+Untrusted input: folder entry names are read as bytes. The step reads no `.git` content, follows no link and resolves no `gitdir:` target, so it makes no network lookup.
 Secrets and personal data: messages name paths and git findings only. No file content reaches a message.
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-`tests/scenarios/card-close-cleanup.test.ts` gains acceptance 1 and 3, eleven `undecided` rows, five guard rows and one Linux test for byte names.
-Failure cases: a `.git` directory, link or file; a link at any depth; each git finding; a copy and a removal that throw.
-Evidence and verification limits: the DoD passed on Windows; both scenario files and a mutant sweep passed on WSL Ubuntu too. The full suite runs in CI.
+`tests/scenarios/card-close-cleanup.test.ts` gains acceptance 1 and 3, twelve `undecided` rows, one guard row and one Linux test for byte names.
+Failure cases: a `.git` directory, link or file, with or without its `gitdir:` target; a link at any depth; each git finding; a copy and a removal that throw.
+Evidence and verification limits: the DoD and a mutant sweep passed on Windows and on WSL Ubuntu. The full suite runs in CI.
 
 ### Risk
 Medium: the step deletes a folder. The guards keep it on any doubt.
@@ -112,80 +112,68 @@ Card T0-CLEANUP-LEFTOVER-REMOVE, goal g-20261214043939-09671c, issue 1044.
 
 ## Attempt evidence
 
-Base: main 0b3d7587, which holds T0-CLEANUP-LEFTOVER-CHECK (PR 1075), T0-CLEANUP-LEFTOVER-PATHS (PR 1083) and T0-CLEANUP-LEFTOVER-BYTES (PR 1088). No prototype was applied; the target lines were read on that base. RED commit c4220731 holds the new tests on unchanged src.
+Base: main 7de6e5c5, which holds T0-CLEANUP-LEFTOVER-CHECK (PR 1075), T0-CLEANUP-LEFTOVER-PATHS (PR 1083), T0-CLEANUP-LEFTOVER-BYTES (PR 1088) and the card amendment of R2 (revision 1). The branch took main by the merge ad8e35f9. RED commit c4220731 holds the first tests on unchanged src.
 Each run below sets `GIT_CONFIG_GLOBAL` to an empty file and `GIT_CONFIG_NOSYSTEM=1`. Windows: Node 22.23.1, git 2.56.1. WSL Ubuntu: Node 22.23.1, git 2.43.0, a copy of the worktree files.
 
-The checks run in this order: the empty-or-`node_modules` removal of T0-CLOSE-LEFTOVER-DIR, then `repositoryOrLink` (R2, R3), then `leftoverReason`, then `removeCheckedLeftover` (copy, then `rmSync`). The guards come before git, so git never reads through a link in the leftover.
+The checks run in this order: the empty-or-`node_modules` removal of T0-CLOSE-LEFTOVER-DIR, then `repositoryOrLink` (R2, R3), then `leftoverReason`, then `removeCheckedLeftover` (copy, then `rmSync`). R2 is one `lstat` of `<dir>/.git`: any entry gives the reason, and the step reads no `.git` content. The guards come before git, so git never reads through a link in the leftover.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | RED c4220731, `T0-CLEANUP-LEFTOVER-REMOVE acceptance 1` | fails on both by the refusal `... git lists no worktree of branch T0-CLOSING there` |
-| 2 | RED c4220731, rows (remove a), (remove b), (remove c), (remove i) | fail on both: the message has no `; it stays:` ending |
-| 2 | rows (remove d) to (remove h), (remove j), (remove k) on the base | pass on both; each fails under R5, R6 and its git.ts mutant below |
-| 3 | RED c4220731, `acceptance 3(a)` and `3(b)` | fail on both by the message |
-| 1 to 3 | the candidate | pass on both |
+| 1 | `T0-CLEANUP-LEFTOVER-REMOVE acceptance 1`, current tests on main's src | fails on both by the refusal `... git lists no worktree of branch T0-CLOSING there` |
+| 2 | rows (remove a), (remove b), (remove c), (remove i), (remove l), current tests on main's src | fail on both: the message has no `; it stays:` ending |
+| 2 | row (remove l) on the src of c022f071 (the `gitdir:` lookup) | fails on both: the folder is removed |
+| 2 | rows (remove d) to (remove h), (remove j), (remove k) on main's src | pass on both; each fails under R5, R6 and its git.ts mutant below |
+| 3 | `acceptance 3(a)` and `3(b)`, current tests on main's src | fail on both by the message |
+| 1 to 3 | the candidate ceab297d | pass on both |
 | 4 | `git diff origin/main...HEAD -U0 -- tests/` | 0 removed lines; every existing test of both scenario files passes |
 | 5 | mutant sweep below | each named test fails |
 | 6 | the doc sentences and `changelog.d/T0-CLEANUP-LEFTOVER-REMOVE.md`; the pins of T0-CLOSE-CLEANUP-2 acceptance 8 and T0-CLOSE-EVIDENCE-CHECK acceptance 11 | pass unchanged |
 | 7 | `npm run typecheck` (with `check:tree`) in the DoD | clean |
 
-RED, `tests/scenarios/card-close-cleanup.test.ts` on c4220731: Windows 94 tests, 87 pass, 7 fail; WSL 99 tests, 92 pass, 7 fail. The same 7 tests fail on both.
-Both scenario files, WSL: 219 tests, 213 pass, 0 fail, 6 skipped on a590645d; the repair tests on c7a9094b pass on WSL and Windows. Windows: the DoD below.
-The 92 test files that `aidlc cards impact T0-CLEANUP-LEFTOVER-REMOVE --worktree` lists, `tests/scenarios/fault-points.test.ts` of verify-card-run-writes among them, on a590645d, Windows: 2828 tests, 2804 pass, 0 fail, 24 skipped. `src/loop/card-closure.ts` changes no card-run write and no journal append.
-Guard rows added beside the card's rows, in `undecided`: (guards remove a) a `.git` file whose relative `gitdir:` target exists, with CR LF; (guards remove b) a `.git` file whose target is missing, with a changed `app/Main.kt`; (guards remove c) a `.git` file whose target is below a link `l` in the leftover; (guards remove d) a target `../../t<FF><space>` (`../../t` on Windows); (guards remove e) an absolute target. `acceptance 2 (guards bytes)`, WSL only, because the shared `record` helper reads names as strings: a link named `l<FF>` keeps the leftover; with the link gone, `.review/a<FF>` and `.review/a<U+FFFD>` both reach the evidence tree.
+RED, `tests/scenarios/card-close-cleanup.test.ts`, current tests on main's src: Windows 96 tests, 87 pass, 9 fail; WSL 102 tests, 92 pass, 10 fail. The tenth on WSL is `acceptance 2 (guards bytes)`, which Windows skips. On the src of c022f071: Windows 95 pass, 1 fail; WSL 101 pass, 1 fail; the failure is (remove l) on both.
+GREEN on ceab297d, the three DoD test files: Windows 223 tests, 213 pass, 0 fail, 10 skipped; WSL 223 tests, 217 pass, 0 fail, 6 skipped.
+The 92 test files that `aidlc cards impact T0-CLEANUP-LEFTOVER-REMOVE --worktree` lists, `tests/scenarios/fault-points.test.ts` of verify-card-run-writes among them, on ceab297d, Windows: 2830 tests, 2805 pass, 1 fail, 24 skipped. The failure is `T0-HOOK-GIT-PREFETCH F3` (`tests/surface/hook-git-prefetch.test.ts:319`, `isGit` true for false under load); that file alone passes 10 of 10 on the same tree, and this card changes no file it reads. `src/loop/card-closure.ts` changes no card-run write and no journal append.
+Guard row beside the card's rows, in `undecided`: (guards remove a) a `.git` file whose relative `gitdir:` target exists, with CR LF. `acceptance 2 (guards bytes)`, WSL only, because the shared `record` helper reads names as strings: a link named `l<FF>` keeps the leftover; with the link gone, `.review/a<FF>` and `.review/a<U+FFFD>` both reach the evidence tree.
 
-R3 decision 1 (block) and its repair, c7a9094b:
-- F1 lossy-review-filenames: `keepReview` read `.review/` names as UTF-8. It now reads them as bytes, for `retireWorktree` too. (guards bytes) fails on b19da87e on WSL.
-- F2 gitdir-target-normalization: the target was decoded as UTF-8 and trimmed. It is now the bytes after `gitdir: `, less the CR and LF at the end. (guards remove d) fails on b19da87e on WSL.
-- F3 gitdir-probe-follows-link: the target was looked up before the link scan. It is now looked up after the scan. (guards remove c) fails on b19da87e on Windows and WSL.
-The WSL proof is the current tests on the src of b19da87e: (guards remove c), (guards remove d) and (guards bytes) fail, the other guard rows pass.
+R3 decision 1 (block), repaired in c7a9094b: F1 `.review/` names read as bytes (kept); F2 and F3 concerned the `gitdir:` target read, which the amendment removed.
+R3 decision 2 (block), two P0 findings at `src/loop/worktree-reclaim.ts:103`: the `gitdir:` lookup could pass a link outside the leftover, and a UNC target reached the network. Repair ceab297d under amendment revision 1 (Codex option B): the lookup and the `.git` read are gone, so no target path is resolved. Rows (guards remove b) to (guards remove e), which asserted the lookup, are removed; they were this branch's additions, so no line of main's tests changes. Row (remove l) is new.
 
 Input forms and failure paths of the repair hunks, each with its test:
 
 | Input or path | Test |
 |---|---|
-| no `.git` entry | every `stopped` row, acceptance 1; G12 makes each such leftover a repository |
+| no `.git` entry | every `stopped` row, acceptance 1 |
 | `.git` directory, `.git` dangling link | (remove a), (remove b) |
-| `.git` file, relative target that exists, CR LF end | (guards remove a) |
-| `.git` file, target missing | (guards remove b) |
-| `.git` file, target below a link in the leftover | (guards remove c) |
-| `.git` file, target with byte FF and a trailing space | (guards remove d), WSL |
-| `.git` file, absolute target | (guards remove e) |
-| `.review/` names that decode alike | (guards bytes), WSL |
+| `.git` file, target missing | (remove l) |
+| `.git` file, target that exists | (guards remove a) |
+| a link at the top, a link below the top | (remove c), (remove i) |
+| a link name with byte FF; `.review/` names that decode alike | (guards bytes), WSL |
 | a copy that throws, a removal that throws | 3a, 3b |
-| a `.git` file or a folder entry that cannot be read | not tested: the read throws, and the catch keeps the folder with the error text |
+| a folder entry that cannot be read | not tested: the read throws, and the catch keeps the folder with the error text |
 
-Guard sweep (acceptance 5) on c7a9094b. Each mutant is applied alone in its own copy and runs `tests/scenarios/card-close-cleanup.test.ts`; the worktree files are never mutated. C is a row of `undecided`, D a test of T0-CLOSE-LEFTOVER-DIR, F a row of T0-CLEANUP-LEFTOVER-FINDINGS. WSL ran all 28 mutants. Windows ran the 14 that the repair touches or that read the removal; the first sweep on 933b620a ran R1 to R15 and G1 to G6 on Windows, and each failed as on WSL except G5.
+Guard sweep (acceptance 5) on ceab297d. Each mutant is applied alone in its own copy and runs `tests/scenarios/card-close-cleanup.test.ts`; the worktree files are never mutated, and the base file hashes match after the sweep. C is a row of `undecided`, D a test of T0-CLOSE-LEFTOVER-DIR, F a row of T0-CLEANUP-LEFTOVER-FINDINGS. Both systems ran all 20 mutants.
 
 | Mutant | Loosened form | Failing tests, WSL Ubuntu | Failing tests, Windows |
 |---|---|---|---|
 | R1 | `.review/` not kept | 1, 3a, 2 (guards bytes) | 1, 3a |
-| R2 | no `.git` directory or link guard | C remove a, remove b | the same |
-| R3 | no link scan | C remove c, remove i, guards remove c, 2 (guards bytes) | 933b620a: C remove c, remove i |
-| R4 | the scan reads the top level only | C remove i | 933b620a: C remove i |
-| R5 | `leftoverReason` left out | C a, b, c, guards a, remove d to h, j, k, guards remove b; CHECK 7 (both); D 2c, 2d; CLEANUP-2 11, 14 | 933b620a: the same |
+| R2 | no `.git` guard | C remove a, remove b, remove l, guards remove a | the same |
+| R2b | the `.git` file read for its target (a file is a repository only when its target exists) | C remove l | C remove l |
+| R3 | no link scan | C remove c, remove i, 2 (guards bytes) | C remove c, remove i |
+| R4 | the scan reads the top level only | C remove i | C remove i |
+| R5 | `leftoverReason` left out | C a, b, c, guards a, remove d to h, j, k; CHECK 7 (both); D 2c, 2d; CLEANUP-2 11, 14 | the same |
 | R6 | the removal before `leftoverReason` | as R5 without CLEANUP-2 11 and 14, plus 1 and 2 (guards bytes) | as R5 without CLEANUP-2 11 and 14, plus 1 |
 | R7 | the directory not removed | 1, 3b | 1, 3b |
-| R8 | a held path not refused | D 2f, 2g | 933b620a: D 2f, 2g |
-| R9 | a copy or removal that throws not caught | 3a, 3b | 933b620a: 3a, 3b |
+| R8 | a held path not refused | D 2f, 2g | D 2f, 2g |
+| R9 | a copy or removal that throws not caught | 3a, 3b | 3a, 3b |
 | R10 | `.review/` copied before the guards | every C row, 3a | every C row, 3a |
-| R11 | `--exclude-standard` added (git.ts) | F f, g, h, guards; C remove d, e, f | 933b620a: the same |
-| R12 | nested rules not anchored (git.ts) | F i, guards, n, guards n, o; C remove g; BYTES a | 933b620a: the same without F o (skips) |
-| R13 | gitlinks dropped (git.ts) | F j; C remove h; PATHS 1; BYTES b | 933b620a: F j; C remove h; PATHS 1 |
-| R14 | any ignored directory counted as output (git.ts) | F l, guards, n, guards n, o; C remove j | 933b620a: the same without F o |
-| R15 | any remote counted (git.ts) | F k; C remove k | 933b620a: F k; C remove k |
-| G1 | `.git` guard: `isDirectory()` for `!isFile()` | C remove b | C remove b |
-| G2 | `.git` file: no target lookup | C guards remove a, d, e | the same |
-| G3 | any `.git` file is a repository | C guards remove b | C guards remove b |
-| G4 | the target resolved from the process folder | C guards remove a, d | the same |
-| G5 | the walk reads names as strings | 2 (guards bytes) | 933b620a: none, equivalent: Windows names are UTF-16, so a string read loses no byte |
+| R11 | `--exclude-standard` added (git.ts) | F f, g, h, guards; C remove d, e, f | the same |
+| R12 | nested rules not anchored (git.ts) | F i, guards, n, guards n, o; C remove g; BYTES a | the same without F o (skips) |
+| R13 | gitlinks dropped (git.ts) | F j; C remove h; PATHS 1; BYTES b | F j; C remove h; PATHS 1 |
+| R14 | any ignored directory counted as output (git.ts) | F l, guards, n, guards n, o; C remove j | the same without F o |
+| R15 | any remote counted (git.ts) | F k; C remove k | F k; C remove k |
+| G1 | `.git` guard: `isDirectory()` only | C remove b, remove l, guards remove a | the same |
+| G5 | the walk reads names as strings | 2 (guards bytes) | none, equivalent: Windows names are UTF-16, so a string read loses no byte |
 | G6 | no return after the removal | 1, 2 (guards bytes) | 1 |
-| G7 | the target looked up before the scan (b19da87e order) | C guards remove c | C guards remove c |
-| G8 | the target decoded as UTF-8 | C guards remove d | not run: equivalent on Windows, the row uses `t` |
-| G9 | the target trimmed of all white space | C guards remove d | not run: equivalent on Windows, the row uses `t` |
-| G10 | no CR or LF strip | C guards remove a, d, e | the same |
-| G11 | an absolute target joined to the folder | C guards remove e | C guards remove e |
-| G12 | no `gitdir: ` prefix check | 17 tests: every leftover with no `.git` entry becomes a repository | 16 tests, the same rows |
-| G13 | `.review/` names read as strings | 2 (guards bytes) | not run: equivalent on Windows, names are UTF-16 |
+| G13 | `.review/` names read as strings | 2 (guards bytes) | none, equivalent: Windows names are UTF-16 |
 
-Equivalent: `oneLine` of the copy or removal error, because both errors are one line. Not tested: a `.git` entry that is neither a file, a directory nor a link (a FIFO); the guard counts it as a repository.
+Equivalent: `oneLine` of the copy or removal error, because both errors are one line.
