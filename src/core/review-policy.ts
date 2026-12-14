@@ -771,6 +771,8 @@ export function parseRuling(o: { reject?: boolean; defer?: boolean; by?: string;
 /**
  * The owner rules on a finding of the R3 decision that stopped the card (card T1-REVIEW-RULE-2, R2): the latest formal invocation
  * with `stopReview`. Each condition that does not hold throws; only the finding's `ruling` and `revision` change, its disposition stays.
+ * A finding that holds a ruling throws too, unless the given ruling has its decision and issue and every merge-blocking finding of
+ * that decision holds a ruling: then `run.findings` is returned unchanged.
  */
 export function ruleFinding(run: Pick<CardRun, 'state' | 'stop' | 'review' | 'candidate' | 'findings'>, id: string, ruling: FindingRuling): ReviewFinding[] {
   if (run.state !== 'STOP' || run.stop?.reason !== 'review') throw new Error(`the card run ${run.state === 'STOP' ? `is stopped for ${run.stop?.reason ?? 'no recorded reason'}` : `is in ${run.state}`}, not stopped for review: a ruling needs a card that R3 stopped`);
@@ -781,7 +783,12 @@ export function ruleFinding(run: Pick<CardRun, 'state' | 'stop' | 'review' | 'ca
   if (!stopping.candidateSha || !findingsOfCandidate(run.findings, 'formal', stopping.candidateSha).includes(f)) throw new Error(`${f.id} is not a finding the stopping decision raised or re-raised`);
   if (f.advisory) throw new Error(`${f.id} is advisory: it blocks no merge and takes no ruling`);
   if (f.resolvedAt) throw new Error(`${f.id} is resolved (no later decision re-raised it); nothing to rule on`);
-  if (f.ruling) throw new Error(`${f.id} is already ruled (${f.ruling.decision}); a ruling is not withdrawn or changed`);
+  if (f.ruling) {
+    // Issue 906: the recorded ruling given again changes no finding; the caller lifts the stop when no merge-blocking finding of the decision is unruled.
+    const same = f.ruling.decision === ruling.decision && f.ruling.issue === ruling.issue;
+    if (!same || mergeBlockingFindings(run.findings, stopping).some((x) => !x.ruling)) throw new Error(`${f.id} is already ruled (${f.ruling.decision}${f.ruling.issue ? `, issue ${f.ruling.issue}` : ''}); a ruling is not withdrawn or changed`);
+    return run.findings;
+  }
   return run.findings.map((x) => (x === f ? { ...x, ruling, revision: x.revision + 1 } : x));
 }
 
