@@ -5,7 +5,7 @@ import type { OrchInput } from '../../src/core/orch.ts';
 import { OrchClaim, OrchHold, type Card } from '../../src/core/types.ts';
 import { T0, card } from './_fixtures.ts';
 
-const input = (cards: Card[], extra: Partial<OrchInput> = {}): OrchInput => ({ cards, merged: [], goals: [], claims: [], holds: [], target: 3, smallBugBudget: 0, model: 'claude-opus-5-5', ladder: ['low', 'medium', 'high', 'xhigh', 'max'], ...extra });
+const input = (cards: Card[], extra: Partial<OrchInput> = {}): OrchInput => ({ cards, merged: [], goals: [], claims: [], status: {}, holds: [], target: 3, smallBugBudget: 0, model: 'claude-opus-5-5', ladder: ['low', 'medium', 'high', 'xhigh', 'max'], ...extra });
 const claim = (cards: string[], goals: Record<string, string> = {}) => OrchClaim.parse({ item: cards[0], cards, session: 's-1', at: T0, generation: 1, goals });
 const ids = (sel: { items: { id: string }[] }) => sel.items.map((item) => item.id);
 

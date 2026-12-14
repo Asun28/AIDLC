@@ -20,7 +20,7 @@ const AT = '2026-12-05T06:00:00.000Z';
 const NOW = new Date().toISOString();
 const claim = (item: string, extra: object = {}) => ({ item, cards: [item], session: 'S2', at: AT, generation: 1, ...extra });
 
-interface Setup { cards: { id: string; dependsOn?: string[]; merged?: true }[]; goals?: { id: string; terminal?: boolean; cards?: string[] }[]; ledger?: object }
+interface Setup { cards: { id: string; dependsOn?: string[]; merged?: true; paths?: string[] }[]; goals?: { id: string; terminal?: boolean; cards?: string[] }[]; ledger?: object }
 
 /** A canonical root with no git and no config: cards, goal records and the ledger under `.aidlc/`. */
 function fixture(s: Setup): string {
@@ -28,7 +28,7 @@ function fixture(s: Setup): string {
   for (const c of s.cards) {
     const dir = path.join(root, 'specs', c.merged ? 'archive/tasks' : 'tasks');
     mkdirSync(dir, { recursive: true });
-    const text = renderCard({ id: c.id, title: c.id, allowPaths: [`src/${c.id.toLowerCase()}.ts`], dodCommand: 'npm test', acceptance: ['1. holds. [dod arm 1]'], dependsOn: c.dependsOn, deliverable: c.id });
+    const text = renderCard({ id: c.id, title: c.id, allowPaths: c.paths ?? [`src/${c.id.toLowerCase()}.ts`], dodCommand: 'npm test', acceptance: ['1. holds. [dod arm 1]'], dependsOn: c.dependsOn, deliverable: c.id });
     writeFileSync(path.join(dir, `${c.id}.md`), c.merged ? text.replace('status: todo', 'status: merged') : text);
   }
   const state = path.join(root, '.aidlc');
@@ -82,6 +82,11 @@ const cases: { name: string; setup: Setup; want: Partial<OrchDirective> & { item
     name: 'goal statuses: a claim bound to a terminal goal ends, one bound to a missing or open goal runs',
     setup: { cards: [{ id: 'T1-X' }, { id: 'T1-Y' }, { id: 'T1-Z' }], goals: [{ id: 'g-done', terminal: true }, { id: 'g-open', cards: ['T1-Z'] }], ledger: { claims: [claim('T1-X', { goals: { 'T1-X': 'g-done' } }), claim('T1-Y', { goals: { 'T1-Y': 'g-missing' } }), claim('T1-Z', { goals: { 'T1-Z': 'g-open' } })] } },
     want: { kind: 'dispatch', lanes: { target: 5, running: 2, free: 3 }, item: ['T1-X'] },
+  },
+  {
+    name: 'busy cards: a group member bound to a terminal goal blocks no ready card on its paths, an unbound member does',
+    setup: { cards: [{ id: 'T1-GA', merged: true }, { id: 'T1-GB' }, { id: 'T1-QA', paths: ['src/t1-ga.ts'] }, { id: 'T1-QB', paths: ['src/t1-gb.ts'] }], goals: [{ id: 'g-done', terminal: true }], ledger: { claims: [claim('group:T1-GA+T1-GB', { cards: ['T1-GA', 'T1-GB'], goals: { 'T1-GA': 'g-done' } })] } },
+    want: { kind: 'dispatch', lanes: { target: 5, running: 1, free: 4 }, item: ['T1-QA'] },
   },
 ];
 for (const c of cases) {
@@ -293,6 +298,10 @@ test('agree with no other lane running says so in place of the running cards', a
 test('agree names each running card with no card file and says its scope is unknown, and does not say no lane runs', async () => {
   const { prompt, member } = await agreePrompt([claim('T9-NONE', { at: NOW })], [['g-x', ['T9-GONE']]]);
   assert.equal(prompt, [QUESTION, '== member T1-A ==', member, '== running T9-NONE ==', UNKNOWN('T9-NONE'), '== running T9-GONE ==', UNKNOWN('T9-GONE'), REPLY].join('\n'));
+});
+test('agree names no running group member bound to a terminal goal', async () => {
+  const { prompt } = await agreePrompt([claim('group:T1-B+T1-C', { at: NOW, cards: ['T1-B', 'T1-C'], goals: { 'T1-C': 'g-c' } })]); // g-c is terminal here
+  assert.deepEqual(prompt.split('\n').filter((l) => l.startsWith('== ')), ['== member T1-A ==', '== running T1-B ==']);
 });
 test('agree adds no text for a member with no card file', async () => {
   const { prompt, member } = await agreePrompt([], [], { item: 'group:T1-A+T9-X', cards: ['T1-A', 'T9-X'] });
