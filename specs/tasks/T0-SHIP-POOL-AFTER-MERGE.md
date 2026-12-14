@@ -114,3 +114,25 @@ Card T0-SHIP-POOL-AFTER-MERGE, issue 1033.
 
 ### Docs
 `docs/OPERATIONS.md`, Review pools, gains one item, and `docs/ARCHITECTURE.md`, Review admission, one sentence. The changelog fragment records the change.
+
+## Attempt evidence
+Base: main 6137fe50. `src/loop/card-ship-result.ts` has no commit since cb84c5e4, so the prototype applied with no conflict. RED commit 11549b76: on main source the new file gives tests 3, pass 1, fail 2; acceptance 1 and 2 throw `LOCKED: locked by another writer (pid=<n> at=2026-09-11T00:00:00.000Z nonce=other-lane); the lock is <n> s old ...`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `ship-pool-after-merge.test.ts` acceptance 1 | pass |
+| 2 | `ship-pool-after-merge.test.ts` acceptance 2 | pass |
+| 3 | `ship-pool-after-merge.test.ts` acceptance 3 | pass, on main and on the candidate |
+| 4 | the other DoD files, no test line changed | pass: DoD tests 216, pass 216, fail 0, the fault-point check among them; exit 0 in 1144 s by hand with TEMP and TMP in D:\k\tmp-ship-pool |
+| 5 | diff: the `try` wraps only `complete`; both `finish` calls of the merged branch go through `noted`; no import line changes; `card-runner.ts` unchanged; docs and fragment state R4 to R6 | reviewer to verify |
+| 6 | `npm run typecheck`, which runs `check:tree` | exit 0; check:tree tests 470, pass 470 |
+
+Guard sweep, each mutant run alone against the new test file, then restored:
+- M1 no `catch` (rethrow always): acceptance 1 and 2 fail.
+- M2 outcome condition removed: acceptance 3 fails.
+- M3 `merged` only: acceptance 2 fails. M3b `merge-unconfirmed` only: acceptance 1 fails.
+- M4 note not appended to the narration: acceptance 1 and 2 fail.
+- M5 release command removed from the note: acceptance 1 and 2 fail.
+- M6 request key removed: acceptance 1 and 2 fail. M7 error message removed: acceptance 1 and 2 fail.
+- equivalent: `unsettled ? ... : applied` in `noted` against an unconditional append. With no refusal `unsettled` is `''`, and appending `''` gives the same narration.
+- Not reached by a test: the STOP `finish` of an unconfirmed merge that gh reads as not merged. The dry-run ship path verifies each merge, as acceptance 5 states.

@@ -1,0 +1,1 @@
+- T0-SHIP-POOL-AFTER-MERGE (issue 1033): a ship that merged records its merge even when the completion of its review-pool request is refused `LOCKED`, and its directive names the request for `aidlc review release`.
