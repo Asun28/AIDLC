@@ -64,6 +64,9 @@ test('T0-SHIP-PR-TITLE acceptance 4 - the title line read, its quotes, white spa
   const rows: Array<[string, string | undefined, string]> = [
     ['double quotes', card('title: "Double quoted"'), 'feat: [T1-A] Double quoted'],
     ['single quotes', card("title: 'Single quoted'"), 'feat: [T1-A] Single quoted'],
+    ['quotes that end a plain value', card('title: Say "hi"'), 'feat: [T1-A] Say "hi"'],
+    ['quotes that start a plain value', card('title: "Hi" said Bo'), 'feat: [T1-A] "Hi" said Bo'],
+    ['two kinds of outer quote', card('title: "Hi" and \'Bo\''), 'feat: [T1-A] "Hi" and \'Bo\''],
     ['a plain value that strict YAML refuses', card('title: `aidlc card close` removes it'), 'feat: [T1-A] `aidlc card close` removes it'],
     ['a comment after a plain value', card('title: Plain value # note'), 'feat: [T1-A] Plain value'],
     ['CRLF line ends', card('title: "Windows card"').replace(/\n/g, '\r\n'), 'feat: [T1-A] Windows card'],
@@ -78,6 +81,8 @@ test('T0-SHIP-PR-TITLE acceptance 4 - the title line read, its quotes, white spa
     ['256 units', card(long(243)), `feat: [T1-A] ${'x'.repeat(243)}`],
     ['257 units', card(long(244)), `feat: [T1-A] ${'x'.repeat(242)}\u2026`],
     ['a surrogate pair at the cut', card(long(241, '\u{1F600}yyyyyyyyyy')), `feat: [T1-A] ${'x'.repeat(241)}\u2026`],
+    ['a surrogate pair before the cut', card(`title: "\u{1F600}${'x'.repeat(242)}"`), `feat: [T1-A] \u{1F600}${'x'.repeat(240)}\u2026`],
+    ['a surrogate pair that ends at the cut', card(long(240, '\u{1F600}yy')), `feat: [T1-A] ${'x'.repeat(240)}\u{1F600}\u2026`],
   ];
   for (const [name, text, title] of rows) {
     const s = run(text);

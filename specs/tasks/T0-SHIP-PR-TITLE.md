@@ -70,3 +70,73 @@ npm run typecheck && node --test tests/infra/pr-title.test.ts tests/infra/pr-sum
 ```
 - Expected exit code: 0
 - Assertion: items 1, 2 and 4 pass and fail on unchanged main; item 3 and the existing DoD tests pass on both.
+
+## PR summary
+
+### What
+A pull request the GitHub ship path creates is now titled `feat: [<card id>] <card title>`, not `feat: [<card id>]`. A squash merge in the same ship call then carries that title as its subject.
+
+### Why / Intent
+GitHub makes the pull request title the squash subject. With CI green at once, PR 1051 merged as `feat: [T0-AUTHORIZE-OWNER-ONLY] (#1051)`. The merge does not pass `--subject`, because that would replace a title a lane sets during the CI wait. Issue 1054.
+
+### How / Behaviour
+The new private function `prTitle` reads the `title:` value with the card readers' `scalar`. It removes one pair of outer quotes, folds white space and control characters, and trims the ends. It falls back to `feat: [<card id>]` for no file, no front matter, no title, an empty title or an at sign, and cuts a title over 256 UTF-16 code units.
+
+### System impact
+Only the title argument of the two `gh pr create` calls changes.
+CLI/API/state compatibility: no command, option, exit code, configuration key or stored record changes; a reused pull request keeps its title.
+Performance and resource lifetime: no new call or file read; the title uses the card text the ship already reads.
+Concurrency and locking: Not applicable: no lock is taken or changed.
+
+### Security
+The title comes from the card file in the card's own worktree.
+Permissions and trust boundaries: Not applicable: no new path, command or permission.
+Untrusted input: the card title goes to `gh` as one argv element; control characters become spaces, a title with an at sign falls back, and the length is capped.
+Secrets and personal data: only the card title reaches the pull request; no environment value is read.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+The new file `tests/infra/pr-title.test.ts` ships and publishes a scripted card, with every `gh` and `git` call scripted.
+Failure cases: each fallback, quotes, a comment, CRLF, control characters, 256 and 257 units, and surrogate pairs at the cut.
+Evidence and verification limits: the card DoD passed locally on Windows; CI runs the full suite and the build.
+
+### Risk
+Low: one argument of two calls changes, and every unusual title falls back to the old title.
+Failure and detection: a wrong title shows on the pull request and in the squash subject; the new tests pin each rule.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T0-SHIP-PR-TITLE, issue 1054.
+
+### Docs
+`docs/OPERATIONS.md`, Ship gates, gains one paragraph after Pull request text. `docs/ARCHITECTURE.md`, the `GitHubShipPath` item, gains one sentence. The changelog fragment records the change.
+
+## Attempt evidence
+Base: main ca718eb7. `src/delivery/github-ship.ts` changed after f9c06f22, but the two `gh pr create` lines (now 409 and 587 on main) and the merge argv (642) read as the card states. The prototype's source and test parts applied with no conflict; its `docs/ARCHITECTURE.md` hunk did not apply, so the sentence was added at the same place by hand. RED commit 4c3793fa: on main source the new file gives tests 4, pass 1, fail 3; acceptance 1, 2 and 4 fail with `actual: 'feat: [T1-A]'`, and acceptance 3 passes.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `pr-title.test.ts` acceptance 1 | pass; RED on main by the title |
+| 2 | `pr-title.test.ts` acceptance 2 | pass; RED on main by the title |
+| 3 | `pr-title.test.ts` acceptance 3 | pass on main and on the candidate |
+| 4 | `pr-title.test.ts` acceptance 4, one ship per row | pass; RED on main by the first row |
+| 5 | the other DoD files, no test line changed | pass: DoD tests 163, pass 163, fail 0; exit 0 in 117 s on Windows, TEMP and TMP in D:\k\tmp-ship-pr-title |
+| 6 | the guard sweep below | each mutant fails the named test |
+| 7 | diff: the OPERATIONS paragraph, the ARCHITECTURE sentence and the fragment state R6 to R8 | reviewer to verify |
+| 8 | `npm run typecheck`, which runs `check:tree` | exit 0; check:tree tests 470, pass 470 |
+
+Guard sweep: each mutant applied alone in a scratch copy, `pr-title.test.ts` run, then restored.
+- M1 empty title kept (`title === undefined`): acceptance 4 fails.
+- M2 `@` kept: acceptance 4 fails.
+- M3 no quote removal: acceptance 1, 2 and 4 fail.
+- M4 white space merged, control characters not: acceptance 4 fails.
+- M5 no trim: acceptance 4 fails.
+- M6 cap 257: acceptance 4 fails.
+- M7 no surrogate drop: acceptance 4 fails.
+- M8 `scalar` over the whole text: acceptance 4 fails.
+- M9 `publish` fixed title: acceptance 2 fails. M10 `ship` fixed title: acceptance 1 and 4 fail.
+- M11 `--subject` on the merge: acceptance 1 and 3 fail.
+- M12 quote pattern without `^`, M13 without `$`, M14 without the back reference: acceptance 4 fails; rows added for them.
+- M15 one space per character, not per run: acceptance 4 fails.
+- M16 surrogate pattern without `$`, M17 class widened to low surrogates: acceptance 4 fails; rows added for them.
+- M18 cut keeps 256 units: acceptance 4 fails. M19 `<` for `<=`: acceptance 4 fails.
