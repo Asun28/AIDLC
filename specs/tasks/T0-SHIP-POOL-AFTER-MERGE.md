@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-POOL-AFTER-MERGE
 title: "A merged ship records its merge when the completion of its review-pool request is refused, and its directive names the request for aidlc review release (issue 1033)"
-status: todo
+status: merged
 branch: T0-SHIP-POOL-AFTER-MERGE
 worktree: D:\wt\AIDLC\T0-SHIP-POOL-AFTER-MERGE
 allow_paths:
@@ -74,65 +74,3 @@ npm run typecheck && node --test tests/scenarios/ship-pool-after-merge.test.ts t
 | `aidlc cards validate --worktree --card T0-SHIP-POOL-AFTER-MERGE` | exit 0; ok, one [CARD-TIER] warn (`validate-1033.txt`) |
 | Lane transcript of the T0-CLOSURE-GOAL-LOCK ship | command `node bin/aidlc.js card next ... > ship-2.txt 2>&1; echo "exit $?"`; task output `exit 1`, task exit 0 |
 | Files | `_local/issue-cards-2026-12-11g/proto-1033.diff`, `red-1033.txt`, `mutants-1033.txt`, `dod-1033.txt`, `validate-1033.txt` |
-
-## PR summary
-
-### What
-A ship that merged records its merge even when the completion of its review-pool request is refused. Its directive names the request and the `aidlc review release` command for it.
-
-### Why / Intent
-A queue lock held by a parallel lane made the ship throw after the merge, so the card waited on an `issued` operation. Partially addresses #1033: the leftover pool request still needs `aidlc review release`, and automatic settlement of that request, which the issue asks for, stays open.
-
-### How / Behaviour
-`applyShipResult` catches a refused `complete` for a merge outcome, applies the outcome, and appends one sentence to the directive.
-
-### System impact
-Only a merged ship whose request completion is refused changes.
-CLI/API/state compatibility: Not applicable: no option, exit code, configuration key or stored record changes.
-Performance and resource lifetime: none; the request keeps its slot until `aidlc review release` frees it, as on main.
-Concurrency and locking: no new lock; the change catches the refusal of an existing one.
-
-### Security
-The change adds no new path or input.
-Permissions and trust boundaries: the release stays a separate command with its owner check.
-Untrusted input: Not applicable: no new input.
-Secrets and personal data: Not applicable: no data reaches logs or records.
-Dependency changes: Not applicable: no package changes.
-
-### Tests and review
-A new test file holds the queue lock during a dry-run ship.
-Failure cases: a merged ship, a merge-unconfirmed ship, a ship that did not merge.
-Evidence and verification limits: the card DoD passed locally on Windows; CI runs the full suite and the build.
-
-### Risk
-Low: one `catch` after a merge outcome.
-Failure and detection: a lost refusal of another outcome shows in acceptance 3.
-Rollback and state recovery: revert the commit; a leftover request is freed with `aidlc review release`.
-
-### Ownership
-Card T0-SHIP-POOL-AFTER-MERGE, issue 1033.
-
-### Docs
-`docs/OPERATIONS.md`, Review pools, gains one item, and `docs/ARCHITECTURE.md`, Review admission, one sentence. The changelog fragment records the change.
-
-## Attempt evidence
-Base: main 6137fe50. `src/loop/card-ship-result.ts` has no commit since cb84c5e4, so the prototype applied with no conflict. RED commit 11549b76: on main source the new file gives tests 3, pass 1, fail 2; acceptance 1 and 2 throw `LOCKED: locked by another writer (pid=<n> at=2026-09-11T00:00:00.000Z nonce=other-lane); the lock is <n> s old ...`.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `ship-pool-after-merge.test.ts` acceptance 1 | pass |
-| 2 | `ship-pool-after-merge.test.ts` acceptance 2 | pass |
-| 3 | `ship-pool-after-merge.test.ts` acceptance 3 | pass, on main and on the candidate |
-| 4 | the other DoD files, no test line changed | pass: DoD tests 216, pass 216, fail 0, the fault-point check among them; exit 0 in 1144 s by hand with TEMP and TMP in D:\k\tmp-ship-pool |
-| 5 | diff: the `try` wraps only `complete`; both `finish` calls of the merged branch go through `noted`; no import line changes; `card-runner.ts` unchanged; docs and fragment state R4 to R6 | reviewer to verify |
-| 6 | `npm run typecheck`, which runs `check:tree` | exit 0; check:tree tests 470, pass 470 |
-
-Guard sweep, each mutant run alone against the new test file, then restored:
-- M1 no `catch` (rethrow always): acceptance 1 and 2 fail.
-- M2 outcome condition removed: acceptance 3 fails.
-- M3 `merged` only: acceptance 2 fails. M3b `merge-unconfirmed` only: acceptance 1 fails.
-- M4 note not appended to the narration: acceptance 1 and 2 fail.
-- M5 release command removed from the note: acceptance 1 and 2 fail.
-- M6 request key removed: acceptance 1 and 2 fail. M7 error message removed: acceptance 1 and 2 fail.
-- equivalent: `unsettled ? ... : applied` in `noted` against an unconditional append. With no refusal `unsettled` is `''`, and appending `''` gives the same narration.
-- Not reached by a test: the STOP `finish` of an unconfirmed merge that gh reads as not merged. The dry-run ship path verifies each merge, as acceptance 5 states.
