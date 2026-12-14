@@ -1,7 +1,7 @@
 ---
 id: T0-BASE-SYNC-CLEAN-MERGE-2
 title: "Commits that change only the card file after a clean base merge keep the candidate a base-sync candidate (issue 979)"
-status: todo
+status: merged
 branch: T0-BASE-SYNC-CLEAN-MERGE-2
 worktree: D:\wt\AIDLC\T0-BASE-SYNC-CLEAN-MERGE-2
 allow_paths:
