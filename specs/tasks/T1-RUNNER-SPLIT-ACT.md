@@ -174,7 +174,7 @@ Card T1-RUNNER-SPLIT-ACT, goal g-20261214023741-5bfb03, plan `plans/card-runner-
 | 7 | `npm run build && npm run bench -- --check`, in the `dod_command`; `npm run bench -- --json` on the base and the candidate. | Exit 0; 6 journeys within their ceilings plus slack. Section PR summary states every count. |
 | DoD | The whole `dod_command` in the worktree. | Exit 0. See the loop-run receipt in the attempt record. |
 | Impact | `aidlc cards impact T1-RUNNER-SPLIT-ACT --worktree`: the 80 test files it lists, with `module-map`, `card-runner-family`, `public-surface`, `templates` and `agent-text-audit` of `tests/surface/`. | 1830 tests, 1826 pass, 0 fail, 4 skipped. |
-| Size | `git diff --numstat origin/main`, the card file excluded. | 568 lines (300 added, 268 deleted); budget 630. `src/loop/card-runner.ts`: 846 to 588 lines. |
+| Size | `git diff --numstat origin/main`, the card file excluded. | 572 lines (300 added, 272 deleted); budget 630. `src/loop/card-runner.ts`: 846 to 588 lines. |
 | Base drift | `git log cb84c5e4..f320a3ce -- src/loop/card-runner.ts`; `grep -n` of the 9 units on f320a3ce. | Only the merges of N1 to N3 and T0-FINDING-EVENTS-OWED touch the file. PRs 1077, 1078 and 1080 do not. The units sit at lines 87-107, 539-719 and 727 on f320a3ce, not at the manifest's cb84c5e4 lines; their text is unchanged. |
 | Trial check | `git apply` of the planner's trial patch of step N4 (`step-N4.patch`, rehearsal R5); the family test part in the RED commit, the rest after. | Applied with no conflict; `card-act.ts` and `card-runner.ts` equal the trial files byte for byte. |
 | Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1 to F7, F5a and F12. | Not applicable. |
