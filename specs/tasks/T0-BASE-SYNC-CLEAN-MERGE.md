@@ -1,7 +1,7 @@
 ---
 id: T0-BASE-SYNC-CLEAN-MERGE
 title: "A clean merge of a base commit into the candidate R3 last passed gets the base-sync decision past the R3 allowance, not a stop (issue 979)"
-status: todo
+status: merged
 branch: T0-BASE-SYNC-CLEAN-MERGE
 worktree: D:\wt\AIDLC\T0-BASE-SYNC-CLEAN-MERGE
 allow_paths:
