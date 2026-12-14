@@ -107,7 +107,9 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
     // A clean merge of a base commit into the candidate R3 last passed is one too, once the gate finds the R3 allowance used for it (T0-BASE-SYNC-CLEAN-MERGE).
     let mergesBase = false;
     if (prior && probed && run.worktree && run.review.substantiveDecisions >= formalAllowance(deps, { ...run, candidate }, card) && [...run.review.invocations].reverse().find((i) => i.candidateDigest === prior.digest && (i.outcome === 'pass' || i.outcome === 'block'))?.outcome === 'pass') {
-      const second = deps.git.cleanMergeParent(run.worktree, probed.sha, prior.sha);
+      // Commits after the merge that change only the card file, such as a lane's evidence lines, keep it one (T0-BASE-SYNC-CLEAN-MERGE-2).
+      const merge = deps.git.firstAfter(run.worktree, prior.sha, probed.sha, `${deps.config.cardsDir}/${card.id}.md`);
+      const second = merge && deps.git.cleanMergeParent(run.worktree, merge, prior.sha);
       const base = second && deps.git.resolveBase(run.worktree, deps.config.base);
       mergesBase = Boolean(second && base && deps.git.contains(run.worktree, base.ref, second));
     }

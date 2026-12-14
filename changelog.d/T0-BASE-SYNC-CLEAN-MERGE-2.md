@@ -1,0 +1,1 @@
+- T0-BASE-SYNC-CLEAN-MERGE-2: a lane's commits that change only the card file after a clean base merge keep the candidate a base-sync candidate (issue 979).

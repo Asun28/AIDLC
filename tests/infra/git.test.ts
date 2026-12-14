@@ -183,6 +183,37 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
     }
   });
 
+  it('firstAfter finds the merge under commits that change only the card file (T0-BASE-SYNC-CLEAN-MERGE-2 acceptance 3)', (t) => {
+    const repo = tmpDir('aidlc-first-after-'), probe = new GitProbe();
+    t.after(() => rmSync(repo, { recursive: true, force: true }));
+    const g = (...args: string[]) => git(repo, args);
+    const commit = (file: string, text: string) => (mkdirSync(path.dirname(path.join(repo, file)), { recursive: true }), writeFileSync(path.join(repo, file), text, 'utf8'), g('add', '-A'), g('commit', '-q', '-m', file), g('rev-parse', 'HEAD'));
+    g('init', '-q', '-b', 'main');
+    commit('a.txt', '1\n');
+    const card = (g('checkout', '-q', '-b', 'card'), commit('card.md', 'card\n'));
+    g('checkout', '-q', 'main');
+    commit('b.txt', 'base\n');
+    const merge = (g('checkout', '-q', 'card'), g('merge', '-q', '--no-edit', 'main'), g('rev-parse', 'HEAD'));
+    const evidence = (commit('card.md', 'card\nevidence\n'), commit('card.md', 'card\nevidence 2\n'));
+    const code = commit('a.txt', 'code\n');
+    const moved = (g('reset', '-q', '--hard', evidence), g('rm', '-q', 'card.md'), commit('card.md/code.ts', 'code\n'), g('rm', '-q', '-r', 'card.md'), commit('card.md', 'card\n'));
+    const again = (g('reset', '-q', '--hard', evidence), g('checkout', '-q', 'main'), commit('c.txt', 'base 2\n'), g('checkout', '-q', 'card'), g('merge', '-q', '--no-edit', 'main'), g('rev-parse', 'HEAD'));
+    const renamed = (g('reset', '-q', '--hard', evidence), g('rm', '-q', 'card.md'), g('commit', '-q', '-m', 'rm'), g('mv', 'a.txt', 'card.md'), g('commit', '-q', '-m', 'mv'), g('rev-parse', 'HEAD'));
+    const found = [probe.firstAfter(repo, card, evidence, 'card.md'), probe.firstAfter(repo, card, merge, 'card.md'), probe.firstAfter(repo, card, evidence, 'a.txt'), probe.firstAfter(repo, card, code, 'card.md'), probe.firstAfter(repo, card, moved, 'card.md'), probe.firstAfter(repo, card, again, 'card.md'), probe.firstAfter(repo, card, renamed, 'card.md'), probe.firstAfter(repo, merge, merge, 'card.md'), probe.firstAfter(repo, card, 'f'.repeat(40), 'card.md')];
+    assert.deepEqual(found, [merge, merge, undefined, undefined, undefined, undefined, undefined, undefined, undefined], 'two card-file commits on the merge; the merge alone; another file named; a code commit after; card.md made a folder with code, then a file again; a second merge after; a.txt renamed to card.md; an empty chain; no such commit');
+  });
+  it('firstAfter fetches no tree that a partial clone lacks (T0-BASE-SYNC-CLEAN-MERGE-2 R3)', (t) => {
+    const src = tmpDir('aidlc-first-after-partial-'), clone = `${src}-clone`, probe = new GitProbe();
+    t.after(() => [src, clone].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+    const commit = (file: string, text: string) => (writeFileSync(path.join(src, file), text, 'utf8'), git(src, ['add', file]), git(src, ['commit', '-qm', file]), git(src, ['rev-parse', 'HEAD']));
+    for (const args of [['init', '-q', '-b', 'main'], ['config', 'uploadpack.allowFilter', 'true']]) git(src, args);
+    const card = (commit('a.txt', '1\n'), git(src, ['checkout', '-qb', 'card']), commit('card.md', 'card\n'));
+    for (const args of [['checkout', '-q', 'main'], ['commit', '-q', '--allow-empty', '-m', 'base'], ['checkout', '-q', 'card'], ['merge', '-q', '--no-edit', 'main']]) git(src, args);
+    const evidence = commit('card.md', 'card\nevidence\n');
+    git(path.dirname(src), ['clone', '-q', '--no-local', '--filter=tree:0', '--no-checkout', src, clone]);
+    const missing = () => spawnSync('git', ['cat-file', '-e', `${evidence}^{tree}`], { cwd: clone, windowsHide: true, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }).status !== 0;
+    assert.deepEqual([missing(), probe.firstAfter(clone, card, evidence, 'card.md'), missing()], [true, undefined, true], 'the tree of the card-file commit is missing, gives no merge, and stays missing');
+  });
   it('cleanMergeParent names the second parent of a clean merge only (T0-BASE-SYNC-CLEAN-MERGE acceptance 3)', (t) => {
     const repo = tmpDir('aidlc-clean-merge-'), probe = new GitProbe();
     t.after(() => rmSync(repo, { recursive: true, force: true }));

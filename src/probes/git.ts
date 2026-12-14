@@ -354,6 +354,19 @@ export class GitProbe {
     return merged && merged === offline.treeOf(cwd, sha) ? two : undefined;
   }
 
+  /**
+   * The oldest commit on the first-parent chain from `sha` that `first` does not reach, when each later commit of the chain changes
+   * no name but `file` against its first parent (card T0-BASE-SYNC-CLEAN-MERGE-2); `sha` when the chain holds it alone. Else, or when
+   * git fails, undefined. Its reads take no lazy fetch and no transport, as those of `cleanMergeParent`.
+   */
+  firstAfter(cwd: string, first: string, sha: string, file: string): string | undefined {
+    const offline = new GitProbe((cmd, args, opts) => this.runner(cmd, args, { ...opts, env: { ...opts?.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }));
+    const oldest = offline.answer(cwd, ['rev-list', '--first-parent', `${first}..${sha}`])?.split(/\s+/).at(-1);
+    if (!oldest) return undefined;
+    const r = offline.git(cwd, ['log', '--first-parent', '--diff-merges=first-parent', '--no-renames', '--format=', '--name-only', '-z', `${oldest}..${sha}`]);
+    return ok(r) && nulList(r.stdout).every((name) => name === file) ? oldest : undefined;
+  }
+
   private answer(cwd: string, args: string[]): string | undefined {
     const r = this.git(cwd, args);
     return ok(r) ? r.stdout.trim() : undefined;

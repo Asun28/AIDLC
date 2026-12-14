@@ -88,3 +88,77 @@ No pass is carried. The base-sync decision reviews the candidate with the whole 
 | The base card's impact test list plus `tests/scenarios/delta-no-merge.test.ts` (`impact-tests.txt`) | exit 0; tests 1439, pass 1429, fail 0, skipped 10 |
 | Codex agreement | round 1 NOT YET (exact names, the `cardsDir` non-goal, Context); round 2 AGREE (`answer-2.txt`) |
 | Files | `_local/issue-cards-2026-12-13/979/followup/proto.diff` |
+
+## PR summary
+
+### What
+A lane's evidence commit to the card file on a clean base merge now keeps the base-sync mark. Before: `card next` stopped with `exceeds the two-decision allowance (2 used)`. After: it names the base-sync reviewer, and that reviewer's pass ships the candidate.
+
+### Why / Intent
+Issue 979, case 2: T1-AMBITION-ASSESSMENT recorded 3eb56bc5, a card-file commit on the clean merge 38c90348, and it still stopped. T0-BASE-SYNC-CLEAN-MERGE marks only a candidate that is the merge itself. A real-git test of a later merge that changes only the card file is issue 1076, not this card.
+
+### How / Behaviour
+`GitProbe.firstAfter` in `src/probes/git.ts` returns the oldest commit of the first-parent chain from the candidate back to the run's candidate. It returns it only when each later commit changes no name but the card file against its first parent. `recordAttempt` in `src/loop/card-attempt.ts` judges that commit by the clean-merge rule, in place of the candidate.
+
+### System impact
+The SHIP gate is unchanged; it reads the existing mark.
+CLI/API/state compatibility: no command, option, exit code or configuration key changes. The optional `baseSync` field of the candidate record already exists.
+Performance and resource lifetime: a qualifying success runs two git reads more, `git rev-list` and `git log`. Both read only.
+Concurrency and locking: Not applicable: no new lock, and `recordAttempt` keeps its one save.
+
+### Security
+Permissions and trust boundaries: the two reads set `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`, as `cleanMergeParent` does. So a partial clone never fetches a missing tree.
+Untrusted input: the commit ids and the card path go to git as argv entries, never through a shell. A name is compared by exact equality.
+Secrets and personal data: Not applicable: no new output names file content.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/base-sync-clean-merge.test.ts` adds a row where the card-file commit E gets the mark and ships. Four rows give no mark: another file in E, a failed chain read, and two timeouts.
+Failure cases: `tests/infra/git.test.ts` runs `firstAfter` on a real repository with seven inputs that give no merge, a rename into the card file among them. A second test runs it on a `tree:0` partial clone: no merge, and the tree stays missing.
+Evidence and verification limits: the DoD and a 13-mutant sweep ran on Windows with git 2.56.1. The new tests also passed with no global or system git config. CI runs Linux.
+
+### Risk
+Low. The change adds one more way to reach an existing mark, and every other path is as before.
+Failure and detection: a missed mark shows the old stop text. A wrong mark gets one base-sync decision on the whole card diff, never a carried pass.
+Rollback and state recovery: revert the commit. A stored `baseSync` mark stays valid for the gate.
+
+### Ownership
+Card T0-BASE-SYNC-CLEAN-MERGE-2, issue 979.
+
+### Docs
+`docs/OPERATIONS.md` extends the Clean base merge paragraph, and `docs/ARCHITECTURE.md` names `firstAfter`. `changelog.d/T0-BASE-SYNC-CLEAN-MERGE-2.md` holds the line.
+
+## Attempt evidence
+Branch commits on main b3aaa314: RED a112adb8 (tests only), GREEN 83f54ba7, rename row 0e1bba7c (guard sweep F12), docs e748c12b. Changed lines outside the card file: 79 (69 added, 10 deleted) in 9 files; budget 80. The prototype was a guide; the merged base differs in the second-pass row of acceptance 1 and the offline reads of `cleanMergeParent`, so the edits were made by hand on this base.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | The card-file row passes; it ships E. RED on a112adb8: it stops with `exceeds the two-decision allowance (2 used)` (`red.log`: tests 54, fail 4, with both `firstAfter` tests and the JSDoc pin) | pass |
+| 2 | The four new rows pass and stop with the allowance text | pass |
+| 3 | The `firstAfter` test passes on a real repository: the merge for two card-file commits and for the merge alone; undefined in seven rows, the six of the card and a rename into the card file (F12). The `tree:0` partial-clone test passes (F8) | pass |
+| 4 | The rows of T0-BASE-SYNC-CLEAN-MERGE pass with the two new scripted keys; the changed lines are the constants, the `Merge` type, the recorded sha and the expected sha of acceptance 1 | pass |
+| 5 | The JSDoc pin gains the sentence; `base-sync-review.test.ts` passes as written in the DoD | pass |
+| 6 | `fault-points.test.ts` passes in the DoD; `recordAttempt` adds two git reads before its one save and no write | pass |
+| 7 | Mutant sweep below, each in its own `git archive` copy, so the worktree file is never mutated (`mutants.log`) | pass |
+| 8 | OPERATIONS paragraph, JSDoc, probes sentence and fragment; `changelog-fragments.test.ts` passes | pass; reviewer reads the diff |
+| 9 | `npm run typecheck`, `check:tree` included, in the DoD | pass |
+
+The `dod_command` on e748c12b: exit 0 in 113 s; typecheck 466 pass; tests 185, pass 184, 1 skipped, fault-points included (`dod.log`).
+The 216 test files that `aidlc cards impact --worktree` lists for the changed files, on e748c12b: exit 0; tests 4484, pass 4451, fail 0, 33 skipped (`impact.log`).
+With `GIT_CONFIG_GLOBAL` set to an empty file and `GIT_CONFIG_NOSYSTEM=1`, the scenario file and `tests/infra/git.test.ts` pass: tests 50, pass 50 (`noident.log`).
+
+Mutants of the hygiene field and the guard sweep, each alone with the scenario file and `tests/infra/git.test.ts`, F1 to F13 on 83f54ba7 (`mut/mutants.log`) and F12 again on 0e1bba7c (`mut2/mutants.log`):
+- F1 no check of the later commits: acceptance 3 and the other-file and names-timeout rows fail.
+- F2 the names read without `ok()`: the names-timeout row and the partial-clone test fail.
+- F3 the newest commit of the chain: acceptance 3 and the card-file row fail.
+- F4 the card file without `cardsDir`: the card-file row fails.
+- F5 the merge check reads the candidate: the card-file row fails.
+- F6 `--diff-merges=off`: acceptance 3 fails (the second-base-merge row).
+- F7 `startsWith` for equality: acceptance 3 fails (the folder row).
+- F8 `firstAfter` reads without `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL`: the partial-clone test fails, since git fetches the tree and the probe gives the merge. Equivalent: removing one of the two settings alone, since the other still blocks the fetch.
+- F9 no early return on an empty chain: acceptance 3 fails (the empty-chain row gives `''`).
+- F10 `rev-list` without `--first-parent`: acceptance 3 and the three rows of acceptance 1 fail.
+- F11 `log` without `--first-parent`: the three rows of acceptance 1 fail on the scripted key. On real git it only adds names, so it can only remove a mark.
+- F12 `log` without `--no-renames`: survived on 83f54ba7; the rename row added in 0e1bba7c fails with it.
+- F13 `log` without `-z`: acceptance 3 fails.
+- `merge &&` in `recordAttempt`: removing it does not typecheck, since `firstAfter` may give undefined.
