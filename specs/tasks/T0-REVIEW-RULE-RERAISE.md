@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-RULE-RERAISE
 title: "`aidlc review rule` given the recorded ruling again lifts a stop whose merge-blocking findings all hold rulings (issue 906)"
-status: todo
+status: merged
 branch: T0-REVIEW-RULE-RERAISE
 worktree: D:\wt\AIDLC\T0-REVIEW-RULE-RERAISE
 allow_paths:
