@@ -42,6 +42,11 @@ describe('probes/exec (receipts: exit, output digest, timeout)', () => {
     assert.equal(ok(r), false);
   });
 
+  it('T0-CLEANUP-LEFTOVER-BYTES acceptance 2: runSync with encoding latin1 keeps the bytes of stdout and input, and stderr stays UTF-8 [R7]', () => {
+    const r = runSync(process.execPath, ['-e', 'process.stdin.on("data", (d) => process.stdout.write(Buffer.concat([d, Buffer.from([0xff])]))); process.stderr.write("\\u00e9")'], { input: '\xfe\xe9', encoding: 'latin1' });
+    assert.deepEqual([Buffer.from(r.stdout, 'latin1').toString('hex'), r.stderr], ['fee9ff', '\u00e9']);
+  });
+
   it('run (async) executes with stdin input and honours the timeout', async () => {
     const r = await run(process.execPath, ['-e', 'process.stdin.on("data", d => process.stdout.write(String(d).toUpperCase()))'], { input: 'abc' });
     assert.equal(r.exitCode, 0);
