@@ -42,7 +42,8 @@ acceptance:
   - 8. docs/OPERATIONS.md, docs/ARCHITECTURE.md and the changelog fragment meet R6 and R7 (reviewer-verified against the diff). [R6] [R7]
   - 9. The typecheck is clean, `check:tree` included. [dod arm 1]
 depends_on: []
-budget: 149
+budget: 170
+size_exception: "approved under the owner's standing rule given in session 462b5ede on 2026-12-14 (growth past the budget but under 200 lines from an R3 repair is pre-approved, recorded as a size_exception and a card amend); raised from 149 to 170 after R3 decision 1 on T1-REVIEW-POLICY-PIN: ship() in src/loop/card-ship.ts reads the policy before its gates, so a failed merge-base read records no hand-off and no PRE_REVIEW_DECIDED event (R4); about 15 to 20 lines in card-ship.ts, the ship-flow read lines of card-runner-host.test.ts and a regression test in r3-fallback.test.ts"
 tdd: true
 sweep: "Main 70cbf7c2. `reviewPolicy` (`src/loop/card-review-common.ts:228-233`) reads `<mainRoot>/REVIEW.md`; its callers are `card-pre-review.ts:199`, `card-formal-review.ts:189` and `shipBindings` (`card-ship.ts:251`). Nothing writes `run.base.oid`: `controller.ts:943` writes `base: { ref }` only, so `reviewInputs` (`card-review-common.ts:277`) takes `config.base`, and a read of `<base>:REVIEW.md` would follow the moving base. With the sketch the full suite failed in 4 git-mode tests, all fixed by acceptance 5 and 6. The real-git files (second-pass, candidate-pins, advisory-withdraw, delta-no-merge, finding-identity, review-rule-ship) make `main` with `git init -b main` and pass. `src/review/bench.ts:211` reads its own root (non-goal)."
 forbid:
