@@ -1,7 +1,7 @@
 ---
 id: T0-CLEANUP-LEFTOVER-PATHS
 title: "GitProbe.leftoverFindings resolves a relative mainRoot, dir or index from the process folder before any git call (issue 1071)"
-status: todo
+status: merged
 branch: T0-CLEANUP-LEFTOVER-PATHS
 allow_paths:
   - src/probes/git.ts
