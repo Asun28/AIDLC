@@ -1,7 +1,7 @@
 ---
 id: T0-ORCH-TERMINAL-MEMBER
 title: "`aidlc orch` and `aidlc orch claim` count no claim member bound to a terminal goal as busy, so it blocks no disjoint ready card"
-status: todo
+status: merged
 branch: T0-ORCH-TERMINAL-MEMBER
 worktree: D:\wt\AIDLC\T0-ORCH-TERMINAL-MEMBER
 allow_paths:
