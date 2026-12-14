@@ -144,6 +144,7 @@ Branch commits on main b3aaa314: RED a112adb8 (tests only), GREEN 83f54ba7, rena
 | 9 | `npm run typecheck`, `check:tree` included, in the DoD | pass |
 
 The `dod_command` on e748c12b: exit 0 in 113 s; typecheck 466 pass; tests 185, pass 184, 1 skipped, fault-points included (`dod.log`).
+The 216 test files that `aidlc cards impact --worktree` lists for the changed files, on e748c12b: exit 0; tests 4484, pass 4451, fail 0, 33 skipped (`impact.log`).
 With `GIT_CONFIG_GLOBAL` set to an empty file and `GIT_CONFIG_NOSYSTEM=1`, the scenario file and `tests/infra/git.test.ts` pass: tests 50, pass 50 (`noident.log`).
 
 Mutants of the hygiene field and the guard sweep, each alone with the scenario file and `tests/infra/git.test.ts`, F1 to F13 on 83f54ba7 (`mut/mutants.log`) and F12 again on 0e1bba7c (`mut2/mutants.log`):
