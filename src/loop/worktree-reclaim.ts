@@ -81,11 +81,10 @@ function keepReview(worktree: string, kept: string): void {
   }
 }
 
-/** Why a leftover stays before any git call (card T0-CLEANUP-LEFTOVER-REMOVE): a `.git` directory or link, a link at any depth, or a `.git` file whose `gitdir:` target exists, read as git reads it after the scan, so no lookup passes a link; `lstat` reads each entry by its name bytes and enters no link. */
+/** Why a leftover stays before any git call (card T0-CLEANUP-LEFTOVER-REMOVE): any `.git` entry, its content unread, or a link at any depth; `lstat` reads each entry by its name bytes and enters no link. */
 export function repositoryOrLink(dir: string): string | undefined {
   const dotGit = path.join(dir, '.git');
-  const at = lstatSync(dotGit, { throwIfNoEntry: false });
-  if (at && !at.isFile()) return `${dotGit} names a repository`;
+  if (lstatSync(dotGit, { throwIfNoEntry: false })) return `${dotGit} names a repository`;
   const walk = (from: Buffer): Buffer | undefined => {
     for (const name of readdirSync(from, { encoding: 'buffer' })) {
       const entry = Buffer.concat([from, Buffer.from(path.sep), name]);
@@ -96,11 +95,7 @@ export function repositoryOrLink(dir: string): string | undefined {
     return undefined;
   };
   const link = walk(Buffer.from(dir));
-  if (link) return `${link.toString()} is a link`;
-  const text = at ? readFileSync(dotGit) : Buffer.alloc(0);
-  const target = text.subarray(8, text.length - (/[\r\n]*$/.exec(text.toString('latin1'))?.[0].length ?? 0));
-  const full = path.isAbsolute(target.toString('latin1')) ? target : Buffer.concat([Buffer.from(dir + path.sep), target]);
-  return text.subarray(0, 8).toString('latin1') === 'gitdir: ' && lstatSync(full, { throwIfNoEntry: false }) ? `${dotGit} names a repository` : undefined;
+  return link ? `${link.toString()} is a link` : undefined;
 }
 
 /** A leftover that `repositoryOrLink` and `leftoverReason` give no reason for: its `.review/` files go to `kept`, then the directory is removed. */
