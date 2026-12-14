@@ -1,7 +1,7 @@
 ---
 id: T0-SMALLEST-CHANGE-SKILL
 title: "aidlc init installs a companion skill smallest-change, adapted from DietrichGebert/ponytail, and the implementer reads it before GREEN"
-status: todo
+status: merged
 branch: T0-SMALLEST-CHANGE-SKILL
 worktree: D:\wt\AIDLC\T0-SMALLEST-CHANGE-SKILL
 allow_paths:
@@ -84,64 +84,3 @@ npm run typecheck && node --test tests/infra/init.test.ts tests/surface/template
 ```
 - Expected exit code: 0
 - Assertion: dod arm 1 is the typecheck with the tree checks, dod arm 2 the `node --test` command.
-
-## PR summary
-
-### What
-`aidlc init` now installs the companion skill `.claude/skills/smallest-change/SKILL.md`. The implementer agent reads it before GREEN. The skill adapts the full level of DietrichGebert/ponytail to a card lane.
-
-### Why / Intent
-The owner asked for the ponytail rules in the loop on 2026-12-13; there is no issue. The skill is not named in `aidlc-loop/SKILL.md` or `card-loop.md`, because both files are within a few bytes of their caps. A build directive does not name it either.
-
-### How / Behaviour
-The skill states the card scope, the test first, two lists before writing, six options in order, the rules and what is never cut. It has no session mode, no levels and no persona sentence. Read order: the skill, `implementer.md`, `THIRD-PARTY-NOTICES.md`, `docs/OPERATIONS.md`, the tests.
-
-### System impact
-A new init installs one more file; an existing file is skipped unless `--force` is set.
-CLI/API/state compatibility: Not applicable: no command, option, exit code, configuration key or stored record changes.
-Performance and resource lifetime: Not applicable: init copies one more file of 3378 bytes; no process starts.
-Concurrency and locking: Not applicable: no lock is taken or changed.
-
-### Security
-The change adds text only; no code path changes.
-Permissions and trust boundaries: Not applicable: no new path, command or permission.
-Untrusted input: Not applicable: no new input is read.
-Secrets and personal data: Not applicable: no value reaches logs or records.
-Dependency changes: Not applicable: no package changes. The adapted text is MIT; both notices copies carry its licence text whole.
-
-### Tests and review
-`tests/surface/templates.test.ts` gains one test for the skill form, its attribution, both notices and both implementer pointers. `tests/infra/init.test.ts` lists the new init path and pins the Setup sentence with the skill.
-Failure cases: 26 mutants of the skill, the notices, the implementer copies, the Setup text and the fragment each fail their named test.
-Evidence and verification limits: the card DoD passed locally on Windows. CI runs the full suite and the build. The skill wording is reviewer-verified.
-
-### Risk
-Low: the change adds advisory text and one installed file.
-Failure and detection: a missing or changed copy fails `mirror.test.ts`, `readme.test.ts`, `init.test.ts` or `templates.test.ts`.
-Rollback and state recovery: revert the commit; no stored state changes. A downstream repository keeps an installed copy until it removes the file.
-
-### Ownership
-Card T0-SMALLEST-CHANGE-SKILL; owner request of 2026-12-13, no issue.
-
-### Docs
-`docs/OPERATIONS.md` names the skill in Setup, its path list and the Companion skills table. `docs/references/README.md` gains a source row. The changelog fragment records the change.
-
-## Attempt evidence
-Base: main b9044e2d. The prototype `proto.diff` of the draft evidence applied by hand; the test gained an `existsSync` check so RED fails at an assertion. RED commit e6330454: on main text `init.test.ts` fails by `.claude/skills/smallest-change/SKILL.md not created` and the pinned Setup sentence, and `templates.test.ts` fails by `smallest-change/SKILL.md missing`; tests 119, pass 116, fail 3. Diff outside the card file: 146 lines of the 150 budget.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `templates.test.ts` T0-SMALLEST-CHANGE-SKILL test: cap, ASCII, front matter, R2 line | pass; RED on main by the missing file |
-| 2 | same test: both notices sections, the licence equality, both implementer pointers | pass |
-| 3 | `init.test.ts` empty-directory test and T0-INIT-REVIEW-IGNORE acceptance 4 | pass; RED on main by the init path and the Setup sentence |
-| 4 | `npm run typecheck`, which runs `mirror.test.ts`, `readme.test.ts` and `prose.test.ts` in `check:tree`, with no change to them | exit 0; check:tree tests 470, pass 470 |
-| 5 | diff: the skill text against R5 to R11 and the Adaptation table | reviewer to verify |
-| 6 | diff: the table row, the source row and the fragment; `changelog-fragments.test.ts` | fragment test pass (DoD node --test: tests 123, pass 123, fail 0, on Windows, TEMP and TMP outside the checkouts); rows reviewer to verify |
-
-Guard sweep: each mutant applied alone in the worktree, the named test file run, then the file restored (`_local/lanes/T0-SMALLEST-CHANGE-SKILL/mutants.sh`).
-- Skill: file removed, 200 bytes over the cap, a non-ASCII character, name changed, `>` for `>-`, description indented one space, description emptied, closing `---` removed, a line before the front matter, attribution holder changed: each fails `templates.test.ts`.
-- Attribution wrapped over two lines: passes, as the white space fold intends.
-- Template notice: heading, skill name, URL, revision, holder, one licence word; docs notice: revision, one licence line: each fails `templates.test.ts`.
-- Pointer removed from the template or the live implementer: fails `templates.test.ts`.
-- Live skill differs from the template: fails `mirror.test.ts`. Setup sentence without the skill: fails `init.test.ts`. Path list line removed: fails `readme.test.ts`. Template skill removed: fails `init.test.ts`. Fragment with two lines: fails `changelog-fragments.test.ts`.
-
-Impact run: the 86 test files that `aidlc cards impact T0-SMALLEST-CHANGE-SKILL --worktree` lists, plus the fragment test, in one `node --test` batch on the candidate: tests 2572, pass 2548, fail 0, skipped 24.
