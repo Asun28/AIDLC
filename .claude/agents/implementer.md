@@ -13,6 +13,7 @@ section and the code once; do not rerun planning. Before writing or
 changing a test, read `.claude/skills/tdd/SKILL.md`: the agreed seams
 are the acceptance items and the public interfaces they exercise.
 When the card changes browser-facing code (HTML, CSS, client script), read `.claude/skills/web-guidance/SKILL.md` before writing it.
+Before GREEN, read `.claude/skills/smallest-change/SKILL.md`: the least new code that meets every acceptance item.
 
 Procedure:
 1. RED: write or extend the failing test that proves the behavior (bugs: a

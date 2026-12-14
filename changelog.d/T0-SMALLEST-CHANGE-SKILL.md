@@ -1,0 +1,1 @@
+- T0-SMALLEST-CHANGE-SKILL: `aidlc init` installs the companion skill `smallest-change`, adapted from DietrichGebert/ponytail (MIT, notice in `docs/THIRD-PARTY-NOTICES.md`), and the implementer agent reads it before GREEN.
