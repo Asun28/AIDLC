@@ -1,0 +1,1 @@
+- T0-CLEANUP-LEFTOVER-PATHS (issue 1071): `GitProbe.leftoverFindings` resolves a relative `mainRoot`, `dir` or `index` from the process folder before any git call or file write, so git and the exclude file read the same paths.

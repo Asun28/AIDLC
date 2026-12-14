@@ -173,8 +173,10 @@ export class GitProbe {
    * than a whole `LEFTOVER_OUTPUT` directory. A tracked file missing from `dir` is marked skip-worktree and is no finding.
    * Only the `.gitignore` files of the tip count: `info/exclude`, `core.excludesFile` and the files in `dir` do not. It writes
    * only `index` and `<index>.exclude`, with hooks, filter commands, a split index and lazy fetches off. Throws the `GitProbeError` of a failed git call.
+   * Card T0-CLEANUP-LEFTOVER-PATHS: a relative `mainRoot`, `dir` or `index` is resolved from the process folder before any call.
    */
   leftoverFindings(mainRoot: string, dir: string, branch: string, index: string): string[] {
+    [mainRoot, dir, index] = [path.resolve(mainRoot), path.resolve(dir), path.resolve(index)];
     const env = { ...process.env, GIT_INDEX_FILE: index, GIT_NO_LAZY_FETCH: '1', LEFTOVER_NO_FILTER: '' };
     const read: SyncRunner = (command, args, options) => { const r = this.runner(command, args, { timeoutMs: 60_000, ...options }); if (r.timedOut || (r.exitCode !== 0 && r.exitCode !== 1)) throw new GitProbeError(args, r); return r; };
     const noHooks = noHookOptions(mainRoot, read);
