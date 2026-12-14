@@ -1,0 +1,1 @@
+- T0-CLEANUP-LEFTOVER-BYTES (issue 1070): `GitProbe.leftoverFindings` reads git output by its bytes, so a committed rule, a gitlink path or a missing tracked file that is not UTF-8 gives the finding git gives; it and `noHookOptions` refuse a filter driver or a named hook whose name is not UTF-8, which no argument can disable; `runSync` takes `encoding: 'latin1'`.

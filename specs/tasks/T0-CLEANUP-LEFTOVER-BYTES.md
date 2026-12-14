@@ -68,3 +68,89 @@ npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts test
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass and fail on main 9f663fc3; item 3 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+`GitProbe.leftoverFindings` reads git output by its bytes. A committed rule, a gitlink path or a missing tracked file that is not UTF-8 now gives the finding git gives.
+The method and `noHookOptions` refuse a filter driver or a named hook whose name is not UTF-8. `runSync` takes `encoding: 'latin1'`.
+
+### Why / Intent
+Issue 1070, R3 findings F10 and F11 of T0-CLEANUP-LEFTOVER-FINDINGS. `runSync` decoded all output as UTF-8, so a byte FF became U+FFFD. A rule then hid an untracked file, and a gitlink lookup missed its folder.
+The option not taken: Buffer output for every caller. One opt-in option keeps every other caller unchanged.
+
+### How / Behaviour
+Read `src/probes/exec.ts`, then `src/probes/git.ts`. With `latin1`, `runSync` decodes stdout and encodes `input` one character per byte, and it decodes stderr as UTF-8.
+Each git step of the method uses it. The exclude file is written one byte per character, and each finding is decoded as UTF-8 at the end.
+A gitlink counts when `ls-files --deleted` does not list it. The literal pathspec goes, because no argument can carry a byte that is not UTF-8.
+The filter and hook reads run with `LC_ALL=C`. A name that decodes with U+FFFD throws an `Error` before `read-tree`.
+
+### System impact
+The method has one caller, `leftoverReason` in `src/loop/worktree-reclaim.ts`. A leftover folder whose rules or paths are not UTF-8 now gives the findings of git. A refused name gives an error, and the folder stays.
+`noHookOptions` refuses a hook name that is not UTF-8 for each caller that passes `env` on, `pinCandidate` included.
+CLI/API/state compatibility: `ExecOptions` gains the optional `encoding`. No command, option, exit code, configuration key or stored record changes.
+Performance and resource lifetime: the method starts the same git processes, less one pathspec argument. It writes only `index` and `<index>.exclude`, as before.
+Concurrency and locking: Not applicable: the change takes no lock and changes no shared state.
+
+### Security
+Permissions and trust boundaries: the method runs no filter or hook that it cannot disable; it now throws instead.
+Untrusted input: committed rules, paths and configuration names are kept as bytes. A lossy driver or hook name is refused, not passed to git.
+Secrets and personal data: Not applicable: no new output reaches logs or records apart from the driver or hook name in the error.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Six new rows in `tests/scenarios/card-close-cleanup.test.ts` and one test in `tests/infra/exec.test.ts`. No existing test line changes.
+Failure cases: rows (d) and (e) prove the refusals, and row (c) proves the missing file path.
+Evidence and verification limits: the DoD passes on Windows. The two test files and the mutant sweep also run on WSL Ubuntu. Rows (b) and (guards f) are skipped on Windows, where NTFS refuses the names.
+
+### Risk
+Medium: the change alters how the method reads every git output.
+Failure and detection: a wrong byte path gives a finding or a `GitProbeError`, and the folder stays; `leftoverReason` prints it.
+Rollback and state recovery: revert the commit. The change leaves no state.
+
+### Ownership
+Card T0-CLEANUP-LEFTOVER-BYTES, issue 1070.
+
+### Docs
+The fragment `changelog.d/T0-CLEANUP-LEFTOVER-BYTES.md` records the change. No loop document changes.
+
+## Attempt evidence
+
+Base: origin/main c9ce29f6, which holds T0-CLEANUP-LEFTOVER-PATHS (PR 1083). The prototype applied with no conflict: the `src/probes/git.ts` lines match, and the test hunk lands at line 1243 (offset 110). RED commit 5da4d4ac holds the new tests on unchanged src.
+Each run below sets `GIT_CONFIG_GLOBAL` to an empty file and `GIT_CONFIG_NOSYSTEM=1`. Windows: Node 22.23.1, git 2.56.1. WSL Ubuntu: Node 22.23.1, git 2.43.0, a copy of the worktree files.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED 5da4d4ac, the six `T0-CLEANUP-LEFTOVER-BYTES acceptance 1` rows | Windows: (a) gives `[]`, (c) throws the `GitProbeError` of `update-index`, (d) and (e) throw nothing; (b) and (guards f) skip. WSL: the same, (b) gives `[]`, (guards f) passes |
+| 1 | the six rows on the candidate | Windows: 4 pass, 2 skip. WSL: 6 pass |
+| 2 | RED 5da4d4ac, `T0-CLEANUP-LEFTOVER-BYTES acceptance 2` | fails on both: stdout bytes `fee9fd` |
+| 2 | the same test on the candidate | passes on both |
+| 3 | `git diff origin/main...HEAD -U0 -- tests/` shows only added lines; the DoD runs every existing test of its files | passes |
+| 4 | mutant sweep below, each mutant alone in its own copy; the worktree file is never mutated | each named test fails on WSL |
+| 5 | `changelog.d/T0-CLEANUP-LEFTOVER-BYTES.md`, `tests/surface/changelog-fragments.test.ts` in the DoD | passes |
+| 6 | `npm run typecheck` (with `check:tree`) in the DoD | clean |
+
+Both test files on the candidate: Windows 161 tests, 156 pass, 0 fail, 5 skipped; WSL 161 tests, 161 pass, 0 fail.
+
+Guard sweep (acceptance 4). Each mutant runs `tests/scenarios/card-close-cleanup.test.ts` and `tests/infra/exec.test.ts` in its own copy; F is a test of T0-CLEANUP-LEFTOVER-FINDINGS.
+
+| Mutant | Loosened form | Failing tests, WSL Ubuntu | Failing tests, Windows |
+|---|---|---|---|
+| M1 | git steps decode as UTF-8 | (c), (guards f), F (guards), F (guards n) | (c), F (guards), F (guards n) |
+| M2 | exclude file written as UTF-8 | (guards f), F (guards n) | F (guards n) |
+| M3 | BOM pattern U+FEFF | F (guards) | F (guards) |
+| M4 | gitlinks by `existsSync` from `dir` | (b) | none: (b) skips |
+| M4b | gitlinks by `lstatSync` from `dir`, as merged | (b) | none: (b) skips |
+| M5 | findings not decoded | (a), (b), (guards f), F (guards n) | (a), F (guards n) |
+| M6 | literal pathspec kept | (guards f) | none: (guards f) skips |
+| M7 | `update-index` input encoded as UTF-8 | (c), (guards f) | (c) |
+| M8 | no filter driver check | (d) | (d) |
+| M8b | filter refusal after `read-tree` | (d) | (d) |
+| M9 | filter read without `LC_ALL=C` | (d) | none: git for Windows matches the byte without `LC_ALL=C` |
+| M10 | no hook check | (e) | (e) |
+| M11 | hook read without `LC_ALL=C` | (e) | none: git for Windows matches the byte without `LC_ALL=C` |
+| M12 | stderr left one byte per character | item 2 | item 2 |
+| M13 | `runSync` ignores `encoding` | item 2, (c), (guards f), F (guards), F (guards n) | item 2, (c), F (guards), F (guards n) |
+
+On Windows, rows (b) and (guards f) skip, and git matches the byte FF in `--get-regexp` without `LC_ALL=C`. So M4, M4b, M6, M9 and M11 fail on WSL Ubuntu only, as acceptance 4 requires.
+Worktree files after the sweep: `src/probes/git.ts` 87539f2a8bec and `src/probes/exec.ts` 9f61228623d4 (SHA-256 prefixes), the same as before it.
