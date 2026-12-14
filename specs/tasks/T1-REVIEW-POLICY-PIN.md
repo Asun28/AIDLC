@@ -155,4 +155,4 @@ R3 decision 1 repair sweep. Each mutant ran alone in a scratch copy, with the wh
 
 Input forms and failure paths of the repair hunk (`ship()`, one read): the read succeeds (acceptance 2, 5 and the last step of the R3 decision 1 test); `git merge-base` exits non-zero (acceptance 3-4 at SHIP, the R3 decision 1 test); no REVIEW.md at the merge base (acceptance 3-4); outside git the checkout file (T1-REVIEW-INPUTS tests of `t0-flow.test.ts`). `shipBindings` reads again for the hash, because the `CardHost.shipBindings(run)` interface lies outside `allow_paths`.
 
-Other test files run on the repair: the 21 files that use `isGit` (`_harness.ts` aside), `fault-points.test.ts`, `amend-delta.test.ts` and `card-runner-family.test.ts`: 919 tests, 903 pass, 0 fail.
+Other test files run on the repair: the 20 test files that use `isGit`, `fault-points.test.ts`, `amend-delta.test.ts` and `card-runner-family.test.ts`: 919 tests, 903 pass, 0 fail.
