@@ -126,7 +126,7 @@ RED: commit b03020f7. On main, acceptance 1 fails with `probe.fileAtMergeBase is
 | 3 | `r3-fallback.test.ts` `T1-REVIEW-POLICY-PIN acceptance 3-4`, the first R2 round after the refusal | pass |
 | 4 | same test: R2, R3 and `card next` at SHIP each refused, then run | pass |
 | 5 | `card-runner-host.test.ts` `acceptance 4: the receiver of each injected call` | pass |
-| 6 | `POLICY_READ` in `_harness.ts`, spread at r3-fallback.test.ts:566 and t0-flow.test.ts:1687 and :2311 (lines moved since the sweep); T1-REVIEW-INPUTS and `second-pass.test.ts` unchanged | pass |
+| 6 | `POLICY_READ` in `_harness.ts`, spread at r3-fallback.test.ts:569 and t0-flow.test.ts:1687 and :2312 (lines moved since the sweep); T1-REVIEW-INPUTS and `second-pass.test.ts` unchanged | pass |
 | 7 | mutant sweep below | 15 killed, 1 equivalent |
 | 8 | `docs/OPERATIONS.md` Review inputs, `docs/ARCHITECTURE.md` module map, `changelog.d/T1-REVIEW-POLICY-PIN.md` | reviewer |
 | 9 | `npm run typecheck` | pass |
