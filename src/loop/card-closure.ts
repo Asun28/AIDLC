@@ -11,7 +11,7 @@ import { type CardRun, leaseLive, sameLeaseOwner, type Card, type Goal, type Lea
 import { resourceKeys } from '../coordination/lease.ts';
 import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES } from '../coordination/reconcile.ts';
 import { EvidenceStore } from '../audit/manifest.ts';
-import { leftoverReason, removeLeftover, retireWorktree, sameDirectory } from './worktree-reclaim.ts';
+import { leftoverReason, removeCheckedLeftover, removeLeftover, repositoryOrLink, retireWorktree, sameDirectory } from './worktree-reclaim.ts';
 import { oneLine } from '../probes/git.ts';
 import { cardWorktreePath } from '../delivery/worktree.ts';
 import { appendLesson, findLesson, formatLesson, hasLesson, lessonFromText, parseLessonLine } from '../artifacts/lessons.ts';
@@ -431,7 +431,7 @@ function checkRetained(deps: ClosureDeps, goal: Goal, card: Card, run: CardRun):
  * tree, outside the manifest, then git removes the worktree. Nothing at the expected path means an earlier call
  * finished the step, so a retry after a crash succeeds. A directory there that git does not list, empty or holding only
  * the `node_modules` link, is removed, before or after this call's own removal (card T0-CLOSE-LEFTOVER-DIR); any other
- * path there is left for the operator, not recorded as clean, and for a directory git does not list the message names why.
+ * path there is left for the operator and the message names why, unless no check gives a reason (card T0-CLEANUP-LEFTOVER-REMOVE).
  */
 function reclaimWorktree(deps: ClosureDeps, goal: Goal, card: Card): void {
   if (deps.config.shipPath === 'dry-run') return;
@@ -444,9 +444,15 @@ function reclaimWorktree(deps: ClosureDeps, goal: Goal, card: Card): void {
     const held = !lstatSync(expected).isDirectory() || deps.git.worktrees(deps.repo.mainRoot).some((e) => sameDirectory(e.path, expected));
     if (held) throw new Error(`${expected} exists and git lists no worktree of branch ${card.id} there`);
     if (removeLeftover(expected)) return;
-    // A directory git does not list that holds content stays, and the findings or the git error say why (card T0-CLEANUP-LEFTOVER-CHECK).
-    const reason = leftoverReason(deps.git, deps.repo.mainRoot, expected, card.id);
-    throw new Error(`${expected} exists and git lists no worktree of branch ${card.id} there${reason ? `; it stays: ${reason}` : ''}`);
+    // Content goes only when no check gives a reason; else the reason or the error says why it stays (T0-CLEANUP-LEFTOVER-CHECK, -REMOVE).
+    let reason: string | undefined;
+    try {
+      reason = repositoryOrLink(expected) ?? leftoverReason(deps.git, deps.repo.mainRoot, expected, card.id);
+      if (!reason) return removeCheckedLeftover(expected, path.join(deps.paths.evidence, goal.id, 'review', card.id));
+    } catch (err) {
+      reason = oneLine((err as Error).message);
+    }
+    throw new Error(`${expected} exists and git lists no worktree of branch ${card.id} there; it stays: ${reason}`);
   };
   if (!found.entry) return leftover();
   if (!sameDirectory(found.entry.path, expected)) throw new Error(`worktree for ${card.id} is at ${found.entry.path}, expected ${expected}`);

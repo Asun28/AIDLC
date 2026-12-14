@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1149,11 +1151,27 @@ test('T0-CLEANUP-LEFTOVER-CHECK acceptance 1: leftoverReason gives no reason for
   }
 });
 
+/** The leftover of the running row of `undecided`, for the reasons that name a path in it (T0-CLEANUP-LEFTOVER-REMOVE). */
+let at = '';
 const undecided: Array<{ row: string; arrange: (fx: Fixture, dir: string) => void; reason: (tip: string) => string; runner?: SyncRunner }> = [
   { row: '(a) a changed tracked file', arrange: (_fx, dir) => put(dir, path.join('app', 'Main.kt'), 'changed\n'), reason: () => '1 findings: M app/Main.kt' },
   { row: '(b) no ref under refs/remotes/origin/ holds the tip', arrange: (fx) => void git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]), reason: (tip) => `1 findings: no ref under refs/remotes/origin/ contains ${tip}, the tip of ${CARD}` },
   { row: '(c) a runner that fails read-tree with exit 128', arrange: () => undefined, reason: (tip) => `git read-tree ${tip} failed (exit 128): scripted`, runner: (c, args, o) => (args.includes('read-tree') ? { ...runSync(c, ['--version'], o), exitCode: 128, stderr: 'scripted' } : runSync(c, args, o)) },
   { row: '(guards a) four untracked files: the count and the first three', arrange: (_fx, dir) => ['a', 'b', 'c', 'd'].forEach((name) => put(dir, `${name}.txt`)), reason: () => '4 findings: ?? a.txt, ?? b.txt, ?? c.txt' },
+  // T0-CLEANUP-LEFTOVER-REMOVE acceptance 2: rows a, b, c, i and l are the .git guard and the link scan; the others end to end with the removal in place.
+  { row: '(remove a) [R2] a .git directory', arrange: (_fx, dir) => { at = dir; mkdirSync(path.join(dir, '.git')); }, reason: () => `${path.join(at, '.git')} names a repository` },
+  { row: '(remove b) [R2] a .git link whose target does not exist', arrange: (fx, dir) => { at = dir; link(path.join(fx.tmp, 'missing'), dir, '.git'); }, reason: () => `${path.join(at, '.git')} names a repository` },
+  { row: '(remove c) [R3] a .review link to a directory outside', arrange: (fx, dir) => { at = dir; rmSync(path.join(dir, '.review'), { recursive: true }); link(linkTarget(fx), dir, '.review'); }, reason: () => `${path.join(at, '.review')} is a link` },
+  { row: '(remove i) [R3] a link to a directory outside, in the ignored app/build/', arrange: (fx, dir) => { at = dir; link(linkTarget(fx), path.join(dir, 'app', 'build'), 'out'); }, reason: () => `${path.join(at, 'app', 'build', 'out')} is a link` },
+  { row: '(remove d) [R4] a file only .git/info/exclude names', arrange: (fx, dir) => { put(fx.tmp, path.join('.git', 'info', 'exclude'), 'notes.txt\n'); put(dir, 'notes.txt'); }, reason: () => '1 findings: ?? notes.txt' },
+  { row: '(remove e) [R4] a file only core.excludesFile names', arrange: (fx, dir) => { put(fx.tmp, path.join('.git', 'excludes'), 'notes.txt\n'); git(fx.tmp, ['config', 'core.excludesFile', path.join(fx.tmp, '.git', 'excludes')]); put(dir, 'notes.txt'); }, reason: () => '1 findings: ?? notes.txt' },
+  { row: '(remove f) [R4] an untracked notes/.gitignore with * and notes/a.txt', arrange: (_fx, dir) => { put(dir, path.join('notes', '.gitignore'), '*\n'); put(dir, path.join('notes', 'a.txt')); }, reason: () => '2 findings: ?? notes/.gitignore, ?? notes/a.txt' },
+  { row: '(remove g) [R4] build/out.class at the top, which only app/.gitignore names', arrange: (_fx, dir) => put(dir, path.join('build', 'out.class')), reason: () => '1 findings: ?? build/out.class' },
+  { row: '(remove h) [R4] a repository with an untracked file at a gitlink of the tip', arrange: gitlinkAtTip, reason: () => '1 findings: S sub' },
+  { row: '(remove j) [R4] elsewhere/.env, which the committed rule elsewhere/ ignores', arrange: (_fx, dir) => put(dir, path.join('elsewhere', '.env'), 'TOKEN=1\n'), reason: () => '1 findings: !! elsewhere/' },
+  { row: '(remove k) [R4] only refs/remotes/fork/<card> holds the tip', arrange: (fx) => { git(fx.tmp, ['update-ref', '-d', `refs/remotes/origin/${CARD}`]); git(fx.tmp, ['update-ref', `refs/remotes/fork/${CARD}`, CARD]); }, reason: (tip) => `1 findings: no ref under refs/remotes/origin/ contains ${tip}, the tip of ${CARD}` },
+  { row: '(remove l) [R2] a .git file whose gitdir: target does not exist: its content is not read', arrange: (_fx, dir) => { at = dir; put(dir, '.git', 'gitdir: ../../missing\n'); }, reason: () => `${path.join(at, '.git')} names a repository` },
+  { row: '(guards remove a) [R2] a .git file whose relative gitdir: target exists', arrange: (_fx, dir) => { at = dir; put(dir, '.git', 'gitdir: ../../.git\r\n'); }, reason: () => `${path.join(at, '.git')} names a repository` },
 ];
 
 for (const { row, arrange, reason, runner } of undecided) {
@@ -1169,6 +1187,7 @@ for (const { row, arrange, reason, runner } of undecided) {
       assert.equal(message, `cleanup: ${dir} exists and git lists no worktree of branch ${CARD} there; it stays: ${reason(git(fx.tmp, ['rev-parse', CARD]))}`);
       assert.equal(stored(fx, goalId).closure.cleanup, false);
       assert.deepEqual(state(dir), before);
+      assert.equal(existsSync(path.join(fx.paths.evidence, goalId, 'review', CARD)), false, 'no copy of .review/');
     } finally {
       fx.cleanup();
     }
@@ -1216,6 +1235,52 @@ test('T0-CLEANUP-LEFTOVER-CHECK acceptance 7 (links): leftoverReason follows a l
     fx.cleanup();
   }
 });
+
+// T0-CLEANUP-LEFTOVER-REMOVE (issue 1044): a leftover with no reason is removed after its .review/ files go to the evidence tree.
+
+test('T0-CLEANUP-LEFTOVER-REMOVE acceptance 1: the stopped leftover is removed, the step recorded and a.json kept with its bytes [R1]', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run } = atClose(fx);
+    repository(fx);
+    const dir = stopped(fx);
+    assert.equal(closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true }).closure.cleanup, true);
+    assert.equal(existsSync(dir), false);
+    assert.equal(readFileSync(path.join(fx.paths.evidence, goalId, 'review', CARD, 'a.json'), 'utf8'), '{"verdict":"pass"}\n');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+const throwing: Array<{ row: string; arrange: (fx: Fixture, goalId: string, dir: string) => () => void; code: RegExp }> = [
+  { row: '(a) a file stands where the .review/ copy goes', arrange: (fx, goalId) => { put(path.join(fx.paths.evidence, goalId, 'review'), CARD); return () => undefined; }, code: /EEXIST|ENOTDIR/ },
+  { row: '(b) rmSync of the directory throws EBUSY', arrange: (_fx, _goalId, dir) => {
+    const real = fs.rmSync;
+    fs.rmSync = ((p: fs.PathLike, options?: fs.RmOptions) => (path.relative(dir, String(p)) === '' ? assert.fail(Object.assign(new Error(`EBUSY: resource busy or locked, rm '${String(p)}'`), { code: 'EBUSY' })) : real(p, options))) as typeof fs.rmSync;
+    syncBuiltinESMExports();
+    return () => { fs.rmSync = real; syncBuiltinESMExports(); };
+  }, code: /EBUSY/ },
+];
+
+for (const { row, arrange, code } of throwing) {
+  test(`T0-CLEANUP-LEFTOVER-REMOVE acceptance 3${row}: the message names the error after main's text, the flag is false and the path is unchanged [R5]`, () => {
+    const fx = makeFixture();
+    try {
+      const { goalId, card, run } = atClose(fx);
+      repository(fx);
+      const dir = stopped(fx);
+      const before = state(dir);
+      const restore = arrange(fx, goalId, dir);
+      const message = (() => { try { return refusal(() => closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true })); } finally { restore(); } })();
+      const main = `cleanup: ${dir} exists and git lists no worktree of branch ${CARD} there; it stays: `;
+      assert.ok(message.startsWith(main) && code.test(message.slice(main.length)), message);
+      assert.equal(stored(fx, goalId).closure.cleanup, false);
+      assert.deepEqual(state(dir), before);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
 
 // T0-CLEANUP-LEFTOVER-PATHS (issue 1071): `leftoverFindings` resolves a relative `mainRoot`, `dir` or `index` from the process
 // folder before any git call or file write.
@@ -1302,3 +1367,22 @@ for (const { row, arrange, expected, skip } of byteRows) {
     }
   });
 }
+
+test('T0-CLEANUP-LEFTOVER-REMOVE acceptance 2 (guards bytes) [R1] [R3] [R4]: a link named l<FF> keeps the leftover, read by its name bytes; then .review/ names keep their bytes', { skip: process.platform === 'win32' }, () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, card, run } = atClose(fx);
+    repository(fx);
+    const dir = stopped(fx);
+    symlinkSync(linkTarget(fx), Buffer.concat([Buffer.from(`${dir}/`), FF('l\xff')]));
+    const before = recordBytes(Buffer.from(dir));
+    assert.equal(refusal(() => closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true })), `cleanup: ${dir} exists and git lists no worktree of branch ${CARD} there; it stays: ${path.join(dir, 'l\uFFFD')} is a link`);
+    assert.deepEqual([stored(fx, goalId).closure.cleanup, recordBytes(Buffer.from(dir))], [false, before]);
+    rmSync(Buffer.concat([Buffer.from(`${dir}/`), FF('l\xff')]));
+    for (const name of [FF('a\xff'), Buffer.from('a\uFFFD')]) writeFileSync(Buffer.concat([Buffer.from(`${dir}/.review/`), name]), name);
+    assert.equal(closingRunner(fx, []).markClosure(fx.goal(goalId), card, stored(fx, goalId), { cleanup: true }).closure.cleanup, true);
+    assert.deepEqual(recordBytes(Buffer.from(path.join(fx.paths.evidence, goalId, 'review', CARD))), [['612e6a736f6e', false, Buffer.from('{"verdict":"pass"}\n').toString('hex')], ['61efbfbd', false, '61efbfbd'], ['61ff', false, '61ff']]);
+  } finally {
+    fx.cleanup();
+  }
+});

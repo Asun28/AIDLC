@@ -1,0 +1,1 @@
+- T0-CLEANUP-LEFTOVER-REMOVE (issue 1044): `card close --cleanup` removes a folder git no longer lists as a worktree when no check gives a reason, after it copies the `.review/` files to the evidence tree; any `.git` entry, a link at any depth, a finding or a copy or removal that throws keeps the folder and ends the message with `; it stays: <reason>`.

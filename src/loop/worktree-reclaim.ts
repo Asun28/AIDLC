@@ -62,17 +62,46 @@ function listedAt(listedPath: string, dir: string, names: string[]): boolean {
 
 /** The files directly under `.review/` go to `kept` under their own names, outside the manifest, then git removes the worktree. */
 export function retireWorktree(git: GitProbe, mainRoot: string, worktree: string, kept: string): void {
+  keepReview(worktree, kept);
+  git.removeWorktree(mainRoot, worktree);
+}
+
+/** The files directly under `.review/` of `worktree` copied to `kept`, each read back. */
+function keepReview(worktree: string, kept: string): void {
   const reviewDir = path.join(worktree, '.review');
   if (existsSync(reviewDir)) {
     mkdirSync(kept, { recursive: true });
-    const files = readdirSync(reviewDir, { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name);
-    for (const name of files) copyFileSync(path.join(reviewDir, name), path.join(kept, name));
+    const files = readdirSync(reviewDir, { withFileTypes: true, encoding: 'buffer' }).filter((f) => f.isFile()).map((f) => f.name);
+    const at = (root: string, name: Buffer) => Buffer.concat([Buffer.from(root + path.sep), name]);
+    for (const name of files) copyFileSync(at(reviewDir, name), at(kept, name));
     // Two names the worktree keeps apart can reach one file here, so each copy is read back before the removal.
     for (const name of files) {
-      if (!readFileSync(path.join(reviewDir, name)).equals(readFileSync(path.join(kept, name)))) throw new Error(`the copy of .review/${name} in ${kept} differs from the file; another name may have reached it`);
+      if (!readFileSync(at(reviewDir, name)).equals(readFileSync(at(kept, name)))) throw new Error(`the copy of .review/${name.toString()} in ${kept} differs from the file; another name may have reached it`);
     }
   }
-  git.removeWorktree(mainRoot, worktree);
+}
+
+/** Why a leftover stays before any git call (card T0-CLEANUP-LEFTOVER-REMOVE): any `.git` entry, its content unread, or a link at any depth; `lstat` reads each entry by its name bytes and enters no link. */
+export function repositoryOrLink(dir: string): string | undefined {
+  const dotGit = path.join(dir, '.git');
+  if (lstatSync(dotGit, { throwIfNoEntry: false })) return `${dotGit} names a repository`;
+  const walk = (from: Buffer): Buffer | undefined => {
+    for (const name of readdirSync(from, { encoding: 'buffer' })) {
+      const entry = Buffer.concat([from, Buffer.from(path.sep), name]);
+      const s = lstatSync(entry);
+      const found = s.isSymbolicLink() ? entry : s.isDirectory() ? walk(entry) : undefined;
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const link = walk(Buffer.from(dir));
+  return link ? `${link.toString()} is a link` : undefined;
+}
+
+/** A leftover that `repositoryOrLink` and `leftoverReason` give no reason for: its `.review/` files go to `kept`, then the directory is removed. */
+export function removeCheckedLeftover(dir: string, kept: string): void {
+  keepReview(dir, kept);
+  rmSync(dir, { recursive: true });
 }
 
 /**
