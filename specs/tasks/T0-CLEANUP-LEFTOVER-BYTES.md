@@ -154,3 +154,5 @@ Guard sweep (acceptance 4). Each mutant runs `tests/scenarios/card-close-cleanup
 
 On Windows, rows (b) and (guards f) skip, and git matches the byte FF in `--get-regexp` without `LC_ALL=C`. So M4, M4b, M6, M9 and M11 fail on WSL Ubuntu only, as acceptance 4 requires.
 Worktree files after the sweep: `src/probes/git.ts` 87539f2a8bec and `src/probes/exec.ts` 9f61228623d4 (SHA-256 prefixes), the same as before it.
+DoD on Windows at b244e4bf: exit 0; 357 tests, 348 pass, 0 fail, 9 skipped.
+The 141 test files that `aidlc cards impact` lists for the changed files, on Windows at b244e4bf: exit 0; 3599 tests, 3580 pass, 0 fail, 19 skipped.
