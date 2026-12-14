@@ -1216,3 +1216,30 @@ test('T0-CLEANUP-LEFTOVER-CHECK acceptance 7 (links): leftoverReason follows a l
     fx.cleanup();
   }
 });
+
+// T0-CLEANUP-LEFTOVER-PATHS (issue 1071): `leftoverFindings` resolves a relative `mainRoot`, `dir` or `index` from the process
+// folder before any git call or file write.
+
+test('T0-CLEANUP-LEFTOVER-PATHS acceptance 1 [R1]: from another folder, a relative mainRoot, dir and index give the findings, and the index files are in that folder', () => {
+  const fx = makeFixture();
+  const back = process.cwd();
+  try {
+    repository(fx);
+    const dir = stopped(fx);
+    gitlinkAtTip(fx, dir);
+    put(dir, path.join('app', 'Main.kt'), 'changed\n');
+    put(dir, 'notes.txt');
+    const from = path.join(fx.tmp, 'elsewhere', 'cwd');
+    mkdirSync(from, { recursive: true });
+    const before = [record(dir), readdirSync(path.join(fx.tmp, '.git'))];
+    process.chdir(from);
+    const findings = new GitProbe().leftoverFindings(path.relative(from, fx.tmp), path.relative(from, dir), CARD, 'leftover-index');
+    process.chdir(back);
+    assert.deepEqual(findings, ['S sub', 'M app/Main.kt', '?? notes.txt']);
+    assert.deepEqual(readdirSync(from).sort(), ['leftover-index', 'leftover-index.exclude']);
+    assert.deepEqual([record(dir), readdirSync(path.join(fx.tmp, '.git'))], before);
+  } finally {
+    process.chdir(back);
+    fx.cleanup();
+  }
+});

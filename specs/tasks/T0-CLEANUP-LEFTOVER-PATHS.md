@@ -55,3 +55,65 @@ npm run typecheck && node --test tests/scenarios/card-close-cleanup.test.ts test
 ```
 - Expected exit code: 0
 - Assertion: item 1 passes and fails on main 9f663fc3; item 2 holds every existing test of both scenario files.
+
+## PR summary
+
+### What
+`GitProbe.leftoverFindings` resolves a relative `mainRoot`, `dir` or `index` from the process folder first. One new test covers it.
+
+### Why / Intent
+Issue 1071, R3 finding F12 of T0-CLEANUP-LEFTOVER-FINDINGS. Git read relative paths from `mainRoot`, but the file writes read them from the process folder.
+
+### How / Behaviour
+The method calls `path.resolve` on the three paths before its first git call. Absolute paths do not change.
+
+### System impact
+The method has one caller, `leftoverReason` in `src/loop/worktree-reclaim.ts`. Its paths already resolve from the process folder, so its result does not change.
+
+### Security
+No new input, command or secret. The method writes only `index` and `<index>.exclude`, as before.
+
+### Tests and review
+A new test in `tests/scenarios/card-close-cleanup.test.ts` runs the method from another folder. No existing test line changes. R3 reviews the candidate.
+
+### Risk
+Low. The change is one line in one method.
+
+### Ownership
+Card T0-CLEANUP-LEFTOVER-PATHS, issue 1071.
+
+### Docs
+The changelog fragment `changelog.d/T0-CLEANUP-LEFTOVER-PATHS.md` records the change. No loop document changes.
+
+## Attempt evidence
+
+Base: origin/main f320a3ce. The target lines of the prototype were unchanged on this base: `leftoverFindings` starts at `src/probes/git.ts:177`. The test file grew to 1218 lines through T0-CLEANUP-LEFTOVER-CHECK, so the new test is appended at its end.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED commit 58d4a9c9, test `T0-CLEANUP-LEFTOVER-PATHS acceptance 1 [R1]` on unchanged src | fails: `GitProbeError` of `rev-parse`, `Invalid path` for `dir` read from `mainRoot` |
+| 1 | the same test on the candidate | passes |
+| 2 | `git diff origin/main...HEAD -U0 -- tests/` shows only added lines; DoD runs both scenario files | passes |
+| 3 | mutant sweep below, each mutant alone, file restored before the DoD | as the hygiene field says |
+| 4 | `changelog.d/T0-CLEANUP-LEFTOVER-PATHS.md`, `tests/surface/changelog-fragments.test.ts` in the DoD | passes |
+| 5 | `npm run typecheck` (with `check:tree`) in the DoD | clean |
+
+Guard sweep (Windows, git config global empty, no system config):
+
+| Mutant | Loosened form | Item 1 test |
+|---|---|---|
+| P1 | `index` not resolved | fails: `cannot use leftover-index.exclude as an exclude file` |
+| P2 | `dir` not resolved | fails: `Invalid path` from `rev-parse` |
+| P3 | `mainRoot` not resolved | equivalent: spawn reads a relative `cwd` from the process folder, as `path.resolve` does |
+
+Linux run (lesson T0-DIRTY-SUCCESS-2): WSL Ubuntu, Node v24.3.0, git 2.43.0. `tests/scenarios/card-close-cleanup.test.ts` on the candidate tree: 79 tests, 79 pass, 0 fail.
+DoD on Windows: exit 0; 200 tests, 193 pass, 0 fail, 7 skipped.
+
+Guard sweep on WSL Ubuntu (R3 decision 2): `git archive` of commit b4892ce9, Node v24.3.0, git 2.43.0, git config global empty, no system config. Each mutant is applied alone to `src/probes/git.ts:179`, the item 1 test runs, and the file is restored; `cmp` confirms the restore.
+
+| Mutant | Item 1 test |
+|---|---|
+| none | exit 0, 1 pass |
+| P1 `index` not resolved | exit 1, 1 fail |
+| P2 `dir` not resolved | exit 1, 1 fail |
+| P3 `mainRoot` not resolved | exit 0, 1 pass: equivalent, as above |
