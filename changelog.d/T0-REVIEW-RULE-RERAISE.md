@@ -1,0 +1,1 @@
+- T0-REVIEW-RULE-RERAISE: `aidlc review rule` given the recorded ruling again lifts a stop whose merge-blocking findings all hold rulings, such as a ruled finding re-raised after a base sync (issue 906).

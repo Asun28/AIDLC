@@ -42,7 +42,8 @@ export function acceptFinding(deps: FindingsDeps, goal: Goal, card: Card, run: C
  * The ruling that leaves no unruled merge-blocking finding of the stopping decision lifts the stop in the same update (card
  * T1-REVIEW-RULE-SHIP): `liftRuledStop` marks that decision and appends the ruled pass, the run's `stop` is cleared and its state
  * is SHIP, and the update also owes one REVIEW_DECIDED, whose `ruled`, `by` and finding ids are in the persisted data. No counter,
- * receipt or deadline moves.
+ * receipt or deadline moves. The recorded ruling given again on a stop whose merge-blocking findings all hold rulings (issue 906)
+ * records no ruling and owes no FINDING_RULED; the same update lifts the stop.
  */
 export function ruleFinding(deps: FindingsDeps, goal: Goal, card: Card, id: string, ruling: Omit<FindingRuling, 'at'>): CardRun {
   const at = deps.clock();
@@ -50,7 +51,9 @@ export function ruleFinding(deps: FindingsDeps, goal: Goal, card: Card, id: stri
   const next = deps.updateRun(goal.id, card.id, (persisted) => {
     if (!persisted) throw new Error(`card ${card.id} has no card run in goal ${goal.id}; nothing to rule on`);
     const findings = ruleFindingOf(persisted, id, { at, ...ruling });
-    owed = [deps.owe(goal, 'FINDING_RULED', { finding: id.toUpperCase(), ruling: { at, ...ruling } })];
+    // A finding that held a ruling passed `ruleFindingOf` only as the recorded ruling given again (issue 906): no FINDING_RULED, and the lift below applies.
+    const recorded = persisted.findings.some((f) => f.id === id.toUpperCase() && f.ruling);
+    owed = recorded ? [] : [deps.owe(goal, 'FINDING_RULED', { finding: id.toUpperCase(), ruling: { at, ...ruling } })];
     const lift = liftRuledStop(persisted.review, findings, at, ruling.by);
     if (!lift) return { ...persisted, findings, journalOwed: deps.owedWith(goal.id, persisted, ...owed) };
     const { review, pass, ruled } = lift;

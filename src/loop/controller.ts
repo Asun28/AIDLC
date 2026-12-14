@@ -1262,6 +1262,7 @@ export class GoalController {
    * The append comes first, so a failure of either write leaves the goal in STOP with the card's stop lifted. The command run
    * again in that state for a ruled finding of the lifted decision, lifted no earlier than the goal's stop, writes no ruling (`ruled: false`) and completes the
    * re-admission with the `by` of the lift; the event is appended only when none follows the goal's last `GOAL_STOPPED`.
+   * `ruled` is false also when the runner applied a ruling the finding already held (issue 906).
    * The goal read, its checks (STOP for review, terminal, the generation), the journal scan, the append and the goal write
    * are one section of the goal lock (`GoalStore.updateGoal`), which every goal write takes (card T1-GOAL-UPDATE): a record
    * another command wrote before the section is decided on as it is (`readmitted: false` when it no longer waits for this
@@ -1276,10 +1277,19 @@ export class GoalController {
     const before = forReview ? this.store.getCardRun(goal.id, card.id) : undefined;
     const lifted = before && before.state !== 'STOP' && !before.stop ? before.review.invocations.filter((i) => i.stopLifted).at(-1) : undefined;
     const rerun = Boolean(before && lifted?.candidateSha && actsOnStop(goal, lifted.stopLifted!.at) && findingsOfCandidate(before.findings, 'formal', lifted.candidateSha).some((f) => f.id === findingId.toUpperCase() && f.ruling));
-    if (!forReview) return { run: this.store.withGoal(goal, () => runner.ruleFinding(goal, card, findingId, ruling)), goal, ruled: true, readmitted: false };
+    // The recorded ruling given again records no ruling (issue 906): the finding held one in the run read inside the goal lock.
+    let ruled = !rerun;
+    const act = () => {
+      ruled = !this.store.getCardRun(goal.id, card.id)?.findings.some((f) => f.id === findingId.toUpperCase() && f.ruling);
+      return runner.ruleFinding(goal, card, findingId, ruling);
+    };
+    if (!forReview) {
+      const run = this.store.withGoal(goal, act);
+      return { run, goal, ruled, readmitted: false };
+    }
     const by = rerun ? lifted!.stopLifted!.by : ruling.by;
-    const { run, ...admitted } = this.actAndReadmit(goal, card.id, 'ruling', rerun ? before : undefined, () => runner.ruleFinding(goal, card, findingId, ruling), (r) => (r.state === 'STOP' ? undefined : { admits: (stop) => stop?.reason === 'review', text: `ruling on ${card.id} by ${by}`, record: { by } }));
-    return { run, ...admitted, ruled: !rerun };
+    const { run, ...admitted } = this.actAndReadmit(goal, card.id, 'ruling', rerun ? before : undefined, act, (r) => (r.state === 'STOP' ? undefined : { admits: (stop) => stop?.reason === 'review', text: `ruling on ${card.id} by ${by}`, record: { by } }));
+    return { run, ...admitted, ruled };
   }
 
   /**
