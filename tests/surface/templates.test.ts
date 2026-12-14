@@ -209,6 +209,24 @@ describe('templates (Q14 packaging)', () => {
     }
   });
 
+  test('T0-SMALLEST-CHANGE-SKILL acceptance 1, 2: smallest-change is ASCII within its cap with its frontmatter and attribution, both notices carry its MIT section and both implementer copies point at it [R1] [R2] [R3] [R4]', () => {
+    const file = path.join(tpl, 'claude', 'skills', 'smallest-change', 'SKILL.md');
+    assert.ok(existsSync(file), 'smallest-change/SKILL.md missing');
+    const text = readFileSync(file, 'utf8');
+    assert.ok(statSync(file).size <= 3500, `smallest-change/SKILL.md is ${statSync(file).size} bytes > cap 3500`);
+    assert.ok(!/[^\x00-\x7F]/.test(text), 'smallest-change/SKILL.md must be ASCII so bytes == chars');
+    assert.match(text, /^---\nname: smallest-change\ndescription: >-\n( {2}\S.*\n)+---\n/, 'smallest-change front matter: its name, a folded description of indented lines, then the closing ---');
+    assert.ok(text.replace(/\s+/g, ' ').includes('Adapted from DietrichGebert/ponytail (MIT, (c) 2026 DietrichGebert); notice in docs/THIRD-PARTY-NOTICES.md.'), 'smallest-change attribution line');
+    const section = (doc: string, heading: string): string => doc.split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? '';
+    const license = (s: string): string => (s.includes('\nMIT License\n') ? s.slice(s.indexOf('\nMIT License\n')).trim() : '');
+    for (const notices of [path.join(tpl, 'docs', 'THIRD-PARTY-NOTICES.md'), path.join(root, 'docs', 'THIRD-PARTY-NOTICES.md')].map((f) => readFileSync(f, 'utf8'))) {
+      const ponytail = section(notices, 'DietrichGebert/ponytail (MIT)');
+      for (const part of ['`smallest-change`', 'https://github.com/DietrichGebert/ponytail', 'revision 5cc613617728', 'MIT License\n\nCopyright (c) 2026 DietrichGebert\n']) assert.ok(ponytail.includes(part), `the ponytail notice holds ${JSON.stringify(part)}`);
+      assert.equal(license(ponytail), license(section(notices, 'mattpocock/skills (MIT)')).replace('Copyright (c) 2026 Matt Pocock', 'Copyright (c) 2026 DietrichGebert'), 'the ponytail notice holds the MIT text, which differs from the mattpocock copy only in the holder');
+    }
+    for (const dir of [path.join(tpl, 'claude'), path.join(root, '.claude')]) assert.match(readFileSync(path.join(dir, 'agents', 'implementer.md'), 'utf8'), /Before GREEN, read `\.claude\/skills\/smallest-change\/SKILL\.md`/, `${dir}: the implementer points at the skill for GREEN`);
+  });
+
   test('REVIEW.md carries the two axes, the nit cap and the verdict contract', () => {
     const review = readFileSync(path.join(tpl, 'REVIEW.md'), 'utf8');
     assert.match(review, /spec/);
