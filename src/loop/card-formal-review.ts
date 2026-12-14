@@ -186,7 +186,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   // The base-sync reviewer is resolved only for a due base-sync decision; admission re-checks it on the locked record.
   const baseSyncDecision = cfg === deps.config.formalReview.baseSync;
   const capName = cfg === deps.config.formalReview ? 'formalReview.maxDiffBytes' : cfg === deps.config.formalReview.baseSync ? 'formalReview.baseSync.maxDiffBytes' : 'formalReview.fallback.maxDiffBytes';
-  const reviewPolicy = reviewPolicyOf(deps);
+  const reviewPolicy = reviewPolicyOf(deps, cwd, baseRef, candidateSha);
   const hash = policyHash(reviewPolicy);
   // The learned invariants are a prompt input like the policy and the diff: read here, with everything else this dispatch
   // sends, before its first mutation (T1-REVIEW-INPUTS), so a lesson written later never changes what the reviewer receives.

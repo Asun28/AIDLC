@@ -196,7 +196,7 @@ export async function preReview(deps: PreReviewDeps, goal: Goal, card: Card, run
   // The primary, or its fallback while the primary holds (card T0-R2-FALLBACK); re-checked on the locked record below.
   const cfg = preReviewAdmission(deps, persisted, card, candidateSha, candidateDigest, now).reviewer;
   const capName = cfg.reviewer === primary.reviewer ? 'preReview.maxDiffBytes' : 'preReview.fallback.maxDiffBytes';
-  const reviewPolicy = reviewPolicyOf(deps);
+  const reviewPolicy = reviewPolicyOf(deps, cwd, baseRef, candidateSha);
   const hash = policyHash(reviewPolicy);
   // The learned invariants are a prompt input like the policy and the diff: read here, with everything else this dispatch
   // sends, before its first mutation (T1-REVIEW-INPUTS), so a lesson written later never changes what the reviewer receives.

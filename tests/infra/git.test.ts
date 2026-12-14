@@ -349,10 +349,12 @@ describe('GitProbe.fileAtMergeBase (card T1-REVIEW-POLICY-PIN)', () => {
     t.after(() => rmSync(repo, { recursive: true, force: true }));
     const commit = (text: string) => {
       writeFileSync(path.join(repo, 'REVIEW.md'), text, 'utf8');
-      git(repo, ['add', 'REVIEW.md']);
+      git(repo, ['add', '-A']);
       git(repo, ['commit', '-qm', text.trim()]);
     };
     git(repo, ['init', '-q', '-b', 'main']);
+    mkdirSync(path.join(repo, 'REVIEW.dir'));
+    writeFileSync(path.join(repo, 'REVIEW.dir', 'x'), 'x\n', 'utf8');
     commit('base\n');
     git(repo, ['checkout', '-q', '-b', 'card']);
     commit('candidate\n');
@@ -363,7 +365,7 @@ describe('GitProbe.fileAtMergeBase (card T1-REVIEW-POLICY-PIN)', () => {
     git(repo, ['merge', '-q', '--no-edit', '-X', 'ours', 'main']);
     writeFileSync(path.join(repo, 'REVIEW.md'), 'uncommitted\n', 'utf8');
     const probe = new GitProbe();
-    assert.deepEqual([probe.fileAtMergeBase(repo, 'main', 'card', 'REVIEW.md'), probe.fileAtMergeBase(repo, 'main', 'synced', 'REVIEW.md'), probe.fileAtMergeBase(repo, 'main', 'card', 'MISSING.md')], ['base\n', 'later\n', undefined]);
+    assert.deepEqual([probe.fileAtMergeBase(repo, 'main', 'card', 'REVIEW.md'), probe.fileAtMergeBase(repo, 'main', 'synced', 'REVIEW.md'), probe.fileAtMergeBase(repo, 'main', 'card', 'MISSING.md'), probe.fileAtMergeBase(repo, 'main', 'card', 'REVIEW.dir')], ['base\n', 'later\n', undefined, undefined]);
     assert.throws(() => probe.fileAtMergeBase(repo, 'main', 'no-such-ref', 'REVIEW.md'), GitProbeError);
   });
 });

@@ -385,6 +385,17 @@ export class GitProbe {
     return ok(r) ? r.stdout : undefined;
   }
 
+  /** The text of `file` at the root of `git merge-base <base> <head>` (card T1-REVIEW-POLICY-PIN); undefined when that commit holds no blob there, a GitProbeError when git fails; no lazy fetch and no transport. */
+  fileAtMergeBase(cwd: string, base: string, head: string, file: string): string | undefined {
+    const read = (args: string[]): string => {
+      const r = this.runner('git', args, { cwd, timeoutMs: 60_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } });
+      if (!ok(r)) throw new GitProbeError(args, r);
+      return r.stdout;
+    };
+    const [, type, oid] = /^\d+ (\S+) (\S+)\t/.exec(read(['ls-tree', '--full-tree', read(['merge-base', base, head]).trim(), '--', file])) ?? [];
+    return type === 'blob' ? read(['cat-file', 'blob', oid!]) : undefined;
+  }
+
   private answer(cwd: string, args: string[]): string | undefined {
     const r = this.git(cwd, args);
     return ok(r) ? r.stdout.trim() : undefined;

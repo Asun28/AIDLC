@@ -79,3 +79,69 @@ Sketch: 119 changed lines (102 added, 17 deleted). src: `src/probes/git.ts` 10, 
 
 ## Merge timing with MyInspection
 Before this card merges, a REVIEW.md merge into the main checkout of a repository changes the policy of every run in review there at its next R2 round, R3 decision or ship dispatch. After it merges and the repository runs this aidlc, such a merge applies only to runs whose candidate is built on it: new runs, and runs that merge the base. Land this card, and update the aidlc that MyInspection runs, before T0-AIDLC-SYNC-REVIEW-POLICY merges REVIEW.md there.
+
+## PR summary
+
+### What
+In a git repository, R2, R3 and the ship-path binding now apply and hash the REVIEW.md of the merge base of the base and the candidate. Git reads that file; the main checkout's working-tree file is no longer read there.
+
+### Why / Intent
+Issue 383. A REVIEW.md merge or an uncommitted edit in the main checkout changed the policy and the recorded hash of runs already in review. A read of `<base>:REVIEW.md` was not taken, because it follows the moving base.
+
+### How / Behaviour
+Read in this order: `src/probes/git.ts`, `src/loop/card-review-common.ts`, then the three callers. `GitProbe.fileAtMergeBase` runs `git merge-base`, `git ls-tree --full-tree` and `git cat-file blob`, and throws `GitProbeError` when git fails. `reviewPolicy` uses it behind `repo.isGit`; outside git it keeps the checkout file, else the built-in text.
+
+### System impact
+CLI/API/state compatibility: no command, option or stored record changes. `reviewPolicy` takes the checkout, base ref and candidate sha.
+Performance and resource lifetime: two or three short git reads per R2 round, R3 decision and ship dispatch, each bounded at 60 s.
+Concurrency and locking: Not applicable: the reads take no lock and run before any reservation or intent.
+
+### Security
+Permissions and trust boundaries: the reads take no lazy fetch and no transport (`GIT_NO_LAZY_FETCH=1`, `GIT_ALLOW_PROTOCOL` empty).
+Untrusted input: the ls-tree line is parsed by a fixed pattern; only a `blob` entry is read.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: none.
+
+### Tests and review
+Failure cases: a missing file, an unknown ref, a merge base without REVIEW.md and a failing `git merge-base` at R2, R3 and the ship have tests.
+Evidence and verification limits: the DoD below ran on Windows 11 in the card worktree. The full suite runs in CI.
+
+### Risk
+Failure and detection: a repository where `git merge-base <base> <candidate>` fails now refuses the review and the ship with the git error. A local base ref behind origin gives an older merge base, which is also the start of the reviewed diff.
+Rollback and state recovery: revert the commit; no state is left.
+
+### Ownership
+Card T1-REVIEW-POLICY-PIN, issue 383, plan `plans/review-panel.md`.
+
+### Docs
+`docs/OPERATIONS.md` paragraph Review inputs; `docs/ARCHITECTURE.md` module map, `card-review-common.ts`; `changelog.d/T1-REVIEW-POLICY-PIN.md`.
+
+## Attempt evidence
+RED: commit b03020f7. On main, acceptance 1 fails with `probe.fileAtMergeBase is not a function`; acceptance 2, 3-4 and 5 fail by assertion (4 of 4 fail).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `git.test.ts` `T1-REVIEW-POLICY-PIN acceptance 1: fileAtMergeBase`, a `REVIEW.dir` directory read as absent included | pass |
+| 2 | `r3-fallback.test.ts` `T1-REVIEW-POLICY-PIN acceptance 2` | pass |
+| 3 | `r3-fallback.test.ts` `T1-REVIEW-POLICY-PIN acceptance 3-4`, the first R2 round after the refusal | pass |
+| 4 | same test: R2, R3 and `card next` at SHIP each refused, then run | pass |
+| 5 | `card-runner-host.test.ts` `acceptance 4: the receiver of each injected call` | pass |
+| 6 | `POLICY_READ` in `_harness.ts`, spread at r3-fallback.test.ts:566 and t0-flow.test.ts:1687 and :2311 (lines moved since the sweep); T1-REVIEW-INPUTS and `second-pass.test.ts` unchanged | pass |
+| 7 | mutant sweep below | 15 killed, 1 equivalent |
+| 8 | `docs/OPERATIONS.md` Review inputs, `docs/ARCHITECTURE.md` module map, `changelog.d/T1-REVIEW-POLICY-PIN.md` | reviewer |
+| 9 | `npm run typecheck` | pass |
+
+Mutant and guard sweep. Each mutant ran alone in a scratch copy of the worktree. The runs were `git.test.ts`, `r3-fallback.test.ts` and `card-runner-host.test.ts`, filtered to the tests of items 1 to 5. The worktree file stayed unmutated.
+- M1 ls-tree of `head`: killed by 1, 2, 3-4, 5.
+- M2 ls-tree of `base`: killed by 1, 2, 3-4, 5.
+- M3 a missing file read as `''`: killed by 1, 3-4.
+- M4 `reviewPolicy` falls back to the checkout file on a failed read: killed by 3-4.
+- M5 `isGit` ignored, the checkout read: killed by 2, 3-4, 5.
+- M6, M7, M8 `shipBindings`, R2 and R3 read the checkout: each killed by 2, 3-4, 5.
+- M9 the first read of a checkout, base and file kept: killed by 1, 3-4, 5.
+- M10, M11, M12 R2, R3 and `shipBindings` each fall back to the checkout file on a failed read: each killed by 3-4.
+- G1 guard `type === 'blob'` loosened to any entry: killed by 1 (the directory).
+- G2 guard `!ok(r)` loosened to a timeout only: killed by 1, 3-4.
+- G3 the `.trim()` of the merge base dropped: killed by 1, 2, 3-4, 5.
+- G4 equivalent: the `^\d+ ` anchor of the ls-tree pattern dropped. Git prints `<mode> <type> <oid>\t<name>`, and the first match without the anchor starts at the type, so both forms give the same groups.
+- Not tested: the `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL` settings of the new reads; they copy those of `fileAt`.

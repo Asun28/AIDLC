@@ -225,11 +225,11 @@ function pinnedCandidate(deps: ReviewCommonDeps, run: CardRun, cwd: string): str
   return pinned;
 }
 
-export function reviewPolicy(deps: ReviewCommonDeps): string {
+/** The REVIEW.md a review applies: in a git repository the file of the merge base of `baseRef` and the candidate, read with git; else the main checkout's file; else the built-in text. */
+export function reviewPolicy(deps: ReviewCommonDeps, cwd: string, baseRef: string, candidateSha: string): string {
   const policyFile = path.join(deps.repo.mainRoot, 'REVIEW.md');
-  return existsSync(policyFile)
-    ? readFileSync(policyFile, 'utf8')
-    : 'Must-block: out of scope, hard boundaries, frozen contracts, license, non-original code, missing or fake tests. Two axes, spec and standards. Output the JSON verdict as the last line.';
+  const text = deps.repo.isGit ? deps.git.fileAtMergeBase(cwd, baseRef, candidateSha, 'REVIEW.md') : existsSync(policyFile) ? readFileSync(policyFile, 'utf8') : undefined;
+  return text ?? 'Must-block: out of scope, hard boundaries, frozen contracts, license, non-original code, missing or fake tests. Two axes, spec and standards. Output the JSON verdict as the last line.';
 }
 
 /**

@@ -248,7 +248,7 @@ export function shipBindings(deps: ShipDeps, run: CardRun): { policyHash: string
   const since = lastReviewedSha(run, 'formal');
   const sha = run.candidate?.sha;
   const deltaPaths = since === undefined ? undefined : since === sha ? [] : deps.repo.isGit && sha ? collectDelta(deps, reviewCheckout(deps, run), since, sha, deps.config.formalReview.maxDiffBytes, 'formalReview.maxDiffBytes').changedPaths : undefined;
-  return { policyHash: policyHash(reviewPolicy(deps)), deltaPaths };
+  return { policyHash: policyHash(reviewPolicy(deps, reviewCheckout(deps, run), run.base?.oid ?? deps.config.base, sha ?? 'HEAD')), deltaPaths };
 }
 
 /** Why the record re-read before the ship dispatch is not the one the gate admitted; undefined when it still is. */
