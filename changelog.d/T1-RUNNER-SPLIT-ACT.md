@@ -1,0 +1,1 @@
+- T1-RUNNER-SPLIT-ACT: the five functions of the action of the selected state, `act`, `prepare`, `startNarration`, `staleRegistration` and `build`, moved unchanged to `src/loop/card-act.ts`.

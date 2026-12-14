@@ -114,3 +114,68 @@ npm run typecheck && node scripts/move-check.ts --base-ref origin/main --prefix 
 ```
 - Expected exit code: 0
 - Assertion: item 1 fails on the base and passes after; every other test passes on both with no line changed.
+
+## PR summary
+
+### What
+This change moves 5 private methods of `CardRunner` from `src/loop/card-runner.ts` to the new file `src/loop/card-act.ts`. It also moves the constants `ACCEPTANCE_TABLE`, `PR_SUMMARY_ASK`, `REPAIR_CHECK` and the function `attemptLabel`. `src/loop/card-runner.ts` falls from 846 to 588 lines.
+
+### Why / Intent
+This is move card N4, the last of 4 in `plans/card-runner-split-2.md`. The owner approved its budget of 630 lines on 2026-12-11. The class file is too large for one read; this move puts the action of the selected state in its own file.
+
+### How / Behaviour
+Read `src/loop/card-act.ts`, then the call in `dispatch` of `src/loop/card-runner.ts`. Each method becomes a top-level function with the same body and comment. Each function takes `deps: ActDeps` first and reads class members through it.
+`card-act.ts` exports only `act` and `ActDeps`. `card-runner.ts` imports `act` as `actOf`, since `continueStop` and `amendCard` have a parameter `act`. `dispatch` calls `actOf(this.host, ...)`.
+The host gains no entry, and the class keeps no delegate: the five methods were private.
+
+### System impact
+CLI/API/state compatibility: Not applicable: `src/loop/card-runner.ts` exports the same names. No command, record or configuration key changes.
+Performance and resource lifetime: the new file adds 1 module at start. After `npm run build`, `npm run bench -- --json` reports these counts for each journey, base f320a3ce then candidate.
+- `hook.pre-bash`: startFsCalls 156 to 157, modules 114 to 114.
+- `hook.pre-edit`: startFsCalls 156 to 157, modules 114 to 114.
+- `hook.prompt`: startFsCalls 156 to 157, modules 115 to 115.
+- `hook.stop`: startFsCalls 156 to 157, modules 118 to 118.
+- `hook.stop.200-goals`: startFsCalls 156 to 157, modules 118 to 118.
+- `cli.start`: startFsCalls 156 to 157, modules 275 to 276.
+Each count is within its ceiling plus slack; `npm run bench -- --check` exits 0.
+Concurrency and locking: Not applicable: the moved code takes the same card-run lock and lease fence through the host.
+
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none added.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+The test change is the `FAMILY` and `MOVED` lists of `tests/surface/card-runner-family.test.ts`. Acceptance 1 of the family test fails on the base and passes on the candidate. `scripts/move-check.ts` exits 0 and lists the 5 moved methods and the 4 moved declarations.
+Failure cases: Not applicable: no new code path. The 9 test files of the card pass, `tests/scenarios/fault-points.test.ts` included.
+Evidence and verification limits: the `dod_command` exits 0 in the worktree on Windows. The 80 test files that `aidlc cards impact` lists also pass there. The full suite runs in CI.
+
+### Risk
+Low: a relocation that the move check compares token by token with the base.
+Failure and detection: a changed token fails the move check; a lost call or a wrong import fails the typecheck.
+Rollback and state recovery: revert the commit; no stored state changes.
+
+### Ownership
+Card T1-RUNNER-SPLIT-ACT, goal g-20261214023741-5bfb03, plan `plans/card-runner-split-2.md`.
+
+### Docs
+`docs/ARCHITECTURE.md`, Module map, states what `src/loop/card-act.ts` holds. The rows R14-R16, R17-R19 and MA2 of `docs/REQUIREMENTS-TRACEABILITY.md` name `src/loop/card-act.ts`. `changelog.d/T1-RUNNER-SPLIT-ACT.md` records the move.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/card-runner-family.test.ts` on the base f320a3ce with the candidate's test file (commit 7272d090), then on the candidate in `npm run typecheck`. | Base: acceptance 1 fails with 1 A1 and 11 A3 problems. Candidate: passes. |
+| 2 | The move check of the `dod_command` against origin/main f320a3ce. | Exit 0. `moved:` `ACCEPTANCE_TABLE`, `CardRunner.act`, `CardRunner.build`, `CardRunner.prepare`, `CardRunner.staleRegistration`, `CardRunner.startNarration`, `PR_SUMMARY_ASK`, `REPAIR_CHECK`, `attemptLabel`; `changed: -`; `new: ActDeps`; `delegates: -`. |
+| 3 | The 9 test files of section Tests, in the `dod_command`. | 87 tests, 87 pass; no line of them changed. |
+| 4 | RED receipt: raw TAP in `.review/red-T1-RUNNER-SPLIT-ACT.tap` of the worktree. | `not ok 1`, exit 1, 196 tests, 195 pass, 1 fail. |
+| 5 | `tests/surface/module-map.test.ts`, in `npm run typecheck`. | Passes. The Module map states what `card-act.ts` holds; the rows R14-R16, R17-R19 and MA2 name it. |
+| 6 | `tests/surface/changelog-fragments.test.ts`, in the `dod_command`. | Passes. `changelog.d/T1-RUNNER-SPLIT-ACT.md` is one line, as R9 states. |
+| 7 | `npm run build && npm run bench -- --check`, in the `dod_command`; `npm run bench -- --json` on the base and the candidate. | Exit 0; 6 journeys within their ceilings plus slack. Section PR summary states every count. |
+| DoD | The whole `dod_command` in the worktree. | Exit 0. See the loop-run receipt in the attempt record. |
+| Impact | `aidlc cards impact T1-RUNNER-SPLIT-ACT --worktree`: the 80 test files it lists, with `module-map`, `card-runner-family`, `public-surface`, `templates` and `agent-text-audit` of `tests/surface/`. | 1830 tests, 1826 pass, 0 fail, 4 skipped. |
+| Size | `git diff --numstat origin/main`, the card file excluded. | 568 lines (300 added, 268 deleted); budget 630. `src/loop/card-runner.ts`: 846 to 588 lines. |
+| Base drift | `git log cb84c5e4..f320a3ce -- src/loop/card-runner.ts`; `grep -n` of the 9 units on f320a3ce. | Only the merges of N1 to N3 and T0-FINDING-EVENTS-OWED touch the file. PRs 1077, 1078 and 1080 do not. The units sit at lines 87-107, 539-719 and 727 on f320a3ce, not at the manifest's cb84c5e4 lines; their text is unchanged. |
+| Trial check | `git apply` of the planner's trial patch of step N4 (`step-N4.patch`, rehearsal R5); the family test part in the RED commit, the rest after. | Applied with no conflict; `card-act.ts` and `card-runner.ts` equal the trial files byte for byte. |
+| Guard sweep | `equivalent:` the card adds no guard. It moves code with no token changed but rules F1 to F7, F5a and F12. | Not applicable. |
+| Verify skill | `verify-card-run-writes`: `node --test tests/scenarios/fault-points.test.ts`, in the `dod_command`. The coverage record names none of the moved methods. | Passes. The sync commit moves at CLOSE, on main. |
