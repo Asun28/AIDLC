@@ -61,3 +61,66 @@ npm run typecheck && node --test tests/core/orch-groups.test.ts tests/core/orch-
 ```
 - Expected exit code: 0
 - Assertion: row T, the new directive row and the new agree test pass; the other orch tests pass.
+
+## PR summary
+
+### What
+`aidlc orch` and `aidlc orch claim` no longer count a claim member bound to a terminal goal as busy. That member blocks no ready card on its paths. The `aidlc orch agree` prompt no longer names it as a running card.
+
+### Why / Intent
+Issue 1079: after PR 1078 merged the first member of a group, `aidlc orch` refused 10 ready cards as `not resourcesDisjoint` with it. The block lasted until the last member ended. The lane count and `readyItems` stay as they are, because a live claim is still one running lane.
+
+### How / Behaviour
+`OrchInput` gains `status`, the goal statuses that `orchInput` already computed for `liveClaims`. The new `runningMembers` in `src/core/orch.ts` keeps the members that are unbound or bound to a goal not read `terminal`. `busyCards`, `liveClaims` and the agree prompt in `src/cli/main.ts` use it.
+
+### System impact
+Callers of `selectOrch` and `admitClaim` must give `status`; the CLI is the only caller.
+CLI/API/state compatibility: No command, option, exit code, key or record changes. The ledger keeps its form.
+Performance and resource lifetime: The CLI reads the same goal records and starts no new process.
+Concurrency and locking: Not applicable: no lock changes, and the reads stay outside every ledger section.
+
+### Security
+Permissions and trust boundaries: Not applicable: the same commands read the same state.
+Untrusted input: Not applicable: no new input; goal ids come from the parsed ledger.
+Secrets and personal data: Not applicable: no secret or personal data reaches any output.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Row T of `tests/core/orch-groups.test.ts` covers members bound to terminal, open and absent goals and an unbound member. A new directive row and a new agree test in `tests/surface/orch-cli.test.ts` cover the CLI.
+Failure cases: an unbound member, a member bound to an open goal and a member bound to an absent goal each still block a card on their paths.
+Evidence and verification limits: The DoD passed on Windows 11 and Node 22 with TEMP outside every checkout. CI runs the full suite and the build.
+
+### Risk
+Low: the rule only drops members whose goal ended, and an absent goal still reads as running.
+Failure and detection: A wrong read dispatches a card beside a running member, so two lanes edit the same paths. A merge conflict of the later pull request shows it.
+Rollback and state recovery: Revert the commit. The change writes no state.
+
+### Ownership
+Card T0-ORCH-TERMINAL-MEMBER, goal g-20261214045358-83f217, issue 1079.
+
+### Docs
+Not applicable in this PR: doc_sync updates `docs/OPERATIONS.md` and `specs/orchestrator.md` after merge, as the card says.
+
+## Attempt evidence
+
+RED commit 4e3dd39e: `node --test tests/core/orch-groups.test.ts tests/surface/orch-cli.test.ts` exit 1; tests 81, pass 78, fail 3. Row T reports `T0-R-DONE: not resourcesDisjoint with T0-M1`; the directive row reports kind `idle` and no item; the agree test reports `== running T1-C ==`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | row T of `tests/core/orch-groups.test.ts` | RED on 4e3dd39e, then pass |
+| 2 | `busy cards: a group member bound to a terminal goal blocks no ready card on its paths, an unbound member does` | RED on 4e3dd39e, then pass |
+| 3 | `agree names no running group member bound to a terminal goal` | RED on 4e3dd39e, then pass |
+| 4 | the other DoD tests; existing lines change only in the `status: {}` defaults and the fixture `paths` option | pass |
+| 5 | `tests/surface/changelog-fragments.test.ts` with the fragment | pass |
+
+Guard sweep (`_local/lanes/T0-ORCH-TERMINAL-MEMBER/mutants.txt`; each mutant run on the orch-groups, orch-select and orch-cli test files, then restored):
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| `runningMembers` in `busyCards` | every claim card is busy | row T; busy cards directive row |
+| `status[goal] !== 'terminal'` | every member runs | rows C1 to C6; row T; goal statuses row; busy cards row; agree terminal test; DONE-goal orch and claim tests |
+| `!== 'terminal'` over an absent goal | an absent goal reads as finished (`=== 'open'`) | rows C1 to C6; row T; goal statuses row |
+| `goal === undefined` | an unbound member is dropped | rows C1 to C6; row T; rows D1 and D2; busy cards row; claim T1-E; agree tests |
+| `status` in `orchInput` | the CLI passes `status: {}` | busy cards row; agree terminal test |
+| `runningMembers` in the agree prompt | the prompt names every claim card | agree terminal test |
+| `Object.hasOwn(claim.goals, id)` | `claim.goals[id]` | equivalent: an inherited key such as `constructor` gives a value that `status` does not read `terminal`, so the member runs either way |
