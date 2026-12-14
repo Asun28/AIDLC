@@ -1022,3 +1022,15 @@ test('T1-REVIEW-POLICY-PIN R3 decision 1: a ship whose merge base read fails rec
     fx.cleanup();
   }
 });
+
+test('T1-REVIEW-POLICY-PIN R3 decision 2: the ship binding hashes the policy the ship read first, with no second read that could fail after the R2 hand-off [R4]', async () => {
+  const { fx, runner, card, g, read, stored } = policyPin({ preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'ship', shell: false }, formalReview: { command: [], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } }, BLOCK.replace('src/t0-fb.ts', 'src/t1-pin.ts'));
+  let reads = 0;
+  try {
+    const round = await runner.preReview(g(), card, stored());
+    Object.defineProperty(read, 'mergeBase', { get: () => (++reads === 1 ? { stdout: 'base-1\n' } : { exitCode: 128, stderr: 'fatal: Not a valid object name main\n' }) });
+    assert.deepEqual([runner.next(g(), card, round.run).directive.kind, reads], ['close', 1]);
+  } finally {
+    fx.cleanup();
+  }
+});
