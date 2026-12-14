@@ -90,12 +90,12 @@ In a git repository, R2, R3 and the ship-path binding now apply and hash the REV
 Issue 383. A REVIEW.md merge or an uncommitted edit in the main checkout changed the policy and the recorded hash of runs already in review. A read of `<base>:REVIEW.md` was not taken, because it follows the moving base.
 
 ### How / Behaviour
-Read in this order: `src/probes/git.ts`, `src/loop/card-review-common.ts`, then the three callers. `GitProbe.fileAtMergeBase` runs `git merge-base`, `git ls-tree --full-tree` and `git cat-file blob`, and throws `GitProbeError` when git fails. `reviewPolicy` uses it behind `repo.isGit`; outside git it keeps the checkout file, else the built-in text.
+Read in this order: `src/probes/git.ts`, `src/loop/card-review-common.ts`, then the three callers. `GitProbe.fileAtMergeBase` runs `git merge-base`, `git ls-tree --full-tree` and `git cat-file blob`, and throws `GitProbeError` when git fails. `reviewPolicy` uses it behind `repo.isGit`; outside git it keeps the checkout file, else the built-in text. `ship()` reads the policy before its gates, so a failed read records no R2 hand-off and no event.
 
 ### System impact
 CLI/API/state compatibility: no command, option or stored record changes. `reviewPolicy` takes the checkout, base ref and candidate sha.
-Performance and resource lifetime: two or three short git reads per R2 round, R3 decision and ship dispatch, each bounded at 60 s.
-Concurrency and locking: Not applicable: the reads take no lock and run before any reservation or intent.
+Performance and resource lifetime: two or three short git reads per R2 round, R3 decision and ship dispatch, each bounded at 60 s. Each `card next` at SHIP reads the policy once more before its gates.
+Concurrency and locking: Not applicable: the reads take no lock and run before any reservation, hand-off or intent.
 
 ### Security
 Permissions and trust boundaries: the reads take no lazy fetch and no transport (`GIT_NO_LAZY_FETCH=1`, `GIT_ALLOW_PROTOCOL` empty).
@@ -104,7 +104,7 @@ Secrets and personal data: Not applicable: no new output.
 Dependency changes: none.
 
 ### Tests and review
-Failure cases: a missing file, an unknown ref, a merge base without REVIEW.md and a failing `git merge-base` at R2, R3 and the ship have tests.
+Failure cases: a missing file, an unknown ref, a merge base without REVIEW.md and a failing `git merge-base` at R2, R3 and the ship have tests. A test also covers a failing read before an R2 hand-off on the ship path.
 Evidence and verification limits: the DoD below ran on Windows 11 in the card worktree. The full suite runs in CI.
 
 ### Risk
@@ -118,17 +118,17 @@ Card T1-REVIEW-POLICY-PIN, issue 383, plan `plans/review-panel.md`.
 `docs/OPERATIONS.md` paragraph Review inputs; `docs/ARCHITECTURE.md` module map, `card-review-common.ts`; `changelog.d/T1-REVIEW-POLICY-PIN.md`.
 
 ## Attempt evidence
-RED: commit b03020f7. On main, acceptance 1 fails with `probe.fileAtMergeBase is not a function`; acceptance 2, 3-4 and 5 fail by assertion (4 of 4 fail).
+RED: commit b03020f7. On main, acceptance 1 fails with `probe.fileAtMergeBase is not a function`; acceptance 2, 3-4 and 5 fail by assertion (4 of 4 fail). R3 decision 1 repair: RED commit d40bd2eb, GREEN commit 778745f2. Before the repair the new test `R3 decision 1: a ship whose merge base read fails` fails: one hand-off and one `PRE_REVIEW_DECIDED` event remain after the refusal.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `git.test.ts` `T1-REVIEW-POLICY-PIN acceptance 1: fileAtMergeBase`, a `REVIEW.dir` directory read as absent included | pass |
+| 1 | `git.test.ts` `T1-REVIEW-POLICY-PIN acceptance 1: fileAtMergeBase`, a `REVIEW.dir` directory read as absent and the `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL` values of each read included | pass |
 | 2 | `r3-fallback.test.ts` `T1-REVIEW-POLICY-PIN acceptance 2` | pass |
 | 3 | `r3-fallback.test.ts` `T1-REVIEW-POLICY-PIN acceptance 3-4`, the first R2 round after the refusal | pass |
-| 4 | same test: R2, R3 and `card next` at SHIP each refused, then run | pass |
-| 5 | `card-runner-host.test.ts` `acceptance 4: the receiver of each injected call` | pass |
+| 4 | same test: R2, R3 and `card next` at SHIP each refused, then run; `r3-fallback.test.ts` `T1-REVIEW-POLICY-PIN R3 decision 1`: a failed read at SHIP after exhausted R2 rounds leaves no hand-off and no event | pass |
+| 5 | `card-runner-host.test.ts` `acceptance 4: the receiver of each injected call`; after the repair each flow starts with the policy read of `ship()` | pass |
 | 6 | `POLICY_READ` in `_harness.ts`, spread at r3-fallback.test.ts:569 and t0-flow.test.ts:1687 and :2312 (lines moved since the sweep); T1-REVIEW-INPUTS and `second-pass.test.ts` unchanged | pass |
-| 7 | mutant sweep below | 15 killed, 1 equivalent |
+| 7 | mutant sweep below | 21 killed, 1 equivalent |
 | 8 | `docs/OPERATIONS.md` Review inputs, `docs/ARCHITECTURE.md` module map, `changelog.d/T1-REVIEW-POLICY-PIN.md` | reviewer |
 | 9 | `npm run typecheck` | pass |
 
@@ -145,4 +145,14 @@ Mutant and guard sweep. Each mutant ran alone in a scratch copy of the worktree.
 - G2 guard `!ok(r)` loosened to a timeout only: killed by 1, 3-4.
 - G3 the `.trim()` of the merge base dropped: killed by 1, 2, 3-4, 5.
 - G4 equivalent: the `^\d+ ` anchor of the ls-tree pattern dropped. Git prints `<mode> <type> <oid>\t<name>`, and the first match without the anchor starts at the type, so both forms give the same groups.
-- Not tested: the `GIT_NO_LAZY_FETCH` and `GIT_ALLOW_PROTOCOL` settings of the new reads; they copy those of `fileAt`.
+- G5, G6 `GIT_NO_LAZY_FETCH` or `GIT_ALLOW_PROTOCOL` dropped from the reads: each killed by 1.
+
+R3 decision 1 repair sweep. Each mutant ran alone in a scratch copy, with the whole DoD test files: `git.test.ts`, `r3-fallback.test.ts`, `card-runner-host.test.ts`, `second-pass.test.ts`, `changelog-fragments.test.ts` and the DoD pattern of `t0-flow.test.ts`. M1 to M12 and G1 to G4 above were not run again on the whole files.
+- M13 the policy read of `ship()` removed: killed by the R3 decision 1 test and by 5.
+- M14 the read moved after the gates, before `shipBindings`: killed by the R3 decision 1 test and by 5.
+- M15 the read moved after the R2 gate, before the R3 gate: killed by the R3 decision 1 test and by 5.
+- M16 the read of `ship()` swallows its error: killed by the R3 decision 1 test.
+
+Input forms and failure paths of the repair hunk (`ship()`, one read): the read succeeds (acceptance 2, 5 and the last step of the R3 decision 1 test); `git merge-base` exits non-zero (acceptance 3-4 at SHIP, the R3 decision 1 test); no REVIEW.md at the merge base (acceptance 3-4); outside git the checkout file (T1-REVIEW-INPUTS tests of `t0-flow.test.ts`). `shipBindings` reads again for the hash, because the `CardHost.shipBindings(run)` interface lies outside `allow_paths`.
+
+Other test files run on the repair: the 21 files that use `isGit` (`_harness.ts` aside), `fault-points.test.ts`, `amend-delta.test.ts` and `card-runner-family.test.ts`: 919 tests, 903 pass, 0 fail.
