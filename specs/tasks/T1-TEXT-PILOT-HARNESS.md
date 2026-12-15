@@ -127,3 +127,5 @@ Exposure (acceptance 4): M32 later state overwrites, M33 and M34 offset and limi
 Decide (acceptance 5): M42 header, M43 values, M44 blank run id, M45 `< 2`, M46 contamination, M47 measurements, M48 criterion unavailable, M49 `>= 1`, M50 unusable rows counted, M54 INCONCLUSIVE not first.
 Import (acceptance 8): M51 entry guard always true.
 Equivalent: the `.sort()` of journal file names (one goal journal per run, and readdir order on NTFS is already sorted).
+
+R3 decision 1 (codex, candidate `f8b7339e`): block-defect, 12 findings (2 P0). The lane stopped under R11: see `prereg.md`, section R11, Feasibility STOP. No repair attempt was made.

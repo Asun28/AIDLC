@@ -5,7 +5,7 @@ This file is frozen once the R3 review of that card passes. Card T1-TEXT-PILOT-R
 `eval/text-ablation/scripts/pilot.ts` reads every fenced block below by its heading. Prose is not read.
 
 ## R11 feasibility and allocation
-Recorded before the harness was written. Result: feasible within the card's scope and its 900 lines.
+Recorded before the harness was written. Result then: feasible within the card's scope and its 900 lines. The STOP below supersedes it.
 Reused helpers:
 - `run` and `scriptedRunner` of `src/probes/exec.ts`: the wall-clock timeout and the process-tree stop by pid.
 - `pathAllowed` of `src/core/path-match.ts`: every path list below (removals, allowed paths, protected paths).
@@ -19,6 +19,12 @@ Fixed-task boundaries:
 - `decide` reads one CSV with a fixed header.
 Estimated changed lines: `pilot.ts` 330, the test 300, this file 230, `STATE.md` 15, fixtures 15. Total 890.
 No general experiment runner, semantic test-weakening detector, universal shell parser or process supervisor is needed.
+
+### Feasibility STOP after R3 decision 1 (2026-12-15)
+Result: STOP. The card is incomplete; its DoD is not met and the run-card dependency stays held.
+- Isolation is not reliable. `launch` isolates only the working directory and the environment. A `bypassPermissions` worker shell on this Windows host can still read the original checkout, sibling runs and host credential files (R3 finding, P0). Issue 914 constraint 7 needs a filesystem boundary. The host has no Docker; WSL2 Ubuntu exists, but a sandboxed worker there is new infrastructure outside this card.
+- The other R3 findings need about 300 more changed lines: assertion-level test exclusions, the dry-run ship bound by operation id, evaluator-evidence validation, frozen DoD exit and timeout checks, worktree paths and truncated reads in `exposure`, agent and hook sources, unique run ids, the launch exit code and refused ship attempts. The card has 16 of its 900 lines left.
+- Owner decisions needed: an isolation boundary for the worker, and a budget of about 1200 lines, before the harness continues.
 
 ## Pilot base
 ```
