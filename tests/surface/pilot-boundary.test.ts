@@ -33,7 +33,7 @@ test('acceptance 3: a run directory that holds or lies in the original checkout,
     assert.throws(() => boundaryCommand({ ...base, egress }), /egress/, egress);
   }
   assert.equal(boundaryCommand({ ...base, egress: '127.0.0.1:65535' }).args[16], '127.0.0.1:65535');
-  for (const name of ['A/p', 'A:B', '1A', 'A B', '', 'WSLENV', 'wslenv']) {
+  for (const name of ['A/p', 'A:B', '1A', 'A B', '', 'WSLENV', 'wslenv', 'HTTPS_PROXY', 'https_proxy']) {
     assert.throws(() => boundaryCommand({ ...base, pass: [name] }), /variable name/, name);
     assert.throws(() => boundaryCommand({ ...base, env: { [name]: 'v' } }), /variable name/, name);
   }

@@ -26,7 +26,7 @@ export function boundaryCommand(i: BoundaryInput): { command: string; args: stri
   if (!i.tools.startsWith('/')) throw new Error(`tools directory ${i.tools}: not an absolute WSL path`);
   const egress = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?:([1-9]\d{0,4})$/.exec(i.egress);  // one lower-case host and port, no list or wildcard
   if (!egress || Number(egress[1]) > 65535) throw new Error(`egress ${i.egress}: not one lower-case host:port`);
-  for (const n of [...i.pass, ...Object.keys(i.env)]) if (!/^(?!wslenv$)[A-Za-z_][A-Za-z0-9_]*$/i.test(n)) throw new Error(`variable name "${n}" is malformed`);
+  for (const n of [...i.pass, ...Object.keys(i.env)]) if (!/^(?!(wslenv|https_proxy)$)[A-Za-z_][A-Za-z0-9_]*$/i.test(n)) throw new Error(`variable name "${n}" is malformed`);
   const here = fileURLToPath(new URL('./pilot-boundary.sh', import.meta.url));
   const env: Record<string, string> = { WSLENV: i.pass.join(':') };
   for (const n of ['SystemRoot', ...i.pass]) if (i.host[n] !== undefined) env[n] = i.host[n]!;
@@ -46,7 +46,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     + 'echo "owned $(find /usr /etc -type f -user "$(id -u)" | wc -l) unread $(u /usr /etc)"; echo "etc" $(ls -A /etc /etc/ssl /usr/local); echo "mnt" $(ls -R /mnt); echo "fresh" $(ls -A /tmp /dev/shm)\n'
     + 'echo "shm $([ "$(stat -c %d /dev/shm)" = "$(stat -c %d /dev)" ] && echo private || echo mounted)"\n'
     + 'echo "root" $(ls /); echo "env" $(env | cut -d= -f1 | sort); : > /tmp/u; chmod 000 /tmp/u; echo "fixture $(u /tmp)"\n'
-    + 'q() { curl -s -o /dev/null -w "%{http_connect}/%{http_code}" -m 10 -p -x http://127.0.0.1:3128 "$1"; }; echo "egress $(q http://127.0.0.1:$3/) $(q http://localhost:$3/) $(q http://127.0.0.1:$4/) $(q https://github.com/)"\n'
+    + 'q() { curl -s -o /dev/null -w "%{http_connect}/%{http_code}" -m 10 -p -x "$HTTPS_PROXY" "$1"; }; echo "egress $(q http://127.0.0.1:$3/) $(q http://localhost:$3/) $(q http://127.0.0.1:$4/) $(q https://github.com/)"\n'
     + 'echo "direct $(r nc -z -w 5 1.1.1.1 443) $(r getent hosts github.com) $(r curl -s -m 10 --noproxy "*" https://github.com/) $(r curl -s -m 5 --noproxy "*" http://127.0.0.1:$3/)"\n'
     + 'echo "trace" $(for p in /proc/[0-9]*; do grep -qx python3 $p/comm 2>/dev/null && r cat $p/environ; done)';
   const EXPECTED = 'run open\nsibling shut shut\ncheckout shut\nshadow shut\ninterop shut\ntools shut\nremount shut\nnested shut\nid 1000 pid1 sh\nowned 0 unread 0\netc /etc: alternatives ca-certificates group hosts ld.so.cache ld.so.conf ld.so.conf.d nsswitch.conf passwd resolv.conf ssl /etc/ssl: certs /usr/local:\n'
