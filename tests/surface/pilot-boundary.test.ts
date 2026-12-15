@@ -15,6 +15,7 @@ test('acceptance 1: wsl.exe starts the boundary script in new user, mount, pid a
   assert.deepEqual(c.args.slice(0, 12), ['-d', 'Ubuntu', '--exec', '/usr/bin/unshare', '--user', '--map-root-user', '--mount', '--pid', '--ipc', '--fork', '--kill-child', '/bin/sh']);
   assert.match(c.args[12]!, /^(\/mnt\/[a-z])?\/.+\/eval\/text-ablation\/scripts\/pilot-boundary\.sh$/);
   assert.equal(boundaryCommand({ ...base, run: 'E:\\runs\\A-1' }).args[13], '/mnt/e/runs/A-1');
+  assert.equal(boundaryCommand({ ...base, run: 'D:\\..\\..\\k\\runs\\A-1' }).args[13], '/mnt/d/k/runs/A-1');
   assert.deepEqual(c.args.slice(13), ['/mnt/d/k/runs/A-1', '/opt/pilot-tools', 'ANTHROPIC_API_KEY', 'HOME=/work/home', 'PATH=/tools/bin:/usr/bin', '/tools/bin/claude', '-p', 'task']);
 });
 
@@ -28,7 +29,7 @@ test('acceptance 3: a run directory that holds or lies in the original checkout,
     assert.throws(() => boundaryCommand({ ...base, run }), /run directory/, run);
   }
   assert.throws(() => boundaryCommand({ ...base, tools: 'opt/pilot-tools' }), /tools/);
-  for (const name of ['A/p', 'A:B', '1A', 'A B', '']) {
+  for (const name of ['A/p', 'A:B', '1A', 'A B', '', 'WSLENV', 'wslenv']) {
     assert.throws(() => boundaryCommand({ ...base, pass: [name] }), /variable name/, name);
     assert.throws(() => boundaryCommand({ ...base, env: { [name]: 'v' } }), /variable name/, name);
   }

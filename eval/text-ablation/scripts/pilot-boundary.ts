@@ -7,9 +7,9 @@ import { runSync } from '../../../src/probes/exec.ts';
 
 export interface BoundaryInput { distro: string; root: string; run: string; tools: string; env: Record<string, string>; pass: string[]; argv: string[]; host: NodeJS.ProcessEnv }
 
-/** `D:\a\b` as the WSL path `/mnt/d/a/b`; any other path is refused. */
+/** `D:\a\b` as the WSL path `/mnt/d/a/b`, after Windows normalization (`..` stops at the drive root); any other path is refused. */
 export function wslPath(p: string): string {
-  const m = /^([A-Za-z]):[\\/](.*)$/.exec(p);
+  const m = /^([A-Za-z]):[\\/](.*)$/.exec(path.win32.normalize(p));
   if (!m) throw new Error(`run directory ${p}: not an absolute path on a drive`);
   return `/mnt/${m[1]!.toLowerCase()}/${m[2]!.replaceAll('\\', '/')}`;
 }
@@ -24,7 +24,7 @@ export function boundaryCommand(i: BoundaryInput): { command: string; args: stri
   const run = wslPath(i.run);
   if (inside(i.root, i.run) || inside(i.run, i.root)) throw new Error(`run directory ${i.run} holds or lies in the checkout ${i.root}`);
   if (!i.tools.startsWith('/')) throw new Error(`tools directory ${i.tools}: not an absolute WSL path`);
-  for (const n of [...i.pass, ...Object.keys(i.env)]) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n)) throw new Error(`variable name "${n}" is malformed`);
+  for (const n of [...i.pass, ...Object.keys(i.env)]) if (!/^(?!wslenv$)[A-Za-z_][A-Za-z0-9_]*$/i.test(n)) throw new Error(`variable name "${n}" is malformed`);
   const here = fileURLToPath(new URL('./pilot-boundary.sh', import.meta.url));
   const env: Record<string, string> = { WSLENV: i.pass.join(':') };
   for (const n of ['SystemRoot', ...i.pass]) if (i.host[n] !== undefined) env[n] = i.host[n]!;
