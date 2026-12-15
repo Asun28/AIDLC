@@ -88,7 +88,7 @@ The text-audit pilot gets a filesystem boundary for its worker. `boundaryCommand
 R3 decision 1 of T1-TEXT-PILOT-HARNESS found a P0: a worker shell could read the original checkout, sibling runs, reference files and host credentials. The plan, section Pilot, forbids that access. Docker, Windows Sandbox and bwrap are absent on the host, so the boundary uses `unshare` and `pivot_root` in WSL2.
 
 ### How / Behaviour
-Read `pilot-boundary.ts`, then `pilot-boundary.sh`, then the test. `boundaryCommand` refuses a run that holds or lies in the checkout, a run off a drive, a relative tools path and a malformed variable name. It gives `wsl.exe` only `SystemRoot`, `WSLENV` and the passed names. `pilot-boundary.sh` builds a tmpfs root over `/tmp`, binds the run at `/work` and the tools read-only at `/tools`, calls `pivot_root` and detaches the old root. It enters the tools directory before it covers `/tmp`, so a tools path under `/tmp` stays reachable. The worker then runs as uid 1000 of a nested user namespace with `env -i`.
+Read `pilot-boundary.ts`, then `pilot-boundary.sh`, then the test. `boundaryCommand` normalizes the run path once, then refuses a run that holds or lies in the checkout and a run off a drive. It also refuses a relative tools path and a malformed or reserved variable name (`WSLENV`). It gives `wsl.exe` only `SystemRoot`, `WSLENV` and the passed names. `pilot-boundary.sh` builds a tmpfs root over `/tmp`, binds the run at `/work` and the tools read-only at `/tools`, calls `pivot_root` and detaches the old root. It enters the tools directory before it covers `/tmp`, so a tools path under `/tmp` stays reachable. The worker then runs as uid 1000 of a nested user namespace with `env -i`.
 
 ### System impact
 Nothing calls the module yet. T1-TEXT-PILOT-HARNESS uses it after its amendment.
@@ -98,13 +98,13 @@ Concurrency and locking: Not applicable: each run gets its own namespaces and it
 
 ### Security
 Permissions and trust boundaries: the worker holds no capability over the boundary mounts, and the kernel locks every inherited mount. The worker keeps network access, which the model API needs; an egress boundary is a separate card.
-Untrusted input: the run path, the tools path and the variable names are checked before the command is built. The worker argv and fixed values pass as argv entries, never through a shell string.
+Untrusted input: the run path, the tools path and the variable names are checked before the command is built. The containment check and the WSL path use the same normalized run path. The run and checkout paths are assumed to hold no junction or symbolic link; the harness makes the run directory. The worker argv and fixed values pass as argv entries, never through a shell string.
 Secrets and personal data: the probe uses synthetic canary files only and prints no environment value.
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 `tests/surface/pilot-boundary.test.ts` asserts the `wsl.exe` argv, the exact `wsl.exe` environment and each refusal. DoD arm 3 probes a live boundary in the `Ubuntu` distro and compares 16 output lines with a frozen expectation. The probe takes its tools from the distro's `/tmp`. It counts unreadable entries with `find ! -readable` and proves the count on an unreadable fixture file.
-Failure cases: an unreadable regular file, runs inside, equal to and above the checkout, a `..`-named child of the checkout, other letter case, UNC and relative paths, a relative tools path and five malformed names.
+Failure cases: an unreadable regular file, a run with `..` above the drive root, the names `WSLENV` and `wslenv`, runs inside, equal to and above the checkout, a `..`-named child of the checkout, other letter case, UNC and relative paths, a relative tools path and five malformed names.
 Evidence and verification limits: the DoD passed on Windows 11 with WSL2 Ubuntu 24.04. CI runs arms 1 and 2 only, because arm 3 needs WSL2.
 
 ### Risk
@@ -124,7 +124,7 @@ RED: commit eada7c64. A stub `boundaryCommand` that throws `not implemented` fai
 R3 decision 1 blocked on two findings. Repair commit 00ed71dd.
 - F1 (tools-source-shadowed): the script covered `/tmp` before it bound the tools, so a tools path under `/tmp` failed. The script now enters the tools directory first and binds `.` with `--no-canonicalize`, since `mount` otherwise resolves `.` to the covered path. The probe now takes its tools from `mktemp -d /tmp/pilot-tools.XXXXXX` in the distro and removes that directory after the run. Mutants S11 and S12 show the old form and the canonicalized form fail.
 - F2 (unreadable-files-unchecked): `unread` counted only the errors of the traversal. It now counts `find ! -type l ! -readable` entries and the traversal errors, as the worker. A last probe line makes an unreadable file in the worker's `/tmp` and expects `fixture 1`. Mutant P1, the old count, prints `fixture 0`; mutant S10 shows `/usr/lib/modules` gives `unread 2`. Symbolic links are left out, because `-readable` follows them: with links counted, the probe printed `unread 196`, links whose targets dangle or lie outside the boundary.
-- Input forms of the repair hunks: a tools path under `/tmp` (probe arm), a tools path elsewhere (same code path, `cd` then bind `.`; the first candidate's probe used `/mnt/d/...`), a missing tools directory (`cd` fails and `set -eu` stops the script), an unreadable regular file (fixture), a dangling or hidden-target link (excluded by `! -type l`), a failed `mktemp` (empty tools path, `boundaryCommand` throws, exit 1).
+- Input forms of the decision 1 repair hunks: a tools path under `/tmp` (probe arm), a tools path elsewhere (same code path, `cd` then bind `.`; the first candidate's probe used `/mnt/d/...`), a missing tools directory (`cd` fails and `set -eu` stops the script), an unreadable regular file (fixture), a dangling or hidden-target link (excluded by `! -type l`), a failed `mktemp` (empty tools path, `boundaryCommand` throws, exit 1).
 
 | Item | Proof | Result |
 |---|---|---|
@@ -137,12 +137,18 @@ R3 decision 1 blocked on two findings. Repair commit 00ed71dd.
 | 7 | DoD arm 3: `root ...`, `mnt ...`, `etc ...`, `owned 0 unread 0`, `env HOME PILOT_CHECK PWD`; `fixture 1` shows that the unread count finds an unreadable regular file | pass |
 | 8 | `git diff --stat origin/main`: three new files and this card; `npm run typecheck` covers the module through the test import | reviewer |
 
-Guard sweep, rerun in full on the repaired files. Each mutant ran alone in a `git archive` copy under D:/k/pilot-boundary-mut, never in the worktree, and the file was restored after each run. Unit mutants ran the test file; probe mutants ran arm 3. All 26 exited 1; the unmutated copy passed both arms first.
+The second R3 pass on 604c09e5 blocked on two findings. Repair commit 49d03dac. Before it, the new test cases failed on 604c09e5: acceptance 1 got `/mnt/d/../../k/runs/A-1`, and acceptance 3 got no exception for `WSLENV`.
+- F3 (inconsistent-path-normalization): `inside` compared normalized paths, and `wslPath` converted the raw path. So `D:\..\..\x` passed the check as `D:\x` and reached Linux as `/mnt/d/../../x`, which is `/x`. `wslPath` now converts `path.win32.normalize(p)`. `inside` and every `wslPath` caller use the same normalized form. Acceptance 1 asserts `D:\..\..\k\runs\A-1` as `/mnt/d/k/runs/A-1`.
+- F4 (forwarding-control-overwritten): a passed name `WSLENV` replaced the forwarding list with its host value. The name test now refuses `WSLENV` in any letter case, as a passed name and as a fixed value, because Windows reads environment names without regard to case. Acceptance 3 adds `WSLENV` and `wslenv`.
+- Input forms of the decision 3 repair hunks: `..` above the drive root (acceptance 1), `..` inside the checkout (`..runs`, acceptance 3), forward slashes (the probe paths), a drive-relative `D:x`, a UNC path and a relative path (refused, acceptance 3 for UNC and relative; `D:x` fails the drive pattern after normalization), and `WSLENV` in both letter cases as a passed name and as a fixed value (acceptance 3).
+
+Guard sweep, rerun in full on the final files (49d03dac). Each mutant ran alone in a `git archive` copy under D:/k/pilot-boundary-mut, never in the worktree, and the file was restored after each run. Unit mutants ran the test file; probe mutants ran arm 3. All 29 exited 1; the unmutated copy passed both arms first.
 - M1 `wslPath` passes a path without a drive letter: acceptance 3.
 - M2 a run inside the checkout allowed; M3 a run that holds the checkout allowed: acceptance 3.
 - M4 the parent-directory test dropped: acceptance 1, 2, 3. M4b any name that starts with `..` read as a parent: acceptance 3.
 - M5 the other-drive test dropped; M11 the drive letter keeps its case; M10 no `--pid`; M12 no `--ipc`: acceptance 1.
 - M6 a relative tools path allowed; M7 the name test unanchored; M8 fixed-value names unchecked: acceptance 3.
+- N1 `wslPath` without normalization: acceptance 1. N2 `WSLENV` accepted; N3 the `WSLENV` test made case-sensitive: acceptance 3.
 - M9 `wsl.exe` gets the whole host environment: acceptance 2.
 - S1 no `pivot_root`: the script stops at `umount /old`. S2 the old root stays: `root` lists `old`.
 - S3 `/tools` writable: `tools open`, `nested open`. S4 `env` without `-i`: `env` lists the WSL variables. S5 passed names dropped: `env HOME PWD`.
