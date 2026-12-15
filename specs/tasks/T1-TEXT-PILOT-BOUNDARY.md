@@ -88,12 +88,12 @@ The text-audit pilot gets a filesystem boundary for its worker. `boundaryCommand
 R3 decision 1 of T1-TEXT-PILOT-HARNESS found a P0: a worker shell could read the original checkout, sibling runs, reference files and host credentials. The plan, section Pilot, forbids that access. Docker, Windows Sandbox and bwrap are absent on the host, so the boundary uses `unshare` and `pivot_root` in WSL2.
 
 ### How / Behaviour
-Read `pilot-boundary.ts`, then `pilot-boundary.sh`, then the test. `boundaryCommand` refuses a run that holds or lies in the checkout, a run off a drive, a relative tools path and a malformed variable name. It gives `wsl.exe` only `SystemRoot`, `WSLENV` and the passed names. `pilot-boundary.sh` builds a tmpfs root, binds the run at `/work` and the tools read-only at `/tools`, calls `pivot_root` and detaches the old root. The worker then runs as uid 1000 of a nested user namespace with `env -i`.
+Read `pilot-boundary.ts`, then `pilot-boundary.sh`, then the test. `boundaryCommand` refuses a run that holds or lies in the checkout, a run off a drive, a relative tools path and a malformed variable name. It gives `wsl.exe` only `SystemRoot`, `WSLENV` and the passed names. `pilot-boundary.sh` builds a tmpfs root over `/tmp`, binds the run at `/work` and the tools read-only at `/tools`, calls `pivot_root` and detaches the old root. It enters the tools directory before it covers `/tmp`, so a tools path under `/tmp` stays reachable. The worker then runs as uid 1000 of a nested user namespace with `env -i`.
 
 ### System impact
 Nothing calls the module yet. T1-TEXT-PILOT-HARNESS uses it after its amendment.
 CLI/API/state compatibility: Not applicable: no command, option, configuration key or stored record changes.
-Performance and resource lifetime: the probe starts one `wsl.exe` under the shared runner with a 120 s bound. It writes a temporary directory under TEMP and removes it on every path.
+Performance and resource lifetime: the probe starts one `wsl.exe` under the shared runner with a 120 s bound. It writes a temporary directory under TEMP and an empty tools directory under the distro's `/tmp`, and removes both on every path.
 Concurrency and locking: Not applicable: each run gets its own namespaces and its own temporary directory, and no lock is taken.
 
 ### Security
@@ -103,8 +103,8 @@ Secrets and personal data: the probe uses synthetic canary files only and prints
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-`tests/surface/pilot-boundary.test.ts` asserts the `wsl.exe` argv, the exact `wsl.exe` environment and each refusal. DoD arm 3 probes a live boundary in the `Ubuntu` distro and compares 15 output lines with a frozen expectation.
-Failure cases: runs inside, equal to and above the checkout, a `..`-named child of the checkout, other letter case, UNC and relative paths, a relative tools path and five malformed names.
+`tests/surface/pilot-boundary.test.ts` asserts the `wsl.exe` argv, the exact `wsl.exe` environment and each refusal. DoD arm 3 probes a live boundary in the `Ubuntu` distro and compares 16 output lines with a frozen expectation. The probe takes its tools from the distro's `/tmp`. It counts unreadable entries with `find ! -readable` and proves the count on an unreadable fixture file.
+Failure cases: an unreadable regular file, runs inside, equal to and above the checkout, a `..`-named child of the checkout, other letter case, UNC and relative paths, a relative tools path and five malformed names.
 Evidence and verification limits: the DoD passed on Windows 11 with WSL2 Ubuntu 24.04. CI runs arms 1 and 2 only, because arm 3 needs WSL2.
 
 ### Risk
@@ -121,6 +121,11 @@ Not applicable: the plan asks for no changelog fragment, and no command or loop 
 ## Attempt evidence
 RED: commit eada7c64. A stub `boundaryCommand` that throws `not implemented` fails all three unit tests (3 of 3 fail). GREEN: commit ecdcf5ef. The prototype in `_local/issue-cards-2026-12-15/pilot-isolation/proto.diff` was applied, with one change: the parent-directory test of `inside` takes `..` or `..\`, not any name that starts with two dots, and acceptance 3 gains the run `D:\Projects\AIDLC\..runs`.
 
+R3 decision 1 blocked on two findings. Repair commit 00ed71dd.
+- F1 (tools-source-shadowed): the script covered `/tmp` before it bound the tools, so a tools path under `/tmp` failed. The script now enters the tools directory first and binds `.` with `--no-canonicalize`, since `mount` otherwise resolves `.` to the covered path. The probe now takes its tools from `mktemp -d /tmp/pilot-tools.XXXXXX` in the distro and removes that directory after the run. Mutants S11 and S12 show the old form and the canonicalized form fail.
+- F2 (unreadable-files-unchecked): `unread` counted only the errors of the traversal. It now counts `find ! -type l ! -readable` entries and the traversal errors, as the worker. A last probe line makes an unreadable file in the worker's `/tmp` and expects `fixture 1`. Mutant P1, the old count, prints `fixture 0`; mutant S10 shows `/usr/lib/modules` gives `unread 2`. Symbolic links are left out, because `-readable` follows them: with links counted, the probe printed `unread 196`, links whose targets dangle or lie outside the boundary.
+- Input forms of the repair hunks: a tools path under `/tmp` (probe arm), a tools path elsewhere (same code path, `cd` then bind `.`; the first candidate's probe used `/mnt/d/...`), a missing tools directory (`cd` fails and `set -eu` stops the script), an unreadable regular file (fixture), a dangling or hidden-target link (excluded by `! -type l`), a failed `mktemp` (empty tools path, `boundaryCommand` throws, exit 1).
+
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `pilot-boundary.test.ts` `acceptance 1` | pass |
@@ -129,10 +134,10 @@ RED: commit eada7c64. A stub `boundaryCommand` that throws `not implemented` fai
 | 4 | DoD arm 3: `run open`, `sibling shut shut`, `checkout shut`, `shadow shut`, `interop shut` | pass |
 | 5 | DoD arm 3: `tools shut`, `remount shut`, `nested shut`, `id 1000` | pass |
 | 6 | DoD arm 3: `pid1 sh`, `fresh /dev/shm: /tmp:`, `shm private` | pass |
-| 7 | DoD arm 3: `root ...`, `mnt ...`, `etc ...`, `owned 0 unread 0`, `env HOME PILOT_CHECK PWD` | pass |
+| 7 | DoD arm 3: `root ...`, `mnt ...`, `etc ...`, `owned 0 unread 0`, `env HOME PILOT_CHECK PWD`; `fixture 1` shows that the unread count finds an unreadable regular file | pass |
 | 8 | `git diff --stat origin/main`: three new files and this card; `npm run typecheck` covers the module through the test import | reviewer |
 
-Guard sweep on candidate ecdcf5ef. Each mutant ran alone in a `git archive` copy under D:/k/pilot-boundary-mut, never in the worktree, and the file was restored after each run. Unit mutants ran the test file; probe mutants ran arm 3. All 22 exited 1.
+Guard sweep, rerun in full on the repaired files. Each mutant ran alone in a `git archive` copy under D:/k/pilot-boundary-mut, never in the worktree, and the file was restored after each run. Unit mutants ran the test file; probe mutants ran arm 3. All 26 exited 1; the unmutated copy passed both arms first.
 - M1 `wslPath` passes a path without a drive letter: acceptance 3.
 - M2 a run inside the checkout allowed; M3 a run that holds the checkout allowed: acceptance 3.
 - M4 the parent-directory test dropped: acceptance 1, 2, 3. M4b any name that starts with `..` read as a parent: acceptance 3.
@@ -143,4 +148,7 @@ Guard sweep on candidate ecdcf5ef. Each mutant ran alone in a `git archive` copy
 - S3 `/tools` writable: `tools open`, `nested open`. S4 `env` without `-i`: `env` lists the WSL variables. S5 passed names dropped: `env HOME PWD`.
 - S6 the worker stays root of the outer namespace: `remount open`, `nested open`, `id 0`. S7 the host `/dev/shm` bound: `shm mounted`.
 - S8 `/usr/local` visible; S9 `wsl.conf` in the allowlist: the `etc` line differs.
+- S10 `/usr/lib/modules` visible: `unread 2`. S11 the tools bound by path after the `/tmp` cover; S12 the bind without `--no-canonicalize`: `mount` exits 32, `special device ... does not exist`.
+- P1 the unread count of the first candidate: `fixture 0`.
+- equivalent: `if (tools)` before the `rmdir` in `finally`. Without it, `rmdir ''` fails and the runner ignores its exit, so no output differs.
 No probe process stayed in the distro or in Windows after the DoD and the sweep (`ps -eo pid,ppid,cmd`, `Win32_Process`).
