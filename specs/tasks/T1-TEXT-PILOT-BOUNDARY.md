@@ -1,7 +1,7 @@
 ---
 id: T1-TEXT-PILOT-BOUNDARY
 title: "T1-TEXT-PILOT-BOUNDARY: the text-audit pilot worker runs unprivileged in WSL2 namespaces that show it, of the host files, only its run directory, a read-only tools directory, the distro's /usr and an /etc allowlist"
-status: todo
+status: merged
 branch: T1-TEXT-PILOT-BOUNDARY
 worktree: D:\wt\AIDLC\T1-TEXT-PILOT-BOUNDARY
 plan_ref: plans/agent-text-audit.md#pilot-owner-ruling-p3-2026-12-12
