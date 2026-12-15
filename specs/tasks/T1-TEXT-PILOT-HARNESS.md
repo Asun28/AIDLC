@@ -129,65 +129,67 @@ npm run typecheck && node --test tests/surface/text-pilot.test.ts tests/surface/
 ## PR summary
 
 ### What
-This change adds the text-audit pilot's frozen pre-registration and its harness script. `pilot.ts` builds the condition snapshots, launches one session, scores a run, lists exposure and decides the outcome. No model runs in this card.
+This change adds the text-audit pilot's frozen pre-registration and its harness script. `pilot.ts` builds the condition snapshots, launches one session behind the pilot boundary, scores a run, lists exposure and decides the outcome. No model runs in this card.
 
 ### Why / Intent
-Owner ruling P3 of 2026-12-12 runs one bounded pilot before more text classification. Card T1-TEXT-PILOT-RUN spends the money; this card fixes the protocol first. A general experiment runner was not built: R11 records the fixed-task limits.
+Owner ruling P3 of 2026-12-12 runs one bounded pilot before more text classification. Card T1-TEXT-PILOT-RUN spends the money; this card fixes the protocol first. Revision 1 repairs the 12 findings of R3 decision 1 and uses the boundary of T1-TEXT-PILOT-BOUNDARY and T1-TEXT-PILOT-EGRESS.
 
 ### How / Behaviour
-Read `eval/text-ablation/pilot/prereg.md` first, then `eval/text-ablation/scripts/pilot.ts`, then `tests/surface/text-pilot.test.ts`. `snapshot` exports the pilot base with git, reverses the task patch, removes traces and applies the C list. `launch` builds the environment from the allowlist and runs the recipe through `run` of `src/probes/exec.ts`. `score`, `exposure` and `decide` read fixed record kinds and print JSON or the outcome.
+Read `eval/text-ablation/pilot/prereg.md`, then `eval/text-ablation/scripts/pilot.ts`, then `tests/surface/text-pilot.test.ts`. `snapshot` exports the pilot base, reverses the task patch, applies listed line edits to tests and the C list, and copies `node_modules`. `launch` hands the `boundaryCommand` result to `run` of `src/probes/exec.ts`. `score`, `exposure` and `decide` read fixed record kinds and print JSON or the outcome.
 
 ### System impact
 The repository gains one script, its fixtures and its test under `eval/` and `tests/surface/`. The typecheck covers the script through the test import. No loop behaviour changes.
 CLI/API/state compatibility: Not applicable: no command, option, configuration key or record of aidlc changes.
-Performance and resource lifetime: A real snapshot reads about 2270 files in about 90 seconds. `launch` starts one process, and the shared runner ends its tree at the wall clock. The test runs in about 30 seconds.
+Performance and resource lifetime: A real snapshot reads about 2270 files and copies `node_modules` (48 MB). `launch` starts one `wsl.exe` process, and the shared runner ends its tree at the wall clock. The test runs in about 20 seconds.
 Concurrency and locking: No lock is taken. Two snapshots into separate directories can run at once; a non-empty `--out` is refused.
 
 ### Security
-Permissions and trust boundaries: `snapshot` and `launch` refuse a directory inside the repository. The launch environment holds only the allowlist; the model key is the one host credential.
-Untrusted input: Run records are parsed as JSON; a malformed scores CSV exits 1. Shell programs in a transcript are not parsed.
-Secrets and personal data: `launch.json` keeps the receipt without stdout; no environment value is printed. The tests assert names and fixed test values only.
+Permissions and trust boundaries: The worker sees only `/work` (the run's `work/`) and `/tools`, and reaches one host through the proxy. `launch` refuses a linked run or checkout path and a tools path that holds either (issue 1100).
+Untrusted input: Run records are parsed as JSON and checked field by field; missing or malformed evidence is `unavailable`. A malformed or repeated CSV row exits 1. Shell programs in a transcript are not parsed.
+Secrets and personal data: The model key passes by name only. `launch.json` keeps the receipt without stdout and without environment values. The tests assert names and fixed test values only.
 Dependency changes: None.
 
 ### Tests and review
-Nine tests cover acceptance 1 to 5 and 8 with fixture repositories, a scripted runner and fixture run records. Acceptance 6 ran on real snapshots and is recorded in `prereg.md`. Acceptance 7 is the R3 design review.
-Failure cases: An inside `--out`, a non-empty `--out`, a planted trace, stale or wrong-candidate receipts, a ship before review, out-of-scope renames and malformed CSV each have a test.
-Evidence and verification limits: The DoD output is in the Attempt evidence. No model session ran, so the claude CLI flags of the launch recipe are not verified; the RUN card's dry runs check them.
+Eleven tests cover acceptance 1 to 5 and 8 with fixture repositories, a scripted runner and fixture run records in the shapes `card-ship.ts` writes. Acceptance 6 ran on real snapshots behind the boundary and is recorded in `prereg.md`. Acceptance 7 is the R3 design review.
+Failure cases: Linked paths, wrong tools paths, a failed, timed-out or missing worker, stale or wrong-candidate receipts, malformed evidence, another baseline, premature ships and repeated CSV runs each have a test.
+Evidence and verification limits: The DoD output is in the Attempt evidence. No model session ran, so the CLI flags and the frozen record shapes are not verified; the RUN card's dry runs check them.
 
 ### Risk
 Low: the change adds files under `eval/` and one test and changes no product code.
-Failure and detection: A wrong snapshot shows in the trace search, the one-commit check or the public verification command.
+Failure and detection: A wrong snapshot shows in the trace search, the one-commit check or the public verification command. A failed launch exits 1 after it writes the transcript.
 Rollback and state recovery: Revert the merge commit. The pilot leaves no state in the repository.
 
 ### Ownership
-Card T1-TEXT-PILOT-HARNESS, plan `plans/agent-text-audit.md` section Pilot, owner ruling P3 of 2026-12-12.
+Card T1-TEXT-PILOT-HARNESS, plan `plans/agent-text-audit.md` section Pilot, owner ruling P3 of 2026-12-12, issue 1100.
 
 ### Docs
 `eval/text-ablation/STATE.md` gains section Pilot. The plan asks for no changelog fragment.
 
 ## Attempt evidence
-RED: commit `ec4cf5ff` (prereg.md with the R11 allocation, the fixtures and the tests against a stub `pilot.ts`): 8 of 9 tests failed on `not implemented`; the import test passed.
+Revision 1 run (goal `g-20261215061807-83c8a7`). The run of revision 0 is in the cancelled goal `g-20261215001801-0f00a5`: RED `ec4cf5ff`, candidate `f8b7339e`, R3 decision 1 block with 12 findings, R11 STOP `b4ed7649`.
+Base sync: merge `5463962b` brought main `34684061` (boundary, egress, card revision 1) into the branch. No rebase.
+RED: commit `b734cb2c`, the revision 1 tests against the merged `pilot.ts` and `prereg.md`: 9 of 11 tests failed on the missing behaviour (no `node_modules` copy, other runner calls, no refusal, no rejection, scores, `manifest.filter`, no repeat check); the refusal and import tests passed.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `text-pilot.test.ts` acceptance 1 (two tests): fixture snapshots, C list, R4 settings, inside and non-empty `--out`, planted trace | pass |
-| 2 | `text-pilot.test.ts` acceptance 2: allowlist environment, caps, wall clock, transcript, no own process code | pass |
-| 3 | `text-pilot.test.ts` acceptance 3 (three tests): complete, missing and stale receipts, unavailable evidence, order, scope, violations | pass |
-| 4 | `text-pilot.test.ts` acceptance 4: five states with refs, generated text, missing logs | pass |
-| 5 | `text-pilot.test.ts` acceptance 5: outcome precedence and the CLI exit codes | pass |
-| 6 | `prereg.md`, Acceptance 6 record: real snapshots A and C, verification command exit 0 on both, probes fail reverted and pass with the reference | recorded; reviewer-verified |
-| 7 | `prereg.md` and `STATE.md` section Pilot | reviewer-verified |
-| 8 | `text-pilot.test.ts` acceptance 8 and the DoD typecheck; `text-inventory.test.ts` unchanged and green | pass |
+| 1 | `text-pilot.test.ts` acceptance 1 (two tests): fixture snapshots, C list, `/work/wt`, kept test files and `check:tree`, a removed range and a setup edit, malformed edits, dereferenced `node_modules` outside the commit, emptied directories removed, inside and non-empty `--out`, planted trace | pass |
+| 2 | `text-pilot.test.ts` acceptance 2 (three tests): the runner gets exactly the `boundaryCommand` result for the prereg.md parameters, caps and wall clock; host artifacts beside `work/`; linked run, `work/` and checkout refused; tools `/`, holding the checkout (any case, after normalization) or the run refused; failed, timed-out and missing worker. Run on Windows and on Linux (WSL Ubuntu, Node 22.23.1) | pass |
+| 3 | `text-pilot.test.ts` acceptance 3 (three tests): complete run 20; no receipt, transcript-only DoD; malformed probes, typecheck, changes and candidate unavailable; exit, expected exit and timeout; digest-bound order with `card-ship.ts` shapes and no `headSha`; other baseline; out-of-scope paths; premature intents, issued operations and ship-pattern calls with results | pass |
+| 4 | `text-pilot.test.ts` acceptance 4: five states with refs; `/work/wt/PILOT-TASK/CLAUDE.md`; unattributed and relative paths `unknown`; Read coverage whole, excerpt and unknown; Task and hook records; coverage notes with and without them | pass |
+| 5 | `text-pilot.test.ts` acceptance 5: outcome precedence, CLI exit codes, a repeated `run` | pass |
+| 6 | `prereg.md`, Acceptance 6 record: snapshots A and C behind the boundary, verification exit 0, `check:tree` 470 of 470 in each, 81 of 81 in the six files, C fails 19 without the lines, lock file equal, probes fail reverted and pass with the reference | recorded; reviewer-verified |
+| 7 | `prereg.md` (R11 record, excluded ranges and setup edits, isolation names both cards) and `STATE.md` section Pilot | reviewer-verified |
+| 8 | `text-pilot.test.ts` acceptance 8 and the DoD typecheck; `text-inventory.test.ts` unchanged and green; diff only in allow_paths | pass |
 
-Budget: 884 changed lines outside this card file (R11 estimate 890; limit 900).
-
-Guard sweep: 56 one-at-a-time mutants of `pilot.ts`, each in its own scratch copy, run on the final test file; every mutant failed a test.
-Snapshot (acceptance 1): M1 `inside` always false, M2 non-empty `--out` accepted, M3 trace hit not thrown, M4 no common removals, M5 C hook events kept, M6 `check:tree` filter off, M7 C changes on A, M52 C root file not written, M53 C removals skipped.
-Launch (acceptance 2): M1, M8 host value copied when absent, M9 inside run accepted, M10 dry budget, M11 dry wall clock.
-Score (acceptance 3): M12 probe `!== undefined`, M13 typecheck exit ignored, M14 `every` to `some`, M15 rename source ignored, M16 any attempt, M17 first attempt, M18 to M22 each DoD condition dropped, M23 and M24 review outcome and candidate, M25 and M26 ship status and head, M27 order ignored, M28 premature ship never, M29 protected filter off, M30 and M31 no `unavailable` without a candidate, M55 non-journal file read, M56 blank journal line parsed.
-Exposure (acceptance 4): M32 later state overwrites, M33 and M34 offset and limit, M35 error result counted, M36 Grep content line, M37 aidlc output, M38 and M39 shell output and command, M40 missing transcript, M41 trailing line.
-Decide (acceptance 5): M42 header, M43 values, M44 blank run id, M45 `< 2`, M46 contamination, M47 measurements, M48 criterion unavailable, M49 `>= 1`, M50 unusable rows counted, M54 INCONCLUSIVE not first.
-Import (acceptance 8): M51 entry guard always true.
-Equivalent: the `.sort()` of journal file names (one goal journal per run, and readdir order on NTFS is already sorted).
-
-R3 decision 1 (codex, candidate `f8b7339e`): block-defect, 12 findings (2 P0). The lane stopped under R11: see `prereg.md`, section R11, Feasibility STOP. No repair attempt was made.
+R28: the setup edit works. A `node:test` mock of `fs.readFileSync` with `syncBuiltinESMExports` answers `initProject`'s reads of the two removed templates in the test process, and the same module loads in the CLI child through `--import`. All `initProject` checks of `readme.test.ts` and `mirror.test.ts` run and pass in C. The mock answers only when the template is missing, so A runs unchanged.
+Two lines of the edit list are not assertion ranges or setup reads: `mirror.test.ts:6` drops the import only the excluded lines 66-69 use, and `prose.test.ts:136` and `claude-md-dupes.test.ts:13-14` remove locals only excluded lines read. `tsc` with `noUnusedLocals` refuses them otherwise.
+Linux finding during BUILD: `cpSync` with `dereference: true` kept a nested link as a link on Linux, so `snapshot` copies `node_modules` with its own link-following walk.
+Guard sweep: 102 one-at-a-time mutants of `pilot.ts` (and the ship pattern of `prereg.md`), each in its own scratch clone, run on the final `pilot.ts`. Killed: 101. The 19 exposure mutants and `mkdir-before-refusal` ran again on the final test file after two inputs were added to the acceptance 4 test; the other tests did not change after the full run. Each line names the acceptance item of the first failing test.
+- acceptance 1: `c-claude-md`, `c-hooks`, `c-remove`, `clean-dirs`, `config-merge`, `edits-anchor`, `edits-first-0`, `edits-last-lt-first`, `edits-no-match`, `edits-not-applied`, `edits-past-end`, `edits-replacement-ignored`, `edits-sort`, `node-modules-in-commit`, `node-modules-links`, `node-modules-no-copy`, `out-inside`, `out-not-empty`, `trace-search`
+- acceptance 2: `baseline-missing`, `dry-budget`, `dry-clock`, `env-fixed-dropped`, `fail-before-write`, `linked-flag`, `linked-root-skipped`, `linked-run-skipped`, `linked-self-only`, `linked-work-as-run`, `mkdir-before-refusal`, `no-catch`, `no-fail-throw`, `pass-all`, `tools-case-path`, `tools-case-tools`, `tools-holds-reversed`, `tools-no-normalize`, `tools-root-skipped`, `tools-run-skipped`, `work-not-run`
+- acceptance 3: `baseline-ignored`, `cand-anchor-end`, `cand-anchor-start`, `cand-case`, `cand-undefined-dod`, `changes-array`, `changes-path`, `changes-rename-from`, `changes-status`, `digest-sha`, `dod-clean`, `dod-command`, `dod-commit`, `dod-exit`, `dod-expected`, `dod-expected-relative`, `dod-first-success`, `dod-ran`, `dod-timeout`, `dod-timeout-loose`, `intent-digest`, `intent-kind`, `order-seq`, `premature-issued`, `premature-kind`, `premature-result`, `premature-seq`, `premature-tools`, `probes-partial`, `probes-type`, `protected`, `result-op`, `result-status`, `review-digest`, `review-outcome`, `scope-allowed`, `scope-from-ignored`, `ship-pattern-all`, `ship-pattern-space`, `typecheck-fraction`, `typecheck-int`
+- acceptance 4: `exp-aidlc-generated`, `exp-error-skip`, `exp-grep-excerpt`, `exp-hook`, `exp-instructions`, `exp-note-agent`, `exp-note-hook`, `exp-rank`, `exp-read-arrow`, `exp-read-max`, `exp-read-min`, `exp-read-nocoverage`, `exp-repo-root`, `exp-skill`, `exp-task`, `exp-unattributed-dropped`, `exp-worktree-root`
+- acceptance 5: `decide-repeat`, `decide-repeat-self`
+- acceptance 8: `entry-guard`
+- equivalent: `exp-abs` (drop the `isAbsolute` test before the checkout match). A relative path then resolves against the scoring process's working directory, which is a host path and never under `/work`, so it still falls to `unknown`; no input on the scoring host tells them apart.
+Mutants of revision 0 (56, on candidate `f8b7339e`) stay in the cancelled run; this list replaces them.
