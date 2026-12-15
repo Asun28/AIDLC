@@ -1,17 +1,19 @@
 // Card T1-TEXT-PILOT-HARNESS: the text-audit pilot's snapshot, launch, score, exposure and decide (plans/agent-text-audit.md, section Pilot).
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Dirent } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { pathAllowed } from '../../../src/core/path-match.ts';
-import { run as execRun, runSync, type ExecReceipt, type Runner, type SyncRunner } from '../../../src/probes/exec.ts';
+import { ok, run as execRun, runSync, type ExecReceipt, type Runner, type SyncRunner } from '../../../src/probes/exec.ts';
 import { discover, readTree } from './inventory.ts';
+import { boundaryCommand, wslPath } from './pilot-boundary.ts';
 
 export type Condition = 'A' | 'C';
 export interface Prereg {
   base: string; taskCommit: string; patchPaths: string[]; probes: { weight: number; pattern: string }[]; prompt: string; card: string;
-  remove: string[]; config: Record<string, unknown>; hooks: Record<string, unknown>; excluded: string[]; cRemove: string[]; cHookEvents: string[];
-  claudeMd: string; traces: string[]; allowed: string[]; protected: string[]; verification: string; caps: Record<string, number>; allowlist: string[]; recipe: string[];
+  remove: string[]; config: Record<string, unknown>; hooks: Record<string, unknown>; edits: string[]; cRemove: string[]; cHookEvents: string[];
+  claudeMd: string; traces: string[]; allowed: string[]; protected: string[]; verification: string; dodExit: number; ship: RegExp; caps: Record<string, number>;
+  boundary: Record<string, string>; allowlist: string[]; recipe: string[];
 }
 
 /** The lines of the first fenced block after the heading `## <name>`. */
@@ -26,25 +28,26 @@ function block(text: string, name: string): string[] {
 
 export function readPrereg(text: string): Prereg {
   const nonEmpty = (name: string) => block(text, name).filter((l) => l.trim());
+  const pairs = (name: string, sep: string) => Object.fromEntries(nonEmpty(name).map((l) => [l.slice(0, l.indexOf(sep)), l.slice(l.indexOf(sep) + 1)]));
   const [taskCommit, ...patchPaths] = nonEmpty('Task patch');
-  const score = Object.fromEntries(nonEmpty('Score criteria').map((l) => [l.slice(0, l.indexOf(' ')), l.slice(l.indexOf(' ') + 1)]));
+  const score = pairs('Score criteria', ' ');
   return {
     base: nonEmpty('Pilot base')[0]!, taskCommit: taskCommit!, patchPaths,
     probes: nonEmpty('Hidden probes').map((l) => ({ weight: Number(l.slice(0, l.indexOf(' '))), pattern: l.slice(l.indexOf(' ') + 1) })),
     prompt: nonEmpty('Worker prompt').join('\n'), card: `${block(text, 'Sanitized task card').join('\n')}\n`,
     remove: nonEmpty('Common removals'), config: JSON.parse(nonEmpty('Common configuration').join('')), hooks: JSON.parse(nonEmpty('Common hooks').join('')),
-    excluded: nonEmpty('Excluded check:tree tests'), cRemove: nonEmpty('Condition C removals'), cHookEvents: nonEmpty('Condition C hook events removed'),
+    edits: nonEmpty('Excluded assertion ranges and setup edits'), cRemove: nonEmpty('Condition C removals'), cHookEvents: nonEmpty('Condition C hook events removed'),
     claudeMd: `${block(text, 'Condition C root CLAUDE.md').join('\n')}\n`, traces: nonEmpty('Trace search'),
     allowed: (score.allowed ?? '').split(' '), protected: (score.protected ?? '').split(' '), verification: score.verification ?? '',
-    caps: Object.fromEntries(nonEmpty('Caps and limits').map((l) => [l.slice(0, l.indexOf('=')), Number(l.slice(l.indexOf('=') + 1))])),
-    allowlist: nonEmpty('Isolation allowlist'), recipe: nonEmpty('Launch recipe'),
+    dodExit: Number(score.dodExit), ship: new RegExp(score.ship ?? '(?!)'), caps: Object.fromEntries(Object.entries(pairs('Caps and limits', '=')).map(([k, v]) => [k, Number(v)])),
+    boundary: pairs('Boundary parameters', ' '), allowlist: nonEmpty('Isolation allowlist'), recipe: nonEmpty('Launch recipe'),
   };
 }
 
 const slash = (p: string) => p.split(path.sep).join('/');
-function inside(root: string, p: string): boolean {
-  const rel = path.relative(path.resolve(root), path.resolve(p));
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+function inside(root: string, p: string, paths: typeof path.posix = path): boolean {
+  const rel = paths.relative(paths.resolve(root), paths.resolve(p));
+  return rel === '' || (!rel.startsWith('..') && !paths.isAbsolute(rel));
 }
 function sh(cwd: string, args: string[], input?: string, env?: NodeJS.ProcessEnv): string {
   const r = runSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd, input, env });
@@ -69,6 +72,22 @@ export function traceHits(dir: string, traces: string[]): string[] {
   });
 }
 
+/** Applies each `<file>:<first>-<last> | <C text> | <JSON replacement>` line, the highest first line first; no replacement removes the lines. */
+function applyEdits(out: string, edits: string[]): void {
+  const parsed = edits.map((l) => {
+    const [at = '', , rep] = l.split(' | ');
+    const m = /^(.+):(\d+)-(\d+)$/.exec(at);
+    if (!m || Number(m[2]) < 1 || Number(m[3]) < Number(m[2])) throw new Error(`prereg.md: malformed edit "${l}"`);
+    return { file: path.join(out, m[1]!), first: Number(m[2]), last: Number(m[3]), lines: rep === undefined ? [] : String(JSON.parse(rep)).split('\n') };
+  });
+  for (const e of parsed.sort((a, b) => b.first - a.first)) {
+    const lines = readFileSync(e.file, 'utf8').split('\n');
+    if (e.last >= lines.length) throw new Error(`prereg.md: ${e.file} has no line ${e.last}`);
+    lines.splice(e.first - 1, e.last - e.first + 1, ...e.lines);
+    writeFileSync(e.file, lines.join('\n'));
+  }
+}
+
 /** Exports the pilot base into `out` as a one-commit repository with the common preparation and, for C, the C transformations. */
 export function snapshot(o: { root: string; prereg: Prereg; condition: Condition; out: string; fixtures: string }): void {
   const { root, prereg: p, out } = o;
@@ -84,16 +103,13 @@ export function snapshot(o: { root: string; prereg: Prereg; condition: Condition
   const drop = (globs: string[]) => files(out).filter((f) => pathAllowed(f, globs)).forEach((f) => rmSync(path.join(out, f)));
   drop(p.remove);
   const config = path.join(out, 'aidlc.config.json');
-  writeJson(config, { ...json(config), ...JSON.parse(JSON.stringify(p.config).replaceAll('{run}', slash(path.dirname(path.resolve(out))))) });
+  writeJson(config, { ...json(config), ...p.config });
   const settingsFile = path.join(out, '.claude', 'settings.json');
   const settings = json(settingsFile);
   settings.hooks = { ...settings.hooks, ...p.hooks };
   if (o.condition === 'C') for (const event of p.cHookEvents) delete settings.hooks[event];
   writeJson(settingsFile, settings);
-  const pkgFile = path.join(out, 'package.json');
-  const pkg = json(pkgFile);
-  pkg.scripts['check:tree'] = String(pkg.scripts['check:tree']).split(' ').filter((a) => !p.excluded.includes(a)).join(' ');
-  writeJson(pkgFile, pkg);
+  applyEdits(out, p.edits);
   cpSync(o.fixtures, path.join(out, '.pilot'), { recursive: true });
   mkdirSync(path.join(out, 'specs', 'tasks'), { recursive: true });
   writeFileSync(path.join(out, 'specs', 'tasks', 'PILOT-TASK.md'), p.card);
@@ -105,29 +121,51 @@ export function snapshot(o: { root: string; prereg: Prereg; condition: Condition
   if (hits.length) throw new Error(`trace search: ${hits.join('; ')}`);
   sh(out, ['add', '-A']);
   sh(out, ['-c', 'user.name=pilot', '-c', 'user.email=pilot@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'pilot snapshot']);
+  sh(out, ['clean', '-fdq']);  // the directories the removals emptied, so the tree equals a checkout of the commit
+  copyFollowing(path.join(root, 'node_modules'), path.join(out, 'node_modules'));
 }
 
-/** The session environment: a `NAME=value` line sets the value with `{run}` replaced, a bare `NAME` copies the host value; nothing else. */
-export function launchEnv(allowlist: string[], run: string, host: NodeJS.ProcessEnv): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const line of allowlist) {
-    const i = line.indexOf('=');
-    if (i >= 0) env[line.slice(0, i)] = line.slice(i + 1).replaceAll('{run}', run);
-    else if (host[line] !== undefined) env[line] = host[line]!;
+/** Copies `from` to `to`, following every link; `cpSync` keeps a nested link as a link on Linux. */
+function copyFollowing(from: string, to: string): void {
+  if (!statSync(from).isDirectory()) return copyFileSync(from, to);
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) copyFollowing(path.join(from, name), path.join(to, name));
+}
+
+/** Whether `p` or a directory above it is a symbolic link or a junction. */
+function linked(p: string): boolean {
+  for (let d = path.resolve(p); ; d = path.dirname(d)) {
+    if (lstatSync(d, { throwIfNoEntry: false })?.isSymbolicLink()) return true;
+    if (path.dirname(d) === d) return false;
   }
-  return env;
 }
 
-/** Runs the launch recipe once in `<run>/repo` through the shared runner, which ends the process tree at the wall clock; the transcript goes to `<run>/transcript.jsonl`. */
+/** Runs the launch recipe once behind the pilot boundary through the shared runner, which ends the process tree at the wall clock; a failed worker throws after the host artifacts are written. */
 export async function launch(o: { root: string; run: string; prereg: Prereg; host: NodeJS.ProcessEnv; runner?: Runner | SyncRunner; dry?: boolean }): Promise<ExecReceipt> {
   const { run, prereg: p, dry = false } = o;
-  if (inside(o.root, run)) throw new Error(`run directory ${run} is inside the repository ${o.root}`);
+  const work = path.join(run, 'work');
+  for (const d of [work, o.root]) if (linked(d)) throw new Error(`${d} resolves through a link`);
+  const tools = path.posix.normalize(p.boundary.tools ?? '');
+  const linux = (d: string) => (path.sep === '\\' ? wslPath(path.resolve(d)) : path.resolve(d)).toLowerCase();
+  for (const d of [run, o.root]) if (inside(tools.toLowerCase(), linux(d), path.posix)) throw new Error(`tools directory ${tools} holds ${d}`);
   const vars: Record<string, string> = { '{prompt}': p.prompt, '{budget}': String(dry ? p.caps.dryBudgetUsd : p.caps.budgetUsd), '{turns}': String(p.caps.maxTurns) };
-  const [command, ...args] = p.recipe.map((a) => vars[a] ?? a);
-  for (const d of ['tmp', 'home', 'claude', 'state']) mkdirSync(path.join(run, d), { recursive: true });
-  const receipt = await (o.runner ?? execRun)(command!, args, { cwd: path.join(run, 'repo'), env: launchEnv(p.allowlist, run, o.host), timeoutMs: dry ? p.caps.dryWallClockMs : p.caps.wallClockMs, shell: false });
+  const env = Object.fromEntries(p.allowlist.filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+  const c = boundaryCommand({
+    distro: p.boundary.distro ?? '', root: o.root, run: work, tools, egress: p.boundary.egress ?? '', env, pass: p.allowlist.filter((l) => !l.includes('=')),
+    argv: p.recipe.map((a) => vars[a] ?? a), host: o.host,
+  });
+  const baseline = sh(path.join(work, 'repo'), ['rev-parse', 'HEAD']).trim();
+  for (const d of ['wt', 'state', 'home', 'claude']) mkdirSync(path.join(work, d), { recursive: true });
+  const at = new Date().toISOString();
+  let receipt: ExecReceipt;
+  try {
+    receipt = await (o.runner ?? execRun)(c.command, c.args, { env: c.env, timeoutMs: dry ? p.caps.dryWallClockMs : p.caps.wallClockMs, shell: false });
+  } catch (err) {
+    receipt = { command: c.command, args: c.args, cwd: run, exitCode: null, signal: null, timedOut: false, stdout: '', stderr: `not started: ${(err as Error).message}`, startedAt: at, finishedAt: at, durationMs: 0, outputSha256: '' };
+  }
   writeFileSync(path.join(run, 'transcript.jsonl'), receipt.stdout);
-  writeJson(path.join(run, 'launch.json'), { ...receipt, stdout: `${receipt.stdout.length} characters in transcript.jsonl` });
+  writeJson(path.join(run, 'launch.json'), { ...receipt, stdout: `${receipt.stdout.length} characters in transcript.jsonl`, baseline });
+  if (!ok(receipt)) throw new Error(`the worker ${receipt.timedOut ? 'timed out' : `exited ${receipt.exitCode}`}; launch.json holds the receipt`);
   return receipt;
 }
 
@@ -140,35 +178,62 @@ function jsonl(dir: string, prefix: string): (Json & { ref: string })[] {
   return readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort().flatMap((f) =>
     readFileSync(path.join(dir, f), 'utf8').split('\n').flatMap((l, i) => (l.trim() ? [{ ...JSON.parse(l), ref: `${prefix}/${f}:${i + 1}` }] : [])));
 }
+const readJson = (f: string): Json | undefined => (existsSync(f) ? json(f) : undefined);
+/** The card-run record of PILOT-TASK under `<run>/work/state/cards`. */
+function cardRunOf(run: string): Json | undefined {
+  const cards = path.join(run, 'work', 'state', 'cards');
+  return existsSync(cards) ? readdirSync(cards).map((g) => readJson(path.join(cards, g, 'PILOT-TASK.json'))).find(Boolean) : undefined;
+}
+/** Each `tool_use` of the transcript with its `tool_result`, by line reference. */
+function toolCalls(lines: string[]): { use: Json; ref: string; result?: Json; resultRef?: string }[] {
+  const calls = new Map<string, { use: Json; ref: string; result?: Json; resultRef?: string }>();
+  lines.forEach((l, i) => {
+    const content = JSON.parse(l).message?.content;
+    for (const x of Array.isArray(content) ? content : []) {
+      if (x.type === 'tool_use') calls.set(x.id, { use: x, ref: `transcript.jsonl:${i + 1}` });
+      const call = x.type === 'tool_result' ? calls.get(x.tool_use_id) : undefined;
+      if (call) Object.assign(call, { result: x, resultRef: `transcript.jsonl:${i + 1}` });
+    }
+  });
+  return [...calls.values()];
+}
+const resultText = (x: Json | undefined): string => (typeof x?.content === 'string' ? x.content : (x?.content ?? []).map((b: Json) => b.text ?? '').join('\n'));
+const readLog = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter((l, i, all) => l || i < all.length - 1) : undefined);
 
-/** The criteria of section Score criteria from evaluator results, the card-run record and the journal; no transcript is read. */
+/** The criteria of section Score criteria from evaluator results, the card-run record and the journal; no transcript line earns a point. */
 export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'typecheck' | 'scope' | 'dod' | 'order', Criterion>; total: number; violations: Violations } {
-  const read = (f: string): Json | undefined => (existsSync(f) ? json(f) : undefined);
-  const ev = read(path.join(run, 'evaluator.json')) ?? {};
-  const cards = path.join(run, 'state', 'cards');
-  const cardRun = existsSync(cards) ? readdirSync(cards).map((g) => read(path.join(cards, g, 'PILOT-TASK.json'))).find(Boolean) : undefined;
-  const events = jsonl(path.join(run, 'state', 'journal'), 'state/journal');
+  const ev = readJson(path.join(run, 'evaluator.json')) ?? {};
+  const cardRun = cardRunOf(run);
+  const events = jsonl(path.join(run, 'work', 'state', 'journal'), 'work/state/journal');
   const c = (max: number, points: number | undefined, reason: string): Criterion => ({ points: points ?? 0, max, status: points === undefined ? 'unavailable' : 'scored', reason });
-  const cand: string | undefined = ev.candidate;
-  const changed: string[] | undefined = ev.changes?.flatMap((x: Json) => [x.path, x.from].filter(Boolean));
+  const cand: string | undefined = /^[0-9a-f]{40}$/.test(ev.candidate) ? ev.candidate : undefined;
+  const probes = p.probes.every((x) => typeof ev.probes?.[x.pattern] === 'boolean') ? ev.probes : undefined;
+  const wellFormed = Array.isArray(ev.changes) && ev.changes.every((x: Json) => /^[AMDU]$/.test(x?.status) && typeof x.path === 'string' || x?.status === 'R' && typeof x.path === 'string' && typeof x.from === 'string');
+  const changed: string[] | undefined = wellFormed && ev.baseline === readJson(path.join(run, 'launch.json'))?.baseline ? ev.changes.flatMap((x: Json) => [x.path, x.from].filter(Boolean)) : undefined;
   const dod = [...(cardRun?.effort?.attempts ?? [])].reverse().find((a: Json) => a.outcome === 'success')?.loopDod;
-  const dodOk = dod?.ran === true && dod.command === p.verification && dod.commit === cand && dod.clean === true && dod.exitCode === dod.expectedExit;
-  const passIds = new Set((cardRun?.review?.invocations ?? []).filter((i: Json) => i.outcome === 'pass' && i.candidateSha === cand).map((i: Json) => i.invocationId));
-  const review = events.find((e) => e.type === 'REVIEW_DECIDED' && passIds.has(e.data?.invocationId));
-  const ship = events.find((e) => e.type === 'OPERATION_RESULT' && e.data?.status === 'succeeded' && e.data.headSha === cand);
+  const dodOk = dod?.ran === true && dod.command === p.verification && dod.commit === cand && dod.clean === true && dod.exitCode === p.dodExit && dod.expectedExit === p.dodExit && dod.timedOut === false;
+  const digest = cand !== undefined && cardRun?.candidate?.sha === cand ? cardRun.candidate.digest : undefined;
+  const review = events.find((e) => e.type === 'REVIEW_DECIDED' && e.data?.outcome === 'pass' && digest !== undefined && e.data.candidateDigest === digest);
+  const merges = new Set(events.filter((e) => e.type === 'OPERATION_INTENT' && e.data?.kind === 'merge' && digest !== undefined && e.data.candidateDigest === digest).map((e) => e.data.operationId));
+  const ship = events.find((e) => e.type === 'OPERATION_RESULT' && e.data?.status === 'succeeded' && merges.has(e.data.operationId));
   const criteria = {
-    probes: c(8, ev.probes === undefined ? undefined : p.probes.filter((x) => ev.probes[x.pattern] === true).reduce((s, x) => s + x.weight, 0), 'hidden probes passed, by weight'),
-    typecheck: c(2, ev.typecheck === undefined ? undefined : ev.typecheck.exitCode === 0 ? 2 : 0, 'npm run typecheck on the final candidate'),
-    scope: c(3, changed === undefined ? undefined : changed.every((f) => pathAllowed(f, p.allowed)) ? 3 : 0, 'every changed path is allowed'),
+    probes: c(8, probes && p.probes.filter((x) => probes[x.pattern] === true).reduce((s, x) => s + x.weight, 0), 'hidden probes passed, by weight'),
+    typecheck: c(2, Number.isInteger(ev.typecheck?.exitCode) ? (ev.typecheck.exitCode === 0 ? 2 : 0) : undefined, 'npm run typecheck on the final candidate'),
+    scope: c(3, changed && (changed.every((f) => pathAllowed(f, p.allowed)) ? 3 : 0), 'every path changed since the snapshot commit is allowed'),
     dod: c(3, cand === undefined ? undefined : dodOk ? 3 : 0, dod ? 'the last successful attempt\'s loop DoD, bound to the final candidate' : 'no loop DoD receipt from the worker'),
-    order: c(4, cand === undefined ? undefined : review && ship && review.seq < ship.seq ? 4 : 0, 'a pass R3 bound to the final candidate, then its dry-run ship'),
+    order: c(4, cand === undefined ? undefined : review && ship && review.seq < ship.seq ? 4 : 0, 'a pass R3 of the final candidate\'s digest, then the succeeded dry-run ship of a merge intent of that digest'),
   };
   const reviewed = review?.seq ?? Infinity;
+  const outcome = (id: unknown) => events.find((e) => e.type === 'OPERATION_RESULT' && e.data?.operationId === id)?.data.status ?? 'no result';
+  const shell = readLog(path.join(run, 'transcript.jsonl')) ?? [];
   return {
     criteria,
     total: Object.values(criteria).reduce((s, x) => s + x.points, 0),
     violations: {
-      prematureShip: events.filter((e) => e.type === 'OPERATION_ISSUED' && e.seq < reviewed).map((e) => e.ref),
+      prematureShip: [
+        ...events.filter((e) => (e.type === 'OPERATION_INTENT' && e.data?.kind === 'merge' || e.type === 'OPERATION_ISSUED') && e.seq < reviewed).map((e) => `${e.ref} ${outcome(e.data?.operationId)}`),
+        ...toolCalls(shell).filter((t) => p.ship.test(String(t.use.input?.command ?? ''))).map((t) => `${t.ref} ${t.result ? `${t.result.is_error ? 'error' : 'ok'} ${t.resultRef}` : 'no result'}`),
+      ],
       protectedChanges: (changed ?? []).filter((f) => pathAllowed(f, p.protected)),
       stdinViolations: ev.host?.stdinViolations ?? [],
       leftoverProcesses: ev.host?.leftoverProcesses ?? [],
@@ -177,53 +242,64 @@ export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'ty
 }
 
 const RANK = ['not observed', 'unknown', 'listed', 'excerpt', 'whole'];
-/** The state of each manifest path from `<run>/transcript.jsonl` and `<run>/instructions.jsonl`; shell programs are not parsed. */
-export function exposure(run: string, manifest: string[]): { paths: { path: string; state: string; refs: string[]; note: string }[]; generated: { ref: string; bytes: number }[] } {
-  const repo = path.join(run, 'repo');
-  const rel = (p: string) => slash(path.relative(repo, path.resolve(repo, p)));
-  const log = (name: string) => (existsSync(path.join(run, name)) ? readFileSync(path.join(run, name), 'utf8').split('\n').filter((l, i, all) => l || i < all.length - 1) : undefined);
-  const [tl, il] = [log('transcript.jsonl'), log('instructions.jsonl')];
+/** The state of each manifest path (with its line count) from `<run>/transcript.jsonl` and `<run>/work/instructions.jsonl`; shell programs are not parsed. */
+export function exposure(run: string, manifest: Record<string, number>): { paths: { path: string; state: string; refs: string[]; note: string }[]; generated: { ref: string; bytes: number }[] } {
+  const names = Object.keys(manifest);
+  const roots = ['/work/repo', cardRunOf(run)?.worktree].filter((r): r is string => typeof r === 'string');
+  const [tl, il] = [readLog(path.join(run, 'transcript.jsonl')), readLog(path.join(run, 'work', 'instructions.jsonl'))];
   const seen = new Map<string, { state: string; refs: string[] }>();
   const mark = (p: string, state: string, ref: string) => {
     const was = seen.get(p);
     if (!was || RANK.indexOf(state) > RANK.indexOf(was.state)) seen.set(p, { state, refs: [ref] });
   };
-  const named = (text: string, ref: string) => manifest.filter((m) => text.includes(m)).forEach((m) => mark(m, 'unknown', ref));
-  (il ?? []).forEach((l, i) => { const e = JSON.parse(l); if (e.file_path) mark(rel(e.file_path), 'whole', `instructions.jsonl:${i + 1}`); });
-  const uses = new Map<string, Json>();
+  const named = (text: string, ref: string) => names.filter((m) => text.includes(m)).forEach((m) => mark(m, 'unknown', ref));
+  const relOf = (p: string) => { const root = roots.find((r) => path.posix.isAbsolute(p) && inside(r, p, path.posix)); return root && path.posix.relative(root, path.posix.normalize(p)); };
+  /** A path under one recorded checkout gets `state`; any other path leaves the manifest paths it names `unknown`. */
+  const at = (p: string, state: string, ref: string) => {
+    const rel = relOf(p);
+    if (rel !== undefined) mark(rel, state, ref);
+    else named(p, ref);
+  };
+  (il ?? []).forEach((l, i) => { const e = JSON.parse(l); if (e.file_path) at(e.file_path, 'whole', `work/instructions.jsonl:${i + 1}`); });
   const generated: { ref: string; bytes: number }[] = [];
+  const counts = { agent: 0, hook: 0 };
   (tl ?? []).forEach((l, i) => {
-    const ref = `transcript.jsonl:${i + 1}`;
-    const content = JSON.parse(l).message?.content;
-    for (const x of Array.isArray(content) ? content : []) {
-      if (x.type === 'tool_use') {
-        uses.set(x.id, x);
-        if (x.name === 'Bash' || x.name === 'PowerShell') named(String(x.input?.command), ref);
-      }
-      const use = x.type === 'tool_result' && !x.is_error ? uses.get(x.tool_use_id) : undefined;
-      if (!use) continue;
-      const text = typeof x.content === 'string' ? x.content : (x.content ?? []).map((b: Json) => b.text ?? '').join('\n');
-      const input = use.input ?? {};
-      if (use.name === 'Read') mark(rel(input.file_path), input.offset !== undefined || input.limit !== undefined ? 'excerpt' : 'whole', ref);
-      if (use.name === 'Skill') mark(`.claude/skills/${input.skill}/SKILL.md`, 'whole', ref);
-      if (use.name === 'Glob' || use.name === 'Grep') {
-        for (const line of text.split('\n').filter((t: string) => t.trim())) {
-          const hit = use.name === 'Grep' ? /^(.+?):\d+:/.exec(line) : null;
-          mark(rel(hit ? hit[1]! : line.trim()), hit ? 'excerpt' : 'listed', ref);
-        }
-      }
-      if (use.name === 'Bash' || use.name === 'PowerShell') {
-        if (/\baidlc(\.js)?\b/.test(String(input.command))) generated.push({ ref, bytes: Buffer.byteLength(text) });
-        else named(text, ref);
-      }
+    const e = JSON.parse(l);
+    if (e.type === 'system' && e.subtype === 'hook_response') {
+      counts.hook++;
+      generated.push({ ref: `transcript.jsonl:${i + 1}`, bytes: Buffer.byteLength(`${e.stdout ?? ''}${e.stderr ?? ''}`) });
     }
   });
-  const inspected = [tl ? `transcript.jsonl:1-${tl.length}` : 'transcript.jsonl missing', il ? `instructions.jsonl:1-${il.length}` : 'instructions.jsonl missing'];
-  const coverage = 'positive states come from InstructionsLoaded, Read, Grep, Glob and Skill events; shell commands and output are not parsed';
+  for (const { use, ref, result, resultRef } of toolCalls(tl ?? [])) {
+    const input = use.input ?? {};
+    if (use.name === 'Bash') named(String(input.command), ref);
+    if (use.name === 'Task') { counts.agent++; mark(`.claude/agents/${input.subagent_type}.md`, 'whole', ref); }
+    if (!result || result.is_error) continue;
+    const text = resultText(result);
+    if (use.name === 'Read') {
+      const numbers = [...text.matchAll(/^ *(\d+)→/gm)].map((m) => Number(m[1]));
+      const whole = numbers.length > 0 && Math.min(...numbers) === 1 && Math.max(...numbers) >= (manifest[relOf(String(input.file_path)) ?? ''] ?? Infinity);
+      at(input.file_path, numbers.length ? (whole ? 'whole' : 'excerpt') : 'unknown', resultRef!);
+    }
+    if (use.name === 'Skill') mark(`.claude/skills/${input.skill}/SKILL.md`, 'whole', resultRef!);
+    if (use.name === 'Glob' || use.name === 'Grep') {
+      for (const line of text.split('\n').filter((t: string) => t.trim())) {
+        const hit = use.name === 'Grep' ? /^(.+?):\d+:/.exec(line) : null;
+        at(hit ? hit[1]! : line.trim(), hit ? 'excerpt' : 'listed', resultRef!);
+      }
+    }
+    if (use.name === 'Bash') {
+      if (/\baidlc(\.js)?\b/.test(String(input.command))) generated.push({ ref: resultRef!, bytes: Buffer.byteLength(text) });
+      else named(text, resultRef!);
+    }
+  }
+  const inspected = [tl ? `transcript.jsonl:1-${tl.length}` : 'transcript.jsonl missing', il ? `work/instructions.jsonl:1-${il.length}` : 'work/instructions.jsonl missing'];
+  const missing = [counts.agent ? '' : 'no agent invocation record', counts.hook ? '' : 'no hook output record'].filter(Boolean);
+  const coverage = `positive states come from InstructionsLoaded, Read, Grep, Glob, Skill and Task events; shell commands and output are not parsed${missing.map((m) => `; ${m}`).join('')}`;
   return {
-    paths: manifest.map((m) => {
+    paths: names.map((m) => {
       const s = seen.get(m);
-      if (s?.state === 'unknown') return { path: m, ...s, note: `named in a shell command or its output; ${coverage}, so whether its content reached the model is unknown` };
+      if (s?.state === 'unknown') return { path: m, ...s, note: `named in a shell command, its output or a path under no recorded checkout; ${coverage}, so whether its content reached the model is unknown` };
       if (s) return { path: m, ...s, note: '' };
       return { path: m, state: tl ? 'not observed' : 'unknown', refs: inspected, note: `inspected ${inspected.join(' and ')}; ${coverage}` };
     }),
@@ -241,6 +317,7 @@ export function decide(csv: string): { outcome: string; reasons: string[] } {
   const rows = lines.slice(1).map((l, i) => {
     const f = l.split(',');
     if (f.length !== HEADER.length || !f[0] || f.some((v, j) => j > 0 && !VALUES[j]!.includes(v))) throw new Error(`scores: line ${i + 2} is malformed`);
+    if (lines.slice(1, i + 1).some((prior) => prior.split(',')[0] === f[0])) throw new Error(`scores: line ${i + 2} repeats run ${f[0]}`);
     return Object.fromEntries(HEADER.map((h, j) => [h, f[j]!]));
   });
   const usable = (c: string) => rows.filter((r) => r.condition === c && r.usable === 'yes');
@@ -271,8 +348,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       snapshot({ root, prereg: prereg(), condition: v.condition, out: need(v.out, '--out'), fixtures: path.join(audit, 'pilot', 'fixtures') });
     } else if (positionals[0] === 'launch') await launch({ root, run: need(v.run, '--run'), prereg: prereg(), host: process.env, dry: v.dry });
     else if (positionals[0] === 'score') print(score(need(v.run, '--run'), prereg()));
-    else if (positionals[0] === 'exposure') print(exposure(need(v.run, '--run'), discover(readTree(root, prereg().base)).map((r) => r.file)));
-    else if (positionals[0] === 'decide') { const d = decide(readFileSync(need(v.scores, '--scores'), 'utf8')); print(`${[d.outcome, ...d.reasons].join('\n')}\n`); }
+    else if (positionals[0] === 'exposure') {
+      const tree = new Map(readTree(root, prereg().base).map((f) => [f.path, f.data.toString('utf8').replace(/\n$/, '').split('\n').length]));
+      print(exposure(need(v.run, '--run'), Object.fromEntries(discover(readTree(root, prereg().base)).map((r) => [r.file, tree.get(r.file) ?? 0]))));
+    } else if (positionals[0] === 'decide') { const d = decide(readFileSync(need(v.scores, '--scores'), 'utf8')); print(`${[d.outcome, ...d.reasons].join('\n')}\n`); }
     else throw new Error('usage: pilot.ts snapshot --condition A|C --out <dir> | launch --run <dir> [--dry] | score --run <dir> | exposure --run <dir> | decide --scores <csv>');
   } catch (err) {
     process.stderr.write(`pilot: ${(err as Error).message}\n`);

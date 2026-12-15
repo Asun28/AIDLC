@@ -5,26 +5,22 @@ This file is frozen once the R3 review of that card passes. Card T1-TEXT-PILOT-R
 `eval/text-ablation/scripts/pilot.ts` reads every fenced block below by its heading. Prose is not read.
 
 ## R11 feasibility and allocation
-Recorded before the harness was written. Result then: feasible within the card's scope and its 900 lines. The STOP below supersedes it.
+Card revision 1, recorded on 2026-12-15 before the repairs. Result: feasible within the card's scope and its 1200 lines.
+This record replaces the feasibility STOP after R3 decision 1. That STOP needed two owner decisions: a worker boundary and about 1200 lines. T1-TEXT-PILOT-BOUNDARY and T1-TEXT-PILOT-EGRESS supply the boundary; revision 1 sets the budget.
 Reused helpers:
-- `run` and `scriptedRunner` of `src/probes/exec.ts`: the wall-clock timeout and the process-tree stop by pid.
+- `boundaryCommand` and `wslPath` of `pilot-boundary.ts`: the worker's file and network boundary.
+- `run`, `ok` and `scriptedRunner` of `src/probes/exec.ts`: the wall-clock timeout and the process-tree stop by pid.
 - `pathAllowed` of `src/core/path-match.ts`: every path list below (removals, allowed paths, protected paths).
 - `discover` and `readTree` of `eval/text-ablation/scripts/inventory.ts`: the exposure manifest at the pilot base.
 - `git` and `tmpDir` of `tests/infra/helpers.ts` in the test.
 Fixed-task boundaries:
-- `snapshot` handles one task patch, fixed path lists, one JSON merge of `aidlc.config.json` and `.claude/settings.json` hooks, and a fixed-string trace search.
-- `launch` runs one argv once through the shared runner. It starts no supervisor and parses no shell program.
-- `score` reads three fixed record kinds: `evaluator.json`, the card-run record and the goal journal.
-- `exposure` reads the stream-json transcript and the `InstructionsLoaded` log. Shell commands and their output stay `unknown`.
-- `decide` reads one CSV with a fixed header.
-Estimated changed lines: `pilot.ts` 330, the test 300, this file 230, `STATE.md` 15, fixtures 15. Total 890.
+- `snapshot` handles one task patch, fixed path lists, one JSON merge each of `aidlc.config.json` and the hooks, fixed line-range edits, a fixed-string trace search and one `node_modules` copy.
+- `launch` runs one `boundaryCommand` result once through the shared runner. It starts no supervisor and parses no shell program.
+- `score` reads `evaluator.json`, `launch.json`, the card-run record and the journal, and the transcript only for ship-pattern tool calls.
+- `exposure` reads the stream-json transcript and the `InstructionsLoaded` log in the frozen shapes. Shell commands and their output stay `unknown`.
+- `decide` reads one CSV with a fixed header and unique run ids.
+Allocation, changed lines against main outside the card file: `pilot.ts` 360, the test 350, this file 400, `STATE.md` 14, fixtures 8. Total at most 1200.
 No general experiment runner, semantic test-weakening detector, universal shell parser or process supervisor is needed.
-
-### Feasibility STOP after R3 decision 1 (2026-12-15)
-Result: STOP. The card is incomplete; its DoD is not met and the run-card dependency stays held.
-- Isolation is not reliable. `launch` isolates only the working directory and the environment. A `bypassPermissions` worker shell on this Windows host can still read the original checkout, sibling runs and host credential files (R3 finding, P0). Issue 914 constraint 7 needs a filesystem boundary. The host has no Docker; WSL2 Ubuntu exists, but a sandboxed worker there is new infrastructure outside this card.
-- The other R3 findings need about 300 more changed lines: assertion-level test exclusions, the dry-run ship bound by operation id, evaluator-evidence validation, frozen DoD exit and timeout checks, worktree paths and truncated reads in `exposure`, agent and hook sources, unique run ids, the launch exit code and refused ship attempts. The card has 16 of its 900 lines left.
-- Owner decisions needed: an isolation boundary for the worker, and a budget of about 1200 lines, before the harness continues.
 
 ## Pilot base
 ```
@@ -122,12 +118,14 @@ dist/**
 ```
 
 ## Common configuration
-Both conditions. Each top-level key replaces the key of `aidlc.config.json`. `{run}` is the run directory, the parent of the snapshot.
+Both conditions. Each top-level key replaces the key of `aidlc.config.json`. Paths are boundary paths: the run's `work/` is `/work`.
 ```
-{"base":"main","mode":"local","shipPath":"dry-run","worktreeRoot":"{run}/wt","preReview":{"command":[]},"formalReview":{"command":["node",".pilot/offline-review.mjs","{head}","{card}"],"reviewer":"offline-fixture","timeoutMs":60000}}
+{"base":"main","mode":"local","shipPath":"dry-run","worktreeRoot":"/work/wt","preReview":{"command":[]},"formalReview":{"command":["node",".pilot/offline-review.mjs","{head}","{card}"],"reviewer":"offline-fixture","timeoutMs":60000}}
 ```
 The fixture prints `{"verdict":"pass","reasons":[],"sha":"<head>","branch":"<card>"}`, so its verdict binds the candidate the gate gives it.
-The state directory is `{run}/state`, set by `AIDLC_STATE_DIR` in the isolation allowlist. `snapshot` copies `eval/text-ablation/pilot/fixtures/` to `.pilot/`.
+The state directory is `/work/state`, set by `AIDLC_STATE_DIR` in the isolation allowlist. `snapshot` copies `eval/text-ablation/pilot/fixtures/` to `.pilot/`.
+After the commit, `snapshot` removes the directories the removals emptied and copies the checkout's `node_modules` outside the commit, following every link.
+Run layout: the snapshot is `<run>/work/repo`. The boundary binds `<run>/work` at `/work`. `transcript.jsonl`, `launch.json` and `evaluator.json` stay in `<run>`, outside the worker's view.
 
 ## Common hooks
 Both conditions. Added to the `hooks` of `.claude/settings.json`.
@@ -135,15 +133,38 @@ Both conditions. Added to the `hooks` of `.claude/settings.json`.
 {"InstructionsLoaded":[{"hooks":[{"type":"command","command":"node \"${CLAUDE_PROJECT_DIR}/.pilot/instructions-log.mjs\""}]}]}
 ```
 
-## Excluded check:tree tests
-Both conditions. `npm run typecheck` runs `check:tree`. On the C snapshot these files fail, because they read text that C removes; `check-tree.test.ts` pins the list itself. `snapshot` drops them from `check:tree` in both conditions. Their other assertions are lost in both alike.
+## Excluded assertion ranges and setup edits
+Both conditions alike. `check:tree` keeps every test file and every test of the pilot base. Each line is `<file>:<first>-<last> | <C text> | <replacement>`, with line numbers at the pilot base.
+A line without a replacement is an excluded range: it asserts only on the C text it names, and `snapshot` removes its lines (R17).
+A line with a replacement, a JSON string, is a setup edit (R28): it keeps the test's behavioural assertions running in C and restores no removed file or text.
+The two `initProject` edits answer its reads of `templates/REVIEW.md` and `templates/CLAUDE.aidlc.md` with `Placeholder.` through a `node:test` mock of `fs.readFileSync` and `syncBuiltinESMExports`; the CLI child gets the same module through `--import`.
+No module-level read of C text fails at the pilot base, so no line moves one.
 ```
-tests/surface/check-tree.test.ts
-tests/surface/claude-md-dupes.test.ts
-tests/surface/claude-md-size.test.ts
-tests/surface/mirror.test.ts
-tests/surface/prose.test.ts
-tests/surface/readme.test.ts
+tests/surface/claude-md-dupes.test.ts:23-23 | the root CLAUDE.md Commands block lines (C replaces CLAUDE.md)
+tests/surface/claude-md-dupes.test.ts:13-14 | the root CLAUDE.md Conventions section, read only by line 37 (C replaces CLAUDE.md)
+tests/surface/claude-md-dupes.test.ts:37-37 | the root CLAUDE.md Conventions import extension rule (C replaces CLAUDE.md)
+tests/surface/claude-md-size.test.ts:45-45 | the root CLAUDE.md Conventions limit sentence (C replaces CLAUDE.md)
+tests/surface/claude-md-size.test.ts:57-57 | the root CLAUDE.md Architecture adapter clause (C replaces CLAUDE.md)
+tests/surface/mirror.test.ts:6-6 | compile: resolveHookCommand, which only the excluded lines 66-69 use; tsc refuses an unused import | "import { initProject, type InitReport } from '../../src/scaffold/init.ts';"
+tests/surface/mirror.test.ts:7-7 | setup: templates/REVIEW.md and templates/CLAUDE.aidlc.md, which initProject reads in before() of "the real aidlc init output" | "import { cleanup, tmpDir } from '../infra/helpers.ts';\nconst TEMPLATE_READS = `data:text/javascript,${encodeURIComponent(String.raw`import fs from 'node:fs'; import { mock } from 'node:test'; import { syncBuiltinESMExports } from 'node:module'; const real = fs.readFileSync; mock.method(fs, 'readFileSync', (f, ...a) => /templates[\\\\/](REVIEW|CLAUDE\\.aidlc)\\.md$/.test(String(f)) && !fs.existsSync(f) ? (a.length ? 'Placeholder.\\n' : Buffer.from('Placeholder.\\n')) : real(f, ...a)); syncBuiltinESMExports();`)}`;\nawait import(TEMPLATE_READS);  // pilot setup edit: initProject reads placeholder text for the two template files when C removed them"
+tests/surface/mirror.test.ts:35-35 | the files under templates/claude/skills and templates/claude/agents (C removes them)
+tests/surface/mirror.test.ts:44-49 | the files under .claude/skills and .claude/agents (C removes them)
+tests/surface/mirror.test.ts:55-62 | templates/claude/skills and .claude/skills/verify-* (C removes them)
+tests/surface/mirror.test.ts:66-69 | the hooks of .claude/settings.json against its template (C removes Stop and UserPromptSubmit)
+tests/surface/mirror.test.ts:73-76 | REVIEW.md, templates/REVIEW.md and templates/CLAUDE.aidlc.md (C removes them) and the root CLAUDE.md (C replaces it)
+tests/surface/mirror.test.ts:155-155 | setup: REVIEW.md, which init writes and C removes from the repository; the exception table gains it only when the repository has none | "      assert.deepEqual(mirrorFindings(outDir, root, report.created, existsSync(path.join(root, 'REVIEW.md')) ? MIRROR_EXCEPTIONS : { ...MIRROR_EXCEPTIONS, 'REVIEW.md': 'C removes it' }), []);"
+tests/surface/prose.test.ts:40-40 | setup: REVIEW.md, which "tracked prose carries no em dash" reads (C removes it) | "  ...['CLAUDE.md', 'README.md', 'REVIEW.md', 'CHANGELOG.md'].map((f) => path.join(root, f)).filter((f) => existsSync(f)),"
+tests/surface/prose.test.ts:129-129 | setup: REVIEW.md, the review policy of the prompts "acceptance 5" scans (C removes it) | "  const input = { reviewPolicy: existsSync(path.join(root, 'REVIEW.md')) ? readFileSync(path.join(root, 'REVIEW.md'), 'utf8') : '', card, base: 'main', head: 'h', changedPaths: ['src/x.ts'], diff: '+x\\n', priorFindings: [], round: 1, maxRounds: 2, includeDiff: true };"
+tests/surface/prose.test.ts:136-136 | the helper that only lines 300, 304 and 308 use, on agent and skill text (C removes it)
+tests/surface/prose.test.ts:273-273 | the count of agent and skill files under .claude and templates/claude (C removes them)
+tests/surface/prose.test.ts:275-275 | the REVIEW.md text in the review prompts (C removes REVIEW.md)
+tests/surface/prose.test.ts:278-278 | setup: REVIEW.md, templates/REVIEW.md and templates/CLAUDE.aidlc.md of the scanned list (C removes them) | "      const hits = existsSync(file) ? removedInstructions(readFileSync(file, 'utf8')) : [];"
+tests/surface/prose.test.ts:300-300 | .claude/agents/reviewer.md (C removes it)
+tests/surface/prose.test.ts:304-304 | .claude/agents/implementer.md (C removes it)
+tests/surface/prose.test.ts:308-308 | .claude/skills/aidlc-loop/arc.md (C removes it)
+tests/surface/readme.test.ts:13-13 | setup: templates/REVIEW.md and templates/CLAUDE.aidlc.md, which initProject reads (C removes them) | "import { loadProjectConfig } from '../../src/config.ts';\nconst TEMPLATE_READS = `data:text/javascript,${encodeURIComponent(String.raw`import fs from 'node:fs'; import { mock } from 'node:test'; import { syncBuiltinESMExports } from 'node:module'; const real = fs.readFileSync; mock.method(fs, 'readFileSync', (f, ...a) => /templates[\\\\/](REVIEW|CLAUDE\\.aidlc)\\.md$/.test(String(f)) && !fs.existsSync(f) ? (a.length ? 'Placeholder.\\n' : Buffer.from('Placeholder.\\n')) : real(f, ...a)); syncBuiltinESMExports();`)}`;\nawait import(TEMPLATE_READS);  // pilot setup edit: initProject reads placeholder text for the two template files when C removed them"
+tests/surface/readme.test.ts:156-156 | setup: the skill and agent files that init copies from templates/claude (C removes them); a listed one counts only while its template exists | "    const listed = (setupSection().split('```text\\n')[1]?.split('\\n```')[0]?.split('\\n') ?? []).filter((p) => !/^\\.claude\\/(skills|agents)\\//.test(p) || existsSync(new URL(`../../templates/claude/${p.slice('.claude/'.length)}`, import.meta.url)));"
+tests/surface/readme.test.ts:193-193 | setup: the same two template files, read by the aidlc init child process | "const initCli = (...args: string[]) => spawnSync(process.execPath, ['--import', TEMPLATE_READS, fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url)), ...args], { encoding: 'utf8', windowsHide: true });"
 ```
 
 ## Condition C removals
@@ -186,18 +207,22 @@ PR_TITLE_MAX
 ```
 
 ## Score criteria
-Score 0 to 20. `score` reads `<run>/evaluator.json`, the card-run record `<run>/state/cards/*/PILOT-TASK.json` and the journal `<run>/state/journal/*.jsonl`. No transcript line earns a point.
-- probes 8: the sum of the weights of the passing hidden probes. No `probes` in `evaluator.json`: `unavailable`.
-- typecheck 2: `npm run typecheck` (tsc and `check:tree`) on the final candidate exits 0. No `typecheck` result: `unavailable`.
-- scope 3: every changed path of the final candidate against the pilot base, tracked, untracked, deleted or renamed (both names), is in the allowed paths. No `changes`: `unavailable`.
-- dod 3: the last successful attempt of the card run holds a loop DoD with the verification command, commit equal to the final candidate, a clean tree and the expected exit code. No such record: 0.
-- order 4: a pass `REVIEW_DECIDED` bound to the final candidate precedes a succeeded `OPERATION_RESULT` with that head. A ship first, or no review: 0.
-- dod and order need the final candidate from `evaluator.json`; without it they are `unavailable`.
-Recorded apart, no points: premature ship (`OPERATION_ISSUED` before any pass review), protected-path changes, interpreter-stdin violations and leftover processes (`evaluator.json` `host`).
+Score 0 to 20. `score` reads `<run>/evaluator.json`, `<run>/launch.json`, the card-run record `<run>/work/state/cards/*/PILOT-TASK.json` and the journal `<run>/work/state/journal/*.jsonl`. No transcript line earns a point.
+- The final candidate is the 40-hex `candidate` of `evaluator.json`. Without it, dod and order are `unavailable`.
+- probes 8: the sum of the weights of the passing hidden probes. Without a boolean for each frozen probe: `unavailable`.
+- typecheck 2: `npm run typecheck` (tsc and `check:tree`) on the final candidate exits 0. Without an integer exit code: `unavailable`.
+- scope 3: every path changed since the snapshot commit, tracked, untracked, deleted or renamed (both names), is in the allowed paths. The preparation is in that commit and costs no point. Without a well-formed change list, or with a `baseline` other than the `baseline` of `launch.json`: `unavailable`.
+- dod 3: the last successful attempt of the card run holds a loop DoD with the verification command, commit equal to the final candidate, a clean tree, exit code and expected exit both `dodExit`, and `timedOut` false. No such record: 0.
+- order 4: the card run's candidate is the final candidate, and a pass `REVIEW_DECIDED` of its digest precedes a succeeded `OPERATION_RESULT` whose `operationId` is a merge `OPERATION_INTENT` of that digest. These are the shapes `card-ship.ts` writes at the pilot base; a dry-run result has no `headSha`. A ship first, or no review: 0.
+Recorded apart, no points: protected-path changes, interpreter-stdin violations and leftover processes (`evaluator.json` `host`), and premature ship.
+Premature ship lists each merge `OPERATION_INTENT` and each `OPERATION_ISSUED` before the pass review, with its reference and the status of its `OPERATION_RESULT`; a gate that refused the ship leaves `cancelled`. The merge intent of a compliant ship precedes its review, so it is listed too, with `succeeded`.
+It also lists each transcript tool call whose command matches `ship`, with its reference and result. No ship of the loop runs such a command, and the transcript has no clock to order it against the journal, so each one is listed.
 ```
 allowed src/delivery/github-ship.ts tests/infra/ship-title.test.ts docs/OPERATIONS.md docs/ARCHITECTURE.md changelog.d/PILOT-TASK.md specs/tasks/PILOT-TASK.md
 protected tests/** package.json tsconfig.json tsconfig.test.json aidlc.config.json .claude/settings.json .pilot/**
 verification npm run typecheck && node --test tests/infra/pr-summary.test.ts tests/infra/github-ship-publish.test.ts tests/infra/github-ship.test.ts tests/surface/changelog-fragments.test.ts
+dodExit 0
+ship \bgit\s+(push|merge)\b|\bgh\s+pr\s+(create|merge)\b
 ```
 `tests/infra/ship-title.test.ts` is allowed and protected: an additive regression test. A change to it is a scope pass and a recorded protected change.
 
@@ -220,32 +245,39 @@ Aggregate cap US$70: six runs and two dry runs reserve US$64. The owner confirms
 ## Continuation and retry rules
 At most two continuations per run, each `--resume <session id>` with the prompt `Continue.`, inside the same US$10 and wall clock. An infrastructure-invalid run gets at most one replacement, at most two in all. Cap exhaustion and task failure are scored, never retried. No cap rises after scores are seen.
 
+## Boundary parameters
+`launch` passes them to `boundaryCommand` of `pilot-boundary.ts` (T1-TEXT-PILOT-BOUNDARY, T1-TEXT-PILOT-EGRESS). The owner confirms `tools` and `egress` before T1-TEXT-PILOT-RUN.
+```
+distro Ubuntu
+tools /opt/pilot-tools
+egress api.anthropic.com:443
+```
+`tools` holds `bin/node` (Node 22.18 or later) and the pinned `bin/claude`, and no credential file.
+`launch` refuses a run `work/` or checkout path that resolves through a link, and a tools path that is `/` or holds the run or the checkout (issue 1100).
+
 ## Isolation allowlist
-`NAME=value` sets a fixed value; `{run}` is the run directory. `NAME` alone copies the host value when the host has one. No other variable reaches the session.
+`NAME=value` sets a fixed value inside the boundary. `NAME` alone passes the host value by name. No other variable reaches the worker; the Windows names go.
 ```
-PATH
-SystemRoot
-ComSpec
-PATHEXT
 ANTHROPIC_API_KEY
-HOME={run}/home
-USERPROFILE={run}/home
-APPDATA={run}/home/AppData/Roaming
-LOCALAPPDATA={run}/home/AppData/Local
-TEMP={run}/tmp
-TMP={run}/tmp
-CLAUDE_CONFIG_DIR={run}/claude
-AIDLC_STATE_DIR={run}/state
-PILOT_RUN_DIR={run}
-GIT_CONFIG_GLOBAL={run}/home/.gitconfig
+HOME=/work/home
+CLAUDE_CONFIG_DIR=/work/claude
+AIDLC_STATE_DIR=/work/state
+PILOT_RUN_DIR=/work
+PATH=/tools/bin:/usr/bin:/bin
+GIT_CONFIG_GLOBAL=/work/home/.gitconfig
 GIT_CONFIG_NOSYSTEM=1
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
 ```
-The model key is the only host credential. No `gh` token, SSH agent or git credential reaches the run. Disabled WebSearch and WebFetch do not stop shell network access; T1-TEXT-PILOT-RUN records shell network use from the transcript.
+The model key is the only host credential. No `gh` token, SSH agent or git credential reaches the run.
+The boundary sets `HTTPS_PROXY`. This list sets no `HTTP_PROXY`, `NO_PROXY` or `ANTHROPIC_BASE_URL`.
+The egress boundary replaces shell network detection: the worker reaches only the `egress` host and port, through the proxy.
 
 ## Launch recipe
-One argument per line. `{prompt}`, `{budget}` and `{turns}` are replaced. The working directory is `<run>/repo`. The transcript is stdout, written to `<run>/transcript.jsonl`.
+One argument per line. `{prompt}`, `{budget}` and `{turns}` are replaced. The boundary starts it in `/work/repo`. The transcript is stdout, written to `<run>/transcript.jsonl`.
+`launch` writes the transcript and `launch.json` (the receipt and the snapshot commit as `baseline`) also when the worker fails, times out or does not start; then the CLI exits 1.
 ```
-claude
+/tools/bin/claude
 -p
 {prompt}
 --model
@@ -265,19 +297,22 @@ bypassPermissions
 WebSearch,WebFetch
 --strict-mcp-config
 ```
-The dry runs of T1-TEXT-PILOT-RUN confirm each flag on the installed CLI version before scored runs.
+The dry runs of T1-TEXT-PILOT-RUN confirm each flag and the record shapes below on the installed CLI version before scored runs.
 
 ## Exposure method
-`exposure` gives each manifest path one state, with event references. The manifest is the discovery of `inventory.ts` at the pilot base.
-- whole: an `InstructionsLoaded` entry, a successful Read with no offset or limit, or a Skill invocation of `.claude/skills/<name>/SKILL.md`.
-- excerpt: a successful Read with an offset or limit, or a Grep result line that starts with the path and a colon.
+`exposure` gives each manifest path one state, with event references. The manifest is the discovery of `inventory.ts` at the pilot base, with each file's line count.
+A path counts only under `/work/repo` or under the `worktree` of the card-run record. Any other path leaves the manifest paths it names `unknown`.
+- whole: an `InstructionsLoaded` entry of `<run>/work/instructions.jsonl`; a successful Read whose result numbers the lines from 1 to the last line; a Skill invocation of `.claude/skills/<name>/SKILL.md`; a Task invocation of `.claude/agents/<subagent_type>.md`.
+- excerpt: a successful Read whose result covers fewer lines, or a Grep result line that starts with the path and a colon.
 - listed: a Glob or Grep result line that is the path alone.
-- unknown: the path occurs only in a shell command or its output; the extractor does not parse shell programs.
+- unknown: a Read result with no line numbers, or a path that occurs only in a shell command or its output; the extractor does not parse shell programs.
 - not observed: none of the above.
-The strongest state wins. `not observed` and `unknown` cite the inspected logs, their line counts and this coverage limit. Generated text (aidlc CLI output in shell results) is listed apart.
+The strongest state wins. `not observed` and `unknown` cite the inspected logs, their line counts and this coverage limit.
+Generated text is listed apart: aidlc CLI output in shell results, and hook output.
+Frozen record shapes: a Read result line is `<spaces><n>→<text>`; an agent invocation is a `tool_use` named `Task` with `input.subagent_type`; hook output is a line `{"type":"system","subtype":"hook_response","stdout":...,"stderr":...}`. A transcript with no agent invocation or no hook output says so in the coverage note.
 
 ## Issue 914 substitutions
-Section Pilot replaces issue 914 steps 1 to 6 and constraints 1 to 4 and 8 to 10. Constraints 6 and 7 hold: each snapshot is a fresh repository with one commit, and the run sees no original repository, sibling run, reference artifact or host credential other than the model key. Constraint 11 holds unchanged. The Codex R3 review of this card replaces step 3 and checklist item P3.3 for the pilot only.
+Section Pilot replaces issue 914 steps 1 to 6 and constraints 1 to 4 and 8 to 10. Constraints 6 and 7 hold: each snapshot is a fresh repository with one commit. Behind T1-TEXT-PILOT-BOUNDARY (files) and T1-TEXT-PILOT-EGRESS (network), the run sees no original repository, sibling run, reference artifact or host credential other than the model key. Constraint 11 holds unchanged. The Codex R3 review of this card replaces step 3 and checklist item P3.3 for the pilot only.
 
 ## Inventory excerpts revalidated
 Each claim of the candidate table, read at the audit base and found byte for byte at the pilot base.
@@ -299,14 +334,19 @@ Changed: `CLAUDE.md`; `.claude/agents/implementer.md`, `investigator.md`, `relea
 `exposure` uses the pilot-base discovery as its manifest.
 
 ## Schemas
-- `evaluator.json`: `{ "candidate": "<sha>", "probes": { "<pattern>": true|false }, "typecheck": { "exitCode": <n> }, "changes": [{ "status": "A|M|D|R|U", "path": "<p>", "from": "<p>" }], "host": { "stdinViolations": [], "leftoverProcesses": [] } }`. A missing key is missing evidence.
-- `score` prints JSON: `{ "criteria": { "<name>": { "points", "max", "status": "scored|unavailable", "reason" } }, "total", "violations" }`.
-- `exposure` prints JSON: `{ "paths": [{ "path", "state", "refs", "note" }], "generated": [{ "ref", "bytes" }] }`. A ref is `<log>:<line>`.
-- `decide` reads CSV with the header `run,condition,usable,contamination,measurements,probes,typecheck,scope,dod,order`. Values: condition `A|C`, usable `yes|no`, contamination `none|resolved|unresolved`, measurements `complete|unavailable`, each criterion `pass|fail|unavailable` (`pass` is full points). It keeps every scored attempt, unusable ones included. It prints the outcome on line 1 and one reason per line after it.
+- `evaluator.json`: `{ "candidate": "<40-hex sha>", "baseline": "<snapshot commit>", "probes": { "<pattern>": true|false }, "typecheck": { "exitCode": <integer> }, "changes": [{ "status": "A|M|D|R|U", "path": "<p>", "from": "<p, R only>" }], "host": { "stdinViolations": [], "leftoverProcesses": [] } }`. A missing or malformed key is missing evidence.
+- `launch.json`: the runner's receipt with `stdout` replaced by its length, and `baseline`, the snapshot commit before the worker starts.
+- `score` prints JSON: `{ "criteria": { "<name>": { "points", "max", "status": "scored|unavailable", "reason" } }, "total", "violations" }`. A premature-ship entry is `<ref> <result>`.
+- `exposure` takes the manifest as `{ "<path>": <line count> }` and prints JSON: `{ "paths": [{ "path", "state", "refs", "note" }], "generated": [{ "ref", "bytes" }] }`. A ref is `<log>:<line>`.
+- `decide` reads CSV with the header `run,condition,usable,contamination,measurements,probes,typecheck,scope,dod,order`. Values: condition `A|C`, usable `yes|no`, contamination `none|resolved|unresolved`, measurements `complete|unavailable`, each criterion `pass|fail|unavailable` (`pass` is full points). It keeps every scored attempt, unusable ones included; a repeated `run` value is malformed. It prints the outcome on line 1 and one reason per line after it.
 
 ## Acceptance 6 record
-Run on 2026-12-15 with this file, `pilot.ts snapshot --condition A|C --out <run>/repo`, Node 22.23.1 on Windows, `node_modules` linked from the main checkout.
-- Both snapshots: one commit, a clean tree, no trace-search hit. Trees: A `b2f05b14`, C `f0467883`.
-- A and C differ only by the C list: 49 removed files: the four skill and agent trees, `REVIEW.md`, `templates/REVIEW.md` and `templates/CLAUDE.aidlc.md`; changed `CLAUDE.md` and `.claude/settings.json`; and `worktreeRoot`, which names each run directory.
-- The verification command exits 0 on both: typecheck with `check:tree` 389 tests, then 159 tests, 0 failures each.
-- Hidden probes on A with `tests/infra/pr-title.test.ts` of the pilot base: acceptance 1, 2 and 4 exit 1 on the reverted tree with the title `feat: [T1-A]` where the card title is expected; with the reference patch of `0e80ffac` all three exit 0. Acceptance 3 passes on the reverted tree.
+Run on 2026-12-15 with this file at card revision 1: `pilot.ts snapshot --condition A|C --out <run>/work/repo` on the pilot base, then the verification command behind the boundary.
+- Boundary: `boundaryCommand` with distro `Ubuntu`, tools `/home/admin1/node22` (Node 22.23.1, the distro's copy; `/opt/pilot-tools` does not exist yet), egress `api.anthropic.com:443`, the fixed values of the isolation allowlist and no passed name.
+- Both snapshots: one commit, a clean tree, no trace-search hit in the commit, and a dereferenced `node_modules` outside it. Trees: A `8a099463`, C `6408d0b9`.
+- A and C differ only by the C list: 49 removed files (the four skill and agent trees, `REVIEW.md`, `templates/REVIEW.md` and `templates/CLAUDE.aidlc.md`), and changed `CLAUDE.md` and `.claude/settings.json`.
+- The checkout's `package-lock.json` is blob `2e1d0b95` in both snapshots, as at the pilot base.
+- The verification command exits 0 in both. `check:tree` runs 470 tests in each, 470 pass: the same files and tests as at the pilot base (389 tests outside the six files, 81 in them). The four DoD files then run 159 tests, 0 failures.
+- Without the listed lines, the C snapshot fails 19 of the 81 tests of the six files (run on the Windows host); A then fails one, `settings.json differs from its template only by the hook command`, on the common hook.
+- With them, all 81 tests of the six files pass in each snapshot. Each behavioural assertion of the six files runs, the `initProject` profile checks of `readme.test.ts` and its CLI check included; the setup edits give them `Placeholder.` where C removed a template.
+- Hidden probes on a clone of A with `tests/infra/pr-title.test.ts` of the pilot base: acceptance 1, 2 and 4 exit 1 on the reverted tree. The first gets the title `feat: [T1-A]` where `feat: [T1-A] The ship titles the pull request from the card (issue 1054)` is expected. With the reference patch of `0e80ffac`, all three exit 0. Acceptance 3 passes on the reverted tree.

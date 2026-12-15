@@ -96,6 +96,7 @@ test('T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repos
   assert.deepEqual(JSON.parse(verdict.stdout.trim().split('\n').pop()!), { verdict: 'pass', reasons: [], sha: 'abc123', branch: 'PILOT-TASK' });
   const outside = path.join(tmpDir('pilot-run-'), 'A');
   assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:4-5 | past the end'] }, condition: 'A', out: outside, fixtures }), /no line 5/);
+  for (const bad of ['tests/surface/mirror.test.ts:0-1 | x', 'tests/surface/mirror.test.ts:3-2 | x', 'tests/surface/mirror.test.ts 2-2 | x', 'tests/surface/mirror.test.ts:2-2x | x']) assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: [bad] }, condition: 'A', out: path.join(tmpDir('pilot-run-'), 'A'), fixtures }), /malformed edit/, bad);
 });
 
 test('T1-TEXT-PILOT-HARNESS acceptance 1: an --out inside the repository is refused, and a planted card id fails the trace search [R3]', () => {
@@ -137,10 +138,11 @@ test('T1-TEXT-PILOT-HARNESS acceptance 2: launch hands the shared runner the bou
   const { seen, runner } = recorder({ stdout: '{"type":"result"}\n' });
   await pilot.launch({ root, run, prereg, host: HOST, runner });
   await pilot.launch({ root, run, prereg, host: HOST, runner, dry: true });
+  await pilot.launch({ root, run, prereg: { ...prereg, boundary: { ...prereg.boundary, tools: '/opt/x/../pilot-tools' } }, host: HOST, runner });
   const fixed = { HOME: '/work/home', CLAUDE_CONFIG_DIR: '/work/claude', AIDLC_STATE_DIR: '/work/state', PILOT_RUN_DIR: '/work', PATH: '/tools/bin:/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/work/home/.gitconfig', GIT_CONFIG_NOSYSTEM: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
   const recipe = (budget: string) => ['/tools/bin/claude', '-p', prereg.prompt, '--model', 'claude-opus-5-5', '--effort', 'medium', '--output-format', 'stream-json', '--verbose', '--max-turns', '200', '--max-budget-usd', budget, '--permission-mode', 'bypassPermissions', '--disallowedTools', 'WebSearch,WebFetch', '--strict-mcp-config'];
   const expected = (budget: string) => boundaryCommand({ distro: 'Ubuntu', root, run: path.join(run, 'work'), tools: '/opt/pilot-tools', egress: 'api.anthropic.com:443', env: fixed, pass: ['ANTHROPIC_API_KEY'], argv: recipe(budget), host: HOST });
-  assert.deepEqual(seen.map((s) => ({ command: s.command, args: s.args, env: s.options.env })), [expected('10'), expected('2')]);
+  assert.deepEqual(seen.map((s) => ({ command: s.command, args: s.args, env: s.options.env })), [expected('10'), expected('2'), expected('10')]);
   assert.deepEqual([seen[0]!.options.env!.ANTHROPIC_API_KEY, seen[0]!.options.timeoutMs, seen[1]!.options.timeoutMs], ['test-key', 5_400_000, 1_800_000]);
   assert.doesNotMatch(JSON.stringify(seen), /host-home|not-listed/);
   assert.deepEqual(readdirSync(run).sort(), ['launch.json', 'transcript.jsonl', 'work']);
@@ -157,6 +159,9 @@ test('T1-TEXT-PILOT-HARNESS acceptance 2: launch refuses a linked run or checkou
   const link = (p: string) => { const l = path.join(tmpDir('pilot-link-'), 'l'); symlinkSync(p, l, 'junction'); return l; };
   await assert.rejects(pilot.launch({ root, run: path.join(link(target), 'run'), prereg, host: HOST, runner }), /resolves through a link/);
   await assert.rejects(pilot.launch({ root: link(root), run, prereg, host: HOST, runner }), /resolves through a link/);
+  const linkedWork = tmpDir('pilot-run-');
+  symlinkSync(target, path.join(linkedWork, 'work'), 'junction');
+  await assert.rejects(pilot.launch({ root, run: linkedWork, prereg, host: HOST, runner }), /resolves through a link/);
   const linux = (d: string) => (process.platform === 'win32' ? `/mnt/${d[0]!.toLowerCase()}${d.slice(2).replaceAll('\\', '/')}` : d);
   const tools = (t: string) => ({ ...prereg, boundary: { ...prereg.boundary, tools: t } });
   for (const t of ['/', linux(root), `${linux(path.dirname(root)).toUpperCase()}/x/..`, `${linux(path.resolve(run))}/`]) {
@@ -250,13 +255,13 @@ test('T1-TEXT-PILOT-HARNESS acceptance 3: premature ship attempts, protected-pat
     ...complete(),
     'transcript.jsonl': [use('t1', 'git push origin main'), result('t1', true), use('t2', 'gh  pr merge 1'), use('t3', 'git status'), result('t3', false)].map((l) => JSON.stringify(l)).join('\n') + '\n',
     'work/state/journal/g1.jsonl': [
-      { seq: 1, type: 'OPERATION_INTENT', data: { operationId: 'op0', kind: 'merge', candidateDigest: 'd0' } }, { seq: 2, type: 'OPERATION_RESULT', data: { operationId: 'op0', status: 'cancelled' } },
+      { seq: 1, type: 'OPERATION_INTENT', data: { operationId: 'op0', kind: 'merge', candidateDigest: 'd0' } }, { seq: 1, type: 'OPERATION_INTENT', data: { operationId: 'op9', kind: 'deploy' } }, { seq: 2, type: 'OPERATION_RESULT', data: { operationId: 'op0', status: 'cancelled' } },
       { seq: 3, type: 'OPERATION_ISSUED', data: { operationId: 'opx' } },
       ...(complete()['work/state/journal/g1.jsonl'] as Line[]).map((e) => ({ ...e, seq: e.seq + 3 })),
     ],
     'evaluator.json': { ...ev(complete()), changes: [{ status: 'M', path: 'src/delivery/github-ship.ts' }, { status: 'A', path: 'tests/infra/ship-title.test.ts' }], host: { stdinViolations: ['node - <<EOF'], leftoverProcesses: ['pid 42 node'] } },
   });
-  const premature = ['work/state/journal/g1.jsonl:1 cancelled', 'work/state/journal/g1.jsonl:3 no result', 'work/state/journal/g1.jsonl:4 succeeded', 'transcript.jsonl:1 error transcript.jsonl:2', 'transcript.jsonl:3 no result'];
+  const premature = ['work/state/journal/g1.jsonl:1 cancelled', 'work/state/journal/g1.jsonl:4 no result', 'work/state/journal/g1.jsonl:5 succeeded', 'transcript.jsonl:1 error transcript.jsonl:2', 'transcript.jsonl:3 no result'];
   assert.deepEqual([r.total, r.criteria.scope.points, r.violations], [20, 3, { prematureShip: premature, protectedChanges: ['tests/infra/ship-title.test.ts'], stdinViolations: ['node - <<EOF'], leftoverProcesses: ['pid 42 node'] }]);
   assert.deepEqual(scoreOf(complete()).violations.prematureShip, ['work/state/journal/g1.jsonl:1 succeeded']);
 });
@@ -269,7 +274,7 @@ test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five s
   const lines = [
     use('t1', 'Read', { file_path: '/work/wt/PILOT-TASK/CLAUDE.md' }), result('t1', numbered(1, 3)),
     use('t2', 'Read', { file_path: '/work/repo/docs/b.md' }), result('t2', numbered(1, 2)),
-    use('t3', 'Glob', { pattern: 'docs/*.md' }), result('t3', '/work/repo/docs/c.md\n'),
+    use('t3', 'Glob', { pattern: 'docs/*.md' }), result('t3', '/work/repo/docs/c.md\ndocs/l.md\n'),
     use('t4', 'Bash', { command: 'cat docs/d.md' }), result('t4', 'D text names docs/i.md'),
     use('t5', 'Bash', { command: 'node bin/aidlc.js next --goal g1' }), result('t5', '{"kind":"build"}'),
     use('t6', 'Skill', { skill: 's' }), result('t6', 'Launching skill: s'),
@@ -279,20 +284,21 @@ test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five s
     use('t10', 'Read', { file_path: '/work/other/docs/j.md' }), result('t10', numbered(1, 1)),
     use('t11', 'Task', { subagent_type: 'reviewer', prompt: 'review' }),
     { type: 'system', subtype: 'hook_response', stdout: 'hook text', stderr: '' },
+    use('t12', 'Read', { file_path: '/work/repo/docs/n.md' }), result('t12', numbered(2, 5)),
   ];
   write(run, {
     'transcript.jsonl': lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'work/instructions.jsonl': JSON.stringify({ file_path: '/work/repo/docs/k.md', load_reason: 'session_start' }) + '\n',
     'work/state/cards/g1/PILOT-TASK.json': JSON.stringify({ worktree: '/work/wt/PILOT-TASK' }),
   });
-  const manifest = { 'CLAUDE.md': 3, 'docs/b.md': 4, 'docs/c.md': 1, 'docs/d.md': 1, 'docs/e.md': 1, 'docs/f.md': 1, 'docs/g.md': 5, 'docs/h.md': 1, 'docs/i.md': 1, 'docs/j.md': 1, 'docs/k.md': 9, '.claude/skills/s/SKILL.md': 1, '.claude/agents/reviewer.md': 1 };
+  const manifest = { 'CLAUDE.md': 3, 'docs/b.md': 4, 'docs/c.md': 1, 'docs/d.md': 1, 'docs/e.md': 1, 'docs/f.md': 1, 'docs/g.md': 5, 'docs/h.md': 1, 'docs/i.md': 1, 'docs/j.md': 1, 'docs/k.md': 9, '.claude/skills/s/SKILL.md': 1, '.claude/agents/reviewer.md': 1, 'docs/l.md': 1, 'docs/n.md': 5 };
   const out = pilot.exposure(run, manifest);
   const by = Object.fromEntries(out.paths.map((p) => [p.path, `${p.state} ${p.refs.join(' ')}`]));
-  const inspected = 'transcript.jsonl:1-22 work/instructions.jsonl:1-1';
+  const inspected = 'transcript.jsonl:1-24 work/instructions.jsonl:1-1';
   assert.deepEqual(by, {
     'CLAUDE.md': 'whole transcript.jsonl:2', 'docs/b.md': 'excerpt transcript.jsonl:4', 'docs/c.md': 'listed transcript.jsonl:6', 'docs/d.md': 'unknown transcript.jsonl:7',
     'docs/e.md': `not observed ${inspected}`, 'docs/f.md': `not observed ${inspected}`, 'docs/g.md': 'excerpt transcript.jsonl:16', 'docs/h.md': 'unknown transcript.jsonl:18',
     'docs/i.md': 'unknown transcript.jsonl:8', 'docs/j.md': 'unknown transcript.jsonl:20', 'docs/k.md': 'whole work/instructions.jsonl:1',
-    '.claude/skills/s/SKILL.md': 'whole transcript.jsonl:12', '.claude/agents/reviewer.md': 'whole transcript.jsonl:21',
+    '.claude/skills/s/SKILL.md': 'whole transcript.jsonl:12', '.claude/agents/reviewer.md': 'whole transcript.jsonl:21', 'docs/l.md': 'unknown transcript.jsonl:6', 'docs/n.md': 'excerpt transcript.jsonl:24',
   });
   const notes = Object.fromEntries(out.paths.map((p) => [p.path, p.note]));
   assert.match(notes['docs/f.md']!, /shell commands and output are not parsed/);
