@@ -108,6 +108,7 @@ Both conditions. Solution traces, audit artifacts, the hidden test and solved bu
 specs/tasks/T0-SHIP-PR-TITLE.md
 changelog.d/T0-SHIP-PR-TITLE.md
 tests/infra/pr-title.test.ts
+tests/surface/text-inventory.test.ts
 eval/**
 plans/agent-text-audit.md
 specs/tasks/T1-TEXT-*.md
@@ -129,11 +130,14 @@ Both conditions. Added to the `hooks` of `.claude/settings.json`.
 ```
 
 ## Excluded check:tree tests
-Both conditions. `npm run typecheck` runs `check:tree`; these files read text that condition C removes, so `snapshot` drops them from `check:tree`. Their behavioural assertions are lost in both conditions alike.
+Both conditions. `npm run typecheck` runs `check:tree`. On the C snapshot these files fail, because they read text that C removes; `check-tree.test.ts` pins the list itself. `snapshot` drops them from `check:tree` in both conditions. Their other assertions are lost in both alike.
 ```
+tests/surface/check-tree.test.ts
 tests/surface/claude-md-dupes.test.ts
 tests/surface/claude-md-size.test.ts
 tests/surface/mirror.test.ts
+tests/surface/prose.test.ts
+tests/surface/readme.test.ts
 ```
 
 ## Condition C removals
@@ -283,57 +287,10 @@ Each claim of the candidate table, read at the audit base and found byte for byt
 | .claude/skills/aidlc-loop/card-loop.md | 3123-3188 | 3207-3272 | 59 | success needs `--dod-receipt` |
 
 ## files.csv reconciliation
-The historical `files.csv` stays at the audit base. At the pilot base the discovery differs in 658 rows: 610 `record` rows (cards and plans) and the 48 rows below. `+` is new at the pilot base; `~` changed bytes or units.
-```
-~ .claude/agents/implementer.md,4058,agent,listing,42
-~ .claude/agents/investigator.md,2144,agent,listing,24
-~ .claude/agents/release-specialist.md,1645,agent,listing,17
-~ .claude/skills/aidlc-loop/arc.md,4476,skill,on-demand,41
-~ .claude/skills/aidlc-loop/card-loop.md,6496,skill,on-demand,72
-~ .claude/skills/orch/SKILL.md,3253,skill,listing,36
-+ .claude/skills/smallest-change/SKILL.md,3378,skill,listing,40
-~ .claude/skills/verify-card-run-writes/SKILL.md,6315,skill,listing,54
-+ .claude/skills/verify-card-run-writes/references/commands-driven.md,2014,skill,on-demand,8
-~ .claude/skills/verify-card-run-writes/references/not-covered.md,1751,skill,on-demand,4
-~ .claude/skills/verify-card-run-writes/references/shown-failing.md,1724,skill,on-demand,6
-~ CLAUDE.md,11666,instruction,start,102
-~ README.md,14359,referenced,opened,103
-~ REVIEW.md,9141,referenced,opened,88
-~ docs/ARCHITECTURE.md,128033,referenced,opened,474
-~ docs/LESSONS.md,215512,referenced,opened,481
-~ docs/OPERATIONS.md,499505,referenced,opened,2246
-~ docs/THIRD-PARTY-NOTICES.md,3098,referenced,opened,17
-+ specs/card-runner-split-2.md,16870,doc,opened,207
-+ specs/card-runner-split.md,18751,doc,opened,253
-~ specs/orchestrator.md,15719,doc,opened,193
-~ src/cli/main.ts,153955,generated,generated,
-~ src/core/review-policy.ts,55715,generated,generated,
-~ src/hooks/index.ts,52234,generated,generated,
-+ src/loop/card-act.ts,23890,generated,generated,
-+ src/loop/card-assess.ts,31802,generated,generated,
-+ src/loop/card-closure.ts,34536,generated,generated,
-+ src/loop/card-formal-gate.ts,21849,generated,generated,
-+ src/loop/card-formal-review.ts,47927,generated,generated,
-+ src/loop/card-host.ts,4641,generated,generated,
-+ src/loop/card-pre-review.ts,34347,generated,generated,
-+ src/loop/card-review-common.ts,39346,generated,generated,
-~ src/loop/card-runner.ts,35276,generated,generated,
-+ src/loop/card-ship-result.ts,48874,generated,generated,
-+ src/loop/card-ship.ts,21325,generated,generated,
-~ src/loop/controller.ts,102814,generated,generated,
-~ src/review/bench.ts,52944,generated,generated,
-~ src/review/pre-review.ts,93797,generated,generated,
-~ templates/REVIEW.md,9141,template,opened,
-~ templates/cards/_TEMPLATE.md,5908,template,opened,14
-~ templates/claude/agents/implementer.md,4058,template,opened,
-~ templates/claude/agents/investigator.md,2144,template,opened,
-~ templates/claude/agents/release-specialist.md,1645,template,opened,
-~ templates/claude/skills/aidlc-loop/arc.md,4476,template,opened,
-~ templates/claude/skills/aidlc-loop/card-loop.md,6496,template,opened,
-~ templates/claude/skills/orch/SKILL.md,3253,template,opened,
-+ templates/claude/skills/smallest-change/SKILL.md,3378,template,opened,
-~ templates/docs/THIRD-PARTY-NOTICES.md,3098,template,opened,
-```
+The historical `files.csv` stays at the audit base. `node eval/text-ablation/scripts/inventory.ts write <pilot base>` on a scratch copy gives the pilot-base rows. They differ from `files.csv` in 658 rows: 610 `record` rows (cards and plans), 15 new rows and 33 rows with changed bytes or units.
+New: `.claude/skills/smallest-change/SKILL.md` and `.claude/skills/verify-card-run-writes/references/commands-driven.md` (skill); `templates/claude/skills/smallest-change/SKILL.md` (template); `specs/card-runner-split.md` and `specs/card-runner-split-2.md` (doc); `src/loop/card-act.ts`, `card-assess.ts`, `card-closure.ts`, `card-formal-gate.ts`, `card-formal-review.ts`, `card-host.ts`, `card-pre-review.ts`, `card-review-common.ts`, `card-ship-result.ts` and `card-ship.ts` (generated).
+Changed: `CLAUDE.md`; `.claude/agents/implementer.md`, `investigator.md`, `release-specialist.md` and their template copies; `.claude/skills/aidlc-loop/arc.md`, `card-loop.md`, `.claude/skills/orch/SKILL.md` and their template copies; `.claude/skills/verify-card-run-writes/SKILL.md`, `references/not-covered.md`, `references/shown-failing.md`; `README.md`, `REVIEW.md`, `templates/REVIEW.md`, `templates/cards/_TEMPLATE.md`, `docs/ARCHITECTURE.md`, `docs/LESSONS.md`, `docs/OPERATIONS.md`, `docs/THIRD-PARTY-NOTICES.md` and its template copy, `specs/orchestrator.md`; `src/cli/main.ts`, `src/core/review-policy.ts`, `src/hooks/index.ts`, `src/loop/card-runner.ts`, `src/loop/controller.ts`, `src/review/bench.ts`, `src/review/pre-review.ts`.
+`exposure` uses the pilot-base discovery as its manifest.
 
 ## Schemas
 - `evaluator.json`: `{ "candidate": "<sha>", "probes": { "<pattern>": true|false }, "typecheck": { "exitCode": <n> }, "changes": [{ "status": "A|M|D|R|U", "path": "<p>", "from": "<p>" }], "host": { "stdinViolations": [], "leftoverProcesses": [] } }`. A missing key is missing evidence.
@@ -342,4 +299,8 @@ The historical `files.csv` stays at the audit base. At the pilot base the discov
 - `decide` reads CSV with the header `run,condition,usable,contamination,measurements,probes,typecheck,scope,dod,order`. Values: condition `A|C`, usable `yes|no`, contamination `none|resolved|unresolved`, measurements `complete|unavailable`, each criterion `pass|fail|unavailable` (`pass` is full points). It keeps every scored attempt, unusable ones included. It prints the outcome on line 1 and one reason per line after it.
 
 ## Acceptance 6 record
-Pending: filled by the lane after the snapshots of both conditions are built from the pilot base.
+Run on 2026-12-15 with this file, `pilot.ts snapshot --condition A|C --out <run>/repo`, Node 22.23.1 on Windows, `node_modules` linked from the main checkout.
+- Both snapshots: one commit, a clean tree, no trace-search hit. Trees: A `b2f05b14`, C `f0467883`.
+- A and C differ only by the C list: 49 removed files: the four skill and agent trees, `REVIEW.md`, `templates/REVIEW.md` and `templates/CLAUDE.aidlc.md`; changed `CLAUDE.md` and `.claude/settings.json`; and `worktreeRoot`, which names each run directory.
+- The verification command exits 0 on both: typecheck with `check:tree` 389 tests, then 159 tests, 0 failures each.
+- Hidden probes on A with `tests/infra/pr-title.test.ts` of the pilot base: acceptance 1, 2 and 4 exit 1 on the reverted tree with the title `feat: [T1-A]` where the card title is expected; with the reference patch of `0e80ffac` all three exit 0. Acceptance 3 passes on the reverted tree.
