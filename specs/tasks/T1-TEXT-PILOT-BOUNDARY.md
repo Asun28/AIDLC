@@ -78,3 +78,69 @@ npm run typecheck && node --test tests/surface/pilot-boundary.test.ts && node ev
 ```
 - Expected exit code: 0
 - Assertion: the three unit tests pass, and the probe prints the frozen expected lines.
+
+## PR summary
+
+### What
+The text-audit pilot gets a filesystem boundary for its worker. `boundaryCommand` builds a `wsl.exe` command that starts the worker in new WSL2 namespaces. The worker sees, of the host files, only its run directory, a read-only tools directory, the distro's `/usr` and an `/etc` allowlist.
+
+### Why / Intent
+R3 decision 1 of T1-TEXT-PILOT-HARNESS found a P0: a worker shell could read the original checkout, sibling runs, reference files and host credentials. The plan, section Pilot, forbids that access. Docker, Windows Sandbox and bwrap are absent on the host, so the boundary uses `unshare` and `pivot_root` in WSL2.
+
+### How / Behaviour
+Read `pilot-boundary.ts`, then `pilot-boundary.sh`, then the test. `boundaryCommand` refuses a run that holds or lies in the checkout, a run off a drive, a relative tools path and a malformed variable name. It gives `wsl.exe` only `SystemRoot`, `WSLENV` and the passed names. `pilot-boundary.sh` builds a tmpfs root, binds the run at `/work` and the tools read-only at `/tools`, calls `pivot_root` and detaches the old root. The worker then runs as uid 1000 of a nested user namespace with `env -i`.
+
+### System impact
+Nothing calls the module yet. T1-TEXT-PILOT-HARNESS uses it after its amendment.
+CLI/API/state compatibility: Not applicable: no command, option, configuration key or stored record changes.
+Performance and resource lifetime: the probe starts one `wsl.exe` under the shared runner with a 120 s bound. It writes a temporary directory under TEMP and removes it on every path.
+Concurrency and locking: Not applicable: each run gets its own namespaces and its own temporary directory, and no lock is taken.
+
+### Security
+Permissions and trust boundaries: the worker holds no capability over the boundary mounts, and the kernel locks every inherited mount. The worker keeps network access, which the model API needs; an egress boundary is a separate card.
+Untrusted input: the run path, the tools path and the variable names are checked before the command is built. The worker argv and fixed values pass as argv entries, never through a shell string.
+Secrets and personal data: the probe uses synthetic canary files only and prints no environment value.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/pilot-boundary.test.ts` asserts the `wsl.exe` argv, the exact `wsl.exe` environment and each refusal. DoD arm 3 probes a live boundary in the `Ubuntu` distro and compares 15 output lines with a frozen expectation.
+Failure cases: runs inside, equal to and above the checkout, a `..`-named child of the checkout, other letter case, UNC and relative paths, a relative tools path and five malformed names.
+Evidence and verification limits: the DoD passed on Windows 11 with WSL2 Ubuntu 24.04. CI runs arms 1 and 2 only, because arm 3 needs WSL2.
+
+### Risk
+Low: the module is new and has no caller.
+Failure and detection: a distro without unprivileged user namespaces makes the probe exit 1 and print the expected lines.
+Rollback and state recovery: revert the commit. The change leaves no state behind.
+
+### Ownership
+Card T1-TEXT-PILOT-BOUNDARY, goal g-20261215024020-a6f76a, plan `plans/agent-text-audit.md` section Pilot, issue 914.
+
+### Docs
+Not applicable: the plan asks for no changelog fragment, and no command or loop behaviour changes.
+
+## Attempt evidence
+RED: commit eada7c64. A stub `boundaryCommand` that throws `not implemented` fails all three unit tests (3 of 3 fail). GREEN: commit ecdcf5ef. The prototype in `_local/issue-cards-2026-12-15/pilot-isolation/proto.diff` was applied, with one change: the parent-directory test of `inside` takes `..` or `..\`, not any name that starts with two dots, and acceptance 3 gains the run `D:\Projects\AIDLC\..runs`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `pilot-boundary.test.ts` `acceptance 1` | pass |
+| 2 | `pilot-boundary.test.ts` `acceptance 2` | pass |
+| 3 | `pilot-boundary.test.ts` `acceptance 3` | pass |
+| 4 | DoD arm 3: `run open`, `sibling shut shut`, `checkout shut`, `shadow shut`, `interop shut` | pass |
+| 5 | DoD arm 3: `tools shut`, `remount shut`, `nested shut`, `id 1000` | pass |
+| 6 | DoD arm 3: `pid1 sh`, `fresh /dev/shm: /tmp:`, `shm private` | pass |
+| 7 | DoD arm 3: `root ...`, `mnt ...`, `etc ...`, `owned 0 unread 0`, `env HOME PILOT_CHECK PWD` | pass |
+| 8 | `git diff --stat origin/main`: three new files and this card; `npm run typecheck` covers the module through the test import | reviewer |
+
+Guard sweep on candidate ecdcf5ef. Each mutant ran alone in a `git archive` copy under D:/k/pilot-boundary-mut, never in the worktree, and the file was restored after each run. Unit mutants ran the test file; probe mutants ran arm 3. All 22 exited 1.
+- M1 `wslPath` passes a path without a drive letter: acceptance 3.
+- M2 a run inside the checkout allowed; M3 a run that holds the checkout allowed: acceptance 3.
+- M4 the parent-directory test dropped: acceptance 1, 2, 3. M4b any name that starts with `..` read as a parent: acceptance 3.
+- M5 the other-drive test dropped; M11 the drive letter keeps its case; M10 no `--pid`; M12 no `--ipc`: acceptance 1.
+- M6 a relative tools path allowed; M7 the name test unanchored; M8 fixed-value names unchecked: acceptance 3.
+- M9 `wsl.exe` gets the whole host environment: acceptance 2.
+- S1 no `pivot_root`: the script stops at `umount /old`. S2 the old root stays: `root` lists `old`.
+- S3 `/tools` writable: `tools open`, `nested open`. S4 `env` without `-i`: `env` lists the WSL variables. S5 passed names dropped: `env HOME PWD`.
+- S6 the worker stays root of the outer namespace: `remount open`, `nested open`, `id 0`. S7 the host `/dev/shm` bound: `shm mounted`.
+- S8 `/usr/local` visible; S9 `wsl.conf` in the allowlist: the `etc` line differs.
+No probe process stayed in the distro or in Windows after the DoD and the sweep (`ps -eo pid,ppid,cmd`, `Win32_Process`).
