@@ -91,7 +91,7 @@ The text-audit pilot worker gets a network boundary. It runs in a network namesp
 The original repository is public, so a worker shell with network access could fetch the reference solution. Plan section Pilot forbids that access. A filesystem boundary alone does not stop it. The host has no slirp4netns or pasta, so a short Python proxy forwards the one allowed destination.
 
 ### How / Behaviour
-Read `pilot-boundary.ts`, `pilot-boundary.sh`, `pilot-egress.py`, then the test. `boundaryCommand` takes `egress`, refuses any value that is not one lower-case `host:port`, and passes it to the script. The script starts the proxy on `/egress/proxy.sock` in the distro's network namespace. It then runs `unshare --net`, sets loopback up and starts a relay on `127.0.0.1:3128` to that socket. The worker gets `HTTPS_PROXY=http://127.0.0.1:3128`. The proxy tunnels only a request for the allowlisted target, and always to the allowlisted host; every other request gets 403.
+Read `pilot-boundary.ts`, `pilot-boundary.sh`, `pilot-egress.py`, then the test. `boundaryCommand` takes `egress`, refuses any value that is not one lower-case `host:port`, and passes it to the script. The script starts the proxy on `/egress/proxy.sock` in the distro's network namespace. It then runs `unshare --net`, sets loopback up and starts a relay on `127.0.0.1:3128` to that socket. The worker gets `HTTPS_PROXY=http://127.0.0.1:3128`. The proxy tunnels only a request for the allowlisted target, and always to the allowlisted host; every other request gets 403. When one end of a tunnel fails, the proxy shuts down both ends, so the worker gets an end of stream.
 
 ### System impact
 Nothing calls `boundaryCommand` yet. T1-TEXT-PILOT-HARNESS passes `egress` after its amendment.
@@ -106,9 +106,9 @@ Secrets and personal data: the probe uses a local stand-in and prints no environ
 Dependency changes: Not applicable: the proxy uses the Python standard library of the distro.
 
 ### Tests and review
-`tests/surface/pilot-boundary.test.ts` asserts the argv with the egress value, ten refused values and the reserved name `HTTPS_PROXY`. DoD arm 3 sends its proxy requests through the worker's `HTTPS_PROXY` value and probes past the relay.
+`tests/surface/pilot-boundary.test.ts` asserts the argv with the egress value, ten refused values and the reserved name `HTTPS_PROXY`. DoD arm 3 checks the exact `HTTPS_PROXY` value and sends one HTTPS request that uses it without `-x`. It then probes through the relay and past it.
 Failure cases: an empty value, a host without port, a wildcard, a list, upper case, ports 0 and 65536, a leading zero, a leading hyphen, a trailing newline, and the names `HTTPS_PROXY` and `https_proxy`.
-Evidence and verification limits: the DoD passed on Windows 11 with WSL2 Ubuntu 24.04. CI runs arms 1 and 2 only, because arm 3 needs WSL2. Seventeen one-at-a-time mutants each failed a DoD arm.
+Evidence and verification limits: the DoD passed on Windows 11 with WSL2 Ubuntu 24.04. CI runs arms 1 and 2 only, because arm 3 needs WSL2. Seventeen one-at-a-time mutants each failed a DoD arm. A hand repro, not in the DoD, shows that an upstream reset now ends the tunnel.
 
 ### Risk
 Low: the module has no caller yet.
@@ -128,9 +128,12 @@ Card run, goal g-20261215041403-d20a8d, base f8e45083. Files under `_local/lanes
 - Guard sweep (`mutants.txt`): the fifteen mutants of the Guard sweep section, one at a time, in a `git archive` copy of 0944f974. Each failed its arm; none survived. Mutants E1 and E3 made a TCP connect to 1.1.1.1:443, a DNS lookup and HTTPS requests to github.com. The other mutants made no public connection.
 - Kill-tree (`kill-tree.txt`): the worker sees the proxy and the relay as pids 66 and 69. After the 8 s runner timeout, no proxy, relay or sleep process is in the distro, at 0 ms and at 5000 ms.
 - R3 decision 1 blocked on two findings: a caller name could replace `HTTPS_PROXY`, and the probe did not check its value. Repair d04e24bd: the name check refuses `https_proxy` in any case, and the probe requests use `-x "$HTTPS_PROXY"`. Without the code change, acceptance 3 fails (`red-2.txt`).
-- Final sweep (`mutants-2.txt`): the fifteen mutants on d04e24bd, and U8 (the name not reserved) and E9 (`HTTPS_PROXY` names port 3129). Each failed its arm; none survived.
+- Final sweep (`mutants-2.txt` on d04e24bd, `mutants-3.txt` on 1d36849b): the fifteen mutants, and U8 (the name not reserved) and E9 (`HTTPS_PROXY` names port 3129). Each failed its arm; none survived.
 - Input forms of the repair hunks. Name check: `HTTPS_PROXY` and `https_proxy`, in `pass` and in `env`, refused (acceptance 3, U8); other letter cases share the existing `i` flag. Probe requests: the fixed value passes (DoD arm 3); a wrong port (E9) and no value (E7) give `000/000` on every request.
 - Left as is: `NO_PROXY` and `ALL_PROXY` are not reserved. They cannot widen egress, because the namespace has no other route; a caller that sets them only breaks its own run.
+- R3 decision 2 blocked on two findings. F2 again: the probe did not check the exact value or a request that relies on the environment. New F3: an upstream reset left the worker waiting. Repair 1d36849b: the probe line `proxy fixed 200` checks the value and sends `curl https://127.0.0.1:47613/` through the environment proxy. On a transport error, `pipe` shuts down both sockets.
+- F3 repro (`reset-repro.py`, `mutant-E10.txt`): a server on 127.0.0.1:47615 sends 7 bytes and then a reset; a client tunnels to it through the proxy and waits 5 s for an end of stream. Before the repair it times out (exit 1); after it, it gets the end of stream (exit 0). Mutant E10, the repair removed, exits 1.
+- Not in the DoD: the F3 reset case. Acceptance 3 fixes the stand-in as `python3 -m http.server`, which always sends FIN before close, so DoD arm 3 cannot make a reset. A probe stand-in that resets needs an amendment; this is a follow-up.
 - Not tested by an arm: `python3 -I`. It keeps the distro's `PYTHON*` variables away from the proxy and relay; the probe passes no such variable.
 
 | Item | Proof | Result |
@@ -139,7 +142,7 @@ Card run, goal g-20261215041403-d20a8d, base f8e45083. Files under `_local/lanes
 | 2 | `pilot-boundary.test.ts` acceptance 3 (DoD arm 2); mutants U1 to U6 and U8 | pass; each failed |
 | 3 | DoD arm 3 line `egress 200/200 403/000 403/000 403/000`; mutants E2 to E5, E8 and E9 | pass; each failed |
 | 4 | DoD arm 3 line `direct shut shut shut shut`; mutant E1 | pass; E1 failed with `direct open open open open` |
-| 5 | DoD arm 3 lines `root`, `env` and `trace shut shut`, all other lines equal; mutants E6 and E7 | pass; E6 failed with `trace open open`, E7 with `env HOME PILOT_CHECK PWD` |
+| 5 | DoD arm 3 lines `root`, `env`, `proxy fixed 200` and `trace shut shut`, all other lines equal; mutants E6, E7 and E9 | pass; E6 failed with `trace open open`, E7 with `env HOME PILOT_CHECK PWD` |
 | 6 | `git diff --stat f8e45083` lists only allow_paths; `npm run typecheck` (DoD arm 1) | pass; reviewer check at R3 |
 
 Prototype, not the card run: scratch clone D:/k/pilot-egress at 8eb76e5b, files under `_local/issue-cards-2026-12-15/pilot-egress/`.
