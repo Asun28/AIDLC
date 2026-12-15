@@ -24,7 +24,7 @@ test('acceptance 2: the wsl.exe environment holds SystemRoot, WSLENV naming only
 });
 
 test('acceptance 3: a run directory that holds or lies in the original checkout, a run path without a drive letter, a relative tools path and a malformed variable name are refused [R7]', () => {
-  for (const run of ['D:\\Projects\\AIDLC\\runs\\A-1', 'd:\\projects\\aidlc\\runs', 'D:\\Projects\\AIDLC', 'D:\\Projects', '\\\\server\\share\\run', 'runs\\A-1']) {
+  for (const run of ['D:\\Projects\\AIDLC\\runs\\A-1', 'd:\\projects\\aidlc\\runs', 'D:\\Projects\\AIDLC\\..runs', 'D:\\Projects\\AIDLC', 'D:\\Projects', '\\\\server\\share\\run', 'runs\\A-1']) {
     assert.throws(() => boundaryCommand({ ...base, run }), /run directory/, run);
   }
   assert.throws(() => boundaryCommand({ ...base, tools: 'opt/pilot-tools' }), /tools/);
