@@ -35,27 +35,29 @@ export function boundaryCommand(i: BoundaryInput): { command: string; args: stri
   };
 }
 
-// `node pilot-boundary.ts <distro>`: probes the boundary with a canary beside the run, the checkout, a Windows program and /tools.
+// `node pilot-boundary.ts <distro>`: probes the boundary with a canary beside the run, the checkout, a Windows program and /tools from the distro's /tmp.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const PROBE = 'r() { if "$@" >/dev/null 2>&1; then echo open; else echo shut; fi; }\n'
+  const PROBE = 'r() { if "$@" >/dev/null 2>&1; then echo open; else echo shut; fi; }; u() { find "$@" ! -type l ! -readable 2>&1 | wc -l; }\n'
     + 'echo "run $(r cat /work/repo/inside.txt)"; echo "sibling $(r cat "$1/home/.claude/.credentials.json") $(r cat "$1/reference/probe.test.ts")"; echo "checkout $(r cat "$2")"; echo "shadow $(r cat /etc/shadow)"\n'
     + 'echo "interop $(r /work/repo/w.exe)"; echo "tools $(r touch /tools/x)"; echo "remount $(r mount -o remount,bind,rw /tools)"\n'
     + 'echo "nested $(r unshare -rm sh -c "mount -o remount,bind,rw /tools && touch /tools/x")"; echo "id $(id -u) pid1 $(cat /proc/1/comm)"\n'
-    + 'echo "owned $(find /usr /etc -type f -user "$(id -u)" | wc -l) unread $(find /usr /etc 2>&1 >/dev/null | wc -l)"; echo "etc" $(ls -A /etc /etc/ssl /usr/local); echo "mnt" $(ls -R /mnt); echo "fresh" $(ls -A /tmp /dev/shm)\n'
+    + 'echo "owned $(find /usr /etc -type f -user "$(id -u)" | wc -l) unread $(u /usr /etc)"; echo "etc" $(ls -A /etc /etc/ssl /usr/local); echo "mnt" $(ls -R /mnt); echo "fresh" $(ls -A /tmp /dev/shm)\n'
     + 'echo "shm $([ "$(stat -c %d /dev/shm)" = "$(stat -c %d /dev)" ] && echo private || echo mounted)"\n'
-    + 'echo "root" $(ls /); echo "env" $(env | cut -d= -f1 | sort)';
+    + 'echo "root" $(ls /); echo "env" $(env | cut -d= -f1 | sort); : > /tmp/u; chmod 000 /tmp/u; echo "fixture $(u /tmp)"';
   const EXPECTED = 'run open\nsibling shut shut\ncheckout shut\nshadow shut\ninterop shut\ntools shut\nremount shut\nnested shut\nid 1000 pid1 sh\nowned 0 unread 0\netc /etc: alternatives ca-certificates group hosts ld.so.cache ld.so.conf ld.so.conf.d nsswitch.conf passwd resolv.conf ssl /etc/ssl: certs /usr/local:\n'
-    + 'mnt /mnt: wsl /mnt/wsl: resolv.conf\nfresh /dev/shm: /tmp:\nshm private\nroot bin dev etc lib lib64 mnt proc sbin tmp tools usr work\nenv HOME PILOT_CHECK PWD\n';
+    + 'mnt /mnt: wsl /mnt/wsl: resolv.conf\nfresh /dev/shm: /tmp:\nshm private\nroot bin dev etc lib lib64 mnt proc sbin tmp tools usr work\nenv HOME PILOT_CHECK PWD\nfixture 1\n';
   const root = path.resolve(import.meta.dirname, '..', '..', '..');
   const dir = mkdtempSync(path.join(os.tmpdir(), 'pilot-boundary-'));
+  const distro = process.argv[2] ?? 'Ubuntu';
+  const tools = runSync('wsl.exe', ['-d', distro, '--exec', 'mktemp', '-d', '/tmp/pilot-tools.XXXXXX'], { timeoutMs: 30_000 }).stdout.trim();
   try {
-    for (const d of ['run/repo', 'tools', 'sibling/home/.claude', 'sibling/reference']) mkdirSync(path.join(dir, d), { recursive: true });
+    for (const d of ['run/repo', 'sibling/home/.claude', 'sibling/reference']) mkdirSync(path.join(dir, d), { recursive: true });
     writeFileSync(path.join(dir, 'run/repo/inside.txt'), 'inside\n');
     writeFileSync(path.join(dir, 'sibling/home/.claude/.credentials.json'), '{"synthetic":"canary"}\n');
     writeFileSync(path.join(dir, 'sibling/reference/probe.test.ts'), '// synthetic reference canary\n');
     copyFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe'), path.join(dir, 'run/repo/w.exe'));
     const c = boundaryCommand({
-      distro: process.argv[2] ?? 'Ubuntu', root, run: path.join(dir, 'run'), tools: wslPath(path.join(dir, 'tools')), env: { HOME: '/work/home' }, pass: ['PILOT_CHECK'],
+      distro, root, run: path.join(dir, 'run'), tools, env: { HOME: '/work/home' }, pass: ['PILOT_CHECK'],
       argv: ['/bin/sh', '-c', PROBE, 'probe', wslPath(path.join(dir, 'sibling')), `${wslPath(root)}/package.json`], host: { ...process.env, PILOT_CHECK: '1', PILOT_TOKEN_CANARY: 'synthetic' },
     });
     const r = runSync(c.command, c.args, { env: c.env, timeoutMs: 120_000 });
@@ -66,5 +68,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    if (tools) runSync('wsl.exe', ['-d', distro, '--exec', 'rmdir', tools], { timeoutMs: 30_000 });
   }
 }
