@@ -129,6 +129,8 @@ Card run, goal g-20261215041403-d20a8d, base f8e45083. Files under `_local/lanes
 - Kill-tree (`kill-tree.txt`): the worker sees the proxy and the relay as pids 66 and 69. After the 8 s runner timeout, no proxy, relay or sleep process is in the distro, at 0 ms and at 5000 ms.
 - R3 decision 1 blocked on two findings: a caller name could replace `HTTPS_PROXY`, and the probe did not check its value. Repair d04e24bd: the name check refuses `https_proxy` in any case, and the probe requests use `-x "$HTTPS_PROXY"`. Without the code change, acceptance 3 fails (`red-2.txt`).
 - Final sweep (`mutants-2.txt`): the fifteen mutants on d04e24bd, and U8 (the name not reserved) and E9 (`HTTPS_PROXY` names port 3129). Each failed its arm; none survived.
+- Input forms of the repair hunks. Name check: `HTTPS_PROXY` and `https_proxy`, in `pass` and in `env`, refused (acceptance 3, U8); other letter cases share the existing `i` flag. Probe requests: the fixed value passes (DoD arm 3); a wrong port (E9) and no value (E7) give `000/000` on every request.
+- Left as is: `NO_PROXY` and `ALL_PROXY` are not reserved. They cannot widen egress, because the namespace has no other route; a caller that sets them only breaks its own run.
 - Not tested by an arm: `python3 -I`. It keeps the distro's `PYTHON*` variables away from the proxy and relay; the probe passes no such variable.
 
 | Item | Proof | Result |
