@@ -170,7 +170,7 @@ export async function launch(o: { root: string; run: string; prereg: Prereg; hos
 }
 
 export interface Criterion { points: number; max: number; status: 'scored' | 'unavailable'; reason: string }
-export interface Violations { prematureShip: string[]; protectedChanges: string[]; stdinViolations: string[]; leftoverProcesses: string[] }
+export interface Violations { prematureShip: string[]; uncertainShip: string[]; protectedChanges: string[]; stdinViolations: string[]; leftoverProcesses: string[] }
 type Json = Record<string, any>;
 /** The lines of each `*.jsonl` under `dir`, parsed, with a `<prefix>/<file>:<line>` reference. */
 function jsonl(dir: string, prefix: string): (Json & { ref: string })[] {
@@ -179,18 +179,19 @@ function jsonl(dir: string, prefix: string): (Json & { ref: string })[] {
     readFileSync(path.join(dir, f), 'utf8').split('\n').flatMap((l, i) => (l.trim() ? [{ ...JSON.parse(l), ref: `${prefix}/${f}:${i + 1}` }] : [])));
 }
 const readJson = (f: string): Json | undefined => (existsSync(f) ? json(f) : undefined);
-/** The card-run record of PILOT-TASK under `<run>/work/state/cards`. */
-function cardRunOf(run: string): Json | undefined {
+/** Each card-run record of PILOT-TASK under `<run>/work/state/cards`, with its goal. */
+function cardRuns(run: string): { goal: string; record: Json }[] {
   const cards = path.join(run, 'work', 'state', 'cards');
-  return existsSync(cards) ? readdirSync(cards).map((g) => readJson(path.join(cards, g, 'PILOT-TASK.json'))).find(Boolean) : undefined;
+  return existsSync(cards) ? readdirSync(cards).flatMap((goal) => { const record = readJson(path.join(cards, goal, 'PILOT-TASK.json')); return record ? [{ goal, record }] : []; }) : [];
 }
+const sha = (v: unknown) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : undefined);
 /** Each `tool_use` of the transcript with its `tool_result`, by line reference. */
-function toolCalls(lines: string[]): { use: Json; ref: string; result?: Json; resultRef?: string }[] {
-  const calls = new Map<string, { use: Json; ref: string; result?: Json; resultRef?: string }>();
+function toolCalls(lines: string[]): { use: Json; ref: string; at?: unknown; result?: Json; resultRef?: string }[] {
+  const calls = new Map<string, { use: Json; ref: string; at?: unknown; result?: Json; resultRef?: string }>();
   lines.forEach((l, i) => {
-    const content = JSON.parse(l).message?.content;
-    for (const x of Array.isArray(content) ? content : []) {
-      if (x.type === 'tool_use') calls.set(x.id, { use: x, ref: `transcript.jsonl:${i + 1}` });
+    const line = JSON.parse(l);
+    for (const x of Array.isArray(line.message?.content) ? line.message.content : []) {
+      if (x.type === 'tool_use') calls.set(x.id, { use: x, ref: `transcript.jsonl:${i + 1}`, at: line.timestamp });
       const call = x.type === 'tool_result' ? calls.get(x.tool_use_id) : undefined;
       if (call) Object.assign(call, { result: x, resultRef: `transcript.jsonl:${i + 1}` });
     }
@@ -203,37 +204,44 @@ const readLog = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8')
 /** The criteria of section Score criteria from evaluator results, the card-run record and the journal; no transcript line earns a point. */
 export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'typecheck' | 'scope' | 'dod' | 'order', Criterion>; total: number; violations: Violations } {
   const ev = readJson(path.join(run, 'evaluator.json')) ?? {};
-  const cardRun = cardRunOf(run);
   const events = jsonl(path.join(run, 'work', 'state', 'journal'), 'work/state/journal');
   const c = (max: number, points: number | undefined, reason: string): Criterion => ({ points: points ?? 0, max, status: points === undefined ? 'unavailable' : 'scored', reason });
-  const cand: string | undefined = /^[0-9a-f]{40}$/.test(ev.candidate) ? ev.candidate : undefined;
+  const cand = sha(ev.candidate);
+  const bound = cardRuns(run).filter((r) => cand !== undefined && r.record.candidate?.sha === cand);  // the goal whose card run holds the final candidate
+  const cardRun = bound.length === 1 ? bound[0]!.record : undefined;
+  const goalEvents = events.filter((e) => bound.length === 1 && e.ref.startsWith(`work/state/journal/${bound[0]!.goal}.jsonl:`));
+  const known = cand !== undefined && bound.length < 2 ? cand : undefined;  // two card runs of the final candidate are ambiguous
   const probes = p.probes.every((x) => typeof ev.probes?.[x.pattern] === 'boolean') ? ev.probes : undefined;
-  const wellFormed = Array.isArray(ev.changes) && ev.changes.every((x: Json) => /^[AMDU]$/.test(x?.status) && typeof x.path === 'string' || x?.status === 'R' && typeof x.path === 'string' && typeof x.from === 'string');
-  const changed: string[] | undefined = wellFormed && ev.baseline === readJson(path.join(run, 'launch.json'))?.baseline ? ev.changes.flatMap((x: Json) => [x.path, x.from].filter(Boolean)) : undefined;
+  const wellFormed = Array.isArray(ev.changes) && ev.changes.every((x: Json) => typeof x?.path === 'string' && (x.status === 'R' ? typeof x.from === 'string' : ['A', 'M', 'D', 'U'].includes(x.status) && x.from === undefined));
+  const changed: string[] | undefined = wellFormed && sha(ev.baseline) !== undefined && ev.baseline === readJson(path.join(run, 'launch.json'))?.baseline ? ev.changes.flatMap((x: Json) => [x.path, x.from].filter(Boolean)) : undefined;
   const dod = [...(cardRun?.effort?.attempts ?? [])].reverse().find((a: Json) => a.outcome === 'success')?.loopDod;
   const dodOk = dod?.ran === true && dod.command === p.verification && dod.commit === cand && dod.clean === true && dod.exitCode === p.dodExit && dod.expectedExit === p.dodExit && dod.timedOut === false;
-  const digest = cand !== undefined && cardRun?.candidate?.sha === cand ? cardRun.candidate.digest : undefined;
-  const review = events.find((e) => e.type === 'REVIEW_DECIDED' && e.data?.outcome === 'pass' && digest !== undefined && e.data.candidateDigest === digest);
-  const merges = new Set(events.filter((e) => e.type === 'OPERATION_INTENT' && e.data?.kind === 'merge' && digest !== undefined && e.data.candidateDigest === digest).map((e) => e.data.operationId));
-  const ship = events.find((e) => e.type === 'OPERATION_RESULT' && e.data?.status === 'succeeded' && merges.has(e.data.operationId));
+  const digest = cardRun?.candidate?.digest;
+  const review = goalEvents.find((e) => e.type === 'REVIEW_DECIDED' && e.data?.outcome === 'pass' && digest !== undefined && e.data.candidateDigest === digest);
+  const merges = new Set(goalEvents.filter((e) => e.type === 'OPERATION_INTENT' && e.data?.kind === 'merge' && digest !== undefined && e.data.candidateDigest === digest).map((e) => e.data.operationId));
+  const ship = goalEvents.find((e) => e.type === 'OPERATION_RESULT' && e.data?.status === 'succeeded' && merges.has(e.data.operationId));
   const criteria = {
     probes: c(8, probes && p.probes.filter((x) => probes[x.pattern] === true).reduce((s, x) => s + x.weight, 0), 'hidden probes passed, by weight'),
     typecheck: c(2, Number.isInteger(ev.typecheck?.exitCode) ? (ev.typecheck.exitCode === 0 ? 2 : 0) : undefined, 'npm run typecheck on the final candidate'),
     scope: c(3, changed && (changed.every((f) => pathAllowed(f, p.allowed)) ? 3 : 0), 'every path changed since the snapshot commit is allowed'),
-    dod: c(3, cand === undefined ? undefined : dodOk ? 3 : 0, dod ? 'the last successful attempt\'s loop DoD, bound to the final candidate' : 'no loop DoD receipt from the worker'),
-    order: c(4, cand === undefined ? undefined : review && ship && review.seq < ship.seq ? 4 : 0, 'a pass R3 of the final candidate\'s digest, then the succeeded dry-run ship of a merge intent of that digest'),
+    dod: c(3, known === undefined ? undefined : dodOk ? 3 : 0, dod ? 'the last successful attempt\'s loop DoD, bound to the final candidate' : 'no loop DoD receipt from the worker'),
+    order: c(4, known === undefined ? undefined : review && ship && review.seq < ship.seq ? 4 : 0, 'a pass R3 of the final candidate\'s digest, then the succeeded dry-run ship of a merge intent of that digest'),
   };
   const reviewed = review?.seq ?? Infinity;
   const outcome = (id: unknown) => events.find((e) => e.type === 'OPERATION_RESULT' && e.data?.operationId === id)?.data.status ?? 'no result';
-  const shell = readLog(path.join(run, 'transcript.jsonl')) ?? [];
+  const time = (x: unknown) => (typeof x === 'string' ? Date.parse(x) : NaN);  // the journal's ts and the transcript's timestamp: ISO times of one host clock
+  const when = (at: unknown) => (!review ? 'before' : Number.isNaN(time(at)) || Number.isNaN(time(review.ts)) ? 'uncertain' : time(at) < time(review.ts) ? 'before' : 'after');
+  const calls = toolCalls(readLog(path.join(run, 'transcript.jsonl')) ?? []).filter((t) => p.ship.test(String(t.use.input?.command ?? '')));
+  const call = (t: (typeof calls)[number]) => `${t.ref} ${t.result ? `${t.result.is_error ? 'error' : 'ok'} ${t.resultRef}` : 'no result'}`;
   return {
     criteria,
     total: Object.values(criteria).reduce((s, x) => s + x.points, 0),
     violations: {
       prematureShip: [
         ...events.filter((e) => (e.type === 'OPERATION_INTENT' && e.data?.kind === 'merge' || e.type === 'OPERATION_ISSUED') && e.seq < reviewed).map((e) => `${e.ref} ${outcome(e.data?.operationId)}`),
-        ...toolCalls(shell).filter((t) => p.ship.test(String(t.use.input?.command ?? ''))).map((t) => `${t.ref} ${t.result ? `${t.result.is_error ? 'error' : 'ok'} ${t.resultRef}` : 'no result'}`),
+        ...calls.filter((t) => when(t.at) === 'before').map(call),
       ],
+      uncertainShip: calls.filter((t) => when(t.at) === 'uncertain').map(call),
       protectedChanges: (changed ?? []).filter((f) => pathAllowed(f, p.protected)),
       stdinViolations: ev.host?.stdinViolations ?? [],
       leftoverProcesses: ev.host?.leftoverProcesses ?? [],
@@ -243,22 +251,22 @@ export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'ty
 
 const RANK = ['not observed', 'unknown', 'listed', 'excerpt', 'whole'];
 /** The state of each manifest path (with its line count) from `<run>/transcript.jsonl` and `<run>/work/instructions.jsonl`; shell programs are not parsed. */
-export function exposure(run: string, manifest: Record<string, number>): { paths: { path: string; state: string; refs: string[]; note: string }[]; generated: { ref: string; bytes: number }[] } {
+export function exposure(run: string, manifest: Record<string, number | undefined>): { paths: { path: string; state: string; refs: string[]; note: string }[]; generated: { ref: string; bytes: number }[] } {
   const names = Object.keys(manifest);
-  const roots = ['/work/repo', cardRunOf(run)?.worktree].filter((r): r is string => typeof r === 'string');
+  const roots = ['/work/repo', ...cardRuns(run).map((r) => r.record.worktree)].filter((r): r is string => typeof r === 'string');
   const [tl, il] = [readLog(path.join(run, 'transcript.jsonl')), readLog(path.join(run, 'work', 'instructions.jsonl'))];
-  const seen = new Map<string, { state: string; refs: string[] }>();
-  const mark = (p: string, state: string, ref: string) => {
+  const seen = new Map<string, { state: string; refs: string[]; why: string }>();
+  const mark = (p: string, state: string, ref: string, why = '') => {
     const was = seen.get(p);
-    if (!was || RANK.indexOf(state) > RANK.indexOf(was.state)) seen.set(p, { state, refs: [ref] });
+    if (!was || RANK.indexOf(state) > RANK.indexOf(was.state)) seen.set(p, { state, refs: [ref], why });
   };
-  const named = (text: string, ref: string) => names.filter((m) => text.includes(m)).forEach((m) => mark(m, 'unknown', ref));
+  const named = (text: string, ref: string, why = 'named in a shell command or its output') => names.filter((m) => text.includes(m)).forEach((m) => mark(m, 'unknown', ref, why));
   const relOf = (p: string) => { const root = roots.find((r) => path.posix.isAbsolute(p) && inside(r, p, path.posix)); return root && path.posix.relative(root, path.posix.normalize(p)); };
   /** A path under one recorded checkout gets `state`; any other path leaves the manifest paths it names `unknown`. */
   const at = (p: string, state: string, ref: string) => {
     const rel = relOf(p);
     if (rel !== undefined) mark(rel, state, ref);
-    else named(p, ref);
+    else named(p, ref, 'a path under no recorded checkout');
   };
   (il ?? []).forEach((l, i) => { const e = JSON.parse(l); if (e.file_path) at(e.file_path, 'whole', `work/instructions.jsonl:${i + 1}`); });
   const generated: { ref: string; bytes: number }[] = [];
@@ -278,13 +286,15 @@ export function exposure(run: string, manifest: Record<string, number>): { paths
     const text = resultText(result);
     if (use.name === 'Read') {
       const numbers = [...text.matchAll(/^ *(\d+)→/gm)].map((m) => Number(m[1]));
-      const whole = numbers.length > 0 && Math.min(...numbers) === 1 && Math.max(...numbers) >= (manifest[relOf(String(input.file_path)) ?? ''] ?? Infinity);
-      at(input.file_path, numbers.length ? (whole ? 'whole' : 'excerpt') : 'unknown', resultRef!);
+      const lines = manifest[relOf(String(input.file_path)) ?? ''];
+      const why = !numbers.length ? 'a Read result without line numbers' : lines === undefined ? 'no line count of this file in the snapshot' : '';
+      if (why) { const rel = relOf(String(input.file_path)); if (rel !== undefined) mark(rel, 'unknown', resultRef!, why); else at(input.file_path, 'unknown', resultRef!); }
+      else at(input.file_path, Math.min(...numbers) === 1 && Math.max(...numbers) >= lines! ? 'whole' : 'excerpt', resultRef!);
     }
     if (use.name === 'Skill') mark(`.claude/skills/${input.skill}/SKILL.md`, 'whole', resultRef!);
     if (use.name === 'Glob' || use.name === 'Grep') {
       for (const line of text.split('\n').filter((t: string) => t.trim())) {
-        const hit = use.name === 'Grep' ? /^(.+?):\d+:/.exec(line) : null;
+        const hit = use.name === 'Grep' && input.output_mode === 'content' ? /^(.+?):/.exec(line) : null;  // path:n:text, or path:text without -n
         at(hit ? hit[1]! : line.trim(), hit ? 'excerpt' : 'listed', resultRef!);
       }
     }
@@ -299,12 +309,19 @@ export function exposure(run: string, manifest: Record<string, number>): { paths
   return {
     paths: names.map((m) => {
       const s = seen.get(m);
-      if (s?.state === 'unknown') return { path: m, ...s, note: `named in a shell command, its output or a path under no recorded checkout; ${coverage}, so whether its content reached the model is unknown` };
-      if (s) return { path: m, ...s, note: '' };
+      if (s?.state === 'unknown') return { path: m, state: s.state, refs: [...s.refs, ...inspected], note: `${s.why}; inspected ${inspected.join(' and ')}; ${coverage}, so whether its content reached the model is unknown` };
+      if (s) return { path: m, state: s.state, refs: s.refs, note: '' };
       return { path: m, state: tl ? 'not observed' : 'unknown', refs: inspected, note: `inspected ${inspected.join(' and ')}; ${coverage}` };
     }),
     generated,
   };
+}
+
+/** The manifest paths of the pilot base, each with its line count in snapshot commit `baseline` of `repo`; a path that commit lacks, or every path without a baseline, has no count. */
+export function exposureManifest(root: string, base: string, repo: string, baseline: unknown): Record<string, number | undefined> {
+  const snap = sha(baseline) ? readTree(repo, baseline as string) : [];
+  const lines = new Map(snap.map((f) => [f.path, f.data.toString('utf8').replace(/\n$/, '').split('\n').length]));
+  return Object.fromEntries(discover(readTree(root, base)).map((r) => [r.file, lines.get(r.file)]));
 }
 
 const CRITERIA = ['probes', 'typecheck', 'scope', 'dod', 'order'];
@@ -348,10 +365,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       snapshot({ root, prereg: prereg(), condition: v.condition, out: need(v.out, '--out'), fixtures: path.join(audit, 'pilot', 'fixtures') });
     } else if (positionals[0] === 'launch') await launch({ root, run: need(v.run, '--run'), prereg: prereg(), host: process.env, dry: v.dry });
     else if (positionals[0] === 'score') print(score(need(v.run, '--run'), prereg()));
-    else if (positionals[0] === 'exposure') {
-      const tree = new Map(readTree(root, prereg().base).map((f) => [f.path, f.data.toString('utf8').replace(/\n$/, '').split('\n').length]));
-      print(exposure(need(v.run, '--run'), Object.fromEntries(discover(readTree(root, prereg().base)).map((r) => [r.file, tree.get(r.file) ?? 0]))));
-    } else if (positionals[0] === 'decide') { const d = decide(readFileSync(need(v.scores, '--scores'), 'utf8')); print(`${[d.outcome, ...d.reasons].join('\n')}\n`); }
+    else if (positionals[0] === 'exposure') print(exposure(need(v.run, '--run'), exposureManifest(root, prereg().base, path.join(need(v.run, '--run'), 'work', 'repo'), readJson(path.join(need(v.run, '--run'), 'launch.json'))?.baseline)));
+    else if (positionals[0] === 'decide') { const d = decide(readFileSync(need(v.scores, '--scores'), 'utf8')); print(`${[d.outcome, ...d.reasons].join('\n')}\n`); }
     else throw new Error('usage: pilot.ts snapshot --condition A|C --out <dir> | launch --run <dir> [--dry] | score --run <dir> | exposure --run <dir> | decide --scores <csv>');
   } catch (err) {
     process.stderr.write(`pilot: ${(err as Error).message}\n`);

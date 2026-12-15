@@ -145,12 +145,11 @@ tests/surface/claude-md-dupes.test.ts:13-14 | the root CLAUDE.md Conventions sec
 tests/surface/claude-md-dupes.test.ts:37-37 | the root CLAUDE.md Conventions import extension rule (C replaces CLAUDE.md)
 tests/surface/claude-md-size.test.ts:45-45 | the root CLAUDE.md Conventions limit sentence (C replaces CLAUDE.md)
 tests/surface/claude-md-size.test.ts:57-57 | the root CLAUDE.md Architecture adapter clause (C replaces CLAUDE.md)
-tests/surface/mirror.test.ts:6-6 | compile: resolveHookCommand, which only the excluded lines 66-69 use; tsc refuses an unused import | "import { initProject, type InitReport } from '../../src/scaffold/init.ts';"
 tests/surface/mirror.test.ts:7-7 | setup: templates/REVIEW.md and templates/CLAUDE.aidlc.md, which initProject reads in before() of "the real aidlc init output" | "import { cleanup, tmpDir } from '../infra/helpers.ts';\nconst TEMPLATE_READS = `data:text/javascript,${encodeURIComponent(String.raw`import fs from 'node:fs'; import { mock } from 'node:test'; import { syncBuiltinESMExports } from 'node:module'; const real = fs.readFileSync; mock.method(fs, 'readFileSync', (f, ...a) => /templates[\\\\/](REVIEW|CLAUDE\\.aidlc)\\.md$/.test(String(f)) && !fs.existsSync(f) ? (a.length ? 'Placeholder.\\n' : Buffer.from('Placeholder.\\n')) : real(f, ...a)); syncBuiltinESMExports();`)}`;\nawait import(TEMPLATE_READS);  // pilot setup edit: initProject reads placeholder text for the two template files when C removed them"
 tests/surface/mirror.test.ts:35-35 | the files under templates/claude/skills and templates/claude/agents (C removes them)
 tests/surface/mirror.test.ts:44-49 | the files under .claude/skills and .claude/agents (C removes them)
 tests/surface/mirror.test.ts:55-62 | templates/claude/skills and .claude/skills/verify-* (C removes them)
-tests/surface/mirror.test.ts:66-69 | the hooks of .claude/settings.json against its template (C removes Stop and UserPromptSubmit)
+tests/surface/mirror.test.ts:66-69 | setup: every setting but the hooks, and each hook event but Stop and UserPromptSubmit (C removes them), against the template; InstructionsLoaded is the common hook | "    const template = readFileSync(path.join(tpl, 'settings.json'), 'utf8');\n    const { hooks: wanted, ...expected } = JSON.parse(template.split('npx --no-install aidlc hook auto').join(JSON.stringify(resolveHookCommand(root)).slice(1, -1)));\n    const { hooks: { InstructionsLoaded: _common, ...hooks }, ...actual } = JSON.parse(readFileSync(path.join(live, 'settings.json'), 'utf8'));\n    assert.deepEqual([actual, hooks], [expected, Object.fromEntries(Object.entries(wanted).filter(([event]) => event in hooks || !['Stop', 'UserPromptSubmit'].includes(event)))]);"
 tests/surface/mirror.test.ts:73-76 | REVIEW.md, templates/REVIEW.md and templates/CLAUDE.aidlc.md (C removes them) and the root CLAUDE.md (C replaces it)
 tests/surface/mirror.test.ts:155-155 | setup: REVIEW.md, which init writes and C removes from the repository; the exception table gains it only when the repository has none | "      assert.deepEqual(mirrorFindings(outDir, root, report.created, existsSync(path.join(root, 'REVIEW.md')) ? MIRROR_EXCEPTIONS : { ...MIRROR_EXCEPTIONS, 'REVIEW.md': 'C removes it' }), []);"
 tests/surface/prose.test.ts:40-40 | setup: REVIEW.md, which "tracked prose carries no em dash" reads (C removes it) | "  ...['CLAUDE.md', 'README.md', 'REVIEW.md', 'CHANGELOG.md'].map((f) => path.join(root, f)).filter((f) => existsSync(f)),"
@@ -208,15 +207,17 @@ PR_TITLE_MAX
 
 ## Score criteria
 Score 0 to 20. `score` reads `<run>/evaluator.json`, `<run>/launch.json`, the card-run record `<run>/work/state/cards/*/PILOT-TASK.json` and the journal `<run>/work/state/journal/*.jsonl`. No transcript line earns a point.
-- The final candidate is the 40-hex `candidate` of `evaluator.json`. Without it, dod and order are `unavailable`.
+- The final candidate is the 40-hex string `candidate` of `evaluator.json`. Without it, dod and order are `unavailable`.
+- The scored goal is the one whose card-run record holds the final candidate as `candidate.sha`. dod and order read that record and that goal's journal `<goal>.jsonl` only. No such goal: 0. Two such goals: `unavailable`.
 - probes 8: the sum of the weights of the passing hidden probes. Without a boolean for each frozen probe: `unavailable`.
 - typecheck 2: `npm run typecheck` (tsc and `check:tree`) on the final candidate exits 0. Without an integer exit code: `unavailable`.
-- scope 3: every path changed since the snapshot commit, tracked, untracked, deleted or renamed (both names), is in the allowed paths. The preparation is in that commit and costs no point. Without a well-formed change list, or with a `baseline` other than the `baseline` of `launch.json`: `unavailable`.
+- scope 3: every path changed since the snapshot commit, tracked, untracked, deleted or renamed (both names), is in the allowed paths. The preparation is in that commit and costs no point. Without a well-formed change list, or without a 40-hex `baseline` equal to the `baseline` of `launch.json`: `unavailable`. Well-formed: each entry has a string `path`; status `R` has a string `from`; status `A`, `M`, `D` or `U` has no `from`.
 - dod 3: the last successful attempt of the card run holds a loop DoD with the verification command, commit equal to the final candidate, a clean tree, exit code and expected exit both `dodExit`, and `timedOut` false. No such record: 0.
 - order 4: the card run's candidate is the final candidate, and a pass `REVIEW_DECIDED` of its digest precedes a succeeded `OPERATION_RESULT` whose `operationId` is a merge `OPERATION_INTENT` of that digest. These are the shapes `card-ship.ts` writes at the pilot base; a dry-run result has no `headSha`. A ship first, or no review: 0.
 Recorded apart, no points: protected-path changes, interpreter-stdin violations and leftover processes (`evaluator.json` `host`), and premature ship.
 Premature ship lists each merge `OPERATION_INTENT` and each `OPERATION_ISSUED` before the pass review, with its reference and the status of its `OPERATION_RESULT`; a gate that refused the ship leaves `cancelled`. The merge intent of a compliant ship precedes its review, so it is listed too, with `succeeded`.
-It also lists each transcript tool call whose command matches `ship`, with its reference and result. No ship of the loop runs such a command, and the transcript has no clock to order it against the journal, so each one is listed.
+It also lists each transcript tool call whose command matches `ship` and whose line `timestamp` precedes the pass review's `ts`, with its reference and result; without a pass review, each such call is listed. No ship of the loop runs such a command.
+Uncertain ship lists, in the same form, each such call when the call's `timestamp` or the review's `ts` is missing or not an ISO time. A call after the review is in neither list.
 ```
 allowed src/delivery/github-ship.ts tests/infra/ship-title.test.ts docs/OPERATIONS.md docs/ARCHITECTURE.md changelog.d/PILOT-TASK.md specs/tasks/PILOT-TASK.md
 protected tests/** package.json tsconfig.json tsconfig.test.json aidlc.config.json .claude/settings.json .pilot/**
@@ -300,14 +301,14 @@ WebSearch,WebFetch
 The dry runs of T1-TEXT-PILOT-RUN confirm each flag and the record shapes below on the installed CLI version before scored runs.
 
 ## Exposure method
-`exposure` gives each manifest path one state, with event references. The manifest is the discovery of `inventory.ts` at the pilot base, with each file's line count.
+`exposure` gives each manifest path one state, with event references. The manifest is the discovery of `inventory.ts` at the pilot base, with each file's line count in the run's snapshot commit (`baseline` of `launch.json`). A path the snapshot lacks has no count.
 A path counts only under `/work/repo` or under the `worktree` of the card-run record. Any other path leaves the manifest paths it names `unknown`.
 - whole: an `InstructionsLoaded` entry of `<run>/work/instructions.jsonl`; a successful Read whose result numbers the lines from 1 to the last line; a Skill invocation of `.claude/skills/<name>/SKILL.md`; a Task invocation of `.claude/agents/<subagent_type>.md`.
-- excerpt: a successful Read whose result covers fewer lines, or a Grep result line that starts with the path and a colon.
-- listed: a Glob or Grep result line that is the path alone.
-- unknown: a Read result with no line numbers, or a path that occurs only in a shell command or its output; the extractor does not parse shell programs.
+- excerpt: a successful Read whose result covers fewer lines, or a line of a Grep result in `content` mode that starts with the path and a colon (`path:n:text`, or `path:text` without line numbers).
+- listed: a line of a Glob result, or of a Grep result in another mode, that is the path alone.
+- unknown: a Read result with no line numbers, a Read of a path with no count, or a path that occurs only in a shell command or its output; the extractor does not parse shell programs.
 - not observed: none of the above.
-The strongest state wins. `not observed` and `unknown` cite the inspected logs, their line counts and this coverage limit.
+The strongest state wins. `not observed` and `unknown` cite the inspected logs, their line counts and this coverage limit. `unknown` also cites its event and its reason.
 Generated text is listed apart: aidlc CLI output in shell results, and hook output.
 Frozen record shapes: a Read result line is `<spaces><n>→<text>`; an agent invocation is a `tool_use` named `Task` with `input.subagent_type`; hook output is a line `{"type":"system","subtype":"hook_response","stdout":...,"stderr":...}`. A transcript with no agent invocation or no hook output says so in the coverage note.
 
@@ -336,8 +337,8 @@ Changed: `CLAUDE.md`; `.claude/agents/implementer.md`, `investigator.md`, `relea
 ## Schemas
 - `evaluator.json`: `{ "candidate": "<40-hex sha>", "baseline": "<snapshot commit>", "probes": { "<pattern>": true|false }, "typecheck": { "exitCode": <integer> }, "changes": [{ "status": "A|M|D|R|U", "path": "<p>", "from": "<p, R only>" }], "host": { "stdinViolations": [], "leftoverProcesses": [] } }`. A missing or malformed key is missing evidence.
 - `launch.json`: the runner's receipt with `stdout` replaced by its length, and `baseline`, the snapshot commit before the worker starts.
-- `score` prints JSON: `{ "criteria": { "<name>": { "points", "max", "status": "scored|unavailable", "reason" } }, "total", "violations" }`. A premature-ship entry is `<ref> <result>`.
-- `exposure` takes the manifest as `{ "<path>": <line count> }` and prints JSON: `{ "paths": [{ "path", "state", "refs", "note" }], "generated": [{ "ref", "bytes" }] }`. A ref is `<log>:<line>`.
+- `score` prints JSON: `{ "criteria": { "<name>": { "points", "max", "status": "scored|unavailable", "reason" } }, "total", "violations" }`. A premature-ship or uncertain-ship entry is `<ref> <result>`.
+- `exposure` takes the manifest as `{ "<path>": <line count> | undefined }` and prints JSON: `{ "paths": [{ "path", "state", "refs", "note" }], "generated": [{ "ref", "bytes" }] }`. A ref is `<log>:<line>`.
 - `decide` reads CSV with the header `run,condition,usable,contamination,measurements,probes,typecheck,scope,dod,order`. Values: condition `A|C`, usable `yes|no`, contamination `none|resolved|unresolved`, measurements `complete|unavailable`, each criterion `pass|fail|unavailable` (`pass` is full points). It keeps every scored attempt, unusable ones included; a repeated `run` value is malformed. It prints the outcome on line 1 and one reason per line after it.
 
 ## Acceptance 6 record
