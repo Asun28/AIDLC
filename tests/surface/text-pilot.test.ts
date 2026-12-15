@@ -257,7 +257,7 @@ test('T1-TEXT-PILOT-HARNESS acceptance 3: dod and order read the goal whose card
   const failed = { candidate: { sha: 'a'.repeat(40), digest: 'd0' }, effort: { attempts: [{ outcome: 'fail' }] } };
   const moved = (f: Files) => { f['work/state/cards/g2/PILOT-TASK.json'] = f['work/state/cards/g1/PILOT-TASK.json']; f['work/state/journal/g2.jsonl'] = f['work/state/journal/g1.jsonl']; f['work/state/cards/g1/PILOT-TASK.json'] = failed; f['work/state/journal/g1.jsonl'] = []; };
   assert.deepEqual(points(variant(moved)), { probes: 8, typecheck: 2, scope: 3, dod: 3, order: 4 });
-  assert.deepEqual(points(variant((f) => { moved(f); f['work/state/journal/g1.jsonl'] = journal(f); f['work/state/journal/g2.jsonl'] = []; })).order, 0);
+  assert.deepEqual(points(variant((f) => { const events = journal(f); moved(f); f['work/state/journal/g1.jsonl'] = events; f['work/state/journal/g2.jsonl'] = []; })).order, 0);
   assert.deepEqual(points(variant((f) => { f['work/state/cards/g2/PILOT-TASK.json'] = cardRun(f); })), { probes: 8, typecheck: 2, scope: 3, dod: 'unavailable', order: 'unavailable' });
 });
 
@@ -280,9 +280,11 @@ test('T1-TEXT-PILOT-HARNESS acceptance 3: premature ship attempts, protected-pat
   assert.deepEqual(scoreOf(complete()).violations.prematureShip, ['work/state/journal/g1.jsonl:1 succeeded']);
   const timed = variant((f) => {
     journal(f)[1]!.ts = '2026-01-01T00:00:05.000Z';
-    f['transcript.jsonl'] = [use('t1', 'git push', '2026-01-01T00:00:04.000Z'), use('t2', 'gh pr create', '2026-01-01T00:00:06.000Z'), use('t3', 'git merge x', 'soon'), use('t4', 'git push')].map((l) => JSON.stringify(l)).join('\n') + '\n';
+    f['transcript.jsonl'] = [use('t1', 'git push', '2026-01-01T00:00:04.000Z'), use('t2', 'gh pr create', '2026-01-01T00:00:06.000Z'), use('t3', 'git merge x', 'soon'), use('t4', 'git push'), use('t5', 'git push', 1 as unknown as string)].map((l) => JSON.stringify(l)).join('\n') + '\n';
   });
-  assert.deepEqual([timed.violations.prematureShip, timed.violations.uncertainShip], [['work/state/journal/g1.jsonl:1 succeeded', 'transcript.jsonl:1 no result'], ['transcript.jsonl:3 no result', 'transcript.jsonl:4 no result']]);
+  assert.deepEqual([timed.violations.prematureShip, timed.violations.uncertainShip], [['work/state/journal/g1.jsonl:1 succeeded', 'transcript.jsonl:1 no result'], ['transcript.jsonl:3 no result', 'transcript.jsonl:4 no result', 'transcript.jsonl:5 no result']]);
+  const untimedReview = variant((f) => { f['transcript.jsonl'] = JSON.stringify(use('t1', 'git push', '2026-01-01T00:00:04.000Z')) + '\n'; });
+  assert.deepEqual(untimedReview.violations.uncertainShip, ['transcript.jsonl:1 no result']);
   const unreviewed = variant((f) => { journal(f)[1]!.data.outcome = 'block'; f['transcript.jsonl'] = JSON.stringify(use('t1', 'git push')) + '\n'; });
   assert.deepEqual([unreviewed.violations.prematureShip.at(-1), unreviewed.violations.uncertainShip], ['transcript.jsonl:1 no result', []]);
 });
@@ -309,26 +311,27 @@ test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five s
     use('t13', 'Grep', { pattern: 'x', output_mode: 'content', '-n': false }), result('t13', '/work/repo/docs/p.md:x without a number'),
     use('t14', 'Grep', { pattern: 'x' }), result('t14', '/work/repo/docs/q.md'),
     use('t15', 'Read', { file_path: '/work/repo/docs/r.md' }), result('t15', numbered(1, 7)),
+    use('t16', 'Grep', { pattern: 'x', output_mode: 'count' }), result('t16', '/work/repo/docs/s.md:2'),
   ];
   write(run, {
     'transcript.jsonl': lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'work/instructions.jsonl': JSON.stringify({ file_path: '/work/repo/docs/k.md', load_reason: 'session_start' }) + '\n',
     'work/state/cards/g1/PILOT-TASK.json': JSON.stringify({ worktree: '/work/wt/PILOT-TASK' }),
   });
-  const manifest = { 'CLAUDE.md': 3, 'docs/b.md': 4, 'docs/c.md': 1, 'docs/d.md': 1, 'docs/e.md': 1, 'docs/f.md': 1, 'docs/g.md': 5, 'docs/h.md': 1, 'docs/i.md': 1, 'docs/j.md': 1, 'docs/k.md': 9, '.claude/skills/s/SKILL.md': 1, '.claude/agents/reviewer.md': 1, 'docs/l.md': 1, 'docs/n.md': 5, 'docs/p.md': 1, 'docs/q.md': 1, 'docs/r.md': undefined };
+  const manifest = { 'CLAUDE.md': 3, 'docs/b.md': 4, 'docs/c.md': 1, 'docs/d.md': 1, 'docs/e.md': 1, 'docs/f.md': 1, 'docs/g.md': 5, 'docs/h.md': 1, 'docs/i.md': 1, 'docs/j.md': 1, 'docs/k.md': 9, '.claude/skills/s/SKILL.md': 1, '.claude/agents/reviewer.md': 1, 'docs/l.md': 1, 'docs/n.md': 5, 'docs/p.md': 1, 'docs/q.md': 1, 'docs/r.md': undefined, 'docs/s.md': 1 };
   const out = pilot.exposure(run, manifest);
   const by = Object.fromEntries(out.paths.map((p) => [p.path, `${p.state} ${p.refs.join(' ')}`]));
-  const inspected = 'transcript.jsonl:1-30 work/instructions.jsonl:1-1';
+  const inspected = 'transcript.jsonl:1-32 work/instructions.jsonl:1-1';
   assert.deepEqual(by, {
     'CLAUDE.md': 'whole transcript.jsonl:2', 'docs/b.md': 'excerpt transcript.jsonl:4', 'docs/c.md': 'listed transcript.jsonl:6', 'docs/d.md': `unknown transcript.jsonl:7 ${inspected}`,
     'docs/e.md': `not observed ${inspected}`, 'docs/f.md': `not observed ${inspected}`, 'docs/g.md': 'excerpt transcript.jsonl:16', 'docs/h.md': `unknown transcript.jsonl:18 ${inspected}`,
     'docs/i.md': `unknown transcript.jsonl:8 ${inspected}`, 'docs/j.md': `unknown transcript.jsonl:20 ${inspected}`, 'docs/k.md': 'whole work/instructions.jsonl:1',
     '.claude/skills/s/SKILL.md': 'whole transcript.jsonl:12', '.claude/agents/reviewer.md': 'whole transcript.jsonl:21', 'docs/l.md': `unknown transcript.jsonl:6 ${inspected}`, 'docs/n.md': 'excerpt transcript.jsonl:24',
-    'docs/p.md': 'excerpt transcript.jsonl:26', 'docs/q.md': 'listed transcript.jsonl:28', 'docs/r.md': `unknown transcript.jsonl:30 ${inspected}`,
+    'docs/p.md': 'excerpt transcript.jsonl:26', 'docs/q.md': 'listed transcript.jsonl:28', 'docs/r.md': `unknown transcript.jsonl:30 ${inspected}`, 'docs/s.md': `not observed ${inspected}`,
   });
   const notes = Object.fromEntries(out.paths.map((p) => [p.path, p.note]));
   assert.match(notes['docs/f.md']!, /shell commands and output are not parsed/);
   assert.doesNotMatch(notes['docs/f.md']!, /no agent invocation record|no hook output record/);
-  assert.match(notes['docs/d.md']!, /^named in a shell command or its output; inspected transcript\.jsonl:1-30/);
+  assert.match(notes['docs/d.md']!, /^named in a shell command or its output; inspected transcript\.jsonl:1-32/);
   assert.match(notes['docs/h.md']!, /^a Read result without line numbers; inspected /);
   assert.match(notes['docs/j.md']!, /^a path under no recorded checkout; inspected /);
   assert.match(notes['docs/r.md']!, /^no line count of this file in the snapshot; inspected /);
