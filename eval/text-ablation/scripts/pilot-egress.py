@@ -9,8 +9,12 @@ def pipe(a, b):
         while data := a.recv(65536):
             b.sendall(data)
         b.shutdown(socket.SHUT_WR)
-    except OSError:
-        pass
+    except OSError:  # a reset ends both directions, so neither end waits for the other
+        for s in (a, b):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 def splice(a, b):

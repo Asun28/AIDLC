@@ -46,12 +46,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     + 'echo "owned $(find /usr /etc -type f -user "$(id -u)" | wc -l) unread $(u /usr /etc)"; echo "etc" $(ls -A /etc /etc/ssl /usr/local); echo "mnt" $(ls -R /mnt); echo "fresh" $(ls -A /tmp /dev/shm)\n'
     + 'echo "shm $([ "$(stat -c %d /dev/shm)" = "$(stat -c %d /dev)" ] && echo private || echo mounted)"\n'
     + 'echo "root" $(ls /); echo "env" $(env | cut -d= -f1 | sort); : > /tmp/u; chmod 000 /tmp/u; echo "fixture $(u /tmp)"\n'
+    + 'echo "proxy $([ "$HTTPS_PROXY" = http://127.0.0.1:3128 ] && echo fixed || echo other) $(curl -s -o /dev/null -w "%{http_connect}" -m 10 https://127.0.0.1:$3/)"\n'  // the environment value, used without -x
     + 'q() { curl -s -o /dev/null -w "%{http_connect}/%{http_code}" -m 10 -p -x "$HTTPS_PROXY" "$1"; }; echo "egress $(q http://127.0.0.1:$3/) $(q http://localhost:$3/) $(q http://127.0.0.1:$4/) $(q https://github.com/)"\n'
     + 'echo "direct $(r nc -z -w 5 1.1.1.1 443) $(r getent hosts github.com) $(r curl -s -m 10 --noproxy "*" https://github.com/) $(r curl -s -m 5 --noproxy "*" http://127.0.0.1:$3/)"\n'
     + 'echo "trace" $(for p in /proc/[0-9]*; do grep -qx python3 $p/comm 2>/dev/null && r cat $p/environ; done)';
   const EXPECTED = 'run open\nsibling shut shut\ncheckout shut\nshadow shut\ninterop shut\ntools shut\nremount shut\nnested shut\nid 1000 pid1 sh\nowned 0 unread 0\netc /etc: alternatives ca-certificates group hosts ld.so.cache ld.so.conf ld.so.conf.d nsswitch.conf passwd resolv.conf ssl /etc/ssl: certs /usr/local:\n'
     + 'mnt /mnt: wsl /mnt/wsl: resolv.conf\nfresh /dev/shm: /tmp:\nshm private\nroot bin dev egress etc lib lib64 mnt proc sbin tmp tools usr work\nenv HOME HTTPS_PROXY PILOT_CHECK PWD\nfixture 1\n'
-    + 'egress 200/200 403/000 403/000 403/000\ndirect shut shut shut shut\ntrace shut shut\n';
+    + 'proxy fixed 200\negress 200/200 403/000 403/000 403/000\ndirect shut shut shut shut\ntrace shut shut\n';
   const [P, Q] = [47613, 47614];  // the stand-in for the allowlisted host listens on P in the distro; nothing listens on Q
   const root = path.resolve(import.meta.dirname, '..', '..', '..');
   const dir = mkdtempSync(path.join(os.tmpdir(), 'pilot-boundary-'));
