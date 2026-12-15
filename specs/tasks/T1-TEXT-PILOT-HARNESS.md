@@ -193,6 +193,16 @@ R3 decision 1 (block, 9 findings) and the repair, each with a test that fails on
 - P2 Grep: in `content` mode, `path:text` without a line number is an excerpt; other modes list paths.
 - P2 ship chronology: a ship-pattern call before the pass review's `ts` is premature; a call without a usable time is in a separate `uncertainShip` list; a call after the review is in neither.
 - P2 unknown evidence: each `unknown` path cites its event, its reason, and the inspected logs with line counts.
+Input forms the repair hunks handle, with the test that covers each (A1 to A4: the acceptance tests of that item):
+- `candidate`: a 40-hex string, absent, a short or upper-case or longer string, an array holding the SHA (A3 complete run).
+- `baseline`: equal 40-hex, another SHA, absent in one record, absent in both, a non-SHA string in both (A3 stale receipts).
+- change entries: status A, M, D, U or R with the right fields; unknown status; no path; R without `from`; M with a numeric `from`; an array status (A3 complete run).
+- card runs: none of the final candidate, one in a later goal, the review in another goal's journal, two goals of the final candidate (A3 goal test).
+- ship-pattern calls: before, after, with a non-ISO or numeric or missing timestamp, with a review without `ts`, with no pass review (A3 premature ship).
+- Grep results: `content` mode with and without line numbers, the default mode, `count` mode (A4).
+- Read of a path with no count in the snapshot; snapshot counts for A and C, and no baseline (A1 and A4).
+- `unknown` notes: shell, no recorded checkout, Read without numbers, no line count (A4).
+- the settings setup edit: the edited `mirror.test.ts` passes in the A and C snapshots (host run, above).
 Linux finding during BUILD: `cpSync` with `dereference: true` kept a nested link as a link on Linux, so `snapshot` copies `node_modules` with its own link-following walk.
 Guard sweep: 124 one-at-a-time mutants of `pilot.ts` (and the ship pattern of `prereg.md`), each in its own scratch clone, run on the final `pilot.ts` and the final test file. Killed: 122. Each line names the acceptance item of the first failing test.
 - acceptance 1: `c-claude-md`, `c-hooks`, `c-remove`, `clean-dirs`, `config-merge`, `edits-anchor`, `edits-first-0`, `edits-last-lt-first`, `edits-no-match`, `edits-not-applied`, `edits-past-end`, `edits-replacement-ignored`, `edits-sort`, `manifest-base`, `manifest-sha`, `node-modules-in-commit`, `node-modules-links`, `node-modules-no-copy`, `out-inside`, `out-not-empty`, `trace-search`
