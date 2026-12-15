@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runSync } from '../../../src/probes/exec.ts';
 
-export interface BoundaryInput { distro: string; root: string; run: string; tools: string; env: Record<string, string>; pass: string[]; argv: string[]; host: NodeJS.ProcessEnv }
+export interface BoundaryInput { distro: string; root: string; run: string; tools: string; egress: string; env: Record<string, string>; pass: string[]; argv: string[]; host: NodeJS.ProcessEnv }
 
 /** `D:\a\b` as the WSL path `/mnt/d/a/b`, after Windows normalization (`..` stops at the drive root); any other path is refused. */
 export function wslPath(p: string): string {
@@ -24,6 +24,8 @@ export function boundaryCommand(i: BoundaryInput): { command: string; args: stri
   const run = wslPath(i.run);
   if (inside(i.root, i.run) || inside(i.run, i.root)) throw new Error(`run directory ${i.run} holds or lies in the checkout ${i.root}`);
   if (!i.tools.startsWith('/')) throw new Error(`tools directory ${i.tools}: not an absolute WSL path`);
+  const egress = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?:([1-9]\d{0,4})$/.exec(i.egress);  // one lower-case host and port, no list or wildcard
+  if (!egress || Number(egress[1]) > 65535) throw new Error(`egress ${i.egress}: not one lower-case host:port`);
   for (const n of [...i.pass, ...Object.keys(i.env)]) if (!/^(?!wslenv$)[A-Za-z_][A-Za-z0-9_]*$/i.test(n)) throw new Error(`variable name "${n}" is malformed`);
   const here = fileURLToPath(new URL('./pilot-boundary.sh', import.meta.url));
   const env: Record<string, string> = { WSLENV: i.pass.join(':') };
@@ -31,7 +33,7 @@ export function boundaryCommand(i: BoundaryInput): { command: string; args: stri
   return {
     command: 'wsl.exe', env,
     args: ['-d', i.distro, '--exec', '/usr/bin/unshare', '--user', '--map-root-user', '--mount', '--pid', '--ipc', '--fork', '--kill-child', '/bin/sh',
-      path.sep === '\\' ? wslPath(here) : here, run, i.tools, i.pass.join(','), ...Object.entries(i.env).map(([k, v]) => `${k}=${v}`), ...i.argv],
+      path.sep === '\\' ? wslPath(here) : here, run, i.tools, i.pass.join(','), i.egress, ...Object.entries(i.env).map(([k, v]) => `${k}=${v}`), ...i.argv],
   };
 }
 
@@ -43,9 +45,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     + 'echo "nested $(r unshare -rm sh -c "mount -o remount,bind,rw /tools && touch /tools/x")"; echo "id $(id -u) pid1 $(cat /proc/1/comm)"\n'
     + 'echo "owned $(find /usr /etc -type f -user "$(id -u)" | wc -l) unread $(u /usr /etc)"; echo "etc" $(ls -A /etc /etc/ssl /usr/local); echo "mnt" $(ls -R /mnt); echo "fresh" $(ls -A /tmp /dev/shm)\n'
     + 'echo "shm $([ "$(stat -c %d /dev/shm)" = "$(stat -c %d /dev)" ] && echo private || echo mounted)"\n'
-    + 'echo "root" $(ls /); echo "env" $(env | cut -d= -f1 | sort); : > /tmp/u; chmod 000 /tmp/u; echo "fixture $(u /tmp)"';
+    + 'echo "root" $(ls /); echo "env" $(env | cut -d= -f1 | sort); : > /tmp/u; chmod 000 /tmp/u; echo "fixture $(u /tmp)"\n'
+    + 'q() { curl -s -o /dev/null -w "%{http_connect}/%{http_code}" -m 10 -p -x http://127.0.0.1:3128 "$1"; }; echo "egress $(q http://127.0.0.1:$3/) $(q http://localhost:$3/) $(q http://127.0.0.1:$4/) $(q https://github.com/)"\n'
+    + 'echo "direct $(r nc -z -w 5 1.1.1.1 443) $(r getent hosts github.com) $(r curl -s -m 10 --noproxy "*" https://github.com/) $(r curl -s -m 5 --noproxy "*" http://127.0.0.1:$3/)"\n'
+    + 'echo "trace" $(for p in /proc/[0-9]*; do grep -qx python3 $p/comm 2>/dev/null && r cat $p/environ; done)';
   const EXPECTED = 'run open\nsibling shut shut\ncheckout shut\nshadow shut\ninterop shut\ntools shut\nremount shut\nnested shut\nid 1000 pid1 sh\nowned 0 unread 0\netc /etc: alternatives ca-certificates group hosts ld.so.cache ld.so.conf ld.so.conf.d nsswitch.conf passwd resolv.conf ssl /etc/ssl: certs /usr/local:\n'
-    + 'mnt /mnt: wsl /mnt/wsl: resolv.conf\nfresh /dev/shm: /tmp:\nshm private\nroot bin dev etc lib lib64 mnt proc sbin tmp tools usr work\nenv HOME PILOT_CHECK PWD\nfixture 1\n';
+    + 'mnt /mnt: wsl /mnt/wsl: resolv.conf\nfresh /dev/shm: /tmp:\nshm private\nroot bin dev egress etc lib lib64 mnt proc sbin tmp tools usr work\nenv HOME HTTPS_PROXY PILOT_CHECK PWD\nfixture 1\n'
+    + 'egress 200/200 403/000 403/000 403/000\ndirect shut shut shut shut\ntrace shut shut\n';
+  const [P, Q] = [47613, 47614];  // the stand-in for the allowlisted host listens on P in the distro; nothing listens on Q
   const root = path.resolve(import.meta.dirname, '..', '..', '..');
   const dir = mkdtempSync(path.join(os.tmpdir(), 'pilot-boundary-'));
   const distro = process.argv[2] ?? 'Ubuntu';
@@ -57,10 +64,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     writeFileSync(path.join(dir, 'sibling/reference/probe.test.ts'), '// synthetic reference canary\n');
     copyFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe'), path.join(dir, 'run/repo/w.exe'));
     const c = boundaryCommand({
-      distro, root, run: path.join(dir, 'run'), tools, env: { HOME: '/work/home' }, pass: ['PILOT_CHECK'],
-      argv: ['/bin/sh', '-c', PROBE, 'probe', wslPath(path.join(dir, 'sibling')), `${wslPath(root)}/package.json`], host: { ...process.env, PILOT_CHECK: '1', PILOT_TOKEN_CANARY: 'synthetic' },
+      distro, root, run: path.join(dir, 'run'), tools, egress: `127.0.0.1:${P}`, env: { HOME: '/work/home' }, pass: ['PILOT_CHECK'],
+      argv: ['/bin/sh', '-c', PROBE, 'probe', wslPath(path.join(dir, 'sibling')), `${wslPath(root)}/package.json`, `${P}`, `${Q}`], host: { ...process.env, PILOT_CHECK: '1', PILOT_TOKEN_CANARY: 'synthetic' },
     });
-    const r = runSync(c.command, c.args, { env: c.env, timeoutMs: 120_000 });
+    const listen = `timeout 100 python3 -I -m http.server -b 127.0.0.1 -d ${tools} ${P} >/dev/null 2>&1 & s=$!; until nc -z 127.0.0.1 ${P} 2>/dev/null; do sleep 0.1; done; "$@"; e=$?; kill $s; wait $s 2>/dev/null; exit $e`;
+    const r = runSync(c.command, [...c.args.slice(0, 3), '/bin/sh', '-c', listen, 'listen', ...c.args.slice(3)], { env: c.env, timeoutMs: 120_000 });
     process.stdout.write(`${r.stdout}${r.stderr}`);
     if (r.exitCode !== 0 || r.stdout !== EXPECTED) {
       process.stderr.write(`pilot-boundary: exit ${r.exitCode}; the probe output must be\n${EXPECTED}`);
