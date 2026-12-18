@@ -113,7 +113,7 @@ RED: commit 57fa9120 on base b285750b, Windows, Node 22. `node --test --test-nam
 
 Changed lines outside the card file: 82 of budget 84 against base b285750b (src/audit/verifier.ts 18, ambition-projection-report.test.ts 16, audit.test.ts 47, the fragment 1; no line deleted).
 
-R3 decision 1 blocked: a plan that repeats a within-scope id counted it twice, where R4 asks for the count of ids. Repair: RED commit 331a1c90 adds that journal to acceptance 2 and fails with count 2; the fix counts distinct ids with a `Set`.
+R3 decision 1 blocked: a plan that repeats a within-scope id counted it twice, where R4 asks for the count of ids. Repair: RED commit 331a1c90 adds that journal to acceptance 2 and fails with count 2; the fix counts distinct ids with a `Set`. The repair hunk takes the plan's within-scope ids less those the projection keeps. Input forms: distinct ids (the pair of acceptance 2 and both rows of acceptance 1, count 1); a repeated id (the new row of acceptance 2, count 1); none dropped (the reordered and added rows, no finding). The same class has no other site: the projection ids are only tested with `includes`, which a repeat does not change.
 
 | Item | Proof | Result |
 |---|---|---|
