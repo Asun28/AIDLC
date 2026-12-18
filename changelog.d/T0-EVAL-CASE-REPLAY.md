@@ -1,0 +1,1 @@
+- T0-EVAL-CASE-REPLAY: `aidlc evals run --case <id> --trials <n>` replays the one case with that id; its JSON carries `replay` and no gate, its text starts with `replay of case <id>: not a suite result, no gate`, and `--case` without `--trials` or with `--variant` is refused (issue 1135).

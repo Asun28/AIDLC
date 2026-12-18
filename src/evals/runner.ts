@@ -449,6 +449,8 @@ export interface EvalTrialsReport {
   checkoutError?: string;
   /** What a run could not remove (`EvalResult.detail`). */
   left?: string[];
+  /** The id of the one case a replay ran (`--case`, card T0-EVAL-CASE-REPLAY): not a suite result, with no gate. */
+  replay?: string;
 }
 
 /** The words of the verdict on HEAD (after) against the ref (before, quoted as a JSON string). */
@@ -503,11 +505,18 @@ function figures(runsByCase: TrialRun[][]): { perCase: TrialFigures[]; total: Tr
  * variant commit, and the report carries the `compareTrials` verdict for HEAD against the ref on the pass rate. A quota
  * hold or a checkout that cannot be created stops the run; a checkout stop makes the verdict inconclusive. Refused before any model call: a trial count outside 1 to 20, `variant` with `skipModel`, and a variant that
  * names no commit.
+ * With `caseId` (card T0-EVAL-CASE-REPLAY) only the case with that id runs, refused with `variant` or unless exactly one case has that id.
  */
-export async function runTrials(cases: EvalCase[], provider: ModelProvider, options: { cwd: string; trials: number; variant?: string; skipModel?: boolean; runner?: SyncRunner; dir?: string }): Promise<EvalTrialsReport> {
-  const { trials, variant, cwd } = options;
+export async function runTrials(cases: EvalCase[], provider: ModelProvider, options: { cwd: string; trials: number; variant?: string; skipModel?: boolean; runner?: SyncRunner; dir?: string; caseId?: string }): Promise<EvalTrialsReport> {
+  const { trials, variant, cwd, caseId } = options;
   if (!Number.isInteger(trials) || trials < 1 || trials > MAX_TRIALS) throw new Error(`--trials must be an integer from 1 to ${MAX_TRIALS}, not ${trials}`);
   if (variant !== undefined && options.skipModel) throw new Error('--variant cannot be used with --skip-model');
+  if (caseId !== undefined) {
+    if (variant !== undefined) throw new Error('--case cannot be used with --variant');
+    const hits = cases.filter((c) => c.id === caseId);
+    if (hits.length !== 1) throw new Error(`--case ${JSON.stringify(caseId)} matches ${hits.length} cases, not 1`);
+    cases = hits;
+  }
   let sides = ['HEAD'];
   let named: EvalTrialsReport['variant'];
   let differs = new Set<string>();
@@ -544,6 +553,7 @@ export async function runTrials(cases: EvalCase[], provider: ModelProvider, opti
   const [head, other] = runs.map(figures);
   const report: EvalTrialsReport = {
     trials,
+    ...(caseId !== undefined ? { replay: caseId } : {}),
     ...(named ? { variant: named } : {}),
     cases: cases.map((c, i) => ({ id: c.id, head: head!.perCase[i]!, ...(other ? { variant: other.perCase[i]! } : {}), ...(differs.has(c.id) ? { note: DIFFERS_NOTE } : {}) })),
     total: { head: head!.total, ...(other ? { variant: other.total } : {}) },
@@ -571,5 +581,6 @@ export function formatTrials(report: EvalTrialsReport): string {
   if (report.variant) lines.push(`HEAD (${report.variant.head.slice(0, 12)}) against ${ref} (${report.variant.commit.slice(0, 12)}): ${report.verdict}: ${report.reason}`);
   if (report.checkoutError) lines.push(`stopped: ${report.checkoutError}`);
   for (const l of report.left ?? []) lines.push(`left: ${l}`);
+  if (report.replay !== undefined) lines.unshift(`replay of case ${report.replay}: not a suite result, no gate`);
   return lines.join('\n');
 }
