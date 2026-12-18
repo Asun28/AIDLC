@@ -47,7 +47,7 @@ function make(t: TestContext, options: Setup) {
     if (options.extra) writeFileSync(path.join(worktree, options.extra), '1;\n');
   }
   const attempt = () => runner().recordAttempt(fx.goal(goal.id), fx.card(CARD), run(), { outcome: 'success', dodReceipt: 'dod: exit 0', redReceipt: 'red:1' });
-  return { fx, exclude: path.join(mainRoot, '.git', 'info', 'exclude'), next, attempt, run };
+  return { fx, exclude: path.join(mainRoot, '.git', 'info', 'exclude'), next, attempt, run, worktree };
 }
 
 /** A `prepare` directive with action attach, the run in `state` with a worktree path only in BUILD, and `parts` in the narration. */
@@ -66,9 +66,15 @@ test('T0-PREPARE-MODULES-LINK acceptance 1: with no ignore rule a failed git sta
   assert.equal(next().directive.kind, 'build');
 });
 
-test('T0-PREPARE-MODULES-LINK acceptance 2: a rule git applies and a tracked node_modules attach; node_modules/ misses a symbolic link, and a quoted untracked name under a tracked node_modules holds [R1] [R2]', (t) => {
-  const cases: [Setup, boolean][] = [[{ ignore: '/node_modules' }, false], [{ ignore: 'node_modules' }, false], [{ ignore: 'node_modules/' }, process.platform !== 'win32'], [{ tracked: true }, false], [{ tracked: true, extra: 'node_modules/caf\u00e9.js' }, true], [{ link: false, extra: 'node_modules' }, true]];
+test('T0-PREPARE-MODULES-LINK acceptance 2: a rule git applies and a tracked node_modules attach; node_modules/ misses a symbolic link, a quoted untracked name under a tracked node_modules holds, and the narration names three entries [R1] [R2] [R3]', (t) => {
+  const cases: [Setup, boolean][] = [[{ ignore: '/node_modules' }, false], [{ ignore: 'node_modules' }, false], [{ ignore: 'node_modules/' }, process.platform !== 'win32'], [{ tracked: true }, false], [{ tracked: true, extra: 'node_modules/caf\u00e9.js' }, true], [{ link: false, extra: 'node_modules' }, true], [{ ignore: '/node_modules', extra: 'node_modules.txt' }, false]];
   for (const [options, holds] of cases) attach(make(t, options).next(), holds ? 'PREPARE' : 'BUILD', ...(holds ? ['node_modules', '`/node_modules`'] : []));
+  // The narration names the count and the first three entries, in git's order, and marks more with `...` [R3].
+  const { next, worktree } = make(t, { tracked: true });
+  for (const name of ['a', 'b', 'c']) writeFileSync(path.join(worktree, 'node_modules', `${name}.js`), '1;\n');
+  attach(next(), 'PREPARE', '3 untracked node_modules entries (node_modules/a.js, node_modules/b.js, node_modules/c.js)');
+  writeFileSync(path.join(worktree, 'node_modules', 'd.js'), '1;\n');
+  attach(next(), 'PREPARE', '4 untracked node_modules entries (node_modules/a.js, node_modules/b.js, node_modules/c.js, ...)');
 });
 
 test('T0-PREPARE-MODULES-LINK acceptance 3: an untracked file outside node_modules attaches, and the success attempt still refuses it [R2] [R5]', (t) => {

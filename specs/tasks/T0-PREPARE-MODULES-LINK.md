@@ -73,3 +73,71 @@ npm run typecheck && node --test tests/scenarios/prepare-modules-link.test.ts te
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; on 834d400f items 1 and 2 fail as each states. Item 5 holds every other test of the DoD files.
+
+## PR summary
+
+### What
+`card next` keeps a card in PREPARE while git lists an untracked `node_modules` entry in its worktree. The `prepare` directive names the line `/node_modules` and the `info/exclude` file to add it to. Before: the attach opened BUILD, and the first success attempt refused the worktree for the link. After: the attach waits until git ignores the link.
+
+### Why / Intent
+A target with no ignore rule for the PREPARE link failed its first success attempt after the work was done (issue 1120). The owner chose option B on 2026-12-18. Option A, an ignore check or rule written at `aidlc init`, was not taken.
+
+### How / Behaviour
+At an attach off the `dry-run` ship path, `modulesHeld` in `src/loop/card-act.ts` reads `git status` of the worktree. An untracked entry that is `node_modules` or lies under it, quoted or not, keeps the run in PREPARE with no worktree path. A git failure does the same and names the git error.
+Read in this order: `src/loop/card-act.ts`, `tests/scenarios/prepare-modules-link.test.ts`, `docs/OPERATIONS.md`.
+
+### System impact
+An attach now runs `git status` and `git rev-parse --git-common-dir` in the worktree once.
+CLI/API/state compatibility: no command, option, exit code or record changes. A held attach is a `prepare` directive with action `attach`, and no stop is recorded.
+Performance and resource lifetime: two git processes per attach; each ends before `card next` returns.
+Concurrency and locking: Not applicable: the reads take no lock and write nothing; the run record is written as before.
+
+### Security
+The new path reads git output only.
+Permissions and trust boundaries: Not applicable: no new reader, writer or process beyond two git reads in the card worktree.
+Untrusted input: git status names are matched by one anchored pattern and printed in the narration as git gives them.
+Secrets and personal data: Not applicable: the narration names paths under `node_modules` and the exclude path.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+A new test file covers four acceptance items: a held attach and its release by `/node_modules`, seven ignore and tracking cases, an untracked file outside `node_modules`, and the `dry-run` path.
+Failure cases: a failing git status, a quoted name, a bare `node_modules` entry, `node_modules.txt`, and four entries named as three and `...`.
+Evidence and verification limits: the DoD passed on Windows with Node 22. The new test ran on Windows only; the CI ubuntu job runs it on POSIX.
+
+### Risk
+Low: the change acts at the attach only, and only on untracked `node_modules` entries.
+Failure and detection: a hold the operator does not expect shows as `prepare` with a narration that names the entries or the git error.
+Rollback and state recovery: revert the commit; the change stores no new state.
+
+### Ownership
+Card T0-PREPARE-MODULES-LINK, goal g-20261218093016-7bac11, issue 1120.
+
+### Docs
+`docs/OPERATIONS.md`, the paragraph `PREPARE and the card worktree`, and `changelog.d/T0-PREPARE-MODULES-LINK.md`.
+
+## Attempt evidence
+
+RED: commit 44c5d614, `node --test tests/scenarios/prepare-modules-link.test.ts` exit 1 on Windows, Node 22: items 1 and 2 fail with `deepEqual` `['prepare','attach','BUILD',true]` for `['prepare','attach','PREPARE',false]`; items 3 and 4 pass.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-PREPARE-MODULES-LINK acceptance 1` | pass; RED before the fix |
+| 2 | `T0-PREPARE-MODULES-LINK acceptance 2` | pass; RED before the fix |
+| 3 | `T0-PREPARE-MODULES-LINK acceptance 3` | pass; fails under M4 |
+| 4 | `T0-PREPARE-MODULES-LINK acceptance 4` | pass; fails under M2 |
+| 5 | DoD files; `git diff origin/main...HEAD -U0 -- tests/` lists only the new file | pass |
+| 6 | mutant sweep below, each mutant alone on Windows | each fails its named items |
+| 7 | replay of the issue fixture on the candidate, Windows | PREPARE naming 8 entries and `/node_modules`; after `info/exclude`: attach, `build`, success attempt exit 0 |
+| 8 | docs/OPERATIONS.md, paragraph `PREPARE and the card worktree` | R1 to R4 and the junction and symbolic link rules stated |
+| 9 | `tests/surface/changelog-fragments.test.ts` | pass |
+| 10 | `npm run typecheck` (check:tree 470 pass) | pass |
+
+Mutants (items 6): M1 fails 1, 2. M2 fails 4. M3 fails 1. M4 fails 3. M5 fails 2. M6 fails 2. M7 fails 1, 2, 3. M8 fails 1. M9 fails 1, 2.
+
+Guard sweep:
+- `decision.action === 'attach'`: loosened to any decision. equivalent: a start off `dry-run` already stays in PREPARE, and its narration is the start sentence, so `held` changes nothing visible.
+- `shipPath !== 'dry-run'`: M2, item 4 fails.
+- the pattern `^"?node_modules(\/|"?$)`: M5 (no quote) and M6 (no bare entry) fail item 2; the end anchor dropped fails item 2 on `node_modules.txt`.
+- `!entries.length` early return: M4 form, item 3 fails.
+- `slice(0, 3)` dropped, `> 3` as `>= 3`, and `...` dropped: each fails item 2 (three and four entries).
+- the catch: M3, item 1 fails.
