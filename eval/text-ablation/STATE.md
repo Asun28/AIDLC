@@ -40,3 +40,17 @@ No prompt-audit file exists at `eval/text-ablation/prompt-audit.md`.
 - [ ] P4.2 For each agent-facing file, how it reached the model during the runs
 - [ ] P4.3 Each failure mode seen in two or more runs turned into a check, or reported
 - [ ] P4.4 `REPORT.md` written, with the same summary in the final message
+
+## Pilot
+Owner ruling P3 of 2026-12-12 runs one bounded pilot before the checklist above continues. Plan: section Pilot. Pre-registration: `eval/text-ablation/pilot/prereg.md`.
+
+Pilot base: dcf40990bf13d064632596be17167c72370dc473
+
+The audit base above stays the base of `files.csv` and the inventory. The pilot base is the tree of the pilot snapshots.
+The Codex R3 review of card T1-TEXT-PILOT-HARNESS replaces item P3.3 for the pilot only.
+
+- [ ] PILOT-1 `prereg.md` frozen: the R3 review of T1-TEXT-PILOT-HARNESS passed
+- [ ] PILOT-2 Two dry runs, one per condition, prove loop execution, isolation, accounting and cleanup
+- [ ] PILOT-3 Six scored runs in the pre-registered order, within the caps
+- [ ] PILOT-4 `scores.csv`, `reach.csv`, the spend and status records and the decision of `pilot.ts decide`
+- [ ] PILOT-5 `REPORT.md` with every score, the outcome and at most one bounded follow-up
