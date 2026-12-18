@@ -1,0 +1,1 @@
+- T0-ORCH-AGREE-EMPTY-GOAL (issue 1139): the `aidlc orch agree` prompt names each open goal that no live claim binds and that lists no card, after the running cards, with the line `== running goal <goal id> ==` and a line that says its scope is unknown; it says that no other lane is running only when no running card and no such goal remains.

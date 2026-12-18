@@ -283,10 +283,10 @@ test('agree', async () => {
   assert.equal(readFileSync(path.join(root, 'prompt.txt'), 'utf8'), prompt.join('\n'));
 });
 /** The prompt of `agree T1-A` by S1 on `base()` with the open goal g-c made terminal, the claims `others` beside `mine(own)` and the open goals `goals`. */
-async function agreePrompt(others: object[], goals: [id: string, cards: string[]][] = [], own: object = {}): Promise<{ prompt: string; member: string }> {
+async function agreePrompt(others: object[], goals: [id: string, cards: string[], terminal?: boolean][] = [], own: object = {}): Promise<{ prompt: string; member: string }> {
   const root = agreeRoot('agree', { claims: [...others, mine(own)] });
   addGoal(root, 'g-c', ['T1-C'], true);
-  for (const [id, cards] of goals) addGoal(root, id, cards);
+  for (const [id, cards, terminal] of goals) addGoal(root, id, cards, terminal);
   const r = await lane(root, 'S1', 'agree', (own as { item?: string }).item ?? 'T1-A');
   assert.equal(r.status, 0, r.stderr);
   return { prompt: readFileSync(path.join(root, 'prompt.txt'), 'utf8'), member: readFileSync(path.join(root, 'specs', 'tasks', 'T1-A.md'), 'utf8') };
@@ -298,6 +298,18 @@ test('agree with no other lane running says so in place of the running cards', a
 test('agree names each running card with no card file and says its scope is unknown, and does not say no lane runs', async () => {
   const { prompt, member } = await agreePrompt([claim('T9-NONE', { at: NOW })], [['g-x', ['T9-GONE']]]);
   assert.equal(prompt, [QUESTION, '== member T1-A ==', member, '== running T9-NONE ==', UNKNOWN('T9-NONE'), '== running T9-GONE ==', UNKNOWN('T9-GONE'), REPLY].join('\n'));
+});
+// T0-ORCH-AGREE-EMPTY-GOAL (issue 1139): an open goal no live claim binds and that lists no card is named after the running cards with an unknown scope.
+const EMPTY = (id: string) => [`== running goal ${id} ==`, `Goal ${id} lists no card, so its scope is unknown.`];
+test('agree names an open goal with no card and says its scope is unknown, and does not say no lane runs', async () => {
+  const { prompt, member } = await agreePrompt([], [['g-planning', []]]);
+  assert.equal(prompt, [QUESTION, '== member T1-A ==', member, ...EMPTY('g-planning'), REPLY].join('\n'));
+});
+test('agree names an empty unbound goal after the running cards, and no bound or terminal goal', async () => {
+  const { prompt } = await agreePrompt([runningB()], [['g-b', []], ['g-x', ['T9-GONE']], ['g-planning', []], ['g-done', [], true]]); // g-c is terminal here
+  const lines = prompt.split('\n');
+  assert.deepEqual(lines.filter((l) => l.startsWith('== ') || l.endsWith('so its scope is unknown.') || l.startsWith('No other lane')), ['== member T1-A ==', '== running T1-B ==', '== running T9-GONE ==', UNKNOWN('T9-GONE'), ...EMPTY('g-planning')]);
+  assert.equal(lines.at(-1), REPLY);
 });
 test('agree names no running group member bound to a terminal goal', async () => {
   const { prompt } = await agreePrompt([claim('group:T1-B+T1-C', { at: NOW, cards: ['T1-B', 'T1-C'], goals: { 'T1-C': 'g-c' } })]); // g-c is terminal here

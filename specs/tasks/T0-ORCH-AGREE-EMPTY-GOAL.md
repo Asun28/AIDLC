@@ -60,3 +60,65 @@ npm run typecheck && node --test tests/surface/orch-cli.test.ts tests/surface/ch
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on main 828b45cf they fail as each states. Item 3 holds every other test of the DoD files.
+
+## PR summary
+
+### What
+The `aidlc orch agree` prompt now names each open goal that no live claim binds and that lists no card. It adds `== running goal <id> ==` and `Goal <id> lists no card, so its scope is unknown.` after the running cards. The line `No other lane is running, so no running card follows.` now needs no running card and no such goal.
+
+### Why / Intent
+Issue 1139: an open goal with no card, such as a T1 goal before PLAN, counts as a running lane. The prompt still told the agreement reviewer that no other lane runs. The reviewer could then agree to a start beside work of unknown scope. A change to scheduling was not taken, because the lane count already counts such a goal.
+
+### How / Behaviour
+In `src/cli/main.ts`, the agree action keeps the unbound open goals as a list. It reads their card ids for the running cards as before. It names each goal of that list with no card after the running cards. The no-lane line checks both lists.
+
+### System impact
+Only the agreement prompt text changes. The ledger, the verdict record, replay and scheduling do not change.
+CLI/API/state compatibility: the agree command, its options and its exit codes stay the same.
+Performance and resource lifetime: no new process, file read or write; one filter over the open goals.
+Concurrency and locking: no new lock; the goals are read as before, with no lock.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, permission or command.
+Untrusted input: the goal id comes from the goal record and is printed as the record holds it, as the card ids are.
+Secrets and personal data: Not applicable: no secret or personal data reaches the prompt.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Two new tests in `tests/surface/orch-cli.test.ts` check the prompt for a lone empty goal and for empty, bound, terminal and card-listing goals together. The `agreePrompt` helper gains an optional terminal flag per goal.
+Failure cases: a goal bound by a live claim, a terminal goal and a goal with a missing card file each have a test.
+Evidence and verification limits: the DoD passed on Windows, Node 22; five mutants each failed their named tests. CI runs the full suite and the build.
+
+### Risk
+Low: the change adds prompt lines only and keeps every existing line and its order.
+Failure and detection: a wrong prompt shows in the agreement reviewer's input; the tests pin the whole prompt.
+Rollback and state recovery: revert the commit; no state is written by the change.
+
+### Ownership
+Card T0-ORCH-AGREE-EMPTY-GOAL, goal g-20261218065039-3c2e1b, issue 1139.
+
+### Docs
+`changelog.d/T0-ORCH-AGREE-EMPTY-GOAL.md`. The doc_sync step updates `docs/OPERATIONS.md` and `specs/orchestrator.md` after merge.
+
+## Attempt evidence
+
+Base origin/main 4c73eac9. RED commit 5fe283d3: `node --test --test-name-pattern "open goal with no card|empty unbound goal" tests/surface/orch-cli.test.ts` exits 1, tests 2, pass 0, fail 2; item 1 gets the no-lane line in place of the two lines for g-planning, item 2 lacks the two lines for g-planning. The sweep line numbers hold on 4c73eac9: the agree prompt is at src/cli/main.ts:1618-1624.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | test `agree names an open goal with no card and says its scope is unknown, and does not say no lane runs` | RED exit 1 on 5fe283d3; passes on the candidate |
+| 2 | test `agree names an empty unbound goal after the running cards, and no bound or terminal goal` | RED exit 1 on 5fe283d3; passes on the candidate |
+| 3 | DoD, `tests/surface/orch-cli.test.ts` | all tests pass; existing lines change only in `agreePrompt` |
+| 4 | mutant sweep below, each in its own `git archive` copy | each mutant failed its named tests |
+| 5 | `tests/surface/changelog-fragments.test.ts` | passes |
+| 6 | `npm run typecheck` with `check:tree` | clean, check:tree 470 of 470 pass |
+
+Guard sweep (each guard the change adds, loosened alone, `node --test tests/surface/orch-cli.test.ts`, exit 1):
+
+| Mutant | Loosened form | Failing tests |
+|---|---|---|
+| M1 | empty goals read from every open goal, bound ones included | item 2 |
+| M2 | every unbound goal named, not only one with no card | item 2, `agree`, `agree names each running card with no card file and says its scope is unknown, and does not say no lane runs` |
+| M3 | no-lane line checks the running cards only | item 1 |
+| M4 | lines of R1 left out | items 1 and 2 |
+| M5 | lines of R1 before the running cards | item 2 |
