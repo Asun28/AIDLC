@@ -65,3 +65,69 @@ npm run typecheck && node --test tests/scenarios/r3-fallback.test.ts tests/scena
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on main 34684061 they fail as each states. Item 3 and every other test of the DoD files pass.
+
+## PR summary
+
+### What
+The ship's review pool request now has its own key, with the stage `ship`. A ship-path `reviewer` named like the formal reviewer now ships once after a passing R3. Before, `card next` waited on `review-pool:default:empty` each time and cancelled a new merge intent.
+
+### Why / Intent
+Issue 1115: with `formalReview.fallback` set, the formal request lives in `default/<reviewer>`, and the ship shared its key. The ship requeued that request and asked the goal pool to admit it, which answered `empty`. Option B, a configuration check that refuses equal names, was not taken.
+
+### How / Behaviour
+`reviewRequestKey` in `src/core/review-policy.ts` adds an optional stage part to the key. `src/loop/card-ship.ts` enqueues the ship request with the stage `ship` in the goal pool. Before that, the ship reads the request under the key without the stage: a running one makes the ship wait on `review:<that key>`, as before. A queued or held one that only this card requested is cancelled; one with another requester stays as it is.
+
+### System impact
+Each ship now writes its own request file in the goal pool. The ship no longer requeues a formal request. A key part that holds `|` can still meet another key, as the card's non-goals state.
+CLI/API/state compatibility: no command, option, exit code or configuration key changes. `EnqueueInput` gains an optional `stage`; formal request keys do not change. A request an older ship left under the shared key is waited on, cancelled or left as above.
+Performance and resource lifetime: one extra request read and one request file more for each shipped candidate. No process or lock is added.
+Concurrency and locking: the read and the cancel are two queue calls, as `cancelOtherReviewerRequest` does. Only a formal review of the same candidate, base, policy and reviewer can be admitted between them.
+
+### Security
+Permissions and trust boundaries: no new path to run or reach. The ship reads and cancels only requests of its own candidate.
+Untrusted input: no new input. The stage is the literal `ship`.
+Secrets and personal data: none reach logs or records.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/r3-fallback.test.ts` gains seven tests: four reviewer and fallback rows for acceptance 1 and three requeued-request rows for acceptance 2. The existing `tests/scenarios/op-intent-dup.test.ts` acceptance 5 rows prove the running-request wait.
+Failure cases: a queued, a held and a jointly requested leftover formal request each have a test. A mutant sweep of five guards failed the named tests.
+Evidence and verification limits: the DoD passed on Windows, Node 22. The full suite runs in CI only; 2865 tests of the impacted and queue files passed locally.
+
+### Risk
+Low. The change only affects the ship's own pool request.
+Failure and detection: a wrong key shows as `wait` on `review-pool:<pool>:<status>` in `card next`.
+Rollback and state recovery: revert the commit. Ship requests stored with the stage stay `completed` and are not read again.
+
+### Ownership
+Card T0-SHIP-REQUEST-STAGE, goal g-20261218041506-999a6e, issue 1115.
+
+### Docs
+`changelog.d/T0-SHIP-REQUEST-STAGE.md`. `docs/OPERATIONS.md`, Fallback reviewer, is updated at doc_sync.
+
+## Attempt evidence
+
+RED: commit 5a907664, `node --test --test-name-pattern T0-SHIP-REQUEST-STAGE tests/scenarios/r3-fallback.test.ts` on base 0190a1ef: 6 of 7 fail. Rows 1 and 2 of item 1 get `['wait', 0, ['cancelled']]` with the narration `Review pool default is empty; waiting holds no active slot.`; row 4 holds one shared request (`others` is `[]`); row 3 passes. Each row of item 2 gets `wait`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/r3-fallback.test.ts`, the four `T0-SHIP-REQUEST-STAGE acceptance 1` tests | pass |
+| 2 | same file, the three `T0-SHIP-REQUEST-STAGE acceptance 2` tests | pass |
+| 3 | `tests/scenarios/op-intent-dup.test.ts`, the two `acceptance 5: the ship's own request running` tests, unchanged | pass |
+| 4 | mutant sweep below, each mutant alone in a copy of the candidate | each failed its named tests |
+| 5 | `git diff 0190a1ef -- tests/` shows only appended lines; the other tests of the DoD files | pass |
+| 6 | `changelog.d/T0-SHIP-REQUEST-STAGE.md`, `tests/surface/changelog-fragments.test.ts` | pass |
+| 7 | `npm run typecheck` (`check:tree` included) | exit 0 |
+
+Guard sweep (the five card mutants and one more):
+
+| Guard | Loosened form | Tests that failed |
+|---|---|---|
+| M1 stage part of `reviewRequestKey` | key without the stage | item 1 rows 1, 2, 4; item 2 all three rows (6 tests) |
+| M2 cancel of a waiting request | cancel line removed | item 2 queued and held rows |
+| M3 only-requester check | `requesters.every` removed | item 2 joined row |
+| M4 `retry-after` in the state filter | `queued` only | item 2 held row |
+| M5 read of a running request | running block removed | item 3, both tests |
+| M6 `parts.stage ?` condition | stage always appended | 55 of 57 tests of r3-fallback (formal keys throw) |
+
+Wider run: the tests `aidlc cards impact` lists for the three src files, `tests/surface/card-runner-family`, `tests/surface/public-surface`, `tests/core/journal-event-types` and every `tests/scenarios` file that names the queue or the ship: 2865 tests, 2847 pass, 18 skipped, 0 fail.
