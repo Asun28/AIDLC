@@ -132,8 +132,10 @@ test('brief: a ledger the schema refuses fails as the full directive does', asyn
   const root = fixture({ cards: [{ id: 'T1-A' }] });
   writeFileSync(path.join(root, '.aidlc', 'orch', 'ledger.json'), JSON.stringify({ holds: [{ card: 'T1-A', item: 'T1-A', reason: ' ', by: 'S1', at: AT }] }));
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^aidlc_|^claude_code_session_id$/i.test(k)));
-  const full = await runCliInProcess(['orch'], { cwd: root, env });
-  const brief = await runCliInProcess(['orch', '--brief'], { cwd: root, env });
+  const before = snapshot(root);
+  const run = async (...argv: string[]) => ((r) => (assert.deepEqual([snapshot(root), existsSync(path.join(root, '.aidlc', 'session-default'))], [before, false]), r))(await runCliInProcess(['orch', ...argv], { cwd: root, env }));
+  const full = await run();
+  const brief = await run('--brief');
   assert.ok(full.status !== 0 && /ledger\.json/.test(full.stderr), full.stderr);
   assert.deepEqual({ status: brief.status, stdout: brief.stdout, stderr: brief.stderr }, { status: full.status, stdout: '', stderr: full.stderr });
 });

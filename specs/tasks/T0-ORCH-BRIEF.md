@@ -93,7 +93,7 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 Three new tests in `tests/surface/orch-cli.test.ts` compare the brief and full outputs on dispatch, wait and idle. They also check a long hold reason and a ledger the schema refuses.
-Failure cases: a schema-refused ledger gives the same status and standard error for both forms, and no standard output for `--brief`.
+Failure cases: a schema-refused ledger gives the same status and standard error for both forms, and no standard output for `--brief`. Each refused run leaves the fixture byte-equal and makes no `session-default`.
 Evidence and verification limits: the DoD passed on Windows with Node 22; CI runs the full suite and the build.
 
 ### Risk
@@ -111,7 +111,7 @@ Card T0-ORCH-BRIEF, goal g-20261218072155-ebad7d, issue 1136.
 
 Base: main ce24c47a (the card's base 828b45cf plus T0-ORCH-AGREE-EMPTY-GOAL, PR 1154). The premises held: the `orch` action, its print line and the skill steps 1, 8 and 9 were unchanged; their line numbers moved (action at src/cli/main.ts:1561-1572, `LOOP` at tests/surface/templates.test.ts:1330).
 RED on ce24c47a with the tests only: `node --test --test-name-pattern "^brief:" tests/surface/orch-cli.test.ts` exits 1, tests 3, fail 3, each on `error: unknown option '--brief'`; `node --test --test-name-pattern "acceptance 2: O1 to O9" tests/surface/templates.test.ts` exits 1 with `once:` and the new step 8 text for the template copy.
-Changed lines outside the card file: 67 of budget 69 (src/cli/main.ts 6, tests/surface/orch-cli.test.ts 50, tests/surface/templates.test.ts 2, each skill copy 4, the fragment 1).
+Changed lines outside the card file: 69 of budget 69 (src/cli/main.ts 6, tests/surface/orch-cli.test.ts 52, tests/surface/templates.test.ts 2, each skill copy 4, the fragment 1).
 
 | Item | Proof | Result |
 |---|---|---|
@@ -134,4 +134,7 @@ Guard sweep, each mutant alone in the worktree, its test file run, then restored
 | B4 | `--brief` keeps `holds` | items 1 and 2 |
 | B5 | the default output also gets `holdCount` | items 1 and 2 |
 | S1 | the template copy polls without `--brief` | `the orch skill (T1-ORCH-SKILL)` |
+| R1 | `--brief` writes `session-default` before the ledger read | items 1, 2 and 3 |
 | B6 | brief view projected before the parse | equivalent: `readOrchLedger` has parsed the holds, and the computed `kind`, `lanes` and `items` always meet the `OrchDirective` refinements |
+
+Repair of R3 decision 2, finding F1 (the refusal test checked no state). Item 3 now snapshots the fixture after it seeds the refused ledger. After each of `aidlc orch` and `aidlc orch --brief` it asserts byte-equal files and no `session-default`. The repair hunk handles one failure path, the schema refusal of the ledger, for both forms. Mutant R1 above shows the new check fails item 3.
