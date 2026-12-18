@@ -1,7 +1,7 @@
 ---
 id: T0-PATH-OVERLAP-RULE
 title: "`aidlc cards validate` decides `[CARD-PARALLEL-OVERLAP]` by the path overlap rule of `resourcesDisjoint`, one function in `path-match.ts`, and the finding names the two entries (issue 1129)"
-status: todo
+status: merged
 branch: T0-PATH-OVERLAP-RULE
 worktree: D:\wt\AIDLC\T0-PATH-OVERLAP-RULE
 allow_paths:
