@@ -31,7 +31,9 @@ test('T0-EVAL-TRANSCRIPT-FIXTURES acceptance 2: the case checks pass the pass tr
   for (const c of cases()) {
     for (const side of ['pass', 'fail'] as const) {
       const transcript = readFileSync(path.join(DIR, `${c.id}.${side}.jsonl`), 'utf8');
-      assert.ok(transcript.split('"type":"tool_use"').length - 1 >= 2, `${c.id} ${side}: at least two tool_use blocks`);
+      const events = transcript.split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as { type?: string; is_error?: boolean; message?: { content?: Array<{ type?: string }> } });
+      assert.ok(events.filter((e) => e.type === 'assistant').flatMap((e) => e.message?.content ?? []).filter((b) => b.type === 'tool_use').length >= 2, `${c.id} ${side}: at least two tool_use blocks in assistant events`);
+      assert.deepEqual([events.at(-1)?.type, events.at(-1)?.is_error], ['result', false], `${c.id} ${side}: the last event is a result that is not an error`);
       const result = await runEval(c, new ClaudeCodeProvider({ runner: printing(transcript) }), { cwd: repo });
       assert.equal(result.passed, side === 'pass', `${c.id} ${side}: ${JSON.stringify(result.checks)}`);
       assert.deepEqual(result.checks.map((k) => k.check.split(' ')[0]), c.checks.map((k) => k.type), `${c.id} ${side}: the case's own checks`);
