@@ -63,6 +63,9 @@ test('T1-SWEEP2-EXTEND-REASON acceptance 2: an earlier deadline is still refused
     const until = addMs(goalDeadline, 2 * HOUR_MS);
     fx.controller.extendDeadline(goalId, 'lead', until, 'the reviews and the ship remain');
     assert.deepEqual(fx.goal(goalId).deadlines.extensions, [{ at: fx.now(), by: 'lead', newDeadline: until, reason: 'the reviews and the ship remain' }]);
+    const before = snapshot(fx.paths.root);
+    assert.throws(() => fx.controller.extendDeadline(goalId, 'lead', until, 'repeat'), { message: 'extension must move the deadline later' });
+    assert.deepEqual(snapshot(fx.paths.root), before, 'repeating the effective deadline writes no goal, card or journal change');
   } finally {
     fx.cleanup();
   }

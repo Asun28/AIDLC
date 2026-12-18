@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixture, writeCard, goalForCards, candidateShaFor, type Fixture } from './_harness.ts';
@@ -18,8 +17,6 @@ import { runCliInProcess } from '../infra/cli-inprocess.ts';
 
 /** bin/aidlc.js, which runs the sources unless dist/ is at least as new as every one of them. */
 const BIN = fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url));
-// R2 of T0-TEST-INPROC-608-REST: the first `review repro` of this file runs bin/aidlc.js as a child; the others run in-process.
-let childRan = false;
 
 /** The R6 sentence as the card states it, written out here so the shared constant is checked against an independent copy. */
 const R6_SENTENCE =
@@ -87,7 +84,7 @@ function seedRun(fx: Fixture, goalId: string, cardId: string, shas: { reviewed: 
   );
 }
 
-function setup() {
+function setup(firstInvocation: 'child' | 'in-process' = 'in-process') {
   const fx = makeFixture();
   writeCard(fx, { id: 'T1-REPRO', title: 'repro fixture' });
   writeCard(fx, { id: 'T1-NOCAND', title: 'a run with no candidate' });
@@ -101,8 +98,8 @@ function setup() {
   // A nested `node --test` that inherits this runner's context reports to it and exits 0 whatever its tests do.
   delete env['NODE_TEST_CONTEXT'];
   const cli = async (...args: string[]) => {
-    if (childRan) return runCliInProcess(['--json', ...args], { cwd: repo.dir, env });
-    childRan = true;
+    if (firstInvocation === 'in-process') return runCliInProcess(['--json', ...args], { cwd: repo.dir, env });
+    firstInvocation = 'in-process';
     return spawnSync(process.execPath, [BIN, '--json', ...args], { cwd: repo.dir, env, encoding: 'utf8', timeout: 120_000, windowsHide: true });
   };
   const worktrees = () => git(repo.dir, 'worktree', 'list', '--porcelain').split(/\r?\n/).filter((l) => l.startsWith('worktree '));
@@ -110,7 +107,7 @@ function setup() {
 }
 
 test('acceptance 1: review repro with --files naming the repair\'s test records a non-zero exit at the reviewed sha, 0 at the repair and reproduced, leaves no temporary checkout, and a later repro replaces the record [R2] [R3]', async () => {
-  const { fx, goal, repo, cli, worktrees } = setup();
+  const { fx, goal, repo, cli, worktrees } = setup('child');
   try {
     const argv = [process.execPath, '--test', 'tests/sum.test.mjs'];
     const r = await cli('review', 'repro', 'T1-REPRO', 'F1', '--argv', JSON.stringify(argv), '--files', 'tests/sum.test.mjs', '--goal', goal.id);
@@ -209,7 +206,10 @@ test('T0-REPRO-SAME-SHA acceptance 1: a current candidate that is the finding\'s
     delete env['NODE_TEST_CONTEXT'];
     const marker = path.join(fx.tmp, 'ran.txt');
     const argv = JSON.stringify([process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`]);
-    const reproDirs = () => readdirSync(tmpdir()).filter((n) => n.startsWith('aidlc-repro-')).sort();
+    const scratch = path.join(fx.tmp, 'repro-temp');
+    mkdirSync(scratch);
+    Object.assign(env, { TMPDIR: scratch, TMP: scratch, TEMP: scratch });
+    const reproDirs = () => readdirSync(scratch).filter((n) => n.startsWith('aidlc-repro-')).sort();
     const worktrees = () => git(repo.dir, 'worktree', 'list', '--porcelain').split(/\r?\n/).filter((l) => l.startsWith('worktree '));
     for (const [cardId, , messages] of cases) {
       const file = fx.store.cardFile(goal.id, cardId);
@@ -369,6 +369,7 @@ async function promptAfterRepro(beforeRepair: boolean): Promise<string[]> {
     r = runner.next(g(), card, (await runner.preReview(g(), card, r.run)).run);
     await runner.formalReview(g(), card, r.run);
     const prompt2 = prompts[1] ?? '';
+    assert.ok(prompt2.includes('## Prior findings'), `the second formal prompt has ## Prior findings:\n${prompt2}`);
     const section = prompt2.slice(prompt2.indexOf('## Prior findings'));
     const body = section.slice(0, section.indexOf('\n## ', 3) === -1 ? undefined : section.indexOf('\n## ', 3));
     return body.split('\n');
@@ -386,7 +387,9 @@ test('acceptance 3: the next formal prompt holds the repro line inside ## Prior 
   assert.equal(lines.filter((l) => l.includes(' repro (quoted evidence)')).length, 1, 'F2 has no repro line');
   assert.ok(!lines.some((l) => l.startsWith('  - F2 repro')));
   assert.ok(!lines.some((l) => l.includes('not the candidate under review')), 'no stale clause when the tested sha is the candidate under review');
-  assert.ok(lines.findIndex((l) => l === expected) > lines.findIndex((l) => l.startsWith('- F1 (')), 'the line follows F1');
+  const f1 = lines.findIndex((l) => l.startsWith('- F1 ('));
+  assert.ok(f1 >= 0, 'F1 is present');
+  assert.equal(lines[f1 + 1], expected, 'the evidence immediately follows F1');
 });
 
 test('R3 decision 1 F2: a repro whose second run tested another candidate than the one under review names both shas and says so [R4]', async () => {
@@ -394,6 +397,9 @@ test('R3 decision 1 F2: a repro whose second run tested another candidate than t
   const expected = `  - F1 repro (quoted evidence): argv ${ARGV_QUOTED}; exit 1 at the reviewed candidate "sha-1", exit 0 at "sha-1", not the candidate under review "sha-2"; reproduced.`;
   assert.ok(lines.includes(expected), `the stale repro line says what it tested:\n${lines.join('\n')}`);
   assert.ok(!lines.some((l) => l.includes(', the candidate under review;')));
+  const f1 = lines.findIndex((l) => l.startsWith('- F1 ('));
+  assert.ok(f1 >= 0, 'F1 is present');
+  assert.equal(lines[f1 + 1], expected, 'the evidence immediately follows F1');
 });
 
 test('acceptance 4: the review-fix directive after a formal block and the REVIEW_FIX build directive after it end with the R6 sentence [R6]', () => {
