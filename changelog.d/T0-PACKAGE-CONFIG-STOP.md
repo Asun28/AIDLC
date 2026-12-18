@@ -1,0 +1,1 @@
+- T0-PACKAGE-CONFIG-STOP (bugfix, issue 1123): `aidlc release next` stops a package attempt that has a candidate digest with STOP/release-config when the build or package operation is NOT CONFIGURED or aidlc.ops.json is unreadable, as it stops a staging attempt.
