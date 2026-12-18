@@ -90,6 +90,14 @@ checks that exit 0/1. No model-graded opinions.
   HEAD or of the ref) with a new empty `AIDLC_STATE_DIR`, both removed
   afterwards, never in the worktree it is started from; with neither option the output and the gate
   are unchanged.
+- `aidlc evals run --dir evals/agent --case agent-continue-goal-runs-next --trials 3 --provider claude-code`
+  replays one case: it runs only the case with exactly that id, 3 times.
+  The JSON report carries `replay` with the id and no gate, threshold or
+  verdict. The text report starts with `replay of case <id>: not a suite
+  result, no gate`. It exits 0 for any pass count and 1 when a temporary
+  checkout cannot be created. `--case` without `--trials` or with
+  `--variant` is refused. A replay never stands in for the suite gate or
+  the variant keep decision.
 - A change to `.claude/**`, CLAUDE.md or REVIEW.md is kept when the
   variant run on the agent cases gives `better` or
   `no-measurable-difference`. This is a documented practice, not a gate:
