@@ -1,7 +1,7 @@
 ---
 id: T0-BOUNDS-RULING-TIME
 title: "`aidlc bounds` gives each month of `acts` `ruledFindingsTimed` and `medianHoursToRuling`, the median hours from `raisedAt` of each ruled finding to its `ruling.at` in the UTC month of the ruling, and the `Acts:` line prints the count and the median (issue 1132)"
-status: todo
+status: merged
 branch: T0-BOUNDS-RULING-TIME
 worktree: D:\wt\AIDLC\T0-BOUNDS-RULING-TIME
 allow_paths:
@@ -77,74 +77,3 @@ npm run typecheck && node --test tests/infra/bounds.test.ts tests/surface/change
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 5 and the four tests of item 6 pass; on efd4ddd5 each fails as it states. Every other existing test of the DoD files passes unchanged.
-
-## Attempt evidence
-
-Base cc693972 (origin/main after PR 1181). The premises of item 6 hold there: `SEPTEMBER` and `OCTOBER` at tests/infra/bounds.test.ts:166-167, the null row at :210, the `Acts:` line at :266. Bound statistics is at docs/OPERATIONS.md:743. RED commit 235f42b2: `node --test tests/infra/bounds.test.ts` exits 1, tests 45, fail 9 (items 1 to 5 and the four tests that item 6 changes); each new test fails on its assertion, with the two new fields `undefined` or the `Acts:` line ending `rulings 2`.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `acceptance 1`, tests/infra/bounds.test.ts | pass |
-| 2 | `acceptance 2` | pass |
-| 3 | `acceptance 3` | pass |
-| 4 | `acceptance 4` | pass |
-| 5 | `acceptance 5` | pass |
-| 6 | the four changed lines (:166, :167, :210, :266); `git diff origin/main...HEAD -U0 -- tests/` shows no other changed existing line | pass |
-| 7 | the 92 test files that `aidlc cards impact --worktree` lists, with tests/surface/bounds.test.ts: exit 0, tests 2674, pass 2648, fail 0, skipped 26 | pass |
-| 8 | mutant sweep below, each mutant alone on `node --test tests/infra/bounds.test.ts` | each named item fails |
-| 9 | docs/OPERATIONS.md Bound statistics (a) `acts` bullet, (b) `Acts:` bullet, (c) the eighth limit; the fragment; `tests/surface/changelog-fragments.test.ts` in the DoD | pass |
-| 10 | `npm run typecheck` in the DoD | pass |
-
-Guard sweep (item 8):
-
-| Guard | Loosened form | Failing tests |
-|---|---|---|
-| G1 | `wait > 0` | acceptance 2 |
-| G2 | no filter | acceptance 3, 4 |
-| G3 | `!Number.isNaN(wait)` | acceptance 3, 4 |
-| G4 | `!(wait < 0)` (NaN kept) | acceptance 3 |
-| G5 | `raisedAt` minus `ruling.at` | acceptance 1 to 5 |
-| G6 | act month from `raisedAt` | acceptance 2, 3 |
-| G7 | upper middle value for an even count | acceptance 1, 2, 4 |
-| G8 | bracket only when `ruledFindingsTimed` is above 0 | acceptance 4 |
-| G9 | no count in the bracket | acceptance 4 (and the :266 test) |
-| G10 | new keys before `rulings` | acceptance 5 |
-
-## PR summary
-
-### What
-`aidlc bounds` now tells a slow ruling from a fast one. Each month of `acts` gains `ruledFindingsTimed` and `medianHoursToRuling`. The `Acts:` line ends, for example, `rulings 2 (2 timed, median 2.0 h from finding to ruling)`.
-
-### Why / Intent
-Issue 1132 asks which review decisions get slower. Before this change, a ruling 74 h after its finding and one 2 h after gave the same monthly row. The interval runs from `raisedAt` to `ruling.at`, so it also holds review and repair time.
-
-### How / Behaviour
-`ownerActs` in `src/state/bounds.ts` gives each ruling the interval `ruling.at` minus `raisedAt`. `monthActs` keeps intervals of 0 or more and reuses `medianHours`. `formatBounds` adds the ruling bracket when the month has a ruling.
-
-### System impact
-The JSON `acts` entries gain two keys after `rulings`. No other field, option or exit code changes.
-CLI/API/state compatibility: Records are read as before. No schema or stored record changes.
-Performance and resource lifetime: One subtraction per ruled finding. No new process or file.
-Concurrency and locking: Not applicable: the summary is a pure function of the records read.
-
-### Security
-Permissions and trust boundaries: Not applicable: no new input path or permission.
-Untrusted input: An unreadable time gives NaN, and the filter leaves it out of the timing.
-Secrets and personal data: Not applicable: only counts and hours are printed.
-Dependency changes: Not applicable: no package changes.
-
-### Tests and review
-Five new tests in `tests/infra/bounds.test.ts` prove the count, the lower middle value, zero, negative and NaN intervals, the month of the ruling, the text and the key order. Four existing lines gain the new fields.
-Failure cases: A negative interval, a NaN interval and an unruled finding each have a test.
-Evidence and verification limits: The DoD and the impacted test files pass on Windows, Node 22. CI runs the full suite and the build.
-
-### Risk
-Low. The change adds read-only fields and one text bracket.
-Failure and detection: A wrong interval shows as a wrong median in `aidlc bounds` output.
-Rollback and state recovery: Revert the commit. No state is written.
-
-### Ownership
-Card T0-BOUNDS-RULING-TIME, goal g-20261218222808-2e0e0f, issue 1132.
-
-### Docs
-docs/OPERATIONS.md, Bound statistics: the `acts` bullet, the `Acts:` bullet and an eighth limit. Fragment `changelog.d/T0-BOUNDS-RULING-TIME.md`.
