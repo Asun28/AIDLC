@@ -92,10 +92,17 @@ Guard sweep (each loosened form, then the tests that failed):
 | M4 | the event's state is not compared | acceptance 1 row 2 |
 | M5 | `e.data['eventKey']` read in the controller | `T0-JOURNAL-PAYLOAD-GOAL acceptance 6` and `T0-JOURNAL-PAYLOAD-CARD acceptance 1` of tests/surface/task-ps1-argv.test.ts |
 | M6 | the event's `attemptId` is not compared | acceptance 3 (the assertion added for this guard) |
+| M8 | the derived report is written on the record read inside the lock, not refused when another command wrote the goal since (candidate 253afeed) | R3 decision 2 test (`Missing expected exception`) |
 | M7 | the event type is not compared | equivalent: no other goal journal event carries an `eventKey` with top-level `attemptId` and `state`; the `releaseDeadline` NOTE nests `attemptId` and has no `state` |
 
 Changed lines outside the card file: 134 of budget 150 (src/loop/controller.ts 6, src/core/types.ts 5, the test file 121, public-surface.txt 1, the fragment 1).
 
 DoD on candidate 3391506a, by hand: exit 0. `npm run typecheck` is clean and check:tree gives 470 pass, 0 fail; the three card files give 32 pass, 0 fail.
 
-Impacted tests (`aidlc cards impact`: 175 test files for the card's paths, the DoD files among them), run on the candidate: exit 0, 3128 pass, 18 skipped, 0 fail. The full suite runs in CI only.
+Impacted tests (`aidlc cards impact`: 175 test files for the card's paths, the DoD files among them), run on candidate 3391506a: exit 0, 3128 pass, 18 skipped, 0 fail. The full suite runs in CI only.
+
+Attempt 2 (repair of R3 decision 2, finding stale-terminal-replay at src/loop/controller.ts:537). Cause: the attempt 1 candidate applied the derived report through `report`, which decides again on the record inside the goal lock. A `release next` report and a `goal extend` that land between the read and the lock left a re-admitted goal in generation 0, and the replay stopped it for time again. Repair: `nextInDeliver` decides the `release-result` on the record it read and writes it with `saveGoal`, which refuses a goal written since with GOAL_STALE, as every derived write of `next` is refused. The new test `T0-RELEASE-TERMINAL-REPLAY R3 decision 2` runs that report and extension from inside the first goal write; it fails on 253afeed with `Missing expected exception` and passes on e7c63385. M1 to M4 and M6 were run again on e7c63385; each failed its named tests as listed above. The test file now shares one fixture wrapper, so its count fell.
+
+Changed lines outside the card file after attempt 2: 142 of budget 150 (src/loop/controller.ts 10, src/core/types.ts 5, the test file 125, public-surface.txt 1, the fragment 1).
+
+DoD on candidate e7c63385, by hand: exit 0. check:tree gives 470 pass, 0 fail; the three card files give 33 pass, 0 fail. The 175 impacted test files on e7c63385: exit 0, 3129 pass, 18 skipped, 0 fail.
