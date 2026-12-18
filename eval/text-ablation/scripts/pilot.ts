@@ -271,8 +271,8 @@ export function exposure(run: string, manifest: Record<string, number | undefine
     else named(p, ref, 'a path under no recorded checkout');
   };
   (il ?? []).forEach((l, i) => { const e = JSON.parse(l); if (e.file_path) at(e.file_path, 'whole', `work/instructions.jsonl:${i + 1}`); });
-  const changes = readJson(path.join(run, 'evaluator.json'))?.changes;
-  const edited = new Set([...(Array.isArray(changes) ? changes.map((x: Json) => x?.path) : []), ...toolCalls(tl ?? []).filter((t) => t.use.name !== 'Read').map((t) => relOf(String(t.use.input?.file_path)))]);
+  const lineOf = (ref: string) => Number(ref.slice(ref.lastIndexOf(':') + 1));  // a call other than these four can change a file, through the shell too
+  const writers = toolCalls(tl ?? []).filter((t) => !['Read', 'Glob', 'Grep', 'Skill'].includes(t.use.name)).map((t) => lineOf(t.ref));
   const generated: { ref: string; bytes: number }[] = [];
   const counts = { agent: 0, hook: 0 };
   (tl ?? []).forEach((l, i) => {
@@ -291,10 +291,11 @@ export function exposure(run: string, manifest: Record<string, number | undefine
     const text = resultText(result);
     if (use.name === 'Read') {
       const numbers = [...text.matchAll(/^ *(\d+)→/gm)].map((m) => Number(m[1]));
-      const lines = manifest[relOf(String(input.file_path)) ?? ''];
-      const why = !numbers.length ? 'a Read result without line numbers' : lines === undefined ? 'no line count of this file in the snapshot' : edited.has(relOf(String(input.file_path))) ? 'the worker changed this file, so its length at the Read is unknown' : '';
+      const [first, last, lines] = [Math.min(...numbers), Math.max(...numbers), manifest[relOf(String(input.file_path)) ?? '']];
+      const ended = first === 1 && last < Number(input.limit ?? 2000);  // fewer lines than the Read asked for (2000 by default): the file ended at the Read
+      const why = !numbers.length ? 'a Read result without line numbers' : ended || first > 1 ? '' : lines === undefined ? 'no line count of this file in the snapshot' : writers.some((n) => n < lineOf(resultRef!)) ? 'a tool call that can change files ran before this Read, so the file\'s length at the Read is unknown' : '';
       if (why) { const rel = relOf(String(input.file_path)); if (rel !== undefined) mark(rel, 'unknown', resultRef!, why); else at(input.file_path, 'unknown', resultRef!); }
-      else at(input.file_path, Math.min(...numbers) === 1 && Math.max(...numbers) >= lines! ? 'whole' : 'excerpt', resultRef!);
+      else at(input.file_path, ended || first === 1 && last >= lines! ? 'whole' : 'excerpt', resultRef!);
     }
     if (use.name === 'Skill') mark(`.claude/skills/${input.skill}/SKILL.md`, 'whole', resultRef!);
     if (use.name === 'Glob' || use.name === 'Grep') {

@@ -303,13 +303,13 @@ The dry runs of T1-TEXT-PILOT-RUN confirm each flag and the record shapes below 
 ## Exposure method
 `exposure` gives each manifest path one state, with event references. The manifest is the discovery of `inventory.ts` at the pilot base, with each file's line count in the run's snapshot commit (`baseline` of `launch.json`). A path the snapshot lacks has no count.
 A path counts only under `/work/repo` or under the `worktree` of the card-run record. Any other path leaves the manifest paths it names `unknown`.
-- whole: an `InstructionsLoaded` entry of `<run>/work/instructions.jsonl`; a successful Read whose result numbers the lines from 1 to the last line; a Skill invocation of `.claude/skills/<name>/SKILL.md`; a Task invocation of `.claude/agents/<subagent_type>.md`.
-- excerpt: a successful Read whose result covers fewer lines, or a line of a Grep result in `content` mode that starts with the path and a colon (`path:n:text`, or `path:text` without line numbers).
-- listed: a line of a Glob result, or of a Grep result in another mode, that is the path alone.
-- unknown: a Read result with no line numbers, a Read of a path with no count, or a path that occurs only in a shell command or its output; the extractor does not parse shell programs.
+- whole: an `InstructionsLoaded` entry of `<run>/work/instructions.jsonl`; a successful Read whose result numbers the lines from 1 and holds fewer lines than its `limit` (2000 without one), so the file ended at the Read; a successful Read from line 1 to the count, when no call other than Read, Glob, Grep or Skill was issued before its result; a Skill invocation of `.claude/skills/<name>/SKILL.md`; a Task invocation of `.claude/agents/<subagent_type>.md` with a result that is no error, of a file the snapshot holds.
+- excerpt: a successful Read whose result starts after line 1, or stops before the count under the condition of whole; or a line of a Grep result in `content` mode that starts with the path and a colon (`path:n:text`, or `path:text` without line numbers).
+- listed: a line of a Glob result, or of a Grep result in another mode, that is the path alone or, in `count` mode, `path:count`.
+- unknown: a Read result with no line numbers; a Read from line 1 that reached its limit, of a path with no count or after a call that can change files; a Task invocation with no result or an error; or a path that occurs only in a shell command or its output; the extractor does not parse shell programs.
 - not observed: none of the above.
 The strongest state wins. `not observed` and `unknown` cite the inspected logs, their line counts and this coverage limit. `unknown` also cites its event and its reason.
-Generated text is listed apart: aidlc CLI output in shell results, and hook output.
+Generated text is listed apart: the output of a shell command that is only `aidlc` or `node <path>/bin/aidlc.js` with arguments and no shell operator, and hook output. Every shell output still leaves the manifest paths it names `unknown`.
 Frozen record shapes: a Read result line is `<spaces><n>→<text>`; an agent invocation is a `tool_use` named `Task` with `input.subagent_type`; hook output is a line `{"type":"system","subtype":"hook_response","stdout":...,"stderr":...}`. A transcript with no agent invocation or no hook output says so in the coverage note.
 
 ## Issue 914 substitutions
