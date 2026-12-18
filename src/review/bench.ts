@@ -799,7 +799,7 @@ const SavedReport = z.object({ stage: z.enum(['pre', 'formal']), reviewer: z.str
  * the report breaks a rule (a) to (j) of R6 (docs/OPERATIONS.md, Reviewer bench). The rules show that a report is complete
  * and consistent with its own cases; they do not authenticate it.
  */
-function savedReport(file: string): { summary: TrialSummary; caseIds: string[] } {
+function savedReport(file: string): { summary: TrialSummary; caseIds: string[]; hashes?: Map<string, string> } {
   if (!existsSync(file)) throw new Error(`${file}: no such file`);
   let raw: unknown;
   try {
@@ -831,10 +831,24 @@ function savedReport(file: string): { summary: TrialSummary; caseIds: string[] }
   const first = r.trialResults[0]!;
   if (!isDeepStrictEqual(r.totals, first.totals) || first.cases.some((c) => !isDeepStrictEqual(c, byId.get(c.id)))) refuse('rule (i): the cases and totals differ from trial 1');
   if (!isDeepStrictEqual(r.summary, summaryOf(r.trialResults.map((t) => t.totals)))) refuse('rule (j): the summary differs from the one its trialResults give');
-  return { summary: r.summary, caseIds: ids };
+  // `inputs.cases` is no rule: entries that are not an id and a lower-case SHA-256, or an id listed twice, give no hashes.
+  const inputs = z.object({ inputs: z.object({ cases: z.array(z.object({ id: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/) })) }) }).safeParse(raw);
+  const hashes = inputs.success ? new Map(inputs.data.inputs.cases.map((c) => [c.id, c.sha256])) : undefined;
+  return { summary: r.summary, caseIds: ids, ...(hashes?.size === inputs.data?.inputs.cases.length ? { hashes } : {}) };
 }
 
-/** The verdict of `aidlc review bench compare` on two saved reports (`compareTrials`). */
+/**
+ * The verdict of `aidlc review bench compare` on two saved reports (`compareTrials`); a report that selected no case makes
+ * it `inconclusive`. Case ids whose file hashes differ are appended to the reason without changing the verdict, since an
+ * edit of the text or of `confirmed` also changes the hash.
+ */
 export function compareBenchReports(beforeFile: string, afterFile: string): { verdict: TrialVerdict; reason: string } {
-  return compareTrials(savedReport(beforeFile), savedReport(afterFile));
+  const [before, after] = [savedReport(beforeFile), savedReport(afterFile)];
+  const empty = ([['before', before], ['after', after]] as const).filter(([, r]) => !r.caseIds.length).map(([name]) => `${name} selected no case`);
+  if (empty.length) return { verdict: 'inconclusive', reason: empty.join('; ') };
+  const result = compareTrials(before, after);
+  const changed = [...(before.hashes ?? [])].filter(([id, sha]) => after.hashes?.has(id) && after.hashes.get(id) !== sha).map(([id]) => id).sort();
+  if (!changed.length) return result;
+  const more = changed.length > 3 ? ` and ${changed.length - 3} more` : '';
+  return { ...result, reason: `${result.reason}; the case file hashes differ for ${changed.length} case${changed.length > 1 ? 's' : ''}: ${changed.slice(0, 3).map((id) => JSON.stringify(id)).join(', ')}${more}` };
 }
