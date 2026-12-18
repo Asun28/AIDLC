@@ -163,8 +163,8 @@ const actRun = () => r1({
   amendments: [amendment(h(5))],
   findings: [finding('F1', ruling(h(7))), finding('F2'), finding('F3', ruling('2026-10-03T00:00:00.000Z', 'second'))],
 });
-const SEPTEMBER = { month: '2026-09', extensions: 4, extensionsAfterDeadline: 2, hoursLateMedian: 1, continuations: 3, hoursFromStopMedian: 3, amendments: 1, rulings: 1 };
-const OCTOBER = { month: '2026-10', extensions: 1, extensionsAfterDeadline: 1, hoursLateMedian: 477, continuations: 0, hoursFromStopMedian: null, amendments: 0, rulings: 1 };
+const SEPTEMBER = { month: '2026-09', extensions: 4, extensionsAfterDeadline: 2, hoursLateMedian: 1, continuations: 3, hoursFromStopMedian: 3, amendments: 1, rulings: 1, ruledFindingsTimed: 1, medianHoursToRuling: 6 };
+const OCTOBER = { month: '2026-10', extensions: 1, extensionsAfterDeadline: 1, hoursLateMedian: 477, continuations: 0, hoursFromStopMedian: null, amendments: 0, rulings: 1, ruledFindingsTimed: 1, medianHoursToRuling: 527 };
 
 describe('recorded owner acts by month and by recorder (card T0-BOUNDS-OWNER-ACTS, acceptance 1)', () => {
   const acts = (goals: Goal[], runs: CardRun[] = []) => bounds.summarizeBounds(goals, runs).acts;
@@ -207,7 +207,7 @@ describe('recorded owner acts by month and by recorder (card T0-BOUNDS-OWNER-ACT
     assert.deepEqual(late([extension(h(8), h(12)), extension(h(2), h(6)), extension(h(7), h(7.5))]), [[3, 2, 1]]);
   });
   test('a month with no extension after a deadline has a null hoursLateMedian, and one with no continuation a null hoursFromStopMedian', () => {
-    assert.deepEqual(acts([extended([extension(h(2), h(6))])]), [{ month: '2026-09', extensions: 1, extensionsAfterDeadline: 0, hoursLateMedian: null, continuations: 0, hoursFromStopMedian: null, amendments: 0, rulings: 0 }]);
+    assert.deepEqual(acts([extended([extension(h(2), h(6))])]), [{ month: '2026-09', extensions: 1, extensionsAfterDeadline: 0, hoursLateMedian: null, continuations: 0, hoursFromStopMedian: null, amendments: 0, rulings: 0, ruledFindingsTimed: 0, medianHoursToRuling: null }]);
   });
   test('an act at the first instant of a month counts in that month, and one a millisecond earlier in the month before', () => {
     const goals = [extended([extension('2026-09-30T23:59:59.999Z', OCT)]), extended([extension(OCT, OCT)], { id: 'g2' })];
@@ -263,7 +263,7 @@ describe('the three lines of the owner acts (card T0-BOUNDS-OWNER-ACTS, acceptan
     assert.deepEqual(lines(actGoals(), [actRun()]), [
       'Bounds: none fired',
       'Extensions: "g1" 4; "g2" 1',
-      'Acts: 2026-09 extensions 4 (2 after the deadline, median 1.0 h late), continuations 3 (median 3.0 h after the stop), amendments 1, rulings 1; 2026-10 extensions 1 (1 after the deadline, median 477.0 h late), continuations 0, amendments 0, rulings 1',
+      'Acts: 2026-09 extensions 4 (2 after the deadline, median 1.0 h late), continuations 3 (median 3.0 h after the stop), amendments 1, rulings 1 (1 timed, median 6.0 h from finding to ruling); 2026-10 extensions 1 (1 after the deadline, median 477.0 h late), continuations 0, amendments 0, rulings 1 (1 timed, median 527.0 h from finding to ruling)',
       'By: "" extensions 1, continuations 0, amendments 0, rulings 0; "owner" extensions 4, continuations 3, amendments 1, rulings 1; "second" extensions 0, continuations 0, amendments 0, rulings 1',
       'Stopped: none',
     ]);
@@ -280,5 +280,45 @@ describe('the three lines of the owner acts (card T0-BOUNDS-OWNER-ACTS, acceptan
   });
   test('a by text reaches the line as a JSON string with every code point outside U+0020..U+007E escaped', () => {
     assert.equal(lines([], [r1({ amendments: [amendment(h(1), 'o-\u001b[31mé')] })])[3], 'By: "o-\\u001b[31m\\u00e9" extensions 0, continuations 0, amendments 1, rulings 0');
+  });
+});
+
+describe('hours from each finding to its ruling (card T0-BOUNDS-RULING-TIME)', () => {
+  const ruled = (id: string, raisedAt: string, at: string) => ({ ...finding(id, ruling(at)), raisedAt });
+  const rows = (...findings: unknown[]) => bounds.summarizeBounds([], [r1({ findings })]).acts.map((m) => [m.month, m.rulings, m.ruledFindingsTimed, m.medianHoursToRuling]);
+  const june = (day: number, hour: number) => `2026-06-0${day}T${String(hour).padStart(2, '0')}:00:00.000Z`;
+  const slow = ruled('F1', june(1, 0), june(4, 2));
+  const fast = ruled('F2', june(4, 0), june(4, 2));
+  const negative = ruled('F3', june(4, 3), june(4, 2));
+
+  test('acceptance 1', () => {
+    assert.deepEqual(rows(slow), [['2026-06', 1, 1, 74]]);
+    assert.deepEqual(rows(fast), [['2026-06', 1, 1, 2]]);
+    assert.deepEqual(rows(slow, fast), [['2026-06', 2, 2, 2]]);
+  });
+  test('acceptance 2', () => {
+    assert.deepEqual(rows(ruled('F1', june(1, 0), june(1, 5)), ruled('F2', june(1, 0), june(1, 9)), ruled('F3', june(2, 0), june(2, 9)), ruled('F4', june(2, 0), june(2, 5))), [['2026-06', 4, 4, 5]]);
+    assert.deepEqual(rows(ruled('F1', june(1, 0), june(1, 0))), [['2026-06', 1, 1, 0]]);
+    assert.deepEqual(rows(ruled('F1', '2026-05-31T20:00:00.000Z', '2026-05-31T23:59:59.999Z'), ruled('F2', '2026-05-31T23:00:00.000Z', june(1, 0))), [['2026-05', 1, 1, 4], ['2026-06', 1, 1, 1]]);
+  });
+  test('acceptance 3', () => {
+    assert.deepEqual(rows(negative), [['2026-06', 1, 0, null]]);
+    assert.deepEqual(rows(negative, ruled('F4', '2026-13-01T00:00:00.000Z', june(4, 2)), fast), [['2026-06', 3, 1, 2]]);
+    assert.deepEqual(rows({ ...finding('F5'), raisedAt: june(4, 0) }), []);
+    assert.deepEqual(rows({ ...finding('F5'), raisedAt: june(4, 0) }, fast), [['2026-06', 1, 1, 2]]);
+  });
+  test('acceptance 4', () => {
+    const acts = (...findings: unknown[]) => bounds.formatBounds(bounds.summarizeBounds([], [r1({ findings })])).split('\n')[2];
+    assert.equal(acts(slow, fast), 'Acts: 2026-06 extensions 0, continuations 0, amendments 0, rulings 2 (2 timed, median 2.0 h from finding to ruling)');
+    assert.equal(acts(negative), 'Acts: 2026-06 extensions 0, continuations 0, amendments 0, rulings 1 (0 timed)');
+  });
+  test('acceptance 5', () => {
+    const run = r1({ continuations: [continuation(h(3), h(1))], findings: [finding('F1', ruling(h(7))), finding('F2')] });
+    const before = structuredClone(run);
+    const stats = bounds.summarizeBounds([], [run]);
+    assert.deepEqual(run, before);
+    assert.deepEqual(Object.keys(JSON.parse(bounds.asciiJson(stats)).acts[0]), ['month', 'extensions', 'extensionsAfterDeadline', 'hoursLateMedian', 'continuations', 'hoursFromStopMedian', 'amendments', 'rulings', 'ruledFindingsTimed', 'medianHoursToRuling']);
+    assert.deepEqual(stats.acts, [{ month: '2026-09', extensions: 0, extensionsAfterDeadline: 0, hoursLateMedian: null, continuations: 1, hoursFromStopMedian: 2, amendments: 0, rulings: 1, ruledFindingsTimed: 1, medianHoursToRuling: 6 }]);
+    assert.deepEqual(stats.actors, [{ by: 'owner', extensions: 0, continuations: 1, amendments: 0, rulings: 1 }]);
   });
 });
