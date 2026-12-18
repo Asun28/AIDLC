@@ -1,7 +1,7 @@
 ---
 id: T0-REPRO-EVIDENCE-BIND
 title: "finding-repro.test.ts binds each repro line to the line after its own finding, picks its child CLI run per test, and compares a fixture temporary directory, not the system one (issues 1107, 1108)"
-status: todo
+status: merged
 branch: T0-REPRO-EVIDENCE-BIND
 worktree: D:\wt\AIDLC\T0-REPRO-EVIDENCE-BIND
 allow_paths:
