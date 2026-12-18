@@ -303,4 +303,5 @@ test('T0-AMBITION-TARGET-DROPPED acceptance 2: only a projection that drops or d
   const pair = [plan(assessed(0, 0, a, b)), cards(assessed(0, 0, a, ['b', 'deferred']))];
   assert.deepEqual(droppedDetails(pair), ['CARDS_PROJECTED #1 drops or defers 1 within-scope target(s) of PLAN_INVOKED #0']);
   assert.deepEqual(droppedDetails(pair, true), []);
+  assert.deepEqual(droppedDetails([plan(assessed(0, 0, a, a)), cards(assessed(0, 0))]), ['CARDS_PROJECTED #1 drops or defers 1 within-scope target(s) of PLAN_INVOKED #0']);
 });
