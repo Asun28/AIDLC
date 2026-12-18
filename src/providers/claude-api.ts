@@ -11,7 +11,7 @@
  *   and the streamed body: at the deadline the request is aborted and the call resolves as an `error` result. A
  *   `timeoutMs` that is not an integer from 1 to 2147483647 is refused before any request.
  * - The SDK error status decides a quota hold (429 and 529, `detectQuotaHold`), reported as `quota` with the
- *   provider's retry-after so the caller WAITs (MS4) instead of treating it as a reasoning failure.
+ *   provider's retry-after-ms, else retry-after, so the caller WAITs (MS4) instead of treating it as a reasoning failure.
  * - `stop_reason: "refusal"` is surfaced as `refusal`, never as an empty success.
  * - The SDK is imported lazily so the CLI works without credentials (mock / dry-run modes).
  */
@@ -130,8 +130,9 @@ export class ClaudeApiProvider implements ModelProvider {
     } catch (err) {
       const durationMs = Date.now() - started;
       if (err instanceof sdk.default.APIError) {
-        const retry = Number(err.headers?.get?.('retry-after'));
-        const quota = detectQuotaHold(err.message, err.status, retry > 0 ? retry * 1000 : undefined);
+        // The SDK's header order: `retry-after-ms`, else `retry-after` in seconds; a value that is not a finite number above 0 gives none.
+        const delay = (name: string, unit: number) => { const ms = Number(err.headers?.get?.(name)) * unit; return Number.isFinite(ms) && ms > 0 ? ms : undefined; };
+        const quota = detectQuotaHold(err.message, err.status, delay('retry-after-ms', 1) ?? delay('retry-after', 1000));
         return { invocationId, provider: this.name, model, text: '', outcome: quota.hold ? 'quota' : 'error', error: `${err.status ?? 'api'}: ${err.message}`, retryAfterMs: quota.retryAfterMs, durationMs };
       }
       return { invocationId, provider: this.name, model, text: '', outcome: 'error', error: (err as Error).message, durationMs };
