@@ -6,8 +6,8 @@ branch: T1-TEXT-PILOT-HARNESS
 plan_ref: plans/agent-text-audit.md#pilot-owner-ruling-p3-2026-12-12
 allow_paths:
   - eval/text-ablation/pilot/prereg.md
-  - eval/text-ablation/pilot/probes/**
-  - eval/text-ablation/pilot/fixtures/**
+  - eval/text-ablation/pilot/probes/
+  - eval/text-ablation/pilot/fixtures/
   - eval/text-ablation/scripts/pilot.ts
   - eval/text-ablation/STATE.md
   - tests/surface/text-pilot.test.ts
