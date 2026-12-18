@@ -75,3 +75,58 @@ npm run typecheck && node --test tests/surface/outcome-history.test.ts tests/sur
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass with DuckDB present; on efd4ddd5 they fail as each states. Items 3 and 4 hold every existing test of the DoD files.
+
+## PR summary
+
+### What
+`node bench/outcome/run.ts` prints one more view, `summary_second_pass_followup`, unless `--no-history` is given. Before, it had no such line. After, it prints one row, for example `{"second_passes":7,"second_pass_blocks":6,"cited_file_changed":2,"cited_files_unchanged":1,"unknown":3}`.
+
+### Why / Intent
+Issue 1143: the owner cannot see whether a second-pass R3 block led to a change to a file it cited. The view reads recorded tables only. A report in a verdict or in `aidlc review stats` was not taken, because the issue asks for the bench view only.
+
+### How / Behaviour
+The view in `bench/outcome/views/40-history.sql` selects the formal second-pass entries with outcome `pass` or `block`. It joins each block to its non-advisory formal findings by goal, card, candidate and round. It joins each finding to its `finding_fixes` row, with the sha compared without letter case. Each block counts once: changed when a finding changed, unchanged when every finding is `false`, else unknown.
+
+### System impact
+Only the bench run output changes.
+CLI/API/state compatibility: one new view line in the run output and in a `--summary` file; every other view keeps its rows.
+Performance and resource lifetime: one more DuckDB query over tables the run already loads; no new process, file or git call.
+Concurrency and locking: Not applicable: the view takes no lock and writes nothing.
+
+### Security
+The view reads local tables of the run.
+Permissions and trust boundaries: Not applicable: no new path, command or permission.
+Untrusted input: Not applicable: no new input; the view reads tables the run already writes.
+Secrets and personal data: Not applicable: the view prints counts only.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+"T0-SECOND-PASS-FOLLOWUP acceptance 1" checks the row over hand-written tables. Two existing view lists gain the new view name or pattern.
+Failure cases: each filter and join term has a mutant that fails acceptance 1 (M1 to M20 in the Attempt evidence).
+Evidence and verification limits: the DoD ran on Windows with DuckDB present, skipped 0. CI runs the full suite.
+
+### Risk
+Low: a new read-only bench view.
+Failure and detection: a SQL error makes `run.ts` exit non-zero with the DuckDB message.
+Rollback and state recovery: revert the commit; the view leaves no state.
+
+### Ownership
+Card T0-SECOND-PASS-FOLLOWUP, goal g-20261218212943-463d63, issue 1143.
+
+### Docs
+`bench/outcome/README.md`, section Views (`views/40-history.sql`) and the test paragraph. `changelog.d/T0-SECOND-PASS-FOLLOWUP.md`.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD, `T0-SECOND-PASS-FOLLOWUP acceptance 1`; RED on 7e4d8931 with the tests only: `Catalog Error: Table with name summary_second_pass_followup does not exist!` | pass, skipped 0 |
+| 2 | DoD, `T1-OUTCOME-GITHUB-2 acceptance 12`; RED on 7e4d8931: `the views of the four files` | pass |
+| 3 | DoD, `T1-OUTCOME-HISTORY acceptance 6` | pass |
+| 4 | DoD files, every other test; `git diff origin/main...HEAD -U0 -- tests/` holds only items 2 and 3, the two import lines and the new test | pass |
+| 5 | DoD TAP skipped 0; every `tests/surface/outcome-*.test.ts` file with DuckDB present; diff under bench/outcome holds only 40-history.sql and README.md | DoD: check:tree 470/470, tests 47 pass 47 fail 0 skipped 0; outcome-*: tests 155 pass 155 fail 0 skipped 0 |
+| 6 | Mutant sweep, each mutant alone, test `T0-SECOND-PASS-FOLLOWUP acceptance 1` | M1 to M18, and M19 and M20 of the R3 repair, each fail it (fail 1); the view as written passes |
+| 7 | `tests/surface/changelog-fragments.test.ts` in the DoD; README and fragment by review | pass |
+| 8 | `npm run typecheck`, `check:tree` included | pass |
+
+Guard sweep (each guard the view adds, its loosened form, the result): M1 `secondPass IS TRUE` removed; M2 outcome filter removed; M3 goal match removed; M4 card match removed; M5 round match removed; M6 block candidate match removed; M7 advisory filter removed; M8 `lower()` removed; M9 `finding_fixes` candidate match removed; M10 unchanged when any finding is `false`; M11 `unknown` counted as `false`; M12 findings counted from `finding_fixes` rows; M13 changed only when no finding is unknown; M14 `findings > 0` removed; M15 grouped per finding; M16 `findings = 0` removed from unknown; M17 entry stage filter removed; M18 finding stage filter removed; M19 goal match on `finding_fixes` removed; M20 card match on `finding_fixes` removed. Each made acceptance 1 fail. M19 and M20 come from the second R3 pass, which found that both survived; acceptance 1 gained a true `finding_fixes` row of another goal and one of another card. No guard is equivalent.
