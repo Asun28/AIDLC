@@ -1,0 +1,1 @@
+- T0-CI-RERUN-ATTEMPT (issue 1117): a transient CI rerun records the attempt GitHub reports for its run, and `aidlc card ci-reconcile` settles it once, only on a later attempt of that run on the candidate's head, so the failed attempt still visible keeps the rerun pending and no second ship starts.

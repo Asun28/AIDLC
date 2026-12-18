@@ -70,3 +70,112 @@ npm run typecheck && node --test tests/scenarios/ci-rerun-attempt.test.ts tests/
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 6 pass; on 828b45cf items 1 to 4 fail as each states. Item 8 holds every existing test of `tests/scenarios/ci-rerun.test.ts`.
+
+## PR summary
+
+### What
+A transient CI rerun now stores the attempt GitHub reports for its run. `aidlc card ci-reconcile` settles it once, and only on a later attempt of that run on the candidate's head.
+
+### Why / Intent
+Issue 1117. Right after a rerun request, GitHub can still show the failed attempt. The reconcile recorded `failure`, and the next `card next` shipped the same candidate again. Option A of the issue was taken: read the attempt when the intent is recorded.
+
+### How / Behaviour
+`applyShipResult` in `src/loop/card-ship-result.ts` reads `gh run view` for a transient failure and keeps a positive safe integer, else attempt 1. `ciReconcile` in `src/loop/card-closure.ts` finds the pending rerun, needs a later attempt, the same run id and the candidate's head, and otherwise writes nothing. The settling save stores the reconcile event as owed, and the command appends it after the save lands.
+
+### System impact
+CLI/API/state compatibility: no command or option changes. `OPERATION_RECONCILED` gains `attempt`, `sourceAttempt` and `eventKey`, and becomes an owed event type. A rerun of an earlier candidate settles from any view, as before.
+Performance and resource lifetime: one more `gh run view` call for each transient CI failure.
+Concurrency and locking: the save is a compare-and-set on the revision. A reconcile that loses a race throws `CARD_RUN_STALE` and appends no event. An append that fails after the save stays owed; the next `ci-reconcile` or `card next` appends it once.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path or grant.
+Untrusted input: the `gh run view` JSON. The attempt must be a positive safe integer; the run id and head are compared as exact strings.
+Secrets and personal data: Not applicable.
+Dependency changes: none.
+
+### Tests and review
+`tests/scenarios/ci-rerun-attempt.test.ts` covers acceptance items 1 to 6, the two R3 decision 1 findings and the R3 decision 2 finding. `tests/scenarios/ci-rerun.test.ts` passes unchanged.
+Failure cases: attempt 0, the string '2', an unreadable run, a stale attempt, another run id, another head, a gh view without run id or head, a lost race, and an event append that fails after the save.
+Evidence and verification limits: DoD exit 0 on Windows, Node 22.23.1. The full suite runs in CI only.
+
+### Risk
+Low. A gh view that never shows a later attempt keeps the card waiting on `ci-rerun` until the card deadline.
+Failure and detection: `card next` returns `wait` on `ci-rerun`; `aidlc card status` shows the rerun as `requested`.
+Rollback and state recovery: revert the commit. A stored rerun keeps its attempt, which the old reconcile ignores.
+
+### Ownership
+Card T0-CI-RERUN-ATTEMPT, issue 1117.
+
+### Docs
+`docs/OPERATIONS.md` and `docs/ARCHITECTURE.md` at CLOSE (doc_sync), and `changelog.d/T0-CI-RERUN-ATTEMPT.md`.
+
+## Attempt evidence
+- Premise check on base 834d400f (origin/main). PR 1148 (T0-SHIP-CI-NARRATIVE) changed the `ci-red` branch of `applyShipResult` (it reads `result.ciEvidence` and adds the CI wait). The rerun intent was still recorded at attempt 1 (`src/loop/card-ship-result.ts:406` and `:413`). `ciReconcile` (`src/loop/card-closure.ts:32-49`) was unchanged. The drafter's prototype applied with no conflict.
+- RED: commit 104aa36e. `node --test tests/scenarios/ci-rerun-attempt.test.ts` exits 1: 11 of 16 tests fail, each on an `AssertionError`. Item 2, n = 1, still the latest: 'BUILD', expected 'SHIP'. Item 1, n = 2: attempt 1, expected 2. Item 4: event attempts [undefined, undefined], expected [3, 1]. Items 5 and 6 and item 1, n = 1 pass, as the card states.
+- GREEN: commit 872d9539. The prototype's `src/` patch, less one redundant clause: `if (view && fresh)` became the base line `if (view)`, since the stale return follows it.
+- DoD at 872d9539: exit 0, `# tests 35`, `# pass 35`, `# fail 0`, typecheck clean, wall time 97 s.
+- Related files (the card's sweep list, `tests/surface/card-runner-family.test.ts` and `tests/surface/removed-surface.test.ts`): exit 0, 529 pass, 0 fail.
+- Changed lines outside the card file: 163 of budget 170 after the R3 decision 2 repair (src 45, test file 117, changelog 1; added plus deleted, against ebdc5c53).
+
+| Mutant or guard | Change | Tests that failed |
+|---|---|---|
+| M1 | `view.attempt > rerun.attempt` to `>=` | item 2, still the latest, n = 1 and 2 |
+| M2 | run id check to `true` | item 2, run 999, n = 1 and 2 |
+| M3 | head check to `true` | item 2, head `e`x40, n = 1 and 2 |
+| M4 | earlier-candidate clause removed | item 4, n = 1 and 2 |
+| M5 | `hasUnreconciledRerun` filter removed | item 3, n = 1 and 2 |
+| M6 | `if (!fresh) return run;` removed | all six rows of item 2 |
+| M7 | `attempt` and `sourceAttempt` left out of the event | item 4, n = 1 and 2 |
+| M8 | intent fixed at attempt 1 | items 1, 2 (still the latest), 3 and 4, n = 2 |
+| M9 | any reported value kept | item 5, attempt 0 and attempt '2' |
+| M10 | `catch` replaced by `finally` (unreadable run throws) | item 5, exit 1 |
+| M11 | run read for every class | item 6 |
+| `if (!rerun) return run;` | removed | item 3, n = 1 and 2 |
+| `seen > 0` | removed | item 5, attempt 0 |
+| `Number.isSafeInteger(seen)` | removed | item 5, attempt '2' |
+| `view.databaseId === undefined \|\|` | removed | ci-rerun.test.ts Q7 (its lookups omit the field) |
+| `view.headSha === undefined \|\|` | removed | ci-rerun.test.ts Q7 |
+| `!view \|\|` in `fresh` | removed | equivalent: with no view, `fresh` keeps `true` and the outcome stays `lost`, either through the clause or through the caught `TypeError` |
+| `deps.config.repository ?` in `applyShipResult` | removed | equivalent: with no repository, `runView` fails, the `catch` keeps attempt 1, and the outcome is the same; only a failed `gh` call is added |
+
+Each mutant ran alone in a `git archive` copy of 872d9539 with a `node_modules` junction, over `tests/scenarios/ci-rerun-attempt.test.ts` and `tests/scenarios/ci-rerun.test.ts`. The copies and junctions were removed. The sweep ran again at b91c58c3 with the repair guards below: every mutant failed its named tests, also the F1 rows for M2, M3 and M6, and G12 and G2 stayed equivalent.
+
+R3 decision 1 (block, F1 and F2) and its repair:
+- F1: a gh view without `databaseId` or `headSha` settled the rerun. Repair: only an injected lookup may leave them out; a gh view must show both. Removing the `=== undefined` clauses alone fails `tests/scenarios/ci-rerun.test.ts` Q7, whose lookups omit both.
+- F2: a reconcile that lost a race appended its event before its save was refused. Repair: the save comes first; the event follows only a landed save. The `OPERATION_RECONCILED` type is not an owed event type in `src/core/types.ts`, outside allow_paths, so the event is not stored as owed. A process that ends between the save and the append loses the event, and no contradictory event is written.
+- RED for the repair: commit 1c7731a4, `node --test tests/scenarios/ci-rerun-attempt.test.ts` exits 1, 6 of 24 fail: F1 without `databaseId` and without `headSha` ('SHIP' with `success`, expected `requested`), F2 (events ['success', 'failure'], expected ['success']), n = 1 and 2. Fix: commit b91c58c3.
+- Related files after the repair: the sweep list above, 529 pass, 0 fail; the other eight test files that name `ciReconcile`, `ci-reconcile` or `OPERATION_RECONCILED`, 65 pass, 0 fail.
+- Input forms the repair handles, each with its test: a gh view with both ids (F1 "nothing left out"), without `databaseId` (F1), without `headSha` (F1), an injected lookup without both (ci-rerun.test.ts Q7), a save refused as `CARD_RUN_STALE` (F2).
+
+| Repair guard | Change | Tests that failed |
+|---|---|---|
+| `(lookup !== undefined && value === undefined) \|\|` | removed | ci-rerun.test.ts Q7 |
+| `lookup !== undefined &&` | removed | F1 without `databaseId` and without `headSha`, n = 1 and 2 |
+| event after the save | a second event appended before the save | F2 and acceptance 4, n = 1 and 2 |
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | ci-rerun-attempt.test.ts acceptance 1, n = 1 and 2 | pass |
+| 2 | acceptance 2, three rows each for n = 1 and 2 | pass |
+| 3 | acceptance 3, n = 1 and 2 | pass |
+| 4 | acceptance 4, n = 1 and 2 | pass |
+| 5 | acceptance 5, attempt 0, '2' and exit 1 | pass |
+| 6 | acceptance 6 | pass |
+| 7 | the mutant tables above, each run in a `git archive` copy | every mutant fails its named tests; two equivalent forms named |
+| 8 | tests/scenarios/ci-rerun.test.ts, no line changed | pass |
+| 9 | changelog.d/T0-CI-RERUN-ATTEMPT.md and tests/surface/changelog-fragments.test.ts | pass |
+| 10 | `npm run typecheck` (includes `check:tree`) | exit 0 |
+
+R3 decision 2 (block, F3) and its repair, after the owner's amendment (revision 1: `src/core/types.ts` allowed, budget 170):
+- F3: the F2 repair saved the settled rerun, then appended `OPERATION_RECONCILED`. An append failure or a process end between the two lost the event for good. A retry saw the rerun settled and wrote nothing.
+- Repair: `OPERATION_RECONCILED` is an owed event type. The settling save stores the event in `journalOwed`, and `deliverOwed` appends it after the save lands. `ciReconcile` first delivers any owed event, then reads the stored run. `card next` also delivers it.
+- RED for the repair: commit a810d355, `node --test --test-name-pattern F3 tests/scenarios/ci-rerun-attempt.test.ts` exits 1, 2 of 2 fail: events [], expected [['success', n + 1, n]], n = 1 and 2.
+- Neighbouring files that name `ciReconcile` or owed events (card-amend-command, card-amend, card-continue-ci, card-goal, card-terminal-goal, review-requeue-deadline, review-rule-ship, two-windows, card-state-owed): 113 pass, 0 fail.
+
+| F3 repair guard | Change | Tests that failed |
+|---|---|---|
+| delivery of owed events before the read | removed | F3, n = 1 and 2 |
+| event owed in the settling save | `journalOwed` left out | acceptance 4, F2 and F3, n = 1 and 2 |
+| delivery after the save | removed | acceptance 4, F2 and F3, n = 1 and 2 |
+
+Each F3 mutant ran alone in the worktree over `tests/scenarios/ci-rerun-attempt.test.ts`, and the file was restored.

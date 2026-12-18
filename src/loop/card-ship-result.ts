@@ -403,14 +403,22 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
       // The rerun allowance, granted or denied, and the directive that follows are decided on the CI ledger locked at
       // completion, never on the snapshot the ship was issued from: a rerun another window persisted meanwhile is kept and
       // counted (that window's rerun is reconciled first), and one it cancelled meanwhile no longer consumes the allowance.
-      const rerunOn = (ci: CardRun['ci']) => canRerun(ci, runId, 1, candidateDigest, cls.class);
+      // The attempt GitHub reports for the run as its rerun is recorded, else 1: only a later attempt settles the rerun (card T0-CI-RERUN-ATTEMPT).
+      let attempt = 1;
+      try {
+        const seen = cls.class === 'transient' && deps.config.repository ? deps.gh.runView(deps.config.repository, runId, deps.repo.mainRoot).attempt : undefined;
+        if (seen !== undefined && Number.isSafeInteger(seen) && seen > 0) attempt = seen;
+      } catch {
+        // An unreadable run keeps attempt 1.
+      }
+      const rerunOn = (ci: CardRun['ci']) => canRerun(ci, runId, attempt, candidateDigest, cls.class);
       const snapshotAllowed = rerunOn(run.ci).allowed;
       let decided: RerunDecision | undefined;
       const codeDefect = `CI code defect (${JSON.stringify(cls.evidence[0] ?? '')}): repair in BUILD and ship a new candidate.`;
       const applied = finish(
         (latest) => {
           decided = rerunOn(latest.ci);
-          if (decided.allowed) return { state: 'SHIP', ci: recordRerunIntent(latest.ci, runId, 1, candidateDigest, now), journalOwed: [deps.owe(goal, 'CI_RERUN', { runId, candidateDigest, persistedBeforeRequest: true })] };
+          if (decided.allowed) return { state: 'SHIP', ci: recordRerunIntent(latest.ci, runId, attempt, candidateDigest, now), journalOwed: [deps.owe(goal, 'CI_RERUN', { runId, candidateDigest, persistedBeforeRequest: true })] };
           if (cls.class === 'code-defect') return refutePatch(latest, `ship ${result.outcome}: CI code defect (${cls.evidence[0] ?? ''})`);
           if (snapshotAllowed) deps.storedReason('record-changed');
           if (snapshotAllowed) return { state: 'WAIT' };
