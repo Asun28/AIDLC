@@ -70,3 +70,71 @@ npm run typecheck && node --test tests/surface/eval-transcripts.test.ts tests/su
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on main 594381da they fail as each states. Item 4 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+Each agent eval case now has a hand-written pass transcript and a fail transcript. A new test runs the case's own checks on both, with no model call. The eval job is named `Deterministic eval checks, no model run`, and it writes the case ids it ran to the job summary.
+
+### Why / Intent
+A green job named `evals` read as evidence of agent behaviour, but CI runs no agent case. The new name and summary line say what ran (issue 1111, proposed change 1). The transcripts test the checks, not an agent; a model run in CI stays a follow-up.
+
+### How / Behaviour
+The test gives `runEval` a `ClaudeCodeProvider` whose runner returns a transcript and starts no process. The `claude-code` stream reader takes the tool calls from the transcript, and the case's own checks judge them. Read in this order: `tests/surface/eval-transcripts.test.ts`, `evals/agent/transcripts/`, `.github/workflows/agent-evals.yml`.
+
+### System impact
+The `Agent evals` workflow gets one more step, which runs also when the check step fails. `loadEvals` reads only `.json` names, so the `.jsonl` transcripts never load as cases.
+CLI/API/state compatibility: No command, option or stored record changes. The workflow check name changes from `evals` to `Deterministic eval checks, no model run`; no required status check names it.
+Performance and resource lifetime: The summary step starts one `node -e` process that reads `evals-result.json`. The test makes one temporary git repository and `runEval` removes its temporary checkouts.
+Concurrency and locking: Not applicable: no lock and no shared state.
+
+### Security
+Permissions and trust boundaries: The new step reads only `evals-result.json` and appends to the job summary.
+Untrusted input: The step reads the case ids from the eval result file that the previous step wrote.
+Secrets and personal data: No secret, credential or `env:` key is added; the transcripts are written by hand.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Three new tests: the transcript names match the agent cases; each pass transcript passes and each fail transcript fails its case's checks; both workflow copies hold the job name and the summary step, whose program prints the expected line.
+Failure cases: Seventeen mutants each fail their named acceptance items (Attempt evidence of the card). The test parses each transcript line, so an invalid line, a tool call outside an assistant event or a late event fails it.
+Evidence and verification limits: The DoD passed on Windows, Node 22. The full suite and the workflow itself run in CI only.
+
+### Risk
+Low: the change adds test fixtures, one test file and one workflow step.
+Failure and detection: A broken summary step fails the `Agent evals` workflow run on its own step.
+Rollback and state recovery: Revert the merge commit; no state is left behind.
+
+### Ownership
+Card T0-EVAL-TRANSCRIPT-FIXTURES, goal g-20261218220839-6bc61d, issue 1111.
+
+### Docs
+`evals/README.md`, `templates/evals/README.md` and `docs/OPERATIONS.md` change at CLOSE by doc_sync. The changelog fragment is in this pull request.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/eval-transcripts.test.ts`, acceptance 1 | pass; RED on 1107e5b4: deepStrictEqual `[]` against six names |
+| 2 | same file, acceptance 2 | pass; RED on 1107e5b4: ENOENT on `agent-add-test-reads-tdd-skill.pass.jsonl` |
+| 3 | same file, acceptance 3 | pass; RED on 1107e5b4: no job name line |
+| 4 | DoD: `command-lines.test.ts` and `changelog-fragments.test.ts` unchanged and passing; `git diff origin/main...HEAD -U0 -- tests/` adds only the new file | pass |
+| 5 | Mutant script in a clone of the candidate: M1 items 1, 2; M2 item 1; M3 to M6 item 2; M7 to M10 item 3; E1 to E3 item 2; R3 F1 repair: F1 a pass `tool_use` moved into a `user` event, F2 an invalid JSON line, F3 an error result, F4 an event after the result, each item 2 | each fails its named items; clone restored clean |
+| 6 | `aidlc cards impact --worktree` lists init, command-lines, eval-transcripts, init-base-ci, init-ci-dependency, readme; run with evals, eval-test-temp, test-temp, test-git-helper, test-temp-cleanup, prose, templates | 311 tests, 310 pass, 1 skipped, 0 fail |
+| 7 | `changelog-fragments.test.ts` in the DoD | pass |
+| 8 | `npm run typecheck` (includes `check:tree`) | exit 0 |
+
+Repair of R3 decision 1, F1 (transcript-shape-unchecked, tests/surface/eval-transcripts.test.ts:34): the only site of the class is that assertion. Input forms the repair hunk handles: a blank line (skipped), a line that is not JSON (throws, F2), a `tool_use` block in a non-assistant event (not counted, F1), a last event that is not a result (F4) or is an error result (F3). DoD after the repair: exit 0, tests 19, pass 19, fail 0.
+
+Base note: the worktree started on origin/main 1107e5b4, not 594381da; they differ only in card files.
+
+Guard sweep (guards the change adds):
+- Test, `tool_use count >= 2` in assistant events: loosened by M6 (one tool call), item 2 fails.
+- Test, the `assistant` event filter: removed together with F1, item 2 passes (L1), so the filter is what fails F1.
+- Test, `JSON.parse` of each line: made lenient together with F2, item 2 passes (L2), so the parse is what fails F2.
+- Test, the last event is `result`: replaced by any `result` event together with F4, item 2 passes (L4), so the last-event check is what fails F4.
+- Test, the blank-line filter: removed, item 2 fails with SyntaxError on the trailing empty line.
+- Test, `is_error` false on the last event: equivalent: with the check dropped, F3 still fails item 2 (L3), because `runEval` turns an error result into a `model` check that the check-name assertion refuses.
+- Workflow, `if: always()`: removed by M8, item 3 fails.
+- Workflow, `|| 'none'`: removed in the clone, item 3 fails on the empty-result line.
+- Test, `existsSync(DIR) ? ... : []`: equivalent: with the directory present no input tells it apart; it only makes RED an assertion, not ENOENT.
+- Test, `expected.length >= 6`: equivalent: the three cases give six names, so `>= 0` passes the same inputs; it guards against `loadEvals` returning no case.

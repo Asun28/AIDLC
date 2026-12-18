@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   evals:
+    name: Deterministic eval checks, no model run
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -27,6 +28,10 @@ jobs:
       # Run the model-backed suite locally on the Claude Code CLI login (see evals/README.md).
       - name: Run eval checks
         run: npx --no-install aidlc evals run --skip-model --threshold 0.9 --json > evals-result.json
+      - name: List the case ids run
+        if: always()
+        run: |
+          node -e "const r = JSON.parse(require('node:fs').readFileSync('evals-result.json', 'utf8')); console.log('Deterministic eval checks, no model run. Case ids run: ' + (r.results.map((x) => x.id + (x.passed ? ' (pass)' : ' (fail)')).join(', ') || 'none') + '.')" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v7
