@@ -2,7 +2,7 @@
 // bench/outcome/views/*.sql in name order through the DuckDB CLI and prints each view named summary_* as one JSON line; with --summary
 // it then writes the commit, the run time, the table row counts and every view's rows to one JSON file.
 // See bench/outcome/README.md.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,14 +71,14 @@ function main(): number {
   }
   // --cohort: one row per `.json` file under <state>/goals that parses under Goal (the files the goal store lists, so no
   // lock or temporary file). Each other such file, and a goals directory that is absent or cannot be listed, is one
-  // ingest_errors row of source cohort-goal whose problem is the StoreError code, or `missing directory`.
+  // ingest_errors row of source cohort-goal: `missing directory` only when stat finds no entry, else the StoreError code.
   const goalsDir = path.join(stateDir, 'goals');
-  const unread = (file: string, err: unknown): [] => (tables.ingest_errors.push({ source: 'cohort-goal', path: file, line: null, problem: err instanceof StoreError ? err.code : 'missing directory' }), []);
+  const unread = (file: string, problem: string): [] => (tables.ingest_errors.push({ source: 'cohort-goal', path: file, line: null, problem }), []);
   const goalFiles = (): string[] => {
     try {
-      return existsSync(goalsDir) ? listJsonFiles(goalsDir) : unread(goalsDir, undefined);
-    } catch (err) {
-      return unread(goalsDir, err);
+      return statSync(goalsDir, { throwIfNoEntry: false }) ? listJsonFiles(goalsDir) : unread(goalsDir, 'missing directory');
+    } catch {
+      return unread(goalsDir, 'READ_FAILED');
     }
   };
   const goals = (cohorts.length === 0 ? [] : goalFiles()).flatMap((file): Row[] => {
@@ -86,7 +86,7 @@ function main(): number {
       const goal = readJson(file, Goal);
       return goal ? [{ goalId: goal.id, createdAt: instant(goal.createdAt), size: goal.routing.size }] : [];
     } catch (err) {
-      return unread(file, err);
+      return unread(file, err instanceof StoreError ? err.code : 'READ_FAILED');
     }
   });
   const cohortTables: Record<string, Row[]> = cohorts.length === 0 ? {} : { cohorts, goals };

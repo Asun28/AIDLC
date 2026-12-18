@@ -103,8 +103,8 @@ Secrets and personal data: Not applicable: no secret is read; the error rows hol
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-Three new tests in `tests/surface/outcome-cohort.test.ts` run `run.ts` on state directories built in temporary directories. They cover malformed, invalid and unreadable goal files, absent, empty and unlistable goals directories, lock and temporary files, and a run without `--cohort`.
-Failure cases: Each of nine mutants fails its named test, as the Attempt evidence lists.
+Three new tests in `tests/surface/outcome-cohort.test.ts` run `run.ts` on state directories built in temporary directories. They cover malformed, invalid and unreadable goal files, absent, empty and unlistable goals directories, lock and temporary files, and a run without `--cohort`. A fourth test makes `goals` a link to itself, so stat fails with a code other than ENOENT; it gives `READ_FAILED`, not `missing directory`.
+Failure cases: Each of ten mutants fails its named test, as the Attempt evidence lists.
 Evidence and verification limits: The DoD ran on Windows with Node 22 and DuckDB present, `skipped 0`. The full suite and the build run in CI only.
 
 ### Risk
@@ -125,24 +125,27 @@ Base efe80d79 (origin/main). RED commit 515c4c6b: items 1 and 2 fail on `undefin
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `T0-COHORT-GOAL-ERRORS acceptance 1` in the DoD | pass |
-| 2 | `T0-COHORT-GOAL-ERRORS acceptance 2` in the DoD | pass |
+| 2 | `T0-COHORT-GOAL-ERRORS acceptance 2` and the second item 2 test (a goals link to itself) in the DoD | pass |
 | 3 | `T0-COHORT-GOAL-ERRORS acceptance 3` in the DoD | pass |
 | 4 | the existing tests of the DoD files; `git diff origin/main...HEAD -U0 -- tests/` adds lines only | pass |
-| 5 | DoD TAP, skipped 0; `node --test tests/surface/outcome-*.test.ts tests/surface/changelog-fragments.test.ts` with DuckDB | exit 0, tests 157, pass 157, fail 0, skipped 0 |
+| 5 | DoD TAP, skipped 0; `node --test tests/surface/outcome-*.test.ts tests/surface/changelog-fragments.test.ts` with DuckDB | exit 0, tests 158, pass 158, fail 0, skipped 0 (on the repair) |
 | 6 | mutant sweep below | each named item fails |
 | 7 | README statements (a) to (c) and the fragment; `changelog-fragments.test.ts` in the DoD | pass |
 | 8 | `npm run typecheck` in the DoD | pass |
 
-Mutant sweep (each alone, `node --test --test-name-pattern T0-COHORT-GOAL-ERRORS tests/surface/outcome-cohort.test.ts`, source restored after each):
+R3 decision 2 (second pass on 4aaaa6d9) blocked: `existsSync` also returns false when stat fails for another reason, so such a goals path was `missing directory`, not `READ_FAILED` (R4). Repair: `statSync` with `throwIfNoEntry: false` gives `missing directory` only when there is no entry, and any other stat or listing failure gives `READ_FAILED`. Regression RED at 3b5bfa93: the new item 2 test got `missing directory`.
+
+Mutant sweep on the repair (each alone, `node --test --test-name-pattern T0-COHORT-GOAL-ERRORS tests/surface/outcome-cohort.test.ts`, source restored after each):
 
 | Mutant | Loosened form | Failed items |
 |---|---|---|
 | M1 | `readdirSync(goalsDir)` in place of `listJsonFiles` | 2 |
-| M2 | `err.message` in place of `err.code` | 1, 2 |
+| M2 | `err.message` in place of `err.code` | 1 (the directory rows no longer read a `StoreError` code, so item 2 no longer applies) |
 | M3 | `[]` for an absent directory | 2 |
-| M4 | `[]` for a directory that cannot be listed | 2 |
+| M4 | `[]` for a directory that cannot be listed | 2, 2 (link) |
+| M10 | `missing directory` for a stat or listing failure, the form R3 decision 2 found | 2, 2 (link) |
 | M5 | `goalFiles()` without the `--cohort` condition | 3 |
-| M6 | view over every `ingest_errors` row | 1, 2 |
+| M6 | view over every `ingest_errors` row | 1, 2, 2 (link) |
 | M7 | warning when `count(*) >= 0` | 2 |
 | M8 | `goal_rows` from `cohort_goals` | 2 |
 | M9 | `Goal.partial()` | 1 |
